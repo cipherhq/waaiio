@@ -5,25 +5,41 @@
  * changing or deleting records always runs in deterministic code (plus a person
  * where the flow needs one), never as a model tool call.
  *
- * This guard reads every non-test source file under lib, app, admin/src and
- * supabase/functions that talks to Anthropic, and fails if any of them passes
- * `tools` or `tool_choice`. It also checks that it really found the known AI
- * call sites, so it cannot pass by scanning nothing.
+ * This guard reads every non-test source file in the repository (all folders
+ * and root files, except dependencies, build output and agent folders) and:
+ *  - finds every file that talks to an AI model: it imports the Anthropic SDK,
+ *    calls the Anthropic HTTP API, or calls `.messages.create(`,
+ *    `.messages.stream(` or `beta.messages` (so wrappers such as
+ *    `getClient().messages.create(` are covered);
+ *  - fails if any of those files passes `tools` or `tool_choice`, in either
+ *    the `tools: [...]` or the shorthand `{ tools }` form;
+ *  - fails if any file imports another AI SDK (openai, @ai-sdk/*, ai, ...):
+ *    a new AI provider needs its own review first;
+ *  - checks that it found the known AI call sites, so it cannot pass by
+ *    scanning nothing.
+ *
+ * Limit: this is a text scan. Tools hidden in an object that is built elsewhere
+ * and spread into the call (`create({ ...opts })`) are out of its reach. Code
+ * review must catch that case.
  */
 import { describe, it, expect } from 'vitest';
 import { readdirSync, readFileSync, statSync } from 'fs';
 import path from 'path';
 
 const ROOT = path.resolve(__dirname, '..', '..');
-const SCAN_DIRS = ['lib', 'app', 'admin/src', 'supabase/functions'];
-const SOURCE = /\.(ts|tsx|js|jsx|mjs|cjs)$/;
-const SKIP_DIR = new Set(['node_modules', '__tests__', '__shortest__', '.next', 'dist']);
+const SOURCE = /\.(ts|tsx|js|jsx|mjs|cjs|mts|cts)$/;
+const SKIP_DIR = new Set([
+  'node_modules', '.next', '.git', '.vercel', 'dist', 'build', 'coverage', 'out',
+  '__tests__', '__shortest__', '.claude', '.agents', 'graphify-out', 'playwright-report', 'test-results',
+]);
 const TEST_FILE = /\.(test|spec)\.[a-z]+$/;
 
-/** A file "talks to Anthropic" if it imports the SDK or calls the HTTP API. */
-const USES_ANTHROPIC = /@anthropic-ai\/sdk|api\.anthropic\.com/;
-/** Any tool definition or tool choice passed to a model call. */
-const TOOL_PARAM = /\btools\s*:|\btool_choice\b|["']tools["']\s*:/;
+/** A file talks to an AI model if it imports the SDK, calls the HTTP API, or calls the messages API. */
+const CALLS_AI = /@anthropic-ai\/sdk|api\.anthropic\.com|\.messages\.create\s*\(|\.messages\.stream\s*\(|\bbeta\.messages\b/;
+/** A tool definition or tool choice: `tools:`, shorthand `{ tools }` / `{ tools, x }`, `"tools":`, `tool_choice`. */
+const TOOL_PARAM = /\btools\b\s*[:,}]|["']tools["']\s*:|\btool_choice\b/;
+/** Imports of other AI SDKs. Adding a provider needs review against SEC-006 first. */
+const OTHER_AI_SDK = /(?:from\s+|import\s*\(\s*|require\s*\(\s*)["'](?:openai|ai|@ai-sdk\/[^"']+|@google\/generative-ai|@google\/genai|@mistralai\/[^"']+|cohere-ai|groq-sdk|@langchain\/[^"']+|langchain)["']/;
 
 /** Drop comments so a note such as "No tools: ..." is not read as code. */
 function stripComments(src: string): string {
@@ -42,24 +58,44 @@ function walk(dir: string, out: string[]): void {
   }
 }
 
-function anthropicFiles(): string[] {
+const rel = (f: string) => path.relative(ROOT, f).split(path.sep).join('/');
+
+function sourceFiles(): { file: string; code: string }[] {
   const files: string[] = [];
-  for (const d of SCAN_DIRS) walk(path.join(ROOT, d), files);
-  return files.filter((f) => USES_ANTHROPIC.test(readFileSync(f, 'utf8')));
+  walk(ROOT, files);
+  return files.map((file) => ({ file: rel(file), code: stripComments(readFileSync(file, 'utf8')) }));
 }
 
 describe('SEC-006: AI calls have no tools', () => {
-  it('detector flags tool parameters (self-check)', () => {
+  it('detectors work (self-check)', () => {
+    // tool parameters, every form
     expect(TOOL_PARAM.test('anthropic.messages.create({ model, tools: [x] })')).toBe(true);
+    expect(TOOL_PARAM.test('anthropic.messages.create({ model, tools })')).toBe(true);
+    expect(TOOL_PARAM.test('anthropic.messages.create({ tools, model })')).toBe(true);
     expect(TOOL_PARAM.test('{ tool_choice: { type: "auto" } }')).toBe(true);
     expect(TOOL_PARAM.test('body: JSON.stringify({ "tools": [] })')).toBe(true);
     expect(TOOL_PARAM.test('messages.create({ model, system, messages })')).toBe(false);
+    expect(TOOL_PARAM.test('const toolsList = 1; doTools();')).toBe(false);
+    // comments are ignored
     expect(TOOL_PARAM.test(stripComments('// No tools: text only\n/* tools: none */\ncreate({ model })'))).toBe(false);
     expect(TOOL_PARAM.test(stripComments('// note\ncreate({ model, tools: [x] })'))).toBe(true);
+    // a wrapper caller with no SDK import is still found
+    expect(CALLS_AI.test('const r = await getClient().messages.create({ model, tools });')).toBe(true);
+    expect(CALLS_AI.test('await client.beta.messages.create({})')).toBe(true);
+    expect(CALLS_AI.test('const s = anthropic.messages.stream({})')).toBe(true);
+    expect(CALLS_AI.test('import Anthropic from "@anthropic-ai/sdk";')).toBe(true);
+    expect(CALLS_AI.test('const x = list.messages.length;')).toBe(false);
+    // other AI SDKs
+    expect(OTHER_AI_SDK.test('import OpenAI from "openai";')).toBe(true);
+    expect(OTHER_AI_SDK.test("import { generateText } from 'ai';")).toBe(true);
+    expect(OTHER_AI_SDK.test("import { anthropic } from '@ai-sdk/anthropic';")).toBe(true);
+    expect(OTHER_AI_SDK.test("const m = await import('openai');")).toBe(true);
+    expect(OTHER_AI_SDK.test("import { x } from './ai';")).toBe(false);
+    expect(OTHER_AI_SDK.test("import { x } from '@/lib/ai-setup/image-catalog';")).toBe(false);
   });
 
   it('finds the known AI call sites (scan is not empty)', () => {
-    const rel = anthropicFiles().map((f) => path.relative(ROOT, f).split(path.sep).join('/'));
+    const callers = sourceFiles().filter((s) => CALLS_AI.test(s.code)).map((s) => s.file);
     for (const known of [
       'lib/bot/receipt-ocr.ts',
       'lib/bot/llm-intent.ts',
@@ -69,14 +105,19 @@ describe('SEC-006: AI calls have no tools', () => {
       'app/api/ai-setup/parse-image/route.ts',
       'app/api/ai-setup/chat/route.ts',
     ]) {
-      expect(rel).toContain(known);
+      expect(callers).toContain(known);
     }
   });
 
-  it('no non-test file that calls Anthropic passes tools or tool_choice', () => {
-    const offenders = anthropicFiles()
-      .filter((f) => TOOL_PARAM.test(stripComments(readFileSync(f, 'utf8'))))
-      .map((f) => path.relative(ROOT, f));
+  it('no non-test file that calls an AI model passes tools or tool_choice', () => {
+    const offenders = sourceFiles()
+      .filter((s) => CALLS_AI.test(s.code) && TOOL_PARAM.test(s.code))
+      .map((s) => s.file);
+    expect(offenders).toEqual([]);
+  });
+
+  it('no non-test file imports another AI SDK', () => {
+    const offenders = sourceFiles().filter((s) => OTHER_AI_SDK.test(s.code)).map((s) => s.file);
     expect(offenders).toEqual([]);
   });
 });

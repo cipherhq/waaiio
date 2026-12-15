@@ -9,11 +9,19 @@ General hardening approved by the Owner on 2026-12-15 ("Yes, queue them", then "
   - A new helper line shows when matched: "AI read the receipt and the amount and reference look right. Check your bank app before you confirm."
   - The footnote "Receipt data is for reference only…" is unchanged.
 - `admin/src/pages/PendingTransfers.tsx`:
-  - Summary card "OCR Verified" is now "AI receipt check: match".
-  - Column "OCR" is now "AI receipt check", and its cell "Yes" is now "Match".
+  - Summary card "OCR Verified" is now "AI receipt check: Match" (a count of matches).
+  - Column "OCR" is now "AI receipt check". Its cell "Yes" is now "Match", and "—" is now "No match".
   - Detail row "OCR Verified: Yes/No" is now "AI receipt check: Match/No match".
   - CSV column `ocr_verified` (Yes/No) is now `ai_receipt_check` (Match/No match).
-- `lib/bot/flows/flow-localization.ts`: the Pidgin `payment.proof_ocr_hint` customer line no longer says "verify". It now matches the English line: "🤖 _Receipt details match your payment reference. The business go confirm soon._" English and other languages are unchanged.
+- Shop notification "Transfer proof received…" (`lib/bot/flows/payment.flow.ts`, `lib/bot/flows/scheduling.flow.ts`, through the new `lib/bot/flows/shared/ai-receipt-check.ts`):
+  - "✅ Receipt fields match: amount … and ref … match the receipt." is now "AI check: amount and reference match. Check your bank app before you confirm."
+  - "⚠️ Receipt fields do not match — please check the receipt manually." is now "AI check: couldn't match".
+  - The rest of the body is unchanged.
+- `lib/bot/flows/flow-localization.ts`: the `payment.proof_ocr_hint` customer line no longer says the AI verified the receipt, in any language. Each line now says the receipt details match the payment reference and the business will confirm.
+  - Changed: pcm, ha, tw, fr, es. For example, Pidgin is now "🤖 _Receipt details match your payment reference. The business go confirm soon._"
+  - Unchanged: en, yo, ig. These already said this.
+  - Not yet native-reviewed: Hausa and Twi.
+  - No flow calls this key today. Flows send the English line through `ctx.t`.
 - Unchanged: `pending_transfers.verified_by_ocr` and `ocr_result` storage, the match rule in `receiptMatchesExpected` (threshold, 1% amount, reference), and the confirm flow.
 
 **2. Untrusted-input lines in AI prompts.**
@@ -24,14 +32,15 @@ General hardening approved by the Owner on 2026-12-15 ("Yes, queue them", then "
 
 **3. SEC-006: no AI tools.**
 - `RELEASE_GATE_V2.md` §1.4 registers a new invariant, SEC-006: no Waaiio AI call is given `tools` or `tool_choice`. AI output is data that code validates, and messages, money and record changes run in deterministic code with a person where needed.
-- `lib/__tests__/ai-calls-no-tools.test.ts` fails if a non-test file under `lib`, `app`, `admin/src` or `supabase/functions` that calls Anthropic passes tools. It also checks that it found the 7 known AI call sites.
+- `lib/__tests__/ai-calls-no-tools.test.ts` scans every non-test source file in the repository. It fails if any file that calls an AI model (an SDK import, the HTTP API, or `.messages.create(` / `.messages.stream(` / `beta.messages`) passes `tools` (including the shorthand `{ tools }`) or `tool_choice`. It also fails on any import of another AI SDK (`openai`, `ai`, `@ai-sdk/*`, …). It checks that it found the 7 known AI call sites. A spread-in options object is beyond a text scan and stays a code-review item.
 
 **Tests:**
 - `lib/__tests__/ai-untrusted-input-prompts.test.ts`: the prompt lines, unchanged parsing, unchanged match rule.
 - `lib/__tests__/ai-receipt-check-dashboard.test.tsx`: dashboard badge rendering.
+- `lib/__tests__/ai-receipt-check-notification.test.ts`: shop notification line, driven through the real payment and scheduling flows.
 - `admin/src/__tests__/pending-transfers-ai-receipt-check.test.tsx`: admin labels and CSV.
 - `lib/__tests__/ai-calls-no-tools.test.ts`: the no-tools guard.
 
 **What could break:**
 - Anyone who reads the admin CSV by its old `ocr_verified` column name.
-- A future AI feature that needs tools must get a new Owner decision and change SEC-006 first.
+- A future AI feature that needs tools, or a new AI provider SDK, must get a new Owner decision and change SEC-006 first. The guard test fails until then. `openai` is in package.json but no source file imports it today.

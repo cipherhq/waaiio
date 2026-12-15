@@ -269,7 +269,7 @@ export default function PendingTransfers() {
           <p className="mt-1 text-xl font-bold text-gray-900">{expiredCount}</p>
         </div>
         <div className="rounded-xl border border-blue-100 bg-blue-50 p-4">
-          <p className="text-xs font-medium text-gray-500">AI receipt check: match</p>
+          <p className="text-xs font-medium text-gray-500">AI receipt check: Match</p>
           <p className="mt-1 text-xl font-bold text-gray-900">{ocrVerifiedCount}</p>
         </div>
       </div>
@@ -374,7 +374,7 @@ export default function PendingTransfers() {
                     {t.verified_by_ocr ? (
                       <span className="inline-block rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-700">Match</span>
                     ) : (
-                      <span className="text-gray-400">—</span>
+                      <span className="text-xs text-gray-500">No match</span>
                     )}
                   </td>
                   <td className="px-4 py-3 text-gray-500 whitespace-nowrap">{fmtDate(t.created_at)}</td>

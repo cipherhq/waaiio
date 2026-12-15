@@ -33,11 +33,13 @@ it('labels the AI result as a receipt check in the card, column, cells, detail a
   render(<PendingTransfers />);
   await screen.findByText('QA-MATCH');
 
-  expect(screen.getByText('AI receipt check: match')).toBeInTheDocument();
+  expect(screen.getByText('AI receipt check: Match')).toBeInTheDocument();
   expect(screen.getByText('AI receipt check')).toBeInTheDocument();
   expect(screen.queryByText(/OCR/)).toBeNull();
   expect(within(screen.getByText('QA-MATCH').closest('tr')!).getByText('Match')).toBeInTheDocument();
-  expect(within(screen.getByText('QA-NOMATCH').closest('tr')!).queryByText('Match')).toBeNull();
+  const noMatchRow = within(screen.getByText('QA-NOMATCH').closest('tr')!);
+  expect(noMatchRow.queryByText('Match')).toBeNull();
+  expect(noMatchRow.getByText('No match')).toBeInTheDocument();
 
   fireEvent.click(screen.getByText('QA-MATCH'));
   const detail = screen.getByText('Transfer Details').closest('div')!.parentElement!;
@@ -55,5 +57,8 @@ it('detail row says "No match" when the AI did not match', async () => {
   mocks.rows = [row('QA-NOMATCH', false)];
   render(<PendingTransfers />);
   fireEvent.click(await screen.findByText('QA-NOMATCH'));
-  expect(screen.getByText('No match')).toBeInTheDocument();
+  // One in the table cell, one in the detail pop-up row.
+  expect(screen.getAllByText('No match')).toHaveLength(2);
+  const label = screen.getAllByText('AI receipt check').find(el => el.closest('table') === null)!;
+  expect(label.parentElement!.textContent).toContain('No match');
 });
