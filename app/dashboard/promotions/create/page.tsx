@@ -1,5 +1,6 @@
 'use client';
 
+import { PageHelp } from '@/components/dashboard/PageHelp';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useBusiness } from '@/components/dashboard/DashboardProvider';
 import { createClient } from '@/lib/supabase/client';
@@ -1546,6 +1547,12 @@ export default function CreatePromotionPage() {
           <p className="text-sm text-gray-500 dark:text-gray-400">Configure your WhatsApp instant win campaign</p>
         </div>
       </div>
+
+      <PageHelp
+        pageKey="promotions-create"
+        title="New Instant Win Campaign"
+        description="Work through the six steps: basics, codes, prizes, WhatsApp, eligibility and review. Codes are generated after you create the campaign, from its own page."
+      />
 
       {/* Step indicator */}
       <StepIndicator current={step} total={STEP_LABELS.length} labels={STEP_LABELS} />

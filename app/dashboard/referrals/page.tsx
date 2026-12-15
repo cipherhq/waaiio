@@ -1,5 +1,7 @@
 'use client';
 
+import { PageHelp } from '@/components/dashboard/PageHelp';
+import { Tooltip } from '@/components/dashboard/Tooltip';
 import { useEffect, useState } from 'react';
 import { getLocale, type CountryCode } from '@/lib/constants';
 import { useBusiness, useRequireCapability } from '@/components/dashboard/DashboardProvider';
@@ -165,6 +167,12 @@ export default function ReferralsPage() {
         </p>
       </div>
 
+      <PageHelp
+        pageKey="referrals"
+        title="Referrals"
+        description="Customers get a referral code after a completed purchase, and can ask your bot for it by typing 'refer'. When a new customer uses a code, the referral is marked converted. Track your top referrers below."
+      />
+
       {/* ── Config Section ── */}
       <div className="mt-6 rounded-xl border border-gray-100 bg-white p-6">
         <h2 className="text-sm font-semibold text-gray-900">Referral Reward Settings</h2>
@@ -187,7 +195,7 @@ export default function ReferralsPage() {
               </select>
             </div>
             <div>
-              <label className="mb-1 block text-sm font-medium text-gray-700">Reward Amount</label>
+              <label className="mb-1 block text-sm font-medium text-gray-700">Reward Amount <Tooltip text="Saved with each new referral when it is created. Changing it later does not change referrals already made." /></label>
               <input
                 type="number"
                 min={0}

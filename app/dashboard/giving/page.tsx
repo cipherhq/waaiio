@@ -1,4 +1,5 @@
 'use client';
+import { PageHelp } from '@/components/dashboard/PageHelp';
 import Link from 'next/link';
 
 import { useEffect, useState, useCallback } from 'react';
@@ -240,6 +241,12 @@ export default function GivingPage() {
           </button>
         )}
       </PageHeader>
+
+      <PageHelp
+        pageKey="giving"
+        title="Giving Categories"
+        description="Set up the ways members can give, such as tithe or offering. Each category has a fixed amount or lets members choose. Share its link or QR code so members can give on WhatsApp."
+      />
 
       {isImpersonating && (
         <div className="rounded-lg border border-amber-200 bg-amber-50 dark:border-amber-800 dark:bg-amber-900/20 px-4 py-3 text-sm text-amber-800 dark:text-amber-300">

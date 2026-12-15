@@ -1,5 +1,6 @@
 'use client';
 
+import { PageHelp } from '@/components/dashboard/PageHelp';
 import { useEffect, useState } from 'react';
 import { getLocale, type CountryCode } from '@/lib/constants';
 import { useBusiness } from '@/components/dashboard/DashboardProvider';
@@ -155,6 +156,12 @@ export default function GuestsPage() {
           </button>
         )}
       </div>
+
+      <PageHelp
+        pageKey="guests"
+        title="Your Customer List"
+        description="Everyone who has made a booking through your WhatsApp bot, with how often they visit. Search by name or phone, export the list as a CSV, or open a person to send them a WhatsApp message."
+      />
 
       {/* Stats Cards */}
       <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">

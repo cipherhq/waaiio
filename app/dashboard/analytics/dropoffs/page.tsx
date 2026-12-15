@@ -1,5 +1,6 @@
 'use client';
 
+import { PageHelp } from '@/components/dashboard/PageHelp';
 import { useEffect, useMemo, useState } from 'react';
 import { useBusiness } from '@/components/dashboard/DashboardProvider';
 import { createClient } from '@/lib/supabase/client';
@@ -168,6 +169,12 @@ export default function FlowDropoffsPage() {
       <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
         Where users abandon conversations (last 30 days)
       </p>
+
+      <PageHelp
+        pageKey="flow-dropoffs"
+        title="Where Customers Stop"
+        description="See where customers leave a WhatsApp conversation part-way through, over the last 30 days. Start with the step most customers cancel at: a clearer question or fewer steps there can help more people finish."
+      />
 
       {/* Summary Stat Cards */}
       <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">

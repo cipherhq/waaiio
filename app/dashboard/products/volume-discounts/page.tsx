@@ -1,5 +1,7 @@
 'use client';
 
+import { PageHelp } from '@/components/dashboard/PageHelp';
+import { Tooltip } from '@/components/dashboard/Tooltip';
 import { useEffect, useState, useCallback } from 'react';
 import { useBusiness } from '@/components/dashboard/DashboardProvider';
 import { createClient } from '@/lib/supabase/client';
@@ -160,6 +162,12 @@ export default function VolumeDiscountsPage() {
         </div>
       </div>
 
+      <PageHelp
+        pageKey="volume-discounts"
+        title="Volume Discounts"
+        description="Give a discount when a customer orders more of an item on WhatsApp, for example 10% off 5 or more. Leave the product empty to apply a rule to all products, then click Save All Rules."
+      />
+
       <div className="mt-6 max-w-3xl space-y-4">
         {rules.map((rule, idx) => (
           <div key={rule.id || idx} className="rounded-xl border border-gray-100 bg-white p-5">
@@ -223,7 +231,7 @@ export default function VolumeDiscountsPage() {
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-medium text-gray-600">Max Qty</label>
+                <label className="mb-1 block text-xs font-medium text-gray-600">Max Qty <Tooltip text="Leave blank for no upper limit." /></label>
                 <input
                   type="number"
                   min={0}
