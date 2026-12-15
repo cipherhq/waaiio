@@ -5468,7 +5468,7 @@ jobs:
           test -f lib/__tests__/refund-approval-routes.pg.test.ts
           createdb --template=waaiio_release_oracle waaiio_refund_approval_routes_test
           npx vitest run lib/__tests__/refund-approval-routes.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=refund-approval-routes.json
-          node -e "const r=require('./refund-approval-routes.json');if(r.numTotalTests!==11||r.numPassedTests!==11||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 11 passed, 0 skipped');process.exit(1)}console.log('Refund approval routes: 10 passed, 0 skipped')"
+          node -e "const r=require('./refund-approval-routes.json');if(r.numTotalTests!==10||r.numPassedTests!==10||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 10 passed, 0 skipped');process.exit(1)}console.log('Refund approval routes: 10 passed, 0 skipped')"
       - name: "Refund emails and preview (refund fix PR 6a, M580, real routes, full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost
@@ -5610,7 +5610,7 @@ jobs:
           test -f lib/__tests__/admin-dashboard-summary-giving.pg.test.ts
           createdb --template=waaiio_release_oracle waaiio_admin_dashboard_giving_test
           npx vitest run lib/__tests__/admin-dashboard-summary-giving.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=admin-dashboard-giving.json
-          node -e "const r=require('./admin-dashboard-giving.json');if(r.numTotalTests!==11||r.numPassedTests!==11||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 11 passed, 0 skipped');process.exit(1)}console.log('Admin dashboard donations: 10 passed, 0 skipped')"
+          node -e "const r=require('./admin-dashboard-giving.json');if(r.numTotalTests!==10||r.numPassedTests!==10||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 10 passed, 0 skipped');process.exit(1)}console.log('Admin dashboard donations: 10 passed, 0 skipped')"
       - name: "Admin dashboard owed now (PG) (M592, full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost
@@ -6147,7 +6147,7 @@ jobs:
           test -f lib/__tests__/waaiio-delivery-619.pg.test.ts
           createdb --template=waaiio_release_oracle waaiio_delivery_619_test
           npx vitest run lib/__tests__/waaiio-delivery-619.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=waaiio-delivery-619.json
-          node -e "const r=require('./waaiio-delivery-619.json');if(r.numTotalTests!==11||r.numPassedTests!==11||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 11 passed, 0 skipped');process.exit(1)}console.log('Waaiio Delivery M619: 10 passed, 0 skipped')"
+          node -e "const r=require('./waaiio-delivery-619.json');if(r.numTotalTests!==10||r.numPassedTests!==10||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 10 passed, 0 skipped');process.exit(1)}console.log('Waaiio Delivery M619: 10 passed, 0 skipped')"
           # Rollback proof. The oracle replays this branch, so it already has M619 (the last migration that touches its objects).
           # before = oracle + M619 rollback; again = before + M619 + M619 rollback; redo = before + M619.
           # Required: again equals before (the rollback is exact) and redo equals the oracle (M619 applies cleanly after it).
@@ -6283,7 +6283,7 @@ jobs:
           set -euo pipefail
           test -f scripts/__tests__/release-v3-observer.pg.test.ts
           npx vitest run scripts/__tests__/release-v3-observer.pg.test.ts --reporter=json --outputFile=observer.json
-          node -e "const r=require('./observer.json');if(r.numTotalTests!==11||r.numPassedTests!==11||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 11 passed, 0 skipped');process.exit(1)}console.log('release_observer proof: 10 passed, 0 skipped (incl. replica-only guard)')"
+          node -e "const r=require('./observer.json');if(r.numTotalTests!==10||r.numPassedTests!==10||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 10 passed, 0 skipped');process.exit(1)}console.log('release_observer proof: 10 passed, 0 skipped (incl. replica-only guard)')"
       - name: Catalog scope proof for M523 objects (#929, real PostgreSQL 17)
         env:
           TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres

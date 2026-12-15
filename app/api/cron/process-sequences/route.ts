@@ -135,6 +135,7 @@ async function processRow(
   const { data: twins, error: twinError } = await service.from('bot_sequence_enrollments')
     .select('id, created_at')
     .eq('sequence_id', row.sequence_id)
+    .eq('business_id', row.business_id)
     .eq('status', 'active')
     .in('customer_phone', [digits, `+${digits}`]);
   if (twinError) throw new Error(`duplicate_read_failed:${twinError.message}`);

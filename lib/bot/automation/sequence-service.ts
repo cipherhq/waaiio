@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { logger } from '@/lib/logger';
+import { isAmbiguousTransportError, WamidPersistenceError } from '@/lib/channels/attempt-recording';
 
 interface SequenceStep {
   id: string;
@@ -121,9 +122,17 @@ const REFUSAL_OUTCOMES: Record<string, SequenceStepOutcome> = {
   outside_service_window: 'skipped_window',
 };
 
+/**
+ * May this failure have reached the customer? Then it is never resent (at-most-once):
+ * - AmbiguousSendError: a timeout or reset after the request may have reached Meta;
+ * - WamidPersistenceError: Meta accepted the message, only saving its id failed;
+ * - an ambiguous transport error the sender could not wrap (no attempt row was created).
+ */
 function isAmbiguousSend(err: unknown): boolean {
-  return err instanceof Error
-    && (err.name === 'AmbiguousSendError' || (err as { isAmbiguous?: unknown }).isAmbiguous === true);
+  if (!(err instanceof Error)) return false;
+  return err.name === 'AmbiguousSendError' || (err as { isAmbiguous?: unknown }).isAmbiguous === true
+    || err instanceof WamidPersistenceError || err.name === 'WamidPersistenceError'
+    || isAmbiguousTransportError(err);
 }
 
 /** The stored context without the in-flight marker. */

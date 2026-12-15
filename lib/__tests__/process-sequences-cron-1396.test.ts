@@ -22,8 +22,11 @@ const h = vi.hoisted(() => ({
   /** Per-number 24-hour window state; default open. */
   window: {} as Record<string, 'open' | 'closed' | 'error'>,
   windowChannels: [] as string[],
-  /** Per-number send failure: 'ambiguous' (may have reached Meta) or 'fail' (definitely not sent). */
-  sendFails: {} as Record<string, 'ambiguous' | 'fail'>,
+  /**
+   * Per-number send failure: 'ambiguous' (may have reached Meta), 'wamid' (Meta accepted it, saving its id failed),
+   * 'transport' (a timeout the sender could not wrap: no attempt row) or 'fail' (definitely not sent).
+   */
+  sendFails: {} as Record<string, 'ambiguous' | 'wamid' | 'transport' | 'fail'>,
   limitOk: true,
   /** When set, enrollment updates that advance or settle a row fail (the claim still works). */
   failAdvance: false,
@@ -52,6 +55,11 @@ vi.mock('@/lib/channels/message-sender', () => ({
         const { AmbiguousSendError } = await import('@/lib/channels/attempt-recording');
         throw new AmbiguousSendError('timeout after send', 'attempt-1');
       }
+      if (fail === 'wamid') {
+        const { WamidPersistenceError } = await import('@/lib/channels/attempt-recording');
+        throw new WamidPersistenceError('attempt-1', 'wamid.accepted', 'update failed');
+      }
+      if (fail === 'transport') throw new Error('The operation was aborted due to timeout');
       if (fail === 'fail') throw new Error('Meta 500');
       h.sends.push({ channelId: this.ch.id, ...msg });
       return { success: true, messageId: 'wamid-1' };
@@ -278,6 +286,22 @@ describe('AT8/AT8b: at most once', () => {
     expect(row('e11').current_step).toBe(1);
     delete h.sendFails[ADA];
     row('e11').next_send_at = past();
+    await run();
+    expect(h.sends.map(s => s.text)).toEqual(['Step two']);
+  });
+
+  it.each([
+    ['wamid', 'Meta accepted it but saving its id failed (WamidPersistenceError)'],
+    ['transport', 'a timeout the sender could not wrap (no attempt row)'],
+  ] as const)('%s: %s — advanced as possibly sent, never resent', async (kind, _why) => {
+    seed([enrollment(`e11-${kind}`)]);
+    h.sendFails[ADA] = kind;
+    await run();
+    expect(h.sends).toEqual([]);
+    expect(row(`e11-${kind}`).current_step).toBe(1);
+    expect(((row(`e11-${kind}`).context as Row)._skipped_steps as Row[])[0]).toMatchObject({ step: 0, reason: 'possibly_sent' });
+    delete h.sendFails[ADA];
+    row(`e11-${kind}`).next_send_at = past();
     await run();
     expect(h.sends.map(s => s.text)).toEqual(['Step two']);
   });
