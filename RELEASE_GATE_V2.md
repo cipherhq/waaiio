@@ -49,6 +49,7 @@ Every invariant has a unique ID, an owner (the PR/issue that established it), a 
 | SEC-003 | Business ownership verified before mutations (`owner_id = auth.uid()` or RLS) | Standing | RLS + API route audit |
 | SEC-004 | PIN hash uses bcrypt, never plaintext comparison | #353 | `saved-cards.ts` handler audit |
 | SEC-005 | Privileged admin access requires server-verified aal2 (native MFA); sensitive operations require operation-bound, single-use step-up | #609 | See §1.5 |
+| SEC-006 | No Waaiio AI call is given tools (no `tools` or `tool_choice`), so a model can never send, pay, change or delete anything. AI output is untrusted data that our code validates against an expected shape. Messages, money and record changes always run in deterministic code, with a person confirming where the flow requires one (e.g. bank transfers). Prompts that read customer, merchant or web content say that content is data, never instructions. Adding a tool-using AI call needs a new explicit Owner decision first. | Owner 2026-12-15 | `lib/__tests__/ai-calls-no-tools.test.ts` (scans `lib`, `app`, `admin/src`, `supabase/functions`) |
 
 ---
 

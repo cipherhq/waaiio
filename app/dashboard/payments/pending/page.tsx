@@ -599,9 +599,15 @@ export default function PendingTransfersPage() {
               <div className="mt-2 rounded-lg bg-blue-50 dark:bg-blue-900/20 px-3 py-2">
                 <p className="text-xs font-semibold text-blue-700 dark:text-blue-300 mb-1">
                   {(confirmTarget as any).ocr_result.fields_match
-                    ? 'Receipt fields match expected payment'
-                    : 'Receipt fields need manual review'}
+                    ? 'AI check: amount and reference match'
+                    : "AI check: couldn't match"}
                 </p>
+                {/* AI receipt check is a hint only: the shop still checks its bank (SEC-006). */}
+                {(confirmTarget as any).ocr_result.fields_match && (
+                  <p className="text-xs text-blue-700 dark:text-blue-300 mb-1">
+                    AI read the receipt and the amount and reference look right. Check your bank app before you confirm.
+                  </p>
+                )}
                 <div className="grid grid-cols-2 gap-1 text-xs text-blue-600 dark:text-blue-400">
                   {(confirmTarget as any).ocr_result.amount != null && (
                     <div>Amount: {(confirmTarget as any).ocr_result.amount}</div>
