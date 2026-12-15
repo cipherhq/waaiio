@@ -1,0 +1,24 @@
+## 2026-12-14 — Admin Onboard Customer: step 2 Continue fixed, required marks, phone flags, Google address
+
+Owner request 2026-12-15: "on the onboading, lets make sure we know what is required, also the phone numbers use the exact format (with country flags), address needs google address. and continue button on Business and country did not work".
+
+**Root cause of the dead Continue button (step 2, "Business & country"):** the business phone was only accepted as the country code followed by exactly the country's digits (`+2348031234567`). A number typed the usual local way (`08031234567`) failed, and the only error was written to the message banner at the top of the page, off screen above the long step-2 form. Nothing moved and nothing visible changed, so the click looked dead. Reproduced by `admin/src/__tests__/customer-onboarding-step2-continue.test.tsx` (all 3 tests failed on the old code).
+
+**What changed:**
+- `admin/src/pages/CustomerOnboarding.tsx`:
+  - Each step is checked by the page itself (`noValidate`). Every error now shows under its own field (`aria-invalid` and `aria-describedby`), and the first invalid field is scrolled to and focused. An error clears as soon as its field is edited. The banner is now used only for page-level messages, and it scrolls into view when it changes.
+  - Required fields have a red asterisk, and each step has a "* required" note. The marks match the server (`lib/onboarding/admin-assisted.ts`): owner first name, last name and email; business name, business phone, country, address, category, city and WhatsApp Name; at least one capability. Owner phone, state and postcode stay optional. Which fields are required has not changed.
+  - Owner phone and business phone use the new flag picker, and both are sent as E.164. The business phone's flag and the business Country follow each other, because the server only accepts a business phone in the business's country. The owner phone's flag starts on the business country. If the owner phone belongs to another active country, Continue on step 2 sends the admin back to the owner phone with the server's rule shown next to it. Before, that was refused only after "Create and send invite".
+  - The address hint tells the admin to pick a Google suggestion so City, State and Postcode fill in. When Google address search cannot load, the hint says so and asks for manual entry, instead of failing silently.
+- `admin/src/components/PhoneNumberInput.tsx` (new): a flag + dialling-code picker beside a national-number box. It mirrors the merchant `components/auth/PhoneInput.tsx` (`acceptFullNumber` mode), which the Admin app can't import because it loads countries through the Next.js Supabase client. Flags come from the country code, so the server's options response is unchanged.
+- `admin/src/components/AddressAutocomplete.tsx`: optional `ariaDescribedBy`, `ariaInvalid` and `onAvailabilityChange` props. Other callers are unchanged.
+- `shared/onboarding-fields.ts`: `fullPhoneNumberMessage` takes an optional label (default `Business phone`). Server messages are unchanged.
+- Tests: new `customer-onboarding-step2-continue.test.tsx` (3) and `customer-onboarding-marks-phone-address.test.tsx` (11). These existing tests were updated to the new behaviour:
+  - `08012345678` is now accepted and saved as `+2348012345678`;
+  - the "no feature" error is checked next to the features instead of in the banner;
+  - the field-order test no longer expects a wrapping `<label>`;
+  - `own-number-words` fills the Address field, which is now checked before Continue.
+
+**What it affects:** only the admin Onboard Customer form. The server route, its validation and the request it receives are unchanged, except that phones now always arrive as E.164.
+
+**What could break / needs the Owner:** the production admin Vercel project (`admin`) has no Google key. Google address search works on `admin-staging`, which has `VITE_GOOGLE_MAPS_API_KEY`, but in production it falls back to manual entry until the Owner adds `VITE_GOOGLE_MAPS_API_KEY` to the `admin` project. The key's allowed websites must include the production admin domain, and production admin must be redeployed afterwards. The client now refuses an incomplete optional owner phone. Before, it went to the server unchecked.

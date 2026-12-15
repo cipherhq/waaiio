@@ -13,8 +13,8 @@ export const WHATSAPP_NAME_REQUIRED = 'WhatsApp Name is required';
 export const WHATSAPP_NAME_TOO_SHORT = 'WhatsApp Name must be at least 2 letters or numbers';
 export const FEATURES_REQUIRED = 'Please select at least one feature to continue';
 
-export function fullPhoneNumberMessage(dialingCode: string, phoneDigits: number): string {
-  return `Business phone must be the full number: ${dialingCode} followed by ${phoneDigits} digits`;
+export function fullPhoneNumberMessage(dialingCode: string, phoneDigits: number, label = 'Business phone'): string {
+  return `${label} must be the full number: ${dialingCode} followed by ${phoneDigits} digits`;
 }
 
 /**

@@ -19,6 +19,10 @@ interface AddressAutocompleteProps {
   ariaLabel?: string;
   countryCode?: string;
   required?: boolean;
+  ariaDescribedBy?: string;
+  ariaInvalid?: boolean;
+  /** Told whether Google address search loaded (false: manual entry only). */
+  onAvailabilityChange?: (available: boolean) => void;
 }
 
 export default function AddressAutocomplete({
@@ -30,6 +34,9 @@ export default function AddressAutocomplete({
   ariaLabel,
   countryCode,
   required = false,
+  ariaDescribedBy,
+  ariaInvalid,
+  onAvailabilityChange,
 }: AddressAutocompleteProps) {
   const [predictions, setPredictions] = useState<Prediction[]>([]);
   const [activeIndex, setActiveIndex] = useState(-1);
@@ -46,6 +53,8 @@ export default function AddressAutocomplete({
   const countryRef = useRef(countryCode);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
+  const availabilityRef = useRef(onAvailabilityChange);
+  availabilityRef.current = onAvailabilityChange;
 
   function dismiss() {
     requestRef.current++;
@@ -62,7 +71,11 @@ export default function AddressAutocomplete({
       servicesRef.current = services;
       autocompleteServiceRef.current = services.predictions;
       placesServiceRef.current = services.details;
-    }).catch(() => { /* Manual entry remains available. */ });
+      availabilityRef.current?.(true);
+    }).catch(() => {
+      // Manual entry remains available.
+      if (active) availabilityRef.current?.(false);
+    });
     return () => {
       active = false;
       mountedRef.current = false;
@@ -171,6 +184,8 @@ export default function AddressAutocomplete({
         aria-label={ariaLabel || placeholder}
         type="text"
         required={required}
+        aria-invalid={ariaInvalid || undefined}
+        aria-describedby={ariaDescribedBy}
         value={value}
         onChange={handleInputChange}
         onKeyDown={handleKeyDown}

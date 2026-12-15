@@ -58,8 +58,8 @@ describe('Onboard Customer: address directly under Country', () => {
       expect(follows(address, screen.getByLabelText(label))).toBe(true);
     }
     // Both span the full row so Address sits under Country on wide screens too.
-    expect(country.closest('label')).toHaveClass('md:col-span-2');
-    expect(address.closest('label')).toHaveClass('md:col-span-2');
+    expect(country.closest('div.md\\:col-span-2')).not.toBeNull();
+    expect(address.closest('div.md\\:col-span-2')).not.toBeNull();
   });
 
   it('picking an address fills City, State and Postcode, which stay editable', async () => {
