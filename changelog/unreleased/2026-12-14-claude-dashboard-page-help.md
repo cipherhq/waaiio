@@ -1,9 +1,9 @@
 ## 2026-12-14 — Help banners on every merchant dashboard page, with a test that keeps it that way
 
-- **What changed:** 33 merchant dashboard pages that had no help banner now show one (`PageHelp`). Each banner says in plain words what the page is for and what to do first. Every claim was checked against what the page's code actually does, and no banner describes something unbuilt, switched off, or not working. Seven non-obvious numbers and fields got a short `Tooltip`:
+- **What changed:** 33 merchant dashboard pages that had no help banner now show one (`PageHelp`). Each banner says in plain words what the page is for and what to do first. Every claim was checked against what the page's code actually does, and no banner describes something unbuilt, switched off, or not working. Six non-obvious numbers and fields got a short `Tooltip`:
   - Price requests: conversion rate
   - Waitlist: conversion rate
-  - WhatsApp usage: handoff rate and quality rating
+  - WhatsApp usage: quality rating
   - Volume discounts: max quantity
   - Referrals: reward amount
   - Session packages: valid-for days
@@ -19,9 +19,9 @@
     - Site Pages (admin-only)
     - whatsapp/connect (an own-number setup flow that explains each step in place)
 - **Files:**
-  - 33 `app/dashboard/**/page.tsx` files: a banner and its import; seven also get a tooltip.
+  - 33 `app/dashboard/**/page.tsx` files: a banner and its import; six also get a tooltip.
   - `components/dashboard/delivery/RidersSection.tsx`: a new optional `banner` prop, rendered only once riders are confirmed available and the plan allows them, so the riders banner never flashes before the redirect away.
   - `lib/__tests__/dashboard-page-help-coverage.test.tsx` (new).
-- **Review fixes (wording approved through the coordinator, Owner 2026-12-15):** the Rules example now says "send a message when a booking is made, or tag a customer when a payment comes in". Payout history says "the amount due to you after fees", since not every record is paid. The Sequences example uses "one day later", a delay the page offers. The Handoff Rate tooltip says it is the share of conversations in the period that were passed to a person. The Notifications banner describes the alerts and updates that page actually lists.
+- **Review fixes (wording approved through the coordinator, Owner 2026-12-15):** the Rules example now says "send a message when a booking is made, or tag a customer when a payment comes in". Payout history says "the amount due to you after fees", since not every record is paid. The Sequences example uses "one day later", a delay the page offers. The Notifications banner describes the alerts and updates that page actually lists.
 - **Affects:** what merchants see at the top of those pages. Banners can be dismissed per page and per browser, as before (`waaiio_page_help_dismissed_<pageKey>` in localStorage). No data, API, bot or money behaviour changes.
 - **What could break:** layout spacing near the page headings only. The test renders every page, so a page that starts crashing on empty data would fail it. Fixtures for the few pages that only show their main view with data live at the top of the test.

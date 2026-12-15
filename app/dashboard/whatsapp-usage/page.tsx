@@ -449,7 +449,7 @@ export default function WhatsAppUsagePage() {
             </div>
             <div className="rounded-lg bg-gray-50 p-4 text-center">
               <p className="text-2xl font-bold text-gray-900">{botHandoffRate}%</p>
-              <p className="mt-1 text-xs text-gray-500">Handoff Rate <Tooltip text="The share of bot conversations in this period that were passed to a person on your team." /></p>
+              <p className="mt-1 text-xs text-gray-500">Handoff Rate</p>
             </div>
           </div>
         </div>
