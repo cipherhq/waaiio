@@ -651,7 +651,8 @@ describe('rollback and re-run (Release Gate V2 §2)', () => {
       await c.query('BEGIN');
       const [live] = (await c.query(shape)).rows;
       expect(live).toMatchObject({ fns: 26, tables: 2, triggers: 3 });
-      // M609 (Waaiio Delivery money) is built on M604's delivery records: it is rolled back first.
+      // M617 (the desk) and M609 (Waaiio Delivery money) are built on M604's delivery records: they are rolled back first.
+      await c.query(strip('docs/ops/617-waaiio-delivery-desk-rollback.sql'));
       await c.query(strip('docs/ops/609-waaiio-delivery-money-rollback.sql'));
       await c.query(strip('docs/ops/604-waaiio-delivery-checkout-quotes-rollback.sql'));
       expect((await c.query(shape)).rows[0]).toEqual({ fns: 0, tables: 0, triggers: 0, m603_fns: live.m603_fns });

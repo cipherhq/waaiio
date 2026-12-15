@@ -11,7 +11,15 @@ vi.mock('@/lib/supabase', () => ({ adminDb: { from: (t: string) => {
   return q;
 } }, supabase: {} }));
 vi.mock('@/components/AdminLayout', () => ({ useAdminSession: () => ({ role: 'admin' }) }));
-vi.mock('@/components/AddressAutocomplete', () => ({ default: () => null }));
+// A plain box stands in for Google address search, reporting Google as unavailable so typed
+// entry is allowed; Address is a required field.
+vi.mock('@/components/AddressAutocomplete', async () => {
+  const { useEffect } = await import('react');
+  return { default: (p: { id?: string; value: string; onChange: (v: string) => void; onAvailabilityChange?: (available: boolean) => void }) => {
+    useEffect(() => { p.onAvailabilityChange?.(false); }, []);
+    return <input id={p.id} aria-label="Address" value={p.value} onChange={e => p.onChange(e.target.value)} />;
+  } };
+});
 vi.mock('@/components/StyledQRCode', () => ({ StyledQRCode: () => null }));
 vi.mock('@/components/StepUpDialog', () => ({ StepUpDialog: () => null }));
 vi.mock('@/hooks/useStepUp', () => ({ useStepUp: () => ({ state: { phase: 'idle' }, execute: vi.fn(), reset: vi.fn(), submitCode: vi.fn() }) }));
@@ -85,7 +93,7 @@ describe('New customer (F6, F7)', () => {
     await screen.findByLabelText('Owner email'); await asked();
     for (const l of ['Owner first name', 'Owner last name', 'Owner email']) fireEvent.change(screen.getByLabelText(l), { target: { value: l.includes('email') ? 'a@example.test' : 'A' } });
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    for (const [l, v] of [['Business name', 'Shop'], ['Business phone', '+2348012345678'], ['City', 'Lagos'], ['Your WhatsApp Name', 'SHOP']]) fireEvent.change(await screen.findByLabelText(l), { target: { value: v } });
+    for (const [l, v] of [['Business name', 'Shop'], ['Business phone', '+2348012345678'], ['City', 'Lagos'], ['Address', '1 Test Street'], ['Your WhatsApp Name', 'SHOP']]) fireEvent.change(await screen.findByLabelText(l), { target: { value: v } });
     fireEvent.submit(screen.getByLabelText('City').closest('form')!);
     const option = await screen.findByRole('option', { name: label }) as HTMLOptionElement;
     expect(option.disabled).toBe(!open);

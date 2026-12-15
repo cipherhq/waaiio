@@ -68,6 +68,7 @@ export const NAV_AREAS: NavArea[] = [
       { label: 'Orders', path: '/orders', permissionKey: 'orders', icon: ShoppingCart },
       { label: 'Waaiio Delivery', path: '/waaiio-delivery', permissionKey: 'waaiio-delivery', icon: Truck },
       { label: 'Delivery riders', path: '/waaiio-delivery/riders', permissionKey: 'waaiio-delivery-riders', icon: Bike },
+      { label: 'Delivery desk', path: '/waaiio-delivery/desk', permissionKey: 'waaiio-delivery-desk', icon: Truck },
       { label: 'Class Sessions', path: '/class-sessions', permissionKey: 'bookings', icon: Users },
       { label: 'Tickets', path: '/tickets', permissionKey: 'tickets', icon: Ticket },
       { label: 'Events', path: '/events', permissionKey: 'events', icon: CalendarDays },
@@ -81,6 +82,7 @@ export const NAV_AREAS: NavArea[] = [
     key: 'money', label: 'Money', icon: Wallet, tabs: [
       { label: 'Payments', path: '/payments', permissionKey: 'payments', icon: CreditCard },
       { label: 'Bank Transfers', path: '/pending-transfers', permissionKey: 'pending-transfers', icon: Landmark },
+      { label: 'Late payments', path: '/late-payments', permissionKey: 'late-payments', icon: AlertTriangle },
       { label: 'Payouts', path: '/payouts', permissionKey: 'payouts', icon: Wallet },
       { label: 'Finance', path: '/finance', permissionKey: 'finance', icon: BarChart3 },
       { label: 'Subscriptions', path: '/subscriptions', permissionKey: 'subscriptions', icon: RefreshCw },

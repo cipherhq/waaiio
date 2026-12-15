@@ -188,6 +188,10 @@
     {
       "path": "/api/cron/rider-dispatch",
       "schedule": "* * * * *"
+    },
+    {
+      "path": "/api/cron/waaiio-delivery-jobs",
+      "schedule": "* * * * *"
     }
   ]
 }

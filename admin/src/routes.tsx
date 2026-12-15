@@ -26,6 +26,7 @@ import AuditLog from './pages/AuditLog';
 import Passkeys from './pages/Passkeys';
 import WaaiioDelivery from './pages/WaaiioDelivery';
 import WaaiioDeliveryRiders from './pages/WaaiioDeliveryRiders';
+import WaaiioDeliveryDesk from './pages/WaaiioDeliveryDesk';
 import Users from './pages/Users';
 import AdminTeam from './pages/AdminTeam';
 import SigninRecovery from './pages/SigninRecovery';
@@ -54,6 +55,7 @@ import Giving from './pages/Giving';
 import Verification from './pages/Verification';
 import Countries from './pages/Countries';
 import RecurringPayments from './pages/RecurringPayments';
+import LatePayments from './pages/LatePayments';
 import Reports from './pages/Reports';
 import QueueManagement from './pages/QueueManagement';
 import EngagementActivity from './pages/EngagementActivity';
@@ -116,6 +118,7 @@ export const router = createBrowserRouter([
       { path: 'subscriptions', element: <RoleGuard roles={ADMIN_PERMISSIONS['subscriptions']}><Subscriptions /></RoleGuard> },
       { path: 'recurring', element: <RoleGuard roles={ADMIN_PERMISSIONS['recurring']}><RecurringPayments /></RoleGuard> },
       { path: 'pending-transfers', element: <RoleGuard roles={ADMIN_PERMISSIONS['pending-transfers']}><PendingTransfers /></RoleGuard> },
+      { path: 'late-payments', element: <RoleGuard roles={ADMIN_PERMISSIONS['late-payments']}><LatePayments /></RoleGuard> },
       { path: 'tickets', element: <RoleGuard roles={ADMIN_PERMISSIONS['tickets']}><Tickets /></RoleGuard> },
       { path: 'alerts', element: <RoleGuard roles={ADMIN_PERMISSIONS['alerts']}><Alerts /></RoleGuard> },
       { path: 'reports', element: <RoleGuard roles={ADMIN_PERMISSIONS['reports']}><Reports /></RoleGuard> },
@@ -153,6 +156,7 @@ export const router = createBrowserRouter([
       { path: 'platform-settings', element: <RoleGuard roles={ADMIN_PERMISSIONS['platform-settings']}><PlatformSettings /></RoleGuard> },
       { path: 'waaiio-delivery', element: <RoleGuard roles={ADMIN_PERMISSIONS['waaiio-delivery']}><WaaiioDelivery /></RoleGuard> },
       { path: 'waaiio-delivery/riders', element: <RoleGuard roles={ADMIN_PERMISSIONS['waaiio-delivery-riders']}><WaaiioDeliveryRiders /></RoleGuard> },
+      { path: 'waaiio-delivery/desk', element: <RoleGuard roles={ADMIN_PERMISSIONS['waaiio-delivery-desk']}><WaaiioDeliveryDesk /></RoleGuard> },
       { path: 'passkeys', element: <RoleGuard roles={ADMIN_PERMISSIONS['passkeys']}><Passkeys /></RoleGuard> },
       { path: 'audit-log', element: <RoleGuard roles={ADMIN_PERMISSIONS['audit-log']}><AuditLog /></RoleGuard> },
       { path: 'system-health', element: <RoleGuard roles={ADMIN_PERMISSIONS['system-health']}><SystemHealth /></RoleGuard> },
