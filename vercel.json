@@ -94,6 +94,10 @@
       "schedule": "*/15 * * * *"
     },
     {
+      "path": "/api/cron/process-sequences",
+      "schedule": "*/5 * * * *"
+    },
+    {
       "path": "/api/cron/scheduled-form-sends",
       "schedule": "*/5 * * * *"
     },

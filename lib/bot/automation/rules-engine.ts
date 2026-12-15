@@ -4,6 +4,7 @@ import { isUpdateStatusBlocked } from './rule-action-policy';
 import { RULE_PRIORITY_RUNS_HIGHEST_FIRST } from './rule-priority';
 import { blocksReminder } from '@/lib/customer-suspension';
 import { enrollInSequence } from './sequence-service';
+import { ruleOptOutState } from './opt-out-state';
 
 export interface BotRule {
   id: string;
@@ -102,6 +103,9 @@ export function evaluateConditions(
 /** Rule actions that message the customer (notify_owner messages the business). */
 export const CUSTOMER_MESSAGE_ACTIONS = new Set(['send_message', 'send_template']);
 
+/** #1396: actions refused for a number that sent STOP to this shop. */
+export const OPT_OUT_BLOCKED_ACTIONS = new Set(['send_message', 'send_template', 'enroll_sequence']);
+
 export async function executeRuleAction(
   supabase: SupabaseClient,
   businessId: string,
@@ -109,12 +113,25 @@ export async function executeRuleAction(
   context: RuleContext,
   sendMessage?: (phone: string, text: string) => Promise<void>,
   sendTemplate?: (phone: string, templateName: string, templateParams: string[]) => Promise<void>,
+  /**
+   * optOutChecked: the caller already read the opt-out state for this customer-message action before
+   * its sending fence (sealed actions). A second read after the fence could only turn a clean
+   * pre-emission refusal into an indeterminate one, so it is not repeated.
+   */
+  options: { optOutChecked?: boolean } = {},
 ): Promise<void> {
   const payload = rule.action_payload;
   const phone = context.customer_phone?.replace(/^\+/, '');
   // #1103: automation messages never reach a suspended customer (fails closed).
   if (phone && CUSTOMER_MESSAGE_ACTIONS.has(rule.action_type) && await blocksReminder(supabase, phone)) {
     throw new Error('customer_suspended');
+  }
+  // #1396: a customer who sent STOP to this shop (or to every shop) gets no
+  // automated Rules message and no sequence enrolment. A failed read refuses too.
+  const optOutAlreadyChecked = options.optOutChecked === true && CUSTOMER_MESSAGE_ACTIONS.has(rule.action_type);
+  if (phone && OPT_OUT_BLOCKED_ACTIONS.has(rule.action_type) && !optOutAlreadyChecked) {
+    const optOut = await ruleOptOutState(supabase, phone, businessId);
+    if (optOut !== 'none') throw new Error(optOut === 'opted_out' ? 'customer_opted_out' : 'opt_out_check_failed');
   }
 
   switch (rule.action_type) {
