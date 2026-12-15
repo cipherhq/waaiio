@@ -54,7 +54,7 @@ Owner request 2026-12-15: "on the onboading, lets make sure we know what is requ
 **Review round 1 fixes:**
 - `admin/src/components/AddressAutocomplete.tsx`:
   - Google can load but then fail on its calls (key not allowed for the site, API off, billing, quota, network). A suggestions call returning `ERROR`, or a details call returning `ERROR` or `NOT_FOUND` after a pick, now stops Google for that field and reports it unavailable. The form then allows a typed address with City required, under the existing "isn't available right now" hint.
-  - `ZERO_RESULTS` does not count. An address Google doesn't know stays refused while Google works, per the Owner rule.
+  - Owner decision 2026-12-15 ("Yes, allow typing"): when Google works but finds no suggestions (`ZERO_RESULTS`) for the typed text, that typed address is allowed with City required. The help text then says "Google couldn't find this address. Check it, then fill in City (and State and Postcode if you know them)." A typed address is still refused when Google offered suggestions and none was picked, or when Google hasn't answered yet for new text. `AddressAutocomplete` gains an optional `onNoMatchChange` prop; other pages don't pass it and are unchanged.
   - The Events page uses the same component; after such an error it simply stops showing suggestions.
 - `admin/src/pages/CustomerOnboarding.tsx`: while Google is still loading, a typed address is refused next to the field with "still loading". The loader gives up after 15 seconds, after which typed entry opens.
 - Tests:

@@ -239,13 +239,42 @@ describe('Google address search', () => {
     expect(api.post).toHaveBeenCalledWith('/api/admin/onboarding', expect.objectContaining({ address: '10 Main Street, Lagos', city: 'Lagos' }));
   });
 
-  it('keeps refusing a typed address Google does not know (ZERO_RESULTS) while Google works', async () => {
+  it('allows a typed address Google does not know (ZERO_RESULTS), with City, and says so beside the field', async () => {
     places();
     provider.predict.mockImplementation((_request, callback) => callback(null, 'ZERO_RESULTS'));
     await openBusiness();
     await waitFor(() => expect(screen.getByLabelText('Address')).toHaveAccessibleDescription(/pick the address from the Google suggestions/));
+    fillBusiness({ Address: '1 Unknown Street', City: '' });
+    await waitFor(() => expect(screen.getByLabelText('Address')).toHaveAccessibleDescription(/Google couldn't find this address\. Check it, then fill in City/));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    const city = screen.getByLabelText('City');
+    await waitFor(() => expect(city).toHaveFocus());
+    expect(screen.getByLabelText('Address')).not.toHaveAttribute('aria-invalid');
+    fireEvent.change(city, { target: { value: 'Lagos' } });
+    await finish();
+    expect(api.post).toHaveBeenCalledWith('/api/admin/onboarding', expect.objectContaining({ address: '1 Unknown Street', city: 'Lagos' }));
+  });
+
+  it('still refuses a typed address when Google offered suggestions and none was picked', async () => {
+    places();
+    provider.predict.mockImplementation((_request, callback) => callback(suggestion, 'OK'));
+    await openBusiness();
+    fillBusiness({ Address: '10 Main' });
+    expect(await screen.findByRole('option', { name: /10 Main Street/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    const address = screen.getByLabelText('Address');
+    await waitFor(() => expect(address).toHaveFocus());
+    expect(address).toHaveAccessibleDescription(/Pick the address from the Google suggestions$/);
+    expect(screen.queryByRole('group', { name: /Capabilities/ })).not.toBeInTheDocument();
+  });
+
+  it('does not let an earlier no-match carry over to new text that Google has not checked yet', async () => {
+    places();
+    provider.predict.mockImplementation((request, callback) => callback(request.input === '1 Unknown Street' ? null : suggestion, request.input === '1 Unknown Street' ? 'ZERO_RESULTS' : 'OK'));
+    await openBusiness();
     fillBusiness({ Address: '1 Unknown Street' });
-    await waitFor(() => expect(provider.predict).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByLabelText('Address')).toHaveAccessibleDescription(/Google couldn't find this address/));
+    fireEvent.change(screen.getByLabelText('Address'), { target: { value: '10 Main' } });
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     await waitFor(() => expect(screen.getByLabelText('Address')).toHaveAccessibleDescription(/Pick the address from the Google suggestions$/));
     expect(screen.queryByRole('group', { name: /Capabilities/ })).not.toBeInTheDocument();

@@ -23,6 +23,8 @@ interface AddressAutocompleteProps {
   ariaInvalid?: boolean;
   /** Told whether Google address search loaded (false: manual entry only). */
   onAvailabilityChange?: (available: boolean) => void;
+  /** Told whether Google, while working, found no suggestions (ZERO_RESULTS) for the current text. */
+  onNoMatchChange?: (noMatch: boolean) => void;
 }
 
 export default function AddressAutocomplete({
@@ -37,6 +39,7 @@ export default function AddressAutocomplete({
   ariaDescribedBy,
   ariaInvalid,
   onAvailabilityChange,
+  onNoMatchChange,
 }: AddressAutocompleteProps) {
   const [predictions, setPredictions] = useState<Prediction[]>([]);
   const [activeIndex, setActiveIndex] = useState(-1);
@@ -55,6 +58,8 @@ export default function AddressAutocomplete({
   onChangeRef.current = onChange;
   const availabilityRef = useRef(onAvailabilityChange);
   availabilityRef.current = onAvailabilityChange;
+  const noMatchRef = useRef(onNoMatchChange);
+  noMatchRef.current = onNoMatchChange;
 
   // Google loaded but its calls fail (key not allowed for this site, API off, billing, quota,
   // network): stop using it and tell the caller, so manual entry opens. Not for ZERO_RESULTS,
@@ -122,6 +127,7 @@ export default function AddressAutocomplete({
     detailsRequestRef.current++;
     dismiss();
     valueRef.current = input;
+    noMatchRef.current?.(false); // Unknown until Google answers for this text.
     onChangeRef.current(input); // Manual entry preserves other independently editable fields.
     if (!input.trim()) { servicesRef.current?.reset(); return; }
     const request = requestRef.current;
@@ -132,6 +138,7 @@ export default function AddressAutocomplete({
           if (!mountedRef.current) return;
           if (status !== 'OK' && status !== 'ZERO_RESULTS') { markUnavailable(); return; }
           if (request !== requestRef.current) return;
+          noMatchRef.current?.(status === 'ZERO_RESULTS');
           setPredictions(status === 'OK' && results
             ? results : []);
           setActiveIndex(-1);
