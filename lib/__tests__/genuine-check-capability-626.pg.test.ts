@@ -4,11 +4,14 @@
  * FAILS, never skips, without it.
  *
  *   label      'genuine_check' is in capability_type exactly once, after every label that existed before M626
+ *              (checked against the pre-M626 labels, so a later ADD VALUE does not break it)
  *   order      the labels before it keep their order (the file only appends)
- *   store      business_capabilities accepts the value (what a Waaiio admin switch-on will write later)
+ *   store      business_capabilities and capability_overrides accept the value (the two capability_type
+ *              columns; the admin grant function writes both, M301)
  *   re-run     the exact file again adds nothing and its self-check passes
  *   inert      no function, table, column, policy, trigger or grant changes on a re-run
- *   rollback   docs/ops rollback removes only rows holding the value; the label stays (PostgreSQL cannot drop it)
+ *   rollback   docs/ops rollback removes only rows holding the value, from both tables; the label stays
+ *              (PostgreSQL cannot drop it)
  */
 import { afterAll, describe, expect, it } from 'vitest';
 import pg from 'pg';
@@ -66,20 +69,34 @@ async function business() {
   return id;
 }
 
+/** A profile for capability_overrides.granted_by (FK to profiles). */
+async function profile() {
+  const id = randomUUID();
+  await q('INSERT INTO auth.users (id, email) VALUES ($1, $2)', [id, `${id}@m626-admin.test`]);
+  await q('INSERT INTO public.profiles (id, email) VALUES ($1, $2) ON CONFLICT DO NOTHING', [id, `${id}@m626-admin.test`]);
+  return id;
+}
+
 afterAll(async () => { await pool.end(); });
 
 describe('M626 capability_type label', () => {
-  it('genuine_check is present exactly once and is the last label', async () => {
+  it('genuine_check is present exactly once, after every label that existed before M626', async () => {
     const now = await labels();
+    const before = labelsBefore626();
     expect(now.filter(l => l === 'genuine_check')).toHaveLength(1);
-    expect(now[now.length - 1]).toBe('genuine_check');
+    const at = now.indexOf('genuine_check');
+    for (const label of before) {
+      expect(now.indexOf(label), label).toBeGreaterThanOrEqual(0);
+      expect(now.indexOf(label), label).toBeLessThan(at);
+    }
   });
 
-  it('every label that existed before M626 keeps its order ahead of it', async () => {
+  it('every label that existed before M626 keeps its order', async () => {
     const now = await labels();
     const before = labelsBefore626();
     expect(before.length).toBeGreaterThan(20);
-    expect(now.slice(0, now.length - 1)).toEqual(before);
+    expect(before).not.toContain('genuine_check');
+    expect(now.filter(l => before.includes(l))).toEqual(before);
   });
 
   it('business_capabilities can store the value', async () => {
@@ -87,6 +104,14 @@ describe('M626 capability_type label', () => {
     await q(`INSERT INTO public.business_capabilities (business_id, capability, is_enabled) VALUES ($1, 'genuine_check', false)`, [b]);
     expect((await q(`SELECT capability::text AS c, is_enabled FROM public.business_capabilities WHERE business_id = $1`, [b])))
       .toEqual([{ c: 'genuine_check', is_enabled: false }]);
+  });
+
+  it('capability_overrides can store the value (the admin grant path writes it there too)', async () => {
+    const b = await business();
+    const admin = await profile();
+    await q(`INSERT INTO public.capability_overrides (business_id, capability, granted_by, reason) VALUES ($1, 'genuine_check', $2, 'm626 test')`, [b, admin]);
+    expect((await q(`SELECT capability::text AS c FROM public.capability_overrides WHERE business_id = $1`, [b])))
+      .toEqual([{ c: 'genuine_check' }]);
   });
 });
 
@@ -99,16 +124,28 @@ describe('M626 re-run and rollback', () => {
     expect(await catalog()).toEqual(catalogBefore);
   });
 
-  it('rollback removes only rows holding the value; the label stays and the file re-applies cleanly', async () => {
+  it('rollback removes only rows holding the value from both tables; the label stays and the file re-applies cleanly', async () => {
+    // The rollback covers every column typed capability_type: exactly these two.
+    expect((await q(`SELECT c.oid::regclass::text || '.' || a.attname AS col FROM pg_attribute a
+      JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE a.atttypid = 'public.capability_type'::regtype AND a.attnum > 0 AND NOT a.attisdropped
+        AND c.relkind IN ('r', 'p') AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+      ORDER BY 1`)).map(r => r.col)).toEqual(['business_capabilities.capability', 'capability_overrides.capability']);
+
+    const admin = await profile();
     const keep = await business();
     await q(`INSERT INTO public.business_capabilities (business_id, capability, is_enabled) VALUES ($1, 'scheduling', true)`, [keep]);
+    await q(`INSERT INTO public.capability_overrides (business_id, capability, granted_by, reason) VALUES ($1, 'scheduling', $2, 'm626 keep')`, [keep, admin]);
     const drop = await business();
     await q(`INSERT INTO public.business_capabilities (business_id, capability, is_enabled) VALUES ($1, 'genuine_check', true)`, [drop]);
+    await q(`INSERT INTO public.capability_overrides (business_id, capability, granted_by, reason) VALUES ($1, 'genuine_check', $2, 'm626 drop')`, [drop, admin]);
     const labelsBefore = await labels();
 
     await pool.query(ROLLBACK);
     expect((await q(`SELECT count(*)::int AS n FROM public.business_capabilities WHERE capability::text = 'genuine_check'`))[0].n).toBe(0);
+    expect((await q(`SELECT count(*)::int AS n FROM public.capability_overrides WHERE capability::text = 'genuine_check'`))[0].n).toBe(0);
     expect((await q(`SELECT capability::text AS c FROM public.business_capabilities WHERE business_id = $1`, [keep]))).toEqual([{ c: 'scheduling' }]);
+    expect((await q(`SELECT capability::text AS c FROM public.capability_overrides WHERE business_id = $1`, [keep]))).toEqual([{ c: 'scheduling' }]);
     expect(await labels()).toEqual(labelsBefore);
 
     await pool.query(MIGRATION);

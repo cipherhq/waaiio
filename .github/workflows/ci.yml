@@ -5874,7 +5874,7 @@ jobs:
           test -f lib/__tests__/genuine-check-capability-626.pg.test.ts
           createdb --template=waaiio_release_oracle waaiio_genuine_check_626_test
           npx vitest run lib/__tests__/genuine-check-capability-626.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=genuine-check-capability-626.json
-          node -e "const r=require('./genuine-check-capability-626.json');if(r.numTotalTests!==5||r.numPassedTests!==5||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 5 passed, 0 skipped');process.exit(1)}console.log('Genuine check M626: 5 passed, 0 skipped')"
+          node -e "const r=require('./genuine-check-capability-626.json');if(r.numTotalTests!==6||r.numPassedTests!==6||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 6 passed, 0 skipped');process.exit(1)}console.log('Genuine check M626: 6 passed, 0 skipped')"
       - name: "Feedback reply M621: route and rendered page (zero skips)"
         run: |
           set -euo pipefail
