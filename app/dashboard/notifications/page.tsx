@@ -157,7 +157,7 @@ export default function NotificationsPage() {
       <PageHelp
         pageKey="notifications"
         title="Notifications"
-        description="A record of messages sent for your business, such as payment and booking confirmations, reminders and form links. Filter by type to find one, and click a row to see its details."
+        description="Alerts and updates for your business, such as payouts, payments, bookings and plan limits. Filter by type to find one, and click a row to see its details."
       />
 
       {/* Filters */}

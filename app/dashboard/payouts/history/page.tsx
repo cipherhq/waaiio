@@ -203,7 +203,7 @@ export default function PayoutHistoryPage() {
       <PageHelp
         pageKey="payouts-history"
         title="Payout History"
-        description="Every payout record for your business, with the fees taken and the amount sent to you. Filter by status, and open a record to see its full breakdown."
+        description="Every payout record for your business, with the fees taken and the amount due to you after fees. Filter by status, and open a record to see its full breakdown."
       />
 
       {/* Tabs */}

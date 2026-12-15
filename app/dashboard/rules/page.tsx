@@ -644,7 +644,7 @@ export default function RulesPage() {
       <PageHelp
         pageKey="rules"
         title="Automation Rules"
-        description="Make your bot act on its own when something happens, for example send a message when a booking is made or a payment comes in. Pick a trigger, an action and, if you like, conditions. Switch a rule off at any time."
+        description="Make your bot act on its own when something happens, for example send a message when a booking is made, or tag a customer when a payment comes in. Pick a trigger, an action and, if you like, conditions. Switch a rule off at any time."
       />
 
       {/* Templates Section */}

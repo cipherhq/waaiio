@@ -747,7 +747,7 @@ export default function SequencesPage() {
       <PageHelp
         pageKey="sequences"
         title="Message Sequences"
-        description="Send a series of WhatsApp messages over time after a customer books or orders, such as a thank-you now and a review request two days later. Add the steps and the wait before each one, then switch the sequence on."
+        description="Send a series of WhatsApp messages over time after a customer books or orders, such as a thank-you now and a review request one day later. Add the steps and the wait before each one, then switch the sequence on."
       />
 
       {sequences.length === 0 ? (
