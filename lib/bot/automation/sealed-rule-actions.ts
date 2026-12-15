@@ -218,7 +218,8 @@ async function executeFrozenAction(
       throw new Error(`rule_action_fence_failed:${row.rule_id}:${fenced.error}`);
     }
     try {
-      await executeRuleAction(supabase, businessId, frozenRule, context, sendMessage, sendTemplate);
+      // The opt-out state was read before the fence (above); it is not read again after it.
+      await executeRuleAction(supabase, businessId, frozenRule, context, sendMessage, sendTemplate, { optOutChecked: true });
       const completed = await advanceRuleAction(supabase, paymentId, row.rule_id, 'completed');
       if (!completed.ok) throw new Error(`rule_action_complete_failed:${row.rule_id}:${completed.error}`);
     } catch (error) {

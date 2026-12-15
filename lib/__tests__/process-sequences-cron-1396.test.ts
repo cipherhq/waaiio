@@ -240,6 +240,16 @@ describe('AT6: no usable number — never a fallback to the shared number', () =
     expect(row('e7')).toMatchObject({ current_step: 0, status: 'active' });
   });
 
+  it('a transfer shop with no channel at all: nothing sent, never the NG shared number, retried', async () => {
+    seed([enrollment('e7t')]);
+    db.tables.whatsapp_channels = (db.tables.whatsapp_channels as Row[]).filter(c => c.id !== 'ch-own');
+    expect((db.tables.businesses as Row[]).find(b => b.id === OWN_BIZ)).toMatchObject({ wa_method: 'transfer', assigned_channel_id: null });
+    await run();
+    expect(h.sends).toEqual([]);
+    expect(h.windowChannels).toEqual([]);
+    expect(row('e7t')).toMatchObject({ current_step: 0, status: 'active', context: { customer_name: 'Ada' } });
+  });
+
   it('a channel read error under strictReads', async () => {
     seed([enrollment('e8')]);
     db.failReads.add('whatsapp_channels');

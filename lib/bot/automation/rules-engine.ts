@@ -113,6 +113,12 @@ export async function executeRuleAction(
   context: RuleContext,
   sendMessage?: (phone: string, text: string) => Promise<void>,
   sendTemplate?: (phone: string, templateName: string, templateParams: string[]) => Promise<void>,
+  /**
+   * optOutChecked: the caller already read the opt-out state for this customer-message action before
+   * its sending fence (sealed actions). A second read after the fence could only turn a clean
+   * pre-emission refusal into an indeterminate one, so it is not repeated.
+   */
+  options: { optOutChecked?: boolean } = {},
 ): Promise<void> {
   const payload = rule.action_payload;
   const phone = context.customer_phone?.replace(/^\+/, '');
@@ -122,7 +128,8 @@ export async function executeRuleAction(
   }
   // #1396: a customer who sent STOP to this shop (or to every shop) gets no
   // automated Rules message and no sequence enrolment. A failed read refuses too.
-  if (phone && OPT_OUT_BLOCKED_ACTIONS.has(rule.action_type)) {
+  const optOutAlreadyChecked = options.optOutChecked === true && CUSTOMER_MESSAGE_ACTIONS.has(rule.action_type);
+  if (phone && OPT_OUT_BLOCKED_ACTIONS.has(rule.action_type) && !optOutAlreadyChecked) {
     const optOut = await ruleOptOutState(supabase, phone, businessId);
     if (optOut !== 'none') throw new Error(optOut === 'opted_out' ? 'customer_opted_out' : 'opt_out_check_failed');
   }

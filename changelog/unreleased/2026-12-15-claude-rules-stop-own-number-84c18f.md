@@ -14,7 +14,7 @@
 **Files:**
 - New: `app/api/cron/process-sequences/route.ts`, `lib/bot/automation/opt-out-state.ts`, `lib/bot/automation/sequence-display.ts`.
 - Changed: `lib/bot/automation/proactive-sender.ts`, `rules-engine.ts`, `sealed-rule-actions.ts`, `sequence-service.ts`, `supabase/functions/process-sequences/index.ts`, `vercel.json`, `app/dashboard/sequences/page.tsx`.
-- Tests: `lib/__tests__/process-sequences-cron-1396.test.ts`, `lib/__tests__/process-sequences-1396-db.test.ts` (real PostgreSQL, new CI step) and `lib/bot/automation/__tests__/sequences-page-skipped-1396.test.tsx`, plus updates to the Rules, sealed, wiring, edge-inventory, suspension and 527 parity tests.
+- Tests: `lib/__tests__/process-sequences-cron-1396.test.ts`, `lib/__tests__/process-sequences-1396-db.test.ts` (real PostgreSQL, new CI step) and `lib/bot/automation/__tests__/sequences-page-skipped-1396.test.tsx`, `lib/__tests__/process-success-rule-category-1396.test.ts`, plus updates to the Rules, sealed, wiring, edge-inventory, suspension and 527 parity tests.
 - CI: `.github/workflows/ci.yml`.
 
 **Affects:** Rules automation, sequences, the Sequences dashboard page, and WhatsApp reply counting. There is no migration and no payment change.
@@ -24,4 +24,5 @@
 **What could break:**
 - If the server role cannot read `messaging_opt_outs`, every Rules message and sequence step is held (this fails closed). On Supabase that right comes from the platform's default privileges.
 - Sequence steps for customers who have not written in the last 24 hours are now skipped, not sent.
+- At-most-once means a step can be missed, never sent twice. A run that stops after claiming a row, a send that may have reached Meta (a timeout, or Meta accepted it but saving its id failed), or a retry whose release write still fails after its one retry: in each case the next run skips that step (recorded as `possibly_sent`).
 - Enrollments created before this change in the `+234…` form still work: every lookup matches both forms.
