@@ -482,10 +482,10 @@ export default function OrdersPage() {
                     {status.charAt(0).toUpperCase() + status.slice(1)}
                   </button>
                 ))}
+                {statusMessage && (
+                  <p role="alert" className="text-sm text-red-600">{statusMessage}</p>
+                )}
               </div>
-              {statusMessage && (
-                <p role="alert" className="mt-3 text-sm text-red-600">{statusMessage}</p>
-              )}
             </div>
 
             {/* Rider dispatch (renders nothing while rider dispatch is off) */}
