@@ -35,7 +35,7 @@ export const BOOKING_ALERT_TEMPLATE_DEFINITION: TemplateDefinition = {
   components: [
     { type: 'BODY', text: BODY, example: { body_text: [['TestBiz', 'WA-BK-6643', 'Ada', 'Haircut', 'Tue 16 Dec, 2:00 PM', 'deposit paid, balance due']] } },
     { type: 'FOOTER', text: 'Reply STOP to stop these alerts' },
-    { type: 'BUTTONS', buttons: [{ type: 'URL', text: 'View bookings', url: 'https://www.waaiio.com/dashboard/appointments-management' }] },
+    { type: 'BUTTONS', buttons: [{ type: 'URL', text: 'View bookings', url: 'https://www.waaiio.com/dashboard/reservations' }] },
   ],
 };
 
@@ -60,7 +60,7 @@ export function whenWords(date: unknown, time: unknown): string {
 
 interface BookingRow {
   id: string; reference_code: string | null; date: string | null; time: string | null;
-  service_id: string | null; appointment_id: string | null; user_id: string | null; guest_name: string | null;
+  service_id: string | null; appointment_id: string | null; user_id: string | null; guest_name: string | null; flow_type: string | null;
   total_amount: number | null; deposit_amount: number | null; deposit_status: string | null;
 }
 
@@ -76,6 +76,8 @@ export function bookingPaymentWords(
   // A package session covers the booking: it keeps its price but has no payment of its own, and
   // nothing is left to pay (Owner 2026-12-04, as the admin's "Covered by package").
   if (packageCovered && !hasPaymentHistory) return 'paid ✅';
+  // Compare in minor units: summed payments can land just below the total in floating point.
+  const minor = (v: number) => Math.round(v * 100);
   const total = Number(b.total_amount) || 0;
   const deposit = Number(b.deposit_amount) || 0;
   // A deposit the shop confirmed by hand counts only when there is no payment history at all:
@@ -83,7 +85,7 @@ export function bookingPaymentWords(
   // deposit_status 'paid' (M609).
   const paid = hasPaymentHistory ? netPaid : (b.deposit_status === 'paid' ? deposit : 0);
   if (total > 0) {
-    if (paid >= total) return 'paid ✅';
+    if (minor(paid) >= minor(total)) return 'paid ✅';
     return paid > 0 ? 'deposit paid, balance due' : 'not paid yet';
   }
   if (paid > 0) return 'paid ✅';
@@ -99,10 +101,12 @@ export async function loadBookingAlertParams(
 ): Promise<string[] | null> {
   try {
     const { data: booking, error } = await db.from('bookings')
-      .select('id,reference_code,date,time,service_id,appointment_id,user_id,guest_name,total_amount,deposit_amount,deposit_status')
+      .select('id,reference_code,date,time,service_id,appointment_id,user_id,guest_name,total_amount,deposit_amount,deposit_status,flow_type')
       .eq('id', bookingId).eq('business_id', businessId).maybeSingle();
     if (error || !booking) return null;
     const b = booking as BookingRow;
+    // Table reservations have no service or appointment: they keep the v1 alert.
+    if (b.flow_type === 'table_reservation') return null;
     const none = Promise.resolve({ data: null, error: null });
     const [serviceRes, balance, historyRes, packageRes, profileRes] = await Promise.all([
       // Appointment bookings keep their catalog entry in appointment_id (service_id is null).

@@ -39,7 +39,7 @@ function makeDb() {
 }
 const booking = (over: Row = {}): Row => ({
   id: BOOKING, business_id: BIZ, reference_code: 'WA-BK-6643', date: '2026-12-16', time: '14:00:00', service_id: 's1',
-  appointment_id: null, user_id: 'u1', guest_name: null, total_amount: 20000, deposit_amount: 5000, deposit_status: 'paid', status: 'confirmed', ...over,
+  appointment_id: null, user_id: 'u1', guest_name: null, flow_type: 'scheduling', total_amount: 20000, deposit_amount: 5000, deposit_status: 'paid', status: 'confirmed', ...over,
 });
 function seed(over: Row = {}) {
   tables = {
@@ -78,7 +78,7 @@ describe('booking template definition', () => {
       'Please open your Waaiio dashboard to see or manage this booking.',
     ].join('\n'));
     expect(footer).toEqual({ type: 'FOOTER', text: 'Reply STOP to stop these alerts' });
-    expect(buttons.buttons).toEqual([{ type: 'URL', text: 'View bookings', url: 'https://www.waaiio.com/dashboard/appointments-management' }]);
+    expect(buttons.buttons).toEqual([{ type: 'URL', text: 'View bookings', url: 'https://www.waaiio.com/dashboard/reservations' }]);
   });
   it('charged-alert counts include the booking template', () => {
     expect(MERCHANT_ALERT_TEMPLATE_NAMES).toContain('waaiio_booking_alert_v1');
@@ -158,6 +158,13 @@ describe('booking alert values', () => {
   it('a booking of another business is never read', async () => {
     tables.bookings = [booking({ business_id: OTHER })];
     expect(await load()).toBeNull();
+  });
+  it('table reservation: no rich values, so the v1 alert is used (reviewer B P2-2)', async () => {
+    seed({ flow_type: 'table_reservation', service_id: null });
+    expect(await load()).toBeNull();
+  });
+  it('cent payments that sum to the total read "paid ✅" (no float drift)', () => {
+    expect(bookingPaymentWords({ total_amount: 0.8, deposit_amount: 0, deposit_status: 'none' } as any, 0.7 + 0.1, true)).toBe('paid ✅');
   });
   it('a failed read returns null', async () => {
     failTable = 'payments';
