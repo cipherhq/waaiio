@@ -170,7 +170,7 @@ describe('worker fails closed', () => {
     });
     const r = await runRiderPayouts({ rpc, from: vi.fn(() => q) } as any);
     expect(r).toMatchObject({ evaluated: 1, sent: 0 });
-    expect(fetch.mock.calls.map(c => String(c[0]))).toEqual(['https://api.paystack.co/balance']);
+    expect(fetch.mock.calls.map(c => String((c as unknown[])[0]))).toEqual(['https://api.paystack.co/balance']);
   });
 });
 
