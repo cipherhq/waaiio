@@ -39,7 +39,7 @@ beforeEach(() => {
 
 describe('POST /api/webhooks', () => {
   it('stores only an encrypted secret and returns the plain secret once', async () => {
-    const res = await POST(req('POST', 'https://x.test/api/webhooks', { businessId: 'business', url: 'https://example.com', events: ['*'] }));
+    const res = (await POST(req('POST', 'https://x.test/api/webhooks', { businessId: 'business', url: 'https://example.com', events: ['*'] })))!;
     expect(res.status).toBe(200);
     const json = await res.json();
     const stored = m.insert.mock.calls[0][0].secret as string;
@@ -53,7 +53,7 @@ describe('POST /api/webhooks', () => {
 
   it('refuses to create an endpoint when the encryption key is missing', async () => {
     vi.stubEnv('WEBHOOK_SECRET_ENCRYPTION_KEY', '');
-    const res = await POST(req('POST', 'https://x.test/api/webhooks', { businessId: 'business', url: 'https://example.com', events: ['*'] }));
+    const res = (await POST(req('POST', 'https://x.test/api/webhooks', { businessId: 'business', url: 'https://example.com', events: ['*'] })))!;
     expect(res.status).toBe(503);
     expect((await res.json()).error).toBe('Failed to create webhook');
     expect(m.insert).not.toHaveBeenCalled();
@@ -61,7 +61,7 @@ describe('POST /api/webhooks', () => {
 
   it('refuses a malformed key the same way', async () => {
     vi.stubEnv('WEBHOOK_SECRET_ENCRYPTION_KEY', 'short');
-    const res = await POST(req('POST', 'https://x.test/api/webhooks', { businessId: 'business', url: 'https://example.com', events: ['*'] }));
+    const res = (await POST(req('POST', 'https://x.test/api/webhooks', { businessId: 'business', url: 'https://example.com', events: ['*'] })))!;
     expect(res.status).toBe(503);
     expect(m.insert).not.toHaveBeenCalled();
   });
@@ -70,7 +70,7 @@ describe('POST /api/webhooks', () => {
 describe('GET /api/webhooks', () => {
   it('never selects or returns the secret column', async () => {
     m.rows = [{ id: 'endpoint', url: 'https://example.com', events: ['*'], is_active: true }];
-    const res = await GET(req('GET', 'https://x.test/api/webhooks?businessId=business'));
+    const res = (await GET(req('GET', 'https://x.test/api/webhooks?businessId=business')))!;
     expect(res.status).toBe(200);
     const cols = m.select.mock.calls[0][0] as string;
     expect(cols).not.toMatch(/\*|secret/);
