@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { getEntityBalance } from '@/lib/payments/entity-balance';
 import { BOOKING_ALERT_TEMPLATE } from './types';
 import { customerFirstName, oneLine, shopNameForHeading, type TemplateDefinition } from './order-alert';
 
@@ -59,19 +60,26 @@ export function whenWords(date: unknown, time: unknown): string {
 
 interface BookingRow {
   id: string; reference_code: string | null; date: string | null; time: string | null;
-  service_id: string | null; user_id: string | null; guest_name: string | null;
+  service_id: string | null; appointment_id: string | null; user_id: string | null; guest_name: string | null;
   total_amount: number | null; deposit_amount: number | null; deposit_status: string | null;
 }
 
-/** Same words as the order alert where they apply; "see your dashboard" when the price is unknown. */
-export function bookingPaymentWords(b: Pick<BookingRow, 'total_amount' | 'deposit_amount' | 'deposit_status'>, hasSuccessfulPayment: boolean): string {
+/**
+ * Same words as the order alert where they apply; "see your dashboard" when the price is unknown.
+ * `netPaid` is the canonical #381 balance figure (successful payments minus refunds), never the
+ * configured deposit, so a booking whose balance was paid later reads "paid ✅".
+ */
+export function bookingPaymentWords(b: Pick<BookingRow, 'total_amount' | 'deposit_amount' | 'deposit_status'>, netPaid: number): string {
   const total = Number(b.total_amount) || 0;
   const deposit = Number(b.deposit_amount) || 0;
-  const depositPaid = b.deposit_status === 'paid' && deposit > 0;
-  if (depositPaid && total > deposit) return 'deposit paid, balance due';
-  if (hasSuccessfulPayment || depositPaid) return 'paid ✅';
-  if (total > 0 || deposit > 0) return 'not paid yet';
-  return 'see your dashboard';
+  // A deposit the shop confirmed by hand (no payments row) still counts as paid.
+  const paid = Math.max(netPaid, b.deposit_status === 'paid' ? deposit : 0);
+  if (total > 0) {
+    if (paid >= total) return 'paid ✅';
+    return paid > 0 ? 'deposit paid, balance due' : 'not paid yet';
+  }
+  if (paid > 0) return 'paid ✅';
+  return deposit > 0 ? 'not paid yet' : 'see your dashboard';
 }
 
 /**
@@ -83,17 +91,21 @@ export async function loadBookingAlertParams(
 ): Promise<string[] | null> {
   try {
     const { data: booking, error } = await db.from('bookings')
-      .select('id,reference_code,date,time,service_id,user_id,guest_name,total_amount,deposit_amount,deposit_status')
+      .select('id,reference_code,date,time,service_id,appointment_id,user_id,guest_name,total_amount,deposit_amount,deposit_status')
       .eq('id', bookingId).eq('business_id', businessId).maybeSingle();
     if (error || !booking) return null;
     const b = booking as BookingRow;
-    const [serviceRes, payRes, profileRes] = await Promise.all([
-      b.service_id ? db.from('services').select('name').eq('id', b.service_id).eq('business_id', businessId).maybeSingle() : Promise.resolve({ data: null, error: null }),
+    const none = Promise.resolve({ data: null, error: null });
+    const [serviceRes, balance, profileRes] = await Promise.all([
+      // Appointment bookings keep their catalog entry in appointment_id (service_id is null).
+      b.service_id ? db.from('services').select('name').eq('id', b.service_id).eq('business_id', businessId).maybeSingle()
+        : b.appointment_id ? db.from('appointments').select('name').eq('id', b.appointment_id).eq('business_id', businessId).maybeSingle()
+        : none,
       // The booking is already business-checked; payments.business_id is null on older rows.
-      db.from('payments').select('id').eq('booking_id', b.id).eq('status', 'success').limit(1),
-      b.user_id ? db.from('profiles').select('first_name').eq('id', b.user_id).maybeSingle() : Promise.resolve({ data: null, error: null }),
+      getEntityBalance(db, { bookingId: b.id, totalAmount: Number(b.total_amount) || 0 }),
+      b.user_id ? db.from('profiles').select('first_name').eq('id', b.user_id).maybeSingle() : none,
     ]);
-    if (serviceRes.error || payRes.error || profileRes.error) return null;
+    if (serviceRes.error || !balance || profileRes.error) return null;
     const firstName = (profileRes.data as { first_name?: string } | null)?.first_name || b.guest_name;
     const values = [
       shopNameForHeading(businessName),
@@ -101,7 +113,7 @@ export async function loadBookingAlertParams(
       customerFirstName(firstName),
       oneLine((serviceRes.data as { name?: string } | null)?.name, BOOKING_ALERT_PARAM_MAX[3]) || 'see your dashboard',
       whenWords(b.date, b.time),
-      bookingPaymentWords(b, (payRes.data ?? []).length > 0),
+      bookingPaymentWords(b, balance.netPaid),
     ];
     return values.every(v => v.length > 0) ? values : null;
   } catch {

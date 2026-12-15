@@ -111,6 +111,7 @@ The Owner approved ("Approve (Recommended)", 2026-12-15) a third UTILITY `en` te
 - **Layout:** heading "📅 *Booking confirmed for {shop}*", then "Booking {ref} for {first name}.", then the service, when ("Tue 16 Dec, 2:00 PM", as stored, with no timezone shift) and payment lines, then "Please open your Waaiio dashboard to see or manage this booking."
 - **Footer and button:** the footer is "Reply STOP to stop these alerts". The button is "View bookings", linking to `/dashboard/appointments-management`.
 - **Privacy:** the same first-name rule as the order alert. The source is `profiles.first_name`, or the booking's guest name when there is no profile. Phone, email and last name are never sent.
-- **Payment words:** "deposit paid, balance due", "paid ✅", "not paid yet", or "see your dashboard" when no price is known. A missing service or date also shows "see your dashboard".
+- **Service:** `services.name`, or `appointments.name` for appointment bookings, both scoped to the business.
+- **Payment words:** taken from the canonical #381 balance (`getEntityBalance`: successful payments minus refunds), never the configured deposit alone. They read "paid ✅", "deposit paid, balance due", "not paid yet", or "see your dashboard" when no price is known. A missing service or date also shows "see your dashboard".
 - **Fallback:** the booking is read before the dispatch fence, scoped to the alert's business. If the template isn't approved, or the read fails, v1 is sent. Reservations stay on v1. Charged-alert counts include the new template name.
 - Creating the template on any Meta account needs a separate Owner OK (staging first).
