@@ -1,0 +1,58 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "base": null,
+    "domain_checks": null,
+    "kind": "e",
+    "labels": [
+     "scheduling",
+     "payment",
+     "ordering",
+     "ticketing",
+     "reminders",
+     "crowdfunding",
+     "feedback",
+     "loyalty",
+     "chat",
+     "waitlist",
+     "referral",
+     "staff",
+     "reservation",
+     "whatsapp_sign",
+     "invoice",
+     "giving",
+     "poll",
+     "survey",
+     "reports",
+     "queue",
+     "appointment",
+     "broadcast",
+     "recurring",
+     "auto_reply",
+     "membership",
+     "table_reservation",
+     "estimates",
+     "packages",
+     "class_booking",
+     "multi_location",
+     "waiver",
+     "promo_verification",
+     "custom_flow",
+     "delivery",
+     "genuine_check"
+    ],
+    "owner": "postgres"
+   },
+   "after_sha256": "3255fb0963969a3d7531954afabb631b3c818fee6676b4b6e752007c4013d151",
+   "identity": "type:public.capability_type",
+   "operation": "modify"
+  }
+ ],
+ "migration": "626_genuine_check_capability_type.sql",
+ "migration_sha256": "0b3edb215c6f0a1fd3b3a80b1e72bb64f308c9b7f1ab9b84fa6786d078ec7970",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}
