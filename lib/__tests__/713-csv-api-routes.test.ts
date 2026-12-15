@@ -216,16 +216,25 @@ describe('#713 API Path: promo codes export serializer', () => {
       assertNoActiveFormula(parsed[0][4]); // |calc
     });
 
-    it('handles CR in claimed_by_phone', () => {
+    it('masks claimed_by_phone (never the full number)', () => {
       const row = buildPromoMaskedCsvRow({
         display_suffix: 'TEST',
         status: 'claimed',
         outcome: 'winner',
         claimed_at: '2026-01-01',
-        claimed_by_phone: 'phone\rbreak',
+        claimed_by_phone: '+2348012345678',
       });
       const parsed = parseCsv(row);
-      expect(parsed[0][4]).toContain('\r');
+      expect(row).not.toContain('2348012345678');
+      expect(parsed[0][4]).toContain('+234••••5678');
+      assertNoActiveFormula(parsed[0][4]);
+    });
+
+    it('masks a short claimed_by_phone completely', () => {
+      const row = buildPromoMaskedCsvRow({
+        display_suffix: 'TEST', status: 'claimed', outcome: 'winner', claimed_at: '2026-01-01', claimed_by_phone: 'phone\rbr',
+      });
+      expect(parseCsv(row)[0][4]).toBe('••••');
     });
   });
 

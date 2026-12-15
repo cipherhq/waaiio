@@ -1,5 +1,5 @@
 import { sendPublicWebhook } from './public-destination';
-import { createHmac } from 'crypto';
+import { decryptWebhookSecret, signWebhookPayload } from './secret';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 export type WebhookEventType =
@@ -29,6 +29,7 @@ interface WebhookEndpoint {
   secret: string | null;
   events: string[];
   is_active: boolean;
+  failure_count: number;
 }
 
 export async function dispatchWebhook(
@@ -39,7 +40,7 @@ export async function dispatchWebhook(
 ): Promise<void> {
   const { data: endpoints } = await supabase
     .from('webhook_endpoints')
-    .select('id, url, secret, events, is_active')
+    .select('id, url, secret, events, is_active, failure_count')
     .eq('business_id', businessId)
     .eq('is_active', true);
 
@@ -56,27 +57,29 @@ export async function dispatchWebhook(
       data: payload,
     });
 
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-    };
-
-    if (endpoint.secret) {
-      headers['X-Webhook-Signature'] = createHmac('sha256', endpoint.secret)
-        .update(body)
-        .digest('hex');
-    }
-
     let success = false;
     let responseStatus = 0;
     let responseBody = '';
 
-    try {
-      const res = await sendPublicWebhook(endpoint.url, headers, body);
-      responseStatus = res.status;
-      responseBody = res.text;
-      success = res.status >= 200 && res.status < 300;
-    } catch (err) {
-      responseBody = err instanceof Error ? err.message : 'Unknown error';
+    // Every delivery is signed; an endpoint without a usable secret is never sent to.
+    const secret = decryptWebhookSecret(endpoint.secret);
+    if (!secret) {
+      responseBody = 'Signing secret unavailable; re-create this endpoint';
+    } else {
+      const timestamp = String(Math.floor(Date.now() / 1000));
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'X-Webhook-Timestamp': timestamp,
+        'X-Webhook-Signature': `v1=${signWebhookPayload(secret, timestamp, body)}`,
+      };
+      try {
+        const res = await sendPublicWebhook(endpoint.url, headers, body);
+        responseStatus = res.status;
+        responseBody = res.text;
+        success = res.status >= 200 && res.status < 300;
+      } catch (err) {
+        responseBody = err instanceof Error ? err.message : 'Unknown error';
+      }
     }
 
     // Log delivery
@@ -94,7 +97,7 @@ export async function dispatchWebhook(
       .from('webhook_endpoints')
       .update({
         last_triggered_at: new Date().toISOString(),
-        failure_count: success ? 0 : (endpoint as WebhookEndpoint & { failure_count: number }).failure_count + 1,
+        failure_count: success ? 0 : (endpoint.failure_count ?? 0) + 1,
       })
       .eq('id', endpoint.id);
   }
