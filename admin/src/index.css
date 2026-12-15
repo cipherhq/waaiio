@@ -26,3 +26,53 @@ body {
 .dark table th { color: #d1d5db !important; }
 .dark table td { color: #e5e7eb !important; }
 .dark .divide-y > * + * { border-color: #374151 !important; }
+
+/*
+ * Phone usability (no pinch-to-zoom), step 1.
+ *
+ * 1) iOS Safari zooms the page when a text field with text under 16px gets
+ *    focus. On phone widths and touch screens, form fields get 16px text.
+ *    `!important` is needed because Tailwind's `text-sm` / `text-xs` utility
+ *    classes (and a few `!text-sm`) would otherwise win. Fields that already
+ *    use a larger size class keep it. Checkboxes, radios, ranges, buttons and
+ *    file pickers are left alone. Pinch-zoom itself stays allowed: the
+ *    viewport has no maximum-scale or user-scalable=no.
+ *    Class exclusions here and below are written as [class~="…"], not
+ *    .class: Tailwind's @apply copies any rule that names a class it applies
+ *    (e.g. `.prose-pages h2 { @apply text-lg }`), which would add a stray
+ *    copy of this rule without !important.
+ */
+@media (max-width: 767px), (pointer: coarse) {
+  input:not([type="checkbox"], [type="radio"], [type="range"], [type="button"], [type="submit"], [type="reset"], [type="image"], [type="color"], [type="file"], [type="hidden"]):not([class~="text-base"], [class~="text-lg"], [class~="text-xl"], [class~="text-2xl"], [class~="text-3xl"], [class~="text-4xl"]),
+  select:not([class~="text-base"], [class~="text-lg"], [class~="text-xl"], [class~="text-2xl"], [class~="text-3xl"], [class~="text-4xl"]),
+  textarea:not([class~="text-base"], [class~="text-lg"], [class~="text-xl"], [class~="text-2xl"], [class~="text-3xl"], [class~="text-4xl"]) {
+    font-size: 16px !important;
+  }
+}
+
+/*
+ * 2) Thumb-sized row actions on touch screens: buttons and links inside
+ *    tables get a hit area at least 44px tall, and icon-only buttons (a lone
+ *    <svg>) at least 44px wide. The visible text size does not change. Text
+ *    buttons keep their natural width: a min-width would let a row of them
+ *    shrink below their text and overlap. :where() keeps specificity at zero,
+ *    so any display class on the element (hidden, flex, block…) still wins,
+ *    while min-height and min-width still apply over fixed height or width
+ *    classes (separate properties). Text-only links with no display class
+ *    become inline-flex so the taller box keeps their text centred like a
+ *    button's. Toggle switches (role="switch") and pill-shaped `rounded-full`
+ *    controls are skipped so they keep their shape.
+ */
+@media (pointer: coarse) {
+  :where(table) :where(button, a[href], [role="button"]):where(:not([role="switch"], [class~="rounded-full"])) {
+    min-height: 44px;
+  }
+  :where(table) :where(button, a[href], [role="button"]):where(:not([role="switch"], [class~="rounded-full"])):where(:has(> svg:only-child)) {
+    min-width: 44px;
+  }
+  :where(table) :where(a[href]):where(:not([class~="rounded-full"], :has(*))) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+}
