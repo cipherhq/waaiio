@@ -37,7 +37,9 @@
 --            sees its row, instead of recording a genuine not_found or a silent miss for a message the promo
 --            recorded. Lock order: this message, the claim's message key, the phone, the claim's campaign and
 --            phone key; claim_promo_code takes only the last of those after its message key, so none waits in a
---            cycle.
+--            cycle. The check's own miss attempt (step 6, tagged metadata source 'genuine_check') is not a promo
+--            receipt: with no check event it was refused busy, and its redelivery runs again like any refused
+--            message, without a second attempt row.
 --         2. Phone limits (Q18 A): a transaction lock on the business and phone key; 100 answered checks and
 --            prompts per business-local clock hour; 20 not-found attempts. Over a limit: 'too_many' (notice at
 --            most once per phone per hour, 'send' false after that, never billed) and the hour's refused
@@ -65,8 +67,9 @@
 --            a miss is recorded once as an 'invalid' attempt of that campaign with the message id. Then
 --            'not_found', or 'busy' when the business's not-found checks this hour have reached its ceiling
 --            (notice at most once per phone per hour, never billed; the first refusal of the hour also returns
---            ceiling_alert_due). An over-ceiling attempt writes no event row, but it does record a promo
---            attempt when v_promo_open, so promo per-phone caps stay enforced even during a ceiling event.
+--            ceiling_alert_due). An over-ceiling attempt writes no event row, but it does record the promo
+--            attempt when the campaign would accept one, so the promo's per-phone limits still apply while the
+--            brand is over its ceiling. The check's attempt row carries metadata {"source": "genuine_check"}.
 --            Refused attempts (too_many, busy) are counters, not rows (S6), so a redelivered refused message is
 --            counted again; it still gets no second notice. A busy attempt counts towards the phone's limits, so
 --            an over-ceiling brand cannot be used to test codes without limit.
@@ -85,7 +88,8 @@
 -- clears old hour, notice and silent-miss rows (S23).
 --
 -- Additive: no existing table, column, function, grant, policy, trigger or row changes. claim_promo_code and the
--- promo tables are unchanged (the pre-check only reads them and adds one 'invalid' attempt row on a miss).
+-- promo tables are unchanged (the pre-check only reads them and adds one 'invalid' attempt row,
+-- tagged metadata source 'genuine_check', on a miss).
 -- DB-001 and DB-006 not affected; DB-002: new functions only, every attribute stated.
 -- Must be applied AFTER M627 and BEFORE the genuine-check app (which ships switched off).
 -- Idempotent: a re-run changes nothing (the self-check at the end must pass each time).
@@ -338,7 +342,10 @@ BEGIN
     -- below sees a claim that was in flight, not only one already committed.
     PERFORM pg_advisory_xact_lock(hashtext('promo_msg:' || p_inbound_message_id));
     SELECT a.campaign_id INTO v_event FROM public.promo_verification_attempts a
-      WHERE a.inbound_message_id = p_inbound_message_id AND a.business_id = p_business_id;
+      WHERE a.inbound_message_id = p_inbound_message_id AND a.business_id = p_business_id
+        -- The check's own miss row is no hand-off: with no check event (above) it was refused busy, and a
+        -- refused message runs again (S6); its attempt insert below does nothing the second time.
+        AND a.metadata->>'source' IS DISTINCT FROM 'genuine_check';
     IF NOT FOUND THEN
       SELECT r.campaign_id INTO v_event FROM public.promo_redemptions r
         WHERE r.inbound_message_id = p_inbound_message_id AND r.business_id = p_business_id;
@@ -543,9 +550,11 @@ BEGIN
   IF v_promo_open THEN
     -- Q8 A: the miss is one 'invalid' attempt of the campaign, once per message.
     -- Recorded before the ceiling check so promo caps stay enforced even when the brand is over its ceiling.
+    -- Tagged, so the redelivery lookup in step 1 never takes it for a promo hand-off receipt.
     INSERT INTO public.promo_verification_attempts
-      (business_id, campaign_id, phone_e164, submitted_code_hash, result, inbound_message_id)
-    VALUES (p_business_id, v_campaign.id, p_promo_phone, p_code_hash, 'invalid', p_inbound_message_id)
+      (business_id, campaign_id, phone_e164, submitted_code_hash, result, inbound_message_id, metadata)
+    VALUES (p_business_id, v_campaign.id, p_promo_phone, p_code_hash, 'invalid', p_inbound_message_id,
+      jsonb_build_object('source', 'genuine_check'))
     ON CONFLICT (inbound_message_id) WHERE inbound_message_id IS NOT NULL DO NOTHING;
   END IF;
   IF v_bh.not_found >= v_ceiling THEN

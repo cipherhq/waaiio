@@ -489,7 +489,7 @@ describe('M628 redelivery and limits (S6, Q18 A, F25)', () => {
     expect(await one<string>(`SELECT ceiling_alert_at IS NOT NULL FROM public.genuine_business_hours WHERE business_id = $1`, [biz])).toBe(true);
   });
 
-  it('at the ceiling, an ask-code miss still records a promo attempt (P1-1 fix)', async () => {
+  it('at the ceiling, an ask-code miss still records one promo attempt (P1-1), and its redelivery is refused busy again, not taken for a promo hand-off', async () => {
     await clearOfHourEdge();
     const { biz } = await brand();
     const admin = randomUUID();
@@ -498,9 +498,19 @@ describe('M628 redelivery and limits (S6, Q18 A, F25)', () => {
     await svc(`SELECT public.svc_genuine_set_not_found_ceiling($1, $2, $3)`, [biz, admin, 1]);
     const p = hex();
     expect((await check(biz, hex(), p)).result).toBe('not_found');
-    const busy = await check(biz, hex(), hex(), 'ask_code', { promo: raw });
-    expect(busy.result).toBe('busy');
+    const k = hex();
+    const code = hex();
+    const busy = await check(biz, code, k, 'ask_code', { promo: raw });
+    expect(busy).toMatchObject({ result: 'busy', replay: false, send: true });
     expect(await tries(promo.id, raw)).toBe(1);
+    expect(await one<string>(`SELECT metadata->>'source' FROM public.promo_verification_attempts WHERE inbound_message_id = $1`,
+      [busy.msg])).toBe('genuine_check');
+    // Redelivered: refused again like any refused message (S6), no second notice, and still one promo attempt.
+    expect(await check(biz, code, k, 'ask_code', { promo: raw, msg: busy.msg }))
+      .toMatchObject({ result: 'busy', replay: false, send: false });
+    expect(await tries(promo.id, raw)).toBe(1);
+    expect(await one<number>(`SELECT count(*)::int FROM public.genuine_check_events WHERE inbound_message_id = $1`, [busy.msg])).toBe(0);
+    expect(await phoneHour(biz, k)).toEqual({ attempts: 2, not_found: 2, over_limit: 0 });
   });
 
   it('S6 notices: once per phone key and kind per hour, shared with the check\'s own too_many, not per business; after an hour it may be sent again', async () => {
