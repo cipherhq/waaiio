@@ -2278,14 +2278,14 @@
   },
   {
    "after": {
-    "definition": "CREATE UNIQUE INDEX genuine_check_events_message_uq ON public.genuine_check_events USING btree (inbound_message_id) WHERE (inbound_message_id IS NOT NULL)",
-    "predicate": "(inbound_message_id IS NOT NULL)",
+    "definition": "CREATE UNIQUE INDEX genuine_check_events_message_uq ON public.genuine_check_events USING btree (inbound_message_id)",
+    "predicate": null,
     "primary": false,
     "ready": true,
     "unique": true,
     "valid": true
    },
-   "after_sha256": "bee25ddb4502f0ec331ff57d3124addaabaf6d6c64b6cba244719fc4630a5fcd",
+   "after_sha256": "dbfc8ca702a27bc5dc3d9674e59b91b5b392160fa89dc4b828dc188b58a8a538",
    "identity": "index:public.genuine_check_events.genuine_check_events_message_uq",
    "operation": "add"
   },
@@ -3325,7 +3325,7 @@
   }
  ],
  "migration": "627_genuine_check_tables.sql",
- "migration_sha256": "725607341f393502749aa8463bd559d62f0d0afac307c648112fb64197fa7f34",
+ "migration_sha256": "23b231bc7ac23ece706f0d847b84dda9deb98bf70f31fdd06b212bcd7d12210b",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1
