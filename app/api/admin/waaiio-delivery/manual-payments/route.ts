@@ -28,6 +28,12 @@ const METHODS = 'GET, POST, OPTIONS';
 const MONEY: PlatformAdminRole[] = ['admin', 'finance'];
 const REF_RE = /^[A-Za-z0-9/_.:-]{4,80}$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+/** YYYY-MM-DD that is a real calendar day (2026-02-30 is not): the date read back must be the same text. */
+function isRealDate(v: string): boolean {
+  if (!DATE_RE.test(v)) return false;
+  const d = new Date(`${v}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
+}
 const PAYMENT_COLUMNS = 'id, rider_id, kind, reverses_payment_id, amount_minor, currency, bank_reference, paid_on, note, status, '
   + 'recorded_by, recorded_at, decided_by, decided_at, decide_note, over_minor, over_reason';
 
@@ -112,7 +118,7 @@ export async function POST(request: NextRequest) {
     const overReason = trimSpaces(typeof body.overReason === 'string' ? body.overReason : '');
     if (overReason.length > 300 || (overReason !== '' && overReason.length < 3)) return reply({ error: 'Invalid request', code: 'over_reason_required' }, 400);
     if (typeof body.riderId !== 'string' || !UUID_RE.test(body.riderId) || !Number.isSafeInteger(amount) || amount <= 0
-      || !REF_RE.test(ref) || !DATE_RE.test(paidOn) || !ids || ids.length === 0 || ids.length > 200
+      || !REF_RE.test(ref) || !isRealDate(paidOn) || !ids || ids.length === 0 || ids.length > 200
       || !ids.every((x: unknown) => typeof x === 'string' && UUID_RE.test(x)) || new Set(ids).size !== ids.length) {
       return reply({ error: 'Invalid request' }, 400);
     }

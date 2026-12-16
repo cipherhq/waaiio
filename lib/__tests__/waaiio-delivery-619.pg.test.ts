@@ -37,6 +37,9 @@ const MIGRATION_624 = read('supabase/migrations/624_waaiio_delivery_rider_payout
 // M631 (manual rider payments) is built on M624: rolled back before it and re-applied after it.
 const ROLLBACK_631 = read('docs/ops/631-waaiio-delivery-manual-rider-payments-rollback.sql');
 const MIGRATION_631 = read('supabase/migrations/631_waaiio_delivery_manual_rider_payments.sql');
+// M635 (manual pay hold) replaces M624/M631 functions: rolled back first and re-applied last.
+const ROLLBACK_635 = read('docs/ops/635-waaiio-delivery-manual-pay-hold-rollback.sql');
+const MIGRATION_635 = read('supabase/migrations/635_waaiio_delivery_manual_pay_hold.sql');
 const MAIN = 'waaiio_delivery_enabled';
 const SIGNUP = 'waaiio_delivery_rider_signup_enabled';
 pg.types.setTypeParser(20, Number);
@@ -323,6 +326,7 @@ describe('rollback', () => {
     } finally { await c.query('ROLLBACK'); c.release(); }
 
     await switches(false, true);
+    await q(ROLLBACK_635);
     await q(ROLLBACK_631);
     await q(ROLLBACK_624);
     await q(ROLLBACK);
@@ -335,6 +339,7 @@ describe('rollback', () => {
     await q(MIGRATION);
     await q(MIGRATION_624);
     await q(MIGRATION_631);
+    await q(MIGRATION_635);
     expect(await defs()).toEqual(after);
     expect((await one(`SELECT value FROM delivery_operational_settings WHERE key = $1`, [SIGNUP])).value).toBe(false);
   });
