@@ -1226,6 +1226,8 @@ describe('rollback and re-run (Release Gate V2 §2)', () => {
     // M624 (rider payouts) has foreign keys and a trigger on M609's rider_earnings and is built on M617: rolled back
     // before M617.
     const ROLLBACK_624 = strip('docs/ops/624-waaiio-delivery-rider-payouts-rollback.sql');
+    // M631 (manual rider payments) is built on M624: rolled back before M624.
+    const ROLLBACK_631 = strip('docs/ops/631-waaiio-delivery-manual-rider-payments-rollback.sql');
     const shape = `SELECT
       (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
         WHERE (n.nspname = 'private' AND p.proname ~ '^(dispatch_|rider_|handover_)')
@@ -1240,6 +1242,7 @@ describe('rollback and re-run (Release Gate V2 §2)', () => {
     const c = await pool.connect();
     try {
       await c.query('BEGIN');
+      await c.query(ROLLBACK_631);
       await c.query(ROLLBACK_624);
       await c.query(ROLLBACK_617);
       const [live] = (await c.query(shape)).rows;

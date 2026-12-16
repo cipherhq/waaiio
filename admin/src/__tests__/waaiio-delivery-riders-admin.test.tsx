@@ -69,6 +69,8 @@ beforeEach(() => {
   m.fetch.mockReset(); m.open.mockReset();
   m.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
     if (url.endsWith(`${API}?application=${APP}`)) return json(DETAIL);
+    // M631: the bank-transfer section (admin and finance) loads its own list; covered in waaiio-delivery-manual-payments-admin.test.tsx.
+    if (url.endsWith('/api/admin/waaiio-delivery/manual-payments')) return json({ you: 'me', earnings: [], payments: [] });
     if (url.endsWith(API) && (init?.method || 'GET') === 'GET') return json(OVERVIEW);
     if (url.endsWith('/step-up/prepare')) return json({ stepUpId: 'grant-1', factorId: 'factor', challengeId: '' });
     if (url.endsWith('/step-up/verify')) return json({ session: { access_token: 'after-mfa', refresh_token: 'r' } });
