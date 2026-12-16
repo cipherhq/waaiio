@@ -825,7 +825,12 @@ export default function OrdersPage() {
           title="No orders yet"
           description="When customers order through WhatsApp or your web page, orders will appear here."
           actionLabel="Share your store link"
-          onAction={() => navigator.clipboard.writeText(`${window.location.origin}/b/${business.slug}`)}
+          // #1201 step 1: with ordering on, a bot code (which /s/ needs) and the web shop switch not off,
+          // the store link is the web shop; else the booking page.
+          onAction={() => navigator.clipboard.writeText(
+            `${window.location.origin}/${business.capabilities?.includes('ordering') && business.bot_code
+              && business.metadata?.web_shop_enabled !== false ? 's' : 'b'}/${business.slug}`,
+          )}
           tip="Share your WhatsApp bot code or web booking link to start receiving orders."
         />
       ) : filtered.length === 0 ? (
