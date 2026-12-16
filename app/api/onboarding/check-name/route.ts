@@ -71,8 +71,15 @@ export async function GET(request: NextRequest) {
     }
     const { data: codeExists } = await codeQuery.maybeSingle();
 
+    // S9: also check retired bot codes (genuine-check reserved)
+    const { data: codeRetired } = await service
+      .from('retired_bot_codes')
+      .select('bot_code')
+      .eq('bot_code', codeToCheck)
+      .maybeSingle();
+
     const slugAvailable = !slugExists;
-    const codeAvailable = !codeExists;
+    const codeAvailable = !codeExists && !codeRetired;
     const available = slugAvailable && codeAvailable;
 
     return NextResponse.json({

@@ -1,0 +1,6 @@
+## 2026-12-16 — Retired bot-code store and every-role trigger (M629)
+
+- **What changed:** New `retired_bot_codes` table (M629) stores bot codes that must never be reissued after a business that had genuine item codes is deleted. Two SECURITY DEFINER triggers: one blocks bot_code changes on businesses with item codes and prevents reuse of retired codes (fires for every role, including service_role), the other retires the bot_code on first genuine batch upload (C4). Three allocation paths (`provision-business.ts`, `check-name/route.ts`, `flow-callback/onboarding.ts`) now also check the retired store before issuing a code.
+- **Which files:** `supabase/migrations/629_retired_bot_codes.sql`, `lib/onboarding/provision-business.ts`, `app/api/onboarding/check-name/route.ts`, `app/api/whatsapp/flow-callback/onboarding.ts`, `lib/__tests__/retired-bot-codes-629.pg.test.ts`, `docs/MIGRATION_REGISTRY.md`
+- **What it affects:** Bot-code allocation during onboarding, business creation via WhatsApp Flow, name-availability checks. Genuine-check feature (Waaiio Verify) phase 1.
+- **What could break:** If the `genuine_upload_batches` or `genuine_item_codes` tables from M627 are missing, the trigger functions will fail. M627 must be applied first.

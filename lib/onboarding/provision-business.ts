@@ -36,7 +36,17 @@ async function allocateUnique(service: SupabaseClient, column: 'slug' | 'bot_cod
     const value = suffix === 0 ? initial : `${initial.slice(0, maxLength - 3)}-${String(suffix).padStart(2, '0')}`;
     const { data, error } = await service.from('businesses').select(column).eq(column, value).maybeSingle();
     if (error) throw new OnboardingProvisionError(`Unable to validate ${column}`);
-    if (!data) return value;
+    if (!data) {
+      if (column === 'bot_code') {
+        const { data: retired, error: retiredErr } = await service.from('retired_bot_codes').select('bot_code').eq('bot_code', value).maybeSingle();
+        if (retiredErr) throw new OnboardingProvisionError('Unable to validate bot_code');
+        if (retired) {
+          if (rejectCollision) throw new OnboardingProvisionError('Bot code is already taken. Please choose a different one.', 409);
+          continue;
+        }
+      }
+      return value;
+    }
     if (rejectCollision) throw new OnboardingProvisionError('Bot code is already taken. Please choose a different one.', 409);
   }
   if (!rejectCollision) return `${initial.slice(0, maxLength - 6)}-${Math.random().toString(36).slice(2, 7)}`;

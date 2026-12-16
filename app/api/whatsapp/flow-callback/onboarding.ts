@@ -188,6 +188,14 @@ export async function handleOnboardingComplete(
         .maybeSingle();
 
       if (!collision) {
+        // S9: also check retired bot codes (genuine-check reserved)
+        const { data: retired } = await supabase
+          .from('retired_bot_codes')
+          .select('bot_code')
+          .eq('bot_code', tryCode)
+          .maybeSingle();
+        if (retired) continue;
+
         slug = trySlug;
         botCode = tryCode;
         break;
