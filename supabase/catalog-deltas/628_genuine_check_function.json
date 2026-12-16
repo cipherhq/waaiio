@@ -613,7 +613,7 @@
      }
     ],
     "arguments": "p_business_id uuid, p_code_hash text, p_phone_key text, p_promo_phone text, p_inbound_message_id text, p_mode text, p_age_answer text",
-    "body_sha256": "500a16b64fdfe90efbcbc8ceb84db32a623f6fad38ec769c1c6a3349def40d35",
+    "body_sha256": "4bf095afdf5a0b0b95461785692fe4793230ec31d42077a83bb240ce7785646e",
     "config": [
      "search_path=\"\""
     ],
@@ -627,7 +627,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "fd3eba5efd5347ba9f8c06cb4012872c370d05898bdfa5d98ad9994b56cccecf",
+   "after_sha256": "9cc0de7be9695d8a4f276d893ea57d924a199d4dfc73635ce87965b2f58daefe",
    "identity": "function:private.genuine_check(p_business_id uuid, p_code_hash text, p_phone_key text, p_promo_phone text, p_inbound_message_id text, p_mode text, p_age_answer text)",
    "operation": "add"
   },
@@ -1496,7 +1496,7 @@
   }
  ],
  "migration": "628_genuine_check_function.sql",
- "migration_sha256": "034090036691dc1c60c1f93c5ae36379e0ee17b51fe4657e43d022787da5e841",
+ "migration_sha256": "02c7adb995297df4f3f20b6a23232614804fdd4877e477457b274a30e69e4f04",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1
