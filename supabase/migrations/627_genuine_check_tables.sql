@@ -20,7 +20,7 @@
 --   * genuine_checker_records      one row per (item code, phone key): the first result that phone got and
 --                                  whether it has been warned (a phone once warned stays warned, Q27 A).
 --   * genuine_check_events         one row per answered check: the item code, or the submitted-code hash when
---                                  not found; phone key; result; inbound message id (required, and a unique
+--                                  not found; phone key; result; inbound message id (required, with a plain unique
 --                                  index: a redelivered message cannot add a second event, S6).
 --   * genuine_reports              "Report this item" (F12, Q5 A, Q4 B): the check it was sent with, shop name or
 --                                  area, optional pin, the reporter's raw phone and profile name (clearable,
@@ -52,16 +52,20 @@
 -- tables, so #1385's minute sweep reads them by time):
 --   * C6: genuine_item_codes.state_changed_at is a stored generated column, always the latest of flagged_at,
 --     reviewed_at, dismissed_at and voided_at (NULL until the first of them), with a partial
---     (business_id, state_changed_at) index. No path writes it (the database refuses), so it cannot be moved back,
---     set to a time no stamp has, or bumped by an update that writes no stamp. Two CHECKs hold the stamps:
---     review_state must name the strictly latest of flagged_at, reviewed_at and dismissed_at (so a review, a
---     dismissal and a re-flag must each write a stamp newer than the other two, and a code never flagged has
---     none of them), and every stamp must be finite (never infinity).
---     What a CHECK cannot refuse, because it sees only the new row and not the old one: un-voiding, un-flagging or
---     clearing every stamp together, and a stamp that is back-dated but still newer than the row's other review
---     stamps (for example earlier than the void, or earlier than the sweep's cursor). Phase 1's flag, re-flag,
---     review, dismiss and void paths are built in later PRs; each writes its stamp as the later of the clock and
---     the code's last state change, and each PR's own test proves that path (C6 stays open until they merge).
+--     (business_id, state_changed_at) index. It cannot be written directly (the database refuses any value), so
+--     an update that writes no stamp leaves it as it is; it moves whenever a stamp is written, rewritten or
+--     cleared. Two CHECKs hold the stamps in the new row: review_state must name the strictly latest of the set
+--     flagged_at, reviewed_at and dismissed_at (so a review, dismissal or re-flag that keeps the other stamps
+--     must write a newer one, and a code never flagged has no review or dismissal stamp), and every stamp must be
+--     finite (never infinity).
+--     Out of reach of a CHECK, which sees only the new row, not the old one, and cannot use the clock:
+--       - clearing any stamp (un-void, un-flag, un-review, un-dismiss), including reviewed or dismissed -> open by
+--         clearing that stamp while keeping the old flag; state_changed_at then moves back;
+--       - rewriting any stamp earlier, including the void stamp, which has no ordering against the others;
+--       - a stamp set in the future (a far-future finite time holds a sweep cursor much as infinity would).
+--     These stay with each path PR's own tests: phase 1's flag, re-flag, review, dismiss and void paths (built in
+--     later PRs) stamp with the database clock, never earlier than the code's last state change, and C6 stays
+--     open until they merge.
 --   * C7: (business_id, created_at) indexes on genuine_check_events and genuine_reports, built here while empty.
 --
 -- Not in this file (later phase 1 migrations): the check function, its svc_ wrapper and the limit state (per-
@@ -178,7 +182,7 @@ CREATE TABLE IF NOT EXISTS public.genuine_item_codes (
   checkers_since_dismissal integer NOT NULL DEFAULT 0
     CONSTRAINT genuine_item_codes_since_dismissal CHECK (checkers_since_dismissal >= 0),
   -- C6: when the code's state (flag, review, dismissal or void) last changed: always the latest of those four
-  -- stamps, computed by the database; NULL until the first of them. No path can write it.
+  -- stamps, computed by the database; NULL until the first of them. It cannot be written directly.
   state_changed_at timestamptz GENERATED ALWAYS AS (greatest(flagged_at, reviewed_at, dismissed_at, voided_at)) STORED,
   created_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT genuine_item_codes_business_hash UNIQUE (business_id, normalized_code_hash),
@@ -193,14 +197,15 @@ CREATE TABLE IF NOT EXISTS public.genuine_item_codes (
   CONSTRAINT genuine_item_codes_flag_state CHECK ((flagged_at IS NULL) = (review_state IS NULL)),
   CONSTRAINT genuine_item_codes_reviewed_stamp CHECK (review_state IS DISTINCT FROM 'reviewed' OR reviewed_at IS NOT NULL),
   CONSTRAINT genuine_item_codes_dismissed_stamp CHECK (review_state IS DISTINCT FROM 'dismissed' OR dismissed_at IS NOT NULL),
-  -- C6: review_state names the strictly latest of the flag, review and dismissal stamps, so a review, a dismissal
-  -- and a re-flag must each write a stamp newer than the other two; a code never flagged has none of them.
+  -- C6: review_state names the strictly latest of the set flag, review and dismissal stamps, so a review, dismissal
+  -- or re-flag that keeps the other stamps must write a newer one; a code never flagged has none of them.
   CONSTRAINT genuine_item_codes_latest_state CHECK (coalesce(CASE review_state
     WHEN 'open' THEN flagged_at > coalesce(greatest(reviewed_at, dismissed_at), '-infinity'::timestamptz)
     WHEN 'reviewed' THEN reviewed_at > greatest(flagged_at, dismissed_at)
     WHEN 'dismissed' THEN dismissed_at > greatest(flagged_at, reviewed_at)
     ELSE reviewed_at IS NULL AND dismissed_at IS NULL END, false)),
-  -- C6: every stamp is a real time, never infinity, so state_changed_at is one too.
+  -- C6: every stamp is a real time, never infinity, so state_changed_at is one too (a far-future time is out of
+  -- reach of a CHECK; see C6 in the header).
   CONSTRAINT genuine_item_codes_finite_stamps CHECK (isfinite(voided_at) AND isfinite(first_checked_at)
     AND isfinite(flagged_at) AND isfinite(reviewed_at) AND isfinite(dismissed_at))
 );
@@ -259,8 +264,7 @@ CREATE TABLE IF NOT EXISTS public.genuine_check_events (
     (result = 'not_found' AND item_code_id IS NULL AND submitted_code_hash IS NOT NULL)
     OR (result <> 'not_found' AND item_code_id IS NOT NULL AND submitted_code_hash IS NULL))
 );
-CREATE UNIQUE INDEX IF NOT EXISTS genuine_check_events_message_uq ON public.genuine_check_events (inbound_message_id)
-  WHERE inbound_message_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS genuine_check_events_message_uq ON public.genuine_check_events (inbound_message_id);
 CREATE INDEX IF NOT EXISTS genuine_check_events_item_idx ON public.genuine_check_events (item_code_id, created_at)
   WHERE item_code_id IS NOT NULL;
 -- C7: per-business reads by time (dashboard lists and the #1385 sweep).

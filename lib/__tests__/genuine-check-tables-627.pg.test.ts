@@ -15,10 +15,11 @@
  *   deletion     a checked code, its batch and a reported event cannot be deleted; an unchecked failed batch's
  *                codes can; deleting the business removes everything
  *   C6, C7       state_changed_at is generated as the latest flag, review, dismissal or void stamp and cannot
- *                be written; review_state must name the strictly latest review stamp, so a review, dismissal or
- *                re-flag without a newer stamp is refused; stamps are finite; the three read indexes exist
- *                (#1383 comment 7722504268). Un-void, un-flag and clearing every stamp need the old row, which a
- *                CHECK cannot see: each later path PR proves its own path.
+ *                be written directly; review_state must name the strictly latest set review stamp, so a review,
+ *                dismissal or re-flag that keeps the other stamps needs a newer one; stamps are finite; the three
+ *                read indexes exist (#1383 comment 7722504268). Out of reach of a CHECK, pinned as accepted:
+ *                clearing a stamp, rewriting one earlier (the void stamp has no ordering), a future stamp; each
+ *                later path PR proves its own path with the database clock.
  *   re-run       the exact file again changes nothing and keeps the rows
  *   rollback     refused while any table has a row; once empty it drops all nine and the file re-applies
  */
@@ -381,7 +382,7 @@ describe('M627 data (S2)', () => {
     expect(await changedAt()).toBe('2026-12-16 10:05');
   });
 
-  it('C6 refusals: no path can write state_changed_at (no move-back, no infinity, no bump); a review, dismissal or re-flag needs a newer stamp; back-dated and infinite stamps are refused', async () => {
+  it('C6 refusals: state_changed_at cannot be written directly; a review, dismissal or re-flag that keeps the other stamps needs a newer one; stamps not newer than the other review stamps, and infinite stamps, are refused', async () => {
     const biz = await business();
     const lineId = await line(biz);
     const batchId = await batch(biz, lineId);
@@ -407,11 +408,11 @@ describe('M627 data (S2)', () => {
     }
     expect(await open(`review_state = 'reviewed'`)).toBe('23514');
     expect(await open(`review_state = 'reviewed', reviewed_at = ${T(3)}`)).toBe('ok');
-    // Reviewed at 10:03: back to open with no new flag, or a dismissal not newer than the review, is refused.
+    // Reviewed at 10:03, keeping the review stamp: back to open with no new flag, or a dismissal not newer than the review, is refused.
     expect(await open(`review_state = 'open'`)).toBe('23514');
     expect(await open(`review_state = 'dismissed', dismissed_at = ${T(3)}`)).toBe('23514');
     expect(await open(`review_state = 'dismissed', dismissed_at = ${T(4)}`)).toBe('ok');
-    // Dismissed at 10:04: a re-flag that keeps the old flag, or one not newer than the dismissal, is refused.
+    // Dismissed at 10:04, keeping the dismissal stamp: a re-flag that keeps the old flag, or one not newer than the dismissal, is refused.
     expect(await open(`review_state = 'open'`)).toBe('23514');
     expect(await open(`review_state = 'open', flagged_at = ${T(4)}`)).toBe('23514');
     expect(await open(`review_state = 'reviewed', reviewed_at = ${T(3)}`)).toBe('23514');
@@ -428,6 +429,42 @@ describe('M627 data (S2)', () => {
     const reviewInf = await fresh(`flagged_at = ${T(1)}, review_state = 'open'`);
     expect(await reviewInf(`review_state = 'reviewed', reviewed_at = 'infinity'`)).toBe('23514');
     expect(await reviewInf(`review_state = 'dismissed', dismissed_at = 'infinity'`)).toBe('23514');
+  });
+
+  it('C6 boundary, out of reach of a CHECK and left to the path PRs: clearing a later stamp, rewriting a stamp earlier, a back-dated void and a far-future stamp are accepted, and state_changed_at follows them', async () => {
+    const biz = await business();
+    const lineId = await line(biz);
+    const batchId = await batch(biz, lineId);
+    const T = (n: number) => `'2026-12-16 10:0${n}:00+00'::timestamptz`;
+    const fresh = async (sets: string) => {
+      const id = await itemCode(biz, lineId, batchId);
+      await svc(`UPDATE public.genuine_item_codes SET ${sets} WHERE id = $1`, [id]);
+      return {
+        set: (more: string) => outcome(svc(`UPDATE public.genuine_item_codes SET ${more} WHERE id = $1`, [id])),
+        changedAt: async () => (await svc<{ t: string }>(`SELECT to_char(state_changed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') AS t
+          FROM public.genuine_item_codes WHERE id = $1`, [id]))[0].t,
+      };
+    };
+    // Reviewed -> open by clearing the review stamp, keeping the old flag: moves back to the flag.
+    const reviewed = await fresh(`flagged_at = ${T(2)}, review_state = 'reviewed', reviewed_at = ${T(3)}`);
+    expect(await reviewed.set(`review_state = 'open', reviewed_at = NULL`)).toBe('ok');
+    expect(await reviewed.changedAt()).toBe('2026-12-16 10:02');
+    // Dismissed -> open by clearing the dismissal stamp, keeping the old flag: moves back to the flag.
+    const dismissed = await fresh(`flagged_at = ${T(2)}, review_state = 'dismissed', dismissed_at = ${T(4)}`);
+    expect(await dismissed.set(`review_state = 'open', dismissed_at = NULL`)).toBe('ok');
+    expect(await dismissed.changedAt()).toBe('2026-12-16 10:02');
+    // A review stamp rewritten earlier but still after the flag: moves back with it.
+    const rewritten = await fresh(`flagged_at = ${T(2)}, review_state = 'reviewed', reviewed_at = ${T(4)}`);
+    expect(await rewritten.set(`reviewed_at = ${T(3)}`)).toBe('ok');
+    expect(await rewritten.changedAt()).toBe('2026-12-16 10:03');
+    // A void stamped before the flag: accepted, and it does not move state_changed_at.
+    const voided = await fresh(`flagged_at = ${T(4)}, review_state = 'open'`);
+    expect(await voided.set(`status = 'void', voided_at = ${T(1)}`)).toBe('ok');
+    expect(await voided.changedAt()).toBe('2026-12-16 10:04');
+    // A far-future finite stamp: accepted.
+    const future = await fresh(`flagged_at = ${T(1)}, review_state = 'open'`);
+    expect(await future.set(`flagged_at = '9999-12-31 00:00:00+00'`)).toBe('ok');
+    expect(await future.changedAt()).toBe('9999-12-31 00:00');
   });
 
   it('C6 and C7 read indexes: changed codes per business by time; check events and reports per business by time', async () => {

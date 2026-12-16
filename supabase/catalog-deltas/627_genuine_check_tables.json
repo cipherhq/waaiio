@@ -163,10 +163,10 @@
     "default": null,
     "generated": "",
     "identity": "",
-    "notnull": false,
+    "notnull": true,
     "type": "text"
    },
-   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
    "identity": "column:public.genuine_check_events.inbound_message_id",
    "operation": "add"
   },
@@ -511,13 +511,13 @@
   {
    "after": {
     "acl": [],
-    "default": null,
-    "generated": "",
+    "default": "GREATEST(flagged_at, reviewed_at, dismissed_at, voided_at)",
+    "generated": "s",
     "identity": "",
     "notnull": false,
     "type": "timestamp with time zone"
    },
-   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "after_sha256": "329274f0f3e6650ccab6e0f2cc749d76dfffbacf00a5b86a86ee0a8badca0ec3",
    "identity": "column:public.genuine_item_codes.state_changed_at",
    "operation": "add"
   },
@@ -1520,6 +1520,17 @@
    "after": {
     "deferrable": false,
     "deferred": false,
+    "definition": "CHECK (isfinite(voided_at) AND isfinite(first_checked_at) AND isfinite(flagged_at) AND isfinite(reviewed_at) AND isfinite(dismissed_at))",
+    "validated": true
+   },
+   "after_sha256": "82a6c417f004c7accd41986630973fee00866d6efe9069389cc102fe4da9cd1f",
+   "identity": "constraint:public.genuine_item_codes.genuine_item_codes_finite_stamps",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
     "definition": "CHECK ((first_checked_at IS NULL) = (first_checker_key IS NULL))",
     "validated": true
    },
@@ -1564,6 +1575,17 @@
    "after": {
     "deferrable": false,
     "deferred": false,
+    "definition": "CHECK (COALESCE(\nCASE review_state\n    WHEN 'open'::text THEN flagged_at > COALESCE(GREATEST(reviewed_at, dismissed_at), '-infinity'::timestamp with time zone)\n    WHEN 'reviewed'::text THEN reviewed_at > GREATEST(flagged_at, dismissed_at)\n    WHEN 'dismissed'::text THEN dismissed_at > GREATEST(flagged_at, reviewed_at)\n    ELSE reviewed_at IS NULL AND dismissed_at IS NULL\nEND, false))",
+    "validated": true
+   },
+   "after_sha256": "7495da7c1e2967a420d8ac5b658af01f4c2171ddbd70eee67e0ce9f9b9069237",
+   "identity": "constraint:public.genuine_item_codes.genuine_item_codes_latest_state",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
     "definition": "PRIMARY KEY (id)",
     "validated": true
    },
@@ -1602,17 +1624,6 @@
    },
    "after_sha256": "221a0ddc72e8d5fa36584105bd4c324768e1c8ede8135d6912ea7de7c59964e8",
    "identity": "constraint:public.genuine_item_codes.genuine_item_codes_since_dismissal",
-   "operation": "add"
-  },
-  {
-   "after": {
-    "deferrable": false,
-    "deferred": false,
-    "definition": "CHECK (GREATEST(flagged_at, reviewed_at, dismissed_at, voided_at) IS NULL OR COALESCE(state_changed_at >= GREATEST(flagged_at, reviewed_at, dismissed_at, voided_at), false))",
-    "validated": true
-   },
-   "after_sha256": "e33d4b6dfec09d92fbdec3f6e262d162dbdbac8a4fe4eaf2f31af0bd4a4b53ca",
-   "identity": "constraint:public.genuine_item_codes.genuine_item_codes_state_changed",
    "operation": "add"
   },
   {
@@ -2267,14 +2278,14 @@
   },
   {
    "after": {
-    "definition": "CREATE UNIQUE INDEX genuine_check_events_message_uq ON public.genuine_check_events USING btree (inbound_message_id) WHERE (inbound_message_id IS NOT NULL)",
-    "predicate": "(inbound_message_id IS NOT NULL)",
+    "definition": "CREATE UNIQUE INDEX genuine_check_events_message_uq ON public.genuine_check_events USING btree (inbound_message_id)",
+    "predicate": null,
     "primary": false,
     "ready": true,
     "unique": true,
     "valid": true
    },
-   "after_sha256": "bee25ddb4502f0ec331ff57d3124addaabaf6d6c64b6cba244719fc4630a5fcd",
+   "after_sha256": "dbfc8ca702a27bc5dc3d9674e59b91b5b392160fa89dc4b828dc188b58a8a538",
    "identity": "index:public.genuine_check_events.genuine_check_events_message_uq",
    "operation": "add"
   },
@@ -2289,6 +2300,19 @@
    },
    "after_sha256": "7f30293fbbc43fac7cccf8d1e43ec7523c687caf30fc2ec324af87b1ce2624ed",
    "identity": "index:public.genuine_check_events.genuine_check_events_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE INDEX genuine_checker_records_business_idx ON public.genuine_checker_records USING btree (business_id, item_code_id)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": false,
+    "valid": true
+   },
+   "after_sha256": "d9833bc8c6a7ab1e1ae969075a8a4637b20d4aa9e913c99e55232c891c3517a9",
+   "identity": "index:public.genuine_checker_records.genuine_checker_records_business_idx",
    "operation": "add"
   },
   {
@@ -3301,7 +3325,7 @@
   }
  ],
  "migration": "627_genuine_check_tables.sql",
- "migration_sha256": "2600a48877ccb16baf5c58493e4cf4708b5c35dba488ad7901e7b25c4d6be784",
+ "migration_sha256": "23b231bc7ac23ece706f0d847b84dda9deb98bf70f31fdd06b212bcd7d12210b",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1
