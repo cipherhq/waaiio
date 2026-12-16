@@ -6,8 +6,9 @@
 --   * Revert the app first (the route's real-date check is harmless to keep, but revert with the rest).
 --   * Run this before any rollback of M631 or M624: their functions call private.wdmp_pending after M635.
 --   * Never refused: the case-sensitive index it restores allows every row the case-insensitive one allowed.
---   * private.wdp_evaluate and private.wdp_due go back to M624's text, private.wdmp_record and
---     private.wdmp_lock_payouts to M631's, exactly (grants are kept by CREATE OR REPLACE).
+--   * private.wdp_evaluate and private.wdp_due go back to M624's text, private.wdmp_record and private.wdmp_decide
+--     to M631's, exactly (grants are kept by CREATE OR REPLACE); private.wdmp_pending and private.wdmp_lock_earnings
+--     are dropped.
 -- Proof: on a replay with M635, applying this file and then M635 again leaves the catalog of public and private equal;
 -- the CI step "Waaiio Delivery manual pay hold (M635)" checks it.
 BEGIN;
@@ -161,13 +162,84 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
    ORDER BY p.earned_at, p.id LIMIT p_limit
 $$;
 -- M631's text.
-CREATE OR REPLACE FUNCTION private.wdmp_lock_payouts(p_earning_ids uuid[]) RETURNS void
-LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $$
+CREATE OR REPLACE FUNCTION private.wdmp_decide(p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_payment_id uuid,
+  p_action text, p_note text) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE
+  m public.rider_manual_payments%ROWTYPE; o public.rider_manual_payments%ROWTYPE; v_note text := pg_catalog.btrim(COALESCE(p_note, ''));
+  r record; v_ids uuid[]; v_closed uuid[] := '{}'::uuid[]; v_reopened uuid[] := '{}'::uuid[]; v_payout uuid; v_over bigint;
 BEGIN
-  PERFORM 1 FROM public.rider_payouts p
-   WHERE p.earning_id = ANY (p_earning_ids)
-      OR p.earning_id IN (SELECT c.id FROM public.rider_earnings c WHERE c.corrects_earning_id = ANY (p_earning_ids))
-   ORDER BY p.id FOR UPDATE OF p;
+  IF p_admin_id IS NULL OR p_payment_id IS NULL OR p_action NOT IN ('confirm', 'cancel') THEN
+    RETURN '{"ok":false,"reason":"invalid"}'::jsonb;
+  END IF;
+  IF (p_action = 'cancel' AND length(v_note) NOT BETWEEN 3 AND 300) THEN RETURN '{"ok":false,"reason":"note_required"}'::jsonb; END IF;
+  IF (v_note <> '' AND length(v_note) NOT BETWEEN 3 AND 300) THEN RETURN '{"ok":false,"reason":"invalid"}'::jsonb; END IF;
+  -- The step-up is bound to the extra amount the staff member was shown (frozen on the row, so reading it first is safe).
+  SELECT x.over_minor INTO v_over FROM public.rider_manual_payments x WHERE x.id = p_payment_id;
+  PERFORM private.consume_admin_step_up(p_step_up_id, p_admin_id, p_session_id, 'delivery_desk_action', p_payment_id::text,
+    '{"action":' || to_json('manual_pay_' || p_action)::text || ',"note":' || to_json(v_note)::text
+    || ',"over_minor":' || COALESCE(v_over, 0)::text || ',"payment_id":' || to_json(p_payment_id::text)::text || '}');
+  PERFORM private.wdp_lock();
+  SELECT * INTO m FROM public.rider_manual_payments WHERE id = p_payment_id FOR UPDATE;
+  IF NOT FOUND THEN RETURN '{"ok":false,"reason":"not_found"}'::jsonb; END IF;
+  IF m.status <> 'awaiting_confirmation' THEN RETURN jsonb_build_object('ok', false, 'reason', 'already_decided', 'status', m.status); END IF;
+
+  IF p_action = 'cancel' THEN
+    UPDATE public.rider_manual_payments SET status = 'cancelled', decided_by = p_admin_id, decided_at = now(), decide_note = v_note,
+      decide_step_up_id = p_step_up_id WHERE id = m.id;
+    PERFORM private.wdmp_audit(p_admin_id, 'cancel', m.id, jsonb_build_object('kind', m.kind, 'rider_id', m.rider_id,
+      'amount_minor', m.amount_minor, 'over_minor', m.over_minor, 'recorded_by', m.recorded_by, 'note', v_note, 'step_up_id', p_step_up_id));
+    RETURN '{"ok":true,"status":"cancelled"}'::jsonb;
+  END IF;
+
+  IF m.recorded_by = p_admin_id THEN RETURN '{"ok":false,"reason":"same_admin"}'::jsonb; END IF;
+
+  IF m.kind = 'payment' THEN
+    SELECT array_agg(i.earning_id ORDER BY i.earning_id) INTO v_ids FROM public.rider_manual_payment_items i WHERE i.payment_id = m.id;
+    PERFORM private.wdmp_lock_payouts(v_ids);
+    -- Everything is checked again: an automatic payout started, a hold, or a correction since it was recorded.
+    FOR r IN SELECT i.earning_id, i.amount_minor AS item_minor, u.unpaid_minor, u.blocked
+               FROM public.rider_manual_payment_items i
+               JOIN private.wdmp_unpaid(m.rider_id, m.id) u ON u.earning_id = i.earning_id
+              WHERE i.payment_id = m.id LOOP
+      IF r.blocked IS NOT NULL THEN RETURN jsonb_build_object('ok', false, 'reason', r.blocked, 'earning_id', r.earning_id); END IF;
+      IF r.unpaid_minor <> r.item_minor THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'changed_since_recorded', 'earning_id', r.earning_id,
+          'unpaid_minor', r.unpaid_minor, 'recorded_minor', r.item_minor);
+      END IF;
+    END LOOP;
+    -- Close every not-yet-paid M624 payout of these earnings: automatic payouts never pay them again.
+    FOR v_payout IN SELECT p.id FROM public.rider_payouts p
+                     WHERE (p.earning_id = ANY (v_ids)
+                            OR p.earning_id IN (SELECT c.id FROM public.rider_earnings c WHERE c.corrects_earning_id = ANY (v_ids)))
+                       AND p.status NOT IN ('paid', 'paid_manually')
+                     ORDER BY p.id LOOP
+      PERFORM private.wdp_set(v_payout, 'paid_manually', NULL, 'paid_manually', 'admin', p_admin_id,
+        jsonb_build_object('manual_payment_id', m.id, 'bank_reference', m.bank_reference));
+      INSERT INTO public.rider_manual_payment_closures (payment_id, payout_id) VALUES (m.id, v_payout);
+      v_closed := v_closed || v_payout;
+    END LOOP;
+  ELSE
+    SELECT * INTO o FROM public.rider_manual_payments WHERE id = m.reverses_payment_id FOR UPDATE;
+    IF o.status <> 'confirmed' THEN RETURN '{"ok":false,"reason":"not_reversible"}'::jsonb; END IF;
+    SELECT array_agg(i.earning_id ORDER BY i.earning_id) INTO v_ids FROM public.rider_manual_payment_items i WHERE i.payment_id = o.id;
+    PERFORM private.wdmp_lock_payouts(v_ids);
+    -- The payouts this payment closed are owed again; never sent automatically (only a new manual payment closes them).
+    FOR v_payout IN SELECT c.payout_id FROM public.rider_manual_payment_closures c JOIN public.rider_payouts p ON p.id = c.payout_id
+                     WHERE c.payment_id = o.id AND p.status = 'paid_manually' ORDER BY c.payout_id LOOP
+      PERFORM private.wdp_set(v_payout, 'waiting_check', 'manual_reversed', 'manual_reversed', 'admin', p_admin_id,
+        jsonb_build_object('manual_payment_id', o.id, 'reversal_id', m.id));
+      v_reopened := v_reopened || v_payout;
+    END LOOP;
+  END IF;
+  UPDATE public.rider_manual_payments SET status = 'confirmed', decided_by = p_admin_id, decided_at = now(),
+    decide_note = NULLIF(v_note, ''), decide_step_up_id = p_step_up_id WHERE id = m.id;
+  PERFORM private.wdmp_audit(p_admin_id, CASE WHEN m.kind = 'payment' THEN 'confirm' ELSE 'reverse_confirm' END, m.id,
+    jsonb_build_object('kind', m.kind, 'rider_id', m.rider_id, 'amount_minor', m.amount_minor, 'over_minor', m.over_minor,
+      'over_reason', m.over_reason, 'recorded_by', m.recorded_by, 'recorded_at', m.recorded_at, 'reverses_payment_id', m.reverses_payment_id, 'closed_payout_ids', to_jsonb(v_closed),
+      'reopened_payout_ids', to_jsonb(v_reopened), 'note', NULLIF(v_note, ''), 'step_up_id', p_step_up_id));
+  RETURN jsonb_build_object('ok', true, 'status', 'confirmed', 'closed_payouts', cardinality(v_closed),
+    'reopened_payouts', cardinality(v_reopened));
 END;
 $$;
 CREATE OR REPLACE FUNCTION private.wdmp_record(p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_rider_id uuid,
@@ -235,6 +307,7 @@ BEGIN
 END;
 $$;
 DROP FUNCTION private.wdmp_pending(uuid);
+DROP FUNCTION private.wdmp_lock_earnings(uuid[]);
 
 CREATE UNIQUE INDEX IF NOT EXISTS rider_manual_payments_reference ON public.rider_manual_payments (bank_reference)
   WHERE kind = 'payment' AND status <> 'cancelled';
@@ -242,7 +315,8 @@ DROP INDEX public.rider_manual_payments_reference_ci;
 
 DO $r635_verify$
 BEGIN
-  IF to_regprocedure('private.wdmp_pending(uuid)') IS NOT NULL OR to_regclass('public.rider_manual_payments_reference_ci') IS NOT NULL
+  IF to_regprocedure('private.wdmp_pending(uuid)') IS NOT NULL OR to_regprocedure('private.wdmp_lock_earnings(uuid[])') IS NOT NULL
+     OR to_regclass('public.rider_manual_payments_reference_ci') IS NOT NULL
      OR to_regclass('public.rider_manual_payments_reference') IS NULL
      OR EXISTS (SELECT 1 FROM pg_proc WHERE pronamespace = 'private'::regnamespace AND prosrc LIKE '%M635%') THEN
     RAISE EXCEPTION 'M635 rollback did not complete';

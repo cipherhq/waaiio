@@ -8,11 +8,18 @@
 --    goes on from where it was (nothing to restore, because nothing was changed). The test is
 --    private.wdmp_pending(earning): a payment in 'awaiting_confirmation' covers the earning, or the base earning an
 --    adjustment corrects.
--- §2 Confirm (and record) lock the earnings before re-checking them. private.wdmp_lock_payouts now locks the base
---    earnings and every correction of them FOR UPDATE (id order) before the M624 payouts. A new correction or a new
---    two-person hold references one of those rows by a foreign key, so it waits until the confirmation ends: the
---    payouts closed are exactly the ones re-checked. This makes true what M631's header says (line 21, "in the
---    earning's own row lock"); M631's file is not edited because merged migrations are immutable (CI migration lint).
+-- §2 Record and confirm lock the earnings before re-checking them. New private.wdmp_lock_earnings locks the base
+--    earnings and every correction of them FOR UPDATE (id order). It runs BEFORE private.wdp_lock(), in the order a
+--    correction already takes (private.wdr_adjust_earning and the desk's cancel_pay lock the earning row, then the
+--    M624 trigger takes private.wdp_lock()), so the one lock order everywhere is: earnings, then wdp_lock, then
+--    payouts (as wdp_evaluate). Whichever of a confirmation and a correction or a two-person hold on the same earning
+--    comes second waits for the first to end: a correction or hold that ended first makes the confirmation refuse
+--    (changed_since_recorded or the hold's reason); one that comes second is written after the confirmation, on its
+--    own terms (M624/M617, unchanged). The payouts closed are exactly the ones re-checked. A confirmation reads its
+--    earning ids before the lock: a payment's items and a reversal's link to its payment are frozen (M631 triggers).
+--    private.wdmp_reverse is not replaced: it takes no earning lock (it only writes the reversal row). This makes true
+--    what M631's header says (line 21, "in the earning's own row lock"); M631's file is not edited because merged
+--    migrations are immutable (CI migration lint).
 -- §3 One bank reference whatever its letter case. The unique index rider_manual_payments_reference becomes
 --    rider_manual_payments_reference_ci on lower(bank_reference) (same rows: live payments), and wdmp_record's
 --    duplicate check compares lower() (answer unchanged: duplicate_reference). The migration stops if two live
@@ -20,10 +27,10 @@
 -- §4 (the route) app/api/admin/waaiio-delivery/manual-payments: paidOn must be a real calendar date (2026-02-30 is
 --    "Invalid request", 400), not only YYYY-MM-DD. No SQL here.
 --
--- Replaced: private.wdp_evaluate, private.wdp_due (M624 text + the §1 lines), private.wdmp_record (M631 text + §3),
--- private.wdmp_lock_payouts (M631 text + §2). Each keeps its exact attribute list, owner and grants (CREATE OR
--- REPLACE). New: private.wdmp_pending (INVOKER, no app-role EXECUTE). Drift pins below refuse anything but the
--- M624/M631 bodies (or this migration's own, on a re-run).
+-- Replaced: private.wdp_evaluate, private.wdp_due (M624 text + the §1 lines), private.wdmp_record (M631 text + §2
+-- and §3), private.wdmp_decide (M631 text + §2). Each keeps its exact attribute list, owner and grants (CREATE OR
+-- REPLACE). New: private.wdmp_pending, private.wdmp_lock_earnings (INVOKER, no app-role EXECUTE). Drift pins below
+-- refuse anything but the M624/M631 bodies (or this migration's own, on a re-run).
 -- DB-001/DB-006 not affected (no digest()); DB-002: definers keep search_path '' and their grants; DB-003 unchanged.
 -- Merchant payouts, payments, fees and refunds are not touched (custody policy unchanged).
 -- ROLLBACK: docs/ops/635-waaiio-delivery-manual-pay-hold-rollback.sql, as a reviewed migration. Run it before any
@@ -37,7 +44,7 @@ BEGIN
       ('private.wdp_evaluate(uuid, bigint)', '1a6864fc199813354f4e6ca010549db3'),
       ('private.wdp_due(integer)', 'cda793151d8cf47bae446a7dc18ead97'),
       ('private.wdmp_record(uuid, text, uuid, uuid, uuid[], bigint, text, date, text, text)', '091bf1f9d0609fe05c3505c8b4f3e9b8'),
-      ('private.wdmp_lock_payouts(uuid[])', '2ae11c00b8362e26563e4523c0014821')) AS v(sig, h) LOOP
+      ('private.wdmp_decide(uuid, text, uuid, uuid, text, text)', 'dc1f96c03c216bcc8f7bb83e5eeaccd2')) AS v(sig, h) LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid = to_regprocedure(r.sig)
                      AND (md5(p.prosrc) = r.h OR p.prosrc LIKE '%-- M635: %')) THEN
       RAISE EXCEPTION 'M635: % drift (expected the M624/M631 body)', r.sig;
@@ -227,28 +234,116 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
    ORDER BY p.earned_at, p.id LIMIT p_limit
 $$;
 -- ════════════════════════════════════════════════════════════════════════════
--- §2. Lock the earnings before the payouts (record, confirm, reversal all call this)
+-- §2. Lock the earnings before private.wdp_lock() (record and confirm)
 -- ════════════════════════════════════════════════════════════════════════════
--- M631's text with the §2 lines. Called after private.wdp_lock().
-CREATE OR REPLACE FUNCTION private.wdmp_lock_payouts(p_earning_ids uuid[]) RETURNS void
+-- The base earnings and every correction of them, FOR UPDATE in id order. Called BEFORE private.wdp_lock(), as a
+-- correction does (its earning row, then wdp_lock in the M624 trigger). A correction (its foreign key to the base
+-- earning) or a two-person hold (its foreign key to the earning) written by another transaction waits until this one
+-- ends, so what record or confirm re-checked is what it writes or closes.
+CREATE OR REPLACE FUNCTION private.wdmp_lock_earnings(p_earning_ids uuid[]) RETURNS void
 LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $$
 BEGIN
-  -- M635: first the earnings themselves (the base earnings and every correction of them), in id order. A correction
-  -- (its foreign key to the base earning) or a two-person hold (its foreign key to the earning) written by another
-  -- transaction now waits until this one ends, so what record or confirm re-checked is what it writes or closes.
+  -- M635: §2.
   PERFORM 1 FROM public.rider_earnings e
    WHERE e.id = ANY (p_earning_ids) OR e.corrects_earning_id = ANY (p_earning_ids)
    ORDER BY e.id FOR UPDATE OF e;
-  PERFORM 1 FROM public.rider_payouts p
-   WHERE p.earning_id = ANY (p_earning_ids)
-      OR p.earning_id IN (SELECT c.id FROM public.rider_earnings c WHERE c.corrects_earning_id = ANY (p_earning_ids))
-   ORDER BY p.id FOR UPDATE OF p;
+END;
+$$;
+REVOKE ALL ON FUNCTION private.wdmp_lock_earnings(uuid[]) FROM PUBLIC, anon, authenticated, service_role;
+
+-- M631's text with the §2 lines. CREATE OR REPLACE keeps the owner and the M631 grants.
+CREATE OR REPLACE FUNCTION private.wdmp_decide(p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_payment_id uuid,
+  p_action text, p_note text) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE
+  m public.rider_manual_payments%ROWTYPE; o public.rider_manual_payments%ROWTYPE; v_note text := pg_catalog.btrim(COALESCE(p_note, ''));
+  r record; v_ids uuid[]; v_closed uuid[] := '{}'::uuid[]; v_reopened uuid[] := '{}'::uuid[]; v_payout uuid; v_over bigint;
+BEGIN
+  IF p_admin_id IS NULL OR p_payment_id IS NULL OR p_action NOT IN ('confirm', 'cancel') THEN
+    RETURN '{"ok":false,"reason":"invalid"}'::jsonb;
+  END IF;
+  IF (p_action = 'cancel' AND length(v_note) NOT BETWEEN 3 AND 300) THEN RETURN '{"ok":false,"reason":"note_required"}'::jsonb; END IF;
+  IF (v_note <> '' AND length(v_note) NOT BETWEEN 3 AND 300) THEN RETURN '{"ok":false,"reason":"invalid"}'::jsonb; END IF;
+  -- The step-up is bound to the extra amount the staff member was shown (frozen on the row, so reading it first is safe).
+  SELECT x.over_minor INTO v_over FROM public.rider_manual_payments x WHERE x.id = p_payment_id;
+  PERFORM private.consume_admin_step_up(p_step_up_id, p_admin_id, p_session_id, 'delivery_desk_action', p_payment_id::text,
+    '{"action":' || to_json('manual_pay_' || p_action)::text || ',"note":' || to_json(v_note)::text
+    || ',"over_minor":' || COALESCE(v_over, 0)::text || ',"payment_id":' || to_json(p_payment_id::text)::text || '}');
+  -- M635: a confirmation locks the earnings first, before private.wdp_lock() (§2). Read without a lock: a payment's
+  -- items and a reversal's link to its payment never change.
+  IF p_action = 'confirm' THEN
+    SELECT array_agg(i.earning_id ORDER BY i.earning_id) INTO v_ids FROM public.rider_manual_payment_items i
+     WHERE i.payment_id = (SELECT CASE WHEN x.kind = 'payment' THEN x.id ELSE x.reverses_payment_id END
+                             FROM public.rider_manual_payments x WHERE x.id = p_payment_id);
+    PERFORM private.wdmp_lock_earnings(v_ids);
+  END IF;
+  PERFORM private.wdp_lock();
+  SELECT * INTO m FROM public.rider_manual_payments WHERE id = p_payment_id FOR UPDATE;
+  IF NOT FOUND THEN RETURN '{"ok":false,"reason":"not_found"}'::jsonb; END IF;
+  IF m.status <> 'awaiting_confirmation' THEN RETURN jsonb_build_object('ok', false, 'reason', 'already_decided', 'status', m.status); END IF;
+
+  IF p_action = 'cancel' THEN
+    UPDATE public.rider_manual_payments SET status = 'cancelled', decided_by = p_admin_id, decided_at = now(), decide_note = v_note,
+      decide_step_up_id = p_step_up_id WHERE id = m.id;
+    PERFORM private.wdmp_audit(p_admin_id, 'cancel', m.id, jsonb_build_object('kind', m.kind, 'rider_id', m.rider_id,
+      'amount_minor', m.amount_minor, 'over_minor', m.over_minor, 'recorded_by', m.recorded_by, 'note', v_note, 'step_up_id', p_step_up_id));
+    RETURN '{"ok":true,"status":"cancelled"}'::jsonb;
+  END IF;
+
+  IF m.recorded_by = p_admin_id THEN RETURN '{"ok":false,"reason":"same_admin"}'::jsonb; END IF;
+
+  IF m.kind = 'payment' THEN
+    SELECT array_agg(i.earning_id ORDER BY i.earning_id) INTO v_ids FROM public.rider_manual_payment_items i WHERE i.payment_id = m.id;
+    PERFORM private.wdmp_lock_payouts(v_ids);
+    -- Everything is checked again: an automatic payout started, a hold, or a correction since it was recorded.
+    FOR r IN SELECT i.earning_id, i.amount_minor AS item_minor, u.unpaid_minor, u.blocked
+               FROM public.rider_manual_payment_items i
+               JOIN private.wdmp_unpaid(m.rider_id, m.id) u ON u.earning_id = i.earning_id
+              WHERE i.payment_id = m.id LOOP
+      IF r.blocked IS NOT NULL THEN RETURN jsonb_build_object('ok', false, 'reason', r.blocked, 'earning_id', r.earning_id); END IF;
+      IF r.unpaid_minor <> r.item_minor THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'changed_since_recorded', 'earning_id', r.earning_id,
+          'unpaid_minor', r.unpaid_minor, 'recorded_minor', r.item_minor);
+      END IF;
+    END LOOP;
+    -- Close every not-yet-paid M624 payout of these earnings: automatic payouts never pay them again.
+    FOR v_payout IN SELECT p.id FROM public.rider_payouts p
+                     WHERE (p.earning_id = ANY (v_ids)
+                            OR p.earning_id IN (SELECT c.id FROM public.rider_earnings c WHERE c.corrects_earning_id = ANY (v_ids)))
+                       AND p.status NOT IN ('paid', 'paid_manually')
+                     ORDER BY p.id LOOP
+      PERFORM private.wdp_set(v_payout, 'paid_manually', NULL, 'paid_manually', 'admin', p_admin_id,
+        jsonb_build_object('manual_payment_id', m.id, 'bank_reference', m.bank_reference));
+      INSERT INTO public.rider_manual_payment_closures (payment_id, payout_id) VALUES (m.id, v_payout);
+      v_closed := v_closed || v_payout;
+    END LOOP;
+  ELSE
+    SELECT * INTO o FROM public.rider_manual_payments WHERE id = m.reverses_payment_id FOR UPDATE;
+    IF o.status <> 'confirmed' THEN RETURN '{"ok":false,"reason":"not_reversible"}'::jsonb; END IF;
+    SELECT array_agg(i.earning_id ORDER BY i.earning_id) INTO v_ids FROM public.rider_manual_payment_items i WHERE i.payment_id = o.id;
+    PERFORM private.wdmp_lock_payouts(v_ids);
+    -- The payouts this payment closed are owed again; never sent automatically (only a new manual payment closes them).
+    FOR v_payout IN SELECT c.payout_id FROM public.rider_manual_payment_closures c JOIN public.rider_payouts p ON p.id = c.payout_id
+                     WHERE c.payment_id = o.id AND p.status = 'paid_manually' ORDER BY c.payout_id LOOP
+      PERFORM private.wdp_set(v_payout, 'waiting_check', 'manual_reversed', 'manual_reversed', 'admin', p_admin_id,
+        jsonb_build_object('manual_payment_id', o.id, 'reversal_id', m.id));
+      v_reopened := v_reopened || v_payout;
+    END LOOP;
+  END IF;
+  UPDATE public.rider_manual_payments SET status = 'confirmed', decided_by = p_admin_id, decided_at = now(),
+    decide_note = NULLIF(v_note, ''), decide_step_up_id = p_step_up_id WHERE id = m.id;
+  PERFORM private.wdmp_audit(p_admin_id, CASE WHEN m.kind = 'payment' THEN 'confirm' ELSE 'reverse_confirm' END, m.id,
+    jsonb_build_object('kind', m.kind, 'rider_id', m.rider_id, 'amount_minor', m.amount_minor, 'over_minor', m.over_minor,
+      'over_reason', m.over_reason, 'recorded_by', m.recorded_by, 'recorded_at', m.recorded_at, 'reverses_payment_id', m.reverses_payment_id, 'closed_payout_ids', to_jsonb(v_closed),
+      'reopened_payout_ids', to_jsonb(v_reopened), 'note', NULLIF(v_note, ''), 'step_up_id', p_step_up_id));
+  RETURN jsonb_build_object('ok', true, 'status', 'confirmed', 'closed_payouts', cardinality(v_closed),
+    'reopened_payouts', cardinality(v_reopened));
 END;
 $$;
 -- ════════════════════════════════════════════════════════════════════════════
 -- §3. wdmp_record: the duplicate check ignores letter case
 -- ════════════════════════════════════════════════════════════════════════════
--- M631's text with the §3 lines. CREATE OR REPLACE keeps the owner and the M631 grants.
+-- M631's text with the §2 and §3 lines. CREATE OR REPLACE keeps the owner and the M631 grants.
 CREATE OR REPLACE FUNCTION private.wdmp_record(p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_rider_id uuid,
   p_earning_ids uuid[], p_amount_minor bigint, p_bank_reference text, p_paid_on date, p_note text, p_over_reason text) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
@@ -272,6 +367,8 @@ BEGIN
     || ',"earning_ids":[' || v_ids_json || '],"note":' || to_json(v_note)::text || ',"over_reason":' || to_json(v_over_reason)::text
     || ',"paid_on":' || to_json(p_paid_on::text)::text
     || ',"rider_id":' || to_json(p_rider_id::text)::text || '}');
+  -- M635: the earnings first, then private.wdp_lock(), then the payouts (§2).
+  PERFORM private.wdmp_lock_earnings(v_ids);
   PERFORM private.wdp_lock();
   PERFORM private.wdmp_lock_payouts(v_ids);
   -- M635: one bank reference whatever its letter case (TRF-1 and trf-1 are the same transfer).
@@ -323,7 +420,8 @@ DECLARE r record;
 BEGIN
   FOR r IN SELECT * FROM (VALUES ('private.wdp_evaluate(uuid, bigint)', true), ('private.wdp_due(integer)', true),
       ('private.wdmp_record(uuid, text, uuid, uuid, uuid[], bigint, text, date, text, text)', true),
-      ('private.wdmp_lock_payouts(uuid[])', false), ('private.wdmp_pending(uuid)', false)) AS v(sig, definer) LOOP
+      ('private.wdmp_decide(uuid, text, uuid, uuid, text, text)', true),
+      ('private.wdmp_lock_earnings(uuid[])', false), ('private.wdmp_pending(uuid)', false)) AS v(sig, definer) LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid = to_regprocedure(r.sig) AND p.prosecdef = r.definer
                      AND p.proconfig = ARRAY['search_path=""'] AND p.prosrc LIKE '%M635%')
        OR has_function_privilege('anon', r.sig, 'EXECUTE') OR has_function_privilege('authenticated', r.sig, 'EXECUTE')

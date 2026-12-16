@@ -5,14 +5,17 @@
  * is applied again in beforeAll: a re-run changes nothing. Riders, accounts, jobs and earnings are stored rows as in
  * the M631 suite; every action goes through the public.svc_* wrappers as service_role with a real step-up row.
  *
- *   catalog    the four replaced functions keep their attributes and grants; the new helper has no app-role EXECUTE;
- *              the bank reference index ignores letter case
+ *   catalog    the four replaced functions keep their attributes and grants; the new helpers have no app-role
+ *              EXECUTE; wdmp_lock_payouts is M631's; the bank reference index ignores letter case
  *   hold       a recorded, unconfirmed manual payment holds the earning's automatic payout (and its adjustment's);
  *              cancel lets it go on from where it was; confirm closes it
  *   reference  one bank reference whatever its letter case
  *   locks      confirm locks the earnings: a correction or a hold written meanwhile waits, and is then seen
+ *   lock order the real correction paths (svc_wdr_adjust_earning, the desk's cancel_pay) racing confirm and record:
+ *              one waits for the other, never a deadlock (both take the earning row before the payout lock)
+ *   reopened   a retry_wait payout, and a failed_final one an admin reopens, stay held while a payment waits
  *   hold added between record and confirm: confirmation refused until a different admin clears it
- *   rollback   exact: the M624/M631 bodies come back, and M635 re-applies
+ *   rollback   exact: the M624/M631 bodies come back (the pre-M635 checksums), and M635 re-applies
  * Fails, never skips, without its disposable local database.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -23,6 +26,8 @@ import { join } from 'node:path';
 import { stableStringify } from '@/lib/admin-step-up';
 import { payoutStepUpParams, topUpDecideStepUpParams, topUpRecordStepUpParams } from '@/lib/waaiio-delivery/payouts/step-up';
 import { manualPayDecideStepUpParams, manualPayRecordStepUpParams } from '@/lib/waaiio-delivery/payouts/manual-step-up';
+import { adjustStepUpParams } from '@/lib/waaiio-delivery/riders/step-up-params';
+import { deskStepUpParams } from '@/lib/waaiio-delivery/desk-step-up';
 
 const url = process.env.TEST_DATABASE_URL;
 if (!url) throw new Error('TEST_DATABASE_URL is required for the M635 tests');
@@ -168,24 +173,61 @@ const holdOn = (c: pg.PoolClient | pg.Pool, e: { jobId: string; earningId: strin
     VALUES ($1, 'rider_pay', $2, 'claim_not_delivered', $3)`, [e.jobId, e.earningId, [THIRD]]);
 const clearHold = (earningId: string) => replica(`UPDATE public.waaiio_delivery_holds SET cleared_by = $2, cleared_at = now(),
   clear_step_up_id = $3, outcome = 'released' WHERE earning_id = $1 AND cleared_at IS NULL`, [earningId, ADMIN, randomUUID()]);
-/** Waits until some other session is waiting for a row lock. */
-async function someoneWaitsForALock() {
+/** Waits until at least n other sessions are waiting for a lock. */
+async function someoneWaitsForALock(n = 1) {
   for (let i = 0; i < 100; i++) {
     const w = await one(`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`);
-    if (w.n > 0) return true;
+    if (w.n >= n) return true;
     await new Promise(res => setTimeout(res, 50));
   }
   return false;
+}
+/**
+ * Holds an uncommitted earning with this idempotency key (a positive adjustment of another earning), so a correction
+ * that uses the key stops at its INSERT: after it has locked the corrected earning's row and before the M624 trigger
+ * takes private.wdp_lock(). That is the moment the old lock order deadlocked.
+ */
+async function blockKey(r: { id: string }, key: string) {
+  const other = await earn(r);
+  const c = await pool.connect();
+  await c.query('BEGIN');
+  await c.query(`INSERT INTO public.rider_earnings (rider_id, job_id, amount_minor, currency, kind, corrects_earning_id,
+    idempotency_key, reason, created_by, step_up_id) VALUES ($1, $2, 100, 'NGN', 'adjustment', $3, $4, 'Blocks the key for this test', $5, $6)`,
+  [r.id, other.jobId, other.earningId, key, THIRD, randomUUID()]);
+  return { release: async () => { await c.query('ROLLBACK'); c.release(); } };
+}
+/** The real admin correction (M605), with its step-up. */
+async function adjust(earningId: string, amount: number, key: string, who = THIRD) {
+  const reason = 'Customer said it never came';
+  const step = await stepUp('delivery_rider_adjust', earningId, adjustStepUpParams(amount, key, reason), who);
+  return svc('svc_wdr_adjust_earning', [who, SESSION, earningId, amount, reason, key, step]);
+}
+/** The desk clears a "not delivered" hold and cancels the pay (M617): an adjustment brings the job pay to zero. */
+async function deskCancelPay(jobId: string, holdId: string, who = ADMIN) {
+  const note = 'Rider left it at the wrong gate', args = { hold_id: holdId, decision: 'cancel_pay' };
+  const step = await stepUp('delivery_desk_action', jobId, deskStepUpParams('clear_hold', jobId, note, args), who);
+  return svc('svc_wdj_desk', [who, SESSION, step, jobId, 'clear_hold', JSON.stringify({ ...args, note })]);
 }
 
 const SIGS = {
   evaluate: 'private.wdp_evaluate(uuid, bigint)', due: 'private.wdp_due(integer)',
   record: 'private.wdmp_record(uuid, text, uuid, uuid, uuid[], bigint, text, date, text, text)',
-  lock: 'private.wdmp_lock_payouts(uuid[])', pending: 'private.wdmp_pending(uuid)',
+  decide: 'private.wdmp_decide(uuid, text, uuid, uuid, text, text)',
+  lockEarnings: 'private.wdmp_lock_earnings(uuid[])', pending: 'private.wdmp_pending(uuid)',
 };
+/** md5(prosrc) of the M624/M631 bodies M635 replaces, and of wdmp_lock_payouts, which it leaves as M631 wrote it. */
+const BEFORE_M635 = {
+  'private.wdp_evaluate(uuid,bigint)': '1a6864fc199813354f4e6ca010549db3',
+  'private.wdp_due(integer)': 'cda793151d8cf47bae446a7dc18ead97',
+  'private.wdmp_record(uuid,text,uuid,uuid,uuid[],bigint,text,date,text,text)': '091bf1f9d0609fe05c3505c8b4f3e9b8',
+  'private.wdmp_decide(uuid,text,uuid,uuid,text,text)': 'dc1f96c03c216bcc8f7bb83e5eeaccd2',
+  'private.wdmp_lock_payouts(uuid[])': '2ae11c00b8362e26563e4523c0014821',
+};
+const bodies = async (c: pg.PoolClient | pg.Pool) => Object.fromEntries((await c.query(`SELECT p.oid::regprocedure::text AS s, md5(p.prosrc) AS h
+  FROM pg_proc p WHERE p.oid = ANY ($1::regprocedure[])`, [Object.keys(BEFORE_M635)])).rows.map(x => [x.s, x.h]));
 
 describe('catalog', () => {
-  it('the replaced functions keep SECURITY DEFINER/INVOKER, search_path and grants; the new helper has no app-role EXECUTE', async () => {
+  it('the replaced functions keep SECURITY DEFINER/INVOKER, search_path and grants; the new helpers have no app-role EXECUTE', async () => {
     const rows = await q(`SELECT p.oid::regprocedure::text AS sig, p.prosecdef AS definer, p.proconfig::text AS cfg, p.provolatile AS vol,
         has_function_privilege('anon', p.oid, 'EXECUTE') AS anon, has_function_privilege('authenticated', p.oid, 'EXECUTE') AS auth,
         has_function_privilege('service_role', p.oid, 'EXECUTE') AS svc, p.prosrc LIKE '%M635%' AS marked
@@ -200,14 +242,18 @@ describe('catalog', () => {
     expect(by['private.wdp_evaluate(uuid,bigint)']).toMatchObject({ definer: true, vol: 'v', svc: true });
     expect(by['private.wdp_due(integer)']).toMatchObject({ definer: true, vol: 's', svc: true });
     expect(by['private.wdmp_record(uuid,text,uuid,uuid,uuid[],bigint,text,date,text,text)']).toMatchObject({ definer: true, svc: true });
-    expect(by['private.wdmp_lock_payouts(uuid[])']).toMatchObject({ definer: false, svc: false });
+    expect(by['private.wdmp_decide(uuid,text,uuid,uuid,text,text)']).toMatchObject({ definer: true, vol: 'v', svc: true });
+    expect(by['private.wdmp_lock_earnings(uuid[])']).toMatchObject({ definer: false, vol: 'v', svc: false });
     expect(by['private.wdmp_pending(uuid)']).toMatchObject({ definer: false, vol: 's', svc: false });
     // The service_role wrappers are unchanged: still the only way in.
     for (const w of ['public.svc_wdp_evaluate(uuid, bigint)', 'public.svc_wdp_due(integer)',
-      'public.svc_wdmp_record(uuid, text, uuid, uuid, uuid[], bigint, text, date, text, text)']) {
+      'public.svc_wdmp_record(uuid, text, uuid, uuid, uuid[], bigint, text, date, text, text)',
+      'public.svc_wdmp_decide(uuid, text, uuid, uuid, text, text)']) {
       expect(await one(`SELECT has_function_privilege('authenticated', $1::regprocedure, 'EXECUTE') AS a,
         has_function_privilege('service_role', $1::regprocedure, 'EXECUTE') AS s`, [w])).toEqual({ a: false, s: true });
     }
+    // wdmp_lock_payouts is not replaced: still M631's body (it runs after private.wdp_lock(), as M631 says).
+    expect((await bodies(pool))['private.wdmp_lock_payouts(uuid[])']).toBe(BEFORE_M635['private.wdmp_lock_payouts(uuid[])']);
   });
 
   it('the bank reference index is unique on lower(bank_reference) for live payments; the case-sensitive one is gone', async () => {
@@ -417,8 +463,124 @@ describe('a hold added between record and confirm', () => {
   });
 });
 
+describe('one lock order with the real correction paths: never a deadlock', () => {
+  it('svc_wdr_adjust_earning (negative) racing confirm: confirmation waits for the correction, then refuses changed_since_recorded', async () => {
+    const r = await rider();
+    const e = await earn(r);
+    const rec = await record(r.id, [e.earningId], 350000);
+    const key = `adj-${alnum()}`;
+    const blocker = await blockKey(r, key);
+    let adjusting: Promise<any> | undefined, confirming: Promise<any> | undefined;
+    try {
+      adjusting = adjust(e.earningId, -100000, key);
+      expect(await someoneWaitsForALock(1)).toBe(true); // the correction holds the earning row, stopped before wdp_lock
+      confirming = decide(rec.payment_id, 'confirm');
+      expect(await someoneWaitsForALock(2)).toBe(true); // the confirmation waits too
+    } finally { await blocker.release(); }
+    expect(await adjusting).toMatchObject({ replayed: false });
+    expect(await confirming).toMatchObject({ ok: false, reason: 'changed_since_recorded', earning_id: e.earningId,
+      unpaid_minor: 250000, recorded_minor: 350000 });
+    expect((await payment(rec.payment_id)).status).toBe('awaiting_confirmation');
+    expect((await payout(e.payoutId)).status).toBe('waiting_check');
+  });
+
+  it('svc_wdr_adjust_earning (negative) racing record: the record waits for the correction, then sees it', async () => {
+    const r = await rider();
+    const e = await earn(r);
+    const key = `adj-${alnum()}`;
+    const blocker = await blockKey(r, key);
+    let adjusting: Promise<any> | undefined, recording: Promise<any> | undefined;
+    try {
+      adjusting = adjust(e.earningId, -100000, key);
+      expect(await someoneWaitsForALock(1)).toBe(true);
+      recording = record(r.id, [e.earningId], 350000);
+      expect(await someoneWaitsForALock(2)).toBe(true);
+    } finally { await blocker.release(); }
+    expect(await adjusting).toMatchObject({ replayed: false });
+    // The record saw the correction: 250000 is unpaid now, so 350000 needs a reason for the extra.
+    expect(await recording).toEqual({ ok: false, reason: 'over_reason_required', unpaid_minor: 250000 });
+    expect((await q(`SELECT 1 FROM public.rider_manual_payments WHERE rider_id = $1`, [r.id])).length).toBe(0);
+  });
+
+  it('a correction that starts while a confirmation holds the earnings waits for it, and is then applied on its own', async () => {
+    const r = await rider();
+    const e = await earn(r);
+    const rec = await record(r.id, [e.earningId], 350000);
+    const step = await stepUp('delivery_desk_action', rec.payment_id, manualPayDecideStepUpParams('confirm', rec.payment_id, '', 0), FINANCE);
+    const c = await pool.connect();
+    let adjusting: Promise<any> | undefined;
+    try {
+      await c.query('BEGIN');
+      await c.query('SET LOCAL ROLE service_role');
+      const res = (await c.query(`SELECT public.svc_wdmp_decide($1, $2, $3, $4, 'confirm', '') AS r`, [FINANCE, SESSION, step, rec.payment_id])).rows[0].r;
+      expect(res).toMatchObject({ ok: true, closed_payouts: 1 });
+      adjusting = adjust(e.earningId, -100000, `adj-${alnum()}`);
+      expect(await someoneWaitsForALock(1)).toBe(true);
+      await c.query('COMMIT');
+    } finally { c.release(); }
+    expect(await adjusting).toMatchObject({ replayed: false });
+    // Paid by hand before the correction: the payout stays paid_manually; the admin page lists the adjustment (M624).
+    expect((await payout(e.payoutId)).status).toBe('paid_manually');
+    expect((await payment(rec.payment_id)).status).toBe('confirmed');
+  });
+
+  it("the desk's cancel_pay racing confirm: confirmation waits for it, then refuses changed_since_recorded", async () => {
+    const r = await rider();
+    const e = await earn(r);
+    const rec = await record(r.id, [e.earningId], 350000);
+    const hold = (await holdOn(pool, e).then(() => one(`SELECT id FROM public.waaiio_delivery_holds WHERE earning_id = $1`, [e.earningId]))).id;
+    const blocker = await blockKey(r, `wdj-hold:${hold}`);
+    let cancelling: Promise<any> | undefined, confirming: Promise<any> | undefined;
+    try {
+      cancelling = deskCancelPay(e.jobId, hold);
+      expect(await someoneWaitsForALock(1)).toBe(true); // the desk holds the earning row, stopped before wdp_lock
+      confirming = decide(rec.payment_id, 'confirm');
+      expect(await someoneWaitsForALock(2)).toBe(true);
+    } finally { await blocker.release(); }
+    expect(await cancelling).toEqual({ ok: true, reason: 'cleared' });
+    expect(await confirming).toMatchObject({ ok: false, reason: 'changed_since_recorded', earning_id: e.earningId,
+      unpaid_minor: 0, recorded_minor: 350000 });
+    expect((await payment(rec.payment_id)).status).toBe('awaiting_confirmation');
+    expect((await one(`SELECT COALESCE(sum(amount_minor), 0)::bigint AS t FROM public.rider_earnings WHERE job_id = $1`, [e.jobId])).t).toBe(0);
+  });
+});
+
+describe('a payout that comes back on its own stays held while a payment waits', () => {
+  it('retry_wait past its time: not due, not sent; cancel lets it retry', async () => {
+    await switchedOn(async () => {
+      const r = await rider();
+      const e = await earn(r);
+      await replica(`UPDATE public.rider_payouts SET status = 'retry_wait', next_attempt_at = now() - interval '1 minute' WHERE id = $1`, [e.payoutId]);
+      const rec = await record(r.id, [e.earningId], 350000);
+      expect(rec.ok).toBe(true);
+      expect(await due()).not.toContain(e.payoutId);
+      expect(await evaluate(e.payoutId)).toEqual({ ok: false, reason: 'manual_pending', status: 'retry_wait' });
+      expect((await decide(rec.payment_id, 'cancel')).ok).toBe(true);
+      expect(await due()).toContain(e.payoutId);
+    });
+  });
+
+  it('failed_final that an admin reopens while the payment waits: queued but held; confirm closes it', async () => {
+    await switchedOn(async () => {
+      const r = await rider();
+      const e = await earn(r);
+      await replica(`UPDATE public.rider_payouts SET status = 'failed_final' WHERE id = $1`, [e.payoutId]);
+      const rec = await record(r.id, [e.earningId], 350000);
+      expect(rec.ok).toBe(true);
+      const note = 'Bank said the account works now';
+      expect(await svc('svc_wdp_admin', [THIRD, SESSION, await stepUp('delivery_desk_action', e.payoutId,
+        payoutStepUpParams('reopen', e.payoutId, note), THIRD), e.payoutId, 'reopen', note])).toEqual({ ok: true, status: 'queued' });
+      expect(await due()).not.toContain(e.payoutId);
+      expect(await evaluate(e.payoutId)).toEqual({ ok: false, reason: 'manual_pending', status: 'queued' });
+      expect((await q(`SELECT 1 FROM public.rider_payout_attempts WHERE payout_id = $1`, [e.payoutId])).length).toBe(0);
+      expect(await decide(rec.payment_id, 'confirm')).toMatchObject({ ok: true, closed_payouts: 1 });
+      expect((await payout(e.payoutId)).status).toBe('paid_manually');
+    });
+  });
+});
+
 describe('rollback', () => {
-  it('is exact: the M624/M631 bodies come back, the case-sensitive index returns, and M635 re-applies', async () => {
+  it('is exact: the M624/M631 bodies come back (pre-M635 checksums), the case-sensitive index returns, and M635 re-applies', async () => {
     const c = await pool.connect();
     try {
       await c.query('BEGIN');
@@ -429,7 +591,8 @@ describe('rollback', () => {
       const applied = await snap();
       await c.query(ROLLBACK.replace(/^BEGIN;$/m, '').replace(/^COMMIT;$/m, ''));
       const back = await snap();
-      expect(back.some(x => x.s === 'private.wdmp_pending(uuid)')).toBe(false);
+      expect(back.some(x => x.s === 'private.wdmp_pending(uuid)' || x.s === 'private.wdmp_lock_earnings(uuid[])')).toBe(false);
+      expect(await bodies(c)).toEqual(BEFORE_M635);
       expect(back.some(x => x.s === 'rider_manual_payments_reference')).toBe(true);
       expect((await c.query(`SELECT count(*)::int AS n FROM pg_proc WHERE prosrc LIKE '%M635%'`)).rows[0].n).toBe(0);
       await c.query(MIGRATION.replace(/^BEGIN;$/m, '').replace(/^COMMIT;$/m, ''));
