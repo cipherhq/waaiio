@@ -32,7 +32,12 @@
 --       In order:
 --         1. Redelivery (S6): a transaction lock on the inbound message id; a message that already has a check
 --            event, a silent miss or (bare and ask_code) a promo attempt or redemption returns its first result
---            and changes nothing.
+--            and changes nothing. Before the promo lookup, bare and ask_code also take claim_promo_code's own
+--            message lock (C2), so a redelivery that overlaps the claim of the same message waits for it and then
+--            sees its row, instead of recording a genuine not_found or a silent miss for a message the promo
+--            recorded. Lock order: this message, the claim's message key, the phone, the claim's campaign and
+--            phone key; claim_promo_code takes only the last of those after its message key, so none waits in a
+--            cycle.
 --         2. Phone limits (Q18 A): a transaction lock on the business and phone key; 100 answered checks and
 --            prompts per business-local clock hour; 20 not-found attempts. Over a limit: 'too_many' (notice at
 --            most once per phone per hour, 'send' false after that, never billed) and the hour's refused
@@ -328,6 +333,9 @@ BEGIN
     RETURN jsonb_build_object('result', 'pass_through', 'replay', true, 'silent_miss', true);
   END IF;
   IF p_mode IN ('bare', 'ask_code') THEN
+    -- C2: claim_promo_code holds this key while it records the same message; waiting here means the lookup
+    -- below sees a claim that was in flight, not only one already committed.
+    PERFORM pg_advisory_xact_lock(hashtext('promo_msg:' || p_inbound_message_id));
     SELECT a.campaign_id INTO v_event FROM public.promo_verification_attempts a
       WHERE a.inbound_message_id = p_inbound_message_id AND a.business_id = p_business_id;
     IF NOT FOUND THEN

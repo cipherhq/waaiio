@@ -16,7 +16,8 @@
  *                counted, not stored; the ceiling, its audit and the hour's single alert (Q18 A, F25); notices
  *   promo        C1 raw phone and lock key; C2/C3 a miss is one invalid attempt, a hit records nothing and is
  *                claimed once by the real claim function using one try; 9 of 10 still claims; a refusing campaign
- *                is skipped; live codes; silent misses (Q8 A)
+ *                is skipped; live codes; silent misses (Q8 A); a redelivery that overlaps the claim of the same
+ *                message waits for it and replays it, at the ask-code step and at the menu (C2)
  *   C5, S13      counts on the business-local day; concurrency keeps one first check and exact counters
  *   re-run       the exact file again changes nothing and keeps the rows
  *   rollback     refused while a ceiling is recorded; otherwise removes everything and the file re-applies
@@ -176,6 +177,39 @@ const claim = async (biz: string, campaignId: string, codeHash: string, rawPhone
   (await svc<{ r: Row }>(`SELECT public.claim_promo_code($1, $2, $3, $4, $5) AS r`, [biz, campaignId, codeHash, rawPhone, msg]))[0].r;
 const tries = (campaignId: string, rawPhone: string) => one<number>(`SELECT count(*)::int FROM public.promo_verification_attempts
   WHERE campaign_id = $1 AND phone_e164 = $2`, [campaignId, rawPhone]);
+
+/**
+ * Runs the real claim_promo_code in an open transaction, then delivers the same message to the genuine check on
+ * another connection, proves that check is waiting on a lock, and only then commits the claim.
+ */
+async function overlapClaim(biz: string, campaignId: string, claimHash: string, rawPhone: string, msg: string,
+  redeliver: () => Promise<Answer>): Promise<{ claimed: Row; answer: Answer }> {
+  const c = await wide.connect();
+  let open = false;
+  try {
+    await c.query('BEGIN');
+    open = true;
+    await c.query('SET LOCAL ROLE service_role');
+    const claimed = (await c.query(`SELECT public.claim_promo_code($1, $2, $3, $4, $5) AS r`,
+      [biz, campaignId, claimHash, rawPhone, msg])).rows[0].r as Row;
+    const pending = redeliver().then((answer) => ({ answer }), (error: unknown) => ({ error }));
+    let waiting = false;
+    for (let i = 0; i < 200 && !waiting; i++) {
+      waiting = await one<number>(`SELECT count(*)::int FROM pg_locks WHERE locktype = 'advisory' AND NOT granted
+        AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`) > 0;
+      if (!waiting) await new Promise((r) => setTimeout(r, 25));
+    }
+    if (!waiting) throw new Error('the redelivery did not wait for the claim in flight');
+    await c.query('COMMIT');
+    open = false;
+    const done = await pending;
+    if ('error' in done) throw done.error;
+    return { claimed, answer: done.answer };
+  } finally {
+    if (open) await c.query('ROLLBACK');
+    c.release();
+  }
+}
 
 describe('M628 functions and access (S5, S6, Appendix A)', () => {
   it('definers have an empty search_path; wrappers are invokers; only service_role may EXECUTE; the answer helper is internal', async () => {
@@ -537,6 +571,38 @@ describe('M628 promo hand-off (Q8 A, C1–C3) against the real claim_promo_code'
     const futureCode = await future.code('unused');
     expect((await check(later.biz, futureCode, hex(), 'ask_code', { promo: raw })).result).toBe('not_found');
     expect(await tries(future.id, raw)).toBe(0);
+  });
+
+  it('C2: a redelivery that overlaps the claim of the same message waits for it and replays: a winner on the last try stays promo_hit (no genuine event), a bare invalid claim is no silent miss', async () => {
+    await clearOfHourEdge();
+    const { biz } = await brand();
+    const promo = await campaign(biz, { max: 10 });
+    const code = await promo.code('unused', 'winner');
+    const raw = '2348035551111';
+    const p = hex();
+    for (let i = 0; i < 9; i++) expect(await claim(biz, promo.id, hex(), raw, msgId())).toMatchObject({ result: 'invalid' });
+    const hit = await check(biz, code, p, 'ask_code', { promo: raw });
+    expect(hit.result).toBe('promo_hit');
+    // The phone's 10th and last try is being claimed when the same message is delivered again.
+    const asked = await overlapClaim(biz, promo.id, code, raw, hit.msg,
+      () => check(biz, code, p, 'ask_code', { promo: raw, msg: hit.msg, on: wide }));
+    expect(asked.claimed).toMatchObject({ success: true, result: 'winner' });
+    expect(asked.answer).toMatchObject({ result: 'promo_hit', replay: true, campaign_id: promo.id });
+    expect(await tries(promo.id, raw)).toBe(10);
+    expect(await one<number>(`SELECT count(*)::int FROM public.genuine_check_events WHERE inbound_message_id = $1`, [hit.msg])).toBe(0);
+    expect(await check(biz, code, p, 'ask_code', { promo: raw, msg: hit.msg })).toMatchObject({ result: 'promo_hit', replay: true });
+    // At the menu, Instant Win is recording a bare code as invalid when the same message reaches the genuine check.
+    const other = await brand();
+    const bareCampaign = await campaign(other.biz);
+    const unknown = hex();
+    const bareMsg = msgId();
+    const q2 = hex();
+    const bare = await overlapClaim(other.biz, bareCampaign.id, unknown, raw, bareMsg,
+      () => check(other.biz, unknown, q2, 'bare', { msg: bareMsg, on: wide }));
+    expect(bare.claimed).toMatchObject({ result: 'invalid' });
+    expect(bare.answer).toMatchObject({ result: 'pass_through', replay: true, silent_miss: false });
+    expect(await one<number>(`SELECT count(*)::int FROM public.genuine_silent_misses WHERE inbound_message_id = $1`, [bareMsg])).toBe(0);
+    expect((await phoneHour(other.biz, q2))?.not_found ?? 0).toBe(0);
   });
 
   it('live codes: unused and claimed are live, void is not; at the menu a live code passes through and is not a miss, anything else is a silent miss; an eligibility-gated hit reaches the claim, which asks for YES (C2)', async () => {
