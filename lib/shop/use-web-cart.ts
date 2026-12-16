@@ -23,6 +23,20 @@ function readCart(businessId: string): WebCartItem[] {
   }
 }
 
+// Cached snapshots per business — preserved by identity until storage changes
+const snapshotCache = new Map<string, { raw: string | null; items: WebCartItem[] }>();
+
+function getCachedSnapshot(businessId: string): WebCartItem[] {
+  if (typeof window === 'undefined') return SERVER_SNAPSHOT;
+  const key = getCartKey(businessId);
+  const raw = localStorage.getItem(key);
+  const cached = snapshotCache.get(businessId);
+  if (cached && cached.raw === raw) return cached.items;
+  const items = readCart(businessId);
+  snapshotCache.set(businessId, { raw, items });
+  return items;
+}
+
 function writeCart(businessId: string, items: WebCartItem[]): void {
   if (typeof window === 'undefined') return;
   try {
@@ -32,6 +46,8 @@ function writeCart(businessId: string, items: WebCartItem[]): void {
     } else {
       localStorage.setItem(key, JSON.stringify(items));
     }
+    // Invalidate cache before notifying so listeners see the new snapshot
+    snapshotCache.delete(businessId);
     window.dispatchEvent(new StorageEvent('storage', { key }));
   } catch {
     // localStorage full or unavailable
@@ -43,6 +59,8 @@ const listeners = new Set<Listener>();
 
 if (typeof window !== 'undefined') {
   window.addEventListener('storage', () => {
+    // Invalidate all caches on any storage event (may come from another tab)
+    snapshotCache.clear();
     for (const fn of listeners) fn();
   });
 }
@@ -55,7 +73,7 @@ function subscribe(cb: Listener): () => void {
 const SERVER_SNAPSHOT: WebCartItem[] = [];
 
 export function useWebCart(businessId: string) {
-  const getSnapshot = useCallback(() => readCart(businessId), [businessId]);
+  const getSnapshot = useCallback(() => getCachedSnapshot(businessId), [businessId]);
   const getServerSnapshot = useCallback(() => SERVER_SNAPSHOT, []);
 
   const items = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);

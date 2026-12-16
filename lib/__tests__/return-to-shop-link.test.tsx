@@ -145,7 +145,7 @@ describe('the button', () => {
     render(<ReturnToWhatsApp />);
     expect(button()!.getAttribute('href')).toBe('https://wa.me/12029226251');
     const page = readFileSync('app/payment-success/page.tsx', 'utf8');
-    expect(page).toContain('{!exactOriginFailed && (!isWebChannel || hasPhone) && <ReturnToWhatsApp phone={businessPhone} />}');
+    expect(page).toContain('{!webOrderId && !exactOriginFailed && (!isWebChannel || hasPhone) && <ReturnToWhatsApp phone={businessPhone} />}');
   });
 
   const stub = (body: unknown) => vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(body))));

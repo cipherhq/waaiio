@@ -287,6 +287,7 @@ export async function POST(request: NextRequest) {
     // Fix 4: get authoritative totals and tax snapshot via preview RPC
     let taxSnapshot: unknown = null;
     let total = subtotal + addonsTotal + shippingCost - discount;
+    let volumeDiscount = 0;
     try {
       const quote = await quoteOrderTax(supabase, {
         businessId: business_id,
@@ -300,6 +301,7 @@ export async function POST(request: NextRequest) {
       taxSnapshot = quote.tax_snapshot ?? null;
       total = quote.server_total;
       discount = quote.server_discount;
+      volumeDiscount = quote.server_volume_discount ?? 0;
     } catch {
       // Non-tax businesses: preview may not be required; keep client-calculated total
     }
@@ -325,7 +327,7 @@ export async function POST(request: NextRequest) {
       p_delivery_zone_id: zoneId || null,
       p_delivery_zone_name: zoneName,
       p_addons_total: addonsTotal,
-      p_volume_discount_amount: 0,
+      p_volume_discount_amount: volumeDiscount,
       p_pickup_address: null,
       p_dropoff_address: null,
       p_package_description: null,

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/service';
-import { createHmac, timingSafeEqual } from 'crypto';
+import { createHmac } from 'crypto';
 import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
 import { logger } from '@/lib/logger';
 
@@ -17,10 +17,6 @@ function hmacHash(value: string): string {
   return createHmac('sha256', getOtpSecret()).update(value).digest('hex');
 }
 
-function safeCompare(a: string, b: string): boolean {
-  if (a.length !== b.length) return false;
-  return timingSafeEqual(Buffer.from(a), Buffer.from(b));
-}
 
 /**
  * POST /api/web-shop/verify/check
@@ -42,9 +38,10 @@ export async function POST(request: NextRequest) {
     const phoneClean = phone.startsWith('+') ? phone : `+${phone}`;
     const supabase = createServiceClient();
 
+    // Check phone_e164 before calling the atomic DB function
     const { data: token } = await supabase
       .from('web_checkout_tokens')
-      .select('id, phone_e164, code_hash, attempts, expires_at, phone_verified, used_at')
+      .select('id, phone_e164')
       .eq('id', tokenId)
       .single();
 
@@ -52,44 +49,45 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Invalid token' }, { status: 400 });
     }
 
-    if (token.used_at) {
-      return NextResponse.json({ error: 'Token already used' }, { status: 400 });
-    }
-
-    if (token.phone_verified) {
-      return NextResponse.json({ verified: true });
-    }
-
-    if (new Date(token.expires_at) < new Date()) {
-      return NextResponse.json({ error: 'Code expired' }, { status: 400 });
-    }
-
-    if (token.attempts >= 5) {
-      return NextResponse.json({ error: 'Too many attempts' }, { status: 429 });
-    }
-
     if (token.phone_e164 !== phoneClean) {
       return NextResponse.json({ error: 'Phone mismatch' }, { status: 400 });
     }
 
-    const expectedHash = hmacHash(`${phoneClean}:${code}`);
-    const matches = safeCompare(expectedHash, token.code_hash);
+    // Use the atomic DB function (FOR UPDATE lock) to prevent race conditions
+    const codeHash = hmacHash(`${phoneClean}:${code}`);
+    const { data: result, error: rpcError } = await (supabase as any)
+      .schema('private')
+      .rpc('svc_web_checkout_verify', {
+        p_token_id: tokenId,
+        p_code_hash: codeHash,
+      });
 
-    if (!matches) {
-      await supabase
-        .from('web_checkout_tokens')
-        .update({ attempts: token.attempts + 1 })
-        .eq('id', tokenId);
-
-      return NextResponse.json({ error: 'Wrong code' }, { status: 400 });
+    if (rpcError) {
+      logger.error('[WEB-SHOP] svc_web_checkout_verify RPC error:', rpcError.message);
+      return NextResponse.json({ error: 'Internal error' }, { status: 500 });
     }
 
-    await supabase
-      .from('web_checkout_tokens')
-      .update({ phone_verified: true })
-      .eq('id', tokenId);
+    if (result?.error === 'token_not_found') {
+      return NextResponse.json({ error: 'Invalid token' }, { status: 400 });
+    }
+    if (result?.error === 'token_already_used') {
+      return NextResponse.json({ error: 'Token already used' }, { status: 400 });
+    }
+    if (result?.error === 'token_expired') {
+      return NextResponse.json({ error: 'Code expired' }, { status: 400 });
+    }
+    if (result?.error === 'already_verified') {
+      return NextResponse.json({ verified: true });
+    }
+    if (result?.error === 'max_attempts') {
+      return NextResponse.json({ error: 'Too many attempts' }, { status: 429 });
+    }
 
-    return NextResponse.json({ verified: true });
+    if (result?.verified) {
+      return NextResponse.json({ verified: true });
+    }
+
+    return NextResponse.json({ error: 'Wrong code' }, { status: 400 });
   } catch (err) {
     logger.error('[WEB-SHOP] verify/check error:', (err as Error).message);
     return NextResponse.json({ error: 'Internal error' }, { status: 500 });
