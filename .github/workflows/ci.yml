@@ -5996,7 +5996,7 @@ jobs:
           test -f lib/__tests__/genuine-check-tables-627.pg.test.ts
           createdb --template=waaiio_release_oracle waaiio_genuine_check_627_test
           npx vitest run lib/__tests__/genuine-check-tables-627.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=genuine-check-tables-627.json
-          node -e "const r=require('./genuine-check-tables-627.json');if(r.numTotalTests!==14||r.numPassedTests!==14||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 14 passed, 0 skipped');process.exit(1)}console.log('Genuine check M627: 14 passed, 0 skipped')"
+          node -e "const r=require('./genuine-check-tables-627.json');if(r.numTotalTests!==16||r.numPassedTests!==16||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 16 passed, 0 skipped');process.exit(1)}console.log('Genuine check M627: 16 passed, 0 skipped')"
       - name: "Waaiio Delivery PR-1 database (M603, full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost

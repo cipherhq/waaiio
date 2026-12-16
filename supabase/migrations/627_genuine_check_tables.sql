@@ -15,7 +15,8 @@
 --   * genuine_item_codes           one printed code: UNIQUE (business_id, normalized_code_hash), encrypted code
 --                                  (export only, F4), last-4 display suffix, status active/void, first check
 --                                  (time and phone key), distinct-checker count, flag and review state (F13,
---                                  Q27 A: open / reviewed / dismissed, dismissed_at and checkers since dismissal).
+--                                  Q27 A: open / reviewed / dismissed, dismissed_at and checkers since dismissal),
+--                                  state_changed_at (C6, below).
 --   * genuine_checker_records      one row per (item code, phone key): the first result that phone got and
 --                                  whether it has been warned (a phone once warned stays warned, Q27 A).
 --   * genuine_check_events         one row per answered check: the item code, or the submitted-code hash when
@@ -46,6 +47,15 @@
 -- business's product line, batch, code or check (composite foreign keys on business_id). A checked code (one with checker records, check events or reports)
 -- cannot be deleted, and a check event with a report cannot be deleted (NO ACTION); deleting the business still
 -- removes everything (cascade).
+--
+-- Build-contract items C6 and C7 (#1383 comment 7722504268; asked for by #1385 r6, CQ1 C: no trigger on phase 1
+-- tables, so #1385's minute sweep reads them by time):
+--   * C6: genuine_item_codes.state_changed_at, written by phase 1's own flag, re-flag, dismiss, review and void paths
+--     (no trigger), with a partial (business_id, state_changed_at) index. A CHECK refuses any row whose flag, review,
+--     dismiss or void stamp is later than state_changed_at, so none of those changes can be written without moving
+--     it; an update that changes none of them leaves it as it is. The paths are built in later phase 1 PRs, each of
+--     which proves its own path sets it.
+--   * C7: (business_id, created_at) indexes on genuine_check_events and genuine_reports, built here while empty.
 --
 -- Not in this file (later phase 1 migrations): the check function, its svc_ wrapper and the limit state (per-
 -- phone counters, once-per-hour reply state, the brand ceiling and its audit) are M628 (S6, F25); the retired
@@ -160,6 +170,8 @@ CREATE TABLE IF NOT EXISTS public.genuine_item_codes (
   dismissed_at timestamptz,
   checkers_since_dismissal integer NOT NULL DEFAULT 0
     CONSTRAINT genuine_item_codes_since_dismissal CHECK (checkers_since_dismissal >= 0),
+  -- C6: when the code's state (flag, review, dismissal or void) last changed; NULL until the first change.
+  state_changed_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT genuine_item_codes_business_hash UNIQUE (business_id, normalized_code_hash),
   -- Target of the checker record, check event and report links: they name a code of their own business.
@@ -172,11 +184,18 @@ CREATE TABLE IF NOT EXISTS public.genuine_item_codes (
   CONSTRAINT genuine_item_codes_checked_count CHECK ((first_checked_at IS NULL) = (distinct_checkers = 0)),
   CONSTRAINT genuine_item_codes_flag_state CHECK ((flagged_at IS NULL) = (review_state IS NULL)),
   CONSTRAINT genuine_item_codes_reviewed_stamp CHECK (review_state IS DISTINCT FROM 'reviewed' OR reviewed_at IS NOT NULL),
-  CONSTRAINT genuine_item_codes_dismissed_stamp CHECK (review_state IS DISTINCT FROM 'dismissed' OR dismissed_at IS NOT NULL)
+  CONSTRAINT genuine_item_codes_dismissed_stamp CHECK (review_state IS DISTINCT FROM 'dismissed' OR dismissed_at IS NOT NULL),
+  -- C6: every state stamp is at or before state_changed_at, so a flag, re-flag, review, dismissal or void must move it.
+  CONSTRAINT genuine_item_codes_state_changed CHECK (
+    greatest(flagged_at, reviewed_at, dismissed_at, voided_at) IS NULL
+    OR coalesce(state_changed_at >= greatest(flagged_at, reviewed_at, dismissed_at, voided_at), false))
 );
 CREATE INDEX IF NOT EXISTS genuine_item_codes_batch_idx ON public.genuine_item_codes (batch_id);
 CREATE INDEX IF NOT EXISTS genuine_item_codes_flagged_idx ON public.genuine_item_codes (business_id, flagged_at)
   WHERE flagged_at IS NOT NULL;
+-- C6: the #1385 sweep reads changed codes per business by time.
+CREATE INDEX IF NOT EXISTS genuine_item_codes_state_changed_idx ON public.genuine_item_codes (business_id, state_changed_at)
+  WHERE state_changed_at IS NOT NULL;
 COMMENT ON TABLE public.genuine_item_codes IS
   'M627: one printed genuine check code. The database never holds a raw code: hash for lookup, encrypted value for the audit-logged export only (S4, F4).';
 
@@ -227,6 +246,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS genuine_check_events_message_uq ON public.genu
   WHERE inbound_message_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS genuine_check_events_item_idx ON public.genuine_check_events (item_code_id, created_at)
   WHERE item_code_id IS NOT NULL;
+-- C7: per-business reads by time (dashboard lists and the #1385 sweep).
+CREATE INDEX IF NOT EXISTS genuine_check_events_business_created_idx ON public.genuine_check_events (business_id, created_at);
 COMMENT ON TABLE public.genuine_check_events IS
   'M627: one row per answered genuine check. Phone key only; inbound message id unique so a redelivery adds nothing (S6).';
 
@@ -270,6 +291,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS genuine_reports_item_phone_uq ON public.genuin
   WHERE item_code_id IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS genuine_reports_submitted_phone_uq
   ON public.genuine_reports (business_id, submitted_code_hash, phone_key) WHERE submitted_code_hash IS NOT NULL;
+-- C7: per-business reads by time.
+CREATE INDEX IF NOT EXISTS genuine_reports_business_created_idx ON public.genuine_reports (business_id, created_at);
 COMMENT ON TABLE public.genuine_reports IS
   'M627: "Report this item" (F12). reporter_phone and reporter_name are raw values, cleared by the retention job (Q10 A); phone_key stays.';
 

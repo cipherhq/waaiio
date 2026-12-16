@@ -14,6 +14,8 @@
  *                failed rows never hold code text (S2, F3), 5,000,000-row cap (Q11 A), report clearing (Q10 A)
  *   deletion     a checked code, its batch and a reported event cannot be deleted; an unchecked failed batch's
  *                codes can; deleting the business removes everything
+ *   C6, C7       state_changed_at must move with every flag, review, dismissal, re-flag and void, and only then;
+ *                the three read indexes exist (#1383 comment 7722504268)
  *   re-run       the exact file again changes nothing and keeps the rows
  *   rollback     refused while any table has a row; once empty it drops all nine and the file re-applies
  */
@@ -158,7 +160,7 @@ describe('M627 data (S2)', () => {
     await svc(`UPDATE public.genuine_item_codes SET first_checked_at = now(), first_checker_key = $2, distinct_checkers = 1 WHERE id = $1`, [item, phoneA]);
     await svc(`INSERT INTO public.genuine_checker_records (item_code_id, phone_key, business_id, first_result) VALUES ($1, $2, $3, 'first')`, [item, phoneA, biz]);
     await found(biz, item, phoneA, 'first');
-    await svc(`UPDATE public.genuine_item_codes SET distinct_checkers = 2, flagged_at = now(), review_state = 'open' WHERE id = $1`, [item]);
+    await svc(`UPDATE public.genuine_item_codes SET distinct_checkers = 2, flagged_at = now(), review_state = 'open', state_changed_at = now() WHERE id = $1`, [item]);
     await svc(`INSERT INTO public.genuine_checker_records (item_code_id, phone_key, business_id, first_result, warned) VALUES ($1, $2, $3, 'repeat_warning', true)`, [item, phoneB, biz]);
     const warnEvent = await found(biz, item, phoneB, 'repeat_warning');
     await report(biz, warnEvent, phoneB, { item });
@@ -332,7 +334,7 @@ describe('M627 data (S2)', () => {
     const batchId = await batch(biz, lineId);
     const set = async (sets: string) => outcome(svc(`UPDATE public.genuine_item_codes SET ${sets} WHERE id = $1`, [await itemCode(biz, lineId, batchId)]));
     expect(await set(`status = 'void'`)).toBe('23514');
-    expect(await set(`status = 'void', voided_at = now()`)).toBe('ok');
+    expect(await set(`status = 'void', voided_at = now(), state_changed_at = now()`)).toBe('ok');
     expect(await set(`voided_at = now()`)).toBe('23514');
     expect(await set(`first_checked_at = now(), distinct_checkers = 1`)).toBe('23514');
     expect(await set(`first_checked_at = now(), first_checker_key = '${hex()}'`)).toBe('23514');
@@ -341,11 +343,57 @@ describe('M627 data (S2)', () => {
     expect(await set(`flagged_at = now()`)).toBe('23514');
     expect(await set(`review_state = 'open'`)).toBe('23514');
     expect(await set(`flagged_at = now(), review_state = 'reviewed'`)).toBe('23514');
-    expect(await set(`flagged_at = now(), review_state = 'reviewed', reviewed_at = now()`)).toBe('ok');
+    expect(await set(`flagged_at = now(), review_state = 'reviewed', reviewed_at = now(), state_changed_at = now()`)).toBe('ok');
     expect(await set(`flagged_at = now(), review_state = 'dismissed'`)).toBe('23514');
-    expect(await set(`flagged_at = now(), review_state = 'dismissed', dismissed_at = now(), checkers_since_dismissal = 0`)).toBe('ok');
+    expect(await set(`flagged_at = now(), review_state = 'dismissed', dismissed_at = now(), checkers_since_dismissal = 0, state_changed_at = now()`)).toBe('ok');
     expect(await set(`flagged_at = now(), review_state = 'closed'`)).toBe('23514');
     expect(await set(`checkers_since_dismissal = -1`)).toBe('23514');
+  });
+
+  it('C6: flag, review, dismiss, re-flag and void are each refused unless state_changed_at moves up to their stamp; an update that changes no state leaves it as it is', async () => {
+    const biz = await business();
+    const lineId = await line(biz);
+    const item = await itemCode(biz, lineId, await batch(biz, lineId));
+    const set = (sets: string) => outcome(svc(`UPDATE public.genuine_item_codes SET ${sets} WHERE id = $1`, [item]));
+    const changedAt = async () => (await svc<{ t: string }>(`SELECT to_char(state_changed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') AS t FROM public.genuine_item_codes WHERE id = $1`, [item]))[0].t;
+    const T = (n: number) => `'2026-12-16 10:0${n}:00+00'::timestamptz`;
+    expect(await changedAt()).toBeNull();
+    expect(await set(`first_checked_at = now(), first_checker_key = '${hex()}', distinct_checkers = 2`)).toBe('ok');
+    expect(await changedAt()).toBeNull();
+    // flag
+    expect(await set(`flagged_at = ${T(1)}, review_state = 'open'`)).toBe('23514');
+    expect(await set(`flagged_at = ${T(1)}, review_state = 'open', state_changed_at = ${T(1)}`)).toBe('ok');
+    // review
+    expect(await set(`review_state = 'reviewed', reviewed_at = ${T(2)}`)).toBe('23514');
+    expect(await set(`review_state = 'reviewed', reviewed_at = ${T(2)}, state_changed_at = ${T(2)}`)).toBe('ok');
+    // dismiss
+    expect(await set(`review_state = 'dismissed', dismissed_at = ${T(3)}, checkers_since_dismissal = 0`)).toBe('23514');
+    expect(await set(`review_state = 'dismissed', dismissed_at = ${T(3)}, checkers_since_dismissal = 0, state_changed_at = ${T(3)}`)).toBe('ok');
+    // re-flag after the dismissal (Q27 A)
+    expect(await set(`flagged_at = ${T(4)}, review_state = 'open'`)).toBe('23514');
+    expect(await set(`flagged_at = ${T(4)}, review_state = 'open', state_changed_at = ${T(4)}`)).toBe('ok');
+    // void
+    expect(await set(`status = 'void', voided_at = ${T(5)}`)).toBe('23514');
+    expect(await set(`status = 'void', voided_at = ${T(5)}, state_changed_at = ${T(5)}`)).toBe('ok');
+    expect(await changedAt()).toBe('2026-12-16 10:05');
+    // It cannot be cleared or moved back below a stamp.
+    expect(await set(`state_changed_at = NULL`)).toBe('23514');
+    expect(await set(`state_changed_at = ${T(4)}`)).toBe('23514');
+    // Updates that change no state (a new checker, the same state written again) leave it unchanged.
+    expect(await set(`distinct_checkers = distinct_checkers + 1, checkers_since_dismissal = checkers_since_dismissal + 1`)).toBe('ok');
+    expect(await set(`review_state = review_state, status = status`)).toBe('ok');
+    expect(await changedAt()).toBe('2026-12-16 10:05');
+  });
+
+  it('C6 and C7 read indexes: changed codes per business by time; check events and reports per business by time', async () => {
+    const defs = await q<{ name: string; def: string }>(`SELECT indexname AS name, indexdef AS def FROM pg_indexes
+      WHERE schemaname = 'public' AND indexname = ANY($1) ORDER BY indexname`,
+      [['genuine_check_events_business_created_idx', 'genuine_item_codes_state_changed_idx', 'genuine_reports_business_created_idx']]);
+    expect(defs.map((d) => [d.name, d.def.replace(/^.* USING btree /, '')])).toEqual([
+      ['genuine_check_events_business_created_idx', '(business_id, created_at)'],
+      ['genuine_item_codes_state_changed_idx', '(business_id, state_changed_at) WHERE (state_changed_at IS NOT NULL)'],
+      ['genuine_reports_business_created_idx', '(business_id, created_at)'],
+    ]);
   });
 
   it('report clearing (Q10 A): shop and raw phone required until cleared; clearing removes phone and name and keeps the phone key', async () => {
