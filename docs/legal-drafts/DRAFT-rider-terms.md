@@ -46,10 +46,11 @@ WhatsApp (a safety hold applies after certain changes).
 > Recommendation: the latter — keep exact figures in the (changeable) tariff, not frozen into the terms.
 > Lawyer to word. **No figure is written into this draft on purpose.**
 
-> **PRODUCT DECISION NEEDED (R8): Payment by hand.**
-> Riders will mostly be paid by hand, sometimes several jobs in one transfer (2026-12-16). §3 promises no
-> timing. Decision: should the rider terms say that payment is made by hand and may cover several jobs in one
-> transfer, and state any latest time by which a confirmed job is paid?
+> **PRODUCT DECISION NEEDED (R8): Legal wording for how riders are paid.**
+> **Settled by the Owner (2026-12-16):** "it can be both offline or the float. that why i said either case
+> works". A rider may be paid by hand (a bank transfer outside Waaiio, recorded afterwards) or automatically
+> from Waaiio's float, and both stay supported. §3 promises no timing. **Still open, wording only:** how the
+> rider terms describe the two routes, including that one hand transfer may cover several jobs. **Lawyer to word.**
 
 **4. Confirming a delivery.** You confirm a delivery with the customer's 4-digit code at the door. Do not
 mark a job delivered without it. If you cannot reach the customer, call them and wait the time Waaiio tells

@@ -26,9 +26,9 @@
 
 ## Rider pay
 
-- Each job is paid by **its own instant bank transfer** as soon as the delivery is confirmed (the customer's delivery code, or for a job confirmed by phone, a second admin's check).
-- The money comes from Waaiio's own float, kept in a separate account used only for rider pay and funded only by Waaiio's top-ups, never from money held for merchants (NR3).
-- There are no rider balances, no wallet and no weekly batch.
+- Each confirmed delivery is paid (the customer's delivery code, or for a job confirmed by phone, a second admin's check) from Waaiio's own money, **either by hand** (a bank transfer, recorded by staff, sometimes several jobs in one transfer) **or by automatic payout** from Waaiio's float when that is switched on. No payment time is promised (Owner, 2026-12-16).
+- Automatic payouts come from Waaiio's own float, kept in a separate account used only for rider pay and funded only by Waaiio's top-ups, never from money held for merchants. Payments by hand are never from money held for merchants either (NR3).
+- There are no rider balances and no wallet.
 - When the customer cancels after pickup, or refuses or can't be reached at the door, the rider gets the job's normal pay once the goods are confirmed back at the shop.
 - A cancel after the rider accepts but before pickup pays the rider ₦300; the customer gets the fee back minus ₦300.
 - VAT on Waaiio's delivery service comes out of Waaiio's 20%.
