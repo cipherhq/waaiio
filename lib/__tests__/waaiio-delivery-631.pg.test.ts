@@ -379,7 +379,10 @@ describe('confirm and cancel', () => {
       await topUp(2_000_000);
       const e2 = await earn(r, 250000);
       const b = await record(r.id, [e2.earningId], 250000);
-      expect((await evaluate(e2.payoutId)).send).toBeTruthy();
+      // M635: a recorded payment holds the automatic payout, so a transfer can no longer start meanwhile. Confirm's
+      // re-check still refuses one that is open (forced here).
+      expect(await evaluate(e2.payoutId)).toMatchObject({ ok: false, reason: 'manual_pending' });
+      await replica(`UPDATE public.rider_payouts SET status = 'sending' WHERE id = $1`, [e2.payoutId]);
       expect(await decide(b.payment_id, 'confirm')).toEqual({ ok: false, reason: 'auto_payout_open', earning_id: e2.earningId });
       expect((await payout(e2.payoutId)).status).toBe('sending');
     } finally { await setting('waaiio_delivery_enabled', false); }
