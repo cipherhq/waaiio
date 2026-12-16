@@ -59,6 +59,7 @@ export default async function PaymentSuccessPage({
   let exactOriginFailed = false;
   // F17: non-null when the payment landed on a closed/under-review order (LW3/LW18).
   let lateRender: { mark: string; heading: string; body: string; tab: string } | null = null;
+  let webOrderId: string | null = null;
 
   // Verify payment and trigger WhatsApp confirmation automatically
   if (params.ref) {
@@ -191,6 +192,22 @@ export default async function PaymentSuccessPage({
             });
         }
 
+        // Web order detection: if payment has an order with channel='web', show "View my order"
+        {
+          const oid = (payment.order_id as string | undefined)
+            || ((payment.metadata as Record<string, unknown> | null)?.order_id as string | undefined);
+          if (oid) {
+            const { data: orderRow } = await supabase
+              .from('orders')
+              .select('id, channel')
+              .eq('id', oid)
+              .maybeSingle();
+            if (orderRow?.channel === 'web') {
+              webOrderId = orderRow.id;
+            }
+          }
+        }
+
         // Fetch booking channel and ticket info for UI rendering
         if (confirmed && payment.booking_id) {
           try {
@@ -280,14 +297,23 @@ export default async function PaymentSuccessPage({
             View Your Tickets
           </a>
         )}
+        {/* Web order: show "View my order" instead of Return to WhatsApp */}
+        {webOrderId && (
+          <a
+            href={`/order/${webOrderId}`}
+            className="mt-4 inline-flex items-center justify-center gap-2 rounded-xl bg-purple-600 px-6 py-3 text-sm font-semibold text-white transition hover:bg-purple-700"
+          >
+            View My Order
+          </a>
+        )}
         {/* #230/#231: exact-origin failed — show manual return instead of wrong number */}
-        {exactOriginFailed && (
+        {!webOrderId && exactOriginFailed && (
           <p className="mt-4 text-sm text-gray-500">
             Please return to your WhatsApp conversation manually.
           </p>
         )}
-        {/* Show "Return to WhatsApp" only when not exact-origin-failed */}
-        {!exactOriginFailed && (!isWebChannel || hasPhone) && <ReturnToWhatsApp phone={businessPhone} />}
+        {/* Show "Return to WhatsApp" only when not a web order and not exact-origin-failed */}
+        {!webOrderId && !exactOriginFailed && (!isWebChannel || hasPhone) && <ReturnToWhatsApp phone={businessPhone} />}
         {!isWhiteLabel(subscriptionTier) && (
           <p className="mt-4 text-xs text-gray-400">Powered by Waaiio</p>
         )}

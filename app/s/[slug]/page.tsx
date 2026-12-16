@@ -6,10 +6,12 @@ import { loadPublicShop, NOTHING_TODAY_TEXT, type ShopProduct, type ShopResult }
 import { loadShopBusiness, siteUrl, type PublicShopBusiness } from './load';
 import { Logo, MapPinIcon, NotAvailable, OrderButton, PageShell } from './shop-ui';
 import CategoryPills from './CategoryPills';
+import { AddToCartButton, CartFloatingButton, type WebProduct, type WebShopConfig } from './web-cart-ui';
+import { isWebOrderingEligible } from '@/lib/shop/web-ordering-eligibility';
 
 /**
- * Web shop step 1 (#1201): a read-only shop page with "Order on WhatsApp".
- * No cart, no payment, no web checkout (step 2). Same ISR and public business view as /b/<slug>.
+ * Web shop (#1201): shop page with ISR. Step 2 adds cart + "Order online" for
+ * eligible businesses (Paystack/Stripe gateway, not Ghana, no custom/logistics mode).
  */
 export const revalidate = 30;
 
@@ -17,12 +19,34 @@ interface PageProps {
   params: Promise<{ slug: string }>;
 }
 
-const loadShopPage = cache(async (slug: string): Promise<{ business: PublicShopBusiness; shop: ShopResult & { kind: 'ok' } } | null> => {
+const loadShopPage = cache(async (slug: string): Promise<{
+  business: PublicShopBusiness;
+  shop: ShopResult & { kind: 'ok' };
+  webConfig: WebShopConfig | null;
+} | null> => {
   const business = await loadShopBusiness(slug);
   if (!business) return null;
+  const service = createServiceClient();
   try {
-    const shop = await loadPublicShop(createServiceClient(), business);
-    return shop.kind === 'ok' ? { business, shop } : null;
+    const shop = await loadPublicShop(service, business);
+    if (shop.kind !== 'ok') return null;
+
+    let webConfig: WebShopConfig | null = null;
+    const cc = business.country_code;
+    if (cc) {
+      const [countryRes, bizRes] = await Promise.all([
+        service.from('countries').select('payment_gateway, currency_code').eq('code', cc).eq('is_active', true).maybeSingle(),
+        service.from('businesses').select('metadata').eq('id', business.id).maybeSingle(),
+      ]);
+      const gateway = (countryRes.data as { payment_gateway?: string } | null)?.payment_gateway || null;
+      const currency = (countryRes.data as { currency_code?: string } | null)?.currency_code || 'NGN';
+      const meta = ((bizRes.data as { metadata?: Record<string, unknown> } | null)?.metadata || {}) as Record<string, unknown>;
+      if (isWebOrderingEligible({ gateway, countryCode: cc, customOrderMode: !!meta.custom_order_mode, logisticsMode: !!meta.logistics_mode })) {
+        webConfig = { businessId: business.id, slug, currency, countryCode: cc, orderUrl: shop.orderUrl, webEligible: true };
+      }
+    }
+
+    return { business, shop, webConfig };
   } catch {
     return null;
   }
@@ -46,8 +70,24 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   };
 }
 
-function ProductCard({ product, slug }: { product: ShopProduct; slug: string }) {
+function toWebProduct(p: ShopProduct): WebProduct {
+  return {
+    id: p.id,
+    name: p.name,
+    price: p.rawPrice,
+    imageUrl: p.images[0] || null,
+    hasVariants: p.hasOptions,
+    variants: [],
+    trackInventory: false,
+    stockQuantity: null,
+    addons: [],
+    isCartable: p.rawPrice > 0 && !p.hasOptions,
+  };
+}
+
+function ProductCard({ product, slug, config }: { product: ShopProduct; slug: string; config: WebShopConfig | null }) {
   const photo = product.images[0];
+  const wp = config ? toWebProduct(product) : null;
   return (
     <li>
       <a href={`/s/${slug}/${product.id}`} className="group block rounded-[14px] focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-900 dark:focus-visible:ring-white">
@@ -65,6 +105,11 @@ function ProductCard({ product, slug }: { product: ShopProduct; slug: string }) 
           {product.hasOptions ? `From ${product.price}` : product.price}
         </p>
       </a>
+      {wp && wp.isCartable && config && (
+        <div className="mt-2">
+          <AddToCartButton product={wp} config={config} />
+        </div>
+      )}
     </li>
   );
 }
@@ -74,7 +119,7 @@ export default async function PublicShopPage({ params }: PageProps) {
   const page = await loadShopPage(slug);
   if (!page) return <NotAvailable />;
 
-  const { business, shop } = page;
+  const { business, shop, webConfig } = page;
   const products = shop.sections.flatMap(s => s.products);
   const url = `${siteUrl()}/s/${slug}`;
   const pills = shop.sections.map((s, i) => ({ id: `section-${i + 1}`, title: s.title }));
@@ -130,7 +175,7 @@ export default async function PublicShopPage({ params }: PageProps) {
                 <h2 className="mb-4 text-xl font-medium">{section.title}</h2>
                 <ul className="grid grid-cols-2 gap-x-4 gap-y-8 md:grid-cols-3 lg:grid-cols-4">
                   {section.products.map((p) => (
-                    <ProductCard key={p.id} product={p} slug={slug} />
+                    <ProductCard key={p.id} product={p} slug={slug} config={webConfig} />
                   ))}
                 </ul>
               </section>
@@ -138,6 +183,8 @@ export default async function PublicShopPage({ params }: PageProps) {
           </main>
         </>
       )}
+
+      {webConfig && <CartFloatingButton config={webConfig} />}
     </PageShell>
   );
 }

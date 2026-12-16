@@ -62,6 +62,8 @@ export interface ShopProduct {
   description: string | null;
   /** Fixed price, or the lowest option price when the product has options. */
   price: string;
+  /** Numeric price for cart calculations (smallest unit the DB stores, e.g. kobo equivalent). */
+  rawPrice: number;
   hasOptions: boolean;
   /** "Sizes" when the product's one option type is a size, else "Options". */
   optionsHeading: string;
@@ -146,6 +148,7 @@ function toShopProduct(p: ProductRow, variants: VariantRow[], cc: CountryCode): 
     category: p.category || null,
     description: p.description || null,
     price: formatCurrency(lowest, cc),
+    rawPrice: lowest,
     hasOptions: options.length > 0,
     optionsHeading: optionsHeading(p),
     images,
