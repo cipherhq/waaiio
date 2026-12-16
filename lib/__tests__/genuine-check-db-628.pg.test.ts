@@ -217,7 +217,8 @@ describe('M628 functions and access (S5, S6, Appendix A)', () => {
         has_function_privilege('service_role', p.oid, 'EXECUTE') AS service, has_function_privilege('authenticated', p.oid, 'EXECUTE') AS auth,
         has_function_privilege('anon', p.oid, 'EXECUTE') AS anon
       FROM pg_proc p WHERE p.proname IN ('genuine_check', 'genuine_claim_notice', 'genuine_set_not_found_ceiling', 'genuine_check_answer',
-        'svc_genuine_check', 'svc_genuine_claim_notice', 'svc_genuine_set_not_found_ceiling') ORDER BY 1`);
+        'svc_genuine_check', 'svc_genuine_claim_notice', 'svc_genuine_set_not_found_ceiling')
+      ORDER BY p.oid::regprocedure::text COLLATE "C"`); // byte order, the same under any database collation
     const definer = { definer: true, config: ['search_path=""'], service: true, auth: false, anon: false };
     const wrapper = { definer: false, config: ['search_path=public, pg_temp'], service: true, auth: false, anon: false };
     expect(rows).toEqual([
