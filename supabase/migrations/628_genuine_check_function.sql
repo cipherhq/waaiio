@@ -46,9 +46,10 @@
 --            'repeat_first_checker' or 'first_checker_after_flag' for the first checker (flagged and not
 --            dismissed); 'repeat_below' or 'repeat_warning' for another phone. A new phone at the line's
 --            threshold flags the code, and after a dismissal only phones since the dismissal count towards the
---            threshold; a phone once warned stays warned. Flag and re-flag set flagged_at, review_state 'open'
---            and state_changed_at (C6) to one stamp taken after the row lock, never earlier than the code's
---            last state change.
+--            threshold; a phone once warned stays warned. Flag and re-flag set flagged_at and review_state 'open'
+--            (C6): the stamp is taken after the row lock and is strictly later than the code's last state
+--            change, as M627's latest-state CHECK requires, so M627's generated state_changed_at moves to it.
+--            Checks that write no stamp leave state_changed_at as it is.
 --         6. No match: 'bare' → 'pass_through' (no genuine reply; a live promo code is not a miss, anything
 --            else is a silent miss that counts only towards this phone's not-found limit, never the ceiling, the
 --            counts or billing). 'ask_code' → the promo pre-check (C1): when the business's active bare-code
@@ -74,7 +75,7 @@
 --       in one transaction (F25); returns the old and new values.
 --
 -- Not in this file: the bot routing, the replies and their words (later phase 1 PRs, switched off); review,
--- dismiss and void actions (they write state_changed_at in their own PRs, C6); reports; the retention job that
+-- dismiss and void actions (each writes its own newer stamp and proves it in its own PR, C6); reports; the retention job that
 -- clears old hour, notice and silent-miss rows (S23).
 --
 -- Additive: no existing table, column, function, grant, policy, trigger or row changes. claim_promo_code and the
@@ -431,11 +432,13 @@ BEGIN
           v_result := CASE WHEN v_flag THEN 'repeat_warning' ELSE 'repeat_below' END;
         END IF;
         IF v_flag THEN
-          -- C6: flag and re-flag move state_changed_at, never backwards.
-          v_stamp := greatest(clock_timestamp(), coalesce(v_code.state_changed_at, '-infinity'::timestamptz));
+          -- C6: the flag stamp is strictly later than every earlier stamp (M627's latest-state CHECK), so the
+          -- generated state_changed_at moves to it and never backwards, even if a stamp is ahead of this clock.
+          v_stamp := greatest(clock_timestamp(),
+                              coalesce(v_code.state_changed_at + interval '1 microsecond', '-infinity'::timestamptz));
           UPDATE public.genuine_item_codes
              SET distinct_checkers = v_distinct, checkers_since_dismissal = v_since,
-                 flagged_at = v_stamp, review_state = 'open', state_changed_at = v_stamp
+                 flagged_at = v_stamp, review_state = 'open'
            WHERE id = v_code.id;
         ELSE
           UPDATE public.genuine_item_codes SET distinct_checkers = v_distinct, checkers_since_dismissal = v_since

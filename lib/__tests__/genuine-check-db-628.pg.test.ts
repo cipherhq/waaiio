@@ -8,7 +8,8 @@
  *                tables with RLS on, no policy, no client right; arguments checked
  *   results      first, first checker again, below and at the threshold, flag, warned phones stay warned, first
  *                checker after a flag, dismissal and re-flag (Q3 B, Q27 A); voided (F10a); unfinished batch (F3)
- *   C6           flag and re-flag move state_changed_at (never backwards); checks that change no state leave it
+ *   C6           flag and re-flag write a stamp strictly later than the last state change, so M627's generated
+ *                state_changed_at moves to it (never backwards); checks that write no stamp leave it
  *   age          the question records nothing; NO, YES for 30 days, an older YES asks again (Q9 A)
  *   redelivery   a message already handled returns its first result and changes nothing (S6)
  *   limits       100 checks and 20 not found per phone per hour; too_many once per hour; refused attempts are
@@ -273,7 +274,7 @@ describe('M628 results (F7–F10a, Q3 B, Q27 A) and C6', () => {
     expect((await check(biz, code.hash, b)).result).toBe('repeat_warning');
     // The dismissal itself is a later PR's action; it is written here as that action will write it.
     await svc(`UPDATE public.genuine_item_codes SET review_state = 'dismissed', dismissed_at = clock_timestamp(),
-      state_changed_at = clock_timestamp(), checkers_since_dismissal = 0 WHERE id = $1`, [code.id]);
+      checkers_since_dismissal = 0 WHERE id = $1`, [code.id]);
     const dismissed = await codeRow(code.id);
     expect((await check(biz, code.hash, a)).result).toBe('repeat_first_checker');
     expect((await check(biz, code.hash, b)).result).toBe('repeat_warning');
@@ -307,15 +308,16 @@ describe('M628 results (F7–F10a, Q3 B, Q27 A) and C6', () => {
     await check(biz, later.hash, a);
     await check(biz, later.hash, b);
     await svc(`UPDATE public.genuine_item_codes SET review_state = 'dismissed', dismissed_at = now() + interval '1 hour',
-      state_changed_at = now() + interval '1 hour', checkers_since_dismissal = 1 WHERE id = $1`, [later.id]);
-    const ahead = (await codeRow(later.id)).state_changed_at;
+      checkers_since_dismissal = 1 WHERE id = $1`, [later.id]);
     expect((await check(biz, later.hash, hex())).result).toBe('repeat_warning');
-    expect(await codeRow(later.id)).toMatchObject({ review_state: 'open', flagged_at: ahead, state_changed_at: ahead });
+    expect((await q(`SELECT review_state, flagged_at = dismissed_at + interval '1 microsecond' AS just_after,
+      state_changed_at = flagged_at AS moved FROM public.genuine_item_codes WHERE id = $1`, [later.id]))[0])
+      .toEqual({ review_state: 'open', just_after: true, moved: true });
   });
 
   it('F10a: a void code, a voided batch and an archived line answer voided with no details and no counts on the code; F3: a code of an unfinished batch is not found', async () => {
     const { biz, lineId, codes: [voidCode, inVoidBatch] } = await brand(2);
-    await svc(`UPDATE public.genuine_item_codes SET status = 'void', voided_at = now(), state_changed_at = now() WHERE id = $1`, [voidCode.id]);
+    await svc(`UPDATE public.genuine_item_codes SET status = 'void', voided_at = now() WHERE id = $1`, [voidCode.id]);
     const other = await batch(biz, lineId);
     const inOther = await itemCode(biz, lineId, other);
     await svc(`UPDATE public.genuine_upload_batches SET voided_at = now() WHERE id = $1`, [other]);
