@@ -7,8 +7,15 @@ import { PRIVATE_UPLOADS_BUCKET } from '@/lib/storage/private-uploads';
 import { FORM_TOKEN_RE } from '@/lib/forms/form-uploads';
 
 const JOB = 'form-upload-sweep';
-/** Files younger than this are never touched, so a form still being filled in is safe. */
+/** Unconfirmed uploads younger than this are never touched, so an upload in progress is safe. */
 export const GRACE_MS = 24 * 60 * 60 * 1000;
+/**
+ * Confirmed uploads younger than this are never touched. A confirmed name is given by
+ * a rename (move) shortly after the upload, and the object's created_at may stay at
+ * the upload time, so confirmed files get twice the window (and the later of
+ * created_at and updated_at counts), leaving a form being filled in a full day.
+ */
+export const CONFIRMED_GRACE_MS = 48 * 60 * 60 * 1000;
 const PAGE = 1000;
 const REMOVE_CHUNK = 100;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -18,9 +25,9 @@ const VERIFIED_NAME = new RegExp(`^([A-Za-z0-9_-]{1,60})-${UUID}\\.(jpg|png|webp
 /** An upload that was never confirmed: <field>-<uuid>-upload.<ext>. No answer can point at one. */
 const PENDING_NAME = new RegExp(`^[A-Za-z0-9_-]{1,60}-${UUID}-upload\\.(jpg|png|webp|heic|pdf)$`);
 /** Per-run caps; the time budget keeps the run inside the route's 60 s limit. Tests lower them. */
-export const SWEEP_LIMITS = { maxDeletes: 2000, maxListCalls: 5000, maxLookups: 5000, timeBudgetMs: 45_000 };
+export const SWEEP_LIMITS = { maxDeletes: 10_000, maxListCalls: 5000, maxLookups: 10_000, timeBudgetMs: 45_000 };
 
-type Entry = { name: string; id: string | null; created_at?: string | null };
+type Entry = { name: string; id: string | null; created_at?: string | null; updated_at?: string | null };
 export interface SweepCounts { businesses: number; checked: number; deleted: number; kept_referenced: number; kept_recent: number; skipped: number; failed: number }
 export type SweepResult = SweepCounts & { complete: boolean; root_failed?: true };
 
@@ -38,10 +45,10 @@ class Budget {
  * A file a customer uploaded to a public form stays in the private bucket when the
  * form is never submitted (or the upload was never confirmed). This deletes such
  * files: only objects under <business>/form-uploads/<token>/ shaped exactly like the
- * upload route's names, only when Storage says they are over 24 hours old, and
- * - an unconfirmed (`-upload`) file always, since submit never accepts one;
- * - a confirmed file only when no form response of that business has it as the
- *   answer to its field.
+ * upload route's names, and
+ * - an unconfirmed (`-upload`) file over 24 hours old, since submit never accepts one;
+ * - a confirmed file over 48 hours old, only when no form response of that business
+ *   has it as the answer to its field.
  * Anything uncertain (a failed lookup or list) is kept. Logs carry counts only,
  * never paths.
  */
@@ -89,7 +96,9 @@ async function sweepBusiness(service: SupabaseClient, businessId: string, now: n
       if (!pending && !verified) { counts.skipped++; continue; }
       counts.checked++;
       const created = Date.parse(file.created_at ?? '');
-      if (!Number.isFinite(created) || now - created < GRACE_MS) { counts.kept_recent++; continue; }
+      const updated = Date.parse(file.updated_at ?? '');
+      const newest = Number.isFinite(updated) ? Math.max(created, updated) : created;
+      if (!Number.isFinite(newest) || now - newest < (verified ? CONFIRMED_GRACE_MS : GRACE_MS)) { counts.kept_recent++; continue; }
       const path = `${folder}/${file.name}`;
       if (verified) {
         const referenced = await isReferenced(service, businessId, verified[1], path, budget);

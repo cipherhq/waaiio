@@ -9,8 +9,9 @@ export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
 /**
- * Public form upload sweep (M634): runs daily and deletes form uploads over 24
- * hours old that no form response points at. The rules are in
+ * Public form upload sweep (M634): runs daily and deletes unconfirmed form
+ * uploads over 24 hours old and confirmed ones over 48 hours old that no form
+ * response points at. The rules are in
  * lib/forms/upload-sweep.ts. Any failure is reported and the rest of the run
  * carries on; the response is then 500 with the counts, so the next day's run
  * retries.

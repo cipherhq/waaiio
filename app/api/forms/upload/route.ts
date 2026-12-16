@@ -5,7 +5,8 @@ import { logger } from '@/lib/logger';
 import { FORM_UPLOAD_MAX_BYTES, FORM_UPLOAD_WORDS } from '@/lib/forms/upload-words';
 import { PRIVATE_UPLOADS_BUCKET } from '@/lib/storage/private-uploads';
 import {
-  FORM_FIELD_ID_RE, FORM_TOKEN_RE, FORM_UPLOAD_EXT_BY_MIME, FORM_UPLOAD_URLS_PER_FORM_PER_HOUR,
+  FORM_FIELD_ID_RE, FORM_TOKEN_RE, FORM_UPLOAD_EXT_BY_MIME, FORM_UPLOAD_MIME_BY_EXT,
+  FORM_UPLOAD_URLS_PER_FORM_PER_HOUR, FORM_UPLOAD_URLS_PER_IP_PER_FORM_PER_HOUR,
   confirmFormUpload, isPendingFormUploadPath, pendingFormUploadPath,
 } from '@/lib/forms/form-uploads';
 
@@ -74,7 +75,12 @@ export async function POST(request: NextRequest) {
   const ext = typeof type === 'string' ? FORM_UPLOAD_EXT_BY_MIME[type] : undefined;
   if (!ext) return fail(FORM_UPLOAD_WORDS.wrongType, 415);
 
-  const perForm = await checkRateLimitAsync(`form-upload-url:${form.id}`, FORM_UPLOAD_URLS_PER_FORM_PER_HOUR, 3_600_000);
+  // Only issuing a signed upload URL counts: per visitor (IP) per form, then a much
+  // higher form-wide ceiling as a safety net. A visitor over its own limit is refused
+  // before the form-wide count, so one visitor cannot use up the form's ceiling.
+  const perVisitor = await checkRateLimitAsync(getRateLimitKey(request, `form-upload-url:${form.id}`), FORM_UPLOAD_URLS_PER_IP_PER_FORM_PER_HOUR, 3_600_000);
+  if (!perVisitor.allowed) return fail('Too many requests. Please try again later.', 429);
+  const perForm = await checkRateLimitAsync(`form-upload-url-all:${form.id}`, FORM_UPLOAD_URLS_PER_FORM_PER_HOUR, 3_600_000);
   if (!perForm.allowed) return fail('Too many requests. Please try again later.', 429);
 
   const path = pendingFormUploadPath(form.business_id, token, fieldId, ext);
@@ -83,5 +89,6 @@ export async function POST(request: NextRequest) {
     logger.withContext({ op: 'form-upload.sign' }).error('[FORM-UPLOAD] Could not sign upload');
     return fail(FORM_UPLOAD_WORDS.failed, 500);
   }
-  return NextResponse.json({ success: true, path, signedUrl: data.signedUrl, maxBytes: FORM_UPLOAD_MAX_BYTES });
+  // The page sends the file with exactly this content type; confirm requires it.
+  return NextResponse.json({ success: true, path, signedUrl: data.signedUrl, contentType: FORM_UPLOAD_MIME_BY_EXT[ext], maxBytes: FORM_UPLOAD_MAX_BYTES });
 }

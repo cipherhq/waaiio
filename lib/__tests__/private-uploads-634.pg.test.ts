@@ -16,6 +16,7 @@
  *   unchanged    the business-documents policies are exactly as M633 left them
  *   re-run       the exact file again changes nothing and its self-check passes
  *   rollback     docs/ops rollback removes both policies (owner then reads nothing); M634 re-applies
+ *   limits       where Storage has the columns: 16 MB, exactly the form and voice-note types; restored on re-run; self-check
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import pg from 'pg';
@@ -206,5 +207,42 @@ describe('M634 private-uploads bucket (real PostgreSQL)', () => {
     ]);
     expect(await visible(owner)).toEqual([...OWN].sort());
     expect(await visible(anonWide)).toEqual([]);
+  });
+
+  it('bucket limits: where Storage has the limit columns, 16 MB and exactly the allowed types (form photos and PDF, voice notes)', async () => {
+    // Hosted Supabase Storage has these columns; the oracle's storage stub does not, so add them as Supabase has them.
+    await q(`ALTER TABLE storage.buckets ADD COLUMN IF NOT EXISTS file_size_limit bigint, ADD COLUMN IF NOT EXISTS allowed_mime_types text[]`);
+    await q(M634);
+    expect(await q('SELECT public, file_size_limit::text AS size, allowed_mime_types AS types FROM storage.buckets WHERE id = $1', [BUCKET])).toEqual([{
+      public: false,
+      size: String(16 * 1024 * 1024),
+      types: ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif', 'application/pdf',
+        'audio/ogg', 'audio/webm', 'audio/mp4', 'audio/mpeg', 'audio/aac', 'audio/amr'],
+    }]);
+    // Other buckets keep their own limits.
+    expect(await q(`SELECT file_size_limit, allowed_mime_types FROM storage.buckets WHERE id = 'business-documents'`)).toEqual([{ file_size_limit: null, allowed_mime_types: null }]);
+  });
+
+  it('bucket limits: loosened or removed limits are put back by the file, and its self-check passes', async () => {
+    await q(`UPDATE storage.buckets SET file_size_limit = 1073741824, allowed_mime_types = ARRAY['text/html'] WHERE id = $1`, [BUCKET]);
+    await q(M634);
+    expect(await q('SELECT file_size_limit::text AS size, array_length(allowed_mime_types, 1) AS n FROM storage.buckets WHERE id = $1', [BUCKET]))
+      .toEqual([{ size: String(16 * 1024 * 1024), n: 12 }]);
+    await q(`UPDATE storage.buckets SET file_size_limit = NULL, allowed_mime_types = NULL WHERE id = $1`, [BUCKET]);
+    await q(M634);
+    expect(await q('SELECT file_size_limit::text AS size FROM storage.buckets WHERE id = $1', [BUCKET])).toEqual([{ size: String(16 * 1024 * 1024) }]);
+  });
+
+  it('bucket limits: the self-check fails when the limits are wrong after the update', async () => {
+    // A trigger that undoes the update stands in for anything that leaves the limits wrong.
+    await q(`CREATE FUNCTION public.m634_test_undo() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN NEW.file_size_limit := 1; RETURN NEW; END $f$`);
+    await q(`CREATE TRIGGER m634_undo BEFORE UPDATE ON storage.buckets FOR EACH ROW EXECUTE FUNCTION public.m634_test_undo()`);
+    try {
+      await expect(q(M634)).rejects.toMatchObject({ message: expect.stringContaining('M634: private-uploads size or type limits are missing or wrong') });
+    } finally {
+      await q('DROP TRIGGER m634_undo ON storage.buckets');
+      await q('DROP FUNCTION public.m634_test_undo()');
+    }
+    await q(M634);
   });
 });

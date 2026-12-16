@@ -5957,7 +5957,7 @@ jobs:
           createdb --template=waaiio_release_oracle waaiio_storage_read_633_test
           npx vitest run lib/__tests__/storage-read-policy-633.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=storage-read-policy-633.json
           node -e "const r=require('./storage-read-policy-633.json');if(r.numTotalTests!==11||r.numPassedTests!==11||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 11 passed, 0 skipped');process.exit(1)}console.log('Storage read policy M633: 11 passed, 0 skipped')"
-      - name: "Private uploads M634: private bucket, owner folder, service role, no anon, re-run, rollback (real PostgreSQL 17)"
+      - name: "Private uploads M634: private bucket, owner folder, service role, no anon, size and type limits, re-run, rollback (real PostgreSQL 17)"
         env:
           PGHOST: localhost
           PGPORT: 5432
@@ -5969,13 +5969,13 @@ jobs:
           test -f lib/__tests__/private-uploads-634.pg.test.ts
           createdb --template=waaiio_release_oracle waaiio_private_uploads_634_test
           npx vitest run lib/__tests__/private-uploads-634.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=private-uploads-634.json
-          node -e "const r=require('./private-uploads-634.json');if(r.numTotalTests!==11||r.numPassedTests!==11||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 11 passed, 0 skipped');process.exit(1)}console.log('Private uploads M634: 11 passed, 0 skipped')"
+          node -e "const r=require('./private-uploads-634.json');if(r.numTotalTests!==14||r.numPassedTests!==14||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 14 passed, 0 skipped');process.exit(1)}console.log('Private uploads M634: 14 passed, 0 skipped')"
       - name: "Private uploads M634: signed form upload and confirm, form file link, submit check, chat voice notes, upload sweep, chat send paths (routes, zero skips)"
         run: |
           set -euo pipefail
           for f in private-uploads-routes-634.test.ts form-upload-sweep-634.test.ts chat-send-own-number.test.ts; do test -f "lib/__tests__/$f"; done
           npx vitest run lib/__tests__/private-uploads-routes-634.test.ts lib/__tests__/form-upload-sweep-634.test.ts lib/__tests__/chat-send-own-number.test.ts --reporter=verbose --reporter=json --outputFile.json=private-uploads-routes-634.json
-          node -e "const r=require('./private-uploads-routes-634.json');const want={'private-uploads-routes-634.test.ts':35,'form-upload-sweep-634.test.ts':7,'chat-send-own-number.test.ts':23};let bad=r.numPendingTests||r.numTodoTests||r.numFailedTests;for(const f of r.testResults){const n=f.name.split('/').pop();const p=f.assertionResults.filter(a=>a.status==='passed').length;if(want[n]!==p||p!==f.assertionResults.length){console.error(n+': '+p+' passed of '+f.assertionResults.length+', expected '+want[n]);bad=1}delete want[n]}if(Object.keys(want).length){console.error('Missing: '+Object.keys(want).join(', '));bad=1}if(bad)process.exit(1);console.log('Private uploads M634 routes: 65 passed, 0 skipped')"
+          node -e "const r=require('./private-uploads-routes-634.json');const want={'private-uploads-routes-634.test.ts':42,'form-upload-sweep-634.test.ts':9,'chat-send-own-number.test.ts':23};let bad=r.numPendingTests||r.numTodoTests||r.numFailedTests;for(const f of r.testResults){const n=f.name.split('/').pop();const p=f.assertionResults.filter(a=>a.status==='passed').length;if(want[n]!==p||p!==f.assertionResults.length){console.error(n+': '+p+' passed of '+f.assertionResults.length+', expected '+want[n]);bad=1}delete want[n]}if(Object.keys(want).length){console.error('Missing: '+Object.keys(want).join(', '));bad=1}if(bad)process.exit(1);console.log('Private uploads M634 routes: 74 passed, 0 skipped')"
       - name: "Feedback reply M621: route and rendered page (zero skips)"
         run: |
           set -euo pipefail

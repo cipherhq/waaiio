@@ -5,6 +5,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest, NextResponse } from 'next/server';
+import { readFileSync } from 'node:fs';
 
 const BIZ = '11111111-1111-4111-8111-111111111634';
 const OTHER_BIZ = '22222222-2222-4222-8222-222222222634';
@@ -23,14 +24,20 @@ const H = vi.hoisted(() => ({
   removed: [] as string[],
   uploadUrls: [] as string[],
   objects: new Map<string, Buffer>(),
+  types: new Map<string, string>(),
+  infoCalls: [] as string[],
+  downloads: [] as string[],
   uploadError: null as null | { message: string },
   moveError: null as null | { message: string },
   user: 'owner-user' as string | null,
   rateLimited: false,
-  perFormLimited: false,
+  limitedKeys: [] as string[],
   perFormKeys: [] as string[],
   warnings: [] as string[],
 }));
+
+const TYPE_BY_EXT: Record<string, string> = { jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp', heic: 'image/heic', pdf: 'application/pdf', ogg: 'audio/ogg' };
+function typeOf(path: string) { return TYPE_BY_EXT[path.slice(path.lastIndexOf('.') + 1)] ?? 'application/octet-stream'; }
 
 function fakeService() {
   return {
@@ -60,6 +67,8 @@ function fakeService() {
           H.moves.push({ bucket, from, to });
           const obj = H.objects.get(from);
           if (obj) { H.objects.delete(from); H.objects.set(to, obj); }
+          const type = H.types.get(from);
+          if (type) { H.types.delete(from); H.types.set(to, type); }
           return { data: {}, error: null };
         },
         createSignedUploadUrl: async (path: string) => {
@@ -67,7 +76,13 @@ function fakeService() {
           H.uploadUrls.push(path);
           return { data: { signedUrl: `https://storage.test/upload/sign/${bucket}/${path}?token=u`, token: 'u', path }, error: null };
         },
+        info: async (path: string) => {
+          H.infoCalls.push(path);
+          const obj = H.objects.get(path);
+          return obj ? { data: { size: obj.length, contentType: H.types.get(path) ?? typeOf(path) }, error: null } : { data: null, error: { message: 'not found' } };
+        },
         download: async (path: string) => {
+          H.downloads.push(path);
           const obj = H.objects.get(path);
           return obj ? { data: new Blob([new Uint8Array(obj)]), error: null } : { data: null, error: { message: 'not found' } };
         },
@@ -84,8 +99,8 @@ function fakeService() {
 vi.mock('@/lib/supabase/service', () => ({ createServiceClient: () => fakeService() }));
 vi.mock('@/lib/rate-limit', () => ({
   rateLimitResponseAsync: async () => (H.rateLimited ? NextResponse.json({ error: 'Too many requests' }, { status: 429 }) : null),
-  checkRateLimitAsync: async (key: string) => { H.perFormKeys.push(key); return { allowed: !H.perFormLimited, remaining: 0, resetAt: 0 }; },
-  getRateLimitKey: () => 'k',
+  checkRateLimitAsync: async (key: string) => { H.perFormKeys.push(key); return { allowed: !H.limitedKeys.includes(key), remaining: 0, resetAt: 0 }; },
+  getRateLimitKey: (_r: unknown, prefix: string) => `ip-1:${prefix}`,
 }));
 vi.mock('@/lib/api-auth', () => ({
   authenticateRequest: async () => (H.user
@@ -101,7 +116,7 @@ import { POST as upload } from '@/app/api/forms/upload/route';
 import { GET as formFile } from '@/app/api/forms/file/route';
 import { GET as chatAudio } from '@/app/api/chat/audio/route';
 import { FORM_UPLOAD_WORDS, uploadAgainWords } from '@/lib/forms/upload-words';
-import { chatMediaForBusiness } from '@/lib/storage/private-uploads';
+import { chatAudioType, chatMediaForBusiness } from '@/lib/storage/private-uploads';
 import { validateFileSignature } from '@/lib/security/validate-file';
 
 const PDF = Buffer.concat([Buffer.from('%PDF-1.7\n'), Buffer.alloc(40, 0x20)]);
@@ -119,7 +134,7 @@ const confirm = (path: string, over: Record<string, unknown> = {}) =>
 beforeEach(() => {
   H.uploads = []; H.signed = []; H.moves = []; H.removed = []; H.uploadUrls = []; H.objects = new Map();
   H.uploadError = null; H.moveError = null; H.user = 'owner-user'; H.rateLimited = false;
-  H.perFormLimited = false; H.perFormKeys = []; H.warnings = [];
+  H.limitedKeys = []; H.perFormKeys = []; H.warnings = []; H.types = new Map(); H.infoCalls = []; H.downloads = [];
   H.objects.set(VERIFIED, PDF);
   H.rows = {
     forms: [
@@ -141,14 +156,17 @@ describe("POST /api/forms/upload { action: 'url' } (signed direct upload)", () =
     expect(body.path).toMatch(new RegExp(`^${BIZ}/form-uploads/${TOKEN}/f_doc-[0-9a-f-]{36}-upload\\.pdf$`));
     expect(body.signedUrl).toBe(`https://storage.test/upload/sign/private-uploads/${body.path}?token=u`);
     expect(body.maxBytes).toBe(10 * 1024 * 1024);
+    expect(body.contentType).toBe('application/pdf');
     expect(H.uploadUrls).toEqual([body.path]);
-    expect(H.perFormKeys).toEqual([`form-upload-url:${FORM}`]);
+    expect(H.perFormKeys).toEqual([`ip-1:form-upload-url:${FORM}`, `form-upload-url-all:${FORM}`]);
   });
 
   it('names the object by the declared photo type', async () => {
-    for (const [type, ext] of [['image/png', 'png'], ['image/jpeg', 'jpg'], ['image/webp', 'webp'], ['image/heic', 'heic']]) {
+    for (const [type, ext, sent] of [['image/png', 'png', 'image/png'], ['image/jpeg', 'jpg', 'image/jpeg'], ['image/jpg', 'jpg', 'image/jpeg'],
+      ['image/webp', 'webp', 'image/webp'], ['image/heic', 'heic', 'image/heic'], ['image/heif', 'heic', 'image/heic']]) {
       const body = await (await askUrl({ type })).json();
       expect(body.path.endsWith(`-upload.${ext}`)).toBe(true);
+      expect(body.contentType).toBe(sent);
     }
   });
 
@@ -196,10 +214,23 @@ describe("POST /api/forms/upload { action: 'url' } (signed direct upload)", () =
     expect(H.uploadUrls).toEqual([]);
   });
 
-  it('per-form hourly cap: refused, nothing signed', async () => {
-    H.perFormLimited = true;
+  it('one visitor over its per-form hourly limit is refused before the form-wide count; nothing signed', async () => {
+    H.limitedKeys = [`ip-1:form-upload-url:${FORM}`];
+    expect((await askUrl()).status).toBe(429);
+    expect(H.perFormKeys).toEqual([`ip-1:form-upload-url:${FORM}`]);
+    expect(H.uploadUrls).toEqual([]);
+  });
+
+  it('the form-wide hourly ceiling refuses too; nothing signed', async () => {
+    H.limitedKeys = [`form-upload-url-all:${FORM}`];
     expect((await askUrl()).status).toBe(429);
     expect(H.uploadUrls).toEqual([]);
+  });
+
+  it('confirm does not count against the signed-URL limits', async () => {
+    H.objects.set(PENDING, PDF);
+    await confirm(PENDING);
+    expect(H.perFormKeys).toEqual([]);
   });
 
   it('is rate limited per IP like the other public form endpoints', async () => {
@@ -228,13 +259,37 @@ describe("POST /api/forms/upload { action: 'confirm' } (reads the file back)", (
     expect(H.removed).toEqual([]);
   });
 
-  it('a real file over 10 MB is removed and answered with the size words', async () => {
+  it('a stored file over 10 MB is removed before it is downloaded, with the size words', async () => {
     H.objects.set(PENDING, Buffer.concat([PDF, Buffer.alloc(10 * 1024 * 1024)]));
     const res = await confirm(PENDING);
     expect(res.status).toBe(413);
     expect(await res.json()).toEqual({ error: FORM_UPLOAD_WORDS.tooLarge });
+    expect(H.infoCalls).toEqual([PENDING]);
+    expect(H.downloads).toEqual([]);
     expect(H.removed).toEqual([PENDING]);
     expect(H.moves).toEqual([]);
+  });
+
+  it('a stored content type other than the issued one is removed before it is downloaded, with the unreadable words', async () => {
+    for (const type of ['text/html', 'image/png', 'application/pdf; charset=binary', '']) {
+      H.objects.set(PENDING, PDF);
+      H.types.set(PENDING, type);
+      const res = await confirm(PENDING);
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: FORM_UPLOAD_WORDS.unreadable });
+    }
+    expect(H.downloads).toEqual([]);
+    expect(H.removed).toEqual([PENDING, PENDING, PENDING, PENDING]);
+    expect(H.moves).toEqual([]);
+  });
+
+  it('HEIC content stored as image/heic is confirmed', async () => {
+    const heic = Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from('ftypheic'), Buffer.alloc(40)]);
+    const path = PENDING.replace(/\.pdf$/, '.heic');
+    H.objects.set(path, heic);
+    const res = await confirm(path);
+    expect(res.status).toBe(200);
+    expect((await res.json()).path).toBe(VERIFIED.replace(/\.pdf$/, '.heic'));
   });
 
   it('content that does not match its name is removed and answered with the unreadable words', async () => {
@@ -461,5 +516,35 @@ describe('validateFileSignature: WebP and HEIC brands (shared check)', () => {
   it('MP4 audio and video are unchanged', () => {
     expect(validateFileSignature(box('isom'), 'video/mp4')).toBe('audio/mp4');
     expect(validateFileSignature(box('M4A '), 'audio/mp4')).toBe('audio/mp4');
+  });
+});
+
+describe('chatAudioType: voice notes are stored with a plain type the bucket allows (M634)', () => {
+  // Must stay within supabase/migrations/634_private_uploads_bucket.sql allowed_mime_types.
+  const BUCKET_AUDIO = ['audio/ogg', 'audio/webm', 'audio/mp4', 'audio/mpeg', 'audio/aac', 'audio/amr'];
+
+  it('drops parameters and case, and maps aliases', () => {
+    expect(chatAudioType('audio/ogg; codecs=opus')).toEqual({ contentType: 'audio/ogg', ext: 'ogg' });
+    expect(chatAudioType('Audio/OGG')).toEqual({ contentType: 'audio/ogg', ext: 'ogg' });
+    expect(chatAudioType('audio/webm;codecs=opus')).toEqual({ contentType: 'audio/webm', ext: 'webm' });
+    expect(chatAudioType('audio/x-m4a')).toEqual({ contentType: 'audio/mp4', ext: 'm4a' });
+    expect(chatAudioType('audio/mp3')).toEqual({ contentType: 'audio/mpeg', ext: 'mp3' });
+    expect(chatAudioType('audio/aac')).toEqual({ contentType: 'audio/aac', ext: 'aac' });
+    expect(chatAudioType('audio/amr')).toEqual({ contentType: 'audio/amr', ext: 'amr' });
+  });
+
+  it('every stored type is one the bucket allows; anything else is not stored', () => {
+    for (const t of ['audio/ogg', 'audio/opus', 'audio/webm', 'audio/mp4', 'audio/m4a', 'audio/x-m4a', 'audio/mpeg', 'audio/mp3', 'audio/aac', 'audio/amr']) {
+      expect(BUCKET_AUDIO).toContain(chatAudioType(t)?.contentType);
+    }
+    for (const t of ['text/html', 'video/mp4', 'audio/wav', '', null, undefined]) expect(chatAudioType(t)).toBeNull();
+  });
+
+  it('the migration allows exactly the form types and these voice-note types', () => {
+    const sql = readFileSync('supabase/migrations/634_private_uploads_bucket.sql', 'utf8');
+    const arrays = [...sql.matchAll(/allowed_mime_types = ARRAY\[([^\]]+)\]/g)].map(m => m[1].replace(/\s+/g, ''));
+    expect(arrays).toHaveLength(2);
+    const expected = ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif', 'application/pdf', ...BUCKET_AUDIO].map(t => `'${t}'`).join(',');
+    for (const a of arrays) expect(a).toBe(expected);
   });
 });

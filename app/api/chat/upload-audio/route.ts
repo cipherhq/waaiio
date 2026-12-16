@@ -4,7 +4,7 @@ import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
 import { validateFileSignature } from '@/lib/security/validate-file';
 import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
-import { PRIVATE_UPLOADS_BUCKET, isPrivateUploadPathFor, newObjectName } from '@/lib/storage/private-uploads';
+import { PRIVATE_UPLOADS_BUCKET, chatAudioType, isPrivateUploadPathFor, newObjectName } from '@/lib/storage/private-uploads';
 
 export async function POST(request: NextRequest) {
   const limit = await rateLimitResponseAsync(getRateLimitKey(request, 'upload-audio'), 20, 60_000);
@@ -50,7 +50,12 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Audio must be under 16MB' }, { status: 400 });
   }
 
-  const ext = file.type.includes('webm') ? 'webm' : file.type.includes('ogg') ? 'ogg' : file.type.includes('mp4') ? 'mp4' : 'mp3';
+  // One of the bucket's plain voice-note types (M634); the allow-list above is a subset.
+  const audioType = chatAudioType(file.type);
+  if (!audioType) {
+    return NextResponse.json({ error: 'Only WebM, OGG, MP4, and MPEG audio files are allowed' }, { status: 400 });
+  }
+  const ext = audioType.ext;
   // Private bucket (M634). Path starts with business_id: the owner policy checks
   // (storage.foldername(name))[1] = a business the caller owns.
   const path = `${businessId}/chat-audio/${newObjectName(ext)}`;
@@ -68,7 +73,7 @@ export async function POST(request: NextRequest) {
   const { error: uploadError } = await supabase.storage
     .from(PRIVATE_UPLOADS_BUCKET)
     .upload(path, buffer, {
-      contentType: file.type,
+      contentType: audioType.contentType,
       upsert: false,
     });
 

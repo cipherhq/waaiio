@@ -7,6 +7,7 @@ import { NextRequest } from 'next/server';
 type Row = Record<string, any>;
 const state = vi.hoisted(() => ({
   objects: new Map<string, string | null>(), // path -> created_at
+  updated: new Map<string, string>(), // path -> updated_at (a rename may set it)
   responses: [] as Row[],
   buckets: new Set<string>(),
   listCalls: 0,
@@ -26,7 +27,7 @@ function list(prefix: string, opts: { limit: number; offset: number }) {
   for (const [path, created] of state.objects) {
     if (!path.startsWith(base)) continue;
     const [name, ...rest] = path.slice(base.length).split('/');
-    children.set(name, rest.length ? { name, id: null, created_at: null } : { name, id: `id-${path}`, created_at: created });
+    children.set(name, rest.length ? { name, id: null, created_at: null } : { name, id: `id-${path}`, created_at: created, updated_at: state.updated.get(path) ?? created });
   }
   const sorted = [...children.values()].sort((a, b) => (a.name < b.name ? -1 : 1));
   return { data: sorted.slice(opts.offset, opts.offset + opts.limit), error: null };
@@ -77,6 +78,8 @@ const run = (auth = 'Bearer test-secret') => GET(new NextRequest('http://localho
 const uuid = () => crypto.randomUUID();
 const OLD = new Date(Date.now() - 3 * 24 * 3600_000).toISOString();
 const JUST_OVER = new Date(Date.now() - 24 * 3600_000 - 60_000).toISOString();
+const JUST_OVER_48 = new Date(Date.now() - 48 * 3600_000 - 60_000).toISOString();
+const DAY_AND_HALF = new Date(Date.now() - 36 * 3600_000).toISOString();
 const RECENT = new Date(Date.now() - 2 * 3600_000).toISOString();
 const biz = uuid(), other = uuid();
 const TOKEN = 'tokA_bc-1';
@@ -87,7 +90,7 @@ const answer = (b: string, answers: Record<string, unknown>) => state.responses.
 beforeEach(() => {
   process.env.CRON_SECRET = 'test-secret';
   Object.assign(SWEEP_LIMITS, DEFAULT_LIMITS);
-  state.objects = new Map(); state.responses = []; state.buckets = new Set(); state.listCalls = 0; state.lookups = 0;
+  state.objects = new Map(); state.updated = new Map(); state.responses = []; state.buckets = new Set(); state.listCalls = 0; state.lookups = 0;
   state.failLookup = false; state.failListPrefix = null; state.failRemove = false; state.reports = []; state.logs = [];
 });
 
@@ -106,12 +109,37 @@ describe('form upload sweep', () => {
       .set(edge, JUST_OVER).set(noDate, null).set(otherLive, OLD);
     answer(biz, { f_doc: live, f_name: 'Ada' });
     answer(other, { f_doc: otherLive });
+    const pendingEdge = pending(biz), confirmedEdge = verified(biz);
+    state.objects.set(pendingEdge, JUST_OVER).set(confirmedEdge, JUST_OVER_48);
     const res = await run();
     expect(res.status).toBe(200);
-    expect([...state.objects.keys()].sort()).toEqual([live, freshPending, fresh, noDate, otherLive].sort());
+    // A confirmed file just over 24 hours old (edge) is kept: confirmed files get 48 hours.
+    expect([...state.objects.keys()].sort()).toEqual([live, freshPending, fresh, edge, noDate, otherLive].sort());
     const body = await res.json();
-    expect(body).toMatchObject({ ok: true, deleted: 3, kept_referenced: 2, kept_recent: 3, failed: 0, complete: true });
+    expect(body).toMatchObject({ ok: true, deleted: 4, kept_referenced: 2, kept_recent: 4, failed: 0, complete: true });
     expect([...state.buckets]).toEqual(['private-uploads']);
+  });
+
+  it('a confirmed file uploaded long ago but renamed (updated) recently is kept', async () => {
+    const p = verified(biz);
+    state.objects.set(p, OLD);
+    state.updated.set(p, DAY_AND_HALF);
+    await run();
+    expect(state.objects.has(p)).toBe(true);
+  });
+
+  it('pages past 1,000 entries in a folder and in the root within one run', async () => {
+    const files = Array.from({ length: 1500 }, () => pending(biz));
+    for (const f of files) state.objects.set(f, OLD);
+    const bizzes = Array.from({ length: 1001 }, () => uuid());
+    for (const b of bizzes) state.objects.set(pending(b), OLD);
+    const keep = verified(biz);
+    state.objects.set(keep, RECENT);
+    const res = await run();
+    const body = await res.json();
+    expect(res.status).toBe(200);
+    expect(body).toMatchObject({ deleted: 2501, complete: true, businesses: 1002 });
+    expect([...state.objects.keys()]).toEqual([keep]);
   });
 
   it("a path answered by another business, or under another field, is not a reference", async () => {

@@ -14,6 +14,33 @@ export const PRIVATE_UPLOADS_BUCKET = 'private-uploads';
 
 export type PrivateUploadKind = 'chat-audio' | 'form-uploads';
 
+/** Largest object the bucket takes (M634 file_size_limit): WhatsApp voice notes are up to 16 MB. */
+export const PRIVATE_UPLOADS_MAX_BYTES = 16 * 1024 * 1024;
+
+/**
+ * Voice-note content types the bucket allows (M634 allowed_mime_types), keyed by the
+ * type a sender gives without parameters. The stored type never has parameters
+ * (Storage compares the plain type, so `audio/ogg; codecs=opus` is stored as `audio/ogg`).
+ */
+const CHAT_AUDIO_TYPES: Record<string, { contentType: string; ext: string }> = {
+  'audio/ogg': { contentType: 'audio/ogg', ext: 'ogg' },
+  'audio/opus': { contentType: 'audio/ogg', ext: 'ogg' },
+  'audio/webm': { contentType: 'audio/webm', ext: 'webm' },
+  'audio/mp4': { contentType: 'audio/mp4', ext: 'm4a' },
+  'audio/m4a': { contentType: 'audio/mp4', ext: 'm4a' },
+  'audio/x-m4a': { contentType: 'audio/mp4', ext: 'm4a' },
+  'audio/mpeg': { contentType: 'audio/mpeg', ext: 'mp3' },
+  'audio/mp3': { contentType: 'audio/mpeg', ext: 'mp3' },
+  'audio/aac': { contentType: 'audio/aac', ext: 'aac' },
+  'audio/amr': { contentType: 'audio/amr', ext: 'amr' },
+};
+
+/** The stored content type and extension for a voice note's type, or null when the bucket does not take it. */
+export function chatAudioType(mime: string | null | undefined): { contentType: string; ext: string } | null {
+  const base = (mime || '').split(';')[0].trim().toLowerCase();
+  return CHAT_AUDIO_TYPES[base] ?? null;
+}
+
 /** Folder for customer voice notes that arrive on a shared number before the business is known. */
 export const SHARED_CHAT_AUDIO_PREFIX = 'shared/chat-audio/';
 

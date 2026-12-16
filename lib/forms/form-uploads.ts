@@ -30,12 +30,15 @@ export const FORM_UPLOAD_EXT_BY_MIME: Record<string, string> = {
   'image/heif': 'heic',
   'application/pdf': 'pdf',
 };
-const MIME_BY_EXT: Record<string, string> = {
+/** The one content type an upload of each extension is sent and stored with (no parameters). */
+export const FORM_UPLOAD_MIME_BY_EXT: Record<string, string> = {
   jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp', heic: 'image/heic', pdf: 'application/pdf',
 };
 
-/** Signed upload URLs one form may issue per hour, on top of the per-IP limit. */
-export const FORM_UPLOAD_URLS_PER_FORM_PER_HOUR = 200;
+/** Signed upload URLs one visitor (IP) may get for one form per hour. */
+export const FORM_UPLOAD_URLS_PER_IP_PER_FORM_PER_HOUR = 20;
+/** Safety ceiling on signed upload URLs for one form per hour, across all visitors. */
+export const FORM_UPLOAD_URLS_PER_FORM_PER_HOUR = 2000;
 
 export const FORM_TOKEN_RE = /^[A-Za-z0-9_-]{1,40}$/;
 export const FORM_FIELD_ID_RE = /^[A-Za-z0-9_-]{1,60}$/;
@@ -70,15 +73,36 @@ export type ConfirmResult =
   | { ok: false; reason: 'too_large' | 'unreadable' | 'failed' };
 
 /**
- * Read an uploaded object back, check its real size and content, and rename it to
- * its verified name. A file that fails a check is removed. The caller has already
- * checked `isPendingFormUploadPath`.
+ * Check an uploaded object, then rename it to its verified name. First its stored
+ * size and content type (from Storage, before anything is downloaded): over 10 MB,
+ * or a type other than the one its name was issued for, is removed. Then its
+ * content is read and its signature must be that same type. A file that fails a
+ * check is removed. The caller has already checked `isPendingFormUploadPath`.
  */
 export async function confirmFormUpload(service: SupabaseClient, pendingPath: string): Promise<ConfirmResult> {
   const bucket = service.storage.from(PRIVATE_UPLOADS_BUCKET);
   const ext = pendingPath.slice(pendingPath.lastIndexOf('.') + 1);
-  const mime = MIME_BY_EXT[ext];
+  const mime = FORM_UPLOAD_MIME_BY_EXT[ext];
   if (!mime) return { ok: false, reason: 'failed' };
+
+  const removeWith = async (reason: 'too_large' | 'unreadable'): Promise<ConfirmResult> => {
+    try { await bucket.remove([pendingPath]); } catch { /* the sweep removes it later */ }
+    return { ok: false, reason };
+  };
+
+  let size: unknown;
+  let storedType: unknown;
+  try {
+    const { data, error } = await bucket.info(pendingPath);
+    if (error || !data) return { ok: false, reason: 'failed' };
+    size = data.size;
+    storedType = data.contentType;
+  } catch {
+    return { ok: false, reason: 'failed' };
+  }
+  if (typeof size !== 'number' || !Number.isFinite(size)) return { ok: false, reason: 'failed' };
+  if (size > FORM_UPLOAD_MAX_BYTES) return removeWith('too_large');
+  if (storedType !== mime) return removeWith('unreadable');
 
   let buffer: Buffer;
   try {
@@ -89,13 +113,10 @@ export async function confirmFormUpload(service: SupabaseClient, pendingPath: st
     return { ok: false, reason: 'failed' };
   }
 
-  const removeWith = async (reason: 'too_large' | 'unreadable'): Promise<ConfirmResult> => {
-    try { await bucket.remove([pendingPath]); } catch { /* the sweep removes it later */ }
-    return { ok: false, reason };
-  };
   if (buffer.length > FORM_UPLOAD_MAX_BYTES) return removeWith('too_large');
   const detected = validateFileSignature(buffer, mime);
-  if (!detected || FORM_UPLOAD_EXT_BY_MIME[detected] !== ext) return removeWith('unreadable');
+  // The detected type must be the stored type (heif content is stored as image/heic).
+  if (!detected || FORM_UPLOAD_MIME_BY_EXT[FORM_UPLOAD_EXT_BY_MIME[detected]] !== storedType) return removeWith('unreadable');
 
   const verifiedPath = pendingPath.replace(/-upload\.([a-z]+)$/, '.$1');
   try {

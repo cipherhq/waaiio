@@ -83,8 +83,8 @@ export default function PublicFormPage() {
       updateAnswer(fieldId, undefined);
       setErrorMsg(msg);
     };
-    // A refused request that is not our JSON (or a 413) is a body the platform
-    // turned away for its size.
+    // A 413 is a body turned away for its size; any other reply that is not our
+    // JSON is a generic failure.
     const callApi = async (payload: Record<string, unknown>): Promise<Record<string, unknown>> => {
       const res = await fetch('/api/forms/upload', {
         method: 'POST',
@@ -92,18 +92,21 @@ export default function PublicFormPage() {
         body: JSON.stringify({ token, fieldId, ...payload }),
       });
       const data = await res.json().catch(() => null);
-      if (res.status === 413 || !data || typeof data !== 'object') return { error: FORM_UPLOAD_WORDS.tooLarge };
+      if (res.status === 413) return { error: FORM_UPLOAD_WORDS.tooLarge };
+      if (!data || typeof data !== 'object') return { error: FORM_UPLOAD_WORDS.failed };
       if (!res.ok) return { error: typeof data.error === 'string' ? data.error : FORM_UPLOAD_WORDS.failed };
       return data as Record<string, unknown>;
     };
     try {
       const issued = await callApi({ action: 'url', type: file.type, size: file.size });
       if (typeof issued.error === 'string') return failWith(issued.error);
-      if (typeof issued.signedUrl !== 'string' || typeof issued.path !== 'string') return failWith(FORM_UPLOAD_WORDS.failed);
+      if (typeof issued.signedUrl !== 'string' || typeof issued.path !== 'string' || typeof issued.contentType !== 'string') {
+        return failWith(FORM_UPLOAD_WORDS.failed);
+      }
 
       const put = await fetch(issued.signedUrl, {
         method: 'PUT',
-        headers: { 'content-type': file.type, 'x-upsert': 'false' },
+        headers: { 'content-type': issued.contentType, 'x-upsert': 'false' },
         body: file,
       });
       if (put.status === 413) return failWith(FORM_UPLOAD_WORDS.tooLarge);
