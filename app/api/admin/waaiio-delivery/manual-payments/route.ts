@@ -4,8 +4,8 @@
  *
  *   GET                       payments and reversals waiting for confirmation, for every rider
  *   GET ?riderId=<id>         one rider: each earning with what is still unpaid, and the rider's manual payments
- *   POST { action: 'record', riderId, earningIds, amountMinor, bankReference, paidOn, note?, stepUpId }
- *         covers the ticked earnings in full; the amount must equal what they still owe (Q1 recommendation A)
+ *   POST { action: 'record', riderId, earningIds, amountMinor, bankReference, paidOn, note?, overReason?, stepUpId }
+ *         covers the ticked earnings in full; less is refused; more only with overReason (Owner Q1 = B)
  *   POST { action: 'confirm' | 'cancel', paymentId, note (cancel: required), stepUpId }
  *         confirm: a different staff member from the one who recorded it; cancel: anyone, before it is confirmed
  *   POST { action: 'reverse', paymentId, note, stepUpId }   records a reversal of a confirmed payment (then confirmed
@@ -29,7 +29,7 @@ const MONEY: PlatformAdminRole[] = ['admin', 'finance'];
 const REF_RE = /^[A-Za-z0-9/_.:-]{4,80}$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const PAYMENT_COLUMNS = 'id, rider_id, kind, reverses_payment_id, amount_minor, currency, bank_reference, paid_on, note, status, '
-  + 'recorded_by, recorded_at, decided_by, decided_at, decide_note';
+  + 'recorded_by, recorded_at, decided_by, decided_at, decide_note, over_minor, over_reason';
 
 export async function OPTIONS(request: NextRequest) {
   return adminPreflight(request, METHODS);
@@ -109,13 +109,15 @@ export async function POST(request: NextRequest) {
     const ref = trimSpaces(typeof body.bankReference === 'string' ? body.bankReference : '');
     const paidOn = typeof body.paidOn === 'string' ? body.paidOn : '';
     const ids = Array.isArray(body.earningIds) ? body.earningIds : null;
+    const overReason = trimSpaces(typeof body.overReason === 'string' ? body.overReason : '');
+    if (overReason.length > 300 || (overReason !== '' && overReason.length < 3)) return reply({ error: 'Invalid request', code: 'over_reason_required' }, 400);
     if (typeof body.riderId !== 'string' || !UUID_RE.test(body.riderId) || !Number.isSafeInteger(amount) || amount <= 0
       || !REF_RE.test(ref) || !DATE_RE.test(paidOn) || !ids || ids.length === 0 || ids.length > 200
       || !ids.every((x: unknown) => typeof x === 'string' && UUID_RE.test(x)) || new Set(ids).size !== ids.length) {
       return reply({ error: 'Invalid request' }, 400);
     }
     fn = 'svc_wdmp_record';
-    args = { p_rider_id: body.riderId, p_earning_ids: ids, p_amount_minor: amount, p_bank_reference: ref, p_paid_on: paidOn, p_note: note };
+    args = { p_rider_id: body.riderId, p_earning_ids: ids, p_amount_minor: amount, p_bank_reference: ref, p_paid_on: paidOn, p_note: note, p_over_reason: overReason };
   } else {
     if (typeof body.paymentId !== 'string' || !UUID_RE.test(body.paymentId)) return reply({ error: 'Invalid request' }, 400);
     if (action === 'reverse') {

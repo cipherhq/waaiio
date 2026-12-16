@@ -20,13 +20,13 @@ BEGIN
   END IF;
 END $r631$;
 
-DROP FUNCTION public.svc_wdmp_record(uuid, text, uuid, uuid, uuid[], bigint, text, date, text),
+DROP FUNCTION public.svc_wdmp_record(uuid, text, uuid, uuid, uuid[], bigint, text, date, text, text),
   public.svc_wdmp_reverse(uuid, text, uuid, uuid, text), public.svc_wdmp_decide(uuid, text, uuid, uuid, text, text),
   public.svc_wdmp_rider(uuid), public.svc_wdmp_statement(text);
 
 DROP TABLE public.rider_manual_payment_closures, public.rider_manual_payment_items, public.rider_manual_payments;
 
-DROP FUNCTION private.wdmp_record(uuid, text, uuid, uuid, uuid[], bigint, text, date, text),
+DROP FUNCTION private.wdmp_record(uuid, text, uuid, uuid, uuid[], bigint, text, date, text, text),
   private.wdmp_reverse(uuid, text, uuid, uuid, text), private.wdmp_decide(uuid, text, uuid, uuid, text, text),
   private.wdmp_rider(uuid), private.wdmp_statement(text), private.wdmp_payment_guard(), private.wdmp_live(uuid),
   private.wdmp_unpaid(uuid, uuid), private.wdmp_lock_payouts(uuid[]), private.wdmp_audit(uuid, text, uuid, jsonb);

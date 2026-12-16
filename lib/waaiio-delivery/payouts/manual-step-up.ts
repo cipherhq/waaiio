@@ -17,16 +17,18 @@ export function sortedEarningIds(ids: string[]): string[] {
 }
 
 export function manualPayRecordStepUpParams(o: {
-  riderId: string; earningIds: string[]; amountMinor: number; bankReference: string; paidOn: string; note: string;
+  riderId: string; earningIds: string[]; amountMinor: number; bankReference: string; paidOn: string; note: string; overReason?: string;
 }): Record<string, unknown> {
   return {
     action: 'manual_pay_record', amount_minor: o.amountMinor, bank_reference: trimSpaces(o.bankReference),
-    earning_ids: sortedEarningIds(o.earningIds), note: trimSpaces(o.note), paid_on: o.paidOn, rider_id: o.riderId,
+    earning_ids: sortedEarningIds(o.earningIds), note: trimSpaces(o.note), over_reason: trimSpaces(o.overReason ?? ''),
+    paid_on: o.paidOn, rider_id: o.riderId,
   };
 }
 
-export function manualPayDecideStepUpParams(decision: ManualPayDecision, paymentId: string, note: string): Record<string, unknown> {
-  return { action: `manual_pay_${decision}`, note: trimSpaces(note), payment_id: paymentId };
+/** Bound to the extra amount (more than the earnings owed; 0 when none) shown to the staff member deciding (Owner Q1 = B). */
+export function manualPayDecideStepUpParams(decision: ManualPayDecision, paymentId: string, note: string, overMinor = 0): Record<string, unknown> {
+  return { action: `manual_pay_${decision}`, note: trimSpaces(note), over_minor: overMinor, payment_id: paymentId };
 }
 
 export function manualPayReverseStepUpParams(paymentId: string, note: string): Record<string, unknown> {

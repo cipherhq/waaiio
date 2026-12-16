@@ -121,15 +121,19 @@ const payment = (id: string) => one(`SELECT * FROM public.rider_manual_payments 
 const unpaid = async (riderId: string) => (await svc('svc_wdmp_rider', [riderId])).earnings as Row[];
 const unpaidOf = async (riderId: string, earningId: string) => (await unpaid(riderId)).find(x => x.earning_id === earningId)!;
 
-async function record(riderId: string, earningIds: string[], amountMinor: number, o: { who?: string; ref?: string; paidOn?: string; note?: string } = {}) {
-  const who = o.who ?? ADMIN, ref = o.ref ?? bankRef(), paidOn = o.paidOn ?? lagosToday(), note = o.note ?? '';
-  const params = manualPayRecordStepUpParams({ riderId, earningIds, amountMinor, bankReference: ref, paidOn, note });
+async function record(riderId: string, earningIds: string[], amountMinor: number,
+  o: { who?: string; ref?: string; paidOn?: string; note?: string; overReason?: string } = {}) {
+  const who = o.who ?? ADMIN, ref = o.ref ?? bankRef(), paidOn = o.paidOn ?? lagosToday(), note = o.note ?? '', overReason = o.overReason ?? '';
+  const params = manualPayRecordStepUpParams({ riderId, earningIds, amountMinor, bankReference: ref, paidOn, note, overReason });
   return svc('svc_wdmp_record', [who, SESSION, await stepUp('delivery_desk_action', riderId, params, who), riderId, earningIds,
-    amountMinor, ref, paidOn, note]);
+    amountMinor, ref, paidOn, note, overReason]);
 }
-async function decide(paymentId: string, action: 'confirm' | 'cancel', who = FINANCE, note = action === 'cancel' ? 'Typed the wrong amount' : '') {
+/** The step-up carries the extra amount the deciding staff member was shown; by default the one stored. */
+async function decide(paymentId: string, action: 'confirm' | 'cancel', who = FINANCE, note = action === 'cancel' ? 'Typed the wrong amount' : '',
+  shownOverMinor?: number) {
+  const over = shownOverMinor ?? Number((await one(`SELECT over_minor FROM public.rider_manual_payments WHERE id = $1`, [paymentId]))?.over_minor ?? 0);
   return svc('svc_wdmp_decide', [who, SESSION, await stepUp('delivery_desk_action', paymentId,
-    manualPayDecideStepUpParams(action, paymentId, note), who), paymentId, action, note]);
+    manualPayDecideStepUpParams(action, paymentId, note, over), who), paymentId, action, note]);
 }
 async function reverse(paymentId: string, who = ADMIN, note = 'Recorded against the wrong rider') {
   return svc('svc_wdmp_reverse', [who, SESSION, await stepUp('delivery_desk_action', paymentId,
@@ -231,12 +235,45 @@ describe('record', () => {
     expect(audit).toMatchObject({ actor_id: ADMIN, details: { admin_id: ADMIN, amount_minor: 550000, rider_id: r.id } });
   });
 
-  it('the amount must equal the unpaid total of the ticked earnings (no over- or under-payment); nothing is written', async () => {
+  it('less than the ticked earnings owe is refused; more needs a reason (3 to 300); a reason with no extra is refused; nothing is written', async () => {
     const r = await rider();
     const e = await earn(r, 350000);
-    expect(await record(r.id, [e.earningId], 350001)).toEqual({ ok: false, reason: 'over_unpaid', unpaid_minor: 350000 });
-    expect(await record(r.id, [e.earningId], 349999)).toEqual({ ok: false, reason: 'under_unpaid', unpaid_minor: 350000 });
+    expect(await record(r.id, [e.earningId], 349999, { overReason: 'Rounded down' })).toEqual({ ok: false, reason: 'under_unpaid', unpaid_minor: 350000 });
+    expect(await record(r.id, [e.earningId], 350001)).toEqual({ ok: false, reason: 'over_reason_required', unpaid_minor: 350000 });
+    expect(await record(r.id, [e.earningId], 350001, { overReason: '  ok  ' })).toEqual({ ok: false, reason: 'over_reason_required', unpaid_minor: 350000 });
+    expect(await record(r.id, [e.earningId], 350001, { overReason: 'x'.repeat(301) })).toEqual({ ok: false, reason: 'invalid' });
+    expect(await record(r.id, [e.earningId], 350000, { overReason: 'Nothing extra' })).toEqual({ ok: false, reason: 'invalid' });
     expect((await one(`SELECT count(*)::int AS n FROM public.rider_manual_payments WHERE rider_id = $1`, [r.id])).n).toBe(0);
+  });
+
+  it('more than owed, with a reason: the extra is stored on its own, bound into the confirmer’s step-up, and a reversal undoes all of it', async () => {
+    const r = await rider();
+    const e = await earn(r, 350000);
+    const rec = await record(r.id, [e.earningId], 3850000, { overReason: '  Advance for next week, agreed with ops  ' });
+    expect(rec).toEqual({ ok: true, payment_id: rec.payment_id, status: 'awaiting_confirmation', over_minor: 3500000 });
+    expect(await payment(rec.payment_id)).toMatchObject({ amount_minor: 3850000, over_minor: 3500000,
+      over_reason: 'Advance for next week, agreed with ops' });
+    // The ticked earning is paid in full and no more: the extra has no earning behind it.
+    expect(await q(`SELECT earning_id, amount_minor FROM public.rider_manual_payment_items WHERE payment_id = $1`, [rec.payment_id]))
+      .toEqual([{ earning_id: e.earningId, amount_minor: 350000 }]);
+    const audit = await one(`SELECT details FROM public.admin_audit_logs WHERE action = 'waaiio_delivery_manual_pay_record' AND entity_id = $1`, [rec.payment_id]);
+    expect(audit.details).toMatchObject({ amount_minor: 3850000, earned_minor: 350000, over_minor: 3500000, over_reason: 'Advance for next week, agreed with ops' });
+    // The confirmer sees the extra: the rider view carries it.
+    const view = await svc('svc_wdmp_rider', [r.id]);
+    expect(view.payments[0]).toMatchObject({ id: rec.payment_id, over_minor: 3500000, over_reason: 'Advance for next week, agreed with ops' });
+    // A step-up for a confirmation that did not show the extra (0) is refused; the one that showed it confirms.
+    await expect(decide(rec.payment_id, 'confirm', FINANCE, '', 0)).rejects.toThrow(/step_up_invalid/);
+    expect(await decide(rec.payment_id, 'confirm', FINANCE)).toMatchObject({ ok: true, status: 'confirmed', closed_payouts: 1 });
+    expect((await payout(e.payoutId)).status).toBe('paid_manually');
+    expect(await svc('svc_wdmp_statement', [r.phone])).toMatchObject([{ amount_minor: 3850000 }]);
+    // The reversal is for the whole amount, extra included; afterwards only the earning is owed again.
+    const rev = await reverse(rec.payment_id, ADMIN);
+    expect(await payment(rev.payment_id)).toMatchObject({ kind: 'reversal', amount_minor: 3850000, over_minor: 0, over_reason: null });
+    expect(await decide(rev.payment_id, 'confirm', FINANCE)).toMatchObject({ ok: true, reopened_payouts: 1 });
+    expect(await unpaidOf(r.id, e.earningId)).toMatchObject({ confirmed_minor: 0, unpaid_minor: 350000 });
+    expect(await svc('svc_wdmp_statement', [r.phone])).toEqual([]);
+    // The extra is a recorded fact: never changed afterwards.
+    await expect(q(`UPDATE public.rider_manual_payments SET over_minor = 1 WHERE id = $1`, [rec.payment_id])).rejects.toThrow(/never changed/);
   });
 
   it('refuses another rider’s earning, an earning already recorded, a duplicate bank reference and bad input', async () => {
@@ -290,10 +327,11 @@ describe('record', () => {
     const ref = bankRef(), paidOn = lagosToday();
     const params = manualPayRecordStepUpParams({ riderId: r.id, earningIds: [e.earningId], amountMinor: 350000, bankReference: ref, paidOn, note: '' });
     const id = await stepUp('delivery_desk_action', r.id, params, ADMIN);
-    await expect(svc('svc_wdmp_record', [ADMIN, SESSION, id, r.id, [e.earningId], 350100, ref, paidOn, ''])).rejects.toThrow(/step_up_invalid/);
-    await expect(svc('svc_wdmp_record', [FINANCE, SESSION, id, r.id, [e.earningId], 350000, ref, paidOn, ''])).rejects.toThrow(/step_up_invalid/);
-    expect((await svc('svc_wdmp_record', [ADMIN, SESSION, id, r.id, [e.earningId], 350000, ref, paidOn, ''])).ok).toBe(true);
-    await expect(svc('svc_wdmp_record', [ADMIN, SESSION, id, r.id, [e.earningId], 350000, ref, paidOn, ''])).rejects.toThrow(/step_up_consumed/);
+    await expect(svc('svc_wdmp_record', [ADMIN, SESSION, id, r.id, [e.earningId], 350100, ref, paidOn, '', ''])).rejects.toThrow(/step_up_invalid/);
+    await expect(svc('svc_wdmp_record', [ADMIN, SESSION, id, r.id, [e.earningId], 350000, ref, paidOn, '', 'Some reason'])).rejects.toThrow(/step_up_invalid/);
+    await expect(svc('svc_wdmp_record', [FINANCE, SESSION, id, r.id, [e.earningId], 350000, ref, paidOn, '', ''])).rejects.toThrow(/step_up_invalid/);
+    expect((await svc('svc_wdmp_record', [ADMIN, SESSION, id, r.id, [e.earningId], 350000, ref, paidOn, '', ''])).ok).toBe(true);
+    await expect(svc('svc_wdmp_record', [ADMIN, SESSION, id, r.id, [e.earningId], 350000, ref, paidOn, '', ''])).rejects.toThrow(/step_up_consumed/);
   });
 });
 

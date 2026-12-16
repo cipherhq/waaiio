@@ -106,7 +106,7 @@ describe('manual payments route', () => {
     await post({ action: 'reverse', paymentId: PAY, note: 'Bank returned it', stepUpId: STEP });
     const base = { p_admin_id: 'admin-1', p_session_id: 'sess-1', p_step_up_id: STEP };
     expect(s.rpc.mock.calls).toEqual([
-      ['svc_wdmp_record', { ...base, p_rider_id: RIDER, p_earning_ids: [E1, E2], p_amount_minor: 350000, p_bank_reference: 'GTB-0001', p_paid_on: '2026-12-14', p_note: '' }],
+      ['svc_wdmp_record', { ...base, p_rider_id: RIDER, p_earning_ids: [E1, E2], p_amount_minor: 350000, p_bank_reference: 'GTB-0001', p_paid_on: '2026-12-14', p_note: '', p_over_reason: '' }],
       ['svc_wdmp_decide', { ...base, p_payment_id: PAY, p_action: 'confirm', p_note: '' }],
       ['svc_wdmp_decide', { ...base, p_payment_id: PAY, p_action: 'cancel', p_note: 'Wrong rider' }],
       ['svc_wdmp_reverse', { ...base, p_payment_id: PAY, p_note: 'Bank returned it' }],
@@ -115,11 +115,22 @@ describe('manual payments route', () => {
     expect(s.fromCalls).toEqual([]);
   });
 
+  it('more than owed: the reason is sent trimmed; a too-short or too-long reason is refused before the database', async () => {
+    await post({ ...RECORD, amountMinor: 3850000, overReason: '  Advance for next week  ' });
+    expect(s.rpc.mock.calls[0][1]).toMatchObject({ p_amount_minor: 3850000, p_over_reason: 'Advance for next week' });
+    for (const overReason of ['ok', 'x'.repeat(301)]) {
+      const res = await post({ ...RECORD, amountMinor: 3850000, overReason });
+      expect(res.status).toBe(400);
+      expect((await res.json()).code).toBe('over_reason_required');
+    }
+    expect(s.rpc).toHaveBeenCalledTimes(1);
+  });
+
   it('a refusal answers 409 with its code and detail; a database step-up refusal answers 403', async () => {
-    s.rpc.mockResolvedValueOnce({ data: { ok: false, reason: 'over_unpaid', unpaid_minor: 150000 }, error: null });
+    s.rpc.mockResolvedValueOnce({ data: { ok: false, reason: 'over_reason_required', unpaid_minor: 150000 }, error: null });
     const res = await post(RECORD);
     expect(res.status).toBe(409);
-    expect(await res.json()).toEqual({ error: 'over_unpaid', code: 'over_unpaid', detail: { ok: false, reason: 'over_unpaid', unpaid_minor: 150000 } });
+    expect(await res.json()).toEqual({ error: 'over_reason_required', code: 'over_reason_required', detail: { ok: false, reason: 'over_reason_required', unpaid_minor: 150000 } });
     s.rpc.mockResolvedValueOnce({ data: null, error: { message: 'step_up_stale' } });
     expect((await post(RECORD)).status).toBe(403);
     s.rpc.mockResolvedValueOnce({ data: null, error: { message: 'connection lost' } });
@@ -147,8 +158,11 @@ describe('step-up params', () => {
   it('match the text the database rebuilds: sorted keys and ids, end spaces trimmed', () => {
     expect(sortedEarningIds([E1, E2, E1])).toEqual([E2, E1]);
     const p = manualPayRecordStepUpParams({ riderId: RIDER, earningIds: [E1, E2], amountMinor: 350000, bankReference: ' GTB-0001 ', paidOn: '2026-12-14', note: '  Paid  ' });
-    expect(JSON.stringify(p)).toBe(`{"action":"manual_pay_record","amount_minor":350000,"bank_reference":"GTB-0001","earning_ids":["${E2}","${E1}"],"note":"Paid","paid_on":"2026-12-14","rider_id":"${RIDER}"}`);
-    expect(manualPayDecideStepUpParams('cancel', PAY, ' Wrong ')).toEqual({ action: 'manual_pay_cancel', note: 'Wrong', payment_id: PAY });
+    expect(JSON.stringify(p)).toBe(`{"action":"manual_pay_record","amount_minor":350000,"bank_reference":"GTB-0001","earning_ids":["${E2}","${E1}"],"note":"Paid","over_reason":"","paid_on":"2026-12-14","rider_id":"${RIDER}"}`);
+    expect(manualPayRecordStepUpParams({ riderId: RIDER, earningIds: [E1], amountMinor: 3850000, bankReference: 'GTB-0001', paidOn: '2026-12-14', note: '', overReason: ' Advance ' }))
+      .toMatchObject({ over_reason: 'Advance' });
+    expect(manualPayDecideStepUpParams('cancel', PAY, ' Wrong ')).toEqual({ action: 'manual_pay_cancel', note: 'Wrong', over_minor: 0, payment_id: PAY });
+    expect(manualPayDecideStepUpParams('confirm', PAY, '', 3500000)).toEqual({ action: 'manual_pay_confirm', note: '', over_minor: 3500000, payment_id: PAY });
     expect(manualPayReverseStepUpParams(PAY, 'Bank returned it')).toEqual({ action: 'manual_pay_reverse', note: 'Bank returned it', payment_id: PAY });
   });
 });

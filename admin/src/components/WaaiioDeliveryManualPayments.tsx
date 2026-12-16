@@ -5,8 +5,9 @@
  *
  *  - Pick a rider: each earning shows what it owes, what is already paid (automatic payout or confirmed transfer),
  *    what is waiting for confirmation and what is still unpaid.
- *  - Tick whole earnings, then record the amount, bank reference, date paid and an optional note. The amount must equal
- *    the ticked earnings' unpaid total (checked again in the database).
+ *  - Tick whole earnings, then record the amount, bank reference, date paid and an optional note. The ticked earnings
+ *    are always paid in full: less is refused; more needs a reason, which the confirmer sees with the difference
+ *    (Owner Q1 = B; checked again in the database).
  *  - Waiting for confirmation: Confirm (not by the person who recorded it), or Cancel with a reason (either person).
  *  - A confirmed payment is never edited: a mistake is fixed by recording a reversal, which a different person confirms.
  *
@@ -50,7 +51,7 @@ export const BLOCKED_LABELS: Record<string, string> = {
   on_hold: 'On hold by the desk: clear the hold first',
 };
 export const MANUAL_WORDS: Record<string, string> = {
-  over_unpaid: 'The amount is more than the ticked earnings still owe. Record exactly what they owe.',
+  over_reason_required: 'The amount is more than the ticked earnings owe. Write why (3 to 300 characters), or record exactly what they owe.',
   under_unpaid: 'The amount is less than the ticked earnings still owe. Tick fewer earnings, or record the full amount.',
   nothing_unpaid: 'Nothing is unpaid on the ticked earnings.',
   auto_payout_open: 'An automatic payout for one of these earnings is sending or its result is unknown. Wait for it.',
@@ -69,25 +70,30 @@ export const MANUAL_WORDS: Record<string, string> = {
   step_up_required: 'Confirmation expired. Please try again.',
   invalid: 'Check what you entered.',
 };
+/** The typo guard the confirmer sees (Owner Q1 = B). */
+export const overWords = (overMinor: number, reason: string | null | undefined) =>
+  `It is ${naira(overMinor)} more than earned. Reason: ${reason ?? ''}`;
 const say = (code: string | undefined, fallback: string) => MANUAL_WORDS[code ?? ''] ?? (code || fallback);
 
 type Act =
-  | { kind: 'record'; riderId: string; earningIds: string[]; amountMinor: number; bankReference: string; paidOn: string; note: string }
-  | { kind: 'decide'; decision: ManualPayDecision; paymentId: string; note: string }
+  | { kind: 'record'; riderId: string; earningIds: string[]; amountMinor: number; bankReference: string; paidOn: string; note: string; overReason: string }
+  | { kind: 'decide'; decision: ManualPayDecision; paymentId: string; note: string; amountMinor: number; overMinor: number; overReason: string | null }
   | { kind: 'reverse'; paymentId: string; note: string };
 
 function request(a: Act) {
   if (a.kind === 'record') {
     return {
-      body: { action: 'record', riderId: a.riderId, earningIds: a.earningIds, amountMinor: a.amountMinor, bankReference: a.bankReference, paidOn: a.paidOn, note: a.note },
+      body: { action: 'record', riderId: a.riderId, earningIds: a.earningIds, amountMinor: a.amountMinor, bankReference: a.bankReference, paidOn: a.paidOn, note: a.note, overReason: a.overReason },
       targetId: a.riderId, params: manualPayRecordStepUpParams(a), description: `Record a bank transfer of ${naira(a.amountMinor)} to this rider`,
     };
   }
   if (a.kind === 'decide') {
     return {
       body: { action: a.decision, paymentId: a.paymentId, note: a.note }, targetId: a.paymentId,
-      params: manualPayDecideStepUpParams(a.decision, a.paymentId, a.note),
-      description: a.decision === 'confirm' ? 'Confirm this rider payment' : 'Cancel this rider payment',
+      params: manualPayDecideStepUpParams(a.decision, a.paymentId, a.note, a.overMinor),
+      description: a.decision === 'confirm'
+        ? `Confirm this rider payment of ${naira(a.amountMinor)}.${a.overMinor > 0 ? ` ${overWords(a.overMinor, a.overReason)}` : ''}`
+        : 'Cancel this rider payment',
     };
   }
   return {
@@ -201,17 +207,22 @@ function Unpaid({ riderId, earnings, act }: { riderId: string; earnings: Row[]; 
   const [reference, setReference] = useState('');
   const [paidOn, setPaidOn] = useState(lagosToday());
   const [note, setNote] = useState('');
+  const [overReason, setOverReason] = useState('');
   const open = earnings.filter(e => Number(e.unpaid_minor) > 0 || Number(e.pending_minor) > 0 || e.blocked);
   const tickedTotal = earnings.filter(e => ticked.has(e.earning_id)).reduce((s, e) => s + Number(e.unpaid_minor), 0);
   const amountMinor = nairaToMinor(amount);
   const toggle = (id: string) => setTicked(t => { const n = new Set(t); if (n.has(id)) n.delete(id); else n.add(id); return n; });
-  const ready = ticked.size > 0 && amountMinor !== null && /^[A-Za-z0-9/_.:-]{4,80}$/.test(reference.trim()) && /^\d{4}-\d{2}-\d{2}$/.test(paidOn)
+  const over = amountMinor !== null && ticked.size > 0 ? amountMinor - tickedTotal : 0;
+  const reasonOk = over <= 0 || (overReason.trim().length >= 3 && overReason.trim().length <= 300);
+  const ready = ticked.size > 0 && amountMinor !== null && amountMinor >= tickedTotal && reasonOk
+    && /^[A-Za-z0-9/_.:-]{4,80}$/.test(reference.trim()) && /^\d{4}-\d{2}-\d{2}$/.test(paidOn)
     && (note.trim() === '' || (note.trim().length >= 3 && note.trim().length <= 300));
 
   const record = async () => {
     if (amountMinor === null) return;
-    const ok = await act({ kind: 'record', riderId, earningIds: [...ticked], amountMinor, bankReference: reference.trim(), paidOn, note });
-    if (ok) { setTicked(new Set()); setAmount(''); setReference(''); setNote(''); }
+    const ok = await act({ kind: 'record', riderId, earningIds: [...ticked], amountMinor, bankReference: reference.trim(), paidOn, note,
+      overReason: over > 0 ? overReason : '' });
+    if (ok) { setTicked(new Set()); setAmount(''); setReference(''); setNote(''); setOverReason(''); }
   };
 
   return (
@@ -249,6 +260,12 @@ function Unpaid({ riderId, earnings, act }: { riderId: string; earnings: Row[]; 
           <input aria-label="Bank reference" className={input} placeholder="Bank reference (from the transfer)" value={reference} onChange={e => setReference(e.target.value)} autoComplete="off" />
           <input aria-label="Date paid" type="date" className={input} max={lagosToday()} value={paidOn} onChange={e => setPaidOn(e.target.value)} />
           <input aria-label="Payment note" className={input} placeholder="Note (optional)" value={note} onChange={e => setNote(e.target.value)} />
+          {over > 0 && (
+            <>
+              <p role="alert" className="text-sm text-amber-700 sm:col-span-2 dark:text-amber-300">{naira(over)} more than the ticked earnings owe. Write why.</p>
+              <input aria-label="Why more than owed (needed)" className={`${input} sm:col-span-2`} placeholder="Why more than owed (needed)" value={overReason} onChange={e => setOverReason(e.target.value)} />
+            </>
+          )}
           <div className="sm:col-span-2">
             <button type="button" className={button} disabled={!ready} onClick={() => void record()}>Record payment</button>
           </div>
@@ -269,6 +286,8 @@ function Waiting({ rows, you, act }: { rows: Row[]; you: string; act: (a: Act) =
   );
 }
 
+const overOf = (p: Row) => ({ amountMinor: Number(p.amount_minor), overMinor: Number(p.over_minor ?? 0), overReason: p.over_reason ?? null });
+
 function Pending({ p, you, act }: { p: Row; you: string; act: (a: Act) => Promise<boolean> }) {
   const [note, setNote] = useState('');
   const mine = p.recorded_by === you;
@@ -280,11 +299,14 @@ function Pending({ p, you, act }: { p: Row; you: string; act: (a: Act) => Promis
         {p.kind === 'payment' && <> · Ref {p.bank_reference} · paid {day(p.paid_on)}</>}
       </div>
       <div className={muted}>Recorded by {p.recorded_by_name ?? 'staff'}{p.note ? ` · ${p.note}` : ''}</div>
+      {Number(p.over_minor) > 0 && (
+        <p className="mt-1 text-sm font-medium text-amber-700 dark:text-amber-300">{naira(p.over_minor)} more than earned. Reason: {p.over_reason}</p>
+      )}
       {mine && <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">You recorded this. A different staff member must confirm it.</p>}
       <div className="mt-1 flex flex-wrap gap-2">
         <input aria-label="Confirm or cancel note" className={`${input} max-w-xs`} placeholder="Note (needed to cancel)" value={note} onChange={e => setNote(e.target.value)} />
-        {!mine && <button type="button" className={button} onClick={() => void act({ kind: 'decide', decision: 'confirm', paymentId: p.id, note })}>Confirm</button>}
-        <button type="button" className={secondary} disabled={note.trim().length < 3} onClick={() => void act({ kind: 'decide', decision: 'cancel', paymentId: p.id, note })}>Cancel it</button>
+        {!mine && <button type="button" className={button} onClick={() => void act({ kind: 'decide', decision: 'confirm', paymentId: p.id, note, ...overOf(p) })}>Confirm</button>}
+        <button type="button" className={secondary} disabled={note.trim().length < 3} onClick={() => void act({ kind: 'decide', decision: 'cancel', paymentId: p.id, note, ...overOf(p) })}>Cancel it</button>
       </div>
     </li>
   );
@@ -313,6 +335,7 @@ function Past({ p, canReverse, act }: { p: Row; you: string; canReverse: boolean
         {p.kind === 'payment' && <span>Ref {p.bank_reference}</span>}
         {p.kind === 'payment' && <span>paid {day(p.paid_on)}</span>}
         <span>{MANUAL_STATUS_LABELS[p.status] ?? p.status}{p.reversed ? ' (reversed)' : ''}</span>
+        {Number(p.over_minor) > 0 && <span className="text-amber-700 dark:text-amber-300">includes {naira(p.over_minor)} more than earned</span>}
       </div>
       <div className={muted}>
         Recorded by {p.recorded_by_name ?? 'staff'}

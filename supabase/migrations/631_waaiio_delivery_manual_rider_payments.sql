@@ -10,8 +10,9 @@
 -- Coverage (specific earnings, never "oldest first"): a payment covers whole earnings. The unit is a base earning
 -- (job or cancelled trip) with its corrections: net = base + every adjustment of it (M605 keeps net >= 0). What is
 -- still unpaid = net - pay already sent by an automatic payout ('paid') - pay covered by a live manual payment
--- (waiting for confirmation or confirmed, and not reversed); never below zero (riders never owe). The amount typed
--- must equal the unpaid total of the earnings ticked (Q1 recommendation A: no over- or under-payment).
+-- (waiting for confirmation or confirmed, and not reversed); never below zero (riders never owe). The ticked earnings
+-- are always paid in full: less is refused; more is allowed only with a reason, and the extra is stored on its own
+-- (over_minor, over_reason), bound into the confirmer's step-up, and undone in full by a reversal (Owner Q1 = B).
 --
 -- Safety with M624 (automatic payouts, switched off):
 --   * refused while any payout of the earning is sending or unknown (an open transfer), while the earning is under an
@@ -74,6 +75,12 @@ CREATE TABLE IF NOT EXISTS public.rider_manual_payments (
   decided_at timestamptz,
   decide_note text CHECK (decide_note IS NULL OR length(decide_note) BETWEEN 3 AND 300),
   decide_step_up_id uuid UNIQUE,
+  -- Owner 2026-12-15 (Q1 = B): a payment may be more than the ticked earnings owe, with a reason. The extra has no
+  -- earning behind it; amount_minor = the items + over_minor. A reversal undoes the whole amount (over_minor 0 on it).
+  over_minor bigint NOT NULL DEFAULT 0,
+  over_reason text,
+  CONSTRAINT rider_manual_payments_over CHECK ((over_minor = 0 AND over_reason IS NULL)
+    OR (kind = 'payment' AND over_minor > 0 AND over_minor < amount_minor AND length(over_reason) BETWEEN 3 AND 300)),
   CONSTRAINT rider_manual_payments_shape CHECK (
     (kind = 'payment' AND reverses_payment_id IS NULL AND bank_reference IS NOT NULL AND paid_on IS NOT NULL)
     OR (kind = 'reversal' AND reverses_payment_id IS NOT NULL AND bank_reference IS NULL AND paid_on IS NULL AND note IS NOT NULL)),
@@ -116,9 +123,9 @@ LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $$
 BEGIN
   IF TG_OP = 'DELETE' THEN RAISE EXCEPTION 'manual payments are never deleted' USING ERRCODE = '42501'; END IF;
   IF (NEW.id, NEW.rider_id, NEW.kind, NEW.reverses_payment_id, NEW.amount_minor, NEW.currency, NEW.bank_reference, NEW.paid_on,
-      NEW.note, NEW.recorded_by, NEW.recorded_at, NEW.record_step_up_id)
+      NEW.note, NEW.recorded_by, NEW.recorded_at, NEW.record_step_up_id, NEW.over_minor, NEW.over_reason)
      IS DISTINCT FROM (OLD.id, OLD.rider_id, OLD.kind, OLD.reverses_payment_id, OLD.amount_minor, OLD.currency, OLD.bank_reference,
-      OLD.paid_on, OLD.note, OLD.recorded_by, OLD.recorded_at, OLD.record_step_up_id)
+      OLD.paid_on, OLD.note, OLD.recorded_by, OLD.recorded_at, OLD.record_step_up_id, OLD.over_minor, OLD.over_reason)
      OR OLD.status <> 'awaiting_confirmation' THEN
     RAISE EXCEPTION 'a recorded manual payment is never changed; record a reversal' USING ERRCODE = '42501';
   END IF;
@@ -218,16 +225,17 @@ $$;
 -- ════════════════════════════════════════════════════════════════════════════
 -- Record a payment already made by bank transfer. Target of the step-up: the rider id.
 CREATE OR REPLACE FUNCTION private.wdmp_record(p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_rider_id uuid,
-  p_earning_ids uuid[], p_amount_minor bigint, p_bank_reference text, p_paid_on date, p_note text) RETURNS jsonb
+  p_earning_ids uuid[], p_amount_minor bigint, p_bank_reference text, p_paid_on date, p_note text, p_over_reason text) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE
+  v_over_reason text := pg_catalog.btrim(COALESCE(p_over_reason, ''));
   v_ref text := pg_catalog.btrim(COALESCE(p_bank_reference, '')); v_note text := pg_catalog.btrim(COALESCE(p_note, ''));
   v_ids uuid[]; v_ids_json text; v_today date := (now() AT TIME ZONE 'Africa/Lagos')::date; v_total bigint; v_id uuid;
   r record;
 BEGIN
   IF p_admin_id IS NULL OR p_rider_id IS NULL OR p_amount_minor IS NULL OR p_amount_minor <= 0 OR p_amount_minor > 10000000000
      OR v_ref !~ '^[A-Za-z0-9/_.:-]{4,80}$' OR p_paid_on IS NULL OR p_paid_on > v_today OR p_paid_on < v_today - 400
-     OR (v_note <> '' AND length(v_note) NOT BETWEEN 3 AND 300)
+     OR (v_note <> '' AND length(v_note) NOT BETWEEN 3 AND 300) OR length(v_over_reason) > 300
      OR p_earning_ids IS NULL OR cardinality(p_earning_ids) NOT BETWEEN 1 AND 200 OR array_position(p_earning_ids, NULL) IS NOT NULL THEN
     RETURN '{"ok":false,"reason":"invalid"}'::jsonb;
   END IF;
@@ -236,7 +244,8 @@ BEGIN
   SELECT string_agg(to_json(x::text)::text, ',' ORDER BY x::text COLLATE "C") INTO v_ids_json FROM unnest(v_ids) x;
   PERFORM private.consume_admin_step_up(p_step_up_id, p_admin_id, p_session_id, 'delivery_desk_action', p_rider_id::text,
     '{"action":"manual_pay_record","amount_minor":' || p_amount_minor::text || ',"bank_reference":' || to_json(v_ref)::text
-    || ',"earning_ids":[' || v_ids_json || '],"note":' || to_json(v_note)::text || ',"paid_on":' || to_json(p_paid_on::text)::text
+    || ',"earning_ids":[' || v_ids_json || '],"note":' || to_json(v_note)::text || ',"over_reason":' || to_json(v_over_reason)::text
+    || ',"paid_on":' || to_json(p_paid_on::text)::text
     || ',"rider_id":' || to_json(p_rider_id::text)::text || '}');
   PERFORM private.wdp_lock();
   PERFORM private.wdmp_lock_payouts(v_ids);
@@ -257,20 +266,26 @@ BEGIN
     END IF;
     v_total := v_total + r.unpaid_minor;
   END LOOP;
-  -- Q1 (recommendation A): the amount must be exactly what the ticked earnings still owe.
-  IF v_total <> p_amount_minor THEN
-    RETURN jsonb_build_object('ok', false, 'reason', CASE WHEN p_amount_minor > v_total THEN 'over_unpaid' ELSE 'under_unpaid' END,
-      'unpaid_minor', v_total);
+  -- Owner 2026-12-15 (Q1 = B): the ticked earnings are always paid in full, so less is refused. More is allowed only
+  -- with a reason; the extra is stored on its own. A reason without an extra amount is refused (nothing to explain).
+  IF p_amount_minor < v_total THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'under_unpaid', 'unpaid_minor', v_total);
   END IF;
+  IF p_amount_minor > v_total AND length(v_over_reason) < 3 THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'over_reason_required', 'unpaid_minor', v_total);
+  END IF;
+  IF p_amount_minor = v_total AND v_over_reason <> '' THEN RETURN '{"ok":false,"reason":"invalid"}'::jsonb; END IF;
   INSERT INTO public.rider_manual_payments (rider_id, kind, amount_minor, currency, bank_reference, paid_on, note, recorded_by,
-    record_step_up_id)
-  VALUES (p_rider_id, 'payment', p_amount_minor, 'NGN', v_ref, p_paid_on, NULLIF(v_note, ''), p_admin_id, p_step_up_id)
+    record_step_up_id, over_minor, over_reason)
+  VALUES (p_rider_id, 'payment', p_amount_minor, 'NGN', v_ref, p_paid_on, NULLIF(v_note, ''), p_admin_id, p_step_up_id,
+    p_amount_minor - v_total, NULLIF(v_over_reason, ''))
   RETURNING id INTO v_id;
   INSERT INTO public.rider_manual_payment_items (payment_id, earning_id, amount_minor)
   SELECT v_id, u.earning_id, u.unpaid_minor FROM private.wdmp_unpaid(p_rider_id, v_id) u WHERE u.earning_id = ANY (v_ids);
   PERFORM private.wdmp_audit(p_admin_id, 'record', v_id, jsonb_build_object('rider_id', p_rider_id, 'amount_minor', p_amount_minor,
-    'bank_reference', v_ref, 'paid_on', p_paid_on, 'earning_ids', to_jsonb(v_ids), 'note', NULLIF(v_note, ''), 'step_up_id', p_step_up_id));
-  RETURN jsonb_build_object('ok', true, 'payment_id', v_id, 'status', 'awaiting_confirmation');
+    'bank_reference', v_ref, 'paid_on', p_paid_on, 'earning_ids', to_jsonb(v_ids), 'note', NULLIF(v_note, ''),
+    'earned_minor', v_total, 'over_minor', p_amount_minor - v_total, 'over_reason', NULLIF(v_over_reason, ''), 'step_up_id', p_step_up_id));
+  RETURN jsonb_build_object('ok', true, 'payment_id', v_id, 'status', 'awaiting_confirmation', 'over_minor', p_amount_minor - v_total);
 END;
 $$;
 
@@ -308,16 +323,18 @@ CREATE OR REPLACE FUNCTION private.wdmp_decide(p_admin_id uuid, p_session_id tex
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE
   m public.rider_manual_payments%ROWTYPE; o public.rider_manual_payments%ROWTYPE; v_note text := pg_catalog.btrim(COALESCE(p_note, ''));
-  r record; v_ids uuid[]; v_closed uuid[] := '{}'::uuid[]; v_reopened uuid[] := '{}'::uuid[]; v_payout uuid;
+  r record; v_ids uuid[]; v_closed uuid[] := '{}'::uuid[]; v_reopened uuid[] := '{}'::uuid[]; v_payout uuid; v_over bigint;
 BEGIN
   IF p_admin_id IS NULL OR p_payment_id IS NULL OR p_action NOT IN ('confirm', 'cancel') THEN
     RETURN '{"ok":false,"reason":"invalid"}'::jsonb;
   END IF;
   IF (p_action = 'cancel' AND length(v_note) NOT BETWEEN 3 AND 300) THEN RETURN '{"ok":false,"reason":"note_required"}'::jsonb; END IF;
   IF (v_note <> '' AND length(v_note) NOT BETWEEN 3 AND 300) THEN RETURN '{"ok":false,"reason":"invalid"}'::jsonb; END IF;
+  -- The step-up is bound to the extra amount the staff member was shown (frozen on the row, so reading it first is safe).
+  SELECT x.over_minor INTO v_over FROM public.rider_manual_payments x WHERE x.id = p_payment_id;
   PERFORM private.consume_admin_step_up(p_step_up_id, p_admin_id, p_session_id, 'delivery_desk_action', p_payment_id::text,
     '{"action":' || to_json('manual_pay_' || p_action)::text || ',"note":' || to_json(v_note)::text
-    || ',"payment_id":' || to_json(p_payment_id::text)::text || '}');
+    || ',"over_minor":' || COALESCE(v_over, 0)::text || ',"payment_id":' || to_json(p_payment_id::text)::text || '}');
   PERFORM private.wdp_lock();
   SELECT * INTO m FROM public.rider_manual_payments WHERE id = p_payment_id FOR UPDATE;
   IF NOT FOUND THEN RETURN '{"ok":false,"reason":"not_found"}'::jsonb; END IF;
@@ -327,7 +344,7 @@ BEGIN
     UPDATE public.rider_manual_payments SET status = 'cancelled', decided_by = p_admin_id, decided_at = now(), decide_note = v_note,
       decide_step_up_id = p_step_up_id WHERE id = m.id;
     PERFORM private.wdmp_audit(p_admin_id, 'cancel', m.id, jsonb_build_object('kind', m.kind, 'rider_id', m.rider_id,
-      'amount_minor', m.amount_minor, 'recorded_by', m.recorded_by, 'note', v_note, 'step_up_id', p_step_up_id));
+      'amount_minor', m.amount_minor, 'over_minor', m.over_minor, 'recorded_by', m.recorded_by, 'note', v_note, 'step_up_id', p_step_up_id));
     RETURN '{"ok":true,"status":"cancelled"}'::jsonb;
   END IF;
 
@@ -374,8 +391,8 @@ BEGIN
   UPDATE public.rider_manual_payments SET status = 'confirmed', decided_by = p_admin_id, decided_at = now(),
     decide_note = NULLIF(v_note, ''), decide_step_up_id = p_step_up_id WHERE id = m.id;
   PERFORM private.wdmp_audit(p_admin_id, CASE WHEN m.kind = 'payment' THEN 'confirm' ELSE 'reverse_confirm' END, m.id,
-    jsonb_build_object('kind', m.kind, 'rider_id', m.rider_id, 'amount_minor', m.amount_minor, 'recorded_by', m.recorded_by,
-      'recorded_at', m.recorded_at, 'reverses_payment_id', m.reverses_payment_id, 'closed_payout_ids', to_jsonb(v_closed),
+    jsonb_build_object('kind', m.kind, 'rider_id', m.rider_id, 'amount_minor', m.amount_minor, 'over_minor', m.over_minor,
+      'over_reason', m.over_reason, 'recorded_by', m.recorded_by, 'recorded_at', m.recorded_at, 'reverses_payment_id', m.reverses_payment_id, 'closed_payout_ids', to_jsonb(v_closed),
       'reopened_payout_ids', to_jsonb(v_reopened), 'note', NULLIF(v_note, ''), 'step_up_id', p_step_up_id));
   RETURN jsonb_build_object('ok', true, 'status', 'confirmed', 'closed_payouts', cardinality(v_closed),
     'reopened_payouts', cardinality(v_reopened));
@@ -398,7 +415,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
     'payments', COALESCE((SELECT jsonb_agg(jsonb_build_object('id', m.id, 'kind', m.kind, 'reverses_payment_id', m.reverses_payment_id,
         'amount_minor', m.amount_minor, 'currency', m.currency, 'bank_reference', m.bank_reference, 'paid_on', m.paid_on, 'note', m.note,
         'status', m.status, 'recorded_by', m.recorded_by, 'recorded_at', m.recorded_at, 'decided_by', m.decided_by,
-        'decided_at', m.decided_at, 'decide_note', m.decide_note,
+        'decided_at', m.decided_at, 'decide_note', m.decide_note, 'over_minor', m.over_minor, 'over_reason', m.over_reason,
         'reversed', EXISTS (SELECT 1 FROM public.rider_manual_payments r WHERE r.reverses_payment_id = m.id AND r.status = 'confirmed'),
         'items', (SELECT COALESCE(jsonb_agg(jsonb_build_object('earning_id', i.earning_id, 'amount_minor', i.amount_minor)
                     ORDER BY i.earning_id), '[]'::jsonb) FROM public.rider_manual_payment_items i WHERE i.payment_id = m.id))
@@ -429,19 +446,19 @@ $$;
 REVOKE ALL ON FUNCTION private.wdmp_payment_guard(), private.wdmp_live(uuid), private.wdmp_unpaid(uuid, uuid),
   private.wdmp_lock_payouts(uuid[]), private.wdmp_audit(uuid, text, uuid, jsonb)
   FROM PUBLIC, anon, authenticated, service_role;
-REVOKE ALL ON FUNCTION private.wdmp_record(uuid, text, uuid, uuid, uuid[], bigint, text, date, text),
+REVOKE ALL ON FUNCTION private.wdmp_record(uuid, text, uuid, uuid, uuid[], bigint, text, date, text, text),
   private.wdmp_reverse(uuid, text, uuid, uuid, text), private.wdmp_decide(uuid, text, uuid, uuid, text, text),
   private.wdmp_rider(uuid), private.wdmp_statement(text)
   FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION private.wdmp_record(uuid, text, uuid, uuid, uuid[], bigint, text, date, text),
+GRANT EXECUTE ON FUNCTION private.wdmp_record(uuid, text, uuid, uuid, uuid[], bigint, text, date, text, text),
   private.wdmp_reverse(uuid, text, uuid, uuid, text), private.wdmp_decide(uuid, text, uuid, uuid, text, text),
   private.wdmp_rider(uuid), private.wdmp_statement(text)
   TO service_role;
 
 CREATE OR REPLACE FUNCTION public.svc_wdmp_record(p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_rider_id uuid,
-  p_earning_ids uuid[], p_amount_minor bigint, p_bank_reference text, p_paid_on date, p_note text) RETURNS jsonb
+  p_earning_ids uuid[], p_amount_minor bigint, p_bank_reference text, p_paid_on date, p_note text, p_over_reason text) RETURNS jsonb
 LANGUAGE sql SECURITY INVOKER SET search_path TO 'public', 'pg_temp'
-AS $function$ SELECT private.wdmp_record(p_admin_id, p_session_id, p_step_up_id, p_rider_id, p_earning_ids, p_amount_minor, p_bank_reference, p_paid_on, p_note) $function$;
+AS $function$ SELECT private.wdmp_record(p_admin_id, p_session_id, p_step_up_id, p_rider_id, p_earning_ids, p_amount_minor, p_bank_reference, p_paid_on, p_note, p_over_reason) $function$;
 CREATE OR REPLACE FUNCTION public.svc_wdmp_reverse(p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_payment_id uuid,
   p_note text) RETURNS jsonb
 LANGUAGE sql SECURITY INVOKER SET search_path TO 'public', 'pg_temp'
@@ -457,11 +474,11 @@ CREATE OR REPLACE FUNCTION public.svc_wdmp_statement(p_phone text) RETURNS jsonb
 LANGUAGE sql SECURITY INVOKER SET search_path TO 'public', 'pg_temp'
 AS $function$ SELECT private.wdmp_statement(p_phone) $function$;
 
-REVOKE ALL ON FUNCTION public.svc_wdmp_record(uuid, text, uuid, uuid, uuid[], bigint, text, date, text),
+REVOKE ALL ON FUNCTION public.svc_wdmp_record(uuid, text, uuid, uuid, uuid[], bigint, text, date, text, text),
   public.svc_wdmp_reverse(uuid, text, uuid, uuid, text), public.svc_wdmp_decide(uuid, text, uuid, uuid, text, text),
   public.svc_wdmp_rider(uuid), public.svc_wdmp_statement(text)
   FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.svc_wdmp_record(uuid, text, uuid, uuid, uuid[], bigint, text, date, text),
+GRANT EXECUTE ON FUNCTION public.svc_wdmp_record(uuid, text, uuid, uuid, uuid[], bigint, text, date, text, text),
   public.svc_wdmp_reverse(uuid, text, uuid, uuid, text), public.svc_wdmp_decide(uuid, text, uuid, uuid, text, text),
   public.svc_wdmp_rider(uuid), public.svc_wdmp_statement(text)
   TO service_role;

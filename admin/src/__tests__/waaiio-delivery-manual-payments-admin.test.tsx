@@ -140,24 +140,57 @@ describe('Rider payments by bank transfer (admin)', () => {
     authorize();
     await waitFor(() => expect(posts()).toHaveLength(1));
     expect(posts()[0]).toEqual({ action: 'record', riderId: RIDER, earningIds: [E1, E2], amountMinor: 350000, bankReference: 'GTB-0009',
-      paidOn: '2026-12-14', note: '  Paid  from Zenith ', stepUpId: 'grant-1' });
+      paidOn: '2026-12-14', note: '  Paid  from Zenith ', overReason: '', stepUpId: 'grant-1' });
     expect(await screen.findByText('Recorded. A different staff member must now confirm it.')).toBeTruthy();
   });
 
-  it('a refused amount shows in plain words with what is still unpaid', async () => {
+  it('more than owed needs a reason: the warning shows the difference, the reason is bound into the step-up; less cannot be sent', async () => {
     m.actionStatus = 409;
-    m.actionBody = { error: 'over_unpaid', code: 'over_unpaid', detail: { ok: false, reason: 'over_unpaid', unpaid_minor: 150000 } };
+    m.actionBody = { error: 'over_reason_required', code: 'over_reason_required', detail: { ok: false, reason: 'over_reason_required', unpaid_minor: 150000 } };
     render(<WaaiioDeliveryRiders />);
     const g = await pickRider();
     fireEvent.click(within(g).getByLabelText(`Pay earning ${E1}`));
-    fireEvent.change(within(g).getByLabelText('Amount paid in naira'), { target: { value: '2000' } });
     fireEvent.change(within(g).getByLabelText('Bank reference'), { target: { value: 'GTB-0010' } });
-    fireEvent.click(within(g).getByRole('button', { name: 'Record payment' }));
+    const recordButton = within(g).getByRole('button', { name: 'Record payment' }) as HTMLButtonElement;
+    fireEvent.change(within(g).getByLabelText('Amount paid in naira'), { target: { value: '1,000' } });
+    expect(recordButton.disabled).toBe(true); // less than the ticked earnings owe
+    fireEvent.change(within(g).getByLabelText('Amount paid in naira'), { target: { value: '33,000' } });
+    expect(within(g).getByRole('alert').textContent).toBe('₦31,500 more than the ticked earnings owe. Write why.');
+    expect(recordButton.disabled).toBe(true);
+    fireEvent.change(within(g).getByLabelText('Why more than owed (needed)'), { target: { value: ' Advance agreed with ops ' } });
+    expect(recordButton.disabled).toBe(false);
+    fireEvent.click(recordButton);
     await waitFor(() => expect(prepares()).toHaveLength(1));
+    expect(prepares()[0].params).toEqual(manualPayRecordStepUpParams({ riderId: RIDER, earningIds: [E1], amountMinor: 3300000,
+      bankReference: 'GTB-0010', paidOn: lagosToday(), note: '', overReason: ' Advance agreed with ops ' }));
+    expect(prepares()[0].params.over_reason).toBe('Advance agreed with ops');
     authorize();
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(posts()[0]).toMatchObject({ amountMinor: 3300000, overReason: ' Advance agreed with ops ' });
     const s = await section();
-    await waitFor(() => expect(within(s).getByRole('alert').textContent).toBe(
-      'The amount is more than the ticked earnings still owe. Record exactly what they owe. Still unpaid on the ticked earnings: ₦1,500.'));
+    await waitFor(() => expect(within(s).getAllByRole('alert').map(e => e.textContent)).toContain(
+      'The amount is more than the ticked earnings owe. Write why (3 to 300 characters), or record exactly what they owe. Still unpaid on the ticked earnings: ₦1,500.'));
+  });
+
+  it('the confirmer sees the extra and the reason, in the list and in the step-up box, and the step-up is bound to it', async () => {
+    const over = payment(PAY, OTHER, { amount_minor: 3300000, over_minor: 3150000, over_reason: 'Advance agreed with ops' });
+    m.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
+      const get = (init?.method || 'GET') === 'GET';
+      if (url.endsWith('/api/admin/waaiio-delivery/riders') && get) return json(OVERVIEW);
+      if (url.endsWith(API) && get) return json({ you: ME, earnings: [], payments: [over] });
+      if (url.endsWith('/step-up/prepare')) return json({ stepUpId: 'grant-1', factorId: 'factor', challengeId: '' });
+      if (url.endsWith('/step-up/verify')) return json({ session: { access_token: 'after-mfa', refresh_token: 'r' } });
+      if (url.endsWith(API)) return json(m.actionBody, m.actionStatus);
+      throw new Error(`unexpected fetch ${url}`);
+    });
+    render(<WaaiioDeliveryRiders />);
+    const s = await section();
+    const row = await within(s).findByLabelText(`Rider payment ${PAY}`);
+    expect(within(row).getByText('₦31,500 more than earned. Reason: Advance agreed with ops')).toBeTruthy();
+    fireEvent.click(within(row).getByRole('button', { name: 'Confirm' }));
+    await waitFor(() => expect(prepares()).toHaveLength(1));
+    expect(prepares()[0]).toMatchObject({ targetId: PAY, params: manualPayDecideStepUpParams('confirm', PAY, '', 3150000) });
+    expect(await screen.findByText('Confirm this rider payment of ₦33,000. It is ₦31,500 more than earned. Reason: Advance agreed with ops')).toBeTruthy();
   });
 
   it('the recorder cannot confirm their own payment; another payment can be confirmed; cancel needs a reason', async () => {
