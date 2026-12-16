@@ -20,6 +20,8 @@ export const OWNER_EDITABLE_METADATA_KEYS = [
   'queue_avg_service_minutes', 'queue_notify_staff', 'queue_paused',
   // Settings → Features: ordering
   'ordering_quick_add', 'ordering_browse_by_category', 'logistics_mode', 'custom_order_mode', 'custom_order_config',
+  // Settings → Features: ordering, web shop page /s/<slug> (#1201; missing = on)
+  'web_shop_enabled',
   // Settings → Features: customer protection
   'customer_daily_reply_limit',
   // Settings → Business: time format and booking settings
@@ -37,6 +39,8 @@ export const OWNER_EDITABLE_METADATA_KEYS = [
   // Loyalty page
   'loyalty_earning_enabled', 'loyalty_points_mode', 'loyalty_points_per_visit', 'loyalty_points_per_currency',
   'loyalty_reward_threshold', 'loyalty_reward_description',
+  // Dashboard first-login tour: when it was shown (lib/dashboard-tour.ts)
+  'dashboard_tour',
 ] as const;
 
 export type OwnerEditableMetadataKey = typeof OWNER_EDITABLE_METADATA_KEYS[number];

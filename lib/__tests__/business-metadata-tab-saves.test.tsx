@@ -130,7 +130,22 @@ describe('Settings → Features', () => {
     render(<FeaturesTab {...tabProps(['ordering'], ['ordering'])} />);
     fireEvent.click(screen.getByRole('button', { name: 'Save Ordering Settings' }));
     const body = await onlySave();
-    expect(Object.keys(body.set as object).sort()).toEqual(['custom_order_config', 'custom_order_mode', 'logistics_mode', 'ordering_browse_by_category', 'ordering_quick_add']);
+    expect(Object.keys(body.set as object).sort()).toEqual(['custom_order_config', 'custom_order_mode', 'logistics_mode', 'ordering_browse_by_category', 'ordering_quick_add', 'web_shop_enabled']);
+  });
+
+  it('#1201 web shop page switch: on by default, saved as web_shop_enabled', async () => {
+    render(<FeaturesTab {...tabProps(['ordering'], ['ordering'])} />);
+    const sw = screen.getByRole('switch', { name: 'Web shop page' });
+    expect(sw.getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(sw);
+    fireEvent.click(screen.getByRole('button', { name: 'Save Ordering Settings' }));
+    expect((await onlySave()).set).toMatchObject({ web_shop_enabled: false });
+  });
+
+  it('#1201 web shop page switch: an explicit false loads as off', async () => {
+    state.business = makeBusiness({ metadata: { ...structuredClone(PAGE_LOAD_METADATA), web_shop_enabled: false } });
+    render(<FeaturesTab {...tabProps(['ordering'], ['ordering'])} />);
+    expect(screen.getByRole('switch', { name: 'Web shop page' }).getAttribute('aria-checked')).toBe('false');
   });
 
   it('daily reply limit: a number sets only that key', async () => {

@@ -2,8 +2,12 @@ import { validateWebhookDestination } from '@/lib/webhooks/public-destination';
 import { NextResponse, type NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/service';
-import { randomBytes } from 'crypto';
+import { encryptWebhookSecret, newWebhookSecret, webhookSecretKeyConfigured } from '@/lib/webhooks/secret';
 export const maxDuration = 60;
+
+// Columns a route may return. The signing secret is never among them: the
+// merchant sees it once, in the response that creates the endpoint.
+const ENDPOINT_COLUMNS = 'id, business_id, url, events, is_active, last_triggered_at, failure_count, created_at, updated_at';
 
 async function authenticateAndVerifyOwnership(businessId: string) {
   const supabase = await createClient();
@@ -38,7 +42,7 @@ export async function GET(request: NextRequest) {
     const supabase = createServiceClient();
     const { data, error } = await supabase
       .from('webhook_endpoints')
-      .select('*, webhook_deliveries(id, event_type, success, attempted_at)')
+      .select(`${ENDPOINT_COLUMNS}, webhook_deliveries(id, event_type, success, attempted_at)`)
       .eq('business_id', businessId)
       .order('created_at', { ascending: false });
 
@@ -64,7 +68,11 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Webhook URL must resolve to a public HTTP(S) destination' }, { status: 400 });
     }
 
-    const secret = randomBytes(32).toString('hex');
+    // Never store a secret that cannot be encrypted.
+    if (!webhookSecretKeyConfigured()) {
+      return NextResponse.json({ error: 'Failed to create webhook' }, { status: 503 });
+    }
+    const secret = newWebhookSecret();
 
     const supabase = createServiceClient();
     const { data, error } = await supabase
@@ -72,15 +80,15 @@ export async function POST(request: NextRequest) {
       .insert({
         business_id: businessId,
         url,
-        secret,
+        secret: encryptWebhookSecret(secret),
         events,
         is_active: true,
       })
-      .select()
+      .select(ENDPOINT_COLUMNS)
       .single();
 
     if (error) return NextResponse.json({ error: 'Failed to create webhook' }, { status: 500 });
-    return NextResponse.json({ endpoint: data });
+    return NextResponse.json({ endpoint: data, signing_secret: secret });
   } catch {
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }

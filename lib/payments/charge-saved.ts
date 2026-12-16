@@ -10,6 +10,7 @@ import { normalizeError } from '@/lib/errors';
 import { resolveTrialStatus } from '@/lib/trial-status';
 import { paystackByoSplit, paystackMerchantSplit } from './paystack-split';
 import { paystackSplitMarker } from './provider-split';
+import { findOrderLateBlock } from './late-payment-guard';
 
 const paystackSecretKey = process.env.PAYSTACK_SECRET_KEY || '';
 
@@ -604,6 +605,18 @@ async function chargePaystackAuthorization(
     },
     ...v1Fields,
   };
+  // F19 backstop (late payment part 3): never start a new saved-card charge on an
+  // order with an unresolved late or payment-review record. Fail closed. Placed
+  // before the tax reservation and the payment insert; a replay of an existing
+  // charge returned earlier (Step 0) is unaffected. "Already paid" and internal
+  // review do not block (findOrderLateBlock).
+  if (opts.orderId) {
+    const { block, error: lateErr } = await findOrderLateBlock(supabase, opts.orderId);
+    if (lateErr || block) {
+      logger.warn('[SAVED-CARD] Late/review record blocks a new charge for order ' + opts.orderId);
+      return { outcome: 'declined', reference: opts.reference, message: 'This order cannot be charged.' };
+    }
+  }
   let taxReservation: Awaited<ReturnType<typeof reserveTaxPayment>> = null;
   try {
     taxReservation = await reserveTaxPayment(supabase, paymentPayload);

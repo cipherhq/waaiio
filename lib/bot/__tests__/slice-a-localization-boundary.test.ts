@@ -441,7 +441,7 @@ describe('Slice A — real FlowExecutor language-switch + outbound behavior', ()
     expect(testStep.prompt).toHaveBeenCalled();
   });
 
-  it('"switch to english" from Pidgin => two-step confirmation clears _detected_language', async () => {
+  it('"switch to english" from Pidgin => two-step confirmation stores _detected_language = en', async () => {
     // Session starts with _detected_language='pcm' (a certified language)
     mockGetEffectiveLanguages.mockReturnValue({
       allowedLanguages: ['en', 'pcm'],
@@ -462,8 +462,9 @@ describe('Slice A — real FlowExecutor language-switch + outbound behavior', ()
     supabase.rpc.mockClear();
     await executor.execute('+2348001234567', 'yes', session, TEST_BUSINESS);
 
-    // _detected_language must be cleared (English = undefined)
-    expect(session.session_data._detected_language).toBeUndefined();
+    // Owner decision A (2026-12-14): English is stored as 'en' (not cleared), so payment
+    // messages after the switch stay in English instead of falling back to another language.
+    expect(session.session_data._detected_language).toBe('en');
     expect(session.session_data._pending_language_switch).toBeUndefined();
 
     // Must send "Switched to English" confirmation

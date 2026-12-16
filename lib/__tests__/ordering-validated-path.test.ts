@@ -1031,7 +1031,9 @@ describe('R32-7: Behavioral channel A→B — route uses A, never B', () => {
 describe('Late payment L2: I\'ve Paid on a late_payment result', () => {
   const STILL_VERIFYING = "We're still verifying your previous payment. Tap *I've Paid* to check again.";
 
-  async function ivePaid(kind: 'late' | 'internal_review', providerOutcome: 'verified' | 'skipped') {
+  const one = (data: unknown) => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data, error: null }) }) }) });
+
+  async function ivePaid(kind: 'late' | 'internal_review', providerOutcome: 'verified' | 'skipped', lateRow: unknown = null) {
     const { parseIvePaidInput } = await import('@/lib/bot/flows/shared/ive-paid-input');
     vi.mocked(parseIvePaidInput).mockReturnValueOnce({ recognized: true } as never);
     const { reconcilePayment } = await import('@/lib/payments/reconcile');
@@ -1043,9 +1045,15 @@ describe('Late payment L2: I\'ve Paid on a late_payment result', () => {
     const step = await getStep('await_order_payment');
     const ctx = makeFlowContext({
       sessionData: { order_id: 'order-1', payment_reference: 'REF-1' },
-      fromTableHandler: (table) => (table === 'payments'
-        ? { select: () => ({ eq: () => ({ order: () => ({ limit: () => ({ maybeSingle: async () => ({ data: { id: 'pay-1', status: 'failed' }, error: null }) }) }) }) }) }
-        : null),
+      fromTableHandler: (table) => {
+        if (table === 'payments') {
+          return { select: () => ({ eq: () => ({ order: () => ({ limit: () => ({ maybeSingle: async () => ({ data: { id: 'pay-1', status: 'failed' }, error: null }) }) }) }) }) };
+        }
+        if (lateRow && table === 'late_payments') return one(lateRow);
+        if (lateRow && table === 'businesses') return one({ name: 'Mama Put' });
+        if (lateRow && table === 'orders') return one({ reference_code: 'ORD-9' });
+        return null;
+      },
     });
     const result = await step.validate("I've paid", ctx);
     return { step, ctx, result };
@@ -1068,6 +1076,29 @@ describe('Late payment L2: I\'ve Paid on a late_payment result', () => {
       });
     }
   }
+
+  // L4 (B P3-3): a settled case must not loop the customer back to "Tap I've Paid".
+  for (const [kind, state] of [['late', 'closed_by_hand'], ['late', 'refunded'], ['payment_review', 'closed_by_hand']] as const) {
+    it(`a ${kind} case ${state}: "settled" (LW3d words), not "still verifying", and still no new link`, async () => {
+      const row = { kind, state, reason: 'order_closed', custody: 'merchant_own', created_at: '2026-12-10T00:00:00Z', business_id: 'biz-1', order_id: 'order-1' };
+      const { step, ctx, result } = await ivePaid('late', 'verified', row);
+      expect(result).toEqual({
+        valid: false, persistSessionDataOnFailure: true,
+        errorMessage: 'This payment has been settled. If you have a question, contact *Mama Put*.',
+      });
+      expect(JSON.stringify(result)).not.toContain('still verifying');
+      expect(JSON.stringify(result)).not.toContain("I've Paid");
+      expect(ctx.session.session_data._payment_retry_blocked).toBe(true);
+      const [prompt] = await step.prompt(ctx);
+      expect((prompt as { buttons: { id: string }[] }).buttons.map(b => b.id)).not.toContain('retry_payment');
+    });
+  }
+
+  it('an open late case still answers LW5 (not "still verifying")', async () => {
+    const row = { kind: 'late', state: 'open', reason: 'order_closed', custody: 'merchant_own', created_at: '2026-12-10T00:00:00Z', business_id: 'biz-1', order_id: 'order-1' };
+    const { result } = await ivePaid('late', 'verified', row);
+    expect((result as { errorMessage: string }).errorMessage).toContain('We found your payment for order *ORD-9*, but the order is closed.');
+  });
 
   it('without a late record, the buttons still offer Get New Link (unchanged)', async () => {
     const step = await getStep('await_order_payment');

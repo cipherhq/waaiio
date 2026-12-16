@@ -34,6 +34,9 @@ export const ADMIN_PERMISSIONS: Record<string, AdminRole[]> = {
   'subscriptions': ['admin', 'finance'],
   'recurring': ['admin', 'finance'],
   'pending-transfers': ['admin', 'finance'],
+  // Late payments (L3 F21): money-custody + manual-refund oversight, like the
+  // refunds-waiting queue — admin and finance only.
+  'late-payments': ['admin', 'finance'],
   'tickets': ['admin', 'support', 'operations'],
   'alerts': ['admin', 'support', 'operations'],
   'reports': ['admin', 'operations'],
@@ -78,6 +81,9 @@ export const ADMIN_PERMISSIONS: Record<string, AdminRole[]> = {
   'waaiio-delivery': ['admin', 'operations', 'finance'],
   // Waaiio Delivery riders (M605): sign-ups and rider status (desk), bank changes and earnings (finance); the server narrows each action
   'waaiio-delivery-riders': ['admin', 'operations', 'finance'],
+  // Waaiio Delivery dispatch desk (M617): jobs and tasks (desk), hold clears (finance); the server narrows each action
+  'waaiio-delivery-desk': ['admin', 'operations', 'finance'],
+  'waaiio-delivery-payouts': ['admin', 'operations', 'finance'],
   // Every admin manages their own passkeys
   'passkeys': ['admin', 'support', 'finance', 'operations'],
 };

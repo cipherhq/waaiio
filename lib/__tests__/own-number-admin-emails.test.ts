@@ -23,7 +23,7 @@ vi.mock('@/lib/onboarding/admin-assisted', () => ({
   provisionAdminBusiness: async () => ({ id: 'biz' }), assertWhatsAppNameAvailable: async () => undefined,
 }));
 vi.mock('@/lib/supabase/service', () => ({ createServiceClient: () => ({
-  auth: { admin: { generateLink: async () => ({ data: { user: { id: 'owner' }, properties: { action_link: 'https://x.test/act' } }, error: null }) } },
+  auth: { admin: { generateLink: async () => ({ data: { user: { id: 'owner' }, properties: { action_link: 'https://x.test/act', hashed_token: 'hash-test-1' } }, error: null }) } },
   from: (table: string) => {
     const row = () => (table === 'businesses' ? H.shop : table === 'whatsapp_channels' ? H.sharedRow
       : { id: 'onb', target_user_id: 'owner', target_email: 'a@example.test', business_id: 'biz', status: 'customer_action_required' });

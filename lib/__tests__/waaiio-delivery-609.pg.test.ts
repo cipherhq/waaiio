@@ -145,6 +145,14 @@ async function succeed(paymentId: string, fee: number | null) {
 
 beforeAll(async () => {
   pool = new pg.Pool({ connectionString: url, max: 10 });
+  // M622 (late payment L4) and M617 (the desk) restate the step-up list M609 pins: they are rolled back first,
+  // newest first (no late-payment or desk data exists in this disposable database), so M609 is tested alone.
+  if ((await one(`SELECT to_regprocedure('private.late_payment_hand_close(uuid,text,text,date,text,uuid,text,uuid)') IS NOT NULL AS m622`)).m622) {
+    await q(read('docs/ops/622-late-payment-tell-and-close-rollback.sql'));
+  }
+  if ((await one(`SELECT to_regclass('public.waaiio_delivery_jobs') IS NOT NULL AS m617`)).m617) {
+    await q(read('docs/ops/617-waaiio-delivery-desk-rollback.sql'));
+  }
   await q(MIGRATION);
   await q(MIGRATION); // a re-run changes nothing
   CONFIG = (await one(`INSERT INTO public.platform_config_versions (config_snapshot, effective_from)

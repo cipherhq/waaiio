@@ -1,0 +1,115 @@
+import type { Metadata } from 'next';
+import { cache } from 'react';
+import { createServiceClient } from '@/lib/supabase/service';
+import { serializeJsonLd } from '@/lib/utils/json-ld';
+import { loadPublicProduct, type ProductResult } from '@/lib/shop/public-shop';
+import { loadShopBusiness, siteUrl, type PublicShopBusiness } from '../load';
+import { NotAvailable, OrderButton, PageShell } from '../shop-ui';
+import PhotoCarousel from './PhotoCarousel';
+
+/**
+ * Web shop step 1 (#1201): one product, /s/<slug>/<productId>. The product is shown only when it
+ * is in this business's shop today (same eligibility and availability rules as /s/<slug>);
+ * anything else gets the neutral unavailable page.
+ */
+export const revalidate = 30;
+
+interface PageProps {
+  params: Promise<{ slug: string; product: string }>;
+}
+
+const loadProductPage = cache(async (slug: string, productId: string): Promise<{ business: PublicShopBusiness; result: ProductResult & { kind: 'ok' } } | null> => {
+  const business = await loadShopBusiness(slug);
+  if (!business) return null;
+  try {
+    const result = await loadPublicProduct(createServiceClient(), business, productId);
+    return result.kind === 'ok' ? { business, result } : null;
+  } catch {
+    return null;
+  }
+});
+
+export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
+  const { slug, product: productId } = await params;
+  const page = await loadProductPage(slug, productId);
+  if (!page) return { title: 'Business Not Found | Waaiio' };
+
+  const { business, result: { product } } = page;
+  const url = `${siteUrl()}/s/${slug}/${product.id}`;
+  const desc = product.description || `${product.name} from ${business.name}. Order on WhatsApp.`;
+  const image = product.images[0] || business.logo_url || `${siteUrl()}/opengraph-image`;
+  return {
+    title: `${product.name} — ${business.name} | Waaiio`,
+    description: desc,
+    alternates: { canonical: url },
+    openGraph: { title: `${product.name} — ${business.name}`, description: desc, url, images: [{ url: image }] },
+  };
+}
+
+export default async function PublicProductPage({ params }: PageProps) {
+  const { slug, product: productId } = await params;
+  const page = await loadProductPage(slug, productId);
+  if (!page) return <NotAvailable />;
+
+  const { business, result: { product, orderUrl, whiteLabel } } = page;
+
+  const jsonLd = {
+    '@context': 'https://schema.org',
+    '@type': 'Product',
+    name: product.name,
+    url: `${siteUrl()}/s/${slug}/${product.id}`,
+    ...(product.description ? { description: product.description } : {}),
+    ...(product.images.length > 0 ? { image: product.images } : {}),
+    ...(product.category ? { category: product.category } : {}),
+    brand: { '@type': 'Brand', name: business.name },
+  };
+
+  return (
+    <PageShell whiteLabel={whiteLabel}>
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: serializeJsonLd(jsonLd) }} />
+      <div className="mx-auto max-w-xl px-4 pt-4">
+        <a
+          href={`/s/${slug}`}
+          className="inline-flex min-h-[44px] items-center text-[15px] font-medium text-gray-700 hover:text-gray-900 dark:text-gray-300 dark:hover:text-white"
+        >
+          ← {business.name}
+        </a>
+
+        <div className="mt-2">
+          <PhotoCarousel images={product.images} name={product.name} />
+        </div>
+
+        <div className="mt-6">
+          {product.category && (
+            <p className="text-sm text-gray-500 dark:text-gray-400">{product.category}</p>
+          )}
+          <h1 className="mt-1 text-3xl font-medium tracking-tight">{product.name}</h1>
+          <p className="mt-2 text-xl text-gray-900 dark:text-gray-100">
+            {product.hasOptions ? `From ${product.price}` : product.price}
+          </p>
+          {product.description && (
+            <p className="mt-4 whitespace-pre-line text-base leading-relaxed text-gray-700 dark:text-gray-300">{product.description}</p>
+          )}
+        </div>
+
+        {product.options.length > 0 && (
+          <section className="mt-8">
+            <h2 className="text-base font-medium">{product.optionsHeading}</h2>
+            <ul className="mt-3 divide-y divide-gray-200 rounded-[14px] border border-gray-200 dark:divide-gray-800 dark:border-gray-800">
+              {product.options.map((o, i) => (
+                <li key={i} className="flex min-h-[48px] items-center justify-between gap-4 px-4 py-3 text-[15px]">
+                  <span>{o.label}</span>
+                  <span className="font-medium">{o.price}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        <div className="mt-8">
+          <OrderButton href={orderUrl} wide />
+        </div>
+      </div>
+    </PageShell>
+  );
+}

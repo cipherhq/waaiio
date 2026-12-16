@@ -330,33 +330,28 @@ describe('Layer 3 — claim/idempotency safety', () => {
     expect(deliveryClaimIdx).toBeGreaterThan(preDeliveryIdx);
   });
 
-  it('localization runs AFTER full message assembly (balance, guidance, calendar)', () => {
+  it('Owner decision C (2026-12-14): the confirmation is phrase-book wording assembled in full before delivery, never AI-translated', () => {
     const source = readFileSync(resolve(ROOT, 'lib/payments/send-confirmation.ts'), 'utf-8');
-    // balance line is added to lines array
-    const balanceIdx = source.indexOf("Remaining balance:");
-    // calendar links are added
-    const calendarIdx = source.indexOf('getCalendarLinksText');
-    // localization runs after both
-    const localizeIdx = source.indexOf('4b. Localize the FULLY ASSEMBLED');
-    expect(localizeIdx).toBeGreaterThan(balanceIdx);
-    expect(localizeIdx).toBeGreaterThan(calendarIdx);
+    // balance, receipt hint and calendar lines join the same lines array
+    const balanceIdx = source.indexOf("copy('confirm.lbl_remaining_balance')");
+    const calendarIdx = source.indexOf('getCalendarLinksText({');
+    const joinIdx = source.indexOf("const localizedText = lines.join('\\n');");
+    expect(balanceIdx).toBeGreaterThan(0);
+    expect(joinIdx).toBeGreaterThan(balanceIdx);
+    expect(joinIdx).toBeGreaterThan(calendarIdx);
+    expect(joinIdx).toBeLessThan(source.indexOf('PRE-DELIVERY RENEWAL'));
+    // the old whole-message runtime translation is gone
+    expect(source).not.toContain('proactiveTranslate(localizedText');
+    expect(source).not.toContain('4b. Localize the FULLY ASSEMBLED');
   });
 
-  it('translation failure does not alter payment/booking/order state (structural)', () => {
+  it('the confirmation text step has no translation call and no state change (structural)', () => {
     const source = readFileSync(resolve(ROOT, 'lib/payments/send-confirmation.ts'), 'utf-8');
-    // The localization block is wrapped in try/catch with no state mutation in the catch
-    const localizeBlock = source.slice(
-      source.indexOf('4b. Localize'),
-      source.indexOf('PRE-DELIVERY RENEWAL'),
-    );
-    expect(localizeBlock).toContain('catch (err)');
-    expect(localizeBlock).toContain('non-fatal');
-    // The catch block must not contain any RPC calls or state mutations
-    const catchStart = localizeBlock.indexOf('catch (err)');
-    const catchBlock = localizeBlock.slice(catchStart, catchStart + 200);
-    expect(catchBlock).not.toContain('.rpc(');
-    expect(catchBlock).not.toContain('.update(');
-    expect(catchBlock).not.toContain('.insert(');
+    const textBlock = source.slice(source.indexOf('// ── 4b.'), source.indexOf('PRE-DELIVERY RENEWAL'));
+    expect(textBlock).not.toMatch(/[tT]ranslate\(/);
+    expect(textBlock).not.toContain('.rpc(');
+    expect(textBlock).not.toContain('.update(');
+    expect(textBlock).not.toContain('.insert(');
   });
 
   it('no Meta/provider mutation from localization', () => {
@@ -376,7 +371,12 @@ describe('Proactive localization helper', () => {
   it('resolveProactiveLocalization exists and uses resolveEffectiveResponseLanguage', () => {
     const source = readFileSync(resolve(ROOT, 'lib/payments/proactive-localization.ts'), 'utf-8');
     expect(source).toContain('resolveEffectiveResponseLanguage');
-    expect(source).toContain('readPreferredResponseLanguage');
+    // Owner decision A (2026-12-14): this shop's pick is always read; the customer-wide
+    // profiles.preferred_response_language is no longer read on proactive paths.
+    expect(source).toContain("from('customer_profiles')");
+    expect(source).toContain('const rememberedLanguage = await readShopLanguage(supabase, customerPhone, businessId);');
+    expect(source).not.toContain('readPreferredResponseLanguage');
+    expect(source).not.toContain("from('profiles')");
     expect(source).toContain('loadBusinessLanguages');
     expect(source).toContain('CERTIFIED_LANGUAGES');
     // Session lookup is scoped to exact phone + business_id
@@ -417,11 +417,11 @@ describe('Proactive localization helper', () => {
 // ═══════════════════════════════════════════════════════════════
 
 describe('B1 — URL extraction + protection', () => {
-  it('send-confirmation.ts extracts URLs from final message into protectedValues', () => {
+  it('send-confirmation.ts no longer translates the confirmation, so its URLs are sent as built', () => {
     const source = readFileSync(resolve(ROOT, 'lib/payments/send-confirmation.ts'), 'utf-8');
-    // URL extraction regex must exist before translation
-    expect(source).toContain("localizedText.match(/https?:\\/\\/[^\\s)]+/g)");
-    expect(source).toContain('protectedValues.push(...urlMatches)');
+    // Owner decision C (2026-12-14): phrase-book text, no runtime translation of the confirmation
+    expect(source).not.toContain('localizedText.match(/https?:');
+    expect(source).toContain('text: localizedText');
   });
 
   it('calendar URL survives translation via explicit protectedValues', async () => {

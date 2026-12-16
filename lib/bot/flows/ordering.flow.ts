@@ -6,6 +6,8 @@ import type { FlowDefinition, FlowContext, PromptMessage, ValidationResult } fro
 import { getFlowCopy, fillFlowCopy } from './flow-localization';
 import { createWhatsAppUser, findUserByPhone, isReservedEmailDomain } from './shared/user';
 import { initializePayment } from './shared/payment';
+import { findOrderLateBlock } from '@/lib/payments/late-payment-guard';
+import { lateDueDate, noSecondChargeChatText } from '@/lib/payments/late-payment-words';
 import { paystackPayLinkTransferNote } from './shared/paystack-transfer-note';
 import { validatePromoForCheckout } from '@/lib/promotions/checkout-eligibility';
 import { truncTitle } from '../utils/truncate';
@@ -3121,6 +3123,26 @@ export const orderingFlow: FlowDefinition = {
           d._wd_refused = true;
           return [{ type: 'text', text: WD_COPY.error }];
         }
+
+        // F19 (late payment part 3): no second charge. At the start: if this chat
+        // already has an order with an unresolved late or payment-review record, do
+        // not cancel, re-create, offer a saved card, make a link or take a bank
+        // transfer — tell the customer and stop. Fail closed on a lookup error.
+        // "Already paid" (duplicate) and internal-review records do not block
+        // (findOrderLateBlock). A fresh order from the menu has no order_id, so it
+        // is never blocked here.
+        if (d.order_id) {
+          const { block, error: lateErr } = await findOrderLateBlock(ctx.supabase, d.order_id as string);
+          if (lateErr) {
+            return [{ type: 'text', text: 'Something went wrong. Please try again.' }];
+          }
+          if (block) {
+            const ref = (d.reference_code as string) || '';
+            const biz = ctx.business?.name || 'the business';
+            return [{ type: 'text', text: noSecondChargeChatText(block.kind, block.reason, { ref, biz, date: lateDueDate(block.createdAt) }) }];
+          }
+        }
+
         const cart = (d.cart as CartItem[]) || [];
         const discount = (d.discount_amount as number) || 0;
 
@@ -3827,11 +3849,18 @@ export const orderingFlow: FlowDefinition = {
         }
         if (input === 'cancel_order') {
           const orderId = ctx.session.session_data.order_id as string;
+          let cancelResult: { cancelled?: boolean } | null = null;
           if (orderId) {
             // M393: Atomic cancel with stock restore + promo release + linked transfer closure
-            await ctx.supabase.rpc('cancel_order_immediate', { p_order_id: orderId, p_reason: 'customer_cancel' });
+            ({ data: cancelResult } = await ctx.supabase.rpc('cancel_order_immediate', { p_order_id: orderId, p_reason: 'customer_cancel' }));
           }
           await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('Order cancelled. Send *Hi* to start over.') });
+          // Rules "Order Cancelled" + Sequences "After Cancellation" (Owner Q3, 2026-12-14: a person cancels).
+          if (orderId && ctx.business?.id) {
+            const { fireCustomerOrderCancelled } = await import('@/lib/bot/automation/order-status-automation');
+            await fireCustomerOrderCancelled(ctx.supabase, ctx.business.id, ctx.business.name || '', orderId, cancelResult,
+              async (to, text) => { await ctx.sender.sendText({ to, text }); });
+          }
           return { valid: true, data: { _action: 'cancelled' } };
         }
         // ACC-008: Fail closed — do not accept unrecognized input
@@ -3867,11 +3896,18 @@ export const orderingFlow: FlowDefinition = {
         }
         if (d._saved_card_cancelled) {
           const orderId = d.order_id as string;
+          let cancelResult: { cancelled?: boolean } | null = null;
           if (orderId) {
             // M393: Atomic cancel with stock restore + promo release + linked transfer closure
-            await ctx.supabase.rpc('cancel_order_immediate', { p_order_id: orderId, p_reason: 'saved_card_cancelled' });
+            ({ data: cancelResult } = await ctx.supabase.rpc('cancel_order_immediate', { p_order_id: orderId, p_reason: 'saved_card_cancelled' }));
           }
           await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('Order cancelled. Send *Hi* to start over.') });
+          // Rules "Order Cancelled" + Sequences "After Cancellation" (Owner Q3, 2026-12-14: a person cancels).
+          if (orderId && ctx.business?.id) {
+            const { fireCustomerOrderCancelled } = await import('@/lib/bot/automation/order-status-automation');
+            await fireCustomerOrderCancelled(ctx.supabase, ctx.business.id, ctx.business.name || '', orderId, cancelResult,
+              async (to, text) => { await ctx.sender.sendText({ to, text }); });
+          }
           return null;
         }
         if (d._skip_saved_card && d._saved_method_id) {
@@ -3950,11 +3986,18 @@ export const orderingFlow: FlowDefinition = {
 
         if ((text === 'cancel' || text === 'go_back' || text === 'cancel_order')) {
           const orderId = ctx.session.session_data.order_id as string;
+          let cancelResult: { cancelled?: boolean } | null = null;
           if (orderId) {
             // M393: Atomic cancel with stock restore + promo release + linked transfer closure
-            await ctx.supabase.rpc('cancel_order_immediate', { p_order_id: orderId, p_reason: 'customer_cancel' });
+            ({ data: cancelResult } = await ctx.supabase.rpc('cancel_order_immediate', { p_order_id: orderId, p_reason: 'customer_cancel' }));
           }
           await ctx.sender.sendText({ to: ctx.from, text: await ctx.t(`Order from *${ctx.business?.name || 'business'}* cancelled. Send *Hi* to start over.`) });
+          // Rules "Order Cancelled" + Sequences "After Cancellation" (Owner Q3, 2026-12-14: a person cancels).
+          if (orderId && ctx.business?.id) {
+            const { fireCustomerOrderCancelled } = await import('@/lib/bot/automation/order-status-automation');
+            await fireCustomerOrderCancelled(ctx.supabase, ctx.business.id, ctx.business.name || '', orderId, cancelResult,
+              async (to, text) => { await ctx.sender.sendText({ to, text }); });
+          }
           return { valid: true, data: { _action: 'cancel' } };
         }
 
@@ -4126,6 +4169,13 @@ export const orderingFlow: FlowDefinition = {
             // link (a second charge); reuse the existing neutral answer (no new words).
             sd._payment_retry_blocked = true;
             sd._late_payment_recorded = true;
+            // Late payment part 4 (F18): late → LW5, payment review → LW18; internal
+            // review keeps today's neutral answer; a failed lookup says "try again".
+            const { lateIvePaidForPayment, lateIvePaidMessage } = await import('@/lib/payments/late-payment-ive-paid');
+            const lateAnswer = await lateIvePaidForPayment(ctx.supabase, paymentRow.id);
+            if (lateAnswer) {
+              return { valid: false, persistSessionDataOnFailure: true, errorMessage: lateIvePaidMessage(lateAnswer) };
+            }
             return { valid: false, persistSessionDataOnFailure: true, errorMessage: "We're still verifying your previous payment. Tap *I've Paid* to check again." };
           }
 

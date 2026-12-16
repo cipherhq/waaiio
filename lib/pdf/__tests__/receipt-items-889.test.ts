@@ -133,12 +133,12 @@ describe('#889 labels reuse each language’s invoice wording', () => {
     expect(getPdfLocalizationBundle('fr').receipt.colQty).toBe('Qté');
   });
 
-  it('a French deposit receipt uses the French words', async () => {
+  it('a French deposit receipt uses the French words (plain letters, Owner decision B 2026-12-14)', async () => {
     const t = squash((await pdfText(await generateReceiptPdf({
       ...BASE, amount: 20000, totalDue: 50000, balanceDue: 30000,
       items: [{ name: 'Robe', quantity: 1, unitPrice: 50000, lineTotal: 50000 }],
       labels: getPdfLocalizationBundle('fr').receipt,
     }))).text);
-    for (const s of ['QTÉ', 'PRIXUNITAIRE', 'Montantpayé', 'Soldedû']) expect(t).toContain(s);
+    for (const s of ['QTE', 'PRIXUNITAIRE', 'Montantpaye', 'Soldedu']) expect(t).toContain(s);
   });
 });

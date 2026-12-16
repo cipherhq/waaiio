@@ -10,6 +10,7 @@ import { AlertBanner } from '@/components/dashboard/AlertBanner';
 import { TwoStepReminder } from '@/components/dashboard/TwoStepReminder';
 import { shouldShowTwoStepReminder } from '@/lib/auth/two-step-reminder';
 import { FloatingHelp } from '@/components/dashboard/FloatingHelp';
+import { DashboardTour } from '@/components/dashboard/DashboardTour';
 import { Copilot } from '@/components/dashboard/Copilot';
 import { NotificationBell } from '@/components/dashboard/NotificationBell';
 import { IdleTimeout } from '@/components/dashboard/IdleTimeout';
@@ -271,6 +272,7 @@ export default async function DashboardLayout({
             </div>
             {children}
             <FloatingHelp />
+            <DashboardTour />
             <Copilot />
           </div>
         </main>

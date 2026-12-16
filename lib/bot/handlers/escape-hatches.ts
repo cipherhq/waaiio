@@ -20,10 +20,16 @@ import type { SupabaseClient } from '@supabase/supabase-js';
  *
  * Returns false if any RPC call fails (caller should not tell customer cancellation succeeded).
  */
+/** What safeFlowCleanup really cancelled. */
+export interface FlowCleanupReport { cancelledOrderId?: string; cancelledBookingId?: string }
+
 export async function safeFlowCleanup(
   supabase: SupabaseClient,
   sessionData: Record<string, unknown>,
   userId: string | null,
+  /** Filled with what this call really cancelled (RPC said cancelled=true), so a
+   *  customer's own typed "cancel" can fire the cancel automation (Owner Q3). */
+  report?: FlowCleanupReport,
 ): Promise<boolean> {
   let ok = true;
 
@@ -43,6 +49,8 @@ export async function safeFlowCleanup(
       // Unexpected NULL response — treat as failure, preserve session
       logger.error('[NAV-CLEANUP] cancel_pending_booking_for_navigation returned null', { bookingId: sessionData.booking_id });
       ok = false;
+    } else if (result.cancelled) {
+      if (report) report.cancelledBookingId = sessionData.booking_id as string;
     } else if (!result.cancelled) {
       const reason = result.reason as string;
       // Safe terminal outcomes: entity is paid or already in a non-pending state.
@@ -70,6 +78,8 @@ export async function safeFlowCleanup(
     } else if (result === null || result === undefined) {
       logger.error('[NAV-CLEANUP] cancel_order_immediate returned null', { orderId: sessionData.order_id });
       ok = false;
+    } else if (result.cancelled) {
+      if (report) report.cancelledOrderId = sessionData.order_id as string;
     } else if (!result.cancelled) {
       const reason = result.reason as string;
       // cancel_order_immediate returns 'not_found' or 'has_successful_payment'
@@ -247,7 +257,8 @@ export async function handleEscapeHatch(
       const bizId = session.business_id;
       // ACC-204: Preserve business provenance — prevents trust laundering via cancel
       const cancelProvenance = deriveReentryProvenance(session.session_data?.biz_resolution as string | undefined);
-      const cleanupOk = await safeFlowCleanup(supabase, session.session_data || {}, session.user_id);
+      const cancelReport: FlowCleanupReport = {};
+      const cleanupOk = await safeFlowCleanup(supabase, session.session_data || {}, session.user_id, cancelReport);
 
       if (!cleanupOk) {
         const lang = session.session_data?._detected_language as string || 'en';
@@ -260,6 +271,11 @@ export async function handleEscapeHatch(
 
       await deactivateSession(session.id);
       await handleMessage(from, 'Hi', messageType, destinationPhone, bizId, undefined, undefined, cancelProvenance, undefined, true);
+      // The customer typed "cancel": Order/Booking Cancelled + After Cancellation for what it
+      // really cancelled (Owner Q3: a person cancelling fires). After the bot's own reply.
+      const { firePersonCancelAutomation } = await import('@/lib/bot/automation/booking-cancel-automation');
+      await firePersonCancelAutomation(supabase, bizId, (session.session_data?.business_name as string) || '', cancelReport,
+        async (to, txt) => { await messageSender.sendText({ to, text: txt }); });
       return { handled: true };
     }
 

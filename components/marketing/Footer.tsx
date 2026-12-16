@@ -104,6 +104,7 @@ export default function Footer() {
               <li><Link href="/aml-kyc" className="text-sm text-gray-300 transition hover:text-white">AML &amp; KYC</Link></li>
               <li><PrivacyChoicesButton /></li>
               <li><Link href="/contact" className="text-sm text-gray-300 transition hover:text-white">Contact</Link></li>
+              <li><Link href="/official-numbers" className="text-sm text-gray-300 transition hover:text-white">Official WhatsApp Numbers</Link></li>
             </ul>
           </div>
         </div>
@@ -111,7 +112,7 @@ export default function Footer() {
         {/* Bottom bar */}
         <div className="mt-12 flex flex-col items-center justify-between gap-4 border-t border-white/10 pt-8 sm:flex-row">
           <p className="text-sm text-gray-500">
-            &copy; {new Date().getFullYear()} Waaiio. All rights reserved.
+            &copy; {new Date().getFullYear()} Waaiio Inc. All rights reserved.
           </p>
           <div className="flex flex-wrap items-center gap-4">
             {[

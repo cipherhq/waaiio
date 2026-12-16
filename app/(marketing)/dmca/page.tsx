@@ -30,7 +30,7 @@ export default function DMCAPage() {
             <section>
               <h2 className="text-xl font-semibold text-gray-900">Introduction</h2>
               <p className="mt-2 leading-relaxed">
-                CipherHQ LLC, doing business as Waaiio (&ldquo;Waaiio,&rdquo; &ldquo;we,&rdquo;
+                Waaiio Inc., a Delaware corporation (&ldquo;Waaiio,&rdquo; &ldquo;we,&rdquo;
                 &ldquo;us,&rdquo; or &ldquo;our&rdquo;), respects the intellectual property rights
                 of others and expects our users to do the same. In accordance with the Digital
                 Millennium Copyright Act of 1998 (&ldquo;DMCA&rdquo;), 17 U.S.C. &sect; 512, we
@@ -47,7 +47,7 @@ export default function DMCAPage() {
               </p>
               <ul className="mt-3 list-none space-y-1.5 pl-0">
                 <li><strong>Name:</strong> DMCA Agent, Legal Department</li>
-                <li><strong>Company:</strong> CipherHQ LLC (d/b/a Waaiio)</li>
+                <li><strong>Company:</strong> Waaiio Inc. (Delaware)</li>
                 <li><strong>Email:</strong>{' '}
                   <a href="mailto:legal@waaiio.com" className="text-brand underline">legal@waaiio.com</a>
                 </li>
@@ -201,7 +201,7 @@ export default function DMCAPage() {
                 <li><strong>Email:</strong>{' '}
                   <a href="mailto:legal@waaiio.com" className="text-brand underline">legal@waaiio.com</a>
                 </li>
-                <li><strong>Company:</strong> CipherHQ LLC (d/b/a Waaiio)</li>
+                <li><strong>Company:</strong> Waaiio Inc. (Delaware)</li>
                 <li><strong>Location:</strong> United States</li>
               </ul>
             </section>

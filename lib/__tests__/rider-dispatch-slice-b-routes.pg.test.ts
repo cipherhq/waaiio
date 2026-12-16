@@ -313,7 +313,9 @@ describe('invite links (Owner 2026-12-10: short /m/{BOTCODE}/r/{code}, "Deliver 
     expect(b.id).not.toBe(a.id);
     // Reviewer P3 (b): a UK number typed with its trunk 0 is saved as canonical E.164.
     as(b.owner);
-    const uk = `44791${String(Date.now() % 1e7).padStart(7, '0')}`;
+    // 07912 + any six digits is always a valid UK mobile. The old 07911 + seven clock digits was invalid
+    // for +44 7911 3xx…6xx and 7911 9xx (libphonenumber), so 5% of runs got 400 invalid_phone here.
+    const uk = `447912${String(Date.now() % 1e6).padStart(6, '0')}`;
     const added = await json(await ridersPost(send('POST', '/api/riders', { businessId: b.id, name: 'Uk', phone: `+44 0${uk.slice(2)}` })));
     expect(added.status, JSON.stringify(added.body)).toBe(200);
     const listed = await json(await ridersGet(get(`/api/riders?businessId=${b.id}`)));

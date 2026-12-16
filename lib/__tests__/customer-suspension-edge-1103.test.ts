@@ -153,22 +153,8 @@ describe('Edge campaigns (marketing)', () => {
     expect(row(db, 'bot_sessions', 'whatsapp_number', SUSPENDED).cart_reminder_sent).toBe(false);
   });
 
-  it('process-sequences: the suspended customer\'s step is held an hour, unsent; the other advances', async () => {
-    const db = world({
-      bot_sequence_enrollments: [SUSPENDED, CLEAR].map(phone => ({
-        id: `en-${phone}`, sequence_id: 'seq-1', business_id: BIZ, customer_phone: `+${phone}`, status: 'active',
-        current_step: 0, next_send_at: ago(60_000), context: {},
-      })),
-      bot_sequence_steps: [0, 1].map(i => ({ id: `st-${i}`, sequence_id: 'seq-1', step_order: i, message_content: `Step ${i}`, delay_minutes: 60, condition: null })),
-    });
-    await run('process-sequences');
-    expect(metaTo).toEqual([CLEAR]);
-    const held = row(db, 'bot_sequence_enrollments', 'customer_phone', SUSPENDED);
-    expect(held.current_step).toBe(0);
-    expect(held.status).toBe('active');
-    expect(held.next_send_at).toBe(new Date(NOW.getTime() + HOUR).toISOString());
-    expect(row(db, 'bot_sequence_enrollments', 'customer_phone', CLEAR).current_step).toBe(1);
-  });
+  // process-sequences moved to the app cron (#1396): its suspension hold is tested in
+  // lib/__tests__/process-sequences-cron-1396.test.ts (AT7).
 });
 
 describe('Edge reminders', () => {

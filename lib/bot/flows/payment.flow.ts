@@ -15,6 +15,7 @@ import { checkBankTransferEligibility, createPendingTransfer, formatBankTransfer
 import { awaitTransferProof, bankTransferPaymentPrompt } from './shared/bank-transfer-proof';
 import { parseIvePaidInput, isIvePaidInput } from '@/lib/bot/flows/shared/ive-paid-input';
 import { analyzeReceipt, receiptMatchesExpected } from '@/lib/bot/receipt-ocr';
+import { aiReceiptCheckLine } from './shared/ai-receipt-check';
 import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
 import { buildSavedCardOffer, handleSavedCardInput } from './shared/saved-card-flow';
@@ -825,9 +826,7 @@ export const paymentFlow: FlowDefinition = {
           // Notify business owner about the transfer proof
           if (ctx.business) {
             const custName = `${d.first_name || ''} ${d.last_name || ''}`.trim() || 'Customer';
-            const ocrStatus = ocrMatches
-              ? `✅ Receipt fields match: amount ${formatCurrency(expectedAmount, cc)} and ref *${transferRef}* match the receipt.`
-              : `⚠️ Receipt fields do not match — please check the receipt manually.`;
+            const ocrStatus = aiReceiptCheckLine(ocrMatches);
 
             notifyOwnerNewPayment({
               supabase: ctx.supabase,

@@ -7,6 +7,7 @@ import { authenticateRequest } from '@/lib/api-auth';
 import { logger } from '@/lib/logger';
 import { formatCurrency, type CountryCode } from '@/lib/constants';
 import { isUnpaidPayOnDelivery, POD_STATUS_REFUSED_MESSAGE } from '@/lib/orders/pay-on-delivery';
+import { reopenRefusal } from '@/lib/payments/late-payment-words';
 
 export async function POST(request: NextRequest) {
   try {
@@ -67,11 +68,18 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'No customer phone on order' }, { status: 400 });
     }
 
-    // Update order status to ready
-    await supabase
+    // Update order status to ready. L4 (S25/F23): a cancelled order with an unresolved
+    // late payment is not reopened (M622 trigger), and then no payment link is made or sent.
+    const { error: readyError } = await supabase
       .from('orders')
       .update({ status: 'ready' })
       .eq('id', order_id);
+    if (readyError) {
+      const refused = reopenRefusal(readyError);
+      if (refused) return NextResponse.json({ error: refused, code: 'late_payment' }, { status: 409 });
+      logger.error('[REQUEST-BALANCE] Status update failed', { order_id, code: readyError.code });
+      return NextResponse.json({ error: 'Could not update the order. Please try again.' }, { status: 500 });
+    }
 
     // Initialize payment for balance amount
     const paymentResult = await initializePayment(supabase, {

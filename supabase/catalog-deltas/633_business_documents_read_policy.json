@@ -1,0 +1,14 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "identity": "policy:storage.objects.Allow public reads",
+   "operation": "remove"
+  }
+ ],
+ "migration": "633_business_documents_read_policy.sql",
+ "migration_sha256": "a259ac885e4e4540dd855f53e01a220c4b02858c26e0604ce77cef9b96ab0eac",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}

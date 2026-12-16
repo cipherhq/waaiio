@@ -29,6 +29,8 @@ export function FeaturesTab({ business, capabilities, country, curr, saving, set
   const [orderingQuickAdd, setOrderingQuickAdd] = useState<boolean>(meta.ordering_quick_add !== false);
   const [orderingBrowseByCategory, setOrderingBrowseByCategory] = useState<boolean>((meta.ordering_browse_by_category as boolean) || false);
   const [logisticsMode, setLogisticsMode] = useState<boolean>((meta.logistics_mode as boolean) || false);
+  // #1201: web shop page (/s/<slug>) on by default; only an explicit false turns it off.
+  const [webShopEnabled, setWebShopEnabled] = useState<boolean>(meta.web_shop_enabled !== false);
 
   // Custom order settings from business.metadata
   const customConfig = (meta.custom_order_config || {}) as Record<string, unknown>;
@@ -339,6 +341,30 @@ export function FeaturesTab({ business, capabilities, country, curr, saving, set
                 </details>
               </div>
 
+              {/* Web shop page toggle (#1201): on by default */}
+              <div>
+                <div className="flex items-center justify-between">
+                  <div className="pr-8">
+                    <p className="text-sm font-medium text-gray-700">Web shop page</p>
+                    <p className="mt-0.5 text-xs text-gray-400">
+                      Show your products on your Waaiio web page, waaiio.com/s/{business.slug}.
+                    </p>
+                  </div>
+                  <button
+                    role="switch"
+                    aria-checked={webShopEnabled}
+                    aria-label="Web shop page"
+                    onClick={() => setWebShopEnabled(!webShopEnabled)}
+                    className={`relative h-6 w-11 shrink-0 rounded-full transition focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 ${webShopEnabled ? 'bg-brand' : 'bg-gray-200'}`}
+                  >
+                    <div
+                      className="absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition"
+                      style={{ left: webShopEnabled ? '22px' : '2px' }}
+                    />
+                  </button>
+                </div>
+              </div>
+
               {/* Logistics Mode Toggle — visually separated as a major mode change */}
               <hr className="border-gray-100" />
               <div className={`rounded-lg border p-4 ${logisticsMode ? 'border-amber-200 bg-amber-50' : 'border-gray-100 bg-white'}`}>
@@ -389,6 +415,7 @@ export function FeaturesTab({ business, capabilities, country, curr, saving, set
                     set: {
                       ordering_quick_add: orderingQuickAdd,
                       ordering_browse_by_category: orderingBrowseByCategory,
+                      web_shop_enabled: webShopEnabled,
                       logistics_mode: logisticsMode,
                       custom_order_mode: customOrderMode,
                       custom_order_config: {

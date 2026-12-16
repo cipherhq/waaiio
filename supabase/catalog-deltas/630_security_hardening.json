@@ -1,0 +1,376 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (secret IS NOT NULL OR NOT is_active)",
+    "validated": true
+   },
+   "after_sha256": "9bc43ded60bf9385fb53b0ebfa6959dc60a24cb8e971620036b17efb1c2c0f33",
+   "identity": "constraint:public.webhook_endpoints.webhook_endpoints_active_has_secret",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (secret IS NULL OR secret ~ '^whs1:[0-9a-f]{24}:[0-9a-f]{32}:[0-9a-f]+$'::text)",
+    "validated": true
+   },
+   "after_sha256": "6d2a1edbe2b7a3593e48f2ac5faeb3519ec1a8ddd47e6f05bedd51cbd8372416",
+   "identity": "constraint:public.webhook_endpoints.webhook_endpoints_secret_encrypted",
+   "operation": "add"
+  },
+  {
+   "identity": "policy:public.business_capabilities.business_capabilities_owner_insert",
+   "operation": "remove"
+  },
+  {
+   "after": {
+    "command": "SELECT",
+    "permissive": "PERMISSIVE",
+    "roles": [
+     "authenticated"
+    ],
+    "using": "(business_id IN ( SELECT b.id\n   FROM businesses b\n  WHERE (b.owner_id = auth.uid())\nUNION\n SELECT bm.business_id\n   FROM business_members bm\n  WHERE ((bm.user_id = auth.uid()) AND (bm.status = 'active'::text))))",
+    "with_check": null
+   },
+   "after_sha256": "2763f9d8f6ffd62e78f1fde1c121c4f9b624ed033665a9720de6d2a956d6fffa",
+   "identity": "policy:public.promo_campaigns.promo_campaigns_select",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "command": "SELECT",
+    "permissive": "PERMISSIVE",
+    "roles": [
+     "authenticated"
+    ],
+    "using": "(campaign_id IN ( SELECT pc.id\n   FROM promo_campaigns pc\n  WHERE (pc.business_id IN ( SELECT b.id\n           FROM businesses b\n          WHERE (b.owner_id = auth.uid())\n        UNION\n         SELECT bm.business_id\n           FROM business_members bm\n          WHERE ((bm.user_id = auth.uid()) AND (bm.status = 'active'::text))))))",
+    "with_check": null
+   },
+   "after_sha256": "1d5f10b3a85eb962ef34d34fab7b8bc6052f6df5a4da0a5e3314e8d48a840519",
+   "identity": "policy:public.promo_code_batches.promo_code_batches_select",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "command": "SELECT",
+    "permissive": "PERMISSIVE",
+    "roles": [
+     "authenticated"
+    ],
+    "using": "(campaign_id IN ( SELECT pc.id\n   FROM promo_campaigns pc\n  WHERE (pc.business_id IN ( SELECT b.id\n           FROM businesses b\n          WHERE (b.owner_id = auth.uid())\n        UNION\n         SELECT bm.business_id\n           FROM business_members bm\n          WHERE ((bm.user_id = auth.uid()) AND (bm.status = 'active'::text))))))",
+    "with_check": null
+   },
+   "after_sha256": "1d5f10b3a85eb962ef34d34fab7b8bc6052f6df5a4da0a5e3314e8d48a840519",
+   "identity": "policy:public.promo_prizes.promo_prizes_select",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "command": "SELECT",
+    "permissive": "PERMISSIVE",
+    "roles": [
+     "authenticated"
+    ],
+    "using": "(business_id IN ( SELECT b.id\n   FROM businesses b\n  WHERE (b.owner_id = auth.uid())\nUNION\n SELECT bm.business_id\n   FROM business_members bm\n  WHERE ((bm.user_id = auth.uid()) AND (bm.status = 'active'::text))))",
+    "with_check": null
+   },
+   "after_sha256": "2763f9d8f6ffd62e78f1fde1c121c4f9b624ed033665a9720de6d2a956d6fffa",
+   "identity": "policy:public.promo_redemptions.promo_redemptions_select",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "command": "SELECT",
+    "permissive": "PERMISSIVE",
+    "roles": [
+     "authenticated"
+    ],
+    "using": "(business_id IN ( SELECT b.id\n   FROM businesses b\n  WHERE (b.owner_id = auth.uid())\nUNION\n SELECT bm.business_id\n   FROM business_members bm\n  WHERE ((bm.user_id = auth.uid()) AND (bm.status = 'active'::text))))",
+    "with_check": null
+   },
+   "after_sha256": "2763f9d8f6ffd62e78f1fde1c121c4f9b624ed033665a9720de6d2a956d6fffa",
+   "identity": "policy:public.promo_verification_attempts.promo_attempts_select",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "anon",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "a25e0566baad9f852f71af9cc706dadd76e474610d4f4a313972cabdc52eb38e",
+   "identity": "table:public.business_capabilities",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "ac9a5e8a369cf3dca2273d46f537cb35cdce477f630b085de184150f07a16c15",
+   "identity": "table:public.webhook_deliveries",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "ac9a5e8a369cf3dca2273d46f537cb35cdce477f630b085de184150f07a16c15",
+   "identity": "table:public.webhook_endpoints",
+   "operation": "modify"
+  }
+ ],
+ "migration": "630_security_hardening.sql",
+ "migration_sha256": "ab5d790b2bf05121621ae7cbfec043e737746478eaf225a7d52b9814f8336a5c",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}

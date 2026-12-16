@@ -169,6 +169,15 @@ export async function POST(request: NextRequest) {
       .select('id');
     counts.bot_sessions = sessionData?.length ?? 0;
 
+    // 6. Forget when this customer last started a chat here (M625, visit triggers): the record holds the number.
+    const { data: visitStartData } = await service
+      .from('bot_visit_starts')
+      .delete()
+      .eq('business_id', businessId)
+      .eq('customer_phone', customerPhone.replace(/\D/g, ''))
+      .select('business_id');
+    counts.bot_visit_starts = visitStartData?.length ?? 0;
+
     // Audit log
     await logAudit(service, {
       businessId: businessId!,

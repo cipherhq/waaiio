@@ -1,4 +1,5 @@
 'use client';
+import { PageHelp } from '@/components/dashboard/PageHelp';
 import { getLocale, getPhonePlaceholder, type CountryCode } from '@/lib/constants';
 
 import { useEffect, useState, useCallback, useRef } from 'react';
@@ -312,6 +313,12 @@ export default function QueuePage() {
           </button>
         </div>
       </div>
+
+      <PageHelp
+        pageKey="queue"
+        title="Walk-in Queue"
+        description="Customers join today's queue on WhatsApp and get a message when it's their turn. Click Call Next to finish the current customer and call the next one; urgent and VIP customers are called first. Use Share Queue to display your check-in QR code."
+      />
 
       {/* Paused Banner */}
       {isPaused && (
