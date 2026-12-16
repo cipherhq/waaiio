@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback, useEffect } from 'react';
+import { useSyncExternalStore, useCallback, useRef } from 'react';
 import type { WebCartItem } from './web-shop-types';
 import { calculateWebCartTotal } from './web-shop-types';
 
@@ -10,7 +10,7 @@ function getCartKey(businessId: string): string {
   return `${CART_KEY_PREFIX}${businessId}`;
 }
 
-function loadCart(businessId: string): WebCartItem[] {
+function readCart(businessId: string): WebCartItem[] {
   if (typeof window === 'undefined') return [];
   try {
     const raw = localStorage.getItem(getCartKey(businessId));
@@ -23,71 +23,81 @@ function loadCart(businessId: string): WebCartItem[] {
   }
 }
 
-function saveCart(businessId: string, items: WebCartItem[]): void {
+function writeCart(businessId: string, items: WebCartItem[]): void {
   if (typeof window === 'undefined') return;
   try {
+    const key = getCartKey(businessId);
     if (items.length === 0) {
-      localStorage.removeItem(getCartKey(businessId));
+      localStorage.removeItem(key);
     } else {
-      localStorage.setItem(getCartKey(businessId), JSON.stringify(items));
+      localStorage.setItem(key, JSON.stringify(items));
     }
+    window.dispatchEvent(new StorageEvent('storage', { key }));
   } catch {
-    // localStorage full or unavailable — cart works in memory only
+    // localStorage full or unavailable
   }
 }
 
+type Listener = () => void;
+const listeners = new Set<Listener>();
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', () => {
+    for (const fn of listeners) fn();
+  });
+}
+
+function subscribe(cb: Listener): () => void {
+  listeners.add(cb);
+  return () => listeners.delete(cb);
+}
+
+const SERVER_SNAPSHOT: WebCartItem[] = [];
+
 export function useWebCart(businessId: string) {
-  const [items, setItems] = useState<WebCartItem[]>([]);
-  const [loaded, setLoaded] = useState(false);
+  const getSnapshot = useCallback(() => readCart(businessId), [businessId]);
+  const getServerSnapshot = useCallback(() => SERVER_SNAPSHOT, []);
 
-  useEffect(() => {
-    setItems(loadCart(businessId));
-    setLoaded(true);
-  }, [businessId]);
+  const items = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+  const loaded = typeof window !== 'undefined';
 
-  const persist = useCallback((next: WebCartItem[]) => {
-    setItems(next);
-    saveCart(businessId, next);
-  }, [businessId]);
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
 
   const addItem = useCallback((item: WebCartItem) => {
-    setItems(prev => {
-      const key = `${item.product_id}:${item.variant_id || ''}`;
-      const existing = prev.findIndex(
-        i => `${i.product_id}:${i.variant_id || ''}` === key
-      );
-      let next: WebCartItem[];
-      if (existing >= 0) {
-        next = [...prev];
-        next[existing] = {
-          ...next[existing],
-          quantity: next[existing].quantity + item.quantity,
-          addons: item.addons || next[existing].addons,
-        };
-      } else {
-        next = [...prev, item];
-      }
-      saveCart(businessId, next);
-      return next;
-    });
+    const prev = readCart(businessId);
+    const key = `${item.product_id}:${item.variant_id || ''}`;
+    const existing = prev.findIndex(
+      i => `${i.product_id}:${i.variant_id || ''}` === key
+    );
+    let next: WebCartItem[];
+    if (existing >= 0) {
+      next = [...prev];
+      next[existing] = {
+        ...next[existing],
+        quantity: next[existing].quantity + item.quantity,
+        addons: item.addons || next[existing].addons,
+      };
+    } else {
+      next = [...prev, item];
+    }
+    writeCart(businessId, next);
   }, [businessId]);
 
   const updateQuantity = useCallback((productId: string, variantId: string | undefined, quantity: number) => {
-    setItems(prev => {
-      const key = `${productId}:${variantId || ''}`;
-      let next: WebCartItem[];
-      if (quantity <= 0) {
-        next = prev.filter(i => `${i.product_id}:${i.variant_id || ''}` !== key);
-      } else {
-        next = prev.map(i =>
-          `${i.product_id}:${i.variant_id || ''}` === key
-            ? { ...i, quantity }
-            : i
-        );
-      }
-      saveCart(businessId, next);
-      return next;
-    });
+    const prev = readCart(businessId);
+    const key = `${productId}:${variantId || ''}`;
+    let next: WebCartItem[];
+    if (quantity <= 0) {
+      next = prev.filter(i => `${i.product_id}:${i.variant_id || ''}` !== key);
+    } else {
+      next = prev.map(i =>
+        `${i.product_id}:${i.variant_id || ''}` === key
+          ? { ...i, quantity }
+          : i
+      );
+    }
+    writeCart(businessId, next);
   }, [businessId]);
 
   const removeItem = useCallback((productId: string, variantId?: string) => {
@@ -95,8 +105,8 @@ export function useWebCart(businessId: string) {
   }, [updateQuantity]);
 
   const clearCart = useCallback(() => {
-    persist([]);
-  }, [persist]);
+    writeCart(businessId, []);
+  }, [businessId]);
 
   const itemCount = items.reduce((sum, i) => sum + i.quantity, 0);
   const subtotal = calculateWebCartTotal(items);

@@ -28,7 +28,7 @@ export async function GET(
         id, reference_code, status, total_amount, discount_amount, shipping_cost,
         delivery_phone, delivery_address, channel, notes, created_at, updated_at,
         business_id, delivery_zone_id,
-        businesses!inner(id, name, bot_code, country_code, phone, currency),
+        businesses!inner(id, name, bot_code, country_code, phone),
         order_items(id, product_id, quantity, unit_price, variant_id, variant_label, addons,
           products(name, image_url))
       `)
@@ -42,6 +42,14 @@ export async function GET(
 
     const biz = order.businesses as any;
     const items = (order.order_items as any[]) || [];
+
+    // Fix 5: currency lives on countries table, not businesses
+    const { data: countryRow } = await supabase
+      .from('countries')
+      .select('currency_code')
+      .eq('code', biz.country_code)
+      .maybeSingle();
+    const currency = countryRow?.currency_code || 'NGN';
 
     // Mask phone: show last 4 digits only
     const phone = order.delivery_phone || '';
@@ -111,7 +119,7 @@ export async function GET(
       businessName: biz.name,
       businessSlug: biz.bot_code,
       businessPhone: biz.phone || undefined,
-      currency: biz.currency || 'NGN',
+      currency,
       countryCode: biz.country_code || 'NG',
       isPickup,
     });

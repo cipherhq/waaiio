@@ -181,7 +181,7 @@ export default function CheckoutPage() {
             product_id: i.product_id,
             name: i.name,
             quantity: i.quantity,
-            price: i.price,
+            unit_price: i.price,
             variant_id: i.variant_id,
             variant_label: i.variant_label,
             addons: i.addons,

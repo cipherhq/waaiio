@@ -3,6 +3,9 @@ import { createServiceClient } from '@/lib/supabase/service';
 import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
 import { initializePayment } from '@/lib/bot/flows/shared/payment';
 import { resolveBusinessGateway } from '@/lib/payments/gateway-resolver';
+import { quoteOrderTax } from '@/lib/tax/server-quote';
+import { isWebOrderingEligible } from '@/lib/shop/web-ordering-eligibility';
+import { webCheckoutBlocked } from '@/lib/customer-block';
 import { logger } from '@/lib/logger';
 import type { CountryCode } from '@/lib/constants';
 
@@ -48,8 +51,11 @@ export async function POST(request: NextRequest) {
 
     const supabase = createServiceClient();
 
-    // Consume the verified checkout token (single-use)
-    const { data: tokenData, error: tokenError } = await supabase
+    // Consume the verified checkout token (single-use).
+    // svc_web_checkout_consume is SECURITY DEFINER in the private schema;
+    // service_role has EXECUTE — use .schema() to reach it.
+    const { data: tokenData, error: tokenError } = await (supabase as any)
+      .schema('private')
       .rpc('svc_web_checkout_consume', { p_token_id: tokenId });
 
     if (tokenError || !tokenData) {
@@ -62,7 +68,7 @@ export async function POST(request: NextRequest) {
     // Verify business is active and has web-eligible gateway
     const { data: biz } = await supabase
       .from('businesses')
-      .select('id, name, country_code, bot_code')
+      .select('id, name, country_code, bot_code, metadata')
       .eq('id', business_id)
       .eq('status', 'active')
       .single();
@@ -76,14 +82,49 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Web checkout not available for this business' }, { status: 400 });
     }
 
-    // Check unpaid web order cap: 1 per phone per business (WS-S2)
+    // Fix 10: recheck web eligibility server-side (customOrderMode/logisticsMode may have changed)
+    const bizMeta = (biz.metadata ?? {}) as Record<string, unknown>;
+    if (!isWebOrderingEligible({
+      gateway: gwResult.gateway,
+      countryCode: biz.country_code,
+      customOrderMode: !!bizMeta.custom_order_mode,
+      logisticsMode: !!bizMeta.logistics_mode,
+    })) {
+      return NextResponse.json({ error: 'Web checkout not available for this business' }, { status: 400 });
+    }
+
+    // Fix 6: customer-block gate
+    if (await webCheckoutBlocked(supabase, {
+      route: '/api/web-shop/checkout',
+      businessId: business_id,
+      phone,
+      email,
+    })) {
+      return NextResponse.json({ error: 'Checkout is not available' }, { status: 403 });
+    }
+
+    // Fix 7: require delivery zone when the business has active zones
+    if (!zoneId) {
+      const { count: zoneCount } = await supabase
+        .from('delivery_zones')
+        .select('id', { count: 'exact', head: true })
+        .eq('business_id', business_id)
+        .eq('is_active', true);
+      if (zoneCount && zoneCount > 0) {
+        return NextResponse.json({ error: 'Delivery zone is required', code: 'ZONE_REQUIRED' }, { status: 400 });
+      }
+    }
+
+    // Fix 8: only count unpaid web orders within the 30-min hold window
+    const thirtyMinAgo = new Date(Date.now() - 30 * 60_000).toISOString();
     const { count: unpaidCount } = await supabase
       .from('orders')
       .select('id', { count: 'exact', head: true })
       .eq('business_id', business_id)
       .eq('status', 'pending')
       .eq('channel', 'web')
-      .ilike('delivery_phone', phone);
+      .ilike('delivery_phone', phone)
+      .gte('created_at', thirtyMinAgo);
 
     if (unpaidCount && unpaidCount >= 1) {
       return NextResponse.json({
@@ -93,10 +134,12 @@ export async function POST(request: NextRequest) {
     }
 
     // Resolve or create auth user (matching public booking pattern WS-I9)
+    // Fix 9: only link by email when it was verified on the checkout token
     let userId: string | undefined;
     const emailLower = email ? String(email).trim().toLowerCase() : null;
+    const emailVerified = !!tokenData.email_verified;
 
-    if (emailLower) {
+    if (emailLower && emailVerified) {
       const { data: byEmail } = await supabase
         .from('profiles')
         .select('id')
@@ -109,7 +152,7 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    if (!userId && emailLower) {
+    if (!userId && emailLower && emailVerified) {
       const { data: byPhoneEmail } = await supabase
         .from('profiles')
         .select('id, email')
@@ -241,7 +284,25 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const total = subtotal + addonsTotal + shippingCost - discount;
+    // Fix 4: get authoritative totals and tax snapshot via preview RPC
+    let taxSnapshot: unknown = null;
+    let total = subtotal + addonsTotal + shippingCost - discount;
+    try {
+      const quote = await quoteOrderTax(supabase, {
+        businessId: business_id,
+        userId: userId ?? null,
+        sessionId: null,
+        items: itemsJson,
+        shippingCost,
+        deliveryZoneId: zoneId || null,
+        promoCodeId: promoCodeId || null,
+      });
+      taxSnapshot = quote.tax_snapshot ?? null;
+      total = quote.server_total;
+      discount = quote.server_discount;
+    } catch {
+      // Non-tax businesses: preview may not be required; keep client-calculated total
+    }
 
     if (total <= 0) {
       return NextResponse.json({ error: 'Order total must be greater than zero' }, { status: 400 });
@@ -273,7 +334,7 @@ export async function POST(request: NextRequest) {
       p_referral_id: null,
       p_validate_products: true,
       p_expected_total: total,
-      p_expected_tax_snapshot: null,
+      p_expected_tax_snapshot: taxSnapshot,
     });
 
     if (rpcError || !rpcResult) {

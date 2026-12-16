@@ -63,6 +63,18 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Business not found' }, { status: 404 });
     }
 
+    // Fix 6: check customer-block gate before sending OTP
+    const { webCheckoutBlocked } = await import('@/lib/customer-block');
+    if (await webCheckoutBlocked(supabase, {
+      route: '/api/web-shop/verify/send',
+      businessId,
+      phone: phoneClean,
+      email: email || undefined,
+      countryCode: biz.country_code,
+    })) {
+      return NextResponse.json({ error: 'Checkout is not available' }, { status: 403 });
+    }
+
     const code = String(randomInt(100000, 999999));
     const tokenId = randomBytes(32).toString('hex');
     const codeHash = hmacHash(`${phoneClean}:${code}`);
