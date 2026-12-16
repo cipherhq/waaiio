@@ -73,11 +73,15 @@ describe('who gets a shop page', () => {
     expect(screen.getByText(NOT_FOUND)).toBeTruthy();
   });
 
-  it('no active products (inactive or deleted only) → not available', async () => {
+  it('no active products (inactive or deleted only) → the shop page with header, button and "Nothing available" line', async () => {
     seed({ products: [product({ id: P1, name: 'Gone', price: 1, is_active: false }), product({ id: P2, name: 'Deleted', price: 1, deleted_at: '2026-12-01' })] });
     await renderShop();
-    expect(screen.getByText(NOT_FOUND)).toBeTruthy();
+    expect(screen.queryByText(NOT_FOUND)).toBeNull();
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Scent House');
+    expect(screen.getByRole('link', { name: /Order on WhatsApp/ }).getAttribute('href')).toBe('https://www.waaiio.com/m/SCENT/order');
+    expect(screen.getByText('Nothing available right now. Check back later!')).toBeTruthy();
     expect(document.body.textContent).not.toContain('Gone');
+    expect(document.body.textContent).not.toContain('Deleted');
   });
 
   it('unknown slug → not available, no 500', async () => {
@@ -196,6 +200,12 @@ describe('metadata and structured data', () => {
     expect(meta.title).toBe('Scent House — Shop | Waaiio');
     expect(meta.alternates?.canonical).toBe('https://www.waaiio.com/s/scent-house');
     expect((meta.openGraph?.images as Array<{ url: string }>)[0].url).toBe('https://cdn.example/oud.jpg');
+  });
+
+  it('fallback description when the business has none: "See products and prices from <Business>, and order on WhatsApp."', async () => {
+    seed({ biz: { description: null } });
+    const meta = await generateMetadata({ params: Promise.resolve({ slug: 'scent-house' }) });
+    expect(meta.description).toBe('See products and prices from Scent House, and order on WhatsApp.');
   });
 
   it('uses the logo for OpenGraph when there is one', async () => {

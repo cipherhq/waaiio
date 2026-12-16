@@ -21,6 +21,7 @@ import { isProductAvailable, computeVariantAvailability } from '@/lib/bot/flows/
 import { getEnabledCapabilities } from '@/lib/capabilities/service';
 import { isWhiteLabel } from '@/lib/whitelabel';
 import { buildShortMerchantLink } from '@/lib/url';
+import { isShopEligible } from './shop-eligibility';
 
 /** The only product columns this page reads. */
 export const PUBLIC_PRODUCT_COLUMNS =
@@ -99,8 +100,8 @@ export function shopOrderUrl(business: { id: string; bot_code: string | null }):
 /**
  * Who gets a shop: an active business (the public view only returns active ones) with a bot code,
  * messaging not suspended, ordering switched on, the shop's own web shop switch not off
- * (businesses.metadata.web_shop_enabled; missing = on), and at least one active product. The directory's
- * hide flags are not read: hidden means the directory page only (Owner 2026-11-29).
+ * (businesses.metadata.web_shop_enabled; missing = on). The rule is isShopEligible (shared with the
+ * dashboard). A shop with no products still gets its page, showing NOTHING_TODAY_TEXT.
  * Returns the plan tier for the white-label footer rule, or null when not eligible.
  */
 async function eligibleTier(service: SupabaseClient, business: ShopBusiness): Promise<{ tier: string | null } | null> {
@@ -115,10 +116,11 @@ async function eligibleTier(service: SupabaseClient, business: ShopBusiness): Pr
     status: string; messaging_suspended: boolean | null; category: string | null;
     subscription_tier: string | null; web_shop_enabled?: unknown;
   };
-  if (row.status !== 'active' || row.messaging_suspended === true) return null;
-  if (row.web_shop_enabled === false) return null;
+  // Cheap checks first; capabilities only when the rest passes.
+  if (!isShopEligible({ ...row, bot_code: business.bot_code, hasOrdering: true })) return null;
   const caps = await getEnabledCapabilities(service, business.id, row.category ?? undefined);
-  return caps.includes('ordering') ? { tier: row.subscription_tier } : null;
+  return isShopEligible({ ...row, bot_code: business.bot_code, hasOrdering: caps.includes('ordering') })
+    ? { tier: row.subscription_tier } : null;
 }
 
 function optionsHeading(p: ProductRow): string {
@@ -186,7 +188,10 @@ export async function loadPublicShop(
       .limit(PRODUCT_LIMIT);
     if (error) return { kind: 'unavailable' };
     const active = (rows || []) as unknown as ProductRow[];
-    if (active.length === 0) return { kind: 'unavailable' };
+    const orderUrl = shopOrderUrl(business);
+    const whiteLabel = isWhiteLabel(eligible.tier);
+    // No active products: the page still shows (header, order button, NOTHING_TODAY_TEXT).
+    if (active.length === 0) return { kind: 'ok', sections: [], orderUrl, whiteLabel };
 
     const cc = (business.country_code || 'NG') as CountryCode;
 
@@ -219,7 +224,7 @@ export async function loadPublicShop(
     for (const [title, items] of byCategory(rest)) {
       sections.push({ title, todaysMenu: false, products: items.map(p => toShopProduct(p, variants, cc)) });
     }
-    return { kind: 'ok', sections, orderUrl: shopOrderUrl(business), whiteLabel: isWhiteLabel(eligible.tier) };
+    return { kind: 'ok', sections, orderUrl, whiteLabel };
   } catch {
     return { kind: 'unavailable' };
   }

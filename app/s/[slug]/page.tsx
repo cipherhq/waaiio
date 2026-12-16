@@ -35,7 +35,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 
   const { business, shop } = page;
   const url = `${siteUrl()}/s/${slug}`;
-  const desc = business.description || `See ${business.name}'s products and prices, and order on WhatsApp.`;
+  const desc = business.description || `See products and prices from ${business.name}, and order on WhatsApp.`;
   const firstPhoto = shop.sections.flatMap(s => s.products).find(p => p.images.length > 0)?.images[0];
   const image = business.logo_url || firstPhoto || `${siteUrl()}/opengraph-image`;
   return {

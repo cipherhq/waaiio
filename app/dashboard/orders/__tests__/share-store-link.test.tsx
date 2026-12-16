@@ -1,15 +1,24 @@
 // @vitest-environment jsdom
 /**
  * #1201 web shop step 1: the empty Orders page's "Share your store link" copies the web shop
- * (/s/<slug>) when ordering is on, and the booking page (/b/<slug>) otherwise. Rendered page.
+ * (/s/<slug>) only when the shop page would show (isShopEligible: active, bot code, messaging not
+ * suspended, ordering on, switch not off), and the booking page (/b/<slug>) otherwise. Rendered page.
  */
 import React from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const state = vi.hoisted(() => ({ capabilities: ['ordering'] as string[], botCode: 'TEST' as string | null, metadata: {} as Record<string, unknown> }));
+const state = vi.hoisted(() => ({
+  capabilities: ['ordering'] as string[], botCode: 'TEST' as string | null, metadata: {} as Record<string, unknown>,
+  status: 'active', messagingSuspended: false as boolean | null,
+}));
+function resetState() {
+  state.capabilities = ['ordering']; state.botCode = 'TEST'; state.metadata = {};
+  state.status = 'active'; state.messagingSuspended = false;
+}
 const business = () => ({ id: 'biz-1', name: 'Test Biz', slug: 'test-biz', category: 'retail', subscription_tier: 'growth',
-  capabilities: state.capabilities, logo_url: null, bot_code: state.botCode, metadata: state.metadata, timezone: 'Africa/Lagos', country_code: 'NG' });
+  capabilities: state.capabilities, logo_url: null, bot_code: state.botCode, metadata: state.metadata, timezone: 'Africa/Lagos', country_code: 'NG',
+  status: state.status, messaging_suspended: state.messagingSuspended });
 
 vi.mock('@/components/dashboard/DashboardProvider', () => ({
   useDashboard: () => ({ business: business(), allBusinesses: [business()] }),
@@ -35,37 +44,50 @@ import OrdersPage from '@/app/dashboard/orders/page';
 
 const writeText = vi.fn(async () => undefined);
 beforeEach(() => {
+  resetState();
   writeText.mockClear();
   Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
   vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, json: async () => ({}) }) as Response));
 });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); resetState(); });
 
 describe('Orders empty state: Share your store link', () => {
   it('copies the web shop /s/<slug> when ordering is on', async () => {
-    state.capabilities = ['ordering']; state.botCode = 'TEST';
     render(<OrdersPage />);
     fireEvent.click(await screen.findByRole('button', { name: 'Share your store link' }));
     expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/s/test-biz`);
   });
 
   it('copies the booking page /b/<slug> when ordering is on but there is no bot code (no shop page)', async () => {
-    state.capabilities = ['ordering']; state.botCode = null;
+    state.botCode = null;
     render(<OrdersPage />);
     fireEvent.click(await screen.findByRole('button', { name: 'Share your store link' }));
     expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/b/test-biz`);
   });
 
   it('copies the booking page /b/<slug> when the shop turned its web shop page off', async () => {
-    state.capabilities = ['ordering']; state.botCode = 'TEST'; state.metadata = { web_shop_enabled: false };
+    state.metadata = { web_shop_enabled: false };
     render(<OrdersPage />);
     fireEvent.click(await screen.findByRole('button', { name: 'Share your store link' }));
     expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/b/test-biz`);
-    state.metadata = {};
   });
 
   it('copies the booking page /b/<slug> when ordering is off', async () => {
-    state.capabilities = ['scheduling']; state.botCode = 'TEST';
+    state.capabilities = ['scheduling'];
+    render(<OrdersPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Share your store link' }));
+    expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/b/test-biz`);
+  });
+
+  it('copies the booking page /b/<slug> when messaging is suspended (the shop page would not show)', async () => {
+    state.messagingSuspended = true;
+    render(<OrdersPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Share your store link' }));
+    expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/b/test-biz`);
+  });
+
+  it('copies the booking page /b/<slug> when the business is not active', async () => {
+    state.status = 'pending';
     render(<OrdersPage />);
     fireEvent.click(await screen.findByRole('button', { name: 'Share your store link' }));
     expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/b/test-biz`);

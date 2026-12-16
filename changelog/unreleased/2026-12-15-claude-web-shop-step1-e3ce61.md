@@ -22,16 +22,16 @@
   - in stock (`isProductAvailable` / `computeVariantAvailability`);
   - Today's Menu first when some but not all items are day-limited, then by category, with "Other items" last for products with no category (the bot keeps "Menu").
   - Sold-out items and sold-out options are hidden, as in the bot. Stock counts are never shown.
-- Who gets a page: an active business with a bot code, messaging not suspended, ordering on, its web shop switch not off, and at least one active product. The directory hide flags are not read (hidden = directory page only). Everyone else gets the same neutral "Not Found" page as `/b/`.
+- Who gets a page: an active business with a bot code, messaging not suspended, ordering on, and its web shop switch not off. One shared rule, `isShopEligible` (`lib/shop/shop-eligibility.ts`), is used by both the page and the dashboard. The directory hide flags are not read (hidden = directory page only). Everyone else gets the same neutral "Not Found" page as `/b/`. A shop with no active products still gets its page: header, "Order on WhatsApp" and "Nothing available right now. Check back later!". Every product id on such a shop is unavailable.
 - New per-shop switch "Web shop page" in Settings → Features → Ordering Settings (Owner 2026-12-15: on by default, the shop can turn it off).
   - Stored as `businesses.metadata.web_shop_enabled` through the existing owner-only `/api/business/metadata` route; the key is added to `OWNER_EDITABLE_METADATA_KEYS`.
   - A missing value means on; only an explicit `false` turns it off.
   - When off: `/s/` and the product pages show the unavailable page, `/b/` hides its link, and the Orders store link copies `/b/<slug>`.
 - "Order on WhatsApp" goes to `waaiio.com/m/<BOTCODE>/order` (or `/m/<businessId>/order`). It never uses wa.me and never adds a query string.
 - `/b/<slug>` shows a "See our products →" link to `/s/<slug>` when the shop page exists.
-- The dashboard Orders empty-state "Share your store link" copies `/s/<slug>` when ordering is on, the business has a bot code and its web shop switch is not off. Otherwise it copies `/b/<slug>`.
+- The dashboard Orders empty-state "Share your store link" copies `/s/<slug>` only when the page would show (the same `isShopEligible` rule: active, bot code, messaging not suspended, ordering on, switch not off). Otherwise it copies `/b/<slug>`.
 - SEO:
-  - shop page: title, description, canonical `/s/<slug>`, OpenGraph image from the logo or else the first product photo, and ItemList/Product JSON-LD through `serializeJsonLd`;
+  - shop page: title, description (fallback "See products and prices from <Business>, and order on WhatsApp."), canonical `/s/<slug>`, OpenGraph image from the logo or else the first product photo, and ItemList/Product JSON-LD through `serializeJsonLd`;
   - `/s/` is allowed by robots and public in middleware (no change needed);
   - it is not added to the sitemap.
 
@@ -39,8 +39,8 @@
 - New:
   - `app/s/[slug]/page.tsx`, `app/s/[slug]/load.ts`, `app/s/[slug]/shop-ui.tsx`, `app/s/[slug]/CategoryPills.tsx`;
   - `app/s/[slug]/[product]/page.tsx`, `app/s/[slug]/[product]/PhotoCarousel.tsx`;
-  - `lib/shop/public-shop.ts`.
-- Changed: `app/b/[slug]/page.tsx`, `app/dashboard/orders/page.tsx`, `app/dashboard/settings/tabs/FeaturesTab.tsx`, `lib/business-metadata/merge.ts`.
+  - `lib/shop/public-shop.ts`, `lib/shop/shop-eligibility.ts`.
+- Changed: `app/b/[slug]/page.tsx`, `app/dashboard/orders/page.tsx`, `app/dashboard/settings/tabs/FeaturesTab.tsx`, `lib/business-metadata/merge.ts`, `components/dashboard/DashboardProvider.tsx` (the type gains the already-loaded `messaging_suspended`).
 - Tests:
   - new: `app/s/[slug]/__tests__/page.test.tsx`, `app/s/[slug]/[product]/__tests__/page.test.tsx`, `app/s/[slug]/__tests__/fake-db.ts` (a shared in-memory database), `app/b/[slug]/__tests__/page-shop-link.test.tsx`, `app/dashboard/orders/__tests__/share-store-link.test.tsx`;
   - updated: `lib/__tests__/business-metadata-tab-saves.test.tsx` (the ordering save now also sends `web_shop_enabled`, and covers the switch).
@@ -49,5 +49,5 @@
 
 **What could break:**
 - `/b/` now makes one extra server read per render (ISR 30 s). Any error in that read only hides the link.
-- A business with ordering on but no active products: the store link copies `/s/<slug>`, which shows "Not Found" until it adds a product.
+- A business with ordering on but no active products: the store link copies `/s/<slug>`, which shows the "Nothing available" line until it adds a product.
 - A product page link stops working on days the product is not on sale, as in the bot.

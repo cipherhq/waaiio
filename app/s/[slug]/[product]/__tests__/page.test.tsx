@@ -115,6 +115,15 @@ describe('unavailable', () => {
     expect(screen.getByText(NOT_FOUND)).toBeTruthy();
   });
 
+  it('a shop with no active products still has its page, but every product id is unavailable', async () => {
+    seed({ products: [product({ id: P1, name: 'Gone', price: 1, is_active: false })] });
+    await renderProduct(P1);
+    expect(screen.getByText(NOT_FOUND)).toBeTruthy();
+    cleanup();
+    await renderProduct('12345678-1234-4234-8234-123456789012');
+    expect(screen.getByText(NOT_FOUND)).toBeTruthy();
+  });
+
   it('not an id, or an unknown one → unavailable, no 500', async () => {
     await renderProduct('../../etc');
     expect(screen.getByText(NOT_FOUND)).toBeTruthy();
@@ -140,6 +149,13 @@ describe('private data and metadata', () => {
     expect(meta.title).toBe('Rose Oud — Scent House | Waaiio');
     expect((meta.openGraph?.images as Array<{ url: string }>)[0].url).toBe('https://cdn.example/a.jpg');
     expect(meta.alternates?.canonical).toBe(`https://www.waaiio.com/s/scent-house/${P1}`);
+  });
+
+  it('meta description: the product description, else "<Product> from <Business>. Order on WhatsApp."', async () => {
+    seedRose();
+    expect((await generateMetadata(params(P1))).description).toBe('A soft rose.\nLasts all day.');
+    seed({ products: [product({ id: P2, name: 'Plain Musk', price: 5000 })] });
+    expect((await generateMetadata(params(P2))).description).toBe('Plain Musk from Scent House. Order on WhatsApp.');
   });
 
   it('unavailable product → the not-found title', async () => {
