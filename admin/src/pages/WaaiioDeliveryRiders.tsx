@@ -18,6 +18,7 @@ import { adminApiFetch, adminApiGet } from '@/lib/adminApi';
 import { useStepUp } from '@/hooks/useStepUp';
 import { StepUpDialog } from '@/components/StepUpDialog';
 import { useAdminSession } from '@/components/AdminLayout';
+import WaaiioDeliveryManualPayments from '@/components/WaaiioDeliveryManualPayments';
 import { adjustStepUpParams, approveStepUpParams, bankDecisionStepUpParams, riderTermsStepUpParams } from '../../../lib/waaiio-delivery/riders/step-up-params';
 
 type Row = Record<string, any>;
@@ -155,7 +156,7 @@ export default function WaaiioDeliveryRiders() {
       <div>
         <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Waaiio Delivery riders</h1>
         <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-          Pool rider sign-ups, approvals, bank changes and earnings. Earnings are recorded only; nothing is paid out from here.
+          Pool rider sign-ups, approvals, bank changes and earnings. Earnings are recorded here; bank transfers made by hand are recorded and confirmed below. Waaiio sends no money from this page.
         </p>
       </div>
       {shownError && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-900/30 dark:text-red-300">{shownError}</p>}
@@ -167,6 +168,7 @@ export default function WaaiioDeliveryRiders() {
           {desk && <Members rows={data.members} send={send} />}
           {money && <BankChanges rows={data.bankChanges} send={send} />}
           <Earnings rows={data.earnings} send={send} canAdjust={money} />
+          {money && <WaaiioDeliveryManualPayments members={data.members} />}
           {role === 'admin' && <Terms terms={data.terms} send={send} />}
         </>
       )}

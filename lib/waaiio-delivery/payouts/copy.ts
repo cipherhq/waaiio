@@ -26,7 +26,23 @@ export const PAYOUT_COPY = {
   account: (bank: string, last4: string) => `Paid to: ${bank} ••••${last4}. Reply BANK to change it.`,
   accountOnHold: (bank: string, last4: string) => `New bank account ${bank} ••••${last4} starts after its 48-hour safety wait.`,
   noAccount: 'We have no bank account for you yet. Reply BANK to add one.',
+
+  // ── New wording for payments made by hand (M631; sent to the coordinator for the Owner's OK) ──
+  manualHeading: 'Bank transfers:',
+  manualLine: (o: { amountMinor: number; reference: string; paidOn: string }) =>
+    `• ${naira(o.amountMinor)} paid by bank transfer, Ref ${o.reference}, ${shortDate(o.paidOn)}.`,
 };
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** 'YYYY-MM-DD' (the date paid, as staff entered it) → '14 Dec'. No time zone is involved. */
+export function shortDate(isoDate: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate);
+  if (!m || Number(m[2]) < 1 || Number(m[2]) > 12) return isoDate;
+  return `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]}`;
+}
+
+/** M631: a confirmed, not reversed payment made by hand (svc_wdmp_statement), newest first, at most 5. */
+export interface ManualPaymentRow { amount_minor: number; bank_reference: string; paid_on: string }
 
 export interface StatementAccount { bank_name: string; last4: string; status: string; hold_until: string | null }
 
@@ -37,6 +53,7 @@ export interface StatementRow {
 
 const STATUS_WORDS: Record<string, string> = {
   paid: 'sent',
+  paid_manually: 'paid by bank transfer',
   sending: 'sending now',
   unknown: 'sending, checking with the bank',
   queued: 'sending soon',
@@ -67,13 +84,17 @@ function line(r: StatementRow): string {
 }
 
 /** WD-F57: today's and this week's pay, each transfer's status and reference, anything waiting and why. */
-export function statementText(rows: StatementRow[], account: StatementAccount | null = null): string {
+export function statementText(rows: StatementRow[], account: StatementAccount | null = null, manual: ManualPaymentRow[] = []): string {
   const bank = !account ? PAYOUT_COPY.noAccount
     : account.status === 'on_hold' ? PAYOUT_COPY.accountOnHold(account.bank_name, account.last4)
       : PAYOUT_COPY.account(account.bank_name, account.last4);
-  if (!rows.length) return `${PAYOUT_COPY.statementTitle}\n${PAYOUT_COPY.nothing}\n${bank}`;
+  const transfers = manual.length
+    ? [PAYOUT_COPY.manualHeading, ...manual.map(x => PAYOUT_COPY.manualLine({ amountMinor: Number(x.amount_minor), reference: x.bank_reference, paidOn: x.paid_on }))]
+    : [];
+  if (!rows.length) return [PAYOUT_COPY.statementTitle, PAYOUT_COPY.nothing, bank, ...transfers].join('\n');
   const today = rows.filter(r => r.today), earlier = rows.filter(r => !r.today);
-  const parts = [PAYOUT_COPY.statementTitle, bank];
+  // Bank transfers come before the week's lines, so a long week never cuts them off.
+  const parts = [PAYOUT_COPY.statementTitle, bank, ...transfers];
   if (today.length) parts.push(`${PAYOUT_COPY.today}:`, ...today.map(line));
   if (earlier.length) parts.push(`${PAYOUT_COPY.thisWeek}:`, ...earlier.map(line));
   // WhatsApp text limit is 4,096 characters; a busy week is cut, newest first.
