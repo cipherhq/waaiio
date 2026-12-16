@@ -195,6 +195,9 @@ describe('catalog and ships switched off', () => {
       max_goods_value_minor: 10000000, offer_radius_start_km: 5, offer_radius_max_km: 8, offer_widen_after_minutes: 10,
       min_rider_age: 18, payout_first_jobs_checked: 3, payout_daily_auto_cap_minor: 4000000, bank_change_hold_hours: 48,
       door_wait_minutes: 10,
+      // M624 (replayed in the oracle): the rider payout settings, all owner_only.
+      payout_platform_daily_cap_minor: 100000000, float_low_water_minor: 5000000, payout_max_transfer_minor: 364000,
+      payout_transfer_fee_minor: 1000,
       // M619 (replayed in the oracle): the rider sign-up only switch, also shipped off.
       waaiio_delivery_rider_signup_enabled: false });
   });

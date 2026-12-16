@@ -23,6 +23,7 @@ import { maskedNumber, normaliseIdNumber, type IdType } from './identity';
 import { findBanks, listBanks } from './paystack';
 import { checkBankAccount } from './bank-account';
 import { isDocumentKind, RIDER_DOCUMENT_MAX_BYTES, storeRiderDocument } from './documents';
+import { RIDER_MY_PAY, statementText } from '../payouts/copy';
 import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
 
@@ -102,6 +103,14 @@ export async function handlePoolRiderMessage(m: RiderMessage): Promise<boolean> 
 async function handle(m: RiderMessage): Promise<boolean> {
   const text = (m.text ?? '').trim();
   const c = new Conversation(m);
+  // WD-F57 MY PAY: read before the sign-up gate, so a rider sees their pay whether or not sign-up is open (the
+  // sign-up switch never touches pay). Only the rider's own rows, found by the phone the message came from.
+  if (RIDER_MY_PAY.test(text)) {
+    const statement = await c.rpc('svc_wdp_statement', { p_phone: m.from });
+    if (!statement) return false;
+    await c.text(statementText(statement.payouts ?? [], statement.account ?? null));
+    return true;
+  }
   const state: State = (await c.rpc('svc_wdr_whatsapp_state', { p_phone: m.from })) ?? {};
   if (!state.open && !RIDER_JOIN.test(text)) return false;
 

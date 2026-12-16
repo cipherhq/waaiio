@@ -27,6 +27,7 @@ import Passkeys from './pages/Passkeys';
 import WaaiioDelivery from './pages/WaaiioDelivery';
 import WaaiioDeliveryRiders from './pages/WaaiioDeliveryRiders';
 import WaaiioDeliveryDesk from './pages/WaaiioDeliveryDesk';
+import WaaiioDeliveryPayouts from './pages/WaaiioDeliveryPayouts';
 import Users from './pages/Users';
 import AdminTeam from './pages/AdminTeam';
 import SigninRecovery from './pages/SigninRecovery';
@@ -157,6 +158,7 @@ export const router = createBrowserRouter([
       { path: 'waaiio-delivery', element: <RoleGuard roles={ADMIN_PERMISSIONS['waaiio-delivery']}><WaaiioDelivery /></RoleGuard> },
       { path: 'waaiio-delivery/riders', element: <RoleGuard roles={ADMIN_PERMISSIONS['waaiio-delivery-riders']}><WaaiioDeliveryRiders /></RoleGuard> },
       { path: 'waaiio-delivery/desk', element: <RoleGuard roles={ADMIN_PERMISSIONS['waaiio-delivery-desk']}><WaaiioDeliveryDesk /></RoleGuard> },
+      { path: 'waaiio-delivery/payouts', element: <RoleGuard roles={ADMIN_PERMISSIONS['waaiio-delivery-payouts']}><WaaiioDeliveryPayouts /></RoleGuard> },
       { path: 'passkeys', element: <RoleGuard roles={ADMIN_PERMISSIONS['passkeys']}><Passkeys /></RoleGuard> },
       { path: 'audit-log', element: <RoleGuard roles={ADMIN_PERMISSIONS['audit-log']}><AuditLog /></RoleGuard> },
       { path: 'system-health', element: <RoleGuard roles={ADMIN_PERMISSIONS['system-health']}><SystemHealth /></RoleGuard> },
