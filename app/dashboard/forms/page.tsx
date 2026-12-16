@@ -401,7 +401,17 @@ export default function FormsPage() {
                       </td>
                       {responseFields.map(f => (
                         <td key={f.id} className="px-4 py-3 text-gray-700 min-w-[120px] max-w-sm whitespace-pre-wrap break-words">
-                          {formatValue(r.answers[f.id])}
+                          {f.type === 'file' && typeof r.answers[f.id] === 'string' && r.answers[f.id] !== '' ? (
+                            // Stored privately (M634); opened through a short-lived signed link.
+                            <a
+                              href={`/api/forms/file?responseId=${encodeURIComponent(r.id)}&fieldId=${encodeURIComponent(f.id)}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="font-medium text-violet-700 underline hover:text-violet-800"
+                            >
+                              Open file
+                            </a>
+                          ) : formatValue(r.answers[f.id])}
                         </td>
                       ))}
                       <td className="px-4 py-3">
