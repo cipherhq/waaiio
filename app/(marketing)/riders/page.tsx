@@ -54,7 +54,7 @@ const FUTURE_STEPS = [
   },
   {
     title: 'Get paid',
-    text: 'Waaiio will pay you by bank transfer once the delivery is confirmed. (See how pay works in the questions below.)',
+    text: 'Waaiio pays you by bank transfer for each confirmed delivery. (See how pay works in the questions below.)',
   },
 ];
 
@@ -90,7 +90,7 @@ const FAQ = [
   },
   {
     q: 'How and when am I paid?',
-    a: 'Waaiio will pay you by bank transfer when each delivery is confirmed — there is no wallet and no weekly batch. For safety, some payouts will wait for a quick Waaiio check first — for example your first jobs, a job confirmed by phone, or an unusually busy day — and after you change your payout bank account, your pay will go to the new account only after a short hold. You choose the account you are paid into when you join.',
+    a: 'Waaiio pays you by bank transfer for each confirmed delivery. There is no wallet. For safety, some payouts will wait for a quick Waaiio check first — for example your first jobs, a job confirmed by phone, or an unusually busy day — and after you change your payout bank account, your pay will go to the new account only after a short hold. You choose the account you are paid into when you join.',
   },
   {
     q: 'What do I need to sign up?',
