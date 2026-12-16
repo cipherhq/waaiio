@@ -1,52 +1,46 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/service';
-import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
-import { validateFileSignature } from '@/lib/security/validate-file';
+import { rateLimitResponseAsync, checkRateLimitAsync, getRateLimitKey } from '@/lib/rate-limit';
 import { logger } from '@/lib/logger';
 import { FORM_UPLOAD_MAX_BYTES, FORM_UPLOAD_WORDS } from '@/lib/forms/upload-words';
-import { PRIVATE_UPLOADS_BUCKET, isPrivateUploadPathFor, newObjectName } from '@/lib/storage/private-uploads';
+import { PRIVATE_UPLOADS_BUCKET } from '@/lib/storage/private-uploads';
+import {
+  FORM_FIELD_ID_RE, FORM_TOKEN_RE, FORM_UPLOAD_EXT_BY_MIME, FORM_UPLOAD_URLS_PER_FORM_PER_HOUR,
+  confirmFormUpload, isPendingFormUploadPath, pendingFormUploadPath,
+} from '@/lib/forms/form-uploads';
 
 /**
- * Public form file upload (no sign-in). The browser never writes to storage:
- * this route checks the form token, that the form is active and that the field
- * is a file question, then checks size, type and the file's real content, and
- * uploads with the service role into the private bucket (M634) at
- * `<business_id>/form-uploads/<token>/<field>-<uuid>.<ext>`. It returns that
- * object path, which the page puts in the answer; nothing public is returned.
- * The business opens the file from its responses view through a signed link.
+ * Public form file upload (no sign-in), in two steps (see lib/forms/form-uploads.ts):
+ *
+ * - `{ action: 'url', token, fieldId, type, size }`: checks the form token, that the
+ *   form is active, that the field is a file question, and the declared type and
+ *   size; then returns a signed upload URL for one new private object. The browser
+ *   uploads the file straight to storage, never through this function.
+ * - `{ action: 'confirm', token, fieldId, path }`: reads the object back, checks its
+ *   real size and content, and returns the verified path the page puts in the answer.
+ *
+ * Nothing public is returned. The business opens the file from its responses view
+ * through a signed link.
  */
-
-const EXT_BY_MIME: Record<string, string> = {
-  'image/jpeg': 'jpg',
-  'image/png': 'png',
-  'image/webp': 'webp',
-  'image/heic': 'heic',
-  'application/pdf': 'pdf',
-};
-const ACCEPTED_MIMES = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/heic', 'image/heif', 'application/pdf'];
 
 const fail = (error: string, status: number) => NextResponse.json({ error }, { status });
 
 export async function POST(request: NextRequest) {
-  const limit = await rateLimitResponseAsync(getRateLimitKey(request, 'form-upload'), 10, 60_000);
+  const limit = await rateLimitResponseAsync(getRateLimitKey(request, 'form-upload'), 20, 60_000);
   if (limit) return limit;
 
-  // Refuse an oversized body before reading it, where the client says its size.
-  const declared = Number(request.headers.get('content-length') || 0);
-  if (declared > FORM_UPLOAD_MAX_BYTES + 64 * 1024) return fail(FORM_UPLOAD_WORDS.tooLarge, 413);
-
-  let formData: FormData;
+  let body: Record<string, unknown>;
   try {
-    formData = await request.formData();
+    const parsed = await request.json();
+    if (!parsed || typeof parsed !== 'object') return fail(FORM_UPLOAD_WORDS.failed, 400);
+    body = parsed as Record<string, unknown>;
   } catch {
     return fail(FORM_UPLOAD_WORDS.failed, 400);
   }
-  const token = formData.get('token');
-  const fieldId = formData.get('fieldId');
-  const file = formData.get('file');
-  if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{1,40}$/.test(token)
-    || typeof fieldId !== 'string' || !/^[A-Za-z0-9_-]{1,60}$/.test(fieldId)
-    || !(file instanceof File)) {
+  const { action, token, fieldId } = body;
+  if ((action !== 'url' && action !== 'confirm')
+    || typeof token !== 'string' || !FORM_TOKEN_RE.test(token)
+    || typeof fieldId !== 'string' || !FORM_FIELD_ID_RE.test(fieldId)) {
     return fail(FORM_UPLOAD_WORDS.failed, 400);
   }
 
@@ -62,26 +56,32 @@ export async function POST(request: NextRequest) {
   const fields = Array.isArray(form.fields) ? form.fields as Array<{ id?: unknown; type?: unknown }> : [];
   if (!fields.some(f => f.id === fieldId && f.type === 'file')) return fail(FORM_UPLOAD_WORDS.failed, 400);
 
-  if (file.size > FORM_UPLOAD_MAX_BYTES) return fail(FORM_UPLOAD_WORDS.tooLarge, 413);
-  if (!ACCEPTED_MIMES.includes(file.type)) return fail(FORM_UPLOAD_WORDS.wrongType, 415);
-
-  const buffer = Buffer.from(await file.arrayBuffer());
-  if (buffer.length > FORM_UPLOAD_MAX_BYTES) return fail(FORM_UPLOAD_WORDS.tooLarge, 413);
-  const detected = validateFileSignature(buffer, file.type);
-  const ext = detected ? EXT_BY_MIME[detected] : undefined;
-  if (!detected || !ext) return fail(FORM_UPLOAD_WORDS.unreadable, 400);
-
-  const path = `${form.business_id}/form-uploads/${token}/${fieldId}-${newObjectName(ext)}`;
-  if (!isPrivateUploadPathFor(path, form.business_id, 'form-uploads', token)) return fail(FORM_UPLOAD_WORDS.failed, 400);
-
-  const { error } = await service.storage.from(PRIVATE_UPLOADS_BUCKET).upload(path, buffer, {
-    contentType: detected,
-    upsert: false,
-  });
-  if (error) {
-    logger.withContext({ op: 'form-upload.storage' }).error('[FORM-UPLOAD] Storage error');
+  if (action === 'confirm') {
+    const { path } = body;
+    if (!isPendingFormUploadPath(path, form.business_id, token, fieldId)) return fail(FORM_UPLOAD_WORDS.failed, 400);
+    const result = await confirmFormUpload(service, path as string);
+    if (result.ok) return NextResponse.json({ success: true, path: result.path });
+    if (result.reason === 'too_large') return fail(FORM_UPLOAD_WORDS.tooLarge, 413);
+    if (result.reason === 'unreadable') return fail(FORM_UPLOAD_WORDS.unreadable, 400);
+    logger.withContext({ op: 'form-upload.confirm' }).error('[FORM-UPLOAD] Confirm failed');
     return fail(FORM_UPLOAD_WORDS.failed, 500);
   }
 
-  return NextResponse.json({ success: true, path });
+  // action === 'url': the declared type and size (the real ones are checked on confirm).
+  const { type, size } = body;
+  if (typeof size !== 'number' || !Number.isFinite(size) || size <= 0) return fail(FORM_UPLOAD_WORDS.failed, 400);
+  if (size > FORM_UPLOAD_MAX_BYTES) return fail(FORM_UPLOAD_WORDS.tooLarge, 413);
+  const ext = typeof type === 'string' ? FORM_UPLOAD_EXT_BY_MIME[type] : undefined;
+  if (!ext) return fail(FORM_UPLOAD_WORDS.wrongType, 415);
+
+  const perForm = await checkRateLimitAsync(`form-upload-url:${form.id}`, FORM_UPLOAD_URLS_PER_FORM_PER_HOUR, 3_600_000);
+  if (!perForm.allowed) return fail('Too many requests. Please try again later.', 429);
+
+  const path = pendingFormUploadPath(form.business_id, token, fieldId, ext);
+  const { data, error } = await service.storage.from(PRIVATE_UPLOADS_BUCKET).createSignedUploadUrl(path);
+  if (error || !data?.signedUrl) {
+    logger.withContext({ op: 'form-upload.sign' }).error('[FORM-UPLOAD] Could not sign upload');
+    return fail(FORM_UPLOAD_WORDS.failed, 500);
+  }
+  return NextResponse.json({ success: true, path, signedUrl: data.signedUrl, maxBytes: FORM_UPLOAD_MAX_BYTES });
 }

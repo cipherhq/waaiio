@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { logger } from '@/lib/logger';
 
 /**
  * Private bucket (M634) for chat voice notes and public form file uploads.
@@ -76,14 +77,23 @@ export async function chatMediaForBusiness(
   if (!mediaUrl) return null;
   if (isHttpUrl(mediaUrl)) return mediaUrl;
   if (isPrivateUploadPathFor(mediaUrl, businessId, 'chat-audio')) return mediaUrl;
+  // Counts and reasons only: never the path, a phone number or message text.
+  const log = logger.withContext({ op: 'private-uploads.chat-media' });
   const name = mediaUrl.startsWith(SHARED_CHAT_AUDIO_PREFIX) ? mediaUrl.slice(SHARED_CHAT_AUDIO_PREFIX.length) : '';
-  if (!NAME_RE.test(name)) return null;
   const target = `${businessId}/chat-audio/${name}`;
-  if (!isPrivateUploadPathFor(target, businessId, 'chat-audio')) return null;
+  if (!NAME_RE.test(name) || !isPrivateUploadPathFor(target, businessId, 'chat-audio')) {
+    log.warn('[CHAT-MEDIA] Voice note not stored: not this business\'s folder');
+    return null;
+  }
   try {
     const { error } = await service.storage.from(PRIVATE_UPLOADS_BUCKET).move(mediaUrl, target);
-    return error ? null : target;
+    if (error) {
+      log.warn('[CHAT-MEDIA] Voice note not stored: move failed');
+      return null;
+    }
+    return target;
   } catch {
+    log.warn('[CHAT-MEDIA] Voice note not stored: move failed');
     return null;
   }
 }

@@ -69,30 +69,52 @@ export default function PublicFormPage() {
   }
 
   async function handleFileUpload(fieldId: string, file: File) {
-    // The server checks the form, the file's size, type and content, and stores it
-    // privately (M634); the answer holds the stored path, never a public link.
+    // The file goes straight to private storage through a one-time signed upload
+    // (M634): the server checks the form and the declared type and size, the browser
+    // uploads, then the server reads the file back, checks its real size and content
+    // and returns the stored path for the answer, never a public link.
     if (file.size > FORM_UPLOAD_MAX_BYTES) {
       setErrorMsg(FORM_UPLOAD_WORDS.tooLarge);
       return;
     }
     setUploading(prev => ({ ...prev, [fieldId]: true }));
     setErrorMsg('');
-    try {
-      const body = new FormData();
-      body.append('token', token);
-      body.append('fieldId', fieldId);
-      body.append('file', file);
-      const res = await fetch('/api/forms/upload', { method: 'POST', body });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || typeof data.path !== 'string') {
-        updateAnswer(fieldId, undefined);
-        setErrorMsg(typeof data.error === 'string' ? data.error : FORM_UPLOAD_WORDS.failed);
-        return;
-      }
-      updateAnswer(fieldId, data.path);
-    } catch {
+    const failWith = (msg: string) => {
       updateAnswer(fieldId, undefined);
-      setErrorMsg(FORM_UPLOAD_WORDS.failed);
+      setErrorMsg(msg);
+    };
+    // A refused request that is not our JSON (or a 413) is a body the platform
+    // turned away for its size.
+    const callApi = async (payload: Record<string, unknown>): Promise<Record<string, unknown>> => {
+      const res = await fetch('/api/forms/upload', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token, fieldId, ...payload }),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.status === 413 || !data || typeof data !== 'object') return { error: FORM_UPLOAD_WORDS.tooLarge };
+      if (!res.ok) return { error: typeof data.error === 'string' ? data.error : FORM_UPLOAD_WORDS.failed };
+      return data as Record<string, unknown>;
+    };
+    try {
+      const issued = await callApi({ action: 'url', type: file.type, size: file.size });
+      if (typeof issued.error === 'string') return failWith(issued.error);
+      if (typeof issued.signedUrl !== 'string' || typeof issued.path !== 'string') return failWith(FORM_UPLOAD_WORDS.failed);
+
+      const put = await fetch(issued.signedUrl, {
+        method: 'PUT',
+        headers: { 'content-type': file.type, 'x-upsert': 'false' },
+        body: file,
+      });
+      if (put.status === 413) return failWith(FORM_UPLOAD_WORDS.tooLarge);
+      if (!put.ok) return failWith(FORM_UPLOAD_WORDS.failed);
+
+      const confirmed = await callApi({ action: 'confirm', path: issued.path });
+      if (typeof confirmed.error === 'string') return failWith(confirmed.error);
+      if (typeof confirmed.path !== 'string') return failWith(FORM_UPLOAD_WORDS.failed);
+      updateAnswer(fieldId, confirmed.path);
+    } catch {
+      failWith(FORM_UPLOAD_WORDS.failed);
     } finally {
       setUploading(prev => ({ ...prev, [fieldId]: false }));
     }

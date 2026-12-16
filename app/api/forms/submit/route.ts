@@ -6,7 +6,8 @@ import { normalizeEngagePhone } from '@/lib/engage/phone-normalize';
 import { verifyTurnstileToken } from '@/lib/security/turnstile';
 import { OPTIN_POLICY_VERSION, OPTIN_REQUEST_TTL_MS, SENT_REQUEST_RE, newOptInNonce, pendingEvidence, sendOptInConfirmationRequest } from '@/lib/consent/optin-confirmation';
 import { sanitizeFilterValue } from '@/lib/utils/sanitize';
-import { isPrivateUploadPathFor } from '@/lib/storage/private-uploads';
+import { PRIVATE_UPLOADS_BUCKET } from '@/lib/storage/private-uploads';
+import { isVerifiedFormUploadPath } from '@/lib/forms/form-uploads';
 import { uploadAgainWords } from '@/lib/forms/upload-words';
 import { webCheckoutBlocked, customerBlockedResponse, businessCountryForBlock } from '@/lib/customer-block';
 
@@ -137,13 +138,22 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // File questions (M634): an answer must be an object this form's upload route
-    // stored (<business>/form-uploads/<token>/...), never a URL or another path, so
-    // the business's signed link can only ever open this form's own uploads.
+    // File questions (M634): an answer must be an object of this form's field that
+    // the upload route confirmed (real size and content checked, then renamed to
+    // <business>/form-uploads/<token>/<field>-<uuid>.<ext>) and that still exists;
+    // never a URL, an unconfirmed upload or another path. So the business's signed
+    // link can only ever open this form's own checked uploads.
     for (const field of fields as Array<{ id: string; label: string; type?: string }>) {
       const val = answers[field.id];
       if (field.type !== 'file' || val === undefined || val === null || val === '') continue;
-      if (!isPrivateUploadPathFor(val, form.business_id, 'form-uploads', token)) {
+      let stored = false;
+      if (isVerifiedFormUploadPath(val, form.business_id, token, field.id)) {
+        try {
+          const { data } = await supabase.storage.from(PRIVATE_UPLOADS_BUCKET).exists(val as string);
+          stored = data === true;
+        } catch { stored = false; }
+      }
+      if (!stored) {
         return NextResponse.json({ error: uploadAgainWords(field.label) }, { status: 400 });
       }
     }

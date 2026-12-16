@@ -7,10 +7,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import { MetaApiError } from '@/lib/channels/meta-api-error';
 
-const H = vi.hoisted(() => ({ send: vi.fn(), reason: vi.fn(), writes: 0 }));
+const H = vi.hoisted(() => ({ send: vi.fn(), reason: vi.fn(), writes: 0, signed: 0 }));
 vi.mock('@/lib/channels/own-number-shop', () => ({ sendRefusalReason: H.reason }));
 vi.mock('@/lib/supabase/service', () => ({ createServiceClient: () => ({
-  storage: { from: () => ({ createSignedUrl: async () => ({ data: { signedUrl: 'https://signed.test/voice' }, error: null }) }) },
+  storage: { from: () => ({ createSignedUrl: async () => { H.signed++; return { data: { signedUrl: 'https://signed.test/voice' }, error: null }; } }) },
   from: () => {
   const q: any = { single: async () => ({ data: { owner_id: 'owner' } }), maybeSingle: async () => ({ data: null }) };
   for (const m of ['select', 'eq']) q[m] = () => q;
@@ -28,7 +28,7 @@ import { sendFailureText } from '@/lib/own-number-words';
 const error = new MetaApiError('closed', 400, 131047);
 const SHOP = '22222222-2222-4222-8222-222222222222';
 const call = (body: object) => POST(new NextRequest('https://x.test', { method: 'POST', body: JSON.stringify({ businessId: SHOP, customerPhone: '+234801', ...body }) }));
-beforeEach(() => { H.send.mockReset().mockRejectedValue(error); H.reason.mockReset().mockResolvedValue('not_messaged_yet'); H.writes = 0; });
+beforeEach(() => { H.send.mockReset().mockRejectedValue(error); H.reason.mockReset().mockResolvedValue('not_messaged_yet'); H.writes = 0; H.signed = 0; });
 
 describe.each([['text', { messageText: 'Hi' }], ['voice', { audioPath: `${SHOP}/chat-audio/0b5e8c1e-0000-4000-8000-000000000001.webm` }]])('%s', (_name, body) => {
   it('1. not messaged the new number yet: names it and records nothing as sent', async () => {
@@ -78,6 +78,35 @@ describe.each([['text', { messageText: 'Hi' }], ['voice', { audioPath: `${SHOP}/
     H.send.mockResolvedValue({ success: true });
     expect((await call(body)).status).toBe(200);
     expect(H.reason).not.toHaveBeenCalled();
+  });
+});
+
+describe('voice note path (M634): only this business\'s own chat-audio objects are signed and sent', () => {
+  const OBJ = '0b5e8c1e-0000-4000-8000-000000000001';
+  const OTHER = '33333333-3333-4333-8333-333333333333';
+  it.each([
+    ['another business\'s folder', `${OTHER}/chat-audio/${OBJ}.webm`],
+    ['the shared folder', `shared/chat-audio/${OBJ}.webm`],
+    ['a form upload of this business', `${SHOP}/form-uploads/tok123/f_doc-${OBJ}.pdf`],
+    ['a path with ..', `${SHOP}/chat-audio/../${OBJ}.webm`],
+    ['a dot-dot name', `${SHOP}/chat-audio/..`],
+    ['an http URL', 'https://evil.test/a.webm'],
+    ['a public bucket URL', `https://x.supabase.co/storage/v1/object/public/business-documents/${SHOP}/chat-audio/${OBJ}.webm`],
+  ])('%s: 400, nothing signed, sent or recorded', async (_name, audioPath) => {
+    H.send.mockResolvedValue({ success: true });
+    const res = await call({ audioPath });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: 'Invalid voice message' });
+    expect(H.signed).toBe(0);
+    expect(H.send).not.toHaveBeenCalled();
+    expect(H.writes).toBe(0);
+  });
+
+  it('this business\'s own voice note is signed once and sent', async () => {
+    H.send.mockResolvedValue({ success: true });
+    expect((await call({ audioPath: `${SHOP}/chat-audio/${OBJ}.webm` })).status).toBe(200);
+    expect(H.signed).toBe(1);
+    expect(H.send).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -1,7 +1,8 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { authenticateRequest } from '@/lib/api-auth';
 import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
-import { isPrivateUploadPathFor, signPrivateUpload } from '@/lib/storage/private-uploads';
+import { signPrivateUpload } from '@/lib/storage/private-uploads';
+import { isVerifiedFormUploadPath } from '@/lib/forms/form-uploads';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SIGNED_SECONDS = 300;
@@ -10,7 +11,7 @@ const SIGNED_SECONDS = 300;
  * Opens a file a customer uploaded to a public form (M634): signs on read.
  * Same access as the responses view it is linked from (form_responses RLS:
  * the business owner only). The answer must be an object of this response's
- * own form (<business>/form-uploads/<token>/...), so a typed path can never open
+ * own form and field, confirmed by the upload route (<business>/form-uploads/<token>/<field>-<uuid>.<ext>), so a typed path can never open
  * another form's or another business's file. Redirects to a 5-minute signed URL.
  */
 export async function GET(request: NextRequest) {
@@ -51,7 +52,7 @@ export async function GET(request: NextRequest) {
   const value = (response.answers as Record<string, unknown> | null)?.[fieldId];
   if (!form || form.business_id !== response.business_id || typeof form.token !== 'string'
     || !fields.some(f => f.id === fieldId && f.type === 'file')
-    || !isPrivateUploadPathFor(value, response.business_id, 'form-uploads', form.token)) {
+    || !isVerifiedFormUploadPath(value, response.business_id, form.token, fieldId)) {
     return NextResponse.json({ error: 'Not found' }, { status: 404 });
   }
 

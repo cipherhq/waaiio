@@ -20,9 +20,16 @@ const H = vi.hoisted(() => ({
   uploads: [] as Array<{ bucket: string; path: string; contentType?: string }>,
   signed: [] as Array<{ bucket: string; path: string; ttl: number }>,
   moves: [] as Array<{ bucket: string; from: string; to: string }>,
+  removed: [] as string[],
+  uploadUrls: [] as string[],
+  objects: new Map<string, Buffer>(),
   uploadError: null as null | { message: string },
+  moveError: null as null | { message: string },
   user: 'owner-user' as string | null,
   rateLimited: false,
+  perFormLimited: false,
+  perFormKeys: [] as string[],
+  warnings: [] as string[],
 }));
 
 function fakeService() {
@@ -48,7 +55,27 @@ function fakeService() {
           H.signed.push({ bucket, path, ttl });
           return { data: { signedUrl: `https://storage.test/sign/${bucket}/${path}?token=t` }, error: null };
         },
-        move: async (from: string, to: string) => { H.moves.push({ bucket, from, to }); return { data: {}, error: null }; },
+        move: async (from: string, to: string) => {
+          if (H.moveError) return { data: null, error: H.moveError };
+          H.moves.push({ bucket, from, to });
+          const obj = H.objects.get(from);
+          if (obj) { H.objects.delete(from); H.objects.set(to, obj); }
+          return { data: {}, error: null };
+        },
+        createSignedUploadUrl: async (path: string) => {
+          if (H.uploadError) return { data: null, error: H.uploadError };
+          H.uploadUrls.push(path);
+          return { data: { signedUrl: `https://storage.test/upload/sign/${bucket}/${path}?token=u`, token: 'u', path }, error: null };
+        },
+        download: async (path: string) => {
+          const obj = H.objects.get(path);
+          return obj ? { data: new Blob([new Uint8Array(obj)]), error: null } : { data: null, error: { message: 'not found' } };
+        },
+        remove: async (paths: string[]) => {
+          for (const p of paths) { H.removed.push(p); H.objects.delete(p); }
+          return { data: paths.map(name => ({ name })), error: null };
+        },
+        exists: async (path: string) => ({ data: H.objects.has(path), error: null }),
       }),
     },
   };
@@ -57,6 +84,7 @@ function fakeService() {
 vi.mock('@/lib/supabase/service', () => ({ createServiceClient: () => fakeService() }));
 vi.mock('@/lib/rate-limit', () => ({
   rateLimitResponseAsync: async () => (H.rateLimited ? NextResponse.json({ error: 'Too many requests' }, { status: 429 }) : null),
+  checkRateLimitAsync: async (key: string) => { H.perFormKeys.push(key); return { allowed: !H.perFormLimited, remaining: 0, resetAt: 0 }; },
   getRateLimitKey: () => 'k',
 }));
 vi.mock('@/lib/api-auth', () => ({
@@ -65,7 +93,7 @@ vi.mock('@/lib/api-auth', () => ({
     : NextResponse.json({ error: 'Unauthorized' }, { status: 401 })),
 }));
 vi.mock('@/lib/logger', () => {
-  const log = { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() };
+  const log = { error: vi.fn(), warn: vi.fn((m: string) => { H.warnings.push(m); }), info: vi.fn(), debug: vi.fn() };
   return { logger: { ...log, withContext: () => log } };
 });
 
@@ -73,112 +101,172 @@ import { POST as upload } from '@/app/api/forms/upload/route';
 import { GET as formFile } from '@/app/api/forms/file/route';
 import { GET as chatAudio } from '@/app/api/chat/audio/route';
 import { FORM_UPLOAD_WORDS, uploadAgainWords } from '@/lib/forms/upload-words';
-import { chatMediaForBusiness, isPrivateUploadPathFor } from '@/lib/storage/private-uploads';
+import { chatMediaForBusiness } from '@/lib/storage/private-uploads';
+import { validateFileSignature } from '@/lib/security/validate-file';
 
 const PDF = Buffer.concat([Buffer.from('%PDF-1.7\n'), Buffer.alloc(40, 0x20)]);
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(40)]);
+const VERIFIED = `${BIZ}/form-uploads/${TOKEN}/f_doc-${OBJ}.pdf`;
+const PENDING = `${BIZ}/form-uploads/${TOKEN}/f_doc-${OBJ}-upload.pdf`;
 
-function uploadRequest(fields: Record<string, string | File>) {
-  const body = new FormData();
-  for (const [k, v] of Object.entries(fields)) body.append(k, v);
-  return new NextRequest('https://app.test/api/forms/upload', { method: 'POST', body });
-}
-const file = (bytes: Buffer, name: string, type: string) => new File([new Uint8Array(bytes)], name, { type });
+const uploadApi = (body: Record<string, unknown>) =>
+  upload(new NextRequest('https://app.test/api/forms/upload', { method: 'POST', body: JSON.stringify(body) }));
+const askUrl = (over: Record<string, unknown> = {}) =>
+  uploadApi({ action: 'url', token: TOKEN, fieldId: 'f_doc', type: 'application/pdf', size: PDF.length, ...over });
+const confirm = (path: string, over: Record<string, unknown> = {}) =>
+  uploadApi({ action: 'confirm', token: TOKEN, fieldId: 'f_doc', path, ...over });
 
 beforeEach(() => {
-  H.uploads = []; H.signed = []; H.moves = []; H.uploadError = null; H.user = 'owner-user'; H.rateLimited = false;
+  H.uploads = []; H.signed = []; H.moves = []; H.removed = []; H.uploadUrls = []; H.objects = new Map();
+  H.uploadError = null; H.moveError = null; H.user = 'owner-user'; H.rateLimited = false;
+  H.perFormLimited = false; H.perFormKeys = []; H.warnings = [];
+  H.objects.set(VERIFIED, PDF);
   H.rows = {
     forms: [
-      { id: FORM, business_id: BIZ, token: TOKEN, is_active: true, fields: [{ id: 'f_doc', type: 'file', label: 'ID' }, { id: 'f_name', type: 'text', label: 'Name' }] },
+      { id: FORM, business_id: BIZ, token: TOKEN, is_active: true, fields: [{ id: 'f_doc', type: 'file', label: 'ID' }, { id: 'f_name', type: 'text', label: 'Name' }, { id: 'f_photo', type: 'file', label: 'Photo' }] },
       { id: 'closed-form', business_id: BIZ, token: 'closedTok', is_active: false, fields: [{ id: 'f_doc', type: 'file' }] },
     ],
     businesses: [{ id: BIZ, owner_id: 'owner-user' }, { id: OTHER_BIZ, owner_id: 'other-user' }],
     business_members: [{ business_id: BIZ, user_id: 'staff-user', status: 'active', role: 'staff' }],
-    form_responses: [{ id: RESPONSE, business_id: BIZ, form_id: FORM, answers: { f_doc: `${BIZ}/form-uploads/${TOKEN}/f_doc-${OBJ}.pdf`, f_name: 'Ada' } }],
+    form_responses: [{ id: RESPONSE, business_id: BIZ, form_id: FORM, answers: { f_doc: VERIFIED, f_name: 'Ada' } }],
     chat_messages: [{ id: MESSAGE, business_id: BIZ, media_type: 'audio', media_url: `${BIZ}/chat-audio/${OBJ}.ogg` }],
   };
 });
 
-describe('POST /api/forms/upload (public form file upload)', () => {
-  it('stores a PDF privately under <business>/form-uploads/<token>/ and returns only the path', async () => {
-    const res = await upload(uploadRequest({ token: TOKEN, fieldId: 'f_doc', file: file(PDF, 'id.pdf', 'application/pdf') }));
+describe("POST /api/forms/upload { action: 'url' } (signed direct upload)", () => {
+  it('signs one upload to a new private <business>/form-uploads/<token>/<field>-<uuid>-upload.<ext> object', async () => {
+    const res = await askUrl();
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body).toEqual({ success: true, path: expect.any(String) });
-    expect(body.path).toMatch(new RegExp(`^${BIZ}/form-uploads/${TOKEN}/f_doc-[0-9a-f-]{36}\\.pdf$`));
-    expect(H.uploads).toEqual([{ bucket: 'private-uploads', path: body.path, contentType: 'application/pdf' }]);
-    expect(isPrivateUploadPathFor(body.path, BIZ, 'form-uploads', TOKEN)).toBe(true);
-    expect(JSON.stringify(body)).not.toMatch(/https?:/);
+    expect(body.path).toMatch(new RegExp(`^${BIZ}/form-uploads/${TOKEN}/f_doc-[0-9a-f-]{36}-upload\\.pdf$`));
+    expect(body.signedUrl).toBe(`https://storage.test/upload/sign/private-uploads/${body.path}?token=u`);
+    expect(body.maxBytes).toBe(10 * 1024 * 1024);
+    expect(H.uploadUrls).toEqual([body.path]);
+    expect(H.perFormKeys).toEqual([`form-upload-url:${FORM}`]);
   });
 
-  it('accepts a photo and names it by its real type', async () => {
-    const res = await upload(uploadRequest({ token: TOKEN, fieldId: 'f_doc', file: file(PNG, 'me.png', 'image/png') }));
-    expect(res.status).toBe(200);
-    expect((await res.json()).path).toMatch(/\.png$/);
+  it('names the object by the declared photo type', async () => {
+    for (const [type, ext] of [['image/png', 'png'], ['image/jpeg', 'jpg'], ['image/webp', 'webp'], ['image/heic', 'heic']]) {
+      const body = await (await askUrl({ type })).json();
+      expect(body.path.endsWith(`-upload.${ext}`)).toBe(true);
+    }
   });
 
-  it('bad token: not found, nothing stored', async () => {
-    const res = await upload(uploadRequest({ token: 'nope', fieldId: 'f_doc', file: file(PDF, 'a.pdf', 'application/pdf') }));
+  it('bad token: not found, nothing signed', async () => {
+    const res = await askUrl({ token: 'nope' });
     expect(res.status).toBe(404);
     expect(await res.json()).toEqual({ error: FORM_UPLOAD_WORDS.notFound });
-    expect(H.uploads).toEqual([]);
+    expect(H.uploadUrls).toEqual([]);
   });
 
-  it('malformed token: refused before any read', async () => {
-    const res = await upload(uploadRequest({ token: '../x', fieldId: 'f_doc', file: file(PDF, 'a.pdf', 'application/pdf') }));
-    expect(res.status).toBe(400);
-    expect(H.uploads).toEqual([]);
+  it('malformed token, field or action: refused before any read', async () => {
+    for (const over of [{ token: '../x' }, { fieldId: 'a/b' }, { action: 'put' }]) {
+      expect((await askUrl(over)).status).toBe(400);
+    }
+    expect(H.uploadUrls).toEqual([]);
   });
 
-  it('inactive form: closed, nothing stored', async () => {
-    const res = await upload(uploadRequest({ token: 'closedTok', fieldId: 'f_doc', file: file(PDF, 'a.pdf', 'application/pdf') }));
+  it('inactive form: closed, nothing signed', async () => {
+    const res = await askUrl({ token: 'closedTok' });
     expect(res.status).toBe(410);
     expect(await res.json()).toEqual({ error: FORM_UPLOAD_WORDS.closed });
-    expect(H.uploads).toEqual([]);
+    expect(H.uploadUrls).toEqual([]);
   });
 
-  it('a field that is not a file question (or does not exist): refused, nothing stored', async () => {
-    for (const fieldId of ['f_name', 'f_missing']) {
-      const res = await upload(uploadRequest({ token: TOKEN, fieldId, file: file(PDF, 'a.pdf', 'application/pdf') }));
-      expect(res.status).toBe(400);
+  it('a field that is not a file question (or does not exist): refused, nothing signed', async () => {
+    for (const fieldId of ['f_name', 'f_missing']) expect((await askUrl({ fieldId })).status).toBe(400);
+    expect(H.uploadUrls).toEqual([]);
+  });
+
+  it('wrong declared type: refused with the type words, nothing signed', async () => {
+    for (const type of ['text/csv', 'application/msword', '', undefined]) {
+      const res = await askUrl({ type });
+      expect(res.status).toBe(415);
+      expect(await res.json()).toEqual({ error: FORM_UPLOAD_WORDS.wrongType });
     }
-    expect(H.uploads).toEqual([]);
+    expect(H.uploadUrls).toEqual([]);
   });
 
-  it('wrong type: refused with the type words, nothing stored', async () => {
-    const res = await upload(uploadRequest({ token: TOKEN, fieldId: 'f_doc', file: file(Buffer.from('a,b,c\n1,2,3\n4,5,6'), 'x.csv', 'text/csv') }));
-    expect(res.status).toBe(415);
-    expect(await res.json()).toEqual({ error: FORM_UPLOAD_WORDS.wrongType });
-    expect(H.uploads).toEqual([]);
-  });
-
-  it('content that does not match its type: refused, nothing stored', async () => {
-    const res = await upload(uploadRequest({ token: TOKEN, fieldId: 'f_doc', file: file(Buffer.alloc(64, 0x41), 'fake.pdf', 'application/pdf') }));
-    expect(res.status).toBe(400);
-    expect(await res.json()).toEqual({ error: FORM_UPLOAD_WORDS.unreadable });
-    expect(H.uploads).toEqual([]);
-  });
-
-  it('too large: refused with the size words, nothing stored', async () => {
-    const big = Buffer.concat([PDF, Buffer.alloc(10 * 1024 * 1024)]);
-    const res = await upload(uploadRequest({ token: TOKEN, fieldId: 'f_doc', file: file(big, 'big.pdf', 'application/pdf') }));
+  it('declared size over 10 MB: refused with the size words; a missing size is refused; nothing signed', async () => {
+    const res = await askUrl({ size: 10 * 1024 * 1024 + 1 });
     expect(res.status).toBe(413);
     expect(await res.json()).toEqual({ error: FORM_UPLOAD_WORDS.tooLarge });
-    expect(H.uploads).toEqual([]);
+    expect((await askUrl({ size: 0 })).status).toBe(400);
+    expect((await askUrl({ size: '5' })).status).toBe(400);
+    expect(H.uploadUrls).toEqual([]);
   });
 
-  it('a storage failure answers with the generic words', async () => {
+  it('per-form hourly cap: refused, nothing signed', async () => {
+    H.perFormLimited = true;
+    expect((await askUrl()).status).toBe(429);
+    expect(H.uploadUrls).toEqual([]);
+  });
+
+  it('is rate limited per IP like the other public form endpoints', async () => {
+    H.rateLimited = true;
+    expect((await askUrl()).status).toBe(429);
+    expect(H.uploadUrls).toEqual([]);
+  });
+
+  it('a storage failure answers with the generic words; a non-JSON body is refused', async () => {
     H.uploadError = { message: 'boom' };
-    const res = await upload(uploadRequest({ token: TOKEN, fieldId: 'f_doc', file: file(PDF, 'a.pdf', 'application/pdf') }));
+    const res = await askUrl();
     expect(res.status).toBe(500);
     expect(await res.json()).toEqual({ error: FORM_UPLOAD_WORDS.failed });
+    const raw = await upload(new NextRequest('https://app.test/api/forms/upload', { method: 'POST', body: 'not json' }));
+    expect(raw.status).toBe(400);
+  });
+});
+
+describe("POST /api/forms/upload { action: 'confirm' } (reads the file back)", () => {
+  it('checks the real size and content, then renames it to its verified name', async () => {
+    H.objects.set(PENDING, PDF);
+    const res = await confirm(PENDING);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ success: true, path: VERIFIED });
+    expect(H.moves).toEqual([{ bucket: 'private-uploads', from: PENDING, to: VERIFIED }]);
+    expect(H.removed).toEqual([]);
   });
 
-  it('is rate limited like the other public form endpoints', async () => {
-    H.rateLimited = true;
-    const res = await upload(uploadRequest({ token: TOKEN, fieldId: 'f_doc', file: file(PDF, 'a.pdf', 'application/pdf') }));
-    expect(res.status).toBe(429);
-    expect(H.uploads).toEqual([]);
+  it('a real file over 10 MB is removed and answered with the size words', async () => {
+    H.objects.set(PENDING, Buffer.concat([PDF, Buffer.alloc(10 * 1024 * 1024)]));
+    const res = await confirm(PENDING);
+    expect(res.status).toBe(413);
+    expect(await res.json()).toEqual({ error: FORM_UPLOAD_WORDS.tooLarge });
+    expect(H.removed).toEqual([PENDING]);
+    expect(H.moves).toEqual([]);
+  });
+
+  it('content that does not match its name is removed and answered with the unreadable words', async () => {
+    const png = PENDING.replace(/\.pdf$/, '.png');
+    for (const [path, bytes] of [[PENDING, Buffer.alloc(64, 0x41)], [png, PDF], [PENDING, Buffer.alloc(0)]] as Array<[string, Buffer]>) {
+      H.objects.set(path, bytes);
+      const res = await confirm(path);
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: FORM_UPLOAD_WORDS.unreadable });
+    }
+    expect(H.removed).toEqual([PENDING, png, PENDING]);
+    expect(H.moves).toEqual([]);
+  });
+
+  it('only this form field\'s unconfirmed uploads can be confirmed; nothing read or moved otherwise', async () => {
+    H.objects.set(PENDING, PDF);
+    for (const path of [VERIFIED, `${OTHER_BIZ}/form-uploads/${TOKEN}/f_doc-${OBJ}-upload.pdf`, `${BIZ}/form-uploads/otherTok/f_doc-${OBJ}-upload.pdf`,
+      `${BIZ}/form-uploads/${TOKEN}/f_photo-${OBJ}-upload.pdf`, `${BIZ}/chat-audio/${OBJ}.ogg`, `${BIZ}/form-uploads/${TOKEN}/../x-upload.pdf`, 'https://x.test/a.pdf']) {
+      expect((await confirm(path)).status).toBe(400);
+    }
+    expect((await confirm(PENDING, { fieldId: 'f_photo' })).status).toBe(400);
+    expect(H.moves).toEqual([]);
+    expect(H.removed).toEqual([]);
+  });
+
+  it('a missing object or a failed rename answers with the generic words', async () => {
+    const res = await confirm(PENDING);
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: FORM_UPLOAD_WORDS.failed });
+    H.objects.set(PENDING, PDF);
+    H.moveError = { message: 'boom' };
+    expect((await confirm(PENDING)).status).toBe(500);
   });
 });
 
@@ -208,9 +296,10 @@ describe('GET /api/forms/file (business opens a form file; signs on read)', () =
     expect(H.signed).toEqual([]);
   });
 
-  it("an answer that points at another business's or another form's object is never signed", async () => {
+  it("an answer that points at another business's, form's or field's object, or an unconfirmed upload, is never signed", async () => {
     for (const forged of [`${OTHER_BIZ}/form-uploads/${TOKEN}/f_doc-${OBJ}.pdf`, `${BIZ}/form-uploads/otherTok/f_doc-${OBJ}.pdf`,
-      `${BIZ}/chat-audio/${OBJ}.ogg`, `https://evil.test/x.pdf`, `${BIZ}/form-uploads/${TOKEN}/../x.pdf`]) {
+      `${BIZ}/chat-audio/${OBJ}.ogg`, `https://evil.test/x.pdf`, `${BIZ}/form-uploads/${TOKEN}/../x.pdf`,
+      PENDING, `${BIZ}/form-uploads/${TOKEN}/f_photo-${OBJ}.pdf`]) {
       H.rows.form_responses[0].answers = { f_doc: forged };
       expect((await get()).status).toBe(404);
     }
@@ -251,21 +340,32 @@ describe('POST /api/forms/submit: file answers', () => {
     return { res, inserts };
   }
 
-  it('saves an answer that is this form’s own stored upload', async () => {
-    const path = `${BIZ}/form-uploads/${TOKEN}/f_doc-${OBJ}.pdf`;
+  it('saves an answer that is this form field’s own confirmed upload', async () => {
+    const path = VERIFIED;
     const { res, inserts } = await submit({ f_doc: path, f_name: 'Ada' });
     expect(res.status).toBe(200);
     expect(inserts).toHaveLength(1);
     expect(inserts[0].answers).toEqual({ f_doc: path, f_name: 'Ada' });
   });
 
-  it('refuses a URL, another form’s or another business’s object, and saves nothing', async () => {
-    for (const bad of ['https://evil.test/x.pdf', `${BIZ}/form-uploads/otherTok/f_doc-${OBJ}.pdf`, `${OTHER_BIZ}/form-uploads/${TOKEN}/f_doc-${OBJ}.pdf`]) {
+  it('refuses a URL, another form’s, business’s or field’s object, or an unconfirmed upload, and saves nothing', async () => {
+    H.objects.set(PENDING, PDF);
+    H.objects.set(`${BIZ}/form-uploads/${TOKEN}/f_photo-${OBJ}.pdf`, PDF);
+    for (const bad of ['https://evil.test/x.pdf', `${BIZ}/form-uploads/otherTok/f_doc-${OBJ}.pdf`, `${OTHER_BIZ}/form-uploads/${TOKEN}/f_doc-${OBJ}.pdf`,
+      PENDING, `${BIZ}/form-uploads/${TOKEN}/f_photo-${OBJ}.pdf`]) {
       const { res, inserts } = await submit({ f_doc: bad });
       expect(res.status).toBe(400);
       expect(await res.json()).toEqual({ error: uploadAgainWords('ID') });
       expect(inserts).toEqual([]);
     }
+  });
+
+  it('refuses a confirmed name whose object is gone (or was never stored)', async () => {
+    H.objects.delete(VERIFIED);
+    const { res, inserts } = await submit({ f_doc: VERIFIED });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: uploadAgainWords('ID') });
+    expect(inserts).toEqual([]);
   });
 
   it('an empty optional file answer is fine', async () => {
@@ -323,10 +423,43 @@ describe('chatMediaForBusiness (what a customer voice note stores on the chat me
     expect(H.moves).toEqual([{ bucket: 'private-uploads', from: `shared/chat-audio/${OBJ}.ogg`, to: `${BIZ}/chat-audio/${OBJ}.ogg` }]);
   });
 
+  it('a failed move stores nothing and logs a warning without the path', async () => {
+    H.moveError = { message: 'boom' };
+    expect(await chatMediaForBusiness(svc, `shared/chat-audio/${OBJ}.ogg`, BIZ)).toBeNull();
+    expect(H.warnings).toEqual(['[CHAT-MEDIA] Voice note not stored: move failed']);
+    expect(H.warnings.join(' ')).not.toContain(OBJ);
+  });
+
   it("never stores another business's object or a malformed path", async () => {
     for (const bad of [`${OTHER_BIZ}/chat-audio/${OBJ}.ogg`, `shared/chat-audio/../${OBJ}.ogg`, `shared/form-uploads/${OBJ}.pdf`, 'chat-audio/x.ogg']) {
       expect(await chatMediaForBusiness(svc, bad, BIZ)).toBeNull();
     }
     expect(H.moves).toEqual([]);
+    expect(H.warnings).toHaveLength(4);
+    expect(H.warnings.join(' ')).not.toContain(OBJ);
+  });
+});
+
+describe('validateFileSignature: WebP and HEIC brands (shared check)', () => {
+  const box = (brand: string) => Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from('ftyp'), Buffer.from(brand), Buffer.alloc(20)]);
+  const riff = (form: string) => Buffer.concat([Buffer.from('RIFF'), Buffer.from([0x24, 0, 0, 0]), Buffer.from(form), Buffer.alloc(20)]);
+
+  it('WebP needs WEBP at bytes 8-11', () => {
+    expect(validateFileSignature(riff('WEBP'), 'image/webp')).toBe('image/webp');
+    expect(validateFileSignature(riff('WAVE'), 'image/webp')).toBeNull();
+    expect(validateFileSignature(riff('AVI '), 'image/webp')).toBeNull();
+  });
+
+  it('HEIC/HEIF needs a HEIF major brand', () => {
+    for (const brand of ['heic', 'heix', 'hevc', 'hevx', 'mif1', 'msf1', 'heim', 'heis']) {
+      expect(validateFileSignature(box(brand), 'image/heic')).toBe('image/heic');
+      expect(validateFileSignature(box(brand), 'image/heif')).toBe('image/heic');
+    }
+    for (const brand of ['isom', 'mp42', 'M4A ', 'qt  ']) expect(validateFileSignature(box(brand), 'image/heic')).toBeNull();
+  });
+
+  it('MP4 audio and video are unchanged', () => {
+    expect(validateFileSignature(box('isom'), 'video/mp4')).toBe('audio/mp4');
+    expect(validateFileSignature(box('M4A '), 'audio/mp4')).toBe('audio/mp4');
   });
 });

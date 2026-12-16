@@ -118,6 +118,10 @@
       "schedule": "0 2 * * *"
     },
     {
+      "path": "/api/cron/form-upload-sweep",
+      "schedule": "30 2 * * *"
+    },
+    {
       "path": "/api/cron/payment-reconciliation",
       "schedule": "0 */4 * * *"
     },
