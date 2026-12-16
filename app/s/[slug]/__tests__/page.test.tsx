@@ -43,6 +43,17 @@ describe('who gets a shop page', () => {
     expect(document.body.textContent).not.toMatch(/Opening hours|09:00|Mon\b/);
   });
 
+  it.each([
+    ['the business white-label switch is on (plan says branded)', true, false],
+    ['the business white-label switch is off', false, true],
+    ['no business switch: the plan decides (growth is branded)', null, true],
+  ])('"Powered by Waaiio" footer follows the bot rule: %s', async (_l, isWhitelabel, shown) => {
+    seed({ biz: { is_whitelabel: isWhitelabel } });
+    await renderShop();
+    expect(screen.getByText('Oud Royale')).toBeTruthy();
+    expect(screen.queryByText('Powered by Waaiio') !== null).toBe(shown);
+  });
+
   it('a business hidden from the directory still has its page (hidden = directory page only)', async () => {
     seed({ biz: { discovery_enabled: false }, hidden: ['biz-1'] });
     await renderShop();
@@ -51,6 +62,7 @@ describe('who gets a shop page', () => {
 
   it.each([
     ['suspended', { status: 'suspended' }],
+    ['pending (not yet active)', { status: 'pending' }],
     ['messaging suspended', { messaging_suspended: true }],
     ['no bot code', { bot_code: null }],
     ['web shop switched off by the shop', { metadata: { web_shop_enabled: false } }],

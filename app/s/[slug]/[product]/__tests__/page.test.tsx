@@ -109,10 +109,19 @@ describe('unavailable', () => {
   it.each([
     ['the shop turned its web shop page off', { metadata: { web_shop_enabled: false } }],
     ['messaging suspended', { messaging_suspended: true }],
+    ['the business is pending (not yet active)', { status: 'pending' }],
   ])('%s → unavailable', async (_l, biz) => {
     seed({ biz });
     await renderProduct(P1);
     expect(screen.getByText(NOT_FOUND)).toBeTruthy();
+  });
+
+  it('white-label switch on hides the "Powered by Waaiio" footer on the product page too', async () => {
+    seedRose();
+    db.tables.businesses = db.tables.businesses.map(b => (b.id === 'biz-1' ? { ...b, is_whitelabel: true } : b));
+    await renderProduct(P1);
+    expect(screen.getByText('Rose Oud')).toBeTruthy();
+    expect(screen.queryByText('Powered by Waaiio')).toBeNull();
   });
 
   it('a shop with no active products still has its page, but every product id is unavailable', async () => {

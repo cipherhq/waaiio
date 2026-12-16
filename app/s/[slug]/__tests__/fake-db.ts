@@ -56,7 +56,7 @@ export const BIZ = {
   id: 'biz-1', name: 'Scent House', slug: 'scent-house', logo_url: null, description: 'Perfumes in Lagos',
   address: '12 Allen Ave, Ikeja', operating_hours: { monday: { open: '09:00', close: '18:00' } },
   country_code: 'NG', bot_code: 'SCENT', status: 'active', messaging_suspended: false, category: 'retail',
-  timezone: 'Africa/Lagos', discovery_enabled: true, subscription_tier: 'growth', metadata: {},
+  timezone: 'Africa/Lagos', discovery_enabled: true, subscription_tier: 'growth', is_whitelabel: null, metadata: {},
 };
 
 export function product(over: Row): Row {

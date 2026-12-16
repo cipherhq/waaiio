@@ -19,7 +19,7 @@ import { filterAvailableToday } from '@/lib/products/availability-today';
 import { hasAvailabilityLimit } from '@/lib/products/availability';
 import { isProductAvailable, computeVariantAvailability } from '@/lib/bot/flows/shared/product-availability';
 import { getEnabledCapabilities } from '@/lib/capabilities/service';
-import { isWhiteLabel } from '@/lib/whitelabel';
+import { getPoweredByInteractiveFooter } from '@/lib/whitelabel';
 import { buildShortMerchantLink } from '@/lib/url';
 import { isShopEligible } from './shop-eligibility';
 
@@ -104,23 +104,25 @@ export function shopOrderUrl(business: { id: string; bot_code: string | null }):
  * dashboard). A shop with no products still gets its page, showing NOTHING_TODAY_TEXT.
  * Returns the plan tier for the white-label footer rule, or null when not eligible.
  */
-async function eligibleTier(service: SupabaseClient, business: ShopBusiness): Promise<{ tier: string | null } | null> {
+async function eligibleTier(
+  service: SupabaseClient, business: ShopBusiness,
+): Promise<{ tier: string | null; isWhitelabel: boolean | null } | null> {
   if (!business.bot_code || !String(business.bot_code).trim()) return null;
   const { data, error } = await service
     .from('businesses')
-    .select('status, messaging_suspended, category, subscription_tier, web_shop_enabled:metadata->web_shop_enabled')
+    .select('status, messaging_suspended, category, subscription_tier, is_whitelabel, web_shop_enabled:metadata->web_shop_enabled')
     .eq('id', business.id)
     .maybeSingle();
   if (error || !data) return null;
   const row = data as {
     status: string; messaging_suspended: boolean | null; category: string | null;
-    subscription_tier: string | null; web_shop_enabled?: unknown;
+    subscription_tier: string | null; is_whitelabel: boolean | null; web_shop_enabled?: unknown;
   };
   // Cheap checks first; capabilities only when the rest passes.
   if (!isShopEligible({ ...row, bot_code: business.bot_code, hasOrdering: true })) return null;
   const caps = await getEnabledCapabilities(service, business.id, row.category ?? undefined);
   return isShopEligible({ ...row, bot_code: business.bot_code, hasOrdering: caps.includes('ordering') })
-    ? { tier: row.subscription_tier } : null;
+    ? { tier: row.subscription_tier, isWhitelabel: row.is_whitelabel } : null;
 }
 
 function optionsHeading(p: ProductRow): string {
@@ -189,7 +191,8 @@ export async function loadPublicShop(
     if (error) return { kind: 'unavailable' };
     const active = (rows || []) as unknown as ProductRow[];
     const orderUrl = shopOrderUrl(business);
-    const whiteLabel = isWhiteLabel(eligible.tier);
+    // Same footer rule as the bot: businesses.is_whitelabel, when set, wins over the plan.
+    const whiteLabel = getPoweredByInteractiveFooter(eligible.tier, eligible.isWhitelabel) === undefined;
     // No active products: the page still shows (header, order button, NOTHING_TODAY_TEXT).
     if (active.length === 0) return { kind: 'ok', sections: [], orderUrl, whiteLabel };
 

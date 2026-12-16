@@ -7,7 +7,7 @@
   - One WhatsApp-green pill button, "Order on WhatsApp".
   - A row of category pills that link to each section. The links work without JavaScript; with it, the pill of the section in view is filled.
   - Product grid: 2 columns on phones, 3–4 on wider screens, max width 1100 px. Each card shows the photo, name and price ("From <lowest>" for products with options) and links to the product page.
-  - Footer: "Powered by Waaiio", hidden for white-label tiers (none today).
+  - Footer: "Powered by Waaiio", hidden for white-label shops by the bot's rule (`getPoweredByInteractiveFooter`: the business `is_whitelabel` switch, when set, wins over the plan).
 - New product page `waaiio.com/s/<slug>/<productId>`.
   - "← <Business>" back link.
   - Swipeable photos (main image plus up to 3 gallery photos, CSS scroll-snap, dots).
