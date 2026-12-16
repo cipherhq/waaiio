@@ -34,6 +34,9 @@ const ROLLBACK = read('docs/ops/619-waaiio-delivery-rider-signup-switch-rollback
 // M624 restates wd_setting_problem on top of M619, so it is rolled back first and re-applied last.
 const ROLLBACK_624 = read('docs/ops/624-waaiio-delivery-rider-payouts-rollback.sql');
 const MIGRATION_624 = read('supabase/migrations/624_waaiio_delivery_rider_payouts.sql');
+// M631 (manual rider payments) is built on M624: rolled back before it and re-applied after it.
+const ROLLBACK_631 = read('docs/ops/631-waaiio-delivery-manual-rider-payments-rollback.sql');
+const MIGRATION_631 = read('supabase/migrations/631_waaiio_delivery_manual_rider_payments.sql');
 const MAIN = 'waaiio_delivery_enabled';
 const SIGNUP = 'waaiio_delivery_rider_signup_enabled';
 pg.types.setTypeParser(20, Number);
@@ -320,6 +323,7 @@ describe('rollback', () => {
     } finally { await c.query('ROLLBACK'); c.release(); }
 
     await switches(false, true);
+    await q(ROLLBACK_631);
     await q(ROLLBACK_624);
     await q(ROLLBACK);
     expect(await defs()).toEqual(original);
@@ -330,6 +334,7 @@ describe('rollback', () => {
     expect((await one(`SELECT count(*)::int AS n FROM delivery_operational_setting_changes WHERE setting_key = $1`, [SIGNUP])).n).toBe(2);
     await q(MIGRATION);
     await q(MIGRATION_624);
+    await q(MIGRATION_631);
     expect(await defs()).toEqual(after);
     expect((await one(`SELECT value FROM delivery_operational_settings WHERE key = $1`, [SIGNUP])).value).toBe(false);
   });
