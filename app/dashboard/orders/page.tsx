@@ -13,6 +13,7 @@ import { CustomerLinkActions } from '@/components/dashboard/CustomerLinkActions'
 import { CsvExportButton } from '@/components/dashboard/CsvExportButton';
 import EmptyState from '@/components/dashboard/EmptyState';
 import { PageHelp } from '@/components/dashboard/PageHelp';
+import { isShopEligible } from '@/lib/shop/shop-eligibility';
 
 interface OrderItem {
   id: string;
@@ -825,7 +826,17 @@ export default function OrdersPage() {
           title="No orders yet"
           description="When customers order through WhatsApp or your web page, orders will appear here."
           actionLabel="Share your store link"
-          onAction={() => navigator.clipboard.writeText(`${window.location.origin}/b/${business.slug}`)}
+          // #1201 step 1: share the web shop only when its page would show (same rule as the page,
+          // isShopEligible); else the booking page.
+          onAction={() => navigator.clipboard.writeText(
+            `${window.location.origin}/${isShopEligible({
+              status: business.status,
+              messaging_suspended: business.messaging_suspended,
+              bot_code: business.bot_code,
+              web_shop_enabled: business.metadata?.web_shop_enabled,
+              hasOrdering: business.capabilities?.includes('ordering') ?? false,
+            }) ? 's' : 'b'}/${business.slug}`,
+          )}
           tip="Share your WhatsApp bot code or web booking link to start receiving orders."
         />
       ) : filtered.length === 0 ? (
