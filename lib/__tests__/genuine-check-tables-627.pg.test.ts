@@ -14,8 +14,11 @@
  *                failed rows never hold code text (S2, F3), 5,000,000-row cap (Q11 A), report clearing (Q10 A)
  *   deletion     a checked code, its batch and a reported event cannot be deleted; an unchecked failed batch's
  *                codes can; deleting the business removes everything
- *   C6, C7       state_changed_at must move with every flag, review, dismissal, re-flag and void, and only then;
- *                the three read indexes exist (#1383 comment 7722504268)
+ *   C6, C7       state_changed_at is generated as the latest flag, review, dismissal or void stamp and cannot
+ *                be written; review_state must name the strictly latest review stamp, so a review, dismissal or
+ *                re-flag without a newer stamp is refused; stamps are finite; the three read indexes exist
+ *                (#1383 comment 7722504268). Un-void, un-flag and clearing every stamp need the old row, which a
+ *                CHECK cannot see: each later path PR proves its own path.
  *   re-run       the exact file again changes nothing and keeps the rows
  *   rollback     refused while any table has a row; once empty it drops all nine and the file re-applies
  */
@@ -160,7 +163,7 @@ describe('M627 data (S2)', () => {
     await svc(`UPDATE public.genuine_item_codes SET first_checked_at = now(), first_checker_key = $2, distinct_checkers = 1 WHERE id = $1`, [item, phoneA]);
     await svc(`INSERT INTO public.genuine_checker_records (item_code_id, phone_key, business_id, first_result) VALUES ($1, $2, $3, 'first')`, [item, phoneA, biz]);
     await found(biz, item, phoneA, 'first');
-    await svc(`UPDATE public.genuine_item_codes SET distinct_checkers = 2, flagged_at = now(), review_state = 'open', state_changed_at = now() WHERE id = $1`, [item]);
+    await svc(`UPDATE public.genuine_item_codes SET distinct_checkers = 2, flagged_at = now(), review_state = 'open' WHERE id = $1`, [item]);
     await svc(`INSERT INTO public.genuine_checker_records (item_code_id, phone_key, business_id, first_result, warned) VALUES ($1, $2, $3, 'repeat_warning', true)`, [item, phoneB, biz]);
     const warnEvent = await found(biz, item, phoneB, 'repeat_warning');
     await report(biz, warnEvent, phoneB, { item });
@@ -218,8 +221,8 @@ describe('M627 data (S2)', () => {
     const message = `wamid.${randomUUID()}`;
     await found(a, item, hex(), 'first', message);
     expect(await outcome(found(a, item, hex(), 'repeat_below', message))).toBe('23505');
-    expect(await outcome(found(a, item, hex(), 'repeat_below', null))).toBe('ok');
-    expect(await outcome(found(a, item, hex(), 'repeat_below', null))).toBe('ok');
+    // Every check is one inbound WhatsApp message (B2, S6): the message id is required.
+    expect(await outcome(found(a, item, hex(), 'repeat_below', null))).toBe('23502');
   });
 
   it('one report per check, and one per phone per code, for found and for not-found codes (F12)', async () => {
@@ -251,7 +254,8 @@ describe('M627 data (S2)', () => {
     }
     expect(await outcome(notFound(biz))).toBe('ok');
     const insert = (itemId: string | null, submitted: string | null, result: string) => svc(`INSERT INTO public.genuine_check_events
-      (business_id, item_code_id, submitted_code_hash, phone_key, result) VALUES ($1, $2, $3, $4, $5)`, [biz, itemId, submitted, hex(), result]);
+      (business_id, item_code_id, submitted_code_hash, phone_key, result, inbound_message_id) VALUES ($1, $2, $3, $4, $5, $6)`,
+    [biz, itemId, submitted, hex(), result, `wamid.${randomUUID()}`]);
     expect(await outcome(insert(item, null, 'not_found'))).toBe('23514');
     expect(await outcome(insert(null, hex(), 'first'))).toBe('23514');
     expect(await outcome(insert(item, hex(), 'first'))).toBe('23514');
@@ -334,7 +338,7 @@ describe('M627 data (S2)', () => {
     const batchId = await batch(biz, lineId);
     const set = async (sets: string) => outcome(svc(`UPDATE public.genuine_item_codes SET ${sets} WHERE id = $1`, [await itemCode(biz, lineId, batchId)]));
     expect(await set(`status = 'void'`)).toBe('23514');
-    expect(await set(`status = 'void', voided_at = now(), state_changed_at = now()`)).toBe('ok');
+    expect(await set(`status = 'void', voided_at = now()`)).toBe('ok');
     expect(await set(`voided_at = now()`)).toBe('23514');
     expect(await set(`first_checked_at = now(), distinct_checkers = 1`)).toBe('23514');
     expect(await set(`first_checked_at = now(), first_checker_key = '${hex()}'`)).toBe('23514');
@@ -343,14 +347,14 @@ describe('M627 data (S2)', () => {
     expect(await set(`flagged_at = now()`)).toBe('23514');
     expect(await set(`review_state = 'open'`)).toBe('23514');
     expect(await set(`flagged_at = now(), review_state = 'reviewed'`)).toBe('23514');
-    expect(await set(`flagged_at = now(), review_state = 'reviewed', reviewed_at = now(), state_changed_at = now()`)).toBe('ok');
+    expect(await set(`flagged_at = now() - interval '1 minute', review_state = 'reviewed', reviewed_at = now()`)).toBe('ok');
     expect(await set(`flagged_at = now(), review_state = 'dismissed'`)).toBe('23514');
-    expect(await set(`flagged_at = now(), review_state = 'dismissed', dismissed_at = now(), checkers_since_dismissal = 0, state_changed_at = now()`)).toBe('ok');
+    expect(await set(`flagged_at = now() - interval '1 minute', review_state = 'dismissed', dismissed_at = now(), checkers_since_dismissal = 0`)).toBe('ok');
     expect(await set(`flagged_at = now(), review_state = 'closed'`)).toBe('23514');
     expect(await set(`checkers_since_dismissal = -1`)).toBe('23514');
   });
 
-  it('C6: flag, review, dismiss, re-flag and void are each refused unless state_changed_at moves up to their stamp; an update that changes no state leaves it as it is', async () => {
+  it('C6: state_changed_at is always the latest flag, review, dismissal or void stamp; an update that writes no stamp leaves it as it is', async () => {
     const biz = await business();
     const lineId = await line(biz);
     const item = await itemCode(biz, lineId, await batch(biz, lineId));
@@ -360,29 +364,70 @@ describe('M627 data (S2)', () => {
     expect(await changedAt()).toBeNull();
     expect(await set(`first_checked_at = now(), first_checker_key = '${hex()}', distinct_checkers = 2`)).toBe('ok');
     expect(await changedAt()).toBeNull();
-    // flag
-    expect(await set(`flagged_at = ${T(1)}, review_state = 'open'`)).toBe('23514');
-    expect(await set(`flagged_at = ${T(1)}, review_state = 'open', state_changed_at = ${T(1)}`)).toBe('ok');
-    // review
-    expect(await set(`review_state = 'reviewed', reviewed_at = ${T(2)}`)).toBe('23514');
-    expect(await set(`review_state = 'reviewed', reviewed_at = ${T(2)}, state_changed_at = ${T(2)}`)).toBe('ok');
-    // dismiss
-    expect(await set(`review_state = 'dismissed', dismissed_at = ${T(3)}, checkers_since_dismissal = 0`)).toBe('23514');
-    expect(await set(`review_state = 'dismissed', dismissed_at = ${T(3)}, checkers_since_dismissal = 0, state_changed_at = ${T(3)}`)).toBe('ok');
-    // re-flag after the dismissal (Q27 A)
-    expect(await set(`flagged_at = ${T(4)}, review_state = 'open'`)).toBe('23514');
-    expect(await set(`flagged_at = ${T(4)}, review_state = 'open', state_changed_at = ${T(4)}`)).toBe('ok');
-    // void
-    expect(await set(`status = 'void', voided_at = ${T(5)}`)).toBe('23514');
-    expect(await set(`status = 'void', voided_at = ${T(5)}, state_changed_at = ${T(5)}`)).toBe('ok');
+    expect(await set(`flagged_at = ${T(1)}, review_state = 'open'`)).toBe('ok');
+    expect(await changedAt()).toBe('2026-12-16 10:01');
+    expect(await set(`review_state = 'reviewed', reviewed_at = ${T(2)}`)).toBe('ok');
+    expect(await changedAt()).toBe('2026-12-16 10:02');
+    expect(await set(`review_state = 'dismissed', dismissed_at = ${T(3)}, checkers_since_dismissal = 0`)).toBe('ok');
+    expect(await changedAt()).toBe('2026-12-16 10:03');
+    // Re-flag after the dismissal (Q27 A).
+    expect(await set(`flagged_at = ${T(4)}, review_state = 'open'`)).toBe('ok');
+    expect(await changedAt()).toBe('2026-12-16 10:04');
+    expect(await set(`status = 'void', voided_at = ${T(5)}`)).toBe('ok');
     expect(await changedAt()).toBe('2026-12-16 10:05');
-    // It cannot be cleared or moved back below a stamp.
-    expect(await set(`state_changed_at = NULL`)).toBe('23514');
-    expect(await set(`state_changed_at = ${T(4)}`)).toBe('23514');
-    // Updates that change no state (a new checker, the same state written again) leave it unchanged.
+    // Updates that write no stamp (a new checker, the same state written again, DEFAULT) leave it unchanged.
     expect(await set(`distinct_checkers = distinct_checkers + 1, checkers_since_dismissal = checkers_since_dismissal + 1`)).toBe('ok');
-    expect(await set(`review_state = review_state, status = status`)).toBe('ok');
+    expect(await set(`review_state = review_state, status = status, state_changed_at = DEFAULT`)).toBe('ok');
     expect(await changedAt()).toBe('2026-12-16 10:05');
+  });
+
+  it('C6 refusals: no path can write state_changed_at (no move-back, no infinity, no bump); a review, dismissal or re-flag needs a newer stamp; back-dated and infinite stamps are refused', async () => {
+    const biz = await business();
+    const lineId = await line(biz);
+    const batchId = await batch(biz, lineId);
+    const T = (n: number) => `'2026-12-16 10:0${n}:00+00'::timestamptz`;
+    const fresh = async (sets = '') => {
+      const id = await itemCode(biz, lineId, batchId);
+      if (sets) await svc(`UPDATE public.genuine_item_codes SET ${sets} WHERE id = $1`, [id]);
+      return (more: string) => outcome(svc(`UPDATE public.genuine_item_codes SET ${more} WHERE id = $1`, [id]));
+    };
+    // Written directly: refused on insert and on update, whatever the value (move-back, infinity, NULL, a no-op bump).
+    expect(await outcome(svc(`INSERT INTO public.genuine_item_codes (business_id, product_line_id, batch_id, normalized_code_hash,
+      encrypted_code, display_suffix, state_changed_at) VALUES ($1, $2, $3, $4, 'v1:iv:tag:ciphertext', 'N2WF', now())`,
+    [biz, lineId, batchId, hex()]))).toBe('428C9');
+    const flagged = await fresh(`flagged_at = ${T(4)}, review_state = 'open', status = 'void', voided_at = ${T(5)}`);
+    for (const value of [T(4), `'infinity'`, 'NULL', 'now()', 'state_changed_at']) {
+      expect(await flagged(`state_changed_at = ${value}`), value).toBe('428C9');
+    }
+    // Flagged at 10:02. A review or dismissal at or before the flag (equal or back-dated) is refused; a later one is not.
+    const open = await fresh(`flagged_at = ${T(2)}, review_state = 'open'`);
+    for (const stamp of [T(2), T(1)]) {
+      expect(await open(`review_state = 'reviewed', reviewed_at = ${stamp}`), stamp).toBe('23514');
+      expect(await open(`review_state = 'dismissed', dismissed_at = ${stamp}`), stamp).toBe('23514');
+    }
+    expect(await open(`review_state = 'reviewed'`)).toBe('23514');
+    expect(await open(`review_state = 'reviewed', reviewed_at = ${T(3)}`)).toBe('ok');
+    // Reviewed at 10:03: back to open with no new flag, or a dismissal not newer than the review, is refused.
+    expect(await open(`review_state = 'open'`)).toBe('23514');
+    expect(await open(`review_state = 'dismissed', dismissed_at = ${T(3)}`)).toBe('23514');
+    expect(await open(`review_state = 'dismissed', dismissed_at = ${T(4)}`)).toBe('ok');
+    // Dismissed at 10:04: a re-flag that keeps the old flag, or one not newer than the dismissal, is refused.
+    expect(await open(`review_state = 'open'`)).toBe('23514');
+    expect(await open(`review_state = 'open', flagged_at = ${T(4)}`)).toBe('23514');
+    expect(await open(`review_state = 'reviewed', reviewed_at = ${T(3)}`)).toBe('23514');
+    expect(await open(`review_state = 'open', flagged_at = ${T(5)}`)).toBe('ok');
+    // A code never flagged has no review or dismissal stamp.
+    const unflagged = await fresh();
+    expect(await unflagged(`reviewed_at = ${T(1)}`)).toBe('23514');
+    expect(await unflagged(`dismissed_at = ${T(1)}`)).toBe('23514');
+    // Every stamp is finite.
+    for (const sets of [`flagged_at = 'infinity', review_state = 'open'`, `status = 'void', voided_at = 'infinity'`,
+      `first_checked_at = 'infinity', first_checker_key = '${hex()}', distinct_checkers = 1`, `status = 'void', voided_at = '-infinity'`]) {
+      expect(await (await fresh())(sets), sets).toBe('23514');
+    }
+    const reviewInf = await fresh(`flagged_at = ${T(1)}, review_state = 'open'`);
+    expect(await reviewInf(`review_state = 'reviewed', reviewed_at = 'infinity'`)).toBe('23514');
+    expect(await reviewInf(`review_state = 'dismissed', dismissed_at = 'infinity'`)).toBe('23514');
   });
 
   it('C6 and C7 read indexes: changed codes per business by time; check events and reports per business by time', async () => {

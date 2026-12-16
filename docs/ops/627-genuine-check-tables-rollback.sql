@@ -16,6 +16,8 @@ BEGIN
     'genuine_checker_records', 'genuine_check_events', 'genuine_reports', 'genuine_age_confirmations',
     'genuine_line_daily_counts', 'genuine_business_daily_counts'] LOOP
     IF to_regclass(format('public.%I', v_table)) IS NOT NULL THEN
+      -- Held until COMMIT, so no row can be written between this check and the drops.
+      EXECUTE format('LOCK TABLE public.%I IN ACCESS EXCLUSIVE MODE', v_table);
       EXECUTE format('SELECT EXISTS (SELECT 1 FROM public.%I)', v_table) INTO v_has;
       IF v_has THEN
         RAISE EXCEPTION 'M627 rollback refused: public.% has rows', v_table;
