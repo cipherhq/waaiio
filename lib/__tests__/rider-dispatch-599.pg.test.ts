@@ -1228,6 +1228,8 @@ describe('rollback and re-run (Release Gate V2 §2)', () => {
     const ROLLBACK_624 = strip('docs/ops/624-waaiio-delivery-rider-payouts-rollback.sql');
     // M631 (manual rider payments) is built on M624: rolled back before M624.
     const ROLLBACK_631 = strip('docs/ops/631-waaiio-delivery-manual-rider-payments-rollback.sql');
+    // M635 (manual pay hold) replaces M624/M631 functions: rolled back before M631.
+    const ROLLBACK_635 = strip('docs/ops/635-waaiio-delivery-manual-pay-hold-rollback.sql');
     const shape = `SELECT
       (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
         WHERE (n.nspname = 'private' AND p.proname ~ '^(dispatch_|rider_|handover_)')
@@ -1242,6 +1244,7 @@ describe('rollback and re-run (Release Gate V2 §2)', () => {
     const c = await pool.connect();
     try {
       await c.query('BEGIN');
+      await c.query(ROLLBACK_635);
       await c.query(ROLLBACK_631);
       await c.query(ROLLBACK_624);
       await c.query(ROLLBACK_617);
