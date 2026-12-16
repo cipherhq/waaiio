@@ -102,10 +102,9 @@ const FAQ = [
   },
   {
     q: 'Do I agree to anything before I ride?',
-    // The "independent rider" characterization is PROVISIONAL pending the legal review of held
-    // PR #1323 and docs/legal-drafts/DRAFT-rider-terms.md (R3 liability / R7 governing law). If the
-    // lawyer changes the independent-rider wording, this sentence changes with it. Owner decision
-    // 2026-12-14: keep the visible sentence for now.
+    // "Independent rider" matches the customer terms (/terms#deliveries). The rider agreement itself
+    // is still a draft (docs/legal-drafts/DRAFT-rider-terms.md, open items R1–R7); if it changes this
+    // wording, this sentence changes with it. Owner decision 2026-12-14: keep the visible sentence.
     a: 'Yes. You read and agree to the Waaiio rider terms before your first job. They explain that you ride as an independent rider, never take cash for an order, and refuse banned items.',
   },
 ];

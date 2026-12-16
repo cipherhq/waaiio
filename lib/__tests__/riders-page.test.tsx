@@ -76,7 +76,7 @@ describe('Riders information page', () => {
     // Restored approved phrasings (reviewer A P1-1), with straight apostrophes.
     expect(text).toContain("When you're ready");
     expect(text).toContain("can't reach them");
-    // The independent-rider line stays visible (provisional pending held PR #1323).
+    // The independent-rider line stays visible (the rider agreement is still a draft).
     expect(text).toContain('you ride as an independent rider');
   });
 
