@@ -70,8 +70,9 @@ describe('Riders information page', () => {
     expect(text).toContain('A Waaiio admin checks your details and approves you');
     // Everything downstream is not built yet → under one clear heading, future tense.
     expect(text).toContain('How it will work when deliveries start');
-    expect(text).toContain('Waaiio pays you by bank transfer for each confirmed delivery.');
-    expect(text).toContain('There is no wallet.');
+    // Whole strings, matched exactly, so no timing wording can be added around them.
+    screen.getByText('Waaiio pays you by bank transfer for each confirmed delivery. (See how pay works in the questions below.)');
+    screen.getByText('Waaiio pays you by bank transfer for each confirmed delivery. There is no wallet. For safety, some payouts will wait for a quick Waaiio check first — for example your first jobs, a job confirmed by phone, or an unusually busy day — and after you change your payout bank account, your pay will go to the new account only after a short hold. You choose the account you are paid into when you join.');
     // The unbuilt hand-assignment must NOT be presented as happening now.
     expect(text).not.toContain('the Waaiio team hands out deliveries by hand');
     // Restored approved phrasings (reviewer A P1-1), with straight apostrophes.

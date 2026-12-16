@@ -113,7 +113,7 @@ When this evidence is missing, stop and ask the Owner instead of claiming it.
 **Rules:**
 - **NR1** — the Waaiio Delivery fee is a Waaiio service charge, outside the product fee base (WD-M3).
 - **NR2** — Waaiio bears the gateway fee on its delivery part, computed exactly from the provider's verified fee in proportion to the amounts; the shop bears the fee on its items as today (WD-M6, Q6 = A).
-- **NR3** — riders as a new class of payee, paid by Waaiio for completed jobs, **each job paid by its own transfer from Waaiio's own float, usually within minutes**, never from money held for merchants (WD-M7, §5.6, WD-M12, Q4, Q18 (b)).
+- **NR3** — riders as a new class of payee, paid by Waaiio for completed jobs, **each confirmed delivery paid from Waaiio's own money, either by hand (a bank transfer, recorded by staff, sometimes several jobs in one transfer) or by automatic payout from Waaiio's float when that is switched on**, never from money held for merchants (WD-M7, §5.6, WD-M12, Q4, Q18 (b)).
 - **NR4** — Waaiio may refund its own delivery part on Waaiio-held payments, as a separate refund kind that never touches the merchant's figures; a goods-only full refund counts as "full" for the merchant provider-fee rule; how delivery refunds work on split routes is decided only after a test-mode proof (§5.7).
 - **NR5** — on a chargeback of a combined payment, the delivery part is Waaiio's loss and the item part is the shop's, as with any other sale; the desk is alerted every time (WD-F36h, Q17).
 - **NR6** — when Waaiio found no rider, Waaiio (not the shop) pays the provider fee on the resulting refund (WD-F36j, Q17).
