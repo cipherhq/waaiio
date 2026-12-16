@@ -489,6 +489,20 @@ describe('M628 redelivery and limits (S6, Q18 A, F25)', () => {
     expect(await one<string>(`SELECT ceiling_alert_at IS NOT NULL FROM public.genuine_business_hours WHERE business_id = $1`, [biz])).toBe(true);
   });
 
+  it('at the ceiling, an ask-code miss still records a promo attempt (P1-1 fix)', async () => {
+    await clearOfHourEdge();
+    const { biz } = await brand();
+    const admin = randomUUID();
+    const promo = await campaign(biz);
+    const raw = '2348037770000';
+    await svc(`SELECT public.svc_genuine_set_not_found_ceiling($1, $2, $3)`, [biz, admin, 1]);
+    const p = hex();
+    expect((await check(biz, hex(), p)).result).toBe('not_found');
+    const busy = await check(biz, hex(), hex(), 'ask_code', { promo: raw });
+    expect(busy.result).toBe('busy');
+    expect(await tries(promo.id, raw)).toBe(1);
+  });
+
   it('S6 notices: once per phone key and kind per hour, shared with the check\'s own too_many, not per business; after an hour it may be sent again', async () => {
     const notice = async (k: string, kind: string) => (await svc<{ r: boolean }>(`SELECT public.svc_genuine_claim_notice($1, $2) AS r`, [k, kind]))[0].r;
     const p = hex();

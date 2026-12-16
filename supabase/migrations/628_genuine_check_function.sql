@@ -65,7 +65,8 @@
 --            a miss is recorded once as an 'invalid' attempt of that campaign with the message id. Then
 --            'not_found', or 'busy' when the business's not-found checks this hour have reached its ceiling
 --            (notice at most once per phone per hour, never billed; the first refusal of the hour also returns
---            ceiling_alert_due). An over-ceiling attempt writes no row, so it records no promo attempt either.
+--            ceiling_alert_due). An over-ceiling attempt writes no event row, but it does record a promo
+--            attempt when v_promo_open, so promo per-phone caps stay enforced even during a ceiling event.
 --            Refused attempts (too_many, busy) are counters, not rows (S6), so a redelivered refused message is
 --            counted again; it still gets no second notice. A busy attempt counts towards the phone's limits, so
 --            an over-ceiling brand cannot be used to test codes without limit.
@@ -539,6 +540,14 @@ BEGIN
     WHERE h.business_id = p_business_id AND h.hour_start = v_hour FOR UPDATE;
   UPDATE public.genuine_phone_hours SET attempts = attempts + 1, not_found = not_found + 1
     WHERE business_id = p_business_id AND phone_key = p_phone_key AND hour_start = v_hour;
+  IF v_promo_open THEN
+    -- Q8 A: the miss is one 'invalid' attempt of the campaign, once per message.
+    -- Recorded before the ceiling check so promo caps stay enforced even when the brand is over its ceiling.
+    INSERT INTO public.promo_verification_attempts
+      (business_id, campaign_id, phone_e164, submitted_code_hash, result, inbound_message_id)
+    VALUES (p_business_id, v_campaign.id, p_promo_phone, p_code_hash, 'invalid', p_inbound_message_id)
+    ON CONFLICT (inbound_message_id) WHERE inbound_message_id IS NOT NULL DO NOTHING;
+  END IF;
   IF v_bh.not_found >= v_ceiling THEN
     v_alert_due := v_bh.ceiling_alert_at IS NULL;
     UPDATE public.genuine_business_hours
@@ -547,13 +556,6 @@ BEGIN
     RETURN jsonb_build_object('result', 'busy', 'replay', false,
       'send', private.genuine_claim_notice(p_phone_key, 'busy'), 'next_hour', v_next_hour,
       'ceiling_alert_due', v_alert_due);
-  END IF;
-  IF v_promo_open THEN
-    -- Q8 A: the miss is one 'invalid' attempt of the campaign, once per message.
-    INSERT INTO public.promo_verification_attempts
-      (business_id, campaign_id, phone_e164, submitted_code_hash, result, inbound_message_id)
-    VALUES (p_business_id, v_campaign.id, p_promo_phone, p_code_hash, 'invalid', p_inbound_message_id)
-    ON CONFLICT (inbound_message_id) WHERE inbound_message_id IS NOT NULL DO NOTHING;
   END IF;
   INSERT INTO public.genuine_check_events (business_id, submitted_code_hash, phone_key, result, inbound_message_id)
   VALUES (p_business_id, p_code_hash, p_phone_key, 'not_found', p_inbound_message_id)
