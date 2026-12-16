@@ -5,6 +5,7 @@ import { createServiceClient } from '@/lib/supabase/service';
 import { publicPreBookingQuestions, type PublicPreBookingQuestion } from '@/lib/bookings/pre-booking-answers';
 import BookingForm from './BookingForm';
 import { serializeJsonLd } from '@/lib/utils/json-ld';
+import { loadPublicShop, SHOP_LINK_TEXT } from '@/lib/shop/public-shop';
 
 export const revalidate = 30; // ISR: regenerate every 30 seconds
 
@@ -60,13 +61,25 @@ async function loadPublicPreBookingQuestions(businessId: string): Promise<Public
   }
 }
 
+/**
+ * #1201 step 1: whether this business has a web shop page (same rule as /s/<slug>).
+ * Any failure means no link; the booking page never breaks because of it.
+ */
+async function hasShopPage(business: Parameters<typeof loadPublicShop>[1]): Promise<boolean> {
+  try {
+    return (await loadPublicShop(createServiceClient(), business)).kind === 'ok';
+  } catch {
+    return false;
+  }
+}
+
 export default async function PublicBookingPage({ params }: PageProps) {
   const { slug } = await params;
   const supabase = await createClient();
 
   const { data: business } = await queryBusinessesPublic(
     supabase,
-    'id, name, slug, logo_url, description, address, operating_hours, country_code',
+    'id, name, slug, logo_url, description, address, operating_hours, country_code, bot_code',
     (q) => q.eq('slug', slug).single(),
   );
 
@@ -83,7 +96,7 @@ export default async function PublicBookingPage({ params }: PageProps) {
     );
   }
 
-  const [{ data: services }, { data: appointments }, preBookingQuestions] = await Promise.all([
+  const [{ data: services }, { data: appointments }, preBookingQuestions, showShopLink] = await Promise.all([
     supabase
       .from('services')
       .select(
@@ -95,6 +108,7 @@ export default async function PublicBookingPage({ params }: PageProps) {
     // Use public-safe RPC — does NOT expose staff_ids, auto_approve, metadata, etc.
     supabase.rpc('get_active_appointments_public', { p_business_id: business.id }),
     loadPublicPreBookingQuestions(business.id),
+    hasShopPage(business),
   ]);
 
   const serializedServices = (services || []).map((s) => ({
@@ -142,6 +156,18 @@ export default async function PublicBookingPage({ params }: PageProps) {
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: serializeJsonLd(jsonLd) }}
       />
+      {showShopLink && (
+        <div className="border-b border-gray-100 bg-white px-4 py-2">
+          <div className="mx-auto max-w-lg">
+            <a
+              href={`/s/${business.slug}`}
+              className="inline-flex min-h-[44px] items-center text-base font-semibold text-brand hover:underline"
+            >
+              {SHOP_LINK_TEXT}
+            </a>
+          </div>
+        </div>
+      )}
       <BookingForm
         business={{
         id: business.id,
