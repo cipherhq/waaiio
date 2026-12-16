@@ -212,6 +212,32 @@
   {
    "after": {
     "acl": [],
+    "default": "0",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "bigint"
+   },
+   "after_sha256": "e2bb5f0151bd2325b8a43f08f56d69152aeda5a25e801372b6cc6b6cbcd9e27f",
+   "identity": "column:public.rider_manual_payments.over_minor",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:public.rider_manual_payments.over_reason",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
     "default": null,
     "generated": "",
     "identity": "",
@@ -469,6 +495,17 @@
    "after": {
     "deferrable": false,
     "deferred": false,
+    "definition": "CHECK (over_minor = 0 AND over_reason IS NULL OR kind = 'payment'::text AND over_minor > 0 AND over_minor < amount_minor AND length(over_reason) >= 3 AND length(over_reason) <= 300)",
+    "validated": true
+   },
+   "after_sha256": "ebfefdef0fe0c58c6b1433c994148e327a73328b2fb2ea13f423386dd2a2d647",
+   "identity": "constraint:public.rider_manual_payments.rider_manual_payments_over",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
     "definition": "PRIMARY KEY (id)",
     "validated": true
    },
@@ -610,7 +647,7 @@
      }
     ],
     "arguments": "p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_payment_id uuid, p_action text, p_note text",
-    "body_sha256": "828dbcb2191ced9cbb1defb0a0cf0314c6729d79d169d39484f3c01945738cf0",
+    "body_sha256": "3a1bd016ef54ff5fa23961aae713e74e47a957f178af8cffd79e19fa876461cf",
     "config": [
      "search_path=\"\""
     ],
@@ -624,7 +661,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "47021b78659c4ffaf9cac16cc35692474d9eff21214389c65b01499803b2d52d",
+   "after_sha256": "97e2b647da0d907abd344e62a40338649c0bf4ba72d51a2f3c85fe667f584bc4",
    "identity": "function:private.wdmp_decide(p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_payment_id uuid, p_action text, p_note text)",
    "operation": "add"
   },
@@ -697,7 +734,7 @@
      }
     ],
     "arguments": "",
-    "body_sha256": "4498f8f259c8379bbec63194de10c8879a5c76ad5944decfff22c3d1419793ba",
+    "body_sha256": "c866319a9e870ac3dfca02cde12ce3d9295f74ae66a4d3a177443a42db56e5cf",
     "config": [
      "search_path=\"\""
     ],
@@ -711,7 +748,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "a89aa9cca16b5d87926779c76e1f2776e4490b53776017c826489d8bf877cc38",
+   "after_sha256": "504e8ff7321cda1b5f48a8e85913c26e42cbdc65d712fe222e5e228f135d39e6",
    "identity": "function:private.wdmp_payment_guard()",
    "operation": "add"
   },
@@ -731,8 +768,8 @@
       "privilege": "EXECUTE"
      }
     ],
-    "arguments": "p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_rider_id uuid, p_earning_ids uuid[], p_amount_minor bigint, p_bank_reference text, p_paid_on date, p_note text",
-    "body_sha256": "c776cbb8701b8715d21d9da0a517543969f3be5c17b9e2cbc9ec2154aedad6e4",
+    "arguments": "p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_rider_id uuid, p_earning_ids uuid[], p_amount_minor bigint, p_bank_reference text, p_paid_on date, p_note text, p_over_reason text",
+    "body_sha256": "10cfb6223b517137a854cee0f1aa331628487f88ef57fa1f4823fdf4136e999f",
     "config": [
      "search_path=\"\""
     ],
@@ -746,8 +783,8 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "2897f617051864efc2b440b475bbcc501ddf846f16db919bddcc9f56eb56bbf9",
-   "identity": "function:private.wdmp_record(p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_rider_id uuid, p_earning_ids uuid[], p_amount_minor bigint, p_bank_reference text, p_paid_on date, p_note text)",
+   "after_sha256": "d862aa3f5423eab0bbf8edc0ef9e0fca65ec72d1afeb1ab95655e4ce29e7416e",
+   "identity": "function:private.wdmp_record(p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_rider_id uuid, p_earning_ids uuid[], p_amount_minor bigint, p_bank_reference text, p_paid_on date, p_note text, p_over_reason text)",
    "operation": "add"
   },
   {
@@ -802,7 +839,7 @@
      }
     ],
     "arguments": "p_rider_id uuid",
-    "body_sha256": "9ae801b451eb61b08a69e98ce89f3c36d7d50e7b99aeacca64e30a444eb353ce",
+    "body_sha256": "b12bf52c3975c0785170bd8a9e264f60eedb2295052ec36b7d5a22924adc04cd",
     "config": [
      "search_path=\"\""
     ],
@@ -816,7 +853,7 @@
     "strict": false,
     "volatility": "s"
    },
-   "after_sha256": "739398f99f66a962b639cc3e489417b6f3917f0fd31e84b69d311c4652467775",
+   "after_sha256": "e037d993361799a168f39580dffd899ee9ffc69bb7b9f228d4a2c83f72c51aca",
    "identity": "function:private.wdmp_rider(p_rider_id uuid)",
    "operation": "add"
   },
@@ -970,8 +1007,8 @@
       "privilege": "EXECUTE"
      }
     ],
-    "arguments": "p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_rider_id uuid, p_earning_ids uuid[], p_amount_minor bigint, p_bank_reference text, p_paid_on date, p_note text",
-    "body_sha256": "a28e718899befcb68491758629e4d1ac0cdc085d7b63e0d826792c3fb862899c",
+    "arguments": "p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_rider_id uuid, p_earning_ids uuid[], p_amount_minor bigint, p_bank_reference text, p_paid_on date, p_note text, p_over_reason text",
+    "body_sha256": "d691b249d5f7feca08055c30b6939f34cd7a101510607eedd2ee859c003b596f",
     "config": [
      "search_path=public, pg_temp"
     ],
@@ -985,8 +1022,8 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "bdade154fa47d2a9836548f16758692f1ba3ac59d8fd62ba93cbb585f705ae4e",
-   "identity": "function:public.svc_wdmp_record(p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_rider_id uuid, p_earning_ids uuid[], p_amount_minor bigint, p_bank_reference text, p_paid_on date, p_note text)",
+   "after_sha256": "70701ac9c063443a2ff35ed9c53995032ecc244a294a7c76f72001a46415089e",
+   "identity": "function:public.svc_wdmp_record(p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_rider_id uuid, p_earning_ids uuid[], p_amount_minor bigint, p_bank_reference text, p_paid_on date, p_note text, p_over_reason text)",
    "operation": "add"
   },
   {
@@ -1444,7 +1481,7 @@
   }
  ],
  "migration": "631_waaiio_delivery_manual_rider_payments.sql",
- "migration_sha256": "0df85f3e2025020dea51297ec116e7832869d7dafa8b2257646ea5ec4ca4d638",
+ "migration_sha256": "1bede5d4b93c2a90cca75efa0f2e4adcf6c1acd2985678fdc4c97ded5d502d16",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1
