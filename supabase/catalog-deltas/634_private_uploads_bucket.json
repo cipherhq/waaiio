@@ -1,0 +1,38 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "command": "ALL",
+    "permissive": "PERMISSIVE",
+    "roles": [
+     "authenticated"
+    ],
+    "using": "((bucket_id = 'private-uploads'::text) AND ((storage.foldername(name))[1] IN ( SELECT (businesses.id)::text AS id\n   FROM businesses\n  WHERE (businesses.owner_id = ( SELECT auth.uid() AS uid)))))",
+    "with_check": "((bucket_id = 'private-uploads'::text) AND ((storage.foldername(name))[1] IN ( SELECT (businesses.id)::text AS id\n   FROM businesses\n  WHERE (businesses.owner_id = ( SELECT auth.uid() AS uid)))))"
+   },
+   "after_sha256": "8c45f938ae86adbca08247b3ca81c05f53831f4a9ae500f9185d3d5e135645f0",
+   "identity": "policy:storage.objects.Business owners manage own private uploads",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "command": "ALL",
+    "permissive": "PERMISSIVE",
+    "roles": [
+     "service_role"
+    ],
+    "using": "(bucket_id = 'private-uploads'::text)",
+    "with_check": "(bucket_id = 'private-uploads'::text)"
+   },
+   "after_sha256": "531bd2238027990b25da7e44e90615e5a00a577c445455faed3f83670b592e06",
+   "identity": "policy:storage.objects.Service role full access private uploads",
+   "operation": "add"
+  }
+ ],
+ "migration": "634_private_uploads_bucket.sql",
+ "migration_sha256": "832672b62b6b4f92ccbebb04a15b4836ea863d360fb574b0149e362aed4b0d51",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}

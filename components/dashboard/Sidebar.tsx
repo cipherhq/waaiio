@@ -13,6 +13,7 @@ import { CAPABILITY_TIER_REQUIREMENTS, type CapabilityId } from '@/lib/capabilit
 import { ThemeToggle } from './ThemeToggle';
 import { useChatUnreadCount } from '@/hooks/useChatUnreadCount';
 import { useAlertUnreadCount } from '@/hooks/useAlertUnreadCount';
+import { sidebarTourTarget } from '@/lib/dashboard-tour';
 import { PAGE_TOOLTIPS } from '@/lib/tooltips';
 import { useRiderDispatchOn } from '@/lib/rider-dispatch/visibility';
 
@@ -901,6 +902,7 @@ export function Sidebar() {
                   href={item.href}
                   onClick={() => setMobileOpen(false)}
                   title={PAGE_TOOLTIPS[item.href.split('/dashboard/')[1] || 'overview'] || ''}
+                  data-tour={sidebarTourTarget(item.href)}
                   className={`flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-medium transition ${
                     isActive(item.href)
                       ? 'bg-brand text-white'
@@ -920,7 +922,7 @@ export function Sidebar() {
                       d={item.icon}
                     />
                   </svg>
-                  <span className="flex-1">{getLabel(item)}</span>
+                  <span className="flex-1" data-tour-label>{getLabel(item)}</span>
                   {item.label === 'Chat' && chatUnreadCount > 0 && !isActive(item.href) && (
                     <span className="flex h-5 min-w-[20px] items-center justify-center rounded-full bg-red-500 px-1.5 text-[10px] font-bold text-white">
                       {chatUnreadCount > 99 ? '99+' : chatUnreadCount}
@@ -1047,6 +1049,7 @@ export function Sidebar() {
           onClick={() => setMobileOpen(true)}
           className="rounded-lg p-2 text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800"
           aria-label="Open menu"
+          data-tour="menu-button"
         >
           <svg aria-hidden="true" className="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />

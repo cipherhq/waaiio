@@ -155,7 +155,7 @@ export function afterBookingEmail(businessName: string, serviceName: string | nu
       ${p(esc(`${businessName} would like a few answers from you before ${what}. Only ${businessName} can see your answers.`))}
       ${btn('Fill in the form', url)}
       ${p(esc('The link works until your booking starts.'))}
-    `, { businessName }),
+    `, { businessName, shopEmail: true }),
   };
 }
 

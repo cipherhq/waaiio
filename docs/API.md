@@ -50,6 +50,25 @@ Per-business Paystack webhook for BYO (Bring Your Own) payment credentials.
 
 ---
 
+## Webhooks (Outbound, to a business's own endpoint)
+
+Businesses register endpoints with `/api/webhooks` (owner only). The signing secret is shown once, in the response that creates the endpoint (`signing_secret`); it is stored encrypted with `WEBHOOK_SECRET_ENCRYPTION_KEY` and no route returns it again. To change it, delete the endpoint and create a new one.
+
+Every delivery is a `POST` with a JSON body and these headers:
+
+- `X-Webhook-Timestamp`: Unix time in seconds when the delivery was signed.
+- `X-Webhook-Signature`: `v1=` followed by the hex HMAC-SHA256 of `<X-Webhook-Timestamp>.<raw request body>`, keyed with the signing secret.
+
+To verify a delivery, the receiver should:
+
+1. read the raw body before parsing it;
+2. compute `HMAC-SHA256(secret, timestamp + "." + rawBody)` as hex and compare it with the value after `v1=` in constant time;
+3. reject the delivery if the timestamp is more than 5 minutes from its own clock.
+
+The body-only signature used before is no longer sent.
+
+---
+
 ## Authentication
 
 ### `POST /api/auth/otp/send`

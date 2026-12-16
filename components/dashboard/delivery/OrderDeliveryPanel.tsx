@@ -27,7 +27,7 @@ const OPEN_ORDER = new Set(['confirmed', 'processing', 'ready']);
 function shopReason(reason: unknown, action: string): string {
   // F64: one message for every Give to refusal, so a shop never learns its rider is busy for another shop.
   if (reason === 'limit') return C.giveLimit;
-  if (action === 'give_to' && (reason === 'rider_unavailable' || reason === 'rider_busy' || reason === 'no_channel' || reason === 'not_eligible')) return C.giveRefused;
+  if (action === 'give_to' && reason === 'give_refused') return C.giveRefused; // F25: one generic reason from the route
   if (reason === 'job_changed' || reason === 'job_live' || reason === 'closed' || reason === 'order_status' || reason === 'not_found') return C.jobChanged;
   if (reason === 'shop_unavailable') return C.messagingPaused;
   return C.failed;

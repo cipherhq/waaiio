@@ -41,8 +41,13 @@ vi.mock('@/lib/bot/bot-intelligence', () => ({
 vi.mock('@/lib/bot/standalone.service', () => ({
   StandaloneService: class { constructor(_s: any) {} loadWhatsAppConfigBundle() { return Promise.resolve(null); } checkTierLimitsFromBusiness() { return Promise.resolve({ allowed: true }); } },
 }));
+const executorCalls = vi.hoisted(() => ({ pins: [] as unknown[] }));
 vi.mock('@/lib/bot/flows/executor', () => ({
-  FlowExecutor: class { constructor(..._a: any[]) {} execute() { return Promise.resolve(undefined); } },
+  FlowExecutor: class {
+    constructor(..._a: any[]) {}
+    setInboundLocationPin(pin: unknown) { executorCalls.pins.push(pin); }
+    execute() { return Promise.resolve(undefined); }
+  },
 }));
 vi.mock('@/lib/bot/handlers/global-queries', () => ({
   handleGlobalQuery: vi.fn().mockImplementation(async (opts: any) => ({ handled: false, session: opts.session })),
@@ -1100,6 +1105,19 @@ describe('#1072 step 2 — a location pin through handleMessage', () => {
     bot.setInboundLocation(PIN);
     await bot.handleMessage(PHONE, '[Location]', 'location', SHARED_PNID, 'biz-001');
     expect(msgs(sender).map(textOf)).toEqual([expect.stringContaining("I can't process images or files yet")]);
+  });
+
+  it('AT-7 (Waaiio Delivery PR-2): a pin answering "Where should we deliver?" goes to the ordering flow, unsaved', async () => {
+    executorCalls.pins.length = 0;
+    for (const pre of [undefined, 'biz-001']) {
+      const db = buildMock({ existingSession: bizSession('wd_dropoff'), searchResults: [pinned(1, 'Near Salon', 0.01)] });
+      const { bot, sender } = createBot(db);
+      bot.setInboundLocation(PIN);
+      await bot.handleMessage(PHONE, '[Location]', 'location', SHARED_PNID, pre);
+      expect(msgs(sender).some(m => /can't process|within 25 km|set their location/.test(textOf(m)))).toBe(false);
+      noCoords([...db._inserted, ...db._updated]);
+    }
+    expect(executorCalls.pins).toEqual([{ lat: PIN.latitude, lng: PIN.longitude }, { lat: PIN.latitude, lng: PIN.longitude }]);
   });
 
   it('typing "[Location]" without a pin is never a nearest search', async () => {

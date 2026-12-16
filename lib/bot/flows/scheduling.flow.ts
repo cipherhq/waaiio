@@ -23,6 +23,7 @@ import { getTermsPrompt, getBusinessTermsUrl } from './shared/terms';
 import { notifyOwnerNewBooking, notifyOwnerNewPayment } from './shared/notify-owner';
 import { preBookingAnswerLines, applicablePreBookingQuestions, preBookingTypeFromSession, isRequiredPreBookingQuestion, type PreBookingQuestion } from '@/lib/bookings/pre-booking-answers';
 import { analyzeReceipt, receiptMatchesExpected } from '@/lib/bot/receipt-ocr';
+import { aiReceiptCheckLine } from './shared/ai-receipt-check';
 import { parseIvePaidInput, isIvePaidInput } from '@/lib/bot/flows/shared/ive-paid-input';
 import { checkBankTransferEligibility, createPendingTransfer, formatBankTransferBlock, submitTransferProof, BANK_ONLY_BUTTONS } from './shared/bank-transfer';
 import { awaitTransferProof, bankTransferPaymentPrompt } from './shared/bank-transfer-proof';
@@ -4420,6 +4421,7 @@ export const schedulingFlow: FlowDefinition = {
           // Cancel only if booking is still pending/unpaid — CAS-style guard
           // prevents overwriting a booking that Payment Authority already confirmed.
           const d = ctx.session.session_data;
+          let bookingCancelledNow = false;
           if (d.booking_id) {
             const { data: cancelResult } = await ctx.supabase
               .from('bookings')
@@ -4427,6 +4429,7 @@ export const schedulingFlow: FlowDefinition = {
               .eq('id', d.booking_id as string)
               .in('status', ['pending'])
               .select('id');
+            bookingCancelledNow = (cancelResult?.length ?? 0) > 0;
 
             if (!cancelResult?.length) {
               // Booking is no longer pending — payment may have confirmed it
@@ -4439,6 +4442,13 @@ export const schedulingFlow: FlowDefinition = {
             }
           }
           await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('Booking cancelled. Send *Hi* to start over.') });
+          // Rules "Booking Cancelled" + Sequences "After Cancellation" (Owner Q3): only when the
+          // guarded update above really cancelled it, so a repeat tap fires nothing.
+          if (bookingCancelledNow && ctx.business?.id) {
+            const { fireCustomerBookingCancelled } = await import('@/lib/bot/automation/booking-cancel-automation');
+            await fireCustomerBookingCancelled(ctx.supabase, ctx.business.id, ctx.business.name || '', d.booking_id as string, true,
+              async (to, text) => { await ctx.sender.sendText({ to, text }); });
+          }
           return { valid: true, data: { _action: 'cancel' } };
         }
         return { valid: true };
@@ -4818,9 +4828,7 @@ export const schedulingFlow: FlowDefinition = {
           // Notify business owner about the transfer proof
           if (ctx.business) {
             const custName = `${d.first_name || ''} ${d.last_name || ''}`.trim() || 'Customer';
-            const ocrStatus = ocrMatches
-              ? `✅ Receipt fields match: amount ${formatCurrency(expectedAmount, btCC)} and ref *${transferRef}* match the receipt.`
-              : `⚠️ Receipt fields do not match — please check the receipt manually.`;
+            const ocrStatus = aiReceiptCheckLine(ocrMatches);
 
             notifyOwnerNewPayment({
               supabase: ctx.supabase,

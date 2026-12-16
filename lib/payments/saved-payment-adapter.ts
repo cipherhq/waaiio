@@ -15,6 +15,7 @@ import { reserveTaxPayment, validatePinnedTaxFee, confirmTaxPaymentFailure } fro
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { getSavedPaymentMethod, chargeSavedCard } from './charge-saved';
 import type { SavedCardOutcome } from './charge-saved';
+import { findOrderLateBlock } from './late-payment-guard';
 import { logger } from '@/lib/logger';
 
 // ── Flow-facing types (no provider-specific fields) ──
@@ -578,6 +579,13 @@ class StripeSavedPaymentAdapterImpl implements SavedPaymentAdapter {
       }
     }
 
+    // Waaiio Delivery is paid on Waaiio's own Paystack only (M609, AT-11c): never on a Stripe card.
+    if (opts.orderId) {
+      const { loadDeliveryPin } = await import('@/lib/waaiio-delivery/payment');
+      const wd = await loadDeliveryPin(supabase, opts.orderId);
+      if (!wd.ok || wd.pin) return { status: 'declined', message: 'Saved card is not available for this order', shouldDeactivate: false };
+    }
+
     // Create canonical payment row BEFORE provider dispatch
     const paymentPayload = {
       business_id: opts.businessId,
@@ -609,6 +617,17 @@ class StripeSavedPaymentAdapterImpl implements SavedPaymentAdapter {
         pi_params: piParams,
       },
     };
+    // F19 backstop (late payment part 3): never start a new saved-card charge on an
+    // order with an unresolved late or payment-review record. Fail closed, before the
+    // tax reservation and the payment insert. "Already paid" and internal review do
+    // not block (findOrderLateBlock).
+    if (opts.orderId) {
+      const { block, error: lateErr } = await findOrderLateBlock(supabase, opts.orderId);
+      if (lateErr || block) {
+        logger.warn('[SAVED-CARD] Late/review record blocks a new charge for order ' + opts.orderId);
+        return { status: 'declined', message: 'This order cannot be charged.', shouldDeactivate: false };
+      }
+    }
     let taxReservation: Awaited<ReturnType<typeof reserveTaxPayment>>;
     try {taxReservation=await reserveTaxPayment(supabase,paymentPayload);}
     catch {return {status:'declined',message:'Payment reservation unavailable',shouldDeactivate:false};}

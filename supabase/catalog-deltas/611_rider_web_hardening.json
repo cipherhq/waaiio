@@ -1,0 +1,163 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_phone text, p_business_ids uuid[]",
+    "body_sha256": "a5ea150201a990d38896e70236d1dcb5be6ebd88bd544f23f838dd2f2a4c3ac9",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "uuid[]",
+    "strict": false,
+    "volatility": "s"
+   },
+   "after_sha256": "e16c8b1406ed46eea4da580cf8c9608ef5bfde570b986ae779b9da282f15e8a3",
+   "identity": "function:private.rider_barred_shops(p_phone text, p_business_ids uuid[])",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_login_id uuid, p_meta_message_id text",
+    "body_sha256": "84bbca9df87b91f607be479d869b195c6203681886bff03ac713e6e52a8073d5",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "void",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "805d9ebd7aa11ad27475468d85bbbf75b45934137548ccedf00c23d69ff463ba",
+   "identity": "function:private.rider_web_login_prompt_sent(p_login_id uuid, p_meta_message_id text)",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_phone text, p_code_hash text, p_phrase text, p_browser_hash text, p_ip_hash text",
+    "body_sha256": "9ea60a1c64ede163f47c8ddc30705f203891b25bd4c59e9a5f9831697f6bc48f",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "8c4c335d3c63090e23083185e836dc9ce7f68e69053eeee9636e66fbf31bf4b2",
+   "identity": "function:private.rider_web_login_start(p_phone text, p_code_hash text, p_phrase text, p_browser_hash text, p_ip_hash text)",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_phone text, p_business_ids uuid[]",
+    "body_sha256": "0f8e50ea597bff4c9865dfec4bdb7aa8b4f1cb1e81c5bc0f02226f96dbedd1d6",
+    "config": [
+     "search_path=public, pg_temp"
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "uuid[]",
+    "strict": false,
+    "volatility": "s"
+   },
+   "after_sha256": "24f01761db048ed50dad89f56f04f684f5a664b59a5bd06e1b093d2d6d13dbcc",
+   "identity": "function:public.svc_rider_barred_shops(p_phone text, p_business_ids uuid[])",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE INDEX messaging_opt_outs_business_live ON public.messaging_opt_outs USING btree (business_id) WHERE (resubscribed_at IS NULL)",
+    "predicate": "(resubscribed_at IS NULL)",
+    "primary": false,
+    "ready": true,
+    "unique": false,
+    "valid": true
+   },
+   "after_sha256": "844a6f79898614884e2712a3f884b31f4c923030b523b4b4968d8e63a892be05",
+   "identity": "index:public.messaging_opt_outs.messaging_opt_outs_business_live",
+   "operation": "add"
+  }
+ ],
+ "migration": "611_rider_web_hardening.sql",
+ "migration_sha256": "beda8716ad2f89a6d85ef01785c6e5eb2139ebd5ab6f3fdfe925e21cf3e92d6b",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}

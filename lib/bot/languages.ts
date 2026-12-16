@@ -3,7 +3,7 @@ export const LANGUAGE_CATALOG = [
   { code: 'pcm', displayName: 'Nigerian Pidgin', nativeName: 'Naijá', certified: true },
   { code: 'yo', displayName: 'Yoruba', nativeName: 'Yorùbá', certified: true },
   { code: 'ig', displayName: 'Igbo', nativeName: 'Igbo', certified: true },
-  { code: 'ha', displayName: 'Hausa', nativeName: 'Hausa', certified: false },
+  { code: 'ha', displayName: 'Hausa', nativeName: 'Hausa', certified: true },
   { code: 'tw', displayName: 'Twi', nativeName: 'Twi', certified: false },
   { code: 'fr', displayName: 'French', nativeName: 'Français', certified: false },
   { code: 'es', displayName: 'Spanish', nativeName: 'Español', certified: false },

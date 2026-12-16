@@ -123,4 +123,25 @@ describe('Token encryption', () => {
     // Auth tag should be 16 bytes = 32 hex chars
     expect(tag).toHaveLength(32);
   });
+
+  it.each(['staging', 'preview', ''])('fails closed without a key when NODE_ENV is %j (only development/test fall back)', async env => {
+    delete process.env.TOKEN_ENCRYPTION_KEY;
+    vi.stubEnv('NODE_ENV', env);
+    const { encryptToken } = await import('@/lib/encryption');
+    expect(() => encryptToken('secret_value')).toThrow();
+  });
+
+  it('a corrupted ciphertext throws outside development/test', async () => {
+    process.env.TOKEN_ENCRYPTION_KEY = TEST_KEY;
+    vi.stubEnv('NODE_ENV', 'staging');
+    const { decryptToken } = await import('@/lib/encryption');
+    expect(() => decryptToken('00:00:00')).toThrow();
+  });
+
+  it('development still falls back to plaintext without a key', async () => {
+    delete process.env.TOKEN_ENCRYPTION_KEY;
+    vi.stubEnv('NODE_ENV', 'development');
+    const { encryptToken } = await import('@/lib/encryption');
+    expect(encryptToken('dev_value')).toBe('dev_value');
+  });
 });

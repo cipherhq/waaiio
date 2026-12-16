@@ -124,15 +124,15 @@ describe('561-B: canonical response-language authority', () => {
     expect(result.source).toBe('fallback');
   });
 
-  it('uncertified ha => English even when entitled', () => {
+  it('uncertified tw => English even when entitled', () => {
     const yoEntitlement: LanguageEntitlement = {
-      allowedLanguages: ['en', 'ha'],
+      allowedLanguages: ['en', 'tw'],
       llmAllowed: true,
       translationAllowed: true,
     };
     const result = resolveEffectiveResponseLanguage({
       explicitLanguage: null,
-      sessionLanguage: 'ha',
+      sessionLanguage: 'tw',
       rememberedLanguage: null,
       entitlement: yoEntitlement,
       certifiedLanguages: CERTIFIED_LANGUAGES,

@@ -66,6 +66,7 @@ export function rejectQueryParams(request: NextRequest): NextResponse | null {
 export interface ResolvedChannel {
   business: {
     id: string;
+    name: string | null;
     country_code: string | null;
     status: string;
     messaging_suspended: boolean | null;
@@ -158,7 +159,7 @@ export async function resolveBusinessChannel(
   );
 
   return {
-    business: { id: biz.id, country_code: biz.country_code, status: biz.status, messaging_suspended: biz.messaging_suspended, bot_code: biz.bot_code },
+    business: { id: biz.id, name: biz.name, country_code: biz.country_code, status: biz.status, messaging_suspended: biz.messaging_suspended, bot_code: biz.bot_code },
     channel: ch,
     verifiedLink,
     digits,

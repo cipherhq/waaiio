@@ -3,6 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { sendEmail } from '@/lib/email/client';
 import { logger } from '@/lib/logger';
 import { billingCurrencyAndRate } from '@/lib/messaging/low-balance-alerts';
+import { wrap } from '@/lib/email/layout';
 
 /**
  * Monthly messaging spend-cap alerts for merchants (#992, Owner decisions 2026-11-12).
@@ -266,8 +267,8 @@ async function emailOwner(b: Biz, text: { title: string; message: string }): Pro
     const r = await sendEmail({
       to,
       subject: `${text.title} — ${b?.name || 'Waaiio'}`,
-      html: `<p>Hi,</p><p>${escapeHtml(text.message)}</p>`
-        + `<p><a href="${appUrl}/dashboard/billing">View your messaging usage</a></p>`,
+      html: wrap(`<p>Hi,</p><p>${escapeHtml(text.message)}</p>`
+        + `<p><a href="${appUrl}/dashboard/billing">View your messaging usage</a></p>`),
       noRetry: true,
     }) as { success: boolean; id?: string; dev?: boolean };
     if (r.dev) return { status: 'not_sent', reason: 'email_not_configured' };

@@ -15,6 +15,7 @@ import { sortTime, useTableSort } from '@/lib/tableSort';
 import { StatusBadge } from '@/components/StatusBadge';
 import { DetailRow } from '@/components/DetailModal';
 import { SidePanel } from '@/components/SidePanel';
+import { Tabs } from '@/components/Tabs';
 import { plainStatus } from '@/lib/plainStatus';
 import { SummaryCard } from '@/components/SummaryCard';
 import { useOwnNumberOpen } from '@/hooks/useOwnNumberOpen';
@@ -1062,6 +1063,14 @@ export default function Businesses() {
           />
         )}
         {selected && !staffView && (
+          <>
+            <Tabs
+              ariaLabel="Account details"
+              tabs={[
+                {
+                  id: 'overview',
+                  label: 'Overview',
+                  content: (
           <div className="space-y-3 text-sm">
             <DetailRow label="ID" value={selected.id} />
             <DetailRow label="Bot Code" value={selected.bot_code} />
@@ -1243,23 +1252,14 @@ export default function Businesses() {
                 </div>
               )}
             </div>
-
-
-            {reviewMessage && <p role="status" className="mt-3 text-sm">{reviewMessage}</p>}
-            {reviewDraft && reviewDraft.businessId === selected.id && (
-              <section aria-label="Review business change" className="mt-4 space-y-3 rounded-lg border p-4">
-                <p>{reviewDraft.action === 'set_level' ? `Set verification to ${reviewDraft.level}` :
-                  `Custom fee: ${reviewDraft.custom_fee_percentage ?? 'tier default'}%, flat ${reviewDraft.custom_fee_flat ?? 'tier default'}`}</p>
-                <label className="block text-sm">Reason for change
-                  <textarea aria-label="Reason for change" value={reviewReason} disabled={customFeeSaving}
-                    onChange={e => setReviewReason(e.target.value)} className="mt-1 w-full rounded border p-2" />
-                </label>
-                <button disabled={customFeeSaving || !reviewReason.trim()} onClick={confirmReview}
-                  className="rounded bg-brand px-3 py-2 text-white disabled:opacity-50">Confirm and authorize</button>
-                <button disabled={customFeeSaving} onClick={cancelReview} className="ml-3">Cancel change</button>
-              </section>
-            )}
-
+          </div>
+                  ),
+                },
+                {
+                  id: 'finance',
+                  label: 'Finance',
+                  content: (
+          <div className="space-y-3 text-sm">
             {(
               <div className="mt-4 rounded-lg bg-gray-50 p-4">
                 <p className="text-xs font-semibold text-gray-500 uppercase mb-2">Payout Account</p>
@@ -1432,7 +1432,14 @@ export default function Businesses() {
                 </div>
               </div>
             )}
-
+          </div>
+                  ),
+                },
+                {
+                  id: 'catalog',
+                  label: 'Catalog',
+                  content: (
+          <div className="space-y-3 text-sm">
             {/* Services */}
             {(
               <div className="mt-4 rounded-lg bg-gray-50 p-4">
@@ -1504,7 +1511,14 @@ export default function Businesses() {
                 )}
               </div>
             )}
-
+          </div>
+                  ),
+                },
+                {
+                  id: 'capabilities',
+                  label: 'Capabilities',
+                  content: (
+          <div className="space-y-3 text-sm">
             {/* Capabilities */}
             <div className="mt-4 rounded-lg bg-gray-50 p-4">
               <div className="flex items-center gap-2 mb-3">
@@ -1569,9 +1583,32 @@ export default function Businesses() {
               </div>
             </div>
           </div>
-        )}
-        {selected && !staffView && (
-          <ReplyFairUsePanel key={selected.id} businessId={selected.id} businessName={selected.name} role={adminSession?.role} />
+                  ),
+                },
+                {
+                  id: 'messaging',
+                  label: 'Messaging',
+                  content: (
+                    <ReplyFairUsePanel key={selected.id} businessId={selected.id} businessName={selected.name} role={adminSession?.role} />
+                  ),
+                },
+              ]}
+            />
+            {reviewMessage && <p role="status" className="mt-3 text-sm">{reviewMessage}</p>}
+            {reviewDraft && reviewDraft.businessId === selected.id && (
+              <section aria-label="Review business change" className="mt-4 space-y-3 rounded-lg border p-4">
+                <p>{reviewDraft.action === 'set_level' ? `Set verification to ${reviewDraft.level}` :
+                  `Custom fee: ${reviewDraft.custom_fee_percentage ?? 'tier default'}%, flat ${reviewDraft.custom_fee_flat ?? 'tier default'}`}</p>
+                <label className="block text-sm">Reason for change
+                  <textarea aria-label="Reason for change" value={reviewReason} disabled={customFeeSaving}
+                    onChange={e => setReviewReason(e.target.value)} className="mt-1 w-full rounded border p-2" />
+                </label>
+                <button disabled={customFeeSaving || !reviewReason.trim()} onClick={confirmReview}
+                  className="rounded bg-brand px-3 py-2 text-white disabled:opacity-50">Confirm and authorize</button>
+                <button disabled={customFeeSaving} onClick={cancelReview} className="ml-3">Cancel change</button>
+              </section>
+            )}
+          </>
         )}
       </SidePanel>
       <StepUpDialog

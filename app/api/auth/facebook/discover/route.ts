@@ -96,6 +96,8 @@ export async function POST(request: NextRequest) {
 
     // 2. Use debug_token to discover which WABAs were shared
     const wabas: Array<{ id: string; name: string }> = [];
+    // J4 repair diagnostic: what Meta's new key holds, logged only when a refresh is refused. Counts and yes/no only.
+    const grant = { accounts: 0, usable: 0, ownListed: false, canSend: (_id: string) => false };
 
     const debugRes = await fetch(
       `https://graph.facebook.com/v22.0/debug_token?input_token=${encodeURIComponent(accessToken)}&access_token=${encodeURIComponent(`${appId}|${appSecret}`)}`,
@@ -121,6 +123,10 @@ export async function POST(request: NextRequest) {
         const canSend = (id: string) => !!sending && (!sending.target_ids?.length || sending.target_ids.includes(id));
         const shared = wabaScope.target_ids.filter(isMetaId);
         const usable = shared.filter(canSend);
+        grant.accounts = shared.length;
+        grant.usable = usable.length;
+        grant.ownListed = !!own?.waba_id && shared.includes(own.waba_id);
+        grant.canSend = canSend;
         if (shared.length && (!usable.length || (own?.waba_id && shared.includes(own.waba_id) && !canSend(own.waba_id)))) {
           return ownNumberReply('meta_no_messaging');
         }
@@ -159,12 +165,37 @@ export async function POST(request: NextRequest) {
     }
 
     if (own) {
-      const account = wabaPhones.find(item => item.waba_id === own.waba_id);
-      const phone = account?.phones.find(item => item.id === own.phone_number_id && digitsOf(item.display_phone_number) === digitsOf(own.phone_number));
+      const isOwnPhone = (item: SignupAccount['phones'][number]) => item.id === own.phone_number_id && digitsOf(item.display_phone_number) === digitsOf(own.phone_number);
+      // The stored account, when the key can send for it (F6). Otherwise (#1336 S2, F1, F7) the first account, in
+      // Meta's order, that holds the shop's own phone id and digits: the same number under a new Messaging Account.
+      // Only accounts that can send were read, so a key that cannot send never reaches the shop (F4).
+      const stored = wabaPhones.find(item => item.waba_id === own.waba_id);
+      const account = stored ?? wabaPhones.find(item => item.phones.some(isOwnPhone));
+      const phone = account?.phones.find(isOwnPhone);
       if (!account || !phone) {
         // The new key is dropped here. Same digits under a new Meta id: the number was deleted and added again.
         const readded = wabaPhones.some(item => item.phones.some(other =>
           other.id !== own.phone_number_id && digitsOf(other.display_phone_number) === digitsOf(own.phone_number)));
+        // Never an id, number or key: only which check failed, so a staging retry shows the cause (J4 repair, S9).
+        // A failing log never changes the answer.
+        try {
+          const sameId = account?.phones.find(item => item.id === own.phone_number_id);
+          logger.withContext({
+            refusal: readded ? 'number_readded' : 'number_mismatch',
+            grant_accounts: grant.accounts,
+            grant_usable_accounts: grant.usable,
+            own_account_in_grant: grant.ownListed,
+            own_account_can_send: !!own.waba_id && grant.canSend(own.waba_id),
+            own_account_read: !!account,
+            own_account_phone_count: account?.phones.length ?? 0,
+            own_phone_id_listed: !!sameId,
+            own_phone_digits_match: !!sameId && digitsOf(sameId.display_phone_number) === digitsOf(own.phone_number),
+            stored_number_present: digitsOf(own.phone_number) !== '',
+            own_phone_in_new_account: wabaPhones.some(item => item.waba_id !== own.waba_id && item.phones.some(isOwnPhone)),
+          }).warn('[OWN-NUMBER] refresh refused at discover');
+        } catch {
+          // Logging only.
+        }
         return ownNumberReply(readded ? 'number_readded' : 'number_mismatch');
       }
       wabaPhones = [{ ...account, phones: [phone] }];

@@ -6,6 +6,9 @@ import { ChannelResolver } from '@/lib/channels/channel-resolver';
 import { authenticateRequest } from '@/lib/api-auth';
 import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
 import { logger } from '@/lib/logger';
+import { isUnpaidPayOnDelivery, POD_STATUS_REFUSED_MESSAGE } from '@/lib/orders/pay-on-delivery';
+import { reopenRefusal } from '@/lib/payments/late-payment-words';
+import { WDJ_COPY, isWaaiioDeliveryRefusal } from '@/lib/waaiio-delivery/jobs/copy';
 
 export async function POST(request: NextRequest) {
   try {
@@ -35,7 +38,7 @@ export async function POST(request: NextRequest) {
     // Validate order belongs to business
     const { data: order, error: orderError } = await supabase
       .from('orders')
-      .select('id, reference_code, delivery_phone, business_id')
+      .select('id, reference_code, delivery_phone, business_id, status, payment_due')
       .eq('id', orderId)
       .eq('business_id', businessId)
       .single();
@@ -44,8 +47,13 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Order not found' }, { status: 404 });
     }
 
+    // Pay on delivery (M606): an unpaid pay-at-the-door order moves only through its delivery actions.
+    if (isUnpaidPayOnDelivery(order)) {
+      return NextResponse.json({ error: POD_STATUS_REFUSED_MESSAGE, code: 'pay_on_delivery' }, { status: 409 });
+    }
+
     // Update order with tracking info and set status to shipped
-    await supabase
+    const { error: updateError } = await supabase
       .from('orders')
       .update({
         shipping_carrier: shippingCarrier || null,
@@ -53,7 +61,24 @@ export async function POST(request: NextRequest) {
         status: 'shipped',
         shipped_at: new Date().toISOString(),
       })
-      .eq('id', orderId);
+      .eq('id', orderId)
+      .eq('business_id', businessId);
+
+    // Nothing is sent unless the order was actually marked shipped. The database guard
+    // (orders_pod_status_guard_606) also refuses an order that became pay-on-delivery in between.
+    if (updateError) {
+      if (isWaaiioDeliveryRefusal(updateError)) {
+        return NextResponse.json({ error: WDJ_COPY.deliveredByWaaiio, code: 'waaiio_delivery' }, { status: 409 });
+      }
+      if (updateError.message?.includes('pod_status_locked')) {
+        return NextResponse.json({ error: POD_STATUS_REFUSED_MESSAGE, code: 'pay_on_delivery' }, { status: 409 });
+      }
+      // L4 (S25/F23): a cancelled order with an unresolved late payment is not reopened.
+      const lateRefused = reopenRefusal(updateError);
+      if (lateRefused) return NextResponse.json({ error: lateRefused, code: 'late_payment' }, { status: 409 });
+      logger.error('[TRACKING] Order update failed:', updateError);
+      return NextResponse.json({ error: 'Could not update the order' }, { status: 500 });
+    }
 
     // Fetch business name
     const { data: biz } = await supabase

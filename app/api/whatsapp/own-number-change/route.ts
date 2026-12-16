@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/service';
-import { ownNumberReply } from '@/lib/channels/own-number-connect';
+import { ownNumberOpenFor, ownNumberReply } from '@/lib/channels/own-number-connect';
 import { cancelChange, finishChange } from '@/lib/channels/own-number-change';
 import { stepUpSession } from '@/lib/channels/own-number-step-up';
 import { logger } from '@/lib/logger';
@@ -13,7 +13,9 @@ import { logger } from '@/lib/logger';
  * POST { step: 'cancel', business_id, attempt_id }             → { cancelled: boolean }
  *
  * Owner only, and only the owner who started the change. Finish needs an emailed code confirmed for action
- * 'change' on that attempt (M568); the change uses it up. A lost answer: the page reads the change again.
+ * 'change' on that attempt (M568); the change uses it up. Finish also needs both switches: the database checks its
+ * mode; the environment switch is checked here, so turning it off stops a change in flight. Cancel is always allowed.
+ * A lost answer: the page reads the change again.
  */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const isUuid = (value: unknown): value is string => typeof value === 'string' && UUID.test(value);
@@ -38,6 +40,7 @@ export async function POST(request: NextRequest) {
     if (step === 'cancel') return reply({ cancelled: await cancelChange(db, businessId, session.ownerId, attemptId.toLowerCase()) });
 
     if (!isUuid(stepUpId)) return ownNumberReply('step_up_invalid');
+    if (!await ownNumberOpenFor(db, businessId)) return ownNumberReply('mode_off');
     const { data: { user } } = await supabase.auth.getUser();
     const result = await finishChange(db, { ...session, businessId }, attemptId.toLowerCase(), stepUpId.toLowerCase(),
       shop.data.name, user?.email);

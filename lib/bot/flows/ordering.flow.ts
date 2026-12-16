@@ -6,6 +6,8 @@ import type { FlowDefinition, FlowContext, PromptMessage, ValidationResult } fro
 import { getFlowCopy, fillFlowCopy } from './flow-localization';
 import { createWhatsAppUser, findUserByPhone, isReservedEmailDomain } from './shared/user';
 import { initializePayment } from './shared/payment';
+import { findOrderLateBlock } from '@/lib/payments/late-payment-guard';
+import { lateDueDate, noSecondChargeChatText } from '@/lib/payments/late-payment-words';
 import { paystackPayLinkTransferNote } from './shared/paystack-transfer-note';
 import { validatePromoForCheckout } from '@/lib/promotions/checkout-eligibility';
 import { truncTitle } from '../utils/truncate';
@@ -30,6 +32,14 @@ import { isProductAvailable, computeVariantAvailability, getViableAxisValues } f
 import { filterAvailableToday } from '@/lib/products/availability-today';
 import { hasAvailabilityLimit } from '@/lib/products/availability';
 import { pageListRows, isListPageNav, nextListPage, LIST_PAGE_MORE, LIST_PAGE_PREV } from './shared/list-pages';
+import { getCheckoutMapsProvider } from '@/lib/maps/provider';
+import { LOCATION_PIN_TEXT } from '@/lib/bot/handlers/location-pin';
+import {
+  WAAIIO_DELIVERY_PAYMENT_READY, WD_DROPOFF_STEP, attachCheckoutQuote, checkCheckoutEligibility, checkoutQuoteState, createCheckoutQuote,
+  phoneDigits, requoteCheckout, resolvePinDropoff, resolveTypedDropoff, toMinor, voidCheckoutQuotes,
+  type CheckoutQuote, type QuoteRefusal,
+} from '@/lib/waaiio-delivery/checkout';
+import { WD_COPY, km as wdKm } from '@/lib/waaiio-delivery/bot-copy';
 
 
 interface OptionGroup {
@@ -187,6 +197,88 @@ function addMoreListRows(
   const paged = pageListRows<ListRow>(rows, d._cart_page, { ...listPageNav(ctx.copyLang), fixed: [checkoutItem] });
   d._cart_page = paged.page;
   return paged.rows;
+}
+
+// ── Waaiio Delivery at checkout (requirements r3.1 PR-2) ──
+// Owner decision 2026-12-09: the delivery choice list shows a fee-less "Waaiio Delivery" row; only a customer who taps
+// it is asked for a drop-off (W-D2 → W-D3/W-D4), then quoted (W-D5). Pickup customers are never asked for a location.
+// Session keys (never coordinates, WD-S7): _wd_can (the row is offered), _wd_picked (the row was tapped), _wd_offer
+// (the quote as shown), _wd_chosen (W-D5 Continue), _wd_text (typed address, kept for the delivery notes), _wd_formatted
+// (its geocode, shown in W-D3), _wd_need_pin, _wd_from_summary (W-D5 Continue returns to the summary), _wd_off (dropped
+// for this checkout after a refusal or W-D9 Cancel), _wd_next, _wd_notice, _wd_dropped (W-D6 / W-D7 shown at the summary:
+// every answer goes back to the delivery choice), _zone_page.
+
+/** Goods value of the cart in kobo: items and add-ons, less the promo discount. */
+function wdGoodsMinor(d: Record<string, unknown>): number {
+  const goods = calculateCartTotal((d.cart as CartItem[]) || []) - ((d.discount_amount as number) || 0);
+  return toMinor(Math.max(0, goods));
+}
+
+/** Kinds of order Waaiio Delivery never serves, known before any database call (WD-F19). */
+function wdOfferable(ctx: FlowContext): boolean {
+  const d = ctx.session.session_data;
+  const meta = (ctx.business?.metadata || {}) as Record<string, unknown>;
+  return !!ctx.business && !!ctx.session.id && !meta.logistics_mode && !d.custom_order_started && !d._force_quote_mode
+    && !d._has_negotiable_addon;
+}
+
+async function wdEligibility(ctx: FlowContext) {
+  return checkCheckoutEligibility(ctx.supabase, getCheckoutMapsProvider(), {
+    businessId: ctx.business!.id, phone: phoneDigits(ctx.from), goodsMinor: wdGoodsMinor(ctx.session.session_data),
+  });
+}
+
+function wdRefusalText(refusal: QuoteRefusal): string {
+  return refusal === 'not_for_address' ? WD_COPY.notForAddress : WD_COPY.notNow;
+}
+
+/**
+ * Drop Waaiio Delivery from this checkout: void the session's open quotes and forget the choice. When it had been
+ * chosen, the delivery address it set is cleared too, so the customer picks another option afresh.
+ */
+async function wdDrop(ctx: FlowContext, off = false): Promise<void> {
+  const d = ctx.session.session_data;
+  if (off) d._wd_off = true;
+  if (d._wd_offer && ctx.business && ctx.session.id) {
+    try { await voidCheckoutQuotes(ctx.supabase, ctx.business.id, ctx.session.id); } catch (err) {
+      logger.warn('[ORDERING] Waaiio Delivery quote void failed', safeLogErrorContext(err));
+    }
+  }
+  if (d._wd_chosen) { delete d.delivery_address; delete d.delivery_type; delete d.address_confirmed; }
+  for (const k of ['_wd_offer', '_wd_chosen', '_wd_picked', '_wd_text', '_wd_formatted', '_wd_need_pin', '_wd_from_summary',
+    '_wd_next', '_wd_dropped', '_zone_page']) delete d[k];
+}
+
+/** Quote a drop-off point; refusals become a notice (W-D6 / W-D7) and drop the option. */
+async function wdQuote(ctx: FlowContext, source: 'pin' | 'address', where: { point: { lat: number; lng: number };
+  formatted: string; countryCode: string | null }, notes: string | null): Promise<ValidationResult> {
+  const provider = getCheckoutMapsProvider();
+  const e = await wdEligibility(ctx);
+  if (!provider || !e.eligible) return { valid: true, data: { _wd_next: 'drop', _wd_notice: WD_COPY.notNow } };
+  const q = await createCheckoutQuote(ctx.supabase, provider, { businessId: ctx.business!.id, sessionId: ctx.session.id,
+    phone: phoneDigits(ctx.from), source, point: where.point, formatted: where.formatted, countryCode: where.countryCode,
+    notes, goodsMinor: wdGoodsMinor(ctx.session.session_data), place: e.place });
+  if (!q.ok) return { valid: true, data: { _wd_next: 'drop', _wd_notice: wdRefusalText(q.refusal) } };
+  return { valid: true, data: { _wd_offer: q.quote, _wd_next: 'offer', _wd_need_pin: false } };
+}
+
+/** Where the drop-off steps go next. */
+async function wdRoute(ctx: FlowContext): Promise<string> {
+  const d = ctx.session.session_data;
+  const next = d._wd_next as string | undefined;
+  delete d._wd_next;
+  if (typeof d._wd_notice === 'string') {
+    const text = d._wd_notice;
+    delete d._wd_notice;
+    if (ctx.deferredTransitionMessages) ctx.deferredTransitionMessages.push({ type: 'text', text });
+    else await ctx.sender.sendText({ to: ctx.from, text });
+  }
+  if (next === 'confirm') return 'wd_confirm_dropoff';
+  if (next === 'pin') return WD_DROPOFF_STEP;
+  if (next === 'offer') return 'wd_quote_confirm';
+  // Refused (W-D6 / W-D7): the customer chooses another option; the row is not offered again in this checkout.
+  await wdDrop(ctx, true);
+  return 'select_delivery_zone';
 }
 
 export const orderingFlow: FlowDefinition = {
@@ -1771,6 +1863,7 @@ export const orderingFlow: FlowDefinition = {
         // Logistics mode: skip delivery zones, collect pickup+dropoff addresses
         const meta = (ctx.business?.metadata || {}) as Record<string, unknown>;
         if (meta.logistics_mode) return 'collect_pickup_address';
+        delete ctx.session.session_data._wd_off;
         return 'select_delivery_zone';
       },
     },
@@ -1837,8 +1930,68 @@ export const orderingFlow: FlowDefinition = {
         }
         const meta = (ctx.business?.metadata || {}) as Record<string, unknown>;
         if (meta.logistics_mode) return 'collect_pickup_address';
+        delete ctx.session.session_data._wd_off;
         return 'select_delivery_zone';
       },
+    },
+
+    // ── Waaiio Delivery: drop-off point (PR-2; W-D2, W-D4). Only when the shop and the order are eligible. ──
+    {
+      id: WD_DROPOFF_STEP,
+      async skipIf(ctx: FlowContext) {
+        return !ctx.session.session_data._wd_picked;
+      },
+      async prompt(ctx: FlowContext): Promise<PromptMessage[]> {
+        return [{ type: 'text', text: ctx.session.session_data._wd_need_pin ? WD_COPY.needPin : WD_COPY.askDropoff }];
+      },
+      async validate(input: string, ctx: FlowContext): Promise<ValidationResult> {
+        const provider = getCheckoutMapsProvider();
+        if (ctx.locationPin) {
+          if (!provider) return { valid: true, data: { _wd_next: 'drop', _wd_notice: WD_COPY.notNow } };
+          const where = await resolvePinDropoff(provider, ctx.locationPin);
+          if (!where.ok) return { valid: true, data: { _wd_next: 'drop', _wd_notice: WD_COPY.notNow } };
+          return wdQuote(ctx, 'pin', { point: ctx.locationPin, formatted: where.formatted, countryCode: where.countryCode }, null);
+        }
+        const text = input.trim();
+        if (text === LOCATION_PIN_TEXT || text.length < 5) return { valid: false, errorMessage: WD_COPY.askDropoff };
+        const e = await wdEligibility(ctx);
+        if (!provider || !e.eligible) return { valid: true, data: { _wd_next: 'drop', _wd_notice: WD_COPY.notNow } };
+        const r = await resolveTypedDropoff(ctx.supabase, provider, text, e.place);
+        if (!r.ok) return { valid: true, data: { _wd_next: 'drop', _wd_notice: WD_COPY.notNow } };
+        if (!r.precise) return { valid: true, data: { _wd_next: 'pin', _wd_need_pin: true } };
+        return { valid: true, data: { _wd_next: 'confirm', _wd_text: text.slice(0, 200), _wd_formatted: r.formatted,
+          _wd_need_pin: false } };
+      },
+      async next(ctx: FlowContext) { return wdRoute(ctx); },
+    },
+
+    // ── Waaiio Delivery: confirm a typed address (W-D3) ──
+    {
+      id: 'wd_confirm_dropoff',
+      async prompt(ctx: FlowContext): Promise<PromptMessage[]> {
+        return [{
+          type: 'buttons',
+          body: WD_COPY.confirmAddress(String(ctx.session.session_data._wd_formatted || '')),
+          buttons: [{ id: 'wd_addr_yes', title: WD_COPY.confirmYes }, { id: 'wd_addr_pin', title: WD_COPY.confirmPin }],
+        }];
+      },
+      async validate(input: string, ctx: FlowContext): Promise<ValidationResult> {
+        const d = ctx.session.session_data;
+        if (input === 'wd_addr_pin' || /^no\b/i.test(input.trim())) return { valid: true, data: { _wd_next: 'pin', _wd_need_pin: false } };
+        if (input !== 'wd_addr_yes' && !/^yes\b/i.test(input.trim())) {
+          return { valid: false, errorMessage: WD_COPY.confirmAddress(String(d._wd_formatted || '')) };
+        }
+        const provider = getCheckoutMapsProvider();
+        const e = await wdEligibility(ctx);
+        if (!provider || !e.eligible || typeof d._wd_text !== 'string') {
+          return { valid: true, data: { _wd_next: 'drop', _wd_notice: WD_COPY.notNow } };
+        }
+        // The confirmed match comes back from the 30-day cache: no coordinates were kept in the session.
+        const r = await resolveTypedDropoff(ctx.supabase, provider, d._wd_text, e.place);
+        if (!r.ok || !r.precise) return { valid: true, data: { _wd_next: 'drop', _wd_notice: WD_COPY.notNow } };
+        return wdQuote(ctx, 'address', r, d._wd_text);
+      },
+      async next(ctx: FlowContext) { return wdRoute(ctx); },
     },
 
     // ── Select Delivery Zone ──
@@ -1849,6 +2002,10 @@ export const orderingFlow: FlowDefinition = {
         // Logistics mode uses its own address collection
         const meta = (ctx.business?.metadata || {}) as Record<string, unknown>;
         if (meta.logistics_mode) return true;
+        // Waaiio Delivery offered (OL-T3 eligibility): the choice list is shown even when the shop has no zones.
+        const d = ctx.session.session_data;
+        d._wd_can = !d._wd_off && wdOfferable(ctx) && (await wdEligibility(ctx)).eligible;
+        if (d._wd_can) return false;
         const { data: zones } = await ctx.supabase
           .from('delivery_zones')
           .select('id')
@@ -1866,6 +2023,33 @@ export const orderingFlow: FlowDefinition = {
           .eq('is_active', true)
           .order('sort_order')
           .limit(10);
+
+        // Waaiio Delivery (W-D1, no fee until W-D5): its row comes first; the shop's zones fill the rest (WhatsApp: 10 rows).
+        if (ctx.session.session_data._wd_can) {
+          const wdRow = { title: WD_COPY.rowTitle, description: '', postbackText: 'wd_choose' };
+          const cc = (ctx.business?.country_code || 'NG') as CountryCode;
+          const zoneRows = (zones || []).map(z => {
+            let desc = z.is_pickup ? 'Pickup' : z.price > 0 ? formatCurrency(z.price, cc) : 'FREE';
+            if (z.estimated_time) desc += ` • ${z.estimated_time}`;
+            if (z.is_negotiable) desc += ' (Negotiable)';
+            return { title: truncTitle(z.name, 24), description: desc, postbackText: z.id };
+          });
+          // No zones: the shop's own delivery and pickup, as delivery_details offers them.
+          const otherRows = zoneRows.length > 0 ? zoneRows : [
+            { title: getFlowCopy(ctx.copyLang, 'ordering.delivery'), description: '', postbackText: 'delivery' },
+            { title: getFlowCopy(ctx.copyLang, 'ordering.pickup'), description: '', postbackText: 'pickup' },
+          ];
+          // Every zone stays reachable: the Waaiio Delivery row opens each page, the zones page behind it.
+          const paged = pageListRows<ListRow>(otherRows, ctx.session.session_data._zone_page, { ...listPageNav(ctx.copyLang), fixed: [wdRow] });
+          ctx.session.session_data._zone_page = paged.page;
+          return [{
+            type: 'list',
+            title: getFlowCopy(ctx.copyLang, 'ordering.delivery_zone'),
+            body: getFlowCopy(ctx.copyLang, zoneRows.length > 0 ? 'ordering.select_zone' : 'ordering.delivery_or_pickup'),
+            buttonLabel: getFlowCopy(ctx.copyLang, 'ordering.choose_zone'),
+            items: paged.rows,
+          }];
+        }
 
         if (!zones || zones.length === 0) {
           return [{ type: 'text', text: getFlowCopy(ctx.copyLang, 'ordering.no_zones') }];
@@ -1886,6 +2070,15 @@ export const orderingFlow: FlowDefinition = {
         }];
       },
       async validate(input: string, ctx: FlowContext): Promise<ValidationResult> {
+        const offered = !!ctx.session.session_data._wd_can;
+        if (offered && input === 'wd_choose') return { valid: true, data: { _wd_picked: true, _wd_need_pin: false } };
+        if (offered && isListPageNav(input)) {
+          return { valid: true, data: { _zone_page: nextListPage(ctx.session.session_data._zone_page, input), _list_page_nav: true } };
+        }
+        // Any other choice is not Waaiio Delivery, also after "back" from the drop-off step: forget the tap (Owner 2026-12-09).
+        if (offered && (input === 'delivery' || input === 'pickup')) {
+          return { valid: true, data: { delivery_type: input, _wd_zone_choice: input, _wd_picked: false } };
+        }
         const { data: zone } = await ctx.supabase
           .from('delivery_zones')
           .select('id, name, price, is_pickup, is_negotiable')
@@ -1904,17 +2097,77 @@ export const orderingFlow: FlowDefinition = {
             delivery_zone_price: zone.price,
             delivery_type: zone.is_pickup ? 'pickup' : 'delivery',
             _zone_is_negotiable: zone.is_negotiable,
+            _wd_picked: false,
           },
         };
       },
       async next(ctx: FlowContext) {
         const d = ctx.session.session_data;
+        if (d._list_page_nav) { delete d._list_page_nav; return 'select_delivery_zone'; }
+        if (d._wd_picked) return WD_DROPOFF_STEP;
+        // Another option chosen: any Waaiio Delivery quote is void (WD-F14) and the tap is forgotten.
+        if (d._wd_offer || d._wd_chosen || d._wd_picked === false) {
+          const chosenType = d.delivery_type; // set by this list choice; dropping Waaiio Delivery must not clear it
+          await wdDrop(ctx);
+          d.delivery_type = chosenType;
+        }
+        const listChoice = d._wd_zone_choice as string | undefined;
+        delete d._wd_zone_choice;
+        if (listChoice) return listChoice === 'delivery' ? 'collect_address' : 'collect_name';
         // If skipped (no zones), fall through to regular delivery_details
         if (!d.delivery_zone_id) return 'delivery_details';
         if (d._zone_is_negotiable) {
           d._has_negotiable_addon = true;
         }
         return d.delivery_type === 'pickup' ? 'collect_name' : 'collect_address';
+      },
+    },
+
+    // ── Waaiio Delivery: the quote (W-D5) ──
+    {
+      id: 'wd_quote_confirm',
+      async prompt(ctx: FlowContext): Promise<PromptMessage[]> {
+        const offer = ctx.session.session_data._wd_offer as CheckoutQuote | undefined;
+        if (!offer) return [{ type: 'text', text: WD_COPY.error }];
+        return [{
+          type: 'buttons',
+          body: WD_COPY.quote(offer.area, offer.feeMinor, offer.roadTenthsKm),
+          buttons: [{ id: 'wd_continue', title: WD_COPY.quoteContinue }, { id: 'wd_change', title: WD_COPY.quoteChange }],
+        }];
+      },
+      async validate(input: string, ctx: FlowContext): Promise<ValidationResult> {
+        const offer = ctx.session.session_data._wd_offer as CheckoutQuote | undefined;
+        if (!offer) return { valid: true, data: { _wd_next: 'drop' } };
+        if (input === 'wd_change' || /\bchange\b/i.test(input)) return { valid: true, data: { _wd_next: 'change' } };
+        if (input === 'wd_continue' || /^(continue|yes|ok)\b/i.test(input.trim())) return { valid: true, data: { _wd_next: 'go' } };
+        return { valid: false, errorMessage: WD_COPY.quote(offer.area, offer.feeMinor, offer.roadTenthsKm) };
+      },
+      async next(ctx: FlowContext) {
+        const d = ctx.session.session_data;
+        const next = d._wd_next;
+        delete d._wd_next;
+        const offer = d._wd_offer as CheckoutQuote | undefined;
+        if (next === 'go' && offer) {
+          // The delivery address is the quoted one (AT-20e); the typed text stays as the rider's notes in the quote.
+          d.delivery_address = offer.formatted;
+          d.delivery_type = 'delivery';
+          d.address_confirmed = true;
+          d.delivery_zone_id = null; d.delivery_zone_name = null; d.delivery_zone_price = null; d._zone_is_negotiable = false;
+          d._wd_chosen = true;
+          delete d._wd_picked;
+          if (d._wd_from_summary) { delete d._wd_from_summary; return 'review_order_summary'; }
+          return 'collect_name';
+        }
+        if (next === 'change') {
+          // WD-F14: a new drop-off point voids the quote; the customer comes straight back here.
+          await voidCheckoutQuotes(ctx.supabase, ctx.business!.id, ctx.session.id).catch(err =>
+            logger.warn('[ORDERING] Waaiio Delivery quote void failed', safeLogErrorContext(err)));
+          delete d._wd_offer; delete d._wd_text; delete d._wd_formatted;
+          d._wd_picked = true; d._wd_need_pin = false;
+          return WD_DROPOFF_STEP;
+        }
+        await wdDrop(ctx);
+        return 'select_delivery_zone';
       },
     },
 
@@ -2315,6 +2568,36 @@ export const orderingFlow: FlowDefinition = {
           }
         }
 
+        // ── Waaiio Delivery (WD-F11): the quote is still good, priced again after it expired (W-D9), or dropped
+        // with W-D6 / W-D7 so the customer picks another option. ──
+        // The choice is not changed here: validate sends every answer back to the delivery choice, where it is dropped,
+        // so a typed "yes" can never confirm an order with no delivery choice.
+        const wdDropWith = async (text: string): Promise<PromptMessage[]> => {
+          d._wd_dropped = text;
+          return [{ type: 'buttons', body: text, buttons: [{ id: 'wd_choose_other', title: WD_COPY.priceContinue }] }];
+        };
+        if (typeof d._wd_dropped === 'string') return wdDropWith(d._wd_dropped);
+        let wdOffer = d._wd_chosen ? d._wd_offer as CheckoutQuote | undefined : undefined;
+        if (d._wd_chosen) {
+          if (!wdOffer || !ctx.business) return wdDropWith(WD_COPY.notNow);
+          const state = await checkoutQuoteState(ctx.supabase, wdOffer.quoteId, ctx.business.id, ctx.session.id);
+          if (!state.usable) {
+            if (state.reason !== 'expired') return wdDropWith(WD_COPY.notNow);
+            const again = await requoteCheckout(ctx.supabase, { quoteId: wdOffer.quoteId, businessId: ctx.business.id,
+              sessionId: ctx.session.id, goodsMinor: wdGoodsMinor(d) });
+            if (!again.ok) return wdDropWith(wdRefusalText(again.refusal));
+            const changed = again.quote.feeMinor !== wdOffer.feeMinor;
+            d._wd_offer = again.quote;
+            d.delivery_address = again.quote.formatted;
+            wdOffer = again.quote;
+            if (changed) {
+              return [{ type: 'buttons', body: WD_COPY.priceChanged(again.quote.feeMinor), buttons: [
+                { id: 'wd_price_continue', title: WD_COPY.priceContinue }, { id: 'wd_price_cancel', title: WD_COPY.priceCancel },
+              ] }];
+            }
+          }
+        }
+
         // Calculate subtotal
         let subtotal = 0;
         let addonsTotal = 0;
@@ -2360,7 +2643,7 @@ export const orderingFlow: FlowDefinition = {
 
         // Shipping cost (when no zone selected)
         let shippingCost = 0;
-        if (!zoneName && d.delivery_type === 'delivery' && ctx.business) {
+        if (!zoneName && d.delivery_type === 'delivery' && ctx.business && !wdOffer) {
           const shippingMode = (ctx.business.metadata?.shipping_mode as string) || 'none';
           const defaultFee = (ctx.business.metadata?.default_shipping_fee as number) || 0;
           if (shippingMode === 'flat') {
@@ -2404,6 +2687,9 @@ export const orderingFlow: FlowDefinition = {
           }
         }
 
+        // AT-20h: a taxed order is not served by Waaiio Delivery (the fee never enters tax).
+        if (wdOffer && d._tax_snapshot) return wdDropWith(WD_COPY.notNow);
+
         // Store calculated values for process_order
         d._calc_subtotal = subtotal;
         d._calc_addons_total = addonsTotal;
@@ -2435,24 +2721,35 @@ export const orderingFlow: FlowDefinition = {
           ...lines,
         ];
 
-        if (addonsTotal > 0) {
-          summary.push(`\n🔧 Add-ons: ${formatCurrency(addonsTotal, cc)}`);
+        if (wdOffer) {
+          // W-D8: the shop's goods and the Waaiio Delivery fee, one total paid now.
+          const shopCharges: string[] = [];
+          if (volumeDiscountTotal > 0) shopCharges.push(`🎁 Volume Discount: -${formatCurrency(volumeDiscountTotal, cc)}`);
+          if (promoDiscount > 0) shopCharges.push(`🎟️ Promo: -${formatCurrency(promoDiscount, cc)}`);
+          summary.push('', WD_COPY.summary({ goodsMinor: toMinor(subtotal + addonsTotal), shopCharges,
+            tenths: wdOffer.roadTenthsKm, feeMinor: wdOffer.feeMinor, totalMinor: toMinor(total) + wdOffer.feeMinor,
+            shop: ctx.business?.name || '' }));
         }
-        if (volumeDiscountTotal > 0) {
-          summary.push(`🎁 Volume Discount: -${formatCurrency(volumeDiscountTotal, cc)}`);
-        }
-        if (promoDiscount > 0) {
-          summary.push(`🎟️ Promo: -${formatCurrency(promoDiscount, cc)}`);
-        }
-        if (zoneName) {
-          summary.push(`🚚 ${zoneName}: ${zonePrice > 0 ? formatCurrency(zonePrice, cc) : 'FREE'}`);
-        } else if (shippingCost > 0) {
-          summary.push(`🚚 Shipping: ${formatCurrency(shippingCost, cc)}`);
-        }
+        if (!wdOffer) {
+          if (addonsTotal > 0) {
+            summary.push(`\n🔧 Add-ons: ${formatCurrency(addonsTotal, cc)}`);
+          }
+          if (volumeDiscountTotal > 0) {
+            summary.push(`🎁 Volume Discount: -${formatCurrency(volumeDiscountTotal, cc)}`);
+          }
+          if (promoDiscount > 0) {
+            summary.push(`🎟️ Promo: -${formatCurrency(promoDiscount, cc)}`);
+          }
+          if (zoneName) {
+            summary.push(`🚚 ${zoneName}: ${zonePrice > 0 ? formatCurrency(zonePrice, cc) : 'FREE'}`);
+          } else if (shippingCost > 0) {
+            summary.push(`🚚 Shipping: ${formatCurrency(shippingCost, cc)}`);
+          }
 
-        const taxSnapshot = d._tax_snapshot as TaxSnapshot | null | undefined;
-        if (taxSnapshot) summary.push(`Before tax: ${formatCurrency(taxSnapshot.netAmount / 100, cc)}`, `Tax: ${formatCurrency(taxSnapshot.taxAmount / 100, cc)}`);
-        summary.push('', `💰 *Total: ${formatCurrency(total, cc)}*`);
+          const taxSnapshot = d._tax_snapshot as TaxSnapshot | null | undefined;
+          if (taxSnapshot) summary.push(`Before tax: ${formatCurrency(taxSnapshot.netAmount / 100, cc)}`, `Tax: ${formatCurrency(taxSnapshot.taxAmount / 100, cc)}`);
+          summary.push('', `💰 *Total: ${formatCurrency(total, cc)}*`);
+        }
 
         // Customer details
         summary.push('');
@@ -2534,8 +2831,17 @@ export const orderingFlow: FlowDefinition = {
           buttons,
         }];
       },
-      async validate(input: string): Promise<ValidationResult> {
-        if (input === 'confirm_order' || /\b(confirm|yes|checkout|done)\b/i.test(input)) return { valid: true, data: { _order_action: 'confirm', _terms_accepted: true } };
+      async validate(input: string, ctx: FlowContext): Promise<ValidationResult> {
+        // Waaiio Delivery: after W-D6 / W-D7 every answer goes back to the delivery choice; then the W-D9 answers.
+        if (typeof ctx.session.session_data._wd_dropped === 'string') return { valid: true, data: { _order_action: 'wd_drop' } };
+        if (input === 'wd_price_continue') return { valid: true, data: { _order_action: 'wd_review' } };
+        if (input === 'wd_price_cancel' || input === 'wd_choose_other') return { valid: true, data: { _order_action: 'wd_drop' } };
+        const confirming = input === 'confirm_order' || /\b(confirm|yes|checkout|done)\b/i.test(input);
+        // PR-2: payment for Waaiio Delivery (one payment, quote bound by the payment authority) arrives in PR-3.
+        if (confirming && ctx.session.session_data._wd_chosen && !WAAIIO_DELIVERY_PAYMENT_READY) {
+          return { valid: false, errorMessage: WD_COPY.error };
+        }
+        if (confirming) return { valid: true, data: { _order_action: 'confirm', _terms_accepted: true } };
         if (input === 'request_quote' || /\b(quote)\b/i.test(input)) return { valid: true, data: { _order_action: 'quote' } };
         if (input === 'add_more_items' || /\b(add more|more items|browse|keep shopping)\b/i.test(input)) return { valid: true, data: { _order_action: 'add_more' } };
         if (input === 'edit_order' || /\b(edit|change|modify)\b/i.test(input)) return { valid: true, data: { _order_action: 'edit' } };
@@ -2543,6 +2849,9 @@ export const orderingFlow: FlowDefinition = {
       },
       async next(ctx: FlowContext) {
         const action = ctx.session.session_data._order_action;
+        if (action === 'wd_review') return 'review_order_summary';
+        // W-D9 Cancel (Owner 2026-12-09 "Back to delivery choice"): drop Waaiio Delivery, void the quote, keep the order.
+        if (action === 'wd_drop') { await wdDrop(ctx, true); return 'select_delivery_zone'; }
         if (action === 'add_more') return 'browse_catalog';
         if (action === 'quote') return 'submit_quote_request';
         if (action === 'edit') return 'edit_order_menu';
@@ -2639,6 +2948,16 @@ export const orderingFlow: FlowDefinition = {
           return null; // deactivate session
         }
         if (action === 'name') return 'edit_name';
+        if (action === 'address' && d._wd_chosen) {
+          // AT-20e / WD-F14: a new drop-off point and a new quote; the old quote is void and can't be used.
+          if (ctx.business) {
+            await voidCheckoutQuotes(ctx.supabase, ctx.business.id, ctx.session.id).catch(err =>
+              logger.warn('[ORDERING] Waaiio Delivery quote void failed', safeLogErrorContext(err)));
+          }
+          delete d._wd_offer; delete d._wd_text; delete d._wd_formatted;
+          d._wd_picked = true; d._wd_from_summary = true; d._wd_need_pin = false;
+          return WD_DROPOFF_STEP;
+        }
         if (action === 'address') return 'edit_address';
         return 'review_order_summary';
       },
@@ -2668,7 +2987,9 @@ export const orderingFlow: FlowDefinition = {
         const d = ctx.session.session_data;
         return [{ type: 'text', text: `Current address: *${d.delivery_address}*\n\nType your new delivery address:` }];
       },
-      async validate(input: string): Promise<ValidationResult> {
+      async validate(input: string, ctx: FlowContext): Promise<ValidationResult> {
+        // Waaiio Delivery: the address comes only from a quote (edit_order_menu sends the customer to the drop-off step).
+        if (ctx.session.session_data._wd_chosen) return { valid: false, errorMessage: WD_COPY.error };
         if (input.trim().length < 5) {
           return { valid: false, errorMessage: 'Please enter a valid address.' };
         }
@@ -2788,6 +3109,7 @@ export const orderingFlow: FlowDefinition = {
       nextAfterPrompt(ctx: FlowContext) {
         const d = ctx.session.session_data;
         if (d._tax_reconfirm) { delete d._tax_reconfirm; return 'review_order_summary'; }
+        if (d._wd_refused) { delete d._wd_refused; return 'review_order_summary'; }
         if (d.payment_reference || d.bank_transfer_reference) return 'await_order_payment';
         return undefined;
       },
@@ -2795,6 +3117,32 @@ export const orderingFlow: FlowDefinition = {
         const d = ctx.session.session_data;
         // #393: Suppress re-prompt while awaiting saved-card PIN entry
         if (d._awaiting_card_pin) return [];
+        // Waaiio Delivery (AT-9, PR-2): no order, no payment and no payment-method choice (cash, transfer, pay on
+        // delivery) for a checkout with Waaiio Delivery until PR-3's one-payment path exists.
+        if (d._wd_chosen && !WAAIIO_DELIVERY_PAYMENT_READY) {
+          d._wd_refused = true;
+          return [{ type: 'text', text: WD_COPY.error }];
+        }
+
+        // F19 (late payment part 3): no second charge. At the start: if this chat
+        // already has an order with an unresolved late or payment-review record, do
+        // not cancel, re-create, offer a saved card, make a link or take a bank
+        // transfer — tell the customer and stop. Fail closed on a lookup error.
+        // "Already paid" (duplicate) and internal-review records do not block
+        // (findOrderLateBlock). A fresh order from the menu has no order_id, so it
+        // is never blocked here.
+        if (d.order_id) {
+          const { block, error: lateErr } = await findOrderLateBlock(ctx.supabase, d.order_id as string);
+          if (lateErr) {
+            return [{ type: 'text', text: 'Something went wrong. Please try again.' }];
+          }
+          if (block) {
+            const ref = (d.reference_code as string) || '';
+            const biz = ctx.business?.name || 'the business';
+            return [{ type: 'text', text: noSecondChargeChatText(block.kind, block.reason, { ref, biz, date: lateDueDate(block.createdAt) }) }];
+          }
+        }
+
         const cart = (d.cart as CartItem[]) || [];
         const discount = (d.discount_amount as number) || 0;
 
@@ -2808,7 +3156,8 @@ export const orderingFlow: FlowDefinition = {
         let shippingCost = 0;
         if (zoneName) {
           shippingCost = zonePrice;
-        } else if (d.delivery_type === 'delivery' && ctx.business) {
+        } else if (d.delivery_type === 'delivery' && ctx.business && !d._wd_chosen) {
+          // Waaiio Delivery replaces the shop's own shipping (its fee is Waaiio's, added to the payment below).
           shippingCost = (d._calc_shipping_cost as number) || 0;
           // Fallback: recalculate if not pre-calculated
           if (!shippingCost) {
@@ -3088,6 +3437,25 @@ export const orderingFlow: FlowDefinition = {
         d.total_amount = total;
         d.shipping_cost = shippingCost;
 
+        // Waaiio Delivery (PR-3, WD-M1, WD-F22): the quote is tied to the order (its delivery record), and the customer
+        // pays goods + delivery once. The order's total stays the goods; the delivery part is Waaiio's money, pinned on
+        // the payment from the record (M609). No bank transfer, cash or pay on delivery (WD-F20).
+        let payTotal = total;
+        let wdLine: { name: string; price: number } | null = null;
+        if (d._wd_chosen) {
+          const offer = d._wd_offer as CheckoutQuote | undefined;
+          const attached = offer && ctx.business && total > 0
+            ? await attachCheckoutQuote(ctx.supabase, { quoteId: offer.quoteId, orderId: order.id, businessId: ctx.business.id })
+            : { ok: false as const };
+          if (!attached.ok || !offer) {
+            d._wd_refused = true;
+            return [{ type: 'text', text: WD_COPY.error }];
+          }
+          payTotal = Math.round(total * 100 + attached.feeMinor) / 100;
+          wdLine = { name: `Waaiio Delivery (${wdKm(offer.roadTenthsKm)} km)`, price: attached.feeMinor / 100 };
+          d._order_total = payTotal;
+        }
+
         // ACC-008: Convert referral only for free orders at creation time.
         // Paid orders defer conversion to payment.completed (referral reward tied to revenue).
         if (d.referral_id && freshlyCreated && total === 0) {
@@ -3180,10 +3548,10 @@ export const orderingFlow: FlowDefinition = {
 
           // #268: Saved-card offer — check BEFORE payment link
           // Note: No direct current_step write (ACC-008). Step stays at process_order.
-          const savedCardOffer = await buildSavedCardOffer(ctx, total);
+          const savedCardOffer = await buildSavedCardOffer(ctx, payTotal);
           if (savedCardOffer) {
             d._saved_method_id = savedCardOffer.display.id;
-            d._pending_deposit = total;
+            d._pending_deposit = payTotal;
             d.order_id = order.id;
             d.reference_code = order.reference_code;
             return [savedCardOffer.prompt];
@@ -3193,7 +3561,7 @@ export const orderingFlow: FlowDefinition = {
           const paymentResult = await initializePayment(ctx.supabase, {
             orderId: order.id,
             userId,
-            amount: total,
+            amount: payTotal,
             referenceCode: order.reference_code,
             businessName: ctx.business?.name || 'Shop',
             phone: ctx.from,
@@ -3205,13 +3573,15 @@ export const orderingFlow: FlowDefinition = {
             transactionCategory: 'ordering',
           });
 
-          // Check if business qualifies for direct bank transfer option
-          const { qualifies: _btQualifies, bankAccount, platformSettings: ps } = await checkBankTransferEligibility(ctx.supabase, {
+          // Check if business qualifies for direct bank transfer option (never with Waaiio Delivery, WD-F20)
+          const btEligibility = await checkBankTransferEligibility(ctx.supabase, {
             businessId: ctx.business!.id,
             countryCode: cc,
             subscriptionTier: ctx.business?.subscription_tier || 'free',
             amount: total,
           });
+          const { platformSettings: ps } = btEligibility;
+          const bankAccount = wdLine ? null : btEligibility.bankAccount;
 
           if (paymentResult) {
             d.payment_reference = paymentResult.reference;
@@ -3292,12 +3662,12 @@ export const orderingFlow: FlowDefinition = {
             const orderConfirmBody = getOrderConfirmationMessage({
               businessName: ctx.business?.name || 'Shop',
               items: cart,
-              totalAmount: total,
+              totalAmount: payTotal,
               referenceCode: order.reference_code,
               deliveryAddress: d.delivery_address as string | undefined,
-              shippingCost: zoneName ? undefined : (shippingCost || undefined),
-              deliveryZoneName: zoneName,
-              deliveryZonePrice: zoneName ? zonePrice : undefined,
+              shippingCost: zoneName || wdLine ? undefined : (shippingCost || undefined),
+              deliveryZoneName: wdLine ? wdLine.name : zoneName,
+              deliveryZonePrice: wdLine ? wdLine.price : (zoneName ? zonePrice : undefined),
               addonsTotal: addonsTotal || undefined,
               volumeDiscountAmount: volumeDiscountTotal || undefined,
               countryCode: cc,
@@ -3447,6 +3817,10 @@ export const orderingFlow: FlowDefinition = {
         ];
       },
       async validate(input: string, ctx: FlowContext): Promise<ValidationResult> {
+        // AT-9: with Waaiio Delivery chosen, no payment choice (cash, transfer, card, pay on delivery) is accepted here.
+        if (ctx.session.session_data._wd_chosen && !WAAIIO_DELIVERY_PAYMENT_READY && input !== 'cancel_order') {
+          return { valid: false, errorMessage: WD_COPY.error };
+        }
         if (input === 'accept_terms') {
           return { valid: true, data: { _terms_accepted: true } };
         }
@@ -3475,11 +3849,18 @@ export const orderingFlow: FlowDefinition = {
         }
         if (input === 'cancel_order') {
           const orderId = ctx.session.session_data.order_id as string;
+          let cancelResult: { cancelled?: boolean } | null = null;
           if (orderId) {
             // M393: Atomic cancel with stock restore + promo release + linked transfer closure
-            await ctx.supabase.rpc('cancel_order_immediate', { p_order_id: orderId, p_reason: 'customer_cancel' });
+            ({ data: cancelResult } = await ctx.supabase.rpc('cancel_order_immediate', { p_order_id: orderId, p_reason: 'customer_cancel' }));
           }
           await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('Order cancelled. Send *Hi* to start over.') });
+          // Rules "Order Cancelled" + Sequences "After Cancellation" (Owner Q3, 2026-12-14: a person cancels).
+          if (orderId && ctx.business?.id) {
+            const { fireCustomerOrderCancelled } = await import('@/lib/bot/automation/order-status-automation');
+            await fireCustomerOrderCancelled(ctx.supabase, ctx.business.id, ctx.business.name || '', orderId, cancelResult,
+              async (to, text) => { await ctx.sender.sendText({ to, text }); });
+          }
           return { valid: true, data: { _action: 'cancelled' } };
         }
         // ACC-008: Fail closed — do not accept unrecognized input
@@ -3515,11 +3896,18 @@ export const orderingFlow: FlowDefinition = {
         }
         if (d._saved_card_cancelled) {
           const orderId = d.order_id as string;
+          let cancelResult: { cancelled?: boolean } | null = null;
           if (orderId) {
             // M393: Atomic cancel with stock restore + promo release + linked transfer closure
-            await ctx.supabase.rpc('cancel_order_immediate', { p_order_id: orderId, p_reason: 'saved_card_cancelled' });
+            ({ data: cancelResult } = await ctx.supabase.rpc('cancel_order_immediate', { p_order_id: orderId, p_reason: 'saved_card_cancelled' }));
           }
           await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('Order cancelled. Send *Hi* to start over.') });
+          // Rules "Order Cancelled" + Sequences "After Cancellation" (Owner Q3, 2026-12-14: a person cancels).
+          if (orderId && ctx.business?.id) {
+            const { fireCustomerOrderCancelled } = await import('@/lib/bot/automation/order-status-automation');
+            await fireCustomerOrderCancelled(ctx.supabase, ctx.business.id, ctx.business.name || '', orderId, cancelResult,
+              async (to, text) => { await ctx.sender.sendText({ to, text }); });
+          }
           return null;
         }
         if (d._skip_saved_card && d._saved_method_id) {
@@ -3598,11 +3986,18 @@ export const orderingFlow: FlowDefinition = {
 
         if ((text === 'cancel' || text === 'go_back' || text === 'cancel_order')) {
           const orderId = ctx.session.session_data.order_id as string;
+          let cancelResult: { cancelled?: boolean } | null = null;
           if (orderId) {
             // M393: Atomic cancel with stock restore + promo release + linked transfer closure
-            await ctx.supabase.rpc('cancel_order_immediate', { p_order_id: orderId, p_reason: 'customer_cancel' });
+            ({ data: cancelResult } = await ctx.supabase.rpc('cancel_order_immediate', { p_order_id: orderId, p_reason: 'customer_cancel' }));
           }
           await ctx.sender.sendText({ to: ctx.from, text: await ctx.t(`Order from *${ctx.business?.name || 'business'}* cancelled. Send *Hi* to start over.`) });
+          // Rules "Order Cancelled" + Sequences "After Cancellation" (Owner Q3, 2026-12-14: a person cancels).
+          if (orderId && ctx.business?.id) {
+            const { fireCustomerOrderCancelled } = await import('@/lib/bot/automation/order-status-automation');
+            await fireCustomerOrderCancelled(ctx.supabase, ctx.business.id, ctx.business.name || '', orderId, cancelResult,
+              async (to, text) => { await ctx.sender.sendText({ to, text }); });
+          }
           return { valid: true, data: { _action: 'cancel' } };
         }
 
@@ -3774,6 +4169,13 @@ export const orderingFlow: FlowDefinition = {
             // link (a second charge); reuse the existing neutral answer (no new words).
             sd._payment_retry_blocked = true;
             sd._late_payment_recorded = true;
+            // Late payment part 4 (F18): late → LW5, payment review → LW18; internal
+            // review keeps today's neutral answer; a failed lookup says "try again".
+            const { lateIvePaidForPayment, lateIvePaidMessage } = await import('@/lib/payments/late-payment-ive-paid');
+            const lateAnswer = await lateIvePaidForPayment(ctx.supabase, paymentRow.id);
+            if (lateAnswer) {
+              return { valid: false, persistSessionDataOnFailure: true, errorMessage: lateIvePaidMessage(lateAnswer) };
+            }
             return { valid: false, persistSessionDataOnFailure: true, errorMessage: "We're still verifying your previous payment. Tap *I've Paid* to check again." };
           }
 

@@ -102,8 +102,9 @@ describe('Catalog sync route guards (structural)', () => {
   const { readFileSync } = require('fs');
   const { resolve } = require('path');
 
+  // The manual sync route's body lives in lib/channels/catalog-sync.ts (#1336), shared with the Reconnect.
   const syncRouteCode = readFileSync(
-    resolve(__dirname, '../../../app/api/catalog/sync/route.ts'),
+    resolve(__dirname, '../catalog-sync.ts'),
     'utf-8'
   );
   const cronRouteCode = readFileSync(

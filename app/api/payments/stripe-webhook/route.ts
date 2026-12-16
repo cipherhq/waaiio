@@ -10,9 +10,12 @@ import { sendEmail } from '@/lib/email/client';
 import { subscriptionRenewalReceiptEmail } from '@/lib/email/templates';
 import { sendProactiveConfirmation } from '@/lib/payments/send-confirmation';
 import { confirmTaxPaymentFailure } from '@/lib/payments/tax-authority';
+import { markFirstFailed, firePaymentFailedOnce } from '@/lib/bot/automation/payment-failed-automation';
 import { notifyCustomerChargeFailed } from '@/lib/payments/notify-charge-failed';
 import { classifyInvoiceSubscription, extractInvoicePaymentIdentity, extractSubscriptionLinePeriod } from '@/lib/payments/stripe-invoice-extractors';
 import { finalizeStripeRenewal } from '@/lib/payments/stripe-renewal-finalization';
+import { escText } from '@/lib/email/escape';
+import { wrap } from '@/lib/email/layout';
 
 const stripeWebhookSecret = process.env.STRIPE_WEBHOOK_SECRET || '';
 
@@ -411,7 +414,7 @@ export async function POST(request: NextRequest) {
       if (sessionId) {
         const { data: expiredPayment, error: expiredLookupError } = await supabase
           .from('payments')
-          .select('id, amount, business_id, gateway, tax_allocation')
+          .select('id, amount, business_id, gateway, tax_allocation, status')
           .eq('gateway_reference', sessionId)
           .neq('status', 'success')
           .maybeSingle();
@@ -427,12 +430,26 @@ export async function POST(request: NextRequest) {
           // Not released here: the row stays pending and the reconciliation cron releases it
           // once Stripe reports the session expired.
           if (!released) logger.warn('[STRIPE-WEBHOOK] Taxed checkout expiry not released', { paymentId: expiredPayment.id });
+          // Rules "Payment Failed" (Owner Q2): the RPC also returns true for a row that was
+          // already failed (a replay), so fire only when the row was still pending before
+          // it. Non-throwing; never changes this webhook's result.
+          if (released && expiredPayment.status === 'pending') await firePaymentFailedOnce(supabase, [expiredPayment.id], 'expired');
         } else {
+          // Rules "Payment Failed" (Owner Q2): a guarded twin of the update below reports only
+          // the rows entering 'failed' for the first time. The original update then runs as before.
+          const firstFailedIds = await markFirstFailed(() => supabase
+            .from('payments')
+            .update({ status: 'failed', gateway_status: 'expired' })
+            .eq('gateway_reference', sessionId)
+            .neq('status', 'success')
+            .neq('status', 'failed')
+            .select('id'));
           await supabase
             .from('payments')
             .update({ status: 'failed', gateway_status: 'expired' })
             .eq('gateway_reference', sessionId)
             .neq('status', 'success');
+          await firePaymentFailedOnce(supabase, firstFailedIds, 'expired');
         }
 
         // Cancel any pending subscription created during this checkout.
@@ -773,7 +790,7 @@ export async function POST(request: NextRequest) {
               await sendEmail({
                 to: profile.email,
                 subject: 'Waaiio Subscription Payment Failed',
-                html: `<p>Hi,</p><p>We were unable to process the payment for your <strong>${platformSub.plan}</strong> plan for <strong>${business.name}</strong>.</p><p>Please update your payment method to avoid service interruption.</p><p>— The Waaiio Team</p>`,
+                html: wrap(`<p>Hi,</p><p>We were unable to process the payment for your <strong>${escText(platformSub.plan)}</strong> plan for <strong>${escText(business.name)}</strong>.</p><p>Please update your payment method to avoid service interruption.</p><p>— The Waaiio Team</p>`),
               });
             }
           }
@@ -829,7 +846,7 @@ export async function POST(request: NextRequest) {
               await sendEmail({
                 to: profile.email,
                 subject: 'Waaiio Subscription Cancelled',
-                html: `<p>Hi,</p><p>Your <strong>${platformSub.plan}</strong> plan for <strong>${business.name}</strong> has been cancelled.</p><p>Your account has been downgraded to the free tier. You can resubscribe at any time from your dashboard.</p><p>— The Waaiio Team</p>`,
+                html: wrap(`<p>Hi,</p><p>Your <strong>${escText(platformSub.plan)}</strong> plan for <strong>${escText(business.name)}</strong> has been cancelled.</p><p>Your account has been downgraded to the free tier. You can resubscribe at any time from your dashboard.</p><p>— The Waaiio Team</p>`),
               });
             }
           }
@@ -1075,4 +1092,3 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Processing failed' }, { status: 500 });
   }
 }
-

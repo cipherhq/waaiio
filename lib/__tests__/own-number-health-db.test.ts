@@ -1086,7 +1086,12 @@ describe('with M565', () => {
     });
 
     const REFRESH_TEXT = 'Sign in to Waaiio, open WhatsApp Setup and choose Reconnect.';
-    const ownerMail = (shop: { email: string }) => m.mail.find(x => x.to === shop.email)!.html;
+    // E2: notices arrive in the shared layout; the approved words are the layout's body, unchanged.
+    const ownerMail = (shop: { email: string }) => {
+      const html = m.mail.find(x => x.to === shop.email)!.html;
+      expect(html.startsWith('<!DOCTYPE html>')).toBe(true);
+      return /<!-- Body -->\s*<tr>\s*<td[^>]*>\s*([\s\S]*?)\s*<\/td>/.exec(html)![1];
+    };
     const refresh = (shop: Row, c: Row) => q(`SELECT own_number_refresh($1,$2,$3,$4,$5,$6,$7,$8, now() + interval '60 days')`,
       [shop.id, shop.owner, c.id, c.phone_number, c.phone_number_id, c.waba_id, c.meta_access_token, encryptToken('EAAfresh')]);
     it.each<[string, Row, string | null]>([

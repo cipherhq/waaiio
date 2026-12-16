@@ -3,6 +3,7 @@
 import { useEffect, useState, useMemo } from 'react';
 import { useBusiness } from '@/components/dashboard/DashboardProvider';
 import { OrderDeliveryPanel } from '@/components/dashboard/delivery/OrderDeliveryPanel';
+import { LatePaymentPanel } from '@/components/dashboard/orders/LatePaymentPanel';
 import { createClient } from '@/lib/supabase/client';
 import { formatCurrency, getLocale, type CountryCode } from '@/lib/constants';
 import { useCategoryConfig } from '@/hooks/useCategoryConfig';
@@ -12,6 +13,7 @@ import { CustomerLinkActions } from '@/components/dashboard/CustomerLinkActions'
 import { CsvExportButton } from '@/components/dashboard/CsvExportButton';
 import EmptyState from '@/components/dashboard/EmptyState';
 import { PageHelp } from '@/components/dashboard/PageHelp';
+import { isShopEligible } from '@/lib/shop/shop-eligibility';
 
 interface OrderItem {
   id: string;
@@ -48,6 +50,8 @@ interface Order {
   custom_order_data: Record<string, unknown> | null;
   user: { first_name: string | null; last_name: string | null; phone: string | null } | null;
   items: OrderItem[];
+  /** Waaiio Delivery (W-D46): Waaiio's fee in kobo, once paid. Not part of the shop's sales. */
+  waaiioDeliveryFeeMinor?: number | null;
 }
 
 const ORDER_STATUSES = ['pending', 'confirmed', 'processing', 'shipped', 'ready', 'delivered', 'cancelled'] as const;
@@ -73,6 +77,9 @@ export default function OrdersPage() {
   const [filterStatus, setFilterStatus] = useState<string>('all');
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const [updatingStatus, setUpdatingStatus] = useState(false);
+  // A refused status change is shown, never hidden: L4 (S25/F23) LW13 / LW13r, W-D24 (Waaiio delivers
+  // this order), pay on delivery.
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   // Bulk selection
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -123,7 +130,7 @@ export default function OrdersPage() {
 
   // Refund state
   const [refundModalOpen, setRefundModalOpen] = useState(false);
-  const [refundPayment, setRefundPayment] = useState<{ id: string; amount: number; refund_amount: number; currency: string } | null>(null);
+  const [refundPayment, setRefundPayment] = useState<{ id: string; amount: number; refund_amount: number; waaiio_delivery_amount: number; currency: string } | null>(null);
   const [refundDisabledReason, setRefundDisabledReason] = useState<string | null>(null);
   const [loadingRefund, setLoadingRefund] = useState(false);
 
@@ -133,7 +140,7 @@ export default function OrdersPage() {
     const supabase = createClient();
     const { data: payment } = await supabase
       .from('payments')
-      .select('id, amount, refund_amount, currency, status')
+      .select('id, amount, refund_amount, waaiio_delivery_amount, currency, status')
       .eq('business_id', business.id)
       .eq('order_id', orderId)
       .in('status', ['success', 'refunded'])
@@ -149,7 +156,8 @@ export default function OrdersPage() {
       return;
     }
     // status='success' — check remaining refundable amount
-    const refundable = Number(payment.amount) - Number(payment.refund_amount || 0);
+    // The Waaiio Delivery part is never the shop's to refund (M609): only the goods are.
+    const refundable = Number(payment.amount) - Number(payment.waaiio_delivery_amount || 0) - Number(payment.refund_amount || 0);
     if (refundable <= 0) {
       setRefundDisabledReason('Fully refunded');
       return;
@@ -158,6 +166,7 @@ export default function OrdersPage() {
       id: payment.id,
       amount: Number(payment.amount),
       refund_amount: Number(payment.refund_amount || 0),
+      waaiio_delivery_amount: Number(payment.waaiio_delivery_amount || 0),
       currency: payment.currency || 'NGN',
     });
     setRefundModalOpen(true);
@@ -205,10 +214,24 @@ export default function OrdersPage() {
       }
     }
 
+    // Waaiio Delivery records of these orders (the shop reads its own, fee and status only).
+    const wdFeeByOrder = new Map<string, number>();
+    if (orderIds.length > 0) {
+      const { data: wdRows } = await supabase
+        .from('waaiio_delivery_orders')
+        .select('order_id, fee_minor, status')
+        .in('order_id', orderIds)
+        .eq('status', 'paid');
+      for (const r of (wdRows || []) as Array<{ order_id: string; fee_minor: number }>) {
+        wdFeeByOrder.set(r.order_id, Number(r.fee_minor));
+      }
+    }
+
     const ordersWithItems: Order[] = (data || []).map((order: Record<string, unknown>) => ({
       ...order,
       user: Array.isArray(order.user) ? (order.user as unknown[])[0] : order.user,
       items: itemsByOrder.get(order.id as string) || [],
+      waaiioDeliveryFeeMinor: wdFeeByOrder.get(order.id as string) ?? null,
     } as Order));
 
     setOrders(ordersWithItems);
@@ -221,25 +244,35 @@ export default function OrdersPage() {
   }
 
   useEffect(() => { fetchOrders(); }, [business.id, filterStatus]);
+  useEffect(() => { setStatusMessage(null); }, [selectedOrder?.id]);
 
-  async function updateOrderStatus(orderId: string, newStatus: string) {
+  async function updateOrderStatus(orderId: string, newStatus: string): Promise<boolean> {
     setUpdatingStatus(true);
+    setStatusMessage(null);
+    // No direct browser write: the API is the only path, so its refusals are kept (L4, S25).
+    let ok = false;
     try {
-      await fetch('/api/orders/update-status', {
+      const res = await fetch('/api/orders/update-status', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ orderId, businessId: business.id, status: newStatus }),
       });
+      ok = res.ok;
+      if (!ok) {
+        // Refused on purpose (late payment, pay on delivery, Waaiio Delivery) or failed: keep the current status and say why.
+        const data = await res.json().catch(() => ({}));
+        const fallback = res.status === 409 ? 'This status can’t be changed right now.' : 'Could not update the order. Please try again.';
+        setStatusMessage(typeof data?.error === 'string' ? data.error : fallback);
+      }
     } catch {
-      // Fallback to direct update if API fails
-      const supabase = createClient();
-      await supabase.from('orders').update({ status: newStatus }).eq('id', orderId).eq('business_id', business.id);
+      setStatusMessage('Could not update the order. Please try again.');
     }
     await fetchOrders();
-    if (selectedOrder?.id === orderId) {
+    if (ok && selectedOrder?.id === orderId) {
       setSelectedOrder(prev => prev ? { ...prev, status: newStatus } : null);
     }
     setUpdatingStatus(false);
+    return ok;
   }
 
   // Stats
@@ -272,6 +305,7 @@ export default function OrdersPage() {
             paymentId={refundPayment.id}
             paymentAmount={refundPayment.amount}
             existingRefundAmount={refundPayment.refund_amount}
+            waaiioDeliveryAmount={refundPayment.waaiio_delivery_amount}
             currency={refundPayment.currency}
             businessId={business.id}
             isDirectSplit={business.payout_mode === 'direct_split'}
@@ -376,6 +410,11 @@ export default function OrdersPage() {
                     {formatCurrency(selectedOrder.total_amount, country)}
                   </span>
                 </div>
+                {!!selectedOrder.waaiioDeliveryFeeMinor && (
+                  <p className="text-sm text-gray-500" data-testid="waaiio-delivery-line">
+                    Waaiio Delivery {formatCurrency(selectedOrder.waaiioDeliveryFeeMinor / 100, country)} — paid to Waaiio, not part of your sales.
+                  </p>
+                )}
               </div>
             </div>
 
@@ -418,6 +457,9 @@ export default function OrdersPage() {
               <p className="mb-3 mt-1 text-xs text-gray-500">Email it to the customer, or copy it to share.</p>
               <CustomerLinkActions kind="order" id={selectedOrder.id} />
             </div>
+            {/* Late payment (L4, LW11): renders nothing unless the order has a late or payment-review case */}
+            <LatePaymentPanel businessId={business.id} orderId={selectedOrder.id} />
+
             <div className="rounded-xl border border-gray-100 bg-white p-6">
               <h2 className="text-sm font-semibold text-gray-900">Status</h2>
               <div className="mt-3">
@@ -442,6 +484,9 @@ export default function OrdersPage() {
                     {status.charAt(0).toUpperCase() + status.slice(1)}
                   </button>
                 ))}
+                {statusMessage && (
+                  <p role="alert" className="text-sm text-red-600">{statusMessage}</p>
+                )}
               </div>
             </div>
 
@@ -476,8 +521,13 @@ export default function OrdersPage() {
                       if (res.ok) {
                         await fetchOrders();
                         setSelectedOrder(prev => prev ? { ...prev, status: 'ready' } : null);
+                      } else {
+                        const data = await res.json().catch(() => ({}));
+                        setStatusMessage(typeof data?.error === 'string' ? data.error : 'Could not request the balance. Please try again.');
                       }
-                    } catch {}
+                    } catch {
+                      setStatusMessage('Could not request the balance. Please try again.');
+                    }
                     setRequestingBalance(false);
                   }}
                   disabled={requestingBalance}
@@ -680,6 +730,7 @@ export default function OrdersPage() {
           paymentId={refundPayment.id}
           paymentAmount={refundPayment.amount}
           existingRefundAmount={refundPayment.refund_amount}
+          waaiioDeliveryAmount={refundPayment.waaiio_delivery_amount}
           currency={refundPayment.currency}
           businessId={business.id}
           isDirectSplit={business.payout_mode === 'direct_split'}
@@ -775,7 +826,17 @@ export default function OrdersPage() {
           title="No orders yet"
           description="When customers order through WhatsApp or your web page, orders will appear here."
           actionLabel="Share your store link"
-          onAction={() => navigator.clipboard.writeText(`${window.location.origin}/b/${business.slug}`)}
+          // #1201 step 1: share the web shop only when its page would show (same rule as the page,
+          // isShopEligible); else the booking page.
+          onAction={() => navigator.clipboard.writeText(
+            `${window.location.origin}/${isShopEligible({
+              status: business.status,
+              messaging_suspended: business.messaging_suspended,
+              bot_code: business.bot_code,
+              web_shop_enabled: business.metadata?.web_shop_enabled,
+              hasOrdering: business.capabilities?.includes('ordering') ?? false,
+            }) ? 's' : 'b'}/${business.slug}`,
+          )}
           tip="Share your WhatsApp bot code or web booking link to start receiving orders."
         />
       ) : filtered.length === 0 ? (
@@ -835,6 +896,10 @@ export default function OrdersPage() {
         </div>
       )}
 
+      {statusMessage && !selectedOrder && (
+        <p role="alert" className="mt-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{statusMessage}</p>
+      )}
+
       {/* Bulk Action Bar */}
       {selectedIds.size > 0 && (
         <div className="mt-4 flex items-center gap-3 rounded-xl border border-brand/20 bg-brand-50 p-3">
@@ -845,17 +910,23 @@ export default function OrdersPage() {
               const newStatus = e.target.value;
               if (!newStatus) return;
               setBulkUpdating(true);
+              setStatusMessage(null);
               try {
-                await fetch('/api/orders/bulk-update-status', {
+                const res = await fetch('/api/orders/bulk-update-status', {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
                   body: JSON.stringify({ orderIds: Array.from(selectedIds), businessId: business.id, status: newStatus }),
                 });
-              } catch {
-                // Fallback to sequential if bulk endpoint fails
-                for (const id of selectedIds) {
-                  await updateOrderStatus(id, newStatus);
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) {
+                  setStatusMessage(typeof data?.error === 'string' ? data.error : 'Could not update the orders. Please try again.');
+                } else if (Array.isArray(data?.refused) && data.refused.length > 0) {
+                  // L4 (S25): orders with an unresolved late payment were skipped; list them.
+                  setStatusMessage((data.refused as { reference_code: string; message: string }[])
+                    .map(r => `${r.reference_code}: ${r.message}`).join(' '));
                 }
+              } catch {
+                setStatusMessage('Could not update the orders. Please try again.');
               }
               await fetchOrders();
               setBulkUpdating(false);

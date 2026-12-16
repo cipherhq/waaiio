@@ -144,7 +144,7 @@ export async function POST(request: NextRequest) {
     }
 
     if (emailMode) {
-      const result = await dispatchNativeFormEmails({ db: service, businessId: business_id, businessName: business.name,
+      const result = await dispatchNativeFormEmails({ db: service, businessId: business_id, businessName: business.name, whitelabel: business.subscription_tier === 'business',
         responseIds, requestId: body.request_id, message });
       return NextResponse.json({ ...result, channel: 'email', success: result.accepted === result.total });
     }

@@ -179,6 +179,20 @@ describe('processRefund', () => {
     expect(r.errorMessage).toContain('exceeds remaining');
   });
 
+  // M609: a Waaiio Delivery payment (goods ₦5,000 + delivery ₦2,300): the merchant refunds the goods only.
+  it('M609: a merchant refund never reaches the Waaiio Delivery part; "full" is the whole goods part', async () => {
+    const payment = { id: 'pay-wd', amount: 7300, waaiio_delivery_amount: 2300, currency: 'NGN', refund_amount: 0, status: 'success',
+      gateway: 'paystack', gateway_reference: 'ref-wd', booking_id: null, metadata: null, business_id: 'biz-1' };
+    const { supabase } = setupMocks({ payment });
+    const over = await processRefund({ supabase: supabase as any, paymentId: 'pay-wd', businessId: 'biz-1', amount: 5000.01, initiatedBy: 'u', initiatedByRole: 'business' });
+    expect(over).toMatchObject({ success: false, state: 'failed' });
+    expect(over.errorMessage).toBe('Refund amount (5000.01) exceeds remaining refundable amount (5000)');
+    const { supabase: s2 } = setupMocks({ payment, ledgerRefunds: [{ amount: 3000 }] });
+    const rest = await processRefund({ supabase: s2 as any, paymentId: 'pay-wd', businessId: 'biz-1', amount: 2000.01, initiatedBy: 'u', initiatedByRole: 'business' });
+    expect(rest.errorMessage).toBe('Refund amount (2000.01) exceeds remaining refundable amount (2000)');
+    expect(providerCallCount).toBe(0);
+  });
+
   // ── Resume: provider_success_unfinalized → finalize locally (0 provider calls) ──
 
   it('provider_success_unfinalized resumes with local finalization only', async () => {

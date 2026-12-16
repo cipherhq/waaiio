@@ -4,7 +4,8 @@ import { isStagingWhatsAppRouting, loadStagingDesignatedChannel } from '@/lib/ch
 import { logger } from '@/lib/logger';
 import { isWhiteLabel } from '@/lib/whitelabel';
 import { resolvePaymentFromRef } from '@/lib/payments/payment-success-resolver';
-import { reconcileAndConfirm, getConfirmationMessage } from '@/lib/payments/payment-success-helpers';
+import { reconcileAndConfirm, getConfirmationMessage, lateReturnTab } from '@/lib/payments/payment-success-helpers';
+import { returnPageContent, lateDueDate, resolvedReturnPage } from '@/lib/payments/late-payment-words';
 
 type ReturnParams = { ref?: string; type?: string; error?: string };
 
@@ -12,16 +13,34 @@ const UNAVAILABLE_HEADING = 'This payment link is no longer available';
 // Owner-approved wording (2026-11-29). A link also stops opening once it has been paid.
 const UNAVAILABLE_TEXT = "If you've already paid, please don't pay again. Check your WhatsApp chat, or ask there for help or a new link.";
 
+/**
+ * The number a shop left, while its 30-day receipt window is open (M610 svc_own_number_pass_digits, service_role
+ * only). Null when there is none or it cannot be read: the caller fails closed.
+ */
+async function leftNumberDigits(db: ReturnType<typeof createServiceClient>, channelId: string, businessId: string): Promise<string | null> {
+  const { data, error } = await db.rpc('svc_own_number_pass_digits', { p_channel_id: channelId, p_business_id: businessId });
+  if (error) {
+    logger.warn('[PAYMENT-SUCCESS] left own number could not be read', { channelId, businessId });
+    return null;
+  }
+  return typeof data === 'string' && data.trim() !== '' ? data : null;
+}
+
 /** A pay link that did not open. Anything with a reference is a payment return, never this. */
 function isUnavailableLink(params: ReturnParams): boolean {
   return !params.ref && params.error === 'link-expired';
 }
 
 export async function generateMetadata({ searchParams }: { searchParams: Promise<ReturnParams> }) {
-  return {
-    title: isUnavailableLink(await searchParams) ? UNAVAILABLE_HEADING : 'Payment Successful — Waaiio',
-    robots: 'noindex',
-  };
+  const params = await searchParams;
+  if (isUnavailableLink(params)) return { title: UNAVAILABLE_HEADING, robots: 'noindex' };
+  // F17: the tab title matches a late / under-review return page when there is one.
+  let title = 'Payment Successful — Waaiio';
+  if (params.ref) {
+    const tab = await lateReturnTab(createServiceClient(), params.ref);
+    if (tab) title = tab;
+  }
+  return { title, robots: 'noindex' };
 }
 
 export default async function PaymentSuccessPage({
@@ -38,6 +57,8 @@ export default async function PaymentSuccessPage({
   let hasPhone = false;
   let subscriptionTier = 'free';
   let exactOriginFailed = false;
+  // F17: non-null when the payment landed on a closed/under-review order (LW3/LW18).
+  let lateRender: { mark: string; heading: string; body: string; tab: string } | null = null;
 
   // Verify payment and trigger WhatsApp confirmation automatically
   if (params.ref) {
@@ -74,13 +95,21 @@ export default async function PaymentSuccessPage({
             .eq('id', inboundChannelId)
             .maybeSingle();
 
+          // A shop that left its own number keeps it for receipts for 30 days (M593). Leaving clears the row's
+          // phone_number (M596), so the database gives the digits back only while that window is open (M610). The
+          // button then opens the same chat the receipt arrived in (Owner 2026-12-10, S9 §28). After the window, for
+          // another shop's number, or when it cannot be read, there are no digits and the page fails closed as before.
+          const leftDigits = originChannel && !originChannel.is_active && originChannel.business_id === payment.business_id
+            ? await leftNumberDigits(supabase, originChannel.id, payment.business_id)
+            : null;
+          const originPhone = originChannel?.is_active ? originChannel.phone_number : leftDigits;
           if (
-            originChannel?.is_active &&
-            originChannel.phone_number &&
+            originChannel &&
+            originPhone &&
             // Cross-tenant guard: channel must belong to this business or be shared
             (originChannel.business_id === payment.business_id || originChannel.channel_type === 'shared')
           ) {
-            businessPhone = originChannel.phone_number;
+            businessPhone = originPhone;
           } else {
             // Exact-origin channel missing, inactive, or cross-tenant mismatch.
             // Fail closed: show manual return message instead of wrong number.
@@ -135,8 +164,32 @@ export default async function PaymentSuccessPage({
         // ── Canonical Payment Authority: server-side reconciliation ──
         // Browser redirect alone is NOT proof of payment.
         const { reconcilePayment } = await import('@/lib/payments/reconcile');
-        const { confirmed: isConfirmed } = await reconcileAndConfirm(supabase, payment.id, reconcilePayment);
+        const { confirmed: isConfirmed, late } = await reconcileAndConfirm(supabase, payment.id, reconcilePayment);
         confirmed = isConfirmed;
+
+        // F17: the payment landed on an order that was cancelled or is under review.
+        // Show the shop's money is held / being looked into (LW3/LW18) instead of
+        // "Payment Received!". Never confirmed and never a Return-to-WhatsApp success.
+        if (!confirmed && late) {
+          const orderId = (payment.order_id as string | undefined)
+            || ((payment.metadata as Record<string, unknown> | null)?.order_id as string | undefined);
+          let ref = '';
+          if (orderId) {
+            const { data: orderRow } = await supabase
+              .from('orders')
+              .select('reference_code')
+              .eq('id', orderId)
+              .maybeSingle();
+            ref = (orderRow?.reference_code as string | undefined) || '';
+          }
+          lateRender = late.resolved
+            ? { mark: '', ...resolvedReturnPage(biz?.name || 'the business') }
+            : returnPageContent(late.kind, late.reason, {
+              ref,
+              biz: biz?.name || '',
+              date: lateDueDate(late.createdAt),
+            });
+        }
 
         // Fetch booking channel and ticket info for UI rendering
         if (confirmed && payment.booking_id) {
@@ -175,6 +228,26 @@ export default async function PaymentSuccessPage({
         <div className="mx-auto max-w-sm">
           <h1 className="text-2xl font-bold text-gray-900">{UNAVAILABLE_HEADING}</h1>
           <p className="mt-3 text-sm text-gray-600 leading-relaxed">{UNAVAILABLE_TEXT}</p>
+          {!isWhiteLabel(subscriptionTier) && (
+            <p className="mt-4 text-xs text-gray-400">Powered by Waaiio</p>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // F17: payment on a cancelled / under-review order. No "Payment Received!", no
+  // success tick, no confirmation. The shop's money is safe and being handled by hand.
+  if (lateRender) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center bg-gray-50 px-4 text-center">
+        <div className="mx-auto max-w-sm">
+          <div className="text-5xl mb-4">{lateRender.mark}</div>
+          <h1 className="text-2xl font-bold text-gray-900">{lateRender.heading}</h1>
+          <p className="mt-3 text-sm text-gray-600 leading-relaxed whitespace-pre-line">
+            {lateRender.body}
+          </p>
+          {!exactOriginFailed && <ReturnToWhatsApp phone={businessPhone} />}
           {!isWhiteLabel(subscriptionTier) && (
             <p className="mt-4 text-xs text-gray-400">Powered by Waaiio</p>
           )}

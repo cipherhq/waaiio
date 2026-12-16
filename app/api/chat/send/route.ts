@@ -8,6 +8,7 @@ import { isReplyLimitRefusal } from '@/lib/messaging/reply-fair-use';
 import { authenticateRequest } from '@/lib/api-auth';
 import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
 import { logger } from '@/lib/logger';
+import { isPrivateUploadPathFor, signPrivateUpload } from '@/lib/storage/private-uploads';
 
 export async function POST(request: NextRequest) {
   try {
@@ -15,9 +16,14 @@ export async function POST(request: NextRequest) {
     if (rateLimit) return rateLimit;
 
     const body = await request.json();
-    const { businessId, customerPhone, messageText, audioUrl } = body;
-    if (!businessId || !customerPhone || (!messageText && !audioUrl)) {
-      return NextResponse.json({ error: 'businessId, customerPhone, and messageText (or audioUrl) required' }, { status: 400 });
+    const { businessId, customerPhone, messageText, audioPath } = body;
+    if (!businessId || !customerPhone || (!messageText && !audioPath)) {
+      return NextResponse.json({ error: 'businessId, customerPhone, and messageText (or audioPath) required' }, { status: 400 });
+    }
+    // A voice note is an object in this business's own private folder (M634), as
+    // /api/chat/upload-audio stored it; never a URL or another business's path.
+    if (audioPath && !isPrivateUploadPathFor(audioPath, String(businessId), 'chat-audio')) {
+      return NextResponse.json({ error: 'Invalid voice message' }, { status: 400 });
     }
 
     // Auth: allow owner OR active team member
@@ -80,6 +86,13 @@ export async function POST(request: NextRequest) {
       ? customerPhone.slice(1)
       : customerPhone;
 
+    // Meta fetches the voice note from a short-lived signed link; only the path is stored.
+    let audioUrl: string | null = null;
+    if (audioPath) {
+      audioUrl = await signPrivateUpload(supabase, audioPath, 3600);
+      if (!audioUrl) return NextResponse.json({ error: 'Invalid voice message' }, { status: 400 });
+    }
+
     let delivery;
     try {
       delivery = audioUrl
@@ -136,12 +149,12 @@ export async function POST(request: NextRequest) {
       business_id: businessId,
       customer_phone: customerPhone,
       direction: 'outbound',
-      message_text: audioUrl ? '[Voice message]' : messageText,
+      message_text: audioPath ? '[Voice message]' : messageText,
       is_read: true,
       staff_id: staffMemberId,
       conversation_id: conv?.id || null,
-      media_url: audioUrl || null,
-      media_type: audioUrl ? 'audio' : null,
+      media_url: audioPath || null,
+      media_type: audioPath ? 'audio' : null,
     }).select().single();
 
     return NextResponse.json({ success: true, message: inserted });

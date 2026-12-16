@@ -1,5 +1,6 @@
 'use client';
 
+import { PageHelp } from '@/components/dashboard/PageHelp';
 import { useEffect, useState } from 'react';
 import { useBusiness } from '@/components/dashboard/DashboardProvider';
 import { createClient } from '@/lib/supabase/client';
@@ -12,6 +13,8 @@ interface Notification {
   type: string;
   channel: string;
   status: string;
+  /** When the merchant read it (M620). null = unread. status is the delivery state, not the read state. */
+  read_at: string | null;
   created_at: string;
 }
 
@@ -35,8 +38,18 @@ function timeAgo(dateStr: string) {
   return new Date(dateStr).toLocaleDateString();
 }
 
-function isRead(status: string) {
-  return status === 'delivered' || status === 'read';
+function isRead(notification: Pick<Notification, 'read_at'>) {
+  return notification.read_at != null;
+}
+
+/** Marks rows read through the owner-checked route (owners cannot UPDATE notifications directly). */
+async function postMarkRead(body: { businessId: string; ids?: string[]; all?: true }) {
+  const res = await fetch('/api/notifications/mark-read', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(`mark-read failed: ${res.status}`);
 }
 
 const PAGE_SIZE = 20;
@@ -74,7 +87,7 @@ export default function NotificationsPage() {
       }
 
       if (showUnreadOnly) {
-        query = query.not('status', 'in', '("delivered","read")');
+        query = query.is('read_at', null);
       }
 
       const { data, count, error: fetchErr } = await query;
@@ -90,16 +103,12 @@ export default function NotificationsPage() {
   }
 
   async function markAsRead(notification: Notification) {
-    if (isRead(notification.status)) return;
+    if (isRead(notification)) return;
     try {
-      const supabase = createClient();
-      await supabase
-        .from('notifications')
-        .update({ status: 'read' })
-        .eq('id', notification.id);
-
+      await postMarkRead({ businessId: business.id, ids: [notification.id] });
+      const readAt = new Date().toISOString();
       setNotifications((prev) =>
-        prev.map((n) => (n.id === notification.id ? { ...n, status: 'read' } : n))
+        prev.map((n) => (n.id === notification.id ? { ...n, read_at: readAt } : n))
       );
     } catch (err) {
       console.error('Failed to mark notification as read:', err);
@@ -109,13 +118,9 @@ export default function NotificationsPage() {
   async function markAllAsRead() {
     try {
       setMarkingAll(true);
-      const supabase = createClient();
-      await supabase
-        .from('notifications')
-        .update({ status: 'read' })
-        .eq('business_id', business.id)
-        .neq('status', 'read');
-      setNotifications(prev => prev.map(n => ({ ...n, status: 'read' })));
+      await postMarkRead({ businessId: business.id, all: true });
+      const readAt = new Date().toISOString();
+      setNotifications(prev => prev.map(n => ({ ...n, read_at: n.read_at ?? readAt })));
     } catch (err) {
       console.error('Failed to mark all as read:', err);
       setError('Failed to mark all as read.');
@@ -149,6 +154,12 @@ export default function NotificationsPage() {
       <h1 className="text-2xl font-bold text-gray-900">Notifications</h1>
       <p className="mt-1 text-sm text-gray-500">Platform updates and alerts</p>
 
+      <PageHelp
+        pageKey="notifications"
+        title="Notifications"
+        description="Alerts and updates for your business, such as payouts, payments, bookings and plan limits. Filter by type to find one, and click a row to see its details."
+      />
+
       {/* Filters */}
       <div className="mt-6 flex flex-wrap items-center gap-3">
         <select
@@ -176,7 +187,7 @@ export default function NotificationsPage() {
 
         <button
           onClick={markAllAsRead}
-          disabled={markingAll || notifications.every(n => isRead(n.status))}
+          disabled={markingAll || notifications.every(n => isRead(n))}
           className="rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-sm font-medium text-gray-600 transition hover:bg-gray-50 disabled:opacity-40"
         >
           {markingAll ? 'Marking...' : 'Mark all as read'}
@@ -207,7 +218,7 @@ export default function NotificationsPage() {
       ) : (
         <div className="mt-4 space-y-2">
           {notifications.map((notification) => {
-            const read = isRead(notification.status);
+            const read = isRead(notification);
             const expanded = expandedId === notification.id;
             return (
               <button

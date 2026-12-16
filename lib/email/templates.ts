@@ -5,7 +5,7 @@ const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://www.waaiio.com';
 // Slice 5B: import email localization
 import {
   DEFAULT_BOOKING_LABELS, DEFAULT_TICKET_LABELS, DEFAULT_DONATION_LABELS, DEFAULT_INVOICE_LABELS,
-  DEFAULT_REMINDER_LABELS, DEFAULT_PAYMENT_RECEIVED_LABELS, DEFAULT_WRAPPER_LABELS,
+  DEFAULT_REMINDER_LABELS, DEFAULT_PAYMENT_RECEIVED_LABELS,
   fillLabel,
   type BookingEmailLabels, type TicketEmailLabels, type DonationEmailLabels, type InvoiceEmailLabels,
   type BookingReminderEmailLabels, type PaymentReceivedEmailLabels, type EmailWrapperLabels,
@@ -13,96 +13,49 @@ import {
 
 // ─── HTML escape ──────────────────────────────────────────────────
 
-export function esc(str: string): string {
-  return str
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
+import { esc } from './escape';
+export { esc };
 
 // ─── Branded wrapper ──────────────────────────────────────────────
+// The layout lives in ./layout (no server-only imports, so browser bundles that reach it still build).
+export { BRAND, EMAIL_LOGO_URL, SUPPORT_EMAIL, WHY_YOU_GOT_THIS, WHY_YOU_GOT_THIS_INVITED, wrap } from './layout';
+import { BRAND, wrap } from './layout';
 
-interface WrapOptions {
-  businessName?: string;
-  logoUrl?: string;
-  whitelabel?: boolean;
-  wrapperLabels?: EmailWrapperLabels;
+// Security emails (E2). Box wording and button label are from the Owner-approved mock-up (2026-12-10).
+export const DIDNT_DO_THIS_TITLE = "Didn't do this?";
+export const DIDNT_DO_THIS_TEXT = "Change your password now, or reply to this email and we'll help.";
+export const SECURE_MY_ACCOUNT = 'Secure my account';
+export const SECURE_MY_ACCOUNT_URL = `${appUrl}/forgot-password`;
+
+/** Pale red "Didn't do this?" box with a "Secure my account" button, for security emails only. */
+export function didntDoThis(url: string = SECURE_MY_ACCOUNT_URL): string {
+  return `<table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="margin:20px 0 8px"><tr>
+    <td style="background:#fdf1f1;border:1px solid #f6caca;border-radius:8px;padding:14px 16px;font-size:15px;line-height:1.5;color:#6b1f24">
+      <strong>${DIDNT_DO_THIS_TITLE}</strong> ${esc(DIDNT_DO_THIS_TEXT)}
+      <table role="presentation" cellpadding="0" cellspacing="0" style="margin-top:10px"><tr>
+        <td bgcolor="#b42330" style="background:#b42330;border-radius:7px;padding:10px 16px">
+          <a href="${url}" style="display:inline-block;color:#ffffff;text-decoration:none;font-size:15px;font-weight:700">${SECURE_MY_ACCOUNT}</a>
+        </td>
+      </tr></table>
+    </td>
+  </tr></table>`;
 }
 
-export function wrap(body: string, opts?: WrapOptions): string {
-  const biz = opts?.businessName ? esc(opts.businessName) : '';
-  const logo = opts?.logoUrl || '';
-
-  const wl = opts?.whitelabel === true;
-
-  const headerContent = biz
-    ? `<table cellpadding="0" cellspacing="0" width="100%"><tr>
-        ${logo ? `<td style="width:40px;padding-right:12px"><img src="${logo}" width="36" height="36" style="border-radius:8px;display:block" alt="${biz}" /></td>` : ''}
-        <td style="font-size:16px;font-weight:700;color:#ffffff">${biz}</td>
-        ${wl ? '' : `<td style="text-align:right;font-size:11px;color:#B5A3E0">via <span style="color:#25D366">wa</span><span style="color:#E5993E">ai</span><span style="color:#B5A3E0">io</span></td>`}
-      </tr></table>`
-    : `<table cellpadding="0" cellspacing="0"><tr>
-        <td style="font-size:18px;font-weight:700"><span style="color:#25D366">wa</span><span style="color:#E5993E">ai</span><span style="color:#B5A3E0">io</span></td>
-      </tr></table>`;
-
-  const WL = opts?.wrapperLabels || DEFAULT_WRAPPER_LABELS;
-  return `<!DOCTYPE html>
-<html lang="${esc(WL.htmlLang)}">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${biz || 'Waaiio'}</title>
-</head>
-<body style="margin:0;padding:0;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif">
-<table width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f5;padding:32px 16px">
-<tr><td align="center">
-<table width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border-radius:12px;overflow:hidden">
-  <!-- Header -->
-  <tr>
-    <td style="background:#7c3aed;padding:24px 32px">
-      ${headerContent}
-    </td>
-  </tr>
-  <!-- Body -->
-  <tr>
-    <td style="padding:32px">
-      ${body}
-    </td>
-  </tr>
-  <!-- Footer -->
-  ${wl ? '' : `<tr>
-    <td style="padding:24px 32px;border-top:1px solid #e4e4e7;text-align:center">
-      <p style="margin:0;font-size:12px;color:#a1a1aa">
-        &copy; ${new Date().getFullYear()} Waaiio. ${esc(WL.footer)}
-      </p>
-      <p style="margin:4px 0 0;font-size:12px;color:#a1a1aa">
-        ${esc(WL.tagline)}
-      </p>
-    </td>
-  </tr>`}
-</table>
-</td></tr>
-</table>
-</body>
-</html>`;
-}
-
+/** Bulletproof brand button: the whole cell is the link, at least 44px tall. */
 export function btn(text: string, url: string): string {
-  return `<table cellpadding="0" cellspacing="0" style="margin:24px 0"><tr>
-    <td style="background:#7c3aed;border-radius:8px;padding:12px 24px">
-      <a href="${url}" style="color:#ffffff;text-decoration:none;font-size:14px;font-weight:600">${text}</a>
+  return `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:24px 0"><tr>
+    <td bgcolor="${BRAND.purple}" style="background:${BRAND.purple};border-radius:8px;padding:14px 28px">
+      <a href="${url}" style="display:inline-block;color:#ffffff;text-decoration:none;font-size:16px;font-weight:700;line-height:1.2;border-radius:8px">${text}</a>
     </td>
   </tr></table>`;
 }
 
 export function h(text: string): string {
-  return `<h2 style="margin:0 0 16px;font-size:20px;font-weight:700;color:#18181b">${text}</h2>`;
+  return `<h2 style="margin:0 0 14px;font-size:22px;line-height:1.3;font-weight:700;color:${BRAND.ink}">${text}</h2>`;
 }
 
 export function p(text: string): string {
-  return `<p style="margin:0 0 12px;font-size:14px;line-height:1.6;color:#3f3f46">${text}</p>`;
+  return `<p style="margin:0 0 14px;font-size:16px;line-height:1.6;color:${BRAND.text}">${text}</p>`;
 }
 
 function kv(label: string, value: string): string {
@@ -138,7 +91,7 @@ export function welcomeEmail(name: string) {
       ${p("Your 14-day free trial is now active with <strong>all Pro and Premium features unlocked</strong>. Here's how to get started:")}
       <table width="100%" cellpadding="0" cellspacing="0" style="margin:16px 0">
         <tr>
-          <td style="padding:12px 16px;background:#f5f0ff;border-radius:8px;border-left:4px solid #7c3aed">
+          <td style="padding:12px 16px;background:#f5f0ff;border-radius:8px;border-left:4px solid #6C2BD9">
             <p style="margin:0 0 6px;font-size:14px;font-weight:600;color:#3f3f46">Step 1: Add your services or products</p>
             <p style="margin:0;font-size:13px;color:#71717a">Tell customers what you offer — the bot uses this to handle bookings and orders.</p>
           </td>
@@ -265,6 +218,30 @@ export function bankTransferAccountChangedEmail(
   };
 }
 
+/**
+ * Payout account changed (E2): the subjects and first sentences are unchanged; the old line
+ * "If this wasn't you, contact support…" becomes the approved "Didn't do this?" box, and the
+ * email gets a "Review payout settings" button.
+ */
+export function payoutAccountNoticeEmail(kind: 'updated' | 'disconnected' | 'stripe_connected' | 'square_connected', businessName: string) {
+  const biz = `<strong>${esc(businessName)}</strong>`;
+  const subject = {
+    updated: `Payout account updated — ${businessName}`,
+    disconnected: `Payout account disconnected — ${businessName}`,
+    stripe_connected: `Stripe payout account connected — ${businessName}`,
+    square_connected: `Square payout account connected — ${businessName}`,
+  }[kind];
+  const body = {
+    updated: p(`The payout account for ${biz} has been updated.`),
+    disconnected: p(`The payout account for ${biz} has been disconnected.`) + p('Payments will be held until a new account is connected.'),
+    stripe_connected: p(`A Stripe payout account has been connected to ${biz}.`),
+    square_connected: p(`A Square payout account has been connected to ${biz}.`),
+  }[kind];
+  return { subject, html: wrap(body + btn(REVIEW_PAYOUT_SETTINGS, `${appUrl}/dashboard/payouts`) + didntDoThis()) };
+}
+/** New button label (E2), listed for the Owner's wording pass. */
+export const REVIEW_PAYOUT_SETTINGS = 'Review payout settings';
+
 export function newDeviceSignInEmail(details: {
   name: string;
   time: string;
@@ -382,7 +359,7 @@ export function bookingConfirmationEmail(details: {
       )}
       ${calendarBtn}
       ${p(esc(L.reminderNote))}
-    `, { businessName, logoUrl: businessLogoUrl, whitelabel, wrapperLabels: details.wrapperLabels }),
+    `, { businessName, logoUrl: businessLogoUrl, whitelabel, wrapperLabels: details.wrapperLabels, shopEmail: true }),
   };
 }
 
@@ -413,7 +390,7 @@ export function bookingReminderEmail(
         kv(esc(L.lblReference), `<code style="background:#f4f4f5;padding:2px 6px;border-radius:4px;font-family:monospace">${esc(referenceCode)}</code>`)
       )}
       ${p(esc(L.seeYou))}
-    `, { businessName, logoUrl: businessLogoUrl, whitelabel, wrapperLabels }),
+    `, { businessName, logoUrl: businessLogoUrl, whitelabel, wrapperLabels, shopEmail: true }),
   };
 }
 
@@ -736,8 +713,8 @@ export function invoiceEmail(details: {
       ` : ''}
       ${btn(esc(L.viewPay), invoiceUrl)}
       ${p(esc(L.copyLink))}
-      ${p(`<a href="${invoiceUrl}" style="color:#7c3aed;word-break:break-all">${invoiceUrl}</a>`)}
-    `, { businessName, logoUrl: businessLogoUrl, whitelabel: details.whitelabel, wrapperLabels: details.wrapperLabels }),
+      ${p(`<a href="${invoiceUrl}" style="color:#6C2BD9;word-break:break-all">${invoiceUrl}</a>`)}
+    `, { businessName, logoUrl: businessLogoUrl, whitelabel: details.whitelabel, wrapperLabels: details.wrapperLabels, shopEmail: true }),
   };
 }
 
@@ -783,7 +760,7 @@ export function ticketConfirmationEmail(details: {
       ${ticketList ? `${p(`<strong>${esc(L.lblTicketCodes)}</strong>`)}${table(ticketList)}` : ''}
       ${p(esc(L.showQr))}
       ${p(esc(L.enjoyEvent))}
-    `, { businessName, logoUrl: businessLogoUrl, whitelabel: details.whitelabel, wrapperLabels: details.wrapperLabels }),
+    `, { businessName, logoUrl: businessLogoUrl, whitelabel: details.whitelabel, wrapperLabels: details.wrapperLabels, shopEmail: true }),
   };
 }
 
@@ -816,7 +793,7 @@ export function donationReceiptEmail(details: {
         kv(esc(L.lblReference), `<code style="background:#f4f4f5;padding:2px 6px;border-radius:4px;font-family:monospace">${esc(referenceCode)}</code>`)
       )}
       ${p(esc(L.support))}
-    `, { businessName, whitelabel: details.whitelabel, wrapperLabels: details.wrapperLabels }),
+    `, { businessName, whitelabel: details.whitelabel, wrapperLabels: details.wrapperLabels, shopEmail: true }),
   };
 }
 
@@ -890,7 +867,7 @@ export function dataBreachNotificationEmail(
       </ul>
       ${btn('Change Password', `${appUrl}/forgot-password`)}
       ${p('We take the security of your data extremely seriously and sincerely apologize for any inconvenience this may cause.')}
-      ${p('If you have any questions or concerns, please contact our Data Protection Officer at <a href="mailto:dpo@waaiio.com" style="color:#7c3aed">dpo@waaiio.com</a>.')}
+      ${p('If you have any questions or concerns, please contact our Data Protection Officer at <a href="mailto:dpo@waaiio.com" style="color:#6C2BD9">dpo@waaiio.com</a>.')}
     `),
   };
 }
@@ -922,6 +899,6 @@ export function businessNotificationEmail(opts: {
       ${p(esc(opts.message))}
       ${detailRows ? table(detailRows) : ''}
       ${opts.ctaLabel && opts.ctaUrl ? btn(opts.ctaLabel, opts.ctaUrl) : ''}
-    `, { businessName: opts.businessName, logoUrl: opts.businessLogoUrl, whitelabel: opts.whitelabel }),
+    `, { businessName: opts.businessName, logoUrl: opts.businessLogoUrl, whitelabel: opts.whitelabel, shopEmail: true }),
   };
 }

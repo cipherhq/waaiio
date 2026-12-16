@@ -133,6 +133,8 @@ export function connectWords(open: boolean) {
       : 'Use a brand-new number that has never had WhatsApp — for example a new SIM. This is the only way we support. A number that already has WhatsApp or WhatsApp Business on it will not connect.',
     facebookTitle: open ? 'Connect with Facebook' : 'Connect via Facebook',
     facebookSubtitle: open ? "Sign in to Facebook and follow Meta's steps." : 'Connect your own number using Meta Embedded Signup.',
+    /** Owner-approved 2026-12-10 (S9): Meta's window has no "Return to Waaiio" button, so the page says what ends it. */
+    finishHint: "When Facebook shows Finish, press it. The window will close and you'll come back here to choose your number.",
     noAccount: facebookWords(open).noAccount ?? 'No WhatsApp Business Account found.',
     sdkFailed: open ? "Facebook didn't load. Check your connection and try again." : 'Meta could not load. Check your browser connection or continue with the shared number.',
     notConfigured: open ? 'Something went wrong. Please try again.' : 'Meta connection is not configured for this environment. You can still use the shared number.',
@@ -172,4 +174,10 @@ export function connectHelpLink(countryCode: string | null | undefined): string 
  * The button: Owner-approved 2026-12-08 (choice B), on "Your WhatsApp number" and the connect page. */
 export const CHANGE_WORDS = {
   button: 'Use a different number',
+} as const;
+
+/** Connect again after leaving: the line above the emailed-code box (S7b code words) on the connect page.
+ * Owner decision 2026-12-10 (option A): the owner knows why the code is asked for and what comes next. */
+export const CONNECT_AGAIN_WORDS = {
+  code: 'To connect your number again, we’ll email you a code.',
 } as const;

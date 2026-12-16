@@ -5,6 +5,8 @@ import { sendEmail } from '@/lib/email/client';
 import { formatCurrency, type CountryCode } from '@/lib/constants';
 import { logger } from '@/lib/logger';
 import { reportFailure } from '@/lib/observability/report-failure';
+import { escText } from '@/lib/email/escape';
+import { wrap } from '@/lib/email/layout';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -163,9 +165,9 @@ export async function GET(request: NextRequest) {
             await sendEmail({
               to: ownerEmail,
               subject: `Platform Fee Invoice ${invoiceNumber} — ${formattedFee} due by ${dueDateStr}`,
-              html: `
+              html: wrap(`
                 <h2>Monthly Platform Fee Invoice</h2>
-                <p>Hi ${biz.name} team,</p>
+                <p>Hi ${escText(biz.name)} team,</p>
                 <p>Here's your platform fee invoice for direct bank transfers processed in <strong>${periodStart.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}</strong>.</p>
                 <table style="border-collapse:collapse;width:100%;margin:16px 0">
                   <tr style="background:#f3f4f6"><td style="padding:8px;border:1px solid #e5e7eb"><strong>Invoice #</strong></td><td style="padding:8px;border:1px solid #e5e7eb">${invoiceNumber}</td></tr>
@@ -177,7 +179,7 @@ export async function GET(request: NextRequest) {
                 <p>View and pay this invoice in your <a href="${appUrl}/dashboard/billing" style="color:#6C2BD9;text-decoration:underline">Dashboard → Billing</a>.</p>
                 <p style="color:#6b7280;font-size:14px">This fee covers Waaiio's platform services on your direct bank transfer payments. No gateway fees were charged on these transactions.</p>
                 <p>Thank you for using Waaiio!</p>
-              `,
+              `),
             });
           }
         }

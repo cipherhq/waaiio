@@ -5,6 +5,7 @@ import { sendEmail } from '@/lib/email/client';
 import { hasEmailMarketingPermission, normalizeConsentEmail } from './email-consent';
 import { emailUnsubscribeToken } from './email-unsubscribe';
 import { nativeFormsEnabled } from './release-gate';
+import { wrap } from '@/lib/email/layout';
 
 const escape = (value: string) => value.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 export interface NativeEmailResult { accepted: number; skipped: number; unknown: number; total: number }
@@ -25,6 +26,8 @@ export async function existingNativeEmailBatch(db: SupabaseClient, businessId: s
 
 export async function dispatchNativeFormEmails(input: {
   db: SupabaseClient; businessId: string; businessName: string; responseIds: string[]; requestId: string; message: string;
+  /** E3: a white-label shop's customers never see Waaiio branding. */
+  whitelabel?: boolean;
 }) {
   const { db, businessId, businessName, responseIds, requestId, message } = input;
   if (!nativeFormsEnabled()) throw new Error('Native form emails are not enabled.');
@@ -60,7 +63,7 @@ export async function dispatchNativeFormEmails(input: {
     const unsubscribe = `${base}/forms/email-unsubscribe?token=${emailUnsubscribeToken(businessId, address, phone)}`;
     try {
       const delivery = await sendEmail({ to: address, subject: `${businessName} — updates`.slice(0, 200), noRetry: true,
-        html: `<h1>${escape(businessName)}</h1><p>${escape(message).replace(/\n/g, '<br>')}</p><p><a href="${escape(unsubscribe)}">Unsubscribe from these emails</a></p>` });
+        html: wrap(`<h1>${escape(businessName)}</h1><p>${escape(message).replace(/\n/g, '<br>')}</p><p><a href="${escape(unsubscribe)}">Unsubscribe from these emails</a></p>`, { businessName, whitelabel: input.whitelabel === true, shopEmail: true }) });
       if (delivery.success && 'id' in delivery && delivery.id) result.accepted++;
       else result.unknown++;
     } catch { result.unknown++; }

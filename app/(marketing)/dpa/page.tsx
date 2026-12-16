@@ -30,8 +30,8 @@ export default function DPAPage() {
             <section>
               <p className="leading-relaxed">
                 This Data Processing Agreement (&ldquo;DPA&rdquo;) forms part of the Terms of Service
-                between you (&ldquo;Controller&rdquo; or &ldquo;Business&rdquo;) and CipherHQ LLC, doing business as
-                Waaiio (&ldquo;Processor&rdquo; or &ldquo;Waaiio&rdquo;), and governs the processing of personal data
+                between you (&ldquo;Controller&rdquo; or &ldquo;Business&rdquo;) and Waaiio Inc., a Delaware corporation
+                (&ldquo;Processor&rdquo; or &ldquo;Waaiio&rdquo;), and governs the processing of personal data
                 by Waaiio on behalf of the Controller. This DPA applies to the extent that GDPR
                 (EU), UK GDPR, NDPR (Nigeria), or Ghana DPA (Act 843) applies to the processing.
               </p>
@@ -46,7 +46,7 @@ export default function DPAPage() {
                   purposes and means of processing personal data of your customers through Waaiio.
                 </li>
                 <li>
-                  <strong>Data Processor:</strong> CipherHQ LLC (d/b/a Waaiio), which processes
+                  <strong>Data Processor:</strong> Waaiio Inc., which processes
                   personal data on your behalf to deliver the Services.
                 </li>
                 <li>
@@ -424,7 +424,7 @@ export default function DPAPage() {
                 <li><strong>Legal:</strong>{' '}
                   <a href="mailto:legal@waaiio.com" className="text-brand underline">legal@waaiio.com</a>
                 </li>
-                <li><strong>Company:</strong> CipherHQ LLC (d/b/a Waaiio)</li>
+                <li><strong>Company:</strong> Waaiio Inc. (Delaware)</li>
                 <li><strong>Location:</strong> United States</li>
               </ul>
             </section>

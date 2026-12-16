@@ -7,35 +7,69 @@ import { useBusiness, useCapabilities } from './DashboardProvider';
 import { createClient } from '@/lib/supabase/client';
 import { useOwnNumberOpen } from '@/hooks/useOwnNumberOpen';
 import type { CapabilityId } from '@/lib/capabilities/types';
-import type { BusinessCategoryKey } from '@/lib/constants';
+import { TIER_FEATURES, TIER_TRANSACTION_LIMITS, type BusinessCategoryKey } from '@/lib/constants';
 import { readChecklistState, type ChecklistSkippable } from '@/lib/onboarding/checklist';
 
 /** Food & drink categories that get the "Add your tables & sections" nudge. */
 const TABLE_NUDGE_CATEGORIES: readonly BusinessCategoryKey[] = ['restaurant', 'cafe', 'bar', 'lounge', 'bakery', 'catering', 'food_truck'];
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** business_staff.rider_status values of a live rider link (M599): the shop has added this rider. */
+const LIVE_RIDER_STATUSES: readonly string[] = ['invited', 'active', 'paused'];
+
+/**
+ * Owner-approved words (option A, 2026-12-13) for the "Choose your plan" item: staying on Starter
+ * is fine, the shop's own Pro/Premium trial end date, and what Starter gives. Every number is read
+ * from the plan constants and the business's own trial clock (feature_trial_ends_at, M525); none is
+ * typed here. Words only: no plan, fee or trial rule changes. A shop already on Pro or Premium has
+ * done this item, so it gets no Starter text (the trial only applies to Starter shops).
+ */
+export function planItemDescription(tier: string | null | undefined, featureTrialEndsAt: string | null | undefined, now: Date = new Date()): string {
+  if (tier === 'growth' || tier === 'business') return '';
+  const limits = TIER_TRANSACTION_LIMITS.free;
+  const starterGives = `up to ${limits.bookings} bookings, ${limits.orders} orders and ${limits.invoices} invoices a month, your WhatsApp bot and your dashboard`;
+  const fee = `Waaiio's fee on Starter is ${TIER_FEATURES.free.feePercentage}% of each paid sale.`;
+  const intro = "It's fine to stay on the free Starter plan.";
+  const end = featureTrialEndsAt ? new Date(featureTrialEndsAt) : null;
+  if (!end || Number.isNaN(end.getTime())) return `${intro} Starter gives you ${starterGives}. ${fee}`;
+  const date = end.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  if (end.getTime() > now.getTime()) {
+    const daysLeft = Math.ceil((end.getTime() - now.getTime()) / DAY_MS);
+    return `${intro} Until ${date} (${daysLeft} ${daysLeft === 1 ? 'day' : 'days'} left) you also get Pro and Premium features. After that, Starter still gives you ${starterGives}. ${fee}`;
+  }
+  return `${intro} Your Pro and Premium trial ended on ${date}. Starter gives you ${starterGives}. ${fee}`;
+}
 
 interface ChecklistItem {
   key: string;
   label: string;
   description: string;
   href: string;
-  check: () => Promise<boolean>;
+  /** Done or not; 'hidden' drops the item (e.g. rider dispatch is switched off, so its page is closed). */
+  check: () => Promise<boolean | 'hidden'>;
   /** #1193 F24/F25: a "finish later" item with its own Skip (stored on the server). */
   skippable?: ChecklistSkippable;
   /** Approved W7 label of the item's main link ("Set up"); default: the label is the link. */
   action?: string;
 }
 
-export function OnboardingChecklist() {
+/**
+ * `onSettled` is called once the checklist has finished loading, whether it then
+ * shows or hides itself; the dashboard tour waits for it before starting.
+ */
+export function OnboardingChecklist({ onSettled }: { onSettled?: () => void } = {}) {
   const business = useBusiness();
   // A business switch must never render the previous business's checklist state.
-  return <BusinessOnboardingChecklist key={business.id} />;
+  return <BusinessOnboardingChecklist key={business.id} onSettled={onSettled} />;
 }
 
-function BusinessOnboardingChecklist() {
+function BusinessOnboardingChecklist({ onSettled }: { onSettled?: () => void }) {
   const business = useBusiness();
   const ownNumberOpen = useOwnNumberOpen();
   const capabilities = useCapabilities();
   const [completed, setCompleted] = useState<Record<string, boolean>>({});
+  const [hidden, setHidden] = useState<Record<string, boolean>>({});
   const [loading, setLoading] = useState(true);
   const [dismissed, setDismissed] = useState(false);
   const [skipped, setSkipped] = useState<Partial<Record<ChecklistSkippable, string>>>(() => readChecklistState(business.metadata).skipped || {});
@@ -125,6 +159,30 @@ function BusinessOnboardingChecklist() {
     };
   };
 
+  // Owner decision 2026-12-14: shops that take orders are asked to add their own delivery riders, with
+  // "Set up" (the Riders page) and Skip. Done once the shop has a live rider link: invited (waiting to
+  // accept), active or paused; declined, left and removed riders do not count. Read through the
+  // owner-only /api/riders route (ownership checked, every read scoped to this business). While rider
+  // dispatch is switched off (enabled: false) or the read is refused (403) the Riders page sends the user
+  // back, so the item is not shown (the 2026-12-08 rule: nothing about riders shows while the switch is
+  // off). Any other failed read (5xx, network) counts as not done, never hidden, so one bad read cannot
+  // auto-dismiss the checklist for good. A skipped item is not read at all.
+  const ridersStep: ChecklistItem[] = hasCapability('ordering') ? [{
+    key: 'riders', skippable: 'riders', action: 'Set up',
+    label: 'Add your delivery riders',
+    description: '',
+    href: '/dashboard/riders',
+    check: async () => {
+      if (checklistState.skipped?.riders) return false;
+      const res = await fetch(`/api/riders?businessId=${encodeURIComponent(business.id)}`);
+      if (res.status === 403) return 'hidden';
+      if (!res.ok) return false;
+      const data = await res.json() as { enabled?: unknown; riders?: Array<{ status?: unknown }> };
+      if (data.enabled !== true) return 'hidden';
+      return (data.riders || []).some(rider => LIVE_RIDER_STATUSES.includes(String(rider.status)));
+    },
+  }] : [];
+
   // Owner decisions 2026-11-04: nudge Tables & Sections businesses that have
   // not added a table yet, food & drink categories only. Hidden once one
   // active seating resource exists.
@@ -180,7 +238,8 @@ function BusinessOnboardingChecklist() {
     },
     { key: 'address', skippable: 'address', label: 'Add your business address', description: '',
       href: '/dashboard/settings?tab=business', check: async () => !!business.address?.trim() },
-    { key: 'plan', skippable: 'plan', label: 'Choose your plan', description: '',
+    { key: 'plan', skippable: 'plan', action: 'See plans', label: 'Choose your plan',
+      description: planItemDescription(business.subscription_tier, business.feature_trial_ends_at),
       href: '/dashboard/settings?tab=account', check: async () => !!business.subscription_tier && business.subscription_tier !== 'free' },
     { key: 'features', skippable: 'features', label: 'Fine-tune your features', description: '',
       href: '/dashboard/capabilities', check: async () => false },
@@ -191,6 +250,7 @@ function BusinessOnboardingChecklist() {
   const items: ChecklistItem[] = [
     claimCreditStep,
     setupStep(),
+    ...ridersStep,
     ...tablesStep,
     {
       key: 'whatsapp',
@@ -275,17 +335,23 @@ function BusinessOnboardingChecklist() {
 
     async function checkAll() {
       const results: Record<string, boolean> = {};
+      const hiddenNow: Record<string, boolean> = {};
       await Promise.all(
         items.map(async (item) => {
-          try { results[item.key] = await item.check(); } catch { results[item.key] = false; }
+          try {
+            const result = await item.check();
+            if (result === 'hidden') hiddenNow[item.key] = true;
+            results[item.key] = result === true;
+          } catch { results[item.key] = false; }
         })
       );
       if (cancelled) return;
       setCompleted(results);
+      setHidden(hiddenNow);
       setLoading(false);
 
-      // Auto-dismiss if all complete; a skipped item never blocks "all complete" (F25).
-      if (items.every(item => results[item.key] || (item.skippable && skipped[item.skippable]))) {
+      // Auto-dismiss if all complete; a skipped or hidden item never blocks "all complete" (F25).
+      if (items.every(item => results[item.key] || hiddenNow[item.key] || (item.skippable && skipped[item.skippable]))) {
         localStorage.setItem(key, 'true');
         setDismissed(true);
       }
@@ -295,11 +361,17 @@ function BusinessOnboardingChecklist() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [business.id]);
 
+  // Tell the page (and the tour) once loading is over, shown or hidden.
+  useEffect(() => {
+    if (!loading) onSettled?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loading]);
+
   if (dismissed || loading) return null;
 
   // The tables nudge disappears (rather than showing as done) once a table exists.
   // Skipped "finish later" items stay hidden on every device (server-stored, Q9b = A).
-  const visibleItems = items.filter(item => !(item.key === 'tables' && completed[item.key]) && !(item.skippable && skipped[item.skippable]));
+  const visibleItems = items.filter(item => !hidden[item.key] && !(item.key === 'tables' && completed[item.key]) && !(item.skippable && skipped[item.skippable]));
   const completedCount = visibleItems.filter(item => completed[item.key]).length;
   const progress = Math.round((completedCount / visibleItems.length) * 100);
 

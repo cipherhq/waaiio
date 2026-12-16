@@ -498,6 +498,10 @@ export class MetaCloudService {
 
   // ── Register a phone number for Cloud API ──
 
+  /** Meta's register step can take well over 8 seconds (S9: an 8 s wait cut off a connect at 8.1 s), so it gets
+   * its own longer wait. Only the own-number connect calls this. */
+  static readonly REGISTER_WAIT_MS = 60_000;
+
   async registerPhoneNumber(pin: string): Promise<{ success: boolean }> {
     const res = await fetch(
       `${this.baseUrl}/${this.phoneNumberId}/register`,
@@ -511,7 +515,7 @@ export class MetaCloudService {
           messaging_product: 'whatsapp',
           pin,
         }),
-        signal: AbortSignal.timeout(8000),
+        signal: AbortSignal.timeout(MetaCloudService.REGISTER_WAIT_MS),
       }
     );
     if (!res.ok) {

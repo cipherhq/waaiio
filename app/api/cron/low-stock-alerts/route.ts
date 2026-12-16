@@ -7,6 +7,8 @@ import { verifyCronAuth } from '@/lib/cron-auth';
 import { logger } from '@/lib/logger';
 import { shouldNotify } from '@/lib/bot/flows/shared/notifications';
 import { reportFailure } from '@/lib/observability/report-failure';
+import { escText } from '@/lib/email/escape';
+import { wrap } from '@/lib/email/layout';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -107,17 +109,17 @@ export async function GET(request: NextRequest) {
       const htmlItems = info.items
         .map(
           (p) =>
-            `<li><strong>${p.name}</strong> &mdash; ${p.stock} left (threshold: ${p.threshold})</li>`,
+            `<li><strong>${escText(p.name)}</strong> &mdash; ${escText(p.stock)} left (threshold: ${escText(p.threshold)})</li>`,
         )
         .join('');
 
       await sendEmail({
         to: info.ownerEmail,
         subject: `Low Stock Alert \u2014 ${info.bizName}`,
-        html: `<p>Hi,</p>
-<p>The following products at <strong>${info.bizName}</strong> are running low on stock:</p>
+        html: wrap(`<p>Hi,</p>
+<p>The following products at <strong>${escText(info.bizName)}</strong> are running low on stock:</p>
 <ul>${htmlItems}</ul>
-<p>Restock soon to avoid missing orders. <a href="${process.env.NEXT_PUBLIC_APP_URL || 'https://www.waaiio.com'}/dashboard/products">Manage inventory</a></p>`,
+<p>Restock soon to avoid missing orders. <a href="${process.env.NEXT_PUBLIC_APP_URL || 'https://www.waaiio.com'}/dashboard/products">Manage inventory</a></p>`),
       }).catch((err) => {
         logger.error(`[LOW-STOCK-CRON] Email send failed for ${bizId}:`, err);
       });

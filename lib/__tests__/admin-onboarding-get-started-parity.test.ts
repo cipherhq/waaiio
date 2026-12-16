@@ -57,7 +57,7 @@ function fakeService() {
   const businessInserts: Array<Record<string, unknown>> = [];
   const service = {
     auth: { admin: {
-      generateLink: vi.fn(async () => ({ data: { user: { id: 'owner-1' }, properties: { action_link: 'https://auth.test/activate' } }, error: null })),
+      generateLink: vi.fn(async () => ({ data: { user: { id: 'owner-1' }, properties: { action_link: 'https://auth.test/activate', hashed_token: 'hash-test-1' } }, error: null })),
       deleteUser: vi.fn(async () => ({ error: null })),
     } },
     rpc: vi.fn(),

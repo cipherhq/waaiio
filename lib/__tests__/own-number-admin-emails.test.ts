@@ -5,6 +5,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import { readFileSync } from 'node:fs';
+import { btn, h, wrap } from '@/lib/email/templates';
 
 const H = vi.hoisted(() => ({
   open: false, email: vi.fn(), audit: vi.fn(), limit: vi.fn(), authorize: vi.fn(),
@@ -22,7 +23,7 @@ vi.mock('@/lib/onboarding/admin-assisted', () => ({
   provisionAdminBusiness: async () => ({ id: 'biz' }), assertWhatsAppNameAvailable: async () => undefined,
 }));
 vi.mock('@/lib/supabase/service', () => ({ createServiceClient: () => ({
-  auth: { admin: { generateLink: async () => ({ data: { user: { id: 'owner' }, properties: { action_link: 'https://x.test/act' } }, error: null }) } },
+  auth: { admin: { generateLink: async () => ({ data: { user: { id: 'owner' }, properties: { action_link: 'https://x.test/act', hashed_token: 'hash-test-1' } }, error: null }) } },
   from: (table: string) => {
     const row = () => (table === 'businesses' ? H.shop : table === 'whatsapp_channels' ? H.sharedRow
       : { id: 'onb', target_user_id: 'owner', target_email: 'a@example.test', business_id: 'biz', status: 'customer_action_required' });
@@ -70,10 +71,11 @@ describe('set-up email (F2 to F4)', () => {
   it('open: exact words', async () => {
     H.open = true;
     expect((await setUp()).status).toBe(200);
-    expect(H.email).toHaveBeenCalledWith({ to: 'a@example.test', subject: 'Connect your own WhatsApp number', html: `<h1>Connect your own WhatsApp number</h1>
+    // E2: the shared layout (heading, brand button); the approved words are unchanged.
+    expect(H.email).toHaveBeenCalledWith({ to: 'a@example.test', subject: 'Connect your own WhatsApp number', html: wrap(`${h('Connect your own WhatsApp number')}
 <p>Sign in to your Waaiio account first (and finish activation if you haven't). You need an email you confirm with a code from us, a new SIM with a number that has never had WhatsApp, a Facebook business account, and a card on your Meta account. Meta bills you for WhatsApp messages. Waaiio adds no WhatsApp message fee. Plan and transaction fees still apply. Never share a code or password with anyone, including Waaiio.</p>
-<p><a href="https://www.waaiio.com/dashboard/whatsapp/connect">Open my number page</a></p>
-<p>Happy on Waaiio's shared number? You don't need to do anything.</p>` });
+${btn('Open my number page', 'https://www.waaiio.com/dashboard/whatsapp/connect')}
+<p>Happy on Waaiio's shared number? You don't need to do anything.</p>`) });
     expect(H.channelFilters).toEqual({ id: 'ch', channel_type: 'shared', is_active: true });
   });
   it.each([

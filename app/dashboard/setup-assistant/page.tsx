@@ -1,5 +1,6 @@
 'use client';
 
+import { PageHelp } from '@/components/dashboard/PageHelp';
 import { useState } from 'react';
 import { useBusiness } from '@/components/dashboard/DashboardProvider';
 import { useRouter } from 'next/navigation';
@@ -438,6 +439,12 @@ export default function SetupAssistantPage() {
         </div>
         <button onClick={() => router.push('/dashboard')} className="text-sm text-gray-500 hover:text-gray-700 dark:hover:text-gray-300">Skip</button>
       </div>
+
+      <PageHelp
+        pageKey="setup-assistant"
+        title="Setup Guide"
+        description="Answer a few quick questions and Ace sets up your items, opening hours and bot greeting. Add items by hand, paste a list, or upload a photo of your menu or products, then review before anything is created."
+      />
 
       {/* Progress */}
       <div className="flex gap-1">

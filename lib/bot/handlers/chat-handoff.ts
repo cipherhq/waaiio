@@ -5,6 +5,9 @@ import { sanitizeFilterValue } from '@/lib/utils/sanitize';
 import { getEnabledCapabilities } from '@/lib/capabilities/service';
 import type { CapabilityId } from '@/lib/capabilities/types';
 import { getPoweredByHtml } from '@/lib/whitelabel';
+import { escText } from '@/lib/email/escape';
+import { wrap } from '@/lib/email/layout';
+import { chatMediaForBusiness } from '@/lib/storage/private-uploads';
 
 interface ChatSession {
   id: string;
@@ -73,6 +76,8 @@ export async function handleChatHandoff(
     .eq('customer_phone', from)
     .maybeSingle();
 
+  // A voice note is stored as a private object path in this business's folder (M634).
+  const storedMedia = await chatMediaForBusiness(supabase, mediaUrl, session.business_id);
   await supabase.from('chat_messages').insert({
     business_id: session.business_id,
     customer_phone: from,
@@ -81,8 +86,8 @@ export async function handleChatHandoff(
     message_text: text,
     is_read: false,
     conversation_id: conv?.id || null,
-    media_url: mediaUrl || null,
-    media_type: mediaUrl ? (messageType || 'image') : null,
+    media_url: storedMedia,
+    media_type: storedMedia ? (messageType || 'image') : null,
   });
 
   // Update last_message_at on conversation
@@ -134,10 +139,10 @@ export async function handleChatHandoff(
         sendEmail({
           to: ownerEmail,
           subject: `New chat message from ${displayName} — ${biz.name}`,
-          html: `<p><strong>${displayName}</strong> sent you a message:</p>
+          html: wrap(`<p><strong>${escText(displayName)}</strong> sent you a message:</p>
                  <blockquote style="border-left: 3px solid #6C2BD9; padding-left: 12px; color: #333;">${text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')}</blockquote>
                  <p><a href="${process.env.NEXT_PUBLIC_APP_URL || 'https://www.waaiio.com'}/dashboard/chat" style="color: #6C2BD9; font-weight: bold;">Reply in your dashboard</a></p>
-                 ${getPoweredByHtml(biz.subscription_tier)}`,
+                 ${getPoweredByHtml(biz.subscription_tier)}`),
         }).catch(err => logger.error('[CHAT-HANDOFF] Failed to send chat notification email:', err));
         session.session_data._last_chat_email_at = now;
         await supabase.from('bot_sessions').update({
@@ -236,6 +241,8 @@ export async function handleChatStart(
       .eq('customer_phone', from)
       .single();
 
+    // A voice note is stored as a private object path in this business's folder (M634).
+    const storedMedia = await chatMediaForBusiness(supabase, mediaUrl, session.business_id);
     await supabase.from('chat_messages').insert({
       business_id: session.business_id,
       customer_phone: from,
@@ -244,8 +251,8 @@ export async function handleChatStart(
       message_text: text,
       is_read: false,
       conversation_id: chatConv?.id ?? null,
-      media_url: mediaUrl || null,
-      media_type: mediaUrl ? (messageType || 'image') : null,
+      media_url: storedMedia,
+      media_type: storedMedia ? (messageType || 'image') : null,
     });
 
     // Track conversation usage (non-blocking)
@@ -294,10 +301,10 @@ export async function handleChatStart(
           sendEmail({
             to: ownerEmailAddr,
             subject: `New chat message from ${displayName} — ${bizForEmail.name}`,
-            html: `<p><strong>${displayName}</strong> sent you a message:</p>
+            html: wrap(`<p><strong>${escText(displayName)}</strong> sent you a message:</p>
                    <blockquote style="border-left: 3px solid #6C2BD9; padding-left: 12px; color: #333;">${text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')}</blockquote>
                    <p><a href="${process.env.NEXT_PUBLIC_APP_URL || 'https://www.waaiio.com'}/dashboard/chat" style="color: #6C2BD9; font-weight: bold;">Reply in your dashboard</a></p>
-                   ${getPoweredByHtml(bizForEmail.subscription_tier)}`,
+                   ${getPoweredByHtml(bizForEmail.subscription_tier)}`),
           }).catch(err => logger.error('[CHAT-HANDOFF] Failed to send chat notification email:', err));
           session.session_data._last_chat_email_at = nowMs;
           await supabase.from('bot_sessions').update({

@@ -4,6 +4,12 @@ export type MerchantNotificationChannel = 'whatsapp' | 'email';
 export const MERCHANT_NOTIFICATION_CONSENT_VERSION = 'merchant-alerts-v1';
 export const MERCHANT_NOTIFICATION_TEMPLATE = 'name_waaiio_merchant_alert_v1';
 export const MERCHANT_NOTIFICATION_TEMPLATE_LANGUAGE = 'en';
+/** Rich new-order alert (Owner approved 2026-12-10); definition in ./order-alert. */
+export const ORDER_ALERT_TEMPLATE = 'waaiio_order_alert_v1';
+/** Rich confirmed-booking alert (Owner approved 2026-12-15); definition in ./booking-alert. */
+export const BOOKING_ALERT_TEMPLATE = 'waaiio_booking_alert_v1';
+/** Every template a merchant alert can be sent with (charged-alert counts must include all). */
+export const MERCHANT_ALERT_TEMPLATE_NAMES = [MERCHANT_NOTIFICATION_TEMPLATE, ORDER_ALERT_TEMPLATE, BOOKING_ALERT_TEMPLATE] as const;
 export function isMerchantNotificationsEnabled(): boolean {
   return process.env.MERCHANT_NOTIFICATIONS_ENABLED === 'true';
 }

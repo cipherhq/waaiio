@@ -22,6 +22,8 @@ export interface Business {
   phone: string;
   email: string | null;
   status: string;
+  /** Admin messaging suspension (loaded by LEGACY_BUSINESS_FIELDS). */
+  messaging_suspended?: boolean | null;
   operating_hours: Record<string, { open: string; close: string }> | null;
   deposit_per_guest: number;
   rating_avg: number;
@@ -48,12 +50,12 @@ export interface Business {
   created_at: string;
   /** Effective capabilities — currently allowed by tier/trial/overrides. Used by Sidebar and bot. */
   capabilities: CapabilityId[];
-  /** Selected capabilities — is_enabled=true (effective + paused). Used by capability management. */
-  selectedCapabilities: CapabilityId[];
-  /** Paused capabilities — selected but tier/trial-blocked, with reason. */
-  pausedCapabilities: Array<{ capability: CapabilityId; reason: string }>;
-  /** Explicitly disabled capabilities — is_enabled=false. */
-  disabledCapabilities: CapabilityId[];
+  /** Selected capabilities — is_enabled=true (effective + paused). Omitted by legacy admin impersonation. */
+  selectedCapabilities?: CapabilityId[];
+  /** Paused capabilities — selected but tier/trial-blocked. Omitted by legacy admin impersonation. */
+  pausedCapabilities?: Array<{ capability: CapabilityId; reason: string }>;
+  /** Explicitly disabled capabilities — is_enabled=false. Omitted by legacy admin impersonation. */
+  disabledCapabilities?: CapabilityId[];
   /** Admin overrides — bypasses tier requirements for specific capabilities. */
   capabilityOverrides: CapabilityId[];
 }

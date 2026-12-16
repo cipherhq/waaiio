@@ -513,7 +513,7 @@ export async function handleModifyBooking(
     // Fetch booking details before cancelling (for staff notification)
     const { data: cancelledBooking } = await supabase
       .from('bookings')
-      .select('id, staff_id, guest_name, date, time, reference_code, business_id, service_id, status, services:service_id(name)')
+      .select('id, staff_id, guest_name, date, time, reference_code, business_id, service_id, status, total_amount, services:service_id(name)')
       .eq('id', bookingId)
       .eq('user_id', session.user_id!)
       .single();
@@ -566,6 +566,34 @@ export async function handleModifyBooking(
 
     await sendText(from, '❌ Booking cancelled.\n\nSend *Hi* to start over or *my bookings* to manage others.');
     await supabase.rpc('deactivate_session_atomic', { p_session_id: session.id });
+
+    // Rules "Booking Cancelled" + Sequences "After Cancellation": once, after the atomic cancel succeeded.
+    if (cancelledBooking?.business_id) {
+      const { fireAutomationEvent } = await import('../automation/fire-event');
+      // My Bookings lists bookings from every shop, but the inbound sender is bound to the
+      // session's business. Rule messages go out on the booking's own shop channel, and
+      // only inside that shop's 24-hour window and never after STOP (fail closed).
+      const { proactiveRuleSender } = await import('../automation/proactive-sender');
+      const sendMessage = proactiveRuleSender(supabase, cancelledBooking.business_id);
+      await fireAutomationEvent({
+        supabase,
+        businessId: cancelledBooking.business_id,
+        ruleEvent: 'booking_cancelled',
+        sequenceEvent: 'after_cancellation',
+        context: {
+          customer_phone: from,
+          customer_name: cancelledBooking.guest_name || '',
+          service_name: ((cancelledBooking as any).services as { name: string } | null)?.name || '',
+          reference_code: cancelledBooking.reference_code || '',
+          reference_id: cancelledBooking.id,
+          service_type: 'booking',
+          date: cancelledBooking.date || '',
+          time: cancelledBooking.time || '',
+          total_amount: (cancelledBooking as any).total_amount || 0,
+        },
+        sendMessage,
+      });
+    }
     return;
   }
 

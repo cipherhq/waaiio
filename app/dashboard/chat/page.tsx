@@ -105,6 +105,15 @@ function isRecentlyActive(lastMessageAt: string | null): boolean {
   return diff < 5 * 60 * 1000; // 5 minutes
 }
 
+/**
+ * Voice notes in the private bucket (M634) are stored as an object path and
+ * played through /api/chat/audio, which signs on read. Older rows hold a URL.
+ */
+function chatAudioSrc(businessId: string, messageId: string, mediaUrl: string): string {
+  if (/^https?:\/\//i.test(mediaUrl)) return mediaUrl;
+  return `/api/chat/audio?businessId=${encodeURIComponent(businessId)}&messageId=${encodeURIComponent(messageId)}`;
+}
+
 export default function ChatPage() {
   const business = useBusiness();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -710,7 +719,7 @@ export default function ChatPage() {
       });
       const uploadData = await uploadRes.json();
 
-      if (!uploadData.success || !uploadData.url) {
+      if (!uploadData.success || !uploadData.path) {
         throw new Error(uploadData.error || 'Upload failed');
       }
 
@@ -721,7 +730,7 @@ export default function ChatPage() {
         body: JSON.stringify({
           businessId: business.id,
           customerPhone: selectedPhone,
-          audioUrl: uploadData.url,
+          audioPath: uploadData.path,
         }),
       });
 
@@ -1381,7 +1390,7 @@ export default function ChatPage() {
                                     <audio
                                       controls
                                       preload="metadata"
-                                      src={msg.media_url}
+                                      src={chatAudioSrc(business.id, msg.id, msg.media_url)}
                                       className="w-full min-w-[200px]"
                                       style={msg.direction === 'outbound' ? { filter: 'invert(1) brightness(1.8)', height: '36px' } : { height: '36px' }}
                                     />

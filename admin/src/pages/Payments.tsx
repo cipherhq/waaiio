@@ -28,6 +28,10 @@ import { refundOutcome } from '@/lib/payoutWords';
 const GIVING_CATEGORIES = ['church', 'mosque', 'ngo', 'crowdfunding_org'];
 /** Money compared in whole pence or cents: 20.15 - 5.10 is 15.049999999999999 in floats, not 15.05. */
 const cents = (n: number) => Math.round(n * 100);
+/** What the shop may still refund: the payment less its Waaiio Delivery part (Waaiio refunds that, M609) and what is
+ *  already refunded, in whole cents. */
+const refundableLeft = (p: { amount: number; refund_amount: number; waaiio_delivery_amount?: number | null }) =>
+  (cents(Number(p.amount)) - cents(Number(p.waaiio_delivery_amount || 0)) - cents(Number(p.refund_amount || 0))) / 100;
 
 interface PaymentRecord {
   id: string;
@@ -35,6 +39,8 @@ interface PaymentRecord {
   business_name?: string;
   amount: number;
   refund_amount: number;
+  /** M609: the Waaiio Delivery part (null for any other payment). */
+  waaiio_delivery_amount?: number | null;
   currency: string | null;
   gateway: string | null;
   gateway_ref: string | null;
@@ -367,9 +373,9 @@ export default function Payments() {
         const key=JSON.stringify([selected.id,taxSelection,amt,refundReason.trim()]);
         if(taxRequestRef.current?.key!==key)taxRequestRef.current={key,id:crypto.randomUUID()};
         taxRequestId=taxRequestRef.current.id;
-      }else amt=Number(selected.amount)-Number(selected.refund_amount||0);
+      }else amt=refundableLeft(selected);
     }
-    const remaining = Number(selected.amount) - Number(selected.refund_amount || 0);
+    const remaining = refundableLeft(selected);
     if (isNaN(amt) || amt < 0 || (amt === 0 && !zeroReturn)) { setRefundError('Enter a valid amount'); return; }
     if (cents(amt) > cents(remaining)) { setRefundError(`Maximum refundable: ${fmtCurrency(remaining, selected.currency || 'UNKNOWN')}`); return; }
 
@@ -859,7 +865,7 @@ export default function Payments() {
 
             {/* Refund Section */}
             {/* Issue Refund: full admins only (hidden for other roles, not only refused by the server). */}
-            {canMutate && (selected.status === 'success' || (selected.status === 'refunded' && Number(selected.refund_amount || 0) < Number(selected.amount))) && (
+            {canMutate && (selected.status === 'success' || (selected.status === 'refunded' && refundableLeft(selected) > 0)) && (
               <>
                 <div className="my-3 border-t border-gray-100" />
                 <div className="rounded-lg border border-red-100 bg-red-50 p-4">
@@ -895,23 +901,23 @@ export default function Payments() {
                       type="number"
                       step="0.01"
                       min="0.01"
-                      max={Number(selected.amount) - Number(selected.refund_amount || 0)}
+                      max={refundableLeft(selected)}
                       value={refundAmount}
                       onChange={e => setRefundAmount(e.target.value)}
-                      placeholder={`Amount (max ${fmtCurrency(Number(selected.amount) - Number(selected.refund_amount || 0), selected.currency || 'UNKNOWN')})`}
+                      placeholder={`Amount (max ${fmtCurrency(refundableLeft(selected), selected.currency || 'UNKNOWN')})`}
                       className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-brand"
                     />
                     <div className="flex gap-2">
                       <button
                         type="button"
-                        onClick={() => setRefundAmount(String(Number(selected.amount) - Number(selected.refund_amount || 0)))}
+                        onClick={() => setRefundAmount(String(refundableLeft(selected)))}
                         className="rounded-md bg-white border border-gray-300 px-2 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50"
                       >
                         Full
                       </button>
                       <button
                         type="button"
-                        onClick={() => setRefundAmount(String(Math.round((Number(selected.amount) - Number(selected.refund_amount || 0)) / 2 * 100) / 100))}
+                        onClick={() => setRefundAmount(String(Math.round(refundableLeft(selected) / 2 * 100) / 100))}
                         className="rounded-md bg-white border border-gray-300 px-2 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50"
                       >
                         Half

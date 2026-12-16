@@ -20,6 +20,7 @@ import { PAUSE_MINUTES } from './signin-config';
 // Defined in a browser-safe module so client code can use the same rule.
 export { PLACEHOLDER_EMAIL_DOMAIN } from '@/lib/security/notice-address';
 import { PLACEHOLDER_EMAIL_DOMAIN } from '@/lib/security/notice-address';
+import { p, wrap } from '@/lib/email/templates';
 
 /** Approved in §3.1 step 5. Its body is W11 with [N] = 15; it has no parameters. */
 export const PAUSE_NOTICE_TEMPLATE = 'waaiio_signin_paused';
@@ -47,7 +48,8 @@ export async function sendPauseNotice(email: string): Promise<PauseNoticeResult>
       const sent = await sendEmail({
         to: accountEmail,
         subject: W5_SUBJECT,
-        html: `<p>${escapeHtml(W5_BODY)}</p><p style="color:#999;font-size:12px">Waaiio</p>`,
+        // E2: the shared layout only; the Owner-approved words are unchanged.
+        html: wrap(p(escapeHtml(W5_BODY))),
       });
       return sent.success ? 'email' : 'failed';
     }

@@ -5,6 +5,7 @@ import { requireCapability } from '@/lib/capabilities/api-guard';
 import { ChannelResolver } from '@/lib/channels/channel-resolver';
 import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
 import { logger } from '@/lib/logger';
+import { POD_STATUS_REFUSED_MESSAGE } from '@/lib/orders/pay-on-delivery';
 
 /**
  * PATCH /api/orders/[id]/tracking
@@ -110,10 +111,11 @@ export async function PATCH(
         order_not_found: 404,
         access_denied: 403,
         invalid_order_status: 422,
+        payment_due_unpaid: 409,
       };
       const httpStatus = statusMap[result.error ?? ''] ?? 400;
       return NextResponse.json(
-        { error: result.error, detail: result.detail },
+        { error: result.error, detail: result.error === 'payment_due_unpaid' ? POD_STATUS_REFUSED_MESSAGE : result.detail },
         { status: httpStatus },
       );
     }

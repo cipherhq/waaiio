@@ -406,7 +406,7 @@ describe('process-success.ts uses atomic RPCs and payment_id', () => {
   it('recordPlatformFee uses paymentAmount for transaction_amount (not entity total)', () => {
     // The transaction_amount should be derived from opts.paymentAmount
     const fnBody = source.split('export async function recordPlatformFee')[1];
-    expect(fnBody).toContain('const transactionAmount = opts.paymentAmount');
+    expect(fnBody).toContain('let transactionAmount = opts.paymentAmount');
     // Should NOT contain entity total override for any entity type
     expect(fnBody).not.toContain('booking.total_amount || opts.paymentAmount');
     expect(fnBody).not.toContain('order.total_amount || opts.paymentAmount');

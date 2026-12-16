@@ -4,6 +4,7 @@ import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
 import { validateFileSignature } from '@/lib/security/validate-file';
 import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
+import { PRIVATE_UPLOADS_BUCKET, chatAudioType, isPrivateUploadPathFor, newObjectName } from '@/lib/storage/private-uploads';
 
 export async function POST(request: NextRequest) {
   const limit = await rateLimitResponseAsync(getRateLimitKey(request, 'upload-audio'), 20, 60_000);
@@ -49,14 +50,18 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Audio must be under 16MB' }, { status: 400 });
   }
 
-  // Sanitize filename: strip path separators, limit to safe chars, truncate
-  const safeName = file.name
-    .replace(/[\/\\\.\.]+/g, '_')
-    .replace(/[^a-zA-Z0-9.\-_]/g, '_')
-    .slice(0, 100) || 'file';
-  const ext = file.type.includes('webm') ? 'webm' : file.type.includes('ogg') ? 'ogg' : file.type.includes('mp4') ? 'mp4' : 'mp3';
-  // Path must start with business_id — storage RLS checks (foldername(name))[1] = business_id
-  const path = `${businessId}/chat-audio/${Date.now()}-${safeName}.${ext}`;
+  // One of the bucket's plain voice-note types (M634); the allow-list above is a subset.
+  const audioType = chatAudioType(file.type);
+  if (!audioType) {
+    return NextResponse.json({ error: 'Only WebM, OGG, MP4, and MPEG audio files are allowed' }, { status: 400 });
+  }
+  const ext = audioType.ext;
+  // Private bucket (M634). Path starts with business_id: the owner policy checks
+  // (storage.foldername(name))[1] = a business the caller owns.
+  const path = `${businessId}/chat-audio/${newObjectName(ext)}`;
+  if (!isPrivateUploadPathFor(path, businessId, 'chat-audio')) {
+    return NextResponse.json({ error: 'Business not found or unauthorized' }, { status: 403 });
+  }
 
   // Validate magic bytes — reject files whose content doesn't match claimed type
   const buffer = Buffer.from(await file.arrayBuffer());
@@ -66,9 +71,9 @@ export async function POST(request: NextRequest) {
   }
 
   const { error: uploadError } = await supabase.storage
-    .from('business-documents')
+    .from(PRIVATE_UPLOADS_BUCKET)
     .upload(path, buffer, {
-      contentType: file.type,
+      contentType: audioType.contentType,
       upsert: false,
     });
 
@@ -77,9 +82,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Upload failed. Please try again.' }, { status: 500 });
   }
 
-  const { data: urlData } = await supabase.storage
-    .from('business-documents')
-    .createSignedUrl(path, 3600);
-
-  return NextResponse.json({ success: true, url: urlData?.signedUrl || '' });
+  // Only the object path is returned and stored; links are signed on read.
+  return NextResponse.json({ success: true, path });
 }

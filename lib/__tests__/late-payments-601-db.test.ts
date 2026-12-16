@@ -336,7 +336,8 @@ describe('M601 S16/S30: applied safely', () => {
             'late_payment_record_guard_601', 'late_payment_events_append_only_601', 'late_payment_refund_guard_601')) AS functions_left`);
       expect(left.rows).toEqual([{ tables_gone: true, functions_left: 0 }]);
       expect((await c.query(`SELECT tgname FROM pg_trigger WHERE tgrelid = 'public.refunds'::regclass AND NOT tgisinternal
-        AND (tgtype & 2) = 2 ORDER BY tgname`)).rows.map(r => r.tgname)).toEqual(['guard_merchant_tax_refund_980', 'refund_accepted_at_581']);
+        AND (tgtype & 2) = 2 ORDER BY tgname`)).rows.map(r => r.tgname)).toEqual(['guard_merchant_tax_refund_980', 'refund_accepted_at_581',
+        'refunds_waaiio_delivery_goods_cap']); // M609's goods cap is not M601's
     } finally { await c.query('ROLLBACK'); c.release(); }
   });
 });

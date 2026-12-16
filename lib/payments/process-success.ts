@@ -432,15 +432,33 @@ export async function processSuccessfulPayment(
     // Customer spend: exactly-once via apply_customer_spend_once RPC.
     // Uses order_spend_applications(order_id UNIQUE) as durable marker.
     // CRITICAL: financial accuracy of customer spend tracking.
+    // spendFresh: this run is the one that first applied the order's spend (exactly one run).
+    let spendFresh = false;
     try {
+      // M609: a customer's spend at the shop is the goods only; the delivery part is Waaiio's.
+      const { data: wdPay, error: wdPayErr } = await supabase.from('payments')
+        .select('waaiio_delivery_amount').eq('id', payment.id).single();
+      if (wdPayErr) throw new Error('Payment delivery part unavailable');
+      const { goodsAmount } = await import('@/lib/waaiio-delivery/payment');
       const { data: spendResult, error: spendErr } = await supabase.rpc('apply_customer_spend_once', {
         p_order_id: orderId,
         p_payment_id: payment.id,
-        p_amount: payment.amount,
+        p_amount: goodsAmount(Number(payment.amount), wdPay?.waaiio_delivery_amount == null ? null : Number(wdPay.waaiio_delivery_amount)),
       });
       if (spendErr) {
         criticalErrors.push('customer_spend_failed');
         logger.withContext({ op: 'process-success.customer-spend', ...safeLogErrorContext(spendErr) }).error('[PROCESS-SUCCESS] Customer spend RPC error');
+      } else {
+        spendFresh = spendResult?.applied === true && spendResult?.already_applied === false;
+        // Sequences "After Payment": once per order (see enrollAfterPaymentOnce). Non-critical.
+        // Own try: an automation failure must never be counted as a spend failure.
+        try {
+          const { enrollAfterPaymentOnce } = await import('@/lib/bot/automation/after-payment');
+          await enrollAfterPaymentOnce(supabase, orderId, spendResult);
+        } catch (seqErr) {
+          logger.withContext({ op: 'process-success.after-payment-sequence', ...safeLogErrorContext(seqErr) })
+            .error('[PROCESS-SUCCESS] after_payment sequence error (non-critical)');
+        }
       }
     } catch (spendThrow) {
       criticalErrors.push('customer_spend_threw');
@@ -455,14 +473,19 @@ export async function processSuccessfulPayment(
         .from('orders').select('business_id, delivery_phone, reference_code, total_amount').eq('id', orderId).single();
       if (orderForAutomation?.business_id) {
         const { evaluateRules } = await import('@/lib/bot/automation/rules-engine');
-        const noopSend = async () => {}; // No sender context in webhook path
+        // Customer messages go out once per order: only from the run that first applied the
+        // spend, through the proactive sender (STOP opt-out + 24-hour window, both fail closed).
+        // Other runs (replay, "I've Paid" after the webhook) send nothing.
+        const noopSend = async () => {};
+        const { proactiveRuleSender } = await import('@/lib/bot/automation/proactive-sender');
+        const sendMessage = spendFresh ? proactiveRuleSender(supabase, orderForAutomation.business_id) : noopSend;
         await evaluateRules(supabase, orderForAutomation.business_id, 'payment_received', {
           customer_phone: orderForAutomation.delivery_phone,
           reference_code: orderForAutomation.reference_code,
           reference_id: orderId,
           total_amount: orderForAutomation.total_amount || 0,
           service_type: 'order',
-        }, noopSend);
+        }, sendMessage);
       }
     } catch (autoErr) {
       logger.withContext({ op: 'process-success.payment-received-automation', ...safeLogErrorContext(autoErr) })
@@ -632,8 +655,10 @@ export async function recordPlatformFee(
   },
 ): Promise<void> {
   let businessId = opts.businessId;
-  // Use actual payment amount as transaction_amount (the money collected by THIS payment)
-  const transactionAmount = opts.paymentAmount;
+  // Use actual payment amount as transaction_amount (the money collected by THIS payment).
+  // M609 WD-M3: for a Waaiio Delivery payment it becomes the goods part only (set below).
+  let transactionAmount = opts.paymentAmount;
+  let gatewayFee = opts.gatewayFee;
 
   // Resolve business_id from the entity if not provided
   if (opts.bookingId && !businessId) {
@@ -686,6 +711,18 @@ export async function recordPlatformFee(
     if (authority.tax_allocation) {
       if (authority.business_id !== businessId || Number(authority.amount) !== transactionAmount) throw new Error('Tax fee payment identity mismatch');
       pinnedTaxFee = validatePinnedTaxFee(authority.tax_fee_basis, transactionAmount, authority.currency);
+    }
+  }
+
+  // ── M609 Waaiio Delivery (WD-M3, WD-M5, WD-M6 Q6 = A, WD-M9) ──
+  // The delivery part is Waaiio's money: the ledger row is written (and the delivery record locked) first; the
+  // merchant's fee row then records only the goods amount and the goods share of the provider's verified fee.
+  if (opts.paymentId && opts.orderId) {
+    const delivery = await recordDeliveryCollected(supabase, opts.paymentId, opts.orderId, transactionAmount, opts.feeBasis);
+    if (delivery) {
+      if (pinnedTaxFee) throw new Error('Waaiio Delivery payment cannot carry a tax fee');
+      transactionAmount = delivery.goodsAmount;
+      gatewayFee = delivery.goodsGatewayFee ?? undefined;
     }
   }
 
@@ -772,7 +809,7 @@ export async function recordPlatformFee(
       fee_percentage: feePercentage,
       fee_flat: feeFlat,
       fee_total: feeTotal,
-      gateway_fee: opts.gatewayFee || 0,
+      gateway_fee: gatewayFee || 0,
       tier: feeBasis.tier,
       reseller_id: resellerId,
       reseller_commission: resellerCommission,
@@ -841,7 +878,7 @@ export async function recordPlatformFee(
     fee_percentage: feePercentage,
     fee_flat: feeFlat,
     fee_total: feeTotal,
-    gateway_fee: opts.gatewayFee || 0,
+    gateway_fee: gatewayFee || 0,
     tier,
     reseller_id: resellerId,
     reseller_commission: resellerCommission,
@@ -860,6 +897,43 @@ export async function recordPlatformFee(
     }
     // Duplicate is idempotent success — do not throw
   }
+}
+
+/**
+ * M609: for a payment that carries a Waaiio Delivery part, write the delivery ledger row and lock the delivery
+ * record (private.wdm_record_collected, idempotent) and return the goods amount and the goods share of the gateway
+ * fee. Null for every other payment. Fail closed (throw) when the payment and the order's record disagree.
+ */
+async function recordDeliveryCollected(
+  supabase: SupabaseClient, paymentId: string, orderId: string, paymentAmount: number,
+  feeBasis: Record<string, unknown> | undefined,
+): Promise<{ goodsAmount: number; goodsGatewayFee: number | null } | null> {
+  const { data: pay, error } = await supabase.from('payments')
+    .select('order_id, amount, waaiio_delivery_amount').eq('id', paymentId).single();
+  if (error || !pay) throw new Error('Payment delivery authority unavailable');
+  const { loadDeliveryPin } = await import('@/lib/waaiio-delivery/payment');
+  const wd = await loadDeliveryPin(supabase, orderId);
+  if (!wd.ok) throw new Error('Waaiio Delivery record unavailable');
+  if (pay.waaiio_delivery_amount == null) {
+    // An order with Waaiio Delivery is never paid without its delivery part (the M609 guard refuses it).
+    if (wd.pin && pay.order_id === orderId) throw new Error('Waaiio Delivery payment without its delivery part');
+    return null;
+  }
+  const delivery = Number(pay.waaiio_delivery_amount);
+  if (!wd.pin || pay.order_id !== orderId || Number(pay.amount) !== paymentAmount
+    || Math.round(delivery * 100) !== wd.pin.feeMinor) {
+    throw new Error('Waaiio Delivery payment does not match its order');
+  }
+  if (feeBasis && Number(feeBasis.waaiio_delivery_amount) !== delivery) {
+    throw new Error('Waaiio Delivery fee basis does not match the payment');
+  }
+  const { data: collected, error: rpcErr } = await supabase.rpc('svc_wdm_record_collected', { p_payment_id: paymentId });
+  if (rpcErr || !collected) throw new Error('Waaiio Delivery ledger write failed');
+  const c = collected as { goods_amount: number | string; goods_gateway_fee: number | string | null };
+  return {
+    goodsAmount: Number(c.goods_amount),
+    goodsGatewayFee: c.goods_gateway_fee == null ? null : Number(c.goods_gateway_fee),
+  };
 }
 
 /**

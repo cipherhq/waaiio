@@ -1213,6 +1213,21 @@ describe('rollback and re-run (Release Gate V2 §2)', () => {
     const ROLLBACK = strip('docs/ops/599-rider-dispatch-rollback.sql');
     // M605 (Waaiio Delivery riders) has foreign keys to riders and delivery_jobs: it is rolled back first.
     const ROLLBACK_605 = strip('docs/ops/605-waaiio-delivery-riders-rollback.sql');
+    // M611 (rider web hardening) adds rider_ functions over M599's: rolled back first, re-applied after M599.
+    const ROLLBACK_611 = strip('docs/ops/611-rider-web-hardening-rollback.sql');
+    const M611 = strip('supabase/migrations/611_rider_web_hardening.sql');
+    // M613 (rider multi-job) replaces M599 functions and points riders at delivery_jobs: rolled back first of all,
+    // re-applied last.
+    const ROLLBACK_613 = strip('docs/ops/613-rider-multi-job-rollback.sql');
+    const M613 = strip('supabase/migrations/613_rider_multi_job.sql');
+    // M617 (Waaiio Delivery desk) wraps four M599/M613 functions and is built on M605/M609: rolled back before
+    // anything is measured (M605's rollback below would take away what M617 needs to re-apply).
+    const ROLLBACK_617 = strip('docs/ops/617-waaiio-delivery-desk-rollback.sql');
+    // M624 (rider payouts) has foreign keys and a trigger on M609's rider_earnings and is built on M617: rolled back
+    // before M617.
+    const ROLLBACK_624 = strip('docs/ops/624-waaiio-delivery-rider-payouts-rollback.sql');
+    // M631 (manual rider payments) is built on M624: rolled back before M624.
+    const ROLLBACK_631 = strip('docs/ops/631-waaiio-delivery-manual-rider-payments-rollback.sql');
     const shape = `SELECT
       (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
         WHERE (n.nspname = 'private' AND p.proname ~ '^(dispatch_|rider_|handover_)')
@@ -1227,14 +1242,28 @@ describe('rollback and re-run (Release Gate V2 §2)', () => {
     const c = await pool.connect();
     try {
       await c.query('BEGIN');
+      await c.query(ROLLBACK_631);
+      await c.query(ROLLBACK_624);
+      await c.query(ROLLBACK_617);
       const [live] = (await c.query(shape)).rows;
       expect(live).toMatchObject({ tables: 15, triggers: 7, cols: 5 });
+      await c.query(ROLLBACK_613);
+      await c.query(ROLLBACK_611);
       await c.query(ROLLBACK_605);
       await c.query(ROLLBACK);
       expect((await c.query(shape)).rows[0]).toEqual({ fns: 0, tables: 0, triggers: 0, cols: 0, other_public: live.other_public });
       await c.query(MIGRATION);
+      await c.query(M611);
+      await c.query(M613);
       expect((await c.query(shape)).rows[0]).toEqual(live);
+      // M599 re-runs under M613's rollback only: re-run over M613 it would add back the 4-argument delivery-code
+      // function beside M613's 5-argument one.
+      await c.query(ROLLBACK_613);
       await c.query(MIGRATION);
+      await c.query(M611);
+      await c.query(M613);
+      expect((await c.query(shape)).rows[0]).toEqual(live);
+      await c.query(M613);
       expect((await c.query(shape)).rows[0]).toEqual(live);
     } finally { await c.query('ROLLBACK'); c.release(); }
   });

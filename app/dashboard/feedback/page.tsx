@@ -1,5 +1,6 @@
 'use client';
 
+import { PageHelp } from '@/components/dashboard/PageHelp';
 import { useEffect, useState, useCallback } from 'react';
 import { useBusiness } from '@/components/dashboard/DashboardProvider';
 import { createClient } from '@/lib/supabase/client';
@@ -7,6 +8,7 @@ import { useCategoryConfig } from '@/hooks/useCategoryConfig';
 import { getLocale, type CountryCode } from '@/lib/constants';
 import { SortableTh } from '@/components/dashboard/SortableTh';
 import { sortTime, useTableSort } from '@/lib/table-sort';
+import { replyFailureText } from '@/lib/feedback/reply-words';
 
 interface FeedbackEntry {
   id: string;
@@ -18,7 +20,79 @@ interface FeedbackEntry {
   service_type: string | null;
   business_response: string | null;
   responded_at: string | null;
+  /** M621: 'sending' | 'sent' | 'not_sent'; null with a response = saved before replies were sent. */
+  response_status: string | null;
+  response_failure: string | null;
   created_at: string;
+}
+
+/**
+ * The Response cell. A reply is sent to the customer on WhatsApp by /api/feedback/reply, which says
+ * whether it went; the shop sees that here, and can try again when it did not.
+ */
+function ResponseCell({ entry, businessId, onDone }: {
+  entry: FeedbackEntry;
+  businessId: string;
+  onDone: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const send = async () => {
+    const reply = prompt('Your reply will be sent to the customer on WhatsApp:', entry.business_response || '');
+    if (!reply?.trim()) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch('/api/feedback/reply', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ businessId, feedbackId: entry.id, reply: reply.trim() }),
+      });
+      const body = await res.json().catch(() => null) as { delivered?: boolean; error?: string } | null;
+      if (!res.ok || !body?.delivered) setError(body?.error || replyFailureText(null));
+    } catch {
+      setError(replyFailureText(null));
+    } finally {
+      setBusy(false);
+      onDone();
+    }
+  };
+
+  if (busy || entry.response_status === 'sending') {
+    return <span className="text-xs text-gray-500">Sending…</span>;
+  }
+
+  if (entry.business_response && entry.response_status === 'sent') {
+    return (
+      <div>
+        <span className="text-xs text-green-600">{entry.business_response}</span>
+        <p className="mt-0.5 text-xs text-gray-400">Sent on WhatsApp</p>
+      </div>
+    );
+  }
+
+  const shownError = error || (entry.response_status === 'not_sent' ? replyFailureText(entry.response_failure) : null);
+
+  if (!entry.business_response) {
+    return (
+      <div>
+        <button onClick={send} className="text-xs text-brand hover:underline">Reply</button>
+        {shownError && <p role="alert" className="mt-0.5 text-xs text-red-600">Not sent: {shownError}</p>}
+      </div>
+    );
+  }
+
+  // Not sent: either refused (not_sent) or saved before replies were sent (no status).
+  return (
+    <div>
+      <span className="text-xs text-gray-600">{entry.business_response}</span>
+      <p role={shownError ? 'alert' : undefined} className="mt-0.5 text-xs text-red-600">
+        {shownError ? `Not sent: ${shownError}` : 'Not sent to the customer'}
+      </p>
+      <button onClick={send} className="text-xs text-brand hover:underline">Send again</button>
+    </div>
+  );
 }
 
 function StarRating({ rating }: { rating: number }) {
@@ -104,6 +178,12 @@ export default function FeedbackPage() {
           {labels.personLabel} feedback and ratings for your business.
         </p>
       </div>
+
+      <PageHelp
+        pageKey="feedback"
+        title="Customer Feedback"
+        description="Star ratings and comments customers leave through your WhatsApp bot. Replies you write here are saved as notes for your team; they are not sent to the customer."
+      />
 
       {/* Metrics Cards */}
       <div className="mt-6 grid grid-cols-2 gap-4 sm:grid-cols-4">
@@ -209,25 +289,7 @@ export default function FeedbackPage() {
                     {r.service_type || <span className="text-gray-300">--</span>}
                   </td>
                   <td className="px-4 py-3">
-                    {r.business_response ? (
-                      <span className="text-xs text-green-600">{r.business_response}</span>
-                    ) : (
-                      <button
-                        onClick={async () => {
-                          const reply = prompt('Your response to this feedback:');
-                          if (!reply?.trim()) return;
-                          const supabase = createClient();
-                          await supabase.from('customer_feedback').update({
-                            business_response: reply.trim(),
-                            responded_at: new Date().toISOString(),
-                          }).eq('id', r.id);
-                          fetchReviews();
-                        }}
-                        className="text-xs text-brand hover:underline"
-                      >
-                        Reply
-                      </button>
-                    )}
+                    <ResponseCell entry={r} businessId={business.id} onDone={fetchReviews} />
                   </td>
                 </tr>
               ))

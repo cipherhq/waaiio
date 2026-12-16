@@ -24,10 +24,12 @@ import {
   labelFromOptions,
   parseCSV,
   mapCSVRow,
+  importableRows,
 } from './components/types';
 import ProductForm from './components/ProductForm';
 import { parseItemTax } from '@/lib/tax/settings';
 import { hasAvailabilityLimit, normaliseAvailability } from '@/lib/products/availability';
+import { packageFieldsForSave } from '@/lib/products/package';
 import ProductList from './components/ProductList';
 import BulkUpload from './components/BulkUpload';
 import WeeklyMenuUpload from './components/WeeklyMenuUpload';
@@ -105,7 +107,7 @@ export default function ProductsPage() {
         .from('products')
         // NOTE: gallery_urls requires migration 462. Apply migration before deploying this code.
         // If the column doesn't exist, PostgREST returns 400 and the page shows an error state.
-        .select('id, name, description, price, image_url, gallery_urls, category, stock_quantity, is_active, sort_order, track_inventory, low_stock_threshold, refundable, allow_promo, has_variants, shipping_cost, min_order_qty, variant_options, catalog_synced_at, available_days, available_from, available_until')
+        .select('id, name, description, price, image_url, gallery_urls, category, stock_quantity, is_active, sort_order, track_inventory, low_stock_threshold, refundable, allow_promo, has_variants, shipping_cost, min_order_qty, variant_options, catalog_synced_at, available_days, available_from, available_until, package_size, weight_grams')
         .eq('business_id', business.id)
         .is('deleted_at', null)
         .order('sort_order', { ascending: true });
@@ -302,7 +304,7 @@ export default function ProductsPage() {
   }
 
   async function openEdit(product: Product) {
-    setForm({ ...product, gallery_urls: product.gallery_urls || [] });
+    setForm({ ...product, gallery_urls: product.gallery_urls || [], weight_input: undefined });
     gallery.reset({ imageUrl: product.image_url, galleryUrls: product.gallery_urls || [] });
     // previewSeq bumped inside gallery.reset()
     setDeletedVariantIds([]);
@@ -457,6 +459,9 @@ export default function ProductsPage() {
       alert('The "Until" date must be on or after the "From" date.');
       return;
     }
+    // M614: an untouched weight box keeps the saved weight; typed text is checked (W7/W7b) before saving.
+    const pkg = packageFieldsForSave(form);
+    if (!pkg.ok) { alert(pkg.error); return; }
     let taxFields: ReturnType<typeof parseItemTax> | undefined;
     try { taxFields = form.tax_treatment === undefined ? undefined : parseItemTax(form); }
     catch (error) { alert(error instanceof Error ? error.message : 'Invalid tax settings'); return; }
@@ -484,6 +489,8 @@ export default function ProductsPage() {
       has_variants: form.has_variants,
       shipping_cost: form.shipping_cost || null,
       min_order_qty: form.min_order_qty || 1,
+      // M614: size and weight for delivery riders (apply M614 before deploying this code: PostgREST refuses unknown columns)
+      ...pkg.fields,
       // M555: every day / no dates is stored as NULL
       ...normaliseAvailability(form),
       // M556: an item set to every day with no dates is an ordinary item again,
@@ -715,19 +722,22 @@ export default function ProductsPage() {
   }
 
   async function handleBulkImport() {
-    if (bulkPreview.length === 0) return;
+    // M614: rows refused in the browser (W11, W12, W14) stay in the preview and are never sent.
+    const rows = importableRows(bulkPreview);
+    const refused = bulkPreview.filter(r => r.error);
+    if (rows.length === 0) return;
     setBulkImporting(true);
     try {
       const res = await fetch('/api/products/bulk', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ business_id: business.id, products: bulkPreview }),
+        body: JSON.stringify({ business_id: business.id, products: rows }),
       });
       const json = await res.json();
       setBulkResult(json);
-      if (json.imported > 0) { fetchProducts(); setBulkPreview([]); setBulkText(''); triggerAutoSync(); }
+      if (json.imported > 0) { fetchProducts(); setBulkPreview(refused); if (refused.length === 0) setBulkText(''); triggerAutoSync(); }
     } catch {
-      setBulkResult({ imported: 0, skipped: bulkPreview.length, errors: [{ row: 0, reason: 'Network error' }] });
+      setBulkResult({ imported: 0, skipped: rows.length, errors: [{ row: 0, reason: 'Network error' }] });
     }
     setBulkImporting(false);
   }

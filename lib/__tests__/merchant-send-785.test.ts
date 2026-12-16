@@ -4,7 +4,9 @@ const m = vi.hoisted(() => ({
   consent: true, from: vi.fn(), rpc: vi.fn(), auth: vi.fn(), capability: vi.fn(), text: vi.fn(), audio: vi.fn(), template: vi.fn(), resolveCategory: vi.fn(), fallback: vi.fn(), initialize: vi.fn(), email: vi.fn(), writes: [] as Array<{table: string; row: Record<string, unknown>}>,
 }));
 vi.mock('@/lib/supabase/server', () => ({ createClient: async () => ({ auth: { getUser: async () => ({ data: { user: { id: 'owner' } } }) } }) }));
-vi.mock('@/lib/supabase/service', () => ({ createServiceClient: () => ({ from: m.from, rpc: m.rpc }) }));
+vi.mock('@/lib/supabase/service', () => ({ createServiceClient: () => ({ from: m.from, rpc: m.rpc,
+  storage: { from: () => ({ createSignedUrl: async () => ({ data: { signedUrl: 'https://signed.test/voice' }, error: null }) }) } }) }));
+const VOICE_BIZ = '11111111-1111-4111-8111-111111111111';
 vi.mock('@/lib/api-auth', () => ({ authenticateRequest: m.auth }));
 vi.mock('@/lib/capabilities/api-guard', () => ({ requireCapability: m.capability }));
 vi.mock('@/lib/rate-limit', () => ({ rateLimitResponseAsync: async () => null, getRateLimitKey: () => 'key' }));
@@ -49,7 +51,7 @@ beforeEach(() => {
 });
 describe('chat send classification and failures', () => {
   it.each([false, true])('supplies service for audio=%s', async audio => {
-    const response = await chat(req({ businessId: 'biz', customerPhone: '+12025550123', ...(audio ? { audioUrl: 'https://example.test/audio' } : { messageText: 'Hello' }) }));
+    const response = await chat(req({ businessId: audio ? VOICE_BIZ : 'biz', customerPhone: '+12025550123', ...(audio ? { audioPath: `${VOICE_BIZ}/chat-audio/0b5e8c1e-0000-4000-8000-000000000001.webm` } : { messageText: 'Hello' }) }));
     expect(response.status).toBe(200);
     expect(audio ? m.audio : m.text).toHaveBeenCalledWith(expect.objectContaining({ messageCategory: 'service', to: '12025550123' }));
   });

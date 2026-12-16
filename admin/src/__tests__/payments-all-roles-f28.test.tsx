@@ -128,4 +128,19 @@ describe('Payments for admin: unchanged', () => {
     expect(within(panel).getByText('Metadata')).toBeInTheDocument();
     expect(await within(panel).findByText('+447000000111')).toBeInTheDocument();
   });
+
+  it('review A-P3-5: on a Waaiio Delivery payment "Full" and the maximum are the goods only (M609)', async () => {
+    h.role = 'admin';
+    // ₦6,250 = ₦5,000 goods + ₦1,250 Waaiio Delivery, ₦100 refunded: ₦4,900 of goods left; Half = ₦2,450.
+    const wd = { ...row, amount: 6250, refund_amount: 100, waaiio_delivery_amount: 1250, currency: 'NGN', gateway: 'paystack' };
+    h.adminRows = { payments: [wd], businesses: [{ id: 'biz', name: 'Ayodeji', category: 'salon' }], bookings: [{ id: 'bk1', business_id: 'biz', reference_code: 'WA-BK-1' }], refund_requests: [], refunds: [] };
+    renderPage();
+    const panel = await openPanel();
+    const input = within(panel).getByRole('spinbutton') as HTMLInputElement;
+    expect(input.max).toBe('4900');
+    fireEvent.click(within(panel).getByRole('button', { name: 'Full' }));
+    expect(input.value).toBe('4900');
+    fireEvent.click(within(panel).getByRole('button', { name: 'Half' }));
+    expect(input.value).toBe('2450');
+  });
 });

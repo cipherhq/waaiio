@@ -37,8 +37,8 @@ export default async function TermsOfServicePage() {
               <h2 className="text-xl font-semibold text-gray-900">1. Introduction</h2>
               <p className="mt-2 leading-relaxed">
                 These Terms of Service (&ldquo;Terms&rdquo;) constitute a legally binding agreement between
-                you (&ldquo;you,&rdquo; &ldquo;your,&rdquo; or &ldquo;User&rdquo;) and CipherHQ LLC, doing business as
-                Waaiio (&ldquo;Waaiio,&rdquo; &ldquo;we,&rdquo; &ldquo;us,&rdquo; or &ldquo;our&rdquo;), governing your access to and use
+                you (&ldquo;you,&rdquo; &ldquo;your,&rdquo; or &ldquo;User&rdquo;) and Waaiio Inc., a Delaware corporation
+                (&ldquo;Waaiio,&rdquo; &ldquo;we,&rdquo; &ldquo;us,&rdquo; or &ldquo;our&rdquo;), governing your access to and use
                 of our website at <a href="https://waaiio.com" className="text-brand underline">waaiio.com</a>,
                 our WhatsApp automation platform, dashboard, APIs, and all related services
                 (collectively, the &ldquo;Services&rdquo;).
@@ -399,7 +399,7 @@ export default async function TermsOfServicePage() {
                 <li><strong>Support:</strong>{' '}
                   <a href="mailto:support@waaiio.com" className="text-brand underline">support@waaiio.com</a>
                 </li>
-                <li><strong>Company:</strong> CipherHQ LLC (d/b/a Waaiio)</li>
+                <li><strong>Company:</strong> Waaiio Inc. (Delaware)</li>
                 <li><strong>Location:</strong> United States</li>
               </ul>
             </section>

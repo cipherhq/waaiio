@@ -1,4 +1,5 @@
 'use client';
+import { PageHelp } from '@/components/dashboard/PageHelp';
 import { getLocale, type CountryCode } from '@/lib/constants';
 
 import { useEffect, useState } from 'react';
@@ -190,6 +191,12 @@ export default function SupportPage() {
           </button>
         </div>
       </div>
+
+      <PageHelp
+        pageKey="support"
+        title="Support"
+        description="Need help from the Waaiio team? Open a ticket and follow the replies here, or chat with us on WhatsApp."
+      />
 
       {/* Status Filter Tabs */}
       <div className="mt-6 flex gap-2 overflow-x-auto">

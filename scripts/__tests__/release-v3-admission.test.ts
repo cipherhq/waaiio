@@ -52,15 +52,15 @@ describe('committed lock, oracle outputs and the M508 spike regression', () => {
     const extra = JSON.parse(text); extra.override = true;
     expect(() => loadLock(JSON.stringify(extra))).toThrow('Release lock is invalid or was made with a different query');
   });
-  it('re-certification (Recovery): the committed entry names release 2026-11-19 (run 44568946884, 15d8e3cd) and the redeployed merchant; malformed entries fail closed', () => {
-    expect(lock.recertified).toMatchObject({ after_deploy_run: 44568946884, sha: '15d8e3cd6c8d636bffb044a1cb5a924e909577dc',
-      merchant_deployment_sha256: 'b35011dd4191cb61cba975a956d5d8b8075ba3ce5d88ff5d7b605f965e54f2bc',
-      admin_deployment_sha256: 'ac9b0c04dcdac042508ae817a83af39a5ab2280e4d28edc85d082d5fba15728f' });
+  it('re-certification (Recovery): the committed entry names release 2026-12-11 (run 48834340480, 113d19770) and the redeployed merchant; malformed entries fail closed', () => {
+    expect(lock.recertified).toMatchObject({ after_deploy_run: 48834340480, sha: '113d1977049e8e3b846f73297a67a509b84d828d',
+      merchant_deployment_sha256: '6462a5edf2cddac81951bd9591bfa4722de92596db03bd706821f00d3cd08ef1',
+      admin_deployment_sha256: '4f42690ef0d47e035fadfb5645e8a2493c0c64c0d79d872662c97f200f41abeb' });
     const text = readFileSync('scripts/release-v3/lock.json', 'utf8');
     const without = JSON.parse(text); delete without.recertified;
     expect(loadLock(JSON.stringify(without)).recertified).toBeUndefined();
     const bad = (patch: Record<string, unknown>) => { const l = JSON.parse(text); l.recertified = { ...l.recertified, ...patch }; return JSON.stringify(l); };
-    for (const patch of [{ after_deploy_run: 0 }, { after_deploy_run: '44568946884' }, { sha: '15d8e3cd' }, { merchant_deployment_sha256: 'x' },
+    for (const patch of [{ after_deploy_run: 0 }, { after_deploy_run: '48834340480' }, { sha: '113d1977' }, { merchant_deployment_sha256: 'x' },
       { admin_deployment_sha256: null }, { reason: ' ' }, { reason: 'r'.repeat(501) }, { extra: true }]) {
       expect(() => loadLock(bad(patch))).toThrow('Release lock re-certification is invalid');
     }
@@ -171,14 +171,19 @@ describe('catalog admission (lock + reviewed deltas, exact equality)', () => {
     const all = postBootstrapMigrations(process.cwd(), 'HEAD', lock, []);
     expect(Object.fromEntries(Object.entries(lock.measured).map(([env, list]) => [env, (list as { identity: string }[]).map(c => c.identity)]))).toEqual({
       production: ['table:public.admin_role_permissions', 'table:public.business_bank_accounts', 'table:public.growth_pricing', 'table:public.keyword_campaign_responses',
-        'table:public.customer_subscriptions', 'table:public.refund_requests'],
+        'table:public.customer_subscriptions', 'table:public.refund_requests',
+        'function:public.guard_commercial_settings()', 'function:public.validate_fee_basis()'],
       staging: ['table:public.admin_role_permissions', 'table:public.business_bank_accounts', 'table:public.customer_suspensions', 'table:public.menu_photo_reads',
         'table:public.growth_pricing', 'table:public.keyword_campaign_responses', 'table:public.customer_email_blocks',
         'table:public.merchant_alert_agreements', 'table:public.merchant_alert_settings', 'table:public.customer_subscriptions',
-        'table:public.refund_requests'] });
+        'table:public.refund_requests', 'function:public.guard_commercial_settings()', 'table:public.delivery_job_secrets',
+        'table:public.delivery_jobs', 'table:public.delivery_message_refs', 'table:public.delivery_offers', 'table:public.delivery_outbox',
+        'table:public.delivery_outbox_id_seq', 'table:public.delivery_settings', 'table:public.order_handover_grants', 'table:public.rider_add_drafts',
+        'table:public.rider_invites', 'table:public.rider_shifts', 'table:public.rider_web_logins', 'table:public.rider_web_sessions',
+        'table:public.riders'] });
     // Each observation was read after the migrations up to `through`; only the corrections those migrations admit apply.
     for (const key of ['measured_corrections_2026_11_19', 'measured_corrections_2026_11_26', 'measured_corrections_2026_11_27', 'measured_corrections_2026_11_29', 'measured_corrections_2026_12_01',
-      'measured_corrections_2026_12_07']) {
+      'measured_corrections_2026_12_07', 'measured_corrections_2026_12_11']) {
       for (const env of ['production', 'staging']) {
         const observed = lock.observed[key][env];
         const migrations = all.filter((m: { name: string }) => m.name <= observed.through);

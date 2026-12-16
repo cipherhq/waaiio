@@ -99,9 +99,22 @@ describe('#1072 step 2 webhook: location pins', { timeout: 60_000 }, () => {
     expect(sent.map((m) => m.text)).toEqual([expect.stringContaining("I can't process images or files yet")]);
   });
 
-  it('a business number keeps the existing reply and never reaches the bot', async () => {
+  // Waaiio Delivery PR-2 (WD-S7, AT-7): a business number now hands the pin to the bot too; the bot uses it only
+  // at the drop-off step and gives every other step the existing reply (waaiio-delivery-checkout-pin.test.ts).
+  it('a business number hands the pin to the bot as "[Location]" (the bot decides)', async () => {
     channelBusinessId = 'biz-a';
-    await post({ type: 'location', location: { latitude: 6.4474, longitude: 3.472 } });
+    await post({ type: 'location', location: { latitude: 6.4474, longitude: 3.472, name: 'My house' } });
+    expect(sent).toEqual([]);
+    expect(botCalls).toHaveLength(1);
+    expect(botCalls[0].pin).toEqual({ latitude: 6.4474, longitude: 3.472 });
+    expect(botCalls[0].args.slice(0, 3)).toEqual(['2348012345678', '[Location]', 'location']);
+    expect(botCalls[0].args[4]).toBe('biz-a');
+    expect(JSON.stringify(botCalls[0].args)).not.toMatch(/6\.4474|3\.472|My house/);
+  });
+
+  it('a business number: an unusable pin keeps the existing reply', async () => {
+    channelBusinessId = 'biz-a';
+    await post({ type: 'location', location: { latitude: 91, longitude: 3.4 } });
     expect(botCalls).toHaveLength(0);
     expect(sent.map((m) => m.text)).toEqual([expect.stringContaining("I can't process images or files yet")]);
   });

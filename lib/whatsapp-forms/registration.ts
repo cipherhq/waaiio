@@ -1,3 +1,4 @@
+import { LEGACY_BUSINESS_FIELDS } from '@/lib/supabase/business-projection';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { ChannelResolver } from '@/lib/channels/channel-resolver';
 import type { MessageSender } from '@/lib/channels/message-sender';
@@ -32,7 +33,7 @@ export async function continueNativeRegistration(input: {
   const resolved = await new ChannelResolver(db).resolveByBusinessId(businessId);
   if (!resolved || resolved.channel.id !== registration.channel_id || resolved.channel.phone_number_id !== phoneNumberId) return;
   if (!await nativeReplyAllowed(db, businessId, phone) || await serviceWindowState(db, resolved.channel.id, phone) !== 'open') return;
-  const { data: business, error: businessError } = await db.from('businesses').select('*').eq('id', businessId).eq('status', 'active').maybeSingle();
+  const { data: business, error: businessError } = await db.from('businesses').select(LEGACY_BUSINESS_FIELDS).eq('id', businessId).eq('status', 'active').maybeSingle();
   if (businessError || !business) return;
   const sender = input.guardSender(resolved.sender);
   sender.bindBusiness?.(businessId);

@@ -1,0 +1,141 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:public.native_form_publications.auto_retried_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "now()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "03644eced6a7eaaaabbff0b34a0df8e9e349831acf388a4612a095f9f9cfaf5f",
+   "identity": "column:public.native_form_publications.claimed_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_since timestamp with time zone, p_business_id uuid",
+    "body_sha256": "ac91d81df87fd7a51f4d715ede1af4347847d67cb3f73ad65bf66a1d79477b06",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "TABLE(audit_id uuid, business_id uuid, channel_id uuid, from_waba_id text, to_waba_id text, moved_at timestamp with time zone)",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "1dc114efe852e8307f3b079e09c925ab26948de45a24a9a153c03b38b1ed6a0f",
+   "identity": "function:private.own_number_moves(p_since timestamp with time zone, p_business_id uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business_id uuid, p_owner_id uuid, p_channel_id uuid, p_phone_number text, p_phone_number_id text, p_waba_id text, p_old_key text, p_new_key text, p_new_key_expires_at timestamp with time zone",
+    "body_sha256": "7112a50304862b8d6c06a756edf3276c1d8fcbf39c24582a1f92c4bcdad2fb09",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "c4aa6eb83e13e11d3af8fe5fbe3f8adc5d9a1712715b27acf4572aff5720107e",
+   "identity": "function:public.own_number_refresh(p_business_id uuid, p_owner_id uuid, p_channel_id uuid, p_phone_number text, p_phone_number_id text, p_waba_id text, p_old_key text, p_new_key text, p_new_key_expires_at timestamp with time zone)",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_since timestamp with time zone, p_business_id uuid DEFAULT NULL::uuid",
+    "body_sha256": "7453a796658518082c1ecc74afc9e4d5bb8c5c9f7228d24e30d233deda1b813b",
+    "config": [
+     "search_path=public, pg_temp"
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "TABLE(audit_id uuid, business_id uuid, channel_id uuid, from_waba_id text, to_waba_id text, moved_at timestamp with time zone)",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "58053898aaaf5e82a7190fd23bf5804afbe2b61ace808b1e28f97a8de86f79d7",
+   "identity": "function:public.svc_own_number_moves(p_since timestamp with time zone, p_business_id uuid)",
+   "operation": "add"
+  }
+ ],
+ "migration": "612_own_number_refresh_new_account.sql",
+ "migration_sha256": "e0e97fa6907b6474d872495e2c13756d6d83bd1fa5c2a4e2f6f9bb50c768a518",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}

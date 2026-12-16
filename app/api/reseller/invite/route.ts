@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { sendEmail } from '@/lib/email/client';
-import { wrap, btn, h, p } from '@/lib/email/templates';
+import { wrap, btn, esc, h, p } from '@/lib/email/templates';
 import { logger } from '@/lib/logger';
 import { requirePlatformAdmin } from '@/lib/admin-auth';
 
@@ -70,13 +70,13 @@ export async function POST(request: NextRequest) {
       to: resellerProfile.email,
       subject: "You've been invited to the Waaiio Partner Program",
       html: wrap(`
-        ${h(`Hi ${firstName},`)}
+        ${h(`Hi ${esc(firstName)},`)}
         ${p("You've been invited to join the <strong>Waaiio Partner Program</strong> as a reseller partner.")}
         ${p("As a partner, you'll be able to create and manage sub-accounts for your clients, earn commissions on their transactions, and use your own branding.")}
         ${p("Click below to complete your setup — it only takes a minute.")}
         ${btn('Complete Setup', setupUrl)}
         ${p("If you didn't expect this invitation, you can safely ignore this email.")}
-      `),
+      `, { whyLine: 'invited' }),
     });
 
     if (!emailResult.success) {

@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
 import { sendEmail } from '@/lib/email/client';
+import { wrap } from '@/lib/email/layout';
 import { checkBruteForce, recordFailure, clearFailures } from '@/lib/brute-force';
 import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
@@ -51,7 +52,9 @@ async function handleSend(request: NextRequest) {
     await sendEmail({
       to: emailLower,
       subject: `${code} is your Waaiio verification code`,
-      html: `
+      // E3: a shop's customer gets the shop look (the route does not know which shop, so no name):
+      // no Waaiio logo, why line or support@ Reply-To. Same words.
+      html: wrap(`
         <div style="font-family: sans-serif; max-width: 400px; margin: 0 auto; padding: 24px;">
           <h2 style="color: #6C2BD9; margin-bottom: 8px;">Verify your email</h2>
           <p style="color: #555; font-size: 14px;">Enter this code to continue your purchase:</p>
@@ -61,7 +64,7 @@ async function handleSend(request: NextRequest) {
           <p style="color: #999; font-size: 12px;">This code expires in 5 minutes. If you didn't request this, ignore this email.</p>
           <p style="color: #ccc; font-size: 11px; margin-top: 24px;">Powered by Waaiio</p>
         </div>
-      `,
+      `, { shopEmail: true }),
     });
 
     return NextResponse.json({ success: true, challengeId });

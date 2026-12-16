@@ -46,6 +46,9 @@ export async function getCustomerHistory(
   supabase: SupabaseClient,
   phone: string,
   businessId: string,
+  /** strict: throw CustomerHistoryReadError when the bookings or orders read fails,
+   *  instead of answering "new customer". Default false (the greeting's behaviour). */
+  opts: { strict?: boolean } = {},
 ): Promise<CustomerHistory> {
   const empty: CustomerHistory = {
     isReturning: false,
@@ -70,7 +73,7 @@ export async function getCustomerHistory(
     ];
 
     // Get past bookings for this customer at this business
-    const { data: bookings } = await supabase
+    const { data: bookings, error: bookingsErr } = await supabase
       .from('bookings')
       .select('id, service_id, appointment_id, flow_type, date, created_at, total_amount, status, guest_phone, party_size')
       .eq('business_id', businessId)
@@ -79,10 +82,11 @@ export async function getCustomerHistory(
       .order('created_at', { ascending: false })
       .limit(50);
 
-    const { data: lastOrderRow } = await supabase.from('orders')
+    const { data: lastOrderRow, error: lastOrderErr } = await supabase.from('orders')
       .select('id, reference_code, created_at').eq('business_id', businessId)
       .in('delivery_phone', phoneVariants).in('status', ['confirmed', 'delivered', 'ready'])
       .order('created_at', { ascending: false }).limit(1).maybeSingle();
+    if (opts.strict && (bookingsErr || lastOrderErr)) throw new CustomerHistoryReadError();
     const lastOrder: LastOrderSummary | null = lastOrderRow
       ? await describeLastOrder(supabase, businessId, lastOrderRow as LastOrderSummary)
       : null;
@@ -167,9 +171,15 @@ export async function getCustomerHistory(
       loyaltyPoints: loyalty?.points_balance || null,
     };
   } catch (err) {
+    if (opts.strict && err instanceof CustomerHistoryReadError) throw err;
     logger.warn('[CUSTOMER-INTELLIGENCE] Failed to load customer profile:', err);
     return empty;
   }
+}
+
+/** The bookings or orders read failed, so "returning or not" is unknown (strict mode only). */
+export class CustomerHistoryReadError extends Error {
+  constructor() { super('customer_history_unavailable'); }
 }
 
 /**

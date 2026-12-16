@@ -18,6 +18,7 @@ import { isEncryptedToken } from '@/lib/encryption';
 import { esc } from '@/lib/email/templates';
 import { logger } from '@/lib/logger';
 import { reportFailure } from '@/lib/observability/report-failure';
+import { wrap } from '@/lib/email/layout';
 
 const PAGE = 100;
 const NO_ID = '00000000-0000-0000-0000-000000000000';
@@ -120,7 +121,8 @@ const expiringEmail = (shop: string, last4: string, days: number, canReconnect: 
 });
 const waaiioEmail = (shop: string, last4: string, channel: Channel, reason: string) => ({
   subject: 'A shop’s own WhatsApp number isn’t working',
-  html: p(alertRow({ shop, last4, reason, businessId: channel.business_id, channelId: channel.id })),
+  // Waaiio's own inbox: the shared layout with no "why you got this" line.
+  html: wrap(p(alertRow({ shop, last4, reason, businessId: channel.business_id, channelId: channel.id })), { whyLine: 'none' }),
 });
 
 const daysLeft = (expiresAt: string | null): number | null => {

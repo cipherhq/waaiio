@@ -25,9 +25,15 @@ const m = vi.hoisted(() => {
   logs: [] as unknown[][],
   reports: [] as { message: string; ctx: Record<string, unknown> }[],
   templates: [] as unknown[][],
+  /** #1336 S11: work the callback hands to next/server after(); run by the test. */
+  after: [] as (() => unknown)[],
+  catalogs: [] as unknown[],
+  templatesFail: false,
   /** Runs before a database call; may answer instead of it (an error or a lost answer). */
   onRpc: null as null | ((name: string, run: () => Promise<unknown>) => Promise<unknown>),
   service: null as unknown, owner: null as unknown,
+  /** The signed-in session id the emailed-code steps bind to (auth.sessions). */
+  session: 'session',
   };
 });
 vi.mock('@/lib/supabase/server', () => ({ createClient: async () => m.owner }));
@@ -38,10 +44,14 @@ vi.mock('@/lib/email/client', () => ({ sendEmail: async (mail: { to: string; sub
 } }));
 vi.mock('@/lib/observability/server-events', () => ({ emitServerEvent: (_r: unknown, name: string, user: string, props: Record<string, unknown>) => { m.events.push({ name, user, props }); } }));
 vi.mock('@/lib/observability/report-failure', () => ({ reportFailure: (e: Error, ctx: Record<string, unknown>) => { m.reports.push({ message: e.message, ctx }); } }));
-vi.mock('@/lib/logger', () => { const log = (...a: unknown[]) => { m.logs.push(a); }; return { logger: { debug: log, info: log, warn: log, error: log } }; });
+vi.mock('@/lib/logger', () => { const log = (...a: unknown[]) => { m.logs.push(a); }; const logger = { debug: log, info: log, warn: log, error: log }; return { logger: { ...logger, withContext: () => logger } }; });
 vi.mock('@/lib/rate-limit', () => ({ rateLimitResponseAsync: async () => null, getRateLimitKey: () => 'test' }));
-vi.mock('@/lib/channels/provision-templates', () => ({ provisionTemplates: async (...a: unknown[]) => { m.templates.push(a); } }));
+vi.mock('@/lib/channels/provision-templates', () => ({ provisionTemplates: async (...a: unknown[]) => { m.templates.push(a); if (m.templatesFail) throw new Error('meta down'); } }));
+vi.mock('next/server', async orig => ({ ...(await orig<typeof import('next/server')>()), after: (task: () => unknown) => { m.after.push(task); } }));
+vi.mock('@/lib/channels/catalog-sync', () => ({ syncShopCatalog: async (_db: unknown, shop: { id: string }) => { m.catalogs.push(shop.id); return { ok: true }; } }));
 
+/** Database functions that return rows rather than one value. */
+const ROW_FUNCTIONS: Record<string, true> = { svc_own_number_held_transfers: true };
 const TOKEN = 'EAAsecretMETAtoken';
 const APP = '999000111';
 vi.stubEnv('NEXT_PUBLIC_META_APP_ID', APP);
@@ -54,6 +64,9 @@ import { POST as discover } from '@/app/api/auth/facebook/discover/route';
 import { POST as callback } from '@/app/api/auth/facebook/callback/route';
 import { GET as status } from '@/app/api/whatsapp/connection-status/route';
 import { POST as finish } from '@/app/api/whatsapp/add-number/finish/route';
+import { POST as codePost } from '@/app/api/whatsapp/own-number-code/route';
+import { POST as leavePost } from '@/app/api/whatsapp/own-number-leave/route';
+import { POST as againPost } from '@/app/api/whatsapp/own-number-again/route';
 import { cleanUpOwnNumberAttempts } from '@/lib/channels/own-number-cleanup';
 import { retryOwnerNotices } from '@/lib/channels/own-number-notify';
 import { decryptToken, encryptToken } from '@/lib/encryption';
@@ -127,7 +140,10 @@ describe.each(['production', 'staging'] as const)('own-number routes on a %s-lik
     const rpc = async (name: string, args: Row = {}) => {
       const run = async () => {
         const keys = Object.keys(args);
-        const out = await as(role, sub(), `SELECT public.${name}(${keys.map((k, i) => `${k} => $${i + 1}`).join(',')}) AS r`, Object.values(args));
+        const call = `public.${name}(${keys.map((k, i) => `${k} => $${i + 1}`).join(',')})`;
+        // A function that returns rows answers with its rows, as PostgREST does (e.g. svc_own_number_held_transfers).
+        if (name in ROW_FUNCTIONS) return as(role, sub(), `SELECT * FROM ${call}`, Object.values(args));
+        const out = await as(role, sub(), `SELECT ${call} AS r`, Object.values(args));
         return { data: out.data ? out.data[0].r : null, error: out.error };
       };
       return m.onRpc ? m.onRpc(name, run) : run();
@@ -136,7 +152,7 @@ describe.each(['production', 'staging'] as const)('own-number routes on a %s-lik
   }
   const service = { ...client('service_role', () => null), auth: {
     admin: { getUserById: async (id: string) => ({ data: { user: (await q('SELECT id, email FROM auth.users WHERE id = $1', [id]))[0] ?? null }, error: null }) },
-    getClaims: async () => ({ data: { claims: { sub: m.user?.id, session_id: 'session' } } }),
+    getClaims: async () => ({ data: { claims: { sub: m.user?.id, session_id: m.session } } }),
   } };
   const owner = { ...client('authenticated', () => m.user?.id ?? null), auth: {
     getUser: async () => ({ data: { user: m.user } }), getSession: async () => ({ data: { session: { access_token: 'jwt' } } }),
@@ -241,7 +257,7 @@ describe.each(['production', 'staging'] as const)('own-number routes on a %s-lik
       VALUES ('NG','shared','meta_cloud',$1,$2,'w','shared') RETURNING id`, [newDigits(), metaId()]);
   });
   beforeEach(async () => {
-    Object.assign(m, { user: null, mail: [], mailOk: () => true, events: [], logs: [], reports: [], templates: [], onRpc: null, service, owner });
+    Object.assign(m, { user: null, mail: [], mailOk: () => true, events: [], logs: [], reports: [], templates: [], after: [], catalogs: [], templatesFail: false, onRpc: null, service, owner, session: 'session' });
     vi.stubEnv('ENABLE_OWN_NUMBER_CONNECT', 'true');
     vi.stubEnv('ENABLE_CHANNEL_ALLOCATION_OPERATIONS', undefined);
     vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
@@ -412,11 +428,15 @@ describe.each(['production', 'staging'] as const)('own-number routes on a %s-lik
       expect(await channels(shop)).toEqual([]);
       expect(await attempts(shop)).toEqual([]);
     });
-    it('a shop that left a number before is refused until codes exist', async () => {
+    it('a shop that left a number before is no longer refused with step_up_required: it takes the connect-again path', async () => {
       const shop = await makeShop();
       await q(`INSERT INTO own_number_retirements (channel_id, business_id, reason, digits, phone_number_id) VALUES ($1,$2,'own_number_leave','2348000000001','1')`, [randomUUID(), shop.id]);
       stubMeta(shop.n);
-      expect((await runDiscover(shop)).body.code).toBe('step_up_required');
+      // The database still answers step_up_required for a first connect (M565); the app now offers connect again.
+      expect(await one<Row>('SELECT own_number_precheck($1,$2)', [shop.id, shop.owner])).toEqual({ allowed: false, reason: 'step_up_required' });
+      const found = await runDiscover(shop);
+      expect([found.status, found.body.code]).toEqual([200, undefined]);
+      expect((await getStatus(shop)).body).toMatchObject({ available: true, refusal: null });
     });
     it('another owner, a signed-out caller, another origin, a browser token and bad ids are refused before anything', async () => {
       const shop = await makeShop();
@@ -896,7 +916,6 @@ describe.each(['production', 'staging'] as const)('own-number routes on a %s-lik
     });
     it.each([
       ['another number', (n: Num) => ({ ...n, pid: metaId(), digits: newDigits() }), 'number_mismatch'],
-      ['another Meta account', (n: Num) => ({ ...n, waba: metaId() }), 'number_mismatch'],
       ['the same phone id with other digits', (n: Num) => ({ ...n, digits: newDigits() }), 'number_mismatch'],
       ['the same digits with a new phone id', (n: Num) => ({ ...n, pid: metaId() }), 'number_readded'],
     ] as const)('%s: refused, and nothing is stored', async (_n, change, code) => {
@@ -918,6 +937,80 @@ describe.each(['production', 'staging'] as const)('own-number routes on a %s-lik
       expect((await runCallback(shop, connection, { waba_id: metaId() })).body).toMatchObject({ code: 'number_mismatch', keep: true });
       expect(calls).toEqual([]);
       expect((await runCallback(shop, connection)).status).toBe(200);
+    });
+    // #1336: the same phone id and digits under a new Meta Messaging Account (J4 repair).
+    it('F1-F3, S7, F8: the same number under a new Meta account is accepted, stored and audited', async () => {
+      const { shop, channel } = await connected();
+      await q(`INSERT INTO own_number_health (channel_id, business_id, status, reason_code) VALUES ($1,$2,'blocked','key_ended')`, [channel, shop.id]);
+      const old = shop.n.waba, moved = metaId();
+      refreshMeta({ ...shop.n, waba: moved });
+      const found = await runDiscover(shop);
+      expect(found.body).toMatchObject({ refresh: true, wabas: [{ waba_id: moved, phones: [{ id: shop.n.pid }] }] });
+      const out = await runCallback(shop, found.body.connection_id, { waba_id: moved });
+      expect([out.status, out.body.refreshed, out.body.channel_id]).toEqual([200, true, channel]);
+      const row = (await q('SELECT waba_id, phone_number_id, meta_access_token FROM whatsapp_channels WHERE id = $1', [channel]))[0];
+      expect([row.waba_id, row.phone_number_id, decryptToken(row.meta_access_token)]).toEqual([moved, shop.n.pid, NEW]);
+      expect(await one('SELECT status FROM own_number_health WHERE channel_id = $1', [channel])).toBe('ok');
+      expect(await one(`SELECT details FROM own_number_audit WHERE business_id = $1 AND action = 'refresh'`, [shop.id])).toEqual({ from_waba_id: old, to_waba_id: moved });
+      expect(m.mail.map(x => [x.to, x.subject])).toEqual([[shop.email, 'Your WhatsApp number was reconnected']]);
+      // S7: no Meta call names the old account.
+      expect(calls.filter(c => c.url.includes(old))).toEqual([]);
+      // S11: nothing ran before the reply; then templates on the new account with the new key (F8).
+      expect(m.templates).toEqual([]);
+      expect(m.after).toHaveLength(1);
+      await m.after[0]();
+      expect(m.templates).toEqual([[moved, NEW]]);
+      expect(m.catalogs).toEqual([]);
+    });
+    it('F6, F8: a refresh on the same account hands nothing to after()', async () => {
+      const { shop } = await connected();
+      refreshMeta(shop.n);
+      expect((await runCallback(shop, await session(shop))).status).toBe(200);
+      expect(m.after).toEqual([]);
+      expect(await one(`SELECT details FROM own_number_audit WHERE business_id = $1 AND action = 'refresh'`, [shop.id])).toEqual({});
+    });
+    it('F10: after a move, a shop that had a catalog gets one sync; a failing step never changes the 200', async () => {
+      const { shop } = await connected();
+      await q(`UPDATE businesses SET whatsapp_catalog_id = '123' WHERE id = $1`, [shop.id]);
+      const moved = metaId();
+      refreshMeta({ ...shop.n, waba: moved });
+      m.templatesFail = true;
+      const out = await runCallback(shop, await session(shop), { waba_id: moved });
+      expect(out.status).toBe(200);
+      await m.after[0]();
+      expect(m.catalogs).toEqual([shop.id]);
+    });
+    it('S2a: a confirm for the narrowed new account passes before the sign-in is used up; any other account does not, and the peek keeps the sign-in', async () => {
+      const { shop, channel } = await connected();
+      const moved = metaId();
+      refreshMeta({ ...shop.n, waba: moved });
+      const connection = await session(shop);
+      const stored = await sessions();
+      calls = [];
+      expect((await runCallback(shop, connection, { waba_id: metaId() })).body).toMatchObject({ code: 'number_mismatch', keep: true });
+      expect((await runCallback(shop, connection, { waba_id: shop.n.waba })).body).toMatchObject({ code: 'meta_number_gone' });
+      expect(await sessions()).toBe(stored - 1);
+      const again = await session(shop);
+      calls = [];
+      expect((await runCallback(shop, again, { waba_id: metaId() })).body).toMatchObject({ code: 'number_mismatch', keep: true });
+      expect(calls).toEqual([]);
+      expect(await sessions()).toBe(stored);
+      expect((await runCallback(shop, again, { waba_id: moved })).body.channel_id).toBe(channel);
+    });
+    it('S4: a new account already used by another shop is refused by the database, and nothing changes', async () => {
+      const { shop, channel } = await connected();
+      const moved = metaId();
+      const other = await makeShop();
+      signIn(shop);
+      await q(`INSERT INTO whatsapp_channels (business_id, country_code, channel_type, provider, phone_number, phone_number_id, waba_id, connection_method)
+        VALUES ($1,'NG','dedicated','meta_cloud',$2,$3,$4,'embedded_signup')`, [other.id, newDigits(), metaId(), moved]);
+      const before = await key(channel);
+      refreshMeta({ ...shop.n, waba: moved });
+      expect((await runCallback(shop, await session(shop), { waba_id: moved })).body.code).toBe('number_mismatch');
+      expect(await key(channel)).toBe(before);
+      expect(await one('SELECT waba_id FROM whatsapp_channels WHERE id = $1', [channel])).toBe(shop.n.waba);
+      expect(m.after).toEqual([]);
+      expect(m.mail).toEqual([]);
     });
     it('digits that changed at Meta since the sign-in are refused', async () => {
       const { shop, channel } = await connected();
@@ -1286,7 +1379,7 @@ describe.each(['production', 'staging'] as const)('own-number routes on a %s-lik
       await connect(shop);
       const out = await getStatus(shop);
       expect(Object.keys(out.body).sort()).toEqual(['active_channel', 'available', 'candidate', 'change', 'email_step', 'refresh', 'refusal']);
-      expect(Object.keys(out.body.candidate).sort()).toEqual(['attempt', 'connection_source', 'failure_message', 'id', 'own', 'phone_number_display', 'retry_at', 'status', 'updated_at']);
+      expect(Object.keys(out.body.candidate).sort()).toEqual(['again', 'attempt', 'connection_source', 'failure_message', 'id', 'own', 'phone_number_display', 'retry_at', 'status', 'updated_at']);
       expect(JSON.stringify(out.body)).not.toContain(shop.n.digits);
       expect(out.body.candidate).toMatchObject({ status: 'failed', failure_message: 'Meta couldn’t link this number to Waaiio. Please try again.' });
     });
@@ -1527,6 +1620,222 @@ describe.each(['production', 'staging'] as const)('own-number routes on a %s-lik
       stubMeta(shop.n);
       expect((await runDiscover(shop, { purpose: 'leave' })).status).toBe(400);
       expect((await runCallback(shop, 'a'.repeat(64), { purpose: 'leave' })).status).toBe(400);
+    });
+  });
+
+  describe('connect again after leaving (M596, emailed code)', () => {
+    beforeAll(async () => {
+      await q('CREATE TABLE IF NOT EXISTS auth.sessions (id uuid PRIMARY KEY, user_id uuid NOT NULL)');
+      // The CI replay database has no Supabase default privileges on tables older than the first catalog delta
+      // (scripts/release-v3/catalog-oracle.mjs): the leave route reads these, so service_role gets the rights it has
+      // on Supabase (same pattern as own-number-s7c-change-db and own-number-s7-app-db).
+      await q(`DO $$ DECLARE t text; BEGIN
+        FOREACH t IN ARRAY ARRAY['messaging_opt_outs','business_broadcasts','admin_audit_logs'] LOOP
+          IF EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relname = t AND c.relacl IS NULL) THEN
+            EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON public.%I TO service_role', t);
+          END IF;
+        END LOOP; END $$`);
+    });
+    const post2 = (handler: (r: NextRequest) => Promise<Response>, path: string, body: Row) => post(handler, path, body);
+    /** A real session for the signed-in owner: the code is bound to it (M568). */
+    async function signedSession(shop: Shop) {
+      m.session = randomUUID();
+      await q('INSERT INTO auth.sessions (id, user_id) VALUES ($1, $2)', [m.session, shop.owner]);
+    }
+    /** Sends and confirms an emailed code through the real route; returns its id. The code is read from the email. */
+    async function confirmedCode(shop: Shop, action: string, target: string) {
+      m.mail = [];
+      const sent = await post2(codePost, '/api/whatsapp/own-number-code', { step: 'send', business_id: shop.id, action, target_id: target });
+      expect(sent.status).toBe(200);
+      const code = /\b(\d{6})\b/.exec(m.mail.at(-1)!.html)![1];
+      const ok = await post2(codePost, '/api/whatsapp/own-number-code', { step: 'confirm', business_id: shop.id, step_up_id: sent.body.step_up_id, code });
+      expect(ok).toEqual({ status: 200, body: { confirmed: true } });
+      m.mail = [];
+      return sent.body.step_up_id as string;
+    }
+    /** Connected, then left through the real leave route with its code: back on the shared number. */
+    async function leftShop() {
+      const { shop, channel } = await connected();
+      await signedSession(shop);
+      const pin = decryptToken(await one('SELECT encrypted_registration_pin FROM whatsapp_channel_secrets WHERE channel_id = $1', [channel]));
+      const stepUp = await confirmedCode(shop, 'leave', channel);
+      const left = await post2(leavePost as (r: NextRequest) => Promise<Response>, '/api/whatsapp/own-number-leave', { business_id: shop.id, channel_id: channel, step_up_id: stepUp });
+      expect(left.status).toBe(200);
+      expect((await biz(shop)).wa_method).toBe('shared');
+      m.mail = []; m.events = []; m.templates = []; calls = [];
+      return { shop, channel, pin, leaveStepUp: stepUp };
+    }
+    const runAgain = (shop: Shop, body: Row) => post2(againPost, '/api/whatsapp/own-number-again', { business_id: shop.id, ...body });
+
+    it('the same number: discover, callback sets it up with its old PIN and waits; the emailed code connects it; the owner is emailed', async () => {
+      const { shop, channel, pin } = await leftShop();
+      stubMeta(shop.n);
+      expect((await getStatus(shop)).body).toMatchObject({ available: true, refresh: false, change: false, refusal: null });
+      const found = await runDiscover(shop);
+      expect(found.status).toBe(200);
+      const out = await runCallback(shop, found.body.connection_id);
+      const [row] = (await attempts(shop)).filter(a => a.status !== 'failed');
+      expect(out).toEqual({ status: 200, body: { again: true, attempt_id: row.id, phone_number: `+${shop.n.digits}` } });
+      expect(await one('SELECT kind FROM own_number_attempts WHERE attempt_id = $1', [row.id])).toBe('again');
+      expect(row).toMatchObject({ status: 'ready', phone_number_normalized: shop.n.digits, phone_number_id: shop.n.pid });
+      // C7: Meta is given the left number's own PIN, not a new one.
+      expect(did('register').map(c => c.body!.pin)).toEqual([pin]);
+      expect(did('subscribe')).toHaveLength(1);
+      // Nothing changed for the shop yet; the status shows the attempt waiting for its code.
+      expect((await biz(shop)).wa_method).toBe('shared');
+      expect((await getStatus(shop)).body.candidate).toMatchObject({ id: row.id, status: 'ready', own: true, again: true, attempt: 'open' });
+      expect(m.mail).toEqual([]);
+
+      const stepUp = await confirmedCode(shop, 'connect_again', row.id);
+      const done = await runAgain(shop, { attempt_id: row.id, step_up_id: stepUp });
+      const live = (await channels(shop)).filter(c => c.is_active);
+      expect(done).toEqual({ status: 200, body: { ok: true, channel_id: live[0].id, number: `+${shop.n.digits}` } });
+      // A new row for the same digits; the left row keeps its retirement and stays off.
+      expect(live).toHaveLength(1);
+      expect(live[0].id).not.toBe(channel);
+      expect(live[0]).toMatchObject({ phone_number: shop.n.digits, phone_number_id: shop.n.pid, connection_method: 'embedded_signup' });
+      expect(await one<boolean>('SELECT is_active FROM whatsapp_channels WHERE id = $1', [channel])).toBe(false);
+      expect(await biz(shop)).toEqual({ wa_method: 'transfer', assigned_channel_id: live[0].id, whatsapp_channel_id: live[0].id });
+      expect(await one<Row>(`SELECT details FROM own_number_audit WHERE business_id = $1 AND action = 'connect' ORDER BY created_at DESC LIMIT 1`, [shop.id]))
+        .toMatchObject({ case: 'again', attempt_id: row.id });
+      expect(await one<number>(`SELECT count(*)::int FROM own_number_step_ups WHERE id = $1 AND consumed_at IS NOT NULL`, [stepUp])).toBe(1);
+      // The owner email of a connect, once; the templates on the number's account, as after a first connect.
+      expect(m.mail.map(mail => mail.to)).toContain(shop.email);
+      expect(m.templates).toEqual([[shop.n.waba, TOKEN]]);
+      expect(JSON.stringify(m.logs)).not.toMatch(new RegExp(`${TOKEN}|${pin}|SECRET`));
+      // The code was used up: a second try is refused and changes nothing.
+      const again = await runAgain(shop, { attempt_id: row.id, step_up_id: stepUp });
+      expect(again.status).toBeGreaterThanOrEqual(400);
+      expect((await channels(shop)).filter(c => c.is_active)).toHaveLength(1);
+      expect((await getStatus(shop)).body).toMatchObject({ available: false, refresh: true });
+    });
+
+    it('a new number connects again the same way, with a new PIN', async () => {
+      const { shop, pin } = await leftShop();
+      const next: Num = { digits: newDigits(), pid: metaId(), waba: metaId() };
+      stubMeta(next);
+      const out = await runCallback({ ...shop, n: next }, (await runDiscover(shop)).body.connection_id);
+      expect(out.body.again).toBe(true);
+      const newPin = did('register')[0].body!.pin;
+      expect(newPin).toMatch(/^\d{6}$/);
+      expect(newPin).not.toBe(pin);
+      const done = await runAgain(shop, { attempt_id: out.body.attempt_id, step_up_id: await confirmedCode(shop, 'connect_again', out.body.attempt_id) });
+      expect(done.body).toMatchObject({ ok: true, number: `+${next.digits}` });
+      const [live] = (await channels(shop)).filter(c => c.is_active);
+      expect(live.phone_number_id).toBe(next.pid);
+      // A new account gets the templates the bot needs (Codex P2 on #1329).
+      expect(m.templates).toEqual([[next.waba, TOKEN]]);
+    });
+
+    it('without the code, with a wrong one, or with a code for something else: refused, nothing changes', async () => {
+      const { shop, leaveStepUp } = await leftShop();
+      stubMeta(shop.n);
+      const out = await runCallback(shop, (await runDiscover(shop)).body.connection_id);
+      const attempt = out.body.attempt_id as string;
+      expect((await runAgain(shop, { attempt_id: attempt })).body.code).toBe('step_up_invalid');
+      expect((await runAgain(shop, { attempt_id: attempt, step_up_id: randomUUID() })).status).toBeGreaterThanOrEqual(400);
+      // The leave code (already used) is not a code for this.
+      expect((await runAgain(shop, { attempt_id: attempt, step_up_id: leaveStepUp })).status).toBeGreaterThanOrEqual(400);
+      // Sent but never confirmed.
+      m.mail = [];
+      const unconfirmed = await post2(codePost, '/api/whatsapp/own-number-code', { step: 'send', business_id: shop.id, action: 'connect_again', target_id: attempt });
+      expect(unconfirmed.status).toBe(200);
+      expect((await runAgain(shop, { attempt_id: attempt, step_up_id: unconfirmed.body.step_up_id })).status).toBeGreaterThanOrEqual(400);
+      expect((await biz(shop)).wa_method).toBe('shared');
+      expect((await channels(shop)).filter(c => c.is_active)).toEqual([]);
+      expect(m.templates).toEqual([]);
+      // Still connects once the right code is confirmed.
+      const ok = await runAgain(shop, { attempt_id: attempt, step_up_id: await confirmedCode(shop, 'connect_again', attempt) });
+      expect(ok.status).toBe(200);
+    });
+
+    it('another owner cannot finish the attempt, and a signed-out caller or another origin is refused first', async () => {
+      const { shop } = await leftShop();
+      stubMeta(shop.n);
+      const out = await runCallback(shop, (await runDiscover(shop)).body.connection_id);
+      const stepUp = await confirmedCode(shop, 'connect_again', out.body.attempt_id);
+      const other = await makeShop();
+      await signedSession(other);
+      expect((await runAgain(shop, { attempt_id: out.body.attempt_id, step_up_id: stepUp })).body.code).toBe('not_owner');
+      m.user = null;
+      expect((await runAgain(shop, { attempt_id: out.body.attempt_id, step_up_id: stepUp })).body.code).toBe('session_ended');
+      signIn(shop);
+      expect((await post(againPost, '/api/whatsapp/own-number-again', { business_id: shop.id, attempt_id: out.body.attempt_id, step_up_id: stepUp }, 'https://elsewhere.test')).status).toBe(403);
+      expect((await biz(shop)).wa_method).toBe('shared');
+    });
+
+    it('with the switch off for the shop: refused before Meta, and the code cannot connect either', async () => {
+      const { shop } = await leftShop();
+      stubMeta(shop.n);
+      const out = await runCallback(shop, (await runDiscover(shop)).body.connection_id);
+      const stepUp = await confirmedCode(shop, 'connect_again', out.body.attempt_id);
+      await setMode('off');
+      expect((await runAgain(shop, { attempt_id: out.body.attempt_id, step_up_id: stepUp })).body.code).toBe('OWN_NUMBER_CONNECT_UNAVAILABLE');
+      calls = [];
+      expect((await runDiscover(shop)).status).toBe(503);
+      expect(calls).toEqual([]);
+      expect((await getStatus(shop)).body).toMatchObject({ available: false });
+      expect((await biz(shop)).wa_method).toBe('shared');
+    });
+
+    it('after connecting again, the same steps as a first connect run: allowance, profile, templates (on the new account)', async () => {
+      const { shop } = await leftShop();
+      const next: Num = { digits: newDigits(), pid: metaId(), waba: metaId() };
+      stubMeta(next);
+      const out = await runCallback({ ...shop, n: next }, (await runDiscover(shop)).body.connection_id);
+      const stepUp = await confirmedCode(shop, 'connect_again', out.body.attempt_id);
+      // Nothing yet: the steps run only once the code has connected the number.
+      expect(did('profile')).toEqual([]);
+      expect(m.templates).toEqual([]);
+      const names: string[] = [];
+      m.onRpc = async (name, run) => { names.push(name); return run(); };
+      expect((await runAgain(shop, { attempt_id: out.body.attempt_id, step_up_id: stepUp })).status).toBe(200);
+      expect(names.filter(n => n === 'reconcile_paid_allowance')).toHaveLength(1);
+      expect(did('profile').map(c => c.url)).toEqual([expect.stringContaining(`/${next.pid}/whatsapp_business_profile`)]);
+      expect(m.templates).toEqual([[next.waba, TOKEN]]);
+    });
+
+    it('a failure in any step after connecting again does not undo it or change the answer', async () => {
+      const { shop } = await leftShop();
+      stubMeta(shop.n);
+      const out = await runCallback(shop, (await runDiscover(shop)).body.connection_id);
+      const stepUp = await confirmedCode(shop, 'connect_again', out.body.attempt_id);
+      meta.profile = () => { throw new Error('SECRET PROVIDER TEXT'); };
+      m.onRpc = async (name, run) => { if (name === 'reconcile_paid_allowance') throw new Error('down'); return run(); };
+      const templates = await import('@/lib/channels/provision-templates');
+      const spy = vi.spyOn(templates, 'provisionTemplates').mockRejectedValueOnce(new Error('SECRET template failure'));
+      try {
+        const done = await runAgain(shop, { attempt_id: out.body.attempt_id, step_up_id: stepUp });
+        expect(done.body).toMatchObject({ ok: true, number: `+${shop.n.digits}` });
+        expect(spy).toHaveBeenCalledTimes(1);
+      } finally { spy.mockRestore(); }
+      expect((await biz(shop)).wa_method).toBe('transfer');
+      expect(JSON.stringify(m.logs)).not.toContain('SECRET');
+    });
+
+    it('the environment switch turned off while an attempt waits: the confirmed code cannot connect (Codex P2 on #1329)', async () => {
+      const { shop } = await leftShop();
+      stubMeta(shop.n);
+      const out = await runCallback(shop, (await runDiscover(shop)).body.connection_id);
+      const stepUp = await confirmedCode(shop, 'connect_again', out.body.attempt_id);
+      vi.stubEnv('ENABLE_OWN_NUMBER_CONNECT', 'false');
+      try {
+        expect((await runAgain(shop, { attempt_id: out.body.attempt_id, step_up_id: stepUp })).body.code).toBe('OWN_NUMBER_CONNECT_UNAVAILABLE');
+      } finally { vi.stubEnv('ENABLE_OWN_NUMBER_CONNECT', 'true'); }
+      expect((await biz(shop)).wa_method).toBe('shared');
+      expect(await one<number>(`SELECT count(*)::int FROM own_number_step_ups WHERE id = $1 AND consumed_at IS NULL`, [stepUp])).toBe(1);
+      // With the switch back on, the same code still connects.
+      expect((await runAgain(shop, { attempt_id: out.body.attempt_id, step_up_id: stepUp })).status).toBe(200);
+    });
+
+    it('a shop whose last number was stolen: the database refuses before Meta registers anything (support)', async () => {
+      const { shop } = await leftShop();
+      await q(`UPDATE own_number_retirements SET reason = 'own_number_theft' WHERE business_id = $1`, [shop.id]);
+      stubMeta(shop.n);
+      const out = await runCallback(shop, (await runDiscover(shop)).body.connection_id);
+      expect([out.status, out.body.code]).toEqual([409, 'support_only']);
+      expect(changedMeta()).toBe(0);
+      expect((await attempts(shop)).filter(a => a.status !== 'failed')).toEqual([]);
     });
   });
 

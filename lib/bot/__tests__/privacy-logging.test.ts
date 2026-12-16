@@ -17,8 +17,10 @@ describe('Privacy and logging', () => {
   });
 
   describe('Media privacy', () => {
-    it('Meta webhook uses signed URLs for audio', () => {
-      expect(metaWebhook).toContain('createSignedUrl');
+    it('Meta webhook stores customer voice notes in the private bucket (M634), never a public URL', () => {
+      // The object path is stored; the dashboard signs on read (/api/chat/audio).
+      expect(metaWebhook).toContain('.from(PRIVATE_UPLOADS_BUCKET)');
+      expect(metaWebhook).not.toMatch(/business-documents[\s\S]{0,200}chat-audio|chat-audio[\s\S]{0,200}business-documents/);
       expect(metaWebhook).not.toMatch(/getPublicUrl.*audio/);
     });
   });

@@ -5,6 +5,10 @@
  * whose verified email matches the member row), inside dispatch_hand_over under the order lock. GET lists only
  * the F98 fields (ref, rider name, items, ready time); no customer data, codes or prices. The typed code is never
  * logged or echoed.
+ *
+ * Waaiio Delivery pool jobs (M617) are handed over here too, by the same pickup code. A pool rider is no shop's staff,
+ * so the job has no riderStaffId (sent as null; a shop job still needs its UUID, and M599 refuses a mismatch). Pool jobs
+ * that exist finish whatever the shop-rider switch says: while it is off only pool jobs are listed and accepted.
  */
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticateRequest } from '@/lib/api-auth';
@@ -13,6 +17,8 @@ import { logger } from '@/lib/logger';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { riderDispatchOn } from '@/lib/rider-dispatch/server';
 import { maskEmail } from '@/lib/redact';
+import { drainDispatchOutbox } from '@/lib/rider-dispatch/outbox';
+import { drainPoolOutbox } from '@/lib/waaiio-delivery/jobs/sender';
 
 type Row = Record<string, unknown>;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -24,6 +30,21 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 async function shopActive(service: SupabaseClient, businessId: string): Promise<boolean> {
   const { data } = await service.from('businesses').select('status').eq('id', businessId).maybeSingle();
   return (data as Row | null)?.status === 'active';
+}
+
+/** True when a pool job of one of these shops waits for its pickup (the page opens for it with the shop-rider switch off). */
+async function poolPickupWaiting(service: SupabaseClient, businessIds: unknown[]): Promise<boolean> {
+  if (businessIds.length === 0) return false;
+  const { data } = await service.from('delivery_jobs').select('id').eq('source', 'pool_order').eq('status', 'accepted')
+    .in('business_id', businessIds as string[]).limit(1);
+  return (data || []).length > 0;
+}
+
+/** True when the job is this shop's Waaiio Delivery pool job. */
+async function isPoolJob(service: SupabaseClient, jobId: string, businessId: string): Promise<boolean> {
+  const { data } = await service.from('delivery_jobs').select('id').eq('id', jobId).eq('business_id', businessId)
+    .eq('source', 'pool_order').maybeSingle();
+  return !!data;
 }
 
 /**
@@ -55,11 +76,13 @@ export async function GET(request: NextRequest) {
   const auth = await authenticateRequest(request);
   if (auth instanceof NextResponse) return auth;
   const { service, user } = auth;
-  if (!(await riderDispatchOn(service))) return NextResponse.json({ enabled: false, shops: [] });
+  const dispatchOn = await riderDispatchOn(service);
 
   const { data: shops, error } = await service.rpc('svc_handover_shops', { p_actor_user_id: user.id });
   if (error) return NextResponse.json({ error: 'Could not load' }, { status: 500 });
   const list = ((shops || []) as Row[]).map(s => ({ id: s.business_id, name: s.business_name, role: s.role }));
+  // Switch off: closed, unless one of this user's shops has a Waaiio Delivery pickup waiting (those jobs finish).
+  if (!dispatchOn && !(await poolPickupWaiting(service, list.map(s => s.id)))) return NextResponse.json({ enabled: false, shops: [] });
 
   const businessId = request.nextUrl.searchParams.get('businessId');
   if (!businessId) {
@@ -75,11 +98,19 @@ export async function GET(request: NextRequest) {
 
   const { data: jobs, error: jobsErr } = await service.rpc('svc_handover_jobs', { p_business_id: businessId, p_actor_user_id: user.id });
   if (jobsErr) return NextResponse.json({ error: 'Could not load' }, { status: 500 });
+  let listed = (jobs || []) as Row[];
+  if (!dispatchOn && listed.length) {
+    // Switch off: only the pool jobs (they finish); the shop's own jobs stay closed as before.
+    const { data: pool } = await service.from('delivery_jobs').select('id').eq('source', 'pool_order')
+      .in('id', listed.map(j => j.job_id as string));
+    const poolIds = new Set(((pool || []) as Row[]).map(p => p.id));
+    listed = listed.filter(j => poolIds.has(j.job_id));
+  }
   return NextResponse.json({
     enabled: true,
     shops: list,
     allowed: true,
-    jobs: ((jobs || []) as Row[]).map(j => ({
+    jobs: listed.map(j => ({
       jobId: j.job_id, ref: j.reference_code, riderStaffId: j.rider_staff_id, riderName: j.rider_name,
       itemCount: Number(j.item_count ?? 0), readyAt: j.ready_at, version: j.version,
       pickupLocked: j.pickup_locked, triesLeft: j.tries_left,
@@ -96,10 +127,12 @@ export async function POST(request: NextRequest) {
 
   const businessId = String(body.businessId ?? '');
   const jobId = String(body.jobId ?? '');
-  const riderStaffId = String(body.riderStaffId ?? '');
+  // A pool job has no shop staff rider: null (or absent). Anything else must be a UUID.
+  const riderStaffId = body.riderStaffId === null || body.riderStaffId === undefined || body.riderStaffId === ''
+    ? null : String(body.riderStaffId);
   const version = Number(body.version);
   const code = typeof body.code === 'string' ? body.code : '';
-  if (!UUID.test(businessId) || !UUID.test(jobId) || !UUID.test(riderStaffId) || !Number.isInteger(version)) {
+  if (!UUID.test(businessId) || !UUID.test(jobId) || (riderStaffId !== null && !UUID.test(riderStaffId)) || !Number.isInteger(version)) {
     return NextResponse.json({ ok: false, reason: 'invalid' }, { status: 400 });
   }
   if (!/^[0-9]{4}$/.test(code)) return NextResponse.json({ ok: false, reason: 'invalid_code' }, { status: 400 });
@@ -111,7 +144,9 @@ export async function POST(request: NextRequest) {
   ]);
   if (!perUser.allowed || !perJob.allowed) return NextResponse.json({ ok: false, reason: 'rate_limited' }, { status: 429 });
 
-  if (!(await riderDispatchOn(service))) return NextResponse.json({ ok: false, reason: 'unavailable' }, { status: 403 });
+  const dispatchOn = await riderDispatchOn(service);
+  const pool = await isPoolJob(service, jobId, businessId);
+  if (!dispatchOn && !pool) return NextResponse.json({ ok: false, reason: 'unavailable' }, { status: 403 });
   // Permission first, so a signed-in outsider learns nothing about another shop's plan or jobs.
   const { data: shops, error: shopsErr } = await service.rpc('svc_handover_shops', { p_actor_user_id: user.id });
   if (shopsErr) return NextResponse.json({ ok: false, reason: 'error' }, { status: 500 });
@@ -135,6 +170,12 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ok: false, reason: 'error' }, { status: 500 });
   }
   const r = data as Row;
+  // Slice C: "Picked up" to the rider and "on the way" to the customer go out now (the timer is the backstop). A pool
+  // job's messages go through the pool sender (step 1's never claims them).
+  if (r.ok) {
+    if (pool) await drainPoolOutbox(service, { limit: 20, budgetMs: 8_000 });
+    else await drainDispatchOutbox(service, { limit: 20, budgetMs: 8_000 });
+  }
   const status = r.ok ? 200 : r.reason === 'not_allowed' ? 403 : r.reason === 'not_found' ? 404 : 409;
   return NextResponse.json(r, { status });
 }

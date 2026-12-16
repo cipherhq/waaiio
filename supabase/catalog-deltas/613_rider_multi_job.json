@@ -1,0 +1,446 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.riders.code_job_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "1",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "smallint"
+   },
+   "after_sha256": "fd5550a0b20184bd879164ee38b2250a4523711a66629b5e5c3a6454bd784939",
+   "identity": "column:public.riders.max_jobs",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (code_job_id) REFERENCES delivery_jobs(id) ON DELETE SET NULL",
+    "validated": true
+   },
+   "after_sha256": "a2e78c2a43759fa5b51cabcc3682c39af01e56e4d55b8d244690258e9d6369bd",
+   "identity": "constraint:public.riders.riders_code_job_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (max_jobs >= 1 AND max_jobs <= 10)",
+    "validated": true
+   },
+   "after_sha256": "09f0e011fcff799b1eb214ae387a1e776f12eef60d8d8bc836dad1c461783b0a",
+   "identity": "constraint:public.riders.riders_max_jobs_range",
+   "operation": "add"
+  },
+  {
+   "identity": "function:private.dispatch_delivery_code(p_phone text, p_channel_id uuid, p_web_session_id uuid, p_code text)",
+   "operation": "remove"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_phone text, p_channel_id uuid, p_web_session_id uuid, p_code text, p_job_id uuid DEFAULT NULL::uuid",
+    "body_sha256": "2738bf69dc308ee9613214fac71d157a455016916a5488214f102437a6f075bd",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "1de3a428f8f6c394acde07839fcaf786826c686770bce4609d42d2eea7cb5336",
+   "identity": "function:private.dispatch_delivery_code(p_phone text, p_channel_id uuid, p_web_session_id uuid, p_code text, p_job_id uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_offer_token uuid, p_phone text, p_channel_id uuid, p_web_session_id uuid, p_action text, p_context_message_id text",
+    "body_sha256": "51d97594c9ca03080183bbee143698814560efb8a687dbbf66f7fad700627c0f",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "4648dd06801f2352140b6a170859b4e9bbbacde5d29c30bb76e02409a651c5c9",
+   "identity": "function:private.dispatch_rider_action(p_offer_token uuid, p_phone text, p_channel_id uuid, p_web_session_id uuid, p_action text, p_context_message_id text)",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_job_id uuid, p_order_id uuid, p_business_id uuid, p_actor_user_id uuid, p_action text, p_staff_id uuid, p_minutes integer, p_channel_id uuid",
+    "body_sha256": "7aeb2a65b58705797592082629513a98cae45c6b24f16b32e31b89f069a74021",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "f563468c66f4bd6ff6510e29b4c65f467c5ae012528a5d399c46cac333ec46b8",
+   "identity": "function:private.dispatch_shop_action(p_job_id uuid, p_order_id uuid, p_business_id uuid, p_actor_user_id uuid, p_action text, p_staff_id uuid, p_minutes integer, p_channel_id uuid)",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_job_id uuid",
+    "body_sha256": "ac1bcec9d1171a40a1f0dd84ca4f69bebfaba6635a08461213b866d0777fe896",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "integer",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "753ecac464b31316e884955403fe2afa565f9fffadc27aa7f6684943ede04cd9",
+   "identity": "function:private.dispatch_top_up_offers(p_job_id uuid)",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_rider_id uuid",
+    "body_sha256": "761cf5c4cde1d843e8216d17ef4b7d937ef655a4d7ec0fabe02709dc86c51d30",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "integer",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "085790aa2947d58c95c4ac8d0ba2cc4e6f3cce4011419dc8a9599da8b5b09c3d",
+   "identity": "function:private.dispatch_withdraw_other_offers(p_rider_id uuid)",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_phone text, p_channel_id uuid, p_business_ids uuid[]",
+    "body_sha256": "602ef18e26e7b644b81b034522196c8390f8428d1c7dc2983a8932dacc064108",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "3d92e3cf2a91e994f8fa772125329dd9adf3459fe27dbc26e16c108abf28e0e0",
+   "identity": "function:private.rider_clock_in(p_phone text, p_channel_id uuid, p_business_ids uuid[])",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_phone text, p_channel_id uuid, p_business_id uuid",
+    "body_sha256": "5f320f48faa83d55e72caf2bfb8032e44f7ea8c0ef6a07b8313249a2a9667b72",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "298478bb8476d1e1e42eb262a703f0edbca523cd37a0a6cd488d22db4b1cfe6c",
+   "identity": "function:private.rider_clock_out(p_phone text, p_channel_id uuid, p_business_id uuid)",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_phone text, p_channel_id uuid, p_web_session_id uuid, p_max integer",
+    "body_sha256": "353c9bf4e6b10a5a9633089f747567dd2d26c01c4a63ba9eae74016c9d5e882d",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "63cbba8142d4e713f0b5818582ee51ae5ec28fe001160dd06ab404f7d77dcd37",
+   "identity": "function:private.rider_set_max_jobs(p_phone text, p_channel_id uuid, p_web_session_id uuid, p_max integer)",
+   "operation": "add"
+  },
+  {
+   "identity": "function:public.svc_dispatch_delivery_code(p_phone text, p_channel_id uuid, p_web_session_id uuid, p_code text)",
+   "operation": "remove"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_phone text, p_channel_id uuid, p_web_session_id uuid, p_code text, p_job_id uuid DEFAULT NULL::uuid",
+    "body_sha256": "c4efabb38ac5aa9c59ac836cf8cdb4fd8efebbfe6c19d45de957973a629e62ad",
+    "config": [
+     "search_path=public, pg_temp"
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "883c41f07f46dcbfa70d7dc8968e59464a992fe9a49f7a214ed653abf807c1b7",
+   "identity": "function:public.svc_dispatch_delivery_code(p_phone text, p_channel_id uuid, p_web_session_id uuid, p_code text, p_job_id uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_phone text, p_channel_id uuid, p_web_session_id uuid, p_max integer",
+    "body_sha256": "167850038405199c95abfdbda02662312db8dce9b73bf9744dadcb45cb48fe63",
+    "config": [
+     "search_path=public, pg_temp"
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "654c784f00eddbd25676d880e98034ba295d29034c0100a80bbcbe6d9a0b4b15",
+   "identity": "function:public.svc_rider_set_max_jobs(p_phone text, p_channel_id uuid, p_web_session_id uuid, p_max integer)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE INDEX delivery_jobs_live_by_rider ON public.delivery_jobs USING btree (rider_id) WHERE (status = ANY (ARRAY['accepted'::text, 'picked_up'::text, 'awaiting_code'::text]))",
+    "predicate": "(status = ANY (ARRAY['accepted'::text, 'picked_up'::text, 'awaiting_code'::text]))",
+    "primary": false,
+    "ready": true,
+    "unique": false,
+    "valid": true
+   },
+   "after_sha256": "50825dba833749f391cdb77834da763ad0a439b9ab462f07a5ffd631daf871cd",
+   "identity": "index:public.delivery_jobs.delivery_jobs_live_by_rider",
+   "operation": "add"
+  },
+  {
+   "identity": "index:public.delivery_jobs.delivery_jobs_one_live_per_rider",
+   "operation": "remove"
+  },
+  {
+   "after": {
+    "definition": "CREATE INDEX riders_code_job_id_idx ON public.riders USING btree (code_job_id) WHERE (code_job_id IS NOT NULL)",
+    "predicate": "(code_job_id IS NOT NULL)",
+    "primary": false,
+    "ready": true,
+    "unique": false,
+    "valid": true
+   },
+   "after_sha256": "863d25f2b815b18f0209fc52c618604883b248713085991ee899eca9796507c5",
+   "identity": "index:public.riders.riders_code_job_id_idx",
+   "operation": "add"
+  }
+ ],
+ "migration": "613_rider_multi_job.sql",
+ "migration_sha256": "573be0fd4b0887f5763b5e1c8e4f2707c4f8edcbac2704e8ba411aec8522f21f",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}

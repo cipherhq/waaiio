@@ -144,8 +144,8 @@ function oggFile() {
   return new File([new Uint8Array(Buffer.concat([Buffer.from('OggS'), Buffer.alloc(60)]))], 'note.ogg', { type: 'audio/ogg' });
 }
 
-async function objectNames(): Promise<string[]> {
-  return (await h.pool.query<{ name: string }>('SELECT name FROM storage.objects WHERE bucket_id = $1 ORDER BY name', [BUCKET])).rows.map(r => r.name);
+async function objectNames(bucket = BUCKET): Promise<string[]> {
+  return (await h.pool.query<{ name: string }>('SELECT name FROM storage.objects WHERE bucket_id = $1 ORDER BY name', [bucket])).rows.map(r => r.name);
 }
 
 async function directOwnerInsert(userId: string, name: string) {
@@ -188,7 +188,7 @@ suite('#878 dashboard uploads under the real business-documents policies', () =>
       GRANT SELECT, UPDATE ON public.businesses TO authenticated;
       GRANT ALL ON public.businesses, public.business_staff TO service_role;
     `);
-    for (const file of ['033_business_documents_bucket.sql', '133_storage_bucket_security.sql', '135_drop_permissive_storage_policy.sql', '492_verification_public_upload_guard.sql']) {
+    for (const file of ['033_business_documents_bucket.sql', '133_storage_bucket_security.sql', '135_drop_permissive_storage_policy.sql', '492_verification_public_upload_guard.sql', '634_private_uploads_bucket.sql']) {
       await h.pool.query(readFileSync(`supabase/migrations/${file}`, 'utf8'));
     }
     await h.pool.query(`INSERT INTO public.businesses (id, owner_id) VALUES ('${BUSINESS}', '${OWNER}'), ('${OTHER_BUSINESS}', '${OTHER}');
@@ -256,15 +256,23 @@ suite('#878 dashboard uploads under the real business-documents policies', () =>
     expect((await h.pool.query('SELECT photo_url FROM public.business_staff WHERE id = $1', [STAFF])).rows[0].photo_url).toBe(body.url);
   });
 
-  it('A1: an owner uploads a dashboard voice note; it lands under the business folder with a signed URL', async () => {
+  it('A1 (M634): an owner uploads a dashboard voice note; it lands in its own folder of the private bucket and only the path is returned', async () => {
     const response = await uploadChatAudio(request('/api/chat/upload-audio', { file: oggFile(), businessId: BUSINESS }));
     const body = await response.json();
     expect(response.status).toBe(200);
     expect(body.success).toBe(true);
-    const names = await objectNames();
+    expect(await objectNames()).toEqual([]);
+    const names = await objectNames('private-uploads');
     expect(names).toHaveLength(1);
-    expect(names[0]).toMatch(new RegExp(`^${BUSINESS}/chat-audio/\\d+-note_ogg\\.ogg$`));
-    expect(body.url).toBe(`${STORAGE_ORIGIN}/storage/v1/object/sign/${BUCKET}/${names[0]}?token=synthetic`);
+    expect(names[0]).toMatch(new RegExp(`^${BUSINESS}/chat-audio/[0-9a-f-]{36}\\.ogg$`));
+    expect(body).toEqual({ success: true, path: names[0] });
+  });
+
+  it('A3 (M634): another tenant cannot upload a voice note for the business; nothing is stored', async () => {
+    h.userId = OTHER;
+    const response = await uploadChatAudio(request('/api/chat/upload-audio', { file: oggFile(), businessId: BUSINESS }));
+    expect(response.status).toBe(403);
+    expect(await objectNames('private-uploads')).toEqual([]);
   });
 
   it.each([`logos/${BUSINESS}/1.png`, `staff-photos/${BUSINESS}/1.png`, `chat-audio/${BUSINESS}/1-note.ogg`])(

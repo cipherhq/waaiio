@@ -37,6 +37,13 @@ const M479_BODY = (() => {
 })();
 const M479_MD5 = '92bd96b189406c837028685cee21bfd1';
 const M532_COA_MD5 = '2f256ac2930f8a06aa7124ecd5a9ae0c';
+// M606 (pay on delivery stage 1) later restates cancel_stale_order_atomic. A rollback runs newest first, so the
+// M595 catalog checks undo M606 first, inside the same rolled-back transaction, when the database has it.
+const M606_ROLLBACK_IN_TX = read('docs/ops/606-pod-unpaid-order-protection-rollback.sql').replace(/^(BEGIN|COMMIT);$/gm, '');
+async function undoLaterMigrations(c: pg.PoolClient) {
+  const { rows } = await c.query(`SELECT 1 FROM pg_attribute WHERE attrelid = 'public.orders'::regclass AND attname = 'payment_due' AND NOT attisdropped`);
+  if (rows.length) await c.query(M606_ROLLBACK_IN_TX);
+}
 const COA = 'public.confirm_order_transfer_atomic(uuid,uuid,uuid,uuid,boolean)';
 
 let pool: pg.Pool;
@@ -406,15 +413,18 @@ describe('M595 catalog', () => {
   it('applies again with the same result; the drift guard refuses an unknown body', async () => {
     const md5 = async (c: pg.PoolClient) => (await c.query(`SELECT md5(pg_get_functiondef('public.cancel_stale_order_atomic(uuid)'::regprocedure)) AS m`)).rows[0].m;
     await inRolledBack(async c => {
+      await undoLaterMigrations(c);
       const before = await md5(c);
       await c.query(MIGRATION_IN_TX);
       expect(await md5(c)).toBe(before);
     });
     await expect(inRolledBack(async c => {
+      await undoLaterMigrations(c);
       await c.query(M479_BODY.replace('-- 1. Lock order row', '-- 1. Lock order row (drifted)'));
       await c.query(MIGRATION_IN_TX);
     })).rejects.toThrow(/M595 cancel_stale_order_atomic source drift/);
     await expect(inRolledBack(async c => {
+      await undoLaterMigrations(c);
       const def = (await c.query(`SELECT pg_get_functiondef($1::regprocedure) AS d`, [COA])).rows[0].d as string;
       await c.query(def.replace('-- 1. Lock order', '-- 1. Lock order (drifted)'));
       await c.query(MIGRATION_IN_TX);
@@ -423,6 +433,7 @@ describe('M595 catalog', () => {
 
   it('rollback restores the exact M479 body and drops only M595\'s functions; DB-006 and every other function unchanged', async () => {
     await inRolledBack(async c => {
+      await undoLaterMigrations(c);
       const defs = async () => Object.fromEntries((await c.query(`SELECT n.nspname || '.' || p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')' AS f,
         md5(pg_get_functiondef(p.oid)) AS m FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
         WHERE n.nspname IN ('public', 'private') AND p.prokind = 'f' AND p.proname <> 'm595_test_m479_cso'`)).rows.map(r => [r.f, r.m]));

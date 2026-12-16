@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { useBusiness } from '@/components/dashboard/DashboardProvider';
+import { FormsMissingBanner } from '@/components/dashboard/FormsMissingBanner';
 import { createClient } from '@/lib/supabase/client';
 import { PageHelp } from '@/components/dashboard/PageHelp';
 import { FormSendPanel } from '@/components/dashboard/forms/FormSendPanel';
@@ -400,7 +401,17 @@ export default function FormsPage() {
                       </td>
                       {responseFields.map(f => (
                         <td key={f.id} className="px-4 py-3 text-gray-700 min-w-[120px] max-w-sm whitespace-pre-wrap break-words">
-                          {formatValue(r.answers[f.id])}
+                          {f.type === 'file' && typeof r.answers[f.id] === 'string' && r.answers[f.id] !== '' ? (
+                            // Stored privately (M634); opened through a short-lived signed link.
+                            <a
+                              href={`/api/forms/file?responseId=${encodeURIComponent(r.id)}&fieldId=${encodeURIComponent(f.id)}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="font-medium text-violet-700 underline hover:text-violet-800"
+                            >
+                              Open file
+                            </a>
+                          ) : formatValue(r.answers[f.id])}
                         </td>
                       ))}
                       <td className="px-4 py-3">
@@ -593,6 +604,7 @@ export default function FormsPage() {
         </button>
       </div>
 
+      <FormsMissingBanner businessId={business.id} className="mt-4" />
       {nativePreviewError && <p role="alert" className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">{nativePreviewError}</p>}
       {nativePreview && nativePreview.businessId === business.id && (
         <section className="mt-5 rounded-xl border border-gray-200 p-4" aria-label="Native WhatsApp Flow JSON preview">

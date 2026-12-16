@@ -2,8 +2,9 @@
  * Waaiio Delivery pool riders on Waaiio's shared numbers (WD-F46 "RIDER JOIN" sign-up, WD-F56 bank change).
  *
  * Called by the Meta webhook for every message on a shared number, before the bot. Returns true when the message
- * was a rider message and has been answered; false leaves it to the bot. While the platform switch
- * `waaiio_delivery_enabled` is off (it ships off) this reads one cached setting and returns false.
+ * was a rider message and has been answered; false leaves it to the bot. It listens when either the platform switch
+ * `waaiio_delivery_enabled` or the sign-up-only switch `waaiio_delivery_rider_signup_enabled` (M619) is on. While
+ * both are off (both ship off) this reads the two settings once (cached) and returns false.
  *
  * Messages are captured only when they are clearly for this flow: the exact words RIDER JOIN or BANK, a button
  * this flow sent, YES/NO to a waiting bank change, or any message while the rider is in a sign-up step this flow
@@ -22,6 +23,7 @@ import { maskedNumber, normaliseIdNumber, type IdType } from './identity';
 import { findBanks, listBanks } from './paystack';
 import { checkBankAccount } from './bank-account';
 import { isDocumentKind, RIDER_DOCUMENT_MAX_BYTES, storeRiderDocument } from './documents';
+import { RIDER_MY_PAY, statementText } from '../payouts/copy';
 import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
 
@@ -43,10 +45,13 @@ let switchCache: { on: boolean; at: number } | null = null;
 /** Test hook. */
 export function clearRiderSwitchCache() { switchCache = null; }
 
+/** Either switch opens rider sign-up (M619); the database checks the same pair in private.wdr_platform_on(). */
+const SIGNUP_SWITCHES = ['waaiio_delivery_enabled', 'waaiio_delivery_rider_signup_enabled'];
+
 async function platformOn(db: SupabaseClient): Promise<boolean> {
   if (switchCache && Date.now() - switchCache.at < SWITCH_TTL_MS) return switchCache.on;
-  const { data, error } = await db.from('delivery_operational_settings').select('value').eq('key', 'waaiio_delivery_enabled').maybeSingle();
-  const on = !error && data?.value === true;
+  const { data, error } = await db.from('delivery_operational_settings').select('key, value').in('key', SIGNUP_SWITCHES);
+  const on = !error && Array.isArray(data) && data.some(row => SIGNUP_SWITCHES.includes(row.key) && row.value === true);
   switchCache = { on, at: Date.now() };
   return on;
 }
@@ -98,6 +103,22 @@ export async function handlePoolRiderMessage(m: RiderMessage): Promise<boolean> 
 async function handle(m: RiderMessage): Promise<boolean> {
   const text = (m.text ?? '').trim();
   const c = new Conversation(m);
+  // WD-F57 MY PAY: read before the sign-up gate, so a rider sees their pay whether or not sign-up is open (the
+  // sign-up switch never touches pay). Only the rider's own rows, found by the phone the message came from.
+  if (RIDER_MY_PAY.test(text)) {
+    const statement = await c.rpc('svc_wdp_statement', { p_phone: m.from });
+    if (!statement) return false;
+    // M631: confirmed payments made by hand (bank transfer outside Waaiio), the last 5. If they cannot be read, the
+    // rest of MY PAY is still sent (the failure is logged).
+    let manual: unknown = [];
+    try {
+      manual = await c.rpc('svc_wdmp_statement', { p_phone: m.from });
+    } catch (err) {
+      logger.withContext({ op: 'waaiio_delivery.my_pay.manual', ...safeLogErrorContext(err) }).error('[WAAIIO-DELIVERY] Manual payments read failed');
+    }
+    await c.text(statementText(statement.payouts ?? [], statement.account ?? null, Array.isArray(manual) ? manual : []));
+    return true;
+  }
   const state: State = (await c.rpc('svc_wdr_whatsapp_state', { p_phone: m.from })) ?? {};
   if (!state.open && !RIDER_JOIN.test(text)) return false;
 

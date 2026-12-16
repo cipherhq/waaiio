@@ -6,6 +6,8 @@ import { initializePayment } from '@/lib/bot/flows/shared/payment';
 import { authenticateRequest } from '@/lib/api-auth';
 import { logger } from '@/lib/logger';
 import { formatCurrency, type CountryCode } from '@/lib/constants';
+import { isUnpaidPayOnDelivery, POD_STATUS_REFUSED_MESSAGE } from '@/lib/orders/pay-on-delivery';
+import { reopenRefusal } from '@/lib/payments/late-payment-words';
 
 export async function POST(request: NextRequest) {
   try {
@@ -31,13 +33,18 @@ export async function POST(request: NextRequest) {
     // Fetch order
     const { data: order, error: orderError } = await supabase
       .from('orders')
-      .select('id, reference_code, business_id, user_id, total_amount, balance_amount, balance_paid_at, delivery_phone, status')
+      .select('id, reference_code, business_id, user_id, total_amount, balance_amount, balance_paid_at, delivery_phone, status, payment_due')
       .eq('id', order_id)
       .eq('business_id', business_id)
       .single();
 
     if (orderError || !order) {
       return NextResponse.json({ error: 'Order not found' }, { status: 404 });
+    }
+
+    // Pay on delivery (M606): the door payment has its own link; Request balance would mark the order ready.
+    if (isUnpaidPayOnDelivery(order)) {
+      return NextResponse.json({ error: POD_STATUS_REFUSED_MESSAGE, code: 'pay_on_delivery' }, { status: 409 });
     }
 
     if (!order.balance_amount || order.balance_amount <= 0) {
@@ -61,11 +68,18 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'No customer phone on order' }, { status: 400 });
     }
 
-    // Update order status to ready
-    await supabase
+    // Update order status to ready. L4 (S25/F23): a cancelled order with an unresolved
+    // late payment is not reopened (M622 trigger), and then no payment link is made or sent.
+    const { error: readyError } = await supabase
       .from('orders')
       .update({ status: 'ready' })
       .eq('id', order_id);
+    if (readyError) {
+      const refused = reopenRefusal(readyError);
+      if (refused) return NextResponse.json({ error: refused, code: 'late_payment' }, { status: 409 });
+      logger.error('[REQUEST-BALANCE] Status update failed', { order_id, code: readyError.code });
+      return NextResponse.json({ error: 'Could not update the order. Please try again.' }, { status: 500 });
+    }
 
     // Initialize payment for balance amount
     const paymentResult = await initializePayment(supabase, {

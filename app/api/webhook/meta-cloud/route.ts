@@ -3,6 +3,7 @@ import { handleMerchantAlertOptIn, sendMerchantAlertControlReply } from '@/lib/b
 import { handleOptInConfirmation, isOptInPayload, sendOptInControlReply } from '@/lib/consent/optin-confirmation';
 import { isRsvpButtonPayload } from '@/lib/parties/cold-invite';
 import { NextResponse, type NextRequest } from 'next/server';
+import { PRIVATE_UPLOADS_BUCKET, SHARED_CHAT_AUDIO_PREFIX, chatAudioType, newObjectName } from '@/lib/storage/private-uploads';
 import { createHmac, timingSafeEqual } from 'crypto';
 import { createServiceClient } from '@/lib/supabase/service';
 import { ChannelResolver } from '@/lib/channels/channel-resolver';
@@ -26,6 +27,9 @@ import { getCurrencyForCountry } from '@/lib/channels/catalog';
 import { handleCatalogOrder } from '@/lib/channels/catalog-order-handler';
 import { handleCustomFlowFile, inboundMedia } from '@/lib/bot/custom-flow/file-intake';
 import { handlePoolRiderMessage } from '@/lib/waaiio-delivery/riders/whatsapp';
+import { handlePoolCustomerTap, handlePoolJobMessage, isWdjCustomerPayload } from '@/lib/waaiio-delivery/jobs/inbound';
+import { isRiderDispatchInbound } from '@/lib/rider-dispatch/inbound';
+import { isDispatchTemplatePayload } from '@/lib/rider-dispatch/ids';
 import { LOCATION_PIN_TEXT, UNSUPPORTED_MEDIA_TEXT, validLocationPin } from '@/lib/bot/handlers/directory-search';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { ResolvedChannel } from '@/lib/channels/channel-resolver';
@@ -655,9 +659,14 @@ export async function POST(request: NextRequest) {
             // limit; STOP/START commands and native catalog orders are never
             // limited (an accepted quote's payment link is exempted at its own
             // send). Cleared, and the notice sent, in finally.
+            const guardText = msg.type === 'text' ? msg.text?.body : (msg.interactive?.button_reply?.id ?? msg.interactive?.list_reply?.id ?? msg.button?.payload ?? null);
+            // Rider dispatch (S14, F19): messages the rider handler will claim are never limited.
+            const riderDispatchOwned = await isRiderDispatchInbound(supabase, source, guardText,
+              msg.type === 'interactive' || msg.type === 'button' ? 'button' : 'text', resolved.channel.id);
             const replyGuard = installCustomerReplyGuard(resolved.sender, supabase, source, {
               text: msg.type === 'text' ? msg.text?.body : (msg.interactive?.button_reply?.id ?? msg.button?.payload ?? null),
               isCatalogOrder: msg.type === 'order',
+              isRiderDispatch: riderDispatchOwned,
             });
             // M598: paying / transaction-in-progress facts for every reply to this message, from one
             // session read per shop; a refused reply owes one free notice a day. Cleared in finally.
@@ -707,25 +716,45 @@ export async function POST(request: NextRequest) {
                   text = msg.interactive.list_reply?.id || msg.interactive.list_reply?.title || '';
                   msgType = 'list';
                 }
-              } else if (msg.type === 'button' && (isOptInPayload(msg.button?.payload) || isRsvpButtonPayload(msg.button?.payload))) {
-                // Template quick-reply tap. Only opt-in confirmation (#591) and party invite RSVP
-                // (#1005) payloads are read; every other template button keeps being dropped below.
+              } else if (msg.type === 'button' && (isOptInPayload(msg.button?.payload) || isRsvpButtonPayload(msg.button?.payload)
+                || (isDispatchTemplatePayload(msg.button?.payload) && riderDispatchOwned)
+                || isWdjCustomerPayload(msg.button?.payload))) {
+                // Template quick-reply tap. Only opt-in confirmation (#591), party invite RSVP (#1005) and
+                // rider dispatch template (rdr_inv:, rdr_cu: Track; T36) payloads are read; every other template button keeps being dropped below.
+                // Dispatch payloads only while rider_dispatch_enabled is on (riderDispatchOwned reads the switch for a
+                // template tap); while it is off they are dropped as before slice C.
                 text = msg.button!.payload!;
                 msgType = 'button';
               }
 
-              // Location pin (#1072 step 2): on a shared number (no business bound to the
-              // channel) the bot decides — directory "nearest to me", or the usual reply.
-              // The coordinates go to this message's bot only; never logged or stored.
+              // Location pin (#1072 step 2): the bot decides — directory "nearest to me" on a shared
+              // number, the Waaiio Delivery drop-off step (PR-2, shared or business number), or the
+              // usual reply. The coordinates go to this message's bot only; never logged or stored.
               let locationPin: { latitude: number; longitude: number } | null = null;
-              if (msg.type === 'location' && !preResolvedBusinessId && !text) {
+              if (msg.type === 'location' && !text) {
                 locationPin = validLocationPin((msg as Record<string, unknown>).location);
                 if (locationPin) text = LOCATION_PIN_TEXT;
               }
 
+              // Waaiio Delivery pool jobs (M617, PR-5a): the customer's W-D20 answer (wdc:, any number), and a pool
+              // rider's Accept / No thanks (wdj:) or delivery code on Waaiio's own numbers. The database decides (it
+              // starts no new pool work while waaiio_delivery_enabled is off); anything that is not one of these goes
+              // on unchanged. A 4-digit code is checked only with time left before the side-effect deadline.
+              if (source && msgType === 'button' && text.startsWith('wdc:')
+                && await handlePoolCustomerTap(supabase, guardedSender, source, text)) {
+                await supabase.rpc('complete_webhook_event', { p_event_id: eventId, p_claim_token: claimToken });
+                continue;
+              }
+              if (!preResolvedBusinessId && source
+                && (text.startsWith('wdj:') || (/^\d{4}$/.test(text.trim()) && Date.now() - t0 < SIDE_EFFECT_DEADLINE_MS - 30_000))
+                && await handlePoolJobMessage({ supabase, sender: guardedSender, from: source, text, tappedMessageId: msg.context?.id ?? null })) {
+                await supabase.rpc('complete_webhook_event', { p_event_id: eventId, p_claim_token: claimToken });
+                continue;
+              }
+
               // Waaiio Delivery pool riders (M605, PR-4): RIDER JOIN sign-up, its answers and photos (private bucket,
-              // never chat storage), and the BANK change, on Waaiio's shared numbers only. Off — one cached setting
-              // read, nothing else — while the platform switch waaiio_delivery_enabled is off (it ships off).
+              // never chat storage), and the BANK change, on Waaiio's shared numbers only. Off — one cached settings
+              // read, nothing else — while waaiio_delivery_enabled and the sign-up-only switch (M619) are both off.
               if (!preResolvedBusinessId && source && msg.type !== 'audio' && Date.now() - t0 < SIDE_EFFECT_DEADLINE_MS - 30_000) {
                 const cloud = resolved.cloud;
                 let riderHandled = false;
@@ -758,20 +787,28 @@ export async function POST(request: NextRequest) {
                   const media = await resolved.cloud.downloadMedia(msg.audio.id);
                   if (media) {
                     const audioBuffer = media.buffer;
-                    const ext = (msg.audio.mime_type || 'audio/ogg').includes('ogg') ? 'ogg' : 'webm';
-                    const storagePath = `chat-audio/${preResolvedBusinessId || 'unknown'}/${Date.now()}.${ext}`;
+                    // Stored without type parameters (`audio/ogg; codecs=opus` → audio/ogg): the bucket
+                    // allows plain types only (M634). A type it does not take is not stored.
+                    const audioType = chatAudioType(msg.audio.mime_type || 'audio/ogg');
+                    // Private bucket (M634): <business>/chat-audio/<uuid>, or the shared folder when the
+                    // business is not known yet (chat-handoff moves it into the business's folder). The
+                    // bot gets the object path, never a URL; the dashboard signs on read.
+                    if (!audioType) {
+                      msgLog.warn('[META-WEBHOOK] Voice note not stored: content type not accepted');
+                    } else {
+                      const storagePath = preResolvedBusinessId
+                        ? `${preResolvedBusinessId}/chat-audio/${newObjectName(audioType.ext)}`
+                        : `${SHARED_CHAT_AUDIO_PREFIX}${newObjectName(audioType.ext)}`;
 
-                    await supabase.storage
-                      .from('business-documents')
-                      .upload(storagePath, audioBuffer, {
-                        contentType: msg.audio.mime_type || 'audio/ogg',
-                        upsert: false,
-                      });
-
-                    const { data: urlData } = await supabase.storage
-                      .from('business-documents')
-                      .createSignedUrl(storagePath, 3600);
-                    mediaUrl = urlData?.signedUrl || '';
+                      const { error: audioUploadError } = await supabase.storage
+                        .from(PRIVATE_UPLOADS_BUCKET)
+                        .upload(storagePath, audioBuffer, {
+                          contentType: audioType.contentType,
+                          upsert: false,
+                        });
+                      if (!audioUploadError) mediaUrl = storagePath;
+                      else msgLog.error('[META-WEBHOOK] Voice note storage upload failed');
+                    }
 
                     // Transcribe audio with Whisper (tier-gated)
                     if (preResolvedBusinessId) {

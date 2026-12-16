@@ -1,3 +1,4 @@
+import { LEGACY_BUSINESS_FIELDS } from '@/lib/supabase/business-projection';
 import { redirect } from 'next/navigation';
 import { cookies } from 'next/headers';
 import { createClient } from '@/lib/supabase/server';
@@ -9,6 +10,7 @@ import { AlertBanner } from '@/components/dashboard/AlertBanner';
 import { TwoStepReminder } from '@/components/dashboard/TwoStepReminder';
 import { shouldShowTwoStepReminder } from '@/lib/auth/two-step-reminder';
 import { FloatingHelp } from '@/components/dashboard/FloatingHelp';
+import { DashboardTour } from '@/components/dashboard/DashboardTour';
 import { Copilot } from '@/components/dashboard/Copilot';
 import { NotificationBell } from '@/components/dashboard/NotificationBell';
 import { IdleTimeout } from '@/components/dashboard/IdleTimeout';
@@ -81,7 +83,7 @@ export default async function DashboardLayout({
       // Load the impersonated business
       const { data: impBiz } = await supabase
         .from('businesses')
-        .select('*')
+        .select(LEGACY_BUSINESS_FIELDS)
         .eq('id', impersonateBusinessId)
         .maybeSingle();
 
@@ -149,7 +151,7 @@ export default async function DashboardLayout({
   // Fetch ALL user's businesses for the switcher
   const { data: allUserBusinesses, error: bizError } = await supabase
     .from('businesses')
-    .select('*')
+    .select(LEGACY_BUSINESS_FIELDS)
     .eq('owner_id', user.id)
     .in('status', ['active', 'pending'])
     .order('created_at', { ascending: false });
@@ -270,6 +272,7 @@ export default async function DashboardLayout({
             </div>
             {children}
             <FloatingHelp />
+            <DashboardTour />
             <Copilot />
           </div>
         </main>

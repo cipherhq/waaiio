@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { TOUR_RESTART_HREF } from '@/lib/dashboard-tour';
 import Link from 'next/link';
 import { useOwnNumberOpen } from '@/hooks/useOwnNumberOpen';
 import { ownNumberHelp } from '@/lib/own-number-words';
@@ -70,12 +71,20 @@ export default function HelpPage() {
           <h1 className="text-2xl font-bold text-gray-900 dark:text-gray-100">Help Center</h1>
           <p className="mt-1 text-sm text-gray-500">Find answers to common questions</p>
         </div>
-        <Link
-          href="/dashboard/support"
-          className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-600 transition hover:bg-gray-50 dark:border-gray-600 dark:text-gray-300"
-        >
-          Contact Support
-        </Link>
+        <div className="flex flex-wrap justify-end gap-2">
+          <Link
+            href={TOUR_RESTART_HREF}
+            className="rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white transition hover:bg-brand-600"
+          >
+            Take the tour
+          </Link>
+          <Link
+            href="/dashboard/support"
+            className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-600 transition hover:bg-gray-50 dark:border-gray-600 dark:text-gray-300"
+          >
+            Contact Support
+          </Link>
+        </div>
       </div>
 
       {/* Search */}

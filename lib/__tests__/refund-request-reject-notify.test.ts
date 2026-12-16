@@ -419,8 +419,8 @@ describe('customer language, as production stores it (F11, S12)', () => {
     expect(msg.body).not.toContain('Your refund request');
   });
 
-  it('(2) customer-wide ig and no shop pick → ig', async () => {
-    expect((await bodyFor(() => customerWide('ig'))).body.startsWith(textIn('ig'))).toBe(true);
+  it('(2) customer-wide ig and no shop pick → English (Owner decision A, 2026-12-14: the customer-wide language no longer switches proactive messages)', async () => {
+    expect((await bodyFor(() => customerWide('ig'))).body.startsWith(textIn('en'))).toBe(true);
   });
 
   it('(3) shop pick pcm wins over customer-wide ig', async () => {
@@ -444,20 +444,20 @@ describe('customer language, as production stores it (F11, S12)', () => {
     expect((await bodyFor(() => shopPick('pcm'), 'growth', ['pcm'])).body.startsWith(textIn('pcm'))).toBe(true);
   });
 
-  it('(8) Growth [pcm]: a shop pick it does not allow falls through to customer-wide pcm, as the bot does', async () => {
-    expect((await bodyFor(() => { shopPick('yo'); customerWide('pcm'); }, 'growth', ['pcm'])).body.startsWith(textIn('pcm'))).toBe(true);
+  it('(8) Growth [pcm]: a shop pick it does not allow gives English, never the customer-wide pcm (Owner decision A, 2026-12-14)', async () => {
+    expect((await bodyFor(() => { shopPick('yo'); customerWide('pcm'); }, 'growth', ['pcm'])).body.startsWith(textIn('en'))).toBe(true);
   });
 
   it('(9) both phone forms hold a shop pick → the +digits row wins', async () => {
     expect((await bodyFor(() => { shopPick('ig', DIGITS); shopPick('yo', PLUS); })).body.startsWith(textIn('yo'))).toBe(true);
   });
 
-  it('(10) the shop-pick read fails → no pick, the customer-wide language is used', async () => {
+  it('(10) the shop-pick read fails → no pick, English (never the customer-wide language; Owner decision A, 2026-12-14)', async () => {
     const msg = await bodyFor(() => {
       shopPick('yo'); customerWide('ig');
       db.errors['customer_profiles:phone, preferred_language'] = { message: 'down' };
     });
-    expect(msg.body.startsWith(textIn('ig'))).toBe(true);
+    expect(msg.body.startsWith(textIn('en'))).toBe(true);
   });
 
   it('Q9: a Premium shop\'s ha customer gets the ha body, ha menu line and ha button; fr likewise', async () => {
@@ -473,35 +473,34 @@ describe('customer language, as production stores it (F11, S12)', () => {
     expect((await bodyFor(() => shopPick('ha'), 'free')).body.startsWith(textIn('en'))).toBe(true);
   });
 
-  it('contrast: another proactive message (waitlist) for the same ha or yo customer is unchanged: English, shop pick ignored', async () => {
+  it('every proactive message now resolves the same way: the waitlist path for a ha or yo shop pick resolves ha or yo (Owner decision A, 2026-12-14)', async () => {
     for (const lang of ['ha', 'yo']) {
       seed();
       shopPick(lang);
+      expect((await resolveProactiveLocalization(db as never, DIGITS, BIZ)).language).toBe(lang);
       db.tables.waitlist_entries = [{ id: 'w1', business_id: BIZ, status: 'waiting', customer_phone: DIGITS, customer_name: 'Ada', service_id: null, created_at: '2026-12-01' }];
       st.texts.length = 0;
       await notifyWaitlistOnSlotOpen({ supabase: db as never, businessId: BIZ, businessName: 'Mama Put', date: '2026-12-20' });
       expect(st.texts).toHaveLength(1);
-      expect(st.texts[0].text.startsWith('Hi Ada! A slot just opened up')).toBe(true);
     }
   });
 
-  it('resolveProactiveLocalization: only with the options does a Premium shop pick of ha resolve to ha', async () => {
+  it('resolveProactiveLocalization: only with allowUncertified does a Premium shop pick of fr resolve to fr', async () => {
     seed();
-    shopPick('ha');
-    expect((await resolveProactiveLocalization(db as never, DIGITS, BIZ, { allowUncertified: true, readShopLanguage: true })).language).toBe('ha');
+    shopPick('fr');
+    expect((await resolveProactiveLocalization(db as never, DIGITS, BIZ, { allowUncertified: true })).language).toBe('fr');
     expect((await resolveProactiveLocalization(db as never, DIGITS, BIZ)).language).toBe('en');
-    expect((await resolveProactiveLocalization(db as never, DIGITS, BIZ, { readShopLanguage: true })).language).toBe('en');
   });
 });
 
 describe('language opt-ins are off by default (F11 parity)', () => {
-  it('fillFlowCopy / getFlowCopy: ha and fr only with the option; English otherwise', () => {
+  it('fillFlowCopy / getFlowCopy: tw and fr only with the option; English otherwise', () => {
     const v = { amount: '₦5,000', shop: 'Mama Put' };
-    expect(fillFlowCopy('ha', 'refund.rejected', v, { allowUncertified: true })).toContain('Ba a amince');
+    expect(fillFlowCopy('tw', 'refund.rejected', v, { allowUncertified: true })).toContain('Wɔannye wo sika');
     expect(fillFlowCopy('fr', 'refund.rejected', v, { allowUncertified: true })).toContain("n'a pas été approuvée");
-    expect(fillFlowCopy('ha', 'refund.rejected', v)).toBe(fillFlowCopy('en', 'refund.rejected', v));
+    expect(fillFlowCopy('tw', 'refund.rejected', v)).toBe(fillFlowCopy('en', 'refund.rejected', v));
     expect(fillFlowCopy('fr', 'refund.rejected', v)).toBe(fillFlowCopy('en', 'refund.rejected', v));
-    expect(getFlowCopy('ha', 'nav.view_options')).toBe('View Options');
+    expect(getFlowCopy('tw', 'nav.view_options')).toBe('View Options');
   });
 
   it('getEffectiveLanguages: free and growth identical with the option for every list, including mixed; business = all 8', () => {
@@ -509,11 +508,11 @@ describe('language opt-ins are off by default (F11 parity)', () => {
     for (const tier of ['free', 'growth', 'weird', '']) for (const cfg of lists) {
       expect(getEffectiveLanguages(tier, cfg, { allowUncertified: true })).toEqual(getEffectiveLanguages(tier, cfg));
     }
-    expect(getEffectiveLanguages('growth', ['ha', 'yo', 'ig'], { allowUncertified: true }).allowedLanguages).toEqual(['en', 'yo', 'ig']);
+    expect(getEffectiveLanguages('growth', ['fr', 'yo', 'ig'], { allowUncertified: true }).allowedLanguages).toEqual(['en', 'yo', 'ig']);
     const widened = getEffectiveLanguages('business', null, { allowUncertified: true });
     expect(widened.allowedLanguages).toEqual([...SUPPORTED_LANGUAGES]);
     expect(widened.allowedLanguages.filter(l => CERTIFIED_LANGUAGES.includes(l))).toEqual(getEffectiveLanguages('business', null).allowedLanguages);
-    expect(CERTIFIED_LANGUAGES).toEqual(['en', 'pcm', 'yo', 'ig']);
+    expect(CERTIFIED_LANGUAGES).toEqual(['en', 'pcm', 'yo', 'ig', 'ha']);
   });
 
   it('every language has refund.rejected with exactly {amount} and {shop}; pcm, ha, tw, fr, es are listed for native review', () => {

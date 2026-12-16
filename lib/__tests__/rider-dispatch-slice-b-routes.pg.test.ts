@@ -62,6 +62,7 @@ import { GET as staffGet, PUT as staffPut, DELETE as staffDelete } from '@/app/a
 import { POST as manualBooking } from '@/app/api/bookings/create-manual/route';
 import { GET as statusGet } from '@/app/api/rider-dispatch/status/route';
 import { GET as riderLinkGet } from '@/app/m/[businessId]/rider/[code]/route';
+import { GET as riderShortLinkGet } from '@/app/m/[businessId]/r/[code]/route';
 import { hashInviteCode, hashRiderPhone } from '@/lib/rider-dispatch/server';
 
 const pool = new pg.Pool({ connectionString: URL_DB, max: 10, options: '-c timezone=UTC' });
@@ -273,6 +274,55 @@ describe('riders (F1–F4, F63–F68)', () => {
   });
 });
 
+describe('invite links (Owner 2026-12-10: short /m/{BOTCODE}/r/{code}, "Deliver for {shop}" text)', () => {
+  it('short link opens the shop chat with the join text; the old long link still works; another shop\'s bot code is refused', async () => {
+    // A shop with a bot code on a connected Nigerian shared number, so the public link resolves for real.
+    const chId = randomUUID();
+    await q(`INSERT INTO public.whatsapp_channels (id, channel_type, phone_number, phone_number_id, is_active, connection_status, country_code)
+      VALUES ($1, 'shared', '+2349011112222', $2, true, 'active', 'NG')`, [chId, `pnid-${chId}`]);
+    const withLink = async (botCode: string) => {
+      const s = await shop();
+      await q(`UPDATE public.businesses SET bot_code = $2, wa_method = 'shared', assigned_channel_id = $3, name = $4 WHERE id = $1`,
+        [s.id, botCode, chId, `Shop ${botCode}`]);
+      return s;
+    };
+    const tag = String(Date.now() % 1e8);
+    const a = await withLink(`RIDA${tag}`);
+    const b = await withLink(`RIDB${tag}`);
+    as(a.owner);
+    const r = await json(await ridersPost(send('POST', '/api/riders', { businessId: a.id, name: 'Ade', phone: `+${phone()}` })));
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    // The server builds the short link from the shop's bot code.
+    expect(r.body.inviteLink).toMatch(new RegExp(`^https://waaiio\\.com/m/RIDA${tag}/r/[a-z2-7]{10}$`));
+    const code = String(r.body.inviteLink).split('/').pop()!;
+    const expected = `https://wa.me/2349011112222?text=${encodeURIComponent(`Deliver for Shop RIDA${tag} \u2014 press send to accept the invitation. Code: ${code}`)}`;
+    const open = (key: string, c = code) => riderShortLinkGet(get(`/m/${key}/r/${c}`), { params: Promise.resolve({ businessId: key, code: c }) });
+
+    const short = await open(`RIDA${tag}`);
+    expect(short.status).toBe(302);
+    expect(short.headers.get('location')).toBe(expected);
+    // Old links keep working, now with the same join text.
+    const old = await riderLinkGet(get(`/m/${a.id}/rider/${code}`), { params: Promise.resolve({ businessId: a.id, code }) });
+    expect(old.status).toBe(302);
+    expect(old.headers.get('location')).toBe(expected);
+    // Another shop's bot code, or a code that is no invite at all: refused as an invalid link, nothing opened.
+    for (const res of [await open(`RIDB${tag}`), await open(`RIDA${tag}`, 'abcdefghij'), await open(`RIDA${tag}`, 'BAD')]) {
+      expect(res.status).toBe(400);
+      expect(res.headers.get('location')).toBeNull();
+    }
+    expect(b.id).not.toBe(a.id);
+    // Reviewer P3 (b): a UK number typed with its trunk 0 is saved as canonical E.164.
+    as(b.owner);
+    // 07912 + any six digits is always a valid UK mobile. The old 07911 + seven clock digits was invalid
+    // for +44 7911 3xx…6xx and 7911 9xx (libphonenumber), so 5% of runs got 400 invalid_phone here.
+    const uk = `447912${String(Date.now() % 1e6).padStart(6, '0')}`;
+    const added = await json(await ridersPost(send('POST', '/api/riders', { businessId: b.id, name: 'Uk', phone: `+44 0${uk.slice(2)}` })));
+    expect(added.status, JSON.stringify(added.body)).toBe(200);
+    const listed = await json(await ridersGet(get(`/api/riders?businessId=${b.id}`)));
+    expect(listed.body.riders).toEqual([expect.objectContaining({ name: 'Uk', phone: `+${uk}` })]);
+  });
+});
+
 describe('delivery settings (F7)', () => {
   it('saves, keeps offer mode, refuses a prep time outside 0/5–240', async () => {
     const s = await shop();
@@ -284,6 +334,32 @@ describe('delivery settings (F7)', () => {
     const bad = await json(await settingsPut(send('PUT', '/api/delivery/settings', { businessId: s.id, dispatchEnabled: true, prepMinutes: 3, leadMinutes: 5 })));
     expect(bad.status).toBe(400);
     expect(bad.body.ok).toBe(false);
+  });
+});
+
+describe('rider multi-job, shop side (M613: F24, F25, F26)', () => {
+  it('Give to a rider at their max is refused with the generic reason; under it, given; the Riders page lists every ref', async () => {
+    const s = await shop();
+    const rider = await addRider(s);
+    const g1 = await givenOrder(s, rider.staffId);
+    const o2 = await order(s);
+    const resend = await json(await orderPost(send('POST', `/api/delivery/orders/${o2}`, { businessId: s.id, action: 'resend' }), ctx(o2)));
+    expect(resend.body.ok, JSON.stringify(resend.body)).toBe(true);
+    const job2 = resend.body.job_id as string;
+    const give = async () => {
+      const [cur] = await q('SELECT version FROM public.delivery_jobs WHERE id = $1', [job2]);
+      return json(await orderPost(send('POST', `/api/delivery/orders/${o2}`, { businessId: s.id, action: 'give_to', jobId: job2, version: cur.version, staffId: rider.staffId }), ctx(o2)));
+    };
+    // At max 1 (the default) with one job: refused, and the browser never learns why (F25, B5).
+    expect(await give()).toEqual({ status: 409, body: { ok: false, reason: 'give_refused' } });
+    // The rider raises their max (their own setting, never the shop's): the same Give now works.
+    await q(`UPDATE public.riders SET max_jobs = 2 WHERE id = (SELECT rider_id FROM public.business_staff WHERE id = $1)`, [rider.staffId]);
+    expect((await give()).body).toMatchObject({ ok: true, reason: 'given' });
+    const list = await json(await ridersGet(get(`/api/riders?businessId=${s.id}`)));
+    const row = (list.body.riders as Array<Record<string, unknown>>).find(r => r.id === rider.staffId)!;
+    const refs = await q('SELECT reference_code FROM public.orders WHERE id = ANY($1::uuid[])', [[g1.orderId, o2]]);
+    expect([...(row.jobRefs as string[])].sort()).toEqual(refs.map(r => r.reference_code).sort());
+    expect(JSON.stringify(list.body)).not.toMatch(/max_jobs|maxJobs/);
   });
 });
 
@@ -303,7 +379,7 @@ describe('order panel (F31, F43, F64)', () => {
     const theirs = await addRider(other, 'Chidi');
     as(s.owner);
     const refused = await json(await orderPost(send('POST', `/api/delivery/orders/${g.orderId}`, { businessId: s.id, action: 'give_to', jobId: g.jobId, version: g.version, staffId: theirs.staffId }), ctx(g.orderId)));
-    expect(refused).toEqual({ status: 409, body: { ok: false, reason: 'rider_unavailable' } });
+    expect(refused).toEqual({ status: 409, body: { ok: false, reason: 'give_refused' } }); // F25: one generic reason
 
     const stop = await json(await orderPost(send('POST', `/api/delivery/orders/${g.orderId}`, { businessId: s.id, action: 'stop', jobId: g.jobId, version: g.version }), ctx(g.orderId)));
     expect(stop.body).toEqual(expect.objectContaining({ ok: true, reason: 'stopped' }));

@@ -18,6 +18,7 @@ import { TWO_STEP_START_KEY, invalidateTwoStepCache } from '@/lib/platformSettin
 import { hasVerifiedTotp } from '@/lib/auth/two-step-gate';
 import { NEW_W12_SUBJECT, ROLLOUT_NOTICE_TEMPLATE, w12RolloutNotice } from '@/lib/auth/two-step-messages';
 import { logger } from '@/lib/logger';
+import { wrap } from '@/lib/email/templates';
 
 export const NOTICE_SENT_ACTION = 'two_step_notice_sent';
 /** Q9 A: the code is asked from 7 days after the notice. */
@@ -135,7 +136,7 @@ export async function runRollout(service: SupabaseClient, actorId: string, now =
     let byEmail = false;
     let byWhatsApp = false;
     if (realEmail) {
-      try { byEmail = (await sendEmail({ to: realEmail, subject: NEW_W12_SUBJECT, html: `<p>${text}</p>` })).success; } catch { byEmail = false; }
+      try { byEmail = (await sendEmail({ to: realEmail, subject: NEW_W12_SUBJECT, html: wrap(`<p>${text}</p>`) })).success; } catch { byEmail = false; }
     }
     if (phoneDigits.length >= 7) {
       try { byWhatsApp = await sendPlatformTemplate(`+${phoneDigits}`, ROLLOUT_NOTICE_TEMPLATE, [dateText], 'two-step-rollout'); } catch { byWhatsApp = false; }

@@ -20,6 +20,7 @@ import {
 } from './types';
 import ToggleRow from './ToggleRow';
 import AvailabilityFields from './AvailabilityFields';
+import PackageFields from './PackageFields';
 import CategoryField from './CategoryField';
 import OptionValueInput from './OptionValueInput';
 import { ItemTaxFields } from '@/components/dashboard/ItemTaxFields';
@@ -338,6 +339,14 @@ export default function ProductForm({
             availableDays={form.available_days}
             availableFrom={form.available_from}
             availableUntil={form.available_until}
+            onChange={next => setForm({ ...form, ...next })}
+          />
+
+          {/* Package size and weight for delivery riders (M614) */}
+          <PackageFields
+            packageSize={form.package_size}
+            weightGrams={form.weight_grams}
+            weightInput={form.weight_input}
             onChange={next => setForm({ ...form, ...next })}
           />
 

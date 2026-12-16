@@ -9,6 +9,7 @@
 import { randomUUID } from 'crypto';
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { wrap } from '@/lib/email/templates';
 import { createPgSupabase } from './helpers/pg-supabase';
 
 const URL_DB = process.env.TEST_DATABASE_URL;
@@ -301,8 +302,9 @@ describe('leave route: the owner leaves with the emailed code', () => {
     expect(await pointers(shop.id)).toEqual({ wa_method: 'shared', assigned_channel_id: SHARED, whatsapp_channel_id: null });
     expect(m.mail.map(x => x.to).sort()).toEqual([shop.email, `account-${shop.owner}@test.example`].sort());
     expect(m.mail[0].subject).toBe('You stopped using your own WhatsApp number');
-    expect(m.mail[0].html).toBe(`<p>S7 shop now uses Waaiio’s shared WhatsApp number instead of +${shop.digits}. `
-      + `Receipts for payments already started will still be sent from +${shop.digits} for 30 days. If you didn’t do this, contact Waaiio support now.</p>`);
+    // E2: the shared layout around the same approved words.
+    expect(m.mail[0].html).toBe(wrap(`<p>S7 shop now uses Waaiio’s shared WhatsApp number instead of +${shop.digits}. `
+      + `Receipts for payments already started will still be sent from +${shop.digits} for 30 days. If you didn’t do this, contact Waaiio support now.</p>`));
     expect(await leave(shop, { step_up_id: stepUp })).toMatchObject({ status: 409 }); // no longer this shop's number
     expect(await summary(shop)).toMatchObject({ status: 409 }); // nothing left to leave
   });

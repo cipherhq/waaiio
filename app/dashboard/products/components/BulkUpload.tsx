@@ -2,7 +2,8 @@
 
 import { useRef } from 'react';
 import type { ViewMode } from './types';
-import { parseCSV, mapCSVRow } from './types';
+import { mapCSVRow } from './types';
+import { formatKg, PACKAGE_SIZE_LABEL } from '@/lib/products/package';
 
 interface BulkUploadProps {
   setView: (view: ViewMode) => void;
@@ -32,6 +33,9 @@ export default function BulkUpload({
   handleBulkImport,
   fileInputRef,
 }: BulkUploadProps) {
+  // M614: refused rows (W11, W12, W14) are listed with their reason and not imported.
+  const importCount = bulkPreview.filter(p => !p.error).length;
+  const showPackage = bulkPreview.some(p => p.package_size || p.weight_grams || p.error);
   return (
     <div>
       <div className="flex items-center gap-3">
@@ -53,6 +57,9 @@ export default function BulkUpload({
             <p className="mt-2 text-sm font-medium text-gray-700 dark:text-gray-300">Upload a CSV file or paste products below</p>
             <p className="mt-1 text-xs text-gray-400 dark:text-gray-500">
               Columns: <strong>name</strong> (required), <strong>price</strong>, description, category, stock
+            </p>
+            <p className="mt-1 text-xs text-gray-400 dark:text-gray-500">
+              Optional columns: size (small, medium or large) and weight_kg (a number in kg for one item, with a point for decimals and no commas, like 4.5).
             </p>
             <button
               onClick={() => fileInputRef.current?.click()}
@@ -85,10 +92,10 @@ export default function BulkUpload({
               </p>
               <button
                 onClick={handleBulkImport}
-                disabled={bulkImporting}
+                disabled={bulkImporting || importCount === 0}
                 className="rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-brand-600 disabled:opacity-50"
               >
-                {bulkImporting ? 'Importing...' : `Import ${bulkPreview.length} Products`}
+                {bulkImporting ? 'Importing...' : `Import ${importCount} Products`}
               </button>
             </div>
             <div className="max-h-64 overflow-auto">
@@ -100,16 +107,27 @@ export default function BulkUpload({
                     <th scope="col" className="px-4 py-2">Price</th>
                     <th scope="col" className="px-4 py-2">Category</th>
                     <th scope="col" className="px-4 py-2">Stock</th>
+                    {showPackage && <th scope="col" className="px-4 py-2">Size</th>}
+                    {showPackage && <th scope="col" className="px-4 py-2">Weight (kg)</th>}
                   </tr>
                 </thead>
                 <tbody>
-                  {bulkPreview.map((p, i) => (
+                  {bulkPreview.map((p, i) => p.error ? (
+                    <tr key={i} className="border-t border-gray-50 bg-red-50 dark:border-gray-700 dark:bg-red-950">
+                      <td className="px-4 py-2 text-gray-400">{i + 1}</td>
+                      <td colSpan={showPackage ? 6 : 4} className="px-4 py-2 text-xs text-red-700 dark:text-red-300">
+                        <span className="font-medium">Row {i + 1}:</span> {p.error}
+                      </td>
+                    </tr>
+                  ) : (
                     <tr key={i} className="border-t border-gray-50 dark:border-gray-700">
                       <td className="px-4 py-2 text-gray-400">{i + 1}</td>
                       <td className="px-4 py-2 font-medium text-gray-900 dark:text-gray-100">{p.name}</td>
                       <td className="px-4 py-2 text-gray-600">{curr}{p.price.toLocaleString()}</td>
                       <td className="px-4 py-2 text-gray-500">{p.category || '\u2014'}</td>
                       <td className="px-4 py-2 text-gray-500">{p.stock_quantity ?? '\u2014'}</td>
+                      {showPackage && <td className="px-4 py-2 text-gray-500">{p.package_size ? PACKAGE_SIZE_LABEL[p.package_size] : '\u2014'}</td>}
+                      {showPackage && <td className="px-4 py-2 text-gray-500">{p.weight_grams ? formatKg(p.weight_grams).replace(' kg', '') : '\u2014'}</td>}
                     </tr>
                   ))}
                 </tbody>

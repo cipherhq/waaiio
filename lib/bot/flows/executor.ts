@@ -20,7 +20,8 @@ import {
   resolveEffectiveResponseLanguage,
 } from '@/lib/bot/language-preference';
 import type { StandaloneService } from '@/lib/bot/standalone.service';
-import { safeFlowCleanup } from '@/lib/bot/handlers/escape-hatches';
+import { safeFlowCleanup, type FlowCleanupReport } from '@/lib/bot/handlers/escape-hatches';
+import { recognizeNavigationCommand } from '@/lib/bot/inbound-command-normalization';
 import type { BotIntelligenceService } from '@/lib/bot/bot-intelligence';
 import { invalidInputPauseNotice, isPayingSession, recordInvalidInput } from '@/lib/messaging/customer-message-guard';
 import type { FlowContext, PromptMessage } from './types';
@@ -65,6 +66,13 @@ function promptLogText(msg: PromptMessage): string {
 
 export class FlowExecutor {
   private currentBusinessId: string | null = null;
+  /** Waaiio Delivery (PR-2): a pin for the next execute() only; cleared when read. */
+  private inboundLocationPin: { lat: number; lng: number } | null = null;
+
+  /** Hand a location pin to the next execute() call (the drop-off step reads it as ctx.locationPin). */
+  setInboundLocationPin(pin: { lat: number; lng: number }): void {
+    this.inboundLocationPin = pin;
+  }
 
   constructor(
     private readonly supabase: SupabaseClient,
@@ -111,6 +119,9 @@ export class FlowExecutor {
     /** @internal Test-only seam: skip instrumentation for benchmark comparison. Production default: false. */
     _skipInstrumentation?: boolean,
   ): Promise<void> {
+    // Waaiio Delivery (PR-2): the pin belongs to this message only, taken before any early return.
+    const locationPin = this.inboundLocationPin;
+    this.inboundLocationPin = null;
     // Determine which flow to use: active_capability takes priority
     const activeCap = session.session_data.active_capability as CapabilityId | undefined;
     const flowType = activeCap
@@ -288,6 +299,7 @@ export class FlowExecutor {
       business,
       mediaUrl,
       mediaType,
+      locationPin,
       t: (text: string) => {
         const currentLang = (session.session_data._detected_language as string) || '';
         return translateBotResponse(text, currentLang, translationCtx);
@@ -416,7 +428,10 @@ export class FlowExecutor {
             }), scopedSender);
             return;
           }
-          session.session_data._detected_language = targetLang === 'en' ? undefined : targetLang;
+          // Store 'en' (not undefined) so a switch to English is remembered for this session and
+          // payment messages do not fall back to another language (Owner decision A, 2026-12-14),
+          // as bot.service.ts does when the customer declines the remembered-language offer.
+          session.session_data._detected_language = targetLang;
           if (!await this.casUpdateSession(session, {
             current_step: session.current_step, session_data: session.session_data,
           })) return;
@@ -498,7 +513,8 @@ export class FlowExecutor {
     const RESTART_WORDS = ['start over', 'restart', 'reset', 'recommencer', 'tun bẹrẹ', 'start again'];
     if (CANCEL_WORDS.includes(lowerInput)) {
       // Clean up pending reservations via authoritative RPCs
-      const cancelCleanupOk = await safeFlowCleanup(this.supabase, session.session_data || {}, session.user_id);
+      const cancelReport: FlowCleanupReport = {};
+      const cancelCleanupOk = await safeFlowCleanup(this.supabase, session.session_data || {}, session.user_id, cancelReport);
       if (!cancelCleanupOk) {
         const errLang = this.resolveCopyLang(session, entitlement);
         const errMsg = getFlowCopy(errLang, 'nav.cancel_retry') || 'Something went wrong. Please try again.';
@@ -512,6 +528,13 @@ export class FlowExecutor {
       await this.deactivateSession(session.id);
       await this.sendText(from, cancelMsg, scopedSender);
       logDropoff(this.supabase, { businessId: session.business_id || undefined, flowType, stepId, reason: 'cancelled', capability: session.session_data?.active_capability as string });
+      // A typed "cancel" (not stop/quit/exit/end): Order/Booking Cancelled + After Cancellation
+      // for what the cleanup really cancelled (Owner Q3). After the bot's own reply.
+      if (session.business_id && recognizeNavigationCommand(input) === 'cancel') {
+        const { firePersonCancelAutomation } = await import('@/lib/bot/automation/booking-cancel-automation');
+        await firePersonCancelAutomation(this.supabase, session.business_id, (session.session_data?.business_name as string) || '', cancelReport,
+          async (to, txt) => { await this.sendText(to, txt, scopedSender); });
+      }
       return;
     }
     if (RESTART_WORDS.includes(lowerInput)) {

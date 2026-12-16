@@ -79,7 +79,7 @@ beforeEach(() => {
   };
   // The M594 answer per shop, in cents (zero lines are dropped by the route).
   const line = (currency: string | null, o: Record<string, number>) => ({ currency, fees: 0, reseller_share: 0, plans: 0,
-    customer_payments: 0, fees_direct: 0, fees_gateway: 0, provider_fees: 0, gross: 0, payments: 0, refunded_on_payments: 0, refunds: 0, ...o });
+    customer_payments: 0, fees_direct: 0, fees_gateway: 0, provider_fees: 0, gross: 0, payments: 0, refunded_on_payments: 0, refunds: 0, delivery_refunds: 0, ...o });
   f.moneyError = null; f.moneyCalls = [];
   f.money = {
     [A]: [
@@ -95,6 +95,7 @@ beforeEach(() => {
     // Payout and breakdown figures the route must never pass on.
     payouts: [{ currency: 'NGN', paid_out: 4000, outstanding: 1 }], months: [], payment_status: [],
     payout_status: [{ status: 'paid', currency: 'NGN', count: 1, amount: 4000 }], gateways: [], categories: [], countries: [],
+    waaiio_delivery_refunds: [{ currency: 'NGN', count: 1, amount: 230000 }],
   });
   f.authClient.mockReset().mockReturnValue({
     from: (t: string) => makeQuery(t),

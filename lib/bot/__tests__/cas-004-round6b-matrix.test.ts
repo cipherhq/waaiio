@@ -301,7 +301,7 @@ describe('Round 6B: #33 forced-menu entity isolation', () => {
 // ═══════════════════════════════════════════════════════
 describe('Round 6B: #35 language authority', () => {
   it('English, Pidgin, Yoruba and Igbo are production-certified', () => {
-    expect(CERTIFIED_LANGUAGES).toEqual(['en', 'pcm', 'yo', 'ig']);
+    expect(CERTIFIED_LANGUAGES).toEqual(['en', 'pcm', 'yo', 'ig', 'ha']);
   });
 
   it('uncertified language detected → entitled check rejects', () => {

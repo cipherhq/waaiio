@@ -1,3 +1,4 @@
+import { LEGACY_BUSINESS_FIELDS } from '@/lib/supabase/business-projection';
 import { isMenuSelectionToken } from './flows/capability-selection.flow';
 import { isSharedConversation, repeatSessionData, persistDirectoryEntry, parseViewOptionsPostback, isNextStepsNavigation, viewOptionsPostback, type HistoryKind } from './flows/shared/navigation';
 import { matchBookForAnswer } from './flows/shared/book-for-answer';
@@ -35,6 +36,8 @@ import { createAiConfigReader, type AiConfigReader } from './ai-config-reader';
 import { loadPlatformSettings, getPlatformSettingsSync } from '@/lib/platformSettings';
 import { checkAIFeature, isLanguageAllowed } from './ai-tier-guard';
 import { getCustomerHistory, buildReturnGreeting, buildDefaultWelcomeLine } from './customer-intelligence';
+import { fireVisitAutomation, shopUsesVisitAutomation, VISIT_AUTOMATION_EMBED } from './automation/visit-automation';
+import { after } from 'next/server';
 import { buildLastOrderGreeting, describeTableRebook } from './welcome-back-wording';
 // fuzzy-match utils moved to handlers/bot-code-detection.ts
 import { sanitizeFilterValue } from '@/lib/utils/sanitize';
@@ -105,6 +108,7 @@ import {
   UNSUPPORTED_MEDIA_TEXT,
   type DirectorySessionData,
 } from './handlers/directory-search';
+import { WD_DROPOFF_STEP } from '@/lib/waaiio-delivery/checkout';
 
 /** Waaiio's own directory, business pickers, STOP menu and account rows (of any shop): never one shop's, even in a message it sent. */
 const PLATFORM_TAP = /^(dir_|biz_\d+$|stop_(merchant|platform)$|(booking|ticket|reservation|order)_[0-9a-f-]{36}$)/i;
@@ -215,6 +219,12 @@ export class BotService {
 
     if (STOP_WORDS.includes(normalizedInput)) {
       const stopHandled = await this._handleStopRequest(from, preResolvedBusinessId, destinationPhone);
+      // Rider dispatch (F17, Q20): after the existing STOP reply, a rider's links here are handled. Off while
+      // rider_dispatch_enabled is off; never changes the STOP flow above.
+      if (!_internalProvenance && this.inboundChannel) {
+        const { riderAfterStop } = await import('@/lib/rider-dispatch/inbound');
+        await riderAfterStop({ supabase: this.supabase, sender: this.messageSender, from, channel: this.inboundChannel });
+      }
       if (stopHandled) return;
     }
 
@@ -315,6 +325,17 @@ export class BotService {
     if (/^(hi|hello|menu|directory)$/i.test(text.trim())) {
       const { dismissTransactionFollowups } = await import('@/lib/bot/transaction-followups');
       await dismissTransactionFollowups(this.supabase, { from, destinationPhone });
+    }
+
+    // Rider dispatch (S13): rider words, rdr:/rdr_inv:/rdr_cu: taps, RIDER JOIN, a delivery code and the
+    // owner's ADD RIDER, claimed before the updates opt-in, the pause/repeat guard and shared routing.
+    // Anything else falls through unchanged. Off while rider_dispatch_enabled is off.
+    if (!_internalProvenance && this.inboundChannel) {
+      const { handleRiderDispatchInbound } = await import('@/lib/rider-dispatch/inbound');
+      if (await handleRiderDispatchInbound({
+        supabase: this.supabase, sender: this.messageSender, from, text, messageType,
+        channel: this.inboundChannel, tappedMessageId: this.tappedMessageId,
+      })) return;
     }
 
     // Customer updates opt-in tap (Owner decision 2026-11-06). Handled here so the
@@ -1178,7 +1199,13 @@ export class BotService {
     // On the shared directory number, outside any business, a pin lists the
     // nearest businesses. Everywhere else it gets the reply it always had.
     // The coordinates are used once and never stored.
-    if (this.inboundLocation && text === LOCATION_PIN_TEXT && !_internalProvenance) {
+    // Waaiio Delivery (PR-2, WD-S7): a pin answering "Where should we deliver?" goes on to the ordering flow, on
+    // shared and dedicated numbers alike, as "[Location]" with the pin handed to the executor for that one step.
+    if (this.inboundLocation && text === LOCATION_PIN_TEXT && !_internalProvenance
+        && session?.business_id && session.current_step === WD_DROPOFF_STEP) {
+      this.flowExecutor.setInboundLocationPin({ lat: this.inboundLocation.latitude, lng: this.inboundLocation.longitude });
+      this.inboundLocation = null;
+    } else if (this.inboundLocation && text === LOCATION_PIN_TEXT && !_internalProvenance) {
       const pin = this.inboundLocation;
       this.inboundLocation = null;
       const inDirectory = session
@@ -2217,12 +2244,16 @@ export class BotService {
 
       // Load business info
       let business: BusinessRecord | null = null;
+      let usesVisitAutomation = false;
       if (businessId) {
         const { data: biz } = await this.supabase
           .from('businesses')
-          .select('id, name, slug, category, flow_type, subscription_tier, trial_ends_at, metadata, operating_hours, country_code, payment_gateway, is_whitelabel, status, messaging_suspended, bot_code, wa_method, assigned_channel_id, whatsapp_channel_id')
+          // VISIT_AUTOMATION_EMBED: the shop's rule and sequence triggers, read in this same call
+          // so the visit triggers below cost no extra database read (Owner Q1, 2026-12-14).
+          .select(`id, name, slug, category, flow_type, subscription_tier, trial_ends_at, metadata, operating_hours, country_code, payment_gateway, is_whitelabel, status, messaging_suspended, bot_code, wa_method, assigned_channel_id, whatsapp_channel_id, ${VISIT_AUTOMATION_EMBED}`)
           .eq('id', businessId)
           .single();
+        usesVisitAutomation = shopUsesVisitAutomation(biz as Parameters<typeof shopUsesVisitAutomation>[0]);
         // Reject suspended/deactivated businesses
         if (biz && (biz as Record<string, unknown>).status !== 'active') {
           await this.sendPlatformText(from, 'This business is currently unavailable. Please try again later.');
@@ -2982,6 +3013,26 @@ export class BotService {
       if (businessId && !_internalProvenance && !_menuPostbackRedispatch) {
         trackInboundMessage(this.supabase, businessId, null)
           .catch(err => logger.warn('[BOT] Inbound tracking failed (non-critical):', err));
+      }
+
+      // Rules "Customer First/Return Visit" and Sequences "After Signup" (Owner Q1, 2026-12-14),
+      // once per conversation start:
+      //  - only when THIS request inserted the session (a concurrent first message that
+      //    recovered via 23505 has no newSession and does not fire again);
+      //  - including directory picks and "connect" (internal calls that start a shop chat);
+      //  - fireVisitAutomation skips a re-greet inside an ongoing conversation ("hi" again,
+      //    restart, cancel, menu, start over): a new session with this shop in the 24 hours
+      //    before, recorded in bot_visit_starts (M625), which survives the session deletes;
+      //  - only for a shop that uses one of these triggers, so other shops pay no extra read.
+      // Not awaited (the reply is not delayed); kept alive after the webhook responds via
+      // after(). Never throws.
+      if (businessId && newSession && usesVisitAutomation) {
+        const visitSender = this.messageSender;
+        const visit = fireVisitAutomation({
+          supabase: this.supabase, businessId, businessName: business?.name || '', customerPhone: from,
+          sendMessage: async (to, txt) => { await visitSender.sendText({ to, text: txt }); },
+        });
+        try { after(visit); } catch { /* outside a request (tests, scripts): the work runs on its own */ }
       }
 
       // ACC-180: If promo was handled on first message, the canonical session has been created
@@ -3790,7 +3841,7 @@ export class BotService {
           // Greeting or no pending message → show the menu
           const { data: pickBiz } = await this.supabase
             .from('businesses')
-            .select('*')
+            .select(LEGACY_BUSINESS_FIELDS)
             .eq('id', session.business_id)
             .single();
           if (pickBiz) {
@@ -3909,7 +3960,7 @@ export class BotService {
       session.version = casResult.version;
 
       const business = session.business_id
-        ? (await this.supabase.from('businesses').select('*').eq('id', session.business_id).single()).data
+        ? (await this.supabase.from('businesses').select(LEGACY_BUSINESS_FIELDS).eq('id', session.business_id).single()).data
         : null;
       if (business) {
         const _rebookOv = session.business_id ? await getOverrides(session.business_id) : emptyOverrides;
@@ -3950,7 +4001,7 @@ export class BotService {
       session.version = casMenuResult.version;
       // Execute the flow to show the capability menu
       const bizForMenu = session.business_id
-        ? (await this.supabase.from('businesses').select('*').eq('id', session.business_id).single()).data
+        ? (await this.supabase.from('businesses').select(LEGACY_BUSINESS_FIELDS).eq('id', session.business_id).single()).data
         : null;
       if (bizForMenu) {
         const _menuOv = session.business_id ? await getOverrides(session.business_id) : emptyOverrides;
@@ -4772,7 +4823,7 @@ export class BotService {
         if (error) throw error;
         if (!saved?.success) return;
         session.current_step = 'select_capability'; session.session_data = data; session.version = saved.version;
-        const { data: business } = await this.supabase.from('businesses').select('*').eq('id', session.business_id).single();
+        const { data: business } = await this.supabase.from('businesses').select(LEGACY_BUSINESS_FIELDS).eq('id', session.business_id).single();
         if (business) await this.flowExecutor.execute(from, '', session, business);
         return;
       }

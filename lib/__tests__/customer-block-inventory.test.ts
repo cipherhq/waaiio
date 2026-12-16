@@ -62,6 +62,7 @@ const ALWAYS = [
   'lib/security/session-bind.ts', // new-device sign-in notice to the account holder (moved from the session-bind route)
   'app/api/account/route.ts',
   'app/api/email/send/route.ts',
+  'lib/payments/late-payment-customer-notice.ts', // L4 F16: money notice about the customer's own late payment (held until the Owner approves the words)
 ];
 /** Not customer email: merchants, staff, admins, resellers, Waaiio's own contact forms (F18). */
 const NOT_CUSTOMERS = [
@@ -106,9 +107,11 @@ const NOT_CUSTOMERS = [
   'app/api/dashboard/bank-account/route.ts', // bank-transfer account changed notice to the business owner
   'lib/trial-credit/phone-added-notice.ts', // phone number added to the owner's login (credit claim)
   'lib/payments/refund-approval-notify.ts', // refund fix PR 5: N24 to admins (hello@) and N14 to the shop owner
+  'lib/payments/late-payment-notices.ts', // L3 (#1362): LW10 to the shop owner and LU1 to admins (hello@) — never a customer (R9/R10)
   'lib/payouts/refund-emails.ts', // refund fix PR 6a: W10, W13, N32, N36 to the shop owner (the weekly job's switch-on goes through it)
   'lib/messaging/reply-warnings.ts', // M602: fair-use 80% / 100% / credit-empty warnings to the shop owner
   'lib/messaging/reply-price-notice.ts', // M602 O3: extra WhatsApp reply price change, to the shop owner
+  'lib/waaiio-delivery/refunds.ts', // M609: copy of each Waaiio Delivery refund to Waaiio's own inbox (hello@), never a customer
 ];
 /** The email transport itself and the shared helper that carries the emailBlock option. */
 const PLUMBING = ['lib/email/client.ts', 'lib/channels/send-or-email.ts'];

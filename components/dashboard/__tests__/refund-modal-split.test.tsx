@@ -36,4 +36,16 @@ describe('RefundModal', () => {
     fireEvent.click(screen.getByText('Full Refund'));
     expect(input.value).toBe('30.2');
   });
+
+  it('review A-P3-5: on a Waaiio Delivery payment the default and "Full Refund" are the goods only (M609)', async () => {
+    vi.stubGlobal('fetch', vi.fn());
+    // ₦6,250 paid = ₦5,000 goods + ₦1,250 Waaiio Delivery; ₦100 already refunded: ₦4,900 of goods left.
+    render(<RefundModal open onClose={() => {}} paymentId="p" paymentAmount={6250} existingRefundAmount={100} waaiioDeliveryAmount={1250}
+      currency="NGN" businessId="b" isDirectSplit={false} countryCode="NG" onSuccess={() => {}} />);
+    const input = screen.getByRole('spinbutton') as HTMLInputElement;
+    expect(input.value).toBe('4900');
+    fireEvent.change(input, { target: { value: '1' } });
+    fireEvent.click(screen.getByText('Full Refund'));
+    expect(input.value).toBe('4900');
+  });
 });
