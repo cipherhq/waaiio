@@ -3,6 +3,7 @@ import { handleMerchantAlertOptIn, sendMerchantAlertControlReply } from '@/lib/b
 import { handleOptInConfirmation, isOptInPayload, sendOptInControlReply } from '@/lib/consent/optin-confirmation';
 import { isRsvpButtonPayload } from '@/lib/parties/cold-invite';
 import { NextResponse, type NextRequest } from 'next/server';
+import { PRIVATE_UPLOADS_BUCKET, SHARED_CHAT_AUDIO_PREFIX, newObjectName } from '@/lib/storage/private-uploads';
 import { createHmac, timingSafeEqual } from 'crypto';
 import { createServiceClient } from '@/lib/supabase/service';
 import { ChannelResolver } from '@/lib/channels/channel-resolver';
@@ -787,19 +788,21 @@ export async function POST(request: NextRequest) {
                   if (media) {
                     const audioBuffer = media.buffer;
                     const ext = (msg.audio.mime_type || 'audio/ogg').includes('ogg') ? 'ogg' : 'webm';
-                    const storagePath = `chat-audio/${preResolvedBusinessId || 'unknown'}/${Date.now()}.${ext}`;
+                    // Private bucket (M634): <business>/chat-audio/<uuid>, or the shared folder when the
+                    // business is not known yet (chat-handoff moves it into the business's folder). The
+                    // bot gets the object path, never a URL; the dashboard signs on read.
+                    const storagePath = preResolvedBusinessId
+                      ? `${preResolvedBusinessId}/chat-audio/${newObjectName(ext)}`
+                      : `${SHARED_CHAT_AUDIO_PREFIX}${newObjectName(ext)}`;
 
-                    await supabase.storage
-                      .from('business-documents')
+                    const { error: audioUploadError } = await supabase.storage
+                      .from(PRIVATE_UPLOADS_BUCKET)
                       .upload(storagePath, audioBuffer, {
                         contentType: msg.audio.mime_type || 'audio/ogg',
                         upsert: false,
                       });
-
-                    const { data: urlData } = await supabase.storage
-                      .from('business-documents')
-                      .createSignedUrl(storagePath, 3600);
-                    mediaUrl = urlData?.signedUrl || '';
+                    if (!audioUploadError) mediaUrl = storagePath;
+                    else msgLog.error('[META-WEBHOOK] Voice note storage upload failed');
 
                     // Transcribe audio with Whisper (tier-gated)
                     if (preResolvedBusinessId) {

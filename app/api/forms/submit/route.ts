@@ -6,6 +6,8 @@ import { normalizeEngagePhone } from '@/lib/engage/phone-normalize';
 import { verifyTurnstileToken } from '@/lib/security/turnstile';
 import { OPTIN_POLICY_VERSION, OPTIN_REQUEST_TTL_MS, SENT_REQUEST_RE, newOptInNonce, pendingEvidence, sendOptInConfirmationRequest } from '@/lib/consent/optin-confirmation';
 import { sanitizeFilterValue } from '@/lib/utils/sanitize';
+import { isPrivateUploadPathFor } from '@/lib/storage/private-uploads';
+import { uploadAgainWords } from '@/lib/forms/upload-words';
 import { webCheckoutBlocked, customerBlockedResponse, businessCountryForBlock } from '@/lib/customer-block';
 
 /**
@@ -132,6 +134,17 @@ export async function POST(request: NextRequest) {
         if (val === undefined || val === null || val === '') {
           return NextResponse.json({ error: `"${field.label}" is required` }, { status: 400 });
         }
+      }
+    }
+
+    // File questions (M634): an answer must be an object this form's upload route
+    // stored (<business>/form-uploads/<token>/...), never a URL or another path, so
+    // the business's signed link can only ever open this form's own uploads.
+    for (const field of fields as Array<{ id: string; label: string; type?: string }>) {
+      const val = answers[field.id];
+      if (field.type !== 'file' || val === undefined || val === null || val === '') continue;
+      if (!isPrivateUploadPathFor(val, form.business_id, 'form-uploads', token)) {
+        return NextResponse.json({ error: uploadAgainWords(field.label) }, { status: 400 });
       }
     }
 

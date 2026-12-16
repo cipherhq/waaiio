@@ -5,7 +5,7 @@ import { useParams } from 'next/navigation';
 import Image from 'next/image';
 import { ReturnToShop } from '@/components/ReturnToShop';
 import { PhoneInput } from '@/components/auth/PhoneInput';
-import { createClient } from '@/lib/supabase/client';
+import { FORM_UPLOAD_ACCEPT, FORM_UPLOAD_MAX_BYTES, FORM_UPLOAD_WORDS } from '@/lib/forms/upload-words';
 import { TurnstileWidget, turnstileSiteKey } from './TurnstileWidget';
 
 interface FormField {
@@ -69,24 +69,30 @@ export default function PublicFormPage() {
   }
 
   async function handleFileUpload(fieldId: string, file: File) {
+    // The server checks the form, the file's size, type and content, and stores it
+    // privately (M634); the answer holds the stored path, never a public link.
+    if (file.size > FORM_UPLOAD_MAX_BYTES) {
+      setErrorMsg(FORM_UPLOAD_WORDS.tooLarge);
+      return;
+    }
     setUploading(prev => ({ ...prev, [fieldId]: true }));
+    setErrorMsg('');
     try {
-      const supabase = createClient();
-      const ext = file.name.split('.').pop() || 'bin';
-      const path = `form-uploads/${token}/${fieldId}-${Date.now()}.${ext}`;
-      const { error: uploadError } = await supabase.storage
-        .from('business-documents')
-        .upload(path, file, { upsert: true });
-      if (uploadError) {
-        setErrorMsg(`Upload failed: ${uploadError.message}`);
+      const body = new FormData();
+      body.append('token', token);
+      body.append('fieldId', fieldId);
+      body.append('file', file);
+      const res = await fetch('/api/forms/upload', { method: 'POST', body });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || typeof data.path !== 'string') {
+        updateAnswer(fieldId, undefined);
+        setErrorMsg(typeof data.error === 'string' ? data.error : FORM_UPLOAD_WORDS.failed);
         return;
       }
-      const { data: urlData } = supabase.storage
-        .from('business-documents')
-        .getPublicUrl(path);
-      updateAnswer(fieldId, urlData.publicUrl);
+      updateAnswer(fieldId, data.path);
     } catch {
-      setErrorMsg('File upload failed. Please try again.');
+      updateAnswer(fieldId, undefined);
+      setErrorMsg(FORM_UPLOAD_WORDS.failed);
     } finally {
       setUploading(prev => ({ ...prev, [fieldId]: false }));
     }
@@ -316,7 +322,8 @@ export default function PublicFormPage() {
                   <div>
                     <input
                       type="file"
-                      accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt"
+                      accept={FORM_UPLOAD_ACCEPT}
+                      aria-describedby={`${field.id}-file-hint`}
                       onChange={e => {
                         const file = e.target.files?.[0];
                         if (file) handleFileUpload(field.id, file);
@@ -324,6 +331,7 @@ export default function PublicFormPage() {
                       disabled={uploading[field.id]}
                       className="w-full text-sm text-gray-500 file:mr-3 file:rounded-lg file:border-0 file:bg-violet-50 file:px-4 file:py-2 file:text-sm file:font-medium file:text-violet-700 hover:file:bg-violet-100 disabled:opacity-50"
                     />
+                    <p id={`${field.id}-file-hint`} className="mt-1 text-xs text-gray-500">{FORM_UPLOAD_WORDS.hint}</p>
                     {uploading[field.id] && (
                       <p className="mt-1 text-xs text-gray-400">Uploading...</p>
                     )}

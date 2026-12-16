@@ -7,6 +7,7 @@ import type { CapabilityId } from '@/lib/capabilities/types';
 import { getPoweredByHtml } from '@/lib/whitelabel';
 import { escText } from '@/lib/email/escape';
 import { wrap } from '@/lib/email/layout';
+import { chatMediaForBusiness } from '@/lib/storage/private-uploads';
 
 interface ChatSession {
   id: string;
@@ -75,6 +76,8 @@ export async function handleChatHandoff(
     .eq('customer_phone', from)
     .maybeSingle();
 
+  // A voice note is stored as a private object path in this business's folder (M634).
+  const storedMedia = await chatMediaForBusiness(supabase, mediaUrl, session.business_id);
   await supabase.from('chat_messages').insert({
     business_id: session.business_id,
     customer_phone: from,
@@ -83,8 +86,8 @@ export async function handleChatHandoff(
     message_text: text,
     is_read: false,
     conversation_id: conv?.id || null,
-    media_url: mediaUrl || null,
-    media_type: mediaUrl ? (messageType || 'image') : null,
+    media_url: storedMedia,
+    media_type: storedMedia ? (messageType || 'image') : null,
   });
 
   // Update last_message_at on conversation
@@ -238,6 +241,8 @@ export async function handleChatStart(
       .eq('customer_phone', from)
       .single();
 
+    // A voice note is stored as a private object path in this business's folder (M634).
+    const storedMedia = await chatMediaForBusiness(supabase, mediaUrl, session.business_id);
     await supabase.from('chat_messages').insert({
       business_id: session.business_id,
       customer_phone: from,
@@ -246,8 +251,8 @@ export async function handleChatStart(
       message_text: text,
       is_read: false,
       conversation_id: chatConv?.id ?? null,
-      media_url: mediaUrl || null,
-      media_type: mediaUrl ? (messageType || 'image') : null,
+      media_url: storedMedia,
+      media_type: storedMedia ? (messageType || 'image') : null,
     });
 
     // Track conversation usage (non-blocking)
