@@ -92,6 +92,17 @@ describe('manual payments route', () => {
     expect(s.rpc).not.toHaveBeenCalled();
   });
 
+  it('M635: the date paid must be a real calendar day; an impossible one is refused with the usual words, before the database', async () => {
+    for (const paidOn of ['2026-02-30', '2026-04-31', '2025-02-29', '2026-13-01', '2026-00-10', '2026-12-00']) {
+      const res = await post({ ...RECORD, paidOn });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: 'Invalid request' });
+    }
+    expect(s.rpc).not.toHaveBeenCalled();
+    for (const paidOn of ['2024-02-29', '2026-12-31', '2026-01-01']) expect((await post({ ...RECORD, paidOn })).status).toBe(200);
+    expect(s.rpc).toHaveBeenCalledTimes(3);
+  });
+
   it('a step-up is required', async () => {
     const res = await post({ ...RECORD, stepUpId: undefined });
     expect(res.status).toBe(403);

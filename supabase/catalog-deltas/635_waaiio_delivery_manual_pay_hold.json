@@ -1,0 +1,225 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_payment_id uuid, p_action text, p_note text",
+    "body_sha256": "7610a8dd6171547ba35ef793aa53883c8f62d71c357f068912caadb39d92c5a3",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "c7cfca5fb9c83600f8323945415eceac34e70877a61fa82ce8d25c19d8339118",
+   "identity": "function:private.wdmp_decide(p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_payment_id uuid, p_action text, p_note text)",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_earning_ids uuid[]",
+    "body_sha256": "01da01d173615f1686c9c4cfff6f20ea4ea28163f09700ca74c4de72c2c70494",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "void",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "22a8442741d3f90b1c55f02822ee773042528c6da13c48520471efc98f62ff38",
+   "identity": "function:private.wdmp_lock_earnings(p_earning_ids uuid[])",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_earning_id uuid",
+    "body_sha256": "83a52c0c27fd240e08ae8b727ad8a36ad35ba5b5028be73023fa2063efc583be",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "s"
+   },
+   "after_sha256": "7906bbcc03771453f8175e47d516a8c40bf24d4ce59a4be34f21e63255143c27",
+   "identity": "function:private.wdmp_pending(p_earning_id uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_rider_id uuid, p_earning_ids uuid[], p_amount_minor bigint, p_bank_reference text, p_paid_on date, p_note text, p_over_reason text",
+    "body_sha256": "3a660a12d01239cca650341c463b170a23bcc191355ae5cb07291e1b314f536f",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "4550f99135c3a7ed8a0781cf5709032315e25be6307214b0210c7afc6f115b96",
+   "identity": "function:private.wdmp_record(p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_rider_id uuid, p_earning_ids uuid[], p_amount_minor bigint, p_bank_reference text, p_paid_on date, p_note text, p_over_reason text)",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_limit integer",
+    "body_sha256": "1149151e4e03dec78107358cdf8894347715af56cf8cdf0f1bccd2ee1ecfb0d6",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "SETOF uuid",
+    "strict": false,
+    "volatility": "s"
+   },
+   "after_sha256": "a790899f3d98630f0e0fbe6d0d1cb496095fd076d63f8d228a26083cc711cb74",
+   "identity": "function:private.wdp_due(p_limit integer)",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_payout_id uuid, p_balance_minor bigint",
+    "body_sha256": "e52b16d988f1159845831c09168726db820e50abff414457ca0fea8aa91a2fe6",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "2fd478ec0ac74909e5a3f8c619923ddeb505705f0845e6672629424251247d2d",
+   "identity": "function:private.wdp_evaluate(p_payout_id uuid, p_balance_minor bigint)",
+   "operation": "modify"
+  },
+  {
+   "identity": "index:public.rider_manual_payments.rider_manual_payments_reference",
+   "operation": "remove"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX rider_manual_payments_reference_ci ON public.rider_manual_payments USING btree (lower(bank_reference)) WHERE ((kind = 'payment'::text) AND (status <> 'cancelled'::text))",
+    "predicate": "((kind = 'payment'::text) AND (status <> 'cancelled'::text))",
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "87767ce6c6a9977534dbce7e0fc1922c640846c6e2bb1a81b22c22277ff55c6b",
+   "identity": "index:public.rider_manual_payments.rider_manual_payments_reference_ci",
+   "operation": "add"
+  }
+ ],
+ "migration": "635_waaiio_delivery_manual_pay_hold.sql",
+ "migration_sha256": "7d59db9488412e5098b4ec46bd5172de0a7c6bb3f7052fe59b4d931d908757fc",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}
