@@ -5,6 +5,8 @@ import { createServiceClient } from '@/lib/supabase/service';
 import { sendEmail } from '@/lib/email/client';
 import { payoutTransferStatusEmail, payoutTransferFailureEmail } from '@/lib/email/templates';
 import { logger } from '@/lib/logger';
+import { riderPayoutKey } from '@/lib/waaiio-delivery/payouts/paystack';
+import { handleRiderTransferEvent, isRiderPayoutReference } from '@/lib/waaiio-delivery/payouts/webhook';
 export const maxDuration = 60;
 
 const LOG_PREFIX = '[PAYSTACK-TRANSFER-WH]';
@@ -26,6 +28,11 @@ const LOG_PREFIX = '[PAYSTACK-TRANSFER-WH]';
  *            concurrent overwrites. Reversal has precedence over success.
  * CTO 600-C: Only already_completed returns 200. active_processing returns 503.
  * CTO 600-D: Notification omits monetary denomination until PR-A2 currency design.
+ *
+ * M624 (Waaiio Delivery PR-6, T-W22 / WD-F55): rider payouts are sent from a separate Paystack account and signed
+ * with PAYSTACK_RIDER_PAYOUT_SECRET_KEY. An event signed by that account goes to lib/waaiio-delivery/payouts (by its
+ * rdrpay_ reference), never to business_payouts; a rdrpay_ reference signed by the main account is ignored (200).
+ * Neither kind ever returns 500 for the other's transfers. Merchant handling below is unchanged.
  */
 export async function POST(request: NextRequest) {
   const supabase = createServiceClient();
@@ -35,6 +42,15 @@ export async function POST(request: NextRequest) {
   try {
     const rawBody = await request.text();
     const signature = request.headers.get('x-paystack-signature') || '';
+
+    // Rider-payout account first: only its own key can sign these, and only rdrpay_ references take this branch, so a
+    // merchant transfer event is never read as a rider event (riderPayoutKey() also refuses the main account's key).
+    const riderKey = riderPayoutKey();
+    if (riderKey && signedWith(riderKey, rawBody, signature)) {
+      if (isRiderPayoutReference(referenceOf(rawBody))) return handleRiderTransferEvent(supabase, rawBody);
+      return NextResponse.json({ received: true, ignored: 'not_a_rider_payout' });
+    }
+
     const paystackKey = process.env.PAYSTACK_SECRET_KEY;
 
     if (!paystackKey) {
@@ -64,6 +80,12 @@ export async function POST(request: NextRequest) {
     const transferCode = data.transfer_code as string;
     if (!transferCode) {
       return NextResponse.json({ received: true });
+    }
+
+    // M624: a rider payout reference is never a merchant payout (the main account never sends one).
+    if (isRiderPayoutReference(data.reference)) {
+      logger.warn(`${LOG_PREFIX} Rider payout reference signed by the main account ignored`);
+      return NextResponse.json({ received: true, ignored: 'rider_reference' });
     }
 
     // ── Atomic claim via RPC (migration 362) ──
@@ -167,6 +189,20 @@ export async function POST(request: NextRequest) {
     }
 
     return NextResponse.json({ error: 'Internal error' }, { status: 500 });
+  }
+}
+
+/** HMAC-SHA512 of the raw body with this key equals the signature (constant time). */
+function referenceOf(rawBody: string): unknown {
+  try { return JSON.parse(rawBody)?.data?.reference; } catch { return undefined; }
+}
+
+function signedWith(key: string, rawBody: string, signature: string): boolean {
+  const hash = createHmac('sha512', key).update(rawBody).digest('hex');
+  try {
+    return signature.length === hash.length && timingSafeEqual(Buffer.from(hash), Buffer.from(signature));
+  } catch {
+    return false;
   }
 }
 

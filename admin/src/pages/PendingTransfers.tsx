@@ -236,7 +236,7 @@ export default function PendingTransfers() {
               currency: t.currency || 'NGN',
               status: t.status,
               proof_type: t.proof_type || '',
-              ocr_verified: t.verified_by_ocr ? 'Yes' : 'No',
+              ai_receipt_check: t.verified_by_ocr ? 'Match' : 'No match',
               created: t.created_at,
               expires: t.expires_at || '',
               confirmed_at: t.confirmed_at || '',
@@ -269,7 +269,7 @@ export default function PendingTransfers() {
           <p className="mt-1 text-xl font-bold text-gray-900">{expiredCount}</p>
         </div>
         <div className="rounded-xl border border-blue-100 bg-blue-50 p-4">
-          <p className="text-xs font-medium text-gray-500">OCR Verified</p>
+          <p className="text-xs font-medium text-gray-500">AI receipt check: Match</p>
           <p className="mt-1 text-xl font-bold text-gray-900">{ocrVerifiedCount}</p>
         </div>
       </div>
@@ -344,7 +344,7 @@ export default function PendingTransfers() {
                 <SortableTh {...sortProps('amount')} className="px-4 py-3 text-right font-medium text-gray-500">Amount</SortableTh>
                 <SortableTh {...sortProps('status')} className="px-4 py-3 text-left font-medium text-gray-500">Status</SortableTh>
                 <SortableTh {...sortProps('proof')} className="px-4 py-3 text-left font-medium text-gray-500">Proof</SortableTh>
-                <SortableTh {...sortProps('ocr')} className="px-4 py-3 text-left font-medium text-gray-500">OCR</SortableTh>
+                <SortableTh {...sortProps('ocr')} className="px-4 py-3 text-left font-medium text-gray-500">AI receipt check</SortableTh>
                 <SortableTh {...sortProps('created')} className="px-4 py-3 text-left font-medium text-gray-500">Created</SortableTh>
                 <SortableTh {...sortProps('expires')} className="px-4 py-3 text-left font-medium text-gray-500">Expires / Confirmed</SortableTh>
               </tr>
@@ -372,9 +372,9 @@ export default function PendingTransfers() {
                   <td className="px-4 py-3 text-gray-600 capitalize">{t.proof_type || '—'}</td>
                   <td className="px-4 py-3">
                     {t.verified_by_ocr ? (
-                      <span className="inline-block rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-700">Yes</span>
+                      <span className="inline-block rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-700">Match</span>
                     ) : (
-                      <span className="text-gray-400">—</span>
+                      <span className="text-xs text-gray-500">No match</span>
                     )}
                   </td>
                   <td className="px-4 py-3 text-gray-500 whitespace-nowrap">{fmtDate(t.created_at)}</td>
@@ -421,7 +421,7 @@ export default function PendingTransfers() {
             <div className="my-3 border-t border-gray-100" />
 
             <DetailRow label="Proof Type" value={selected.proof_type} />
-            <DetailRow label="OCR Verified" value={selected.verified_by_ocr ? 'Yes' : 'No'} />
+            <DetailRow label="AI receipt check" value={selected.verified_by_ocr ? 'Match' : 'No match'} />
 
             {selected.proof_image_url && (
               <div className="mt-3">

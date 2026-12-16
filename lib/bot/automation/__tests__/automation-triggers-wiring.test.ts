@@ -24,6 +24,8 @@ const m = vi.hoisted(() => ({
   /** For each entry in sends, the business whose channel sent it. */
   sentVia: [] as string[],
   user: { id: 'owner-1' } as { id: string } | null,
+  /** #1396: a business whose channel resolution throws (strictReads read error). */
+  throwResolveFor: null as string | null,
 }));
 
 function makeDb() {
@@ -137,10 +139,13 @@ vi.mock('@/lib/api-auth', () => ({ authenticateRequest: async () => ({ user: { i
 vi.mock('@/lib/rate-limit', () => ({ rateLimitResponseAsync: async () => null, getRateLimitKey: () => 'k' }));
 vi.mock('@/lib/channels/channel-resolver', () => ({
   ChannelResolver: class {
-    resolveByBusinessId = async (businessId: string) => ({
+    resolveByBusinessId = async (businessId: string) => {
+      if (m.throwResolveFor === businessId) throw new Error('Channel business lookup unavailable.');
+      return {
       channel: { id: 'ch-1', channel_type: 'dedicated', business_id: businessId },
       sender: { sendText: async (a: { to: string; text: string }) => { m.sends.push(a); m.sentVia.push(businessId); return { success: true }; } },
-    });
+      };
+    };
   },
 }));
 vi.mock('@/lib/channels/send-or-email', () => ({ sendOrEmail: async () => ({}), findCustomerEmail: async () => null }));
@@ -236,7 +241,7 @@ describe('booking triggers from the dashboard status route', () => {
     const second = await bookingStatus(req('PATCH', { action: 'no_show', notify_customer: false }), { params: Promise.resolve({ id: 'bk-1' }) });
     expect(second.status).toBe(400);
 
-    expect(ruleSends('We missed you Tola')).toEqual([{ to: '2348011112222', text: 'We missed you Tola' }]);
+    expect(ruleSends('We missed you Tola')).toEqual([{ to: '2348011112222', text: 'We missed you Tola', messageCategory: 'service' }]);
     expect(enrollments('after_no_show')).toHaveLength(1);
     expect(enrollments('after_no_show')[0]).toMatchObject({ business_id: BIZ, customer_phone: '2348011112222', status: 'active' });
   });
@@ -295,7 +300,7 @@ describe('booking cancelled by the customer in the bot', () => {
 
     // The rule message goes out on the booking's own shop channel (ChannelResolver for
     // bookings.business_id), never on the session-bound inbound sender.
-    expect(ruleSends('Sorry to see you go Tola')).toEqual([{ to: '2348011112222', text: 'Sorry to see you go Tola' }]);
+    expect(ruleSends('Sorry to see you go Tola')).toEqual([{ to: '2348011112222', text: 'Sorry to see you go Tola', messageCategory: 'service' }]);
     expect(botSends.filter(s => s.text === 'Sorry to see you go Tola')).toHaveLength(0);
     expect(enrollments('after_cancellation')).toHaveLength(1);
   });
@@ -524,6 +529,28 @@ describe('rule messages sent outside a live chat respect STOP and the 24-hour wi
   });
 });
 
+describe('#1396 AT19: proactive Rules messages go out as a free service reply (Owner)', () => {
+  it('order status route (order-status-automation): category service', async () => {
+    m.tables.bot_rules.push(rule('order_delivered', 'Enjoy your order'));
+    await orderStatus(req('POST', { orderId: 'or-1', businessId: BIZ, status: 'delivered' }));
+    expect(ruleSends('Enjoy your order')).toEqual([{ to: '2348011112222', text: 'Enjoy your order', messageCategory: 'service' }]);
+  });
+
+  it('the sender process-success uses (proactiveRuleSender): category service', async () => {
+    await proactiveRuleSender(db as any, BIZ)('2348011112222', 'Paid, thanks');
+    expect(ruleSends('Paid, thanks')).toEqual([{ to: '2348011112222', text: 'Paid, thanks', messageCategory: 'service' }]);
+  });
+
+  it('a channel read error under strictReads refuses the send as no_channel', async () => {
+    // The mocked resolver throws for this business, as resolveByBusinessId(…, strictReads=true) does on a read error.
+    const failing = proactiveRuleSender(db as any, 'biz-throws', { strictReads: true });
+    m.throwResolveFor = 'biz-throws';
+    await expect(failing('2348011112222', 'x')).rejects.toThrow('no_channel');
+    m.throwResolveFor = null;
+    expect(ruleSends('x')).toHaveLength(0);
+  });
+});
+
 describe('Payment Failed (Owner Q2)', () => {
   beforeEach(() => {
     // Awaiting payment: Payment Failed only fires while the order or booking is still pending.
@@ -563,7 +590,7 @@ describe('Payment Failed (Owner Q2)', () => {
     await processPaystackChargeFailed({ gateway_response: 'Declined' }, 'ref-or', db as any);
     // A replay finds the payment already failed and fires nothing.
     await processPaystackChargeFailed({ gateway_response: 'Declined' }, 'ref-or', db as any);
-    expect(ruleSends('Payment for OR1 failed')).toEqual([{ to: '2348011112222', text: 'Payment for OR1 failed' }]);
+    expect(ruleSends('Payment for OR1 failed')).toEqual([{ to: '2348011112222', text: 'Payment for OR1 failed', messageCategory: 'service' }]);
     expect(m.tables.payments.find(p => p.id === 'pay-or')).toMatchObject({ status: 'failed', gateway_status: 'Declined' });
   });
 

@@ -1,5 +1,6 @@
 'use client';
 
+import { PageHelp } from '@/components/dashboard/PageHelp';
 import { useEffect, useState, useRef } from 'react';
 import Link from 'next/link';
 import { useBusiness } from '@/components/dashboard/DashboardProvider';
@@ -154,6 +155,12 @@ export default function VerificationPage() {
         <h1 className="text-2xl font-bold text-gray-900">Verification</h1>
       </div>
       <p className="mt-1 text-sm text-gray-500">Verify your business to unlock payouts and higher limits</p>
+
+      <PageHelp
+        pageKey="verification"
+        title="Business Verification"
+        description="Verify your business to unlock payouts and higher monthly payout limits. Upload the documents listed for the next level; the Waaiio team reviews them and the result shows in your history below."
+      />
 
       {/* Hidden file input */}
       <input

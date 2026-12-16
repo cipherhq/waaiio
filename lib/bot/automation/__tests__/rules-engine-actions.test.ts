@@ -16,6 +16,9 @@ function rule(actionType: string, actionPayload: Record<string, unknown>): BotRu
   };
 }
 
+/** #1396: rows in messaging_opt_outs for these scenarios; 'error' makes the read fail. */
+let optOutRows: Array<Record<string, unknown>> | 'error' = [];
+
 function actionSupabase() {
   const profileUpdate = vi.fn();
   const statusUpdate = vi.fn();
@@ -44,6 +47,18 @@ function actionSupabase() {
       const chain = { select: vi.fn(() => chain), eq: vi.fn(() => chain), maybeSingle: vi.fn(async () => ({ data: null, error: null })) };
       return chain;
     }
+    if (table === 'messaging_opt_outs') {
+      // The real reader's chain: select → in(phone) → in(channel) → is(resubscribed_at, null).
+      const filters: Array<(r: Record<string, unknown>) => boolean> = [];
+      const chain: Record<string, unknown> = {
+        select: vi.fn(() => chain),
+        in: vi.fn((c: string, vs: unknown[]) => { filters.push(r => vs.includes(r[c])); return chain; }),
+        is: vi.fn(async (c: string) => optOutRows === 'error'
+          ? { data: null, error: { message: 'read failed' } }
+          : { data: optOutRows.filter(r => (r[c] ?? null) === null && filters.every(f => f(r))), error: null }),
+      };
+      return chain;
+    }
     if (table === 'bookings' || table === 'orders') {
       const chain = {
         update: vi.fn((value: unknown) => { statusUpdate(table, value); return chain; }),
@@ -64,7 +79,7 @@ const context: RuleContext = {
 };
 
 describe('rules engine supported action semantics', () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => { vi.clearAllMocks(); optOutRows = []; });
 
   it('send_message fills dashboard-style variables and emits text', async () => {
     const sendMessage = vi.fn().mockResolvedValue(undefined);
@@ -263,5 +278,55 @@ describe('#887 assign_tag saves on the business customer record', () => {
       .rejects.toThrow('assign_tag_phone_missing');
     await expect(executeRuleAction(supabase, 'business-1', rule('assign_tag', {}), context))
       .rejects.toThrow('assign_tag_value_missing');
+  });
+});
+
+describe('#1396: STOP blocks automated Rules messages and sequence enrolment (AT10)', () => {
+  beforeEach(() => { vi.clearAllMocks(); optOutRows = []; });
+  const stop = (over: Record<string, unknown> = {}) => ({
+    phone: '+15551234567', business_id: 'business-1', channel: 'whatsapp', resubscribed_at: null, ...over,
+  });
+
+  it.each([
+    ['send_message', { message: 'Hi {{customer_name}}' }],
+    ['send_template', { template_name: 'booking_confirmation', template_params: [] }],
+    ['send_template', { template: 'legacy freeform' }],
+  ])('%s to an opted-out number sends nothing and throws customer_opted_out', async (action, payload) => {
+    optOutRows = [stop()];
+    const sendMessage = vi.fn(); const sendTemplate = vi.fn();
+    await expect(executeRuleAction(actionSupabase().supabase, 'business-1', rule(action, payload), context, sendMessage, sendTemplate))
+      .rejects.toThrow('customer_opted_out');
+    expect(sendMessage).not.toHaveBeenCalled();
+    expect(sendTemplate).not.toHaveBeenCalled();
+  });
+
+  it('enroll_sequence for an opted-out number enrols nothing', async () => {
+    optOutRows = [stop({ phone: '15551234567', channel: 'all', business_id: null })];
+    await expect(executeRuleAction(actionSupabase().supabase, 'business-1', rule('enroll_sequence', { sequence_id: 'seq-1' }), context))
+      .rejects.toThrow('customer_opted_out');
+    expect(mocks.enroll).not.toHaveBeenCalled();
+  });
+
+  it('a failed opt-out read sends nothing (fails closed)', async () => {
+    optOutRows = 'error';
+    const sendMessage = vi.fn();
+    await expect(executeRuleAction(actionSupabase().supabase, 'business-1', rule('send_message', { message: 'x' }), context, sendMessage))
+      .rejects.toThrow('opt_out_check_failed');
+    expect(sendMessage).not.toHaveBeenCalled();
+  });
+
+  it('a STOP to another shop, or a resubscribed STOP, does not block', async () => {
+    optOutRows = [stop({ business_id: 'business-2' }), stop({ resubscribed_at: '2026-12-01T00:00:00Z' })];
+    const sendMessage = vi.fn().mockResolvedValue(undefined);
+    await executeRuleAction(actionSupabase().supabase, 'business-1', rule('send_message', { message: 'Hi' }), context, sendMessage);
+    expect(sendMessage).toHaveBeenCalledWith('15551234567', 'Hi');
+  });
+
+  it('notify_owner still reaches the owner when the customer opted out', async () => {
+    optOutRows = [stop()];
+    const db = actionSupabase();
+    const sendMessage = vi.fn().mockResolvedValue(undefined);
+    await executeRuleAction(db.supabase, 'business-1', rule('notify_owner', { message: 'Heads up' }), context, sendMessage);
+    expect(sendMessage).toHaveBeenCalledWith('15550001111', expect.stringContaining('Heads up'));
   });
 });

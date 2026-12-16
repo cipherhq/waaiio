@@ -23,6 +23,7 @@ import { getTermsPrompt, getBusinessTermsUrl } from './shared/terms';
 import { notifyOwnerNewBooking, notifyOwnerNewPayment } from './shared/notify-owner';
 import { preBookingAnswerLines, applicablePreBookingQuestions, preBookingTypeFromSession, isRequiredPreBookingQuestion, type PreBookingQuestion } from '@/lib/bookings/pre-booking-answers';
 import { analyzeReceipt, receiptMatchesExpected } from '@/lib/bot/receipt-ocr';
+import { aiReceiptCheckLine } from './shared/ai-receipt-check';
 import { parseIvePaidInput, isIvePaidInput } from '@/lib/bot/flows/shared/ive-paid-input';
 import { checkBankTransferEligibility, createPendingTransfer, formatBankTransferBlock, submitTransferProof, BANK_ONLY_BUTTONS } from './shared/bank-transfer';
 import { awaitTransferProof, bankTransferPaymentPrompt } from './shared/bank-transfer-proof';
@@ -4827,9 +4828,7 @@ export const schedulingFlow: FlowDefinition = {
           // Notify business owner about the transfer proof
           if (ctx.business) {
             const custName = `${d.first_name || ''} ${d.last_name || ''}`.trim() || 'Customer';
-            const ocrStatus = ocrMatches
-              ? `✅ Receipt fields match: amount ${formatCurrency(expectedAmount, btCC)} and ref *${transferRef}* match the receipt.`
-              : `⚠️ Receipt fields do not match — please check the receipt manually.`;
+            const ocrStatus = aiReceiptCheckLine(ocrMatches);
 
             notifyOwnerNewPayment({
               supabase: ctx.supabase,

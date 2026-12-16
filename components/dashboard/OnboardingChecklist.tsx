@@ -54,13 +54,17 @@ interface ChecklistItem {
   action?: string;
 }
 
-export function OnboardingChecklist() {
+/**
+ * `onSettled` is called once the checklist has finished loading, whether it then
+ * shows or hides itself; the dashboard tour waits for it before starting.
+ */
+export function OnboardingChecklist({ onSettled }: { onSettled?: () => void } = {}) {
   const business = useBusiness();
   // A business switch must never render the previous business's checklist state.
-  return <BusinessOnboardingChecklist key={business.id} />;
+  return <BusinessOnboardingChecklist key={business.id} onSettled={onSettled} />;
 }
 
-function BusinessOnboardingChecklist() {
+function BusinessOnboardingChecklist({ onSettled }: { onSettled?: () => void }) {
   const business = useBusiness();
   const ownNumberOpen = useOwnNumberOpen();
   const capabilities = useCapabilities();
@@ -356,6 +360,12 @@ function BusinessOnboardingChecklist() {
     return () => { cancelled = true; };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [business.id]);
+
+  // Tell the page (and the tour) once loading is over, shown or hidden.
+  useEffect(() => {
+    if (!loading) onSettled?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loading]);
 
   if (dismissed || loading) return null;
 

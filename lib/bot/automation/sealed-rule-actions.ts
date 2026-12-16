@@ -9,6 +9,7 @@ import {
   type FrozenRuleAction,
 } from '@/lib/payments/terminal-effects';
 import { blocksReminder } from '@/lib/customer-suspension';
+import { ruleOptOutState } from './opt-out-state';
 import {
   CUSTOMER_MESSAGE_ACTIONS,
   evaluateConditions,
@@ -145,6 +146,14 @@ async function executeFrozenAction(
     if (!failed.ok) throw new Error(`rule_action_fail_transition_failed:${row.rule_id}:${failed.error}`);
     return;
   }
+  // #1396: a number that sent STOP to this shop, or an unreadable opt-out state,
+  // is settled as failed before the sending fence too (pre-emission, never indeterminate).
+  if (customerPhone && CUSTOMER_MESSAGE_ACTIONS.has(row.action_type)
+    && await ruleOptOutState(supabase, customerPhone, businessId) !== 'none') {
+    const failed = await advanceRuleAction(supabase, paymentId, row.rule_id, 'failed');
+    if (!failed.ok) throw new Error(`rule_action_fail_transition_failed:${row.rule_id}:${failed.error}`);
+    return;
+  }
   const frozenRule: BotRule = {
     id: row.rule_id,
     name: typeof payload.__rule_name === 'string' ? payload.__rule_name : 'Automation rule',
@@ -209,7 +218,8 @@ async function executeFrozenAction(
       throw new Error(`rule_action_fence_failed:${row.rule_id}:${fenced.error}`);
     }
     try {
-      await executeRuleAction(supabase, businessId, frozenRule, context, sendMessage, sendTemplate);
+      // The opt-out state was read before the fence (above); it is not read again after it.
+      await executeRuleAction(supabase, businessId, frozenRule, context, sendMessage, sendTemplate, { optOutChecked: true });
       const completed = await advanceRuleAction(supabase, paymentId, row.rule_id, 'completed');
       if (!completed.ok) throw new Error(`rule_action_complete_failed:${row.rule_id}:${completed.error}`);
     } catch (error) {

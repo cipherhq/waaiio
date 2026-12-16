@@ -1,5 +1,6 @@
 'use client';
 
+import { PageHelp } from '@/components/dashboard/PageHelp';
 import { useState, useEffect, useCallback } from 'react';
 import { useBusiness, useCapabilities } from '@/components/dashboard/DashboardProvider';
 import { createClient } from '@/lib/supabase/client';
@@ -290,6 +291,12 @@ export default function FlowEditorPage() {
           </p>
         </div>
       </div>
+
+      <PageHelp
+        pageKey="flow-editor"
+        title="Bot Flow Steps"
+        description="Change how each step of your bot conversations behaves: keep the default, skip it, make it required, or write your own question. Only features you have switched on are listed. Click Save on a step after changing it."
+      />
 
       <div className="mt-6 max-w-3xl space-y-4">
         {flowTypes.length === 0 && (

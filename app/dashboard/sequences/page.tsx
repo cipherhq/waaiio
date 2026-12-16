@@ -1,4 +1,5 @@
 'use client';
+import { PageHelp } from '@/components/dashboard/PageHelp';
 import { getLocale, type CountryCode } from '@/lib/constants';
 
 import { useEffect, useState, useCallback } from 'react';
@@ -6,6 +7,7 @@ import { useBusiness } from '@/components/dashboard/DashboardProvider';
 import { createClient } from '@/lib/supabase/client';
 import { SortableTh } from '@/components/dashboard/SortableTh';
 import { sortTime, useTableSort } from '@/lib/table-sort';
+import { SKIPPED_EXPLANATION, enrollmentStatusLabel, skippedCellText, skippedStepCount } from '@/lib/bot/automation/sequence-display';
 
 /* ── Types ── */
 
@@ -617,6 +619,9 @@ export default function SequencesPage() {
                   </div>
                 ) : (
                   <div className="overflow-x-auto">
+                    {enrollments.some((e) => skippedStepCount(e.context) > 0) && (
+                      <p className="border-b border-gray-100 px-6 py-3 text-xs text-gray-500">{SKIPPED_EXPLANATION}</p>
+                    )}
                     <table className="w-full text-sm">
                       <thead>
                         <tr className="border-b border-gray-100 text-left text-xs font-medium uppercase tracking-wide text-gray-400">
@@ -624,6 +629,7 @@ export default function SequencesPage() {
                           <SortableTh {...sortProps('step')} scope="col" className="px-6 py-3">Current Step</SortableTh>
                           <SortableTh {...sortProps('nextSend')} scope="col" className="px-6 py-3">Next Send</SortableTh>
                           <SortableTh {...sortProps('status')} scope="col" className="px-6 py-3">Status</SortableTh>
+                          <th scope="col" className="px-6 py-3">Skipped</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-gray-50">
@@ -657,8 +663,11 @@ export default function SequencesPage() {
                                     : 'bg-gray-100 text-gray-600'
                                 }`}
                               >
-                                {e.status}
+                                {enrollmentStatusLabel(e.status, e.context)}
                               </span>
+                            </td>
+                            <td className="px-6 py-3 text-gray-600">
+                              {skippedCellText(e.context)}
                             </td>
                           </tr>
                         ))}
@@ -742,6 +751,12 @@ export default function SequencesPage() {
           + New Sequence
         </button>
       </div>
+
+      <PageHelp
+        pageKey="sequences"
+        title="Message Sequences"
+        description="Send a series of WhatsApp messages over time after a customer books or orders, such as a thank-you now and a review request one day later. Add the steps and the wait before each one, then switch the sequence on."
+      />
 
       {sequences.length === 0 ? (
         <div className="mt-8 rounded-xl border border-dashed border-gray-200 p-12 text-center">

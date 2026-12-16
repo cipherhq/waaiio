@@ -1,4 +1,5 @@
 'use client';
+import { PageHelp } from '@/components/dashboard/PageHelp';
 import { type CountryCode } from '@/lib/constants';
 
 import PlacesAutocomplete from '@/components/ui/PlacesAutocomplete';
@@ -423,6 +424,12 @@ export default function InvoicesPage() {
           New Invoice
         </button>
       </div>
+
+      <PageHelp
+        pageKey="invoices"
+        title="Invoices"
+        description="Create an invoice and send it to a customer on WhatsApp or by email; they get a link to pay. Invoices can repeat weekly, monthly or yearly. Click New Invoice to start."
+      />
 
       {/* Status filter tabs */}
       <div className="mb-6 flex gap-1 rounded-lg border border-gray-200 bg-gray-50 p-1">

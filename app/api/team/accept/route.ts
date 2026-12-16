@@ -39,7 +39,7 @@ export async function POST(request: NextRequest) {
   if (!user) return NextResponse.json({ error: 'Please log in first' }, { status: 401 });
 
   const { token } = await request.json();
-  if (!token) return NextResponse.json({ error: 'Missing token' }, { status: 400 });
+  if (!token || typeof token !== 'string') return NextResponse.json({ error: 'Missing token' }, { status: 400 });
 
   const service = createServiceClient();
   const { data: member } = await service
@@ -57,14 +57,34 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Invitation has expired' }, { status: 410 });
   }
 
-  // Activate membership
-  await service.from('business_members').update({
+  // Only the invited person may accept: the signed-in account's confirmed
+  // email must be the invitation's email.
+  if (!user.email_confirmed_at || !user.email) {
+    return NextResponse.json({ error: 'Please confirm your email address, then open this invitation again.' }, { status: 403 });
+  }
+  if (user.email.trim().toLowerCase() !== String(member.email ?? '').trim().toLowerCase()) {
+    return NextResponse.json({ error: 'This invitation was sent to a different email address. Please sign in with that email to accept it.' }, { status: 403 });
+  }
+
+  // Activate membership. Single use: the update only matches while the row is
+  // still an open invitation with this token, so of two concurrent accepts
+  // exactly one changes the row.
+  const { data: activated, error: activateError } = await service.from('business_members').update({
     user_id: user.id,
     status: 'active',
     joined_at: new Date().toISOString(),
     invite_token: null, // clear token after use
     updated_at: new Date().toISOString(),
-  }).eq('id', member.id);
+  })
+    .eq('id', member.id)
+    .eq('status', 'invited')
+    .eq('invite_token', token)
+    .select('id');
+
+  if (activateError) return NextResponse.json({ error: 'Failed to accept' }, { status: 500 });
+  if (!activated || activated.length !== 1) {
+    return NextResponse.json({ error: 'Already accepted' }, { status: 400 });
+  }
 
   const { data: biz } = await service.from('businesses').select('name').eq('id', member.business_id).single();
 

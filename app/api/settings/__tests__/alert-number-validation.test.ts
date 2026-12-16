@@ -119,10 +119,10 @@ describe('#1193 paid WhatsApp alert agreement routes', () => {
     expect(await res.json()).toMatchObject({ enabled: true, available: true, price: { cost_minor: 1300, currency: 'NGN', gate_on: true } });
   });
 
-  it('F13: alerts charged this month count both the v1 alert and the rich order alert', async () => {
+  it('F13: alerts charged this month count the v1 alert and the rich order and booking alerts', async () => {
     chargedRows = [{ estimated_cost_minor: 1300 }, { estimated_cost_minor: 1300 }];
     const body = await (await GET(new NextRequest(`https://www.waaiio.com/api/settings/whatsapp-alerts?business_id=${biz}`))).json();
-    expect(inFilters).toContainEqual(['message_send_attempts', 'template_name', ['name_waaiio_merchant_alert_v1', 'waaiio_order_alert_v1']]);
+    expect(inFilters).toContainEqual(['message_send_attempts', 'template_name', ['name_waaiio_merchant_alert_v1', 'waaiio_order_alert_v1', 'waaiio_booking_alert_v1']]);
     expect(body.stats).toMatchObject({ sent_this_month: 2, charged_minor: 2600 });
   });
 

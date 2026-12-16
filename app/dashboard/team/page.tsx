@@ -1,5 +1,6 @@
 'use client';
 
+import { PageHelp } from '@/components/dashboard/PageHelp';
 import { useEffect, useState, useCallback } from 'react';
 import { useBusiness } from '@/components/dashboard/DashboardProvider';
 import { PageHeader } from '@/components/dashboard/PageHeader';
@@ -92,6 +93,12 @@ export default function TeamPage() {
   return (
     <div className="space-y-6">
       <PageHeader title="Team" description={`${activeCount} of ${limit === 999 ? '∞' : limit} members`} />
+
+      <PageHelp
+        pageKey="team"
+        title="Your Team"
+        description="Invite people who help run your business by email, and give each one a role that decides what they can do. The roles are explained at the bottom of this page. Your plan sets how many members you can add."
+      />
 
       {/* Invite form */}
       <div className="rounded-lg border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800 p-5">

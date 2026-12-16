@@ -208,7 +208,7 @@ export default function AcceptableUsePage() {
               </p>
               <ul className="mt-3 list-none space-y-1.5 pl-0">
                 <li><strong>Report abuse:</strong>{' '}
-                  <a href="mailto:abuse@waaiio.com" className="text-brand underline">abuse@waaiio.com</a>
+                  <a href="mailto:waaiioabuse@waaiio.com" className="text-brand underline">waaiioabuse@waaiio.com</a>
                 </li>
                 <li><strong>General policy questions:</strong>{' '}
                   <a href="mailto:legal@waaiio.com" className="text-brand underline">legal@waaiio.com</a>

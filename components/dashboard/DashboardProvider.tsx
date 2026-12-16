@@ -22,6 +22,8 @@ export interface Business {
   phone: string;
   email: string | null;
   status: string;
+  /** Admin messaging suspension (loaded by LEGACY_BUSINESS_FIELDS). */
+  messaging_suspended?: boolean | null;
   operating_hours: Record<string, { open: string; close: string }> | null;
   deposit_per_guest: number;
   rating_avg: number;

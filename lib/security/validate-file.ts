@@ -4,7 +4,9 @@
  */
 
 // Magic byte signatures for supported file types
-const SIGNATURES: Array<{ mime: string; bytes: number[]; offset?: number }> = [
+// `brands`: the 4 ASCII bytes at offset 8 must be one of these (RIFF form type / ISO-BMFF major brand).
+const HEIF_BRANDS = ['heic', 'heix', 'hevc', 'hevx', 'mif1', 'msf1', 'heim', 'heis'];
+const SIGNATURES: Array<{ mime: string; bytes: number[]; offset?: number; brands?: string[] }> = [
   // JPEG: FF D8 FF
   { mime: 'image/jpeg', bytes: [0xFF, 0xD8, 0xFF] },
   // PNG: 89 50 4E 47
@@ -12,12 +14,12 @@ const SIGNATURES: Array<{ mime: string; bytes: number[]; offset?: number }> = [
   // GIF87a / GIF89a: 47 49 46 38
   { mime: 'image/gif', bytes: [0x47, 0x49, 0x46, 0x38] },
   // WebP: RIFF....WEBP (bytes 8-11 = WEBP)
-  { mime: 'image/webp', bytes: [0x52, 0x49, 0x46, 0x46] },
+  { mime: 'image/webp', bytes: [0x52, 0x49, 0x46, 0x46], brands: ['WEBP'] },
   // PDF: %PDF
   { mime: 'application/pdf', bytes: [0x25, 0x50, 0x44, 0x46] },
-  // HEIC/HEIF: ftyp at offset 4
-  { mime: 'image/heic', bytes: [0x66, 0x74, 0x79, 0x70], offset: 4 },
-  { mime: 'image/heif', bytes: [0x66, 0x74, 0x79, 0x70], offset: 4 },
+  // HEIC/HEIF: ftyp at offset 4, then a HEIF major brand at bytes 8-11
+  { mime: 'image/heic', bytes: [0x66, 0x74, 0x79, 0x70], offset: 4, brands: HEIF_BRANDS },
+  { mime: 'image/heif', bytes: [0x66, 0x74, 0x79, 0x70], offset: 4, brands: HEIF_BRANDS },
   // OGG audio: OggS
   { mime: 'audio/ogg', bytes: [0x4F, 0x67, 0x67, 0x53] },
   // MP3: ID3 or FF FB/FF F3/FF F2
@@ -61,6 +63,7 @@ export function validateFileSignature(
 
     const matches = sig.bytes.every((byte, i) => buffer[offset + i] === byte);
     if (!matches) continue;
+    if (sig.brands && !sig.brands.includes(String.fromCharCode(buffer[8], buffer[9], buffer[10], buffer[11]))) continue;
 
     // Check if detected type matches or is an alias of claimed type
     const aliases = MIME_ALIASES[sig.mime] || [sig.mime];

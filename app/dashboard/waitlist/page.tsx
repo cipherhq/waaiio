@@ -1,4 +1,6 @@
 'use client';
+import { PageHelp } from '@/components/dashboard/PageHelp';
+import { Tooltip } from '@/components/dashboard/Tooltip';
 import { getLocale, type CountryCode } from '@/lib/constants';
 
 import { useEffect, useState, useCallback } from 'react';
@@ -157,6 +159,12 @@ export default function WaitlistPage() {
         </button>
       </div>
 
+      <PageHelp
+        pageKey="waitlist"
+        title="Waitlist"
+        description="When you're fully booked, customers can join your waitlist on WhatsApp. With auto-notify on, they're told automatically when a slot opens; you can also notify people yourself."
+      />
+
       {/* Metrics Cards */}
       <div className="mt-6 grid grid-cols-2 gap-4 sm:grid-cols-5">
         <div className="rounded-xl border border-gray-100 bg-white p-5">
@@ -176,7 +184,7 @@ export default function WaitlistPage() {
           <p className="mt-1 text-2xl font-bold text-gray-500">{expiredCount}</p>
         </div>
         <div className="rounded-xl border border-gray-100 bg-white p-5">
-          <p className="text-xs font-medium text-gray-500">Conversion Rate</p>
+          <p className="text-xs font-medium text-gray-500">Conversion Rate <Tooltip text="Customers who booked after being notified, out of everyone who joined the waitlist." /></p>
           <p className="mt-1 text-2xl font-bold text-brand">{conversionRate}%</p>
           <p className="mt-0.5 text-xs text-gray-400">{convertedCount} of {totalEntries}</p>
         </div>

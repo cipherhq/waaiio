@@ -1,5 +1,6 @@
 'use client';
 
+import { PageHelp } from '@/components/dashboard/PageHelp';
 import { useEffect, useState } from 'react';
 import { useBusiness } from '@/components/dashboard/DashboardProvider';
 
@@ -78,6 +79,12 @@ export default function TemplatesPage() {
           Refresh
         </button>
       </div>
+
+      <PageHelp
+        pageKey="whatsapp-templates"
+        title="Message Templates"
+        description="The WhatsApp message templates approved by Meta, which let your bot message customers first, for example with reminders. You can't edit them here; they are set up for you when you switch on features."
+      />
 
       {error && (
         <div className="mt-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">

@@ -104,3 +104,14 @@ The Owner approved (picker answer "Approve as in mock-up", 2026-12-10) a second 
 - v1 no longer shows a double full stop: trailing full stops are removed from its fourth variable.
 - Known limits: an order alert that is captured from a payment row (`event='payment'`) stays v1; the inline price-accepted (`new_order`) alert shows the order template's fixed wording instead of its own title/detail; an order a merchant confirms with no successful payment row reads "not paid yet".
 - Creating the template on any Meta account needs a separate Owner OK (staging first).
+
+### Rich confirmed-booking alert — Owner decision, 2026-12-15
+
+The Owner approved ("Approve (Recommended)", 2026-12-15) a third UTILITY `en` template, `waaiio_booking_alert_v1`, for confirmed bookings and appointments (`event` `appointment` or `booking` with `source_table='bookings'`). After the premise was corrected, the Owner chose "Confirmed now, others later": cancelled and rescheduled booking alerts do not exist today and would be new paid alerts, so they are a separate change.
+- **Layout:** heading "📅 *Booking confirmed for {shop}*", then "Booking {ref} for {first name}.", then the service, when ("Tue 16 Dec, 2:00 PM", as stored, with no timezone shift) and payment lines, then "Please open your Waaiio dashboard to see or manage this booking."
+- **Footer and button:** the footer is "Reply STOP to stop these alerts". The button is "View bookings", linking to `/dashboard/reservations` (the Bookings page).
+- **Privacy:** the same first-name rule as the order alert. The source is `profiles.first_name`, or the booking's guest name when there is no profile. Phone, email and last name are never sent.
+- **Service:** `services.name`, or `appointments.name` for appointment bookings, both scoped to the business.
+- **Payment words:** taken from the canonical #381 balance (`getEntityBalance`: successful payments minus refunds), never the configured deposit alone. They read "paid ✅", "deposit paid, balance due", "not paid yet", or "see your dashboard" when no price is known. A booking covered by an active package redemption, with no payment of its own, reads "paid ✅". A hand-confirmed deposit counts only when the booking has no payment history. A missing service or date also shows "see your dashboard", and so does a drop-off item (`metadata.is_dropoff`) in place of its placeholder date and time.
+- **Fallback:** the booking is read before the dispatch fence, scoped to the alert's business. If the template isn't approved, or the read fails, v1 is sent. Reservations (the `reservations` table and `bookings` with `flow_type='table_reservation'`) stay on v1. Charged-alert counts include the new template name.
+- Creating the template on any Meta account needs a separate Owner OK (staging first).

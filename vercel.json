@@ -94,6 +94,10 @@
       "schedule": "*/15 * * * *"
     },
     {
+      "path": "/api/cron/process-sequences",
+      "schedule": "*/5 * * * *"
+    },
+    {
       "path": "/api/cron/scheduled-form-sends",
       "schedule": "*/5 * * * *"
     },
@@ -112,6 +116,10 @@
     {
       "path": "/api/cron/custom-flow-upload-sweep",
       "schedule": "0 2 * * *"
+    },
+    {
+      "path": "/api/cron/form-upload-sweep",
+      "schedule": "30 2 * * *"
     },
     {
       "path": "/api/cron/payment-reconciliation",
@@ -191,6 +199,10 @@
     },
     {
       "path": "/api/cron/waaiio-delivery-jobs",
+      "schedule": "* * * * *"
+    },
+    {
+      "path": "/api/cron/waaiio-delivery-payouts",
       "schedule": "* * * * *"
     }
   ]

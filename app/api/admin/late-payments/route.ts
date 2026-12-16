@@ -130,14 +130,14 @@ export async function GET(request: NextRequest) {
     if (ids.length) {
       const ev = await db
         .from('late_payment_events')
-        .select('late_payment_id, at, role, from_state, to_state, reference, reason')
+        .select('late_payment_id, at, role, from_state, to_state, reference, reason, evidence_date')
         .in('late_payment_id', ids)
         .order('at', { ascending: true });
       if (ev.error) throw new Error('late_payment_events read failed');
       for (const e of (ev.data || []) as Array<Record<string, unknown>>) {
         const key = e.late_payment_id as string;
         const list = eventsByRecord.get(key) || [];
-        list.push({ at: e.at, role: e.role, from_state: e.from_state, to_state: e.to_state, reference: e.reference, reason: e.reason });
+        list.push({ at: e.at, role: e.role, from_state: e.from_state, to_state: e.to_state, reference: e.reference, reason: e.reason, evidence_date: e.evidence_date ?? null });
         eventsByRecord.set(key, list);
       }
     }

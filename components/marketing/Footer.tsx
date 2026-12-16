@@ -104,6 +104,7 @@ export default function Footer() {
               <li><Link href="/aml-kyc" className="text-sm text-gray-300 transition hover:text-white">AML &amp; KYC</Link></li>
               <li><PrivacyChoicesButton /></li>
               <li><Link href="/contact" className="text-sm text-gray-300 transition hover:text-white">Contact</Link></li>
+              <li><Link href="/official-numbers" className="text-sm text-gray-300 transition hover:text-white">Official WhatsApp Numbers</Link></li>
             </ul>
           </div>
         </div>

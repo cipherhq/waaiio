@@ -31,6 +31,12 @@ if (!['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname)) throw 
 const read = (p: string) => readFileSync(join(process.cwd(), p), 'utf8');
 const MIGRATION = read('supabase/migrations/619_waaiio_delivery_rider_signup_switch.sql');
 const ROLLBACK = read('docs/ops/619-waaiio-delivery-rider-signup-switch-rollback.sql');
+// M624 restates wd_setting_problem on top of M619, so it is rolled back first and re-applied last.
+const ROLLBACK_624 = read('docs/ops/624-waaiio-delivery-rider-payouts-rollback.sql');
+const MIGRATION_624 = read('supabase/migrations/624_waaiio_delivery_rider_payouts.sql');
+// M631 (manual rider payments) is built on M624: rolled back before it and re-applied after it.
+const ROLLBACK_631 = read('docs/ops/631-waaiio-delivery-manual-rider-payments-rollback.sql');
+const MIGRATION_631 = read('supabase/migrations/631_waaiio_delivery_manual_rider_payments.sql');
 const MAIN = 'waaiio_delivery_enabled';
 const SIGNUP = 'waaiio_delivery_rider_signup_enabled';
 pg.types.setTypeParser(20, Number);
@@ -151,6 +157,9 @@ beforeAll(async () => {
   pool = new pg.Pool({ connectionString: url, max: 10 });
   await q(MIGRATION);
   await q(MIGRATION); // a re-run changes nothing
+  // M619 restates wd_setting_problem; M624 (later in the chain) restates it again with the payout keys, so it is
+  // re-applied to put the catalog back to the final state the rollback test compares with.
+  await q(MIGRATION_624);
   await q(`INSERT INTO auth.users (id, email, raw_app_meta_data) VALUES ($1, 'a619@test.example', '{"role":"admin"}')
     ON CONFLICT (id) DO NOTHING`, [ADMIN]);
   await q(`INSERT INTO public.profiles (id, email) VALUES ($1, 'a619@test.example') ON CONFLICT (id) DO NOTHING`, [ADMIN]);
@@ -297,7 +306,7 @@ describe('rollback', () => {
   const defs = () => q(`SELECT p.oid::regprocedure::text AS sig, md5(pg_get_functiondef(p.oid)) AS md5, coalesce(p.proacl::text, '') AS acl
     FROM pg_proc p WHERE p.oid IN ('private.wd_setting_problem(text, jsonb)'::regprocedure, 'private.wdr_platform_on()'::regprocedure) ORDER BY p.proname COLLATE "C"`);
 
-  it('puts both functions back exactly as M603/M605 wrote them and removes the row; M619 re-applies to the same catalog', async () => {
+  it('after the M624 rollback, puts both functions back exactly as M603/M605 wrote them and removes the row; M619 then M624 re-apply to the same catalog', async () => {
     const after = await defs();
     // The functions as M603 and M605 wrote them (taken from the migration files, in a throwaway transaction).
     const c = await pool.connect();
@@ -314,6 +323,8 @@ describe('rollback', () => {
     } finally { await c.query('ROLLBACK'); c.release(); }
 
     await switches(false, true);
+    await q(ROLLBACK_631);
+    await q(ROLLBACK_624);
     await q(ROLLBACK);
     expect(await defs()).toEqual(original);
     expect(await q(`SELECT key FROM delivery_operational_settings WHERE key = $1`, [SIGNUP])).toEqual([]);
@@ -322,6 +333,8 @@ describe('rollback', () => {
     // History rows stay (append-only); M619 re-applies cleanly and ships the switch false again.
     expect((await one(`SELECT count(*)::int AS n FROM delivery_operational_setting_changes WHERE setting_key = $1`, [SIGNUP])).n).toBe(2);
     await q(MIGRATION);
+    await q(MIGRATION_624);
+    await q(MIGRATION_631);
     expect(await defs()).toEqual(after);
     expect((await one(`SELECT value FROM delivery_operational_settings WHERE key = $1`, [SIGNUP])).value).toBe(false);
   });

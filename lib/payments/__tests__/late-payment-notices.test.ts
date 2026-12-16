@@ -54,6 +54,7 @@ type Opts = {
 function makeService(opts: Opts) {
   const claims: Array<{ which: string }> = [];
   const stamps: Array<{ which: string }> = [];
+  const rpcNames: string[] = [];
   const alertFilters: Record<string, unknown> = {};
   const rows: Record<string, unknown> = {
     late_payments: opts.record,
@@ -84,12 +85,13 @@ function makeService(opts: Opts) {
   const service = {
     from: (t: string) => builder(t),
     rpc: async (fn: string, args: { p_which: string }) => {
+      rpcNames.push(fn);
       if (fn === 'svc_late_payment_claim_notice') { claims.push({ which: args.p_which }); return { data: claim(args.p_which), error: null }; }
       if (fn === 'svc_late_payment_stamp_notice') { stamps.push({ which: args.p_which }); return { data: true, error: null }; }
       return { data: null, error: null };
     },
   };
-  return { service: service as unknown as Parameters<typeof sendLatePaymentNotices>[0], claims, stamps, alertFilters };
+  return { service: service as unknown as Parameters<typeof sendLatePaymentNotices>[0], claims, stamps, alertFilters, rpcNames };
 }
 
 const baseRec: Rec = {
@@ -104,7 +106,7 @@ describe('L3 notices — shop alert + email (F20) and admin email (LU1)', () => 
     const { service, claims, stamps } = makeService({ record: baseRec });
     const r = await sendLatePaymentNotices(service, 'lp-1');
 
-    expect(r).toEqual({ shop: 'sent', admin: 'sent' });
+    expect(r).toMatchObject({ shop: 'sent', admin: 'sent' });
     // One shop alert, critical, LW10 closed title + body + own-account sentence.
     expect(alerts).toHaveLength(1);
     expect(alerts[0]).toMatchObject({ businessId: 'biz-1', type: 'late_payment', severity: 'critical', title: 'Payment for a closed order' });
@@ -133,7 +135,7 @@ describe('L3 notices — shop alert + email (F20) and admin email (LU1)', () => 
   it('a payment-review case: LW10r alert/email (no custody sentence), admin email still sent', async () => {
     const { service } = makeService({ record: { ...baseRec, kind: 'payment_review', reason: 'order_closed', custody: 'unknown' } });
     const r = await sendLatePaymentNotices(service, 'lp-1');
-    expect(r).toEqual({ shop: 'sent', admin: 'sent' });
+    expect(r).toMatchObject({ shop: 'sent', admin: 'sent' });
     expect(alerts[0].title).toBe('Payment to check');
     expect(alerts[0].message).toContain('could not match it safely');
     expect(alerts[0].message).not.toContain('Paystack');
@@ -143,7 +145,7 @@ describe('L3 notices — shop alert + email (F20) and admin email (LU1)', () => 
   it('internal review is admin-list-only: no shop notice and no admin email (r6.1 §4)', async () => {
     const { service, claims } = makeService({ record: { ...baseRec, kind: 'internal_review', reason: 'two_orders', custody: 'unknown' } });
     const r = await sendLatePaymentNotices(service, 'lp-1');
-    expect(r).toEqual({ shop: 'n/a', admin: 'n/a' });
+    expect(r).toMatchObject({ shop: 'n/a', admin: 'n/a' });
     expect(alerts).toHaveLength(0);
     expect(emails).toHaveLength(0);
     expect(claims).toHaveLength(0);
@@ -199,7 +201,7 @@ describe('L3 notices — shop alert + email (F20) and admin email (LU1)', () => 
   it('an already-sent claim sends nothing', async () => {
     const { service, stamps } = makeService({ record: baseRec, claim: (which) => ({ status: 'already_sent', which }) });
     const r = await sendLatePaymentNotices(service, 'lp-1');
-    expect(r).toEqual({ shop: 'skipped', admin: 'skipped' });
+    expect(r).toMatchObject({ shop: 'skipped', admin: 'skipped' });
     expect(emails).toHaveLength(0);
     expect(alerts).toHaveLength(0);
     expect(stamps).toHaveLength(0);
@@ -231,9 +233,26 @@ describe('L3 notices — shop alert + email (F20) and admin email (LU1)', () => 
   it('a read error on the record sends nothing (fail closed)', async () => {
     const { service, claims } = makeService({ record: baseRec, readError: { late_payments: 'db down' } });
     const r = await sendLatePaymentNotices(service, 'lp-1');
-    expect(r).toEqual({ shop: 'n/a', admin: 'n/a' });
+    expect(r).toMatchObject({ shop: 'n/a', admin: 'n/a' });
     expect(emails).toHaveLength(0);
     expect(alerts).toHaveLength(0);
     expect(claims).toHaveLength(0);
+  });
+});
+
+describe('L4 customer notice is held until the Owner approves the translated words (card 1, 2026-12-14)', () => {
+  it('the gate ships off', async () => {
+    const { CUSTOMER_NOTICE_APPROVED } = await import('@/lib/payments/late-payment-customer-notice');
+    expect(CUSTOMER_NOTICE_APPROVED).toBe(false);
+  });
+
+  it('a late case: the shop and admin are told; the customer is not, and nothing is claimed for them', async () => {
+    const { service, rpcNames } = makeService({ record: baseRec });
+    const r = await sendLatePaymentNotices(service, 'lp-1');
+    expect(r).toMatchObject({ shop: 'sent', admin: 'sent' });
+    expect(r.customer).toBe('n/a');
+    expect(rpcNames).not.toContain('svc_late_payment_claim_customer_notice');
+    expect(rpcNames).not.toContain('svc_late_payment_stamp_customer_notice');
+    expect(emails.map(e => e.subject)).not.toContain('About your payment for order ORD-77');
   });
 });

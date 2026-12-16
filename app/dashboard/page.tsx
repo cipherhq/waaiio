@@ -84,6 +84,16 @@ export default function DashboardOverview() {
   const [monthlyOrders, setMonthlyOrders] = useState(0);
   const [webBookings, setWebBookings] = useState(0);
   const [loading, setLoading] = useState(true);
+  // The checklist loads on its own; the tour waits for both it and this page.
+  // Kept per shop, so switching shop never carries the last shop's "ready" over.
+  const [checklistSettledFor, setChecklistSettledFor] = useState<string | null>(null);
+  // On a switch, forget the last "ready" at once (during render), so a quick switch
+  // back (A → B → A) never reuses A's old signal before A's checklist reloads.
+  const [readyShop, setReadyShop] = useState(business.id);
+  if (readyShop !== business.id) {
+    setReadyShop(business.id);
+    setChecklistSettledFor(null);
+  }
   const [linkCopied, setLinkCopied] = useState(false);
   const [bookingLinkCopied, setBookingLinkCopied] = useState(false);
 
@@ -323,6 +333,7 @@ export default function DashboardOverview() {
         {whatsappLink && (
           <button
             onClick={copyLink}
+            data-tour="shop-link"
             className="flex items-center gap-2 rounded-lg bg-whatsapp px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-green-600 transition"
           >
             <svg aria-hidden="true" className="h-4 w-4" viewBox="0 0 24 24" fill="currentColor">
@@ -333,8 +344,12 @@ export default function DashboardOverview() {
         )}
       </div>
 
-      {/* Onboarding checklist (dismissible) */}
-      <OnboardingChecklist />
+      {/* Onboarding checklist (dismissible). The wrapper is the tour's first stop, and
+          data-tour-ready tells the tour the page has finished loading (it is only
+          rendered after this page's own loading spinner). */}
+      <div data-tour="checklist" data-tour-ready={checklistSettledFor === business.id ? 'true' : undefined}>
+        <OnboardingChecklist onSettled={() => setChecklistSettledFor(business.id)} />
+      </div>
 
       {/* Payment readiness: canonical country configuration is the authority.
            Dashboard does not use raw business.payment_gateway for readiness (#493).
@@ -476,7 +491,7 @@ export default function DashboardOverview() {
       {/* WhatsApp Link Card */}
       <div className="mt-8 grid gap-6 lg:grid-cols-3">
         <div className={allComplete ? "lg:col-span-2" : "lg:col-span-3"}>
-          <div className="rounded-xl border border-gray-100 dark:border-gray-700 bg-gradient-to-br from-green-50 to-white dark:from-green-900/20 dark:to-gray-800 p-6">
+          <div data-tour="test-bot" className="rounded-xl border border-gray-100 dark:border-gray-700 bg-gradient-to-br from-green-50 to-white dark:from-green-900/20 dark:to-gray-800 p-6">
             <div className="flex items-center gap-3">
               <div className="flex h-10 w-10 items-center justify-center rounded-full bg-whatsapp/10">
                 <svg aria-hidden="true" className="h-5 w-5 text-whatsapp" viewBox="0 0 24 24" fill="currentColor">

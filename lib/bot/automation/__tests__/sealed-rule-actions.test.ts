@@ -24,7 +24,8 @@ type Candidate = {
   action_fingerprint: string;
 };
 
-function raceStore() {
+function raceStore(optOuts: Array<Record<string, unknown>> | 'error' | 'error-after-first' = []) {
+  let optOutReads = 0;
   let manifest: { action_count: number } | null = null;
   let rows: FrozenRuleAction[] = [];
   let botRuleReads = 0;
@@ -62,6 +63,21 @@ function raceStore() {
         const chain = { select: vi.fn(() => chain), eq: vi.fn(() => chain), maybeSingle: vi.fn(async () => ({ data: null, error: null })) };
         return chain;
       }
+      if (table === 'messaging_opt_outs') {
+        // #1396: the real reader's chain, select → in → in → is. 'error-after-first': only the first read succeeds.
+        optOutReads += 1;
+        const failRead = optOuts === 'error' || (optOuts === 'error-after-first' && optOutReads > 1);
+        const rowsNow = Array.isArray(optOuts) ? optOuts : [];
+        const filters: Array<(r: Record<string, unknown>) => boolean> = [];
+        const chain: Record<string, unknown> = {
+          select: vi.fn(() => chain),
+          in: vi.fn((c: string, vs: unknown[]) => { filters.push(r => vs.includes(r[c])); return chain; }),
+          is: vi.fn(async () => failRead
+            ? { data: null, error: { message: 'read failed' } }
+            : { data: rowsNow.filter(r => r.resubscribed_at == null && filters.every(f => f(r))), error: null }),
+        };
+        return chain;
+      }
       if (table === 'payment_rule_action_manifests') {
         const chain = {
           select: vi.fn(() => chain),
@@ -89,6 +105,7 @@ function raceStore() {
     supabase: supabase as unknown as SupabaseClient,
     getRows: () => rows,
     getBotRuleReads: () => botRuleReads,
+    getOptOutReads: () => optOutReads,
   };
 }
 
@@ -383,5 +400,45 @@ describe('sealed Phase-A rule execution', () => {
       supabase, paymentId: 'payment-3', businessId: 'business-1',
       event: 'booking_completed', context: {},
     })).rejects.toThrow('rule_discovery_failed:database unavailable');
+  });
+});
+
+describe('#1396: STOP on the sealed payment path (AT11)', () => {
+  async function runOne(optOuts: Array<Record<string, unknown>> | 'error' | 'error-after-first') {
+    const store = raceStore(optOuts);
+    await sealRuleActions(store.supabase, 'payment-stop', [{
+      rule_id: 'stop-rule', action_type: 'send_message', action_payload: { message: 'Thanks' }, action_fingerprint: 'fp-stop',
+    }]);
+    const sendText = vi.fn().mockResolvedValue(undefined);
+    await runSealedRuleActions({
+      supabase: store.supabase, paymentId: 'payment-stop', businessId: 'business-1', event: 'payment_received',
+      context: { customer_phone: '+15551234567' }, sender: { sendText } as never,
+    });
+    return { status: store.getRows()[0].status, sendText, optOutReads: store.getOptOutReads() };
+  }
+
+  it('an opted-out customer: the action is failed before the fence and nothing is sent', async () => {
+    const { status, sendText } = await runOne([{ phone: '+15551234567', business_id: 'business-1', channel: 'whatsapp', resubscribed_at: null }]);
+    expect(status).toBe('failed');
+    expect(sendText).not.toHaveBeenCalled();
+  });
+
+  it('a failed opt-out read: failed before the fence, never indeterminate, nothing sent', async () => {
+    const { status, sendText } = await runOne('error');
+    expect(status).toBe('failed');
+    expect(sendText).not.toHaveBeenCalled();
+  });
+
+  it('the opt-out state is read once, before the fence: a read that would fail after it cannot make the action indeterminate', async () => {
+    const { status, sendText, optOutReads } = await runOne('error-after-first');
+    expect(optOutReads).toBe(1);
+    expect(status).toBe('completed');
+    expect(sendText).toHaveBeenCalledOnce();
+  });
+
+  it('a STOP to another shop does not block', async () => {
+    const { status, sendText } = await runOne([{ phone: '15551234567', business_id: 'business-2', channel: 'whatsapp', resubscribed_at: null }]);
+    expect(status).toBe('completed');
+    expect(sendText).toHaveBeenCalledOnce();
   });
 });
