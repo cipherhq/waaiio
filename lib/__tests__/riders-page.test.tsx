@@ -49,10 +49,10 @@ describe('Riders information page', () => {
     expect(text).toContain('On duty with your location');
     expect(text).toContain('the Waaiio team will hand out deliveries by hand');
     // Pool payouts: the desk-check and bank-change holds must be stated (OL8 / bank-change hold),
-    // and pay must not be promised unconditionally ("as soon as").
+    // and no timing may be promised for pay (Owner 2026-12-16: riders are mostly paid by hand).
     expect(text).toContain('some payouts will wait for a quick Waaiio check');
     expect(text).toContain('after you change your payout bank account');
-    expect(text).not.toMatch(/as soon as/i);
+    expect(text).not.toMatch(/as soon as|within minutes|once the delivery is confirmed|when each delivery is confirmed|weekly batch/i);
     // Future-section wording: the rider will see a photo of the main item on the order (the shop's
     // product photo), not a photo of the parcel. The pool's own job view is not built yet — the similar
     // loadMainItemPhoto in lib/rider-dispatch/job-view.ts belongs to the shops'-own-riders feature.
@@ -70,7 +70,9 @@ describe('Riders information page', () => {
     expect(text).toContain('A Waaiio admin checks your details and approves you');
     // Everything downstream is not built yet → under one clear heading, future tense.
     expect(text).toContain('How it will work when deliveries start');
-    expect(text).toContain('Waaiio will pay you by bank transfer');
+    // Whole strings, matched exactly, so no timing wording can be added around them.
+    screen.getByText('Waaiio pays you by bank transfer for each confirmed delivery. (See how pay works in the questions below.)');
+    screen.getByText('Waaiio pays you by bank transfer for each confirmed delivery. There is no wallet. For safety, some payouts will wait for a quick Waaiio check first — for example your first jobs, a job confirmed by phone, or an unusually busy day — and after you change your payout bank account, your pay will go to the new account only after a short hold. You choose the account you are paid into when you join.');
     // The unbuilt hand-assignment must NOT be presented as happening now.
     expect(text).not.toContain('the Waaiio team hands out deliveries by hand');
     // Restored approved phrasings (reviewer A P1-1), with straight apostrophes.

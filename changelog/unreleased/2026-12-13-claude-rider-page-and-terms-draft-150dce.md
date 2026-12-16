@@ -11,10 +11,10 @@
   decision 2026-12-14). "You never carry cash" and "You can refuse banned items" remain as standing rules.
   The CTA prefills RIDER JOIN (the only trigger for pool sign-up) on Waaiio's Nigerian shared number
   (`wa.me/2349066270361`, Owner choice 2026-12-14) — inbound to that number reaches the pool sign-up through
-  the Meta webhook (`handlePoolRiderMessage`), gated by the `waaiio_delivery_enabled` switch. A render test
+  the Meta webhook (`handlePoolRiderMessage`), gated by either switch since M619 (`waaiio_delivery_enabled` or `waaiio_delivery_rider_signup_enabled`). A render test
   is added (`lib/__tests__/riders-page.test.tsx`). One **DRAFT** legal document is added,
   `docs/legal-drafts/DRAFT-rider-terms.md`, clearly marked "DRAFT — FOR OWNER/LEGAL REVIEW" and not binding.
-  The customer "Deliveries and riders" clause is not copied here; it lives only in PR #1323.
+  The customer "Deliveries and riders" clause is not copied here; it lives only on the terms page (PR #1323).
 - **What it affects:** the public marketing site gains one page; the draft is a reference doc only. The
   page is a static server component with no server data, is `robots: { index: false }` and is kept out of
   `app/sitemap.ts` because Waaiio Delivery is a Lagos pilot that is not live yet. It is reachable by link

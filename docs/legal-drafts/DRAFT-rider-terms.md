@@ -35,9 +35,8 @@ goods you carry. You decide when you go on duty and which jobs you accept.
 are sent. **You must never take cash or a transfer from a customer for an order, the goods, or the delivery
 fee.** If a customer offers to pay you, say no.
 
-**3. How you are paid.** Waaiio pays you by bank transfer as soon as each delivery is confirmed — by the
-customer's delivery code, or, for a job confirmed another way, after a Waaiio check. There is no wallet and
-no weekly batch. You give Waaiio the bank account to pay you into when you join, and you can change it from
+**3. How you are paid.** Waaiio pays you by bank transfer for each confirmed delivery — confirmed by the
+customer's delivery code, or, for a job confirmed another way, after a Waaiio check. There is no wallet. You give Waaiio the bank account to pay you into when you join, and you can change it from
 WhatsApp (a safety hold applies after certain changes).
 
 > **PRODUCT DECISION NEEDED (R1): How much the rider terms *state* about pay.**
@@ -46,6 +45,12 @@ WhatsApp (a safety hold applies after certain changes).
 > tariff**, or say "your pay for each job is shown before you accept it, under the rate card in force"?
 > Recommendation: the latter — keep exact figures in the (changeable) tariff, not frozen into the terms.
 > Lawyer to word. **No figure is written into this draft on purpose.**
+
+> **PRODUCT DECISION NEEDED (R8): Legal wording for how riders are paid.**
+> **Settled by the Owner (2026-12-16):** "it can be both offline or the float. that why i said either case
+> works". A rider may be paid by hand (a bank transfer outside Waaiio, recorded afterwards) or automatically
+> from Waaiio's float, and both stay supported. §3 promises no timing. **Still open, wording only:** how the
+> rider terms describe the two routes, including that one hand transfer may cover several jobs. **Lawyer to word.**
 
 **4. Confirming a delivery.** You confirm a delivery with the customer's 4-digit code at the door. Do not
 mark a job delivered without it. If you cannot reach the customer, call them and wait the time Waaiio tells
@@ -112,7 +117,7 @@ approval, and you may be asked to agree to the latest version to keep riding.
 
 ## Checklist before any rider-terms version is published
 
-- [ ] A lawyer has reviewed the whole body and resolved R1–R7.
+- [ ] A lawyer has reviewed the whole body and resolved R1–R8.
 - [ ] The prohibited-items list (R2) is final and inserted.
 - [ ] Insurance / liability / indemnity (R3) is decided and worded.
 - [ ] Governing law and disputes (R7) fit the pilot's jurisdiction.
