@@ -229,7 +229,7 @@ export default async function TermsOfServicePage() {
                 <li>Waaiio is a platform that connects shops with riders and with their customers. Waaiio is not a delivery company, does not employ riders, and does not carry, hold or own any goods.</li>
                 <li>Riders, including Waaiio Delivery riders, are independent. The shop, the rider and the customer are responsible to each other for the delivery.</li>
                 <li>Waaiio is not liable for goods that are damaged, lost, stolen, late or not delivered, or for anything a rider, shop or customer does or fails to do.</li>
-                <li>When a delivery fee or any other amount is paid in cash or by transfer at the door, it is paid directly between the customer and the rider, outside Waaiio. Waaiio does not receive, hold or refund that money and is not liable for it. Waaiio may record whether it was paid, for tracking only.</li>
+                <li>When a shop&rsquo;s own rider takes payment in cash or by transfer at the door, it is paid directly between the customer and that rider, outside Waaiio. Waaiio Delivery riders never take cash or transfers. Waaiio does not receive, hold or refund that money and is not liable for it. Waaiio may record whether it was paid, for tracking only.</li>
                 <li>Any claim about damaged, lost or late goods, or about money paid at the door, must be settled between the shop, the rider and the customer.</li>
                 <li>This doesn&rsquo;t change your rights over payments made online through Waaiio, which are refunded online under our refund rules.</li>
               </ol>
