@@ -52,7 +52,7 @@ export function PageShell({ children, whiteLabel }: { children: React.ReactNode;
     <div className="min-h-screen bg-white font-normal text-gray-900 dark:bg-gray-950 dark:text-gray-100">
       {children}
       {!whiteLabel && (
-        <footer className="px-4 pb-10 pt-6 text-center text-xs text-gray-400 dark:text-gray-500">{POWERED_BY_TEXT}</footer>
+        <footer className="px-4 pb-10 pt-6 text-center text-xs text-gray-600 dark:text-gray-400">{POWERED_BY_TEXT}</footer>
       )}
     </div>
   );

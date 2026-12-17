@@ -1,5 +1,0 @@
-## 2026-12-16 — Rider pay wording: no timing promise; door-money point names the shop's own rider
-
-- **What changed:** Owner-approved wording. `app/(marketing)/riders/page.tsx` ("Get paid" step and the "How and when am I paid?" answer) now says "Waaiio pays you by bank transfer for each confirmed delivery", with no promise of when, and no "no weekly batch": riders will mostly be paid by hand, sometimes several jobs in one transfer. `app/(marketing)/terms/page.tsx`, point 4 of "Deliveries and riders", now applies door payments to a shop's own rider and says Waaiio Delivery riders never take cash or transfers. "Last updated" stays December 16, 2026, because the section is not released yet. `docs/legal-drafts/DRAFT-rider-terms.md` §3 is aligned and gains open item R8 (payment by hand). Two older changelog fragments are corrected. Tests updated.
-- **What it affects:** the public `/riders` and `/terms` pages only. No code path, money or database change.
-- **Could break:** nothing functional.

@@ -55,6 +55,13 @@ export interface InitPaymentOpts {
   preserveEntityPaymentLink?: boolean;
   /** M609 WD-F21: the Waaiio Delivery part of this payment, shown as its own line on the provider checkout. */
   waaiioDeliveryAmount?: number;
+  /** Web checkout: skip saved-card enrollment (Owner decision Q16, #1065 exception). */
+  skipSaveCard?: boolean;
+  /**
+   * Web checkout: a fixed close time for the provider's payment page (Unix seconds, Stripe only).
+   * Fixed per order so a retry under the same idempotency key sends the same parameters.
+   */
+  checkoutExpiresAt?: number;
 }
 
 export interface InitPaymentResult {
