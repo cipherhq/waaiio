@@ -23,6 +23,7 @@ const loadShopPage = cache(async (slug: string): Promise<{
   business: PublicShopBusiness;
   shop: ShopResult & { kind: 'ok' };
   webConfig: WebShopConfig | null;
+  requiredAddonProductIds: Set<string>;
 } | null> => {
   const business = await loadShopBusiness(slug);
   if (!business) return null;
