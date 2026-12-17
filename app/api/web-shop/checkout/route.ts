@@ -32,13 +32,14 @@ export async function POST(request: NextRequest) {
 
   try {
     const body = await request.json();
-    const { tokenId, items, zoneId, promoCode, address, notes } = body as {
+    const { tokenId, items, zoneId, promoCode, address, notes, expectedTotal } = body as {
       tokenId: string;
       items: CheckoutItem[];
       zoneId?: string;
       promoCode?: string;
       address?: string;
       notes?: string;
+      expectedTotal?: number;
     };
 
     if (!tokenId || !items?.length) {
@@ -304,6 +305,15 @@ export async function POST(request: NextRequest) {
       volumeDiscount = quote.server_volume_discount ?? 0;
     } catch {
       // Non-tax businesses: preview may not be required; keep client-calculated total
+    }
+
+    // Reject checkout when the server-authoritative total differs from what the customer confirmed
+    if (typeof expectedTotal === 'number' && Math.abs(total - expectedTotal) > 0.01) {
+      return NextResponse.json({
+        error: 'Prices have changed since you loaded the page. Please review the updated total.',
+        code: 'PRICE_CHANGED',
+        serverTotal: total,
+      }, { status: 409 });
     }
 
     if (total <= 0) {
