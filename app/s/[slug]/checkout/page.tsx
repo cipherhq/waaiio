@@ -124,10 +124,18 @@ export default function CheckoutPage() {
         if (seq !== quoteSeq.current) return;
         if (!res.ok) {
           if (data.code === 'PRICE_CHANGED' && data.staleItems?.length) updatePrices(data.staleItems);
+          // WS-C5: name the items the price check refused, each with Remove (Reviewer A R3-1).
+          if (Array.isArray(data.productIds) && (data.code === 'ITEM_UNAVAILABLE' || data.code === 'WHATSAPP_ONLY')) {
+            setProblemLines(cartItems.filter(i => data.productIds.includes(i.product_id)).map(i => ({
+              key: cartLineKey(i), productId: i.product_id, variantId: i.variant_id,
+              text: `${i.name}: ${data.code === 'WHATSAPP_ONLY' ? 'Order on WhatsApp' : 'No longer available'}`,
+            })));
+          }
           setQuote(null);
           setQuoteError(data.error || 'We could not check prices right now. Please try again.');
           return;
         }
+        setProblemLines([]);
         setQuote(data);
         setQuoteError('');
       } catch {

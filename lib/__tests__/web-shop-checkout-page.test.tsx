@@ -112,6 +112,16 @@ describe('web checkout page', () => {
     expect(JSON.parse(localStorage.getItem(PENDING_KEY)!)).toEqual({ orderId: ORDER, url: `/order/${ORDER}` });
   });
 
+  it('the price check refuses an item before the code step: it is named with Remove (WS-C5)', async () => {
+    setCart();
+    H.replies['/api/web-shop/checkout/quote'] = { status: 400, body: { code: 'ITEM_UNAVAILABLE', error: 'Some items are no longer available.', productIds: [P1] } };
+    render(<CheckoutPage />);
+    await screen.findByText('Jollof: No longer available');
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Jollof from cart' }));
+    await screen.findByText('Your cart is empty.');
+    expect(sent('/api/web-shop/verify/send')).toHaveLength(0);
+  });
+
   it('Pickup sends fulfilment pickup with no address', async () => {
     setCart();
     render(<CheckoutPage />);
