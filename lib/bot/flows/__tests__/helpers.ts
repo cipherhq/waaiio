@@ -17,6 +17,7 @@ export function createMockSupabase(overrides: Record<string, unknown> = {}) {
       or: vi.fn().mockReturnThis(),
       in: vi.fn().mockReturnThis(),
       is: vi.fn().mockReturnThis(),
+      ilike: vi.fn().mockReturnThis(),
       not: vi.fn().mockReturnThis(),
       gte: vi.fn().mockReturnThis(),
       lte: vi.fn().mockReturnThis(),

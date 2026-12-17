@@ -815,6 +815,15 @@ export class FlowExecutor {
       // CAS-005: Stale worker must exit silently — no messages, no persistence
       if (result.abortSilently) return;
 
+      if (result.choicePrompt) {
+        const messages = [result.choicePrompt];
+        this.logPromptMessages(session, messages);
+        if (!await this.persistConversationLog(session, session.conversation_log)) return;
+        await this.sendMessages(from, messages, undefined, translationCtx, scopedSender);
+        executionReachedTerminal = true;
+        return;
+      }
+
       // ── #559: Mid-flow reroute probe (deterministic, zero LLM) ──
       // Only on non-free-text guided steps, only for create_new intents
       if (!FREE_TEXT_STEPS.includes(stepId)) {
