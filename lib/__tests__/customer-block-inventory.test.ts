@@ -65,6 +65,7 @@ const ALWAYS = [
   'app/api/account/route.ts',
   'app/api/email/send/route.ts',
   'lib/payments/late-payment-customer-notice.ts', // L4 F16: money notice about the customer's own late payment (held until the Owner approves the words)
+  'lib/shop/web-order-receipt-email.ts', // #1201 step 2: emailed receipt of a paid web order (Owner Q9, words 2026-12-17)
 ];
 /** Not customer email: merchants, staff, admins, resellers, Waaiio's own contact forms (F18). */
 const NOT_CUSTOMERS = [

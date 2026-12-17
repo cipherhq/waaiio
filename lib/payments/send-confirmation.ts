@@ -724,6 +724,16 @@ export async function sendProactiveConfirmation(
     } catch { /* non-critical — customer_order_email simply won't be in manifest */ }
   }
 
+  // Web shop (#1201 step 2, Owner Q9): a paid web order's receipt goes by email only to an
+  // address confirmed with a code at checkout. Never a direct transfer (bank transfer is a later PR).
+  let webOrderReceiptEmailTo: string | null = null;
+  if (!isDirectOrderTransfer && payment.order_id) {
+    try {
+      const { loadWebOrderReceiptEmail } = await import('@/lib/shop/web-order-receipt-email');
+      webOrderReceiptEmailTo = await loadWebOrderReceiptEmail(supabase, payment.id, payment.order_id);
+    } catch { /* non-critical — the receipt stays downloadable on the order page */ }
+  }
+
   // ── MANIFEST INITIALIZATION: Register all applicable Stage-3 effects ──
   // Fail-closed for Phase-A payments (payment_authority_version >= 1).
   // Historical payments without authority version use legacy path.
@@ -800,6 +810,7 @@ export async function sendProactiveConfirmation(
       amountPaid: payment.amount,
       isDirectOrderTransfer,  // M394/Phase 2D
       hasCustomerEmail: !!directOrderCustomerEmail || !!customerEmail,  // M394/Phase 2D
+      hasWebOrderEmail: !!webOrderReceiptEmailTo,  // #1201 step 2: web shop emailed receipt
     });
 
     const initResult = await initializeManifest(supabase, payment.id, claimToken, applicableEffects);
@@ -1482,6 +1493,21 @@ export async function sendProactiveConfirmation(
             return true;
           });
         } catch (emailErr) { logSafeError(logPrefix, 'customer-order-email', emailErr); }
+      }
+
+      // #1201 step 2: web shop emailed receipt (wording approved 2026-12-17), same effect key.
+      if (!isDirectOrderTransfer && webOrderReceiptEmailTo && payment.order_id) {
+        try {
+          const teWeb = await import('@/lib/payments/terminal-effects');
+          await teWeb.driveExternalEffect(supabase, payment.id, 'customer_order_email', claimToken, async () => {
+            const { sendWebOrderReceiptEmail } = await import('@/lib/shop/web-order-receipt-email');
+            await sendWebOrderReceiptEmail({
+              to: webOrderReceiptEmailTo!, paymentId: payment.id, orderId: payment.order_id!,
+              businessName: businessName || 'Business', amount: formatCurrency(payment.amount, countryCode), referenceCode,
+            });
+            return true;
+          });
+        } catch (emailErr) { logSafeError(logPrefix, 'web-order-receipt-email', emailErr); }
       }
     } else {
       // ── LEGACY PATH: original section 7 code unchanged for mock test compatibility ──
