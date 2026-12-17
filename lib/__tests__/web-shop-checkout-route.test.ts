@@ -59,7 +59,7 @@ beforeEach(() => {
     products: [{ id: P1, business_id: BIZ, name: 'Jollof', price: 1000, is_active: true, has_variants: true, min_order_qty: 1, available_days: null, available_from: null, available_until: null }],
     product_variants: [{ id: V1, product_id: P1, label: 'Large', price: 1500, is_active: true }],
     product_addons: [{ id: A1, business_id: BIZ, product_id: P1, name: 'Plantain', price: 300, price_type: 'fixed', min_quantity: 1, max_quantity: null, is_required: false, is_negotiable: false, is_active: true }],
-    orders: [{ id: ORDER, business_id: BIZ, status: 'pending', total_amount: 3300, reference_code: 'ORD-1', user_id: 'user-1', channel: 'web' }],
+    orders: [{ id: ORDER, business_id: BIZ, status: 'pending', total_amount: 3300, reference_code: 'ORD-1', user_id: 'user-1', channel: 'web', created_at: '2026-12-17T10:00:00.000Z' }],
     promo_codes: [],
     customer_profiles: [],
   };
@@ -76,7 +76,7 @@ describe('POST /api/web-shop/checkout', () => {
     expect(args.p_order.items).toEqual([{ product_id: P1, quantity: 2, unit_price: 1500, variant_id: V1, variant_label: 'Large',
       addons: [{ id: A1, name: 'Plantain', price: 300, quantity: 1 }] }]);
     expect(args.p_order.total_amount).toBe(3300);
-    expect(pay.mock.calls[0][1]).toMatchObject({ orderId: ORDER, confirmationOrigin: 'web', skipSaveCard: true, paymentSource: 'web_shop', checkoutExpiresInMinutes: 30,
+    expect(pay.mock.calls[0][1]).toMatchObject({ orderId: ORDER, confirmationOrigin: 'web', skipSaveCard: true, paymentSource: 'web_shop', checkoutExpiresAt: Date.parse('2026-12-17T10:00:00.000Z') / 1000 + 33 * 60,
       phone: '+2348011111111', userEmail: undefined });
   });
 

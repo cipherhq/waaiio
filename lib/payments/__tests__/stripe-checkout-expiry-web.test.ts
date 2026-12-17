@@ -33,22 +33,43 @@ beforeEach(() => {
 });
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
+const now = () => Math.floor(Date.now() / 1000);
+const paramsOf = (call: number) => new URLSearchParams(mockFetch.mock.calls[call][1].body);
+const keyOf = (call: number) => mockFetch.mock.calls[call][1].headers['Idempotency-Key'];
+
 describe('Stripe checkout expiry', () => {
-  it('web shop: expires_at is 31 minutes out (30-minute hold, above Stripe\'s 30-minute floor)', async () => {
-    const before = Math.floor(Date.now() / 1000);
-    const body = await sessionBody({ checkoutExpiresInMinutes: 30 });
-    const at = Number(body.get('expires_at'));
-    expect(at).toBeGreaterThanOrEqual(before + 31 * 60);
-    expect(at).toBeLessThanOrEqual(Math.floor(Date.now() / 1000) + 31 * 60);
+  it('web shop: the order\'s fixed close time is sent as expires_at', async () => {
+    const at = now() + 33 * 60;
+    const body = await sessionBody({ checkoutExpiresAt: at });
+    expect(body.get('expires_at')).toBe(String(at));
   });
 
-  it('a value under Stripe\'s floor is raised to 30 minutes', async () => {
-    const before = Math.floor(Date.now() / 1000);
-    const body = await sessionBody({ checkoutExpiresInMinutes: 5 });
-    expect(Number(body.get('expires_at'))).toBeGreaterThanOrEqual(before + 31 * 60);
+  it('a retry under the same key sends the same expires_at', async () => {
+    const at = now() + 33 * 60;
+    await sessionBody({ checkoutExpiresAt: at });
+    await new StripeGateway().initializePayment({ ...base, checkoutExpiresAt: at } as Parameters<StripeGateway['initializePayment']>[0]);
+    expect(paramsOf(1).get('expires_at')).toBe(paramsOf(0).get('expires_at'));
+    expect(keyOf(1)).toBe(keyOf(0));
   });
 
-  it('other callers send no expires_at (unchanged)', async () => {
+  it('a close time already under Stripe\'s 30-minute floor is not sent', async () => {
+    const body = await sessionBody({ checkoutExpiresAt: now() + 10 * 60 });
+    expect(body.has('expires_at')).toBe(false);
+  });
+
+  it('key first used with the other parameter set: the same key is resent with that set, never a new key', async () => {
+    const at = now() + 10 * 60; // a late "Pay now": sent without expires_at at first
+    mockFetch
+      .mockResolvedValueOnce({ ok: false, status: 400, headers: { get: () => null }, json: () => Promise.resolve({ error: { type: 'idempotency_error' } }) })
+      .mockResolvedValueOnce({ json: () => Promise.resolve({ id: 'cs_first', url: 'https://checkout.stripe.com/pay/cs_first' }) });
+    const result = await new StripeGateway().initializePayment({ ...base, checkoutExpiresAt: at } as Parameters<StripeGateway['initializePayment']>[0]);
+    expect(paramsOf(0).has('expires_at')).toBe(false);
+    expect(paramsOf(1).get('expires_at')).toBe(String(at));
+    expect(keyOf(1)).toBe(keyOf(0));
+    expect(result?.url).toBe('https://checkout.stripe.com/pay/cs_first');
+  });
+
+  it('other callers send no expires_at and never retry on an idempotency error', async () => {
     const body = await sessionBody();
     expect(body.has('expires_at')).toBe(false);
   });

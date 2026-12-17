@@ -43,7 +43,12 @@ export async function resolveWebGuestUser(service: SupabaseClient, input: WebGue
 }
 
 async function findConfirmed(service: SupabaseClient, kind: 'email' | 'phone', value: string): Promise<string | null> {
-  const { data: candidates } = await service.from('profiles').select('id').eq(kind, value).limit(5);
+  // Profiles hold a phone as +E164 or digits only (both forms are supported, see findUserByPhone),
+  // so a phone lookup matches either; the auth user's own confirmed phone still decides.
+  const lookup = kind === 'phone'
+    ? service.from('profiles').select('id').in('phone', [`+${digits(value)}`, digits(value)])
+    : service.from('profiles').select('id').eq('email', value);
+  const { data: candidates } = await lookup.limit(5);
   for (const c of candidates ?? []) {
     const { data } = await service.auth.admin.getUserById(c.id as string);
     const u = data?.user;

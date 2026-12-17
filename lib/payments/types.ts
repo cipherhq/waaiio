@@ -57,8 +57,11 @@ export interface InitPaymentOpts {
   waaiioDeliveryAmount?: number;
   /** Web checkout: skip saved-card enrollment (Owner decision Q16, #1065 exception). */
   skipSaveCard?: boolean;
-  /** Web checkout: close the provider's payment page after this many minutes (Stripe only; minimum 30). */
-  checkoutExpiresInMinutes?: number;
+  /**
+   * Web checkout: a fixed close time for the provider's payment page (Unix seconds, Stripe only).
+   * Fixed per order so a retry under the same idempotency key sends the same parameters.
+   */
+  checkoutExpiresAt?: number;
 }
 
 export interface InitPaymentResult {

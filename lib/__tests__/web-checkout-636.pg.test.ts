@@ -73,8 +73,9 @@ describe('M636 web checkout (real PostgreSQL 17)', () => {
         has_function_privilege($1,'public.svc_web_checkout_verify(uuid,text,text)','EXECUTE') f1,
         has_function_privilege($1,'public.svc_web_checkout_verify_email(uuid,text)','EXECUTE') f2,
         has_function_privilege($1,'public.svc_web_checkout_place_order(uuid,uuid,uuid,jsonb)','EXECUTE') f3,
-        has_function_privilege($1,'private.web_checkout_place_order(uuid,uuid,uuid,jsonb)','EXECUTE') f4`, [role]);
-      expect(acl).toEqual({ t1: false, t2: false, t3: false, f1: false, f2: false, f3: false, f4: false });
+        has_function_privilege($1,'private.web_checkout_place_order(uuid,uuid,uuid,jsonb)','EXECUTE') f4,
+        has_function_privilege($1,'public.svc_web_checkout_issue_token(uuid,text,text,text,text,text,text,timestamptz)','EXECUTE') f5`, [role]);
+      expect(acl).toEqual({ t1: false, t2: false, t3: false, f1: false, f2: false, f3: false, f4: false, f5: false });
     }
     const svc = await one(`SELECT has_function_privilege('service_role','public.svc_web_checkout_place_order(uuid,uuid,uuid,jsonb)','EXECUTE') ok,
       has_table_privilege('service_role','public.web_checkout_tokens','UPDATE') upd,
@@ -82,7 +83,7 @@ describe('M636 web checkout (real PostgreSQL 17)', () => {
     expect(svc).toEqual({ ok: true, upd: false, del: false });
     const defs = await q(`SELECT p.proname, p.prosecdef, p.proconfig FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
       WHERE n.nspname='private' AND p.proname LIKE 'web_checkout_%'`);
-    expect(defs).toHaveLength(3);
+    expect(defs).toHaveLength(4);
     for (const d of defs) { expect(d.prosecdef).toBe(true); expect(d.proconfig).toContain('search_path=""'); }
   });
 
@@ -180,6 +181,22 @@ describe('M636 web checkout (real PostgreSQL 17)', () => {
     expect((await one('SELECT used_at FROM web_checkout_tokens WHERE id=$1', [t2])).used_at).toBeNull();
     // Without the promo the same phone can order again.
     expect((await asServiceRole(() => place(db, t2, s, order(s, 1)))).order_id).toBeTruthy();
+  });
+
+  it('code sends: overlapping requests never pass the per-shop limit of 3', async () => {
+    const s = await shop();
+    const phone = '+2348077777777';
+    const conns = Array.from({ length: 6 }, () => new Client({ connectionString: url }));
+    await Promise.all(conns.map(c => c.connect()));
+    try {
+      await Promise.all(conns.map(c => c.query('SET ROLE service_role')));
+      const results = await Promise.all(conns.map(c => c.query(
+        `SELECT public.svc_web_checkout_issue_token($1,$2,'Ada','Obi',NULL,'h',NULL,now() + interval '10 minutes') r`, [s.business, phone],
+      ).then(x => x.rows[0].r)));
+      expect(results.filter(r => r.token_id)).toHaveLength(3);
+      expect(results.filter(r => r.error === 'too_many')).toHaveLength(3);
+      expect(Number((await one('SELECT count(*) c FROM web_checkout_tokens WHERE phone_e164=$1', [phone])).c)).toBe(3);
+    } finally { await Promise.all(conns.map(c => c.end())); }
   });
 
   it('two checkouts for one phone at the same moment make exactly one order', async () => {

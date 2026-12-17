@@ -356,6 +356,41 @@
       "privilege": "EXECUTE"
      }
     ],
+    "arguments": "p_business_id uuid, p_phone text, p_name_first text, p_name_last text, p_email text, p_code_hash text, p_email_code_hash text, p_expires_at timestamp with time zone",
+    "body_sha256": "9b90e67e991d27ba82db0e5ad758ffaba36b80208bc0009db343b8c6837e785b",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "b8c0d004a5c038673d63db67143d400fac7d2c8a8c6b34ce82b5fc4db0635b68",
+   "identity": "function:private.web_checkout_issue_token(p_business_id uuid, p_phone text, p_name_first text, p_name_last text, p_email text, p_code_hash text, p_email_code_hash text, p_expires_at timestamp with time zone)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
     "arguments": "p_token_id uuid, p_business_id uuid, p_user_id uuid, p_order jsonb",
     "body_sha256": "f4db789320cff5f8a21325c810d324323981740d19bb3787c5acf7ca2611cd26",
     "config": [
@@ -443,6 +478,41 @@
    },
    "after_sha256": "9a1ca9c7a31422bf9cf49f1ae383a77dc3a1debc2d26dd789c86c83e13d23ed4",
    "identity": "function:private.web_checkout_verify_email(p_token_id uuid, p_code_hash text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business_id uuid, p_phone text, p_name_first text, p_name_last text, p_email text, p_code_hash text, p_email_code_hash text, p_expires_at timestamp with time zone",
+    "body_sha256": "f76119a3dc32f01bb98e1b698ba6d2e2c85eca3e9b428d60cebdbaff6b429b0f",
+    "config": [
+     "search_path=public, pg_temp"
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "a2fbccd642cba8c756bfd907dd8a7cb55a6c441061eec792097c4acb796b91b8",
+   "identity": "function:public.svc_web_checkout_issue_token(p_business_id uuid, p_phone text, p_name_first text, p_name_last text, p_email text, p_code_hash text, p_email_code_hash text, p_expires_at timestamp with time zone)",
    "operation": "add"
   },
   {
@@ -778,7 +848,7 @@
   }
  ],
  "migration": "636_web_shop_checkout.sql",
- "migration_sha256": "064ba294c9786768fb697beb7c225adcd53d170afa34925d8e289b5ad0070b56",
+ "migration_sha256": "c8b609cdae7b94add1c606098285c19c5bb9a92b61c9703084a10a6c8b48c14e",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1

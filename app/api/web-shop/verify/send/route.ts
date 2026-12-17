@@ -13,11 +13,7 @@ import { safeLogErrorContext } from '@/lib/errors';
 const OTP_TEMPLATE_NAME = 'waaiio_login_otp';
 const OTP_TEMPLATE_LANGUAGE = 'en_US';
 
-const WINDOW_MS = 15 * 60 * 1000;
-const PER_SHOP_LIMIT = 3;        // WS-I4: 3 codes per phone per shop per 15 minutes
-const PER_PHONE_LIMIT = 6;       // one phone across all shops per 15 minutes
-const PER_PHONE_DAY_LIMIT = 15;  // one phone across all shops per day
-
+// WS-I4 send limits live in M636 private.web_checkout_issue_token (one transaction).
 const TOO_MANY = 'Too many attempts, try again later';
 
 /**
@@ -49,25 +45,6 @@ export async function POST(request: NextRequest) {
     const biz = await loadWebCheckoutBusiness(supabase, businessId);
     if (!biz) return NextResponse.json({ error: 'Online ordering is not available for this shop', code: 'NOT_AVAILABLE' }, { status: 400 });
 
-    // WS-I4 limits, counted in web_checkout_tokens (durable, shared across instances).
-    const since = new Date(Date.now() - WINDOW_MS).toISOString();
-    const dayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-    const [shopCount, phoneCount, dayCount] = await Promise.all([
-      supabase.from('web_checkout_tokens').select('id', { count: 'exact', head: true })
-        .eq('phone_e164', phone).eq('business_id', businessId).gte('created_at', since),
-      supabase.from('web_checkout_tokens').select('id', { count: 'exact', head: true })
-        .eq('phone_e164', phone).gte('created_at', since),
-      supabase.from('web_checkout_tokens').select('id', { count: 'exact', head: true })
-        .eq('phone_e164', phone).gte('created_at', dayAgo),
-    ]);
-    if (shopCount.error || phoneCount.error || dayCount.error) {
-      return NextResponse.json({ error: 'Something went wrong, please try again' }, { status: 500 });
-    }
-    if ((shopCount.count ?? 0) >= PER_SHOP_LIMIT || (phoneCount.count ?? 0) >= PER_PHONE_LIMIT
-      || (dayCount.count ?? 0) >= PER_PHONE_DAY_LIMIT) {
-      return NextResponse.json({ error: TOO_MANY, code: 'TOO_MANY_CODES' }, { status: 429 });
-    }
-
     // A blocked customer gets the same answer as everyone else, but no message is sent
     // (the response must not reveal the block). The code never reaches them, so it cannot verify.
     const { webCheckoutBlocked } = await import('@/lib/customer-block');
@@ -77,20 +54,27 @@ export async function POST(request: NextRequest) {
 
     const code = newWebCode();
     const emailCode = email ? newWebCode() : null;
-    const { data: token, error: insertError } = await supabase.from('web_checkout_tokens').insert({
-      business_id: businessId,
-      phone_e164: phone,
-      name_first: firstName,
-      name_last: lastName,
-      email,
-      code_hash: webCodeHash('phone', phone, code),
-      email_code_hash: email && emailCode ? webCodeHash('email', email, emailCode) : null,
-      expires_at: new Date(Date.now() + WEB_CODE_TTL_MS).toISOString(),
-    }).select('id').single();
-    if (insertError || !token) {
-      logger.withContext({ op: 'web-verify.insert', errorCode: insertError?.code }).error('[WEB-SHOP] Could not create checkout token');
+    // WS-I4 limits are checked and the code reserved in one transaction (per-phone lock), so
+    // overlapping requests cannot send more paid codes than the limits allow.
+    const { data: issued, error: issueError } = await supabase.rpc('svc_web_checkout_issue_token', {
+      p_business_id: businessId,
+      p_phone: phone,
+      p_name_first: firstName,
+      p_name_last: lastName,
+      p_email: email,
+      p_code_hash: webCodeHash('phone', phone, code),
+      p_email_code_hash: email && emailCode ? webCodeHash('email', email, emailCode) : null,
+      p_expires_at: new Date(Date.now() + WEB_CODE_TTL_MS).toISOString(),
+    });
+    const issuedResult = (issued || {}) as { token_id?: string; error?: string };
+    if (issueError || (!issuedResult.token_id && issuedResult.error !== 'too_many')) {
+      logger.withContext({ op: 'web-verify.issue', errorCode: issueError?.code }).error('[WEB-SHOP] Could not create checkout token');
       return NextResponse.json({ error: 'Something went wrong, please try again' }, { status: 500 });
     }
+    if (issuedResult.error === 'too_many' || !issuedResult.token_id) {
+      return NextResponse.json({ error: TOO_MANY, code: 'TOO_MANY_CODES' }, { status: 429 });
+    }
+    const token = { id: issuedResult.token_id };
 
     const ok = { tokenId: token.id as string, expiresIn: WEB_CODE_TTL_MS / 1000, emailCodeSent: !!email };
     if (blocked) return NextResponse.json(ok);

@@ -187,7 +187,7 @@ async function startPayment(
   email: string | null,
 ) {
   const { data: order } = await supabase.from('orders')
-    .select('id, status, total_amount, reference_code, user_id, channel').eq('id', orderId).eq('business_id', biz.id).maybeSingle();
+    .select('id, status, total_amount, reference_code, user_id, channel, created_at').eq('id', orderId).eq('business_id', biz.id).maybeSingle();
   if (!order || order.channel !== 'web') return fail(500, 'ERROR', SOMETHING_WRONG);
   const base = { orderId, referenceCode: order.reference_code, orderPageUrl: orderPageUrl(orderId) };
   if (order.status !== 'pending') return NextResponse.json({ ...base, paymentUrl: null });
@@ -206,7 +206,8 @@ async function startPayment(
     transactionCategory: 'ordering',
     skipSaveCard: true,
     paymentSource: 'web_shop',
-    checkoutExpiresInMinutes: 30,
+    // The page closes 33 minutes after the order was made (fixed per order, so retries match).
+    checkoutExpiresAt: Math.floor(Date.parse(order.created_at as string) / 1000) + 33 * 60,
   });
   if (!pay) {
     // The order is saved; the order page offers "Pay now" again.

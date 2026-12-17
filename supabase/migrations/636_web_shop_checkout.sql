@@ -186,6 +186,52 @@ END;
 $$;
 
 -- ────────────────────────────────────────────────────────────────────────────
+-- 5b. private.web_checkout_issue_token — WS-I4 send budget, checked and reserved in
+--     one transaction. A per-phone lock serialises concurrent requests, so the
+--     limits (3 per phone per shop and 6 per phone across shops per 15 minutes,
+--     15 per phone per day) hold under overlap. Each token is one paid code send.
+-- ────────────────────────────────────────────────────────────────────────────
+CREATE OR REPLACE FUNCTION private.web_checkout_issue_token(
+  p_business_id     UUID,
+  p_phone           TEXT,
+  p_name_first      TEXT,
+  p_name_last       TEXT,
+  p_email           TEXT,
+  p_code_hash       TEXT,
+  p_email_code_hash TEXT,
+  p_expires_at      TIMESTAMPTZ
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_id UUID;
+BEGIN
+  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('web_checkout_send:' || p_phone, 0));
+
+  IF (SELECT count(*) FROM public.web_checkout_tokens
+       WHERE phone_e164 = p_phone AND business_id = p_business_id
+         AND created_at >= NOW() - INTERVAL '15 minutes') >= 3
+     OR (SELECT count(*) FROM public.web_checkout_tokens
+          WHERE phone_e164 = p_phone AND created_at >= NOW() - INTERVAL '15 minutes') >= 6
+     OR (SELECT count(*) FROM public.web_checkout_tokens
+          WHERE phone_e164 = p_phone AND created_at >= NOW() - INTERVAL '24 hours') >= 15 THEN
+    RETURN jsonb_build_object('error', 'too_many');
+  END IF;
+
+  INSERT INTO public.web_checkout_tokens
+    (business_id, phone_e164, name_first, name_last, email, code_hash, email_code_hash, expires_at)
+  VALUES
+    (p_business_id, p_phone, p_name_first, p_name_last, p_email, p_code_hash, p_email_code_hash, p_expires_at)
+  RETURNING id INTO v_id;
+
+  RETURN jsonb_build_object('token_id', v_id);
+END;
+$$;
+
+-- ────────────────────────────────────────────────────────────────────────────
 -- 6. private.web_checkout_place_order — one transaction for:
 --    token check, unpaid-order caps (WS-O3/O4), customer profile (WS-I6),
 --    order creation (create_order_atomic), then token use (WS-I8).
@@ -326,11 +372,13 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION private.web_checkout_verify(UUID, TEXT, TEXT),
+REVOKE ALL ON FUNCTION private.web_checkout_issue_token(UUID, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TIMESTAMPTZ),
+  private.web_checkout_verify(UUID, TEXT, TEXT),
   private.web_checkout_verify_email(UUID, TEXT),
   private.web_checkout_place_order(UUID, UUID, UUID, JSONB)
   FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION private.web_checkout_verify(UUID, TEXT, TEXT),
+GRANT EXECUTE ON FUNCTION private.web_checkout_issue_token(UUID, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TIMESTAMPTZ),
+  private.web_checkout_verify(UUID, TEXT, TEXT),
   private.web_checkout_verify_email(UUID, TEXT),
   private.web_checkout_place_order(UUID, UUID, UUID, JSONB)
   TO service_role;
@@ -338,6 +386,10 @@ GRANT EXECUTE ON FUNCTION private.web_checkout_verify(UUID, TEXT, TEXT),
 -- ────────────────────────────────────────────────────────────────────────────
 -- 7. Public service-role entry points (private schema is not exposed by the API)
 -- ────────────────────────────────────────────────────────────────────────────
+CREATE OR REPLACE FUNCTION public.svc_web_checkout_issue_token(p_business_id uuid, p_phone text, p_name_first text, p_name_last text, p_email text, p_code_hash text, p_email_code_hash text, p_expires_at timestamptz) RETURNS jsonb
+LANGUAGE sql SECURITY INVOKER SET search_path TO 'public', 'pg_temp'
+AS $function$ SELECT private.web_checkout_issue_token(p_business_id, p_phone, p_name_first, p_name_last, p_email, p_code_hash, p_email_code_hash, p_expires_at) $function$;
+
 CREATE OR REPLACE FUNCTION public.svc_web_checkout_verify(p_token_id uuid, p_phone text, p_code_hash text) RETURNS jsonb
 LANGUAGE sql SECURITY INVOKER SET search_path TO 'public', 'pg_temp'
 AS $function$ SELECT private.web_checkout_verify(p_token_id, p_phone, p_code_hash) $function$;
@@ -350,11 +402,13 @@ CREATE OR REPLACE FUNCTION public.svc_web_checkout_place_order(p_token_id uuid, 
 LANGUAGE sql SECURITY INVOKER SET search_path TO 'public', 'pg_temp'
 AS $function$ SELECT private.web_checkout_place_order(p_token_id, p_business_id, p_user_id, p_order) $function$;
 
-REVOKE ALL ON FUNCTION public.svc_web_checkout_verify(uuid, text, text),
+REVOKE ALL ON FUNCTION public.svc_web_checkout_issue_token(uuid, text, text, text, text, text, text, timestamptz),
+  public.svc_web_checkout_verify(uuid, text, text),
   public.svc_web_checkout_verify_email(uuid, text),
   public.svc_web_checkout_place_order(uuid, uuid, uuid, jsonb)
   FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.svc_web_checkout_verify(uuid, text, text),
+GRANT EXECUTE ON FUNCTION public.svc_web_checkout_issue_token(uuid, text, text, text, text, text, text, timestamptz),
+  public.svc_web_checkout_verify(uuid, text, text),
   public.svc_web_checkout_verify_email(uuid, text),
   public.svc_web_checkout_place_order(uuid, uuid, uuid, jsonb)
   TO service_role;
