@@ -126,6 +126,18 @@ export function useWebCart(businessId: string) {
     writeCart(businessId, []);
   }, [businessId]);
 
+  const updatePrices = useCallback((staleItems: Array<{ product_id: string; variant_id?: string; newPrice: number }>) => {
+    const prev = readCart(businessId);
+    const next = prev.map(item => {
+      const match = staleItems.find(s =>
+        s.product_id === item.product_id &&
+        (s.variant_id || '') === (item.variant_id || '')
+      );
+      return match ? { ...item, price: match.newPrice } : item;
+    });
+    writeCart(businessId, next);
+  }, [businessId]);
+
   const itemCount = items.reduce((sum, i) => sum + i.quantity, 0);
   const subtotal = calculateWebCartTotal(items);
 
@@ -138,5 +150,6 @@ export function useWebCart(businessId: string) {
     updateQuantity,
     removeItem,
     clearCart,
+    updatePrices,
   };
 }

@@ -191,7 +191,10 @@ export default function CheckoutPage() {
       const data = await res.json();
       if (!res.ok) {
         if (data.code === 'PRICE_CHANGED') {
-          setError('Some prices have changed. Please go back and review your cart.');
+          if (data.staleItems?.length) {
+            cart.updatePrices(data.staleItems);
+          }
+          setError('Some prices have changed. Your cart has been updated — please review the new totals.');
           setStep('details');
         } else {
           setError(data.error || 'Could not place order. Try again.');
