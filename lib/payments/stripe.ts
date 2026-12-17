@@ -131,7 +131,7 @@ export class StripeGateway implements PaymentGateway {
 
         // #353: Try to provision/retrieve canonical Stripe Customer for Save Card
         let stripeCustomerId: string | null = null;
-        if (opts.businessId) {
+        if (opts.businessId && !opts.skipSaveCard) {
           try {
             const { isCompatibleForSavedCard } = await import('./saved-card-compat');
             const compat = await isCompatibleForSavedCard(opts.supabase, opts.businessId, 'stripe');

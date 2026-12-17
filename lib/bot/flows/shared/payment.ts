@@ -64,6 +64,8 @@ export async function initializePayment(
      * returned; a stay accepts a later payment only with this mark.
      */
     balanceRequest?: boolean;
+    /** Web checkout: skip saved-card enrollment (Owner decision Q16, #1065 exception). */
+    skipSaveCard?: boolean;
   },
 ): Promise<{ url: string; reference: string } | null> {
   try {
@@ -667,6 +669,7 @@ export async function initializePayment(
       taxAttemptId,
       preserveEntityPaymentLink: opts.preserveEntityPaymentLink,
       ...(wdDeliveryAmount != null && { waaiioDeliveryAmount: wdDeliveryAmount }),
+      ...(opts.skipSaveCard && { skipSaveCard: true }),
     }));
 
     // ── V1: CAS provider_confirmed + update gateway_reference ──

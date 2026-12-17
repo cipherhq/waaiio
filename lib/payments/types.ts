@@ -55,6 +55,8 @@ export interface InitPaymentOpts {
   preserveEntityPaymentLink?: boolean;
   /** M609 WD-F21: the Waaiio Delivery part of this payment, shown as its own line on the provider checkout. */
   waaiioDeliveryAmount?: number;
+  /** Web checkout: skip saved-card enrollment (Owner decision Q16, #1065 exception). */
+  skipSaveCard?: boolean;
 }
 
 export interface InitPaymentResult {

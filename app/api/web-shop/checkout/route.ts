@@ -449,6 +449,7 @@ export async function POST(request: NextRequest) {
       businessId: business_id,
       confirmationOrigin: 'web',
       transactionCategory: 'ordering',
+      skipSaveCard: true,
     });
 
     if (!payResult) {
