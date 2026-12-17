@@ -155,7 +155,7 @@ describe('Release V3 lane classifier: content (whole before and after versions)'
     // CI reads AGENTS.md and CLAUDE.md (scripts/agent-guard-rails.mjs), so they are full lane, and governance.
     expect(lane(change('CLAUDE.md'))).toMatchObject({ lane: 'full', docs_only: false, governance: true });
     expect(lane(change('AGENTS.md'))).toMatchObject({ lane: 'full', docs_only: false, governance: true });
-    expect(lane(change('docs/agents/GOLDEN_RULES.md'))).toMatchObject({ docs_only: true, governance: true });
+    expect(lane(change('docs/agents/REFERENCE.md'))).toMatchObject({ docs_only: true, governance: true });
     expect(lane(change('RELEASE_GATE_V2.md'), change('lib/x.ts'))).toMatchObject({ lane: 'full', governance: true, required_reviews: 2 });
   });
   it('a document is docs-only only if no tooling reads it and it matches no full-lane path; the stricter class wins', () => {

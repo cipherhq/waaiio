@@ -117,7 +117,7 @@ describe('range (CI)', () => {
 });
 
 describe('rulebook (CI)', () => {
-  it('passes on this repository: AGENTS.md under 28,000 bytes and CLAUDE.md imports it', () => {
+  it('passes on this repository: AGENTS.md under 60,000 bytes and CLAUDE.md imports it', () => {
     const r = run(['rulebook'], '', process.cwd());
     expect(r.out).toContain('PASS: CLAUDE.md imports @AGENTS.md.');
     expect(r.code).toBe(0);
@@ -125,11 +125,11 @@ describe('rulebook (CI)', () => {
   it('fails when AGENTS.md is too big or CLAUDE.md does not import it', () => {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), 'rulebook-')));
     try {
-      writeFileSync(join(dir, 'AGENTS.md'), 'x'.repeat(28001));
+      writeFileSync(join(dir, 'AGENTS.md'), 'x'.repeat(60001));
       writeFileSync(join(dir, 'CLAUDE.md'), '# T\n\nSee AGENTS.md\n');
       const r = run(['rulebook'], '', dir);
       expect(r.code).toBe(1);
-      expect(r.out).toContain('28001 bytes');
+      expect(r.out).toContain('60001 bytes');
       expect(r.out).toContain('does not import');
     } finally {
       rmSync(dir, { recursive: true, force: true });

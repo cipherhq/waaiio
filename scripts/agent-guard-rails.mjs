@@ -49,8 +49,8 @@ const MACHINE_ONLY_PREFIXES = [
 ];
 const MACHINE_ONLY_EXACT = ['.claude/settings.local.json', '.mcp.json'];
 
-/** Codex reads at most 32 KiB of project instructions by default; keep headroom. */
-const AGENTS_MD_MAX_BYTES = 28000;
+/** Owner 2026-12-17: Codex is set to read 65,536 bytes (project_doc_max_bytes); keep headroom. */
+const AGENTS_MD_MAX_BYTES = 60000;
 
 /**
  * Attribution lines in commits made before the rule was enforced stay in history
