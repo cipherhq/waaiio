@@ -37,6 +37,7 @@ import { getCalendarLinksText } from '@/lib/calendar/generate-links';
 import { resolveBusinessLocalNow, hasTableSlotLeftToday, addDaysToDateStr, filterSlotsAfterNow, type BusinessLocalNow } from './shared/table-same-day';
 import { parseTypedDate, isCalendarDate } from './shared/typed-date';
 import { matchBookForAnswer } from './shared/book-for-answer';
+import { catalogChoicePrompt, isTypedCatalogName, matchCatalogName } from './shared/catalog-name-selection';
 import { openTimesOnDate, tableTimeInsideBusinessHours, type OpenTime, type SlotBookingRow } from './shared/slot-availability';
 import { seatingGalleryMessages } from './table-reservation.flow';
 import { tableOffer, tableOfferLines, tablePayableNow, tablePaysInFull } from './shared/table-offer';
@@ -263,27 +264,23 @@ interface OpenTimesInputs {
   localNow?: BusinessLocalNow | null;
 }
 
-/**
- * Services the select_service list offers: active, not giving, not deleted, in
- * sort order, class or non-class by the active capability, and only the
- * smart-intent matches when there are any.
- */
-async function readSelectableServices(ctx: FlowContext, activeCap: string | undefined, matchedIds: string[] | undefined) {
-  let query = ctx.supabase
+/** Eligible services for the current booking or class picker. */
+function selectableServiceQuery(ctx: FlowContext, activeCap: string | undefined) {
+  const query = ctx.supabase
     .from('services')
-    .select('id, name, price, price_is_variable, duration_minutes, buffer_minutes, max_capacity, auto_approve, billing_type, recurring_interval, available_days, available_from, available_to, requires_staff, staff_ids, allow_staff_selection, metadata, is_class, class_schedule')
+    .select('id, name, price, price_is_variable, duration_minutes, buffer_minutes, max_capacity, deposit_amount, auto_approve, billing_type, recurring_interval, available_days, available_from, available_to, requires_staff, staff_ids, allow_staff_selection, metadata, is_class, class_schedule')
     .eq('business_id', ctx.business!.id)
     .eq('is_active', true)
     .neq('service_type', 'giving')
-    .is('deleted_at', null)
-    .order('sort_order');
+    .is('deleted_at', null);
 
-  // Separate class vs normal service paths
-  if (activeCap === 'class_booking') {
-    query = query.eq('is_class', true);
-  } else {
-    query = query.or('is_class.is.null,is_class.eq.false');
-  }
+  return activeCap === 'class_booking'
+    ? query.eq('is_class', true)
+    : query.or('is_class.is.null,is_class.eq.false');
+}
+
+async function readSelectableServices(ctx: FlowContext, activeCap: string | undefined, matchedIds: string[] | undefined) {
+  let query = selectableServiceQuery(ctx, activeCap).order('sort_order');
 
   // If smart intent matched multiple services, only show those
   if (matchedIds && matchedIds.length > 0) {
@@ -947,44 +944,20 @@ export const schedulingFlow: FlowDefinition = {
       async validate(input: string, ctx: FlowContext): Promise<ValidationResult> {
         const exactRepeat = ctx.session.session_data._repeat_selection_id === input;
         delete ctx.session.session_data._repeat_selection_id;
-        // Try exact ID match first (from list postback)
-        const { data: service } = await ctx.supabase
-          .from('services')
-          .select('id, name, price, price_is_variable, duration_minutes, buffer_minutes, max_capacity, deposit_amount, billing_type, recurring_interval, available_days, available_from, available_to, requires_staff, staff_ids, allow_staff_selection, metadata, is_class, class_schedule, auto_approve')
-          .eq('id', input)
-          .eq('business_id', ctx.business!.id)
-          .eq('is_active', true).neq('service_type', 'giving').is('deleted_at', null)
-          .maybeSingle();
+        const activeCap = ctx.session.session_data.active_capability as string | undefined;
+        const { data: service } = await selectableServiceQuery(ctx, activeCap).eq('id', input).maybeSingle();
 
-        if (exactRepeat && !service) return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'booking.service_not_found') };
-
-        // Fallback: fuzzy match by name (user typed service name or partial match)
         let matched = service;
-        if (!matched) {
-          const { data: allServices } = await ctx.supabase
-            .from('services')
-            .select('id, name, price, price_is_variable, duration_minutes, buffer_minutes, max_capacity, deposit_amount, billing_type, recurring_interval, available_days, available_from, available_to, requires_staff, staff_ids, allow_staff_selection, metadata, is_class, class_schedule, auto_approve')
-            .eq('business_id', ctx.business!.id)
-            .eq('is_active', true)
-            .neq('service_type', 'giving')
-            .is('deleted_at', null);
-
-          if (allServices && allServices.length > 0) {
-            const norm = input.toLowerCase().trim();
-            // Exact name match
-            matched = allServices.find(s => s.name.toLowerCase() === norm) || null;
-            // Partial match (input contains service name or vice versa)
-            if (!matched) {
-              matched = allServices.find(s =>
-                norm.includes(s.name.toLowerCase()) || s.name.toLowerCase().includes(norm)
-              ) || null;
-            }
-            // Numbered selection (user types "1", "2", etc.)
-            if (!matched && /^\d+$/.test(norm)) {
-              const idx = parseInt(norm, 10) - 1;
-              if (idx >= 0 && idx < allServices.length) matched = allServices[idx];
-            }
+        if (!matched && !exactRepeat && isTypedCatalogName(input, ctx.mediaType)) {
+          const services = await readSelectableServices(ctx, activeCap, undefined) || [];
+          const { selected, choices } = matchCatalogName(input, services, true);
+          if (choices.length > 0) {
+            return catalogChoicePrompt(choices, ctx.copyLang, item => item.price > 0
+              ? formatCurrency(item.price, ctx.business?.country_code || 'NG')
+              : '');
           }
+          const norm = input.trim();
+          matched = selected ?? (/^\d+$/.test(norm) ? services[Number(norm) - 1] ?? null : null);
         }
 
         if (!matched) return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'booking.service_not_found') };
