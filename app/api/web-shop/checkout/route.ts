@@ -5,6 +5,7 @@ import { initializePayment } from '@/lib/bot/flows/shared/payment';
 import { resolveBusinessGateway } from '@/lib/payments/gateway-resolver';
 import { quoteOrderTax } from '@/lib/tax/server-quote';
 import { isWebOrderingEligible } from '@/lib/shop/web-ordering-eligibility';
+import { getEnabledCapabilities } from '@/lib/capabilities/service';
 import { webCheckoutBlocked } from '@/lib/customer-block';
 import { logger } from '@/lib/logger';
 import type { CountryCode } from '@/lib/constants';
@@ -68,7 +69,7 @@ export async function POST(request: NextRequest) {
     // Verify business is active and has web-eligible gateway
     const { data: biz } = await supabase
       .from('businesses')
-      .select('id, name, country_code, bot_code, metadata')
+      .select('id, name, country_code, bot_code, category, metadata')
       .eq('id', business_id)
       .eq('status', 'active')
       .single();
@@ -91,6 +92,12 @@ export async function POST(request: NextRequest) {
       logisticsMode: !!bizMeta.logistics_mode,
     })) {
       return NextResponse.json({ error: 'Web checkout not available for this business' }, { status: 400 });
+    }
+
+    // Verify the business still has the ordering capability enabled
+    const caps = await getEnabledCapabilities(supabase, business_id, biz.category ?? undefined);
+    if (!caps.includes('ordering')) {
+      return NextResponse.json({ error: 'Ordering is not available for this business' }, { status: 400 });
     }
 
     // Fix 6: customer-block gate
@@ -243,13 +250,32 @@ export async function POST(request: NextRequest) {
       };
     });
 
-    // Verify item prices haven't changed since the customer loaded the page
+    // Verify item prices and minimum quantities
     const productIds = items.map(i => i.product_id);
     const { data: currentProducts } = await supabase
       .from('products')
-      .select('id, price')
+      .select('id, price, min_order_qty')
       .eq('business_id', business_id)
       .in('id', productIds);
+
+    // Enforce min_order_qty before price checks
+    if (currentProducts) {
+      const minQtyMap = new Map(currentProducts.map(p => [p.id, (p.min_order_qty as number) || 1]));
+      const belowMin: Array<{ product_id: string; quantity: number; min: number }> = [];
+      for (const item of items) {
+        const minQty = minQtyMap.get(item.product_id) ?? 1;
+        if (item.quantity < minQty) {
+          belowMin.push({ product_id: item.product_id, quantity: item.quantity, min: minQty });
+        }
+      }
+      if (belowMin.length > 0) {
+        return NextResponse.json({
+          error: 'Some items do not meet the minimum order quantity.',
+          code: 'BELOW_MIN_QTY',
+          belowMin,
+        }, { status: 400 });
+      }
+    }
 
     const variantIds = items.filter(i => i.variant_id).map(i => i.variant_id!);
     let currentVariants: Array<{ id: string; product_id: string; price: number }> | null = null;
