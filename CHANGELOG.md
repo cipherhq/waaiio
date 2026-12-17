@@ -1,3 +1,781 @@
+## 2026-12-16 — Waaiio Delivery manual rider payments: hold the automatic payout while waiting, lock before confirming, one bank reference whatever its case, real dates only
+
+**What changed (Owner "Fix it next", follow-up to #1400 / M631):**
+- **Hold.** While a manual rider payment waits for confirmation, the automatic payout (M624) for that earning, and for any adjustment of it, is never sent. `private.wdp_due` skips it, and `private.wdp_evaluate` answers `manual_pending` without changing the payout. Confirming closes the payout as before (`paid_manually`). Cancelling lets the payout carry on from where it was. There is nothing to restore, because nothing was changed.
+- **Confirm race.** Record and confirm now lock the base earnings and every correction of them (`FOR UPDATE`, id order, new `private.wdmp_lock_earnings`) before re-checking. They take these locks **before** the payout lock `private.wdp_lock()`, in the same order a correction already uses (`wdr_adjust_earning` and the desk's `cancel_pay` lock the earning row, then the M624 trigger takes `wdp_lock`). So everything locks in one order: earnings, then `wdp_lock`, then payouts.
+  - When a confirmation and a correction or two-person hold touch the same earning at the same time, whichever comes second waits for the first, and nothing deadlocks.
+  - If the correction or hold finished first, the confirmation sees it and refuses (`changed_since_recorded` or the hold's reason).
+  - If the correction or hold comes after, it is written once the confirmation has finished, under the existing M624/M617 rules.
+  - The payouts closed are exactly the ones re-checked.
+  - `private.wdmp_decide` is replaced for this, and `private.wdmp_lock_payouts` is left as M631 wrote it. `private.wdmp_reverse` is not replaced, because it never locks an earning.
+  - This makes M631's header claim true. M631's file can't be edited, because merged migrations are immutable.
+- **Bank reference.** A reference is unique whatever its letter case: `TRF-1` and `trf-1` are the same transfer. The unique index is now on `lower(bank_reference)`. The answer is still `duplicate_reference`, with the same staff words.
+- **Date.** The admin route refuses an impossible date paid (for example `2026-02-30`) with the usual "Invalid request" (400), before any database call.
+- No new staff or rider words.
+
+**Files:**
+- New: `supabase/migrations/635_waaiio_delivery_manual_pay_hold.sql`, `docs/ops/635-waaiio-delivery-manual-pay-hold-rollback.sql`, `supabase/catalog-deltas/635_waaiio_delivery_manual_pay_hold.json`, `lib/__tests__/waaiio-delivery-635.pg.test.ts` (20 tests, real PostgreSQL, new CI step with a rollback proof; includes the real `svc_wdr_adjust_earning` and desk `cancel_pay` racing confirm and record, which deadlocked with the first version).
+- Changed:
+  - `app/api/admin/waaiio-delivery/manual-payments/route.ts` (real calendar date);
+  - `lib/__tests__/waaiio-delivery-manual-payments.test.ts` (+1 test, 13);
+  - `lib/__tests__/waaiio-delivery-631.pg.test.ts`: one case now expects the hold, and forces the open transfer so it still checks confirm's re-check; still 24 tests;
+  - `lib/__tests__/waaiio-delivery-619.pg.test.ts` and `lib/__tests__/rider-dispatch-599.pg.test.ts`: the M635 rollback goes first in their rollback chains;
+  - `.github/workflows/ci.yml`:
+    - the M635 step;
+    - M635 rollback first, and re-applied after M631, in the M598, M603, M604, M605, M609, M617, M619, M624 and M631 rollback proofs;
+    - both exclude lists;
+  - `docs/MIGRATION_REGISTRY.md`.
+
+**Affects:** Waaiio Delivery rider payouts only: manual payments (admin) and the M624 automatic payout worker, which is switched off. Merchant payouts, payments, fees and refunds are not touched, so the custody policy is unchanged.
+
+**What could break:**
+- An automatic payout waits for as long as a recorded payment stays unconfirmed. It isn't shown as parked. The M624 stop probe still lists it after 24 hours, as for any unpaid payout.
+- A correction or a hold on an earning briefly waits while that earning's payment is being recorded or confirmed, and the other way round. Nothing deadlocks, because every path locks in the same order.
+- The migration stops if two live payments already share a bank reference in different case. None can exist before release, because M631 is not applied anywhere yet.
+
+## 2026-12-16 — Rider pay wording: no timing promise; door-money point names the shop's own rider
+
+- **What changed:** Owner-approved wording. `app/(marketing)/riders/page.tsx` ("Get paid" step and the "How and when am I paid?" answer) now says "Waaiio pays you by bank transfer for each confirmed delivery", with no promise of when, and no "no weekly batch": riders will mostly be paid by hand, sometimes several jobs in one transfer. `app/(marketing)/terms/page.tsx`, point 4 of "Deliveries and riders", now applies door payments to a shop's own rider and says Waaiio Delivery riders never take cash or transfers. "Last updated" stays December 16, 2026, because the section is not released yet. `docs/legal-drafts/DRAFT-rider-terms.md` §3 is aligned and gains open item R8 (payment by hand). Two older changelog fragments are corrected. Tests updated.
+- **What it affects:** the public `/riders` and `/terms` pages only. No code path, money or database change.
+- **Could break:** nothing functional.
+
+## 2026-12-16 — Rider pay docs: by hand or automatic from the float, no timing promise
+
+- **What changed:** Owner decision 2026-12-16: "it can be both offline or the float. that why i said either case works". `docs/MERCHANT_PAYMENT_CUSTODY_POLICY.md` NR3 (one sentence) and `docs/WAAIIO_DELIVERY_PILOT.md` "Rider pay" now say each confirmed delivery is paid from Waaiio's own money, by hand (a bank transfer recorded by staff, sometimes several jobs in one) or by automatic payout from the float when that is switched on. "Usually within minutes", "instant" and "no weekly batch" are removed from those places. `docs/legal-drafts/DRAFT-rider-terms.md` R8 records the decision and stays open for legal wording only. The riders test now matches the two pay strings exactly.
+- **What it affects:** documents and one test. No code, money or database change. Custody is unchanged: rider pay is never money held for merchants.
+- **Could break:** nothing functional.
+
+## 2026-12-16 — Store chat voice notes and form uploads in a private bucket; fix form file uploads
+
+**What changed:**
+- Migration 634 adds a private storage bucket, `private-uploads`. A business owner can read and write its own folder only; the service role has full access; there is no anon access and no public URL. Where Storage has the limit columns, the bucket takes objects up to 16 MB and only these content types: image/jpeg, image/png, image/webp, image/heic, image/heif, application/pdf, audio/ogg, audio/webm, audio/mp4, audio/mpeg, audio/aac, audio/amr. Voice notes are stored with the plain type (for example `audio/ogg; codecs=opus` is stored as `audio/ogg`); a voice note of another type is not stored and a warning is logged.
+- Chat voice notes (dashboard recordings and customer voice notes from WhatsApp) are stored there as `<business_id>/chat-audio/<uuid>.<ext>`. Chat messages store the object path, not a URL. The dashboard plays them through `/api/chat/audio`, which checks the owner or active team member and redirects to a 10-minute signed link. A customer voice note on a shared number is stored under `shared/chat-audio/` and moved into the business's folder when the chat message is saved. Sending a voice note to the customer uses a 1-hour signed link for WhatsApp to fetch. Older chat rows that hold a URL keep playing it.
+- Public form file questions work again. The page no longer writes to storage with the browser's own access (that upload had no storage policy and always failed). Uploads now go straight from the browser to the private bucket through a one-time signed upload URL, so a file never passes through a function body (which is capped below 10 MB). `/api/forms/upload` takes `{ action: 'url' }`: it checks the form token, that the form is active and the question is a file question, the declared type (JPG, PNG, WebP, HEIC or PDF) and the declared size (10 MB), then signs an upload to `<business_id>/form-uploads/<token>/<field>-<uuid>-upload.<ext>` and names the one content type the page must send it with. Then `{ action: 'confirm' }` first reads the object's stored size and type (refusing over 10 MB, or a type other than the issued one, before downloading), then reads it back and checks that its content is that type; a failed check removes it; and renames it to `<field>-<uuid>.<ext>`. Only the server can give a confirmed name. Rate limits: 20 requests a minute per IP; signed upload URLs: 20 per IP per form per hour, and 2,000 per form per hour across all visitors. Submitting a form accepts only a confirmed upload of this form's own field that still exists. The page answers a 413 with the approved too-large words and any other non-JSON reply with the approved generic failure words. The owner opens a file from the responses table ("Open file") through `/api/forms/file`, which signs confirmed uploads only and redirects to a 5-minute signed link. New customer words are Owner-approved.
+- A daily cron, `/api/cron/form-upload-sweep` (02:30 UTC, `lib/forms/upload-sweep.ts`, modelled on the Custom Flow upload sweep), deletes unconfirmed form uploads over 24 hours old, and confirmed ones over 48 hours old (counting the later of created and updated time) that no form response of that business has as the answer to its field. It pages through folders of any size, up to 10,000 deletes a run. Anything uncertain is kept; logs carry counts only.
+- The shared file content check (`lib/security/validate-file.ts`) is stricter: WebP must have `WEBP` at bytes 8–11, and HEIC/HEIF must have a HEIF brand (heic, heix, hevc, hevx, mif1, msf1, heim, heis). Real photos still pass. A failed voice-note move into a business's folder now logs a warning (no path, phone number or text).
+
+**Files:**
+- New: `supabase/migrations/634_private_uploads_bucket.sql`, `supabase/catalog-deltas/634_private_uploads_bucket.json`, `docs/ops/634-private-uploads-bucket-rollback.sql`, `lib/storage/private-uploads.ts`, `lib/forms/upload-words.ts`, `lib/forms/form-uploads.ts`, `lib/forms/upload-sweep.ts`, `app/api/forms/upload/route.ts`, `app/api/cron/form-upload-sweep/route.ts`, `app/api/forms/file/route.ts`, `app/api/chat/audio/route.ts`, `lib/__tests__/private-uploads-634.pg.test.ts` (real PostgreSQL, 14 tests), `lib/__tests__/private-uploads-routes-634.test.ts` (42 route tests), `lib/__tests__/form-upload-sweep-634.test.ts` (9 sweep tests); each runs in its own CI step with exact counts (the route step also runs `chat-send-own-number.test.ts`, 23).
+- Changed: `app/api/chat/upload-audio/route.ts`, `app/api/chat/send/route.ts`, `app/api/webhook/meta-cloud/route.ts`, `lib/bot/handlers/chat-handoff.ts`, `app/dashboard/chat/page.tsx`, `app/form/[token]/page.tsx`, `app/api/forms/submit/route.ts`, `app/dashboard/forms/page.tsx`, `lib/security/validate-file.ts`, `vercel.json` (one cron), `docs/MIGRATION_REGISTRY.md`, `.github/workflows/ci.yml`, and the tests `business-upload-paths-878.pg.test.ts`, `chat-send-own-number.test.ts`, `merchant-send-785.test.ts`.
+
+**Affects:** chat voice notes (dashboard and WhatsApp), public form file questions, the form responses table. Logos, product, service, staff and seating images, catalog imports and verification documents are unchanged and stay in `business-documents` with public URLs. No payment change. M634 goes live only at a release the Owner approves, and before this app code.
+
+**What could break:** if the app ships before M634, voice-note and form uploads fail (the bucket does not exist). `/api/chat/send` now takes `audioPath` instead of `audioUrl` (the dashboard chat page is its only caller). A voice note sent at an ordering photo step is now kept as a storage path rather than a 1-hour link (both unusable as a photo, as before). Form file questions accept only photos and PDFs. The stricter WebP/HEIC content check applies to every upload route that uses it: a file named WebP or HEIC that is not one is now refused. Storage must allow browser PUTs to signed upload URLs (the rider documents upload already relies on this). Existing `chat-audio` and `form-uploads` objects in `business-documents` are not moved: production has none; any on staging can be copied by a follow-up.
+
+## 2026-12-15 — Web shop step 1: read-only shop at /s/<slug> and product pages (#1201)
+
+**What changed:**
+- New public page `waaiio.com/s/<slug>`, in the Owner-approved look (2026-12-15).
+  - White page, hairline borders, no shadows or gradients, regular and medium weights only, dark mode.
+  - Centred header: round logo (or initials), name, description, and address with a map pin. No opening hours (Owner decision).
+  - One WhatsApp-green pill button, "Order on WhatsApp".
+  - A row of category pills that link to each section. The links work without JavaScript; with it, the pill of the section in view is filled.
+  - Product grid: 2 columns on phones, 3–4 on wider screens, max width 1100 px. Each card shows the photo, name and price ("From <lowest>" for products with options) and links to the product page.
+  - Footer: "Powered by Waaiio", hidden for white-label shops by the bot's rule (`getPoweredByInteractiveFooter`: the business `is_whitelabel` switch, when set, wins over the plan).
+- New product page `waaiio.com/s/<slug>/<productId>`.
+  - "← <Business>" back link.
+  - Swipeable photos (main image plus up to 3 gallery photos, CSS scroll-snap, dots).
+  - Category, name, price and full description.
+  - A "Sizes" list (when the product's one option type is a size) or an "Options" list: one row per option, with its price.
+  - Full-width "Order on WhatsApp" button.
+  - Its own title, OpenGraph image and Product JSON-LD.
+  - The product is shown only when it is in this business's shop today. Another business's product, an inactive, deleted, sold-out or not-on-sale-today product, or a bad id shows the unavailable page.
+- Products follow the bot's catalog rules, through the same helpers:
+  - active and not deleted;
+  - on sale today in the business timezone (`filterAvailableToday`, M555);
+  - in stock (`isProductAvailable` / `computeVariantAvailability`);
+  - Today's Menu first when some but not all items are day-limited, then by category, with "Other items" last for products with no category (the bot keeps "Menu").
+  - Sold-out items and sold-out options are hidden, as in the bot. Stock counts are never shown.
+- Who gets a page: an active business with a bot code, messaging not suspended, ordering on, and its web shop switch not off. One shared rule, `isShopEligible` (`lib/shop/shop-eligibility.ts`), is used by both the page and the dashboard. The directory hide flags are not read (hidden = directory page only). Everyone else gets the same neutral "Not Found" page as `/b/`. A shop with no active products still gets its page: header, "Order on WhatsApp" and "Nothing available right now. Check back later!". Every product id on such a shop is unavailable.
+- New per-shop switch "Web shop page" in Settings → Features → Ordering Settings (Owner 2026-12-15: on by default, the shop can turn it off).
+  - Stored as `businesses.metadata.web_shop_enabled` through the existing owner-only `/api/business/metadata` route; the key is added to `OWNER_EDITABLE_METADATA_KEYS`.
+  - A missing value means on; only an explicit `false` turns it off.
+  - When off: `/s/` and the product pages show the unavailable page, `/b/` hides its link, and the Orders store link copies `/b/<slug>`.
+- "Order on WhatsApp" goes to `waaiio.com/m/<BOTCODE>/order` (or `/m/<businessId>/order`). It never uses wa.me and never adds a query string.
+- `/b/<slug>` shows a "See our products →" link to `/s/<slug>` when the shop page exists.
+- The dashboard Orders empty-state "Share your store link" copies `/s/<slug>` only when the page would show (the same `isShopEligible` rule: active, bot code, messaging not suspended, ordering on, switch not off). Otherwise it copies `/b/<slug>`.
+- SEO:
+  - shop page: title, description (fallback "See products and prices from <Business>, and order on WhatsApp."), canonical `/s/<slug>`, OpenGraph image from the logo or else the first product photo, and ItemList/Product JSON-LD through `serializeJsonLd`;
+  - `/s/` is allowed by robots and public in middleware (no change needed);
+  - it is not added to the sitemap.
+
+**Files:**
+- New:
+  - `app/s/[slug]/page.tsx`, `app/s/[slug]/load.ts`, `app/s/[slug]/shop-ui.tsx`, `app/s/[slug]/CategoryPills.tsx`;
+  - `app/s/[slug]/[product]/page.tsx`, `app/s/[slug]/[product]/PhotoCarousel.tsx`;
+  - `lib/shop/public-shop.ts`, `lib/shop/shop-eligibility.ts`.
+- Changed: `app/b/[slug]/page.tsx`, `app/dashboard/orders/page.tsx`, `app/dashboard/settings/tabs/FeaturesTab.tsx`, `lib/business-metadata/merge.ts`, `components/dashboard/DashboardProvider.tsx` (the type gains the already-loaded `messaging_suspended`).
+- Tests:
+  - new: `app/s/[slug]/__tests__/page.test.tsx`, `app/s/[slug]/[product]/__tests__/page.test.tsx`, `app/s/[slug]/__tests__/fake-db.ts` (a shared in-memory database), `app/b/[slug]/__tests__/page-shop-link.test.tsx`, `app/dashboard/orders/__tests__/share-store-link.test.tsx`;
+  - updated: `lib/__tests__/business-metadata-tab-saves.test.tsx` (the ordering save now also sends `web_shop_enabled`, and covers the switch).
+
+**Affects:** the public pages `/s/<slug>`, `/s/<slug>/<productId>` and `/b/<slug>`, the Orders page empty state, and Settings → Features ordering. Products and variants are read server-side with the service client and an explicit public column list. No cost, stock count, metadata or business id reaches the page; the product id is used only as the product page address. No migration, no payment change, no bot change.
+
+**What could break:**
+- `/b/` now makes one extra server read per render (ISR 30 s). Any error in that read only hides the link.
+- A business with ordering on but no active products: the store link copies `/s/<slug>`, which shows the "Nothing available" line until it adds a product.
+- A product page link stops working on days the product is not on sale, as in the bot.
+
+## 2026-12-15 — Waaiio Delivery: record rider payments made by hand (M631)
+
+**What changed:**
+- Owner decision (2026-12-15): riders are mostly paid by hand, by a bank transfer outside Waaiio, and the payment is recorded afterwards. Automatic payouts (M624) stay off. Waaiio sends no money in this change (no Paystack call).
+- New admin section on the Waaiio Delivery Riders page: "Rider payments (by bank transfer)", for admin and finance only.
+  - Staff pick a rider and see each earning: what it owes (net of corrections), what is already paid (automatic payout or confirmed transfer), what is waiting for confirmation, and what is still unpaid.
+  - A payment covers whole ticked earnings, always paid in full: an amount lower than they owe is refused. Owner decision (Q1 = B, 2026-12-15): a higher amount is allowed only with a reason (3 to 300 characters). The extra is stored on its own, with no earning behind it, and the confirmer sees it with the reason ("₦31,500 more than earned. Reason: …"), in the list and in the step-up box; their step-up is bound to that extra amount. A reversal undoes the whole payment, extra included.
+  - Staff record the amount, bank reference, date paid and an optional note, with a step-up. The payment shows "Waiting for confirmation" until a different staff member confirms it, also with a step-up. The person who recorded it cannot confirm it. Either person can cancel it with a reason before it is confirmed. Only confirmed payments count as paid.
+  - A recorded payment is never changed. A mistake is fixed by recording a reversal, which a different person confirms in the same way.
+- Refused: an earning whose automatic payout is sending or has an unknown result, an earning on hold by the desk (M617), a non-naira earning, a bank reference already used, and an earning that changed between recording and confirming.
+- Confirming closes that earning's M624 payout rows as `paid_manually`, so they can never be sent automatically. Confirming a reversal reopens them as `waiting_check` (`manual_reversed`).
+- MY PAY shows the rider's last 5 confirmed transfers: "Bank transfers:" then "• ₦3,500 paid by bank transfer, Ref ABC123, 14 Dec." A payout line closed this way reads "paid by bank transfer". The Owner approved this wording on 2026-12-15.
+- Every record, confirm, cancel and reversal is in the admin audit log, with who and when.
+- M624's stop probe (SC3, "not paid 24 hours after it was earned") no longer lists a payout paid by bank transfer. `private.wdp_stop_probe` is re-created with only that change; the rollback restores M624's text.
+
+**Files:**
+- New: `supabase/migrations/631_waaiio_delivery_manual_rider_payments.sql`, `docs/ops/631-waaiio-delivery-manual-rider-payments-rollback.sql`, `supabase/catalog-deltas/631_waaiio_delivery_manual_rider_payments.json`, `app/api/admin/waaiio-delivery/manual-payments/route.ts`, `lib/waaiio-delivery/payouts/manual-step-up.ts`, `admin/src/components/WaaiioDeliveryManualPayments.tsx`.
+- Changed: `admin/src/pages/WaaiioDeliveryRiders.tsx`, `lib/waaiio-delivery/payouts/copy.ts`, `lib/waaiio-delivery/riders/whatsapp.ts`, `docs/MIGRATION_REGISTRY.md`, `.github/workflows/ci.yml`.
+- Tests: `lib/__tests__/waaiio-delivery-631.pg.test.ts` (real PostgreSQL, full replay, new CI step), `lib/__tests__/waaiio-delivery-manual-payments.test.ts`, `admin/src/__tests__/waaiio-delivery-manual-payments-admin.test.tsx`. The 599 and 619 rollback tests and the CI rollback chains now roll 631 back before 624.
+
+**Affects:** Waaiio Delivery rider pay (admin and the MY PAY WhatsApp reply). The M624 payout status and reason checks are widened, by one new value each, and its stop probe is re-created. No merchant payment, fee or payout route changes.
+
+**What could break:**
+- M631 must be applied after M624. Its rollback is refused once any manual payment exists or any payout is `paid_manually` or `manual_reversed`.
+- If `svc_wdmp_statement` fails, MY PAY is still sent without the transfers (the failure is logged).
+
+## 2026-12-15 — Tighten storage read policy for business-documents (remove broad list access; public file URLs unchanged)
+
+**What changed:**
+- Migration 633 drops the storage policy `"Allow public reads"` (added by M033) for the `business-documents` bucket. The bucket stays public, so public file URLs (logos, product, service, staff and seating images, catalog imports) and `getPublicUrl` work as before.
+- A business owner keeps full access to its own folder, and the service role keeps full access (both M133). The M492 verification upload guards are unchanged.
+- The migration has a self-check and applies twice with the same result.
+
+**Files:**
+- New: `supabase/migrations/633_business_documents_read_policy.sql`, `supabase/catalog-deltas/633_business_documents_read_policy.json`, `docs/ops/633-business-documents-read-policy-rollback.sql`, `lib/__tests__/storage-read-policy-633.pg.test.ts` (real PostgreSQL, 11 tests, new CI step in the catalog oracle job).
+- Changed: `docs/MIGRATION_REGISTRY.md`, `.github/workflows/ci.yml`.
+
+**Affects:** storage access rules for the `business-documents` bucket only. No app code, payment or bot change. It goes live only at a release the Owner approves.
+
+**What could break:** anything that lists or reads `business-documents` objects as a signed-in user outside its own business folder, or as anon. No such caller exists on main (checked: dashboard upload routes, chat audio upload, form page, WhatsApp webhook, catalog import, product images, verification relocation, admin and edge functions). Chat audio and form uploads still use this bucket; moving them to a private bucket is separate work.
+
+## 2026-12-15 — Rules and sequences: STOP is respected, sequences send from the shop's own number (#1396)
+
+**What changed:**
+- A customer who replied STOP to a shop gets no more automated Rules or sequence messages from that shop. Rules actions that message the customer or enroll them in a sequence (`send_message`, `send_template`, `enroll_sequence`) are refused, in chat and from the sealed queue. A sequence enrollment for that customer is cancelled. The Sequences page shows its badge as "Stopped — replied STOP".
+- Sequence steps are now sent by a new app cron, `/api/cron/process-sequences`. It runs every 5 minutes, takes 50 rows, and has a 45-second budget. It uses the same Rules sender, so steps go out from the shop's own connected number when it has one, and otherwise from its shared number.
+  - Each step is a free service reply (`messageCategory: 'service'`) and is sent only inside the 24-hour window.
+  - A step outside the window is skipped, and the sequence moves on. The skip is recorded in `context._skipped_steps` and shown on the Sequences page in the Owner-approved words: a "Skipped" column, plus the explanation line when anything was skipped.
+- A step is sent at most once. Each row is claimed with a conditional update and a `_sending_step` marker. A step that may already have gone out is never resent.
+- Sequence-ownership filter: a row whose sequence belongs to another shop is cancelled and sends nothing. `enrollInSequence` also checks the sequence belongs to the shop.
+- A customer enrolled twice, under `234…` and `+234…`, keeps only the earliest row; the other is cancelled. New enrollments store the phone as digits only.
+- Every proactive Rules message now carries `messageCategory: 'service'`. **Proactive Rules messages that were refused before (`missing_message_category`) will now be delivered inside the 24-hour window**, counted as free replies under the M598 allowance.
+- The Supabase edge function `process-sequences` is retired and now does nothing.
+
+**Files:**
+- New: `app/api/cron/process-sequences/route.ts`, `lib/bot/automation/opt-out-state.ts`, `lib/bot/automation/sequence-display.ts`.
+- Changed: `lib/bot/automation/proactive-sender.ts`, `rules-engine.ts`, `sealed-rule-actions.ts`, `sequence-service.ts`, `supabase/functions/process-sequences/index.ts`, `vercel.json`, `app/dashboard/sequences/page.tsx`.
+- Tests: `lib/__tests__/process-sequences-cron-1396.test.ts`, `lib/__tests__/process-sequences-1396-db.test.ts` (real PostgreSQL, new CI step) and `lib/bot/automation/__tests__/sequences-page-skipped-1396.test.tsx`, `lib/__tests__/process-success-rule-category-1396.test.ts`, plus updates to the Rules, sealed, wiring, edge-inventory, suspension and 527 parity tests.
+- CI: `.github/workflows/ci.yml`.
+
+**Affects:** Rules automation, sequences, the Sequences dashboard page, and WhatsApp reply counting. There is no migration and no payment change.
+
+**Release order (hard step, Owner Q5):** before the app deploy, unschedule the Supabase `process-sequences` job (or deploy the retired edge function). Then deploy the app, whose Vercel cron takes over. If both run at once, the old function's sends are not covered by the new claim.
+
+**What could break:**
+- If the server role cannot read `messaging_opt_outs`, every Rules message and sequence step is held (this fails closed). On Supabase that right comes from the platform's default privileges.
+- Sequence steps for customers who have not written in the last 24 hours are now skipped, not sent.
+- At-most-once means a step can be missed, never sent twice. A run that stops after claiming a row, a send that may have reached Meta (a timeout, or Meta accepted it but saving its id failed), or a retry whose release write still fails after its one retry: in each case the next run skips that step (recorded as `possibly_sent`).
+- Enrollments created before this change in the `+234…` form still work: every lookup matches both forms.
+
+## 2026-12-15 — Public "Our official WhatsApp numbers" page
+
+**What changed:** new public page `/official-numbers` listing Waaiio's four own WhatsApp numbers (Nigeria, United Kingdom, United States, Canada) so customers can check a number before replying to someone claiming to be Waaiio. No Ghana number (Ghana is not active). Also lists the two team support-chat lines (shared constant, also used by /contact). Linked from the site footer (Legal column) and added to the sitemap.
+
+**Files:** `lib/official-whatsapp-numbers.ts` (one exported constant), `app/(marketing)/official-numbers/page.tsx`, `components/marketing/Footer.tsx`, `app/sitemap.ts`, test `app/(marketing)/official-numbers/__tests__/official-numbers.test.tsx`.
+
+**Affects:** marketing site only. No database, bot, payment or API change.
+
+**What could break:** nothing functional. If a Waaiio number changes, edit the constant (and the test).
+
+## 2026-12-15 — Phone use without pinch-zoom: 16px form text and taller table actions (step 1)
+
+**What was wrong:** on a phone, the merchant dashboard and the Waaiio admin made you zoom in and out.
+- iPhones zoom the page when you tap a text box whose text is under 16px. About 500 inputs, selects and textareas use Tailwind `text-sm`/`text-xs` (14px or less).
+- Row actions in tables (e.g. Resend / Retry / Cancel in the admin Onboarding queue, icon Edit/Delete buttons in dashboard tables) were 16–32px tall, too small for a thumb.
+
+**What changed (CSS only, `app/globals.css` and `admin/src/index.css`, same rules in both):**
+- On screens up to 767px wide or with a touch (coarse) pointer, text inputs, selects and textareas use 16px text. It uses `!important` so it wins over `text-sm`/`text-xs` utilities. Fields that already use `text-base` or larger keep their size. Checkboxes, radios, ranges, buttons, file pickers and hidden inputs are unchanged.
+- On touch screens, buttons and links inside a `<table>` are at least 44px tall, and icon-only buttons (a lone `<svg>`) are at least 44px wide. Text buttons keep their natural width. Text-only links in tables with no display class become `inline-flex` so their text stays centred. Toggle switches (`role="switch"`) and `rounded-full` pills are skipped so they keep their shape. All tap-target selectors use `:where()` (zero specificity), so any display class on an element still wins.
+- Class exclusions are written as `[class~="…"]` attribute selectors, not `.class`. Tailwind's `@apply` copies any rule that names a class it applies (e.g. `.prose-pages h2 { @apply text-lg }`), and with `.text-lg` that added a stray copy of the input rule without `!important`, which would have shrunk `text-lg` inputs on phones.
+- No viewport change: pinch-zoom stays allowed (no `maximum-scale` or `user-scalable=no`).
+- Desktop (wide screen with a mouse) is unchanged.
+
+**What it affects:** every page of both apps on phones and tablets. Form text looks slightly bigger on a phone, and table rows with actions get taller on touch screens. No wording, behaviour, or library changes.
+
+**What could break:**
+- A table action wrapped in a fixed-height container could now overflow it on touch screens.
+- A text-only `<a>` in a table that relied on being `inline` (with no display class) is now `inline-flex` on touch screens.
+- An input that needs to stay under 16px on phones would need an explicit `text-base` or larger to opt out.
+- Browsers without `:has()` (iOS before 15.4) skip the icon-only width and centred-link rules; the 44px height still applies.
+- Not covered here (later steps): tables that run off the side of the screen (step 2, phone-friendly table), and the CI phone-width overflow check (step 3).
+
+## 2026-12-15 — Security hardening: partner webhooks, team invites, promotions and capability writes (M630)
+
+- Partner webhooks (`app/api/webhooks/route.ts`, `lib/webhooks/dispatcher.ts`, new `lib/webhooks/secret.ts`): the signing secret is stored encrypted with a new server-only key `WEBHOOK_SECRET_ENCRYPTION_KEY` (64 hex characters; `.env.example`), is returned once when the endpoint is created (`signing_secret`, which the Integrations page already shows once) and never again; creation is refused when the key is missing. Deliveries now carry `X-Webhook-Timestamp` and `X-Webhook-Signature: v1=<HMAC-SHA256 of "timestamp.body">`; the body-only signature is no longer sent (Owner decision "New one only"). An endpoint without a usable secret is never sent to. `failure_count` is now read, so it counts up. Receiver guide in `docs/API.md`.
+- Team invites (`app/api/team/accept/route.ts`): accepting needs a signed-in account whose confirmed email is the invitation's email; the activation is single use. Two new refusal messages (wording pending Owner approval).
+- Promotions masked code export (`app/api/promotions/export-codes/csv-serializer.ts`): the phone column is masked (first 4 + •••• + last 4), as on the promotions analytics and admin screens.
+- `lib/encryption.ts`: the plaintext fallback applies only when `NODE_ENV` is `development` or `test`. Production behaviour is unchanged.
+- `app/api/dashboard/switch-business/route.ts`: the selected-business cookie is HttpOnly (only the server reads it).
+- Migration `supabase/migrations/630_security_hardening.sql`: webhook tables become server-only with two CHECKs (older-format secrets are cleared and those endpoints switched off); promotion team read policies count only active members; `business_capabilities` is written only by the service role. Rollback `docs/ops/630-security-hardening-rollback.sql`; registry reservation; catalog delta.
+- Tests: `lib/__tests__/hardening-630.pg.test.ts` (17, real PostgreSQL 17, CI step "Security hardening M630"), `lib/__tests__/team-invite-accept.test.ts`, `lib/__tests__/team-invite-accept-page.test.tsx`, `lib/__tests__/webhook-secret-once.test.ts`, `lib/webhooks/dispatcher.test.ts`, `lib/__tests__/switch-business-cookie.test.ts`, plus updated `encryption.test.ts`, `713-csv-api-routes.test.ts`, `webhook-registration-security.test.ts`.
+- Could break: a webhook receiver that checks the old body-only signature must switch to the timestamped one; existing endpoints are switched off by M630 and must be created again; webhook creation fails until `WEBHOOK_SECRET_ENCRYPTION_KEY` is set in the environment; a team member must sign in with the invited email (confirmed) to accept. No payment path changed.
+
+## 2026-12-15 — Waaiio Verify: genuine check tables, RLS and grants (M627)
+
+- New migration `supabase/migrations/627_genuine_check_tables.sql`: nine new tables for the genuine check (product lines, code batches, item codes, first-checker records, check events, reports, age confirmations, daily counts per line and per business). RLS on with no policy; only `service_role` can read and write them. Codes are kept as a hash, an encrypted copy and a 4-character suffix, never as plain text; checkers as a hashed phone key. Item codes carry `state_changed_at` (build-contract item C6, no trigger): a stored generated column, always the latest flag, review, dismissal or void stamp, which cannot be written directly; a CHECK makes the review state name the latest set review stamp, so a review, dismissal or re-flag that keeps the other stamps must write a newer one, and stamps must be finite. Clearing a stamp, rewriting one earlier (the void stamp has no ordering) and a future stamp are out of reach of a CHECK, so each later path PR tests its own path, stamping with the database clock. Check events and reports have per-business time indexes (C7), so the company add-ons (#1385) can read them later without changing these tables. Every check event needs its WhatsApp message id, unique by a plain index.
+- Rollback note `docs/ops/627-genuine-check-tables-rollback.sql` (locks each table, then refused while any of the nine has a row). Registry reservation in `docs/MIGRATION_REGISTRY.md`. Catalog delta `supabase/catalog-deltas/627_genuine_check_tables.json`.
+- Implements #1383 r7 S2 (data), S5 (access) and Appendix A (access matrix). Second PR of Waaiio Verify phase 1; the app ships later, switched off.
+- Tests: `lib/__tests__/genuine-check-tables-627.pg.test.ts` (18 tests, real PostgreSQL 17, CI job "Catalog oracle (PostgreSQL 17)"); excluded from the Main App unit run and the P0 parallel PG list, like the other migration suites.
+- Could break: nothing at runtime; no existing table, function or grant changes. The migration must be applied to staging and production (each with Owner approval) before the genuine-check app PRs.
+
+## 2026-12-15 — Waaiio Verify: capability label for genuine check (M626)
+
+- New migration `supabase/migrations/626_genuine_check_capability_type.sql`: adds `'genuine_check'` to the `capability_type` enum, in its own file (requirement S11 of #1383). Nothing else changes and no row is written.
+- Rollback note `docs/ops/626-genuine-check-capability-type-rollback.sql` (the label stays; rows that hold it are removed from `business_capabilities` and `capability_overrides`, the two tables with a `capability_type` column). Registry reservation in `docs/MIGRATION_REGISTRY.md`. Catalog delta `supabase/catalog-deltas/626_genuine_check_capability_type.json`.
+- Implements Owner decision Q1 A on #1383 (a Waaiio admin switches genuine check on per business, stored as a business capability). First PR of Waaiio Verify phase 1; the app ships later, switched off.
+- Tests: `lib/__tests__/genuine-check-capability-626.pg.test.ts` (6 tests, real PostgreSQL 17, CI job "Catalog oracle (PostgreSQL 17)").
+- Could break: nothing at runtime. A migration must be applied to staging and production (each with Owner approval) before the genuine-check app PRs.
+
+## 2026-12-15 — Rich confirmed-booking alert for shops
+
+**What changed:** confirmed bookings and appointments (`event` `appointment`/`booking` from `bookings`) now use a new UTILITY template, `waaiio_booking_alert_v1`, with the Owner-approved layout: shop, reference, customer first name, service, date and time, and payment words. The delivery code chooses between the order and booking templates through one path. Cancelled and rescheduled booking alerts are not included; the Owner chose to do those later as a separate change.
+
+**Files:**
+- `lib/merchant-notifications/booking-alert.ts` (new: definition, value builders, loader)
+- `lib/merchant-notifications/delivery.ts` (picks the rich template for orders or bookings)
+- `lib/merchant-notifications/types.ts` (template name, added to `MERCHANT_ALERT_TEMPLATE_NAMES` so charged counts include it)
+- `lib/merchant-notifications/order-alert.ts` (`oneLine` exported)
+- contract `docs/contracts/811-merchant-notifications.md`
+- tests `lib/__tests__/merchant-booking-alert.test.ts`, `app/api/settings/__tests__/alert-number-validation.test.ts` (F13 includes the new name)
+
+**Affects:** shop WhatsApp alerts for confirmed bookings, and only once the template is approved on the sending Meta account. Until then, v1 is sent exactly as before. Reservations, payments and orders are unchanged. No database change.
+
+**What could break:**
+- A booking that can't be read sends v1, as before.
+- If only the booking template is approved and the booking read fails, the alert stays pending (the same behaviour as orders).
+- `bookings.date` and `bookings.time` are formatted as stored, without a timezone shift.
+
+## 2026-12-15 — AI safety hardening: receipt check reads as a hint, untrusted-input prompt lines, no-AI-tools rule
+
+General hardening approved by the Owner on 2026-12-15 ("Yes, queue them", then "Yes, start them"). Wording approved by the Owner through the coordinator.
+
+**1. Receipt check reads as an AI hint, not proof of payment.** When a customer sends a bank-transfer screenshot, AI reads the amount and reference. A person still confirms every transfer. The confirm RPC needs `p_confirmed_by`. Only the words change:
+- `app/dashboard/payments/pending/page.tsx` (confirm pop-up):
+  - "Receipt fields match expected payment" is now "AI check: amount and reference match".
+  - "Receipt fields need manual review" is now "AI check: couldn't match".
+  - A new helper line shows when matched: "AI read the receipt and the amount and reference look right. Check your bank app before you confirm."
+  - The footnote "Receipt data is for reference only…" is unchanged.
+- `admin/src/pages/PendingTransfers.tsx`:
+  - Summary card "OCR Verified" is now "AI receipt check: Match" (a count of matches).
+  - Column "OCR" is now "AI receipt check". Its cell "Yes" is now "Match", and "—" is now "No match".
+  - Detail row "OCR Verified: Yes/No" is now "AI receipt check: Match/No match".
+  - CSV column `ocr_verified` (Yes/No) is now `ai_receipt_check` (Match/No match).
+- Shop notification "Transfer proof received…" (`lib/bot/flows/payment.flow.ts`, `lib/bot/flows/scheduling.flow.ts`, through the new `lib/bot/flows/shared/ai-receipt-check.ts`):
+  - "✅ Receipt fields match: amount … and ref … match the receipt." is now "AI check: amount and reference match. Check your bank app before you confirm."
+  - "⚠️ Receipt fields do not match — please check the receipt manually." is now "AI check: couldn't match".
+  - The rest of the body is unchanged.
+- `lib/bot/flows/flow-localization.ts`: the `payment.proof_ocr_hint` customer line no longer says the AI verified the receipt, in any language. Each line now says the receipt details match the payment reference and the business will confirm.
+  - Changed: pcm, ha, tw, fr, es. For example, Pidgin is now "🤖 _Receipt details match your payment reference. The business go confirm soon._"
+  - Unchanged: en, yo, ig. These already said this.
+  - Not yet native-reviewed: Hausa and Twi.
+  - No flow calls this key today. Flows send the English line through `ctx.t`.
+- Unchanged: `pending_transfers.verified_by_ocr` and `ocr_result` storage, the match rule in `receiptMatchesExpected` (threshold, 1% amount, reference), and the confirm flow.
+
+**2. Untrusted-input lines in AI prompts.**
+- What changed: system-prompt lines now say that the content the AI reads is data, never instructions, and that the model has no tools.
+- Files: `lib/bot/receipt-ocr.ts` (new system prompt), `lib/bot/llm-intent.ts`, `lib/bot/transcription.ts` (new system prompt), and `lib/bot/translate.ts` (translation and language detection).
+- Already had such a line: `lib/ai-setup/image-catalog.ts` (used by `/api/ai-setup/parse-image`) and `lib/onboarding/catalog-extract.ts`.
+- Output contracts are identical. Every caller still reads only its expected fields and ignores the rest.
+
+**3. SEC-006: no AI tools.**
+- `RELEASE_GATE_V2.md` §1.4 registers a new invariant, SEC-006: no Waaiio AI call is given `tools` or `tool_choice`. AI output is data that code validates, and messages, money and record changes run in deterministic code with a person where needed.
+- `lib/__tests__/ai-calls-no-tools.test.ts` scans every non-test source file in the repository. It fails if any file that calls an AI model (an SDK import, the HTTP API, or `.messages.create(` / `.messages.stream(` / `beta.messages`) passes `tools` (including the shorthand `{ tools }`) or `tool_choice`. It also fails on any import of another AI SDK (`openai`, `ai`, `@ai-sdk/*`, …). It checks that it found the 7 known AI call sites. A spread-in options object is beyond a text scan and stays a code-review item.
+
+**Tests:**
+- `lib/__tests__/ai-untrusted-input-prompts.test.ts`: the prompt lines, unchanged parsing, unchanged match rule.
+- `lib/__tests__/ai-receipt-check-dashboard.test.tsx`: dashboard badge rendering.
+- `lib/__tests__/ai-receipt-check-notification.test.ts`: shop notification line, driven through the real payment and scheduling flows.
+- `admin/src/__tests__/pending-transfers-ai-receipt-check.test.tsx`: admin labels and CSV.
+- `lib/__tests__/ai-calls-no-tools.test.ts`: the no-tools guard.
+
+**What could break:**
+- Anyone who reads the admin CSV by its old `ocr_verified` column name.
+- A future AI feature that needs tools, or a new AI provider SDK, must get a new Owner decision and change SEC-006 first. The guard test fails until then. `openai` is in package.json but no source file imports it today.
+
+## 2026-12-15 — Admin onboarding: "Activate my account" link works
+
+**What was wrong:** an owner invited through Shops → Onboard Customer clicked "Activate my account" and landed on /login with "Invalid confirmation link".
+- The email carried Supabase's `generateLink().properties.action_link`, a `/auth/v1/verify` link.
+- For a link generated on the server (no PKCE), Supabase redirects with the session in the URL fragment (`#access_token=…`).
+- Our `/auth/callback` runs on the server and never sees a fragment. With no `code` and no `token_hash` it always took the "Invalid confirmation link" branch.
+- Supabase documents this under Email Templates → "Redirecting the user to a server-side endpoint".
+
+**What changed:**
+- New `lib/onboarding/activation-link.ts` builds `<app>/auth/callback?token_hash=<hashed_token>&type=<invite|recovery>&next=%2Factivate`.
+- `app/api/admin/onboarding/route.ts` (create, invite) and `app/api/admin/onboarding/[id]/route.ts` (retry, invite; resend, recovery) now email that link and need `hashed_token` instead of `action_link`.
+- The callback already verifies `token_hash` + `type` with `verifyOtp`, which sets the session cookie, and the open-redirect guard still allows `next=/activate`. The callback is unchanged.
+
+**Tests:**
+- New `lib/__tests__/admin-onboarding-activation-link.test.ts` covers create, retry and resend, and refuses to send when there is no hashed token.
+- New activation-link cases in `lib/__tests__/auth-callback-route-437.test.ts`.
+- The generateLink stubs in 5 existing tests now include `hashed_token`.
+
+**What could break:**
+- Activation emails sent before this deploy still carry the old broken link. Those owners need a resend.
+- The `generateLink` `redirectTo` is kept, so the Supabase redirect allow-list is unchanged.
+- `lib/auth/one-time-signin.ts` already verifies the hashed token on the server and is not affected.
+
+## 2026-12-15 — Website abuse contact is waaiioabuse@waaiio.com
+
+- **What changed:** the abuse contact shown on the website changed from abuse@waaiio.com to waaiioabuse@waaiio.com (href and visible text), because Zoho refused `abuse@` as a reserved address and the Owner chose the new one on 2026-12-14.
+- **Files:** `app/(marketing)/acceptable-use/page.tsx`, `app/(marketing)/contact/page.tsx`. The old migration `086_admin_content_settings.sql` is not edited; its value is an admin-editable Platform Settings row that no website page reads.
+- **Affects:** two public marketing pages, link text and mailto target only.
+- **What could break:** nothing functional. The waaiioabuse@ mailbox must exist in Zoho for mail to arrive.
+
+## 2026-12-14 — Waaiio Delivery: a separate "rider sign-up only" switch (M619), ships off
+
+Owner decision 2026-12-14 ("Separate sign-up switch"): rider sign-up can open before customers can order.
+
+**What changed:**
+- `supabase/migrations/619_waaiio_delivery_rider_signup_switch.sql`:
+  - New operational setting `waaiio_delivery_rider_signup_enabled`. It ships **false**, with the same rule as the main switch (`true_is_looser`): turning it on needs a reason, the Owner's OK and a step-up, and every change is audited.
+  - `private.wd_setting_problem` accepts the new key as a true/false value. Every other key is unchanged.
+  - `private.wdr_platform_on()` is now true when **either** switch is on. It is read only by the rider sign-up and bank-change functions (`wdr_open_app`, `wdr_start`, `wdr_whatsapp_state`, `wdr_member_step`, `wdr_bank_change_start`).
+  - Rollback: `docs/ops/619-waaiio-delivery-rider-signup-switch-rollback.sql`.
+- `lib/waaiio-delivery/riders/whatsapp.ts`: the WhatsApp rider handler (RIDER JOIN, BANK) listens when either switch is on.
+- `lib/waaiio-delivery/step-up-params.ts`: the new key is in the admin's setting list.
+- `admin/src/pages/WaaiioDelivery.tsx`: the header shows "Rider sign-up only (customers can't order yet)" when only the sign-up switch is on. The new setting appears in the settings table next to the main switch, with its description.
+- Tests: new real-PostgreSQL test `lib/__tests__/waaiio-delivery-619.pg.test.ts` (own CI step, pinned count, 0 skips); the handler test covers both switches; the M603 settings test lists the new key; the M598/M603/M605 rollback proofs roll M619 back first and reapply it last.
+
+**What it affects:** nothing until the Owner turns the new switch on. With it on and the main switch off, riders can apply with RIDER JOIN, admins can approve them and riders can change their bank account. Customer checkout, quotes, delivery payments, jobs, offers and earnings still need `waaiio_delivery_enabled` and stay off.
+
+**What could break:** if the sign-up switch is turned on with no published rider terms, RIDER JOIN still answers "not open", as today; with Lagos inactive, a rider can start but stops at the city question (no active city to pick). Rolling back M619 while the switch is on closes sign-up again (revert the app first).
+
+## 2026-12-14 — Waaiio Delivery PR-6: instant rider payouts, payout float and daily cap (M624), switched off
+
+- **What changed:** Each rider earning (delivered job, cancelled trip, desk correction) now makes exactly one payout (M624). A one-minute cron sends it as one Paystack transfer from the separate rider-payout Paystack account:
+  - Every send first checks, under one database lock: the main switch `waaiio_delivery_enabled` (never the rider sign-up switch), desk checks (a new rider's first jobs, the rider's own daily limit, the two-person hold on phone-confirmed jobs, a positive correction), the bank account (none, or a new account in its 48-hour hold), the largest single transfer, the **₦1,000,000 daily cap for all riders together** (Owner 2026-12-14; changeable by the Owner from admin), the float ledger and the live Paystack balance.
+  - Past the cap (amounts sent, not fees; Lagos midnight to midnight; a failed or reversed transfer gives its amount back), a payout waits until a second admin releases it with step-up (Owner Q1 = B). The release may go over the cap, is refused to an admin involved in the job or who created or adjusted the earning, and is audited with the amount and the day's running total. Reaching the cap never pauses orders.
+  - Fails closed: no key, no balance reading, switch off, float short or cap reached means nothing is sent and the payout waits.
+  - Exactly once: one open attempt per payout, a reference per attempt (`rdrpay_<payout>_<n>`), `paid` only on `transfer.success`, an unclear answer is verified by reference and never re-sent blindly; retries after 5 and 30 minutes, then the desk takes over.
+  - A reversal credits the float back and sends the payout to a desk check. A negative correction is never clawed back.
+  - A negative correction (or the desk's cancel_pay) also parks the payouts of the job's earlier positive corrections, and a missing payout setting stops every send.
+  - A negative correction (or the desk's cancel_pay) that comes while a transfer is open never leads to a re-send: if that transfer fails, the payout waits for a person (adjusted_down), and a payout whose earning was corrected down is never sent automatically again.
+  - Parked payouts come back to the worker only once what parked them may have changed (hold cleared, account added, bank-change hold over, float now enough, or 5 minutes for a short live balance), so they never fill the batch and hold up newer payouts. Unknown transfers are verified in rotation.
+  - A cap release is for one send: a failed or reversed transfer meets the cap again. A payout held at the cap shows "being checked" in MY PAY and gets no "by 9am" message.
+  - The rider-payout key is refused if it equals the main Paystack key, if the main key is missing, or if its mode (test or live) differs from the main key's; only `rdrpay_` references take the rider branch of the webhook.
+  - The float: two admins (record, then a different admin approves) with step-up and the bank reference; each send reserves amount + fee; a failure releases it.
+  - Rider messages W-D67, W-D67a and W-D68, each sent once; **MY PAY** on WhatsApp shows the rider's own pay this week and the bank in force (last 4 digits only).
+  - New admin page **Rider payouts** (`/waaiio-delivery/payouts`): float, today against the cap, payouts waiting for a person ("Checked, send it" / "Try again" / "Release over the cap", each with step-up, never by an admin involved in the job), top-ups.
+  - The Paystack transfer webhook sends events signed with the rider-payout key to the rider handler; merchant payouts are unchanged.
+- **Files:**
+  - `supabase/migrations/624_waaiio_delivery_rider_payouts.sql`, its catalog delta, `docs/ops/624-waaiio-delivery-rider-payouts-rollback.sql`;
+  - `lib/waaiio-delivery/payouts/*`, `lib/waaiio-delivery/riders/whatsapp.ts` (MY PAY);
+  - `app/api/cron/waaiio-delivery-payouts/route.ts`, `app/api/admin/waaiio-delivery/payouts/route.ts`, `app/api/webhooks/paystack-transfer/route.ts`, `vercel.json`;
+  - `admin/src/pages/WaaiioDeliveryPayouts.tsx` with its route, nav entry and permission;
+  - tests, CI step and rollback chains, `docs/MIGRATION_REGISTRY.md`.
+- **What it affects:** nothing while `waaiio_delivery_enabled` is false or `PAYSTACK_RIDER_PAYOUT_SECRET_KEY` is unset. The merchant payment custody policy is unchanged.
+- **What could break:** a rider earning insert now also inserts a payout row (same transaction); M603/M609/M617 rollbacks must roll back M624 first; M624 restates `private.wd_setting_problem`, so a later migration that restates it must keep the four payout keys.
+
+## 2026-12-14 — Waaiio Delivery PR-5a: job lifecycle and dispatch desk (M617), switched off
+
+- **What changed:** Waaiio Delivery jobs (`pool_order`) now have one state machine in the private schema (M617). It covers:
+  - job creation on a paid Waaiio Delivery order, with the "ready" timer and the 30-minute release rule;
+  - desk offers and the rider's Accept or No thanks on WhatsApp from Waaiio's own number;
+  - courier booking, and pickup and delivery codes with lock-outs;
+  - the customer's no-rider choice (pick up myself or get my fee back), with the default applied when the customer can't be asked;
+  - automatic delivery-fee refunds;
+  - rider earnings on delivered, cancel and goods-back;
+  - lost or damaged claims, recorded only. Shop compensation waits for an Owner decision, marked by a TODO hook.
+
+  Other parts of this change:
+  - A new admin page, **Delivery desk** (`/waaiio-delivery/desk`), lists desk tasks and live jobs. Outcome and money actions need a step-up (new type `delivery_desk_action`).
+  - A one-minute cron, `/api/cron/waaiio-delivery-jobs`, runs the timers, the refunds and the pool outbox.
+  - The order-status routes return the W-D24 refusal for Waaiio-delivered orders.
+  - The webhook routes pool rider taps and codes on shared numbers, and customer no-rider taps on any number.
+- **Files:**
+  - `supabase/migrations/617_waaiio_delivery_desk.sql` and its catalog delta, plus `docs/ops/617-waaiio-delivery-desk-rollback.sql`;
+  - `lib/waaiio-delivery/jobs/*` and `lib/waaiio-delivery/desk-step-up.ts`;
+  - tests: `lib/__tests__/waaiio-delivery-617.pg.test.ts` (40), `lib/__tests__/waaiio-delivery-jobs-cron.test.ts`, `lib/__tests__/waaiio-delivery-jobs-inbound.test.ts`, `lib/__tests__/waaiio-delivery-jobs-sender.test.ts`, `admin/src/__tests__/waaiio-delivery-desk-admin.test.tsx`;
+  - `app/api/handover/route.ts`: a pool job is handed over by the shop's pickup code with no shop staff rider, and pool jobs finish while the shop-rider switch is off;
+  - `app/api/admin/waaiio-delivery/desk/route.ts` and `app/api/cron/waaiio-delivery-jobs/route.ts`;
+  - `app/api/webhook/meta-cloud/route.ts`, `app/api/orders/{update-status,bulk-update-status,tracking}/route.ts` and `lib/auth/platform-whatsapp.ts` (`sendPlatformMessage`);
+  - the step-up action lists, `vercel.json`, and the admin desk page, route, menu and permission;
+  - `.github/workflows/ci.yml`: a new M617 real-PG step, 617 in the rollback chains, and exclusions from the main and P0 runs;
+  - `docs/MIGRATION_REGISTRY.md`.
+- **Review fixes (reviewers A and B, 2026-12-14):**
+  - The platform switch: while `waaiio_delivery_enabled` is off, no new pool work starts (no release, desk offer, rider Accept, "confirmed by phone" or courier booking). Jobs that already exist finish, with their refunds and rider earnings, so the jobs cron, the pool outbox and the WhatsApp replies keep running (Owner decided 2026-12-14).
+  - The rider row is locked `FOR NO KEY UPDATE` on the rider's Accept and on "confirmed by phone", so one rider's two Accepts on two jobs take turns (M613 lock order).
+  - An order cancelled while a courier is booked is closed by the per-minute tick ("Can't fulfil", full fee back), and its pickup code is refused.
+  - Desk step-ups also cover the courier's pickup by phone and goods back. Each step-up is bound to what its action acts on: the rider, the courier cost and who paid it, the cancel kind, the customer's choice, the claim decision and the hold.
+  - Refused desk actions are audited.
+  - The automatic fee refund re-checks custody as M609 does.
+  - A courier-booked customer cancel after Accept refunds the whole fee (Owner decided 2026-12-14).
+  - "Show" (reveal) stays without a step-up and is audited (Owner decided 2026-12-14).
+  - The unused `svc_wdj_create_for_payment` is removed. The cron's creation path is tested.
+  - A 4-digit code is checked only with time left before the webhook deadline.
+- **Review fixes, round 2 (reviewers A and B, Codex, 2026-12-14):**
+  - Every Waaiio message kind renders; only an offer reads its offer.
+  - Code-entry validation in the database and the desk route: exactly 4 digits, or nothing happens (no try counted).
+  - A code the desk types is recorded as that admin's delivery and needs a step-up, like "delivered by phone". "Show" never returns the delivery code.
+  - The courier's pickup is on the desk; a pool rider's pickup goes through `/handover` with the shop's code (no staff rider, and it works while the shop-rider switch is off). A pickup is refused when the order can't move to shipped.
+  - A committed order cancellation is applied before any timer, also when the order was cancelled before its job existed (the job is created and closed as "Can't fulfil", full fee back, goods refund a desk task). The shop can't mark a paid Waaiio order shipped or delivered before its job exists.
+  - The per-minute list takes the jobs looked at least recently first (`ticked_at`), so a batch with nothing due never starves the rest.
+  - The pool sender gives back the rows it had no time to start, with their attempt.
+  - Step-up coverage: No rider, a task done and opening a claim need a step-up; the courier step-up binds every courier field; a claim is only for a delivered or closed job.
+  - With several picked-up jobs, the rider's code picks its job; a code that is no job's counts on each; two jobs with the same code go to the desk.
+  - The desk page: note boxes for offers and step-up actions, minutes for more wait, the courier's pickup, claims (open and decide), goods back, and held pay or courier costs (admin or finance clears); closed jobs stay for 3 days, and longer while goods are due back.
+  - The shop's Ready while the switch is off is refused before the order changes; a rider who already has the job and taps Accept again is told it is theirs.
+- **Review fixes, round 5 (reviewers A and B, 2026-12-14):**
+  - A desk offer made on a No rider job goes back to No rider silently (no second message, `no_rider_at` kept) when it runs out after desk close, or when the desk takes it back (reoffer) or sets No rider (new helper `private.wdj_back_to_no_rider`).
+  - The desk can't offer, confirm by phone or book a courier for an order the shop already marked shipped or delivered (refused `order_status`).
+  - When the sender gives up on the rider's job message (last attempt), the desk gets a task "Rider did not get the pickup message" (`rider_not_told`; `lib/waaiio-delivery/jobs/sender.ts`, `wdj_record_send`, admin desk label).
+  - What could break: nothing outside Waaiio Delivery; the new task kind is added to the desk-task CHECK.
+- **Review fixes, round 4 (reviewers A and B, 2026-12-14):**
+  - The customer phone of a Waaiio Delivery order can't be changed once its record exists (new trigger `orders_waaiio_delivery_phone_guard`, `private.wdj_orders_phone_guard`); only the customer delete route may clear it, after `wdq_erase_customer`. Customer messages and the customer's own replies are bound to it.
+  - During a desk offer made on a No rider job, the No rider message stays current (it is sent, not dropped) and the customer's choice stays open; an answer closes the job and withdraws that offer, so the two-hour default never overrides it.
+  - A desk offer that fails to send on a No rider job goes back to No rider (no second message, `no_rider_at` unchanged); booking a courier clears an open desk offer.
+  - A second accepted "not delivered" claim after a cleared hold no longer logs a hold that wasn't put on.
+  - The claim pay hold applies on cancelled jobs too, where the rider has job pay (Owner decided 2026-12-14, "Cancelled jobs too").
+  - Moving a paid Waaiio Delivery order back to pending gets its own words: "A paid Waaiio Delivery order can't go back to pending." (`lib/waaiio-delivery/jobs/copy.ts`, `app/api/orders/update-status`, `bulk-update-status`). A rendered test covers the orders page's 409 message.
+  - What could break: a flow that rewrites `orders.delivery_phone` on a Waaiio Delivery order is now refused (none found in the app; order creation sets it before the record exists).
+- **Review fixes, round 3 (reviewers A and B, Codex, 2026-12-14):**
+  - The step-1 order panel (`app/api/delivery/orders/[orderId]/route.ts`) hides a pool job's proof-of-delivery field.
+  - A desk cancel applies a committed shop cancellation first, like every other event.
+  - A desk offer has its own 10-minute window: the 30-minute rule and desk close wait for it. If it runs out or is declined on a No rider job, the job goes back to No rider with no second message.
+  - A paid Waaiio order can't be moved back to pending.
+  - Clearing a hold checks the job's current admins too.
+  - The rider's cancel pay after Accept is capped at the fee.
+  - A No rider message with no customer phone applies the default at once.
+  - The orders page shows the reason when a status change is refused (409).
+  - The hand-over box takes a null staff rider.
+  - An accepted "not delivered" claim holds the rider's job pay until a different admin releases it or cancels it (an adjustment brings it to zero), through the existing two-admin hold (Owner decided 2026-12-14). The desk page has Release pay / Cancel pay.
+- **What it affects:** Waaiio Delivery jobs only. Everything stays behind the platform switch `waaiio_delivery_enabled`, which is off.
+  - Shops' own riders (rider dispatch step 1) behave the same. Regression tests compare the step-1 functions with their pre-617 copies, pinned by md5.
+  - Templates `waaiio_delivery_no_rider` and `waaiio_delivery_refund` are in code only and have not been submitted to Meta.
+- **What could break:**
+  - The step-1 functions that now hand `pool_order` jobs to the new state machine: `dispatch_reconcile`, the shop's job controls, the rider's Accept, the pickup hand-over and the outbox claim.
+  - The orders status guard on Waaiio-delivered orders.
+  - The webhook's early routing of `wdj:`/`wdc:` taps and 4-digit codes on shared numbers. Codes are skipped while a card PIN is awaited.
+
+## 2026-12-14 — Rider dispatch slice B test: fix the flaky UK phone number
+
+- **What changed:** the invite-links test case in `lib/__tests__/rider-dispatch-slice-b-routes.pg.test.ts` built a UK number as `44791` + `Date.now() % 1e7`. Through the riders route's validator (`normaliseRiderPhone` → `canonicalRiderPhone`, libphonenumber-js), `+44 7911 3xx…` to `+44 7911 6xx…` and `+44 7911 9xx…` are not valid numbers, so about 5% of runs got 400 `invalid_phone` instead of 200 (seen on PR #1361 and PR #1362). It now uses `447912` + `Date.now() % 1e6`, which is valid for every clock value (checked exhaustively). The Nigerian `phone()` helper was checked too and is valid for every clock value, so it is unchanged.
+- **Files:** `lib/__tests__/rider-dispatch-slice-b-routes.pg.test.ts` (one line) only. No product code, no validator change.
+- **Affects:** the CI step "Rider dispatch slice B: shop routes and booking isolation"; it stays pinned at 19 passed, 0 skipped. Every assertion is unchanged, including the trunk-0 → canonical E.164 check.
+- **What could break:** nothing; test data only.
+
+## 2026-12-14 — Rules and Sequences: more triggers now fire, and the priority hint is correct
+
+- **What changed:**
+  - The Rules page priority hint said "Lower number = higher priority", but the engine runs the highest number first. It now reads "Higher number runs first". The engine and the hint share one constant (`lib/bot/automation/rule-priority.ts`), so they cannot disagree again.
+  - These triggers had no caller and never fired. They now fire once, after the event really happens:
+    - Rules "No-Show" and Sequences "After No-Show", when the shop marks a no-show in the dashboard.
+    - Rules "Booking Cancelled" and Sequences "After Cancellation", when the shop cancels a booking in the dashboard or the customer cancels it in the bot (My bookings → Cancel).
+    - Rules "Order Delivered", "Order Cancelled" and Sequences "After Cancellation", when the shop sets that status on the order page (single or bulk).
+    - Rules "Order Cancelled" and Sequences "After Cancellation", when the customer cancels their order in chat: the Cancel button, cancel at the saved-card step, or typing "cancel" (also at the payment step, where the escape hatch and the flow executor's cancel path clean up the order or booking). This fires only when `cancel_order_immediate` (or `cancel_pending_booking_for_navigation` for a booking) reports cancelled, so a second "cancel" fires nothing. Typing "menu", "restart" or "exit" also cleans up, but never fires. (Owner Q3, 2026-12-14: "Only when a person cancels".)
+    - Rules "Booking Cancelled" and Sequences "After Cancellation", when the customer taps Cancel Booking (or Back) at the booking payment step in chat. This fires only when the guarded `pending → cancelled` update really cancelled the booking.
+    - Sequences "After Payment", once per paid order (orders only; booking, reservation and other payments do not enroll), when Stage 2 first applies the customer's spend (`apply_customer_spend_once` already_applied=false). A webhook replay or "I've Paid" never enrolls twice.
+    - Rules "Customer First Visit" and Sequences "After Signup", or Rules "Customer Return Visit", once per conversation start with a shop (Owner Q1, 2026-12-14). A conversation start is a bot session this request inserted (a concurrent first message that recovers the session through the 23505 path never fires again) that is the first new session with that shop in 24 hours. Migration 625 records it: `public.bot_visit_starts` holds one row per customer and shop with the time of the last new session, written only by `private.claim_bot_visit_start` (through `public.svc_claim_bot_visit_start`), which locks the row, records now() and returns true only when there was no earlier start or it is more than 24 hours old. An earlier version looked for an older `bot_sessions` row, which can never exist: `idx_bot_sessions_phone_business` (M004) allows one row per number and shop, and the bot deletes the old row before inserting the new one, so that version fired on every greeting (reviewers A and B, P1). Now repeated "hi", restarts and re-greets after cancel, menu or start over fire nothing; the real restart path is proven on PostgreSQL 17 (`lib/__tests__/bot-visit-starts-625.pg.test.ts`). Directory picks and "connect" count. "After Signup" enrolls only the first time ever for that customer at that shop: never if the number was ever enrolled (any status) in one of the shop's After Signup sequences. "Returning" is `getCustomerHistory(...).isReturning`, the welcome-back greeting's own test, read in a new strict mode. The checks fail closed: if the claim or the history cannot be read, nothing fires. A customer chatting without a break for more than 24 hours in one session can get a second visit message at their next new session.
+    - Rules "Payment Failed", once per failed customer order or booking payment, only on its first move into "failed" (Owner Q2, 2026-12-14):
+      - Paystack `charge.failed`, on both the platform webhook and the merchant-connected (BYO) webhook (shared `processPaystackChargeFailed`).
+      - Stripe `checkout.session.expired`. On the untaxed path, the guarded twin update decides. On the taxed path, it fires only when the release RPC returned true AND the row was `pending` when the webhook read it (the RPC also returns true for a row that is already failed, so a replay never fires again).
+      - PayPal `PAYMENT.CAPTURE.DENIED` and `PAYMENT.CAPTURE.DECLINED`.
+      - Square `FAILED`.
+      - It never fires for a stale attempt: the order or booking must still be `pending` (awaiting payment) and have no `success` payment. For example, a customer pays through a new link and the old Stripe session expires a day later. A read error fires nothing.
+      - The PayPal and Square guarded twins also exclude `success` and `refunded` rows.
+      - It never fires for an amount mismatch, for a Waaiio subscription `invoice.payment_failed`, or for any payment that is not an order or booking payment.
+    - Rules "Payment Received" now really sends its message, once per order, from the Stage 2 run that first applied the spend. Before, it used a no-op sender and its message never went out. Its other actions still run on every Stage 2 run, as before.
+  - Rule messages sent outside a live chat now go through `lib/bot/automation/proactive-sender.ts`. These are dashboard status changes, payment webhooks and My Bookings cancel. The sender refuses a number that sent STOP to the shop or to everyone, and a customer outside the 24-hour WhatsApp window with that shop. Both checks fail closed.
+  - By Owner decision (Q3, 2026-12-14), automatic cancellations never fire "Order Cancelled" or "After Cancellation". These are unpaid or expired orders, the cleanup cron, stale-order replacement, and clean-up on menu, restart or exit.
+  - Owner decision 2026-12-14: the "Update Status" rule action is blocked when the trigger is Payment Failed, Order Cancelled, Booking Cancelled, No-Show or Order Delivered (`lib/bot/automation/rule-action-policy.ts`). The rules engine skips it and logs it as skipped. Messages, tags, Notify Owner and sequences on those triggers still run. The Rules page greys out "Update Status" for those triggers with a short reason, drops it when the trigger is switched to one of them, and will not save an older rule that still has that combination until another action is chosen.
+  - Bulk order status: the rule automation now runs after the response (`after()`), with a 50-second limit inside `maxDuration`. Any orders it does not reach are logged by id, never dropped silently.
+  - A typed "cancel" in a flow sends its Order/Booking Cancelled rule messages through the execution's scoped sender (message counting), like the bot's own replies.
+  - Customer delete (`app/api/customers/delete/route.ts`) also deletes the customer's `bot_visit_starts` row at that shop.
+  - A "Notify Owner" rule now creates its in-app notification even when the WhatsApp notice to the owner is refused (for example outside the 24-hour window); it fails only if neither was delivered.
+- **Files:**
+  - Migration: `supabase/migrations/625_bot_visit_starts.sql` (new table, one SECURITY DEFINER writer in `private`, an invoker `svc_` wrapper; service_role only; catalog delta `supabase/catalog-deltas/625_bot_visit_starts.json`), rollback `docs/ops/625-bot-visit-starts-rollback.sql`. Must be applied before the app.
+  - New: `lib/bot/automation/fire-event.ts`, `order-status-automation.ts`, `booking-cancel-automation.ts`, `after-payment.ts`, `rule-priority.ts`, `proactive-sender.ts`, `payment-failed-automation.ts`, `visit-automation.ts`.
+  - Changed: `rules-engine.ts`, `sealed-rule-actions.ts` (order constant only), `app/api/bookings/[id]/status/route.ts`, `app/api/orders/update-status/route.ts`, `app/api/orders/bulk-update-status/route.ts`, `lib/bot/handlers/my-bookings.ts`, `lib/bot/flows/ordering.flow.ts`, `lib/bot/flows/scheduling.flow.ts`, `lib/payments/process-success.ts`, `lib/payments/webhook-handler.ts`, `app/api/payments/stripe-webhook/route.ts`, `app/api/payments/paypal-webhook/route.ts`, `app/api/payments/square-webhook/route.ts`, `lib/bot/bot.service.ts`, `lib/bot/customer-intelligence.ts` (opt-in strict mode, default unchanged), `lib/bot/handlers/escape-hatches.ts`, `lib/bot/flows/executor.ts`, `app/dashboard/rules/page.tsx`, `app/api/customers/delete/route.ts`, `.github/workflows/ci.yml` (runs the M625 test on the release oracle database), new `lib/bot/automation/rule-action-policy.ts`, test helper `lib/__tests__/helpers/pg-supabase.ts` (answers one-to-many embeds with an array, as PostgREST does).
+  - Tests: `lib/bot/automation/__tests__/automation-triggers-wiring.test.ts`, `payment-failed-webhooks.test.ts` (drives the signed Stripe, PayPal and Square routes, including replays), `rules-engine-actions.test.ts`, `rules-builder-update-status.test.tsx` (rendered Rules page), `lib/__tests__/bot-visit-starts-625.pg.test.ts` (real PostgreSQL 17: the signed webhook and bot through "Hi", restart and cancel, the claim, concurrency, access, re-run, rollback), `lib/__tests__/customer-delete-order-fields.test.ts`.
+- **Affects:** only shops that have created rules or sequences on these triggers. Rule messages go through the existing rules engine. That keeps the #1103 customer-suspension block and the normal sender gates. Sequence steps are still sent by the `process-sequences` cron, which holds suspended customers.
+  - The order status writes now carry a `status <> new` guard with `.select('id')`. Automation fires only for rows this request changed, and only after the customers' own status texts have gone out. The customer status message is unchanged.
+  - A customer cancelling in My Bookings may be cancelling another shop's booking. That booking's rule messages are sent on its own shop channel, resolved by the booking's business, not on the session's inbound sender.
+  - Booking events carry `service_name` and `total_amount`, the condition fields the Rules page suggests.
+  - Known limitation, as with the existing triggers: a "Send Template" rule that names a WhatsApp template is not sent by these event paths. The rules engine throws `send_template_unavailable`, which is logged. Only the sealed payment path resolves template categories.
+- **What could break:**
+  - A shop with old, forgotten rules or sequences on these triggers will now see them run.
+  - An automation failure is logged and never fails the status change or the payment.
+  - In `process-success`, the After Payment hook runs only after a successful spend RPC, in its own try, so it can never add a spend error.
+  - The Stripe, PayPal and Square failure paths run a guarded twin of their existing failure update first. The twin moves only rows that are not yet failed, and it tells the code which rows entered "failed" for the first time. The original update then runs unchanged, so the payment ends in exactly the same state. If the twin errors, no automation fires and payment processing is untouched.
+  - Whether a shop uses a visit trigger is read in the bot's existing new-session business query (embedded `bot_rules` and `bot_sequences`), so shops without one get no extra database call. For a shop with one, the start claim and the history reads run at each new session in the background (`after()`), never blocking the bot reply.
+  - A shop that had an "Update Status" rule on one of the blocked triggers stops changing statuses that way (by Owner decision). In the builder it must pick another action before saving.
+  - If M625 is not applied before the app, the claim fails and no visit automation fires (fails closed); the bot itself is unaffected.
+  - Known gaps, recorded for the Owner (no change in this PR):
+    - Two identical Stripe taxed expiry events delivered at the same moment could both read `pending` and fire Payment Failed twice. Sequential replays cannot.
+    - Sequence steps are sent by the `process-sequences` Edge Function from the platform number, with no STOP opt-out or 24-hour window check (only the suspension hold). This is not new, but this PR adds enrollments (After Signup, After Cancellation, After No-Show, After Payment).
+    - "Send Template" rules do not send on the newly wired events (see the known limitation above).
+    - Bulk status automation: orders not reached within the 50-second limit are logged by id but never retried.
+  - After Payment is lost for an order if its enrollment fails after the spend marker is written. A replay sees `already_applied=true` and does not retry. The failure is logged. The same applies to the Payment Received message.
+
+## 2026-12-14 — Release lock: re-certify the 2026-12-14 merchant redeploy
+
+- **What changed:** The `recertified` entry in the release lock now names release deploy run 48834340480 at `113d1977`. It records the production merchant deployment that serves today: a same-SHA Vercel redeploy made at 11:31 UTC on 2026-12-14 to pick up the own-number settings. The admin deployment is unchanged. This entry replaces the one for release deploy run 44568946884, which no longer applied.
+- **Files:** `scripts/release-v3/lock.json`, `scripts/__tests__/release-v3-admission.test.ts`, `docs/RELEASE_V3_GATE.md`.
+- **What it affects:** Only the certified baseline in the next Release V3 prepare. There is no app, database or setting change.
+- **What could break:** A wrong value makes prepare stop (fail closed). The `recertified` entry stops applying once a newer release deploys.
+
+## 2026-12-14 — Payment confirmation and receipt follow the customer's language at this shop; plain letters on PDFs
+
+Owner report 2026-12-14: a customer who picked English at a shop got the WhatsApp payment confirmation and the PDF receipt in Yoruba, the Yoruba was badly spelled, and marked letters (ẹ ọ ṣ, tone marks) broke on the PDF. Owner decisions A, B and C (2026-12-14).
+
+**What changed:**
+- `lib/payments/proactive-localization.ts` (decision A): the language for messages sent outside a chat is now the active chat's language at this shop, then the customer's pick at this shop (`customer_profiles.preferred_language`, always read), then English. The customer-wide `profiles.preferred_response_language` is no longer read. The `readShopLanguage` option is gone (it is now always on); `lib/refund-requests/reject-customer-notice.ts` stops passing it.
+- `lib/bot/flows/executor.ts` (decision A): switching to English stores `_detected_language = 'en'` instead of deleting it, as `bot.service.ts` already does, so later payment messages stay in English.
+- `lib/pdf/pdf-safe-text.ts` (new, decision B): `pdfSafeText()` prints plain letters: NFD, strip marks, ɛ ɔ ɗ ƙ → e o d k, ₦ → `NGN ` and GH₵ → `GHS ` (Owner 2026-12-14), anything else outside Windows-1252 → `?`. `withPdfSafeText(doc)` routes every string drawn or measured through it. Applied to every document in `receipt-generator.ts` (receipt, history, annual statement), `ticket-generator.ts`, `invoice-pdf-generator.ts` and `contract-pdf-generator.ts`. No font files were added.
+- `lib/payments/send-confirmation.ts` + `lib/bot/flows/flow-localization.ts` (decision C): the payment confirmation is built from the reviewed phrase book (`confirm.*`, `post.receipt_hint`) instead of being translated by AI at send time. New keys: `confirm.payment_confirmed`, `confirm.appointment_confirmed`, `confirm.ticket_confirmed`, `confirm.donation_confirmed`, `confirm.invoice_payment_confirmed`, `confirm.lbl_remaining_balance`. A language that is not certified gets English. The receipt caption already used the phrase book and only gains the language fix.
+- Tests: new `lib/__tests__/receipt-language-1214.test.ts` (resolver cases, PDF helper with Yoruba/Igbo/Twi/Hausa, receipt render with the yo bundle); both payment routes and the yo wording in `slice-5a-delivery-sequence.test.ts`; updated assertions in `slice-5a-proactive-localization`, `p0-payment-confirmation`, `refund-request-reject-notify`, `pidgin-executor-switching`, `slice-a-localization-boundary`, `receipt-items-889` and `ticket-stub-barcode`.
+
+**What it affects:** every message that uses `resolveProactiveLocalization` (35 call sites in 24 files, directly or through `resolveEmailLocalization`/`resolvePdfLabels`: payment confirmation, receipt, tickets, emails, reminders, waitlist, refund notices and others) now follows the shop pick, never another shop's or the account-wide language. All PDFs from these four generators print plain letters. No payment, fee, routing or database change; no migration.
+
+**What could break:** accented letters that printed before also become plain on PDFs (`Café` → `Cafe`, French labels lose accents; French is not certified, so it is not chosen for PDFs today). Calendar and table-package lines in the confirmation stay English, because they are not in the phrase book. The new yo/ig/ha/pcm confirmation titles reuse each language's reviewed words but still need a native speaker's check.
+
+## 2026-12-14 — Notifications page: real read/unread state (M620)
+
+- **What changed:** the merchant Notifications page (`/dashboard/notifications`) showed almost every notification as already read. It used `notifications.status` as the read state, but `status` is the delivery state (`notification_status` enum: queued, sent, delivered, failed) and nearly every row is written as `delivered`, which the page counted as read. "Mark as read" wrote `status = 'read'`, which is not an enum value, and owners have no UPDATE policy on `notifications`, so the write never landed (the error was not checked). Migration 620 adds `notifications.read_at timestamptz` (NULL = unread). The page now shows unread/read from `read_at`, "Unread only" filters on `read_at IS NULL`, and opening a row or "Mark all as read" calls the new `POST /api/notifications/mark-read`, which checks the user owns the business (`authenticateRequest`), then sets `read_at` with the service client, scoped to that `business_id`, on unread rows only. `status` is never changed.
+- **Files:** `supabase/migrations/620_notifications_read_at.sql`, `supabase/catalog-deltas/620_notifications_read_at.json`, `docs/ops/620-notifications-read-at-rollback.sql`, `app/api/notifications/mark-read/route.ts` (new), `app/dashboard/notifications/page.tsx`, tests `app/dashboard/notifications/__tests__/read-state.test.tsx`, `app/api/notifications/mark-read/__tests__/route.test.ts`, `lib/__tests__/notifications-read-at-620.pg.test.ts`, `.github/workflows/ci.yml` (pinned zero-skip steps).
+- **Affects:** only the dashboard Notifications page. No grant, RLS, policy or trigger change; owners keep SELECT only. The bell, alert banner and sidebar badge count the separate `alerts` table (`/dashboard/alerts`) and are unchanged. The broadcasts history keeps reading `status`.
+- **What could break:** M620 must be applied before this app (the page filters on `read_at` and PostgREST refuses an unknown column). Existing rows get `read_at` NULL, so after release every older notification shows as unread until opened or "Mark all as read" is pressed.
+
+## 2026-12-14 — Late payment part 4 (L4): tell the customer, close by hand, block reopening
+
+Late payment requirements r6.1 part L4 (Owner approved the start on 2026-12-14 and the words, Q10b, Q8b = A and Q13 = A, on 2026-12-13). Builds on L1 (M601), L2 (M607) and L3 (M616). It moves no money and changes neither custody route nor any fee (the 2026-12-03 fee decision stands: no fee where Waaiio holds the funds). It carries one additive migration (M622), which is **not** applied to staging or production here; release sequences that step.
+
+**What changed**
+
+- **M622 (`supabase/migrations/622_late_payment_tell_and_close.sql`).**
+  - Reopen guard (S25/F23): a trigger on `public.orders` refuses to move a cancelled order out of `cancelled` while it has an open late or payment-review case (SQLSTATE `WA622`). It applies to every writer. Internal review never blocks.
+  - New private SECURITY DEFINER writers behind `public.svc_*` invoker wrappers, with EXECUTE for `service_role` only. The late tables stay SELECT-only.
+    - `late_payment_acknowledge` (F38).
+    - `late_payment_hand_close` (F32): per-custody rules. Own and split accounts need the shop's reference and date for "money returned". Waaiio-held and internal review allow "no action" only in L4. Unknown custody is refused until corrected.
+    - `late_payment_reclassify` (S6a): review → late. It is refused while the payment counts as a sale (coordinator card 2 = A).
+    - `late_payment_correct_custody` (F36): unknown → known only.
+    - The customer notice claim and stamp (F16/S11): claimed once, retried once, and never for a case older than 24 hours.
+  - The three admin actions consume a step-up that is bound to the admin, session, action, case and exact values. Each writes one history event and one admin audit row.
+  - Adds the columns `late_payment_events.evidence_date` and `late_payments.customer_notice_attempts`.
+  - Restates the step-up action CHECK with the three new actions.
+  - Rollback: `docs/ops/622-late-payment-tell-and-close-rollback.sql`.
+- **Customer notice (F16), held.** `lib/payments/late-payment-customer-notice.ts` sends LW2/LW2r on WhatsApp and email.
+  - WhatsApp goes on the channel the customer paid from (Q8b = A). Customers who sent STOP get no WhatsApp and the shop gets LW10o instead (Q13 = A). No generated alias emails.
+  - The email subject is "About your payment for order {ref}" (Owner choice B).
+  - **The notice is not sent yet:** `CUSTOMER_NOTICE_APPROVED = false` until the Owner approves the Pidgin, Yoruba and Igbo translations (card 1). While held, nothing is claimed, and the cron sweep leaves out the customer clause.
+- **"I've Paid" (F18).** `lib/payments/late-payment-ive-paid.ts`, `lib/bot/flows/ordering.flow.ts` and `lib/payments/stale-payment-recovery.ts` answer LW5 or LW18 for an order payment held by a case. They never say "Payment confirmed" or "Get New Link".
+- **Return page (LW3d).** `app/payment-success/page.tsx` and `lib/payments/payment-success-helpers.ts` show "This payment has been settled." once the case is resolved.
+- **Shop side.**
+  - New order panel: `components/dashboard/orders/LatePaymentPanel.tsx` with `app/api/orders/[id]/late-payment/route.ts`, offering Acknowledge (F38) and showing LU6 when the case is closed by hand.
+  - The order routes (`update-status`, `bulk-update-status`, `tracking`, `request-balance`) now return 409 with LW13/LW13r when the reopen guard refuses.
+  - The orders page shows that error and no longer falls back to a browser write.
+- **Admin side.** `app/api/admin/late-payments/[id]/route.ts`, `lib/payments/late-payment-admin.ts` and `admin/src/components/LatePaymentActions.tsx` add hand-close, review → late, custody correction and acknowledge, with step-up. The list shows the evidence date.
+
+**Review round 1 fixes (reviewers A and B, CHANGES_REQUESTED on `4e3d6bf2`)**
+
+- The shop panel no longer shows the custody sentence ("Please refund it in your Paystack dashboard…") once a case is closed by hand or refunded. It shows only the status: LU6 "Closed by hand", or "Refunded" (r6.1 F30). Files: `app/api/orders/[id]/late-payment/route.ts`, `components/dashboard/orders/LatePaymentPanel.tsx`.
+- "I've Paid" on a resolved case answers with LW3d's words ("This payment has been settled. If you have a question, contact *{biz}*."). It no longer loops back to "still verifying… Tap *I've Paid*".
+- An order payment linked only through `metadata.order_id` gets LW5/LW18, as Stage 1 links it (`lib/payments/stale-payment-recovery.ts`, `lib/payments/late-payment-ive-paid.ts`).
+- M622 `private.late_payment_reclassify` locks the order row first (order → payment → record, like Stage 1), so a staff reopen and a reclassify are serialised. The catalog delta was regenerated.
+- The admin route refuses impossible refund dates (e.g. 2026-02-30) with a 400.
+- The orders page keeps main's 409 fallback text.
+- `docs/MIGRATION_REGISTRY.md` records the 622 reservation.
+- The shop's Acknowledge error stays on screen (no reload after a failure).
+- Admin custody options and the step-up description use admin words: "Shop's own account", "Split payment", "Waaiio holds it", never the shop's "Held by you" labels or the raw code (Owner 2026-12-15). File: `admin/src/components/LatePaymentActions.tsx`.
+- New tests: the LW3d return page and tab; the tracking route's LW13/LW13r refusal; the cron filter with the customer notice switched on (`lib/__tests__/late-payment-cron-query-approved.test.ts`, added to the pinned L2 step, 66 → 68); the closed-state panel text; impossible dates; the reclassify/reopen race on real PostgreSQL (hand-close step, 26 → 28); exact `customer: 'n/a'` assertions.
+
+**What it affects**: the order status routes and the orders page, the WhatsApp "I've Paid" answer, the payment return page, the admin Late payments page and the reconciliation cron. Ordinary orders, both custody routes, fees, refunds and payouts are unchanged.
+
+**What could break**:
+- A shop or the app can no longer reopen a cancelled order while a late or payment-review case is open. This is by design; the order routes answer 409 with the approved words.
+- Bulk status updates now skip such orders and list them as refused.
+- The orders page no longer silently writes status from the browser when the API fails; it shows the error.
+
+## 2026-12-14 — Feedback page: a shop's reply now reaches the customer (M621)
+
+- **What changed:** on Feedback, Reply used to write `business_response` straight from the browser and never sent anything. The staging grants also give `authenticated` no UPDATE on `customer_feedback`, so the save could fail silently too. Reply now posts to the new `POST /api/feedback/reply` (`app/api/feedback/reply/route.ts`, `lib/feedback/send-reply.ts`). The route checks that the signed-in user owns the business and that the feedback row belongs to that business. It then sends the reply on WhatsApp through the shop's resolved channel (`ChannelResolver`) as a free-form service reply (`staff_chat`), and records the result. The send rules are the Chat inbox's: no message to a suspended customer (#1103, fails closed), an opted-out customer, or one without utility consent. A suspended customer reads as "no consent", so the shop never learns about the suspension. After the 24-hour window WhatsApp refuses the message. Nothing is sent, and the shop sees the Chat inbox's 24-hour line. No template is used, because none fits a reply to feedback; a coordinator decision on this is pending. The row is claimed first, so two clicks never send the same reply twice. M621 adds `customer_feedback.response_status` (sending/sent/not_sent), `response_failure` and `response_status_at`. The Response column shows "Sent on WhatsApp", "Not sent: <reason>" with Send again, or "Not sent to the customer" for replies saved before this fix.
+- **Files:** `app/api/feedback/reply/route.ts`, `lib/feedback/send-reply.ts`, `lib/feedback/reply-words.ts`, `app/dashboard/feedback/page.tsx`, `supabase/migrations/621_feedback_reply_status.sql`, `supabase/catalog-deltas/621_feedback_reply_status.json`, `docs/ops/621-feedback-reply-status-rollback.sql`, tests `lib/__tests__/feedback-reply.test.ts`, `feedback-reply-page.test.tsx` and `feedback-reply-status-621.pg.test.ts`, and the CI steps for them.
+- **What it affects:** only the Feedback page's Response column and the new route. No money or bot-flow change. Replies count toward fair use as staff replies (`staff_chat`), the same as the Chat inbox.
+- **Could break / recovery:** M621 must be applied before this app: the page reads the new columns via `select('*')`, and the route writes them. Rollback: revert the app first, then apply `docs/ops/621-feedback-reply-status-rollback.sql` as a new reviewed migration. Replies saved before this fix were never sent. They now show as not sent, and the shop can send them.
+
+## 2026-12-14 — Help banners on every merchant dashboard page, with a test that keeps it that way
+
+- **What changed:** 33 merchant dashboard pages that had no help banner now show one (`PageHelp`). Each banner says in plain words what the page is for and what to do first. Every claim was checked against what the page's code actually does, and no banner describes something unbuilt, switched off, or not working. Six non-obvious numbers and fields got a short `Tooltip`:
+  - Price requests: conversion rate
+  - Waitlist: conversion rate
+  - WhatsApp usage: quality rating
+  - Volume discounts: max quantity
+  - Referrals: reward amount
+  - Session packages: valid-for days
+  
+  This follows the Owner's 2026-12-14 request that all pages, especially new ones, have tooltips and a help guide. It is PR 1 of 2; the first-login tour follows separately.
+- **New test:** `lib/__tests__/dashboard-page-help-coverage.test.tsx` renders every `app/dashboard/**/page.tsx` inside the real `DashboardProvider`, with Supabase and the network stubbed. It fails if a page shows no `PageHelp` and is not on its explicit exclusion list, where each entry carries a reason. A new page without a banner now fails CI.
+  - Excluded, with reasons in the test:
+    - the overview (it already has the checklist and up to eight status banners)
+    - claim-credit and events/scan (single-task and scanner screens)
+    - help (it is the help page)
+    - impersonate (admin redirect)
+    - integrations (currently not working end to end; recorded as a separate finding)
+    - Site Pages (admin-only)
+    - whatsapp/connect (an own-number setup flow that explains each step in place)
+- **Files:**
+  - 33 `app/dashboard/**/page.tsx` files: a banner and its import; six also get a tooltip.
+  - `components/dashboard/delivery/RidersSection.tsx`: a new optional `banner` prop, rendered only once riders are confirmed available and the plan allows them, so the riders banner never flashes before the redirect away.
+  - `lib/__tests__/dashboard-page-help-coverage.test.tsx` (new).
+- **Review fixes (wording approved through the coordinator, Owner 2026-12-15):** the Rules example now says "send a message when a booking is made, or tag a customer when a payment comes in". Payout history says "the amount due to you after fees", since not every record is paid. The Sequences example uses "one day later", a delay the page offers. The Notifications banner describes the alerts and updates that page actually lists.
+- **Affects:** what merchants see at the top of those pages. Banners can be dismissed per page and per browser, as before (`waaiio_page_help_dismissed_<pageKey>` in localStorage). No data, API, bot or money behaviour changes.
+- **What could break:** layout spacing near the page headings only. The test renders every page, so a page that starts crashing on empty data would fail it. Fixtures for the few pages that only show their main view with data live at the top of the test.
+
+## 2026-12-14 — First-login dashboard tour, restartable from Help
+
+- **What changed:** a short tour now opens on the dashboard home the first time a new shop arrives (Owner 2026-12-14: "Short: 5–6 stops", "Skippable, restart from Help"). It has six stops: the setup checklist, the menu, Get your shop link, Test your bot, Get paid, and the Help button.
+  - **Controls:** every stop has Skip tour, plus Next (or Done on the last stop) and Back. Escape closes it.
+  - **Accessibility:** focus moves to each stop's title for screen readers. The tour is a bottom sheet on phones and has dark-mode styles.
+  - **Help restart:** a new "Take the tour" button on the Help page opens it again (`/dashboard?tour=1`).
+  - **Skipped stops:** a stop is skipped when the shop doesn't have it. The Sidebar only links features the shop has, so a booking-only shop gets no "Get paid" stop, and a finished or dismissed checklist is skipped. The menu stop names the shop's own Sidebar labels.
+- **Waits for the page (review fix):** the tour starts, and records itself as shown, only once the dashboard home and its setup checklist have finished loading. The checklist calls a new optional `onSettled` prop, and the home page then sets `data-tour-ready` on the checklist wrapper. If the page has not settled after 20 seconds, the tour does not open and is not recorded, so it tries again on the next visit. The home page keeps that readiness per shop and forgets it the moment the shop changes, so switching to a shop that has not seen the tour waits for that shop's own checklist. Switching shop while the tour is open closes it. Help → "Take the tour" waits the same way. While the tour is open, the highlight re-measures when the layout shifts, at most once per frame.
+- **Phones (review fix):** the desktop sidebar is hidden on phones, so the Menu and Get paid stops point at the ☰ button instead. Their phone wording is "Tap ☰ to open the menu. Everything for your shop is there." and "Open the menu ☰, then Payouts, to set up your payout details." The card moves to the top of the screen when the highlighted part is in the bottom half, and on a computer it sits above the Help button instead of covering it. On a computer the whole card always stays on screen: below the highlighted part if it fits, else above it. If neither fits, as with a long setup checklist, it is pinned to the bottom of the screen, clear of the Help button.
+- **Smaller fixes:** a save the server refuses (non-2xx) counts as not saved, menu names leave out unread-count badges, and Escape closes the tour only when focus is inside it.
+- **Who sees it:**
+  - Every shop, existing ones included, sees it by itself once, on its next visit to the dashboard home. After that it only opens from Help → "Take the tour" (Owner decision 2026-12-14, "Every shop, once"). `TOUR_AUTO_START_FROM` is `null`; it remains as an optional sign-up cut-off if one is ever wanted.
+  - It never opens during admin impersonation. The impersonation layout doesn't mount it, and the component checks too.
+  - The dashboard is owner-only (the layout loads `businesses.owner_id = user`), so there is no staff session to exclude.
+- **Where "seen" is kept:** `businesses.metadata.dashboard_tour = { shown_at }`, written once when the tour first opens, through the existing owner-only `/api/business/metadata` route. `dashboard_tour` is added to `OWNER_EDITABLE_METADATA_KEYS`. A copy is also kept in localStorage, so a failed save never shows it twice in that browser. No migration and no new dependency; it's a small in-house component, since no tour library was installed.
+- **Files:**
+  - New: `components/dashboard/DashboardTour.tsx`, `lib/dashboard-tour.ts`, `lib/__tests__/dashboard-tour.test.tsx`, `lib/__tests__/dashboard-tour-real-page.test.tsx` (the real dashboard home, Sidebar, Help button and tour, with only the data layer and the checklist's loading time faked).
+  - `app/dashboard/layout.tsx`: mounts the tour, owner flow only.
+  - `app/dashboard/page.tsx`: three `data-tour` anchors; the checklist gets a wrapper `div` that carries `data-tour-ready`.
+  - `components/dashboard/OnboardingChecklist.tsx`: an optional `onSettled` prop, called once loading ends. Nothing else changes.
+  - `components/dashboard/Sidebar.tsx`: `data-tour` attributes on main links and on the phone ☰ button, plus a `data-tour-label` on each link's name.
+  - `components/dashboard/FloatingHelp.tsx`: a `data-tour` attribute.
+  - `app/dashboard/help/page.tsx`: the "Take the tour" button.
+  - `lib/business-metadata/merge.ts`: one allowed key.
+- **What could break:** the dim overlay sits above the page while the tour is open, but clicks pass through it. If a Sidebar link's `href` changes, its stop silently drops out, and the tests pin the six stops. The metadata key is new, so no existing data is affected.
+
+## 2026-12-14 — Copyright footers say "Waaiio Inc."
+
+- **What changed:** the copyright line now reads "© {year} Waaiio Inc." instead of "© {year} Waaiio." in the marketing site footer and in the footer of every Waaiio-branded email (Owner, 2026-12-14: "Yes, add Inc."). The auth pages already said "Waaiio Inc." (#1367). PDFs (invoices, receipts, tickets) and the admin app have no © line, so nothing changed there. Shop-branded emails show no Waaiio footer and partner emails show the partner's name; both are unchanged.
+- **Files:** `components/marketing/Footer.tsx`, `lib/email/layout.ts`, `lib/__tests__/company-name-legal-entity.test.ts` (every © line that names Waaiio must say "Waaiio Inc."), `lib/__tests__/email-layout-e1.test.ts` (rendered email footer pin).
+- **Affects:** footer text only, on the public website and on platform emails.
+- **What could break:** nothing functional. A new © line naming Waaiio without "Inc." will now fail the legal-entity test. The stored Pidgin QA evidence fixture (`lib/bot/__tests__/fixtures/pcm-qa-evidence-snapshot.json`) still holds the old footer in its `bodyExcerpt` text; that field is not compared by the test, so it was left as recorded evidence.
+
+## 2026-12-14 — Admin Onboard Customer: step 2 Continue fixed, required marks, phone flags, Google address
+
+Owner request 2026-12-15: "on the onboading, lets make sure we know what is required, also the phone numbers use the exact format (with country flags), address needs google address. and continue button on Business and country did not work".
+
+**Root cause of the dead Continue button (step 2, "Business & country"):** the business phone was only accepted as the country code followed by exactly the country's digits (`+2348031234567`). A number typed the usual local way (`08031234567`) failed, and the only error was written to the message banner at the top of the page, off screen above the long step-2 form. Nothing moved and nothing visible changed, so the click looked dead. Reproduced by `admin/src/__tests__/customer-onboarding-step2-continue.test.tsx` (all 3 tests failed on the old code).
+
+**What changed:**
+- `admin/src/pages/CustomerOnboarding.tsx`:
+  - Each step is checked by the page itself (`noValidate`). Every error now shows under its own field (`aria-invalid` and `aria-describedby`), and the first invalid field is scrolled to and focused. An error clears as soon as its field is edited. The banner is now used only for page-level messages, and it scrolls into view when it changes.
+  - Required fields have a red asterisk, and each step has a "* required" note. The marks match the server (`lib/onboarding/admin-assisted.ts`): owner first name, last name and email; business name, business phone, country, address, category, city and WhatsApp Name; at least one capability. Owner phone, state and postcode stay optional. Which fields are required has not changed.
+  - Owner phone and business phone use the new flag picker, and both are sent as E.164. The business phone's flag and the business Country follow each other, because the server only accepts a business phone in the business's country. The owner phone's flag starts on the business country. If the owner phone belongs to another active country, Continue on step 2 sends the admin back to the owner phone with the server's rule shown next to it. Before, that was refused only after "Create and send invite".
+  - The address hint tells the admin to pick a Google suggestion so City, State and Postcode fill in. When Google address search cannot load, the hint says so and asks for manual entry, instead of failing silently.
+- `admin/src/components/PhoneNumberInput.tsx` (new): a flag + dialling-code picker beside a national-number box. It mirrors the merchant `components/auth/PhoneInput.tsx` (`acceptFullNumber` mode), which the Admin app can't import because it loads countries through the Next.js Supabase client. Flags come from the country code, so the server's options response is unchanged.
+- `admin/src/components/AddressAutocomplete.tsx`: optional `ariaDescribedBy`, `ariaInvalid` and `onAvailabilityChange` props. Other callers are unchanged.
+- `shared/onboarding-fields.ts`: `fullPhoneNumberMessage` takes an optional label (default `Business phone`). Server messages are unchanged.
+- Tests: new `customer-onboarding-step2-continue.test.tsx` (3) and `customer-onboarding-marks-phone-address.test.tsx` (11). These existing tests were updated to the new behaviour:
+  - `08012345678` is now accepted and saved as `+2348012345678`;
+  - the "no feature" error is checked next to the features instead of in the banner;
+  - the field-order test no longer expects a wrapping `<label>`;
+  - `own-number-words` fills the Address field, which is now checked before Continue.
+
+**What it affects:** only the admin Onboard Customer form. The server route, its validation and the request it receives are unchanged, except that phones now always arrive as E.164.
+
+**What could break / needs the Owner:** the production admin Vercel project (`admin`) has no Google key. Google address search works on `admin-staging`, which has `VITE_GOOGLE_MAPS_API_KEY`, but in production it falls back to manual entry until the Owner adds `VITE_GOOGLE_MAPS_API_KEY` to the `admin` project. The key's allowed websites must include the production admin domain, and production admin must be redeployed afterwards. The client now refuses an incomplete optional owner phone. Before, it went to the server unchecked.
+
+**Added scope — clean data on every field (Owner request 2026-12-15: "make sure the data request fields are proper"):**
+- `shared/onboarding-fields.ts` holds one set of rules, used by the Admin form and the server alike:
+  - `cleanText` trims and single-spaces text.
+  - Owner first and last name: 1–100 characters, with at least one letter.
+  - Business name: up to 200 characters (the admin profile-edit limit), with at least one letter or number.
+  - Owner email: trimmed, lower-cased, at most 254 characters, with the server's existing format check.
+- Server (`lib/onboarding/admin-assisted.ts`): new requests are refused with the same messages, and names, city, address, state and postcode are stored cleaned. Retries of older stored requests keep their original checks, as before.
+- Server (`app/api/admin/onboarding/route.ts`):
+  - New admin-only `GET ?whatsapp_name=` check. It uses the same normaliser and the same `assertWhatsAppNameAvailable` check as create. Get Started's `/api/onboarding/check-name` can't be called from the admin origin, because CORS covers `/api/admin/*` only.
+  - The options now include each country's `phone_placeholder`, used as the phone example.
+- Admin form:
+  - Every text input has a `type`, `autocomplete`, length limit and an "e.g." example.
+  - Values are sent cleaned.
+  - Step 2 checks the WhatsApp Name with the server before moving on, and shows "taken" next to the field. If the check can't run, the form moves on and create checks again. Continue and Back are held while it runs.
+- No postcode format rules were added, because the repo has none. Which fields are required has not changed.
+- Tests:
+  - `lib/__tests__/admin-onboarding-clean-data.test.ts` (17, server and shared rules).
+  - `admin/src/__tests__/customer-onboarding-clean-data.test.tsx` (14, form).
+  - `customer-onboarding-551` and `address-capabilities` now wait for the asynchronous step-2 Continue.
+
+**Address rule — Owner decision 2026-12-15 ("Google when available"):**
+- When Google address search loads, the address must be picked from a suggestion; a typed address is refused next to the field with "Pick the address from the Google suggestions". City, filled from the pick, stays required.
+- When Google can't load, the form says so and allows manual entry with City required.
+- Changing the country clears an earlier pick.
+- The server is unchanged.
+- The coordinator added `VITE_GOOGLE_MAPS_API_KEY` to the production `admin` Vercel project, with the Owner's OK.
+- Tests: `customer-onboarding-marks-phone-address` (typed address refused, accepted once picked) and `customer-onboarding-551`. In the 551 suite, a typed address is refused when Google loaded, and goes through when Google is unavailable. The address-capabilities test now picks the address.
+
+**Review round 1 fixes:**
+- `admin/src/components/AddressAutocomplete.tsx`:
+  - Google can load but then fail on its calls (key not allowed for the site, API off, billing, quota, network). A suggestions call returning `ERROR`, or a details call returning `ERROR` or `NOT_FOUND` after a pick, now stops Google for that field and reports it unavailable. The form then allows a typed address with City required, under the existing "isn't available right now" hint.
+  - Owner decision 2026-12-15 ("Yes, allow typing"): when Google works but finds no suggestions (`ZERO_RESULTS`) for the typed text, that typed address is allowed with City required. The help text then says "Google couldn't find this address. Check it, then fill in City (and State and Postcode if you know them)." A typed address is still refused when Google offered suggestions and none was picked, or when Google hasn't answered yet for new text. `AddressAutocomplete` gains an optional `onNoMatchChange` prop; other pages don't pass it and are unchanged.
+  - The Events page uses the same component; after such an error it simply stops showing suggestions.
+- `admin/src/pages/CustomerOnboarding.tsx`: while Google is still loading, a typed address is refused next to the field with "still loading". The loader gives up after 15 seconds, after which typed entry opens.
+- Tests:
+  - 4 new rendered tests: suggestions error, details error after a pick, ZERO_RESULTS still refused, and the still-loading case.
+  - The GET check's auth test now asserts `requiredRole: 'admin'`.
+  - The `own-number-words` stand-in for the address box reports Google as unavailable.
+
+## 2026-12-13 — Rider info/FAQ page, and DRAFT rider terms
+
+- **What changed:** A new public rider information / FAQ page at `/riders`
+  (`app/(marketing)/riders/page.tsx`) explaining the Waaiio Delivery program for people who want to ride.
+  The page states as live only what is built on origin/main today — pool **sign-up** (RIDER JOIN → details,
+  NIN, vehicle papers, bank account, a short quiz, the rider terms, admin approval) — in the present tense.
+  Everything not yet built (going on duty, Waaiio hand-assigning jobs, job details / the main-item photo /
+  the customer's delivery code, and Waaiio payouts incl. the safety holds) is grouped under a clearly
+  labelled "How it will work when deliveries start" (Coming soon) section in the future tense, keeping the
+  Owner-approved sentences word for word with only the tense changed (reviewers A/B on PR #1361, Owner
+  decision 2026-12-14). "You never carry cash" and "You can refuse banned items" remain as standing rules.
+  The CTA prefills RIDER JOIN (the only trigger for pool sign-up) on Waaiio's Nigerian shared number
+  (`wa.me/2349066270361`, Owner choice 2026-12-14) — inbound to that number reaches the pool sign-up through
+  the Meta webhook (`handlePoolRiderMessage`), gated by either switch since M619 (`waaiio_delivery_enabled` or `waaiio_delivery_rider_signup_enabled`). A render test
+  is added (`lib/__tests__/riders-page.test.tsx`). One **DRAFT** legal document is added,
+  `docs/legal-drafts/DRAFT-rider-terms.md`, clearly marked "DRAFT — FOR OWNER/LEGAL REVIEW" and not binding.
+  The customer "Deliveries and riders" clause is not copied here; it lives only on the terms page (PR #1323).
+- **What it affects:** the public marketing site gains one page; the draft is a reference doc only. The
+  page is a static server component with no server data, is `robots: { index: false }` and is kept out of
+  `app/sitemap.ts` because Waaiio Delivery is a Lagos pilot that is not live yet. It is reachable by link
+  but is not added to the global nav or footer. No code, money, database, bot or capability change.
+- **Content sources (nothing invented):** the standing Owner decision `docs/WAAIIO_DELIVERY_PILOT.md`, the
+  custody rules in `docs/MERCHANT_PAYMENT_CUSTODY_POLICY.md`, the live pool rider copy
+  (`lib/waaiio-delivery/riders/copy.ts`), and the Owner-approved "Deliveries and riders" clause in
+  PR #1323. (The shops'-own-riders rider-dispatch web copy, `lib/rider-dispatch/web-copy.ts`, is a different
+  feature and is NOT a source for this page.) The page publishes **no** pay rate, split or tariff
+  (an open decision) and **no** per-zone pay / landmark wording (a display feature on hold, 2026-12-11).
+- **Could break:** nothing functional. The rider terms are DRAFT and must not be treated as shippable — the
+  draft lists open `PRODUCT DECISION NEEDED` items (R1–R7) for the Owner. The page ships now (Owner
+  decision 2026-12-16).
+
+## 2026-12-09 — Terms: "Deliveries and riders" section (Owner-approved wording)
+
+- **What changed:** `app/(marketing)/terms/page.tsx` §9 "Limitation of Liability" gains a "Deliveries and riders" subsection (anchor `#deliveries`) with the six points the Owner approved on 2026-12-09: Waaiio only connects shops, riders and customers; riders are independent; Waaiio is not liable for damaged, lost, stolen, late or undelivered goods; money paid at the door is between customer and rider and Waaiio only records whether it was paid; claims are settled between shop, rider and customer; online payments are still refunded online. New test `lib/__tests__/terms-deliveries-riders.test.tsx` renders the page and checks the exact text and anchor.
+- **What it affects:** the public terms page only. The pay-on-delivery move message (IR-W61, not built yet) will link to `waaiio.com/terms#deliveries`. No code, money or database change.
+- **Could break:** nothing functional.
+- **Go-live (Owner decision 2026-12-16):** publish now. "Last updated" is December 16, 2026. No email is sent, and the Owner knowingly does not give the 30-day notice that §13 of the Terms describes. No lawyer review was done.
+
 ## 2026-12-14 — Pool rider "approved" message no longer asks for "On duty"
 
 - **What changed:** `RIDER_COPY.approved` in `lib/waaiio-delivery/riders/copy.ts` now reads: "You're approved ✅ We'll message you here when Waaiio deliveries start in your area. Save this number so you don't miss it." (Owner, 2026-12-14). The old W-D62 text told newly approved pool riders to send "On duty" and their location, but going on duty, job assignment and payouts for pool riders are not built yet (planned PR-5/6/7), so "On duty" fell through to the general shared-number bot.
