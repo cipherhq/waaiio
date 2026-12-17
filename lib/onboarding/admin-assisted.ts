@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { CountryCode } from '@/lib/constants';
 import { validateBusinessAuthorityInputs } from '@/lib/onboarding/validation';
 import { OnboardingProvisionError, provisionPendingBusiness } from '@/lib/onboarding/provision-business';
+import { resolveBusinessTimezone } from '@/shared/business-timezones';
 import { CAPABILITY_IDS, type CapabilityId, type SubscriptionTier } from '@/shared/capabilities';
 import { EMAIL_PATTERN, FEATURES_REQUIRED, WHATSAPP_NAME_TOO_SHORT, businessNameProblem, cleanText, emailProblem, fullPhoneNumberMessage, normalizeFullPhoneNumber, normalizeWhatsAppName, personNameProblem } from '@/shared/onboarding-fields';
 
@@ -13,6 +14,8 @@ export interface AdminOnboardingInput {
   owner_phone?: string;
   business_name: string;
   country: string;
+  /** US/Canada only: one of timezoneChoicesFor(country). */
+  timezone?: string;
   category: string;
   city: string;
   state?: string;
@@ -46,6 +49,7 @@ export async function validateAdminOnboardingInput(service: SupabaseClient, raw:
     owner_phone: String(raw.owner_phone || '').trim() || undefined,
     business_name: required(raw.business_name, 'Business name'),
     country: required(raw.country, 'Country').toUpperCase(),
+    timezone: String(raw.timezone || '').trim() || undefined,
     category: required(raw.category, 'Category'),
     city: required(raw.city, 'City'),
     state: String(raw.state || '').trim() || undefined,
@@ -63,6 +67,8 @@ export async function validateAdminOnboardingInput(service: SupabaseClient, raw:
   if (!['free', 'growth', 'business'].includes(input.intended_plan)) throw new Error('Starting plan is invalid');
   if (!['shared', 'dedicated', 'coexistence'].includes(input.whatsapp_method)) throw new Error('WhatsApp method is invalid');
   if (input.capabilities.some(capability => !CAPABILITY_IDS.includes(capability))) throw new Error('A capability is invalid');
+  // Checked here so a missing US/Canada zone is refused before the invite user is created.
+  input.timezone = resolveBusinessTimezone(input.country, input.timezone);
 
   if (newRequest) await applyGetStartedRequiredFields(service, input, raw);
 
@@ -124,7 +130,7 @@ export async function provisionAdminBusiness(service: SupabaseClient, input: Adm
   const business = await provisionPendingBusiness(service, {
     ownerId: userId, name: input.business_name, city: input.city, state: input.state,
     zipCode: input.postcode, address: input.address, phone: input.business_phone,
-    category: input.category, countryCode: input.country as CountryCode,
+    category: input.category, countryCode: input.country as CountryCode, timezone: input.timezone,
     customBotCode: input.bot_code, capabilities: provisionedCapabilities,
     firstName: input.owner_first_name, lastName: input.owner_last_name,
     metadata: { admin_onboarding_id: onboardingId, intended_plan: input.intended_plan, requested_capabilities: input.capabilities, requested_whatsapp_method: input.whatsapp_method },

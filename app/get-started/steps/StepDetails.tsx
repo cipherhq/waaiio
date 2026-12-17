@@ -3,6 +3,7 @@
 import React from 'react';
 import { PhoneInput } from '@/components/auth/PhoneInput';
 import { formatCurrency } from '@/lib/constants';
+import { TIMEZONE_REQUIRED, timezoneChoicesFor } from '@/shared/business-timezones';
 import type { StepDetailsProps } from './types';
 
 export function StepDetails({
@@ -22,6 +23,8 @@ export function StepDetails({
   businessPhone,
   setBusinessPhone,
   selectedCountry,
+  timezone,
+  setTimezone,
   selectedPlan,
   waMethod,
   setWaMethod,
@@ -50,6 +53,9 @@ export function StepDetails({
   handleRegister,
   setStep,
 }: StepDetailsProps) {
+  // The US and Canada have several time zones, so the owner picks one (Owner decision 2026-12-17).
+  const timezoneChoices = timezoneChoicesFor(selectedCountry);
+  const timezoneMissing = timezoneChoices.length > 0 && !timezoneChoices.some(choice => choice.value === timezone);
   return (
     <form onSubmit={handleRegister}>
       <h2 className="text-2xl font-bold text-gray-900">{categoryInfo ? `${categoryInfo.label} Details` : 'Business Details'}</h2>
@@ -136,6 +142,16 @@ export function StepDetails({
           <label className="mb-1.5 block text-sm font-medium text-gray-700">City *</label>
           <input type="text" value={city} onChange={(e) => setCity(e.target.value)} placeholder="City" className="w-full rounded-xl border border-gray-300 px-4 py-3 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand-100" required />
         </div>
+        {timezoneChoices.length > 0 && (
+          <div>
+            <label htmlFor="business-timezone" className="mb-1.5 block text-sm font-medium text-gray-700">Time zone *</label>
+            <select id="business-timezone" value={timezoneMissing ? '' : timezone} onChange={(e) => setTimezone(e.target.value)} className="w-full rounded-xl border border-gray-300 bg-white px-4 py-3 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand-100" required>
+              <option value="" disabled>{TIMEZONE_REQUIRED}</option>
+              {timezoneChoices.map(choice => <option key={choice.value} value={choice.value}>{choice.label}</option>)}
+            </select>
+            <p className="mt-1.5 text-xs text-gray-500">Booking times and reminders use this time zone.</p>
+          </div>
+        )}
         <div>
           <label className="mb-1.5 block text-sm font-medium text-gray-700">Phone *</label>
           <PhoneInput value={businessPhone} onChange={setBusinessPhone} />
@@ -208,7 +224,7 @@ export function StepDetails({
 
       <div className="mt-4 flex gap-3">
         <button type="button" onClick={() => setStep('category')} className="rounded-xl border border-gray-300 px-5 py-3.5 text-sm font-medium text-gray-600 transition hover:bg-gray-50">Back</button>
-        <button type="submit" disabled={loading || !agreedToTerms || !agreedToDataProcessing || !firstName || !lastName || !name || !city || !businessPhone || !customBotCode || customBotCode.length < 2 || botCodeStatus === 'taken'} className={`flex-1 rounded-xl py-3.5 text-sm font-bold transition disabled:opacity-50 ${selectedPlan === 'free' ? 'bg-brand text-white hover:bg-brand-600' : 'bg-accent text-gray-900 shadow-lg shadow-accent/20 hover:bg-accent-400'}`}>
+        <button type="submit" disabled={loading || !agreedToTerms || !agreedToDataProcessing || !firstName || !lastName || !name || !city || !businessPhone || !customBotCode || customBotCode.length < 2 || botCodeStatus === 'taken' || timezoneMissing} className={`flex-1 rounded-xl py-3.5 text-sm font-bold transition disabled:opacity-50 ${selectedPlan === 'free' ? 'bg-brand text-white hover:bg-brand-600' : 'bg-accent text-gray-900 shadow-lg shadow-accent/20 hover:bg-accent-400'}`}>
           {loading ? 'Setting up...' : selectedPlan === 'free' ? 'Start Free Trial' : `Pay ${formatCurrency(localTiers[selectedPlan]?.price as number || 0, selectedCountry)}/mo & Launch`}
         </button>
       </div>

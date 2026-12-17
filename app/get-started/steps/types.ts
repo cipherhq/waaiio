@@ -114,6 +114,9 @@ export interface StepDetailsProps {
   businessPhone: string;
   setBusinessPhone: (v: string) => void;
   selectedCountry: CountryCode;
+  /** US/Canada business time zone; unused where the country has one zone. */
+  timezone: string;
+  setTimezone: (v: string) => void;
   selectedPlan: SubscriptionTier;
   waMethod: WhatsAppMethod;
   setWaMethod: (v: WhatsAppMethod) => void;
