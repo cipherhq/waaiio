@@ -161,6 +161,7 @@ function OnboardingWizard() {
 
   // Country
   const [selectedCountry, setSelectedCountry] = useState<CountryCode>('NG');
+  const [timezone, setTimezone] = useState('');
   const [countryList, setCountryList] = useState<CountryRow[]>(getCountryList());
   const [sharedWhatsAppNumber, setSharedWhatsAppNumber] = useState<string>('');
 
@@ -737,6 +738,7 @@ function OnboardingWizard() {
           phone: businessPhone,
           category,
           country: selectedCountry,
+          timezone: timezone || undefined,
           bot_alias: botAlias || undefined,
           bot_greeting: botGreeting || undefined,
           bot_code: customBotCode || undefined,
@@ -1159,6 +1161,8 @@ function OnboardingWizard() {
                 businessPhone={businessPhone}
                 setBusinessPhone={setBusinessPhone}
                 selectedCountry={selectedCountry}
+                timezone={timezone}
+                setTimezone={setTimezone}
                 selectedPlan={selectedPlan}
                 waMethod={waMethod}
                 setWaMethod={setWaMethod}
