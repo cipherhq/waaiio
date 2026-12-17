@@ -152,7 +152,10 @@ describe('Release V3 lane classifier: content (whole before and after versions)'
   });
   it('docs-only changes need one review and flag governance files', () => {
     expect(lane(change('docs/guide.md'), change('README.md'))).toMatchObject({ lane: 'standard', docs_only: true, governance: false, required_reviews: 1 });
-    expect(lane(change('CLAUDE.md'))).toMatchObject({ docs_only: true, governance: true });
+    // CI reads AGENTS.md and CLAUDE.md (scripts/agent-guard-rails.mjs), so they are full lane, and governance.
+    expect(lane(change('CLAUDE.md'))).toMatchObject({ lane: 'full', docs_only: false, governance: true });
+    expect(lane(change('AGENTS.md'))).toMatchObject({ lane: 'full', docs_only: false, governance: true });
+    expect(lane(change('docs/agents/REFERENCE.md'))).toMatchObject({ docs_only: true, governance: true });
     expect(lane(change('RELEASE_GATE_V2.md'), change('lib/x.ts'))).toMatchObject({ lane: 'full', governance: true, required_reviews: 2 });
   });
   it('a document is docs-only only if no tooling reads it and it matches no full-lane path; the stricter class wins', () => {
@@ -243,8 +246,12 @@ describe('Release V3 lane classifier: git diff reading', { timeout: 60_000 }, ()
     for (const reason of ['supabase/migrations/508_business_control_columns_guard.sql', 'lib/channels/channel-resolver.ts', '.github/workflows/ci.yml', 'app/api/reseller/accounts/route.ts', 'app/m/resolve.ts'])
       expect(result.reasons.join('\n')).toContain(reason);
   });
-  it('the governance-docs PR #844 is docs-only with one review and the governance flag', () => {
+  it('the governance-docs PR #844 keeps the governance flag; it is full lane now that CI reads CLAUDE.md', () => {
+    // #844 changed CLAUDE.md. Since 2026-12-17 CI reads CLAUDE.md (scripts/agent-guard-rails.mjs checks its
+    // @AGENTS.md import), so by the gate's rule (a doc that tooling reads is not docs-only) it is full lane.
     const base = execFileSync('git', ['rev-parse', 'bfee08b66ce5077efb52e8f23dae083471c9a8b1^1'], { encoding: 'utf8' }).trim();
-    expect(classifyRange(process.cwd(), base, 'bfee08b66ce5077efb52e8f23dae083471c9a8b1')).toMatchObject({ lane: 'standard', docs_only: true, governance: true, required_reviews: 1 });
+    const result = classifyRange(process.cwd(), base, 'bfee08b66ce5077efb52e8f23dae083471c9a8b1');
+    expect(result).toMatchObject({ lane: 'full', docs_only: false, governance: true, required_reviews: 2 });
+    expect(result.reasons).toEqual(['CLAUDE.md: read by CI, release or gate tooling']);
   });
 });
