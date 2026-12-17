@@ -201,6 +201,12 @@ To re-bootstrap the lock later (a reviewed gate change), dispatch prepare with `
 
 With those corrections, production read 9119 objects (`76100f67…`) and staging 9140 objects (`b0847150…`) (`lock.observed.measured_corrections_2026_12_11`). Every other object equalled the lock + deltas through M614.
 
+**Eighth case (2026-12-17):** after M617–M635 in both environments, prepare run 49981608901 stopped on staging. Read-only full catalog-v3.sql readings (totals form) found these, and only these, differences:
+- **Staging, 4 sequences.** `table:public.waaiio_delivery_job_events_id_seq` (M617) and `table:public.delivery_float_ledger_id_seq`, `table:public.rider_payout_events_id_seq`, `table:public.rider_payout_log_id_seq` (M624): no grants beyond postgres under staging's default privileges, the same cause as M599's `delivery_outbox_id_seq`. Each backs an IDENTITY `id` column, and identity inserts need no sequence rights, so behaviour is unchanged.
+- **Production:** none. Production equalled the lock + deltas through M635.
+
+With those corrections, production read 9940 objects (`dde1578c…`) and staging 9961 objects (`83b330e1…`) (`lock.observed.measured_corrections_2026_12_17`).
+
 **Removal:** a later lock re-bootstrap past M549 drops the entries; a correction naming a migration that is no longer admitted fails closed.
 
 ## Migrations (authors)
