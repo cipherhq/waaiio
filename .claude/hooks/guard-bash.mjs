@@ -29,9 +29,44 @@ try {
   process.exit(0);
 }
 
-/** Split a shell command line into simple commands (on ;, &&, ||, |, newlines). */
+/**
+ * Split a shell command line into simple commands on unquoted ;, &, |, and newlines.
+ * Quoted text (a commit message) stays inside its command, and the body of a heredoc
+ * is dropped (it is data, not commands), so words in a message are never read as commands.
+ */
 function simpleCommands(line) {
-  return line.split(/(?:&&|\|\||;|\||\n)/).map((s) => s.trim()).filter(Boolean);
+  const out = [];
+  let cur = '';
+  let quote = null;
+  let heredoc = null;
+  const lines = line.split('\n');
+  for (let li = 0; li < lines.length; li++) {
+    const text = lines[li];
+    if (heredoc && !quote) {
+      if (text.replace(/^\t+/, '') === heredoc) heredoc = null;
+      continue;
+    }
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      if (quote) {
+        if (ch === '\\' && quote === '"') { cur += ch + (text[i + 1] ?? ''); i++; continue; }
+        if (ch === quote) quote = null;
+        cur += ch;
+        continue;
+      }
+      if (ch === "'" || ch === '"') { quote = ch; cur += ch; continue; }
+      if (ch === '<' && text[i + 1] === '<' && text[i + 2] !== '<') {
+        const m = /^<<-?\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\1/.exec(text.slice(i));
+        if (m) { heredoc = m[2]; cur += m[0]; i += m[0].length - 1; continue; }
+      }
+      if (ch === ';' || ch === '&' || ch === '|') { out.push(cur); cur = ''; continue; }
+      cur += ch;
+    }
+    if (quote) cur += '\n';
+    else { out.push(cur); cur = ''; }
+  }
+  out.push(cur);
+  return out.map((x) => x.trim()).filter(Boolean);
 }
 
 /** Rough shell word split that respects single and double quotes. */
@@ -55,7 +90,8 @@ function gitInvocation(w) {
   return { sub: w[j], args: w.slice(j + 1) };
 }
 
-const ATTRIBUTION = /co-authored-by:[^\n]*(claude|codex|anthropic|openai|chatgpt|\bgpt|copilot|gemini|cursor|\bai\b)|generated (with|by) \[?(claude|codex|chatgpt|openai|anthropic)/i;
+// Same rule as scripts/agent-guard-rails.mjs: a line that starts with the trailer (not a mention inside a subject).
+const ATTRIBUTION = /(?:^[ \t>"']*|-m[ \t]*["']|--trailer[ =]["']?)(co-authored-by:.*(claude|codex|anthropic|openai|chatgpt|\bgpt|copilot|gemini|cursor|(?<![@.\w])ai(?![.\w@-])|noreply@anthropic\.com)|(🤖[ \t]*)?generated (with|by) \[?(claude|codex|chatgpt|openai|anthropic))/im;
 
 const reasons = [];
 for (const cmd of simpleCommands(command)) {
@@ -63,12 +99,13 @@ for (const cmd of simpleCommands(command)) {
   if (!g) continue;
   const { sub, args } = g;
 
-  if (args.includes('--no-verify') || (sub === 'commit' && args.includes('-n'))) {
+  const shortFlags = (letter) => args.some((a) => /^-[a-zA-Z]+$/.test(a) && a.slice(1).includes(letter));
+  if (args.includes('--no-verify') || (sub === 'commit' && shortFlags('n'))) {
     reasons.push('`--no-verify` skips the shared git hooks. Fix what the hook refuses instead.');
   }
 
   if (sub === 'add') {
-    if (args.some((a) => ['-A', '--all', '.', ':/', '-u', '--update'].includes(a))) {
+    if (args.some((a) => ['-A', '--all', '.', './', ':/', ':/.', '-u', '--update', '*'].includes(a)) || shortFlags('A') || shortFlags('u')) {
       reasons.push('Stage files by name. `git add -A`, `git add .` and `git add -u` can sweep machine-only files into a commit.');
     }
     const bad = args.filter((a) => !a.startsWith('-') && isMachineOnlyPath(a));
@@ -76,7 +113,7 @@ for (const cmd of simpleCommands(command)) {
   }
 
   if (sub === 'commit') {
-    if (args.some((a) => a === '-a' || a === '--all' || /^-[a-zA-Z]*a[a-zA-Z]*$/.test(a) && !a.startsWith('--'))) {
+    if (args.includes('--all') || shortFlags('a')) {
       reasons.push('`git commit -a` stages every changed file. Stage files by name.');
     }
     if (ATTRIBUTION.test(command)) reasons.push('No AI attribution lines in commit messages (Owner rule 2026-12-16).');
@@ -94,7 +131,14 @@ for (const cmd of simpleCommands(command)) {
   }
 
   if (sub === 'worktree' && args[0] === 'add') {
-    const path = args.slice(1).find((a) => !a.startsWith('-'));
+    // Skip options, and the value of the options that take one (-b/-B <branch>, --reason <text>).
+    let path;
+    for (let k = 1; k < args.length; k++) {
+      if (['-b', '-B', '--reason'].includes(args[k])) { k++; continue; }
+      if (args[k].startsWith('-')) continue;
+      path = args[k];
+      break;
+    }
     if (path && /^\/(private\/)?tmp(\/|$)/.test(path)) {
       reasons.push('Never create worktrees in /tmp or /private/tmp. Use .claude/worktrees.');
     }

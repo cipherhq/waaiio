@@ -28,9 +28,11 @@ if [ -n "$ENV_FILES" ]; then
 fi
 
 # ============================================================
-# 1b. Block machine-only paths (the list is in scripts/agent-guard-rails.mjs; CI runs the same check)
+# 1b. Block adding machine-only paths (the list is in scripts/agent-guard-rails.mjs; CI runs the
+#     same check on added files, so editing a file main already tracks is allowed in both)
 # ============================================================
-if ! printf '%s\n' "$STAGED_NAMES" | node scripts/agent-guard-rails.mjs staged; then
+ADDED_NAMES=$(git diff --cached --name-only --no-renames --diff-filter=A -z | LC_ALL=C tr '\0' '\n')
+if ! printf '%s\n' "$ADDED_NAMES" | node scripts/agent-guard-rails.mjs staged; then
   ERRORS=1
 fi
 

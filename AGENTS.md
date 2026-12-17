@@ -171,10 +171,10 @@ This repository is public. Never describe how to exploit a weakness in review co
 
 ## Guard rails (git hooks and CI, the same for every agent)
 
-Owner-approved 2026-12-17. The rules are in `scripts/agent-guard-rails.mjs`; the hooks in `.husky/` run it locally and the CI job "Engineering governance" runs it on every PR, so skipping a hook with `--no-verify` does not get a change merged.
+Owner-approved 2026-12-17. The rules are in `scripts/agent-guard-rails.mjs`; the hooks in `.husky/` run it locally, and the CI job "Engineering governance" rechecks attribution lines, machine-only paths and the rulebook on every PR, so skipping a hook does not get those merged. Pushes to `main` are also refused by GitHub (`protect-main`); a force-push to another branch is refused only by the local `pre-push` hook. Never skip the hooks (`--no-verify`, `HUSKY=0`).
 
 - `commit-msg`: refuses AI attribution lines (a `Co-Authored-By:` line naming Claude, Codex, another AI tool or an AI vendor address, or a "Generated with Claude Code" line).
-- `pre-commit`: refuses machine-only paths (`.serena/`, `artifacts/`, `.claude/settings.local.json`, `.claude/worktrees/`, `scripts/__tests__/.reduced-integration/`, `.playwright-mcp/`, `.codex/`, `.mcp.json`, `graphify-out/`, `.husky/_/`, `.agents/skills/source-command-*`), plus the existing `.env`, secret and large-file checks. Stage files by name; never `git add -A`.
+- `pre-commit`: refuses adding machine-only paths (`.serena/`, `artifacts/`, `.claude/settings.local.json`, `.claude/worktrees/`, `scripts/__tests__/.reduced-integration/`, `.playwright-mcp/`, `.codex/`, `.mcp.json`, `graphify-out/`, `.husky/_/`, `.agents/skills/source-command-*`), plus the existing `.env`, secret and large-file checks. Stage files by name; never `git add -A`.
 - `pre-push`: refuses any push to `main` and any force-push. Merge `main` into an open PR branch; never rebase or force-push it.
 - CI also fails if `AGENTS.md` is over 60,000 bytes or `CLAUDE.md` does not import `@AGENTS.md`.
 - A fresh worktree needs the husky folder: copy `.husky/_` into it (or run `npm install`) so the hooks run.

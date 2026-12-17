@@ -27,7 +27,7 @@ import { pathToFileURL } from 'node:url';
  * "Generated with Claude Code / Codex" line. Plain mentions such as "update CLAUDE.md" pass.
  */
 const ATTRIBUTION_PATTERNS = [
-  /^[ \t>]*co-authored-by:.*(claude|codex|anthropic|openai|chatgpt|\bgpt|copilot|gemini|cursor|\bai\b|noreply@anthropic\.com)/im,
+  /^[ \t>]*co-authored-by:.*(claude|codex|anthropic|openai|chatgpt|\bgpt|copilot|gemini|cursor|(?<![@.\w])ai(?![.\w@-])|noreply@anthropic\.com)/im,
   /^[ \t>]*(🤖[ \t]*)?generated (with|by) \[?(claude|codex|chatgpt|openai|anthropic)/im,
 ];
 
@@ -112,7 +112,7 @@ function checkCommitMsg(file) {
 }
 
 function checkStaged() {
-  const paths = readStdin().split('\n').map((l) => l.trim()).filter(Boolean);
+  const paths = readStdin().split('\n').filter((l) => l.trim());
   const bad = paths.filter(isMachineOnlyPath);
   if (bad.length) {
     refuse('machine-only paths are staged. They must never be committed.', bad,
@@ -203,10 +203,11 @@ function checkRange(base, head) {
     }
     // A merge commit is compared with its first parent, so files it brings in count as added.
     const parents = git(['rev-list', '--parents', '-n', '1', sha]).trim().split(/\s+/).slice(1);
+    // -z: names are not quoted, so a non-ASCII name is compared as it is.
     const addedArgs = parents.length > 1
-      ? ['diff', '--no-renames', '--name-only', '--diff-filter=A', parents[0], sha]
-      : ['diff-tree', '--root', '--no-commit-id', '--no-renames', '-r', '--name-only', '--diff-filter=A', sha];
-    const added = git(addedArgs).split('\n').map((l) => l.trim()).filter(Boolean);
+      ? ['diff', '-z', '--no-renames', '--name-only', '--diff-filter=A', parents[0], sha]
+      : ['diff-tree', '-z', '--root', '--no-commit-id', '--no-renames', '-r', '--name-only', '--diff-filter=A', sha];
+    const added = git(addedArgs).split('\0').filter(Boolean);
     const bad = [...new Set(added.filter(isMachineOnlyPath))];
     if (bad.length) problems.push(`${sha} adds machine-only paths: ${bad.join(', ')}`);
   }

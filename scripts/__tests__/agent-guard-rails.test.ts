@@ -60,6 +60,7 @@ describe('commit-msg', () => {
   it.each([
     'docs: update CLAUDE.md to import AGENTS.md\n',
     'feat: x\n\nCo-Authored-By: Jane Doe <jane@example.com>\n',
+    'feat: x\n\nCo-Authored-By: Jane Doe <jane@ai.example>\n',
     `feat: x\n# ${ATTRIBUTION}\n`,
   ])('lets a normal message through (%#)', msg => expect(check(msg).code).toBe(0));
 });
@@ -143,9 +144,18 @@ describe('Claude PreToolUse hook (.claude/hooks/guard-bash.mjs)', () => {
     'git add -A', 'git add .', 'git add .serena/x.yml', 'git commit -am "x"', 'git commit -m x --no-verify',
     `git commit -m "feat: x\n\n${ATTRIBUTION}"`, 'git push origin main', 'git push origin HEAD:main',
     'git push --force origin feat', 'git push --force-with-lease origin feat', 'git push origin +feat', 'git worktree add /tmp/w',
+    // Reviewer findings 2026-12-17: an option value is not the path; clustered short flags.
+    'git worktree add -b br /tmp/x', 'git worktree add -B br /private/tmp/x', 'git commit -nm "x"', 'git add ./',
+    'git commit -m "x" -m "Co-Authored-By: Claude <noreply@anthropic.com>"',
+    `git commit -F - <<'EOF'\nfeat: x\n\n${ATTRIBUTION}\nEOF`,
   ])('blocks %s', command => expect(hook(command)).toBe(2));
   it.each([
     'git add scripts/a.mjs', 'git commit -m "docs: update CLAUDE.md"', 'git push -u origin claude/x', 'git log main..HEAD',
     'git worktree add .claude/worktrees/x', 'npm run test',
+    // Words inside a quoted message or a heredoc body are not commands.
+    'git commit -m "docs: never git add -A; never git push origin main"',
+    "git commit -F - <<'EOF'\ndocs: explain why git push --force origin x is refused\n\ngit add -A is refused too\nEOF",
+    'git commit -m "docs: the hook refuses Co-Authored-By: Claude trailers"',
+    'echo "git add -A"',
   ])('allows %s', command => expect(hook(command)).toBe(0));
 });

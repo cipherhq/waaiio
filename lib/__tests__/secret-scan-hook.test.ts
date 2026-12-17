@@ -459,6 +459,17 @@ describe('pre-commit hook: machine-only paths', { timeout: 60_000 }, () => {
     expect(r.ok).toBe(false);
   });
 
+  it('lets an edit to a file main already tracks under a machine-only path through, as CI does', () => {
+    put('artifacts/old.md', 'x\n');
+    git('add', '-f', '--', 'artifacts/old.md');
+    git('-c', 'core.hooksPath=/dev/null', 'commit', '-q', '-m', 'x');
+    put('artifacts/old.md', 'y\n');
+    git('add', '--', 'artifacts/old.md');
+    const r = commit();
+    expect(r.out).not.toContain('machine-only');
+    expect(r.ok).toBe(true);
+  });
+
   it('lets shared agent files through', () => {
     expectClean(commit({ '.claude/settings.json': '{}\n', '.agents/skills/requirements/SKILL.md': 'x\n', 'docs/agents/REFERENCE.md': 'x\n' }));
   });
