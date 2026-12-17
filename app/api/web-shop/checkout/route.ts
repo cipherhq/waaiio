@@ -8,6 +8,8 @@ import { isWebOrderingEligible } from '@/lib/shop/web-ordering-eligibility';
 import { getEnabledCapabilities } from '@/lib/capabilities/service';
 import { webCheckoutBlocked } from '@/lib/customer-block';
 import { logger } from '@/lib/logger';
+import { availabilityTimezone, localDayIn } from '@/lib/products/availability-today';
+import { hasAvailabilityLimit, isAvailableOn } from '@/lib/products/availability';
 import type { CountryCode } from '@/lib/constants';
 
 const WEB_CHECKOUT_GATEWAYS = new Set(['paystack', 'stripe']);
@@ -69,7 +71,7 @@ export async function POST(request: NextRequest) {
     // Verify business is active and has web-eligible gateway
     const { data: biz } = await supabase
       .from('businesses')
-      .select('id, name, country_code, bot_code, category, metadata')
+      .select('id, name, country_code, bot_code, category, metadata, timezone')
       .eq('id', business_id)
       .eq('status', 'active')
       .single();
@@ -254,7 +256,7 @@ export async function POST(request: NextRequest) {
     const productIds = items.map(i => i.product_id);
     const { data: currentProducts } = await supabase
       .from('products')
-      .select('id, price, min_order_qty')
+      .select('id, price, min_order_qty, available_days, available_from, available_until')
       .eq('business_id', business_id)
       .in('id', productIds);
 
@@ -273,6 +275,38 @@ export async function POST(request: NextRequest) {
           error: 'Some items do not meet the minimum order quantity.',
           code: 'BELOW_MIN_QTY',
           belowMin,
+        }, { status: 400 });
+      }
+
+      // Validate selling-date availability (M555 parity)
+      const dated = currentProducts.filter(p => hasAvailabilityLimit(p));
+      if (dated.length > 0) {
+        const tz = availabilityTimezone((biz as any).timezone, biz.country_code);
+        const today = localDayIn(tz);
+        const unavailable = dated.filter(p => !isAvailableOn(p, today));
+        if (unavailable.length > 0) {
+          const ids = new Set(unavailable.map(p => p.id));
+          return NextResponse.json({
+            error: 'Some items are not available today.',
+            code: 'NOT_AVAILABLE_TODAY',
+            unavailableIds: [...ids],
+          }, { status: 400 });
+        }
+      }
+
+      // Reject products that have required add-ons (must order on WhatsApp)
+      const { data: reqAddons } = await supabase
+        .from('product_addons')
+        .select('product_id')
+        .in('product_id', productIds)
+        .eq('is_active', true)
+        .eq('is_required', true);
+      if (reqAddons && reqAddons.length > 0) {
+        const reqIds = [...new Set(reqAddons.map(a => a.product_id))];
+        return NextResponse.json({
+          error: 'Some items require add-ons and must be ordered on WhatsApp.',
+          code: 'REQUIRED_ADDONS',
+          productIds: reqIds,
         }, { status: 400 });
       }
     }

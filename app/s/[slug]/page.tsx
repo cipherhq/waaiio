@@ -32,11 +32,16 @@ const loadShopPage = cache(async (slug: string): Promise<{
     if (shop.kind !== 'ok') return null;
 
     let webConfig: WebShopConfig | null = null;
+    let requiredAddonProductIds = new Set<string>();
     const cc = business.country_code;
     if (cc) {
-      const [countryRes, bizRes] = await Promise.all([
+      const allProductIds = shop.sections.flatMap(s => s.products.map(p => p.id));
+      const [countryRes, bizRes, addonsRes] = await Promise.all([
         service.from('countries').select('payment_gateway, currency_code').eq('code', cc).eq('is_active', true).maybeSingle(),
         service.from('businesses').select('metadata').eq('id', business.id).maybeSingle(),
+        allProductIds.length > 0
+          ? service.from('product_addons').select('product_id').in('product_id', allProductIds).eq('is_active', true).eq('is_required', true)
+          : Promise.resolve({ data: null }),
       ]);
       const gateway = (countryRes.data as { payment_gateway?: string } | null)?.payment_gateway || null;
       const currency = (countryRes.data as { currency_code?: string } | null)?.currency_code || 'NGN';
@@ -44,9 +49,12 @@ const loadShopPage = cache(async (slug: string): Promise<{
       if (isWebOrderingEligible({ gateway, countryCode: cc, customOrderMode: !!meta.custom_order_mode, logisticsMode: !!meta.logistics_mode })) {
         webConfig = { businessId: business.id, slug, currency, countryCode: cc, orderUrl: shop.orderUrl, webEligible: true };
       }
+      if (addonsRes.data) {
+        requiredAddonProductIds = new Set((addonsRes.data as Array<{ product_id: string }>).map(a => a.product_id));
+      }
     }
 
-    return { business, shop, webConfig };
+    return { business, shop, webConfig, requiredAddonProductIds };
   } catch {
     return null;
   }
@@ -70,7 +78,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   };
 }
 
-function toWebProduct(p: ShopProduct): WebProduct {
+function toWebProduct(p: ShopProduct, requiredAddonIds: Set<string>): WebProduct {
   return {
     id: p.id,
     name: p.name,
@@ -81,13 +89,13 @@ function toWebProduct(p: ShopProduct): WebProduct {
     trackInventory: false,
     stockQuantity: null,
     addons: [],
-    isCartable: p.rawPrice > 0 && !p.hasOptions,
+    isCartable: p.rawPrice > 0 && !p.hasOptions && !requiredAddonIds.has(p.id),
   };
 }
 
-function ProductCard({ product, slug, config }: { product: ShopProduct; slug: string; config: WebShopConfig | null }) {
+function ProductCard({ product, slug, config, requiredAddonIds }: { product: ShopProduct; slug: string; config: WebShopConfig | null; requiredAddonIds: Set<string> }) {
   const photo = product.images[0];
-  const wp = config ? toWebProduct(product) : null;
+  const wp = config ? toWebProduct(product, requiredAddonIds) : null;
   return (
     <li>
       <a href={`/s/${slug}/${product.id}`} className="group block rounded-[14px] focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-900 dark:focus-visible:ring-white">
@@ -119,7 +127,7 @@ export default async function PublicShopPage({ params }: PageProps) {
   const page = await loadShopPage(slug);
   if (!page) return <NotAvailable />;
 
-  const { business, shop, webConfig } = page;
+  const { business, shop, webConfig, requiredAddonProductIds } = page;
   const products = shop.sections.flatMap(s => s.products);
   const url = `${siteUrl()}/s/${slug}`;
   const pills = shop.sections.map((s, i) => ({ id: `section-${i + 1}`, title: s.title }));
@@ -175,7 +183,7 @@ export default async function PublicShopPage({ params }: PageProps) {
                 <h2 className="mb-4 text-xl font-medium">{section.title}</h2>
                 <ul className="grid grid-cols-2 gap-x-4 gap-y-8 md:grid-cols-3 lg:grid-cols-4">
                   {section.products.map((p) => (
-                    <ProductCard key={p.id} product={p} slug={slug} config={webConfig} />
+                    <ProductCard key={p.id} product={p} slug={slug} config={webConfig} requiredAddonIds={requiredAddonProductIds} />
                   ))}
                 </ul>
               </section>
