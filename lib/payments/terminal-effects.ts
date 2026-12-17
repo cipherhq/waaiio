@@ -42,6 +42,8 @@ export function computeApplicableEffects(
     isDirectOrderTransfer?: boolean;
     /** M394/Phase 2D: Customer email available for direct order bank transfer */
     hasCustomerEmail?: boolean;
+    /** Web shop (#1201 step 2, Q9): a code-confirmed email for a web order's emailed receipt. */
+    hasWebOrderEmail?: boolean;
   },
 ): string[] {
   const effects: string[] = [];
@@ -95,7 +97,9 @@ export function computeApplicableEffects(
   if (opts.isTicketing && effectiveSender) effects.push('ticket_delivery_whatsapp');
   if (opts.isTicketing && opts.hasGuestEmail) effects.push('ticket_delivery_email');
   // M394/Phase 2D: customer_order_email for direct order transfers only
-  if (isDirect && opts.hasCustomerEmail) effects.push('customer_order_email');
+  // Web shop: the same effect carries the emailed receipt of a paid web order (Owner Q9 and
+  // 2026-12-17 wording). A web card payment is never a direct transfer, so it is pushed once.
+  if ((isDirect && opts.hasCustomerEmail) || (!isDirect && opts.hasWebOrderEmail)) effects.push('customer_order_email');
 
   return effects;
 }

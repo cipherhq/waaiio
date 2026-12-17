@@ -38,6 +38,8 @@ const SKIP_CHECKED_ELSEWHERE: Record<string, { file: string; marker: RegExp }> =
   'lib/parties/reminder-delivery.ts': { file: 'lib/parties/reminder-preview.ts', marker: /customerEmailSendBlocked/ },
   // A blocked guest's invite request is refused before anything is sent (slice 3, Q7 C).
   'app/api/invite-optin/route.ts': { file: 'app/api/invite-optin/route.ts', marker: /webCheckoutBlocked/ },
+  // Web shop checkout code (#1201 step 2): a blocked customer gets no code, by WhatsApp or email.
+  'app/api/web-shop/verify/send/route.ts': { file: 'app/api/web-shop/verify/send/route.ts', marker: /webCheckoutBlocked/ },
 };
 /** S9 "always send": money, receipts, codes and replies to what the customer did (F17, Q4 A, Q5 B). */
 const ALWAYS = [
@@ -63,6 +65,7 @@ const ALWAYS = [
   'app/api/account/route.ts',
   'app/api/email/send/route.ts',
   'lib/payments/late-payment-customer-notice.ts', // L4 F16: money notice about the customer's own late payment (held until the Owner approves the words)
+  'lib/shop/web-order-receipt-email.ts', // #1201 step 2: emailed receipt of a paid web order (Owner Q9, words 2026-12-17)
 ];
 /** Not customer email: merchants, staff, admins, resellers, Waaiio's own contact forms (F18). */
 const NOT_CUSTOMERS = [

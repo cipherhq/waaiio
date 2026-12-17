@@ -902,3 +902,19 @@ export function businessNotificationEmail(opts: {
     `, { businessName: opts.businessName, logoUrl: opts.businessLogoUrl, whitelabel: opts.whitelabel, shopEmail: true }),
   };
 }
+
+/**
+ * Web shop emailed receipt (#1201 step 2, Owner Q9; wording approved 2026-12-17).
+ * Sent once per payment to a code-confirmed email; the button opens the order page,
+ * where the PDF receipt downloads.
+ */
+export function webOrderReceiptEmail(details: { businessName: string; amount: string; referenceCode: string; orderUrl: string }) {
+  return {
+    subject: `Your receipt from ${details.businessName} — ${details.referenceCode}`,
+    html: wrap(`
+      ${h('Thanks for your order')}
+      ${p(`${esc(details.businessName)} has received your payment of ${esc(details.amount)} for order ${esc(details.referenceCode)}.`)}
+      ${btn('View order and receipt', details.orderUrl)}
+    `),
+  };
+}
