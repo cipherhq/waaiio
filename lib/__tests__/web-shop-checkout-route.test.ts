@@ -41,7 +41,7 @@ const { POST } = await import('@/app/api/web-shop/checkout/route');
 
 const call = (body: Record<string, unknown>) => POST(new NextRequest('http://x/api/web-shop/checkout', { method: 'POST', body: JSON.stringify(body) }));
 const cartBody = (over: Record<string, unknown> = {}) => ({
-  tokenId: TOKEN, businessId: BIZ, zoneId: null, notes: '',
+  tokenId: TOKEN, businessId: BIZ, zoneId: null, fulfilment: 'pickup', notes: '',
   items: [{ product_id: P1, variant_id: V1, quantity: 2, unit_price: 1500, addons: [{ id: A1, quantity: 1 }], variant_label: 'FREE', name: 'x' }],
   ...over,
 });
@@ -115,6 +115,25 @@ describe('POST /api/web-shop/checkout', () => {
     expect(res.status).toBe(400);
     expect(await res.json()).toMatchObject({ code: 'PROMO_INVALID' });
     expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it('a shop without zones: Delivery or Pickup is required, Delivery needs an address (WS-D2)', async () => {
+    const none = await call(cartBody({ fulfilment: undefined }));
+    expect(none.status).toBe(400);
+    expect(await none.json()).toMatchObject({ code: 'ZONE_REQUIRED' });
+
+    const noAddress = await call(cartBody({ fulfilment: 'delivery', address: '' }));
+    expect(noAddress.status).toBe(400);
+    expect(await noAddress.json()).toMatchObject({ code: 'ADDRESS_REQUIRED' });
+    expect(rpc).not.toHaveBeenCalled();
+
+    expect((await call(cartBody({ fulfilment: 'delivery', address: '12 Allen Ave' }))).status).toBe(200);
+    expect(rpc.mock.calls[0][1].p_order).toMatchObject({ delivery_address: '12 Allen Ave', notes: null, shipping_cost: 0 });
+  });
+
+  it('a shop without zones: Pickup stores no address and the WhatsApp pickup marker', async () => {
+    expect((await call(cartBody({ fulfilment: 'pickup', address: 'ignored', notes: 'No pepper' }))).status).toBe(200);
+    expect(rpc.mock.calls[0][1].p_order).toMatchObject({ delivery_address: null, notes: 'Pickup order — No pepper' });
   });
 
   it('requires a delivery choice and an address for delivery; refuses negotiable zones', async () => {

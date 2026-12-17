@@ -6281,7 +6281,7 @@ jobs:
           test -f lib/__tests__/web-checkout-636.pg.test.ts
           createdb --template=waaiio_release_oracle waaiio_web_checkout_test
           npx vitest run lib/__tests__/web-checkout-636.pg.test.ts --testTimeout=60000 --reporter=verbose --reporter=json --outputFile.json=web-checkout-636.json
-          node -e "const r=require('./web-checkout-636.json');if(r.numTotalTests!==11||r.numPassedTests!==11||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 11 passed, 0 skipped');process.exit(1)}console.log('Web checkout M636: '+r.numPassedTests+' passed, 0 skipped')"
+          node -e "const r=require('./web-checkout-636.json');if(r.numTotalTests!==12||r.numPassedTests!==12||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 12 passed, 0 skipped');process.exit(1)}console.log('Web checkout M636: '+r.numPassedTests+' passed, 0 skipped')"
       - name: "Waaiio Delivery PR-4 database (M605, full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost

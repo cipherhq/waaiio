@@ -39,6 +39,8 @@ export async function POST(request: NextRequest) {
     const cart = parseCartLines(body.items);
     const zoneId = typeof body.zoneId === 'string' && body.zoneId ? body.zoneId : null;
     const address = typeof body.address === 'string' ? body.address.trim() : '';
+    // Shops without delivery zones: Delivery or Pickup, as the WhatsApp flow asks (WS-D2).
+    const fulfilment = body.fulfilment === 'delivery' || body.fulfilment === 'pickup' ? body.fulfilment : null;
     const notes = typeof body.notes === 'string' ? body.notes.trim() : '';
     const promoCode = typeof body.promoCode === 'string' ? body.promoCode.trim().toUpperCase() : '';
     const expectedTotal = typeof body.expectedTotal === 'number' ? body.expectedTotal : null;
@@ -84,7 +86,10 @@ export async function POST(request: NextRequest) {
       if (z.is_negotiable) return fail(400, 'WHATSAPP_ONLY', 'Ask on WhatsApp for delivery to this area');
       zone = { id: z.id, name: z.name, price: Number(z.price) || 0, is_pickup: !!z.is_pickup };
     }
-    if (zone && !zone.is_pickup && !address) return fail(400, 'ADDRESS_REQUIRED', 'Enter your delivery address');
+    const noZones = (zones || []).length === 0;
+    if (noZones && !fulfilment) return fail(400, 'ZONE_REQUIRED', 'Choose delivery or pickup');
+    const isPickup = zone ? zone.is_pickup : fulfilment === 'pickup';
+    if (!isPickup && !address) return fail(400, 'ADDRESS_REQUIRED', 'Enter your delivery address');
 
     // Lines from the database only (names, sizes, add-ons, prices).
     const productIds = [...new Set(cart.map(c => c.product_id))];
@@ -155,8 +160,9 @@ export async function POST(request: NextRequest) {
         promo_code_id: promoCodeId,
         delivery_zone_id: zone?.id ?? null,
         delivery_zone_name: zone?.name ?? null,
-        delivery_address: zone?.is_pickup ? null : (address || null),
-        notes: notes || null,
+        delivery_address: isPickup ? null : (address || null),
+        // Same marker the WhatsApp flow writes for a pickup without zones.
+        notes: noZones && isPickup ? (notes ? `Pickup order — ${notes}` : 'Pickup order') : (notes || null),
         items: built.lines,
         tax_snapshot: quote.tax_snapshot ?? null,
       },

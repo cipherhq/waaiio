@@ -133,11 +133,9 @@ export function buildOrderLines(
     }
 
     const productAddons = addonsByProduct.get(p.id) || [];
-    if (productAddons.some(a => a.is_negotiable || a.price_type === 'quote')
-      && (item.addons || []).some(sel => {
-        const a = productAddons.find(x => x.id === sel.id);
-        return !!a && (a.is_negotiable || a.price_type === 'quote');
-      })) {
+    // WS-E4(d)/WS-C4: any negotiable or quote add-on makes the whole product WhatsApp-only,
+    // chosen or not (same rule as the shop page, lib/shop/public-shop.ts).
+    if (productAddons.some(a => a.is_negotiable || a.price_type === 'quote')) {
       needsWhatsApp.push(p.id); continue;
     }
     const chosen: NonNullable<OrderLine['addons']> = [];

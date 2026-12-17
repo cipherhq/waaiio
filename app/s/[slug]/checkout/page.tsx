@@ -9,6 +9,8 @@ import { COUNTRIES, formatCurrency, type CountryCode } from '@/lib/constants';
 
 type Step = 'details' | 'verify' | 'submitting';
 
+const pendingOrderKey = (businessId: string) => `waaiio-web-pending-order:${businessId}`;
+
 interface Zone { id: string; name: string; price: number; estimatedTime: string | null; isPickup: boolean }
 interface Shop { id: string; name: string; currency: string | null; countryCode: string; orderUrl: string }
 interface Quote { subtotal: number; addonsTotal: number; shipping: number; discount: number; volumeDiscount: number; tax: number; total: number; promoApplied: boolean; promoError: string | null }
@@ -41,6 +43,8 @@ export default function CheckoutPage() {
   const [address, setAddress] = useState('');
   const [notes, setNotes] = useState('');
   const [zoneId, setZoneId] = useState('');
+  // Shops without delivery zones: Delivery or Pickup (WS-D2, same choice as WhatsApp).
+  const [fulfilment, setFulfilment] = useState<'' | 'delivery' | 'pickup'>('');
   const [promoCode, setPromoCode] = useState('');
 
   const [quote, setQuote] = useState<Quote | null>(null);
@@ -57,6 +61,8 @@ export default function CheckoutPage() {
   const [verifyError, setVerifyError] = useState('');
 
   const [error, setError] = useState('');
+  // WS-C5 / WS-O1(a): cart lines that cannot be ordered as they are, named, each with Remove.
+  const [problemLines, setProblemLines] = useState<Array<{ key: string; productId: string; variantId?: string; text: string }>>([]);
   const [unpaidOrderUrl, setUnpaidOrderUrl] = useState('');
   const [shopBusy, setShopBusy] = useState(false);
 
@@ -90,7 +96,7 @@ export default function CheckoutPage() {
   const fmt = (n: number) => formatCurrency(n, cc);
   const fullPhone = `${dialCode}${phone.replace(/\D/g, '').replace(/^0+/, '')}`;
   const selectedZone = zones.find(z => z.id === zoneId);
-  const needsAddress = !!selectedZone && !selectedZone.isPickup;
+  const needsAddress = zones.length > 0 ? (!!selectedZone && !selectedZone.isPickup) : fulfilment === 'delivery';
   const isVerified = !!tokenId && verifiedFor === fullPhone;
 
   const cartPayload = useCallback(() => cartItems.map(i => ({
@@ -134,7 +140,7 @@ export default function CheckoutPage() {
   const detailsError = (): string => {
     if (!firstName.trim() || !lastName.trim()) return 'Enter your first and last name.';
     if (phone.replace(/\D/g, '').length < 6) return 'Enter your phone number.';
-    if (zones.length > 0 && !zoneId) return 'Choose delivery or pickup.';
+    if (zones.length > 0 ? !zoneId : !fulfilment) return 'Choose delivery or pickup.';
     if (needsAddress && !address.trim()) return 'Enter your delivery address.';
     if (notes.length > NOTES_MAX) return `Notes can be up to ${NOTES_MAX} characters.`;
     if (quote?.promoError) return quote.promoError;
@@ -142,21 +148,44 @@ export default function CheckoutPage() {
     return '';
   };
 
+  /** Checks stock; lists any line that cannot be ordered. True when the cart is fine (or the check failed). */
+  const showStockProblems = useCallback(async (): Promise<boolean> => {
+    if (!shop) return true;
+    const stock = await checkCartStock(shop.id, cart.items);
+    if (stock.available) { setProblemLines([]); return true; }
+    setProblemLines(stock.lines.filter(l => !l.ok).map(l => {
+      const item = cart.items.find(i => cartLineKey(i) === l.key);
+      return { key: l.key, productId: l.productId, variantId: l.variantId, text: `${item?.name || 'An item'}: ${stockReasonText(l)}` };
+    }));
+    setError('Please update your cart.');
+    return false;
+  }, [shop, cart.items]);
+
+  // Back from the payment page: an order still waiting for payment is shown, never a bare empty cart.
+  useEffect(() => {
+    if (!shop) return;
+    let raw: string | null = null;
+    try { raw = localStorage.getItem(pendingOrderKey(shop.id)); } catch { return; }
+    if (!raw) return;
+    let saved: { orderId?: string; url?: string } = {};
+    try { saved = JSON.parse(raw); } catch { /* ignore */ }
+    if (!saved.orderId || !saved.url) { try { localStorage.removeItem(pendingOrderKey(shop.id)); } catch { /* ignore */ } return; }
+    fetch(`/api/web-shop/order/${encodeURIComponent(saved.orderId)}`)
+      .then(r => (r.ok ? r.json() : null))
+      .then(order => {
+        if (order && order.status === 'pending' && !order.paidAt) setUnpaidOrderUrl(saved.url!);
+        else localStorage.removeItem(pendingOrderKey(shop.id));
+      })
+      .catch(() => undefined);
+  }, [shop]);
+
   const handleSendCode = useCallback(async () => {
     if (!shop) return;
-    setError(''); setVerifyError(''); setUnpaidOrderUrl(''); setShopBusy(false);
+    setError(''); setVerifyError(''); setUnpaidOrderUrl(''); setShopBusy(false); setProblemLines([]);
     setBusy(true);
     try {
       try {
-        const stock = await checkCartStock(shop.id, cart.items);
-        if (!stock.available) {
-          const lines = stock.lines.filter(l => !l.ok).map(l => {
-            const item = cart.items.find(i => cartLineKey(i) === l.key);
-            return `${item?.name || 'An item'}: ${stockReasonText(l)}`;
-          });
-          setError(`Please update your cart. ${lines.join('. ')}.`);
-          return;
-        }
+        if (!(await showStockProblems())) return;
       } catch {
         // The server checks stock again when the order is created.
       }
@@ -185,7 +214,7 @@ export default function CheckoutPage() {
     } finally {
       setBusy(false);
     }
-  }, [shop, cart.items, fullPhone, firstName, lastName, email]);
+  }, [shop, cart.items, fullPhone, firstName, lastName, email, showStockProblems]);
 
   const handleCheckout = useCallback(async (token: string) => {
     if (!shop || !quote) return;
@@ -196,13 +225,15 @@ export default function CheckoutPage() {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           tokenId: token, businessId: shop.id, items: cartPayload(),
-          zoneId: zoneId || null, address: needsAddress ? address.trim() : '', notes: notes.trim(),
+          zoneId: zoneId || null, fulfilment: zones.length > 0 ? null : fulfilment, address: needsAddress ? address.trim() : '', notes: notes.trim(),
           promoCode: appliedPromo || null, expectedTotal: quote.total,
         }),
       });
       const data = await res.json();
       if (res.ok) {
         cart.clearCart();
+        // WS-O3 / A4: if the customer comes Back from the payment page, lead them to this order.
+        try { localStorage.setItem(pendingOrderKey(shop.id), JSON.stringify({ orderId: data.orderId, url: data.orderPageUrl })); } catch { /* private mode */ }
         if (data.paymentUrl) window.location.href = data.paymentUrl;
         else router.push(data.orderPageUrl);
         return;
@@ -216,6 +247,20 @@ export default function CheckoutPage() {
         case 'TOTAL_CHANGED':
           setQuote(q => (q && typeof data.total === 'number' ? { ...q, total: data.total } : q));
           setError(data.error);
+          break;
+        case 'ITEM_UNAVAILABLE':
+        case 'OUT_OF_STOCK':
+          // Name the lines and offer Remove; a failed check still shows the server's words.
+          setError(data.error);
+          await showStockProblems().catch(() => undefined);
+          break;
+        case 'WHATSAPP_ONLY':
+          setError(data.error);
+          if (Array.isArray(data.productIds)) {
+            setProblemLines(cart.items.filter(i => data.productIds.includes(i.product_id)).map(i => ({
+              key: cartLineKey(i), productId: i.product_id, variantId: i.variant_id, text: `${i.name}: Order on WhatsApp`,
+            })));
+          }
           break;
         case 'UNPAID_ORDER_EXISTS':
           setUnpaidOrderUrl(data.orderPageUrl);
@@ -239,7 +284,7 @@ export default function CheckoutPage() {
       setStep('details');
       setError('Network error. Please check your connection.');
     }
-  }, [shop, quote, cartPayload, zoneId, needsAddress, address, notes, appliedPromo, cart, router]);
+  }, [shop, quote, cartPayload, zoneId, fulfilment, zones.length, needsAddress, address, notes, appliedPromo, cart, router, showStockProblems]);
 
   const handleVerify = useCallback(async () => {
     if (code.length !== 6) { setVerifyError('Enter the 6-digit code.'); return; }
@@ -306,7 +351,12 @@ export default function CheckoutPage() {
   if (!cart.loaded || cart.items.length === 0) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-white px-4 dark:bg-gray-950">
-        <p className="text-gray-600 dark:text-gray-400">Your cart is empty.</p>
+        {unpaidOrderUrl ? (
+          <div role="alert" className="rounded-lg bg-yellow-50 px-4 py-3 text-[15px] text-yellow-900 dark:bg-yellow-900/20 dark:text-yellow-100">
+            <p>You have an order waiting for payment.</p>
+            <a href={unpaidOrderUrl} className="mt-2 inline-flex min-h-[44px] items-center font-medium underline">Pay now or cancel it</a>
+          </div>
+        ) : <p className="text-gray-600 dark:text-gray-400">Your cart is empty.</p>}
         <a href={`/s/${params.slug}`} className="text-purple-600 hover:underline">Back to shop</a>
       </div>
     );
@@ -416,6 +466,20 @@ export default function CheckoutPage() {
               </label>
             )}
 
+            {shop && zones.length === 0 && !allNegotiable && (
+              <fieldset className="block">
+                <legend className="text-sm text-gray-600 dark:text-gray-400">Delivery or pickup *</legend>
+                <div className="mt-1 flex gap-4">
+                  {(['delivery', 'pickup'] as const).map(v => (
+                    <label key={v} className="flex items-center gap-2 text-sm">
+                      <input type="radio" name="fulfilment" required value={v} checked={fulfilment === v} onChange={() => setFulfilment(v)} />
+                      {v === 'delivery' ? 'Delivery' : 'Pickup'}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            )}
+
             {(allNegotiable || hasNegotiable) && (
               <p className="rounded-lg bg-yellow-50 px-3 py-2 text-sm text-yellow-800 dark:bg-yellow-900/20 dark:text-yellow-200">
                 {allNegotiable ? 'Delivery pricing varies by area.' : 'Not seeing your area?'} <a href={shop.orderUrl} className="underline">Ask on WhatsApp</a> for a delivery quote.
@@ -444,6 +508,19 @@ export default function CheckoutPage() {
             </label>
 
             {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
+            {problemLines.length > 0 && (
+              <ul className="space-y-1 text-sm">
+                {problemLines.map(l => (
+                  <li key={l.key} className="flex items-center justify-between gap-3">
+                    <span>{l.text}</span>
+                    <button type="button" className="min-h-[44px] px-2 underline" aria-label={`Remove ${l.text.split(':')[0]} from cart`}
+                      onClick={() => { cart.removeItem(l.productId, l.variantId); setProblemLines(p => p.filter(x => x.key !== l.key)); }}>
+                      Remove
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
 
             <button type="submit" disabled={busy || allNegotiable} className={primaryButton}>
               {busy ? 'Sending code…' : isVerified ? 'Place order and pay' : 'Continue'}

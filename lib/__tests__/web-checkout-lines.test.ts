@@ -52,6 +52,12 @@ describe('buildOrderLines — database is the only source of names and prices', 
     expect(r).toMatchObject({ ok: false, code: 'WHATSAPP_ONLY' });
   });
 
+  it('refuses a product with a negotiable or quote add-on even when it is not chosen (WS-E4(d))', () => {
+    const plain = parseCartLines([{ product_id: P1, quantity: 1, unit_price: 1000 }])!;
+    expect(buildOrderLines(plain, rows([product()], [], [addon({ is_negotiable: true })]), TODAY)).toMatchObject({ code: 'WHATSAPP_ONLY' });
+    expect(buildOrderLines(plain, rows([product()], [], [addon({ price_type: 'quote' })]), TODAY)).toMatchObject({ code: 'WHATSAPP_ONLY' });
+  });
+
   it('refuses a chosen negotiable or quote add-on (WhatsApp only)', () => {
     const cart = parseCartLines([{ product_id: P1, quantity: 1, unit_price: 1000, addons: [{ id: A1 }] }])!;
     expect(buildOrderLines(cart, rows([product()], [], [addon({ is_negotiable: true })]), TODAY)).toMatchObject({ code: 'WHATSAPP_ONLY' });

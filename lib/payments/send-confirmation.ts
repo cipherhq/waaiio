@@ -872,7 +872,7 @@ export async function sendProactiveConfirmation(
 
       // Full eligibility: platform origin, reusable, auth code + email, canonical phone, compatible business.
       // Web shop payments never offer Save Card (Owner decision Q16, #1065 exception).
-      if (canonPhone && payMeta._confirmation_origin !== 'web' && auth?.reusable === true && auth?.authorization_code && auth?.email
+      if (canonPhone && payMeta.source !== 'web_shop' && auth?.reusable === true && auth?.authorization_code && auth?.email
           && payMeta.payment_origin === 'platform' && businessId) {
         const compat = await isSharedPlatformPaystackCompatible(supabase, businessId);
         if (compat.compatible) {

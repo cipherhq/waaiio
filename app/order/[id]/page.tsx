@@ -59,7 +59,7 @@ function OrderAgain({ refill }: { refill: Refill }) {
   return (
     <div className="mt-4 rounded-xl border border-gray-200 bg-white p-4 text-sm dark:border-gray-800 dark:bg-gray-900">
       <ul className="space-y-1 text-gray-700 dark:text-gray-300">
-        {refill.unavailable.map((name, i) => <li key={i}>{name} is no longer available</li>)}
+        {refill.unavailable.map((name, i) => <li key={i}>{name} is no longer available.</li>)}
       </ul>
       {refill.items.length > 0 && (
         <a href={`/s/${refill.slug}`} className="mt-3 inline-block font-medium text-purple-700 underline dark:text-purple-300">
