@@ -69,6 +69,32 @@
   {
    "after": {
     "acl": [],
+    "default": "0",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "smallint"
+   },
+   "after_sha256": "3dce7ef1d9dd5e7f68caa167ddd1993e4ff2704eb0200e6b54d23ad08dab1080",
+   "identity": "column:public.web_checkout_tokens.email_attempts",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:public.web_checkout_tokens.email_code_hash",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
     "default": "false",
     "generated": "",
     "identity": "",
@@ -111,10 +137,10 @@
     "default": null,
     "generated": "",
     "identity": "",
-    "notnull": false,
+    "notnull": true,
     "type": "character varying(100)"
    },
-   "after_sha256": "3560a0b736e270eba342873517d40ac7345831efa47b38bb8a9ff65e492eec84",
+   "after_sha256": "db12f61389c2515eb912c093eb59080152074e50337400ee894a7dc56bf89aa0",
    "identity": "column:public.web_checkout_tokens.name_first",
    "operation": "add"
   },
@@ -124,11 +150,24 @@
     "default": null,
     "generated": "",
     "identity": "",
-    "notnull": false,
+    "notnull": true,
     "type": "character varying(100)"
    },
-   "after_sha256": "3560a0b736e270eba342873517d40ac7345831efa47b38bb8a9ff65e492eec84",
+   "after_sha256": "db12f61389c2515eb912c093eb59080152074e50337400ee894a7dc56bf89aa0",
    "identity": "column:public.web_checkout_tokens.name_last",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.web_checkout_tokens.order_id",
    "operation": "add"
   },
   {
@@ -202,10 +241,10 @@
     "default": "'{}'::jsonb",
     "generated": "",
     "identity": "",
-    "notnull": false,
+    "notnull": true,
     "type": "jsonb"
    },
-   "after_sha256": "80e9fbe88bc152fdef84d8944fd69a6d0180cfd24c9adc6fed19264d11a73e32",
+   "after_sha256": "0c0bca4211e8bff8dac8edacf710386b0b5172224b544a42742acbb07415e85c",
    "identity": "column:public.web_order_events.metadata",
    "operation": "add"
   },
@@ -239,10 +278,10 @@
    "after": {
     "deferrable": false,
     "deferred": false,
-    "definition": "CHECK (channel::text = ANY (ARRAY['whatsapp'::character varying, 'web'::character varying]::text[]))",
-    "validated": true
+    "definition": "CHECK (channel::text = ANY (ARRAY['whatsapp'::character varying, 'web'::character varying]::text[])) NOT VALID",
+    "validated": false
    },
-   "after_sha256": "613de4e5ac02b6eb8b5f8468976a0a255b04b0647f5d9e3377405cae63663ecf",
+   "after_sha256": "e498f392406042e030ccf721e86abe85569760a5fef8f7f381fa8342e7264d3b",
    "identity": "constraint:public.orders.orders_channel_check",
    "operation": "add"
   },
@@ -250,11 +289,22 @@
    "after": {
     "deferrable": false,
     "deferred": false,
-    "definition": "FOREIGN KEY (business_id) REFERENCES businesses(id)",
+    "definition": "FOREIGN KEY (business_id) REFERENCES businesses(id) ON DELETE CASCADE",
     "validated": true
    },
-   "after_sha256": "1c39889ada11b69df67a135fbcbabd7cc89c6bc3684707fc6c3a519657577eaf",
+   "after_sha256": "599b555b0623c7fac3c77b88ecb6c26d33d87e0c63320beb83966ecc4cf8d1a7",
    "identity": "constraint:public.web_checkout_tokens.web_checkout_tokens_business_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE SET NULL",
+    "validated": true
+   },
+   "after_sha256": "b34686c3b8450ee09fd7cba80f74f01e7ef64c77ca4f398024fe292b55f6641d",
+   "identity": "constraint:public.web_checkout_tokens.web_checkout_tokens_order_id_fkey",
    "operation": "add"
   },
   {
@@ -272,10 +322,10 @@
    "after": {
     "deferrable": false,
     "deferred": false,
-    "definition": "FOREIGN KEY (order_id) REFERENCES orders(id)",
+    "definition": "FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE",
     "validated": true
    },
-   "after_sha256": "181bf3fb84267c4f6ca7c47898201273630ea7e90428a94a4f441b271b69d4c5",
+   "after_sha256": "a29a80cf542c18bbd8af4a4fec2e75a098519278f3668350529cb3d9c8a3fae6",
    "identity": "constraint:public.web_order_events.web_order_events_order_id_fkey",
    "operation": "add"
   },
@@ -306,8 +356,8 @@
       "privilege": "EXECUTE"
      }
     ],
-    "arguments": "p_token_id uuid",
-    "body_sha256": "f12cc7a44cf721a8e5b053b5890b90798f05f5e2db2881f61b19a5e53405a690",
+    "arguments": "p_token_id uuid, p_business_id uuid, p_user_id uuid, p_order jsonb",
+    "body_sha256": "f4db789320cff5f8a21325c810d324323981740d19bb3787c5acf7ca2611cd26",
     "config": [
      "search_path=\"\""
     ],
@@ -321,8 +371,43 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "3424907d9ce2d814f7974f24e703e0044f503f220e79cf7963c4fbd83d50f84b",
-   "identity": "function:private.svc_web_checkout_consume(p_token_id uuid)",
+   "after_sha256": "8341dd8ab2508c95868f5491190b21b7707c4fad2afbb78741b45ae1995383c0",
+   "identity": "function:private.web_checkout_place_order(p_token_id uuid, p_business_id uuid, p_user_id uuid, p_order jsonb)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_token_id uuid, p_phone text, p_code_hash text",
+    "body_sha256": "1b2ccbb577daa43903e3c059536d1d0245a5252926c9702fc98813a2fb7d90ab",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "02e428f0f4fc233080043d2965e1cf73197b8c59269d38a61d124c608099183c",
+   "identity": "function:private.web_checkout_verify(p_token_id uuid, p_phone text, p_code_hash text)",
    "operation": "add"
   },
   {
@@ -342,7 +427,7 @@
      }
     ],
     "arguments": "p_token_id uuid, p_code_hash text",
-    "body_sha256": "f20d6eddc49346265176b586b7e73d5ddb877c966f5d96c692ac53c6006462e6",
+    "body_sha256": "24a72e3eed1e739d1aaac72e155a53298647454a6c2ecfe03c3fcd6831f224a3",
     "config": [
      "search_path=\"\""
     ],
@@ -356,21 +441,139 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "9ffc701cb2f1e955abec7b17ddcaadebd6f09d3e31edfd0a80cb5db04465ed0a",
-   "identity": "function:private.svc_web_checkout_verify(p_token_id uuid, p_code_hash text)",
+   "after_sha256": "9a1ca9c7a31422bf9cf49f1ae383a77dc3a1debc2d26dd789c86c83e13d23ed4",
+   "identity": "function:private.web_checkout_verify_email(p_token_id uuid, p_code_hash text)",
    "operation": "add"
   },
   {
    "after": {
-    "definition": "CREATE INDEX idx_web_checkout_tokens_expires ON public.web_checkout_tokens USING btree (expires_at) WHERE ((used_at IS NULL) AND (phone_verified = false))",
-    "predicate": "((used_at IS NULL) AND (phone_verified = false))",
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_token_id uuid, p_business_id uuid, p_user_id uuid, p_order jsonb",
+    "body_sha256": "de4b07eb381f4bac9e59d6710ac1501f320886a09dc27de90e0729b792f481ef",
+    "config": [
+     "search_path=public, pg_temp"
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "7a1d6a5ec2aaff08067f02c8ace6430a40c39c038f0c5732fcc0d6fb5502b4e8",
+   "identity": "function:public.svc_web_checkout_place_order(p_token_id uuid, p_business_id uuid, p_user_id uuid, p_order jsonb)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_token_id uuid, p_phone text, p_code_hash text",
+    "body_sha256": "47ebecdbb9a8b36deeda4559fc179f37956f1f77c11efedbe3ee3351da9a6e0b",
+    "config": [
+     "search_path=public, pg_temp"
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "82999ff75781d11b1a51acdc9e667b01c7f85f6c2ada770912b05eaef4cd213b",
+   "identity": "function:public.svc_web_checkout_verify(p_token_id uuid, p_phone text, p_code_hash text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_token_id uuid, p_code_hash text",
+    "body_sha256": "99550dd3c0d30b760350bedc6f04b95a7867cec982696f79b4f9e48660a548ef",
+    "config": [
+     "search_path=public, pg_temp"
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "5151c739ade1a9da68a09e12077682f9223a368a1ed8e16cec62d5f2111b88a7",
+   "identity": "function:public.svc_web_checkout_verify_email(p_token_id uuid, p_code_hash text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX idx_web_checkout_tokens_order ON public.web_checkout_tokens USING btree (order_id) WHERE (order_id IS NOT NULL)",
+    "predicate": "(order_id IS NOT NULL)",
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "7853b8067bc5cb5b87ca5666a6868d2d0e606e94f79ecf253fce11a445b691fe",
+   "identity": "index:public.web_checkout_tokens.idx_web_checkout_tokens_order",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE INDEX idx_web_checkout_tokens_phone_created ON public.web_checkout_tokens USING btree (phone_e164, created_at)",
+    "predicate": null,
     "primary": false,
     "ready": true,
     "unique": false,
     "valid": true
    },
-   "after_sha256": "e48d237d4e9dd1de2c913cd3581024be5e180abdbc11b02b90474c20118cf1e4",
-   "identity": "index:public.web_checkout_tokens.idx_web_checkout_tokens_expires",
+   "after_sha256": "0e508c57aa342e8946b6b19eb871b2109826616b805b5acab95283fb8c29e0de",
+   "identity": "index:public.web_checkout_tokens.idx_web_checkout_tokens_phone_created",
    "operation": "add"
   },
   {
@@ -430,102 +633,6 @@
     "acl": [
      {
       "grantable": false,
-      "grantee": "anon",
-      "grantor": "postgres",
-      "privilege": "DELETE"
-     },
-     {
-      "grantable": false,
-      "grantee": "anon",
-      "grantor": "postgres",
-      "privilege": "INSERT"
-     },
-     {
-      "grantable": false,
-      "grantee": "anon",
-      "grantor": "postgres",
-      "privilege": "MAINTAIN"
-     },
-     {
-      "grantable": false,
-      "grantee": "anon",
-      "grantor": "postgres",
-      "privilege": "REFERENCES"
-     },
-     {
-      "grantable": false,
-      "grantee": "anon",
-      "grantor": "postgres",
-      "privilege": "SELECT"
-     },
-     {
-      "grantable": false,
-      "grantee": "anon",
-      "grantor": "postgres",
-      "privilege": "TRIGGER"
-     },
-     {
-      "grantable": false,
-      "grantee": "anon",
-      "grantor": "postgres",
-      "privilege": "TRUNCATE"
-     },
-     {
-      "grantable": false,
-      "grantee": "anon",
-      "grantor": "postgres",
-      "privilege": "UPDATE"
-     },
-     {
-      "grantable": false,
-      "grantee": "authenticated",
-      "grantor": "postgres",
-      "privilege": "DELETE"
-     },
-     {
-      "grantable": false,
-      "grantee": "authenticated",
-      "grantor": "postgres",
-      "privilege": "INSERT"
-     },
-     {
-      "grantable": false,
-      "grantee": "authenticated",
-      "grantor": "postgres",
-      "privilege": "MAINTAIN"
-     },
-     {
-      "grantable": false,
-      "grantee": "authenticated",
-      "grantor": "postgres",
-      "privilege": "REFERENCES"
-     },
-     {
-      "grantable": false,
-      "grantee": "authenticated",
-      "grantor": "postgres",
-      "privilege": "SELECT"
-     },
-     {
-      "grantable": false,
-      "grantee": "authenticated",
-      "grantor": "postgres",
-      "privilege": "TRIGGER"
-     },
-     {
-      "grantable": false,
-      "grantee": "authenticated",
-      "grantor": "postgres",
-      "privilege": "TRUNCATE"
-     },
-     {
-      "grantable": false,
-      "grantee": "authenticated",
-      "grantor": "postgres",
-      "privilege": "UPDATE"
-     },
-     {
-      "grantable": false,
       "grantee": "postgres",
       "grantor": "postgres",
       "privilege": "DELETE"
@@ -576,49 +683,13 @@
       "grantable": false,
       "grantee": "service_role",
       "grantor": "postgres",
-      "privilege": "DELETE"
-     },
-     {
-      "grantable": false,
-      "grantee": "service_role",
-      "grantor": "postgres",
       "privilege": "INSERT"
      },
      {
       "grantable": false,
       "grantee": "service_role",
       "grantor": "postgres",
-      "privilege": "MAINTAIN"
-     },
-     {
-      "grantable": false,
-      "grantee": "service_role",
-      "grantor": "postgres",
-      "privilege": "REFERENCES"
-     },
-     {
-      "grantable": false,
-      "grantee": "service_role",
-      "grantor": "postgres",
       "privilege": "SELECT"
-     },
-     {
-      "grantable": false,
-      "grantee": "service_role",
-      "grantor": "postgres",
-      "privilege": "TRIGGER"
-     },
-     {
-      "grantable": false,
-      "grantee": "service_role",
-      "grantor": "postgres",
-      "privilege": "TRUNCATE"
-     },
-     {
-      "grantable": false,
-      "grantee": "service_role",
-      "grantor": "postgres",
-      "privilege": "UPDATE"
      }
     ],
     "force_rls": false,
@@ -627,7 +698,7 @@
     "rls": true,
     "view": null
    },
-   "after_sha256": "58f298d35890beb3fa64dd4ee7e77457da449dd814e7cbc8880daf76d31fb637",
+   "after_sha256": "fe96dc4db0104aaac0c5d53ae62725421e0a13efaedc23c44833a35e1de5aea2",
    "identity": "table:public.web_checkout_tokens",
    "operation": "add"
   },
@@ -636,102 +707,6 @@
     "acl": [
      {
       "grantable": false,
-      "grantee": "anon",
-      "grantor": "postgres",
-      "privilege": "DELETE"
-     },
-     {
-      "grantable": false,
-      "grantee": "anon",
-      "grantor": "postgres",
-      "privilege": "INSERT"
-     },
-     {
-      "grantable": false,
-      "grantee": "anon",
-      "grantor": "postgres",
-      "privilege": "MAINTAIN"
-     },
-     {
-      "grantable": false,
-      "grantee": "anon",
-      "grantor": "postgres",
-      "privilege": "REFERENCES"
-     },
-     {
-      "grantable": false,
-      "grantee": "anon",
-      "grantor": "postgres",
-      "privilege": "SELECT"
-     },
-     {
-      "grantable": false,
-      "grantee": "anon",
-      "grantor": "postgres",
-      "privilege": "TRIGGER"
-     },
-     {
-      "grantable": false,
-      "grantee": "anon",
-      "grantor": "postgres",
-      "privilege": "TRUNCATE"
-     },
-     {
-      "grantable": false,
-      "grantee": "anon",
-      "grantor": "postgres",
-      "privilege": "UPDATE"
-     },
-     {
-      "grantable": false,
-      "grantee": "authenticated",
-      "grantor": "postgres",
-      "privilege": "DELETE"
-     },
-     {
-      "grantable": false,
-      "grantee": "authenticated",
-      "grantor": "postgres",
-      "privilege": "INSERT"
-     },
-     {
-      "grantable": false,
-      "grantee": "authenticated",
-      "grantor": "postgres",
-      "privilege": "MAINTAIN"
-     },
-     {
-      "grantable": false,
-      "grantee": "authenticated",
-      "grantor": "postgres",
-      "privilege": "REFERENCES"
-     },
-     {
-      "grantable": false,
-      "grantee": "authenticated",
-      "grantor": "postgres",
-      "privilege": "SELECT"
-     },
-     {
-      "grantable": false,
-      "grantee": "authenticated",
-      "grantor": "postgres",
-      "privilege": "TRIGGER"
-     },
-     {
-      "grantable": false,
-      "grantee": "authenticated",
-      "grantor": "postgres",
-      "privilege": "TRUNCATE"
-     },
-     {
-      "grantable": false,
-      "grantee": "authenticated",
-      "grantor": "postgres",
-      "privilege": "UPDATE"
-     },
-     {
-      "grantable": false,
       "grantee": "postgres",
       "grantor": "postgres",
       "privilege": "DELETE"
@@ -782,49 +757,13 @@
       "grantable": false,
       "grantee": "service_role",
       "grantor": "postgres",
-      "privilege": "DELETE"
-     },
-     {
-      "grantable": false,
-      "grantee": "service_role",
-      "grantor": "postgres",
       "privilege": "INSERT"
      },
      {
       "grantable": false,
       "grantee": "service_role",
       "grantor": "postgres",
-      "privilege": "MAINTAIN"
-     },
-     {
-      "grantable": false,
-      "grantee": "service_role",
-      "grantor": "postgres",
-      "privilege": "REFERENCES"
-     },
-     {
-      "grantable": false,
-      "grantee": "service_role",
-      "grantor": "postgres",
       "privilege": "SELECT"
-     },
-     {
-      "grantable": false,
-      "grantee": "service_role",
-      "grantor": "postgres",
-      "privilege": "TRIGGER"
-     },
-     {
-      "grantable": false,
-      "grantee": "service_role",
-      "grantor": "postgres",
-      "privilege": "TRUNCATE"
-     },
-     {
-      "grantable": false,
-      "grantee": "service_role",
-      "grantor": "postgres",
-      "privilege": "UPDATE"
      }
     ],
     "force_rls": false,
@@ -833,13 +772,13 @@
     "rls": true,
     "view": null
    },
-   "after_sha256": "58f298d35890beb3fa64dd4ee7e77457da449dd814e7cbc8880daf76d31fb637",
+   "after_sha256": "fe96dc4db0104aaac0c5d53ae62725421e0a13efaedc23c44833a35e1de5aea2",
    "identity": "table:public.web_order_events",
    "operation": "add"
   }
  ],
  "migration": "636_web_shop_checkout.sql",
- "migration_sha256": "bf591b51b3709e6e1096d1295e206dc9673ae25ec692afa34fff7b670ea377ff",
+ "migration_sha256": "064ba294c9786768fb697beb7c225adcd53d170afa34925d8e289b5ad0070b56",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1

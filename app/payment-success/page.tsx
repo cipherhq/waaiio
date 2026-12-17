@@ -6,8 +6,42 @@ import { isWhiteLabel } from '@/lib/whitelabel';
 import { resolvePaymentFromRef } from '@/lib/payments/payment-success-resolver';
 import { reconcileAndConfirm, getConfirmationMessage, lateReturnTab } from '@/lib/payments/payment-success-helpers';
 import { returnPageContent, lateDueDate, resolvedReturnPage } from '@/lib/payments/late-payment-words';
+import { WebOrderReturn } from './web-order-return';
 
 type ReturnParams = { ref?: string; type?: string; error?: string };
+
+/** WS-R2: what a web-shop return shows while it moves on to the order page. */
+interface WebOrderSummaryView {
+  referenceCode: string;
+  total: number;
+  currency: string;
+  zone: string | null;
+  items: Array<{ name: string; quantity: number }>;
+}
+
+/** Web shop (#1201 step 2): the approved WS-R1 words for a confirmed web-order payment. */
+const WEB_ORDER_CONFIRMED_TEXT = 'Payment confirmed, taking you to your order…';
+
+function fmtMoney(amount: number, currency: string): string {
+  try {
+    return new Intl.NumberFormat('en', { style: 'currency', currency, minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(amount);
+  } catch {
+    return `${currency} ${amount.toLocaleString()}`;
+  }
+}
+
+function WebOrderSummaryCard({ summary }: { summary: WebOrderSummaryView }) {
+  return (
+    <div className="mt-4 rounded-xl border border-gray-200 bg-white p-4 text-left text-sm">
+      <p className="font-medium text-gray-900">#{summary.referenceCode}</p>
+      <ul className="mt-2 space-y-1 text-gray-700">
+        {summary.items.map((item, i) => <li key={i}>{item.quantity} × {item.name}</li>)}
+      </ul>
+      {summary.zone && <p className="mt-2 text-gray-700">{summary.zone}</p>}
+      <p className="mt-2 font-semibold text-gray-900">{fmtMoney(summary.total, summary.currency)}</p>
+    </div>
+  );
+}
 
 const UNAVAILABLE_HEADING = 'This payment link is no longer available';
 // Owner-approved wording (2026-11-29). A link also stops opening once it has been paid.
@@ -60,6 +94,7 @@ export default async function PaymentSuccessPage({
   // F17: non-null when the payment landed on a closed/under-review order (LW3/LW18).
   let lateRender: { mark: string; heading: string; body: string; tab: string } | null = null;
   let webOrderId: string | null = null;
+  let webOrderSummary: WebOrderSummaryView | null = null;
 
   // Verify payment and trigger WhatsApp confirmation automatically
   if (params.ref) {
@@ -192,18 +227,38 @@ export default async function PaymentSuccessPage({
             });
         }
 
-        // Web order detection: if payment has an order with channel='web', show "View my order"
+        // Web order detection: a payment for an order with channel='web' returns to the order
+        // page (WS-R1/R2), never to WhatsApp. Bookings and bot payments are untouched.
         {
           const oid = (payment.order_id as string | undefined)
             || ((payment.metadata as Record<string, unknown> | null)?.order_id as string | undefined);
           if (oid) {
             const { data: orderRow } = await supabase
               .from('orders')
-              .select('id, channel')
+              .select('id, channel, business_id')
               .eq('id', oid)
               .maybeSingle();
-            if (orderRow?.channel === 'web') {
-              webOrderId = orderRow.id;
+            if (orderRow?.channel === 'web' && (!payment.business_id || orderRow.business_id === payment.business_id)) {
+              webOrderId = orderRow.id as string;
+              const { data: web } = await supabase
+                .from('orders')
+                .select('reference_code, total_amount, delivery_zone_id, order_items(quantity, products(name))')
+                .eq('id', webOrderId)
+                .maybeSingle();
+              const [{ data: zoneRow }, { data: countryRow }] = await Promise.all([
+                web?.delivery_zone_id
+                  ? supabase.from('delivery_zones').select('name').eq('id', web.delivery_zone_id).maybeSingle()
+                  : Promise.resolve({ data: null }),
+                supabase.from('countries').select('currency_code').eq('code', biz?.country_code || 'NG').maybeSingle(),
+              ]);
+              const lines = (web?.order_items as unknown as Array<{ quantity: number; products: { name: string } | null }>) || [];
+              webOrderSummary = {
+                referenceCode: (web?.reference_code as string) || '',
+                total: Number(web?.total_amount || 0),
+                currency: (countryRow as { currency_code?: string } | null)?.currency_code || 'NGN',
+                zone: (zoneRow as { name?: string } | null)?.name || null,
+                items: lines.map(l => ({ name: l.products?.name || 'Item', quantity: Number(l.quantity || 0) })),
+              };
             }
           }
         }
@@ -264,7 +319,31 @@ export default async function PaymentSuccessPage({
           <p className="mt-3 text-sm text-gray-600 leading-relaxed whitespace-pre-line">
             {lateRender.body}
           </p>
-          {!exactOriginFailed && <ReturnToWhatsApp phone={businessPhone} />}
+          {/* A web-shop order never sends the customer to WhatsApp: its order page has the same words. */}
+          {webOrderId
+            ? <WebOrderReturn orderId={webOrderId} confirmed={false} />
+            : !exactOriginFailed && <ReturnToWhatsApp phone={businessPhone} />}
+          {!isWhiteLabel(subscriptionTier) && (
+            <p className="mt-4 text-xs text-gray-400">Powered by Waaiio</p>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // Web-shop order (#1201 step 2, WS-R1/R2): summary, then on to /order/<id>. No WhatsApp words or
+  // buttons. Not confirmed yet: the summary and "View my order" only.
+  if (webOrderId) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center bg-gray-50 px-4 text-center">
+        <div className="mx-auto max-w-sm">
+          <div className="text-5xl mb-4" aria-hidden="true">✅</div>
+          <h1 className="text-2xl font-bold text-gray-900">Payment Received!</h1>
+          {confirmed && (
+            <p className="mt-3 text-sm text-gray-600 leading-relaxed" role="status">{WEB_ORDER_CONFIRMED_TEXT}</p>
+          )}
+          {webOrderSummary && <WebOrderSummaryCard summary={webOrderSummary} />}
+          <WebOrderReturn orderId={webOrderId} confirmed={confirmed} />
           {!isWhiteLabel(subscriptionTier) && (
             <p className="mt-4 text-xs text-gray-400">Powered by Waaiio</p>
           )}
@@ -297,22 +376,13 @@ export default async function PaymentSuccessPage({
             View Your Tickets
           </a>
         )}
-        {/* Web order: show "View my order" instead of Return to WhatsApp */}
-        {webOrderId && (
-          <a
-            href={`/order/${webOrderId}`}
-            className="mt-4 inline-flex items-center justify-center gap-2 rounded-xl bg-purple-600 px-6 py-3 text-sm font-semibold text-white transition hover:bg-purple-700"
-          >
-            View My Order
-          </a>
-        )}
         {/* #230/#231: exact-origin failed — show manual return instead of wrong number */}
-        {!webOrderId && exactOriginFailed && (
+        {exactOriginFailed && (
           <p className="mt-4 text-sm text-gray-500">
             Please return to your WhatsApp conversation manually.
           </p>
         )}
-        {/* Show "Return to WhatsApp" only when not a web order and not exact-origin-failed */}
+        {/* Show "Return to WhatsApp" only when not exact-origin-failed (web-shop orders returned above) */}
         {!webOrderId && !exactOriginFailed && (!isWebChannel || hasPhone) && <ReturnToWhatsApp phone={businessPhone} />}
         {!isWhiteLabel(subscriptionTier) && (
           <p className="mt-4 text-xs text-gray-400">Powered by Waaiio</p>

@@ -66,6 +66,8 @@ export async function initializePayment(
     balanceRequest?: boolean;
     /** Web checkout: skip saved-card enrollment (Owner decision Q16, #1065 exception). */
     skipSaveCard?: boolean;
+    /** Web shop: marks the payment row metadata.source (WS-P2). */
+    paymentSource?: 'web_shop';
   },
 ): Promise<{ url: string; reference: string } | null> {
   try {
@@ -253,6 +255,7 @@ export async function initializePayment(
               const reuseMeta = { ...meta };
               if (opts.inboundChannelId) reuseMeta._inbound_channel_id = opts.inboundChannelId;
               if (opts.confirmationOrigin) reuseMeta._confirmation_origin = opts.confirmationOrigin;
+              if (opts.paymentSource) reuseMeta.source = opts.paymentSource;
               // M587: the reused checkout is the balance link we send, so it carries the mark.
               if (markBalance) reuseMeta.balance_request = true;
               const { error: reuseUpdateErr } = await supabase.from('payments').update({ metadata: reuseMeta }).eq('id', existingPayment.id);
@@ -500,6 +503,7 @@ export async function initializePayment(
               channel: opts.confirmationOrigin || 'whatsapp',
               ...(opts.confirmationOrigin && { _confirmation_origin: opts.confirmationOrigin }),
               ...(opts.inboundChannelId && { _inbound_channel_id: opts.inboundChannelId }),
+              ...(opts.paymentSource && { source: opts.paymentSource }),
               payment_origin: paymentRouting,
               ...(providerConnectionId && { provider_connection_id: providerConnectionId }),
               ...(payoutAccountId && !providerConnectionId && { provider_connection_id: payoutAccountId }),
@@ -591,6 +595,7 @@ export async function initializePayment(
           reference_code: referenceCode, channel: opts.confirmationOrigin || 'whatsapp',
           ...(opts.confirmationOrigin && { _confirmation_origin: opts.confirmationOrigin }),
           ...(opts.inboundChannelId && { _inbound_channel_id: opts.inboundChannelId }),
+          ...(opts.paymentSource && { source: opts.paymentSource }),
           payment_origin: 'platform', order_id: opts.orderId,
         },
       }).select('id').single();
@@ -696,6 +701,7 @@ export async function initializePayment(
             ...(payoutAccountId && !providerConnectionId && { provider_connection_id: payoutAccountId }),
             ...(opts.inboundChannelId && { _inbound_channel_id: opts.inboundChannelId }),
             ...(opts.confirmationOrigin && { _confirmation_origin: opts.confirmationOrigin }),
+            ...(opts.paymentSource && { source: opts.paymentSource }),
             // Gateway-specific artifacts for webhook/callback correlation
             ...(gwName === 'stripe' && { stripe_session_id: providerRef }),
             ...(gwName === 'square' && { square_payment_link_id: providerRef }),
@@ -771,6 +777,7 @@ export async function initializePayment(
         // #219: Persist inbound channel + confirmation origin for post-payment delivery
         if (opts.inboundChannelId) existingMeta._inbound_channel_id = opts.inboundChannelId;
         if (opts.confirmationOrigin) existingMeta._confirmation_origin = opts.confirmationOrigin;
+        if (opts.paymentSource) existingMeta.source = opts.paymentSource;
         // Persist exact payment origin + connection identity for Payment Authority verification
         existingMeta.payment_origin = isByo ? 'byo' : (connectAccountId || squareAccessToken || stripeAccountId) ? 'connect' : 'platform';
         if (providerConnectionId) existingMeta.provider_connection_id = providerConnectionId;

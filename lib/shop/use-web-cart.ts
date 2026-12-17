@@ -2,7 +2,7 @@
 
 import { useSyncExternalStore, useCallback, useRef } from 'react';
 import type { WebCartItem } from './web-shop-types';
-import { calculateWebCartTotal } from './web-shop-types';
+import { calculateWebCartTotal, cartLineKey } from './web-shop-types';
 
 const CART_KEY_PREFIX = 'waaiio_cart_';
 
@@ -72,6 +72,28 @@ function subscribe(cb: Listener): () => void {
 
 const SERVER_SNAPSHOT: WebCartItem[] = [];
 
+/** Merge one add into a cart: same line (product + variant + add-on choice) adds up; otherwise a new line. */
+export function mergeCartItem(prev: WebCartItem[], item: WebCartItem): WebCartItem[] {
+  const min = Math.max(1, item.min_order_qty || 1);
+  const key = cartLineKey(item);
+  const existing = prev.findIndex(i => cartLineKey(i) === key);
+  if (existing >= 0) {
+    const next = [...prev];
+    next[existing] = { ...next[existing], quantity: next[existing].quantity + item.quantity, min_order_qty: min };
+    return next;
+  }
+  return [...prev, { ...item, quantity: Math.max(item.quantity, min), min_order_qty: min }];
+}
+
+/** Set one line's quantity. Below the line's minimum (or 1) removes the line instead. */
+export function setCartLineQuantity(prev: WebCartItem[], key: string, quantity: number): WebCartItem[] {
+  return prev.flatMap(i => {
+    if (cartLineKey(i) !== key) return [i];
+    const min = Math.max(1, i.min_order_qty || 1);
+    return quantity < min ? [] : [{ ...i, quantity: Math.floor(quantity) }];
+  });
+}
+
 export function useWebCart(businessId: string) {
   const getSnapshot = useCallback(() => getCachedSnapshot(businessId), [businessId]);
   const getServerSnapshot = useCallback(() => SERVER_SNAPSHOT, []);
@@ -83,44 +105,30 @@ export function useWebCart(businessId: string) {
   itemsRef.current = items;
 
   const addItem = useCallback((item: WebCartItem) => {
-    const prev = readCart(businessId);
-    const key = `${item.product_id}:${item.variant_id || ''}`;
-    const existing = prev.findIndex(
-      i => `${i.product_id}:${i.variant_id || ''}` === key
-    );
-    let next: WebCartItem[];
-    if (existing >= 0) {
-      next = [...prev];
-      next[existing] = {
-        ...next[existing],
-        quantity: next[existing].quantity + item.quantity,
-        addons: item.addons || next[existing].addons,
-      };
-    } else {
-      next = [...prev, item];
-    }
-    writeCart(businessId, next);
+    writeCart(businessId, mergeCartItem(readCart(businessId), item));
   }, [businessId]);
 
+  /** Change a line by its cartLineKey. Going below the minimum removes it. */
+  const setLineQuantity = useCallback((key: string, quantity: number) => {
+    writeCart(businessId, setCartLineQuantity(readCart(businessId), key, quantity));
+  }, [businessId]);
+
+  const removeLine = useCallback((key: string) => {
+    writeCart(businessId, readCart(businessId).filter(i => cartLineKey(i) !== key));
+  }, [businessId]);
+
+  /** Older product+variant API: applies to every line of that product and variant. */
   const updateQuantity = useCallback((productId: string, variantId: string | undefined, quantity: number) => {
-    const prev = readCart(businessId);
-    const key = `${productId}:${variantId || ''}`;
-    let next: WebCartItem[];
-    if (quantity <= 0) {
-      next = prev.filter(i => `${i.product_id}:${i.variant_id || ''}` !== key);
-    } else {
-      next = prev.map(i =>
-        `${i.product_id}:${i.variant_id || ''}` === key
-          ? { ...i, quantity }
-          : i
-      );
+    let next = readCart(businessId);
+    for (const i of next.filter(x => x.product_id === productId && (x.variant_id || '') === (variantId || ''))) {
+      next = setCartLineQuantity(next, cartLineKey(i), quantity);
     }
     writeCart(businessId, next);
   }, [businessId]);
 
   const removeItem = useCallback((productId: string, variantId?: string) => {
-    updateQuantity(productId, variantId, 0);
-  }, [updateQuantity]);
+    writeCart(businessId, readCart(businessId).filter(i => !(i.product_id === productId && (i.variant_id || '') === (variantId || ''))));
+  }, [businessId]);
 
   const clearCart = useCallback(() => {
     writeCart(businessId, []);
@@ -147,6 +155,8 @@ export function useWebCart(businessId: string) {
     itemCount,
     subtotal,
     addItem,
+    setLineQuantity,
+    removeLine,
     updateQuantity,
     removeItem,
     clearCart,

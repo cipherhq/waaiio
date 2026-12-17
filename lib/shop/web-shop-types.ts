@@ -12,6 +12,8 @@ export interface WebCartItem {
   variant_label?: string;
   image_url?: string | null;
   addons?: WebCartAddon[];
+  /** The product's minimum order quantity when it was added (display/guard only; checkout re-checks). */
+  min_order_qty?: number;
 }
 
 export interface WebCartAddon {
@@ -98,9 +100,28 @@ export function calculateWebCartTotal(items: WebCartItem[]): number {
     total += item.price * item.quantity;
     if (item.addons) {
       for (const a of item.addons) {
-        total += a.price * a.quantity;
+        total += a.price * (a.quantity || 1);
       }
     }
   }
   return total;
+}
+
+/** What the shop and product pages pass to the web cart components (#1201 step 2). */
+export interface WebShopConfig {
+  businessId: string;
+  slug: string;
+  currency: string;
+  countryCode: string;
+  orderUrl: string;
+  webEligible: boolean;
+}
+
+/** One cart line's identity: product + variant + the exact add-on choice (ids and quantities). */
+export function cartLineKey(item: Pick<WebCartItem, 'product_id' | 'variant_id' | 'addons'>): string {
+  const addons = (item.addons || [])
+    .map(a => `${a.id}x${a.quantity || 1}`)
+    .sort()
+    .join(',');
+  return `${item.product_id}:${item.variant_id || ''}:${addons}`;
 }

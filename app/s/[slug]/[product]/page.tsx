@@ -6,11 +6,16 @@ import { loadPublicProduct, type ProductResult } from '@/lib/shop/public-shop';
 import { loadShopBusiness, siteUrl, type PublicShopBusiness } from '../load';
 import { NotAvailable, OrderButton, PageShell } from '../shop-ui';
 import PhotoCarousel from './PhotoCarousel';
+import { CartFloatingButton, ProductCartPicker } from '../web-cart-ui';
+import { loadWebShopConfig } from '@/lib/shop/web-shop-config';
+import type { WebShopConfig } from '@/lib/shop/web-shop-types';
 
 /**
  * Web shop step 1 (#1201): one product, /s/<slug>/<productId>. The product is shown only when it
  * is in this business's shop today (same eligibility and availability rules as /s/<slug>);
- * anything else gets the neutral unavailable page.
+ * anything else gets the neutral unavailable page. Step 2 (WS-C3/WS-C4): when the shop takes
+ * orders online and the product can be bought online, the page offers variant, add-on and
+ * quantity choices and "Add to cart"; "Order on WhatsApp" always stays.
  */
 export const revalidate = 30;
 
@@ -18,12 +23,19 @@ interface PageProps {
   params: Promise<{ slug: string; product: string }>;
 }
 
-const loadProductPage = cache(async (slug: string, productId: string): Promise<{ business: PublicShopBusiness; result: ProductResult & { kind: 'ok' } } | null> => {
+const loadProductPage = cache(async (slug: string, productId: string): Promise<{
+  business: PublicShopBusiness;
+  result: ProductResult & { kind: 'ok' };
+  webConfig: WebShopConfig | null;
+} | null> => {
   const business = await loadShopBusiness(slug);
   if (!business) return null;
   try {
-    const result = await loadPublicProduct(createServiceClient(), business, productId);
-    return result.kind === 'ok' ? { business, result } : null;
+    const service = createServiceClient();
+    const result = await loadPublicProduct(service, business, productId);
+    if (result.kind !== 'ok') return null;
+    const webConfig = await loadWebShopConfig(service, business, slug, result.orderUrl);
+    return { business, result, webConfig };
   } catch {
     return null;
   }
@@ -51,7 +63,8 @@ export default async function PublicProductPage({ params }: PageProps) {
   const page = await loadProductPage(slug, productId);
   if (!page) return <NotAvailable />;
 
-  const { business, result: { product, orderUrl, whiteLabel } } = page;
+  const { business, webConfig, result: { product, orderUrl, whiteLabel } } = page;
+  const showPicker = !!webConfig && product.cart.mode !== 'whatsapp';
 
   const jsonLd = {
     '@context': 'https://schema.org',
@@ -81,7 +94,7 @@ export default async function PublicProductPage({ params }: PageProps) {
 
         <div className="mt-6">
           {product.category && (
-            <p className="text-sm text-gray-500 dark:text-gray-400">{product.category}</p>
+            <p className="text-sm text-gray-600 dark:text-gray-400">{product.category}</p>
           )}
           <h1 className="mt-1 text-3xl font-medium tracking-tight">{product.name}</h1>
           <p className="mt-2 text-xl text-gray-900 dark:text-gray-100">
@@ -92,7 +105,14 @@ export default async function PublicProductPage({ params }: PageProps) {
           )}
         </div>
 
-        {product.options.length > 0 && (
+        {showPicker && webConfig && (
+          <ProductCartPicker
+            product={{ id: product.id, name: product.name, imageUrl: product.images[0] || null, cart: product.cart }}
+            config={webConfig}
+          />
+        )}
+
+        {!showPicker && product.options.length > 0 && (
           <section className="mt-8">
             <h2 className="text-base font-medium">{product.optionsHeading}</h2>
             <ul className="mt-3 divide-y divide-gray-200 rounded-[14px] border border-gray-200 dark:divide-gray-800 dark:border-gray-800">
@@ -110,6 +130,7 @@ export default async function PublicProductPage({ params }: PageProps) {
           <OrderButton href={orderUrl} wide />
         </div>
       </div>
+      {webConfig && <CartFloatingButton config={webConfig} />}
     </PageShell>
   );
 }

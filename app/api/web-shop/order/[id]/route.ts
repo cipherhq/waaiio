@@ -1,24 +1,33 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { logger } from '@/lib/logger';
+import { getRateLimitKey, rateLimitResponseAsync } from '@/lib/rate-limit';
+import { returnPageContent, lateDueDate, resolvedReturnPage, isResolvedLateState, type LateReason } from '@/lib/payments/late-payment-words';
+import { buildShortMerchantLink } from '@/lib/url';
+import { isOrderId, isPaidOrderStatus, maskAddress, phoneLast4 } from './order-view';
+
+/** A stored provider checkout link is offered as "Pay now" only when it points at the provider. */
+const PAY_URL_RE = /^https:\/\/(checkout\.paystack\.com|checkout\.stripe\.com)\//i;
+
+type LateView = { state: 'late' | 'payment_review' | 'settled'; heading: string; body: string };
 
 /**
  * GET /api/web-shop/order/[id]
  *
- * Read order details for the web order page (WS-O1).
- * Public — no auth required (the order ID is a UUID, hard to guess).
- * Masks phone (last 4) and address (first line only) per WS-O3.
+ * The web order page's data (WS-OP1..OP6, WS-R3). Public: the order UUID is the only credential,
+ * so only web orders are served, and the phone (last 4) and address (first line) are masked.
  */
 export async function GET(
-  _request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
+  request: NextRequest,
+  { params }: { params: Promise<{ id: string }> },
 ) {
   try {
     const { id } = await params;
-
-    if (!id || typeof id !== 'string') {
-      return NextResponse.json({ error: 'Order ID required' }, { status: 400 });
+    if (!isOrderId(id)) {
+      return NextResponse.json({ error: 'Order not found' }, { status: 404 });
     }
+    const limited = await rateLimitResponseAsync(getRateLimitKey(request, 'web-order-view'), 60, 60_000);
+    if (limited) return limited;
 
     const supabase = createServiceClient();
 
@@ -26,102 +35,139 @@ export async function GET(
       .from('orders')
       .select(`
         id, reference_code, status, total_amount, discount_amount, shipping_cost,
-        delivery_phone, delivery_address, channel, notes, created_at, updated_at,
-        business_id, delivery_zone_id,
-        businesses!inner(id, name, bot_code, country_code, phone),
-        order_items(id, product_id, quantity, unit_price, variant_id, variant_label, addons,
-          products(name, image_url))
+        delivery_phone, delivery_address, channel, created_at, business_id, delivery_zone_id,
+        businesses!inner(id, name, slug, bot_code, country_code),
+        order_items(quantity, unit_price, variant_label, addons, products(name, image_url))
       `)
       .eq('id', id)
       .eq('channel', 'web')
-      .single();
+      .maybeSingle();
 
     if (error || !order) {
       return NextResponse.json({ error: 'Order not found' }, { status: 404 });
     }
 
-    const biz = order.businesses as any;
-    const items = (order.order_items as any[]) || [];
+    const biz = order.businesses as unknown as {
+      id: string; name: string; slug: string | null; bot_code: string | null; country_code: string | null;
+    };
+    const items = (order.order_items as unknown as Array<{
+      quantity: number; unit_price: number; variant_label: string | null;
+      addons: Array<{ name?: string; price?: number; quantity?: number }> | null;
+      products: { name: string; image_url: string | null } | null;
+    }>) || [];
 
-    // Fix 5: currency lives on countries table, not businesses
-    const { data: countryRow } = await supabase
-      .from('countries')
-      .select('currency_code')
-      .eq('code', biz.country_code)
-      .maybeSingle();
-    const currency = countryRow?.currency_code || 'NGN';
+    const [countryRes, zoneRes, paymentsRes, lateRes] = await Promise.all([
+      supabase.from('countries').select('currency_code').eq('code', biz.country_code || 'NG').maybeSingle(),
+      order.delivery_zone_id
+        ? supabase.from('delivery_zones').select('name, is_pickup')
+          .eq('id', order.delivery_zone_id).eq('business_id', order.business_id).maybeSingle()
+        : Promise.resolve({ data: null }),
+      supabase.from('payments')
+        .select('id, status, paid_at, created_at, metadata')
+        .eq('order_id', id)
+        .eq('business_id', order.business_id)
+        .order('created_at', { ascending: false })
+        .limit(10),
+      supabase.from('late_payments')
+        .select('kind, reason, state, created_at')
+        .eq('order_id', id)
+        .eq('business_id', order.business_id)
+        .in('kind', ['late', 'payment_review'])
+        .order('created_at', { ascending: false })
+        .limit(1),
+    ]);
 
-    // Mask phone: show last 4 digits only
-    const phone = order.delivery_phone || '';
-    const phoneLast4 = phone.length >= 4 ? phone.slice(-4) : phone;
+    const currency = (countryRes.data as { currency_code?: string } | null)?.currency_code || 'NGN';
+    const zone = zoneRes.data as { name: string; is_pickup: boolean } | null;
+    const payments = (paymentsRes.data || []) as Array<{
+      id: string; status: string; paid_at: string | null; metadata: Record<string, unknown> | null;
+    }>;
+    const successPayment = payments.find(p => p.status === 'success' || p.status === 'refunded');
 
-    // Mask address: first line only
-    const fullAddress = order.delivery_address || '';
-    const addressFirstLine = fullAddress.split('\n')[0] || '';
+    // WS-OP6: "Refunded" comes from the payment, never an order status. A full refund only: the
+    // order page has no approved words for a part refund.
+    let refunded = payments.some(p => p.status === 'refunded');
+    if (!refunded && successPayment) {
+      const { data: refunds } = await supabase
+        .from('refunds')
+        .select('id')
+        .eq('payment_id', successPayment.id)
+        .eq('status', 'success')
+        .eq('refund_type', 'full')
+        .limit(1);
+      refunded = (refunds || []).length > 0;
+    }
 
-    // Look up delivery zone name if present
-    let deliveryZone: string | undefined;
-    let isPickup = false;
-    if (order.delivery_zone_id) {
-      const { data: zone } = await supabase
-        .from('delivery_zones')
-        .select('name, is_pickup')
-        .eq('id', order.delivery_zone_id)
-        .single();
-      if (zone) {
-        deliveryZone = zone.name;
-        isPickup = zone.is_pickup;
+    // WS-R3: a payment that landed on a closed order, or one under review, shows the approved
+    // return-page words (LW3 / LW18, and LW3d once settled).
+    let late: LateView | undefined;
+    const lateRow = ((lateRes.data || []) as Array<{
+      kind: 'late' | 'payment_review'; reason: string; state: string; created_at: string;
+    }>)[0];
+    if (lateRow) {
+      if (isResolvedLateState(lateRow.state)) {
+        const w = resolvedReturnPage(biz.name);
+        late = { state: 'settled', heading: w.heading, body: w.body };
+      } else {
+        const w = returnPageContent(lateRow.kind, lateRow.reason as LateReason, {
+          ref: order.reference_code || '', biz: biz.name, date: lateDueDate(lateRow.created_at),
+        });
+        late = { state: lateRow.kind, heading: w.heading, body: w.body };
       }
     }
 
-    // Check payment status
-    const { data: payment } = await supabase
-      .from('payments')
-      .select('id, status, paid_at')
-      .eq('order_id', id)
-      .eq('status', 'success')
-      .limit(1)
-      .maybeSingle();
+    const waiting = order.status === 'pending' && !successPayment && !late;
+    let payUrl: string | undefined;
+    if (waiting) {
+      const url = payments.find(p => p.status === 'pending')?.metadata?.checkout_url;
+      if (typeof url === 'string' && PAY_URL_RE.test(url)) payUrl = url;
+    }
 
-    const subtotal = items.reduce((sum: number, item: any) => {
-      let itemTotal = item.unit_price * item.quantity;
-      if (item.addons && Array.isArray(item.addons)) {
-        for (const addon of item.addons) {
-          itemTotal += (addon.price || 0) * (addon.quantity || 1);
-        }
+    const subtotal = items.reduce((sum, item) => {
+      let line = Number(item.unit_price) * item.quantity;
+      for (const a of Array.isArray(item.addons) ? item.addons : []) {
+        line += Number(a.price || 0) * Number(a.quantity || 1);
       }
-      return sum + itemTotal;
+      return sum + line;
     }, 0);
+
+    const paid = !!successPayment && isPaidOrderStatus(order.status);
 
     return NextResponse.json({
       id: order.id,
       referenceCode: order.reference_code,
       status: order.status,
-      items: items.map((item: any) => ({
-        name: item.products?.name || 'Unknown',
+      items: items.map(item => ({
+        name: item.products?.name || 'Item',
         quantity: item.quantity,
-        unitPrice: item.unit_price,
+        unitPrice: Number(item.unit_price),
         variantLabel: item.variant_label || undefined,
-        imageUrl: item.products?.image_url || undefined,
-        addons: item.addons && Array.isArray(item.addons) && item.addons.length > 0
-          ? item.addons.map((a: any) => ({ name: a.name, price: a.price, quantity: a.quantity || 1 }))
+        addons: Array.isArray(item.addons) && item.addons.length > 0
+          ? item.addons.map(a => ({ name: String(a.name || ''), price: Number(a.price || 0), quantity: Number(a.quantity || 1) }))
           : undefined,
       })),
       subtotal,
-      discount: order.discount_amount || 0,
-      shippingCost: order.shipping_cost || 0,
-      total: order.total_amount,
-      deliveryZone,
-      deliveryAddress: addressFirstLine || undefined,
-      phoneLast4,
+      discount: Number(order.discount_amount || 0),
+      shippingCost: Number(order.shipping_cost || 0),
+      total: Number(order.total_amount),
+      deliveryZone: zone?.name,
+      deliveryAddress: maskAddress(order.delivery_address) || undefined,
+      phoneLast4: phoneLast4(order.delivery_phone),
       createdAt: order.created_at,
-      paidAt: payment?.paid_at || undefined,
+      paidAt: paid ? successPayment?.paid_at || undefined : undefined,
       businessName: biz.name,
-      businessSlug: biz.bot_code,
-      businessPhone: biz.phone || undefined,
+      // /s/<slug> is the shop page; the WhatsApp link uses the bot code. Two different keys.
+      businessSlug: biz.slug || '',
+      // Owner rule: the shop's waaiio.com/m/ link, never wa.me.
+      chatUrl: buildShortMerchantLink(biz.bot_code, biz.id),
       currency,
       countryCode: biz.country_code || 'NG',
-      isPickup,
+      isPickup: zone?.is_pickup === true,
+      refunded,
+      receiptAvailable: paid && !refunded,
+      canCancel: waiting,
+      payUrl,
+      late,
     });
   } catch (err) {
     logger.error('[WEB-SHOP] order/[id] error:', (err as Error).message);

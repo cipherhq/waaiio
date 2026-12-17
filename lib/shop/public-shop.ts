@@ -10,8 +10,9 @@
  *
  * Products are read server-side with the service client and an explicit public column list.
  * Stock counts are read only to hide sold-out items and never leave this module. The product
- * id is the only internal id returned (it is the product page address). Cost, metadata and
- * other private columns are never read.
+ * id is the page address; variant and add-on ids are returned in `cart` because the web cart
+ * (#1201 step 2) must name them at checkout, where the server re-prices them from the database.
+ * Cost, metadata and other private columns are never read.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { formatCurrency, type CountryCode } from '@/lib/constants';
@@ -25,9 +26,13 @@ import { isShopEligible } from './shop-eligibility';
 
 /** The only product columns this page reads. */
 export const PUBLIC_PRODUCT_COLUMNS =
-  'id, name, description, price, category, image_url, gallery_urls, has_variants, variant_options, track_inventory, stock_quantity, available_days, available_from, available_until';
+  'id, name, description, price, category, image_url, gallery_urls, has_variants, variant_options, track_inventory, stock_quantity, available_days, available_from, available_until, min_order_qty';
 /** The only variant columns this page reads. */
-export const PUBLIC_VARIANT_COLUMNS = 'product_id, label, price, stock_quantity, is_active';
+export const PUBLIC_VARIANT_COLUMNS = 'id, product_id, label, price, stock_quantity, is_active';
+/** The only add-on columns this page reads (same table and fields as the bot's select_addons step). */
+export const PUBLIC_ADDON_COLUMNS = 'id, product_id, name, price, price_type, unit_label, min_quantity, max_quantity, is_required, is_negotiable';
+/** The bot offers at most this many add-ons per product (ordering.flow.ts select_addons). */
+export const MAX_ADDONS_PER_PRODUCT = 9;
 
 /** Same limit as the bot's catalog query. */
 const PRODUCT_LIMIT = 100;
@@ -53,6 +58,36 @@ export interface ShopBusiness {
 }
 
 export interface ShopOption { label: string; price: string }
+
+/** One add-on the web cart may offer, with the bot's rules. Prices are in major units. */
+export interface ShopCartAddon {
+  id: string;
+  name: string;
+  price: number;
+  /** 'per_unit' asks for a quantity (min/max); 'fixed' is always quantity 1. */
+  priceType: 'fixed' | 'per_unit';
+  unitLabel: string | null;
+  minQuantity: number;
+  maxQuantity: number | null;
+  isRequired: boolean;
+}
+
+/**
+ * What the web cart needs for one product (#1201 step 2, WS-C2..C4, WS-E4).
+ * `mode`: 'quick' = add straight from the list; 'options' = choose a variant and/or add-ons on
+ * the product page first; 'whatsapp' = not orderable online (price on request, or an add-on that is
+ * negotiable or priced by quote).
+ */
+export interface ShopCartFacts {
+  mode: 'quick' | 'options' | 'whatsapp';
+  /** Product base price in major units (used when there are no variants). */
+  basePrice: number;
+  minOrderQty: number;
+  /** Active, in-stock variants with a price above zero, in the bot's order. */
+  variants: Array<{ id: string; label: string; price: number }>;
+  addons: ShopCartAddon[];
+}
+
 export interface ShopProduct {
   /** The product page address: /s/<slug>/<id>. */
   id: string;
@@ -62,13 +97,14 @@ export interface ShopProduct {
   description: string | null;
   /** Fixed price, or the lowest option price when the product has options. */
   price: string;
-  /** Numeric price for cart calculations (smallest unit the DB stores, e.g. kobo equivalent). */
+  /** The same price as a number, in major units (naira, dollars), as stored on the product. */
   rawPrice: number;
   hasOptions: boolean;
   /** "Sizes" when the product's one option type is a size, else "Options". */
   optionsHeading: string;
   images: string[];
   options: ShopOption[];
+  cart: ShopCartFacts;
 }
 export interface ShopSection { title: string; todaysMenu: boolean; products: ShopProduct[] }
 
@@ -91,8 +127,13 @@ interface ProductRow {
   available_days: number[] | null;
   available_from: string | null;
   available_until: string | null;
+  min_order_qty?: number | null;
 }
-interface VariantRow { product_id: string; label: string; price: number; stock_quantity: number | null; is_active: boolean }
+interface VariantRow { id: string; product_id: string; label: string; price: number; stock_quantity: number | null; is_active: boolean }
+export interface AddonRow {
+  id: string; product_id: string; name: string; price: number; price_type: string; unit_label: string | null;
+  min_quantity: number | null; max_quantity: number | null; is_required: boolean | null; is_negotiable: boolean | null;
+}
 
 /** "Order on WhatsApp": the business's waaiio.com order link (#1201 B4). Never wa.me, never a query string. */
 export function shopOrderUrl(business: { id: string; bot_code: string | null }): string {
@@ -133,7 +174,45 @@ function optionsHeading(p: ProductRow): string {
     ? SIZES_HEADING : OPTIONS_HEADING;
 }
 
-function toShopProduct(p: ProductRow, variants: VariantRow[], cc: CountryCode): ShopProduct {
+/**
+ * The web cart facts for one product, from rows already read. Pure so the rules can be tested:
+ * add-on rows must be this product's active add-ons in sort order; `addonsFailed` means the add-on
+ * read failed, so no product may be added online (fail closed; "Order on WhatsApp" still works).
+ */
+export function cartFacts(
+  p: { id: string; price: number; has_variants: boolean; min_order_qty?: number | null },
+  variants: Array<{ id: string; product_id: string; label: string; price: number; stock_quantity: number | null; is_active: boolean }>,
+  addonRows: AddonRow[],
+  addonsFailed = false,
+): ShopCartFacts {
+  const minOrderQty = Math.max(1, Math.floor(Number(p.min_order_qty) || 1));
+  const basePrice = Number(p.price);
+  const mine = addonRows.filter(a => a.product_id === p.id);
+  const vs = p.has_variants
+    ? variants
+      .filter(v => v.product_id === p.id && v.is_active && (v.stock_quantity === null || v.stock_quantity > 0) && Number(v.price) > 0)
+      .map(v => ({ id: v.id, label: v.label, price: Number(v.price) }))
+    : [];
+  const addons: ShopCartAddon[] = mine.slice(0, MAX_ADDONS_PER_PRODUCT).map(a => ({
+    id: a.id,
+    name: a.name,
+    price: Number(a.price),
+    priceType: a.price_type === 'per_unit' ? 'per_unit' : 'fixed',
+    unitLabel: a.unit_label,
+    minQuantity: Math.max(1, Number(a.min_quantity) || 1),
+    maxQuantity: a.max_quantity == null ? null : Number(a.max_quantity),
+    isRequired: !!a.is_required,
+  }));
+  const whatsappOnly =
+    addonsFailed
+    || (p.has_variants ? vs.length === 0 : !(basePrice > 0))
+    // WS-E4(d)/WS-C4: any negotiable or quote-priced add-on sends the whole product to WhatsApp.
+    || mine.some(a => a.is_negotiable || a.price_type === 'quote');
+  const mode: ShopCartFacts['mode'] = whatsappOnly ? 'whatsapp' : (vs.length > 0 || addons.length > 0 ? 'options' : 'quick');
+  return { mode, basePrice, minOrderQty, variants: whatsappOnly ? [] : vs, addons: whatsappOnly ? [] : addons };
+}
+
+function toShopProduct(p: ProductRow, variants: VariantRow[], cc: CountryCode, addonRows: AddonRow[], addonsFailed: boolean): ShopProduct {
   const options = p.has_variants
     ? variants
       .filter(v => v.product_id === p.id && v.is_active && (v.stock_quantity === null || v.stock_quantity > 0))
@@ -153,6 +232,7 @@ function toShopProduct(p: ProductRow, variants: VariantRow[], cc: CountryCode): 
     optionsHeading: optionsHeading(p),
     images,
     options: options.map(o => ({ label: o.label, price: formatCurrency(o.amount, cc) })),
+    cart: cartFacts(p, variants, addonRows, addonsFailed),
   };
 }
 
@@ -219,16 +299,31 @@ export async function loadPublicShop(
     const variantAvail = computeVariantAvailability(variants);
     const onSale = today.filter(p => isProductAvailable(p, variantAvail, p.id));
 
+    // Add-on facts for the web cart, in one read (bot table and order: product_addons by sort_order).
+    let addonRows: AddonRow[] = [];
+    let addonsFailed = false;
+    if (onSale.length > 0) {
+      const { data: aRows, error: aErr } = await service
+        .from('product_addons')
+        .select(PUBLIC_ADDON_COLUMNS)
+        .in('product_id', onSale.map(p => p.id))
+        .eq('is_active', true)
+        .order('sort_order');
+      if (aErr) addonsFailed = true;
+      else addonRows = (aRows || []) as unknown as AddonRow[];
+    }
+    const toProduct = (p: ProductRow) => toShopProduct(p, variants, cc, addonRows, addonsFailed);
+
     const sections: ShopSection[] = [];
     const todays = onSale.filter(hasAvailabilityLimit);
     let rest = onSale;
     // Bot parity: Today's Menu first only when some, not all, of what is on sale today is day-limited.
     if (todays.length > 0 && todays.length < onSale.length) {
-      sections.push({ title: TODAYS_MENU_TITLE, todaysMenu: true, products: todays.map(p => toShopProduct(p, variants, cc)) });
+      sections.push({ title: TODAYS_MENU_TITLE, todaysMenu: true, products: todays.map(toProduct) });
       rest = onSale.filter(p => !hasAvailabilityLimit(p));
     }
     for (const [title, items] of byCategory(rest)) {
-      sections.push({ title, todaysMenu: false, products: items.map(p => toShopProduct(p, variants, cc)) });
+      sections.push({ title, todaysMenu: false, products: items.map(toProduct) });
     }
     return { kind: 'ok', sections, orderUrl, whiteLabel };
   } catch {

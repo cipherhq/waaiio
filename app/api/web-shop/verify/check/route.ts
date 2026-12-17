@@ -1,95 +1,61 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/service';
-import { createHmac } from 'crypto';
 import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
+import { normaliseEmail, normalisePhone, webCodeHash } from '@/lib/shop/web-checkout-code';
 import { logger } from '@/lib/logger';
+import { safeLogErrorContext } from '@/lib/errors';
 
-function getOtpSecret(): string {
-  const dedicated = process.env.PHONE_OTP_HMAC_SECRET;
-  if (process.env.NODE_ENV === 'production') {
-    if (!dedicated) throw new Error('PHONE_OTP_HMAC_SECRET is required in production');
-    return dedicated;
-  }
-  return dedicated || process.env.SUPABASE_SERVICE_ROLE_KEY || 'dev-otp-secret';
-}
-
-function hmacHash(value: string): string {
-  return createHmac('sha256', getOtpSecret()).update(value).digest('hex');
-}
-
+const EXPIRED = 'Code expired, request a new one';
 
 /**
- * POST /api/web-shop/verify/check
- *
- * Verify the WhatsApp OTP code for web checkout (WS-I3).
- * Rate limited: 10/min per IP.
+ * POST /api/web-shop/verify/check — check the WhatsApp code (WS-I4/I8), or with
+ * `kind: 'email'` the optional email code (WS-I7). 5 wrong tries end the code.
  */
 export async function POST(request: NextRequest) {
-  const ipLimit = await rateLimitResponseAsync(getRateLimitKey(request, 'web-verify-check'), 10, 60_000);
+  const ipLimit = await rateLimitResponseAsync(getRateLimitKey(request, 'web-verify-check'), 20, 60_000);
   if (ipLimit) return ipLimit;
 
   try {
-    const { tokenId, code, phone } = await request.json();
-
-    if (!tokenId || !code || !phone) {
-      return NextResponse.json({ error: 'Token ID, code, and phone are required' }, { status: 400 });
+    const body = await request.json().catch(() => ({}));
+    const tokenId = typeof body.tokenId === 'string' && /^[0-9a-f-]{36}$/i.test(body.tokenId) ? body.tokenId : null;
+    const code = typeof body.code === 'string' ? body.code.trim() : '';
+    if (!tokenId || !/^\d{6}$/.test(code)) {
+      return NextResponse.json({ error: 'Enter the 6-digit code', code: 'INVALID_CODE' }, { status: 400 });
     }
-
-    const phoneClean = phone.startsWith('+') ? phone : `+${phone}`;
     const supabase = createServiceClient();
 
-    // Check phone_e164 before calling the atomic DB function
-    const { data: token } = await supabase
-      .from('web_checkout_tokens')
-      .select('id, phone_e164')
-      .eq('id', tokenId)
-      .single();
-
-    if (!token) {
-      return NextResponse.json({ error: 'Invalid token' }, { status: 400 });
-    }
-
-    if (token.phone_e164 !== phoneClean) {
-      return NextResponse.json({ error: 'Phone mismatch' }, { status: 400 });
-    }
-
-    // Use the atomic DB function (FOR UPDATE lock) to prevent race conditions
-    const codeHash = hmacHash(`${phoneClean}:${code}`);
-    const { data: result, error: rpcError } = await (supabase as any)
-      .schema('private')
-      .rpc('svc_web_checkout_verify', {
-        p_token_id: tokenId,
-        p_code_hash: codeHash,
+    let result: Record<string, unknown> | null;
+    if (body.kind === 'email') {
+      const email = normaliseEmail(body.email);
+      if (!email) return NextResponse.json({ error: 'Enter a valid email', code: 'INVALID_EMAIL' }, { status: 400 });
+      const { data, error } = await supabase.rpc('svc_web_checkout_verify_email', {
+        p_token_id: tokenId, p_code_hash: webCodeHash('email', email, code),
       });
-
-    if (rpcError) {
-      logger.error('[WEB-SHOP] svc_web_checkout_verify RPC error:', rpcError.message);
-      return NextResponse.json({ error: 'Internal error' }, { status: 500 });
+      if (error) throw error;
+      result = data as Record<string, unknown> | null;
+    } else {
+      const phone = normalisePhone(body.phone);
+      if (!phone) return NextResponse.json({ error: 'Enter a valid phone number', code: 'INVALID_PHONE' }, { status: 400 });
+      const { data, error } = await supabase.rpc('svc_web_checkout_verify', {
+        p_token_id: tokenId, p_phone: phone, p_code_hash: webCodeHash('phone', phone, code),
+      });
+      if (error) throw error;
+      result = data as Record<string, unknown> | null;
     }
 
-    if (result?.error === 'token_not_found') {
-      return NextResponse.json({ error: 'Invalid token' }, { status: 400 });
+    if (result?.verified === true) return NextResponse.json({ verified: true });
+    if (result?.verified === false) {
+      return NextResponse.json({
+        verified: false, error: 'Wrong code', code: 'WRONG_CODE', attemptsRemaining: result.attempts_remaining,
+      }, { status: 400 });
     }
     if (result?.error === 'token_already_used') {
-      return NextResponse.json({ error: 'Token already used' }, { status: 400 });
+      return NextResponse.json({ error: 'This code was already used. Request a new one.', code: 'CODE_USED' }, { status: 400 });
     }
-    if (result?.error === 'token_expired') {
-      return NextResponse.json({ error: 'Code expired' }, { status: 400 });
-    }
-    if (result?.error === 'already_verified') {
-      return NextResponse.json({ verified: true });
-    }
-    if (result?.error === 'max_attempts') {
-      return NextResponse.json({ error: 'Too many attempts' }, { status: 429 });
-    }
-
-    if (result?.verified) {
-      return NextResponse.json({ verified: true });
-    }
-
-    return NextResponse.json({ error: 'Wrong code' }, { status: 400 });
+    // max_attempts, token_expired, token_not_found: same answer (no token oracle).
+    return NextResponse.json({ error: EXPIRED, code: 'CODE_EXPIRED', attemptsRemaining: 0 }, { status: 400 });
   } catch (err) {
-    logger.error('[WEB-SHOP] verify/check error:', (err as Error).message);
-    return NextResponse.json({ error: 'Internal error' }, { status: 500 });
+    logger.withContext({ op: 'web-verify.check', ...safeLogErrorContext(err) }).error('[WEB-SHOP] verify/check error');
+    return NextResponse.json({ error: 'Something went wrong, please try again' }, { status: 500 });
   }
 }
