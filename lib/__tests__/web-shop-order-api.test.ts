@@ -95,10 +95,28 @@ describe('order page API', () => {
   it('full refund: Refunded, and no receipt', async () => {
     setup({
       order: baseOrder(), payments: [{ id: 'p1', status: 'success', paid_at: 'x', metadata: {} }],
-      refunds: [{ id: 'r1' }],
+      refunds: [{ refund_type: 'full' }],
     });
     const { body } = await getOrder();
-    expect(body).toMatchObject({ refunded: true, receiptAvailable: false });
+    expect(body).toMatchObject({ refunded: true, partlyRefunded: false, receiptAvailable: false });
+  });
+
+  it('part refund: Partly refunded (Owner 2026-12-17), receipt still offered', async () => {
+    setup({
+      order: baseOrder(), payments: [{ id: 'p1', status: 'success', paid_at: 'x', metadata: {} }],
+      refunds: [{ refund_type: 'partial' }],
+    });
+    const { body } = await getOrder();
+    expect(body).toMatchObject({ refunded: false, partlyRefunded: true, receiptAvailable: true });
+  });
+
+  it('a full refund after a part one shows Refunded only', async () => {
+    setup({
+      order: baseOrder(), payments: [{ id: 'p1', status: 'success', paid_at: 'x', metadata: {} }],
+      refunds: [{ refund_type: 'partial' }, { refund_type: 'full' }],
+    });
+    const { body } = await getOrder();
+    expect(body).toMatchObject({ refunded: true, partlyRefunded: false });
   });
 
   it('waiting order: cancel offered, and Pay now only for a provider checkout link', async () => {

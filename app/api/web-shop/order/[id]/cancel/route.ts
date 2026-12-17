@@ -118,6 +118,17 @@ export async function POST(
     });
     if (logErr) logger.warn('[WEB-ORDER-CANCEL] event log failed', { orderId: id, error: logErr.message });
 
+    // Rules "Order Cancelled" + Sequences "After Cancellation", as for a WhatsApp cancel
+    // (Owner 2026-12-17). Only a person's cancel fires them (Owner Q3, 2026-12-14); the
+    // 30-minute release is automatic and fires nothing. Never throws.
+    if (!automatic) {
+      const { data: biz } = await supabase.from('businesses').select('name').eq('id', order.business_id).maybeSingle();
+      const { fireCustomerOrderCancelled } = await import('@/lib/bot/automation/order-status-automation');
+      const { proactiveRuleSender } = await import('@/lib/bot/automation/proactive-sender');
+      await fireCustomerOrderCancelled(supabase, order.business_id, biz?.name || '', id, r,
+        proactiveRuleSender(supabase, order.business_id));
+    }
+
     return reply({ cancelled: true, reason });
   } catch (err) {
     logger.error('[WEB-ORDER-CANCEL] error', { orderId: id, error: (err as Error).message });

@@ -84,18 +84,19 @@ export async function GET(
     }>;
     const successPayment = payments.find(p => p.status === 'success' || p.status === 'refunded');
 
-    // WS-OP6: "Refunded" comes from the payment, never an order status. A full refund only: the
-    // order page has no approved words for a part refund.
+    // WS-OP6: "Refunded" comes from the payment, never an order status. A completed part refund
+    // shows "Partly refunded" (Owner 2026-12-17); a full refund wins over a part one.
     let refunded = payments.some(p => p.status === 'refunded');
+    let partlyRefunded = false;
     if (!refunded && successPayment) {
       const { data: refunds } = await supabase
         .from('refunds')
-        .select('id')
+        .select('refund_type')
         .eq('payment_id', successPayment.id)
-        .eq('status', 'success')
-        .eq('refund_type', 'full')
-        .limit(1);
-      refunded = (refunds || []).length > 0;
+        .eq('status', 'success');
+      const types = ((refunds || []) as Array<{ refund_type: string }>).map(r => r.refund_type);
+      refunded = types.includes('full');
+      partlyRefunded = !refunded && types.includes('partial');
     }
 
     // WS-R3: a payment that landed on a closed order, or one under review, shows the approved
@@ -164,6 +165,7 @@ export async function GET(
       countryCode: biz.country_code || 'NG',
       isPickup: zone?.is_pickup === true,
       refunded,
+      partlyRefunded,
       receiptAvailable: paid && !refunded,
       canCancel: waiting,
       payUrl,

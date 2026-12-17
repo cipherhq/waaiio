@@ -118,6 +118,13 @@ export class StripeGateway implements PaymentGateway {
         'metadata[channel]': 'whatsapp',
         client_reference_id: opts.referenceCode,
       };
+      // Web shop: the page closes with the 30-minute order hold (Owner 2026-12-17). Stripe
+      // accepts 30 minutes to 24 hours; the extra minute keeps a slow request above the floor.
+      // A retry reuses the stored checkout (shared/payment.ts), so this is sent once per payment.
+      if (opts.checkoutExpiresInMinutes) {
+        const minutes = Math.min(24 * 60, Math.max(30, opts.checkoutExpiresInMinutes));
+        sessionParams.expires_at = String(Math.floor(Date.now() / 1000) + minutes * 60 + 60);
+      }
       // F3: Phone-first Stripe checkout — invalid phone fails closed.
       // #353: When a canonical phone exists and business is save-eligible,
       // provision a Stripe Customer and enable Save Card checkbox.

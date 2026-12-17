@@ -206,6 +206,7 @@ async function startPayment(
     transactionCategory: 'ordering',
     skipSaveCard: true,
     paymentSource: 'web_shop',
+    checkoutExpiresInMinutes: 30,
   });
   if (!pay) {
     // The order is saved; the order page offers "Pay now" again.

@@ -11,12 +11,15 @@ import { createOrderDb, hasEq, type Read } from './helpers/web-shop-order-db';
 const H = vi.hoisted(() => ({
   db: null as unknown,
   reconcile: vi.fn(),
+  fireCancelled: vi.fn(),
 }));
 
 vi.mock('@/lib/supabase/service', () => ({ createServiceClient: () => H.db }));
 vi.mock('@/lib/logger', () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
 vi.mock('@/lib/rate-limit', () => ({ getRateLimitKey: () => 'k', rateLimitResponseAsync: async () => null }));
 vi.mock('@/lib/payments/reconcile', () => ({ reconcilePayment: (...a: unknown[]) => H.reconcile(...a) }));
+vi.mock('@/lib/bot/automation/order-status-automation', () => ({ fireCustomerOrderCancelled: (...a: unknown[]) => H.fireCancelled(...a) }));
+vi.mock('@/lib/bot/automation/proactive-sender', () => ({ proactiveRuleSender: () => 'proactive-sender' }));
 
 const ORDER = '7a1c2b3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d';
 const BIZ = '11111111-1111-4111-8111-111111111111';
@@ -33,6 +36,7 @@ function setup(order: Order, payments: Payment[], rpcResult: Record<string, unkn
       return { data: hasEq(read, 'channel', 'web') && order?.channel === 'web' ? order : null };
     }
     if (read.table === 'payments') return { data: payments };
+    if (read.table === 'businesses') return { data: { name: 'Mama Put' } };
     return { data: null };
   }, () => ({ data: rpcResult }));
   H.db = db.client;
@@ -52,6 +56,7 @@ const CRON = ['test', 'cron', 'value'].join('-');
 
 beforeEach(() => {
   H.reconcile.mockReset();
+  H.fireCancelled.mockReset();
   vi.stubEnv('CRON_SECRET', CRON);
 });
 afterEach(() => { vi.unstubAllEnvs(); vi.useRealTimers(); });
@@ -182,5 +187,30 @@ describe('automatic release (WS-O2, called by web-order-cleanup)', () => {
     const { body } = await post({ authorization: 'Bearer wrong' });
     expect(body.reason).toBe('customer_cancel');
     expect(db.rpcs[0].args.p_reason).toBe('customer_cancel');
+  });
+});
+
+describe('shop cancel automations (Owner 2026-12-17; only a person cancels, Owner Q3 2026-12-14)', () => {
+  it('a customer cancel fires Order Cancelled through the out-of-chat sender', async () => {
+    setup(pending(), []);
+    const { body } = await post();
+    expect(body).toEqual({ cancelled: true, reason: 'customer_cancel' });
+    expect(H.fireCancelled).toHaveBeenCalledTimes(1);
+    const [, biz, name, orderId, result, sender] = H.fireCancelled.mock.calls[0];
+    expect([biz, name, orderId, sender]).toEqual([BIZ, 'Mama Put', ORDER, 'proactive-sender']);
+    expect(result).toMatchObject({ cancelled: true });
+  });
+
+  it('the automatic 30-minute release fires nothing', async () => {
+    setup(pending({ created_at: OLD }), []);
+    const { body } = await post({ authorization: `Bearer ${CRON}` });
+    expect(body.reason).toBe('auto_cancel');
+    expect(H.fireCancelled).not.toHaveBeenCalled();
+  });
+
+  it('a refused cancel fires nothing', async () => {
+    setup(pending(), [], { cancelled: false, reason: 'has_successful_payment' });
+    await post();
+    expect(H.fireCancelled).not.toHaveBeenCalled();
   });
 });

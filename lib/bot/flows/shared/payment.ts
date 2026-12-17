@@ -68,6 +68,8 @@ export async function initializePayment(
     skipSaveCard?: boolean;
     /** Web shop: marks the payment row metadata.source (WS-P2). */
     paymentSource?: 'web_shop';
+    /** Web shop: the payment page closes with the order hold (Owner 2026-12-17). Stripe only. */
+    checkoutExpiresInMinutes?: number;
   },
 ): Promise<{ url: string; reference: string } | null> {
   try {
@@ -675,6 +677,7 @@ export async function initializePayment(
       preserveEntityPaymentLink: opts.preserveEntityPaymentLink,
       ...(wdDeliveryAmount != null && { waaiioDeliveryAmount: wdDeliveryAmount }),
       ...(opts.skipSaveCard && { skipSaveCard: true }),
+      ...(opts.checkoutExpiresInMinutes && { checkoutExpiresInMinutes: opts.checkoutExpiresInMinutes }),
     }));
 
     // ── V1: CAS provider_confirmed + update gateway_reference ──

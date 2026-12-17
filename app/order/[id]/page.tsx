@@ -10,6 +10,7 @@ import { useWebCart } from '@/lib/shop/use-web-cart';
 interface OrderView extends Omit<WebOrderSummary, 'businessPhone'> {
   chatUrl: string | null;
   refunded: boolean;
+  partlyRefunded?: boolean;
   receiptAvailable: boolean;
   canCancel: boolean;
   payUrl?: string;
@@ -156,6 +157,9 @@ export default function WebOrderPage() {
             <StatusBadge status={order.status} isPickup={order.isPickup} />
             {order.refunded && (
               <span className="inline-block rounded-full bg-blue-100 px-3 py-1 text-xs font-medium text-blue-800 dark:bg-blue-900/30 dark:text-blue-300">Refunded</span>
+            )}
+            {order.partlyRefunded && !order.refunded && (
+              <span className="inline-block rounded-full bg-blue-100 px-3 py-1 text-xs font-medium text-blue-800 dark:bg-blue-900/30 dark:text-blue-300">Partly refunded</span>
             )}
           </div>
           {notice && <p className="mt-3 text-sm text-gray-700 dark:text-gray-300">{notice}</p>}

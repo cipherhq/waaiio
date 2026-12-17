@@ -74,6 +74,14 @@ describe('web order page', () => {
     expect(screen.queryByRole('link', { name: 'Download receipt' })).toBeNull();
   });
 
+  it('partly refunded: Partly refunded badge, receipt still offered', async () => {
+    H.responses = { [`/order/${ID}`]: order({ partlyRefunded: true }) };
+    render(<WebOrderPage />);
+    await screen.findByText('Partly refunded');
+    expect(screen.queryByText('Refunded')).toBeNull();
+    expect(screen.getByRole('link', { name: 'Download receipt' })).toBeTruthy();
+  });
+
   it('waiting order: Pay now and Cancel order; Cancel calls the cancel route and reloads', async () => {
     H.responses = {
       [`/order/${ID}`]: order({ status: 'pending', paidAt: undefined, receiptAvailable: false, canCancel: true, payUrl: 'https://checkout.paystack.com/x' }),

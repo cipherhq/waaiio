@@ -76,7 +76,7 @@ describe('POST /api/web-shop/checkout', () => {
     expect(args.p_order.items).toEqual([{ product_id: P1, quantity: 2, unit_price: 1500, variant_id: V1, variant_label: 'Large',
       addons: [{ id: A1, name: 'Plantain', price: 300, quantity: 1 }] }]);
     expect(args.p_order.total_amount).toBe(3300);
-    expect(pay.mock.calls[0][1]).toMatchObject({ orderId: ORDER, confirmationOrigin: 'web', skipSaveCard: true, paymentSource: 'web_shop',
+    expect(pay.mock.calls[0][1]).toMatchObject({ orderId: ORDER, confirmationOrigin: 'web', skipSaveCard: true, paymentSource: 'web_shop', checkoutExpiresInMinutes: 30,
       phone: '+2348011111111', userEmail: undefined });
   });
 
