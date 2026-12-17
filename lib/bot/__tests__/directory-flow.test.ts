@@ -41,12 +41,15 @@ vi.mock('@/lib/bot/bot-intelligence', () => ({
 vi.mock('@/lib/bot/standalone.service', () => ({
   StandaloneService: class { constructor(_s: any) {} loadWhatsAppConfigBundle() { return Promise.resolve(null); } checkTierLimitsFromBusiness() { return Promise.resolve({ allowed: true }); } },
 }));
-const executorCalls = vi.hoisted(() => ({ pins: [] as unknown[] }));
+const executorCalls = vi.hoisted(() => ({
+  pins: [] as unknown[],
+  execute: vi.fn().mockResolvedValue(undefined),
+}));
 vi.mock('@/lib/bot/flows/executor', () => ({
   FlowExecutor: class {
     constructor(..._a: any[]) {}
     setInboundLocationPin(pin: unknown) { executorCalls.pins.push(pin); }
-    execute() { return Promise.resolve(undefined); }
+    execute = executorCalls.execute;
   },
 }));
 vi.mock('@/lib/bot/handlers/global-queries', () => ({
@@ -869,11 +872,11 @@ describe('WhatsApp Directory Flow', () => {
   }
 
   /** The session's business is active (CAP-001 revalidation reads it with .single()). */
-  function withActiveBusiness(db: any) {
+  function withActiveBusiness(db: any, businessId = 'biz-001') {
     const origFrom = db.from;
     db.from = vi.fn().mockImplementation((t: string) => {
       if (t === 'businesses') return chain({
-        id: 'biz-001', name: 'Test Salon', slug: 'test', category: 'salon', flow_type: 'scheduling',
+        id: businessId, name: 'Test Salon', slug: 'test', category: 'salon', flow_type: 'scheduling',
         subscription_tier: 'growth', trial_ends_at: new Date(Date.now() + 30 * 86400000).toISOString(),
         metadata: {}, country_code: 'NG', status: 'active', is_whitelabel: false, operating_hours: null,
       }, { asList: true });
@@ -962,7 +965,7 @@ describe('WhatsApp Directory Flow', () => {
     expect(db._inserted.find((x: any) => x.current_step === 'directory_results')).toBeUndefined();
   });
 
-  it('#1072 dir_biz_<id> tap on a stored result enters it with provenance fuzzy', async () => {
+  it.each(['button', 'list'])('#1072 a valid stored result enters it as a %s with provenance fuzzy', async kind => {
     const id = '00000000-0000-4000-8000-000000000042';
     const db = buildMock({
       existingSession: dirSession({
@@ -977,12 +980,48 @@ describe('WhatsApp Directory Flow', () => {
     });
     const { bot } = createBot(db);
     const calls = captureRecursion(bot);
-    await bot.handleMessage(PHONE, `dir_biz_${id}`, 'list', SHARED_PNID);
+    await bot.handleMessage(PHONE, `dir_biz_${id}`, kind, SHARED_PNID);
     const recursive = calls.find(c => c[8]?.businessId === id);
     expect(recursive).toBeDefined();
     expect(recursive![1]).toBe('FBK');
     expect(recursive![7]).toBe('fuzzy');
     expect(recursive![8]).toMatchObject({ id: 'ses-dir', conversationVersion: 3 });
+  });
+
+  it.each(['button', 'list'])('ignores a repeat directory %s tap for the open business', async kind => {
+    const id = '00000000-0000-4000-8000-000000000042';
+    const base = bizSession('select_capability');
+    const session = { ...base, business_id: id, session_data: { ...base.session_data, business_id: id } };
+    const db = buildMock({ existingSession: session });
+    withActiveBusiness(db, id);
+    const { bot, sender } = createBot(db);
+
+    await bot.handleMessage(PHONE, `dir_biz_${id}`, kind, SHARED_PNID);
+
+    expect(executorCalls.execute).not.toHaveBeenCalled();
+    expect(msgs(sender)).toEqual([]);
+    expect(db.rpc).not.toHaveBeenCalledWith('select_shared_conversation', expect.anything());
+    expect(db._inserted).toEqual([]);
+    expect(db._updated).toEqual([]);
+  });
+
+  it.each([
+    ['without a current session', null],
+    ['with another business open', bizSession('select_capability')],
+  ] as const)('answers an expired directory tap %s without opening or searching', async (_label, session) => {
+    const db = buildMock({ existingSession: session });
+    if (session) withActiveBusiness(db);
+    const { bot, sender } = createBot(db);
+
+    await bot.handleMessage(PHONE, 'dir_biz_00000000-0000-4000-8000-000000000099', 'list', SHARED_PNID);
+
+    expect(msgs(sender).map(textOf)).toEqual([expect.stringContaining('That list has changed')]);
+    expect(sender.sendPlatformText).toHaveBeenCalledOnce();
+    expect(executorCalls.execute).not.toHaveBeenCalled();
+    expect(db.rpc).not.toHaveBeenCalledWith('select_shared_conversation', expect.anything());
+    expect(db.rpc).not.toHaveBeenCalledWith('search_businesses_fuzzy', expect.anything());
+    expect(db._inserted).toEqual([]);
+    expect(db._updated).toEqual([]);
   });
 
   it('#1072 a stale dir_biz_<id> tap is answered and never searched or entered', async () => {

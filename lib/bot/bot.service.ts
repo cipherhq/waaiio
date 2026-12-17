@@ -90,6 +90,7 @@ import {
   sendReturningGreeting,
   sendPastBusinesses,
   closeMatchesHeader,
+  bizPostback,
   handleDirectorySearch,
   handleDirectorySelection,
   handleConnectCommand,
@@ -1193,6 +1194,16 @@ export class BotService {
         answerIfShopMoved: businessId => this.answerIfShopMoved(from, businessId),
         blockedByShop: businessId => cardPinChatRefused(this.supabase, from, businessId),
       })) return;
+    }
+
+    // A directory tap belongs to an active directory picker. An old tap must
+    // not become input to the merchant's current step or a new directory search.
+    if (sharedConversation && !preResolvedBusinessId && (messageType === 'button' || messageType === 'list')
+      && isDirectoryPickPostback(text)
+      && (session?.business_id || (session?.current_step !== 'directory_search' && session?.current_step !== 'directory_results'))) {
+      if (session?.business_id && text.toLowerCase() === bizPostback(session.business_id)) return;
+      await this.sendPlatformText(from, getFlowCopy(directoryLanguage(session?.session_data), 'directory.stale_selection'));
+      return;
     }
 
     // ── Location pin (#1072 step 2) ──
