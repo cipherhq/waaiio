@@ -1,3 +1,9 @@
+## 2026-12-17 — Release V3: reconstruct the December 17 catalog from its historical migrations
+
+- `scripts/__tests__/release-v3-admission.test.ts` reads the December 17 migration inventory from the commit that recorded the catalog observation. Later merges of lower-numbered migrations no longer change this historical comparison.
+- The test still checks the recorded object counts and digests and exercises rejection of a catalog without the measured corrections. The live release gate and catalog lock are unchanged.
+- Could break: the historical test needs the receipt commit in Git history. The Main App CI checkout already fetches full history.
+
 ## 2026-12-17 — One rulebook, one set of skills and shared guard rails for Claude and Codex
 
 - **What changed:** Owner-approved proposal (2026-12-17, "Yes, approve it", decisions 1–3). Owner decision on size (2026-12-17, picker answer "Raise Codex's limit (Recommended)", option C): decision 4 is approved; the coordinator set `project_doc_max_bytes = 65536` in `~/.codex/config.toml` on the Owner's machine; all rule sections stay in `AGENTS.md`, most critical first; the CI limit is 60,000 bytes.
