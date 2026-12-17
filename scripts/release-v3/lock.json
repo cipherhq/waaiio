@@ -273,6 +273,34 @@
     "migration": "599_rider_dispatch_core",
     "predicted_sha256": "d8a2ddf4a402a6a3dcfe8f73181d13591b2238ec6284f6f72dd7ff031035e218",
     "reason": "M599 creates this table under staging's default privileges, which differ from the PG17 replay (same cause as M547): the server role has SELECT, INSERT, UPDATE, DELETE but not MAINTAIN, REFERENCES, TRIGGER or TRUNCATE; every other grant and the RLS setting equal the prediction. Measured read-only 2026-12-11 after M598-M614."
+   },
+   {
+    "identity": "table:public.waaiio_delivery_job_events_id_seq",
+    "measured_sha256": "5899fcfeeeabc709b19558ead5cbc2044ae18cbd61878b74cb582778bcaa6406",
+    "migration": "617_waaiio_delivery_desk",
+    "predicted_sha256": "d82b65e3c19a69ab11fb6158c8f631769fa5dd15ce29cc209d9996ffea2b2b2e",
+    "reason": "M617 creates this sequence under staging default privileges, which differ from the PG17 replay (same cause as M599's delivery_outbox_id_seq): only postgres holds rights on it, with no grants for anon, authenticated or service_role. It backs the IDENTITY column waaiio_delivery_job_events.id, whose inserts need no sequence rights, so behaviour is unchanged. Production matches the prediction. Measured read-only 2026-12-17 after M617-M635."
+   },
+   {
+    "identity": "table:public.delivery_float_ledger_id_seq",
+    "measured_sha256": "5899fcfeeeabc709b19558ead5cbc2044ae18cbd61878b74cb582778bcaa6406",
+    "migration": "624_waaiio_delivery_rider_payouts",
+    "predicted_sha256": "d82b65e3c19a69ab11fb6158c8f631769fa5dd15ce29cc209d9996ffea2b2b2e",
+    "reason": "M624 creates this sequence under staging default privileges, which differ from the PG17 replay (same cause as M599's delivery_outbox_id_seq): only postgres holds rights on it, with no grants for anon, authenticated or service_role. It backs the IDENTITY column delivery_float_ledger.id, whose inserts need no sequence rights, so behaviour is unchanged. Production matches the prediction. Measured read-only 2026-12-17 after M617-M635."
+   },
+   {
+    "identity": "table:public.rider_payout_events_id_seq",
+    "measured_sha256": "5899fcfeeeabc709b19558ead5cbc2044ae18cbd61878b74cb582778bcaa6406",
+    "migration": "624_waaiio_delivery_rider_payouts",
+    "predicted_sha256": "d82b65e3c19a69ab11fb6158c8f631769fa5dd15ce29cc209d9996ffea2b2b2e",
+    "reason": "M624 creates this sequence under staging default privileges, which differ from the PG17 replay (same cause as M599's delivery_outbox_id_seq): only postgres holds rights on it, with no grants for anon, authenticated or service_role. It backs the IDENTITY column rider_payout_events.id, whose inserts need no sequence rights, so behaviour is unchanged. Production matches the prediction. Measured read-only 2026-12-17 after M617-M635."
+   },
+   {
+    "identity": "table:public.rider_payout_log_id_seq",
+    "measured_sha256": "5899fcfeeeabc709b19558ead5cbc2044ae18cbd61878b74cb582778bcaa6406",
+    "migration": "624_waaiio_delivery_rider_payouts",
+    "predicted_sha256": "d82b65e3c19a69ab11fb6158c8f631769fa5dd15ce29cc209d9996ffea2b2b2e",
+    "reason": "M624 creates this sequence under staging default privileges, which differ from the PG17 replay (same cause as M599's delivery_outbox_id_seq): only postgres holds rights on it, with no grants for anon, authenticated or service_role. It backs the IDENTITY column rider_payout_log.id, whose inserts need no sequence rights, so behaviour is unchanged. Production matches the prediction. Measured read-only 2026-12-17 after M617-M635."
    }
   ]
  },
@@ -470,6 +498,19 @@
      "count": 444,
      "sha256": "cc4aae699e16cf19ab120bbe667343f55572ef75cd9d467130c49b34290fd0a3"
     }
+   }
+  },
+  "measured_corrections_2026_12_17": {
+   "method": "read-only full catalog-v3.sql readings (totals form) via the Supabase connector's read query, after M617-M635 were applied to both environments (Owner-approved read, 2026-12-17); every object equals lock + deltas + corrections, and the total is computed from that equal map",
+   "production": {
+    "count": 9940,
+    "sha256": "dde1578c9808e16494a2f865aa598b9fb483d09a61ee5382651e7b16c639d7f4",
+    "through": "635_waaiio_delivery_manual_pay_hold"
+   },
+   "staging": {
+    "count": 9961,
+    "sha256": "83b330e1f9d9c1e390a42b823651866d6e6bf5d53b5a40c801c66c9fd1c13d1d",
+    "through": "635_waaiio_delivery_manual_pay_hold"
    }
   }
  },
