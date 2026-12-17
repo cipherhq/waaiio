@@ -32,14 +32,13 @@ export async function POST(request: NextRequest) {
 
   try {
     const body = await request.json();
-    const { tokenId, items, zoneId, promoCode, address, notes, expectedTotal } = body as {
+    const { tokenId, items, zoneId, promoCode, address, notes } = body as {
       tokenId: string;
       items: CheckoutItem[];
       zoneId?: string;
       promoCode?: string;
       address?: string;
       notes?: string;
-      expectedTotal?: number;
     };
 
     if (!tokenId || !items?.length) {
@@ -244,6 +243,54 @@ export async function POST(request: NextRequest) {
       };
     });
 
+    // Verify item prices haven't changed since the customer loaded the page
+    const productIds = items.map(i => i.product_id);
+    const { data: currentProducts } = await supabase
+      .from('products')
+      .select('id, price')
+      .eq('business_id', business_id)
+      .in('id', productIds);
+
+    const variantIds = items.filter(i => i.variant_id).map(i => i.variant_id!);
+    let currentVariants: Array<{ id: string; product_id: string; price: number }> | null = null;
+    if (variantIds.length) {
+      const { data: vRows } = await supabase
+        .from('product_variants')
+        .select('id, product_id, price')
+        .in('id', variantIds);
+      currentVariants = vRows;
+    }
+
+    if (currentProducts) {
+      const productPriceMap = new Map(currentProducts.map(p => [p.id, p.price]));
+      const variantPriceMap = currentVariants
+        ? new Map(currentVariants.map(v => [v.id, v.price]))
+        : new Map<string, number>();
+
+      const staleItems: Array<{ product_id: string; variant_id?: string; oldPrice: number; newPrice: number }> = [];
+      for (const item of items) {
+        const dbPrice = item.variant_id
+          ? variantPriceMap.get(item.variant_id) ?? productPriceMap.get(item.product_id)
+          : productPriceMap.get(item.product_id);
+        if (dbPrice !== undefined && Math.abs(dbPrice - item.unit_price) > 0.01) {
+          staleItems.push({
+            product_id: item.product_id,
+            variant_id: item.variant_id,
+            oldPrice: item.unit_price,
+            newPrice: dbPrice,
+          });
+        }
+      }
+
+      if (staleItems.length > 0) {
+        return NextResponse.json({
+          error: 'Some prices have changed since you loaded the page. Please review your cart.',
+          code: 'PRICE_CHANGED',
+          staleItems,
+        }, { status: 409 });
+      }
+    }
+
     // Validate promo if provided
     let promoCodeId: string | null = null;
     let discount = 0;
@@ -305,15 +352,6 @@ export async function POST(request: NextRequest) {
       volumeDiscount = quote.server_volume_discount ?? 0;
     } catch {
       // Non-tax businesses: preview may not be required; keep client-calculated total
-    }
-
-    // Reject checkout when the server-authoritative total differs from what the customer confirmed
-    if (typeof expectedTotal === 'number' && Math.abs(total - expectedTotal) > 0.01) {
-      return NextResponse.json({
-        error: 'Prices have changed since you loaded the page. Please review the updated total.',
-        code: 'PRICE_CHANGED',
-        serverTotal: total,
-      }, { status: 409 });
     }
 
     if (total <= 0) {

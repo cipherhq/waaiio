@@ -177,7 +177,6 @@ export default function CheckoutPage() {
           notes: notes.trim() || undefined,
           zoneId: zoneId || undefined,
           promoCode: promoCode.trim() || undefined,
-          expectedTotal: total,
           items: cart.items.map(i => ({
             product_id: i.product_id,
             name: i.name,
@@ -211,7 +210,7 @@ export default function CheckoutPage() {
       setError('Network error. Please check your connection.');
       setStep('verify');
     }
-  }, [biz, tokenId, firstName, lastName, fullPhone, email, address, notes, zoneId, promoCode, cart, total, params.slug, router]);
+  }, [biz, tokenId, firstName, lastName, fullPhone, email, address, notes, zoneId, promoCode, cart, params.slug, router]);
 
   if (loading) {
     return (
