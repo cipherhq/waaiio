@@ -109,10 +109,27 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Failed to send code' }, { status: 500 });
     }
 
-    // Send WhatsApp verification message via Waaiio's own number (Waaiio pays)
+    // Send WhatsApp verification message via Waaiio's own number (Waaiio pays).
+    // In staging, use the designated staging channel (fail closed per routing doc).
     try {
       const { MetaCloudService } = await import('@/lib/channels/meta-cloud');
-      const cloud = new MetaCloudService();
+      const { isStagingWhatsAppRouting, loadStagingDesignatedChannel } = await import('@/lib/channels/staging-whatsapp-routing');
+
+      let cloud: InstanceType<typeof MetaCloudService>;
+      if (isStagingWhatsAppRouting()) {
+        const designated = await loadStagingDesignatedChannel(supabase, { credentials: true });
+        if (!designated?.phone_number_id || !designated?.meta_access_token) {
+          logger.error('[WEB-SHOP] Staging designated channel unavailable for OTP send');
+          return NextResponse.json({ error: 'WhatsApp is temporarily unavailable' }, { status: 503 });
+        }
+        cloud = new MetaCloudService({
+          phoneNumberId: designated.phone_number_id,
+          accessToken: designated.meta_access_token,
+        });
+      } else {
+        cloud = new MetaCloudService();
+      }
+
       await cloud.sendTemplate({
         to: phoneClean,
         templateName: 'web_checkout_otp',

@@ -332,14 +332,12 @@ export async function POST(request: NextRequest) {
       if (promo) {
         const result = validatePromoForCheckout(
           {
-            id: promo.id,
             business_id: promo.business_id,
-            code: promo.code,
             discount_type: promo.discount_type,
             discount_value: promo.discount_value,
             is_active: promo.is_active,
-            start_date: promo.start_date,
-            end_date: promo.end_date,
+            valid_from: promo.start_date,
+            valid_until: promo.end_date,
             max_uses: promo.max_uses,
             current_uses: promo.current_uses,
             min_order_amount: promo.min_order_amount,
@@ -348,7 +346,8 @@ export async function POST(request: NextRequest) {
           {
             businessId: business_id,
             subtotal: subtotal + addonsTotal,
-            flowType: 'ordering',
+            flow: 'ordering',
+            itemIds: items.map(i => i.product_id),
           }
         );
         if (result.ok) {
@@ -453,7 +452,11 @@ export async function POST(request: NextRequest) {
     });
 
     if (!payResult) {
-      return NextResponse.json({ error: 'Failed to initialize payment' }, { status: 500 });
+      return NextResponse.json({
+        error: 'Failed to initialize payment',
+        orderId,
+        orderPageUrl: `${appUrl}/order/${orderId}`,
+      }, { status: 500 });
     }
 
     return NextResponse.json({
