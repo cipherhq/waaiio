@@ -6536,6 +6536,29 @@ jobs:
       - name: Validate governance artifacts
         run: node scripts/verify-engineering-governance.mjs
 
+      # Owner 2026-12-17 (shared agent rulebook): the backstop for the git hooks, which
+      # `--no-verify` can skip. Same rules as .husky/ (scripts/agent-guard-rails.mjs).
+      - name: Agent guard rails (AI attribution, machine-only paths, shared rulebook)
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PUSH_AFTER: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          node scripts/agent-guard-rails.mjs rulebook
+          if [ "$EVENT" = "pull_request" ]; then
+            git fetch --no-tags --quiet origin "$PR_BASE" "$PR_HEAD" || true
+            git cat-file -e "$PR_BASE^{commit}"
+            git cat-file -e "$PR_HEAD^{commit}"
+            node scripts/agent-guard-rails.mjs range "$PR_BASE" "$PR_HEAD"
+          elif [ "$EVENT" = "push" ] && [ -n "$PUSH_BEFORE" ] && ! printf '%s' "$PUSH_BEFORE" | grep -qE '^0+$'; then
+            node scripts/agent-guard-rails.mjs range "$PUSH_BEFORE" "$PUSH_AFTER"
+          else
+            echo "No commit range for event '$EVENT'; rulebook check only."
+          fi
+
       - name: Validate changelog fragments
         run: node scripts/changelog/collect.mjs check
 

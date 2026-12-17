@@ -28,6 +28,13 @@ if [ -n "$ENV_FILES" ]; then
 fi
 
 # ============================================================
+# 1b. Block machine-only paths (the list is in scripts/agent-guard-rails.mjs; CI runs the same check)
+# ============================================================
+if ! printf '%s\n' "$STAGED_NAMES" | node scripts/agent-guard-rails.mjs staged; then
+  ERRORS=1
+fi
+
+# ============================================================
 # 2. Scan staged content for secrets
 # ============================================================
 # JavaScript regular expressions (read by the filter script below), one per line in single quotes.

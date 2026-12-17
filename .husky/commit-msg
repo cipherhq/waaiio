@@ -1,0 +1,4 @@
+#!/usr/bin/env sh
+# Refuse AI attribution lines in commit messages (Owner rule 2026-12-16).
+# The rule list is in scripts/agent-guard-rails.mjs; CI runs the same check.
+node scripts/agent-guard-rails.mjs commit-msg "$1"

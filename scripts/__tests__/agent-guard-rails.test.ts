@@ -1,0 +1,151 @@
+import { execFileSync, spawnSync } from 'child_process';
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
+import { join, resolve } from 'path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+/**
+ * The shared guard rails (Owner 2026-12-17): scripts/agent-guard-rails.mjs, used by the
+ * .husky hooks and the CI governance job, and the Claude-only early warning
+ * .claude/hooks/guard-bash.mjs. Real git commands in a temporary repository.
+ */
+
+const SCRIPT = resolve('scripts/agent-guard-rails.mjs');
+const CLAUDE_HOOK = resolve('.claude/hooks/guard-bash.mjs');
+const ATTRIBUTION = ['Co-Authored-By', 'Claude Opus 5.5 <noreply@anthropic.com>'].join(': ');
+
+const ENV: NodeJS.ProcessEnv = {
+  ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_'))),
+  GIT_CONFIG_GLOBAL: '/dev/null',
+  GIT_CONFIG_NOSYSTEM: '1',
+  GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.com',
+  GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.com',
+};
+
+let repo: string;
+const git = (...args: string[]) => execFileSync('git', args, { cwd: repo, env: ENV, encoding: 'utf-8', stdio: 'pipe' }).trim();
+const run = (args: string[], input = '', cwd = repo) => {
+  const r = spawnSync('node', [SCRIPT, ...args], { cwd, env: ENV, input, encoding: 'utf-8' });
+  return { code: r.status, out: r.stdout + r.stderr };
+};
+function commit(message: string, files: Record<string, string>) {
+  for (const [p, c] of Object.entries(files)) {
+    execFileSync('mkdir', ['-p', join(repo, p, '..')]);
+    writeFileSync(join(repo, p), c);
+    git('add', '-f', '--', p);
+  }
+  git('commit', '-q', '--allow-empty', '-m', message);
+  return git('rev-parse', 'HEAD');
+}
+
+beforeAll(() => {
+  repo = realpathSync(mkdtempSync(join(tmpdir(), 'guard-rails-')));
+  git('init', '-q', '-b', 'main');
+  commit('base', { 'a.txt': 'a\n' });
+});
+afterAll(() => rmSync(repo, { recursive: true, force: true }));
+
+describe('commit-msg', () => {
+  const check = (msg: string) => { const f = join(repo, 'MSG'); writeFileSync(f, msg); return run(['commit-msg', f]); };
+  it.each([
+    `feat: x\n\n${ATTRIBUTION}\n`,
+    'feat: x\n\nCo-authored-by: Codex <codex@openai.com>\n',
+    'feat: x\n\nCo-Authored-By: ChatGPT <bot@example.com>\n',
+    `feat: x\n\n\u{1F916} Generated with [Claude Code](https://claude.com/claude-code)\n`,
+  ])('refuses an attribution line (%#)', msg => {
+    const r = check(msg);
+    expect(r.code).toBe(1);
+    expect(r.out).toContain('AI attribution');
+  });
+  it.each([
+    'docs: update CLAUDE.md to import AGENTS.md\n',
+    'feat: x\n\nCo-Authored-By: Jane Doe <jane@example.com>\n',
+    `feat: x\n# ${ATTRIBUTION}\n`,
+  ])('lets a normal message through (%#)', msg => expect(check(msg).code).toBe(0));
+});
+
+describe('staged', () => {
+  it('refuses machine-only paths and lets shared files through', () => {
+    const bad = run(['staged'], '.serena/p.yml\nsrc/a.ts\n.claude/settings.local.json\n.agents/skills/source-command-deploy/SKILL.md\n');
+    expect(bad.code).toBe(1);
+    expect(bad.out).toContain('.serena/p.yml');
+    expect(bad.out).toContain('.claude/settings.local.json');
+    expect(bad.out).toContain('source-command-deploy');
+    expect(bad.out).not.toContain('src/a.ts');
+    expect(run(['staged'], '.claude/settings.json\n.agents/skills/requirements/SKILL.md\nAGENTS.md\n').code).toBe(0);
+  });
+});
+
+describe('pre-push', () => {
+  const Z = '0'.repeat(40);
+  it('refuses a push to main, a force-push, and lets a fast-forward or a branch delete through', () => {
+    const a = git('rev-parse', 'HEAD');
+    const b = commit('feat: b', { 'b.txt': 'b\n' });
+    git('checkout', '-q', '-b', 'side', a);
+    const c = commit('feat: c', { 'c.txt': 'c\n' });
+    git('checkout', '-q', 'main');
+    expect(run(['pre-push', 'origin'], `refs/heads/main ${b} refs/heads/main ${a}\n`).code).toBe(1);
+    const force = run(['pre-push', 'origin'], `refs/heads/side ${c} refs/heads/feat ${b}\n`);
+    expect(force.code).toBe(1);
+    expect(force.out).toContain('force-push');
+    expect(run(['pre-push', 'origin'], `refs/heads/main ${b} refs/heads/feat ${a}\n`).code).toBe(0);
+    expect(run(['pre-push', 'origin'], `refs/heads/side ${c} refs/heads/new ${Z}\n`).code).toBe(0);
+    expect(run(['pre-push', 'origin'], `(delete) ${Z} refs/heads/old ${a}\n`).code).toBe(0);
+  });
+});
+
+describe('range (CI)', () => {
+  it('refuses new attribution lines and machine-only paths, warns on old ones, passes a clean range', () => {
+    git('checkout', '-q', '-b', 'range', 'main');
+    const base = git('rev-parse', 'HEAD');
+    commit('feat: clean', { 'd.txt': 'd\n' });
+    const clean = git('rev-parse', 'HEAD');
+    expect(run(['range', base, clean]).code).toBe(0);
+    commit(`feat: e\n\n${ATTRIBUTION}`, { 'e.txt': 'e\n' });
+    commit('chore: sneak', { 'artifacts/x.md': 'x\n' });
+    const bad = run(['range', base, 'HEAD']);
+    expect(bad.code).toBe(1);
+    expect(bad.out).toContain('has AI attribution');
+    expect(bad.out).toContain('adds machine-only paths: artifacts/x.md');
+    // A commit made before the rule (2026-12-17) is only warned about.
+    git('checkout', '-q', clean);
+    execFileSync('git', ['commit', '-q', '--allow-empty', '-m', `old\n\n${ATTRIBUTION}`], { cwd: repo, env: { ...ENV, GIT_COMMITTER_DATE: '2026-12-10T00:00:00Z' } });
+    const old = run(['range', base, 'HEAD']);
+    expect(old.code).toBe(0);
+    expect(old.out).toContain('not refused');
+  });
+});
+
+describe('rulebook (CI)', () => {
+  it('passes on this repository: AGENTS.md under 28,000 bytes and CLAUDE.md imports it', () => {
+    const r = run(['rulebook'], '', process.cwd());
+    expect(r.out).toContain('PASS: CLAUDE.md imports @AGENTS.md.');
+    expect(r.code).toBe(0);
+  });
+  it('fails when AGENTS.md is too big or CLAUDE.md does not import it', () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'rulebook-')));
+    try {
+      writeFileSync(join(dir, 'AGENTS.md'), 'x'.repeat(28001));
+      writeFileSync(join(dir, 'CLAUDE.md'), '# T\n\nSee AGENTS.md\n');
+      const r = run(['rulebook'], '', dir);
+      expect(r.code).toBe(1);
+      expect(r.out).toContain('28001 bytes');
+      expect(r.out).toContain('does not import');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('Claude PreToolUse hook (.claude/hooks/guard-bash.mjs)', () => {
+  const hook = (command: string) => spawnSync('node', [CLAUDE_HOOK], { input: JSON.stringify({ tool_name: 'Bash', tool_input: { command } }), encoding: 'utf-8' }).status;
+  it.each([
+    'git add -A', 'git add .', 'git add .serena/x.yml', 'git commit -am "x"', 'git commit -m x --no-verify',
+    `git commit -m "feat: x\n\n${ATTRIBUTION}"`, 'git push origin main', 'git push origin HEAD:main',
+    'git push --force origin feat', 'git push --force-with-lease origin feat', 'git push origin +feat', 'git worktree add /tmp/w',
+  ])('blocks %s', command => expect(hook(command)).toBe(2));
+  it.each([
+    'git add scripts/a.mjs', 'git commit -m "docs: update CLAUDE.md"', 'git push -u origin claude/x', 'git log main..HEAD',
+    'git worktree add .claude/worktrees/x', 'npm run test',
+  ])('allows %s', command => expect(hook(command)).toBe(0));
+});

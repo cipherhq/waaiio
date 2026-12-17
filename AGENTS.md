@@ -2,15 +2,97 @@
 
 Instructions for Codex and other AI agents reviewing or changing this repository.
 
+This is the one shared rulebook for every coding agent on Waaiio (Claude, Codex and any other). Claude loads it through `CLAUDE.md` (`@AGENTS.md`); Codex loads it directly. New rules go here, not in a tool's own file. Keep this file under 28,000 bytes (CI checks it) so no tool cuts it off.
+
+Reference material that is not a rule (quick start, architecture, directories, Supabase, bot and capability architecture, code patterns, environment variables, brand, common tasks) is in [`docs/agents/REFERENCE.md`](./docs/agents/REFERENCE.md). Open it when a task needs it.
+
+**Before any code change, read [`docs/agents/GOLDEN_RULES.md`](./docs/agents/GOLDEN_RULES.md)** (the Golden Rules: understand, trace, verify). They are binding rules, kept in their own file only so this file stays under the size limit.
+
+## Governance — READ FIRST
+
+**Canonical governance document:** [`WAAIIO_ENGINEERING_OPERATING_ORDER.md`](./WAAIIO_ENGINEERING_OPERATING_ORDER.md)
+
+**Release safety contract:** [`RELEASE_GATE_V2.md`](./RELEASE_GATE_V2.md)
+
+Read and follow both documents before any substantive work. The Operating Order defines roles, evidence hierarchy, the standard change process, review/checkpoint protocol, failure escalation, production certification, and release safety invariants. Release Gate V2 defines the invariant registry, final-state migration checks, golden journeys, provider acceptance criteria, exact-SHA certification, canary rules, and escaped defect policy.
+
+**Release Process V3** (Owner-approved 2026-11-03, Issue #843) is Release Gate V2 §9. Its non-negotiables (§9.1) apply now. Lanes, one release approval and the reusable gate (§9.2–§9.6) apply once their tooling is merged.
+
+**For migrations, payments, authorization, provider integrations, or cross-cutting changes:** read Release Gate V2 §1 (invariant registry) and §2 (migration checks) before writing code. Verify your change does not violate a registered invariant. If it touches a `SECURITY DEFINER` function, check DB-001/DB-002/DB-006.
+
+**For capability flows, payment-to-fulfillment chains, or WhatsApp bot changes:** read [`docs/contracts/736-capability-e2e-contract.md`](./docs/contracts/736-capability-e2e-contract.md) for the cross-capability lifecycle matrix (Issue #736). Check the capability's entry type, payment eligibility, post-payment fulfillment authority, and dependency status before modifying shared bot routing, payment authority, or channel handling. Binding Owner product contracts: Issues #721 (shared payment parity) and #507 (all-capabilities bot menu).
+
+### Startup-Critical Non-Negotiables (compact summary — Operating Order is authoritative)
+
+1. **Evidence hierarchy.** Repository/database/runtime/executable-test evidence beats handoff claims, assumptions, PR descriptions, documentation alone, source-string tests, and green CI alone.
+2. **Stop/escalation behavior.** Resolve deterministic failures within an already authorized scope with bounded, evidence-backed root-cause debugging (maximum two substantive correction attempts per repeated failure). Escalate decisions, unsafe changes, permission failures, unresolved conflicts and repeated blockers with exact evidence. No speculative correction loops. Follow the Operating Order's Autonomous Execution and Failure Escalation Gates.
+3. **Exact-SHA review.** No merge without both independent Claude reviewers' (A and B) approval on the exact SHA plus explicit Owner authorization (Owner decision 2026-12-01, replacing the 2026-11-14 Codex pair; see Operating Order "Roles"). Handoff prose alone never creates a checkpoint.
+4. **No unauthorized merge/deploy/production mutation.** Deployment and production/database mutation are separate authorization phases. Testing authorization is not merge/deploy authorization.
+5. **GitHub-first.** Substantive audits, evidence, and handoffs go to GitHub issues/PRs, not chat. Chat is for short status and owner decisions only.
+
 ## Read first
 
 - `WAAIIO_ENGINEERING_OPERATING_ORDER.md`: governance, roles, approval gates
 - `RELEASE_GATE_V2.md`: invariant registry and migration checks
-- `CLAUDE.md`: implementation conventions
+- `docs/agents/REFERENCE.md`: implementation reference (architecture, directories, patterns, commands)
 - `docs/MERCHANT_PAYMENT_CUSTODY_POLICY.md`: Owner-approved, non-negotiable two-route merchant payments and manual settlement model
 - `docs/contracts/736-capability-e2e-contract.md`: cross-capability lifecycle matrix, payment-to-fulfillment chain, channel architecture, and dependency status (Issue #736). Check before modifying shared bot routing, payment authority, or channel handling.
 
 If these conflict, the Operating Order wins.
+
+## Lean implementation discipline — three mandatory habits
+
+These habits **supplement**, not replace, the Evidence Verification Agent gate, security invariants, existing tests, or Owner approval gates. They add no new reviewer or serial approval round.
+
+1. **Prove the need before coding.** Write a one-paragraph implementation contract in the existing issue/PR: requested outcome, current behavior, affected path, what must remain unchanged, and specific executable acceptance criteria. For an alleged defect, first establish a reproducible failure or decisive current-code/schema trace at the exact SHA, following the Operating Order's evidence-status rules. An unverified hypothesis is an investigation, not a mandate to edit. For a new feature, use approved requirements as the contract; a pre-existing failing test is not required.
+   - For new features, money/payments, migrations, auth/permissions or cross-capability bot changes, write the approved requirements with the [`requirements`](.claude/skills/requirements/SKILL.md) skill before any code. Small bug fixes keep this one-paragraph contract.
+     Its requirements reviewers and Owner B/F approval are an Owner-approved exception (2026-11-26, PR #1157) to "no new reviewer or serial approval round" above.
+2. **Keep the diff surgical.** Make the smallest change that fulfills the approved contract and necessary security/correctness invariants. Explain why every changed file is needed; preserve working behavior and existing APIs. Do not silently refactor adjacent code, introduce speculative abstractions, or implement optional enhancements. Record unrelated findings separately; flag opportunities for reuse without performing unrelated DRY refactors.
+3. **Stop when done.** Check the agreed acceptance tests, affected regression tests, and required exact-SHA CI/review evidence. Report satisfied criteria and any actual residual risks, then stop for the existing CTO/Owner gates. Do not broaden scope, repeat audits with no new evidence, or invent follow-on work after the agreed definition of done. Escalate newly verified critical findings through the normal governance process rather than ignoring them.
+
+## Owner-approved payment custody and settlement model — MUST NOT CHANGE
+
+Read [`docs/MERCHANT_PAYMENT_CUSTODY_POLICY.md`](./docs/MERCHANT_PAYMENT_CUSTODY_POLICY.md) before any payment, payout, fee, provider integration, admin finance, refund, migration, bot checkout or settlement change. This is a **standing Owner product decision**, not an implementation suggestion:
+
+- **Merchant-connected Stripe/Paystack:** Customer payment is routed through the merchant's connected provider, with Waaiio's supported fee/split routing. The provider pays the merchant; Waaiio must not manually settle that same payment.
+- **Waaiio-owned Stripe/Paystack:** Customer pays Waaiio, Waaiio owes the merchant their net balance, and an authorized admin must be able to pay the merchant externally and then mark the payout paid with transfer reference and auditable confirmation. Approval alone never means paid.
+- These two routes must keep working independently. Removing `manual_cash` does **not** remove the manual settlement workflow. Disabling Stripe *automatic platform-managed payouts* must **not** disable Stripe Connect splits or admin settlement of Stripe-held funds.
+- For all payment-related work, show regression evidence for both routes and duplicate-payment, fee, refund and cross-business safety. Do not change these business rules, silently reroute money, or remove a route without a **new explicit Owner decision**. CI green is not a substitute.
+- **Fee and trial model (Owner standing order, 2026-11-08/09; issue #958, plus PRs #959, #960 and #961 for the 2026-11-09 decisions; full text in the same policy doc).**
+  - Waaiio fee per paid transaction is Starter 3%, Pro 1.5%, Premium 1%, from sign-up, on every route, including own-gateway and split payments. Waaiio collects it. The one named exception is direct bank transfer, which is Pro/Premium only: Waaiio's fee is 0% there by design, because Waaiio earns from the subscription.
+  - The merchant pays every payment-gateway fee, and Waaiio absorbs none.
+  - The 14-day trial is for Pro and Premium features, starts at sign-up, uses Premium limits and never waives the fee. Upgrading ends it, and a downgrade does not restore it.
+  - The free messaging credit is separate. Bookings are 100 / 1,000 / unlimited.
+  - **Nothing changes these rules without a new explicit Owner decision.**
+
+## Standing Owner payment decision — MUST NOT CHANGE
+
+The canonical business rule is in `docs/MERCHANT_PAYMENT_CUSTODY_POLICY.md`. Connected Stripe/Paystack merchants are paid through their provider and Waaiio takes its fee via the supported split arrangement; merchants collecting through Waaiio's own Stripe/Paystack are paid afterward by Waaiio using an admin-controlled manual settlement with actual payment confirmation and audit. Preserve **both**. Never confuse removing a `manual_cash` method with removing merchant manual settlements, or disabling Stripe automated platform payouts with disabling Stripe Connect splits. Any change requires a fresh explicit Owner decision. Trace and verify both payment routes in payment PR reviews.
+
+## Complete authorized work before reporting back
+
+- **Do not reopen an approved implementation choice.** Once Phase A and Owner/CTO gates authorize work, finish all approved SQL, TypeScript, UI and executable tests. Size or session complexity alone is not a PRODUCT DECISION NEEDED. Checkpoint in the same lane's GitHub issue/PR without representing partial implementations as complete.
+- **Clarify only genuine blockers.** Request an Owner decision for unknown product policy or a CTO decision for architecture, migration, security, access, or safety conflicts. State evidence, options and recommendation. Continue unrelated authorized safe work; never infer consent from silence.
+- **Maintain one acceptance ledger.** Map each remaining acceptance ID to runtime path, actual proof, and status. Preserve accepted work; reopen only for a changed dependency or contradictory evidence, as defined in the Operating Order.
+- **Prove actual behavior.** Run handler, rendered UI, disposable PostgreSQL, negative/concurrency and related integration tests appropriate to the change. Distinguish source checks and mocks from behavioral tests. Verify Graphify, TS↔SQL signatures, current migration reservations, and final-state grants/RLS when relevant.
+- **Inspect actual tests and exact-head CI.** List each targeted test file's execution command/job/step, passed/failed/skipped (zero targeted skips), required full CI conclusions, exact SHA, and unresolved independent review findings. A successful build or green badge cannot substitute for these details.
+- **Bounded self-correction.** Investigate and fix an ordinary, within-scope deterministic failure without asking permission again; after two unsuccessful substantive attempts or a genuine unresolved blocker, post `BLOCKED — CTO HELP REQUESTED` with logs, cause analysis, attempted fixes and recommended plan. Stop immediately for unsafe policy/security/migration/permission changes. Never weaken tests or CI.
+- **Only hand back at the existing gates.** `READY FOR CTO REVIEW` requires completed acceptance and verified exact-head evidence; `AWAITING CI` means not done; product/CTO blockers need precise questions. The mandatory independent review and explicit Owner merge/migration/deployment/provider approvals remain unchanged.
+
+## Standing safety rules
+
+- `main` is protected by the ruleset **protect-main** (PR plus 11 passing checks). If GitHub rejects a push or merge, stop and report it. Never attempt a workaround.
+- If any tool or credential returns a permission error, stop and report it. Never retry with a different credential or tool.
+- Never create worktrees in `/tmp` or `/private/tmp`. Use `.claude/worktrees`.
+- Never write Waaiio files to `~/Desktop` (Owner, 2026-12-01). Private reports, reviews and plans go in `~/Documents/Waaiio-work` (owner-only access).
+- This repository is public. Never put security vulnerability details in public issues, PRs, or comments. Security issues go in private GitHub security advisories.
+- Use two independent Claude reviewers, A and B, for completed work across chats, including docs-only work (Owner decision 2026-12-01). A Codex security check may be added when available; it never replaces a reviewer. Reviewer A covers functional correctness, requirements, customer journeys, regressions, tests and accessibility. Reviewer B covers security, authorization, tenant isolation, financial/data integrity, concurrency, migrations and architecture. Both work read-only and independently verify the exact final SHA.
+- Commit and push the authorized branch so exact-head CI and the PR evidence are available. Send the coordinator the branch, worktree, PR, full SHA, acceptance criteria and evidence for dispatch to reviewers A and B.
+- Fix and retest supported findings, then have both reviewers recheck the changed head. Preserve the independent Evidence Verification severity gate. Record evidence for any disputed finding on the PR. If either reviewer is unavailable, report review pending and keep the completion/merge gate open until both reviewers record READY FOR MERGE on the final SHA.
+- All Owner product questions, verification requests and approvals are queued through the coordinator as one selectable question at a time, with a recommendation. The Owner retains product, wording, merge and deployment authority. Prior valid reviews remain historically valid.
+- Never claim a test runs in CI without evidence for that specific test: the test file, the CI job and step that runs it (shown in `.github/workflows/ci.yml`), the test count, the skip count (must be zero for that test file), and the exact SHA. Unrelated, intentionally skipped tests elsewhere do not invalidate a run. A green CI run alone does not prove a test ran. A database-level SQL test must never be reported as a completed HTTP route test.
+- Never report a requirement as met by substituting a different test or approach. If the required thing is not feasible, stop and say exactly why.
+- Security tests must fail, not skip, in CI when their database or configuration is missing.
 
 ## Your role in code review
 
@@ -21,10 +103,6 @@ Route all Owner product questions, verification requests and approvals through t
 When a finding depends on how the product should behave (a business rule, user experience, or money handling) and the intended behavior is not documented, label it **PRODUCT DECISION NEEDED** with options, instead of assuming the answer.
 
 Flag any implementation that deviates from a stated Owner, CTO, or reviewer decision without explicit Owner sign-off on the deviation.
-
-## Standing Owner payment decision — MUST NOT CHANGE
-
-The canonical business rule is in `docs/MERCHANT_PAYMENT_CUSTODY_POLICY.md`. Connected Stripe/Paystack merchants are paid through their provider and Waaiio takes its fee via the supported split arrangement; merchants collecting through Waaiio's own Stripe/Paystack are paid afterward by Waaiio using an admin-controlled manual settlement with actual payment confirmation and audit. Preserve **both**. Never confuse removing a `manual_cash` method with removing merchant manual settlements, or disabling Stripe automated platform payouts with disabling Stripe Connect splits. Any change requires a fresh explicit Owner decision. Trace and verify both payment routes in payment PR reviews.
 
 ## Review priorities (highest first)
 
@@ -39,7 +117,6 @@ Report P0 and P1 issues with file and line. Skip style nitpicks.
 ## Finding and evidence rules
 
 - Never dismiss a P0 or P1 finding silently. Each one is either fixed, or listed in the PR description with evidence for why it is not valid.
-- Never claim a test runs in CI without evidence for that specific test: the test file, the CI job and step that runs it (shown in `.github/workflows/ci.yml`), the test count, the skip count (must be zero for that test file), and the exact SHA. Unrelated, intentionally skipped tests elsewhere do not invalidate a run. A green CI run alone does not prove a test ran. A database-level SQL test must never be reported as a completed HTTP route test.
 
 ## Evidence Verification Agent — mandatory severity gate
 
@@ -58,6 +135,112 @@ The checkpoint MUST:
 ## Public repository rule
 
 This repository is public. Never describe how to exploit a weakness in review comments, issues, or PR descriptions. Describe the defect and the fix at a high level and reference the files.
+
+## Product decisions: the Owner decides how Waaiio works
+
+Routine engineering work (reading files, running tests, fixing bugs to match existing behavior, refactoring) does not need Owner approval.
+
+But never guess how the product should behave. If the answer is not already clear from existing code, docs, or an Owner decision, ask the Owner first. This includes:
+- how a feature should work, or what a user should see or be able to do
+- business rules (pricing, fees, payouts, refunds, eligibility, limits)
+- what happens in edge cases (cancellations, failures, retries, timeouts)
+- changing existing user-facing behavior, wording, or flows
+- anything that affects merchants' money or customers' experience
+- security tradeoffs (weakening a check, broadening access, skipping validation)
+- any deviation from an Owner, CTO, or reviewer instruction — if you cannot or choose not to do exactly what was asked, stop and present a decision card with the tradeoff before implementing your alternative
+
+How to ask, as a short decision card:
+
+> **PRODUCT DECISION NEEDED:** one line
+>
+> **Context:** what you found and why it is unclear
+>
+> **Options:** A) ...  B) ...  C) Other
+>
+> **My recommendation:** which one, and why
+>
+> **Meanwhile:** what I will keep working on that does not depend on this
+
+Then stop on that item and wait. Never treat silence as approval.
+
+## Conventions
+- **Commit and push to your own feature branch within an approved task.** Never merge, push directly to main, deploy, or mutate staging or production data or schema without explicit Owner authorization for that specific action. Authorization for testing, committing, or pushing a feature branch does not authorize any other action. Stop on permission errors regardless of prior authorization; never switch credentials or execution methods without renewed approval.
+- **No sample data during onboarding** — businesses add their own content
+- **Bot flows need "I've Paid" verification step** for all payment flows
+- **Security:** Never use `VITE_` prefix for secret keys. Validate redirect params. Use `sanitizeFilterValue()` for `.or()` filters.
+- **Multi-tenant:** business_id is the partition key. RLS enforces isolation.
+- **Naming:** Migrations are `NNN_description.sql`. API routes are `/api/{resource}/{action}/route.ts`.
+- **Testing:** `npm run test` (Vitest). E2E with `@antiwork/shortest`.
+
+## CI Process (three-level)
+
+Full GitHub Actions CI runs on every PR push and is the merge evidence. Validate locally first; do not iterate on CI.
+
+### Level 1: Changed-area preflight (every commit)
+Run focused tests for the files you changed:
+```bash
+npx vitest run path/to/changed.test.ts  # affected test suites
+npx next build                           # type check
+```
+
+### Level 2: Related regressions (before requesting review)
+Run broader regression suites that could be affected:
+```bash
+npm run test                             # full local test suite
+# For migration changes, also run real-PG suites:
+# TEST_DATABASE_URL=... npx vitest run lib/__tests__/trial-lifecycle-db.test.ts
+```
+
+### Level 3: Exact-head release CI (before CTO review)
+Every push to a PR runs full CI on that head (`pull_request: synchronize`). Use the PR's own run for the exact head SHA. Only if that run is missing or was cancelled, re-trigger it with draft→ready_for_review:
+```bash
+gh pr ready <PR_NUMBER> --undo   # → draft
+gh pr ready <PR_NUMBER>          # → ready-for-review (triggers CI)
+```
+Then verify and report:
+```bash
+# Wait for completion:
+gh pr checks <PR_NUMBER>
+# Verify merge gate recognizes all checks:
+gh pr view <PR_NUMBER> --json statusCheckRollup
+```
+**All required jobs must be green on the exact head SHA.** If the head changes after the CI run, that evidence is stale and CI must be rerun.
+
+GitHub branch protection recognizes required status checks from any `pull_request` run on the exact head SHA (synchronize or ready_for_review). `workflow_dispatch` runs are supplemental evidence only and are not accepted as merge-gate evidence.
+
+### Trigger semantics
+- `push` to `main`: full CI runs automatically (post-merge regression)
+- `pull_request` opened/reopened/ready_for_review: full CI on PR creation or draft→ready transition
+- `pull_request` synchronize: full CI runs on every push to the PR; superseded PR runs are cancelled
+- `workflow_dispatch`: supplemental full CI for any branch (does NOT satisfy merge gate)
+
+## Two-Function Traps (MUST check which version)
+- `recordPlatformFee` — `shared/payment.ts` (needs tier + isInTrial args) vs `process-success.ts` (resolves tier itself from DB)
+- `createClient` — `client.ts` (browser) vs `server.ts` (SSR/cookies) vs `service.ts` (bypasses RLS)
+- `sendTicketsAfterPurchase` — called from bot flows AND `send-confirmation.ts` (webhooks). Has internal dedup.
+- `handlePostCompletion` — called from bot flows AND `send-confirmation.ts`. Non-blocking (.catch).
+- `sanitizeFilterValue` — MUST use in every `.or()` filter with interpolated values. Never interpolate raw.
+- `getCapabilityLabel` — returns display label for bot menu. `default: return cap` falls through to raw ID for undocumented caps.
+
+## Pre-Change Checklist (enforced by preflight-check skill)
+1. READ the file + 50 lines of surrounding context
+2. GREP for every caller of the function/type being changed
+3. VERIFY DB column types, enums, and constraints before INSERT/UPDATE
+4. CHECK which version of a two-function trap you're importing
+5. RUN `npm run test` after every change (318 tests, 27 suites)
+6. For migrations: CHECK `RELEASE_GATE_V2.md` §1 invariant registry and §2 migration checks — especially DB-001/DB-002 if touching `SECURITY DEFINER` functions
+7. For payments/providers: CHECK `RELEASE_GATE_V2.md` §1.2 payment invariants and §4 provider acceptance criteria
+
+## Guard rails (git hooks and CI, the same for every agent)
+
+Owner-approved 2026-12-17. The rules are in `scripts/agent-guard-rails.mjs`; the hooks in `.husky/` run it locally and the CI job "Engineering governance" runs it on every PR, so skipping a hook with `--no-verify` does not get a change merged.
+
+- `commit-msg`: refuses AI attribution lines (a `Co-Authored-By:` line naming Claude, Codex, another AI tool or an AI vendor address, or a "Generated with Claude Code" line).
+- `pre-commit`: refuses machine-only paths (`.serena/`, `artifacts/`, `.claude/settings.local.json`, `.claude/worktrees/`, `scripts/__tests__/.reduced-integration/`, `.playwright-mcp/`, `.codex/`, `.mcp.json`, `graphify-out/`, `.husky/_/`, `.agents/skills/source-command-*`), plus the existing `.env`, secret and large-file checks. Stage files by name; never `git add -A`.
+- `pre-push`: refuses any push to `main` and any force-push. Merge `main` into an open PR branch; never rebase or force-push it.
+- CI also fails if `AGENTS.md` is over 28,000 bytes or `CLAUDE.md` does not import `@AGENTS.md`.
+- A fresh worktree needs the husky folder: copy `.husky/_` into it (or run `npm install`) so the hooks run.
+- Skills live in `.agents/skills/` (both tools); every `.claude/skills/<name>` is a link to `.agents/skills/<name>`. Add a new skill in `.agents/skills/` and link it.
 
 ## Rules for all agents
 

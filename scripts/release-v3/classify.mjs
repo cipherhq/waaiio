@@ -35,10 +35,12 @@ const CHANGELOG_DOCS = [/^changelog\/unreleased\/\d{4}-\d{2}-\d{2}-[a-z0-9]+(?:-
 export const CHANGELOG_TOOL_DOCS = Object.freeze(['CHANGELOG.md', 'README.md']);
 const DOCS = [/^docs\/(?!contracts\/).+\.md$/, /^[^/]+\.md$/, ...CHANGELOG_DOCS];
 // Markdown that tooling reads (scripts/verify-engineering-governance.mjs,
-// scripts/reduced-payout-policy.mjs). A test fails if tooling source names a
+// scripts/reduced-payout-policy.mjs, and scripts/agent-guard-rails.mjs, which CI uses to
+// check AGENTS.md's size and CLAUDE.md's import). A test fails if tooling source names a
 // docs/*.md or root *.md path that is missing here.
-export const TOOLING_READ_DOCS = Object.freeze(['docs/CHAT_HANDOFF_TEMPLATE.md', 'docs/ENGINEERING_STATUS.md', 'docs/ENGINEERING_WORKFLOW.md', 'docs/MIGRATION_REGISTRY.md']);
-const GOVERNANCE = [/^CLAUDE\.md$/, /^WAAIIO_ENGINEERING_OPERATING_ORDER\.md$/, /^RELEASE_GATE_V2\.md$/,
+export const TOOLING_READ_DOCS = Object.freeze(['AGENTS.md', 'CLAUDE.md', 'docs/CHAT_HANDOFF_TEMPLATE.md', 'docs/ENGINEERING_STATUS.md', 'docs/ENGINEERING_WORKFLOW.md', 'docs/MIGRATION_REGISTRY.md']);
+// AGENTS.md and docs/agents/ hold the shared agent rulebook moved out of CLAUDE.md (2026-12-17).
+const GOVERNANCE = [/^CLAUDE\.md$/, /^AGENTS\.md$/, /^docs\/agents\//, /^WAAIIO_ENGINEERING_OPERATING_ORDER\.md$/, /^RELEASE_GATE_V2\.md$/,
   /^docs\/MERCHANT_PAYMENT_CUSTODY_POLICY\.md$/, /^docs\/contracts\//, /^\.agents\//, /^\.claude\//];
 // Payment-safety paths (§9.1.2): never standard, whatever folder they are in.
 const PAYMENT_PATH = /payment|payout|(^|[^a-z])fees?([^a-z]|$)|refund|webhook|settle|billing|checkout|stripe|paystack|flutterwave|square|paypal|invoice|subscription|wallet|transfer/i;
