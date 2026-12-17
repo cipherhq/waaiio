@@ -265,7 +265,7 @@ interface OpenTimesInputs {
 }
 
 /** Eligible services for the current booking or class picker. */
-function selectableServiceQuery(ctx: FlowContext, activeCap: string | undefined) {
+function selectableServiceQuery(ctx: FlowContext, activeCap: string | undefined, exactRepeat = false) {
   const query = ctx.supabase
     .from('services')
     .select('id, name, price, price_is_variable, duration_minutes, buffer_minutes, max_capacity, deposit_amount, auto_approve, billing_type, recurring_interval, available_days, available_from, available_to, requires_staff, staff_ids, allow_staff_selection, metadata, is_class, class_schedule')
@@ -273,6 +273,9 @@ function selectableServiceQuery(ctx: FlowContext, activeCap: string | undefined)
     .eq('is_active', true)
     .neq('service_type', 'giving')
     .is('deleted_at', null);
+
+  // Quick rebook supplies a saved service ID and uses scheduling for classes too.
+  if (exactRepeat) return query;
 
   return activeCap === 'class_booking'
     ? query.eq('is_class', true)
@@ -945,7 +948,7 @@ export const schedulingFlow: FlowDefinition = {
         const exactRepeat = ctx.session.session_data._repeat_selection_id === input;
         delete ctx.session.session_data._repeat_selection_id;
         const activeCap = ctx.session.session_data.active_capability as string | undefined;
-        const { data: service } = await selectableServiceQuery(ctx, activeCap).eq('id', input).maybeSingle();
+        const { data: service } = await selectableServiceQuery(ctx, activeCap, exactRepeat).eq('id', input).maybeSingle();
 
         let matched = service;
         if (!matched && !exactRepeat && isTypedCatalogName(input, ctx.mediaType)) {

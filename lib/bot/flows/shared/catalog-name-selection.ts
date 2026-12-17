@@ -16,6 +16,13 @@ function normalizedName(name: string): string {
   return name.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
 }
 
+function mentionsName(request: string, name: string): boolean {
+  if (!request.includes(name)) return false;
+  const literal = name.replace(/[.*+?^$(){}|[\]\\]/g, '\\$&');
+  const separator = '[^\\p{L}\\p{M}\\p{N}]';
+  return new RegExp('(?:^|' + separator + ')' + literal + '(?=$|' + separator + ')', 'u').test(request);
+}
+
 export function matchCatalogName<T extends NamedItem>(input: string, items: T[], allowNameInRequest = false) {
   const name = normalizedName(input);
   const candidates = items.map(item => ({ item, name: normalizedName(item.name) }));
@@ -23,7 +30,7 @@ export function matchCatalogName<T extends NamedItem>(input: string, items: T[],
   if (exact.length === 1) return { selected: exact[0].item, choices: [] };
   if (exact.length > 1) return { selected: null, choices: exact.slice(0, MAX_CHOICES).map(candidate => candidate.item) };
   if (allowNameInRequest) {
-    const named = candidates.filter(candidate => candidate.name.length >= 3 && (" " + name + " ").includes(" " + candidate.name + " "));
+    const named = candidates.filter(candidate => candidate.name.length >= 3 && mentionsName(name, candidate.name));
     if (named.length === 1) return { selected: named[0].item, choices: [] };
     if (named.length > 1) return { selected: null, choices: named.slice(0, MAX_CHOICES).map(candidate => candidate.item) };
   }

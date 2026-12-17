@@ -129,6 +129,55 @@ describe('select_service typed names', () => {
     }
   });
 
+  it.each(['Can I get a haircut?', 'Haircut, please', '(Haircut) tomorrow'])(
+    'recognizes a whole service name in a punctuated request: %s',
+    async input => {
+      const ctx = context(database({ services: [service(1, 'Haircut')] }), { active_capability: 'scheduling' });
+      expect(await step.validate(input, ctx)).toMatchObject({ valid: true, data: { service_id: id(1) } });
+    },
+  );
+
+  it('keeps punctuation inside service names literal', async () => {
+    const ctx = context(database({ services: [service(1, 'C++ Coaching'), service(2, 'C Coaching')] }));
+    expect(await step.validate('Can I book C++ Coaching?', ctx)).toMatchObject({
+      valid: true, data: { service_id: id(1) },
+    });
+    expect(await step.validate('Can I book C Coaching?', ctx)).toMatchObject({
+      valid: true, data: { service_id: id(2) },
+    });
+  });
+
+  it('rebooks the exact historical class through the scheduling entry and opens class sessions', async () => {
+    const yoga = service(1, 'Yoga Class', { is_class: true });
+    const ctx = context(database({ services: [yoga] }), {
+      active_capability: 'scheduling',
+      _repeat_selection_id: yoga.id,
+    });
+    expect(await step.skipIf!(ctx)).toBe(false);
+    const result = await step.validate(yoga.id, ctx);
+    expect(result).toMatchObject({
+      valid: true, data: { service_id: yoga.id, _service_is_class: true, service_deposit: 5 },
+    });
+    expect(ctx.session.session_data._repeat_selection_id).toBeUndefined();
+    Object.assign(ctx.session.session_data, result.data);
+    expect(await step.next!(ctx)).toBe('select_class_session');
+  });
+
+  it.each([{ business_id: OTHER }, { is_active: false }, { deleted_at: '2026-01-01' }, { service_type: 'giving' }])(
+    'does not rebook an ineligible historical class: %j',
+    async fields => {
+      const yoga = service(1, 'Yoga Class', { is_class: true, ...fields });
+      const ctx = context(database({ services: [yoga, service(2, 'Yoga Class', { is_class: true })] }), {
+        active_capability: 'scheduling',
+        _repeat_selection_id: yoga.id,
+      });
+      const result = await step.validate(yoga.id, ctx);
+      expect(result.valid).toBe(false);
+      expect(result.data).toBeUndefined();
+      expect(result.choicePrompt).toBeUndefined();
+    },
+  );
+
   it('offers a close service without including other businesses, classes, giving, or disabled rows', async () => {
     const haircut = service(4, 'Haircut');
     const db = database({ services: [
