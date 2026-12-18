@@ -68,6 +68,17 @@ describe('POST /api/web-shop/checkout/quote', () => {
       addons: [{ id: A1, name: 'Plantain', price: 300, quantity: 1 }] }]);
   });
 
+  it('shows authoritative tax for two configurations of the same variant and preserves both rows', async () => {
+    const plain = { ...line, quantity: 1, addons: null };
+    quote.mockResolvedValueOnce({ is_preview: true, created: false, server_total: 5160, server_discount: 0, server_volume_discount: 0,
+      tax_snapshot: { currency: 'NGN', taxAmount: 36000 } });
+    expect(await (await call(body({ items: [plain, line] }))).json()).toMatchObject({ subtotal: 4500, addonsTotal: 300, tax: 360, total: 5160 });
+    expect(quote.mock.calls[0][1].items).toEqual([
+      { product_id: P1, quantity: 1, unit_price: 1500, variant_id: V1, variant_label: 'Large', addons: null },
+      { product_id: P1, quantity: 2, unit_price: 1500, variant_id: V1, variant_label: 'Large', addons: [{ id: A1, name: 'Plantain', price: 300, quantity: 1 }] },
+    ]);
+  });
+
   it('a negotiable or unknown zone: ZONE_UNAVAILABLE and no price check', async () => {
     for (const zoneId of [ZNEG, '00000000-0000-4000-8000-000000000000']) {
       const res = await call(body({ zoneId }));
