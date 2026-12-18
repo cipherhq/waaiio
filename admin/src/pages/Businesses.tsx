@@ -26,7 +26,7 @@ import { formatByCurrency, sumByCurrency, type ByCurrency } from '@/lib/moneyByC
 import { API_ROW_CAP, ofLoadedRows } from '@/lib/loadedRows';
 import { adminApiFetch, adminApiGet } from '@/lib/adminApi';
 import { logAudit } from '@/lib/auditLog';
-import { CAPABILITIES, CAPABILITY_TIER_REQUIREMENTS, PLAN_LABELS, tierMeetsRequirement, type SubscriptionTier } from '@shared/capabilities';
+import { ADMIN_MANAGED_CAPABILITIES, CAPABILITIES, CAPABILITY_TIER_REQUIREMENTS, PLAN_LABELS, tierMeetsRequirement, type SubscriptionTier } from '@shared/capabilities';
 
 // Canonical capability catalog imported from @shared/capabilities
 // ALL_CAPABILITIES, TIER_REQUIREMENTS, TIER_RANK are no longer hardcoded here
@@ -783,8 +783,20 @@ export default function Businesses() {
     }
   }
 
+  const [verifyNotice, setVerifyNotice] = useState<{ businessId: string; text: string } | null>(null);
+
   async function handleCapToggle(bizId: string, capId: string, isCurrentlySelected: boolean) {
     if (!isFullAdmin || capMutationRef.current || capLoad.businessId !== bizId || capLoad.status !== 'ready') return;
+    const managed = capId === 'genuine_check';
+    let reason = 'Admin toggled';
+    if (managed) {
+      if (!selected || selected.id !== bizId) return;
+      if (!isCurrentlySelected && !confirm(`Confirm that you have checked the identity and brand rights of ${selected.name}.`)) return;
+      const response = prompt(`Reason for ${isCurrentlySelected ? 'revoking' : 'requesting'} Waaiio Verify for ${selected.name}`);
+      if (!response?.trim()) return;
+      reason = response.trim();
+      setVerifyNotice(null);
+    }
     capMutationRef.current = true;
     setCapSaving(capId);
     const generation = selectionGenerationRef.current;
@@ -799,8 +811,13 @@ export default function Businesses() {
       const res = await fetch(`${apiUrl}/api/admin/businesses/${bizId}/capabilities`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ capability: capId, action, reason: 'Admin toggled' }),
+        body: JSON.stringify({ capability: capId, action, reason, ...(managed && action === 'grant' ? { brandVerificationConfirmed: true, confirmedBusinessId: bizId } : {}) }),
       });
+      if (!res.ok && managed && res.status === 409) {
+        const response = await res.json();
+        if (current()) setVerifyNotice({ businessId: bizId, text: response.error + (Array.isArray(response.stores) ? ` ${response.stores.join(', ')}` : '') });
+        return;
+      }
       if (!res.ok) throw new Error('Capability change failed. Retry loading the state before trying again.');
       if (!current()) return;
       await loadCapabilities(bizId, true);
@@ -1579,6 +1596,21 @@ export default function Businesses() {
                       </button>
                     </div>
                   );
+                })}
+                {ADMIN_MANAGED_CAPABILITIES.map(cap => {
+                  const capsReady = capLoad.businessId === selected.id && capLoad.status === 'ready';
+                  const selectedRow = capsReady && selectedCaps.includes(cap.id);
+                  const granted = capsReady && selectedOverrides.includes(cap.id);
+                  const enabled = selectedRow && granted;
+                  const needsRevoke = selectedRow || granted;
+                  return <div key={cap.id} className="col-span-2 rounded-lg border border-gray-200 bg-white p-3">
+                    <div className="flex items-center justify-between gap-3">
+                      <div><span className="text-sm font-semibold">{cap.label}</span><p className="text-xs text-gray-500">{!capsReady ? 'Unavailable' : enabled ? 'Granted' : needsRevoke ? 'Incomplete grant' : 'Off'} · Admin contract</p></div>
+                      <button type="button" disabled={!isFullAdmin || !capsReady || capSaving !== null} onClick={() => handleCapToggle(selected.id, cap.id, needsRevoke)} className="rounded border px-3 py-1 text-xs disabled:opacity-50">{needsRevoke ? 'Revoke' : 'Check activation readiness'}</button>
+                    </div>
+                    {!enabled && needsRevoke && <p className="mt-1 text-xs text-amber-700">Incomplete grant state. Revoke to clear it.</p>}
+                    {verifyNotice?.businessId === selected.id && <p role="status" className="mt-2 text-xs text-gray-600">{verifyNotice.text}</p>}
+                  </div>;
                 })}
               </div>
             </div>

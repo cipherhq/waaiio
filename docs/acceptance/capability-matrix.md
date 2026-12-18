@@ -1,4 +1,4 @@
-# Waaiio 34-Capability Certification Matrix
+# Waaiio 35-Capability Certification Matrix (34 self-service, one admin-contract)
 
 Generated from `shared/capabilities.ts` canonical registry + `CAPABILITY_TIER_REQUIREMENTS`.
 
@@ -40,10 +40,11 @@ Generated from `shared/capabilities.ts` canonical registry + `CAPABILITY_TIER_RE
 | 32 | `promo_verification` | Promotions | Pro | /dashboard/promotions | Customer submits code | `promo_campaigns`, `promo_redemptions` | N/A | Max wins, invalid code | Campaign detail |
 | 33 | `custom_flow` | Custom Flows | Premium | /dashboard/custom-flows | Customer follows a merchant-built flow | `custom_flows`, `custom_flow_sessions` | Payment Link (Phase 4) | No match, expired session | Flow builder |
 | 34 | `delivery` | Delivery riders | Pro | /dashboard/riders, /handover | Rider joins and takes jobs (slice C) | `delivery_jobs`, `delivery_offers`, `business_staff` (`is_rider`) | Reads paid-in-full proof only | No rider, wrong pickup code, rider paused mid-job | Hidden while `rider_dispatch_enabled` is off |
+| 35 | `genuine_check` | Waaiio Verify | Admin contract | PR6 dashboard pending | PR7/8 WhatsApp verification pending | M627/M628 foundation only | N/A, no customer payment | no entitlement, Q23 conflict, wrong business; activation held | PR5 admin entitlement only, not certified |
 
 ## Certification Status
 
-- [ ] All 34 capabilities dashboard-verified
+- [ ] All 35 capabilities dashboard-verified (Verify PR6–9 pending)
 - [ ] All applicable WhatsApp flows verified
 - [ ] All payment paths sandbox-verified
 - [ ] All edge cases documented

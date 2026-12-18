@@ -57,6 +57,7 @@ interface MockOpts {
   service?: Record<string, unknown> | null;
   business?: Record<string, unknown> | null;
   overrides?: string[];
+  legacyDefaults?: string[];
   overrideError?: { message: string } | null;
   configOk?: boolean;
   capabilities?: Array<{ capability: string; is_enabled: boolean; sort_order: number }>;
@@ -147,8 +148,9 @@ describe('recurring-offer capability_overrides fix', () => {
       }),
     }));
 
-    vi.doMock('@/lib/capabilities/legacy-defaults', () => ({
-      getLegacyDefaultCapabilities: vi.fn().mockReturnValue(['scheduling']),
+    vi.doMock('@/lib/capabilities/legacy-defaults', async (original) => ({
+      ...await original<typeof import('@/lib/capabilities/legacy-defaults')>(),
+      getLegacyDefaultCapabilities: vi.fn().mockReturnValue(opts.legacyDefaults || ['scheduling']),
     }));
 
     vi.doMock('@/lib/trial-status', () => ({
@@ -170,6 +172,13 @@ describe('recurring-offer capability_overrides fix', () => {
 
     return { supabase: createMockSupabase(opts) };
   }
+
+  it.each([true,false])('only a managed row enabled=%s preserves real legacy recurring eligibility',async is_enabled=>{
+    const {supabase}=await setup({capabilities:[{capability:'genuine_check',is_enabled,sort_order:0}],overrides:is_enabled?['genuine_check']:[],legacyDefaults:['recurring']});
+    const {prepareRecurringOffer}=await import('@/lib/payments/recurring-offer');
+    expect(await prepareRecurringOffer(supabase as any,{id:PAYMENT_ID,amount:5000,booking_id:BOOKING_ID},BIZ_ID,'+2341234567890','[test]')).toMatchObject({intentId:'intent-1'});
+    expect(supabase.rpc).toHaveBeenCalledWith('create_recurring_offer',expect.objectContaining({p_business_id:BIZ_ID}));
+  });
 
   it('prepares an eligible final-menu row without sending an independent prompt', async () => {
     const { supabase } = await setup();

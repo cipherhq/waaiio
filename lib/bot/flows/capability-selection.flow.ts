@@ -4,7 +4,7 @@ import { filterAvailableToday } from '@/lib/products/availability-today';
 import { FLOW_START_PREFIX, publishedFlowChoices, rememberFlowMenu, resolveFlowMenuSelection, type PublishedFlowChoice } from '../custom-flow/menu';
 import { isSharedConversation, DIRECTORY_ACTION } from './shared/navigation';
 import type { FlowDefinition, FlowStepConfig, FlowContext, PromptMessage, ValidationResult } from './types';
-import type { CapabilityId } from '@/lib/capabilities/types';
+import { isAdminManagedCapabilityId, type CapabilityId } from '@/lib/capabilities/types';
 import { formatCurrency, type CountryCode } from '@/lib/constants';
 import { logger } from '@/lib/logger';
 import { sanitizeFilterValue } from '@/lib/utils/sanitize';
@@ -551,7 +551,7 @@ const selectCapabilityStep: FlowStepConfig = {
       capId = input.replace('cap_', '') as CapabilityId;
       // Verify capability is still in the business's session capabilities
       // (guards against stale postback from a removed/changed capability)
-      if (!capabilities.includes(capId)) {
+      if (isAdminManagedCapabilityId(capId) || !capabilities.includes(capId)) {
         return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'error.capability_unavailable'), persistSessionDataOnFailure: true };
       }
     } else {
@@ -675,7 +675,7 @@ const selectCapabilityStep: FlowStepConfig = {
           // or menu number carries no request details, so it skips the LLM fallback.
           const { parseSmartIntentHybrid } = await import('@/lib/bot/smart-intent');
           const bizTz = (sd.business_timezone as string) || undefined;
-          parsed = await parseSmartIntentHybrid(input, ctx.business.category || null, ctx.supabase, ctx.business.id || null, bizTz, ctx.business.subscription_tier, { skipLLM: isMenuSelectionToken(input) });
+          parsed = await parseSmartIntentHybrid(input, ctx.business.category || null, ctx.supabase, ctx.business.id || null, bizTz, ctx.business.subscription_tier, { skipLLM: isMenuSelectionToken(input), verifiedVoiceTranscript: ctx.verifiedVoiceTranscript });
         }
 
         if (parsed.understood) {
@@ -760,7 +760,7 @@ const selectCapabilityStep: FlowStepConfig = {
           }
         }
       } catch (err) {
-        logger.warn('[CAPABILITY-SELECTION] Pre-fill failed (non-fatal):', err);
+        logger.warn('[CAPABILITY-SELECTION] Pre-fill failed (non-fatal):', ctx.verifiedVoiceTranscript ? 'Voice pre-fill failed' : err);
       }
     }
 

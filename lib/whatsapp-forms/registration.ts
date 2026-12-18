@@ -9,7 +9,8 @@ import type { BotSession, BusinessRecord } from '@/lib/bot/bot-types';
 import { requireCurrentCapability } from '@/lib/bot/flows/shared/capability-guard';
 import { getConfiguredCapabilities } from '@/lib/capabilities/service';
 import { getEffectiveCapabilities } from '@/lib/capabilities/policy';
-import { getLegacyDefaultCapabilities } from '@/lib/capabilities/legacy-defaults';
+import { isSelfServiceCapabilityId } from '@/lib/capabilities/types';
+import { getLegacyDefaultCapabilities, withLegacyPublicCapabilities } from '@/lib/capabilities/legacy-defaults';
 import { resolveFeatureTrialEndsAt } from '@/lib/trial-status';
 import { loadBusinessOverrides, loadPlatformOverrides, runWithTranslationOverrides } from '@/lib/bot/translations';
 import { nativeReplyAllowed } from './runtime';
@@ -46,10 +47,10 @@ export async function continueNativeRegistration(input: {
   const overrides = await db.from('capability_overrides').select('capability').eq('business_id', businessId);
   if (!configured.ok || overrides.error) return;
   const capabilities = getEffectiveCapabilities({
-    configuredCapabilities: configured.rows.length ? configured.rows : getLegacyDefaultCapabilities(business.category).map((capability, sort_order) => ({ capability, sort_order, is_enabled: true })),
+    configuredCapabilities: withLegacyPublicCapabilities(configured.rows, getLegacyDefaultCapabilities(business.category)),
     overrides: (overrides.data || []).map(row => row.capability), tier: business.subscription_tier || 'free',
     trialEndsAt: await resolveFeatureTrialEndsAt(db, businessId),
-  }).effective;
+  }).effective.filter(isSelfServiceCapabilityId);
   if (!capabilities.includes('ticketing')) return;
   const { data: claimed, error: claimError } = await db.rpc('claim_native_registration_591', {
     p_registration_id: registration.id, p_business_id: businessId, p_phone: phone,

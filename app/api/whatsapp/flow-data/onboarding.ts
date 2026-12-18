@@ -1,5 +1,5 @@
 import { getCategoryList } from '@/lib/categoryConfig';
-import { CATEGORY_DEFAULT_CAPABILITIES, CAPABILITY_MAP } from '@/lib/capabilities/types';
+import { CATEGORY_DEFAULT_CAPABILITIES, CAPABILITY_MAP, isSelfServiceCapabilityId } from '@/lib/capabilities/types';
 import { newPasswordProblem } from '@/lib/password-policy';
 
 function categoryAndCountryLists() {
@@ -53,7 +53,7 @@ export function handleOnboardingDataExchange(
   // BUSINESS_DETAILS → FEATURES: return capabilities for selected category
   if (screen === 'BUSINESS_DETAILS' || screen === 'FEATURES') {
     const category = (data.category as string) || 'other';
-    const defaults = CATEGORY_DEFAULT_CAPABILITIES[category] || ['scheduling'];
+    const defaults = (CATEGORY_DEFAULT_CAPABILITIES[category] || ['scheduling']).filter(isSelfServiceCapabilityId);
 
     // Filter out background/system capabilities that shouldn't be user-facing toggles
     const systemCaps = [

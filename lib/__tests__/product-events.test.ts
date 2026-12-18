@@ -3,6 +3,7 @@
  * Behavioral tests for sanitizer, interceptor, and source-contract verification.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { CAPABILITIES, ADMIN_MANAGED_CAPABILITIES, CAPABILITY_TIER_REQUIREMENTS } from '@/shared/capabilities';
 import {
   PRODUCT_EVENTS,
   getTestRunId,
@@ -388,37 +389,35 @@ describe('existing observability for unwired events', () => {
 // ── Capability matrix accuracy ──
 
 describe('capability matrix accuracy', () => {
-  it('every capability has correct ID, label, and tier on same row', () => {
+  it('every public capability has its exact ID, label and public tier on the same unique row, and Verify has only an admin contract', () => {
     const fs = require('fs');
-    const capSrc = fs.readFileSync('shared/capabilities.ts', 'utf-8');
-    const matrix = fs.readFileSync('docs/acceptance/capability-matrix.md', 'utf-8');
+    const matrix = fs.readFileSync('docs/acceptance/capability-matrix.md', 'utf-8') as string;
+    const rows = matrix.split('\n')
+      .filter(line => /^\|\s*\d+\s*\|/.test(line))
+      .map(line => line.split('|').map(cell => cell.trim()));
+    const tierLabels = { free: 'Free', growth: 'Pro', business: 'Premium' };
 
-    // Extract tiers
-    const tierMap: Record<string, string> = {};
-    const tierSection = capSrc.substring(capSrc.indexOf('CAPABILITY_TIER_REQUIREMENTS'));
-    for (const m of tierSection.matchAll(/(\w+):\s*'(\w+)'/g)) {
-      tierMap[m[1]] = m[2] === 'free' ? 'Free' : m[2] === 'growth' ? 'Pro' : 'Premium';
+    expect(CAPABILITIES).toHaveLength(34);
+    expect(ADMIN_MANAGED_CAPABILITIES).toHaveLength(1);
+    expect(rows).toHaveLength(35);
+    expect(new Set(rows.map(row => row[2])).size).toBe(35);
+
+    for (const { id, label } of CAPABILITIES) {
+      const required = CAPABILITY_TIER_REQUIREMENTS[id];
+      expect(required, `tier missing for ${id}`).toBeDefined();
+      const matchingRows = rows.filter(row => row[2] === `\`${id}\``);
+      expect(matchingRows, `unique matrix row for ${id}`).toHaveLength(1);
+      expect(matchingRows[0].slice(2, 5)).toEqual([`\`${id}\``, label, tierLabels[required]]);
     }
 
-    // Extract capabilities with id AND label
-    const capMatches = [...capSrc.matchAll(/id:\s*'([^']+)',\s*label:\s*'([^']+)'/g)];
-    expect(capMatches.length).toBeGreaterThanOrEqual(32);
-
-    // Verify each row has ID + label + tier on the SAME row
-    for (const [, id, label] of capMatches) {
-      const tier = tierMap[id];
-      expect(tier, `tier missing for ${id}`).toBeTruthy();
-      // Find the matrix row containing this capability ID and verify label + tier on same row
-      const rowRegex = new RegExp(`\\|[^\\n]*\`${id}\`[^\\n]*\\|[^\\n]*${escapeRegex(label)}[^\\n]*\\|[^\\n]*${tier}[^\\n]*\\|`);
-      const rowMatch = matrix.match(rowRegex);
-      expect(rowMatch, `Matrix row for ${id} should contain label="${label}" and tier="${tier}"`).toBeTruthy();
-    }
+    const [managed] = ADMIN_MANAGED_CAPABILITIES;
+    expect(managed.id).toBe('genuine_check');
+    expect(managed.label).toBe('Waaiio Verify');
+    expect(Object.prototype.hasOwnProperty.call(CAPABILITY_TIER_REQUIREMENTS, managed.id)).toBe(false);
+    expect(rows.filter(row => row[2] === '`genuine_check`').map(row => row.slice(2, 5)))
+      .toEqual([['`genuine_check`', managed.label, 'Admin contract']]);
   });
 });
-
-function escapeRegex(s: string) {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
 
 describe('PostHog privacy', () => {
   it('does not identify users with email', () => {

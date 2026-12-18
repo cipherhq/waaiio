@@ -118,6 +118,7 @@ export class FlowExecutor {
     currentCanonical?: import('@/lib/bot/canonical-understanding').CanonicalUnderstanding,
     /** @internal Test-only seam: skip instrumentation for benchmark comparison. Production default: false. */
     _skipInstrumentation?: boolean,
+    verifiedVoiceTranscript = false,
   ): Promise<void> {
     // Waaiio Delivery (PR-2): the pin belongs to this message only, taken before any early return.
     const locationPin = this.inboundLocationPin;
@@ -299,6 +300,7 @@ export class FlowExecutor {
       business,
       mediaUrl,
       mediaType,
+      ...(mediaType === 'audio' && verifiedVoiceTranscript ? { verifiedVoiceTranscript: true } : {}),
       locationPin,
       t: (text: string) => {
         const currentLang = (session.session_data._detected_language as string) || '';

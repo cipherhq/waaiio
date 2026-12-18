@@ -17,12 +17,15 @@ export type CapabilityId =
   | 'chat' | 'waitlist' | 'referral' | 'staff' | 'invoice' | 'survey'
   | 'poll' | 'giving' | 'broadcast' | 'recurring' | 'auto_reply'
   | 'membership' | 'estimates' | 'packages' | 'class_booking'
-  | 'multi_location' | 'waiver' | 'promo_verification' | 'custom_flow' | 'delivery';
+  | 'multi_location' | 'waiver' | 'promo_verification' | 'custom_flow' | 'delivery' | 'genuine_check';
+
+export type AdminManagedCapabilityId = 'genuine_check';
+export type SelfServiceCapabilityId = Exclude<CapabilityId, AdminManagedCapabilityId>;
 
 export type SubscriptionTier = 'free' | 'growth' | 'business';
 
-export interface CapabilityDefinition {
-  id: CapabilityId;
+export interface CapabilityDefinition<Id extends CapabilityId = CapabilityId> {
+  id: Id;
   label: string;
   description: string;
   icon: string;
@@ -40,7 +43,7 @@ export const PLAN_LABELS: Record<SubscriptionTier, string> = {
 
 // ── Canonical capabilities ──
 
-export const CAPABILITIES: CapabilityDefinition[] = [
+export const CAPABILITIES: CapabilityDefinition<SelfServiceCapabilityId>[] = [
   // ── FREE ──
   { id: 'appointment', label: 'Appointments', description: 'Customers pick a date, time, and staff member to book with you. You get notified instantly.', icon: '📅' },
   { id: 'scheduling', label: 'Services', description: 'Customers request services without choosing a specific time. You handle the scheduling.', icon: '🛎️' },
@@ -84,9 +87,15 @@ export const CAPABILITIES: CapabilityDefinition[] = [
   { id: 'promo_verification', label: 'Promotions', description: 'Run WhatsApp-based consumer promotions with unique codes on products, packaging, or scratch cards. Instant verification and prize claiming.', icon: '🎰' },
 ];
 
+// Contract capabilities are deliberately outside the public plan catalog.
+export const ADMIN_MANAGED_CAPABILITIES: CapabilityDefinition<AdminManagedCapabilityId>[] = [
+  { id: 'genuine_check', label: 'Waaiio Verify', description: 'Genuine product checks by contract, enabled by a Waaiio admin after checking brand rights.', icon: '🛡️' },
+];
+export const ALL_CAPABILITIES: CapabilityDefinition[] = [...CAPABILITIES, ...ADMIN_MANAGED_CAPABILITIES];
+
 // ── Tier requirements ──
 
-export const CAPABILITY_TIER_REQUIREMENTS: Record<CapabilityId, SubscriptionTier> = {
+export const CAPABILITY_TIER_REQUIREMENTS: Record<SelfServiceCapabilityId, SubscriptionTier> & Partial<Record<AdminManagedCapabilityId, never>> = {
   // FREE
   appointment: 'free',
   scheduling: 'free',
@@ -134,15 +143,24 @@ export const CAPABILITY_TIER_REQUIREMENTS: Record<CapabilityId, SubscriptionTier
 // ── Lookup helpers ──
 
 export const CAPABILITY_MAP: Record<CapabilityId, CapabilityDefinition> = Object.fromEntries(
-  CAPABILITIES.map(c => [c.id, c])
+  ALL_CAPABILITIES.map(c => [c.id, c])
 ) as Record<CapabilityId, CapabilityDefinition>;
 
-export const CAPABILITY_IDS: CapabilityId[] = CAPABILITIES.map(c => c.id);
+export const CAPABILITY_IDS: SelfServiceCapabilityId[] = CAPABILITIES.map(c => c.id);
+export const ALL_CAPABILITY_IDS: CapabilityId[] = ALL_CAPABILITIES.map(c => c.id);
+
+export function isSelfServiceCapabilityId(id: unknown): id is SelfServiceCapabilityId {
+  return typeof id === 'string' && CAPABILITY_IDS.some(capability => capability === id);
+}
+
+export function isAdminManagedCapabilityId(id: unknown): id is AdminManagedCapabilityId {
+  return ADMIN_MANAGED_CAPABILITIES.some(capability => capability.id === id);
+}
 
 const TIER_RANK: Record<SubscriptionTier, number> = { free: 0, growth: 1, business: 2 };
 
-export function tierMeetsRequirement(businessTier: SubscriptionTier, requiredTier: SubscriptionTier): boolean {
-  return TIER_RANK[businessTier] >= TIER_RANK[requiredTier];
+export function tierMeetsRequirement(businessTier: SubscriptionTier, requiredTier: SubscriptionTier | undefined): boolean {
+  return requiredTier !== undefined && TIER_RANK[businessTier] >= TIER_RANK[requiredTier];
 }
 
 // ── Dependencies ──

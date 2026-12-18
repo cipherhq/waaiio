@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { formatCurrency } from '@/lib/constants';
-import { CAPABILITY_TIER_REQUIREMENTS } from '@/lib/capabilities/types';
+import { CAPABILITY_TIER_REQUIREMENTS, isSelfServiceCapabilityId } from '@/lib/capabilities/types';
 import type { StepPlanProps } from './types';
 
 export function StepPlan({
@@ -17,7 +17,7 @@ export function StepPlan({
 }: StepPlanProps) {
   const planOrder = ['free', 'growth', 'business'] as const;
   const eligibleCapabilities = selectedCapabilities.filter(capability =>
-    planOrder.indexOf(CAPABILITY_TIER_REQUIREMENTS[capability] || 'free') <= planOrder.indexOf(selectedPlan));
+    isSelfServiceCapabilityId(capability) && planOrder.indexOf(CAPABILITY_TIER_REQUIREMENTS[capability] || 'free') <= planOrder.indexOf(selectedPlan));
   const omittedCount = selectedCapabilities.length - eligibleCapabilities.length;
   const feeLabel = (tier: typeof planOrder[number]) => {
     const pricing = localTiers[tier];

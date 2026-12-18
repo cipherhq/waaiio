@@ -3,7 +3,7 @@ import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { canModifyCapability } from '@/lib/capabilities/policy';
 import { resolveFeatureTrialEndsAt } from '@/lib/trial-status';
-import { CAPABILITIES } from '@/lib/capabilities/types';
+import { CAPABILITIES, isAdminManagedCapabilityId } from '@/lib/capabilities/types';
 import { getMissingDependencies } from '@/lib/capabilities/dependencies';
 import type { CapabilityId } from '@/lib/capabilities/types';
 
@@ -84,7 +84,7 @@ export async function POST(request: NextRequest) {
   // Load current selected capabilities to distinguish newly enabled from unchanged
   const { data: currentRows, error: currentError } = await service
     .from('business_capabilities')
-    .select('capability, is_enabled')
+    .select('capability, is_enabled, sort_order')
     .eq('business_id', businessId);
 
   if (currentError) {
@@ -149,7 +149,19 @@ export async function POST(request: NextRequest) {
   if (invalidOrderIds.length > 0) {
     return NextResponse.json({ success: false, reason: 'invalid_order', detail: 'invalid capability IDs in order' }, { status: 400 });
   }
-  const sortOrders = requestedCaps.map(cap => order.indexOf(cap));
+  // Managed capabilities are not merchant choices. Keep their current selection
+  // and sort order from the authoritative snapshot; the RPC fences concurrent grants/revocations.
+  const managed = (currentRows || []).filter(row => row.is_enabled && isAdminManagedCapabilityId(row.capability));
+  const managedSort = managed.map(row => row.sort_order ?? 0);
+  const reserved = new Set(managedSort);
+  let nextSort = 0;
+  const publicOrder = new Map<string, number>();
+  for (const capability of order) {
+    while (reserved.has(nextSort)) nextSort++;
+    publicOrder.set(capability, nextSort++);
+  }
+  const finalCapabilities = [...requestedCaps, ...managed.map(row => row.capability)];
+  const sortOrders = [...requestedCaps.map(cap => publicOrder.get(cap)!), ...managedSort];
 
   // Build canonical snapshot of current selected capabilities for stale-read detection
   const currentSelectedSorted = [...currentSelected].sort();
@@ -158,7 +170,7 @@ export async function POST(request: NextRequest) {
   // Execute atomic RPC with full snapshot verification to prevent stale-read race
   const { data: result, error: rpcError } = await service.rpc('configure_business_capabilities', {
     p_business_id: businessId,
-    p_capabilities: requestedCaps,
+    p_capabilities: finalCapabilities,
     p_sort_orders: sortOrders,
     p_expected_tier: business.subscription_tier,
     p_expected_trial_ends_at: business.trial_ends_at,
@@ -178,7 +190,7 @@ export async function POST(request: NextRequest) {
 
   try {
     const { emitServerEvent } = await import('@/lib/observability/server-events');
-    const requestedSet = new Set(requestedCaps);
+    const requestedSet = new Set(finalCapabilities);
     const currentSet = new Set(currentSelected);
     // Newly enabled
     for (const cap of requestedCaps) {

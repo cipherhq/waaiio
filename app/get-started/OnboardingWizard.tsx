@@ -20,7 +20,7 @@ import {
 import { getCategoryList, getCategoryByKey, getCategoryGroups } from '@/lib/categoryConfig';
 import { useCategoryConfig } from '@/hooks/useCategoryConfig';
 import { loadCountries, getCountryList, getCountry, type CountryRow } from '@/lib/countries';
-import { CAPABILITIES, CAPABILITY_TIER_REQUIREMENTS, type CapabilityId } from '@/lib/capabilities/types';
+import { CAPABILITIES, CAPABILITY_TIER_REQUIREMENTS, isSelfServiceCapabilityId, type CapabilityId } from '@/lib/capabilities/types';
 import { useOnboardingPersistence, clearOnboardingDraft, type OnboardingDraft } from '@/hooks/useOnboardingPersistence';
 import { buildMerchantLink, buildShortMerchantLink } from '@/lib/url';
 import { useOwnNumberOpen } from '@/hooks/useOwnNumberOpen';
@@ -301,7 +301,7 @@ function OnboardingWizard() {
     setSelectedGroup(draft.selectedGroup);
     setCategory(draft.category as BusinessCategoryKey | '');
     // #1193 F27: web sign-up is free (with the trial), so a draft keeps only free-tier features.
-    setSelectedCapabilities((draft.selectedCapabilities || []).filter(capability => (CAPABILITY_TIER_REQUIREMENTS[capability] || 'free') === 'free'));
+    setSelectedCapabilities((draft.selectedCapabilities || []).filter(capability => isSelfServiceCapabilityId(capability) && (CAPABILITY_TIER_REQUIREMENTS[capability] || 'free') === 'free'));
     setName(draft.businessName);
     setFirstName(draft.firstName);
     setLastName(draft.lastName);
@@ -714,7 +714,7 @@ function OnboardingWizard() {
   function goFromCategory(next: WizardStep) {
     if (next !== 'features') { setStep(next); return; }
     setSelectedPlan('free');
-    setSelectedCapabilities(current => current.filter(capability => (CAPABILITY_TIER_REQUIREMENTS[capability] || 'free') === 'free'));
+    setSelectedCapabilities(current => current.filter(capability => isSelfServiceCapabilityId(capability) && (CAPABILITY_TIER_REQUIREMENTS[capability] || 'free') === 'free'));
     setStep('details');
   }
 
@@ -915,7 +915,7 @@ function OnboardingWizard() {
   // IMPORTANT: This useMemo must be BEFORE any conditional returns (React hooks rule)
   const requiredPlan = useMemo(() => {
     let highest: 'free' | 'growth' | 'business' = 'free';
-    for (const cap of selectedCapabilities) {
+    for (const cap of selectedCapabilities.filter(isSelfServiceCapabilityId)) {
       const tier = CAPABILITY_TIER_REQUIREMENTS[cap] || 'free';
       if (tier === 'business') { highest = 'business'; break; }
       if (tier === 'growth' && highest === 'free') highest = 'growth';

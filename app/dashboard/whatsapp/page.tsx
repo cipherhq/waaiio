@@ -1,11 +1,11 @@
 'use client';
 
 import { PageHelp } from '@/components/dashboard/PageHelp';
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useMemo } from 'react';
 import { useBusiness, useCapabilities } from '@/components/dashboard/DashboardProvider';
 import { createClient } from '@/lib/supabase/client';
 import { APP_NAME } from '@/lib/constants';
-import { CAPABILITIES, type CapabilityId } from '@/lib/capabilities/types';
+import { CAPABILITIES, isSelfServiceCapabilityId, type CapabilityId } from '@/lib/capabilities/types';
 import { getCapabilityLabel } from '@/lib/capabilities/labels';
 import { buildShortMerchantLink } from '@/lib/url';
 import { YourWhatsAppNumberCard } from '@/components/whatsapp/YourWhatsAppNumberCard';
@@ -13,7 +13,7 @@ import { useOwnNumberOpen } from '@/hooks/useOwnNumberOpen';
 import { useOwnNumberInUse } from '@/hooks/useOwnNumberInUse';
 import { botCodeWords } from '@/lib/own-number-setup-words';
 
-const CAP_MAP = new Map(CAPABILITIES.map(c => [c.id, c]));
+const CAP_MAP = new Map<string, (typeof CAPABILITIES)[number]>(CAPABILITIES.map(c => [c.id, c]));
 
 // Non-user-facing capabilities — these NEVER appear in the bot menu.
 // Must match the nonUserFacing set in capability-selection.flow.ts skipIf().
@@ -65,7 +65,8 @@ interface WhatsAppConfig {
 
 export default function WhatsAppPage() {
   const business = useBusiness();
-  const { capabilities } = useCapabilities();
+  const { capabilities: allCapabilities } = useCapabilities();
+  const capabilities = useMemo(() => allCapabilities.filter(isSelfServiceCapabilityId), [allCapabilities]);
   // C9: approved words while connecting is open to everyone.
   const codeWords = botCodeWords(useOwnNumberOpen(business.id));
   const ownNumber = useOwnNumberInUse(business.id);
@@ -98,7 +99,7 @@ export default function WhatsAppPage() {
       if (data) {
         const labels: Record<string, string> = {};
         for (const row of data) {
-          if (row.custom_label) labels[row.capability] = row.custom_label;
+          if (row.custom_label && isSelfServiceCapabilityId(row.capability)) labels[row.capability] = row.custom_label;
         }
         setCustomLabels(labels);
       }

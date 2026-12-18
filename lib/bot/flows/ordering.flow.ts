@@ -121,7 +121,7 @@ async function validateCatalogProductId(
 async function validateTypedCatalogProduct(
   input: string, ctx: FlowContext, unavailable: string, existingMatch?: CatalogProductMatch,
 ): Promise<ValidationResult> {
-  if (!isTypedCatalogName(input, ctx.mediaType)) return { valid: false, errorMessage: unavailable };
+  if (!isTypedCatalogName(input, ctx.mediaType, ctx.verifiedVoiceTranscript)) return { valid: false, errorMessage: unavailable };
   const match = existingMatch ?? await typedCatalogProductMatch(input, ctx);
   if (match.choices.length > 0) {
     return catalogChoicePrompt(match.choices, ctx.copyLang, item => productChoiceDescription(ctx, item));
@@ -188,7 +188,7 @@ async function validateCatalogCategory(
       ? categorySelection(category, inCart)
       : { valid: false, errorMessage: unavailable };
   }
-  if (!isTypedCatalogName(input, ctx.mediaType)) return undefined;
+  if (!isTypedCatalogName(input, ctx.mediaType, ctx.verifiedVoiceTranscript)) return undefined;
   const categories = await readVisibleCategories(ctx, inCart);
   const categoryMatch = matchCatalogName(input, categories);
   const exactCategories = exactNameChoices(input, categoryMatch);
@@ -1152,6 +1152,7 @@ export const orderingFlow: FlowDefinition = {
         }];
       },
       async validate(input: string, ctx: FlowContext): Promise<ValidationResult> {
+        if (ctx.mediaType === 'audio' || ctx.mediaType === 'voice') return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'ordering.style_photo_hint') };
         const text = input.toLowerCase().trim();
         if (text === 'skip') {
           return { valid: true, data: { custom_style_photo_url: null } };
@@ -2313,6 +2314,7 @@ export const orderingFlow: FlowDefinition = {
         }];
       },
       async validate(input: string, ctx: FlowContext): Promise<ValidationResult> {
+        if (ctx.mediaType === 'audio' || ctx.mediaType === 'voice') return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'ordering.package_photo') };
         if (ctx.mediaUrl) {
           return { valid: true, data: { package_photo_url: ctx.mediaUrl } };
         }

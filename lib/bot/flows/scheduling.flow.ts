@@ -951,7 +951,7 @@ export const schedulingFlow: FlowDefinition = {
         const { data: service } = await selectableServiceQuery(ctx, activeCap, exactRepeat).eq('id', input).maybeSingle();
 
         let matched = service;
-        if (!matched && !exactRepeat && isTypedCatalogName(input, ctx.mediaType)) {
+        if (!matched && !exactRepeat && isTypedCatalogName(input, ctx.mediaType, ctx.verifiedVoiceTranscript)) {
           const services = await readSelectableServices(ctx, activeCap, undefined) || [];
           const { selected, choices } = matchCatalogName(input, services, true);
           if (choices.length > 0) {
