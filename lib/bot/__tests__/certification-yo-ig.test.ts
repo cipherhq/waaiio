@@ -46,8 +46,9 @@ const SAME_AS_ENGLISH_ALLOWED: Record<(typeof LANGS)[number], readonly string[]>
   yo: [],
   ig: [],
   // Hausa keeps these universal/loanword labels as written (native reviewers' choice,
-  // 2026-12-08 corpus): "Menu", "Ref:" (x2) and "RSVP:".
-  ha: ['menu.title', 'docs.lbl_ref', 'confirm.lbl_ref', 'rsvp.rsvp_label'],
+  // 2026-12-08 corpus): "Menu" (including Verify's same navigation label),
+  // "Ref:" (x2) and "RSVP:".
+  ha: ['menu.title', 'docs.lbl_ref', 'confirm.lbl_ref', 'rsvp.rsvp_label', 'genuine.button_menu'],
 };
 
 /** Keys rendered by each customer journey named in the certification brief. */

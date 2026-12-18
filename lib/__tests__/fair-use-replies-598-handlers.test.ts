@@ -273,7 +273,12 @@ describe('T-H2 / T-H10 source allowlist of purposes', () => {
     ],
     delivery_update: ['lib/rider-dispatch/customer-updates.ts', // rider dispatch slice C: customer delivery updates (X5)
       'lib/waaiio-delivery/jobs/sender.ts'], // M617: Waaiio Delivery customer updates W-D11, W-D20–W-D22 (WD-S13)
-    genuine_check: ['lib/channels/message-sender.ts'], // M653: dedicated admission; routing adds its exact caller separately
+    genuine_check: [
+      'lib/bot/bot.service.ts', // Verify result and service reply dispatch
+      'lib/bot/flows/executor.ts', // F15b fixed ask-code prompt
+      'lib/channels/message-sender.ts', // M653 dedicated admission
+      'lib/genuine/bot-menu.ts', // Read-only purpose/rollout readiness; does not dispatch
+    ],
     paid_check: ['lib/bot/bot.service.ts'],
     payment_receipt: [
       'app/api/dashboard/pending-transfers/[id]/approve/route.ts', 'lib/bot/flows/shared/post-completion.ts',
