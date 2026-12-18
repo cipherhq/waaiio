@@ -5,10 +5,15 @@ export const VERIFY_IMPORTS = 'genuine-imports';
 export const VERIFY_EXPORTS = 'genuine-exports';
 export { MAX_BATCH_ROWS, MAX_IMPORT_BYTES } from './limits';
 
-// PR7 retains the separate admin activation gate. Missing configuration closes
-// every application entry point, including cron and historical downloads.
+// Deployment readiness requires the separate maintenance configuration
+// before creating obligations. The durable M649 rollout is independently
+// checked by the server; these flags alone never enable Verify.
+export function verifyMaintenanceEnabled(): boolean {
+  return process.env.WAAIIO_VERIFY_MAINTENANCE_ENABLED === 'true';
+}
+
 export function verifyRolloutEnabled(): boolean {
-  return process.env.WAAIIO_VERIFY_ENABLED === 'true';
+  return process.env.WAAIIO_VERIFY_ENABLED === 'true' && verifyMaintenanceEnabled();
 }
 
 export const isUuid = (value: unknown): value is string =>
@@ -21,15 +26,19 @@ export class VerifyServiceError extends Error {
 }
 
 export async function verifyRpc<T>(
-  service: SupabaseClient, name: string, args: Record<string, unknown> = {}, version: 645 | 646 | 648 = 645,
+  service: SupabaseClient, name: string, args: Record<string, unknown> = {}, version: 645 | 646 | 649 = 645,
 ): Promise<T> {
   const { data, error } = await service.rpc('svc_genuine_' + name + '_' + version, args);
   if (error) throw new VerifyServiceError(error.code ?? 'unavailable');
   return data as T;
 }
 
+export async function verifyDurableRolloutEnabled(service: SupabaseClient): Promise<boolean> {
+  return await verifyRpc<boolean>(service, 'rollout', {}, 649) === true;
+}
+
 export async function getVerifyAccess(service: SupabaseClient, businessId: string, actor: string): Promise<VerifyAccess | null> {
-  if (!verifyRolloutEnabled()) return null;
+  if (!verifyRolloutEnabled() || !await verifyDurableRolloutEnabled(service)) return null;
   return verifyRpc<VerifyAccess | null>(service, 'access', { p_business_id: businessId, p_actor: actor });
 }
 

@@ -8,14 +8,14 @@ import { type ObjectIdentity, type VerifyStorage, VerifyStorageError } from './s
 import { restoreHash, saveHash } from './hash-checkpoint';
 import { buildVerifyUrl } from './links';
 
-type Claim = { batch_id: string; lease_token: string; lease_until: string };
+type Claim = { batch_id: string; lease_token: string; lease_until: string; maintenance_only: boolean };
 type BatchContext = {
   business_id: string; batch_id: string; source: 'generated' | 'uploaded';
   phase: string; source_path: string | null; object_bytes: number | null;
   object_digest: string | null; object_version: string | null;
   reserved_rows: number; validation_cursor: number; validation_byte: number;
   insertion_cursor: number; insertion_byte: number; total_rows: number;
-  publishable: boolean; may_delete_upload: boolean; upload_token_valid_until: string | null;
+  maintenance_only: boolean; publishable: boolean; may_delete_upload: boolean; upload_token_valid_until: string | null;
   scan_cursor: number; scan_byte: number; scan_error_count: number; scan_errors: RowError[];
   scan_hash_offset: number; scan_hash_state_hex: string | null; scan_hash_verified: boolean;
   insert_hash_offset: number; insert_hash_state_hex: string | null; insert_hash_verified: boolean;
@@ -26,7 +26,7 @@ type VoidJob = { id: string; lease_token: string; lease_until: string; cursor_id
 type OrphanImport = { batch_id: string; business_id: string; source_path: string; upload_token_valid_until: string | null; lease_token: string; lease_until: string };
 type OrphanAssembly = { export_id: string; business_id: string; object_path: string; provider_locator: string | null; provider_attempt_started_at: string | null; lease_token: string; lease_until: string };
 type ExportJob = VoidJob & {
-  business_id: string; state: string; owner_current: boolean; expires_at: string;
+  business_id: string; state: string; owner_current: boolean; expires_at: string; maintenance_only:boolean;
   expected_rows: number; exported_rows: number; part_count: number;
 };
 type ExportPage = {
@@ -40,7 +40,7 @@ type Assembly = {
   assembly_offset: number; next_part: number; assembly_part_offset: number;
   verification_offset: number; verification_next_part: number; verification_part_offset: number;
   verification_state_hex: string | null; object_version: string | null; verified_digest: string | null;
-  manifest_complete: boolean;
+  manifest_complete: boolean; maintenance_only:boolean;
 };
 const TUS_CHUNK_BYTES = 6 * 1024 * 1024;
 const VERIFICATION_CHUNK_BYTES = 1024 * 1024;
@@ -63,15 +63,16 @@ export function exportPartPath(businessId: string, exportId: string, part: numbe
   return exportPath(businessId, exportId).replace(/codes\.csv$/, 'parts/' + part + '.csv');
 }
 
-export async function runBatchJob(service: SupabaseClient, storage: VerifyStorage, stopAt: number) {
-  const rpc = <T,>(name: string, args?: Record<string, unknown>, version: 645 | 646 | 648 = 645) => verifyRpc<T>(service, 'worker_' + name, args, version);
-  const claim = await rpc<Claim | null>('claim_batch');
+export async function runBatchJob(service: SupabaseClient, storage: VerifyStorage, stopAt: number, maintenanceOnly: boolean) {
+  const rpc = <T,>(name: string, args?: Record<string, unknown>, version: 645 | 646 | 649 = 649) => verifyRpc<T>(service, 'worker_' + name, args, version);
+  const claim = await rpc<Claim | null>('claim_batch',{p_maintenance_only:maintenanceOnly});
   if (!claim) return 'idle';
   const scope = { p_batch_id: claim.batch_id, p_token: claim.lease_token };
+  const mode={p_maintenance_only:maintenanceOnly || claim.maintenance_only};
   const deadline = Math.min(stopAt, Date.parse(claim.lease_until) - 5000);
-  const current = () => rpc<BatchContext | null>('batch_context', scope, 648);
+  const current = () => rpc<BatchContext | null>('batch_context', {...scope,...mode});
   const fail = (reason: string, errors: RowError[] = [], total = errors.length) =>
-    rpc<boolean>('fail_batch', { ...scope, p_reason: reason, p_error_count: total, p_errors: errors.length ? errors.slice(0, 100) : null });
+    rpc<boolean>('fail_batch', { ...scope, ...mode, p_reason: reason, p_error_count: total, p_errors: errors.length ? errors.slice(0, 100) : null });
   const discard = (progress: DiscardProgress, objectVersion: string) =>
     rpc<{advanced:boolean;state?:string}>('discard_progress', {
       ...scope, p_object_version:objectVersion,
@@ -79,7 +80,7 @@ export async function runBatchJob(service: SupabaseClient, storage: VerifyStorag
       p_next_offset:progress.nextOffset, p_expected_state:progress.expectedState,
       p_parser_state:progress.parserState, p_reason:'invalid_csv',
       p_boundary:progress.boundary, p_terminal_structure:progress.terminalStructure,
-    },648);
+    },649);
   let ctx = await current();
   let generationRetries = 0;
   let sourceDeleted = false;
@@ -100,11 +101,11 @@ export async function runBatchJob(service: SupabaseClient, storage: VerifyStorag
     if (!ctx.publishable || ctx.phase === 'awaiting_upload') {
       return await fail('authority_or_deadline') ? 'failed' : 'yield';
     }
-    if (ctx.phase !== 'inserting' && ctx.phase !== 'validating') return 'yield';
+    if (ctx.maintenance_only || mode.p_maintenance_only || (ctx.phase !== 'inserting' && ctx.phase !== 'validating')) return 'yield';
     try {
       if (ctx.source === 'generated') {
         if (ctx.insertion_cursor === ctx.total_rows) {
-          const complete = await rpc<{ state: string }>('complete_batch', { ...scope, p_digest: null }, 646);
+          const complete = await rpc<{ state: string }>('complete_batch', { ...scope, p_digest: null }, 649);
           return complete.state;
         }
         const count = Math.min(CHUNK_ROWS, ctx.total_rows - ctx.insertion_cursor);
@@ -143,11 +144,11 @@ export async function runBatchJob(service: SupabaseClient, storage: VerifyStorag
           const saved = await rpc<{ advanced: boolean } | boolean>('source_hash_checkpoint', {
             ...scope, p_phase: ctx.phase, p_object_version: identity.version,
             p_expected_offset: hashOffset, p_next_offset: next, p_sha256_state_hex: nextState, p_final_digest: actualDigest,
-          }, 646);
+          }, 649);
           if (saved !== true && !(typeof saved === 'object' && saved.advanced)) return 'yield';
         } else if (byte === identity.bytes) {
           if (!verified) return 'yield';
-          const result = await rpc<{ state: string }>(validating ? 'finish_validation' : 'complete_batch', { ...scope, p_digest: ctx.object_digest }, validating ? 648 : 646);
+          const result = await rpc<{ state: string }>(validating ? 'finish_validation' : 'complete_batch', { ...scope, p_digest: ctx.object_digest }, 649);
           if (!validating || result.state !== 'inserting') return result.state;
         } else {
           // An extra actual byte beyond the complete five-millionth record
@@ -157,7 +158,7 @@ export async function runBatchJob(service: SupabaseClient, storage: VerifyStorag
             const overflow=await rpc<{advanced:boolean;state?:string}>('validate_chunk',{
               ...scope,p_expected_cursor:cursor,p_expected_byte:byte,p_next_byte:byte+1,
               p_rows:[{row_number:cursor+1,reason:'row_limit'}],
-            },648);
+            },649);
             return overflow.advanced && overflow.state==='failed' ? 'failed' : 'yield';
           }
           if (validating && ctx.discard_record_start !== null) {
@@ -190,7 +191,7 @@ export async function runBatchJob(service: SupabaseClient, storage: VerifyStorag
               : row.code ? codeHashes(row.code, row.row) : { row_number: row.row, reason: row.reason });
             const advanced = await rpc<{ advanced: boolean; state?: string }>('validate_chunk', {
               ...scope, p_expected_cursor: cursor, p_expected_byte: byte, p_next_byte: parsed.nextByte, p_rows: payload,
-            }, 648);
+            }, 649);
             if (!advanced.advanced) return 'yield';
             if (advanced.state === 'failed') return 'failed';
           } else {
@@ -279,18 +280,19 @@ async function canonicalSegment(
   return { bytes: Buffer.concat(chunks, consumed), position };
 }
 
-export async function runExportJob(service: SupabaseClient, storage: VerifyStorage, stopAt: number) {
-  const rpc = <T,>(name: string, args?: Record<string, unknown>, version: 645 | 646 = 645) => verifyRpc<T>(service, 'worker_' + name, args, version);
-  const job = await rpc<ExportJob | null>('claim_export');
+export async function runExportJob(service: SupabaseClient, storage: VerifyStorage, stopAt: number, maintenanceOnly: boolean) {
+  const rpc = <T,>(name: string, args?: Record<string, unknown>, version: 645 | 646 | 649 = 649) => verifyRpc<T>(service, 'worker_' + name, args, version);
+  const job = await rpc<ExportJob | null>('claim_export',{p_maintenance_only:maintenanceOnly});
   if (!job) return 'idle';
   const scope = { p_export_id: job.id, p_token: job.lease_token };
+  const mode={p_maintenance_only:maintenanceOnly || job.maintenance_only};
   const deadline = Math.min(stopAt, Date.parse(job.lease_until) - 5000);
   const expired = Date.parse(job.expires_at) <= Date.now();
-  const context = () => rpc<Assembly | null>('export_assembly_context', scope, 646);
-  const fetchParts = (after: number) => rpc<Part[] | null>('export_parts', { ...scope, p_after: after, p_limit: 100 });
+  const context = () => rpc<Assembly | null>('export_assembly_context', {...scope,...mode});
+  const fetchParts = (after: number) => rpc<Part[] | null>('export_parts', { ...scope, ...mode, p_after: after, p_limit: 100 });
   const finalPath = exportPath(job.business_id, job.id);
   if (job.state === 'queued' && (!job.owner_current || expired)) {
-    return await rpc<boolean>('export_fail', scope) ? 'failed' : 'yield';
+    return await rpc<boolean>('export_fail', {...scope,...mode}) ? 'failed' : 'yield';
   }
   if (job.state === 'failed' || job.state === 'complete') {
     const assembly = await context();
@@ -314,6 +316,7 @@ export async function runExportJob(service: SupabaseClient, storage: VerifyStora
     return 'yield';
   }
 
+  if (mode.p_maintenance_only) return 'yield';
   let cursor = job.cursor_id;
   let count = job.exported_rows;
   let part = job.part_count;
@@ -324,9 +327,11 @@ export async function runExportJob(service: SupabaseClient, storage: VerifyStora
       let bytes: Buffer;
       try { bytes = printerCsvPart(page.rows, page.bot_code, part === 0); }
       catch {
-        return await rpc<boolean>('export_fail', scope) ? 'failed' : 'yield';
+        return await rpc<boolean>('export_fail', {...scope,...mode}) ? 'failed' : 'yield';
       }
       const next = page.rows[page.rows.length - 1].item_id;
+      const permitted=await context();
+      if (!permitted || permitted.maintenance_only || Date.now()>=deadline) return 'yield';
       await storage.putPart(exportPartPath(job.business_id, job.id, part + 1), bytes);
       const committed = await rpc<boolean>('export_commit_part', {
         ...scope, p_expected_cursor: cursor, p_end_cursor: next,
@@ -339,17 +344,17 @@ export async function runExportJob(service: SupabaseClient, storage: VerifyStora
     }
     if (count !== job.expected_rows) return 'yield';
     let assembly = await context();
-    while (assembly && Date.now() < deadline) {
+    while (assembly && !assembly.maintenance_only && Date.now() < deadline) {
       if (!assembly.manifest_complete || assembly.object_path !== finalPath ||
         !Number.isSafeInteger(assembly.expected_bytes) || assembly.expected_bytes < 1) throw new VerifyStorageError('changed');
       if (!assembly.provider_locator) {
-        const intent = await rpc<{ prepared: boolean; replay: boolean }>('prepare_assembly', scope, 646);
+        const intent = await rpc<{ prepared: boolean; replay: boolean }>('prepare_assembly', scope, 649);
         if (!intent.prepared) return 'yield';
         // A replay without a recorded locator is an ambiguous prior POST.
         // Never create another upload session; let failed-job cleanup retain
         // the durable attempt until provider absence or certified expiry.
         if (intent.replay) {
-          return await rpc<boolean>('export_fail', scope) ? 'failed' : 'yield';
+          return await rpc<boolean>('export_fail', {...scope,...mode}) ? 'failed' : 'yield';
         }
         if (Date.now() >= deadline) return 'yield';
         const locator = await storage.beginArtifact(finalPath, assembly.expected_bytes);
@@ -360,7 +365,7 @@ export async function runExportJob(service: SupabaseClient, storage: VerifyStora
         try {
           stored = await rpc<boolean>('begin_assembly', {
             ...scope, p_provider_locator: locator, p_expected_bytes: assembly.expected_bytes,
-          }, 646);
+          }, 649);
         } catch {
           const fresh = await context();
           if (!fresh) throw new VerifyStorageError('unavailable');
@@ -375,7 +380,8 @@ export async function runExportJob(service: SupabaseClient, storage: VerifyStora
           if (info.bytes !== item.object_bytes) throw new VerifyStorageError('changed');
           return storage.range(VERIFY_EXPORTS, path, info, 0, info.bytes - 1);
         }, at, assembly.next_part, assembly.assembly_part_offset, Math.min(TUS_CHUNK_BYTES, assembly.expected_bytes - at), deadline);
-        if (Date.now() >= deadline || !(await context())?.provider_locator) return 'yield';
+        const permitted = await context();
+        if (Date.now() >= deadline || !permitted || permitted.maintenance_only || permitted.provider_locator !== assembly.provider_locator) return 'yield';
         const expectedNext = at + segment.bytes.length;
         let acknowledged = await storage.artifactOffset(assembly.provider_locator);
         if (acknowledged === null) {
@@ -386,6 +392,8 @@ export async function runExportJob(service: SupabaseClient, storage: VerifyStora
           acknowledged = info.bytes;
         }
         if (acknowledged === at) {
+          const current = await context();
+          if (!current || current.maintenance_only || current.provider_locator !== assembly.provider_locator || current.assembly_offset !== at || Date.now() >= deadline) return 'yield';
           acknowledged = await storage.appendArtifact(assembly.provider_locator, at, segment.bytes);
         }
         // As a TUS provider may only accept complete chunks (except final),
@@ -396,7 +404,7 @@ export async function runExportJob(service: SupabaseClient, storage: VerifyStora
           ...scope, p_expected_offset: at, p_next_offset: acknowledged,
           p_expected_part: assembly.next_part, p_expected_part_offset: assembly.assembly_part_offset,
           p_next_part: next.part, p_next_part_offset: next.inside,
-        }, 646)) return 'yield';
+        }, 649)) return 'yield';
       } else if (assembly.verification_offset < assembly.expected_bytes) {
         const info = await storage.identity(VERIFY_EXPORTS, finalPath);
         if (info.bytes !== assembly.expected_bytes || (assembly.object_version && assembly.object_version !== info.version)) throw new VerifyStorageError('changed');
@@ -417,19 +425,19 @@ export async function runExportJob(service: SupabaseClient, storage: VerifyStora
           p_expected_part: assembly.verification_next_part, p_expected_part_offset: assembly.verification_part_offset,
           p_next_part: position.part, p_next_part_offset: position.inside,
           p_sha256_state_hex: state, p_final_digest: finalDigest,
-        }, 646)) return 'yield';
+        }, 649)) return 'yield';
       } else {
         if (!assembly.verified_digest || !assembly.object_version) return 'yield';
         const info = await storage.identity(VERIFY_EXPORTS, finalPath);
         if (info.bytes !== assembly.expected_bytes || info.version !== assembly.object_version) throw new VerifyStorageError('changed');
-        return await rpc<boolean>('export_finish', { ...scope, p_digest: assembly.verified_digest, p_bytes: info.bytes }, 646) ? 'complete' : 'yield';
+        return await rpc<boolean>('export_finish', { ...scope, p_digest: assembly.verified_digest, p_bytes: info.bytes }, 649) ? 'complete' : 'yield';
       }
       assembly = await context();
     }
     return 'yield';
   } catch (error) {
     if (error instanceof VerifyStorageError && error.kind === 'changed') {
-      return await rpc<boolean>('export_fail', scope) ? 'failed' : 'yield';
+      return await rpc<boolean>('export_fail', {...scope,...mode}) ? 'failed' : 'yield';
     }
     throw error;
   }

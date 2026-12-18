@@ -14,6 +14,7 @@ import type { ReactElement } from 'react';
 const allowed='tenant-authorized', foreign='tenant-denied';
 beforeEach(()=>{
   vi.stubEnv('WAAIIO_VERIFY_ENABLED','true');
+  vi.stubEnv('WAAIIO_VERIFY_MAINTENANCE_ENABLED','true');
   h.auth.mockReset().mockResolvedValue({data:{user:{id:'current-member'}}});
   h.createClient.mockReset().mockResolvedValue({auth:{getUser:h.auth}});
   h.createService.mockReset().mockReturnValue({from:h.from,rpc:h.rpc});
@@ -21,7 +22,7 @@ beforeEach(()=>{
   h.cookies.mockReset().mockResolvedValue({has:()=>false});
   h.redirect.mockReset().mockImplementation(()=>{throw new Error('redirect');});
   h.notFound.mockReset().mockImplementation(()=>{throw new Error('notFound');});
-  h.rpc.mockReset().mockImplementation(async (_name,args)=>({data:args.p_business_id===allowed?{can_create_line:true,can_generate:true,can_export:false}:null,error:null}));
+  h.rpc.mockReset().mockImplementation(async (name,args)=>({data:name==='svc_genuine_rollout_649'?true:args.p_business_id===allowed?{can_create_line:true,can_generate:true,can_export:false}:null,error:null}));
   h.query.mockReset();
   h.from.mockReset().mockImplementation((table:string)=>{
     if(table==='business_members'){
@@ -51,6 +52,11 @@ describe('scoped Verify team server entry',()=>{
     await expect(TeamVerifyPage()).rejects.toThrow('redirect');
     expect(h.redirect).toHaveBeenLastCalledWith('/login/two-step?redirect=/verify/manage');
     h.cookies.mockResolvedValueOnce({has:(key:string)=>key==='impersonate_business_id'});
+    await expect(TeamVerifyPage()).rejects.toThrow('notFound');
+    expect(h.from).not.toHaveBeenCalled();
+  });
+  it('denies durable paused rollout before listing team memberships',async()=>{
+    h.rpc.mockResolvedValueOnce({data:false,error:null});
     await expect(TeamVerifyPage()).rejects.toThrow('notFound');
     expect(h.from).not.toHaveBeenCalled();
   });
