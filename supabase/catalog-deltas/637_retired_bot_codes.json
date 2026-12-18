@@ -84,7 +84,7 @@
      }
     ],
     "arguments": "",
-    "body_sha256": "0d8593f03da204a5f5fff66e254496b881fd7239ccc20ef0f453e2966f77cb74",
+    "body_sha256": "0e5c893d195ba304b17d489639ab92df92dad3864a27bda023610203e6393016",
     "config": [
      "search_path=\"\""
     ],
@@ -98,7 +98,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "01f4e90b44bc9aa98aceb1b704ec6a5f8bb1f30ada373c9ae3be7e1d436f94d3",
+   "after_sha256": "51e33b5336518f02e17780ecad8dc230e08d7b0c73be4ae648f0301d429d2479",
    "identity": "function:private.trg_guard_genuine_bot_code()",
    "operation": "add"
   },
@@ -113,7 +113,7 @@
      }
     ],
     "arguments": "",
-    "body_sha256": "3ff396b6b0f300a1f89e744df41e80d83078e4d5f4b479439ca5e728d6afa251",
+    "body_sha256": "6e4521bad2d524624407d2fe5d811bd2caeaf3a7cdc1840b3ad065fa6c6651ca",
     "config": [
      "search_path=\"\""
     ],
@@ -127,7 +127,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "2314672412c4957f2757113ea20589c62a709c456bc2162f4d062f62e2691bc1",
+   "after_sha256": "e2956c45336b2f200f9e42c84fe5187d604e15235c243522bd46af8e0cde9409",
    "identity": "function:private.trg_retire_bot_code_on_batch()",
    "operation": "add"
   },
@@ -232,7 +232,7 @@
   }
  ],
  "migration": "637_retired_bot_codes.sql",
- "migration_sha256": "29ec92864a7bdcdc9c9ef01898977e453046e2cff85d33d2e0aab8298abbfaf1",
+ "migration_sha256": "06b4e3d7def3eb2c7f2ce6aed2e12ae1785a697079f6e0d4092c292a76ecf1c4",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1
