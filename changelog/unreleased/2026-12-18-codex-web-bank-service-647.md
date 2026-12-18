@@ -1,0 +1,6 @@
+## 2026-12-18 — Prepare scoped web-shop bank service authority (#1201)
+
+- Prepare exact verified-receipt checkout, recovery, proof and merchant decision service operations.
+- Bind card preparation, fees and current custody route atomically, with separate dispatch and verified provider-reference or terminal observation.
+- Preserve canonical direct merchant refund obligations and both existing online custody routes.
+- Keep admission disabled until application integration and separately approved acceptance.
