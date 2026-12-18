@@ -180,13 +180,18 @@ describe('catalog admission (lock + reviewed deltas, exact equality)', () => {
         'table:public.delivery_jobs', 'table:public.delivery_message_refs', 'table:public.delivery_offers', 'table:public.delivery_outbox',
         'table:public.delivery_outbox_id_seq', 'table:public.delivery_settings', 'table:public.order_handover_grants', 'table:public.rider_add_drafts',
         'table:public.rider_invites', 'table:public.rider_shifts', 'table:public.rider_web_logins', 'table:public.rider_web_sessions',
-        'table:public.riders'] });
+        'table:public.riders', 'table:public.waaiio_delivery_job_events_id_seq', 'table:public.delivery_float_ledger_id_seq',
+        'table:public.rider_payout_events_id_seq', 'table:public.rider_payout_log_id_seq'] });
     // Each observation was read after the migrations up to `through`; only the corrections those migrations admit apply.
     for (const key of ['measured_corrections_2026_11_19', 'measured_corrections_2026_11_26', 'measured_corrections_2026_11_27', 'measured_corrections_2026_11_29', 'measured_corrections_2026_12_01',
-      'measured_corrections_2026_12_07', 'measured_corrections_2026_12_11']) {
+      'measured_corrections_2026_12_07', 'measured_corrections_2026_12_11', 'measured_corrections_2026_12_17']) {
+      // M628 merged after the December 17 observation. Use the migration inventory from the commit that recorded it.
+      const inventory = key === 'measured_corrections_2026_12_17'
+        ? postBootstrapMigrations(process.cwd(), '3a2c3b85eb466e9520344ad3ebeb5a6c019bd8c3', lock, [])
+        : all;
       for (const env of ['production', 'staging']) {
         const observed = lock.observed[key][env];
-        const migrations = all.filter((m: { name: string }) => m.name <= observed.through);
+        const migrations = inventory.filter((m: { name: string }) => m.name <= observed.through);
         const lockMap = loadLockMap(lock.environments[env]);
         const predicted = applyDeltas(lockMap, migrations.map((m: { delta: unknown }) => m.delta));
         const measured = (lock.measured[env] as { migration: string; identity: string; predicted_sha256: string; measured_sha256: string }[])

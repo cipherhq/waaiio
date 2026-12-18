@@ -30,7 +30,8 @@ import { buildSavedCardOffer, handleSavedCardInput } from './shared/saved-card-f
 import { safeButtons } from './shared/safe-interactive';
 import { isProductAvailable, computeVariantAvailability, getViableAxisValues } from './shared/product-availability';
 import { filterAvailableToday } from '@/lib/products/availability-today';
-import { hasAvailabilityLimit } from '@/lib/products/availability';
+import { hasAvailabilityLimit, type ProductAvailability } from '@/lib/products/availability';
+import { catalogChoicePrompt, isTypedCatalogName, matchCatalogName } from './shared/catalog-name-selection';
 import { pageListRows, isListPageNav, nextListPage, LIST_PAGE_MORE, LIST_PAGE_PREV } from './shared/list-pages';
 import { getCheckoutMapsProvider } from '@/lib/maps/provider';
 import { LOCATION_PIN_TEXT } from '@/lib/bot/handlers/location-pin';
@@ -41,6 +42,72 @@ import {
 } from '@/lib/waaiio-delivery/checkout';
 import { WD_COPY, km as wdKm } from '@/lib/waaiio-delivery/bot-copy';
 
+
+const PRODUCT_PICK_COLUMNS = 'id, name, price, category, stock_quantity, track_inventory, low_stock_threshold, has_variants, image_url, variant_options, min_order_qty, available_days, available_from, available_until';
+
+function productPickerQuery(ctx: FlowContext) {
+  return ctx.supabase.from('products').select(PRODUCT_PICK_COLUMNS)
+    .eq('business_id', ctx.business!.id).eq('is_active', true).is('deleted_at', null);
+}
+
+async function orderableProducts<T extends ProductAvailability & Parameters<typeof isProductAvailable>[0] & { id: string }>(
+  ctx: FlowContext, products: T[],
+): Promise<T[]> {
+  const onSale = await filterAvailableToday(ctx.supabase, ctx.business!.id, products, ctx.business?.country_code);
+  const variantIds = onSale.filter(p => p.has_variants).map(p => p.id);
+  const { data: variants } = variantIds.length > 0
+    ? await ctx.supabase.from('product_variants').select('product_id, stock_quantity, is_active')
+      .in('product_id', variantIds).eq('is_active', true)
+    : { data: [] };
+  const availability = computeVariantAvailability(variants || []);
+  return onSale.filter(p => isProductAvailable(p, availability, p.id));
+}
+
+function hasSelectableStock(product: { has_variants: boolean; stock_quantity: number | null }): boolean {
+  return product.has_variants || product.stock_quantity === null || product.stock_quantity > 0;
+}
+
+async function validateCatalogProduct(input: string, ctx: FlowContext, unavailable: string): Promise<ValidationResult> {
+  const { data: byId } = await productPickerQuery(ctx).eq('id', input).single();
+  let product = byId;
+  if (product && (!hasSelectableStock(product) || !(await orderableProducts(ctx, [product])).length)) {
+    return {
+      valid: false,
+      errorMessage: !hasSelectableStock(product)
+        ? `Sorry, ${product.name} is out of stock.`
+        : unavailable,
+    };
+  }
+  if (!product && isTypedCatalogName(input, ctx.mediaType)) {
+    const name = input.trim().replace(/[\\%_]/g, '\\$&');
+    const { data: exactNames } = await productPickerQuery(ctx).ilike('name', name).limit(100);
+    let match = matchCatalogName(input, await orderableProducts(ctx, (exactNames || []).filter(hasSelectableStock)));
+    if (!match.selected && match.choices.length === 0) {
+      const { data: catalog } = await productPickerQuery(ctx).order('sort_order').limit(100);
+      match = matchCatalogName(input, await orderableProducts(ctx, (catalog || []).filter(hasSelectableStock)));
+    }
+    if (match.choices.length > 0) {
+      return catalogChoicePrompt(match.choices, ctx.copyLang, item => item.has_variants
+        ? getFlowCopy(ctx.copyLang, 'ordering.multiple_options')
+        : formatCurrency(item.price, ctx.business?.country_code || 'NG'));
+    }
+    product = match.selected;
+  }
+  if (!product) return { valid: false, errorMessage: unavailable };
+  return {
+    valid: true,
+    data: {
+      current_product_id: product.id,
+      current_product_name: product.name,
+      current_product_price: product.price,
+      current_product_has_variants: product.has_variants,
+      current_product_image_url: product.image_url || null,
+      current_product_variant_options: product.variant_options || [],
+      current_stock_quantity: product.has_variants ? null : product.stock_quantity,
+      current_min_order_qty: product.min_order_qty || 1,
+    },
+  };
+}
 
 interface OptionGroup {
   name: string;
@@ -297,14 +364,7 @@ export const orderingFlow: FlowDefinition = {
         const meta = (ctx.business.metadata || {}) as Record<string, unknown>;
         const browseByCategory = (meta.ordering_browse_by_category as boolean) || false;
 
-        let query = ctx.supabase
-          .from('products')
-          .select('id, name, price, category, stock_quantity, track_inventory, low_stock_threshold, has_variants, image_url, variant_options, min_order_qty, available_days, available_from, available_until')
-          .eq('business_id', ctx.business.id)
-          .eq('is_active', true)
-          .is('deleted_at', null)
-          .order('sort_order')
-          .limit(100);
+        let query = productPickerQuery(ctx).order('sort_order').limit(100);
 
         // If smart intent matched specific products, only show those
         const matchedIds = ctx.session.session_data._matched_product_ids as string[] | undefined;
@@ -313,25 +373,7 @@ export const orderingFlow: FlowDefinition = {
         }
 
         const { data: queriedProducts } = await query;
-        // M555: only items on sale today (business timezone)
-        const rawProducts = await filterAvailableToday(ctx.supabase, ctx.business.id, queriedProducts || [], ctx.business.country_code);
-
-        // Build variant availability map for variable products
-        const variableProductIds = (rawProducts || []).filter(p => p.has_variants).map(p => p.id);
-        let variantAvail = new Map<string, boolean>();
-        if (variableProductIds.length > 0) {
-          const { data: variants } = await ctx.supabase
-            .from('product_variants')
-            .select('product_id, stock_quantity, is_active')
-            .in('product_id', variableProductIds)
-            .eq('is_active', true);
-          variantAvail = computeVariantAvailability(variants || []);
-        }
-
-        // Filter out unavailable items
-        const products = (rawProducts || []).filter(p =>
-          isProductAvailable(p, variantAvail, p.id)
-        );
+        const products = await orderableProducts(ctx, queriedProducts || []);
 
         if (!products || products.length === 0) {
           return [{ type: 'text', text: getFlowCopy(ctx.copyLang, 'ordering.nothing_available') }];
@@ -456,34 +498,7 @@ export const orderingFlow: FlowDefinition = {
           return { valid: true, data: { _selected_category: selectedCat, _category_page: 0 } };
         }
 
-        const { data: product } = await ctx.supabase
-          .from('products')
-          .select('id, name, price, stock_quantity, has_variants, image_url, variant_options, min_order_qty')
-          .eq('id', input)
-          .eq('business_id', ctx.business!.id)
-          .eq('is_active', true)
-          .is('deleted_at', null)
-          .single();
-
-        if (!product) return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'invalidSelection') };
-
-        if (!product.has_variants && product.stock_quantity !== null && product.stock_quantity <= 0) {
-          return { valid: false, errorMessage: `Sorry, ${product.name} is out of stock.` };
-        }
-
-        return {
-          valid: true,
-          data: {
-            current_product_id: product.id,
-            current_product_name: product.name,
-            current_product_price: product.price,
-            current_product_has_variants: product.has_variants,
-            current_product_image_url: product.image_url || null,
-            current_product_variant_options: product.variant_options || [],
-            current_stock_quantity: product.has_variants ? null : product.stock_quantity,
-            current_min_order_qty: product.min_order_qty || 1,
-          },
-        };
+        return validateCatalogProduct(input, ctx, getFlowCopy(ctx.copyLang, 'invalidSelection'));
       },
       async next(ctx: FlowContext) {
         const d = ctx.session.session_data;
@@ -550,12 +565,7 @@ export const orderingFlow: FlowDefinition = {
         const selectedCat = d._selected_category as string;
         const cc = (ctx.business?.country_code || 'NG') as CountryCode;
 
-        let catQuery = ctx.supabase
-          .from('products')
-          .select('id, name, price, category, stock_quantity, track_inventory, low_stock_threshold, has_variants, available_days, available_from, available_until')
-          .eq('business_id', ctx.business!.id)
-          .eq('is_active', true)
-          .is('deleted_at', null);
+        let catQuery = productPickerQuery(ctx);
         // Same grouping as browse_catalog: products with no category are listed under 'Menu'
         catQuery = selectedCat === 'Menu'
           ? catQuery.or('category.is.null,category.eq.Menu')
@@ -563,24 +573,7 @@ export const orderingFlow: FlowDefinition = {
         const { data: queriedCatProducts } = await catQuery
           .order('sort_order')
           .limit(100);
-        // M555: only items on sale today; every one stays reachable through pages
-        const rawProducts = await filterAvailableToday(ctx.supabase, ctx.business!.id, queriedCatProducts || [], ctx.business?.country_code);
-
-        // Variant availability for variable products
-        const catVarIds = (rawProducts || []).filter(p => p.has_variants).map(p => p.id);
-        let catVarAvail = new Map<string, boolean>();
-        if (catVarIds.length > 0) {
-          const { data: catVariants } = await ctx.supabase
-            .from('product_variants')
-            .select('product_id, stock_quantity, is_active')
-            .in('product_id', catVarIds)
-            .eq('is_active', true);
-          catVarAvail = computeVariantAvailability(catVariants || []);
-        }
-
-        const products = (rawProducts || []).filter(p =>
-          isProductAvailable(p, catVarAvail, p.id)
-        );
+        const products = await orderableProducts(ctx, queriedCatProducts || []);
 
         if (!products || products.length === 0) {
           delete d._selected_category;
@@ -637,36 +630,9 @@ export const orderingFlow: FlowDefinition = {
           return { valid: true, data: { _cancel_order: true } };
         }
 
-        const { data: product } = await ctx.supabase
-          .from('products')
-          .select('id, name, price, stock_quantity, has_variants, image_url, variant_options, min_order_qty')
-          .eq('id', input)
-          .eq('business_id', ctx.business!.id)
-          .eq('is_active', true)
-          .is('deleted_at', null)
-          .single();
-
-        if (!product) return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'ordering.item_not_found') };
-
-        if (!product.has_variants && product.stock_quantity !== null && product.stock_quantity <= 0) {
-          return { valid: false, errorMessage: `Sorry, ${product.name} is out of stock.` };
-        }
-
-        delete ctx.session.session_data._selected_category;
-
-        return {
-          valid: true,
-          data: {
-            current_product_id: product.id,
-            current_product_name: product.name,
-            current_product_price: product.price,
-            current_product_has_variants: product.has_variants,
-            current_product_image_url: product.image_url || null,
-            current_product_variant_options: product.variant_options || [],
-            current_stock_quantity: product.has_variants ? null : product.stock_quantity,
-            current_min_order_qty: product.min_order_qty || 1,
-          },
-        };
+        const result = await validateCatalogProduct(input, ctx, getFlowCopy(ctx.copyLang, 'ordering.item_not_found'));
+        if (result.valid) delete ctx.session.session_data._selected_category;
+        return result;
       },
       async next(ctx: FlowContext) {
         const d = ctx.session.session_data;

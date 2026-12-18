@@ -65,6 +65,11 @@ describe('#1193 short sign-up: register route', () => {
     expect(h.provision).not.toHaveBeenCalled();
   });
 
+  it('passes the chosen US/Canada time zone to provisioning (checked there)', async () => {
+    await POST(req({ ...short, timezone: 'America/Chicago' }));
+    expect(h.provision).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ timezone: 'America/Chicago' }));
+  });
+
   it('refuses a non-text address', async () => {
     expect((await POST(req({ ...short, address: { x: 1 } }))).status).toBe(400);
     expect(h.provision).not.toHaveBeenCalled();

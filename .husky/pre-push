@@ -1,0 +1,5 @@
+#!/usr/bin/env sh
+# Refuse any push to main and any force-push (non-fast-forward update).
+# git passes "<local ref> <local sha> <remote ref> <remote sha>" lines on stdin.
+# The rule list is in scripts/agent-guard-rails.mjs.
+node scripts/agent-guard-rails.mjs pre-push "$1"

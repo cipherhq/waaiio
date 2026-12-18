@@ -5,7 +5,7 @@ import { majorToTaxMinor } from './money';
 export interface OrderTaxPreviewInput {
   businessId: string;
   userId: string | null;
-  sessionId: string;
+  sessionId: string | null;
   items: Array<{ product_id: string; quantity: number; unit_price?: number; variant_id?: string; variant_label?: string; addons?: unknown[] | null }>;
   shippingCost: number;
   deliveryZoneId?: string | null;

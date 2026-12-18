@@ -5,6 +5,7 @@ import { initCapabilities } from '@/lib/capabilities/service';
 import { finalizeOnboarding } from '@/lib/onboarding/finalize';
 import { allocateSharedChannelForNewBusiness } from '@/lib/onboarding/whatsapp-readiness';
 import type { CapabilityId } from '@/lib/capabilities/types';
+import { resolveBusinessTimezone } from '@/shared/business-timezones';
 
 export class OnboardingProvisionError extends Error {
   constructor(message: string, readonly status = 500, readonly businessId?: string) {
@@ -22,6 +23,8 @@ export interface ProvisionBusinessInput {
   phone: string;
   category: string;
   countryCode: CountryCode;
+  /** Required for the US and Canada (one of timezoneChoicesFor); ignored where the country has one zone. */
+  timezone?: string;
   customBotCode?: string;
   botAlias?: string;
   botGreeting?: string;
@@ -55,6 +58,13 @@ async function allocateUnique(service: SupabaseClient, column: 'slug' | 'bot_cod
 
 export async function provisionPendingBusiness(service: SupabaseClient, input: ProvisionBusinessInput) {
   if (!channelOperationsEnabled() && !firstSharedAssignmentEnabled()) throw new OnboardingProvisionError(CHANNEL_OPERATIONS_UNAVAILABLE.message, 503);
+  // Before anything is written: businesses.timezone defaults to Africa/Lagos.
+  let timezone: string | undefined;
+  try {
+    timezone = resolveBusinessTimezone(input.countryCode, input.timezone);
+  } catch (error) {
+    throw new OnboardingProvisionError(error instanceof Error ? error.message : 'Invalid time zone', 400);
+  }
   const requested = input.customBotCode
     ? input.customBotCode.trim().toUpperCase().replace(/\s+/g, '-').replace(/[^A-Z0-9-]/g, '').replace(/-+/g, '-').slice(0, 30)
     : generateBotCode(input.name);
@@ -84,6 +94,7 @@ export async function provisionPendingBusiness(service: SupabaseClient, input: P
     category: input.category,
     flow_type: flowType,
     country_code: input.countryCode,
+    ...(timezone ? { timezone } : {}),
     wa_method: 'shared',
     subscription_tier: 'free',
     status: 'pending',

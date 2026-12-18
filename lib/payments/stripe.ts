@@ -40,8 +40,19 @@ async function stripeRequest(path: string, body: Record<string, string>, idempot
   return payload;
 }
 
-async function createCheckoutSession(params: Record<string, string>, idempotencyKey: string): Promise<Record<string, unknown>> {
+async function createCheckoutSession(
+  params: Record<string, string>, idempotencyKey: string, expiresAnchor?: string,
+): Promise<Record<string, unknown>> {
   const data = await stripeRequest('/checkout/sessions', params, idempotencyKey);
+  // Web shop: a checkout is sent either with the order's fixed close time or, when that is
+  // already under Stripe's 30-minute floor, without one. If this key was first used with the
+  // other of those two parameter sets, send that set: Stripe returns the checkout it already
+  // made under this key, never a second one.
+  if ((data?.error as Record<string, unknown> | undefined)?.type === 'idempotency_error' && expiresAnchor) {
+    const other = { ...params };
+    if (other.expires_at) delete other.expires_at; else other.expires_at = expiresAnchor;
+    return stripeRequest('/checkout/sessions', other, idempotencyKey);
+  }
   if ((data?.error as Record<string, unknown> | undefined)?.type !== 'idempotency_error'
       || !params['payment_intent_data[capture_method]']) return data;
   // This checkout was opened before capture_method was sent. Same key, same original
@@ -118,6 +129,14 @@ export class StripeGateway implements PaymentGateway {
         'metadata[channel]': 'whatsapp',
         client_reference_id: opts.referenceCode,
       };
+      // Web shop: the page closes with the order hold (Owner 2026-12-17). The close time is
+      // fixed per order, so a retry under the same idempotency key sends the same value.
+      // Stripe needs it at least 30 minutes ahead; when it no longer is (a late "Pay now"),
+      // the checkout keeps Stripe's default and the 30-minute release still frees the order.
+      const expiresAnchor = opts.checkoutExpiresAt ? String(Math.floor(opts.checkoutExpiresAt)) : undefined;
+      if (expiresAnchor && Number(expiresAnchor) >= Math.floor(Date.now() / 1000) + 30 * 60 + 30) {
+        sessionParams.expires_at = expiresAnchor;
+      }
       // F3: Phone-first Stripe checkout — invalid phone fails closed.
       // #353: When a canonical phone exists and business is save-eligible,
       // provision a Stripe Customer and enable Save Card checkbox.
@@ -131,7 +150,7 @@ export class StripeGateway implements PaymentGateway {
 
         // #353: Try to provision/retrieve canonical Stripe Customer for Save Card
         let stripeCustomerId: string | null = null;
-        if (opts.businessId) {
+        if (opts.businessId && !opts.skipSaveCard) {
           try {
             const { isCompatibleForSavedCard } = await import('./saved-card-compat');
             const compat = await isCompatibleForSavedCard(opts.supabase, opts.businessId, 'stripe');
@@ -181,7 +200,7 @@ export class StripeGateway implements PaymentGateway {
         gateway: 'stripe',
         amount: opts.amount, currency: opts.currency,
         businessId: opts.businessId,
-      }, () => createCheckoutSession(sessionParams, idempotencyKey));
+      }, () => createCheckoutSession(sessionParams, idempotencyKey, expiresAnchor));
 
       // Stripe Endive (2026-09-30) removed the legacy Checkout
       // payment_method_types parameter. On a confirmed parameter-scoped HTTP

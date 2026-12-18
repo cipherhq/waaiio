@@ -78,6 +78,8 @@ export type PromptMessage = (PromptText | PromptList | PromptButtons | PromptIma
 export interface ValidationResult {
   valid: boolean;
   errorMessage?: string;
+  /** Offer a selection without advancing or counting the input as an invalid attempt. */
+  choicePrompt?: PromptList;
   /** Merge into session_data */
   data?: Record<string, unknown>;
   /** CAS-005: When true, FlowExecutor persists session_data on validation failure.

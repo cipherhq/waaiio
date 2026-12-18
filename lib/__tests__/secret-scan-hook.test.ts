@@ -11,6 +11,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 
 const HOOK = '.husky/pre-commit';
 const FILTER = 'scripts/filter-secret-scan-false-positives.mjs';
+const GUARD = 'scripts/agent-guard-rails.mjs';
 const LOCK = 'scripts/release-v3/lock.json';
 const FAKE = `${'sk'}_${'live'}_abcdef1234567890`;
 const FINGERPRINT = `${'a'}c${'001122334455667788aabbccddeeff00'}112233445566778899aabbccddeeff`;
@@ -59,7 +60,7 @@ const tempDir = () => realpathSync(mkdtempSync(join(tmpdir(), 'secret-scan-')));
 beforeAll(() => {
   repo = template = tempDir();
   git('init', '-q');
-  for (const file of [HOOK, FILTER]) {
+  for (const file of [HOOK, FILTER, GUARD]) {
     mkdirSync(dirname(join(repo, file)), { recursive: true });
     copyFileSync(resolve(file), join(repo, file));
   }
@@ -443,6 +444,34 @@ describe('pre-commit hook: .env files', { timeout: 60_000 }, () => {
     git('-c', 'core.hooksPath=/dev/null', 'commit', '-q', '-m', 'x');
     rmSync(join(repo, '.env'));
     expectClean(commit());
+  });
+});
+
+describe('pre-commit hook: machine-only paths', { timeout: 60_000 }, () => {
+  it.each(['.serena/project.yml', 'artifacts/run/RESULTS.md', '.claude/settings.local.json', '.claude/worktrees/x/a.ts',
+    'scripts/__tests__/.reduced-integration/a.json', '.playwright-mcp/a.png', '.agents/skills/source-command-review/SKILL.md'])('blocks %s', path => {
+    // Forced, so an ignore list on the machine (or in the repository) cannot keep the file out.
+    put(path, 'x\n');
+    git('add', '-f', '--', path);
+    const r = commit();
+    expect(r.out).toContain('machine-only paths are staged');
+    expect(r.out).toContain(path);
+    expect(r.ok).toBe(false);
+  });
+
+  it('lets an edit to a file main already tracks under a machine-only path through, as CI does', () => {
+    put('artifacts/old.md', 'x\n');
+    git('add', '-f', '--', 'artifacts/old.md');
+    git('-c', 'core.hooksPath=/dev/null', 'commit', '-q', '-m', 'x');
+    put('artifacts/old.md', 'y\n');
+    git('add', '--', 'artifacts/old.md');
+    const r = commit();
+    expect(r.out).not.toContain('machine-only');
+    expect(r.ok).toBe(true);
+  });
+
+  it('lets shared agent files through', () => {
+    expectClean(commit({ '.claude/settings.json': '{}\n', '.agents/skills/requirements/SKILL.md': 'x\n', 'docs/agents/REFERENCE.md': 'x\n' }));
   });
 });
 

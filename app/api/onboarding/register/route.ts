@@ -38,7 +38,7 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json();
-    const { first_name, last_name, name, city, state, zip_code, address, phone, category, country, bot_alias, bot_greeting, wa_method, wa_own_phone, capabilities, bot_code: customBotCode, retryBusinessId } = body;
+    const { first_name, last_name, name, city, state, zip_code, address, phone, category, country, timezone, bot_alias, bot_greeting, wa_method, wa_own_phone, capabilities, bot_code: customBotCode, retryBusinessId } = body;
 
     // ── Retry path: resume a pending business that failed capability init ──
     // Separate rate limiter keyed by authenticated user + business ID (not IP).
@@ -140,7 +140,7 @@ export async function POST(request: NextRequest) {
     try {
       business = await provisionPendingBusiness(service, {
         ownerId: user.id, name, city, state, zipCode: zip_code, address: typeof address === 'string' ? address.trim() : '', phone,
-        category, countryCode, customBotCode, botAlias: bot_alias, botGreeting: bot_greeting,
+        category, countryCode, timezone: typeof timezone === 'string' ? timezone : undefined, customBotCode, botAlias: bot_alias, botGreeting: bot_greeting,
         capabilities: capabilities as CapabilityId[] | undefined,
         firstName: first_name ? String(first_name) : undefined,
         lastName: last_name ? String(last_name) : undefined,
