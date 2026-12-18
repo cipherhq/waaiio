@@ -402,11 +402,16 @@ export class MetaCloudSender implements MessageSender {
       throw new GateBlockError('Business send requires attempt authority (Supabase client unavailable) — zero Meta emission');
     }
 
+    const verifyReply = params.billingPurpose === 'genuine_check';
+    if (verifyReply && (isPlatform || !this._businessId || params.messageCategory !== 'service' || params.templateName)) {
+      throw new GateBlockError('Verify billing purpose requires a business service reply — zero Meta emission');
+    }
+
     // Customer daily limit: refuse any business-billed send before an attempt
     // row or reservation exists, including platform-style replies sent while a
     // business is bound (dedicated numbers). STOP/START messages get no guard;
     // a payment-link reply (payingCustomer) is never refused.
-    if (!isPlatform && !options?.payingCustomer && this._businessId && this.customerReplyGuard) {
+    if (!isPlatform && !verifyReply && !options?.payingCustomer && this._businessId && this.customerReplyGuard) {
       await this.customerReplyGuard(this._businessId, params.recipientPhone);
     }
 
@@ -436,6 +441,12 @@ export class MetaCloudSender implements MessageSender {
           phoneNumberId: this.channel?.phoneNumberId,
         })
       : null;
+
+    // M653: admission is authoritative even with the attempt-recording gate OFF.
+    // A rejected/missing Verify attempt must never fall back to an unrecorded send.
+    if (verifyReply && !attemptId) {
+      throw new GateBlockError('Verify reply requires authorized attempt recording — zero Meta emission');
+    }
 
     // #261: Resolve recipient country and update attempt context
     let wasReserved = false;

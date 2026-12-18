@@ -350,6 +350,40 @@ describe('MetaCloudSender with the customer reply guard', () => {
     expect(cloud.sendText).not.toHaveBeenCalled();
   });
 
+  it('M653: authorized Verify service replies alone bypass the daily reply limit', async () => {
+    const guard = vi.fn().mockRejectedValue(new CustomerDailyLimitError());
+    const { s, cloud } = sender(guard);
+    await s.sendText({ to: CUSTOMER, text: 'Verify result', messageCategory: 'service', billingPurpose: 'genuine_check' });
+    expect(guard).not.toHaveBeenCalled();
+    expect(h.createAttempt).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      businessId: BIZ, attemptScope: 'business', billingPurpose: 'genuine_check', messageCategory: 'service',
+    }));
+    expect(h.authorize).toHaveBeenCalledWith('check_or_authorize_send', { p_attempt_id: 'attempt-1' });
+    expect(cloud.sendText).toHaveBeenCalledOnce();
+    await expect(s.sendText({ to: CUSTOMER, text: 'ordinary menu', messageCategory: 'service' })).rejects.toBeInstanceOf(CustomerDailyLimitError);
+    expect(guard).toHaveBeenCalledOnce();
+    expect(cloud.sendText).toHaveBeenCalledOnce();
+  });
+
+  it('M653: rejects a non-service Verify purpose without recording or provider emission', async () => {
+    const { s, cloud } = sender(vi.fn());
+    await expect(s.sendText({ to: CUSTOMER, text: 'invalid', messageCategory: 'marketing', billingPurpose: 'genuine_check' })).rejects.toThrow('Verify billing purpose requires a business service reply');
+    expect(h.createAttempt).not.toHaveBeenCalled();
+    expect(h.authorize).not.toHaveBeenCalled();
+    expect(cloud.sendText).not.toHaveBeenCalled();
+  });
+
+  it('M653: never emits a Verify reply after a missing or denied attempt', async () => {
+    const { s, cloud } = sender(vi.fn());
+    h.createAttempt.mockResolvedValueOnce(null);
+    await expect(s.sendText({ to: CUSTOMER, text: 'Verify', messageCategory: 'service', billingPurpose: 'genuine_check' })).rejects.toThrow('Verify reply requires authorized attempt recording');
+    expect(h.authorize).not.toHaveBeenCalled();
+    expect(cloud.sendText).not.toHaveBeenCalled();
+    h.authorize.mockResolvedValueOnce({ data: { authorized: false, reason: 'invalid_gate_config' }, error: null });
+    await expect(s.sendText({ to: CUSTOMER, text: 'Verify', messageCategory: 'service', billingPurpose: 'genuine_check' })).rejects.toThrow('invalid_gate_config');
+    expect(cloud.sendText).not.toHaveBeenCalled();
+  });
+
   it('sends normally when the guard allows it', async () => {
     const { s, cloud } = sender(vi.fn().mockResolvedValue(undefined));
     await s.sendText({ to: CUSTOMER, text: 'hi' });

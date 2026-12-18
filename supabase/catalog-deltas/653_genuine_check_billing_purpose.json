@@ -1,0 +1,158 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (billing_purpose IS NULL OR (billing_purpose = ANY (ARRAY['payment_receipt'::text, 'paid_check'::text, 'payment_step'::text, 'refund'::text, 'security'::text, 'staff_chat'::text, 'delivery_update'::text, 'bill_sent'::text, 'genuine_check'::text])))",
+    "validated": true
+   },
+   "after_sha256": "9da25c9aba8a3608e3df724e6bc879aa287b9e837e30f1dcbc81567d7a1beaf7",
+   "identity": "constraint:public.message_send_attempts.message_send_attempts_billing_purpose_check",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "f41b99e18478de1730ac57da582bd5f42ba8150ee8a53e3f2e842d0f13d153fc",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "trigger",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "74e4414f92b6487a0727ce224a2d77d69aa1349da4d7e8c78bc104f9b4270dd6",
+   "identity": "function:private.genuine_billing_admission_653()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "b4115e8f9aab9fece558b8b415535cfdaa351a3a5397a8b5ff22df98091dd85e",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "s"
+   },
+   "after_sha256": "5efa4c2b9ee868916df7cc2bc47c7ccd6e8e71e08f32d1148ef0cc727090960b",
+   "identity": "function:private.genuine_bot_ready_653()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_attempt_id uuid, p_config_id uuid, p_snapshot jsonb, p_decision_time timestamp with time zone",
+    "body_sha256": "de2f691c3d9ccae346f7e371662cc3670a6cb4be17720d3ebaa4fd2aea687da9",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "a573b19a18b2e4b2d58baa88209b686241f381e0a967702c70cc293a3b734d06",
+   "identity": "function:private.reply_fair_use_authorize(p_attempt_id uuid, p_config_id uuid, p_snapshot jsonb, p_decision_time timestamp with time zone)",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "ff9203d31cf630fb1394e3ef7ed8aaa4c7eaab70de27e2ff3a9c69c2a538f475",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "s"
+   },
+   "after_sha256": "135cb6a158e4bcef348ce4b330a05946d563769731e2d82dc843d2b2c3121f75",
+   "identity": "function:public.svc_genuine_bot_ready_653()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE TRIGGER trg_genuine_billing_admission_653 BEFORE INSERT ON message_send_attempts FOR EACH ROW WHEN (new.billing_purpose = 'genuine_check'::text) EXECUTE FUNCTION private.genuine_billing_admission_653()",
+    "enabled": "O"
+   },
+   "after_sha256": "4105f35b388a4603ddba7e64b4699c8ee2c3a3d379d250dfbe27051d6298ac60",
+   "identity": "trigger:public.message_send_attempts.trg_genuine_billing_admission_653",
+   "operation": "add"
+  }
+ ],
+ "migration": "653_genuine_check_billing_purpose.sql",
+ "migration_sha256": "471ac37011f3a1b98e3dc794ac19d33b6dd09df46623d6c205dc9a04ecc3d18f",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}
