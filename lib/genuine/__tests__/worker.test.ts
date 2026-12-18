@@ -83,7 +83,7 @@ function batchFixture(source: 'generated' | 'uploaded', file?: Buffer) {
     source_path: source === 'uploaded' ? path : null,
     object_bytes: file?.length ?? null, object_digest: file ? sha(file) : null,
     object_version: file ? store.versions.get(store.key(VERIFY_IMPORTS, path)) : null,
-    reserved_rows: 1500, scan_cursor: 0, scan_byte: 0, scan_error_count: 0,
+    reserved_rows: 1500, scan_cursor: 0, scan_byte: 0, scan_error_count: 0, scan_errors: [],
     scan_hash_offset: 0, scan_hash_state_hex: null, scan_hash_verified: false,
     insert_hash_offset: 0, insert_hash_state_hex: null, insert_hash_verified: false,
     insertion_cursor: 0, insertion_byte: 0, total_rows: 1500,
@@ -101,6 +101,7 @@ function batchFixture(source: 'generated' | 'uploaded', file?: Buffer) {
         validation.push(...args.p_rows);
         ctx.scan_cursor += args.p_rows.length; ctx.scan_byte = args.p_next_byte;
         ctx.scan_error_count += args.p_rows.filter((row: Args) => row.reason).length;
+        ctx.scan_errors.push(...args.p_rows.filter((row: Args)=>row.reason).map((row: Args)=>({row:row.row_number,reason:row.reason})));
         return { advanced: true };
       case 'svc_genuine_worker_source_hash_checkpoint_646': {
         const prefix = args.p_phase === 'validating' ? 'scan' : 'insert';
@@ -176,6 +177,12 @@ describe('fenced batch worker', () => {
     expect(f.validation[0]).toEqual({ row_number: 1, reason: 'invalid_code' });
     expect(f.validation[2]).toEqual({ row_number: 3, reason: 'invalid_csv' });
     expect(JSON.stringify(f.validation)).not.toContain('invalid-sensitive-value');
+    expect(f.inserted).toEqual([]);
+  });
+  it('reports known invalid ordinals and the unclosed record without guessing later lines',async()=>{
+    const f=batchFixture('uploaded',Buffer.from('code\nwrong\n"unclosed\nvalid-looking-123'));
+    expect(await runBatchJob(f.client,f.store.storage,stop())).toBe('failed');
+    expect(f.failed[0]).toMatchObject({p_reason:'invalid_csv_structure',p_error_count:2,p_errors:[{row:1,reason:'invalid_code'},{row:2,reason:'invalid_csv'}]});
     expect(f.inserted).toEqual([]);
   });
   it('refuses changed immutable source and never inserts', async () => {

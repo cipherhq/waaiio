@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import type { ExportStatus, MaskedItem, ProductLine, VerifyAccess, VerifyBatch } from '@/lib/genuine/types';
+import { validImportSize } from '@/lib/genuine/limits';
 import { hashVerifyFile, uploadVerifyCsv } from '@/lib/genuine/upload';
 
 const panel = 'rounded-xl border border-gray-200 bg-white p-5 dark:border-gray-700 dark:bg-gray-800';
@@ -78,11 +79,13 @@ export function VerifyManager({ businessId, teamLink = false }: { businessId: st
   const [rows, setRows] = useState('100');
   const [file, setFile] = useState<File | null>(null);
   const [uploadProgress, setUploadProgress] = useState(0);
-  const pendingBatch = useRef<{ requestId: string; lineId: string; source: 'generated' | 'uploaded'; rows: number; file: File | null; batchId?: string; digest?: string; upload: { locator?: string } } | null>(null);
+  const pendingBatch = useRef<{ requestId: string; lineId: string; source: 'generated' | 'uploaded'; rows: number; file: File | null; batchId?: string; digest?: string; admissionUncertain?: boolean; upload: { locator?: string; startAttempted?: boolean } } | null>(null);
   const [exportJob, setExportJob] = useState<ExportStatus | null>(null);
   const pendingExports = useRef(new Map<string, string>());
-  const currentSelection = useRef({ line: selected, batch: batchId });
-  currentSelection.current = { line: selected, batch: batchId };
+  const currentSelection = useRef({ business: businessId, line: selected, batch: batchId });
+  currentSelection.current = { business: businessId, line: selected, batch: batchId };
+  const batchPages = useRef<{ scope: string; pages: Map<string, VerifyBatch[]>; sequence: Map<string, number>; polling: boolean }>({scope:'',pages:new Map(),sequence:new Map(),polling:false});
+  const nextBatchCursor = useRef<string | undefined>(undefined);
   const exportStorageKey = 'verify-export-' + businessId + '-' + (selected || '');
 
   const [moreLines, setMoreLines] = useState(false);
@@ -98,13 +101,53 @@ export function VerifyManager({ businessId, teamLink = false }: { businessId: st
     if (!after) setSelected(previous => list.some(item => item.id === previous) ? previous : list[0]?.id || null);
   }, [businessId]);
 
-  const loadBatches = useCallback(async (after?: string) => {
+  const loadBatches = useCallback(async (after?: string, poll = false) => {
     if (!selected) return;
-    const list = await request<VerifyBatch[]>(businessId, 'batches', { lineId: selected, after });
-    if (currentSelection.current.line !== selected) return;
-    setBatches(previous => after ? [...previous, ...list] : list);
-    setMoreBatches(list.length === 50);
-    if (!after) setBatchId(previous => list.some(item => item.id === previous) ? previous : null);
+    const scope = businessId + ':' + selected;
+    if (batchPages.current.scope !== scope) {
+      batchPages.current = { scope, pages: new Map(), sequence: new Map(), polling:false };
+    }
+    const cache = batchPages.current;
+    if(poll && cache.polling)return;
+    if(poll)cache.polling=true;
+    try {
+      const keys = after ? [after] : Array.from(cache.pages.keys()).filter(key =>
+        !poll || cache.pages.get(key)?.some(item => !['completed','failed'].includes(item.phase)));
+      if (!keys.length && !poll) keys.push('');
+      // Refresh the loaded keyset pages, including pending batches beyond page
+      // one, in bounded groups. Never mix data from a changed merchant/line.
+      for (let index=0; index<keys.length; index+=4) {
+        await Promise.all(keys.slice(index,index+4).map(async key => {
+          const sequence=(cache.sequence.get(key)||0)+1;
+          cache.sequence.set(key,sequence);
+          const list=await request<VerifyBatch[]>(businessId,'batches',{lineId:selected,after:key||undefined});
+          if (currentSelection.current.business !== businessId || currentSelection.current.line !== selected ||
+            batchPages.current !== cache || cache.sequence.get(key)!==sequence) return;
+          cache.pages.set(key,list);
+        }));
+      }
+      if (currentSelection.current.business !== businessId || currentSelection.current.line !== selected || batchPages.current !== cache) return;
+      const active=currentSelection.current.batch;
+      let activeStatus: VerifyBatch | null=null;
+      if(active&&!Array.from(cache.pages.values()).flat().some(item=>item.id===active)){
+        try {
+          const current=await request<VerifyBatch>(businessId,'batch_status',{lineId:selected,batchId:active});
+          if(current.id===active) activeStatus=current;
+        } catch { /* Scoped row no longer available. */ }
+      }
+      if(currentSelection.current.business!==businessId||currentSelection.current.line!==selected||batchPages.current!==cache)return;
+      // Rebuild from the latest cache after the optional async read so an older
+      // polling request cannot overwrite a page loaded by a concurrent tap.
+      const pages=Array.from(cache.pages.values());
+      const merged=Array.from(new Map(pages.flat().map(item=>[item.id,item])).values());
+      if(activeStatus && currentSelection.current.batch===active&&!merged.some(item=>item.id===active))merged.push(activeStatus);
+      const last=pages.at(-1);
+      const next=last?.length===50 ? last.at(-1)?.id : undefined;
+      nextBatchCursor.current=next && !cache.pages.has(next) ? next : undefined;
+      setMoreBatches(!!nextBatchCursor.current);
+      setBatches(merged);
+      setBatchId(previous=>merged.some(item=>item.id===previous)?previous:null);
+    } finally { if(poll)cache.polling=false; }
   }, [businessId, selected]);
 
   const loadItems = useCallback(async (after?: string) => {
@@ -126,9 +169,11 @@ export function VerifyManager({ businessId, teamLink = false }: { businessId: st
     loadAccess().catch(() => setError('Verify is unavailable for this business.')).finally(() => setLoading(false));
   }, [loadAccess]);
   useEffect(() => {
+    batchPages.current = {scope:businessId+':'+selected,pages:new Map(),sequence:new Map(),polling:false};
+    nextBatchCursor.current=undefined;
     setBatches([]); setBatchId(null); setItems([]); setExportJob(null); setForm(null);
     loadBatches().catch(() => setError('Could not load batches.'));
-  }, [loadBatches]);
+  }, [loadBatches,businessId,selected]);
   useEffect(() => {
     setItems([]);
     if (batch?.status === 'completed') loadItems().catch(() => setError('Could not load inventory.'));
@@ -138,7 +183,7 @@ export function VerifyManager({ businessId, teamLink = false }: { businessId: st
   // API authorization is required on each poll and mutation.
   useEffect(() => {
     if (!batches.some(item => !['completed', 'failed'].includes(item.phase))) return;
-    const interval = setInterval(() => { loadBatches().catch(() => setError('Could not refresh progress.')); }, 5000);
+    const interval = setInterval(() => { loadBatches(undefined,true).catch(() => setError('Could not refresh progress.')); }, 5000);
     return () => clearInterval(interval);
   }, [batches, loadBatches]);
   // Recheck live roles even if all displayed jobs are terminal.
@@ -184,10 +229,48 @@ export function VerifyManager({ businessId, teamLink = false }: { businessId: st
       setForm(null); setNotice('Product line saved.'); await loadAccess();
     });
   }
+  async function pendingStatus() {
+    const pending=pendingBatch.current;
+    if(!pending?.batchId)return null;
+    return request<VerifyBatch>(businessId,'batch_status',{lineId:pending.lineId,batchId:pending.batchId});
+  }
+
+  async function stopPendingUpload() {
+    await action(async()=>{
+      const pending=pendingBatch.current;
+      if(!pending?.batchId)throw new VerifyUiError('Retry the original admission to confirm its batch before stopping the local attempt.');
+      const status=await pendingStatus();
+      if(!status)throw new VerifyUiError('Previous batch status could not be verified.');
+      if(status.phase==='awaiting_upload' && !window.confirm('Stop retrying this upload locally? The admitted batch stays reserved until its server expiry or cleanup.'))return;
+      pendingBatch.current=null;
+      setNotice('Previous local upload attempt cleared. Its server batch remains in the batch history.');
+      await loadBatches();
+    });
+  }
+
+  function restorePendingUpload(){
+    const pending=pendingBatch.current;
+    if(pending?.source==='uploaded'){
+      setSelected(pending.lineId);setRows(String(pending.rows));setFile(pending.file);
+      setNotice('Previous CSV selected. Choose Upload codes to resume the same attempt.');
+    }
+  }
+
   async function submitBatch(source: 'generated' | 'uploaded') {
     await action(async () => {
       if (!selected || !Number.isInteger(Number(rows)) || Number(rows) < 1 || Number(rows) > 5_000_000) throw new VerifyUiError('Enter a code count from 1 to 5,000,000.');
       if (source === 'uploaded' && !file) throw new VerifyUiError('Choose your CSV file.');
+      if (source === 'uploaded' && !validImportSize(file?.size)) throw new VerifyUiError('Choose a nonempty CSV within the upload size limit.');
+      if (pendingBatch.current?.source==='uploaded' && pendingBatch.current.batchId) {
+        const status=await pendingStatus();
+        if(status && status.phase!=='awaiting_upload') {
+          const prior=pendingBatch.current;
+          pendingBatch.current=null;
+          if(status.status!=='failed'&&source==='uploaded'&&prior.lineId===selected&&prior.file===file){
+            setNotice('Previous batch is already queued or completed.');await loadBatches();return;
+          }
+        }
+      }
       const count = Number(rows);
       if (pendingBatch.current && (pendingBatch.current.lineId !== selected || pendingBatch.current.source !== source ||
         pendingBatch.current.rows !== count || pendingBatch.current.file !== (source === 'uploaded' ? file : null))) {
@@ -199,13 +282,14 @@ export function VerifyManager({ businessId, teamLink = false }: { businessId: st
       if (!pending.batchId) {
         try {
           const admitted = await request<{ batch_id: string }>(businessId, 'admit_batch', {
-            lineId: selected, requestId: pending.requestId, source, rows: count,
+            lineId: selected, requestId: pending.requestId, source, rows: count, ...(source==='uploaded' ? {bytes:file!.size} : {}),
           }, true);
           pending.batchId = admitted.batch_id;
         } catch (err) {
           // Deterministically refused admission created no batch. A network
           // or service ambiguity retains the idempotency key for safe retry.
-          if (err instanceof VerifyRequestError && err.status >= 400 && err.status < 500) pendingBatch.current = null;
+          if (err instanceof VerifyRequestError && err.status >= 400 && err.status < 500 && !pending.admissionUncertain) pendingBatch.current = null;
+          else pending.admissionUncertain=true;
           throw err;
         }
       }
@@ -215,13 +299,14 @@ export function VerifyManager({ businessId, teamLink = false }: { businessId: st
           lineId: selected, batchId: pending.batchId, bytes: file.size, digest: pending.digest,
         }, true);
         let finalized = false;
-        if (pending.upload.locator) {
+        if (pending.upload.locator || pending.upload.startAttempted) {
           try { await finalize(); finalized = true; }
           catch (err) {
             if (!(err instanceof VerifyRequestError) || err.status !== 503) throw err;
           }
         }
         if (!finalized) {
+          if(pending.upload.startAttempted&&!pending.upload.locator)throw new VerifyUiError('The previous upload session could not be confirmed. Check its status or stop the local attempt before starting another.');
           const grant = await request<Parameters<typeof uploadVerifyCsv>[1]>(businessId, 'upload_token', { lineId: selected, batchId: pending.batchId }, true);
           const digest = await uploadVerifyCsv(file, grant, setUploadProgress, pending.upload);
           if (digest !== pending.digest) throw new VerifyUiError('The selected file changed during upload.');
@@ -313,19 +398,23 @@ export function VerifyManager({ businessId, teamLink = false }: { businessId: st
           <button className={button} disabled={busy || !file} onClick={() => submitBatch('uploaded')}>Upload codes</button>
         </div>
       </div>}
+      {pendingBatch.current?.source==='uploaded' && <div className="flex flex-wrap gap-2 text-sm">
+        <button className={button} disabled={busy} onClick={restorePendingUpload}>Retry previous upload</button>
+        <button className={button} disabled={busy} onClick={stopPendingUpload}>Stop local upload attempt</button>
+      </div>}
       <h3 className="border-t pt-4 font-semibold">Code batches</h3>
       {batches.length === 0 && <p className="text-sm">No batches yet.</p>}
       <ul className="space-y-3">{batches.map(item => <li key={item.id} className="space-y-2 rounded-lg border p-3 text-sm dark:border-gray-700">
         <div className="flex flex-wrap justify-between gap-2"><span className="font-medium capitalize">{item.source} · {number(item.total_rows)} codes</span><span>{item.logical_void ? 'Voided' : label(item.status)}</span></div>
         {item.status !== 'completed' && item.status !== 'failed' && <><p role="status">{label(item.phase)} · {number(item.phase === 'validating' ? item.scan_cursor : item.insertion_cursor)} processed</p><progress className="w-full" aria-label="Batch progress" max={Math.max(1,item.total_rows)} value={item.phase === 'validating' ? item.scan_cursor : item.insertion_cursor} /></>}
-        {item.status === 'failed' && <div role="status"><p>Failed: {label(item.failure_reason || 'unknown error')}. {number(item.error_count)} errors.</p>{item.error_rows && <ul>{item.error_rows.map((row,index) => <li key={index}>Row {row.row} · {label(row.reason)}</li>)}</ul>}</div>}
+        {item.status === 'failed' && <div role="status"><p>Failed: {label(item.failure_reason || 'unknown error')}. {number(item.error_count)} {item.failure_reason==='invalid_csv_structure' ? 'known errors before the unclosed record' : 'errors'}.</p>{item.error_rows && <ul>{item.error_rows.map((row,index) => <li key={index}>Row {row.row} · {label(row.reason)}</li>)}</ul>}</div>}
         {item.status === 'completed' && <div className="flex flex-wrap gap-2">
           <button className={button} aria-pressed={item.id === batchId} onClick={() => setBatchId(item.id)}>View masked inventory</button>
           {access.can_manage_existing && !item.logical_void && <button className={danger} disabled={busy} onClick={() => voidResource('void_batch', { batchId: item.id }, 'Void this entire batch? This cannot be undone.')}>Void batch</button>}
           {access.can_export && <button className={button} disabled={busy} onClick={() => startExport(item.id)}>Printer export</button>}
         </div>}
       </li>)}</ul>
-      {moreBatches && <button className={button} onClick={() => action(() => loadBatches(batches.at(-1)?.id))}>Load more batches</button>}
+      {moreBatches && <button className={button} disabled={busy} onClick={() => action(() => loadBatches(nextBatchCursor.current))}>Load more batches</button>}
       {batch && <div className="space-y-3 border-t pt-4"><h3 className="font-semibold">Masked inventory</h3>
         {!items.length && <p className="text-sm">No completed inventory found.</p>}
         {items.length > 0 && <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr><th className="p-2">Code</th><th className="p-2">Checkers</th><th className="p-2">Status</th><th className="p-2">Action</th></tr></thead><tbody>{items.map(item => <tr key={item.id} className="border-t"><td className="p-2 font-mono">••••{item.display_suffix}</td><td className="p-2">{item.distinct_checkers}</td><td className="p-2">{item.status === 'void' ? 'Voided' : item.review_state}</td><td className="p-2">{access.can_manage_existing && item.status === 'active' && <button className={danger} disabled={busy} aria-label={'Void code ending ' + item.display_suffix} onClick={() => voidResource('void_item', { batchId, itemId: item.id }, 'Void this code? This cannot be undone.')}>Void</button>}</td></tr>)}</tbody></table></div>}

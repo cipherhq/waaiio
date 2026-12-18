@@ -1,18 +1,21 @@
 import { Hash } from 'fast-sha256';
+import { validImportSize } from './limits';
 interface UploadGrant { token: string; endpoint: string; path: string; bucket: string; maxBytes: number }
 
 const PART_BYTES = 6 * 1024 * 1024;
 
 /** Private signed TUS upload; retry only from the provider's acknowledged offset. */
-export async function uploadVerifyCsv(file: File, grant: UploadGrant, onProgress: (bytes: number) => void, state: { locator?: string } = {}) {
+export async function uploadVerifyCsv(file: File, grant: UploadGrant, onProgress: (bytes: number) => void, state: { locator?: string; startAttempted?: boolean } = {}) {
   const endpoint = new URL(grant.endpoint);
   if (endpoint.protocol !== 'https:' || !/^[a-z0-9]+\.storage\.supabase\.co$/i.test(endpoint.hostname) ||
-    endpoint.pathname !== '/storage/v1/upload/resumable' || grant.bucket !== 'genuine-imports' || file.size < 1 || file.size > grant.maxBytes) {
+    endpoint.pathname !== '/storage/v1/upload/resumable' || grant.bucket !== 'genuine-imports' || !validImportSize(file.size) || file.size > grant.maxBytes) {
     throw new Error('Upload is unavailable');
   }
   const common = { 'Tus-Resumable': '1.0.0', 'x-signature': grant.token };
   const metadata = ['bucketName ' + btoa(grant.bucket), 'objectName ' + btoa(grant.path), 'contentType ' + btoa('text/csv')].join(',');
   if (!state.locator) {
+    if (state.startAttempted) throw new Error('Previous upload session status is unknown');
+    state.startAttempted = true;
     const start = await fetch(endpoint, { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(60_000), headers: {
       ...common, 'Upload-Length': String(file.size), 'Upload-Metadata': metadata,
     } });
@@ -70,6 +73,7 @@ export async function uploadVerifyCsv(file: File, grant: UploadGrant, onProgress
 }
 
 export async function hashVerifyFile(file: File) {
+  if (!validImportSize(file.size)) throw new Error('Invalid CSV size');
   const hash = new Hash();
   for (let at = 0; at < file.size; at += PART_BYTES) {
     hash.update(new Uint8Array(await file.slice(at, Math.min(file.size, at + PART_BYTES)).arrayBuffer()));

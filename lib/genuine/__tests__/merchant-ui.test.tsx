@@ -1,8 +1,11 @@
 // @vitest-environment jsdom
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { VerifyManager } from '@/components/genuine/VerifyManager';
 import { TeamVerifyManager } from '@/components/genuine/TeamVerifyManager';
+import { MAX_IMPORT_BYTES } from '../limits';
+const uploads=vi.hoisted(()=>({hash:vi.fn(),upload:vi.fn()}));
+vi.mock('../upload',()=>({hashVerifyFile:uploads.hash,uploadVerifyCsv:uploads.upload}));
 import type { VerifyAccess, ProductLine, VerifyBatch, MaskedItem } from '../types';
 
 const business = 'test-business';
@@ -32,10 +35,19 @@ let batches: VerifyBatch[];
 let captured: Record<string,unknown>[];
 let answerExport: 'queued' | 'complete';
 let rejectBotCode: boolean;
+let uploadFailed:boolean;
+let batchStatus:VerifyBatch;
 
 beforeEach(() => {
   access = { ...owner }; lines = [line]; batches = [completed,failed,validating]; captured = [];
   answerExport = 'queued'; rejectBotCode = false;
+  uploadFailed=true;batchStatus={...completed,id:'new-batch',source:'uploaded',status:'pending',phase:'awaiting_upload'};
+  uploads.hash.mockReset().mockResolvedValue('a'.repeat(64));
+  uploads.upload.mockReset().mockImplementation(async(_file,_grant,_progress,state)=>{
+    state.startAttempted=true;
+    if(uploadFailed)throw new Error('uncertain provider POST');
+    return 'a'.repeat(64);
+  });
   sessionStorage.clear();
   vi.stubGlobal('confirm', () => true);
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
@@ -47,7 +59,10 @@ beforeEach(() => {
     switch (params.op) {
       case 'access': if (!access) return { ok: false, status: 403, json: async () => ({ error: 'denied' }) }; data = access; break;
       case 'lines': data = lines; break;
-      case 'batches': data = batches; break;
+      case 'batches': {const offset=params.after?batches.findIndex(row=>row.id===params.after)+1:0;data=batches.slice(offset,offset+50);break;}
+      case 'batch_status': data=batchStatus;break;
+      case 'upload_token': data={token:'mock',maxBytes:MAX_IMPORT_BYTES};break;
+      case 'finalize_upload': if(uploadFailed)return {ok:false,status:503,json:async()=>({error:'pending'})};data=true;break;
       case 'items': data = [item]; break;
       case 'create_line': data = 'new-line'; break;
       case 'edit_line': data = true; break;
@@ -101,6 +116,58 @@ describe('rendered Verify merchant journeys', () => {
     const admissions=captured.filter(call=>call.op==='admit_batch');
     expect(admissions).toHaveLength(2);
     expect(admissions[1].requestId).not.toBe(admissions[0].requestId);
+  });
+  it('rejects zero and oversized CSV before hash, admission, or provider requests',async()=>{
+    render(<VerifyManager businessId={business}/>);
+    const field=await screen.findByLabelText(/Import CSV/);
+    const submit=screen.getByRole('button',{name:'Upload codes'});
+    for(const size of [0,MAX_IMPORT_BYTES+1]){
+      const bad=new File([''],'codes.csv');Object.defineProperty(bad,'size',{value:size});
+      fireEvent.change(field,{target:{files:[bad]}});
+      fireEvent.click(submit);
+      await screen.findByText('Choose a nonempty CSV within the upload size limit.');
+      expect(uploads.hash).not.toHaveBeenCalled();
+      expect(captured.some(c=>c.op==='admit_batch')).toBe(false);
+    }
+  });
+  it('does not restart an uncertain provider session, and permits a new file after authoritative failed terminal status',async()=>{
+    render(<VerifyManager businessId={business}/>);
+    const field=await screen.findByLabelText(/Import CSV/);
+    const submit=screen.getByRole('button',{name:'Upload codes'});
+    fireEvent.change(field,{target:{files:[new File(['code\nABC234567890'],'one.csv')]}});
+    fireEvent.click(submit);
+    await screen.findByRole('button',{name:'Stop local upload attempt'});
+    await waitFor(()=>expect(uploads.upload).toHaveBeenCalledTimes(1));
+    await waitFor(()=>expect(submit).not.toHaveProperty('disabled',true));
+    fireEvent.click(submit);
+    await screen.findByText(/previous upload session could not be confirmed/i);
+    expect(uploads.upload).toHaveBeenCalledTimes(1);
+    batchStatus={...failed,id:'new-batch',source:'uploaded'};
+    uploadFailed=false;
+    fireEvent.change(field,{target:{files:[new File(['code\nDEF234567890'],'two.csv')]}});
+    fireEvent.click(submit);
+    await screen.findByText('Batch queued for processing.');
+    const attempts=captured.filter(c=>c.op==='admit_batch');
+    expect(attempts).toHaveLength(2);expect(attempts[0].requestId).not.toBe(attempts[1].requestId);
+  });
+  it.each([0,50])('keeps selected page-two batch and polls a pending batch on page %s',async(pendingIndex)=>{
+    batches=Array.from({length:52},(_,i)=>({...completed,id:'batch-'+String(i).padStart(3,'0'),total_rows:i+1}));
+    batches[pendingIndex]={...batches[pendingIndex],status:'validating',phase:'validating',scan_cursor:2};
+    const callbacks:Array<()=>void>=[];
+    const intervals=vi.spyOn(globalThis,'setInterval').mockImplementation(((cb:()=>void,ms:number)=>{if(ms===5000)callbacks.push(cb);return 1;}) as typeof setInterval);
+    const clear=vi.spyOn(globalThis,'clearInterval').mockImplementation(()=>{});
+    try{
+      render(<VerifyManager businessId={business}/>);
+      fireEvent.click(await screen.findByRole('button',{name:'Load more batches'}));
+      await waitFor(()=>expect(screen.getAllByRole('button',{name:'View masked inventory'})).toHaveLength(51));
+      const select=screen.getAllByRole('button',{name:'View masked inventory'}).at(-1)!;
+      fireEvent.click(select);await screen.findByText('••••1234');
+      batches[pendingIndex]={...batches[pendingIndex],scan_cursor:3};
+      await act(async()=>{callbacks.at(-1)?.();await Promise.resolve();});
+      await waitFor(()=>expect(screen.getByText(/validating · 3 processed/)).toBeTruthy());
+      expect(screen.getAllByRole('button',{name:'View masked inventory'})).toHaveLength(51);
+      expect(screen.getAllByRole('button',{name:'View masked inventory'}).at(-1)?.getAttribute('aria-pressed')).toBe('true');
+    }finally{intervals.mockRestore();clear.mockRestore();}
   });
   it('manager sees edit and safe void yet cannot generate, import or export', async () => {
     access = { ...owner, owner: false, can_generate: false, can_export: false };

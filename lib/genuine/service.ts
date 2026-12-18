@@ -3,8 +3,7 @@ import type { VerifyAccess } from './types';
 
 export const VERIFY_IMPORTS = 'genuine-imports';
 export const VERIFY_EXPORTS = 'genuine-exports';
-export const MAX_BATCH_ROWS = 5_000_000;
-export const MAX_IMPORT_BYTES = (MAX_BATCH_ROWS + 1) * 258;
+export { MAX_BATCH_ROWS, MAX_IMPORT_BYTES } from './limits';
 
 // PR7 retains the separate admin activation gate. Missing configuration closes
 // every application entry point, including cron and historical downloads.

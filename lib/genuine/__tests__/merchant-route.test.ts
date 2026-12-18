@@ -104,6 +104,17 @@ describe('Verify merchant HTTP authority', () => {
     expect((await POST(form)).status).toBe(400);
     expect(h.rpc).not.toHaveBeenCalled();
   });
+  it('refuses blank or oversized declared CSV before admission and reads exact scoped batch status',async()=>{
+    for(const bytes of [0,-1,1.5,1_290_000_259,undefined]){
+      expect((await POST(post('admit_batch',{lineId,source:'uploaded',rows:1,bytes,requestId}))).status).toBe(400);
+    }
+    expect(calls).not.toContain('svc_genuine_admit_batch_646');
+    values.set('svc_genuine_list_batches_646',[{id:batchId,status:'failed',phase:'failed_cleanup'}]);
+    expect((await GET(get('batch_status',{lineId,batchId}))).status).toBe(200);
+    expect(h.rpc.mock.lastCall?.[1]).toMatchObject({p_business_id:businessId,p_line_id:lineId,p_actor:userId,p_limit:1});
+    values.set('svc_genuine_list_batches_646',[{id:lineId,status:'failed'}]);
+    expect((await GET(get('batch_status',{lineId,batchId}))).status).toBe(403);
+  });
   it('refuses arbitrary object path, signs no-upsert only after scoped upload grant', async () => {
     values.set('svc_genuine_upload_grant_646', { object_path: foreign + '/wrong.csv' });
     expect((await POST(post('upload_token', { lineId, batchId }))).status).toBe(403);
@@ -169,6 +180,20 @@ describe('Verify merchant HTTP authority', () => {
     expect(await allowed.json()).toEqual({ data: { url: 'https://local.test/private-link' } });
     expect(h.signDownload.mock.calls[0][1]).toBeLessThanOrEqual(600);
     expect(allowed.headers.get('cache-control')).toBe('private, no-store');
+  });
+  it('discards a delayed relative export URL outside its audited expiry without confirming',async()=>{
+    const start=Date.now();let now=start;
+    const clock=vi.spyOn(Date,'now').mockImplementation(()=>now);
+    try{
+      values.set('svc_genuine_export_status_645',{link_available:true,expires_at:new Date(start+600_000).toISOString()});
+      values.set('svc_genuine_export_audit_link_645',{audit_id:requestId,object_path:businessId+'/'+exportId+'/codes.csv'});
+      values.set('svc_genuine_export_confirm_link_645',true);
+      h.signDownload.mockImplementationOnce(async()=>{now+=45_000;return{data:{signedUrl:'https://local.test/too-late'},error:null};});
+      const response=await POST(post('download_export',{lineId,exportId}));
+      expect(response.status).toBe(503);
+      expect(await response.text()).not.toContain('too-late');
+      expect(calls).not.toContain('svc_genuine_export_confirm_link_645');
+    }finally{clock.mockRestore();}
   });
   it('sanitizes provider/SQL failures and never discloses transport details', async () => {
     values.set('svc_genuine_upload_status_646', { phase: 'awaiting_upload', source_path: businessId + '/' + batchId + '/source.csv' });

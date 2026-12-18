@@ -2,7 +2,8 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { authenticateRequest } from '@/lib/api-auth';
 import { getVerifyAccess, exportPath, importPath, isUuid, MAX_BATCH_ROWS, MAX_IMPORT_BYTES, productLineArgs, VerifyServiceError, VERIFY_EXPORTS, VERIFY_IMPORTS, verifyRolloutEnabled, verifyRpc } from '@/lib/genuine/service';
 import { createVerifyStorage, resumableUploadEndpoint } from '@/lib/genuine/storage';
-import type { ExportStatus } from '@/lib/genuine/types';
+import { validImportSize } from '@/lib/genuine/limits';
+import type { ExportStatus, VerifyBatch } from '@/lib/genuine/types';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -65,6 +66,18 @@ async function handle(request: NextRequest) {
         case 'access': return result(access);
         case 'lines': return result(await rpc('list_lines', { ...scope, ...page }));
         case 'batches': return lineId ? result(await rpc('list_batches', { ...line, ...page }, 646)) : invalid();
+        case 'batch_status': {
+          if (!lineId || !isUuid(batchId)) return invalid();
+          // The existing scoped facade orders UUID keysets by id. Its
+          // predecessor lets us read exactly this row without an unbounded
+          // page scan or a new direct table authority.
+          const target = BigInt('0x' + batchId.replace(/-/g, ''));
+          const hex = target === BigInt(0) ? null : (target - BigInt(1)).toString(16).padStart(32, '0');
+          const predecessor = hex && [hex.slice(0, 8),hex.slice(8, 12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join('-');
+          const matches = await rpc<VerifyBatch[] | null>('list_batches', { ...line, p_after: predecessor, p_limit: 1 },646);
+          const status = matches?.[0];
+          return status?.id.toLowerCase() === batchId.toLowerCase() ? result(status) : denied();
+        }
         case 'items': return lineId && batchId ? result(await rpc('list_items', { ...batch, ...page })) : invalid();
         case 'export_status': return access.can_export && lineId && exportId
           ? result(await rpc('export_status', { ...line, p_export_id: exportId })) : denied();
@@ -84,6 +97,7 @@ async function handle(request: NextRequest) {
       case 'admit_batch': {
         if (!access.can_generate || !lineId || !isUuid(body.requestId) || !['generated', 'uploaded'].includes(String(body.source)) ||
           typeof body.rows !== 'number' || !Number.isInteger(body.rows) || body.rows < 1 || body.rows > MAX_BATCH_ROWS) return denied();
+        if (body.source === 'uploaded' && !validImportSize(body.bytes)) return response({ error: 'Choose a nonempty CSV within the upload size limit.' },400);
         const admitted = await rpc<{ batch_id?: string; error?: string }>('admit_batch', {
           ...line, p_request_id: body.requestId, p_source: body.source, p_reserved_rows: body.rows,
         }, 646);
@@ -152,9 +166,9 @@ async function handle(request: NextRequest) {
         const seconds = Math.floor((expiresAt - Date.now()) / 1000) - 30;
         if (seconds < 1) return denied();
         const { data, error } = await service.storage.from(VERIFY_EXPORTS).createSignedUrl(audit.object_path, seconds, { download: 'verification-codes.csv' });
-        if (error || !data?.signedUrl) return response({ error: 'Download unavailable' }, 503);
+        if (error || !data?.signedUrl || Date.now()+seconds*1000>expiresAt) return response({ error: 'Download unavailable' }, 503);
         const confirmed = await rpc<boolean>('export_confirm_link', { ...scope, p_export_id: exportId, p_audit_id: audit.audit_id });
-        return confirmed === true ? response({ data: { url: data.signedUrl } }) : denied();
+        return confirmed === true && Date.now()<expiresAt ? response({ data: { url: data.signedUrl } }) : denied();
       }
       default: return invalid();
     }

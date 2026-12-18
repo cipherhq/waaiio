@@ -8,7 +8,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { VerifyStorage } from '@/lib/genuine/storage';
 
 const url=process.env.WAAIIO_VERIFY_PR6_TEST_DATABASE_URL;
-if (!url || !['localhost','127.0.0.1'].includes(new URL(url).hostname) || new URL(url).pathname!=='/waaiio_verify_pr6_app_test') {
+if (!url || !['localhost','127.0.0.1'].includes(new URL(url).hostname) || !['/waaiio_verify_pr6_app_test','/waaiio_verify_pr6_corrections_retest'].includes(new URL(url).pathname)) {
   throw new Error('Dedicated disposable Verify PR6 PostgreSQL17 is required');
 }
 const h=vi.hoisted(()=>{
@@ -165,10 +165,13 @@ describe('Verify merchant actual HTTP + worker on disposable full-replayed Postg
   it('actual valid immutable uploaded source passes both hash checkpoints and publishes only completed masked inventory',async()=>{
     const b=await brand();actor=b.owner;const l=await line(b);
     const store=fakeStorage();h.storage.mockReturnValue(store.storage);
-    const admitted=await post(b.id,'admit_batch',{lineId:l,source:'uploaded',rows:2,requestId:randomUUID()});
+    const source=Buffer.from('code\r\n"ABC-234567890"\r\nDEF987654321\n');
+    expect((await post(b.id,'admit_batch',{lineId:l,source:'uploaded',bytes:0,rows:2,requestId:randomUUID()})).status).toBe(400);
+    expect(await value('SELECT count(*)::int r FROM public.genuine_upload_batches WHERE business_id=$1',[b.id])).toBe(0);
+    const admitted=await post(b.id,'admit_batch',{lineId:l,source:'uploaded',bytes:source.length,rows:2,requestId:randomUUID()});
     expect(admitted.status).toBe(200);const batchId=(await admitted.json()).data.batch_id as string;
     expect((await post(b.id,'upload_token',{lineId:l,batchId})).status).toBe(200);
-    const source=Buffer.from('code\r\n"ABC-234567890"\r\nDEF987654321\n');
+    expect((await (await get(b.id,'batch_status',{lineId:l,batchId})).json()).data).toMatchObject({id:batchId,phase:'awaiting_upload'});
     store.set(VERIFY_IMPORTS,importPath(b.id,batchId),source);
     expect((await post(b.id,'finalize_upload',{lineId:l,batchId,bytes:source.length,digest:sha(source)})).status).toBe(200);
     expect((await get(b.id,'items',{lineId:l,batchId})).status).toBe(403);
@@ -185,17 +188,17 @@ describe('Verify merchant actual HTTP + worker on disposable full-replayed Postg
   it('actual signed admission/finalization and two-pass worker detect invalid rows before publication, preserve first hash checkpoint',async()=>{
     const b=await brand();actor=b.owner;const l=await line(b);
     const store=fakeStorage();h.storage.mockReturnValue(store.storage);
-    const admitted=await post(b.id,'admit_batch',{lineId:l,source:'uploaded',rows:3,requestId:randomUUID()});
+    const source=Buffer.from('code\n'+ 'Z'.repeat(1024*1024+17)+'\nABC234567890\nABC-234567890\nwrong\n');
+    const admitted=await post(b.id,'admit_batch',{lineId:l,source:'uploaded',bytes:source.length,rows:4,requestId:randomUUID()});
     expect(admitted.status).toBe(200);const batchId=(await admitted.json()).data.batch_id as string;
     const signed=await post(b.id,'upload_token',{lineId:l,batchId});
     expect(signed.status).toBe(200);expect(h.grant).toHaveBeenCalledWith(importPath(b.id,batchId),{upsert:false});
-    const source=Buffer.from('code\nABC234567890\nABC-234567890\nwrong\n');
     store.set(VERIFY_IMPORTS,importPath(b.id,batchId),source);
     const finalized=await post(b.id,'finalize_upload',{lineId:l,batchId,bytes:source.length,digest:sha(source)});
     expect(finalized.status).toBe(200);
     expect(await runBatchJob(service,store.storage,Date.now()+30_000)).toBe('failed');
     const batches=await (await get(b.id,'batches',{lineId:l})).json();
-    expect(batches.data).toMatchObject([{id:batchId,status:'failed',error_count:2,error_rows:[{row:2,reason:'duplicate_code'},{row:3,reason:'invalid_code'}]}]);
+    expect(batches.data).toMatchObject([{id:batchId,status:'failed',error_count:3,error_rows:[{row:1,reason:'invalid_csv'},{row:3,reason:'duplicate_code'},{row:4,reason:'invalid_code'}]}]);
     expect(await value('SELECT count(*)::int r FROM public.genuine_item_codes WHERE batch_id=$1',[batchId])).toBe(0);
     expect((await get(b.id,'items',{lineId:l,batchId})).status).toBe(403);
   });

@@ -3,8 +3,6 @@ import { VERIFY_IMPORTS } from './service';
 import type { ObjectIdentity, VerifyStorage } from './storage';
 
 const MAX_RECORD_BYTES = 256;
-const MAX_RECORD_SCAN_BYTES = 1024 * 1024;
-export class InvalidCsvStructure extends Error {}
 export const CHUNK_ROWS = 1000;
 export interface ImportRow { row: number; code: string | null; reason?: 'invalid_code' | 'invalid_csv' }
 
@@ -72,7 +70,6 @@ export async function readImportChunk(storage: VerifyStorage, path: string, iden
         if (rows.length >= maxRows || headerInvalid) break;
       }
       current++;
-      if (current - recordEnd > MAX_RECORD_SCAN_BYTES) throw new InvalidCsvStructure();
       if (quoted && !afterQuote) {
         if (value === 34) afterQuote = true;
         else append(value);
@@ -91,7 +88,16 @@ export async function readImportChunk(storage: VerifyStorage, path: string, iden
         if (value === 34 || value === 44) malformed = true;
         append(value);
       }
+      if (header && oversized) return { rows, nextByte: recordEnd, headerInvalid:true, eof:false };
     }
+  }
+  // A quoted record with no closing quote has no reliable later row
+  // boundaries. First commit any known earlier records, then report exactly
+  // the unclosed record ordinal rather than guessing subsequent rows.
+  if (current === identity.bytes && quoted && !afterQuote) {
+    if (header) return {rows,nextByte:recordEnd,headerInvalid:true,eof:false};
+    if (recordEnd > byte) return {rows,nextByte:recordEnd,headerInvalid:false,eof:false};
+    return {rows,nextByte:byte,headerInvalid:false,eof:false,structureInvalidRow:offset+1};
   }
   if (current === identity.bytes && rows.length < maxRows && !headerInvalid && (current > recordEnd || header)) emit();
   return { rows, nextByte: recordEnd, headerInvalid, eof: recordEnd === identity.bytes };

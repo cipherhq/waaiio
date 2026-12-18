@@ -91,6 +91,15 @@ describe('signed browser TUS upload', () => {
     expect(fetchMock.mock.calls.filter(([,init])=>init.method==='PATCH')).toHaveLength(2);
     expect(fetchMock.mock.calls.every(([,init])=>init.headers['x-signature']==='test-upload-token' && !init.headers.Authorization && !init.headers['x-upsert'])).toBe(true);
   });
+  it('does not recreate an upload session after an uncertain initial POST',async()=>{
+    const file=new File(['code\nABC234567890'],'codes.csv');
+    const state:{locator?:string;startAttempted?:boolean}={};
+    fetchMock.mockRejectedValueOnce(new Error('lost POST acknowledgement'));
+    await expect(uploadVerifyCsv(file,grant,vi.fn(),state)).rejects.toThrow();
+    expect(state.startAttempted).toBe(true);
+    await expect(uploadVerifyCsv(file,grant,vi.fn(),state)).rejects.toThrow('Previous upload session status is unknown');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
   it('rejects an untrusted provider endpoint or foreign session without sending credentials', async () => {
     const file = new File(['code\nABC234567890'],'codes.csv');
     await expect(uploadVerifyCsv(file,{...grant,endpoint:'https://foreign.test/storage/v1/upload/resumable'},vi.fn())).rejects.toThrow();

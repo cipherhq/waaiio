@@ -1,6 +1,6 @@
 import { createHash } from 'crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { CHUNK_ROWS, InvalidCsvStructure, readImportChunk } from './csv';
+import { CHUNK_ROWS, readImportChunk } from './csv';
 import { codeHashes, decryptVerifyItem, encryptedRow, generateVerifyRows } from './crypto';
 import { exportPath, importPath, MAX_BATCH_ROWS, VERIFY_EXPORTS, VERIFY_IMPORTS, verifyRpc, VerifyServiceError } from './service';
 import { type ObjectIdentity, type VerifyStorage, VerifyStorageError } from './storage';
@@ -16,7 +16,7 @@ type BatchContext = {
   reserved_rows: number; validation_cursor: number; validation_byte: number;
   insertion_cursor: number; insertion_byte: number; total_rows: number;
   publishable: boolean; may_delete_upload: boolean; upload_token_valid_until: string | null;
-  scan_cursor: number; scan_byte: number; scan_error_count: number;
+  scan_cursor: number; scan_byte: number; scan_error_count: number; scan_errors: RowError[];
   scan_hash_offset: number; scan_hash_state_hex: string | null; scan_hash_verified: boolean;
   insert_hash_offset: number; insert_hash_state_hex: string | null; insert_hash_verified: boolean;
 };
@@ -143,6 +143,11 @@ export async function runBatchJob(service: SupabaseClient, storage: VerifyStorag
           const maxRows = validating ? Math.min(CHUNK_ROWS, Math.max(1, MAX_BATCH_ROWS - cursor)) : CHUNK_ROWS;
           const parsed = await readImportChunk(storage, path, identity, byte, cursor, maxRows, deadline);
           if (parsed.headerInvalid) { return await fail('invalid_header') ? 'failed' : 'yield'; }
+          if ('structureInvalidRow' in parsed && parsed.structureInvalidRow !== undefined) {
+            if(!validating)throw new VerifyStorageError('changed');
+            const errors=[...(ctx.scan_errors||[]),{row:parsed.structureInvalidRow,reason:'invalid_csv'}];
+            return await fail('invalid_csv_structure',errors,ctx.scan_error_count+1) ? 'failed' : 'yield';
+          }
           if (parsed.nextByte <= byte) return 'yield';
           if (validating) {
             const reservedRows = ctx.reserved_rows;
@@ -169,9 +174,6 @@ export async function runBatchJob(service: SupabaseClient, storage: VerifyStorag
         }
       }
     } catch (error) {
-      if (error instanceof InvalidCsvStructure) {
-        return await fail('invalid_csv') ? 'failed' : 'yield';
-      }
       if (error instanceof VerifyServiceError && error.code === '23505') {
         return await fail('insertion_conflict') ? 'failed' : 'yield';
       }

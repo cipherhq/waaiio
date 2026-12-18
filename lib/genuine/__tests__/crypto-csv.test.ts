@@ -94,6 +94,41 @@ describe('bounded CSV reader', () => {
     ]);
     expect(JSON.stringify(result)).not.toContain('secret-value');
   });
+  it('discards oversized well-delimited records using bounded reads and resumes exact ordinals',async()=>{
+    const data=Buffer.from('code\n"'+ 'X'.repeat(1024*1024+19)+'"\nwrong\nABC234567890\n');
+    const id={bytes:data.length,version:'v'};
+    const store=source(data);
+    const first=await readImportChunk(store,'source',id,0,0,1);
+    expect(first.rows).toEqual([{row:1,code:null,reason:'invalid_csv'}]);
+    const next=await readImportChunk(store,'source',id,first.nextByte,1);
+    expect(next.rows).toEqual([{row:2,code:null,reason:'invalid_code'},{row:3,code:'ABC234567890'}]);
+    expect(next.eof).toBe(true);
+  });
+  it('reports an unclosed quoted record only after committing earlier known rows',async()=>{
+    const data=Buffer.from('code\nwrong\n"unterminated\nmore');
+    const id={bytes:data.length,version:'v'};
+    const first=await readImportChunk(source(data),'source',id,0,0);
+    expect(first.rows).toEqual([{row:1,code:null,reason:'invalid_code'}]);
+    const next=await readImportChunk(source(data),'source',id,first.nextByte,1);
+    expect(next).toMatchObject({rows:[],structureInvalidRow:2,nextByte:first.nextByte});
+  });
+  it('yields only at a complete record boundary when a large record exhausts its lease',async()=>{
+    const data=Buffer.from('code\nwrong\n'+ 'X'.repeat(2*1024*1024)+'\nABC234567890\n');
+    const id={bytes:data.length,version:'v'};
+    const clock=vi.spyOn(Date,'now').mockImplementation(()=>now);
+    let now=0;
+    const store=source(data);
+    const range=store.range.bind(store);
+    store.range=async(...args)=>{now+=10;return range(...args);};
+    try{
+      const first=await readImportChunk(store,'source',id,0,0,1000,25);
+      expect(first.rows).toEqual([{row:1,code:null,reason:'invalid_code'}]);
+      expect(first.nextByte).toBe(Buffer.byteLength('code\nwrong\n'));
+      await expect(readImportChunk(store,'source',id,first.nextByte,1,1000,now+25)).rejects.toThrow('retry pending');
+      const completed=await readImportChunk(store,'source',id,first.nextByte,1,1000,Infinity);
+      expect(completed.rows).toEqual([{row:2,code:null,reason:'invalid_csv'},{row:3,code:'ABC234567890'}]);
+    }finally{clock.mockRestore();}
+  });
   it('rejects unsupported header, empty data reports no code rows, bare CR is resumed', async () => {
     const bad = Buffer.from('wrong\nABC23456789');
     expect((await readImportChunk(source(bad), 'source', { bytes: bad.length, version: 'v' }, 0, 0)).headerInvalid).toBe(true);
