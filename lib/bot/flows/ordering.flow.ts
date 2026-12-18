@@ -1031,6 +1031,7 @@ export const orderingFlow: FlowDefinition = {
         }];
       },
       async validate(input: string, ctx: FlowContext): Promise<ValidationResult> {
+        if (ctx.mediaType === 'audio' || ctx.mediaType === 'voice') return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'ordering.style_photo_hint') };
         const text = input.toLowerCase().trim();
         if (text === 'skip') {
           return { valid: true, data: { custom_style_photo_url: null } };
@@ -2224,6 +2225,7 @@ export const orderingFlow: FlowDefinition = {
         }];
       },
       async validate(input: string, ctx: FlowContext): Promise<ValidationResult> {
+        if (ctx.mediaType === 'audio' || ctx.mediaType === 'voice') return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'ordering.package_photo') };
         if (ctx.mediaUrl) {
           return { valid: true, data: { package_photo_url: ctx.mediaUrl } };
         }

@@ -52,6 +52,7 @@ vi.mock('@/lib/bot/keyword-service', () => ({
 vi.mock('@/lib/bot/automation/rules-engine', () => ({ evaluateRules: vi.fn().mockResolvedValue(undefined) }));
 
 import { BotService } from '../bot.service';
+import { checkRateLimitAsync } from '@/lib/rate-limit';
 import { createCaptureSender } from './bot-harness';
 
 const PHONE = '2348011112222';
@@ -145,7 +146,7 @@ function sessionAt(step: string, extra: Record<string, unknown> = {}) {
   };
 }
 
-function makeBot(db: ReturnType<typeof createDb>, sender: ReturnType<typeof createCaptureSender>) {
+function makeBot(db: ReturnType<typeof createDb>, sender: ReturnType<typeof createCaptureSender>, dedicatedVoice = false) {
   const standalone = {
     loadWhatsAppConfigBundle: vi.fn().mockResolvedValue({ templates: { greeting: 'Welcome!' }, welcome_buttons: [], auto_reply_enabled: false, business_hours: null, alias: null }),
     checkTierLimitsFromBusiness: vi.fn().mockResolvedValue({ allowed: true, isWhitelabel: false }),
@@ -157,7 +158,7 @@ function makeBot(db: ReturnType<typeof createDb>, sender: ReturnType<typeof crea
     recordProfanity: vi.fn(() => ({ timeout: false, warn: false })), resetAbuse: vi.fn(),
     getHelpText: vi.fn(() => 'Help'), getPersonaGreeting: vi.fn(() => 'Hi'), getContextualHelp: vi.fn(() => 'Help'),
   } as any;
-  const bot = new BotService(db.client, sender, standalone, intelligence);
+  const bot = new BotService(db.client, sender, standalone, intelligence, undefined, dedicatedVoice ? { id: 'ch-1', channel_type: 'dedicated', business_id: BIZ } : null);
   // The webhook gates suspension before handleMessage (the old code has no marker).
   (bot as unknown as { markSuspensionGated?: () => void }).markSuspensionGated?.();
   return bot;
@@ -232,5 +233,43 @@ describe('Batch 1: identical replies through BotService.handleMessage', () => {
     const intelligence = { isTimedOut: vi.fn(() => ({ timedOut: false, remaining: 0 })), containsProfanity: vi.fn(() => false), recordProfanity: vi.fn(() => ({})), resetAbuse: vi.fn(), getHelpText: vi.fn(() => 'Help'), getPersonaGreeting: vi.fn(() => 'Hi'), getContextualHelp: vi.fn(() => 'Help') } as any;
     await new BotService(db.client, createCaptureSender(), standalone, intelligence).handleMessage(PHONE, 'cap_scheduling', 'list', PNID, BIZ);
     expect(db.calls.filter(c => c.name === 'customer_suspensions')).toHaveLength(1);
+  });
+});
+
+
+describe('dedicated voice uses current typed commerce journey (#1414)', () => {
+  it.each([
+    ['select_service', 'I want braids please'],
+    ['collect_name', 'John Doe'],
+  ])('the actual %s flow replies equivalently for voice and typed input', async (step, text) => {
+    const state = () => sessionAt(step, { active_capability: 'scheduling', service_id: 'svc-1' });
+    const typed = createCaptureSender();
+    await makeBot(createDb(state()), typed).handleMessage(PHONE, text, 'text', PNID, BIZ);
+    const audio = createCaptureSender();
+    const voiceBot = makeBot(createDb(state()), audio, true);
+    voiceBot.setDedicatedVoiceLoader(async () => ({ businessId: BIZ, channelId: 'ch-1', sessionId: 'sess-b1', sessionVersion: 0,
+      currentStep: step, chatOnly: false, text, guidance: 'type please', media: null }));
+    await voiceBot.handleMessage(PHONE, '', 'audio', PNID, BIZ, undefined, 'voice-fixture');
+    expect(replyOf(audio).length).toBeGreaterThan(0);
+    expect(replyOf(audio)).toEqual(replyOf(typed));
+  });
+
+  it('existing rate denial stops the deferred provider loader before it can run', async () => {
+    const sender = createCaptureSender();
+    const bot = makeBot(createDb(sessionAt('select_service')), sender, true);
+    const loader = vi.fn(async () => null);
+    bot.setDedicatedVoiceLoader(loader);
+    vi.mocked(checkRateLimitAsync).mockResolvedValueOnce({ allowed: false, remaining: 0, resetAt: Date.now() + 60_000 });
+    await bot.handleMessage(PHONE, '', 'audio', PNID, BIZ, undefined, 'voice-fixture');
+    expect(loader).not.toHaveBeenCalled();
+  });
+
+  it('a stale acceptance session never enters another step', async () => {
+    const sender = createCaptureSender();
+    const bot = makeBot(createDb(sessionAt('select_service')), sender, true);
+    bot.setDedicatedVoiceLoader(async () => ({ businessId: BIZ, channelId: 'ch-1', sessionId: 'different-session', sessionVersion: 0,
+      currentStep: 'select_service', chatOnly: false, text: 'braids', guidance: 'type please', media: null }));
+    await bot.handleMessage(PHONE, '', 'audio', PNID, BIZ, undefined, 'voice-fixture');
+    expect(replyOf(sender)).toEqual([]);
   });
 });

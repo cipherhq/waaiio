@@ -15,7 +15,7 @@ cd admin && npm run dev  # Admin panel (port 8083)
 - **Database:** Supabase (PostgreSQL + Auth + Storage + Realtime)
 - **WhatsApp:** Meta Cloud API
 - **Payments:** Paystack (NG/GH), Stripe (US/GB/CA), Flutterwave, Square
-- **AI:** Anthropic Claude (intent detection + voice transcription via Haiku 4.5)
+- **AI:** Anthropic Claude (intent detection and translation), OpenAI GPT-Transcribe (voice-to-text)
 - **Email:** Resend
 - **Analytics:** PostHog
 - **Monitoring:** Sentry

@@ -206,13 +206,14 @@ export default function DPAPage() {
                     </tr>
                     <tr>
                       <td className="py-2 pr-4">OpenAI</td>
-                      <td className="py-2 pr-4">Whisper voice-to-text transcription</td>
+                      <td className="py-2 pr-4">GPT-Transcribe voice-to-text transcription of WhatsApp audio (server-side API)</td>
                       <td className="py-2">US</td>
                     </tr>
                   </tbody>
                 </table>
               </div>
               <p className="mt-3 leading-relaxed">
+                The speech-to-text provider documents no model-training use, abuse-monitoring or application-state retention for its transcription endpoint. Waaiio verifies the applicable account controls before enabling transcription.
                 Waaiio shall notify the Controller of any intended changes to the list of
                 sub-processors at least 14 days in advance, giving the Controller an opportunity to
                 object. If the Controller objects on reasonable data protection grounds, the parties
