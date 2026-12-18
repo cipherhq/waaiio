@@ -321,6 +321,17 @@ describe('dedicated voice uses current typed commerce journey (#1414)', () => {
     }
   });
 
+  it.each(['verified-voice', 'raw-audio', 'typed'] as const)('pending restart prompt: %s ordinary service name preserves its own provenance', async kind => {
+    const db = createDb(sessionAt('select_service', { active_capability: 'scheduling', _restart_pending: true }), 'dedicated', { strictServiceLookup: true });
+    const sender = createCaptureSender();
+    const bot = makeBot(db, sender, kind === 'verified-voice');
+    if (kind === 'verified-voice') bot.setDedicatedVoiceLoader(async () => ({ businessId: BIZ, channelId: 'ch-1', sessionId: 'sess-b1', sessionVersion: 0,
+      currentStep: 'select_service', chatOnly: false, text: 'Braids', guidance: VOICE_FAILURE_TEXT, media: null }));
+    await bot.handleMessage(PHONE, kind === 'verified-voice' ? '' : 'Braids', kind === 'typed' ? 'text' : 'audio', PNID, BIZ);
+    expect(db.calls.some(c => c.name === 'update_session_cas' && (c.args?.p_session_data as Record<string,unknown> | undefined)?.service_id === 'svc-2')).toBe(kind !== 'raw-audio');
+    expect(sender.getMessages().length).toBeGreaterThan(0);
+  });
+
   it('a mixed-language ordinary transcript can select an existing service through the real bot', async () => {
     const db = createDb(sessionAt('select_service', { active_capability: 'scheduling', _detected_language: 'fr' }), 'dedicated', { languages: ['en','fr'], strictServiceLookup: true });
     const sender = createCaptureSender();const bot = makeBot(db,sender,true);

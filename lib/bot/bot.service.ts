@@ -1915,9 +1915,13 @@ export class BotService {
           biz = data;
         }
         const _restartElseOv = session.business_id ? await getOverrides(session.business_id) : emptyOverrides;
-        await runWithTranslationOverrides(_restartElseOv, () =>
-          this.flowExecutor.execute(from, text, session as unknown as BotSession, biz, mediaUrl, messageType)
-        );
+        await runWithTranslationOverrides(_restartElseOv, () => {
+          if (messageType === 'audio' && text.length > 0 && this.dedicatedVoiceDelivery?.text === text
+              && this.dedicatedVoiceDelivery.businessId === session?.business_id && biz?.id === session?.business_id) {
+            return this.flowExecutor.execute(from, text, session as unknown as BotSession, biz, mediaUrl, messageType, undefined, undefined, true);
+          }
+          return this.flowExecutor.execute(from, text, session as unknown as BotSession, biz, mediaUrl, messageType);
+        });
         return;
       }
     }
@@ -5341,7 +5345,8 @@ export class BotService {
     _bmark('flow_exec_start');
     const _finalOv = session.business_id ? await getOverrides(session.business_id) : emptyOverrides;
     await runWithTranslationOverrides(_finalOv, () => {
-      if (messageType === 'audio' && this.dedicatedVoiceDelivery?.text === text && text.length > 0) {
+      if (messageType === 'audio' && text.length > 0 && this.dedicatedVoiceDelivery?.text === text
+          && this.dedicatedVoiceDelivery.businessId === session.business_id && business?.id === session.business_id) {
         return this.flowExecutor.execute(from, text, session as unknown as BotSession, business, mediaUrl, messageType, resumedCanonical || undefined, undefined, true);
       }
       return this.flowExecutor.execute(from, text, session as unknown as BotSession, business, mediaUrl, messageType, resumedCanonical || undefined);
