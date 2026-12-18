@@ -148,6 +148,17 @@ describe('Claude PreToolUse hook (.claude/hooks/guard-bash.mjs)', () => {
     'git worktree add -b br /tmp/x', 'git worktree add -B br /private/tmp/x', 'git commit -nm "x"', 'git add ./',
     'git commit -m "x" -m "Co-Authored-By: Claude <noreply@anthropic.com>"',
     `git commit -F - <<'EOF'\nfeat: x\n\n${ATTRIBUTION}\nEOF`,
+    'FOO="a b" git add -A', 'command git add -A', 'env FOO=bar git add -A', 'sudo -u owner git add -A',
+    'echo git add -A && git add -A', 'git -C repo -c core.foo=bar add -A',
+    'timeout 5s git add -A', 'timeout --signal TERM 5s git add -A',
+    '> /dev/null git add -A', '2>/dev/null git add -A', '2>&1 git add -A',
+    '( git add -A )', '( echo ok; git add -A )',
+    'true && ( git add -A )', 'builtin command git add -A',
+    "bash 0<<'EOF'\ngit add -A\nEOF",
+    "bash <<'EOF'\ngit add -A\nEOF",
+    "cat <<'EOF' | bash -s\ngit push --force origin x\nEOF",
+    "sh <<-'EOF'\n\tgit commit -am x\n\tEOF",
+    "bash -s -- argument <<'EOF'\ncommand git add -A\nEOF",
   ])('blocks %s', command => expect(hook(command)).toBe(2));
   it.each([
     'git add scripts/a.mjs', 'git commit -m "docs: update CLAUDE.md"', 'git push -u origin claude/x', 'git log main..HEAD',
@@ -157,5 +168,14 @@ describe('Claude PreToolUse hook (.claude/hooks/guard-bash.mjs)', () => {
     "git commit -F - <<'EOF'\ndocs: explain why git push --force origin x is refused\n\ngit add -A is refused too\nEOF",
     'git commit -m "docs: the hook refuses Co-Authored-By: Claude trailers"',
     'echo "git add -A"',
+    'echo git add -A', 'printf %s git push --force origin x',
+    'echo git add -A && git log main..HEAD',
+    'timeout 5s echo git add -A', '> /dev/null echo git add -A', '( echo git add -A )',
+    "bash 3<<'EOF'\ngit add -A\nEOF",
+    "cat <<'EOF'\ngit add -A\nEOF",
+    "cat <<'EOF' || bash\ngit add -A\nEOF",
+    "bash -c 'read data' <<'EOF'\ngit add -A\nEOF",
+    "bash script.sh -s <<'EOF'\ngit add -A\nEOF",
+    "echo harmless\\; git add -A",
   ])('allows %s', command => expect(hook(command)).toBe(0));
 });
