@@ -88,7 +88,7 @@ Customer taps payment link → Gateway checkout (Paystack/Stripe/Flutterwave/Squ
 - **Backend:** Next.js API routes (174 endpoints), Supabase PostgreSQL, Vercel serverless
 - **Admin Panel:** Separate Vite + React app (43 pages), role-gated sidebar
 - **Bot Engine:** WhatsApp via Meta Cloud API, 17 flow files, step-based executor
-- **AI:** Anthropic Claude (intent detection, translation in 7 languages), OpenAI Whisper (voice transcription)
+- **AI:** Anthropic Claude (intent detection, translation in 7 languages), OpenAI GPT-Transcribe (voice transcription)
 - **Ace AI Setup Assistant:** 5-step wizard with image OCR (Claude Sonnet) and text extraction (Claude Haiku)
 
 ## 6. Integration Points
@@ -103,7 +103,7 @@ Customer taps payment link → Gateway checkout (Paystack/Stripe/Flutterwave/Squ
 | PayPal (PPCP) | Payments (alternative) | REST + Webhooks |
 | Resend | Transactional email | REST |
 | Anthropic Claude | NLU intent detection, translation | REST |
-| OpenAI Whisper | Voice note transcription | REST |
+| OpenAI GPT-Transcribe | Voice note transcription | REST (server only) |
 | PostHog | Analytics (consent-gated) | JS SDK |
 | Sentry | Error monitoring | JS SDK |
 
