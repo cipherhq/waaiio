@@ -52,7 +52,7 @@ import { isWithinBusinessHours, type BusinessHours } from './business-hours';
 import type { BotSession, BusinessRecord, BotContext } from './bot-types';
 import { isFinancialDenial } from './financial-denial';
 import {
-  isCustomerDailyLimitError, pauseCustomer, pausedNotice, recordCustomerInbound,
+  isCustomerDailyLimitError, isPayingSession, pauseCustomer, pausedNotice, recordCustomerInbound,
 } from '@/lib/messaging/customer-message-guard';
 import { isReplyLimitRefusal, isBillingPurpose, type BillingPurpose } from '@/lib/messaging/reply-fair-use';
 import { getActiveSession as _getActiveSession, deactivateSession as _deactivateSession, sendBotText, forwardToBusinessOwner as _forwardToBusinessOwner } from './bot-helpers';
@@ -5875,6 +5875,9 @@ export class BotService {
       getConfiguredCapabilities(this.supabase, businessId),
       this.supabase.from('capability_overrides').select('capability').eq('business_id', businessId),
     ]);
+    // An unreadable authority is not a known unavailable contract. Do not
+    // bind a scanned merchant or invent its ordinary capabilities on error.
+    if (prefill && (!configured.ok || overrides.error)) return true;
     const granted = configured.ok && !overrides.error && configured.rows.some(c => c.capability === 'genuine_check' && c.is_enabled)
       && (overrides.data || []).some(c => c.capability === 'genuine_check');
     if (!prefill && !displayedVerifySelection && !existingState && messageType === 'text' && !granted) return false;
@@ -5883,9 +5886,9 @@ export class BotService {
       overrides: (overrides.data || []).map(r => r.capability), tier: shop.subscription_tier, trialEndsAt: featureTrial });
     const replyBase = { businessName: shop.name, language: session?.business_id === businessId ? language : undefined, timezone: shop.timezone, subscriptionTier: shop.subscription_tier,
       isWhitelabel: shop.is_whitelabel, liveChat: policy.effective.includes('chat') };
-    if (!granted) {
-      // Activation has separate database and billing gates. In particular, do
-      // not try a genuine RPC or send a normal merchant-credit message here.
+    if (!granted && !prefill) {
+      // A stale Verify action can get the unavailable reply, but ordinary bare
+      // codes still belong to the merchant's existing promo or menu handling.
       if (intent.kind === 'check' && intent.mode === 'bare') return false;
       this.messageSender.bindBusiness?.(businessId);
       await this.sendVerifyReply(from, { ...replyBase, kind: 'unavailable' });
@@ -5964,6 +5967,43 @@ export class BotService {
     };
     if (!await current()) return true;
     this.messageSender.bindBusiness?.(businessId);
+    if (!granted) {
+      // Q22/F10b: the reserved prefill names this merchant even when Verify is
+      // unavailable. Only after the canonical target binding is current may
+      // we send the unavailable reply and offer its ordinary menu.
+      const { renderVerifyBotReply } = await import('@/lib/genuine/bot-replies');
+      const reply = renderVerifyBotReply({ ...replyBase, kind: 'unavailable' });
+      if (!reply) return true;
+      const data = session.session_data;
+      const idle = session.current_step === 'select_capability' && !data.active_capability
+        && !data.booking_id && !data.order_id && !data.reservation_id && !data.invoice_id
+        && !isPayingSession(session.current_step, data);
+      if (!idle) {
+        // A scan is not consent to cancel an existing checkout or reservation.
+        // Let an explicit, target-scoped Menu tap use ordinary safe cleanup.
+        reply.buttons = [{ id: viewOptionsPostback('menu', businessId), title: getFlowCopy(replyBase.language, 'genuine.button_menu') }];
+        await this.sendRenderedVerifyReply(from, reply);
+        return true;
+      }
+      const menuData: Record<string, unknown> = { ...data,
+        capabilities: await resolveCustomerBotCapabilities(this.supabase, policy.effective.filter(cap => cap !== 'genuine_check')),
+        _force_capability_menu: true };
+      delete menuData._verify;
+      delete menuData._verify_menu_label;
+      delete menuData._custom_flow_menu;
+      if (!await current()) return true;
+      const saved = await this.supabase.rpc('update_session_cas', { p_session_id: session.id, p_expected_version: session.version,
+        p_current_step: 'select_capability', p_session_data: menuData });
+      if (saved.error || !saved.data?.success) return true;
+      session.session_data = menuData;
+      session.version = saved.data.version;
+      if (!await current() || !await this.sendRenderedVerifyReply(from, reply)) return true;
+      const { data: business, error } = await this.supabase.from('businesses').select(LEGACY_BUSINESS_FIELDS).eq('id', businessId).single();
+      if (error || !business) return true;
+      const translationOverrides = await createOverridesLoader(this.supabase).get(businessId);
+      if (await current()) await runWithTranslationOverrides(translationOverrides, () => this.flowExecutor.execute(from, '', session!, business));
+      return true;
+    }
     const persist = async (state: VerifySessionState): Promise<boolean> => {
       if (!await current()) return false;
       const data = { ...session!.session_data, _verify: state };

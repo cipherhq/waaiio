@@ -41,7 +41,7 @@ function sess(id: string, step: string, extra: Record<string, unknown> = {}): Bo
     session_data:{ _inbound_channel_id:CH, business_id:id, capabilities:['scheduling','promo_verification'], biz_resolution:'dedicated_number', ...extra } };
 }
 type RpcCall = { name:string; args:Record<string, unknown> };
-function fixture(initial: BotSession | null, opts: { channel?: 'shared'|'dedicated'; cas?: boolean; granted?: boolean; result?: VerifyCheckResult; blocked?:boolean; off?:boolean; switchAfterCheck?:boolean; reportStatus?:'eligible'|'already'|'unavailable'; menuCaps?:string[]; serviceCount?:number; menuLabel?:string; tappedFrom?:string; autoReply?:boolean; exactCode?:boolean } = {}) {
+function fixture(initial: BotSession | null, opts: { channel?: 'shared'|'dedicated'; cas?: boolean; granted?: boolean; result?: VerifyCheckResult; blocked?:boolean; off?:boolean; switchAfterCheck?:boolean; reportStatus?:'eligible'|'already'|'unavailable'; menuCaps?:string[]; serviceCount?:number; menuLabel?:string; tappedFrom?:string; autoReply?:boolean; exactCode?:boolean; rejectMenuCas?:boolean; grantReadError?:boolean } = {}) {
   const channel=opts.channel ?? 'shared';
   const effectiveConfig = opts.menuCaps ? opts.menuCaps.map((capability,sort_order)=>({capability,is_enabled:true,sort_order})) : config;
   // A previously configured Verify-only shop explicitly disabled public
@@ -81,7 +81,9 @@ function fixture(initial: BotSession | null, opts: { channel?: 'shared'|'dedicat
         return null;
       };
       chain.single=vi.fn(async()=>response(data()));chain.maybeSingle=vi.fn(async()=>response(data()));
-      chain.then=(ok:(value:unknown)=>unknown,bad:(error:unknown)=>unknown)=>Promise.resolve(response(data(),table==='blocked_phones'?opts.blocked?1:0:table==='services'?opts.serviceCount??0:0)).then(ok,bad);
+      chain.then=(ok:(value:unknown)=>unknown,bad:(error:unknown)=>unknown)=>Promise.resolve(
+        opts.grantReadError && table==='business_capabilities' ? {data:null,error:{message:'unreadable'}}
+          : response(data(),table==='blocked_phones'?opts.blocked?1:0:table==='services'?opts.serviceCount??0:0)).then(ok,bad);
       return chain;
     }),
     rpc: vi.fn(async (name:string,args:Record<string,unknown>={})=>{
@@ -95,6 +97,8 @@ function fixture(initial: BotSession | null, opts: { channel?: 'shared'|'dedicat
         const row=[...sessions.values()].find(v=>v.id===args.p_session_id); if(!row)return response(false);selected=row.business_id;bindingVersion++;return response(true);
       }
       if(name==='update_session_cas'){
+        const nextData = args.p_session_data as {_verify?: {mode?: string}; _force_capability_menu?:boolean}|undefined;
+        if(opts.rejectMenuCas && (nextData?._verify?.mode==='ask_code' || nextData?._force_capability_menu===true)) return response({success:false,reason:'version_conflict'});
         const row=[...sessions.values()].find(s=>s.id===args.p_session_id);
         if(!row || args.p_expected_version!==row.version)return response({success:false,reason:'version_conflict'});
         const next={...row,version:row.version+1,current_step:String(args.p_current_step),session_data:args.p_session_data as Record<string,unknown>}; sessions.set(next.business_id!,next); return response({success:true,version:next.version});
@@ -156,6 +160,59 @@ describe('Verify inbound typed routes through actual BotService',()=>{
   it('stale shared binding cannot check or send a result',async()=>{
     const f=fixture(sess(B,'collect_name'),{cas:false});await f.inbound(`BRANDA:verify:${CODE}`);
     expect(f.check()).toHaveLength(0);expect(f.sender.sendButtons).not.toHaveBeenCalled();expect(promo).not.toHaveBeenCalled();
+  });
+  it.each(['dedicated','shared'] as const)('unavailable %s QR binds the exact target and renders ordinary choices without checking inventory',async channel=>{
+    const f=fixture(channel==='shared'?sess(B,'collect_name'):null,{channel,granted:false,menuCaps:['scheduling'],serviceCount:1});
+    await f.inbound(`BRANDA:verify:${CODE}`);
+    expect(f.check()).toHaveLength(0);
+    expect(f.sender.sendText).toHaveBeenCalledWith(expect.objectContaining({text:"Genuine checks aren't available for Brand A right now. Please contact Brand A.",billingPurpose:'genuine_check',noRetry:true}));
+    expect(f.sender.hasButtonWithId('cap_scheduling')||f.sender.getMessages().some(m=>m.items?.some(i=>i.postbackText==='cap_scheduling'))).toBe(true);
+    expect(f.sender.hasButtonWithId('cap_genuine_check')).toBe(false);
+    expect(f.sessions.get(A)?.current_step).toBe('select_capability');
+    expect(f.sessions.get(A)?.session_data._verify).toBeUndefined();
+    expect(f.sessions.get(A)?.session_data.capabilities).not.toContain('genuine_check');
+    expect(f.sender.bindBusiness).toHaveBeenCalledWith(A);
+    expect(JSON.stringify(f.sessions.get(A))).not.toContain(CODE);
+    if(channel==='shared') {
+      expect(f.calls.find(c=>c.name==='select_shared_conversation')?.args).toMatchObject({p_channel_id:CH,p_expected_version:7});
+      expect(f.sessions.get(B)?.current_step).toBe('collect_name');
+    }
+    expect(promo).not.toHaveBeenCalled();expect(rules).not.toHaveBeenCalled();
+  });
+  it('an unreadable grant cannot authorize a scanned merchant binding or menu',async()=>{
+    const f=fixture(sess(B,'collect_name'),{grantReadError:true});await f.inbound(`BRANDA:verify:${CODE}`);
+    expect(f.check()).toHaveLength(0);expect(f.calls.some(c=>c.name==='select_shared_conversation')).toBe(false);
+    expect(f.sender.sendText).not.toHaveBeenCalled();expect(f.sender.sendButtons).not.toHaveBeenCalled();
+  });
+  it('unavailable QR with stale shared binding sends nothing',async()=>{
+    const f=fixture(sess(B,'collect_name'),{granted:false,cas:false});await f.inbound(`BRANDA:verify:${CODE}`);
+    expect(f.check()).toHaveLength(0);expect(f.sender.sendText).not.toHaveBeenCalled();expect(f.sender.sendButtons).not.toHaveBeenCalled();
+  });
+  it('unavailable QR with a stale target session CAS emits no unavailable or menu reply',async()=>{
+    const f=fixture(null,{channel:'dedicated',granted:false,rejectMenuCas:true});await f.inbound(`BRANDA:verify:${CODE}`);
+    expect(f.check()).toHaveLength(0);expect(f.sender.sendText).not.toHaveBeenCalled();expect(f.sender.sendButtons).not.toHaveBeenCalled();
+  });
+  it('ordinary input at an ungranted brand still reaches the existing promo route',async()=>{
+    const f=fixture(sess(A,'select_capability'),{channel:'dedicated',granted:false});await f.inbound(CODE);
+    expect(f.check()).toHaveLength(0);expect(promo).toHaveBeenCalledTimes(1);
+    expect(f.sender.sendText).not.toHaveBeenCalled();
+  });
+  it('unavailable QR during an active target checkout offers scoped Menu without implicit cancellation',async()=>{
+    const f=fixture(sess(A,'await_payment',{active_capability:'ordering',order_id:EVENT}),{granted:false,channel:'dedicated'});
+    await f.inbound(`BRANDA:verify:${CODE}`);
+    expect(f.sender.sendButtons).toHaveBeenCalledWith(expect.objectContaining({body:"Genuine checks aren't available for Brand A right now. Please contact Brand A.",buttons:[{id:`menu:${A}`,title:'Menu'}],billingPurpose:'genuine_check',noRetry:true}));
+    expect(f.sessions.get(A)?.current_step).toBe('await_payment');
+    expect(f.sessions.get(A)?.session_data.order_id).toBe(EVENT);
+    expect(f.calls.some(c=>c.name.startsWith('cancel_'))).toBe(false);
+    expect(f.check()).toHaveLength(0);
+  });
+  it('unavailable QR remains silent for blocked or protected recipients',async()=>{
+    const blocked=fixture(null,{granted:false,blocked:true});await blocked.inbound(`BRANDA:verify:${CODE}`);
+    expect(blocked.sender.sendText).not.toHaveBeenCalled();expect(blocked.check()).toHaveLength(0);
+    const protectedChat=fixture(sess(B,'chat_handoff'),{granted:false});await protectedChat.inbound(`BRANDA:verify:${CODE}`);
+    expect(protectedChat.calls.some(c=>c.name==='select_shared_conversation')).toBe(false);
+    expect(protectedChat.check()).toHaveLength(0);
+    expect(protectedChat.sender.getTextMessages().join(' ')).not.toContain('Genuine checks aren');
   });
   it('dedicated wrong chat performs no target business lookup and no check',async()=>{
     const f=fixture(sess(A,'select_capability'),{channel:'dedicated'});await f.inbound(`BRANDB:verify:${CODE}`);
@@ -347,7 +404,9 @@ describe('Verify report journey uses the current authenticated event through Bot
   it('an ordinary cancel discards the report draft with no save',async()=>{
     const f=fixture(reportSession());await f.inbound(`verify_report:${EVENT}`,'button','wamid.report');await f.inbound('Market','text','wamid.place');
     await f.inbound('cancel','text','wamid.cancel');
-    expect(f.sessions.get(A)?.session_data._verify).toBeUndefined();expect(submits(f)).toHaveLength(0);
+    // Cancel still discards the report (no event/challenge/ciphertext). The
+    // Verify-only menu now immediately opens a fresh ask-code prompt, F15b.
+    expect(f.sessions.get(A)?.session_data._verify).toEqual({mode:'ask_code'});expect(submits(f)).toHaveLength(0);
   });
   it('scanning another merchant supersedes the prior merchant report without saving it',async()=>{
     const f=fixture(reportSession(B));await f.inbound(`verify_report:${EVENT}`,'button','wamid.report');await f.inbound('Market','text','wamid.place');
@@ -381,12 +440,43 @@ describe('Verify live customer menu inclusion through actual BotService',()=>{
     await f.inbound('Hi','text','wamid.hi');
     if(f.sender.hasListItem('English')) await f.inbound('lang_pick_en','list','wamid.language');
   };
-  it('Verify-only greeting opens a visible generic Check a product entry without a generic active flow',async()=>{
-    const f=fixture(null,{channel:'dedicated',menuCaps:['genuine_check']});await openMenu(f);
-    expect(f.sender.hasButtonWithId('cap_genuine_check')||f.sender.hasListItem('Check a product')).toBe(true);
+  it.each(['dedicated','shared'] as const)('Verify-only %s greeting and Menu enter ask-code directly with the Verify purpose',async channel=>{
+    const f=fixture(channel==='dedicated'?null:sess(A,'select_capability',{capabilities:['genuine_check']}),{channel,menuCaps:['genuine_check']});await openMenu(f);
+    expect(f.sender.sendText).toHaveBeenCalledWith(expect.objectContaining({text:expect.stringContaining('Send the code printed on the product, or scan its QR code.'),billingPurpose:'genuine_check',messageCategory:'service',noRetry:true}));
+    expect(f.sender.hasButtonWithId('cap_genuine_check')).toBe(false);
     expect(f.sessions.get(A)?.current_step).toBe('select_capability');
-    expect(f.sessions.get(A)?.session_data.active_capability).not.toBe('genuine_check');
+    expect(f.sessions.get(A)?.session_data._verify).toEqual({mode:'ask_code'});
+    expect(f.sessions.get(A)?.session_data.active_capability).toBeUndefined();
     expect(f.check()).toHaveLength(0);
+    f.sender.clear();await f.inbound('Menu','text','wamid.menu');
+    if(f.sender.hasListItem('English')) await f.inbound('lang_pick_en','list','wamid.menu-language');
+    expect(f.sessions.get(A)?.session_data._verify).toEqual({mode:'ask_code'});
+    expect(f.sender.hasButtonWithId('cap_genuine_check')).toBe(false);
+    await f.inbound(CODE,'text','wamid.code');expect(f.check().at(-1)?.args).toMatchObject({p_mode:'ask_code',p_business_id:A});
+  });
+  it('Verify-only with live chat asks directly and offers only Talk to us',async()=>{
+    const f=fixture(null,{channel:'dedicated',menuCaps:['genuine_check','chat']});await openMenu(f);
+    expect(f.sender.sendButtons).toHaveBeenCalledWith(expect.objectContaining({body:expect.stringContaining('Send the code printed on the product, or scan its QR code.'),
+      buttons:[{id:'cap_chat',title:'Talk to us'}],billingPurpose:'genuine_check',messageCategory:'service',noRetry:true}));
+    expect(f.sessions.get(A)?.session_data._verify).toEqual({mode:'ask_code'});
+    expect(f.sessions.get(A)?.session_data.active_capability).toBeUndefined();
+    // The real Instant Win handler ignores machine postbacks; model that
+    // here instead of the fixture's default synthetic promo-hit response.
+    promo.mockResolvedValueOnce({handled:false});
+    await f.inbound('cap_chat','button','wamid.talk');
+    expect(f.sessions.get(A)?.session_data._verify).toBeUndefined();
+    expect(f.sessions.get(A)?.session_data.active_capability).toBe('chat');
+    expect(f.check()).toHaveLength(0);
+  });
+  it('a stale direct ask-code menu state CAS emits no Verify prompt',async()=>{
+    const f=fixture(null,{channel:'dedicated',menuCaps:['genuine_check'],rejectMenuCas:true});await openMenu(f);
+    const attempt=f.calls.filter(c=>c.name==='update_session_cas'&&(c.args.p_session_data as {_verify?:{mode?:string}}|undefined)?._verify?.mode==='ask_code').at(-1);
+    expect(attempt).toBeDefined();
+    expect(f.sender.sendText).not.toHaveBeenCalledWith(expect.objectContaining({billingPurpose:'genuine_check'}));
+    // The capture fixture shares an object with the executor's local session;
+    // its local fields reflect the prompt, but the rejected CAS never advances
+    // the stored version and therefore never authorizes delivery.
+    expect(f.sessions.get(A)?.version).toBe(attempt?.args.p_expected_version);
   });
   it('Verify plus live Instant Win-only greeting uses exact fixed two buttons, ignoring a merchant generic override',async()=>{
     promoActive.mockResolvedValue(true);
@@ -420,11 +510,12 @@ describe('Verify live customer menu inclusion through actual BotService',()=>{
     expect(f.sessions.get(A)?.session_data.capabilities).not.toContain('genuine_check');
     expect(f.sessions.get(A)?.session_data.capabilities).toContain('scheduling');
   });
-  it('Verify with an inactive promo campaign falls back to the editable generic menu',async()=>{
+  it('Verify with an inactive promo campaign goes to the fixed ask-code prompt',async()=>{
     const f=fixture(null,{channel:'dedicated',menuCaps:['genuine_check','promo_verification'],menuLabel:'Verify my brand'});await openMenu(f);
-    const menu=f.sender.getMessages().find(m=>m.buttons?.some(b=>b.id==='cap_genuine_check'));
-    expect(menu?.buttons).toContainEqual({id:'cap_genuine_check',title:'Verify my brand'});
-    expect(menu?.buttons?.some(button=>button.id==='cap_promo_verification')).toBe(false);
+    expect(f.sender.sendText).toHaveBeenCalledWith(expect.objectContaining({text:expect.stringContaining('Send the code printed on the product, or scan its QR code.'),billingPurpose:'genuine_check'}));
+    expect(f.sender.hasButtonWithId('cap_genuine_check')).toBe(false);
+    expect(f.sender.hasButtonWithId('cap_promo_verification')).toBe(false);
+    expect(f.sessions.get(A)?.session_data._verify).toEqual({mode:'ask_code'});
   });
   it('exact displayed menu number or generic label reaches ask-code, without starting an ordinary transaction',async()=>{
     const menu={businessId:A,sessionId:`session-${A}`,postbacks:['cap_genuine_check','cap_scheduling']};

@@ -209,7 +209,7 @@ const selectCapabilityStep: FlowStepConfig = {
     const { userFacing, customFlows } = await prepareCapabilityMenu(ctx);
     const capabilities = ((ctx.session.session_data.capabilities as CapabilityId[]) || []).filter(cap => cap !== 'genuine_check' || userFacing.includes(cap));
 
-    if (userFacing.includes('genuine_check')) return false; // Verify always has an explicit menu action.
+    if (userFacing.includes('genuine_check')) return false; // Verify's own prompt owns ask-code entry.
     // Exactly one renderable capability → auto-select and skip the menu
     if (customFlows.length === 0 && userFacing.length === 1 && !await isSharedConversation(ctx.supabase, ctx.session.session_data) && !ctx.session.session_data._customer_history) {
       // A new booking starts here without a menu selection
@@ -256,12 +256,14 @@ const selectCapabilityStep: FlowStepConfig = {
     // used only on the generic mixed menu, never for these fixed actions.
     const caps = (ctx.session.session_data.capabilities as CapabilityId[]) || [];
     if (ctx.business && customFlows.length === 0 && userFacing.includes('genuine_check')
-      && userFacing.every(cap => cap === 'genuine_check' || cap === 'chat') && caps.includes('promo_verification')) {
+      && userFacing.every(cap => cap === 'genuine_check' || cap === 'chat')) {
       const { hasActivePromoCampaigns } = await import('@/lib/promotions/entry');
-      let activePromo = false;
-      try { activePromo = await hasActivePromoCampaigns(ctx.business.id); } catch { /* generic menu remains available */ }
+      let activePromo: boolean | undefined = false;
+      if (caps.includes('promo_verification')) {
+        try { activePromo = await hasActivePromoCampaigns(ctx.business.id); } catch { activePromo = undefined; }
+      }
+      const fixed = (key: string) => runWithTranslationOverrides({ business: new Map(), platform: new Map() }, () => getFlowCopy(ctx.copyLang, key));
       if (activePromo) {
-        const fixed = (key: string) => runWithTranslationOverrides({ business: new Map(), platform: new Map() }, () => getFlowCopy(ctx.copyLang, key));
         const buttons = [{ id: 'cap_genuine_check', title: fixed('genuine.button_check') },
           { id: 'cap_promo_verification', title: fixed('genuine.button_promo') }];
         if (userFacing.includes('chat')) buttons.push({ id: 'cap_chat', title: fixed('genuine.button_talk') });
@@ -274,6 +276,33 @@ const selectCapabilityStep: FlowStepConfig = {
         ctx.session.session_data._verify_menu_label = buttons[0].title;
         return [{ type: 'buttons' as const, body: greeting ? `${greeting}\n\n${message}` : message, buttons,
           _localization: { protectedValues: [message, ...buttons.map(button => button.title)], waaiioOwnedItemTitles: true } }];
+      }
+      if (activePromo === false) {
+        // F15b: enter the Verify ask-code state directly. The executor saves
+        // this trusted prompt's state through its normal CAS before dispatch.
+        const greeting = ctx.session.session_data._greeting as string | undefined;
+        delete ctx.session.session_data._greeting;
+        delete ctx.session.session_data._cap_menu_page;
+        delete ctx.session.session_data._cap_menu_total_pages;
+        delete ctx.session.session_data._custom_flow_menu;
+        delete ctx.session.session_data._verify_menu_label;
+        delete ctx.session.session_data.active_capability;
+        ctx.session.session_data._verify = { mode: 'ask_code' };
+        const { renderVerifyBotReply } = await import('@/lib/genuine/bot-replies');
+        const reply = runWithTranslationOverrides({ business: new Map(), platform: new Map() }, () =>
+          renderVerifyBotReply({ kind: 'ask_code', businessName: ctx.business!.name, language: ctx.copyLang,
+            subscriptionTier: ctx.business!.subscription_tier, isWhitelabel: ctx.business!.is_whitelabel }));
+        if (!reply) return [];
+        // Like the ordinary welcome menu, greet and prompt in a single
+        // message. A separate credit-limited greeting must not suppress
+        // the Verify ask-code reply (Q17).
+        const body = greeting ? `${greeting}\n\n${reply.text}` : reply.text;
+        if (userFacing.includes('chat')) {
+          const buttons = [{ id: 'cap_chat', title: fixed('genuine.button_talk') }];
+          rememberFlowMenu(ctx.session, ctx.business.id, buttons.map(button => button.id));
+          return [{ type: 'buttons' as const, body, buttons, footer: reply.footer, _verifyAskCode: true as const }];
+        }
+        return [{ type: 'text' as const, text: body, _verifyAskCode: true as const }];
       }
     }
 
