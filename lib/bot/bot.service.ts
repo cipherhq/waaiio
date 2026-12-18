@@ -110,7 +110,7 @@ import {
   type DirectorySessionData,
 } from './handlers/directory-search';
 import { WD_DROPOFF_STEP } from '@/lib/waaiio-delivery/checkout';
-import { type DedicatedVoiceDelivery, spokenStop, storeDedicatedVoiceAudio, voiceChatCapabilities, VOICE_CHAT_PLACEHOLDER, VOICE_PROTECTED_TEXT } from './dedicated-voice';
+import { type DedicatedVoiceDelivery, spokenStop, storeDedicatedVoiceAudio, voiceChatCapabilities, voiceNavigationRequiresTypedInput, voiceRequiresTypedInput, VOICE_CHAT_PLACEHOLDER, VOICE_PROTECTED_TEXT } from './dedicated-voice';
 
 /** Waaiio's own directory, business pickers, STOP menu and account rows (of any shop): never one shop's, even in a message it sent. */
 const PLATFORM_TAP = /^(dir_|biz_\d+$|stop_(merchant|platform)$|(booking|ticket|reservation|order)_[0-9a-f-]{36}$)/i;
@@ -1077,7 +1077,9 @@ export class BotService {
         await this._handleStopRequest(from, preResolvedBusinessId, destinationPhone);
         return;
       }
-      text = voice.text ?? '';
+      // A first note to a chat-only merchant is human chat content. Keep the
+      // original in the voice envelope, and initialize chat without interpreting it.
+      text = voice.chatOnly ? '' : voice.text ?? '';
       this.inboundText = text;
     }
 
@@ -1176,6 +1178,11 @@ export class BotService {
         if ((session?.id ?? null) !== voice.sessionId || (session?.version ?? null) !== voice.sessionVersion) return;
         if (session?.business_id === voice.businessId && (session.current_step === 'chat_start' || session.current_step === 'chat_handoff')) {
           await this.handleDedicatedVoiceChat(from, session, voice);
+          return;
+        }
+        if (voice.text && !voice.chatOnly && voiceRequiresTypedInput(voice.text, voice.currentStep)) {
+          if (session) await this.sendSessionLocalizedText(from, VOICE_PROTECTED_TEXT, session);
+          else await this.sendText(from, VOICE_PROTECTED_TEXT);
           return;
         }
         if (!voice.text && !voice.chatOnly) {
@@ -2671,7 +2678,7 @@ export class BotService {
         const { getUserFacingCapabilities } = await import('./handlers/flow-routing');
         const userFacing = getUserFacingCapabilities(capabilities);
         if (userFacing.length === 1 && userFacing[0] === 'chat') firstStep = 'chat_start';
-        else if (!this.dedicatedVoiceDelivery.text) {
+        else {
           await this.sendText(from, this.dedicatedVoiceDelivery.guidance);
           return;
         }
@@ -4095,6 +4102,13 @@ export class BotService {
 
     const isChatMode = step === 'chat_handoff' || step === 'chat_start';
 
+    // Defense at the cleanup boundary: translated or internally recognized
+    // navigation must not create typed cancellation authority from audio.
+    if (this.dedicatedVoiceDelivery && !isChatMode && voiceNavigationRequiresTypedInput(text)) {
+      await this.sendSessionLocalizedText(from, VOICE_PROTECTED_TEXT, session);
+      return;
+    }
+
     // ── Escape hatches: back/cancel, menu/restart, exit/quit/stop ──
     const escapeResult = await _handleEscapeHatch(
       this.ctx,
@@ -5326,9 +5340,12 @@ export class BotService {
 
     _bmark('flow_exec_start');
     const _finalOv = session.business_id ? await getOverrides(session.business_id) : emptyOverrides;
-    await runWithTranslationOverrides(_finalOv, () =>
-      this.flowExecutor.execute(from, text, session as unknown as BotSession, business, mediaUrl, messageType, resumedCanonical || undefined)
-    );
+    await runWithTranslationOverrides(_finalOv, () => {
+      if (messageType === 'audio' && this.dedicatedVoiceDelivery?.text === text && text.length > 0) {
+        return this.flowExecutor.execute(from, text, session as unknown as BotSession, business, mediaUrl, messageType, resumedCanonical || undefined, undefined, true);
+      }
+      return this.flowExecutor.execute(from, text, session as unknown as BotSession, business, mediaUrl, messageType, resumedCanonical || undefined);
+    });
     _bmark('flow_exec_done');
     logger.info('[BOT-PERF] timings_ms', _btimings);
     } catch (err) {

@@ -5,6 +5,7 @@ import { getEffectiveCapabilities as resolveEffectiveCaps } from '@/lib/capabili
 import { getUserFacingCapabilities } from './handlers/flow-routing';
 import { chatAudioType, newObjectName, PRIVATE_UPLOADS_BUCKET, PRIVATE_UPLOADS_MAX_BYTES } from '@/lib/storage/private-uploads';
 import { getVoiceNotSupportedMessage } from './ai-tier-guard';
+import { normalizeInboundCommand, recognizeNavigationCommand } from './inbound-command-normalization';
 import { hasVoiceProviderKey, MAX_VOICE_BYTES, MAX_VOICE_PROVIDER_MS, transcribeAudio, voiceDurationMs } from './transcription';
 
 export const VOICE_FAILURE_TEXT = "Sorry, I couldn't make out that voice note. Please type it instead.";
@@ -36,13 +37,21 @@ function normalizedVoiceCommand(text: string): string {
 
 /** The Owner explicitly permits a clearly recognized spoken opt-out. */
 export function spokenStop(text: string): boolean {
-  return /^(stop|unsubscribe|opt out|opt-out)$/.test(normalizedVoiceCommand(text));
+  return /^(stop|unsubscribe|opt out)$/.test(normalizeInboundCommand(text));
+}
+
+/** Navigation aliases may abandon a pending flow. Keep their typed authority. */
+export function voiceNavigationRequiresTypedInput(text: string): boolean {
+  if (spokenStop(text)) return false;
+  const command = recognizeNavigationCommand(text);
+  return command !== null && command !== 'help';
 }
 
 /** Deterministic control words and machine payloads are ineligible as voice answers. */
 export function voiceRequiresTypedInput(text: string, step: string | null): boolean {
   if (spokenStop(text)) return false;
   if (step && CHAT_STEPS.has(step)) return false;
+  if (voiceNavigationRequiresTypedInput(text)) return true;
   if (step && !VOICE_ORDINARY_STEPS.has(step)) return true;
   const command = normalizedVoiceCommand(text);
   if (/^(start|subscribe|opt in|opt-in|cancel|quit|exit|end|reset|restart|start over|start again|back|go back|previous|annuler|arreter|dake|dawó|gyae|recommencer|tun bẹrẹ|done|paid|i['’]?ve paid|i have paid|payment made|confirm|confirm payment|yes|no|skip|accept|decline|approve|reject|save card|remove card|delete card|my account|my cards|saved cards|my bookings|my orders|my transactions|history|get updates|updates)$/i.test(command)) return true;

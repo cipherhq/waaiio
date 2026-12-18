@@ -53,6 +53,10 @@ vi.mock('@/lib/bot/automation/rules-engine', () => ({ evaluateRules: vi.fn().moc
 
 import { BotService } from '../bot.service';
 import { checkRateLimitAsync } from '@/lib/rate-limit';
+import { translateBotResponse } from '@/lib/bot/translate';
+import { VOICE_FAILURE_TEXT } from '../dedicated-voice';
+import { handleEscapeHatch } from '../handlers/escape-hatches';
+import type { BotContext, BotSession } from '../bot-types';
 import { createCaptureSender } from './bot-harness';
 
 const PHONE = '2348011112222';
@@ -76,64 +80,68 @@ const SERVICES = [
   { id: 'svc-2', name: 'Braids', price: 15000, duration_minutes: 120, max_capacity: 1, is_class: false, class_schedule: null, billing_type: 'one_time', metadata: null },
 ];
 
-type Call = { kind: 'from' | 'rpc'; name: string; filters: string[] };
+type Call = { kind: 'from' | 'rpc'; name: string; filters: string[]; payload?: Record<string, unknown>; args?: Record<string, unknown> };
 
 const delay = () => (DELAY_MS > 0 ? new Promise(r => setTimeout(r, DELAY_MS)) : Promise.resolve());
 
-function createDb(session: Record<string, unknown> | null, channelType: 'dedicated' | 'shared' = 'dedicated') {
+function createDb(session: Record<string, unknown> | null, channelType: 'dedicated' | 'shared' = 'dedicated', options: { businessId?: string; chatOnly?: boolean; languages?: string[]; strictServiceLookup?: boolean } = {}) {
   const calls: Call[] = [];
+  const shop = { ...business, id: options.businessId ?? BIZ, flow_type: options.chatOnly ? 'chat' : business.flow_type };
   function rowsFor(table: string): unknown {
-    if (table === 'businesses') return business;
-    if (table === 'business_capabilities') return [{ capability: 'scheduling', is_enabled: true, sort_order: 0 }, { capability: 'chat', is_enabled: true, sort_order: 1 }];
+    if (table === 'businesses') return shop;
+    if (table === 'business_capabilities') return options.chatOnly ? [{ capability: 'chat', is_enabled: true, sort_order: 0 }] : [{ capability: 'scheduling', is_enabled: true, sort_order: 0 }, { capability: 'chat', is_enabled: true, sort_order: 1 }];
     if (table === 'platform_settings') return { value: false };
     if (table === 'services') return SERVICES;
     if (table === 'whatsapp_channels') {
       return channelType === 'shared'
         ? { id: 'ch-shared', business_id: null, country_code: 'NG', channel_type: 'shared' }
-        : { id: 'ch-1', business_id: BIZ, country_code: 'NG', channel_type: 'dedicated' };
+        : { id: 'ch-1', business_id: shop.id, country_code: 'NG', channel_type: 'dedicated' };
     }
-    if (table === 'ai_conversation_config') return { enabled_languages: ['en'] };
+    if (table === 'ai_conversation_config') return { enabled_languages: options.languages ?? ['en'] };
     return null;
   }
   function chain(table: string) {
     const call: Call = { kind: 'from', name: table, filters: [] };
     calls.push(call);
     const c: Record<string, any> = {};
+    let selectedServiceId: unknown;
     for (const m of ['select', 'insert', 'update', 'upsert', 'delete', 'eq', 'neq', 'or', 'in', 'is', 'not', 'ilike', 'like', 'gte', 'lte', 'gt', 'lt', 'order', 'limit', 'range', 'filter', 'match', 'contains']) {
-      c[m] = vi.fn((...args: unknown[]) => { call.filters.push(`${m}:${String(args[0])}`); return c; });
+      c[m] = vi.fn((...args: unknown[]) => { call.filters.push(`${m}:${String(args[0])}`); if (m === 'eq' && args[0] === 'id') selectedServiceId = args[1]; return c; });
     }
     // An insert/upsert returns the row it wrote (new sessions keep their data).
     let written: Record<string, unknown> | null = null;
     for (const m of ['insert', 'upsert']) {
-      c[m] = vi.fn((row: Record<string, unknown>) => { call.filters.push(`${m}:`); written = { id: `${table}-new`, version: 0, ...(Array.isArray(row) ? row[0] : row) }; return c; });
+      c[m] = vi.fn((row: Record<string, unknown>) => { call.filters.push(`${m}:`); call.payload = Array.isArray(row) ? row[0] : row; written = { id: `${table}-new`, version: 0, ...call.payload }; return c; });
     }
     const data = rowsFor(table);
-    const first = Array.isArray(data) ? data[0] ?? null : data;
+    const first = () => options.strictServiceLookup && table === 'services' && selectedServiceId !== undefined
+      ? SERVICES.find(service => service.id === selectedServiceId) ?? null
+      : Array.isArray(data) ? data[0] ?? null : data;
     c.single = vi.fn(async () => {
       await delay();
       // As PostgREST answers in production: businesses has no whatsapp_phone_number_id column.
       if (call.filters.includes('eq:whatsapp_phone_number_id')) return { data: null, error: { code: '42703', message: 'column businesses.whatsapp_phone_number_id does not exist' } };
-      return { data: written ?? first, error: null };
+      return { data: written ?? first(), error: null };
     });
-    c.maybeSingle = vi.fn(async () => { await delay(); return { data: written ?? first, error: null }; });
-    c.then = (ok: any, bad: any) => delay().then(() => ({ data: Array.isArray(data) ? data : (data ? [data] : []), count: Array.isArray(data) ? data.length : 0, error: null })).then(ok, bad);
+    c.maybeSingle = vi.fn(async () => { await delay(); return { data: written ?? first(), error: null }; });
+    c.then = (ok: any, bad: any) => delay().then(() => ({ data: table === 'messaging_opt_outs' && written ? [written] : Array.isArray(data) ? data : (data ? [data] : []), count: Array.isArray(data) ? data.length : 0, error: null })).then(ok, bad);
     return c;
   }
   const client = {
     from: vi.fn((table: string) => chain(table)),
-    rpc: vi.fn(async (name: string) => {
-      calls.push({ kind: 'rpc', name, filters: [] });
+    rpc: vi.fn(async (name: string, args?: Record<string, unknown>) => {
+      calls.push({ kind: 'rpc', name, filters: [], args });
       await delay();
       if (name === 'update_session_cas') return { data: { success: true, version: 1 }, error: null };
       if (name === 'get_bot_context') {
         return { data: session
-          ? { has_session: true, ambiguous: false, session, business, capabilities: null, capability_overrides: null }
-          : { has_session: false, business, capabilities: null, capability_overrides: null }, error: null };
+          ? { has_session: true, ambiguous: false, session, business: shop, capabilities: null, capability_overrides: null }
+          : { has_session: false, business: shop, capabilities: null, capability_overrides: null }, error: null };
       }
       if (name === 'record_customer_inbound') return { data: { ignore: false }, error: null };
       return { data: null, error: null };
     }),
-    storage: { from: vi.fn(() => ({ upload: vi.fn(), createSignedUrl: vi.fn(), getPublicUrl: vi.fn() })) },
+    storage: { from: vi.fn(() => ({ upload: vi.fn().mockResolvedValue({ error: null }), createSignedUrl: vi.fn(), getPublicUrl: vi.fn() })) },
   };
   return { calls, client: client as any };
 }
@@ -146,7 +154,7 @@ function sessionAt(step: string, extra: Record<string, unknown> = {}) {
   };
 }
 
-function makeBot(db: ReturnType<typeof createDb>, sender: ReturnType<typeof createCaptureSender>, dedicatedVoice = false) {
+function makeBot(db: ReturnType<typeof createDb>, sender: ReturnType<typeof createCaptureSender>, dedicatedVoice = false, businessId = BIZ) {
   const standalone = {
     loadWhatsAppConfigBundle: vi.fn().mockResolvedValue({ templates: { greeting: 'Welcome!' }, welcome_buttons: [], auto_reply_enabled: false, business_hours: null, alias: null }),
     checkTierLimitsFromBusiness: vi.fn().mockResolvedValue({ allowed: true, isWhitelabel: false }),
@@ -158,7 +166,7 @@ function makeBot(db: ReturnType<typeof createDb>, sender: ReturnType<typeof crea
     recordProfanity: vi.fn(() => ({ timeout: false, warn: false })), resetAbuse: vi.fn(),
     getHelpText: vi.fn(() => 'Help'), getPersonaGreeting: vi.fn(() => 'Hi'), getContextualHelp: vi.fn(() => 'Help'),
   } as any;
-  const bot = new BotService(db.client, sender, standalone, intelligence, undefined, dedicatedVoice ? { id: 'ch-1', channel_type: 'dedicated', business_id: BIZ } : null);
+  const bot = new BotService(db.client, sender, standalone, intelligence, undefined, dedicatedVoice ? { id: 'ch-1', channel_type: 'dedicated', business_id: businessId } : null);
   // The webhook gates suspension before handleMessage (the old code has no marker).
   (bot as unknown as { markSuspensionGated?: () => void }).markSuspensionGated?.();
   return bot;
@@ -262,6 +270,77 @@ describe('dedicated voice uses current typed commerce journey (#1414)', () => {
     vi.mocked(checkRateLimitAsync).mockResolvedValueOnce({ allowed: false, remaining: 0, resetAt: Date.now() + 60_000 });
     await bot.handleMessage(PHONE, '', 'audio', PNID, BIZ, undefined, 'voice-fixture');
     expect(loader).not.toHaveBeenCalled();
+  });
+
+  it.each(['menu', 'show menu', 'fagilé', 'cancelar', 'reiniciar', 'leave'])('blocks voice %s from the real pending-flow cleanup while its typed path stays authorized', async input => {
+    const state = () => sessionAt('select_service', { active_capability: 'scheduling', booking_id: 'pending-booking' });
+    const typedDb = createDb(state());
+    const typedSender = createCaptureSender();
+    // Invoke the real canonical typed escape handler, including its existing
+    // pending-booking mutation boundary, without unrelated test fixture routing.
+    const ctx = { supabase: typedDb.client, messageSender: typedSender,
+      intelligence: { resetAbuse: vi.fn() }, flowExecutor: { execute: vi.fn() } } as unknown as BotContext;
+    const typed = await handleEscapeHatch(ctx, PHONE, state() as BotSession, input, 'text', PNID, 'select_service',
+      async () => {}, async () => {}, async () => {});
+    expect(typed.handled).toBe(true);
+    expect(typedDb.calls.filter(c => c.name === 'cancel_pending_booking_for_navigation')).toHaveLength(1);
+    const voiceDb = createDb(state()); const sender = createCaptureSender();
+    const bot = makeBot(voiceDb, sender, true);
+    bot.setDedicatedVoiceLoader(async () => ({ businessId: BIZ, channelId: 'ch-1', sessionId: 'sess-b1', sessionVersion: 0,
+      currentStep: 'select_service', chatOnly: false, text: input, guidance: 'type please', media: null }));
+    await bot.handleMessage(PHONE, '', 'audio', PNID, BIZ, undefined, 'voice-fixture');
+    expect(voiceDb.calls.some(c => c.name.startsWith('cancel_pending_') || c.name === 'deactivate_session_atomic')).toBe(false);
+    expect(sender.hasMessageContaining('Please type your answer')).toBe(true);
+  });
+
+  it('a known-session failed note uses existing localized feedback', async () => {
+    const state = sessionAt('select_service', { active_capability: 'scheduling', _detected_language: 'fr' });
+    const sender = createCaptureSender(); const db = createDb(state, 'dedicated', { languages: ['en', 'fr'] });
+    const bot = makeBot(db, sender, true);
+    const translated = 'Désolé, veuillez taper votre message.';
+    const translator = vi.mocked(translateBotResponse);
+    translator.mockClear(); translator.mockResolvedValueOnce(translated);
+    bot.setDedicatedVoiceLoader(async () => ({ businessId: BIZ, channelId: 'ch-1', sessionId: 'sess-b1', sessionVersion: 0,
+      currentStep: 'select_service', chatOnly: false, text: null, guidance: VOICE_FAILURE_TEXT, media: null }));
+    await bot.handleMessage(PHONE, '', 'audio', PNID, BIZ, undefined, 'voice-fixture');
+    expect(translator).toHaveBeenCalledWith(VOICE_FAILURE_TEXT, 'fr', expect.any(Object), undefined);
+    expect(sender.getTextMessages()).toEqual([translated]);
+    expect(db.calls.some(c => c.name.startsWith('cancel_pending_'))).toBe(false);
+  });
+
+  it('explicit spoken STOP follows the actual scoped opt-out path, like typed STOP, without cancelling a pending booking', async () => {
+    const state = () => sessionAt('select_service', { active_capability: 'scheduling', booking_id: 'pending-booking' });
+    for (const voice of [false, true]) {
+      const db = createDb(state()); const sender = createCaptureSender(); const bot = makeBot(db, sender, voice);
+      if (voice) bot.setDedicatedVoiceLoader(async () => ({ businessId: BIZ, channelId: 'ch-1', sessionId: 'sess-b1', sessionVersion: 0,
+        currentStep: 'select_service', chatOnly: false, text: 'Stop!', guidance: 'type please', media: null }));
+      await bot.handleMessage(PHONE, voice ? '' : 'STOP', voice ? 'audio' : 'text', PNID, BIZ, undefined, 'voice-fixture');
+      expect(db.calls.find(c => c.name === 'messaging_opt_outs' && c.payload)?.payload).toMatchObject({ business_id: BIZ, channel: 'whatsapp', opt_out_type: 'all' });
+      expect(sender.hasMessageContaining('unsubscribed')).toBe(true);
+      expect(db.calls.some(c => c.name.startsWith('cancel_pending_') || c.name === 'deactivate_session_atomic')).toBe(false);
+    }
+  });
+
+  it('a mixed-language ordinary transcript can select an existing service through the real bot', async () => {
+    const db = createDb(sessionAt('select_service', { active_capability: 'scheduling', _detected_language: 'fr' }), 'dedicated', { languages: ['en','fr'], strictServiceLookup: true });
+    const sender = createCaptureSender();const bot = makeBot(db,sender,true);
+    bot.setDedicatedVoiceLoader(async () => ({ businessId: BIZ, channelId: 'ch-1', sessionId: 'sess-b1', sessionVersion: 0,
+      currentStep: 'select_service', chatOnly: false, text: 'Braids, s’il vous plaît', guidance: 'type please', media: null }));
+    await bot.handleMessage(PHONE, '', 'audio', PNID, BIZ, undefined, 'voice-fixture');
+    expect(db.calls.some(c => c.name === 'update_session_cas' && (c.args?.p_session_data as Record<string,unknown> | undefined)?.service_id === 'svc-2')).toBe(true);
+    expect(sender.getMessages().length).toBeGreaterThan(0);
+  });
+
+  it.each(['Please cancel my order','My order history',null])('first voice note to a chat-only shop stays human content (%s)', async text => {
+    const biz = '00000000-0000-4000-a000-000000000001';
+    const sender = createCaptureSender(), db = createDb(null,'dedicated',{businessId:biz,chatOnly:true});
+    const bot = makeBot(db,sender,true,biz);
+    bot.setDedicatedVoiceLoader(async () => ({businessId:biz,channelId:'ch-1',sessionId:null,sessionVersion:null,currentStep:null,chatOnly:true,text,guidance:VOICE_FAILURE_TEXT,media:{buffer:Buffer.from([1,2,3]),mimeType:'audio/ogg'}}));
+    await bot.handleMessage(PHONE,'','audio',PNID,biz,undefined,'voice-fixture');
+    const recorded = db.calls.find(c=>c.name==='chat_messages'&&c.payload)?.payload;
+    expect(recorded).toMatchObject({business_id:biz,message_text:text??'[Voice message]',media_type:'audio'});
+    expect(typeof recorded?.media_url === 'string' && recorded.media_url.startsWith(`${biz}/chat-audio/voice-inbound-`)).toBe(true);
+    expect(db.calls.some(c=>c.name.startsWith('cancel_pending_')||c.name==='deactivate_session_atomic')).toBe(false);
   });
 
   it('a stale acceptance session never enters another step', async () => {

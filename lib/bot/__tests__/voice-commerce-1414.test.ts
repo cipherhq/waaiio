@@ -14,7 +14,7 @@ describe('voice commerce provenance (#1414)', () => {
     ['Buy two bags','browse_catalog'], ['Braids','select_service'], ['2','select_quantity'],
     ['Ada Obi','collect_name'], ['Next Friday at 2 pm','select_time'],
   ])('allows ordinary free text %s at %s', (text,step) => expect(voiceRequiresTypedInput(text,step)).toBe(false));
-  it.each(['START','cancel','cancel my booking','I’ve paid','I have already paid','PAYMENT MADE','switch Other Business','cap_ordering','savedcard_menu:uuid','dir_biz_uuid','confirm','yes'])('requires genuine typed or interactive input for %s', text => {
+  it.each(['START','cancel','cancel my booking','I’ve paid','I have already paid','PAYMENT MADE','switch Other Business','cap_ordering','savedcard_menu:uuid','dir_biz_uuid','confirm','yes','menu','show menu','fagilé','cancelar','reiniciar','leave','inicio','atrás','00000000-0000-4000-8000-000000000001'])('requires genuine typed or interactive input for %s', text => {
     expect(voiceRequiresTypedInput(text,'select_capability')).toBe(true);
   });
   it.each(['confirmation','await_order_payment','saved_card_prompt','collect_style_photo','collect_package_photo','reservation_confirmation','create_booking'])('requires typed/tap or real media at protected step %s', step => {
@@ -22,7 +22,7 @@ describe('voice commerce provenance (#1414)', () => {
     expect(voiceRequiresTypedInput('Stop.',step)).toBe(false);
   });
   it('explicit spoken STOP is distinct from a conversational request and chat control words stay content', () => {
-    expect(spokenStop('STOP.')).toBe(true);expect(spokenStop('please stop at six')).toBe(false);
+    expect(spokenStop('STOP.')).toBe(true);expect(spokenStop('stop,')).toBe(true);expect(spokenStop('please stop at six')).toBe(false);
     expect(voiceRequiresTypedInput('cancel','chat_handoff')).toBe(false);
     expect(voiceRequiresTypedInput('cap_ordering','chat_start')).toBe(false);
   });
