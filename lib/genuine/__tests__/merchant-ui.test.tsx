@@ -1,0 +1,151 @@
+// @vitest-environment jsdom
+import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { VerifyManager } from '@/components/genuine/VerifyManager';
+import { TeamVerifyManager } from '@/components/genuine/TeamVerifyManager';
+import type { VerifyAccess, ProductLine, VerifyBatch, MaskedItem } from '../types';
+
+const business = 'test-business';
+const line: ProductLine = {
+  id: 'line-1', product_name: 'Sample product', batch_label: 'March lot',
+  made_on: '2026-03-01', made_at: 'Factory', best_before: '2027-02-28', best_before_precision: 'month',
+  note: 'Keep sealed', code_placement: 'hidden', flag_threshold: 2, age_check: true,
+  status: 'active', admission_generation: 4,
+};
+const completed: VerifyBatch = {
+  id: 'batch-1', source: 'generated', status: 'completed', total_rows: 123, inserted_rows: 123,
+  error_count: 0, error_rows: null, failure_reason: null, phase: 'completed',
+  validation_cursor: 0, scan_cursor: 0, scan_error_count: 0, insertion_cursor: 123, logical_void: false,
+};
+const failed: VerifyBatch = {
+  ...completed, id: 'batch-2', status: 'failed', phase: 'failed', error_count: 2, error_rows: [{ row: 1, reason: 'duplicate_code' }, { row: 2, reason: 'invalid_code' }], failure_reason: 'validation_failed',
+};
+const validating: VerifyBatch = {
+  ...completed, id: 'batch-3', status: 'validating', phase: 'validating', scan_cursor: 500, total_rows: 1000,
+};
+const item: MaskedItem = { id: 'item-1', display_suffix: '1234', distinct_checkers: 1, status: 'active', review_state: 'none', flagged_at: null };
+const owner: VerifyAccess = { active_contract: true, has_history: true, owner: true, can_create_line: true, can_generate: true, can_manage_existing: true, can_export: true };
+
+let access: VerifyAccess | null;
+let lines: ProductLine[];
+let batches: VerifyBatch[];
+let captured: Record<string,unknown>[];
+let answerExport: 'queued' | 'complete';
+let rejectBotCode: boolean;
+
+beforeEach(() => {
+  access = { ...owner }; lines = [line]; batches = [completed,failed,validating]; captured = [];
+  answerExport = 'queued'; rejectBotCode = false;
+  sessionStorage.clear();
+  vi.stubGlobal('confirm', () => true);
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    const mutation = init?.method === 'POST';
+    const params: Record<string, unknown> = mutation ? JSON.parse(String(init.body)) :
+      Object.fromEntries(new URL(url, 'https://local.test').searchParams);
+    captured.push(params);
+    let data: unknown;
+    switch (params.op) {
+      case 'access': if (!access) return { ok: false, status: 403, json: async () => ({ error: 'denied' }) }; data = access; break;
+      case 'lines': data = lines; break;
+      case 'batches': data = batches; break;
+      case 'items': data = [item]; break;
+      case 'create_line': data = 'new-line'; break;
+      case 'edit_line': data = true; break;
+      case 'admit_batch':
+        if(rejectBotCode) return {ok:false,status:409,json:async()=>({error:'Contact Waaiio Support to set a valid WhatsApp name before adding Verify codes.',code:'bot_code_unavailable'})};
+        data = { batch_id: 'new-batch' }; break;
+      case 'void_item': data = true; break;
+      case 'void_batch': data = true; break;
+      case 'void_line': data = true; break;
+      case 'request_export': data = { export_id: 'export-1' }; break;
+      case 'export_status': data = { id: 'export-1', state: answerExport, expected_rows: 123, exported_rows: answerExport === 'complete' ? 123 : 12, expires_at: new Date(Date.now() + 3600_000).toISOString(), link_available: answerExport === 'complete' }; break;
+      default: return { ok: false, status: 400, json: async () => ({ error: 'unexpected' }) };
+    }
+    return { ok: true, status: 200, json: async () => ({ data }) };
+  }));
+});
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); sessionStorage.clear(); });
+
+describe('rendered Verify merchant journeys', () => {
+  it('renders real product form, month precision, threshold and explicit age', async () => {
+    render(<VerifyManager businessId={business} />);
+    await screen.findByRole('button', { name: 'Edit' });
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    expect((screen.getByLabelText('Product name') as HTMLInputElement).value).toBe('Sample product');
+    expect((screen.getByLabelText('Best-before precision') as HTMLSelectElement).value).toBe('month');
+    expect((screen.getByLabelText('Best before') as HTMLInputElement).value).toBe('2027-02');
+    expect((screen.getByLabelText('Require age confirmation') as HTMLInputElement).checked).toBe(true);
+    fireEvent.change(screen.getByLabelText('Flag after distinct checkers'), { target: { value: '4' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save product line' }));
+    await waitFor(() => expect(captured.some(c => c.op === 'edit_line' && c.lineId === line.id && c.flag_threshold === 4 && c.age_check === true)).toBe(true));
+  });
+  it('shows masked item suffix with safe void action and bounded job errors/progress', async () => {
+    render(<VerifyManager businessId={business} />);
+    await screen.findByText('Row 1 · duplicate code');
+    expect(screen.getByRole('progressbar', { name: 'Batch progress' }).getAttribute('value')).toBe('500');
+    fireEvent.click(screen.getByRole('button', { name: 'View masked inventory' }));
+    await screen.findByText('••••1234');
+    expect(screen.queryByText('ABC234567890')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Void code ending 1234' }));
+    await waitFor(() => expect(captured.some(c => c.op === 'void_item' && c.itemId === item.id && c.batchId === completed.id)).toBe(true));
+  });
+  it('shows actionable support guidance if merchant routing code cannot be frozen, and permits a safe later attempt', async () => {
+    rejectBotCode = true;
+    render(<VerifyManager businessId={business} />);
+    const generate=await screen.findByRole('button',{name:'Generate codes'});
+    fireEvent.click(generate);
+    await screen.findByText('Contact Waaiio Support to set a valid WhatsApp name before adding Verify codes.');
+    rejectBotCode=false;
+    fireEvent.click(generate);
+    await screen.findByText('Batch queued for processing.');
+    const admissions=captured.filter(call=>call.op==='admit_batch');
+    expect(admissions).toHaveLength(2);
+    expect(admissions[1].requestId).not.toBe(admissions[0].requestId);
+  });
+  it('manager sees edit and safe void yet cannot generate, import or export', async () => {
+    access = { ...owner, owner: false, can_generate: false, can_export: false };
+    render(<VerifyManager businessId={business} />);
+    await screen.findByRole('button', { name: 'Edit' });
+    expect(screen.getByRole('button', { name: 'Void current codes' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Generate codes' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Upload codes' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Printer export' })).toBeNull();
+  });
+  it('revoked owner still sees history, export and safe void but no new work', async () => {
+    access = { ...owner, active_contract: false, can_create_line: false, can_generate: false };
+    batches = [{ ...completed, logical_void: true }];
+    answerExport = 'complete';
+    render(<VerifyManager businessId={business} />);
+    await screen.findByText(/Historical inventory is available/);
+    expect(screen.queryByRole('button', { name: 'Create product line' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Generate codes' })).toBeNull();
+    const printer = await screen.findByRole('button', { name: 'Printer export' });
+    fireEvent.click(printer);
+    await screen.findByRole('button', { name: 'Download printer CSV' });
+    expect(screen.getByText(/Voided or archived codes/)).toBeTruthy();
+    expect(sessionStorage.getItem('verify-export-' + business + '-' + line.id)).toBe('export-1');
+  });
+  it('recovers persisted opaque export ID and shows only complete artifact link action', async () => {
+    answerExport = 'queued';
+    sessionStorage.setItem('verify-export-' + business + '-' + line.id, 'export-1');
+    render(<VerifyManager businessId={business} />);
+    await screen.findByText(/queued · 12 of 123/);
+    expect(screen.queryByRole('button', { name: 'Download printer CSV' })).toBeNull();
+  });
+  it('shows loading then inaccessible state with no ghost create/export controls', async () => {
+    access = null;
+    render(<VerifyManager businessId={business} />);
+    expect(screen.getByRole('status').textContent).toContain('Loading');
+    await screen.findByRole('alert');
+    expect(screen.queryByRole('button', { name: 'Create product line' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Printer export' })).toBeNull();
+  });
+  it('team entry selects only server-authorized shops and renders shared role controls', async () => {
+    access = { ...owner, owner: false, can_export: false };
+    render(<TeamVerifyManager shops={[{ id: 'tenant-a', name: 'Business A' }, { id: 'tenant-b', name: 'Business B' }]} />);
+    await screen.findByRole('button', { name: 'Edit' });
+    fireEvent.change(screen.getByLabelText('Business'), { target: { value: 'tenant-b' } });
+    await waitFor(() => expect(captured.some(c => c.op === 'access' && c.businessId === 'tenant-b')).toBe(true));
+    expect(screen.queryByRole('button', { name: 'Printer export' })).toBeNull();
+  });
+});

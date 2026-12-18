@@ -1,0 +1,336 @@
+import { createHash } from 'crypto';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { describe, expect, it, vi } from 'vitest';
+vi.hoisted(() => {
+  process.env.TOKEN_ENCRYPTION_KEY = 'ab'.repeat(32);
+  process.env.PROMO_HMAC_KEY = 'promo-key-mock-only-0000000000000';
+  process.env.GENUINE_CODE_HMAC_KEY = 'genuine-code-key-mock-only-000000';
+  process.env.GENUINE_PHONE_HMAC_KEY = 'genuine-phone-key-mock-only-00000';
+});
+import { runBatchJob, runExportJob, runOrphanExportJob, runOrphanImportJob, runVoidJob, printerCsvPart, exportPartPath } from '../worker';
+import { decryptVerifyItem, encryptedRow } from '../crypto';
+import { exportPath, importPath, VERIFY_EXPORTS, VERIFY_IMPORTS } from '../service';
+import { VerifyStorageError, type VerifyStorage } from '../storage';
+
+const business = '10000000-0000-4000-8000-000000000001';
+const batch = '20000000-0000-4000-8000-000000000001';
+const job = '30000000-0000-4000-8000-000000000001';
+const token = '40000000-0000-4000-8000-000000000001';
+const lease = () => new Date(Date.now() + 120_000).toISOString();
+const stop = () => Date.now() + 30_000;
+const sha = (data: Buffer) => createHash('sha256').update(data).digest('hex');
+type Args = Record<string, any>;
+function service(handler: (name: string, args: Args) => unknown) {
+  const rpc = vi.fn(async (name: string, args: Args) => ({ data: handler(name, args), error: null }));
+  return { client: { rpc } as unknown as SupabaseClient, rpc };
+}
+function memoryStorage() {
+  const objects = new Map<string, Buffer>();
+  const versions = new Map<string, string>();
+  const key = (bucket: string, path: string) => bucket + '/' + path;
+  const set = (bucket: string, path: string, bytes: Buffer) => {
+    objects.set(key(bucket, path), Buffer.from(bytes));
+    versions.set(key(bucket, path), '"immutable-' + sha(bytes) + '"');
+  };
+  let upload: Buffer<ArrayBufferLike> = Buffer.alloc(0);
+  let finalPath = '', total = 0, lostPatch = false;
+  const storage: VerifyStorage = {
+    identity: vi.fn(async (bucket, path) => {
+      const bytes = objects.get(key(bucket, path));
+      if (!bytes) throw new VerifyStorageError('missing');
+      return { bytes: bytes.length, version: versions.get(key(bucket, path))! };
+    }),
+    range: vi.fn(async (bucket, path, identity, start, end) => {
+      const obj = objects.get(key(bucket, path));
+      if (!obj || versions.get(key(bucket, path)) !== identity.version || obj.length !== identity.bytes) throw new VerifyStorageError('changed');
+      return obj.subarray(start, end + 1);
+    }),
+    putPart: vi.fn(async (path, bytes) => {
+      const old = objects.get(key(VERIFY_EXPORTS, path));
+      if (old && !old.equals(bytes)) throw new VerifyStorageError('changed');
+      if (!old) set(VERIFY_EXPORTS, path, bytes);
+    }),
+    remove: vi.fn(async (bucket, path) => { objects.delete(key(bucket, path)); }),
+    beginArtifact: vi.fn(async (path, bytes) => {
+      finalPath = path; total = bytes; upload = Buffer.alloc(0);
+      return '/storage/v1/upload/resumable/mock-session';
+    }),
+    artifactOffset: vi.fn(async () => upload.length),
+    appendArtifact: vi.fn(async (_locator, offset, bytes) => {
+      expect(offset).toBe(upload.length);
+      upload = Buffer.concat([upload, bytes]);
+      if (upload.length === total) set(VERIFY_EXPORTS, finalPath, upload);
+      if (lostPatch) { lostPatch = false; throw new VerifyStorageError('unavailable'); }
+      return upload.length;
+    }),
+    abortArtifact: vi.fn(async () => true),
+    unknownArtifactSessionGone: vi.fn(() => false),
+    signedImportSessionGone: vi.fn(() => true),
+    removeExportParts: vi.fn(async prefix => {
+      for (const object of objects.keys()) if (object.startsWith(key(VERIFY_EXPORTS, prefix) + '/')) objects.delete(object);
+      return true;
+    }),
+  };
+  return { storage, objects, versions, set, key, loseNextPatch: () => { lostPatch = true; } };
+}
+
+function batchFixture(source: 'generated' | 'uploaded', file?: Buffer) {
+  const store = memoryStorage();
+  const path = importPath(business, batch);
+  if (file) store.set(VERIFY_IMPORTS, path, file);
+  const ctx: Args = {
+    business_id: business, batch_id: batch, source, phase: source === 'generated' ? 'inserting' : 'validating',
+    source_path: source === 'uploaded' ? path : null,
+    object_bytes: file?.length ?? null, object_digest: file ? sha(file) : null,
+    object_version: file ? store.versions.get(store.key(VERIFY_IMPORTS, path)) : null,
+    reserved_rows: 1500, scan_cursor: 0, scan_byte: 0, scan_error_count: 0,
+    scan_hash_offset: 0, scan_hash_state_hex: null, scan_hash_verified: false,
+    insert_hash_offset: 0, insert_hash_state_hex: null, insert_hash_verified: false,
+    insertion_cursor: 0, insertion_byte: 0, total_rows: 1500,
+    publishable: true, may_delete_upload: true, upload_token_valid_until: null,
+  };
+  const inserted: Args[] = [], validation: Args[] = [], failed: Args[] = [];
+  let staleAfterInsert = false;
+  const { client, rpc } = service((name, args) => {
+    switch (name) {
+      case 'svc_genuine_worker_claim_batch_645': return { batch_id: batch, lease_token: token, lease_until: lease() };
+      case 'svc_genuine_worker_batch_context_646': return staleAfterInsert && inserted.length ? null : { ...ctx };
+      case 'svc_genuine_worker_validate_chunk_646':
+        expect(args.p_expected_cursor).toBe(ctx.scan_cursor);
+        expect(args.p_expected_byte).toBe(ctx.scan_byte);
+        validation.push(...args.p_rows);
+        ctx.scan_cursor += args.p_rows.length; ctx.scan_byte = args.p_next_byte;
+        ctx.scan_error_count += args.p_rows.filter((row: Args) => row.reason).length;
+        return { advanced: true };
+      case 'svc_genuine_worker_source_hash_checkpoint_646': {
+        const prefix = args.p_phase === 'validating' ? 'scan' : 'insert';
+        expect(args.p_object_version).toBe(ctx.object_version);
+        expect(args.p_expected_offset).toBe(ctx[prefix + '_hash_offset']);
+        ctx[prefix + '_hash_offset'] = args.p_next_offset;
+        ctx[prefix + '_hash_state_hex'] = args.p_sha256_state_hex;
+        if (args.p_final_digest) {
+          expect(args.p_final_digest).toBe(ctx.object_digest);
+          ctx[prefix + '_hash_verified'] = true;
+        }
+        return { advanced: true };
+      }
+      case 'svc_genuine_worker_finish_validation_646':
+        expect(ctx.scan_hash_verified).toBe(true);
+        if (ctx.scan_error_count) { ctx.phase = 'failed_cleanup'; return { state: 'failed' }; }
+        ctx.phase = 'inserting'; ctx.total_rows = ctx.scan_cursor;
+        return { state: 'inserting' };
+      case 'svc_genuine_worker_insert_chunk_645':
+        expect(args.p_expected_cursor).toBe(ctx.insertion_cursor);
+        expect(args.p_expected_byte).toBe(ctx.insertion_byte);
+        inserted.push(...args.p_rows); ctx.insertion_cursor += args.p_rows.length; ctx.insertion_byte = args.p_next_byte;
+        return true;
+      case 'svc_genuine_worker_complete_batch_646':
+        if (source === 'uploaded') expect(ctx.insert_hash_verified).toBe(true);
+        expect(ctx.insertion_cursor).toBe(ctx.total_rows);
+        ctx.phase = 'completed_cleanup'; return { state: 'completed' };
+      case 'svc_genuine_worker_fail_batch_645':
+        failed.push(args); ctx.phase = 'failed_cleanup'; return true;
+      case 'svc_genuine_worker_cleanup_batch_646':
+        if (source === 'uploaded' && !args.p_object_deleted) return { done:false, storage_cleanup_pending:true };
+        expect(args.p_object_deleted).toBe(source === 'uploaded');
+        ctx.phase = 'completed'; return { done: true };
+      default: throw new Error('Unexpected RPC ' + name);
+    }
+  });
+  return { client, rpc, ctx, inserted, validation, failed, store,
+    stale: () => { staleAfterInsert = true; }, reclaim: () => { staleAfterInsert = false; } };
+}
+
+describe('fenced batch worker', () => {
+  it('generates bounded encrypted chunks, completes once and cleans up', async () => {
+    const f = batchFixture('generated');
+    expect(await runBatchJob(f.client, f.store.storage, stop())).toBe('completed');
+    expect(f.inserted).toHaveLength(1500);
+    expect(f.rpc.mock.calls.filter(([name]) => name === 'svc_genuine_worker_insert_chunk_645').map(([,args]) => args.p_rows.length)).toEqual([1000,500]);
+    expect(new Set(f.inserted.map(row => row.item_hash)).size).toBe(1500);
+    expect(await runBatchJob(f.client, f.store.storage, stop())).toBe('cleanup');
+  });
+  it('resumes generation from committed cursor after lost lease', async () => {
+    const f = batchFixture('generated');
+    f.stale();
+    expect(await runBatchJob(f.client, f.store.storage, stop())).toBe('yield');
+    expect(f.inserted).toHaveLength(1000);
+    f.reclaim();
+    expect(await runBatchJob(f.client, f.store.storage, stop())).toBe('completed');
+    expect(f.inserted.map(row => row.row_number)).toEqual(Array.from({ length: 1500 }, (_, index) => index + 1));
+  });
+  it('validates and hashes immutable full file before encrypted insertion and verifies both passes', async () => {
+    const f = batchFixture('uploaded', Buffer.from('code\r\n"ABC-234567890"\r\nDEF987654321\n'));
+    expect(await runBatchJob(f.client, f.store.storage, stop())).toBe('completed');
+    expect(f.validation).toHaveLength(2);
+    expect(f.validation.every(row => Object.keys(row).sort().join(',') === 'item_hash,promo_hash,row_number')).toBe(true);
+    expect(f.inserted.map(row => decryptVerifyItem(row as ReturnType<typeof encryptedRow>))).toEqual(['ABC234567890','DEF987654321']);
+    expect(JSON.stringify(f.validation)).not.toContain('ABC234567890');
+    expect(f.ctx.scan_hash_verified && f.ctx.insert_hash_verified).toBe(true);
+    expect(await runBatchJob(f.client, f.store.storage, stop())).toBe('cleanup');
+    expect(f.store.storage.remove).toHaveBeenCalledWith(VERIFY_IMPORTS, importPath(business, batch));
+  });
+  it('sends invalid-row ordinals only to durable summary, never inserts any part of invalid file', async () => {
+    const f = batchFixture('uploaded', Buffer.from('code\ninvalid-sensitive-value\nDEF987654321\n"oops",bad\n'));
+    expect(await runBatchJob(f.client, f.store.storage, stop())).toBe('failed');
+    expect(f.validation[0]).toEqual({ row_number: 1, reason: 'invalid_code' });
+    expect(f.validation[2]).toEqual({ row_number: 3, reason: 'invalid_csv' });
+    expect(JSON.stringify(f.validation)).not.toContain('invalid-sensitive-value');
+    expect(f.inserted).toEqual([]);
+  });
+  it('refuses changed immutable source and never inserts', async () => {
+    const f = batchFixture('uploaded', Buffer.from('code\nABC234567890\n'));
+    f.store.set(VERIFY_IMPORTS, importPath(business, batch), Buffer.from('code\nXYZ234567890\n'));
+    expect(await runBatchJob(f.client, f.store.storage, stop())).toBe('failed');
+    expect(f.failed[0].p_reason).toBe('object_changed');
+    expect(f.inserted).toEqual([]);
+  });
+  it('refuses nonpublishable job, and does not delete upload before signed token expires', async () => {
+    const f = batchFixture('uploaded', Buffer.from('code\nABC234567890\n'));
+    f.ctx.publishable = false;
+    expect(await runBatchJob(f.client, f.store.storage, stop())).toBe('failed');
+    expect(f.inserted).toEqual([]);
+    expect(f.store.storage.remove).not.toHaveBeenCalled();
+  });
+});
+
+function exportFixture() {
+  const store = memoryStorage();
+  const final = exportPath(business, job);
+  // More than one 6MiB TUS patch, with unsynchronized manifest and 64-byte boundaries.
+  const contents = Array.from({ length: 12 }, (_, index) => Buffer.alloc(600_001 + index, 65 + index));
+  const expected = Buffer.concat(contents);
+  const manifests = contents.map((bytes, i) => {
+    store.set(VERIFY_EXPORTS, exportPartPath(business, job, i + 1), bytes);
+    return { part_number: i + 1, object_bytes: bytes.length, object_digest: sha(bytes), deleted_at: null };
+  });
+  const state: Args = {
+    expected_bytes: expected.length, object_path: final, provider_locator: null, provider_attempt_started_at: null,
+    assembly_offset: 0, next_part: 1, assembly_part_offset: 0,
+    verification_offset: 0, verification_next_part: 1, verification_part_offset: 0,
+    verification_state_hex: null, object_version: null, verified_digest: null,
+    manifest_complete: true,
+  };
+  let completed = false, failed = false;
+  const { client, rpc } = service((name, a) => {
+    switch (name) {
+      case 'svc_genuine_worker_claim_export_645': return { id: job, business_id: business, state: 'queued', owner_current: true, expected_rows: 12000, exported_rows: 12000, part_count: manifests.length, lease_token: token, lease_until: lease(), expires_at: new Date(Date.now() + 3600_000).toISOString() };
+      case 'svc_genuine_worker_export_assembly_context_646': return { ...state };
+      case 'svc_genuine_worker_export_parts_645': return manifests.filter(part => part.part_number > a.p_after).slice(0, a.p_limit);
+      case 'svc_genuine_worker_prepare_assembly_646': {
+        if (state.provider_attempt_started_at) return { prepared: true, replay: true };
+        state.provider_attempt_started_at = new Date().toISOString(); return { prepared: true, replay: false };
+      }
+      case 'svc_genuine_worker_begin_assembly_646': state.provider_locator = a.p_provider_locator; return true;
+      case 'svc_genuine_worker_advance_assembly_646':
+        expect(a.p_expected_offset).toBe(state.assembly_offset);
+        state.assembly_offset = a.p_next_offset; state.next_part = a.p_next_part; state.assembly_part_offset = a.p_next_part_offset; return true;
+      case 'svc_genuine_worker_verify_assembly_646':
+        expect(a.p_expected_offset).toBe(state.verification_offset);
+        state.verification_offset = a.p_next_offset; state.verification_next_part = a.p_next_part; state.verification_part_offset = a.p_next_part_offset;
+        state.verification_state_hex = a.p_sha256_state_hex; state.object_version = a.p_object_version;
+        if (a.p_final_digest) state.verified_digest = a.p_final_digest;
+        return true;
+      case 'svc_genuine_worker_export_finish_646':
+        expect(a.p_digest).toBe(sha(expected)); expect(a.p_bytes).toBe(expected.length); completed = true; return true;
+      case 'svc_genuine_worker_export_fail_645': failed = true; return true;
+      default: throw new Error('Unexpected RPC ' + name);
+    }
+  });
+  return { client, rpc, store, state, expected, final, isComplete: () => completed, isFailed: () => failed };
+}
+
+describe('fenced export assembly and cleanup', () => {
+  it('decrypts only worker rows and produces canonical printer format with checked hash/suffix', () => {
+    const row = { item_id: batch, ...encryptedRow('ABC234567890', 1) };
+    expect(printerCsvPart([row], 'TESTBIZ', true).toString()).toBe('code,qr_url\r\n"ABC234567890","https://waaiio.com/m/TESTBIZ/v/ABC234567890"\r\n');
+    expect(() => printerCsvPart([{ ...row, item_hash: '0'.repeat(64) }], 'TESTBIZ', true)).toThrow();
+    expect(() => printerCsvPart([row], 'invalid/path', true)).toThrow();
+    expect(printerCsvPart([row], 'test-biz', false).toString()).toContain('/m/TEST-BIZ/v/ABC234567890');
+    expect(printerCsvPart([row], 'a', false).toString()).toContain('/m/A/v/ABC234567890');
+    expect(() => printerCsvPart([row], '---', true)).toThrow();
+  });
+  it('reconciles lost TUS acknowledgement, resumes full digest and finishes only canonical assembled bytes', async () => {
+    const f = exportFixture();
+    f.store.loseNextPatch();
+    await expect(runExportJob(f.client, f.store.storage, stop())).rejects.toThrow('Verify storage unavailable');
+    expect(f.state.assembly_offset).toBe(0);
+    expect(await runExportJob(f.client, f.store.storage, stop())).toBe('complete');
+    expect(f.isComplete()).toBe(true);
+    expect(f.store.objects.get(f.store.key(VERIFY_EXPORTS, f.final))?.equals(f.expected)).toBe(true);
+    expect(f.state.verified_digest).toBe(sha(f.expected));
+    expect(f.store.storage.beginArtifact).toHaveBeenCalledTimes(1);
+    expect(f.store.storage.appendArtifact).toHaveBeenCalledTimes(2);
+  });
+  it('fails closed on unknown POST acknowledgement rather than creating duplicate session', async () => {
+    const f = exportFixture();
+    f.state.provider_attempt_started_at = new Date().toISOString();
+    expect(await runExportJob(f.client, f.store.storage, stop())).toBe('failed');
+    expect(f.store.storage.beginArtifact).not.toHaveBeenCalled();
+    expect(f.isFailed()).toBe(true);
+  });
+  it('fails if completed artifact bytes diverge from committed manifest', async () => {
+    const f = exportFixture();
+    f.state.provider_locator = '/storage/v1/upload/resumable/mock';
+    f.state.assembly_offset = f.expected.length;
+    const tampered = Buffer.from(f.expected); tampered[0] ^= 1;
+    f.store.set(VERIFY_EXPORTS, f.final, tampered);
+    expect(await runExportJob(f.client, f.store.storage, stop())).toBe('failed');
+    expect(f.isComplete()).toBe(false);
+    expect(f.isFailed()).toBe(true);
+  });
+  it('orphan registry does not acknowledge uncertain provider expiry; confirms deletion and prefix only when safe', async () => {
+    const store = memoryStorage();
+    const { client, rpc } = service(name => {
+      if (name === 'svc_genuine_worker_claim_orphan_assembly_646') return { export_id: job, business_id: business, object_path: exportPath(business, job), provider_locator: null, provider_attempt_started_at: new Date().toISOString(), lease_token: token, lease_until: lease() };
+      if (name === 'svc_genuine_worker_orphan_assembly_cleanup_646') return true;
+      throw new Error('Unexpected RPC ' + name);
+    });
+    expect(await runOrphanExportJob(client, store.storage, stop())).toBe('cleanup_pending');
+    expect(store.storage.remove).not.toHaveBeenCalled();
+    vi.mocked(store.storage.unknownArtifactSessionGone).mockReturnValue(true);
+    expect(await runOrphanExportJob(client, store.storage, stop())).toBe('cleanup');
+    expect(store.storage.removeExportParts).toHaveBeenCalledWith(exportPath(business, job).replace(/codes\.csv$/, 'parts'), expect.any(Number));
+    expect(rpc).toHaveBeenLastCalledWith('svc_genuine_worker_orphan_assembly_cleanup_646', {
+      p_export_id: job, p_token: token, p_session_gone: true, p_artifact_deleted: true, p_parts_deleted: true,
+    });
+  });
+  it('retains import cleanup duty until certified signed expiry and proves exact source absence before ack', async () => {
+    const store=memoryStorage();
+    const source=importPath(business,batch);
+    const validUntil=new Date(Date.now()-60_000).toISOString();
+    store.set(VERIFY_IMPORTS,source,Buffer.from('code\nABC234567890\n'));
+    vi.mocked(store.storage.signedImportSessionGone).mockReturnValue(false);
+    const { client,rpc }=service(name=>{
+      if(name==='svc_genuine_worker_claim_orphan_import_646') return {batch_id:batch,business_id:business,source_path:source,upload_token_valid_until:validUntil,lease_token:token,lease_until:lease()};
+      if(name==='svc_genuine_worker_orphan_import_cleanup_646') return true;
+      throw new Error('Unexpected RPC '+name);
+    });
+    expect(await runOrphanImportJob(client,store.storage,stop())).toBe('cleanup_pending');
+    expect(store.storage.remove).not.toHaveBeenCalled();
+    expect(rpc).toHaveBeenCalledTimes(1);
+    vi.mocked(store.storage.signedImportSessionGone).mockReturnValue(true);
+    expect(await runOrphanImportJob(client,store.storage,stop())).toBe('cleanup');
+    expect(store.storage.remove).toHaveBeenCalledWith(VERIFY_IMPORTS,source);
+    expect(rpc).toHaveBeenLastCalledWith('svc_genuine_worker_orphan_import_cleanup_646',{p_batch_id:batch,p_token:token,p_object_deleted:true});
+  });
+  it('normal import cleanup refuses an active or uncertified signed session and waits for verified deletion',async()=>{
+    const f=batchFixture('uploaded',Buffer.from('code\nABC234567890\n'));
+    f.ctx.phase='completed_cleanup'; f.ctx.upload_token_valid_until=new Date(Date.now()+10_000).toISOString();
+    vi.mocked(f.store.storage.signedImportSessionGone).mockReturnValue(false);
+    expect(await runBatchJob(f.client,f.store.storage,stop())).toBe('cleanup_pending');
+    expect(f.store.storage.remove).not.toHaveBeenCalled();
+    vi.mocked(f.store.storage.signedImportSessionGone).mockReturnValue(true);
+    expect(await runBatchJob(f.client,f.store.storage,stop())).toBe('cleanup');
+    expect(f.store.storage.remove).toHaveBeenCalledWith(VERIFY_IMPORTS,importPath(business,batch));
+  });
+  it('void worker advances fenced cursor until complete', async () => {
+    const { client, rpc } = service((name, a) => {
+      if (name === 'svc_genuine_worker_claim_void_645') return { id: job, lease_token: token, lease_until: lease(), cursor_id: null };
+      if (name === 'svc_genuine_worker_void_chunk_645') return a.p_expected_cursor === null ? { done: false, cursor: batch } : { done: true };
+      throw new Error('Unexpected RPC ' + name);
+    });
+    expect(await runVoidJob(client, stop())).toBe('complete');
+    expect(rpc).toHaveBeenLastCalledWith('svc_genuine_worker_void_chunk_645', { p_job_id: job, p_token: token, p_expected_cursor: batch });
+  });
+});

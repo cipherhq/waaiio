@@ -21,6 +21,7 @@ import { resolveFeatureTrialEndsAt } from '@/lib/trial-status';
 import type { CapabilityId } from '@/lib/capabilities/types';
 import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
+import { getVerifyAccess } from '@/lib/genuine/service';
 
 export const dynamic = 'force-dynamic';
 
@@ -235,6 +236,9 @@ export default async function DashboardLayout({
     capabilityOverrides,
   };
 
+  // Verify is a separate managed-contract projection, never a public capability.
+  const verifyAccess = await getVerifyAccess(serviceForOverrides, business.id, user.id).catch(() => null);
+
   // Build lightweight list for business switcher
   const allBusinessesList = (allUserBusinesses || []).map(b => ({
     id: b.id,
@@ -247,7 +251,7 @@ export default async function DashboardLayout({
     <DashboardProvider business={businessWithCaps} userId={user.id} allBusinesses={allBusinessesList} isReseller={isReseller}>
       <div data-dashboard className="flex h-screen overflow-hidden bg-gray-50 dark:bg-gray-900">
               <a href="#main-content" className="skip-link">Skip to content</a>
-        <Sidebar />
+        <Sidebar verifyAccess={!!verifyAccess} />
         <IdleTimeout />
         <main className="flex-1 overflow-y-auto md:ml-64">
           <AlertBanner />

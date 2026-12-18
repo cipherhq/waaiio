@@ -198,6 +198,10 @@
       "schedule": "* * * * *"
     },
     {
+      "path": "/api/cron/genuine-jobs",
+      "schedule": "* * * * *"
+    },
+    {
       "path": "/api/cron/waaiio-delivery-jobs",
       "schedule": "* * * * *"
     },

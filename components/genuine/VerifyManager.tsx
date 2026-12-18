@@ -1,0 +1,343 @@
+'use client';
+
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import type { ExportStatus, MaskedItem, ProductLine, VerifyAccess, VerifyBatch } from '@/lib/genuine/types';
+import { hashVerifyFile, uploadVerifyCsv } from '@/lib/genuine/upload';
+
+const panel = 'rounded-xl border border-gray-200 bg-white p-5 dark:border-gray-700 dark:bg-gray-800';
+const input = 'w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-900';
+const button = 'rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:hover:bg-gray-700';
+const primary = 'rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white disabled:opacity-50';
+const danger = button + ' text-red-700 dark:text-red-300';
+const number = (value: number) => value.toLocaleString();
+const label = (value: string) => value.replace(/_/g, ' ');
+
+class VerifyUiError extends Error {}
+class VerifyRequestError extends Error { constructor(message: string, readonly status: number) { super(message); } }
+
+async function request<T>(businessId: string, op: string, params: Record<string, unknown> = {}, mutation = false): Promise<T> {
+  const query = new URLSearchParams({ businessId, op });
+  if (!mutation) for (const [key, value] of Object.entries(params)) if (value != null) query.set(key, String(value));
+  const response = await fetch('/api/genuine-check' + (mutation ? '' : '?' + query.toString()), {
+    method: mutation ? 'POST' : 'GET', cache: 'no-store',
+    ...(mutation ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ businessId, op, ...params }) } : {}),
+  });
+  const result = await response.json();
+  if (!response.ok) throw new VerifyRequestError(result.error || 'Verify operation unavailable', response.status);
+  return result.data as T;
+}
+
+function ProductForm({ line, busy, onSave, onCancel }: {
+  line?: ProductLine; busy: boolean; onSave: (data: Record<string, unknown>) => void; onCancel: () => void;
+}) {
+  const [name, setName] = useState(line?.product_name || '');
+  const [batch, setBatch] = useState(line?.batch_label || '');
+  const [madeOn, setMadeOn] = useState(line?.made_on || '');
+  const [madeAt, setMadeAt] = useState(line?.made_at || '');
+  const [precision, setPrecision] = useState<'day' | 'month'>(line?.best_before_precision || 'day');
+  const [best, setBest] = useState(line?.best_before_precision === 'month' ? line.best_before?.slice(0, 7) || '' : line?.best_before || '');
+  const [note, setNote] = useState(line?.note || '');
+  const [placement, setPlacement] = useState<'hidden' | 'visible'>(line?.code_placement || 'hidden');
+  const [threshold, setThreshold] = useState(line ? String(line.flag_threshold) : '');
+  const [age, setAge] = useState(line?.age_check || false);
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    onSave({ product_name: name, batch_label: batch, made_on: madeOn, made_at: madeAt, best_before: best,
+      best_before_precision: precision, note, code_placement: placement, flag_threshold: threshold === '' ? null : Number(threshold), age_check: age });
+  }
+  return <form className={panel + ' space-y-4'} onSubmit={submit}>
+    <h2 className="text-lg font-semibold">{line ? 'Edit product line' : 'Create product line'}</h2>
+    <div className="grid gap-4 sm:grid-cols-2">
+      <label className="space-y-1 text-sm">Product name <input className={input} value={name} onChange={e => setName(e.target.value)} maxLength={120} required /></label>
+      <label className="space-y-1 text-sm">Batch label <input className={input} value={batch} onChange={e => setBatch(e.target.value)} maxLength={60} /></label>
+      <label className="space-y-1 text-sm">Made on <input className={input} type="date" value={madeOn} onChange={e => setMadeOn(e.target.value)} /></label>
+      <label className="space-y-1 text-sm">Made at <input className={input} value={madeAt} onChange={e => setMadeAt(e.target.value)} maxLength={120} /></label>
+      <label className="space-y-1 text-sm">Best-before precision <select className={input} value={precision} onChange={e => { setPrecision(e.target.value as 'day' | 'month'); setBest(''); }}><option value="day">Exact date</option><option value="month">Month and year</option></select></label>
+      <label className="space-y-1 text-sm">Best before <input className={input} type={precision === 'month' ? 'month' : 'date'} value={best} onChange={e => setBest(e.target.value)} /></label>
+      <label className="space-y-1 text-sm">Code placement <select className={input} value={placement} onChange={e => setPlacement(e.target.value as 'hidden' | 'visible')}><option value="hidden">Hidden under seal or scratch panel</option><option value="visible">Visible on product</option></select></label>
+      <label className="space-y-1 text-sm">Flag after distinct checkers <input type="number" min={2} max={1000} className={input} placeholder={placement === 'hidden' ? '2 (default)' : '3 (default)'} value={threshold} onChange={e => setThreshold(e.target.value)} /></label>
+    </div>
+    <label className="block text-sm">Product note <input className={input} maxLength={300} value={note} onChange={e => setNote(e.target.value)} /></label>
+    <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={age} onChange={e => setAge(e.target.checked)} /> Require age confirmation</label>
+    <div className="flex gap-2"><button className={primary} disabled={busy} type="submit">Save product line</button><button className={button} type="button" onClick={onCancel}>Cancel</button></div>
+  </form>;
+}
+
+export function VerifyManager({ businessId, teamLink = false }: { businessId: string; teamLink?: boolean }) {
+  const [access, setAccess] = useState<VerifyAccess | null>(null);
+  const [lines, setLines] = useState<ProductLine[]>([]);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [batches, setBatches] = useState<VerifyBatch[]>([]);
+  const [batchId, setBatchId] = useState<string | null>(null);
+  const [items, setItems] = useState<MaskedItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [form, setForm] = useState<'new' | 'edit' | null>(null);
+  const [rows, setRows] = useState('100');
+  const [file, setFile] = useState<File | null>(null);
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const pendingBatch = useRef<{ requestId: string; lineId: string; source: 'generated' | 'uploaded'; rows: number; file: File | null; batchId?: string; digest?: string; upload: { locator?: string } } | null>(null);
+  const [exportJob, setExportJob] = useState<ExportStatus | null>(null);
+  const pendingExports = useRef(new Map<string, string>());
+  const currentSelection = useRef({ line: selected, batch: batchId });
+  currentSelection.current = { line: selected, batch: batchId };
+  const exportStorageKey = 'verify-export-' + businessId + '-' + (selected || '');
+
+  const [moreLines, setMoreLines] = useState(false);
+  const [moreBatches, setMoreBatches] = useState(false);
+  const [moreItems, setMoreItems] = useState(false);
+  const line = lines.find(item => item.id === selected);
+  const batch = batches.find(item => item.id === batchId);
+
+  const loadLines = useCallback(async (after?: string) => {
+    const list = await request<ProductLine[]>(businessId, 'lines', { after });
+    setLines(previous => after ? [...previous, ...list] : list);
+    setMoreLines(list.length === 50);
+    if (!after) setSelected(previous => list.some(item => item.id === previous) ? previous : list[0]?.id || null);
+  }, [businessId]);
+
+  const loadBatches = useCallback(async (after?: string) => {
+    if (!selected) return;
+    const list = await request<VerifyBatch[]>(businessId, 'batches', { lineId: selected, after });
+    if (currentSelection.current.line !== selected) return;
+    setBatches(previous => after ? [...previous, ...list] : list);
+    setMoreBatches(list.length === 50);
+    if (!after) setBatchId(previous => list.some(item => item.id === previous) ? previous : null);
+  }, [businessId, selected]);
+
+  const loadItems = useCallback(async (after?: string) => {
+    if (!selected || !batchId) return;
+    const list = await request<MaskedItem[]>(businessId, 'items', { lineId: selected, batchId, after });
+    if (currentSelection.current.line !== selected || currentSelection.current.batch !== batchId) return;
+    setItems(previous => after ? [...previous, ...list] : list);
+    setMoreItems(list.length === 50);
+  }, [businessId, selected, batchId]);
+
+  const loadAccess = useCallback(async () => {
+    const current = await request<VerifyAccess>(businessId, 'access');
+    setAccess(current);
+    await loadLines();
+  }, [businessId, loadLines]);
+
+  useEffect(() => {
+    setLoading(true); setError('');
+    loadAccess().catch(() => setError('Verify is unavailable for this business.')).finally(() => setLoading(false));
+  }, [loadAccess]);
+  useEffect(() => {
+    setBatches([]); setBatchId(null); setItems([]); setExportJob(null); setForm(null);
+    loadBatches().catch(() => setError('Could not load batches.'));
+  }, [loadBatches]);
+  useEffect(() => {
+    setItems([]);
+    if (batch?.status === 'completed') loadItems().catch(() => setError('Could not load inventory.'));
+  }, [loadItems, batch?.status]);
+
+  // Poll just the currently displayed job page, retaining selection. A fresh
+  // API authorization is required on each poll and mutation.
+  useEffect(() => {
+    if (!batches.some(item => !['completed', 'failed'].includes(item.phase))) return;
+    const interval = setInterval(() => { loadBatches().catch(() => setError('Could not refresh progress.')); }, 5000);
+    return () => clearInterval(interval);
+  }, [batches, loadBatches]);
+  // Recheck live roles even if all displayed jobs are terminal.
+  useEffect(() => {
+    const interval = setInterval(() => {
+      request<VerifyAccess>(businessId,'access').then(setAccess).catch(() => {
+        setAccess(null); setLines([]); setBatches([]); setItems([]); setExportJob(null);
+      });
+    }, 15_000);
+    return () => clearInterval(interval);
+  }, [businessId]);
+  // Job IDs are opaque, and never grant access on their own. Retain only the
+  // current selection's most recent job ID so refresh can recover its status.
+  useEffect(() => {
+    if (!access?.can_export || !selected) return;
+    let previous: string | null = null;
+    try { previous = sessionStorage.getItem(exportStorageKey); } catch { /* Storage may be disabled. */ }
+    if (!previous) return;
+    let active = true;
+    request<ExportStatus>(businessId,'export_status',{ lineId: selected, exportId: previous })
+      .then(status => { if (active) setExportJob(status); })
+      .catch(() => { try { sessionStorage.removeItem(exportStorageKey); } catch {} });
+    return () => { active = false; };
+  }, [businessId, selected, access?.can_export, exportStorageKey]);
+  const exportId = exportJob?.id;
+  useEffect(() => {
+    if (!exportId || !selected || exportJob?.state !== 'queued') return;
+    const interval = setInterval(() => {
+      request<ExportStatus>(businessId, 'export_status', { lineId: selected, exportId }).then(status => { if (currentSelection.current.line === selected) setExportJob(status); }).catch(() => { setExportJob(null); setError('Export is unavailable.'); });
+    }, 5000);
+    return () => clearInterval(interval);
+  }, [businessId, selected, exportId, exportJob?.state]);
+
+  async function action(work: () => Promise<void>) {
+    setBusy(true); setError(''); setNotice('');
+    try { await work(); } catch (err) { setError(err instanceof VerifyRequestError || err instanceof VerifyUiError ? err.message : 'Verify operation temporarily unavailable. Please retry.'); }
+    finally { setBusy(false); }
+  }
+
+  async function save(details: Record<string, unknown>) {
+    await action(async () => {
+      await request(businessId, form === 'edit' ? 'edit_line' : 'create_line', { ...details, ...(form === 'edit' ? { lineId: selected } : {}) }, true);
+      setForm(null); setNotice('Product line saved.'); await loadAccess();
+    });
+  }
+  async function submitBatch(source: 'generated' | 'uploaded') {
+    await action(async () => {
+      if (!selected || !Number.isInteger(Number(rows)) || Number(rows) < 1 || Number(rows) > 5_000_000) throw new VerifyUiError('Enter a code count from 1 to 5,000,000.');
+      if (source === 'uploaded' && !file) throw new VerifyUiError('Choose your CSV file.');
+      const count = Number(rows);
+      if (pendingBatch.current && (pendingBatch.current.lineId !== selected || pendingBatch.current.source !== source ||
+        pendingBatch.current.rows !== count || pendingBatch.current.file !== (source === 'uploaded' ? file : null))) {
+        throw new VerifyUiError('Retry the previous batch with its original product, count and file before starting a new one.');
+      }
+      const pending = pendingBatch.current ?? { requestId: crypto.randomUUID(), lineId: selected, source, rows: count,
+        file: source === 'uploaded' ? file : null, upload: {} };
+      pendingBatch.current = pending;
+      if (!pending.batchId) {
+        try {
+          const admitted = await request<{ batch_id: string }>(businessId, 'admit_batch', {
+            lineId: selected, requestId: pending.requestId, source, rows: count,
+          }, true);
+          pending.batchId = admitted.batch_id;
+        } catch (err) {
+          // Deterministically refused admission created no batch. A network
+          // or service ambiguity retains the idempotency key for safe retry.
+          if (err instanceof VerifyRequestError && err.status >= 400 && err.status < 500) pendingBatch.current = null;
+          throw err;
+        }
+      }
+      if (source === 'uploaded' && file) {
+        if (!pending.digest) pending.digest = await hashVerifyFile(file);
+        const finalize = () => request(businessId, 'finalize_upload', {
+          lineId: selected, batchId: pending.batchId, bytes: file.size, digest: pending.digest,
+        }, true);
+        let finalized = false;
+        if (pending.upload.locator) {
+          try { await finalize(); finalized = true; }
+          catch (err) {
+            if (!(err instanceof VerifyRequestError) || err.status !== 503) throw err;
+          }
+        }
+        if (!finalized) {
+          const grant = await request<Parameters<typeof uploadVerifyCsv>[1]>(businessId, 'upload_token', { lineId: selected, batchId: pending.batchId }, true);
+          const digest = await uploadVerifyCsv(file, grant, setUploadProgress, pending.upload);
+          if (digest !== pending.digest) throw new VerifyUiError('The selected file changed during upload.');
+          await finalize();
+        }
+        setFile(null);
+      }
+      pendingBatch.current = null;
+      setNotice('Batch queued for processing.'); await loadBatches();
+    });
+  }
+
+  async function voidResource(op: string, params: Record<string, unknown>, prompt: string) {
+    if (!window.confirm(prompt)) return;
+    await action(async () => {
+      await request(businessId, op, { lineId: selected, ...params }, true);
+      setNotice('Inventory status updated.'); await loadLines(); await loadBatches();
+      if (batch?.status === 'completed') await loadItems();
+    });
+  }
+  async function startExport(forBatch?: string) {
+    await action(async () => {
+      const key = selected + ':' + (forBatch || 'all');
+      const requestId = pendingExports.current.get(key) || crypto.randomUUID();
+      pendingExports.current.set(key, requestId);
+      const job = await request<{ export_id?: string }>(businessId, 'request_export', { lineId: selected, batchId: forBatch, requestId }, true);
+      if (!job.export_id) { pendingExports.current.delete(key); throw new VerifyUiError('No eligible completed inventory is available.'); }
+      const status = await request<ExportStatus>(businessId, 'export_status', { lineId: selected, exportId: job.export_id });
+      pendingExports.current.delete(key);
+      try { sessionStorage.setItem(exportStorageKey, job.export_id); } catch { /* Storage may be disabled. */ }
+      if (currentSelection.current.line === selected) setExportJob(status);
+    });
+  }
+  async function download() {
+    await action(async () => {
+      const result = await request<{ url: string }>(businessId, 'download_export', { lineId: selected, exportId }, true);
+      const link = document.createElement('a');
+      link.href = result.url;
+      link.rel = 'noreferrer';
+      link.click();
+    });
+  }
+
+  if (loading) return <p role="status" className="p-4">Loading Waaiio Verify…</p>;
+  if (!access) return <section className={panel}><h1 className="text-xl font-semibold">Waaiio Verify</h1><p role="alert" className="mt-2 text-sm">{error || 'Verify is unavailable for this business.'}</p></section>;
+  return <div className="space-y-5">
+    <header className="flex flex-wrap items-start justify-between gap-3">
+      <div><h1 className="text-2xl font-bold">Waaiio Verify</h1><p className="text-sm text-gray-600 dark:text-gray-300">Manage product authenticity codes and printing exports.</p>{teamLink && <a href="/verify/manage" className="text-sm underline">Team management link</a>}</div>
+      {access.can_create_line && <button className={primary} onClick={() => setForm('new')}>Create product line</button>}
+    </header>
+    {!access.active_contract && <p role="status" className="rounded-lg border border-amber-400 p-3 text-sm">Historical inventory is available. New code generation and imports are paused.</p>}
+    {error && <p role="alert" className="rounded-lg border border-red-300 p-3 text-sm text-red-700 dark:text-red-300">{error}</p>}
+    {notice && <p role="status" className="text-sm">{notice}</p>}
+    {form && <ProductForm key={form + selected} line={form === 'edit' ? line : undefined} busy={busy} onSave={save} onCancel={() => setForm(null)} />}
+    <section className={panel}>
+      <h2 className="mb-3 text-lg font-semibold">Product lines</h2>
+      {!lines.length && <p className="text-sm">No product lines yet.</p>}
+      <ul className="space-y-2">{lines.map(item => <li key={item.id}>
+        <button className={button + ' w-full text-left'} aria-pressed={selected === item.id} onClick={() => setSelected(item.id)}><span className="font-semibold">{item.product_name}</span>{item.batch_label && ' · ' + item.batch_label} <span className="ml-2 text-xs capitalize">{item.status}</span></button>
+      </li>)}</ul>
+      {moreLines && <button className={button + ' mt-3'} onClick={() => action(() => loadLines(lines.at(-1)?.id))}>Load more product lines</button>}
+    </section>
+    {line && <section className={panel + ' space-y-4'}>
+      <h2 className="text-lg font-semibold">{line.product_name}</h2>
+      <dl className="grid gap-2 text-sm sm:grid-cols-2">
+        <div><dt className="text-gray-500">Batch</dt><dd>{line.batch_label || '—'}</dd></div>
+        <div><dt className="text-gray-500">Best before</dt><dd>{line.best_before_precision === 'month' ? line.best_before?.slice(0,7) : line.best_before || '—'}</dd></div>
+        <div><dt className="text-gray-500">Code placement</dt><dd className="capitalize">{line.code_placement}</dd></div>
+        <div><dt className="text-gray-500">Flag after</dt><dd>{line.flag_threshold} distinct checkers</dd></div>
+        <div><dt className="text-gray-500">Manufactured</dt><dd>{[line.made_on,line.made_at].filter(Boolean).join(' · ') || '—'}</dd></div>
+        <div><dt className="text-gray-500">Age confirmation</dt><dd>{line.age_check ? 'Required' : 'Not required'}</dd></div>
+      </dl>
+      {line.note && <p className="text-sm">{line.note}</p>}
+      <div className="flex flex-wrap gap-2">
+        {access.can_manage_existing && line.status === 'active' && <>
+          <button className={button} onClick={() => setForm('edit')}>Edit</button>
+          <button className={danger} disabled={busy} onClick={() => voidResource('void_line', { generation: line.admission_generation, archive: false }, 'Void all current codes? This cannot be undone.')}>Void current codes</button>
+          <button className={danger} disabled={busy} onClick={() => voidResource('void_line', { generation: line.admission_generation, archive: true }, 'Archive this line and void its current codes?')}>Archive line</button>
+        </>}
+        {access.can_export && <button className={button} disabled={busy || (!moreBatches && !batches.some(item => item.status === 'completed'))} onClick={() => startExport()}>Export completed codes</button>}
+      </div>
+      {access.can_generate && line.status === 'active' && <div className="space-y-3 border-t pt-4">
+        <h3 className="font-semibold">Add codes</h3>
+        <label className="block max-w-xs text-sm">Number of codes (maximum 5,000,000)<input className={input} type="number" min={1} max={5_000_000} value={rows} onChange={e => setRows(e.target.value)} /></label>
+        <button className={primary} disabled={busy} onClick={() => submitBatch('generated')}>Generate codes</button>
+        <div className="space-y-2">
+          <label className="block text-sm">Import CSV (first row must be code)<input className={input} type="file" accept=".csv,text/csv" onChange={e => { setFile(e.target.files?.[0] || null); setUploadProgress(0); }} /></label>
+          {file && uploadProgress > 0 && <progress className="w-full" aria-label="Upload progress" max={file.size} value={uploadProgress} />}
+          <button className={button} disabled={busy || !file} onClick={() => submitBatch('uploaded')}>Upload codes</button>
+        </div>
+      </div>}
+      <h3 className="border-t pt-4 font-semibold">Code batches</h3>
+      {batches.length === 0 && <p className="text-sm">No batches yet.</p>}
+      <ul className="space-y-3">{batches.map(item => <li key={item.id} className="space-y-2 rounded-lg border p-3 text-sm dark:border-gray-700">
+        <div className="flex flex-wrap justify-between gap-2"><span className="font-medium capitalize">{item.source} · {number(item.total_rows)} codes</span><span>{item.logical_void ? 'Voided' : label(item.status)}</span></div>
+        {item.status !== 'completed' && item.status !== 'failed' && <><p role="status">{label(item.phase)} · {number(item.phase === 'validating' ? item.scan_cursor : item.insertion_cursor)} processed</p><progress className="w-full" aria-label="Batch progress" max={Math.max(1,item.total_rows)} value={item.phase === 'validating' ? item.scan_cursor : item.insertion_cursor} /></>}
+        {item.status === 'failed' && <div role="status"><p>Failed: {label(item.failure_reason || 'unknown error')}. {number(item.error_count)} errors.</p>{item.error_rows && <ul>{item.error_rows.map((row,index) => <li key={index}>Row {row.row} · {label(row.reason)}</li>)}</ul>}</div>}
+        {item.status === 'completed' && <div className="flex flex-wrap gap-2">
+          <button className={button} aria-pressed={item.id === batchId} onClick={() => setBatchId(item.id)}>View masked inventory</button>
+          {access.can_manage_existing && !item.logical_void && <button className={danger} disabled={busy} onClick={() => voidResource('void_batch', { batchId: item.id }, 'Void this entire batch? This cannot be undone.')}>Void batch</button>}
+          {access.can_export && <button className={button} disabled={busy} onClick={() => startExport(item.id)}>Printer export</button>}
+        </div>}
+      </li>)}</ul>
+      {moreBatches && <button className={button} onClick={() => action(() => loadBatches(batches.at(-1)?.id))}>Load more batches</button>}
+      {batch && <div className="space-y-3 border-t pt-4"><h3 className="font-semibold">Masked inventory</h3>
+        {!items.length && <p className="text-sm">No completed inventory found.</p>}
+        {items.length > 0 && <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr><th className="p-2">Code</th><th className="p-2">Checkers</th><th className="p-2">Status</th><th className="p-2">Action</th></tr></thead><tbody>{items.map(item => <tr key={item.id} className="border-t"><td className="p-2 font-mono">••••{item.display_suffix}</td><td className="p-2">{item.distinct_checkers}</td><td className="p-2">{item.status === 'void' ? 'Voided' : item.review_state}</td><td className="p-2">{access.can_manage_existing && item.status === 'active' && <button className={danger} disabled={busy} aria-label={'Void code ending ' + item.display_suffix} onClick={() => voidResource('void_item', { batchId, itemId: item.id }, 'Void this code? This cannot be undone.')}>Void</button>}</td></tr>)}</tbody></table></div>}
+        {moreItems && <button className={button} onClick={() => action(() => loadItems(items.at(-1)?.id))}>Load more codes</button>}
+      </div>}
+      {exportJob && access.can_export && <div className="space-y-2 rounded-lg border p-4 text-sm"><h3 className="font-semibold">Printer export</h3>
+        <p role="status">{label(exportJob.state)} · {number(exportJob.exported_rows)} of {number(exportJob.expected_rows)} completed codes</p>
+        <p>Includes eligible historical codes. Voided or archived codes are retained in history and may no longer verify.</p>
+        <progress className="w-full" aria-label="Export progress" value={exportJob.exported_rows} max={Math.max(1,exportJob.expected_rows)} />
+        <p>Expires {new Date(exportJob.expires_at).toLocaleString()}</p>
+        {exportJob.link_available && <button className={primary} disabled={busy} onClick={download}>Download printer CSV</button>}
+      </div>}
+    </section>}
+  </div>;
+}

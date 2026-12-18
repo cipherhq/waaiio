@@ -13,6 +13,7 @@ export default function InvitePage() {
   const [state, setState] = useState<State>('loading');
   const [invite, setInvite] = useState<{ business_name: string; role: string; email: string } | null>(null);
   const [error, setError] = useState('');
+  const [verifyAvailable, setVerifyAvailable] = useState(false);
 
   useEffect(() => {
     async function load() {
@@ -57,6 +58,7 @@ export default function InvitePage() {
         setError(data.error || 'Failed to accept');
         return;
       }
+      setVerifyAvailable(data.verify_available === true);
       setState('success');
     } catch {
       setState('error');
@@ -111,6 +113,7 @@ export default function InvitePage() {
           >
             Go to Dashboard
           </button>
+          {verifyAvailable && <a href="/verify/manage" className="mt-4 block text-sm font-medium text-brand underline">Open Waaiio Verify</a>}
         </div>
       </div>
     );
