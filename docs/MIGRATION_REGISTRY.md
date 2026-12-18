@@ -982,6 +982,14 @@ Owner approved M648 reservation, recorded #1383 comment 7850747214. Depends on M
 
 Owner approved M649 reservation in sequence after M648, recorded #1383 comment 7850747214. Depends on M648. Adds a private global rollout singleton default off, owner-only audited transition, shared transactional fence ahead of Verify producing authorities, and maintenance-only selectors for genuinely expired or ineligible jobs. Valid jobs pause until resume or their existing deadline, with bounded stale lease handling. Already-committed voids, private cleanup and orphan reconciliation continue. New work, publication and signed-link confirmation require enabled state; previously delivered bounded links retain their existing expiry. Separates prepared and dispatched export attempts with immutable dispatch-version and receipt authority; known private provider responses can be recorded while paused without permitting append or publication. Unknown attempts stay non-retryable, and cleanup uses the actual dispatched timestamp. Closes superseded service check, producer and worker authority while preserving historical reads, existing admin notice/ceiling and cleanup operations. Rollback docs/ops/649-genuine-rollout-maintenance-rollback.sql requires pristine inactive unused authority and removed application dependencies. Named real PG17 suite lib/__tests__/genuine-rollout-maintenance-649.pg.test.ts requires 25 passed, zero skipped. Historical M627/M628/M637/M641/M642/M645/M646/M648 tests retain exact boundaries after empty M649 rollback. No activation, app setter grant, provider calls or live changes.
 
+### Reservation — Verify reciprocal VERIFY keyword exclusion (#1383)
+
+| Version | Name | Branch | Status |
+|---|---|---|---|
+| 652 | genuine_verify_keyword_exclusion | codex/verify-keyword-exclusion-652 | Reserved; not applied |
+
+Owner authorized reservation #1383 comment 7851457568 after checking 1,106 unique remote trees and 55 worktrees. Requires disabled M649 rollout. Q23 guards the exact VERIFY keyword across promo, keyword campaigns, custom flows and bot keyword scopes against effective managed Verify, including category changes and direct capability writers. Relevant transactions acquire a shared exclusion discipline with bounded retry, without changing ordinary keyword matching or other capability behavior. Rollback removes only the new guards when Verify is off and ungranted; M652 precedes M649 rollback. Install and rollback lock the disabled M649 singleton before domain locks and hold it through commit. Named full replay PostgreSQL17 suite `lib/__tests__/genuine-verify-keyword-exclusion-652.pg.test.ts` (18 cases, zero skips), generated catalog and ordered CI required. No activation or live operation.
+
 ### M654 — genuine_report_authority
 
 | Migration | Purpose | Branch | Status |
