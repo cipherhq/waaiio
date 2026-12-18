@@ -73,9 +73,9 @@ async function upload(b:Brand,l:string,max=5){
   expect(await value('SELECT private.genuine_finalize_upload_641($1,$2,$3,100,$4) r',[b.id,a.batch_id,b.owner,digest])).toBe(true);
   const j=await claim();expect(j.batch_id).toBe(a.batch_id);return {...a,digest,t:j.lease_token};
 }
-async function promo(b:Brand,promoHash:string,status='active',codeStatus='unused'){
+async function promo(b:Brand,promoHash:string,status='active',codeStatus='unused',keyword:string|null=null){
   const id=randomUUID(),batch=randomUUID();
-  await rows("INSERT INTO promo_campaigns(id,business_id,name,status,code_entry_mode,accept_bare_codes,rate_limit_max_attempts,rate_limit_window_minutes,max_attempts_per_phone,eligibility_mode) VALUES($1,$2,'Fixture promo',$3,'bare_code',true,10,60,50,'none')",[id,b.id,status]);
+  await rows("INSERT INTO promo_campaigns(id,business_id,name,status,code_entry_mode,accept_bare_codes,keyword,rate_limit_max_attempts,rate_limit_window_minutes,max_attempts_per_phone,eligibility_mode) VALUES($1,$2,'Fixture promo',$3,$4,$5,$6,10,60,50,'none')",[id,b.id,status,keyword===null?'bare_code':'keyword',keyword===null,keyword]);
   await rows("INSERT INTO promo_code_batches(id,campaign_id,source,requested_count,generated_count,status) VALUES($1,$2,'generated',1,1,'completed')",[batch,id]);
   await rows("INSERT INTO promo_campaign_codes(id,business_id,campaign_id,batch_id,normalized_code_hash,display_suffix,outcome,status) VALUES($1,$2,$3,$4,$5,'X12','try_again',$6)",[randomUUID(),b.id,id,batch,promoHash,codeStatus]);
   return id;
@@ -244,9 +244,9 @@ describe('M641 inert Verify worker and export authority (real PG17)',()=>{
     const b=await brand(),other=await brand(),l=await line(b),a=await admit(b,l,3),j=await claim();
     const liveCode=code(1),scheduledCode=code(2),inactiveCode=code(1),voidCode=code(2),foreignCode=code(3);
     await promo(b,liveCode.promo_hash,'active');
-    await promo(b,scheduledCode.promo_hash,'scheduled','claimed');
+    await promo(b,scheduledCode.promo_hash,'scheduled','claimed','SCHEDULEDPROMO');
     await promo(b,inactiveCode.promo_hash,'ended');
-    await promo(b,voidCode.promo_hash,'active','void');
+    await promo(b,voidCode.promo_hash,'active','void','VOIDPROMO');
     await promo(other,foreignCode.promo_hash,'active');
     expect(await insert(a.batch_id,j.lease_token,0,[liveCode,scheduledCode,foreignCode])).toBe(false);
     expect(await insert(a.batch_id,j.lease_token,0,[inactiveCode,scheduledCode,foreignCode])).toBe(false);
