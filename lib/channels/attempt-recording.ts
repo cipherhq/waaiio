@@ -31,6 +31,8 @@ export interface AttemptParams {
   currencyCode?: string;
   /** M598: why the message is sent (never-counted purposes are exempt from the reply limit). Never changes after insert. */
   billingPurpose?: BillingPurpose;
+  /** M653: immutable claim for a single Verify reply attempt. */
+  verifyDispatchClaim?: string;
   /** M598: the customer has a transaction in progress (may use the grace replies). Never changes after insert. */
   flowActive?: boolean;
 }
@@ -103,6 +105,7 @@ export async function createAttempt(
         estimated_cost_minor: params.estimatedCostMinor ?? null,
         currency_code: params.currencyCode || null,
         billing_purpose: params.billingPurpose ?? null,
+        ...(params.verifyDispatchClaim ? { genuine_dispatch_claim_653: params.verifyDispatchClaim } : {}),
         flow_active: params.flowActive ?? null,
         status: 'pending_authorization',
         financial_disposition: 'pending_authorization',
