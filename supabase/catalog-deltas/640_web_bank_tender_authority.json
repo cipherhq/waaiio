@@ -1,0 +1,2849 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.web_tender_write_marks_640.order_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:private.web_tender_write_marks_640.purpose",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "bigint"
+   },
+   "after_sha256": "a621f2529bb0af7d43b5591f007b180d353e4f1200b3ef12ab4e01209c85729e",
+   "identity": "column:private.web_tender_write_marks_640.txid",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.web_order_bank_offers.accepted_proof_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.web_order_bank_offers.account_name",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.web_order_bank_offers.account_number",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.web_order_bank_offers.bank_account_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.web_order_bank_offers.bank_name",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.web_order_bank_offers.business_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:public.web_order_bank_offers.closed_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "802a37c53cc07fe448a9c9e6b3bc47b6e15da4242d7db169dbe19c00e7f771a0",
+   "identity": "column:public.web_order_bank_offers.created_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.web_order_bank_offers.currency",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "integer"
+   },
+   "after_sha256": "f6282d5dfbab4063a71d5ce7f9ac1632a87d79417d7dcacaced8e4a2e9509127",
+   "identity": "column:public.web_order_bank_offers.expected_amount",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "802a37c53cc07fe448a9c9e6b3bc47b6e15da4242d7db169dbe19c00e7f771a0",
+   "identity": "column:public.web_order_bank_offers.expires_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "gen_random_uuid()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "efcf5c768bde6718ea5310aefd42725602962afe5bc7b36464b82d114617028f",
+   "identity": "column:public.web_order_bank_offers.id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.web_order_bank_offers.order_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.web_order_bank_offers.reference_code",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "integer"
+   },
+   "after_sha256": "f6282d5dfbab4063a71d5ce7f9ac1632a87d79417d7dcacaced8e4a2e9509127",
+   "identity": "column:public.web_order_bank_offers.revision",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "'open'::text",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "ae77b74a9809832fdae199d216b8693e0fa261919d9bf814220938c394b56d02",
+   "identity": "column:public.web_order_bank_offers.state",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.web_order_bank_offers.transfer_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "numeric(20,2)"
+   },
+   "after_sha256": "a5dfc3a436ba248191929217eeb8faa08bfb02ecef4b6ba89981b2b0d22e7316",
+   "identity": "column:public.web_order_card_attempts.amount",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.web_order_card_attempts.business_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "clock_timestamp()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "eafc3f546168b8528335b06c2ae72563b55065f0f898dbb9983b2cf3e7620ef8",
+   "identity": "column:public.web_order_card_attempts.created_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.web_order_card_attempts.currency",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:public.web_order_card_attempts.dispatched_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.web_order_card_attempts.gateway",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "gen_random_uuid()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "efcf5c768bde6718ea5310aefd42725602962afe5bc7b36464b82d114617028f",
+   "identity": "column:public.web_order_card_attempts.id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.web_order_card_attempts.intent_reference",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.web_order_card_attempts.order_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.web_order_card_attempts.payment_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "integer"
+   },
+   "after_sha256": "f6282d5dfbab4063a71d5ce7f9ac1632a87d79417d7dcacaced8e4a2e9509127",
+   "identity": "column:public.web_order_card_attempts.revision",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "'pre_dispatch'::text",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "95f6598322d499f58e869ee02b4031378ffab77059454a5189616005feb17609",
+   "identity": "column:public.web_order_card_attempts.state",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:public.web_order_card_attempts.terminal_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:public.web_order_card_attempts.terminal_reason",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.web_order_tender_events.attempt_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.web_order_tender_events.business_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.web_order_tender_events.customer_user_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.web_order_tender_events.event_type",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "gen_random_uuid()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "efcf5c768bde6718ea5310aefd42725602962afe5bc7b36464b82d114617028f",
+   "identity": "column:public.web_order_tender_events.id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "boolean"
+   },
+   "after_sha256": "74401442300d4d8ed60d7c0cc761b56d7aac2f444616e8eba8730ca7393ed984",
+   "identity": "column:public.web_order_tender_events.no_funds_sent",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "clock_timestamp()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "eafc3f546168b8528335b06c2ae72563b55065f0f898dbb9983b2cf3e7620ef8",
+   "identity": "column:public.web_order_tender_events.occurred_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.web_order_tender_events.offer_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.web_order_tender_events.order_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "integer"
+   },
+   "after_sha256": "f6282d5dfbab4063a71d5ce7f9ac1632a87d79417d7dcacaced8e4a2e9509127",
+   "identity": "column:public.web_order_tender_events.revision",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:public.web_order_tenders.bank_deadline",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:public.web_order_tenders.bank_window_started_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.web_order_tenders.business_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "802a37c53cc07fe448a9c9e6b3bc47b6e15da4242d7db169dbe19c00e7f771a0",
+   "identity": "column:public.web_order_tenders.card_deadline",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "802a37c53cc07fe448a9c9e6b3bc47b6e15da4242d7db169dbe19c00e7f771a0",
+   "identity": "column:public.web_order_tenders.consumed_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.web_order_tenders.customer_user_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.web_order_tenders.method",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.web_order_tenders.name_first",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.web_order_tenders.name_last",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.web_order_tenders.order_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.web_order_tenders.original_token_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "1",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "integer"
+   },
+   "after_sha256": "5cbeb0b2d0e04c85a1ffaa82913501711ae209f35f5821ec4fa99c15380c6eb1",
+   "identity": "column:public.web_order_tenders.revision",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "'open'::text",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "ae77b74a9809832fdae199d216b8693e0fa261919d9bf814220938c394b56d02",
+   "identity": "column:public.web_order_tenders.state",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:public.web_order_tenders.verified_email",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.web_order_tenders.verified_phone",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.web_order_tenders.winner_payment_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": true,
+    "deferred": true,
+    "definition": "TRIGGER DEFERRABLE INITIALLY DEFERRED",
+    "validated": true
+   },
+   "after_sha256": "b86a0eb2aeab76427f30182361c1827d846c7f0ad6c271395b0060aacb7d4506",
+   "identity": "constraint:private.web_tender_write_marks_640.web_tender_mark_cleanup_640",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (txid, order_id, purpose)",
+    "validated": true
+   },
+   "after_sha256": "171b38dbcd76eaaad9f55bce2f936a912862bf3a2f29887ab09a7ca53cb31ac0",
+   "identity": "constraint:private.web_tender_write_marks_640.web_tender_write_marks_640_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (purpose = ANY (ARRAY['offer'::text, 'close'::text, 'card_payment'::text, 'card_winner'::text]))",
+    "validated": true
+   },
+   "after_sha256": "23bd827a4865503ae995488823836bd73d05a4669cbc7366c1dc989bb4e79a02",
+   "identity": "constraint:private.web_tender_write_marks_640.web_tender_write_marks_640_purpose_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": true,
+    "deferred": true,
+    "definition": "TRIGGER DEFERRABLE INITIALLY DEFERRED",
+    "validated": true
+   },
+   "after_sha256": "b86a0eb2aeab76427f30182361c1827d846c7f0ad6c271395b0060aacb7d4506",
+   "identity": "constraint:public.payments.web_tender_bound_payment_640",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (accepted_proof_id IS NULL)",
+    "validated": true
+   },
+   "after_sha256": "c9b4a5e65a3133d86f34ef3d18c972e426870d813324effaaa61f070e79bd901",
+   "identity": "constraint:public.web_order_bank_offers.web_bank_offers_no_proof_640",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (btrim(account_name) <> ''::text)",
+    "validated": true
+   },
+   "after_sha256": "5ddb86a9f2f232ac6d2c0a41de5b424c4c942a8c7f5ef82f2a051fee490cf269",
+   "identity": "constraint:public.web_order_bank_offers.web_order_bank_offers_account_name_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (btrim(account_number) <> ''::text)",
+    "validated": true
+   },
+   "after_sha256": "f129efb20fe6228a592b768118903c25a3907286974596cb4b1c25a60d87237f",
+   "identity": "constraint:public.web_order_bank_offers.web_order_bank_offers_account_number_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (btrim(bank_name) <> ''::text)",
+    "validated": true
+   },
+   "after_sha256": "96a625c9ff0af2d11902fc3a1b45a1fd242ad9961dd0f2c19fb7296596513ffb",
+   "identity": "constraint:public.web_order_bank_offers.web_order_bank_offers_bank_name_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (business_id, order_id) REFERENCES web_order_tenders(business_id, order_id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "314b1d0d275b03a41b6137ceb9631fc7b66dc6af56f2e2fe9da85ab76b7e5915",
+   "identity": "constraint:public.web_order_bank_offers.web_order_bank_offers_business_id_order_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (business_id, order_id, id)",
+    "validated": true
+   },
+   "after_sha256": "150ed8f6bc762fd37da75c9f34016a159843910c6eb69f6e4980072414c935e1",
+   "identity": "constraint:public.web_order_bank_offers.web_order_bank_offers_business_id_order_id_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (expires_at > created_at AND expires_at <= (created_at + '24:00:00'::interval))",
+    "validated": true
+   },
+   "after_sha256": "58f735e5b0f6ccc1a83d717b535ff517aef00a663e875bfd251495edcc0f8e5d",
+   "identity": "constraint:public.web_order_bank_offers.web_order_bank_offers_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((state = 'open'::text) = (closed_at IS NULL))",
+    "validated": true
+   },
+   "after_sha256": "f6d5e05fc0f4ebd8808f409b8f05df0a75ca26154ea37c6c1649ebbf3e6674df",
+   "identity": "constraint:public.web_order_bank_offers.web_order_bank_offers_check1",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (currency = 'NGN'::text)",
+    "validated": true
+   },
+   "after_sha256": "89848e895fd7aaa4879869667c85831463801d8b97ecaffc573da6163a3c7525",
+   "identity": "constraint:public.web_order_bank_offers.web_order_bank_offers_currency_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (expected_amount > 0 AND (expected_amount % 100) = 0)",
+    "validated": true
+   },
+   "after_sha256": "e65858147c0500a07a8edd49c7cb7c928827e24faf4bcf0e849ed9af0578626e",
+   "identity": "constraint:public.web_order_bank_offers.web_order_bank_offers_expected_amount_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (order_id, revision)",
+    "validated": true
+   },
+   "after_sha256": "ea25ae6ef1bb70a59aac115b876443731c046b00604964e1d814d434e3236dc2",
+   "identity": "constraint:public.web_order_bank_offers.web_order_bank_offers_order_id_revision_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (id)",
+    "validated": true
+   },
+   "after_sha256": "ceeed3e1b6b0f71197286468986349d099d90ea1af0bc7dc10eec8147ca0bd38",
+   "identity": "constraint:public.web_order_bank_offers.web_order_bank_offers_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (reference_code)",
+    "validated": true
+   },
+   "after_sha256": "e9b40105e6839b1345e34912bc7a83443724e678e580dc1b4caeef3019740333",
+   "identity": "constraint:public.web_order_bank_offers.web_order_bank_offers_reference_code_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (revision > 0)",
+    "validated": true
+   },
+   "after_sha256": "fd2262bfc03593b0166f6753518f8afb9acb8b0a8a9347d2cfb530b3d1338318",
+   "identity": "constraint:public.web_order_bank_offers.web_order_bank_offers_revision_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (state = ANY (ARRAY['open'::text, 'switched'::text, 'cancelled'::text, 'expired'::text, 'confirmed'::text, 'rejected'::text]))",
+    "validated": true
+   },
+   "after_sha256": "33bf9fb2f4c0bdc2a70c6b21714c5afff6721a4bcffa2b4cf038aae1080e73a8",
+   "identity": "constraint:public.web_order_bank_offers.web_order_bank_offers_state_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (transfer_id) REFERENCES pending_transfers(id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "2c379631a9e4c70f1c1aa8e9a4ca677eaad341f85d74cdce36e6a76e336d2196",
+   "identity": "constraint:public.web_order_bank_offers.web_order_bank_offers_transfer_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (transfer_id)",
+    "validated": true
+   },
+   "after_sha256": "3c67df138d23ef684950a69bacad8de4ca95400e8cb005879c93690e406a0957",
+   "identity": "constraint:public.web_order_bank_offers.web_order_bank_offers_transfer_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (amount > 0::numeric)",
+    "validated": true
+   },
+   "after_sha256": "b4d1e6437d6753800419e746e452e1be1bce355c3c1bec1cfab444d45f6404f7",
+   "identity": "constraint:public.web_order_card_attempts.web_order_card_attempts_amount_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (business_id, order_id) REFERENCES web_order_tenders(business_id, order_id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "314b1d0d275b03a41b6137ceb9631fc7b66dc6af56f2e2fe9da85ab76b7e5915",
+   "identity": "constraint:public.web_order_card_attempts.web_order_card_attempts_business_id_order_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (business_id, order_id, id)",
+    "validated": true
+   },
+   "after_sha256": "150ed8f6bc762fd37da75c9f34016a159843910c6eb69f6e4980072414c935e1",
+   "identity": "constraint:public.web_order_card_attempts.web_order_card_attempts_business_id_order_id_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((state <> ALL (ARRAY['dispatched'::text, 'won'::text])) OR dispatched_at IS NOT NULL AND payment_id IS NOT NULL)",
+    "validated": true
+   },
+   "after_sha256": "5b5f9679b23567bed2635f9fdaab7ce5b77e05b0704f1811aa2778b4e710524c",
+   "identity": "constraint:public.web_order_card_attempts.web_order_card_attempts_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((state = ANY (ARRAY['terminal'::text, 'won'::text])) = (terminal_at IS NOT NULL))",
+    "validated": true
+   },
+   "after_sha256": "a06d363ac287939f707275370e29f4b1186c9fe8b31aceb2ff9c0a39d73c47d1",
+   "identity": "constraint:public.web_order_card_attempts.web_order_card_attempts_check1",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((state = 'terminal'::text) = (terminal_reason IS NOT NULL))",
+    "validated": true
+   },
+   "after_sha256": "dc038f20a5ee4fa5cc1d56abb6dda114d53174b69a8adc32736c6d5c6a7f7805",
+   "identity": "constraint:public.web_order_card_attempts.web_order_card_attempts_check2",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (state <> 'pre_dispatch'::text OR dispatched_at IS NULL)",
+    "validated": true
+   },
+   "after_sha256": "b902f9f1998169bda29f8ff33d94b795cb733bbf91d7340259f2764c19ab9932",
+   "identity": "constraint:public.web_order_card_attempts.web_order_card_attempts_check3",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (currency ~ '^[A-Z]{3}$'::text)",
+    "validated": true
+   },
+   "after_sha256": "eb4d7ed77fab2a534130269f2f79fda4f995fa235ac506a7142e57fc48525f3c",
+   "identity": "constraint:public.web_order_card_attempts.web_order_card_attempts_currency_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (gateway = ANY (ARRAY['stripe'::text, 'paystack'::text]))",
+    "validated": true
+   },
+   "after_sha256": "bca192d8c9f8ac6744eec529c3339cae9945002e49b7443faeb9008062d3ad0e",
+   "identity": "constraint:public.web_order_card_attempts.web_order_card_attempts_gateway_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (gateway, intent_reference)",
+    "validated": true
+   },
+   "after_sha256": "2d8c3a0d20c40dc466e1d56d161b51b8923637e59c0f87d002bd421b623f6007",
+   "identity": "constraint:public.web_order_card_attempts.web_order_card_attempts_gateway_intent_reference_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (btrim(intent_reference) <> ''::text)",
+    "validated": true
+   },
+   "after_sha256": "cf6081e6360a7f9efa2c4436bbdc30df80fa31d01b0e092f3a7f058189f17cef",
+   "identity": "constraint:public.web_order_card_attempts.web_order_card_attempts_intent_reference_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (payment_id) REFERENCES payments(id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "c890103f07ee60287bc23ef22e578a9b60f6f14c458131a4fd301c54af6f1c1f",
+   "identity": "constraint:public.web_order_card_attempts.web_order_card_attempts_payment_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (payment_id)",
+    "validated": true
+   },
+   "after_sha256": "c7644a99603a99f51b06b2fa415ff77ab6637909c9ef2748f3809ead81f1fe19",
+   "identity": "constraint:public.web_order_card_attempts.web_order_card_attempts_payment_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (id)",
+    "validated": true
+   },
+   "after_sha256": "ceeed3e1b6b0f71197286468986349d099d90ea1af0bc7dc10eec8147ca0bd38",
+   "identity": "constraint:public.web_order_card_attempts.web_order_card_attempts_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (revision > 0)",
+    "validated": true
+   },
+   "after_sha256": "fd2262bfc03593b0166f6753518f8afb9acb8b0a8a9347d2cfb530b3d1338318",
+   "identity": "constraint:public.web_order_card_attempts.web_order_card_attempts_revision_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (state = ANY (ARRAY['pre_dispatch'::text, 'dispatched'::text, 'terminal'::text, 'won'::text]))",
+    "validated": true
+   },
+   "after_sha256": "a2c425f610536310fcac15c62dd52bb5810ce705e3f550c049b0d603833c37fd",
+   "identity": "constraint:public.web_order_card_attempts.web_order_card_attempts_state_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (terminal_reason = ANY (ARRAY['not_dispatched'::text, 'provider_terminal_failed'::text, 'provider_terminal_abandoned'::text, 'provider_terminal_expired'::text]))",
+    "validated": true
+   },
+   "after_sha256": "fb4cdfc0f27b081403d2ff9a3eab50e80f5df735b44a5e16b488664f73520c7f",
+   "identity": "constraint:public.web_order_card_attempts.web_order_card_attempts_terminal_reason_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (business_id, order_id, attempt_id) REFERENCES web_order_card_attempts(business_id, order_id, id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "4fcff6b59eabee516d4e96a2c96604bf278d2dd57a53b1d014da60dc6754a92a",
+   "identity": "constraint:public.web_order_tender_events.web_order_tender_events_business_id_order_id_attempt_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (business_id, order_id) REFERENCES web_order_tenders(business_id, order_id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "314b1d0d275b03a41b6137ceb9631fc7b66dc6af56f2e2fe9da85ab76b7e5915",
+   "identity": "constraint:public.web_order_tender_events.web_order_tender_events_business_id_order_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (business_id, order_id, offer_id) REFERENCES web_order_bank_offers(business_id, order_id, id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "f934ece2b1a1f148fa80e96f66f708bb1321680d2b4caf271ff5f2d2d4a30500",
+   "identity": "constraint:public.web_order_tender_events.web_order_tender_events_business_id_order_id_offer_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (event_type = ANY (ARRAY['placed'::text, 'bank_offered'::text, 'card_claimed'::text, 'card_bound'::text, 'card_dispatched'::text, 'card_terminal'::text, 'card_won'::text, 'customer_cancelled'::text, 'expired'::text, 'switched'::text]))",
+    "validated": true
+   },
+   "after_sha256": "a87a19ef0eec86fc67beae78e62c737487575183df80dc5d2fbc58ff1c68169d",
+   "identity": "constraint:public.web_order_tender_events.web_order_tender_events_event_type_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (no_funds_sent IS NULL OR no_funds_sent IS TRUE)",
+    "validated": true
+   },
+   "after_sha256": "83eea3a232820b55eb94c62b378fcfeca7fdbe672b2f2e3b9a960396698409f7",
+   "identity": "constraint:public.web_order_tender_events.web_order_tender_events_no_funds_sent_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (id)",
+    "validated": true
+   },
+   "after_sha256": "ceeed3e1b6b0f71197286468986349d099d90ea1af0bc7dc10eec8147ca0bd38",
+   "identity": "constraint:public.web_order_tender_events.web_order_tender_events_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (revision > 0)",
+    "validated": true
+   },
+   "after_sha256": "fd2262bfc03593b0166f6753518f8afb9acb8b0a8a9347d2cfb530b3d1338318",
+   "identity": "constraint:public.web_order_tender_events.web_order_tender_events_revision_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (business_id) REFERENCES businesses(id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "ab19c7f7a16c3250e5e6f7358f71ba405d734b216fbaa496a7d484c6f25a7d43",
+   "identity": "constraint:public.web_order_tenders.web_order_tenders_business_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (business_id, order_id)",
+    "validated": true
+   },
+   "after_sha256": "0bc48645bfe2ac33048a771e99b9817e7e60cc6440b16da19b913c26f72369d5",
+   "identity": "constraint:public.web_order_tenders.web_order_tenders_business_id_order_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (bank_window_started_at IS NULL AND bank_deadline IS NULL OR bank_window_started_at IS NOT NULL AND bank_deadline = (bank_window_started_at + '24:00:00'::interval))",
+    "validated": true
+   },
+   "after_sha256": "3630c6d75c854e054d99f0d81b33841c41cfab3883c269a004a9e72e7507d675",
+   "identity": "constraint:public.web_order_tenders.web_order_tenders_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((state = ANY (ARRAY['card_paid'::text, 'bank_paid'::text])) = (winner_payment_id IS NOT NULL))",
+    "validated": true
+   },
+   "after_sha256": "6e361dd8b370fe2153132e3fc349c62f295edb29cfc7cbde7be94fa589dd7c15",
+   "identity": "constraint:public.web_order_tenders.web_order_tenders_check1",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (state <> 'card_paid'::text OR method = 'card'::text)",
+    "validated": true
+   },
+   "after_sha256": "7d173b14fa940dab279ce76530d322626db15b33820fe8b60ed3d814adeed29c",
+   "identity": "constraint:public.web_order_tenders.web_order_tenders_check2",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (state <> 'bank_paid'::text OR method = 'bank_transfer'::text)",
+    "validated": true
+   },
+   "after_sha256": "96e320094f52771f4b512c7819c7a0a49c61ba7be0a562f09d6d393ec8909f8c",
+   "identity": "constraint:public.web_order_tenders.web_order_tenders_check3",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (method = ANY (ARRAY['card'::text, 'bank_transfer'::text]))",
+    "validated": true
+   },
+   "after_sha256": "a9dbb3f733f870607d93f2e6eaba0afd0dc4ee0244e8918dfdc3c565b9147c3a",
+   "identity": "constraint:public.web_order_tenders.web_order_tenders_method_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "4e194d45fca539270d5996754173a2f7c8727761833449112f1b48f8bd489b24",
+   "identity": "constraint:public.web_order_tenders.web_order_tenders_order_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (original_token_id) REFERENCES web_checkout_tokens(id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "781af802b3a5d308bef1774822fade8aa3da7a5af410a68aa4b09635d69bbde1",
+   "identity": "constraint:public.web_order_tenders.web_order_tenders_original_token_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (original_token_id)",
+    "validated": true
+   },
+   "after_sha256": "ec8d8bbd747bad852bedfd440c5b6e6b2c97940e22f947606fe1d4d44bc153cf",
+   "identity": "constraint:public.web_order_tenders.web_order_tenders_original_token_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (order_id)",
+    "validated": true
+   },
+   "after_sha256": "a6dbf2b023de0c92f99522af88b1d7258608fead6cdfa7b73ea6300ab5edcf16",
+   "identity": "constraint:public.web_order_tenders.web_order_tenders_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (revision > 0)",
+    "validated": true
+   },
+   "after_sha256": "fd2262bfc03593b0166f6753518f8afb9acb8b0a8a9347d2cfb530b3d1338318",
+   "identity": "constraint:public.web_order_tenders.web_order_tenders_revision_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (state = ANY (ARRAY['open'::text, 'cancelled'::text, 'expired'::text, 'card_paid'::text, 'bank_paid'::text]))",
+    "validated": true
+   },
+   "after_sha256": "f52daf2374fcee906611124fe2b98bbecb1382a746bddb7e87de7528d5eebb54",
+   "identity": "constraint:public.web_order_tenders.web_order_tenders_state_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (winner_payment_id) REFERENCES payments(id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "9cd0b309c19d3dad900c2eb5835c64f7978eebe0e551e0638bce035f247a0b81",
+   "identity": "constraint:public.web_order_tenders.web_order_tenders_winner_payment_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (winner_payment_id)",
+    "validated": true
+   },
+   "after_sha256": "5c7d224b36a1f489cbcbe4173f81fa9a2beb7d79a2dd88904bf908add70b22f7",
+   "identity": "constraint:public.web_order_tenders.web_order_tenders_winner_payment_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business_id uuid, p_order_id uuid, p_revision integer, p_attempt_id uuid, p_payment_id uuid",
+    "body_sha256": "59d6234e3c2b2c17cd0aea8474df902bc950b2e8f3ca4e1ffac0500b9f0f38ea",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "57fc72b3e0e78ad3af8d3b448d3f6805677a211eb60b119a64742d5258f56e95",
+   "identity": "function:private.web_tender_bind_card_640(p_business_id uuid, p_order_id uuid, p_revision integer, p_attempt_id uuid, p_payment_id uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "4da2837bf4dc95fbb5a9c91a5a1be2e4ac2af43314d360fa8d6616b40a817c46",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "trigger",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "0f3b6fdb81b8ac8c8b1f927b4c6d96da1c6e827d1e2bfdbe8b2fe19c8ca69234",
+   "identity": "function:private.web_tender_bound_payment_640()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_order_id uuid, p_payment_id uuid",
+    "body_sha256": "ce868d44b67ab495f92070c7c335e7dce7b8c117582591b0621801fb83be2075",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "e0175e0f3dc716b8656252090371a98139a1ea4bcb957526cd4aca96174ad385",
+   "identity": "function:private.web_tender_card_winner_640(p_order_id uuid, p_payment_id uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business_id uuid, p_order_id uuid, p_revision integer, p_gateway text, p_intent_reference text, p_currency text",
+    "body_sha256": "47981c10d64142bfd99b6e9eac9afc1981d9b6614cd426954ca815e156d25e57",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "1e65de46fdf8c04aa9e8bcbf82e8568087a0b85c2bd98ad9d62672d31c0434fc",
+   "identity": "function:private.web_tender_claim_card_640(p_business_id uuid, p_order_id uuid, p_revision integer, p_gateway text, p_intent_reference text, p_currency text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business_id uuid, p_order_id uuid, p_revision integer, p_offer_id uuid, p_customer_user_id uuid, p_action text, p_no_funds_sent boolean",
+    "body_sha256": "2c27ee1e756f1423e18a91970b13af821a99f23b59a5ddb854a8daafa7da43c0",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "02af08fd4dd1d7d62b43dcad58c751c35487c6b0a1556e6a5fd2e99c85a6b3d7",
+   "identity": "function:private.web_tender_close_640(p_business_id uuid, p_order_id uuid, p_revision integer, p_offer_id uuid, p_customer_user_id uuid, p_action text, p_no_funds_sent boolean)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business_id uuid, p_order_id uuid, p_revision integer, p_attempt_id uuid",
+    "body_sha256": "fa7528cc727d587bf584af7e715a694a04de5bb02bfc212bc2f3fa09b1713b34",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "6fc0d964f72886042c0606e9b542978a2773c5deadd59283276b4cecbc4536e9",
+   "identity": "function:private.web_tender_dispatch_card_640(p_business_id uuid, p_order_id uuid, p_revision integer, p_attempt_id uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business_id uuid, p_order_id uuid, p_revision integer",
+    "body_sha256": "f31467cb29eaf1fcf216ab9e78eddbc3fb0b76435f3a7031b71bb953f968c89b",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "web_order_tenders",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "bd48d4aa47f8df5bff8b530831d7a8121c80ca3be72510f33727cbb9fe33b8b4",
+   "identity": "function:private.web_tender_lock_640(p_business_id uuid, p_order_id uuid, p_revision integer)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "0d3794ca3cb4d40af2966186d1c073f232f81600f8da7a4fb6490cd7523d6f77",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "trigger",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "c533e1e18f27c475b4747a54ff2e0343f19f22fde42c1b63b58ab8697e5b5456",
+   "identity": "function:private.web_tender_mark_cleanup_640()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_order_id uuid, p_purposes text[]",
+    "body_sha256": "47d11ac6a5c3c961adb03514eddfa82ead29d8270f3bcb5b44a30160c9a9fd55",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "s"
+   },
+   "after_sha256": "def5ad586597b76b1067371a78d831c4701fb99dc9d197de7429a810c1f83199",
+   "identity": "function:private.web_tender_marked_640(p_order_id uuid, p_purposes text[])",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business_id uuid",
+    "body_sha256": "eec261289567b7d604a9cc31f9dc15a93f7060d12b708f1b50ca7647024f7796",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "countries",
+    "strict": false,
+    "volatility": "s"
+   },
+   "after_sha256": "3ab869fc10edafcce09353cd3fb91ec40d26b157b5a8ce21eb8e4da827754a09",
+   "identity": "function:private.web_tender_market_640(p_business_id uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business_id uuid, p_order_id uuid, p_revision integer",
+    "body_sha256": "5c45fd9967257c9154d22bcdfcc6f092aa0e2907f36f71d8fae2c033496b66db",
+    "config": [
+     "search_path=pg_catalog, extensions"
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "3373bd1d8dc6e5c4daaac9abd37a9e5d5d41abb2b65679c2d4062b962cbed50a",
+   "identity": "function:private.web_tender_open_offer_640(p_business_id uuid, p_order_id uuid, p_revision integer)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "f68e0963a6a6960c2233e850f3d2b328d812388683e05f486b577b61dc95109e",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "trigger",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "06d9e1a4e17fc7d5fc0f2cc02b7f7fd8557317c4e4abe2abeee75a07411d9fa9",
+   "identity": "function:private.web_tender_order_guard_640()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "9a0e2cd7a88e6cd213a08a945e0beb0ed2a2d0b3610132bae22bd22d408d84ed",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "trigger",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "574b87e57f0306e192d539b3e93485caa50fe6ea0e81cd676e4b49eb0fee7d2c",
+   "identity": "function:private.web_tender_payment_guard_640()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_order_id uuid, p_metadata jsonb",
+    "body_sha256": "504543adb1087e6558629a322018268a287fd2a5424b1cab09c968fc93343ad2",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "uuid",
+    "strict": false,
+    "volatility": "s"
+   },
+   "after_sha256": "fb9a743d4860992b2d1c0ce852db549299fad205f83891177a43c924a2a627f5",
+   "identity": "function:private.web_tender_payment_order_640(p_order_id uuid, p_metadata jsonb)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business_id uuid, p_order_id uuid, p_revision integer, p_attempt_id uuid",
+    "body_sha256": "ac489fd337d63993b0a0f229724fa9793d0f324bab3361e600de368861e231c8",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "acd3966b9a9973888b4c96c68bdcc7bd603d98617054b10f2803fe90c1afa6dc",
+   "identity": "function:private.web_tender_permit_card_row_640(p_business_id uuid, p_order_id uuid, p_revision integer, p_attempt_id uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_token_id uuid, p_business_id uuid, p_user_id uuid, p_order jsonb, p_method text",
+    "body_sha256": "51946f4f2541ba0dff6469d68be5acd0f6b25c7b88dc61f347d11359f9b60f43",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "d561fe392cfe018526602ddc0bea26a807c4a9760b09772a4600169eb3f7fc55",
+   "identity": "function:private.web_tender_place_640(p_token_id uuid, p_business_id uuid, p_user_id uuid, p_order jsonb, p_method text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "0b894821bea7da9bb56f68eb1e3fef321194d54b49bac1e41dd8ae70d7cc7656",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "void",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "d210d1c80a3e131b0d7121b0118768a7bec826897ee310412e4b001f86339e58",
+   "identity": "function:private.web_tender_require_rc_640()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "9836754048d0b3ea0c0aa520e83a6910fd252fff5b40efdc8cc1e0a524702322",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "trigger",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "87d418e14dcddd3cfd0360da6651f121ac274380a0003787726660de37915fce",
+   "identity": "function:private.web_tender_stock_guard_640()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business_id uuid, p_order_id uuid, p_revision integer, p_attempt_id uuid",
+    "body_sha256": "2ecda1cae43af137f8bdeebb74754312a095460e4c112a25113f7b03e1eb579c",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "279f5e48c95bca003cbb48dcbdb3be0c02953998b8c64447c8c97ce263e8a3a6",
+   "identity": "function:private.web_tender_terminal_card_640(p_business_id uuid, p_order_id uuid, p_revision integer, p_attempt_id uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "3effa16a1d211c62ebc3c312ae499c204222c6243555ab98d663a80dd9a39106",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "trigger",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "831286335ff7814397fd59a093b7a2647f0825869e5f9ad3be05d870bb4a389a",
+   "identity": "function:private.web_tender_transfer_guard_640()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_order_id uuid, p_payment_id uuid DEFAULT NULL::uuid, p_validate_sufficient boolean DEFAULT false",
+    "body_sha256": "53430561fc2bff8cf91d378c9ec651d8608e8f74e6b3ad84f6c7e57d42ba88e5",
+    "config": [
+     "search_path=public"
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "6c25ea486c435baab677e89be6f28c967dfbcc82ab45144ff5ab65d1e10b5705",
+   "identity": "function:public.apply_order_stock_once(p_order_id uuid, p_payment_id uuid, p_validate_sufficient boolean)",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_order_id uuid, p_reason text DEFAULT 'customer_cancel'::text",
+    "body_sha256": "e59d0e14e087d753780954a2bc27436772b17ab32c960b7f3c24fd339b3fd5f5",
+    "config": [
+     "search_path=public"
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "0b8b3485d50837351edc3b025c3c69ffe55da97143c2820906ac8cf3211b685d",
+   "identity": "function:public.cancel_order_immediate(p_order_id uuid, p_reason text)",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_order_id uuid",
+    "body_sha256": "55263f3735a05e10e511aaf44f1d280a05aef1c376cf88f444dbd20aae324320",
+    "config": [
+     "search_path=public"
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "b064e02983dd16850486e59fa066ee3916f3f8f483f30dc47afd2ce579bb8fbb",
+   "identity": "function:public.cancel_stale_order_atomic(p_order_id uuid)",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_transfer_id uuid, p_order_id uuid, p_business_id uuid, p_confirmed_by uuid, p_approve_fulfillment boolean",
+    "body_sha256": "cc980d76b4f913be0752cd6a631e2fcbfb2969d48035d26d000831acafb10824",
+    "config": [
+     "search_path=public"
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "73579a55c54a45d51d907849ddd7d9943ae37b03ec6bad06096e373781206c28",
+   "identity": "function:public.confirm_order_transfer_atomic(p_transfer_id uuid, p_order_id uuid, p_business_id uuid, p_confirmed_by uuid, p_approve_fulfillment boolean)",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_transfer_id uuid, p_order_id uuid, p_business_id uuid, p_reason text DEFAULT 'merchant_rejected'::text",
+    "body_sha256": "d82aa381938fadce437d7b516c07af5ae3f521380f8cb14b6ebc9d0ebdaa7bef",
+    "config": [
+     "search_path=public"
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "6e0f565225526f89ed89089e91847e5db3e029eb47e826ab7110cfd0a17527c5",
+   "identity": "function:public.reject_order_transfer_atomic(p_transfer_id uuid, p_order_id uuid, p_business_id uuid, p_reason text)",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_transfer_id uuid, p_business_id uuid, p_proof_type text, p_proof_image_url text, p_proof_text text, p_ocr_result jsonb, p_verified_by_ocr boolean DEFAULT false",
+    "body_sha256": "f0d3317add93cc261cbc4a6bc1f9f470fe8a8ac6db7cc1c44aab72e1872c7ad2",
+    "config": [
+     "search_path=public"
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "567371618ca84ffd21c6d643a08f4f61a2795bab1f7d598f282e12ef89a43545",
+   "identity": "function:public.submit_transfer_proof(p_transfer_id uuid, p_business_id uuid, p_proof_type text, p_proof_image_url text, p_proof_text text, p_ocr_result jsonb, p_verified_by_ocr boolean)",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX web_tender_write_marks_640_pkey ON private.web_tender_write_marks_640 USING btree (txid, order_id, purpose)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "ae0e7f294230632edc3cddfffd88507a8ae20e3b3005904ee40bb284a92463ce",
+   "identity": "index:private.web_tender_write_marks_640.web_tender_write_marks_640_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX web_order_bank_offers_business_id_order_id_id_key ON public.web_order_bank_offers USING btree (business_id, order_id, id)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "7703afb81183e2fb300f789499b73e6ca247497bce88b8585e2bfa6251ea7845",
+   "identity": "index:public.web_order_bank_offers.web_order_bank_offers_business_id_order_id_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX web_order_bank_offers_open_640 ON public.web_order_bank_offers USING btree (order_id) WHERE (state = 'open'::text)",
+    "predicate": "(state = 'open'::text)",
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "71fc388958450ebf60d3e555f76ac83fe676445ebfd555ed4c1c345dc05a4e32",
+   "identity": "index:public.web_order_bank_offers.web_order_bank_offers_open_640",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX web_order_bank_offers_order_id_revision_key ON public.web_order_bank_offers USING btree (order_id, revision)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "758212acc3455714d1bdbe549c26b5aba3dd00e32cb334b0ac33805d825ab940",
+   "identity": "index:public.web_order_bank_offers.web_order_bank_offers_order_id_revision_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX web_order_bank_offers_pkey ON public.web_order_bank_offers USING btree (id)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "297b73128262f8e5c75eca630bac1b11d27a799cbde2edb232ffba4039351761",
+   "identity": "index:public.web_order_bank_offers.web_order_bank_offers_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX web_order_bank_offers_reference_code_key ON public.web_order_bank_offers USING btree (reference_code)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "f367e83c0038904a12d5ecabd11c7e1acfe93249cc8a9b1ea7d9f2946abfeeb9",
+   "identity": "index:public.web_order_bank_offers.web_order_bank_offers_reference_code_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX web_order_bank_offers_transfer_id_key ON public.web_order_bank_offers USING btree (transfer_id)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "03e6d19afbf72b57b7b2498624dde72d64fc0adbe82fb2fd3ba9770f7fb3977f",
+   "identity": "index:public.web_order_bank_offers.web_order_bank_offers_transfer_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX web_order_card_attempt_active_640 ON public.web_order_card_attempts USING btree (order_id) WHERE (state = ANY (ARRAY['pre_dispatch'::text, 'dispatched'::text]))",
+    "predicate": "(state = ANY (ARRAY['pre_dispatch'::text, 'dispatched'::text]))",
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "f11b08d5bac0c465477eddd0271f1c43b6b5397ae177fc17ae3436fad1af8074",
+   "identity": "index:public.web_order_card_attempts.web_order_card_attempt_active_640",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX web_order_card_attempts_business_id_order_id_id_key ON public.web_order_card_attempts USING btree (business_id, order_id, id)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "21f65ae4a7ac9159ed682e458cfbaa7367e7922a981443098611b4d3748f3a13",
+   "identity": "index:public.web_order_card_attempts.web_order_card_attempts_business_id_order_id_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX web_order_card_attempts_gateway_intent_reference_key ON public.web_order_card_attempts USING btree (gateway, intent_reference)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "aca7b0d16bdd168fa209e56a78c9bceb0a4f0ee7f92cd3c0edaa34a1c9953deb",
+   "identity": "index:public.web_order_card_attempts.web_order_card_attempts_gateway_intent_reference_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX web_order_card_attempts_payment_id_key ON public.web_order_card_attempts USING btree (payment_id)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "14ec6e1b02530324b5ed4692e6cde71ab6140a168292ac0934e30e5d0f0737d9",
+   "identity": "index:public.web_order_card_attempts.web_order_card_attempts_payment_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX web_order_card_attempts_pkey ON public.web_order_card_attempts USING btree (id)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "002c3073c5d505b2e6a41d2aa3037212d7cd9528fb9fa8b79a54fb2c4466cea3",
+   "identity": "index:public.web_order_card_attempts.web_order_card_attempts_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX web_order_tender_events_pkey ON public.web_order_tender_events USING btree (id)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "22f614dfab197a084a95c04cced6ece57d8ff9133a0aba229cd64253a6f44f28",
+   "identity": "index:public.web_order_tender_events.web_order_tender_events_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX web_order_tenders_business_id_order_id_key ON public.web_order_tenders USING btree (business_id, order_id)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "c1acdce6ab4f3ea116064ae457c8578528be4137fcc78af1269460b3a5209ed5",
+   "identity": "index:public.web_order_tenders.web_order_tenders_business_id_order_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX web_order_tenders_original_token_id_key ON public.web_order_tenders USING btree (original_token_id)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "0472102caacd3cef891b8675d8a36ce3154313c3a03f73a1b36b8833e321870b",
+   "identity": "index:public.web_order_tenders.web_order_tenders_original_token_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX web_order_tenders_pkey ON public.web_order_tenders USING btree (order_id)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "77c4565c0dc60c153feec61bcf68c83295ae4acc4351da68c06774289bb01c23",
+   "identity": "index:public.web_order_tenders.web_order_tenders_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX web_order_tenders_winner_payment_id_key ON public.web_order_tenders USING btree (winner_payment_id)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "acdb4a07c3fcaa5746c9ed64500a2a40c9cc4623c61945d87c01f64b1888f8cf",
+   "identity": "index:public.web_order_tenders.web_order_tenders_winner_payment_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "6c3311e74432f322c967ccbd41eb56c959b738f833e7c83d4d1a31afd9d5ae3c",
+   "identity": "table:private.web_tender_write_marks_640",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "c8b17fa0421ab69722bac36aa1e25300c6e52364d1ddfefbab62b0c60217afe0",
+   "identity": "table:public.web_order_bank_offers",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "c8b17fa0421ab69722bac36aa1e25300c6e52364d1ddfefbab62b0c60217afe0",
+   "identity": "table:public.web_order_card_attempts",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "c8b17fa0421ab69722bac36aa1e25300c6e52364d1ddfefbab62b0c60217afe0",
+   "identity": "table:public.web_order_tender_events",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "c8b17fa0421ab69722bac36aa1e25300c6e52364d1ddfefbab62b0c60217afe0",
+   "identity": "table:public.web_order_tenders",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE CONSTRAINT TRIGGER web_tender_mark_cleanup_640 AFTER INSERT ON private.web_tender_write_marks_640 DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION private.web_tender_mark_cleanup_640()",
+    "enabled": "O"
+   },
+   "after_sha256": "6500dccadc24d6a611a3a52cc55d8de8f6dde6f53dd834ebb8bdbda9fbc77cc7",
+   "identity": "trigger:private.web_tender_write_marks_640.web_tender_mark_cleanup_640",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE TRIGGER web_tender_stock_guard_640 BEFORE INSERT OR DELETE OR UPDATE ON order_stock_applications FOR EACH ROW EXECUTE FUNCTION private.web_tender_stock_guard_640()",
+    "enabled": "O"
+   },
+   "after_sha256": "98126b35a50cb0c7a55b4d651173c12392d2556107e1c0b49529b458d523cee8",
+   "identity": "trigger:public.order_stock_applications.web_tender_stock_guard_640",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE TRIGGER web_tender_order_guard_640 BEFORE UPDATE OF id, business_id, channel, user_id, delivery_phone, total_amount, tax_snapshot, balance_amount, status, payment_id ON orders FOR EACH ROW EXECUTE FUNCTION private.web_tender_order_guard_640()",
+    "enabled": "O"
+   },
+   "after_sha256": "845123dffaefe87edac2d31ad17fa634dc9cf4626a8c084d931431e3cb8b8dde",
+   "identity": "trigger:public.orders.web_tender_order_guard_640",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE CONSTRAINT TRIGGER web_tender_bound_payment_640 AFTER INSERT ON payments DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION private.web_tender_bound_payment_640()",
+    "enabled": "O"
+   },
+   "after_sha256": "91260001aa69380d6e36b2339c5379d42eb13c71080e7db7bc81153a240e042b",
+   "identity": "trigger:public.payments.web_tender_bound_payment_640",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE TRIGGER web_tender_payment_guard_640 BEFORE INSERT OR DELETE OR UPDATE ON payments FOR EACH ROW EXECUTE FUNCTION private.web_tender_payment_guard_640()",
+    "enabled": "O"
+   },
+   "after_sha256": "deb390dad58ff7bc9b2eb914d7dd2b07224a143da9378769d40e60c46c538b91",
+   "identity": "trigger:public.payments.web_tender_payment_guard_640",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE TRIGGER web_tender_transfer_guard_640 BEFORE INSERT OR DELETE OR UPDATE ON pending_transfers FOR EACH ROW EXECUTE FUNCTION private.web_tender_transfer_guard_640()",
+    "enabled": "O"
+   },
+   "after_sha256": "bf1677a6fbdaf5d01b3171559620daf729be0ff2808e47c492539844e51d28ba",
+   "identity": "trigger:public.pending_transfers.web_tender_transfer_guard_640",
+   "operation": "add"
+  }
+ ],
+ "migration": "640_web_bank_tender_authority.sql",
+ "migration_sha256": "bffb6372c31ca508c894aab85632b16b2ed3f1e55a44efe76344342e14e22cc9",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}
