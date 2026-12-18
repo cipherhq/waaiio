@@ -451,7 +451,7 @@
      }
     ],
     "arguments": "",
-    "body_sha256": "24e4015907196d40145b1e7380fa9e14cd7676f9739b20250f85c16c50a569b4",
+    "body_sha256": "01fd1f87faba23ba673b8e0fe829c5075907776ae1068bdfb1c2d875dc68327d",
     "config": [
      "search_path=\"\""
     ],
@@ -465,7 +465,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "d1ceccd87084ac4655224ff28de9a92df63d2ca8a72fdf01deadbb69f87b8ae0",
+   "after_sha256": "5e9cfae485e73dc02a7cdecd4f7e566723b2eb074a24a3712814595ab6436008",
    "identity": "function:private.genuine_capture_ceiling_656()",
    "operation": "add"
   },
@@ -1004,7 +1004,7 @@
   }
  ],
  "migration": "656_genuine_ceiling_alerts.sql",
- "migration_sha256": "78f86b27e24c69f1c636eefd19c614606e01e083c5a2183b7625533b424b6bc3",
+ "migration_sha256": "f07b032ad929ee4bfcbeccd45642f1e50ba014bfac8bc4ecdd79efb39a8a277b",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1

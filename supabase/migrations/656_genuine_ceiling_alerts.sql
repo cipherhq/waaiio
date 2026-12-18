@@ -53,7 +53,8 @@ REVOKE ALL ON TABLE private.genuine_ceiling_events_656,private.genuine_ceiling_o
 -- service_role changes cannot manufacture or erase the first-hour claim.
 CREATE FUNCTION private.genuine_capture_ceiling_656()
 RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
-DECLARE event_id uuid; alert_id uuid:=gen_random_uuid();
+DECLARE event_id uuid; alert_id uuid:=gen_random_uuid(); business_name text; business_tz text;
+  reached_local text; next_hour_local text; next_hour timestamptz:=NEW.hour_start+interval '1 hour';
 BEGIN
  IF TG_OP='INSERT' THEN
    IF NEW.ceiling_alert_at IS NOT NULL THEN RAISE EXCEPTION 'Verify ceiling claim must be a first check transition' USING ERRCODE='42501'; END IF;
@@ -73,11 +74,21 @@ BEGIN
  VALUES(NEW.business_id,NEW.hour_start,NEW.ceiling_alert_at,NEW.not_found,alert_id)
  ON CONFLICT(business_id,hour_start) DO NOTHING RETURNING id INTO event_id;
  IF event_id IS NULL THEN RETURN NEW; END IF;
- -- Existing dashboard alerts are visible to both the owner and authorized stepped-up platform admins.
+ -- M642's locked business supplies the local clock; unknown time zones use UTC as in the check authority.
+ SELECT b.name,coalesce(b.timezone,'UTC') INTO business_name,business_tz FROM public.businesses b WHERE b.id=NEW.business_id;
+ BEGIN
+   reached_local:=to_char(NEW.ceiling_alert_at AT TIME ZONE business_tz,'YYYY-MM-DD HH24:MI:SS')||' ('||business_tz||')';
+   next_hour_local:=to_char(next_hour AT TIME ZONE business_tz,'YYYY-MM-DD HH24:MI:SS')||' ('||business_tz||')';
+ EXCEPTION WHEN invalid_parameter_value THEN
+   business_tz:='UTC';
+   reached_local:=to_char(NEW.ceiling_alert_at AT TIME ZONE business_tz,'YYYY-MM-DD HH24:MI:SS')||' (UTC)';
+   next_hour_local:=to_char(next_hour AT TIME ZONE business_tz,'YYYY-MM-DD HH24:MI:SS')||' (UTC)';
+ END;
+ -- Approved Appendix N copy; the same protected dashboard row is visible to owner and platform admins.
  INSERT INTO public.alerts(id,business_id,type,severity,title,message,metadata)
  VALUES(alert_id,NEW.business_id,'genuine_ceiling','warning','Verify hourly limit reached',
-   'Unknown-code replies reached this business’s hourly limit. Further unknown-code checks are limited.',
-   jsonb_build_object('event_id',event_id,'hour_start',NEW.hour_start,'not_found_count',NEW.not_found));
+   format('Unknown-code checks for %s reached the hourly limit at %s. Further unknown codes get a short reply until %s.',business_name,reached_local,next_hour_local),
+   jsonb_build_object('event_id',event_id,'hour_start',NEW.hour_start,'alert_at',NEW.ceiling_alert_at,'next_hour',next_hour,'timezone',business_tz,'not_found_count',NEW.not_found));
  INSERT INTO private.genuine_ceiling_outbox_656(event_id,audience) VALUES(event_id,'owner'),(event_id,'admin');
  RETURN NEW;
 END; $$;
