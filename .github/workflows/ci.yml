@@ -4958,7 +4958,7 @@ jobs:
           const fs = require('node:fs');
           const report = JSON.parse(fs.readFileSync('web-bank-customer-app.json', 'utf8'));
           const tests = report.testResults.flatMap(suite => suite.assertionResults || []);
-          if (!report.success || tests.length !== 9 || tests.some(test => test.status !== 'passed') || report.numPendingTests || report.numTodoTests || report.numFailedTests) throw new Error('Expected all 9 Bank customer HTTP tests to pass without skips');
+          if (!report.success || tests.length !== 10 || tests.some(test => test.status !== 'passed') || report.numPendingTests || report.numTodoTests || report.numFailedTests) throw new Error('Expected all 10 Bank customer HTTP tests to pass without skips');
           const receipt = { sha: process.env.TESTED_COMMIT_SHA, file: 'lib/__tests__/web-bank-customer-app.pg.test.ts', passed: tests.length, skipped: 0, database: 'full migration-replayed disposable PostgreSQL17' };
           fs.writeFileSync('web-bank-customer-app.receipt.json', JSON.stringify(receipt, null, 2));
           console.log(JSON.stringify(receipt));

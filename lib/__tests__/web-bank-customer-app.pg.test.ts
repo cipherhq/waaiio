@@ -5,13 +5,16 @@ import sharp from 'sharp';
 import { createHash, randomUUID } from 'node:crypto';
 import { NextRequest } from 'next/server';
 import { newReceiptSecret, receiptDigest } from '@/lib/shop/web-bank-service';
+import { verifyManagedCard } from '@/lib/shop/web-bank-card';
+import type { SupabaseClient } from '@supabase/supabase-js';
 
 const url=process.env.WEB_BANK_CUSTOMER_APP_TEST_DATABASE_URL;
 if(!url)throw Error('WEB_BANK_CUSTOMER_APP_TEST_DATABASE_URL required');
 const parsed=new URL(url);
 if(!['localhost','127.0.0.1'].includes(parsed.hostname)||parsed.pathname!=='/waaiio_web_bank_customer_app_test')throw Error('Dedicated disposable local PG17 required');
-const m=vi.hoisted(()=>({client:null as unknown,send:vi.fn()}));
+const m=vi.hoisted(()=>({client:null as unknown,send:vi.fn(),owner:'' as string,sign:vi.fn()}));
 vi.mock('@/lib/supabase/service',()=>({createServiceClient:()=>m.client}));
+vi.mock('@/lib/supabase/server',()=>({createClient:async()=>({auth:{getUser:async()=>({data:{user:{id:m.owner}}})},from:(m.client as SupabaseClient).from})}));
 vi.mock('@/lib/rate-limit',()=>({getRateLimitKey:()=> 'fixture',rateLimitResponseAsync:async()=>null}));
 vi.mock('@/lib/shop/web-checkout-otp-send',()=>({sendWhatsAppCode:m.send}));
 vi.mock('@/lib/bot/automation/order-status-automation',()=>({fireCustomerOrderCancelled:vi.fn(async()=>{})}));
@@ -23,6 +26,7 @@ import { POST as proof } from '@/app/api/web-shop/order/[id]/proof/route';
 import { GET as orderView } from '@/app/api/web-shop/order/[id]/route';
 import { GET as receipt } from '@/app/api/web-shop/order/[id]/receipt/route';
 import { GET as reorder } from '@/app/api/web-shop/order/[id]/reorder/route';
+import { GET as merchantProof } from '@/app/api/dashboard/pending-transfers/[id]/managed-proof/route';
 let db:Client;
 const storageFiles = new Map<string, Buffer>();
 const q=async(sql:string,args:unknown[]=[]) => (await db.query(sql,args)).rows;
@@ -36,7 +40,7 @@ async function rpc(name:string,args:Record<string,unknown>){
  finally{await db.query('RESET ROLE');}
 }
 function dbFrom(table:string){
- if(!['web_order_tenders','businesses','countries','business_payment_credentials'].includes(table))throw Error(`Unexpected unscoped read ${table}`);
+ if(!['web_order_tenders','businesses','countries','business_payment_credentials','web_order_bank_offers'].includes(table))throw Error(`Unexpected unscoped read ${table}`);
  let columns='';const filters:string[]=[],values:unknown[]=[];
  const read=async()=>{if(!/^[a-z_0-9,]+$/.test(columns)||filters.length===0)throw Error('Invalid columns');await db.query('SET ROLE service_role');
   try{return {data:(await one(`SELECT ${columns} FROM public.${table} WHERE ${filters.join(' AND ')}`,values))||null,error:null};}
@@ -72,11 +76,12 @@ describe('managed Bank customer HTTP routes through real PG17',()=>{
   await q('ALTER TABLE storage.objects ADD COLUMN IF NOT EXISTS metadata jsonb');
   m.client={rpc,from:dbFrom,storage:{from:()=>({
     createSignedUploadUrl:async()=>({data:{token:'fixture-signed-token'},error:null}),
+    createSignedUrl:m.sign,
     info:async(path:string)=>{const row=await one("SELECT id,version,metadata FROM storage.objects WHERE bucket_id='web-bank-proof' AND name=$1",[path]);return row?{data:{id:row.id,version:row.version,size:row.metadata.size,contentType:row.metadata.mimetype},error:null}:{data:null,error:{statusCode:'404'}};},
     download:async(path:string)=>({data:storageFiles.has(path)?new Blob([new Uint8Array(storageFiles.get(path)!)]):null,error:null}),
   })}};
  });
- beforeEach(()=>{vi.stubEnv('WAAIIO_WEB_BANK_ENABLED','true');m.send.mockReset().mockResolvedValue(true);});
+ beforeEach(()=>{vi.stubEnv('WAAIIO_WEB_BANK_ENABLED','true');m.send.mockReset().mockResolvedValue(true);m.sign.mockReset().mockResolvedValue({data:{signedUrl:'https://storage.fixture/proof'},error:null});});
  afterEach(()=>{vi.unstubAllEnvs();vi.unstubAllGlobals();});afterAll(async()=>{await db?.end();});
  it('bare managed UUID cannot read order, receipt, reorder or cancel even when app admission is off',async()=>{
   const b=await placed();vi.stubEnv('WAAIIO_WEB_BANK_ENABLED','false');
@@ -135,6 +140,13 @@ describe('managed Bank customer HTTP routes through real PG17',()=>{
   expect(evidence).toEqual({object_id:oid,object_version:'provider-v1',content_digest:createHash('sha256').update(image).digest('hex')});
   expect(await (await proof(request(b.order,'/proof',body,credential),params(b.order))).json()).toEqual(result);
   await db.query('SET ROLE service_role');try{await expect(q('DELETE FROM storage.objects WHERE id=$1',[oid])).rejects.toThrow('web_bank_proof_storage_immutable');}finally{await db.query('RESET ROLE');}
+  const transfer=(await one('SELECT transfer_id FROM web_order_bank_offers WHERE id=$1',[b.offer])).transfer_id;
+  const merchantRequest=()=>new NextRequest(`https://fixture.example.test/api/dashboard/pending-transfers/${transfer}/managed-proof?business_id=${b.biz}`);
+  m.owner=b.owner;const valid=await merchantProof(merchantRequest(),params(transfer));expect(valid.status).toBe(200);expect(await valid.json()).toEqual({url:'https://storage.fixture/proof'});
+  const newOwner=randomUUID();await q('INSERT INTO auth.users(id,email) VALUES($1,$2)',[newOwner,newOwner+'@example.test']);
+  m.sign.mockImplementationOnce(async()=>{await q('UPDATE businesses SET owner_id=$2 WHERE id=$1',[b.biz,newOwner]);return {data:{signedUrl:'https://storage.fixture/proof'},error:null};});
+  const revoked=await merchantProof(merchantRequest(),params(transfer));expect(revoked.status).toBe(404);expect(await revoked.json()).not.toHaveProperty('url');
+  const audits=await one('SELECT count(*)::integer AS count FROM private.web_bank_proof_views_644 WHERE proof_id=$1 AND owner_id=$2',[result.proofId,b.owner]);expect(audits.count).toBe(3);
  });
  it('real M651 binds the read credential revision and dispatches one connected Paystack attempt with provider transport mocked',async()=>{
   const b=await placed('card'),credentialId=randomUUID(),account='connect-fixture',scope=cookie(b.order,b.secret),requestId=randomUUID();
@@ -160,6 +172,32 @@ describe('managed Bank customer HTTP routes through real PG17',()=>{
   expect(payment).toEqual({status:'pending',provider_init_state:'provider_confirmed',gateway_reference:attempt.intent_reference});
   const replay=await decision(request(b.order,'/tender',{action:'pay_card',revision:1,requestId},scope),params(b.order));
   expect(replay.status).toBe(200);expect(await replay.json()).toEqual({paymentUrl:url});expect(fakeFetch).toHaveBeenCalledTimes(2);
+ });
+ it('rotated BYO credential recovers a real dispatched historical attempt only on its original authenticated account',async()=>{
+  const b=await placed('card'),old=randomUUID(),replacement=randomUUID(),requestId=randomUUID(),intent=`WB-${b.order}-${requestId}`;
+  const connectCredential=async(id:string,key:string)=>q("INSERT INTO business_payment_credentials(id,business_id,gateway,secret_key,platform_subaccount_code,is_active,connection_type,verified_at) VALUES($1,$2,'paystack',$3,'ACCT_platform',true,'connect',now())",[id,b.biz,key]);
+  await connectCredential(old,'sk_test_old_fixture');vi.stubEnv('WAAIIO_BANK_VERIFIED_PROVIDER_ACCOUNTS',JSON.stringify({paystack:{[old]:{id:'456',live:false},[replacement]:{id:'456',live:false}}}));
+  const launchFetch=vi.fn(async(input:string,options:RequestInit)=>{
+    expect((options.headers as Record<string,string>).Authorization).toBe('Bearer sk_test_old_fixture');
+    if(input==='https://api.paystack.co/customer?perPage=1')return Response.json({status:true,data:[{integration:456,domain:'test'}]});
+    expect(input).toBe('https://api.paystack.co/transaction/initialize');expect(JSON.parse(String(options.body))).toMatchObject({reference:intent,subaccount:'ACCT_platform'});throw new Error('fixture timeout');
+  });vi.stubGlobal('fetch',launchFetch);
+  const launched=await decision(request(b.order,'/tender',{action:'pay_card',revision:1,requestId},cookie(b.order,b.secret)),params(b.order));expect(launched.status).toBe(409);expect(launchFetch).toHaveBeenCalledTimes(2);
+  const attempt=await one('SELECT id,business_id,order_id,payment_id,gateway,intent_reference,state FROM web_order_card_attempts WHERE order_id=$1',[b.order]);expect(attempt.state).toBe('dispatched');
+  const ctxScope={p_business:b.biz,p_order:b.order,p_attempt:attempt.id,p_payment:attempt.payment_id};
+  const frozen=(await rpc('svc_web_bank_card_context_651',ctxScope)).data;expect(frozen).toMatchObject({locator_id:old,payment_origin:'byo',account_identity:'paystack:456:test',byo_platform_subaccount:'ACCT_platform',provider_reference:null});
+  await q('UPDATE business_payment_credentials SET is_active=false WHERE id=$1',[old]);await connectCredential(replacement,'sk_test_rotated_fixture');
+  vi.stubEnv('WAAIIO_WEB_BANK_ENABLED','false');
+  const readFetch=vi.fn(async(input:string,options:RequestInit)=>{
+    expect(options.method).toBe('GET');expect((options.headers as Record<string,string>).Authorization).toBe('Bearer sk_test_rotated_fixture');
+    if(input==='https://api.paystack.co/customer?perPage=1')return Response.json({status:true,data:[{integration:456,domain:'test'}]});
+    expect(input).toBe(`https://api.paystack.co/transaction/verify/${intent}`);
+    return Response.json({status:true,data:{reference:intent,amount:20000,currency:'NGN',domain:'test',integration:456,status:'failed'}});
+  });vi.stubGlobal('fetch',readFetch);
+  expect((await verifyManagedCard(m.client as SupabaseClient,attempt)).status).toBe('not_paid');expect(readFetch).toHaveBeenCalledTimes(2);
+  const recovered=(await rpc('svc_web_bank_card_context_651',ctxScope)).data;
+  expect(recovered).toMatchObject({locator_id:old,credential_revision:frozen.credential_revision,account_identity:frozen.account_identity,byo_platform_subaccount:frozen.byo_platform_subaccount,provider_reference:intent,state:'terminal'});
+  expect(await one('SELECT count(*)::integer AS count FROM payments WHERE order_id=$1',[b.order])).toEqual({count:1});
  });
  it('a cross-origin browser request cannot mutate a receipt even with the right cookie',async()=>{
   const b=await placed();const r=new NextRequest(`https://fixture.example.test/api/web-shop/order/${b.order}/cancel`,{method:'POST',headers:{Origin:'https://other.example.test',cookie:cookie(b.order,b.secret),'Content-Type':'application/json'},body:JSON.stringify({revision:1,noFundsSent:true})});

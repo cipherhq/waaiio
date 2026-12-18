@@ -40,9 +40,9 @@ async function providerJson(url: string, headers: Record<string,string>, body?: 
   } catch { return null; }
 }
 
-async function authenticateRoute(gateway: Gateway, route: Omit<Route,'account_identity'>, key: string): Promise<BoundRoute | null> {
+async function authenticateRoute(gateway: Gateway, route: Omit<Route,'account_identity'>, key: string, credentialConfigId = route.locator_id): Promise<BoundRoute | null> {
   if (!key) return null;
-  const config = verifiedProviderConfig(gateway, route.payment_origin === 'platform' ? 'platform' : route.locator_id || '');
+  const config = verifiedProviderConfig(gateway, route.payment_origin === 'platform' ? 'platform' : credentialConfigId || '');
   if (!config) return null;
   const mode = /^(?:sk|rk)_(live|test)_/.exec(key)?.[1];
   if (!mode || (mode === 'live') !== config.live) return null;
@@ -109,18 +109,44 @@ function contextRoute(c: Context): Route {
     byo_platform_subaccount: c.byo_platform_subaccount, account_identity: c.account_identity };
 }
 
+/** Historical BYO verification may use a rotated key only after attesting the frozen provider account.
+ * Keep the original route, locator, split and payment identity for all database evidence. */
+async function historicalByoRoute(service: SupabaseClient, businessId: string, gateway: Gateway, frozen: Route): Promise<BoundRoute | null> {
+  const old = await service.from('business_payment_credentials')
+    .select('id,gateway,secret_key,platform_subaccount_code,is_active,verified_at')
+    .eq('id', frozen.locator_id).eq('business_id', businessId).eq('gateway', gateway).maybeSingle();
+  if (old.error) return null;
+  const original = old.data;
+  const matchesFrozenSplit = (credential: {secret_key?: string | null; platform_subaccount_code?: string | null}) =>
+    !!credential.secret_key && credential.platform_subaccount_code === frozen.byo_platform_subaccount;
+  const attest = async (id: string, encrypted: string) => {
+    let key: string;
+    try { key = decryptToken(encrypted); } catch { return null; }
+    const bound = await authenticateRoute(gateway, frozen, key, id);
+    return bound && routeMatch(frozen, bound.route) ? bound : null;
+  };
+  const oldUsable = original?.is_active === true && !!original.verified_at && matchesFrozenSplit(original);
+  if (oldUsable) {
+    const bound = await attest(original.id, original.secret_key!);
+    if (bound) return bound;
+  }
+  // This helper selects one currently active, verified credential for the same business;
+  // ambiguous, missing and failed lookups cannot fall back to a platform or another route.
+  const { classification, credential } = await classifyBusinessPaymentCredential(service, businessId);
+  if (classification !== 'byo' || !credential || credential.gateway !== gateway || !matchesFrozenSplit(credential)) return null;
+  if (oldUsable && credential.id === original.id && credential.secret_key === original.secret_key) return null;
+  return attest(credential.id, credential.secret_key!);
+}
+
 async function historicalRoute(service: SupabaseClient, businessId: string, c: Context): Promise<BoundRoute | null> {
   const frozen = contextRoute(c);
-  let key = platformKey(c.gateway);
+  const key = platformKey(c.gateway);
   if (frozen.locator_kind === 'credential') {
+    if (frozen.payment_origin === 'byo') return historicalByoRoute(service, businessId, c.gateway, frozen);
     const result = await service.from('business_payment_credentials').select('id,gateway,secret_key,connect_account_id,platform_subaccount_code')
       .eq('id', frozen.locator_id).eq('business_id', businessId).eq('gateway', c.gateway).maybeSingle();
     if (result.error || !result.data) return null;
     if (frozen.payment_origin === 'connect' && (result.data.connect_account_id !== frozen.payout_destination || result.data.platform_subaccount_code != null)) return null;
-    if (frozen.payment_origin === 'byo') {
-      if (!result.data.secret_key || result.data.platform_subaccount_code !== frozen.byo_platform_subaccount) return null;
-      key = decryptToken(result.data.secret_key);
-    }
     if (frozen.payment_origin === 'platform' && (result.data.secret_key || result.data.platform_subaccount_code !== frozen.payout_destination)) return null;
   } else if (frozen.locator_kind === 'payout_account') {
     const payout = await service.from('payout_accounts').select('id,gateway,subaccount_code,stripe_account_id')

@@ -7,8 +7,8 @@ const BIZ='11111111-1111-4111-8111-111111111111',ORDER='22222222-2222-4222-8222-
 const ATTEMPT='44444444-4444-4444-8444-444444444444',PAYMENT='55555555-5555-4555-8555-555555555555',CRED='66666666-6666-4666-8666-666666666666';
 const REVISION='88888888-8888-4888-8888-888888888888';
 const REQUEST='77777777-7777-4777-8777-777777777777',INTENT=`WB-${ORDER}-${REQUEST}`;
-const f=vi.hoisted(()=>({ gateway:'paystack', classification:'platform', credential:null as any }));
-vi.mock('@/lib/encryption',()=>({decryptToken:()=> 'sk_test_byo_fixture'}));
+const f=vi.hoisted(()=>({ gateway:'paystack', classification:'platform', credential:null as any, historical:undefined as any }));
+vi.mock('@/lib/encryption',()=>({decryptToken:(stored:string)=>stored==='rotated-fixture'?'sk_test_rotated_fixture':'sk_test_byo_fixture'}));
 vi.mock('@/lib/payments/gateway-resolver',()=>({resolveBusinessGateway:async()=>({gateway:f.gateway,currency:f.gateway==='paystack'?'NGN':'USD'})}));
 vi.mock('@/lib/payments/saved-card-compat',async original=>({...(await original<typeof import('@/lib/payments/saved-card-compat')>()),classifyBusinessPaymentCredential:async()=>({classification:f.classification,credential:f.credential})}));
 const fetchMock=vi.fn();
@@ -19,10 +19,10 @@ function world(over:Record<string,unknown>={}){
  const route={locator_kind:'none',locator_id:null,payment_origin:'platform',provider_connection_id:null,payout_destination:null,byo_platform_subaccount:null,account_identity:'paystack:123:test',...over};
  const context={...route,metadata_connection_id:route.provider_connection_id,fee_total:5,credential_revision:route.locator_kind==='credential'?REVISION:null,attempt_id:ATTEMPT,payment_id:PAYMENT,revision:1,gateway:f.gateway,state:'dispatched',intent_reference:INTENT,provider_reference:null,amount:200,currency:f.gateway==='paystack'?'NGN':'USD'};
  const rpc=vi.fn(async(name:string,_args:unknown):Promise<{error:null;data:unknown}>=>({error:null,data:name.includes('card_prepare')?{attempt_id:ATTEMPT,payment_id:PAYMENT,state:'pre_dispatch'}:name.includes('card_context')?context:name.includes('card_dispatch')?{...context,route,fee_total:5,deadline:'2026-12-30T12:00:00Z',customer_id:CUSTOMER,verified_phone:'+2348011111111',verified_email:null}:true}));
- const from=(table:string)=>{const q:any={select:()=>q,eq:()=>q,maybeSingle:async()=>({error:null,data:table==='business_payment_credentials'?f.credential:table==='payout_accounts'?{id:CRED,gateway:f.gateway,subaccount_code:'ACCT_dest',stripe_account_id:'acct_dest'}:{payout_mode:route.locator_kind==='payout_account'?'direct_split':'platform_managed',payment_channels:['card']}})};return q;};
+ const from=(table:string)=>{const q:any={select:()=>q,eq:()=>q,maybeSingle:async()=>({error:null,data:table==='business_payment_credentials'?(f.historical===undefined?f.credential:f.historical):table==='payout_accounts'?{id:CRED,gateway:f.gateway,subaccount_code:'ACCT_dest',stripe_account_id:'acct_dest'}:{payout_mode:route.locator_kind==='payout_account'?'direct_split':'platform_managed',payment_channels:['card']}})};return q;};
  return {service:{rpc,from} as unknown as SupabaseClient,rpc,context,route};
 }
-beforeEach(()=>{vi.stubEnv('WAAIIO_WEB_BANK_ENABLED','true');vi.stubEnv('PAYSTACK_SECRET_KEY','sk_test_fixture');vi.stubEnv('STRIPE_SECRET_KEY','sk_test_fixture');vi.stubEnv('WAAIIO_BANK_VERIFIED_PROVIDER_ACCOUNTS',JSON.stringify({paystack:{platform:{id:'123',live:false},[CRED]:{id:'456',live:false}},stripe:{platform:{id:'acct_platform',live:false},[CRED]:{id:'acct_connected',live:false}}}));f.gateway='paystack';f.classification='platform';f.credential=null;fetchMock.mockReset();vi.stubGlobal('fetch',fetchMock);});
+beforeEach(()=>{vi.stubEnv('WAAIIO_WEB_BANK_ENABLED','true');vi.stubEnv('PAYSTACK_SECRET_KEY','sk_test_fixture');vi.stubEnv('STRIPE_SECRET_KEY','sk_test_fixture');vi.stubEnv('WAAIIO_BANK_VERIFIED_PROVIDER_ACCOUNTS',JSON.stringify({paystack:{platform:{id:'123',live:false},[CRED]:{id:'456',live:false}},stripe:{platform:{id:'acct_platform',live:false},[CRED]:{id:'acct_connected',live:false}}}));f.gateway='paystack';f.classification='platform';f.credential=null;f.historical=undefined;fetchMock.mockReset();vi.stubGlobal('fetch',fetchMock);});
 afterEach(()=>{vi.unstubAllEnvs();vi.unstubAllGlobals();});
 const identity=(integration=123)=>json({status:true,data:[{integration,domain:'test',email:'discard-me@example.test'}]});
 const paystackCreated=()=>json({status:true,data:{reference:INTENT,authorization_url:'https://checkout.paystack.com/fixture',access_code:'fixture'}});
@@ -94,6 +94,42 @@ describe('managed provider launch and exact evidence',()=>{
   expect((await verifyManagedCard(w.service,attempt)).status).toBe('retryable_error');expect(w.rpc.mock.calls.some(c=>c[0].includes('card_terminal'))).toBe(false);
   fetchMock.mockResolvedValueOnce(identity()).mockResolvedValueOnce(json({status:true,data:{reference:INTENT,amount:20000,currency:'NGN',domain:'test',status:'failed'}}));
   expect((await verifyManagedCard(w.service,attempt)).status).toBe('not_paid');expect(w.rpc.mock.calls.map(c=>c[0]).slice(-2)).toEqual(['svc_web_bank_card_recover_reference_647','svc_web_bank_card_terminal_647']);
+ });
+ function rotatedByo(){
+  const replacement='99999999-9999-4999-8999-999999999999';
+  f.classification='byo';f.historical={id:CRED,gateway:'paystack',secret_key:'fixture-encrypted',platform_subaccount_code:'ACCT_platform',is_active:false,verified_at:'fixture'};
+  f.credential={id:replacement,gateway:'paystack',secret_key:'rotated-fixture',platform_subaccount_code:'ACCT_platform'};
+  vi.stubEnv('WAAIIO_BANK_VERIFIED_PROVIDER_ACCOUNTS',JSON.stringify({paystack:{[CRED]:{id:'456',live:false},[replacement]:{id:'456',live:false}}}));
+  return world({locator_kind:'credential',locator_id:CRED,payment_origin:'byo',provider_connection_id:CRED,byo_platform_subaccount:'ACCT_platform',account_identity:'paystack:456:test'});
+ }
+ it('revoked BYO key can recover a historical exact account using a separately certified current key without relaunch',async()=>{
+  const w=rotatedByo();vi.stubEnv('WAAIIO_WEB_BANK_ENABLED','false');fetchMock.mockResolvedValueOnce(identity(456)).mockResolvedValueOnce(json({status:true,data:{reference:INTENT,amount:20000,currency:'NGN',domain:'test',integration:456,status:'success'}}));
+  expect((await verifyManagedCard(w.service,attempt)).status).toBe('verified');
+  expect(fetchMock.mock.calls.every(c=>c[1].headers.Authorization==='Bearer sk_test_rotated_fixture'&&c[1].method==='GET')).toBe(true);
+  expect(w.rpc.mock.calls.map(c=>c[0])).toEqual(['svc_web_bank_card_context_651','svc_web_bank_card_recover_reference_647']);
+  expect(w.rpc.mock.calls[1][1]).toMatchObject({p_account:'paystack:456:test',p_intent:INTENT,p_reference:INTENT,p_payment:PAYMENT});
+ });
+ it('active frozen BYO key remains first; a stale account can only recover with the uniquely attested replacement',async()=>{
+  const w=rotatedByo();f.historical.is_active=true;
+  fetchMock.mockResolvedValueOnce(identity(456)).mockResolvedValueOnce(json({status:true,data:{reference:INTENT,amount:20000,currency:'NGN',domain:'test',status:'success'}}));
+  expect((await verifyManagedCard(w.service,attempt)).status).toBe('verified');expect(fetchMock.mock.calls.every(c=>c[1].headers.Authorization==='Bearer sk_test_byo_fixture')).toBe(true);
+  fetchMock.mockClear().mockResolvedValueOnce(identity(999)).mockResolvedValueOnce(identity(456)).mockResolvedValueOnce(json({status:true,data:{reference:INTENT,amount:20000,currency:'NGN',domain:'test',status:'failed'}}));
+  expect((await verifyManagedCard(w.service,attempt)).status).toBe('not_paid');expect(fetchMock.mock.calls.map(c=>c[1].headers.Authorization)).toEqual(['Bearer sk_test_byo_fixture','Bearer sk_test_rotated_fixture','Bearer sk_test_rotated_fixture']);
+ });
+ it.each(['ambiguous','missing','wrong gateway','split changed','unconfigured','different account','wrong domain','uncertain payment'])('rotated BYO verification fails closed on %s',async(reason)=>{
+  const w=rotatedByo();
+  if(reason==='ambiguous')f.classification='error';
+  if(reason==='missing')f.credential=null;
+  if(reason==='wrong gateway')f.credential.gateway='stripe';
+  if(reason==='split changed')f.credential.platform_subaccount_code='ACCT_other';
+  if(reason==='unconfigured')vi.stubEnv('WAAIIO_BANK_VERIFIED_PROVIDER_ACCOUNTS','{}');
+  if(reason==='different account'){
+    vi.stubEnv('WAAIIO_BANK_VERIFIED_PROVIDER_ACCOUNTS',JSON.stringify({paystack:{[f.credential.id]:{id:'999',live:false}}}));fetchMock.mockResolvedValueOnce(identity(999));
+  }
+  if(reason==='wrong domain')fetchMock.mockResolvedValueOnce(json({status:true,data:[{integration:456,domain:'live'}]}));
+  if(reason==='uncertain payment')fetchMock.mockResolvedValueOnce(identity(456)).mockResolvedValueOnce(json({status:true,data:{reference:INTENT,amount:20000,currency:'NGN',domain:'test',status:'pending'}}));
+  expect((await verifyManagedCard(w.service,attempt)).status).toBe('retryable_error');expect(w.rpc.mock.calls.map(c=>c[0])).toEqual(['svc_web_bank_card_context_651']);
+  expect(fetchMock.mock.calls.length).toBe(reason==='uncertain payment'?2:['different account','wrong domain'].includes(reason)?1:0);
  });
  it('connected Stripe paid evidence requires the frozen application fee and exact connected account',async()=>{
   f.gateway='stripe';f.classification='connect';f.credential={id:CRED,web_bank_revision_651:REVISION,gateway:'stripe',connect_account_id:'acct_connected',platform_subaccount_code:null};
