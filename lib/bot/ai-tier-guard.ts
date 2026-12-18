@@ -8,7 +8,7 @@ import { logger } from '@/lib/logger';
  * Tracks monthly usage via ai_usage table.
  *
  * Features gated:
- * - voice_transcription: Whisper transcription of voice messages
+ * - voice_transcription: Voice-to-text transcription of voice messages
  * - translation: Multi-language bot responses
  * - ai_fallback: LLM fallback when bot doesn't understand
  * - ace_setup: AI-powered business setup assistant

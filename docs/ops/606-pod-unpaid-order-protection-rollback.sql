@@ -12,6 +12,14 @@
 -- finish those orders. The four functions below are restored byte for byte as they were before M606
 -- (M400, M595, M393, M360), with their ACL (service_role only).
 BEGIN;
+-- M640 depends on these legacy function bodies. Roll it back first while inert.
+SET LOCAL lock_timeout = '5s';
+LOCK TABLE public.orders IN SHARE ROW EXCLUSIVE MODE;
+DO $m640_dep$ BEGIN
+  IF to_regclass('public.web_order_tenders') IS NOT NULL THEN
+    RAISE EXCEPTION 'M640 must be rolled back first';
+  END IF;
+END $m640_dep$;
 
 DO $m606_rb$ BEGIN
   IF EXISTS (SELECT 1 FROM public.orders WHERE payment_due IS NOT NULL) THEN

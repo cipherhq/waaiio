@@ -799,18 +799,22 @@ export class MetaCloudService {
    * then the declared length and the bytes actually read, so an oversized
    * file is never held in memory. Never throws.
    */
-  async downloadMediaWithin(mediaId: string, maxBytes: number): Promise<
+  async downloadMediaWithin(mediaId: string, maxBytes: number, budgetMs = Infinity): Promise<
     { ok: true; buffer: Buffer; mimeType: string } | { ok: false; reason: 'too_large' | 'unavailable' }
   > {
     try {
+      const deadline = Date.now() + budgetMs;
+      const remaining = () => Math.floor(deadline - Date.now());
+      if (remaining() <= 0) return { ok: false, reason: 'unavailable' };
       const infoRes = await fetch(`${this.baseUrl}/${encodeURIComponent(mediaId)}`, {
-        headers: { Authorization: `Bearer ${this.accessToken}` }, signal: AbortSignal.timeout(8000),
+        headers: { Authorization: `Bearer ${this.accessToken}` }, signal: AbortSignal.timeout(Math.min(8000, remaining())),
       });
       if (!infoRes.ok) return { ok: false, reason: 'unavailable' };
       const info = await infoRes.json() as { url?: string; file_size?: number; mime_type?: string };
       if (!info.url) return { ok: false, reason: 'unavailable' };
       if (typeof info.file_size === 'number' && info.file_size > maxBytes) return { ok: false, reason: 'too_large' };
-      const mediaRes = await fetch(info.url, { headers: { Authorization: `Bearer ${this.accessToken}` }, signal: AbortSignal.timeout(20000) });
+      if (remaining() <= 0) return { ok: false, reason: 'unavailable' };
+      const mediaRes = await fetch(info.url, { headers: { Authorization: `Bearer ${this.accessToken}` }, signal: AbortSignal.timeout(Math.min(20000, remaining())) });
       if (!mediaRes.ok || !mediaRes.body) return { ok: false, reason: 'unavailable' };
       if (Number(mediaRes.headers.get('content-length') ?? 0) > maxBytes) { await mediaRes.body.cancel(); return { ok: false, reason: 'too_large' }; }
       const reader = mediaRes.body.getReader();

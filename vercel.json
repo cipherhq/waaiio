@@ -110,6 +110,10 @@
       "schedule": "0 1 * * 0"
     },
     {
+      "path": "/api/cron/voice-audio-retention",
+      "schedule": "17 * * * *"
+    },
+    {
       "path": "/api/cron/custom-flow-answers-retention",
       "schedule": "30 1 * * *"
     },
