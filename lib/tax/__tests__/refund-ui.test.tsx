@@ -7,6 +7,7 @@ vi.mock('@/lib/supabase/client',()=>({createClient:()=>({})}));
 vi.mock('@/lib/tax/refund-ui',async()=>({...await vi.importActual('@/lib/tax/refund-ui'),loadTaxRefundLines:h.load}));
 import {RefundModal} from '@/components/dashboard/RefundModal';
 import {refundLineSelection} from '../refund-ui';
+import {refundDisplayDb,secondDinner} from './refund-display-fixture';
 const props={open:true,onClose:vi.fn(),paymentId:'payment',paymentAmount:12,existingRefundAmount:0,currency:'USD',businessId:'business',isDirectSplit:false,countryCode:'US' as const,onSuccess:vi.fn()};
 beforeEach(()=>{vi.clearAllMocks();h.load.mockResolvedValue([{id:'a',label:'Booking',remainingMinor:1200}]);h.fetch.mockResolvedValue({ok:true,json:async()=>({success:true})});vi.stubGlobal('fetch',h.fetch);});
 afterEach(()=>{cleanup();vi.unstubAllGlobals();});
@@ -20,6 +21,16 @@ describe('merchant refund item selection',()=>{
   const body=JSON.parse(h.fetch.mock.calls[0][1].body);
   expect(body).toMatchObject({amount:6.25,taxSelection:{mode:'lines',lines:[{id:'a',grossAmount:625}]}});
   expect(body.requestId).toMatch(/^[0-9a-f-]{36}$/);
+ });
+ it('renders distinct accessible repeated item labels and refunds the intended line',async()=>{
+  const {loadTaxRefundLines}=await vi.importActual<typeof import('../refund-ui')>('../refund-ui');
+  h.load.mockResolvedValueOnce(await loadTaxRefundLines(refundDisplayDb(),'payment','business'));
+  render(<RefundModal {...props}/>);await screen.findByText('Choose item amounts');
+  fireEvent.click(screen.getByLabelText('Choose item amounts'));
+  expect(screen.getByLabelText('Refund for Dinner — item 1 — with Extra')).toBeDefined();
+  fireEvent.change(screen.getByLabelText('Refund for Dinner — item 2 — with Extra'),{target:{value:'5.00'}});
+  fireEvent.click(screen.getByText('Confirm Refund'));await waitFor(()=>expect(h.fetch).toHaveBeenCalledTimes(1));
+  expect(JSON.parse(h.fetch.mock.calls[0][1].body)).toMatchObject({amount:5,taxSelection:{mode:'lines',lines:[{id:secondDinner,grossAmount:500}]}});
  });
  it('records a zero-value item quantity without a monetary refund',async()=>{
   h.load.mockResolvedValueOnce([{id:'free',label:'Sample',remainingMinor:0,zeroValue:true,quantity:1}]);
