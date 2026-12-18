@@ -34,6 +34,8 @@ if (!['localhost', '127.0.0.1', '[::1]'].includes(new URL(URL_DB).hostname)) thr
 
 const MIGRATION = readFileSync('supabase/migrations/627_genuine_check_tables.sql', 'utf8');
 const ROLLBACK = readFileSync('docs/ops/627-genuine-check-tables-rollback.sql', 'utf8');
+const MIGRATION_637 = readFileSync('supabase/migrations/637_retired_bot_codes.sql', 'utf8');
+const ROLLBACK_637 = readFileSync('docs/ops/637-retired-bot-codes-rollback.sql', 'utf8');
 const TABLES = ['genuine_product_lines', 'genuine_upload_batches', 'genuine_item_codes', 'genuine_checker_records',
   'genuine_check_events', 'genuine_reports', 'genuine_age_confirmations', 'genuine_line_daily_counts',
   'genuine_business_daily_counts'];
@@ -549,9 +551,16 @@ describe('M627 re-run and rollback', () => {
     for (const t of TABLES) expect(await one<string | null>(`SELECT to_regclass($1)::text`, [`public.${t}`]), t).not.toBeNull();
     await q(`DELETE FROM public.businesses WHERE id = ANY($1)`, [created]);
     for (const t of TABLES) expect(await one<number>(`SELECT count(*)::int FROM public.${t}`), t).toBe(0);
+    // M637 attaches a trigger to M627's upload-batches table. Roll back the later
+    // dependency first, then restore it after re-applying M627 to retain catalog equality.
+    expect(await one<number>('SELECT count(*)::int FROM public.retired_bot_codes')).toBe(0);
+    await script(ROLLBACK_637);
+    expect(await one<string | null>("SELECT to_regclass('public.retired_bot_codes')::text")).toBeNull();
     await script(ROLLBACK);
     for (const t of TABLES) expect(await one<string | null>(`SELECT to_regclass($1)::text`, [`public.${t}`]), t).toBeNull();
     await script(MIGRATION);
+    await script(MIGRATION_637);
+    expect(await one<boolean>("SELECT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.genuine_upload_batches'::regclass AND tgname = 'trg_retire_bot_code_on_batch' AND NOT tgisinternal)")).toBe(true);
     expect(await catalog()).toBe(shape);
   });
 });
