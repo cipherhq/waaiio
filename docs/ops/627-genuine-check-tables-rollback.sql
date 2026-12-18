@@ -1,3 +1,4 @@
+-- If installed, M641 must be rolled back first.
 -- Rollback of M627 (Waaiio Verify genuine check phase 1 tables). NOT a migration: copy into a new, reviewed
 -- migration with its own number, catalog delta and Owner approval. Tested by
 -- lib/__tests__/genuine-check-tables-627.pg.test.ts.
@@ -17,6 +18,9 @@ LOCK TABLE public.businesses IN SHARE ROW EXCLUSIVE MODE;
 DO $m627_rollback_guard$
 DECLARE v_table text; v_has boolean;
 BEGIN
+  IF to_regclass('public.genuine_batch_jobs') IS NOT NULL THEN
+    RAISE EXCEPTION 'M627 rollback refused: roll back M641 first';
+  END IF;
   IF to_regclass('public.retired_bot_codes') IS NOT NULL
      OR to_regprocedure('private.trg_guard_genuine_bot_code()') IS NOT NULL
      OR to_regprocedure('private.trg_retire_bot_code_on_batch()') IS NOT NULL THEN
