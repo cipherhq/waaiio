@@ -1,6 +1,6 @@
 import { createHash } from 'crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { CHUNK_ROWS, readImportChunk } from './csv';
+import { CHUNK_ROWS, readImportChunk, readDiscardChunk, type DiscardMode, type DiscardProgress } from './csv';
 import { codeHashes, decryptVerifyItem, encryptedRow, generateVerifyRows } from './crypto';
 import { exportPath, importPath, MAX_BATCH_ROWS, VERIFY_EXPORTS, VERIFY_IMPORTS, verifyRpc, VerifyServiceError } from './service';
 import { type ObjectIdentity, type VerifyStorage, VerifyStorageError } from './storage';
@@ -19,6 +19,8 @@ type BatchContext = {
   scan_cursor: number; scan_byte: number; scan_error_count: number; scan_errors: RowError[];
   scan_hash_offset: number; scan_hash_state_hex: string | null; scan_hash_verified: boolean;
   insert_hash_offset: number; insert_hash_state_hex: string | null; insert_hash_verified: boolean;
+  discard_record_start: number | null; discard_offset: number | null;
+  discard_state: DiscardMode | null; discard_reason: 'invalid_csv' | null;
 };
 type VoidJob = { id: string; lease_token: string; lease_until: string; cursor_id: string | null };
 type OrphanImport = { batch_id: string; business_id: string; source_path: string; upload_token_valid_until: string | null; lease_token: string; lease_until: string };
@@ -62,14 +64,22 @@ export function exportPartPath(businessId: string, exportId: string, part: numbe
 }
 
 export async function runBatchJob(service: SupabaseClient, storage: VerifyStorage, stopAt: number) {
-  const rpc = <T,>(name: string, args?: Record<string, unknown>, version: 645 | 646 = 645) => verifyRpc<T>(service, 'worker_' + name, args, version);
+  const rpc = <T,>(name: string, args?: Record<string, unknown>, version: 645 | 646 | 648 = 645) => verifyRpc<T>(service, 'worker_' + name, args, version);
   const claim = await rpc<Claim | null>('claim_batch');
   if (!claim) return 'idle';
   const scope = { p_batch_id: claim.batch_id, p_token: claim.lease_token };
   const deadline = Math.min(stopAt, Date.parse(claim.lease_until) - 5000);
-  const current = () => rpc<BatchContext | null>('batch_context', scope, 646);
+  const current = () => rpc<BatchContext | null>('batch_context', scope, 648);
   const fail = (reason: string, errors: RowError[] = [], total = errors.length) =>
     rpc<boolean>('fail_batch', { ...scope, p_reason: reason, p_error_count: total, p_errors: errors.length ? errors.slice(0, 100) : null });
+  const discard = (progress: DiscardProgress, objectVersion: string) =>
+    rpc<{advanced:boolean;state?:string}>('discard_progress', {
+      ...scope, p_object_version:objectVersion,
+      p_record_start:progress.recordStart, p_expected_offset:progress.expectedOffset,
+      p_next_offset:progress.nextOffset, p_expected_state:progress.expectedState,
+      p_parser_state:progress.parserState, p_reason:'invalid_csv',
+      p_boundary:progress.boundary, p_terminal_structure:progress.terminalStructure,
+    },648);
   let ctx = await current();
   let generationRetries = 0;
   let sourceDeleted = false;
@@ -137,16 +147,40 @@ export async function runBatchJob(service: SupabaseClient, storage: VerifyStorag
           if (saved !== true && !(typeof saved === 'object' && saved.advanced)) return 'yield';
         } else if (byte === identity.bytes) {
           if (!verified) return 'yield';
-          const result = await rpc<{ state: string }>(validating ? 'finish_validation' : 'complete_batch', { ...scope, p_digest: ctx.object_digest }, 646);
+          const result = await rpc<{ state: string }>(validating ? 'finish_validation' : 'complete_batch', { ...scope, p_digest: ctx.object_digest }, validating ? 648 : 646);
           if (!validating || result.state !== 'inserting') return result.state;
         } else {
-          const maxRows = validating ? Math.min(CHUNK_ROWS, Math.max(1, MAX_BATCH_ROWS - cursor)) : CHUNK_ROWS;
+          // An extra actual byte beyond the complete five-millionth record
+          // proves an overflow row. Its contents/length never need scanning.
+          if (validating && cursor === MAX_BATCH_ROWS) {
+            await storage.range(VERIFY_IMPORTS, path, identity, byte, byte);
+            const overflow=await rpc<{advanced:boolean;state?:string}>('validate_chunk',{
+              ...scope,p_expected_cursor:cursor,p_expected_byte:byte,p_next_byte:byte+1,
+              p_rows:[{row_number:cursor+1,reason:'row_limit'}],
+            },648);
+            return overflow.advanced && overflow.state==='failed' ? 'failed' : 'yield';
+          }
+          if (validating && ctx.discard_record_start !== null) {
+            if (ctx.discard_record_start!==byte || ctx.discard_offset===null ||
+              ctx.discard_state===null || ctx.discard_reason!=='invalid_csv') throw new VerifyStorageError('changed');
+            const progress=await readDiscardChunk(storage,path,identity,byte,ctx.discard_offset,ctx.discard_state,deadline);
+            if (!progress) return 'yield';
+            const advanced=await discard(progress,identity.version);
+            if (!advanced.advanced) return 'yield';
+            if (advanced.state==='failed') return 'failed';
+            ctx=await current();
+            continue;
+          }
+          const maxRows = validating ? Math.min(CHUNK_ROWS, MAX_BATCH_ROWS - cursor) : CHUNK_ROWS;
           const parsed = await readImportChunk(storage, path, identity, byte, cursor, maxRows, deadline);
           if (parsed.headerInvalid) { return await fail('invalid_header') ? 'failed' : 'yield'; }
-          if ('structureInvalidRow' in parsed && parsed.structureInvalidRow !== undefined) {
+          if (parsed.discard) {
             if(!validating)throw new VerifyStorageError('changed');
-            const errors=[...(ctx.scan_errors||[]),{row:parsed.structureInvalidRow,reason:'invalid_csv'}];
-            return await fail('invalid_csv_structure',errors,ctx.scan_error_count+1) ? 'failed' : 'yield';
+            const advanced=await discard(parsed.discard,identity.version);
+            if (!advanced.advanced) return 'yield';
+            if (advanced.state==='failed') return 'failed';
+            ctx=await current();
+            continue;
           }
           if (parsed.nextByte <= byte) return 'yield';
           if (validating) {
@@ -156,7 +190,7 @@ export async function runBatchJob(service: SupabaseClient, storage: VerifyStorag
               : row.code ? codeHashes(row.code, row.row) : { row_number: row.row, reason: row.reason });
             const advanced = await rpc<{ advanced: boolean; state?: string }>('validate_chunk', {
               ...scope, p_expected_cursor: cursor, p_expected_byte: byte, p_next_byte: parsed.nextByte, p_rows: payload,
-            }, 646);
+            }, 648);
             if (!advanced.advanced) return 'yield';
             if (advanced.state === 'failed') return 'failed';
           } else {

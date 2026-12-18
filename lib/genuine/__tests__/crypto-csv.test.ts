@@ -8,7 +8,7 @@ vi.hoisted(() => {
 });
 import { codeHashes, decryptVerifyItem, encryptedRow, generateVerifyRows, hashGenuinePhone } from '../crypto';
 import { restoreHash, saveHash } from '../hash-checkpoint';
-import { readImportChunk } from '../csv';
+import { readImportChunk, readDiscardChunk } from '../csv';
 import type { VerifyStorage } from '../storage';
 import { productLineArgs } from '../service';
 
@@ -98,36 +98,70 @@ describe('bounded CSV reader', () => {
     const data=Buffer.from('code\n"'+ 'X'.repeat(1024*1024+19)+'"\nwrong\nABC234567890\n');
     const id={bytes:data.length,version:'v'};
     const store=source(data);
-    const first=await readImportChunk(store,'source',id,0,0,1);
-    expect(first.rows).toEqual([{row:1,code:null,reason:'invalid_csv'}]);
-    const next=await readImportChunk(store,'source',id,first.nextByte,1);
+    const header=await readImportChunk(store,'source',id,0,0,1);
+    expect(header).toMatchObject({rows:[],nextByte:5});
+    let progress=(await readImportChunk(store,'source',id,header.nextByte,0,1)).discard!;
+    expect(progress).toMatchObject({recordStart:5,expectedOffset:5,expectedState:null,parserState:'quoted',boundary:false});
+    expect(JSON.stringify(progress)).not.toContain('XXXXX');
+    while(!progress.boundary){
+      progress=(await readDiscardChunk(store,'source',id,progress.recordStart,progress.nextOffset,progress.parserState,Infinity))!;
+    }
+    const next=await readImportChunk(store,'source',id,progress.nextOffset,1);
     expect(next.rows).toEqual([{row:2,code:null,reason:'invalid_code'},{row:3,code:'ABC234567890'}]);
     expect(next.eof).toBe(true);
   });
-  it('reports an unclosed quoted record only after committing earlier known rows',async()=>{
+  it('reports an unclosed quoted record through terminal discard after committing earlier known rows',async()=>{
     const data=Buffer.from('code\nwrong\n"unterminated\nmore');
     const id={bytes:data.length,version:'v'};
     const first=await readImportChunk(source(data),'source',id,0,0);
     expect(first.rows).toEqual([{row:1,code:null,reason:'invalid_code'}]);
     const next=await readImportChunk(source(data),'source',id,first.nextByte,1);
-    expect(next).toMatchObject({rows:[],structureInvalidRow:2,nextByte:first.nextByte});
+    expect(next).toMatchObject({rows:[],nextByte:first.nextByte,discard:{
+      recordStart:first.nextByte,expectedOffset:first.nextByte,nextOffset:data.length,parserState:'quoted',terminalStructure:true,boundary:false,
+    }});
   });
-  it('yields only at a complete record boundary when a large record exhausts its lease',async()=>{
+  it('resumes across bounded artificial lease deadlines without rereading the discarded prefix',async()=>{
     const data=Buffer.from('code\nwrong\n'+ 'X'.repeat(2*1024*1024)+'\nABC234567890\n');
     const id={bytes:data.length,version:'v'};
-    const clock=vi.spyOn(Date,'now').mockImplementation(()=>now);
-    let now=0;
+    let now=0;const clock=vi.spyOn(Date,'now').mockImplementation(()=>now);
     const store=source(data);
     const range=store.range.bind(store);
-    store.range=async(...args)=>{now+=10;return range(...args);};
+    const offsets:number[]=[];
+    store.range=async(...args)=>{now+=10;offsets.push(args[3]);return range(...args);};
     try{
       const first=await readImportChunk(store,'source',id,0,0,1000,25);
       expect(first.rows).toEqual([{row:1,code:null,reason:'invalid_code'}]);
       expect(first.nextByte).toBe(Buffer.byteLength('code\nwrong\n'));
-      await expect(readImportChunk(store,'source',id,first.nextByte,1,1000,now+25)).rejects.toThrow('retry pending');
-      const completed=await readImportChunk(store,'source',id,first.nextByte,1,1000,Infinity);
-      expect(completed.rows).toEqual([{row:2,code:null,reason:'invalid_csv'},{row:3,code:'ABC234567890'}]);
+      let checkpoint=(await readImportChunk(store,'source',id,first.nextByte,1,1000,now+25)).discard!;
+      const recordStart=checkpoint.recordStart;
+      let leases=0;
+      while(!checkpoint.boundary){
+        const before=checkpoint.nextOffset;
+        checkpoint=(await readDiscardChunk(store,'source',id,recordStart,before,checkpoint.parserState,now+25))!;
+        expect(checkpoint.expectedOffset).toBe(before);
+        expect(checkpoint.nextOffset).toBeGreaterThan(before);
+        leases++;
+      }
+      expect(leases).toBeGreaterThan(1);
+      const next=await readImportChunk(store,'source',id,checkpoint.nextOffset,2,1000,Infinity);
+      expect(next.rows).toEqual([{row:3,code:'ABC234567890'}]);
+      expect(offsets.filter(value=>value===recordStart)).toHaveLength(1);
     }finally{clock.mockRestore();}
+  });
+  it.each([true,false])('resolves a persisted CR with exactly one byte, CRLF=%s',async(lf)=>{
+    const header='code\n';
+    const record='Z'.repeat(256*1024-1)+'\r';
+    const data=Buffer.from(header+record+(lf?'\n':'')+'ABC234567890\n');
+    const id={bytes:data.length,version:'v'};
+    const store=source(data);
+    const initial=await readImportChunk(store,'source',id,0,0);
+    expect(initial.nextByte).toBe(header.length);
+    const partial=(await readImportChunk(store,'source',id,header.length,0)).discard!;
+    expect(partial.parserState).toBe('cr');
+    const done=await readDiscardChunk(store,'source',id,partial.recordStart,partial.nextOffset,'cr',Infinity);
+    expect(done).toMatchObject({boundary:true,nextOffset:partial.nextOffset+(lf?1:0)});
+    const following=await readImportChunk(store,'source',id,done!.nextOffset,1);
+    expect(following.rows).toEqual([{row:2,code:'ABC234567890'}]);
   });
   it('rejects unsupported header, empty data reports no code rows, bare CR is resumed', async () => {
     const bad = Buffer.from('wrong\nABC23456789');

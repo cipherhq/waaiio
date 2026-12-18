@@ -21,7 +21,7 @@ export class VerifyServiceError extends Error {
 }
 
 export async function verifyRpc<T>(
-  service: SupabaseClient, name: string, args: Record<string, unknown> = {}, version: 645 | 646 = 645,
+  service: SupabaseClient, name: string, args: Record<string, unknown> = {}, version: 645 | 646 | 648 = 645,
 ): Promise<T> {
   const { data, error } = await service.rpc('svc_genuine_' + name + '_' + version, args);
   if (error) throw new VerifyServiceError(error.code ?? 'unavailable');

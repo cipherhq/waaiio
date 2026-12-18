@@ -84,6 +84,7 @@ function batchFixture(source: 'generated' | 'uploaded', file?: Buffer) {
     object_bytes: file?.length ?? null, object_digest: file ? sha(file) : null,
     object_version: file ? store.versions.get(store.key(VERIFY_IMPORTS, path)) : null,
     reserved_rows: 1500, scan_cursor: 0, scan_byte: 0, scan_error_count: 0, scan_errors: [],
+    discard_record_start:null,discard_offset:null,discard_state:null,discard_reason:null,
     scan_hash_offset: 0, scan_hash_state_hex: null, scan_hash_verified: false,
     insert_hash_offset: 0, insert_hash_state_hex: null, insert_hash_verified: false,
     insertion_cursor: 0, insertion_byte: 0, total_rows: 1500,
@@ -91,18 +92,45 @@ function batchFixture(source: 'generated' | 'uploaded', file?: Buffer) {
   };
   const inserted: Args[] = [], validation: Args[] = [], failed: Args[] = [];
   let staleAfterInsert = false;
+  let claimToken=token;
   const { client, rpc } = service((name, args) => {
     switch (name) {
-      case 'svc_genuine_worker_claim_batch_645': return { batch_id: batch, lease_token: token, lease_until: lease() };
-      case 'svc_genuine_worker_batch_context_646': return staleAfterInsert && inserted.length ? null : { ...ctx };
-      case 'svc_genuine_worker_validate_chunk_646':
+      case 'svc_genuine_worker_claim_batch_645': return { batch_id: batch, lease_token: claimToken, lease_until: lease() };
+      case 'svc_genuine_worker_batch_context_648': return staleAfterInsert && inserted.length ? null : { ...ctx };
+      case 'svc_genuine_worker_validate_chunk_648':
         expect(args.p_expected_cursor).toBe(ctx.scan_cursor);
         expect(args.p_expected_byte).toBe(ctx.scan_byte);
+        if(args.p_rows.length===1&&args.p_rows[0].row_number===5_000_001){
+          ctx.phase='failed_cleanup';return {advanced:true,state:'failed'};
+        }
         validation.push(...args.p_rows);
         ctx.scan_cursor += args.p_rows.length; ctx.scan_byte = args.p_next_byte;
         ctx.scan_error_count += args.p_rows.filter((row: Args) => row.reason).length;
         ctx.scan_errors.push(...args.p_rows.filter((row: Args)=>row.reason).map((row: Args)=>({row:row.row_number,reason:row.reason})));
         return { advanced: true };
+      case 'svc_genuine_worker_discard_progress_648': {
+        expect(args.p_token).toBe(claimToken);
+        expect(args.p_object_version).toBe(ctx.object_version);
+        expect(args.p_record_start).toBe(ctx.scan_byte);
+        expect(args.p_expected_offset).toBe(ctx.discard_offset??ctx.scan_byte);
+        expect(args.p_expected_state).toBe(ctx.discard_state);
+        if(args.p_terminal_structure){
+          ctx.scan_error_count++;
+          ctx.scan_errors.push({row:ctx.scan_cursor+1,reason:'invalid_csv'});
+          failed.push({p_reason:'invalid_csv_structure',p_error_count:ctx.scan_error_count,p_errors:ctx.scan_errors});
+          ctx.phase='failed_cleanup';
+          return {advanced:true,state:'failed'};
+        }
+        if(args.p_boundary){
+          ctx.scan_cursor++;ctx.scan_byte=args.p_next_offset;ctx.scan_error_count++;
+          ctx.scan_errors.push({row:ctx.scan_cursor,reason:'invalid_csv'});
+          validation.push({row_number:ctx.scan_cursor,reason:'invalid_csv'});
+          ctx.discard_record_start=null;ctx.discard_offset=null;ctx.discard_state=null;ctx.discard_reason=null;
+          return {advanced:true,state:'record_committed'};
+        }
+        ctx.discard_record_start=args.p_record_start;ctx.discard_offset=args.p_next_offset;ctx.discard_state=args.p_parser_state;ctx.discard_reason=args.p_reason;
+        return {advanced:true,state:'discarding'};
+      }
       case 'svc_genuine_worker_source_hash_checkpoint_646': {
         const prefix = args.p_phase === 'validating' ? 'scan' : 'insert';
         expect(args.p_object_version).toBe(ctx.object_version);
@@ -115,7 +143,7 @@ function batchFixture(source: 'generated' | 'uploaded', file?: Buffer) {
         }
         return { advanced: true };
       }
-      case 'svc_genuine_worker_finish_validation_646':
+      case 'svc_genuine_worker_finish_validation_648':
         expect(ctx.scan_hash_verified).toBe(true);
         if (ctx.scan_error_count) { ctx.phase = 'failed_cleanup'; return { state: 'failed' }; }
         ctx.phase = 'inserting'; ctx.total_rows = ctx.scan_cursor;
@@ -139,7 +167,7 @@ function batchFixture(source: 'generated' | 'uploaded', file?: Buffer) {
     }
   });
   return { client, rpc, ctx, inserted, validation, failed, store,
-    stale: () => { staleAfterInsert = true; }, reclaim: () => { staleAfterInsert = false; } };
+    stale: () => { staleAfterInsert = true; }, reclaim: () => { staleAfterInsert = false; }, renew:(next:string)=>{claimToken=next;} };
 }
 
 describe('fenced batch worker', () => {
@@ -178,6 +206,36 @@ describe('fenced batch worker', () => {
     expect(f.validation[2]).toEqual({ row_number: 3, reason: 'invalid_csv' });
     expect(JSON.stringify(f.validation)).not.toContain('invalid-sensitive-value');
     expect(f.inserted).toEqual([]);
+  });
+  it('resumes a long invalid record across new leases and hashes only committed bytes',async()=>{
+    const f=batchFixture('uploaded',Buffer.from('code\n"'+ 'Z'.repeat(2*1024*1024)+'"\r\nABC234567890\nwrong\n'));
+    let now=Date.now();
+    const clock=vi.spyOn(Date,'now').mockImplementation(()=>now);
+    const range=f.store.storage.range.bind(f.store.storage);
+    f.store.storage.range=async(...args)=>{now+=10;return range(...args);};
+    try{
+      let leases=0,result='yield';
+      while(result==='yield'&&leases<30){
+        f.renew('lease-'+leases);
+        result=await runBatchJob(f.client,f.store.storage,now+35);
+        if(f.ctx.discard_record_start!==null){
+          expect(f.ctx.scan_cursor).toBe(0);expect(f.ctx.scan_byte).toBe(5);expect(f.ctx.scan_hash_offset).toBe(0);
+        }
+        leases++;
+      }
+      expect(leases).toBeGreaterThan(2);expect(result).toBe('failed');
+      expect(f.ctx.scan_errors).toEqual([{row:1,reason:'invalid_csv'},{row:3,reason:'invalid_code'}]);
+      expect(f.ctx.scan_cursor).toBe(3);expect(f.ctx.scan_hash_verified).toBe(true);expect(f.inserted).toEqual([]);
+    }finally{clock.mockRestore();}
+  });
+  it('uses one actual byte for the exact overflow sentinel without rescanning an oversized extra record',async()=>{
+    const f=batchFixture('uploaded',Buffer.from('code\nX'));
+    f.ctx.scan_cursor=5_000_000;f.ctx.scan_byte=5;
+    expect(await runBatchJob(f.client,f.store.storage,stop())).toBe('failed');
+    expect(f.store.storage.range).toHaveBeenCalledWith(VERIFY_IMPORTS,importPath(business,batch),expect.any(Object),5,5);
+    expect(f.rpc.mock.calls.find(([name])=>name==='svc_genuine_worker_validate_chunk_648')?.[1]).toMatchObject({
+      p_expected_cursor:5_000_000,p_expected_byte:5,p_next_byte:6,p_rows:[{row_number:5_000_001,reason:'row_limit'}],
+    });
   });
   it('reports known invalid ordinals and the unclosed record without guessing later lines',async()=>{
     const f=batchFixture('uploaded',Buffer.from('code\nwrong\n"unclosed\nvalid-looking-123'));

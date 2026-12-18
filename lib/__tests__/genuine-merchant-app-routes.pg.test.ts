@@ -8,7 +8,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { VerifyStorage } from '@/lib/genuine/storage';
 
 const url=process.env.WAAIIO_VERIFY_PR6_TEST_DATABASE_URL;
-if (!url || !['localhost','127.0.0.1'].includes(new URL(url).hostname) || !['/waaiio_verify_pr6_app_test','/waaiio_verify_pr6_corrections_retest'].includes(new URL(url).pathname)) {
+if (!url || !['localhost','127.0.0.1'].includes(new URL(url).hostname) || !['/waaiio_verify_pr6_app_test','/waaiio_verify_pr6_corrections_retest','/waaiio_verify_pr6_app_648_test'].includes(new URL(url).pathname)) {
   throw new Error('Dedicated disposable Verify PR6 PostgreSQL17 is required');
 }
 const h=vi.hoisted(()=>{
@@ -39,7 +39,7 @@ const sha=(bytes:Buffer)=>createHash('sha256').update(bytes).digest('hex');
 const query=async(sql:string,args:unknown[]=[]) => (await db.query(sql,args)).rows;
 const value=async(sql:string,args:unknown[]=[]) => (await query(sql,args))[0].r;
 const rpc=async(name:string,args:Record<string,unknown>={})=>{
-  if(!/^svc_genuine_[a-z_]+_64[56]$/.test(name) || Object.keys(args).some(key=>!/^p_[a-z0-9_]+$/.test(key))) throw new Error('Unexpected RPC');
+  if(!/^svc_genuine_[a-z_]+_64[568]$/.test(name) || Object.keys(args).some(key=>!/^p_[a-z0-9_]+$/.test(key))) throw new Error('Unexpected RPC');
   await db.query('BEGIN');
   try {
     await db.query('SET LOCAL ROLE service_role');
@@ -202,4 +202,62 @@ describe('Verify merchant actual HTTP + worker on disposable full-replayed Postg
     expect(await value('SELECT count(*)::int r FROM public.genuine_item_codes WHERE batch_id=$1',[batchId])).toBe(0);
     expect((await get(b.id,'items',{lineId:l,batchId})).status).toBe(403);
   });
+  it('actual M648 discard crosses multiple real leases, rejects stale version/lease, and preserves next row ordinals',async()=>{
+    const b=await brand();actor=b.owner;const l=await line(b);
+    const store=fakeStorage();h.storage.mockReturnValue(store.storage);
+    const source=Buffer.from('code\n"'+ 'Z'.repeat(2*1024*1024+17)+'"\r\nABC234567890\nABC-234567890\nwrong\n');
+    const admitted=await post(b.id,'admit_batch',{lineId:l,source:'uploaded',bytes:source.length,rows:4,requestId:randomUUID()});
+    expect(admitted.status).toBe(200);const batchId=(await admitted.json()).data.batch_id as string;
+    expect((await post(b.id,'upload_token',{lineId:l,batchId})).status).toBe(200);
+    store.set(VERIFY_IMPORTS,importPath(b.id,batchId),source);
+    expect((await post(b.id,'finalize_upload',{lineId:l,batchId,bytes:source.length,digest:sha(source)})).status).toBe(200);
+
+    const realNow=Date.now.bind(Date);let now=realNow();
+    const clock=vi.spyOn(Date,'now').mockImplementation(()=>now);
+    const originalRange=store.storage.range.bind(store.storage);
+    store.storage.range=async(...args)=>{now+=500;return originalRange(...args);};
+    const context=async()=>(await query(`SELECT lease_token,object_version,scan_cursor,scan_byte,scan_error_count,scan_hash_offset,
+      discard_record_start,discard_offset,discard_state,discard_reason,scan_hash_digest FROM public.genuine_batch_jobs WHERE batch_id=$1`,[batchId]))[0];
+    const expire=()=>query("UPDATE public.genuine_batch_jobs SET lease_until=clock_timestamp()-interval '1 second' WHERE batch_id=$1",[batchId]);
+    const attempt=(row:Record<string,unknown>,leaseToken:unknown,version:unknown)=>rpc('svc_genuine_worker_discard_progress_648',{
+      p_batch_id:batchId,p_token:leaseToken,p_object_version:version,p_record_start:Number(row.discard_record_start),
+      p_expected_offset:Number(row.discard_offset),p_next_offset:Number(row.discard_offset)+1,
+      p_expected_state:row.discard_state,p_parser_state:row.discard_state,p_reason:'invalid_csv',
+      p_boundary:false,p_terminal_structure:false,
+    });
+    try{
+      expect(await runBatchJob(service,store.storage,now+1800)).toBe('yield');
+      const first=await context();
+      expect(first).toMatchObject({scan_cursor:0,scan_error_count:0,discard_state:'quoted',discard_reason:'invalid_csv'});
+      expect(Number(first.scan_byte)).toBe(5);
+      expect(Number(first.scan_hash_offset)).toBe(0);
+      expect(Number(first.discard_offset)).toBeGreaterThan(5);
+      expect((await attempt(first,first.lease_token,'wrong-version')).data).toMatchObject({advanced:false});
+      expect((await context()).discard_offset).toBe(first.discard_offset);
+
+      await expire();now=realNow();
+      expect(await runBatchJob(service,store.storage,now+1200)).toBe('yield');
+      const second=await context();
+      expect(second.lease_token).not.toBe(first.lease_token);
+      expect(Number(second.discard_offset)).toBeGreaterThan(Number(first.discard_offset));
+      expect(second.scan_cursor).toBe(0);expect(Number(second.scan_hash_offset)).toBe(0);
+      expect((await attempt(second,first.lease_token,second.object_version)).data).toMatchObject({advanced:false});
+      expect((await context()).discard_offset).toBe(second.discard_offset);
+      let result='yield';let leases=2;
+      while(result==='yield'&&leases<30){
+        await expire();now=realNow();
+        result=await runBatchJob(service,store.storage,now+1600);
+        leases++;
+      }
+      expect(leases).toBeGreaterThan(2);expect(result).toBe('failed');
+      const final=await context();
+      expect(final).toMatchObject({scan_cursor:4,scan_error_count:3,discard_offset:null,scan_hash_digest:sha(source)});
+    }finally{clock.mockRestore();}
+    const status=(await (await get(b.id,'batch_status',{lineId:l,batchId})).json()).data;
+    expect(status).toMatchObject({id:batchId,status:'failed',error_count:3,error_rows:[
+      {row:1,reason:'invalid_csv'},{row:3,reason:'duplicate_code'},{row:4,reason:'invalid_code'},
+    ]});
+    expect(await value('SELECT count(*)::int r FROM public.genuine_item_codes WHERE batch_id=$1',[batchId])).toBe(0);
+  });
+
 });
