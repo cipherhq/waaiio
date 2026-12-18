@@ -181,6 +181,7 @@ const mockServiceFrom = vi.fn((table: string): Record<string, unknown> => {
       }),
     };
   }
+  if (table === 'retired_bot_codes') return { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) }) };
   if (table === 'businesses') {
     return {
       select: (_cols: string, opts?: { count?: string; head?: boolean }) => {
@@ -497,6 +498,7 @@ describe('#346 Part D — Paid path not converted to free', () => {
 
   it('retry path unchanged — no wa_method dependency', async () => {
     mockServiceFrom.mockImplementation((table: string) => {
+      if (table === 'retired_bot_codes') return { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) }) };
       if (table === 'businesses') {
         return {
           select: () => ({

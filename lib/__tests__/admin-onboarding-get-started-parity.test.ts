@@ -67,6 +67,7 @@ function fakeService() {
         insert: vi.fn(() => ({ select: () => ({ single: async () => ({ data: { id: 'onboarding-1', status: 'provisioning' }, error: null }) }) })),
         update: vi.fn(() => chain({ data: null, error: null })),
       };
+      if (table === 'retired_bot_codes') return { select: vi.fn(() => chain({ data: null, error: null })) };
       if (table === 'businesses') return {
         select: vi.fn(() => chain({ data: null, error: null })),
         insert: vi.fn((row: Record<string, unknown>) => { businessInserts.push(row); return { select: () => ({ single: async () => ({ data: { id: 'business-1', bot_code: 'PARITY', slug: 'parity-business' }, error: null }) }) }; }),
