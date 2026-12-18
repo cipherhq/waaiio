@@ -226,7 +226,7 @@ export default async function PrivacyPolicyPage() {
                     </tr>
                     <tr>
                       <td className="py-2 pr-4">OpenAI</td>
-                      <td className="py-2 pr-4">Voice transcription (Whisper)</td>
+                      <td className="py-2 pr-4">Voice transcription (OpenAI GPT-Transcribe)</td>
                       <td className="py-2">Audio messages (WhatsApp voice notes)</td>
                     </tr>
                   </tbody>
@@ -239,6 +239,13 @@ export default async function PrivacyPolicyPage() {
               </p>
             </section>
 
+            <p className="mt-4 leading-relaxed">
+              OpenAI GPT-Transcribe processes audio to convert eligible voice messages to text.
+              OpenAI documents that its transcription endpoint does not use API inputs to train its models
+              and has no abuse-monitoring or application-state retention. Waaiio verifies the applicable
+              account controls before enabling voice transcription.
+            </p>
+
             {/* ── Data Retention ──────────────────────────────── */}
             <section>
               <h2 className="text-xl font-semibold text-gray-900">5. Data Retention</h2>
@@ -247,7 +254,7 @@ export default async function PrivacyPolicyPage() {
                 <li><strong>Account data:</strong> Retained for the duration of your account plus 30 days after deletion.</li>
                 <li><strong>Booking and order data:</strong> Retained for 3 years after the last transaction for business reporting and dispute resolution.</li>
                 <li><strong>Payment records:</strong> Retained for 7 years to comply with tax and financial reporting obligations.</li>
-                <li><strong>WhatsApp conversation logs:</strong> Retained for 2 years from the date of the last message, then automatically purged.</li>
+                <li><strong>WhatsApp conversation logs:</strong> Retained for 2 years from the date of the last message, then automatically purged. Private chat audio follows this retention period. Voice used only for automated bot input is processed without a permanent audio copy.</li>
                 <li><strong>Analytics data:</strong> Aggregated and anonymized; retained indefinitely in aggregate form.</li>
                 <li><strong>Error logs:</strong> Retained for 90 days.</li>
                 {ownNumberOpen && <li>{OWN_NUMBER_LEGAL.G4}</li>}

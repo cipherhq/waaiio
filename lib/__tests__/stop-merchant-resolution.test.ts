@@ -31,14 +31,21 @@ const src = readFileSync(BOT_SERVICE_PATH, 'utf-8');
 
 describe('#721 STOP: Early Dispatcher (CONSENT-ROUTING P1)', () => {
   it('10. Dedicated channel STOP uses preResolvedBusinessId', () => {
-    // _handleStopRequest checks preResolvedBusinessId first
-    expect(src).toContain('if (preResolvedBusinessId)');
-    // And directly calls _recordMerchantOptOut with it
     const stopMethodIdx = src.indexOf('private async _handleStopRequest');
     const stopMethodEnd = src.indexOf('\n  }', stopMethodIdx + 100);
     const stopBody = src.slice(stopMethodIdx, stopMethodEnd);
-    expect(stopBody).toContain('merchantId = preResolvedBusinessId');
+    // Dedicated authority is the verified pre-resolved business; shared voice
+    // can supply the selected merchant only after the current channel and binding guard.
+    expect(stopBody).toContain('if (preResolvedBusinessId || sharedVoice)');
+    const guard = 'if (sharedVoice && (resolvedChannelId !== sharedVoice.voice.channelId || !(await this.guardSharedVoice(sharedVoice.session)))) return true;';
+    const selection = 'merchantId = sharedVoice?.voice.businessId ?? preResolvedBusinessId!';
+    expect(stopBody).toContain(guard);
+    expect(stopBody).toContain(selection);
+    expect(stopBody.indexOf(guard)).toBeLessThan(stopBody.indexOf(selection));
+    const mutationGuard = 'if (sharedVoice && !(await this.guardSharedVoice(sharedVoice.session))) return true;';
+    expect(stopBody).toContain(mutationGuard);
     expect(stopBody).toContain('_recordMerchantOptOut(from, merchantId)');
+    expect(stopBody.indexOf(mutationGuard)).toBeLessThan(stopBody.indexOf('_recordMerchantOptOut(from, merchantId)'));
   });
 
   it('11. Shared channel single session uses that business', () => {
