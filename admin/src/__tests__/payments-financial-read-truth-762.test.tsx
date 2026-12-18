@@ -10,6 +10,7 @@ vi.mock('@/components/AdminLayout', () => ({ useAdminSession: () => ({ role: h.r
 vi.mock('@/lib/auditLog', () => ({ logAudit: h.audit }));
 vi.mock('../../../lib/tax/refund-ui',async()=>({...await vi.importActual('../../../lib/tax/refund-ui'),loadTaxRefundLines:h.taxLines}));
 import Payments from '@/pages/Payments';
+import { refundDisplayDb, secondDinner } from '../../../lib/tax/__tests__/refund-display-fixture';
 
 type Result = { data: unknown[] | null; error: unknown };
 const plans: Record<string, () => Promise<Result>> = {};
@@ -650,6 +651,22 @@ describe('#980 tax refund selection and admin step-up',()=>{
   expect(sent).toMatchObject({amount:25.5,taxSelection:{mode:'lines',lines:[{id:'item-a',grossAmount:2550}]}});
   expect(sent.requestId).toMatch(/^[0-9a-f-]{36}$/);
   expect(prepared.params).toEqual({businessId:'ordinary',amount:25.5,reason:null,taxSelection:sent.taxSelection,requestId:sent.requestId});
+ });
+ it('distinguishes repeated refund items and binds the intended line through admin MFA',async()=>{
+  const {loadTaxRefundLines}=await vi.importActual<typeof import('../../../lib/tax/refund-ui')>('../../../lib/tax/refund-ui');
+  h.taxLines.mockResolvedValueOnce(await loadTaxRefundLines(refundDisplayDb(),'payment','ordinary'));
+  rows('payments',[{...original,tax_allocation:{version:1}}]);rows('refund_requests',[]);
+  render(<Payments/>);await ready();fireEvent.click(screen.getByText('Synthetic Store').closest('tr')!);
+  await screen.findByText('Choose item amounts');fireEvent.click(screen.getByLabelText('Choose item amounts'));
+  expect(screen.getByLabelText('Refund for Dinner — item 1 — with Extra')).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Refund for Dinner — item 2 — with Extra'),{target:{value:'5.00'}});
+  fireEvent.click(screen.getByRole('button',{name:'Confirm Refund'}));await screen.findByText('Confirm operation');
+  const prepared=JSON.parse(calls('/step-up/prepare')[0][1].body);
+  fireEvent.change(screen.getByPlaceholderText('000000'),{target:{value:'123456'}});
+  fireEvent.click(screen.getByRole('button',{name:'Authorize'}));await waitFor(()=>expect(calls('/payments/refund')).toHaveLength(1));
+  const sent=JSON.parse(calls('/payments/refund')[0][1].body);
+  expect(sent).toMatchObject({amount:5,taxSelection:{mode:'lines',lines:[{id:secondDinner,grossAmount:500}]}});
+  expect(prepared.params.taxSelection).toEqual(sent.taxSelection);
  });
  it('binds zero-value quantity returns through MFA without a positive amount',async()=>{
   rows('payments',[{...original,tax_allocation:{version:1}}]);rows('refund_requests',[]);
