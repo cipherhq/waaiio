@@ -303,7 +303,7 @@
      }
     ],
     "arguments": "p_message_id text, p_claim_token uuid",
-    "body_sha256": "d4bbb592bc3e22ad4f72a8ffa6e8c27bf6a40d93155b6927c4cc21ef126c28d4",
+    "body_sha256": "43a005793ab6f4609bc5a0906b284dc72d640262694e3a37b64061d2351df0fa",
     "config": [
      "search_path=\"\""
     ],
@@ -317,7 +317,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "a6a613d76377434f2846178cab572cf1fc9a62a25ac73a0f20ee5e26deeccc58",
+   "after_sha256": "fe08b7367018f14a8746574d881400322131363f8de6f7e3b8f532b8cee3ea35",
    "identity": "function:public.begin_voice_transcription(p_message_id text, p_claim_token uuid)",
    "operation": "add"
   },
@@ -408,7 +408,7 @@
      }
     ],
     "arguments": "p_message_id text, p_claim_token uuid, p_channel_id uuid, p_business_id uuid, p_phone text, p_provider_available boolean",
-    "body_sha256": "c7b65e60c41de9554f97a2456d19aadd7680d03900f5b2c70afd311e35ecb20a",
+    "body_sha256": "79bb4331818efa475c3046cb39dd8edb3ad5ee721964601574c28d7f9c5c00ed",
     "config": [
      "search_path=\"\""
     ],
@@ -422,7 +422,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "121edb7c43f66003682b2f5d2d03ee7606241dbfd2015b69573063945586ca5b",
+   "after_sha256": "badce2bff5b1d4a124f31b4745ad0af6ccf678c9444c600c49a701213e5b825e",
    "identity": "function:public.reserve_voice_transcription(p_message_id text, p_claim_token uuid, p_channel_id uuid, p_business_id uuid, p_phone text, p_provider_available boolean)",
    "operation": "add"
   },
@@ -443,7 +443,7 @@
      }
     ],
     "arguments": "p_message_id text, p_claim_token uuid, p_accepted boolean",
-    "body_sha256": "e8dd2b940880e89492017b1ea2239c4632f8565875594dcbdd1c6967d5fef80e",
+    "body_sha256": "28f7c03e1c25386a027ccedf317d345d396360d7a8203b8d02730303a0c56650",
     "config": [
      "search_path=\"\""
     ],
@@ -457,7 +457,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "f9ac76d8fb556750264ac67bc90035844425745ea7176e2cf774727f9fc02462",
+   "after_sha256": "dcdbfdf50be0b73f5309a31f93d7552a36ad131bd33b4edb078f435e1fd572d3",
    "identity": "function:public.settle_voice_transcription(p_message_id text, p_claim_token uuid, p_accepted boolean)",
    "operation": "add"
   },
@@ -706,7 +706,7 @@
   }
  ],
  "migration": "639_voice_transcription_admission.sql",
- "migration_sha256": "24ebf68b6a555b4f2d3741c0e9a8a150962128ff507feb93fc6e5a01481c86c0",
+ "migration_sha256": "8a728d050d064088293be24782ccd236064326686fbab3171acec509016a3513",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1
