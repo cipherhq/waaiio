@@ -792,8 +792,8 @@ export default function Businesses() {
     let reason = 'Admin toggled';
     if (managed) {
       if (!selected || selected.id !== bizId) return;
-      if (!isCurrentlySelected && !confirm(`Confirm that you have checked the identity and brand rights of ${selected.name}.`)) return;
-      const response = prompt(`Reason for ${isCurrentlySelected ? 'revoking' : 'requesting'} Waaiio Verify for ${selected.name}`);
+      if (!isCurrentlySelected && !confirm(`Grant Waaiio Verify to ${selected.name}? Confirm that you have checked the identity and brand rights.`)) return;
+      const response = prompt(`Reason for ${isCurrentlySelected ? 'revoking' : 'granting'} Waaiio Verify for ${selected.name}`);
       if (!response?.trim()) return;
       reason = response.trim();
       setVerifyNotice(null);
@@ -1607,7 +1607,7 @@ export default function Businesses() {
                   return <div key={cap.id} className="col-span-2 rounded-lg border border-gray-200 bg-white p-3">
                     <div className="flex items-center justify-between gap-3">
                       <div><span className="text-sm font-semibold">{cap.label}</span><p className="text-xs text-gray-500">{!capsReady ? 'Unavailable' : enabled ? 'Granted' : needsRevoke ? 'Incomplete grant' : 'Off'} · Admin contract</p></div>
-                      <button type="button" disabled={!isFullAdmin || !capsReady || capSaving !== null} onClick={() => handleCapToggle(selected.id, cap.id, needsRevoke)} className="rounded border px-3 py-1 text-xs disabled:opacity-50">{needsRevoke ? 'Revoke' : 'Check activation readiness'}</button>
+                      <button type="button" disabled={!isFullAdmin || !capsReady || capSaving !== null} onClick={() => handleCapToggle(selected.id, cap.id, needsRevoke)} className="rounded border px-3 py-1 text-xs disabled:opacity-50">{needsRevoke ? 'Revoke' : 'Grant Verify'}</button>
                     </div>
                     {!enabled && needsRevoke && <p className="mt-1 text-xs text-amber-700">Incomplete grant state. Revoke to clear it.</p>}
                     {verifyNotice?.businessId === selected.id && <p role="status" className="mt-2 text-xs text-gray-600">{verifyNotice.text}</p>}
