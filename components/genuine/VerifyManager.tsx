@@ -117,9 +117,11 @@ export function VerifyManager({ businessId, teamLink = false }: { businessId: st
   }, [businessId]);
 
   const loadBatches = useCallback(async (after?: string, poll = false) => {
-    if (!selected) return;
+    if (!selected || currentSelection.current.business !== businessId || currentSelection.current.line !== selected) return;
     const scope = businessId + ':' + selected;
-    if (batchPages.current.scope !== scope) batchPages.current = newBatchWindow(scope);
+    // Only the live selection effect owns window creation. A captured
+    // callback from an older mutation must never replace the new window.
+    if (batchPages.current.scope !== scope) return;
     const cache = batchPages.current;
     if (poll && cache.running) return;
     if (after) {
@@ -215,8 +217,12 @@ export function VerifyManager({ businessId, teamLink = false }: { businessId: st
 
   const loadItems = useCallback(async (after?: string) => {
     if (!selected || !batchId) return;
+    const cache = batchPages.current;
+    const current = () => currentSelection.current.business === businessId && currentSelection.current.line === selected &&
+      currentSelection.current.batch === batchId && batchPages.current === cache && cache.scope === businessId + ':' + selected;
+    if (!current()) return;
     const list = await request<MaskedItem[]>(businessId, 'items', { lineId: selected, batchId, after });
-    if (currentSelection.current.business !== businessId || currentSelection.current.line !== selected || currentSelection.current.batch !== batchId) return;
+    if (!current()) return;
     setItems(previous => after ? [...previous, ...list] : list);
     setMoreItems(list.length === 50);
   }, [businessId, selected, batchId]);

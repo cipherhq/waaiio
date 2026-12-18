@@ -37,13 +37,15 @@ let answerExport: 'queued' | 'complete';
 let rejectBotCode: boolean;
 let uploadFailed:boolean;
 let batchStatus:VerifyBatch;
-let delayedBatch: {businessId:string; promise:Promise<VerifyBatch[]>} | null;
+let delayedBatch: {businessId:string; lineId?:string; promise:Promise<VerifyBatch[]>} | null;
+let delayedMutation: Promise<boolean> | null;
+let batchesByLine: Map<string,VerifyBatch[]> | null;
 
 
 beforeEach(() => {
   access = { ...owner }; lines = [line]; batches = [completed,failed,validating]; captured = [];
   answerExport = 'queued'; rejectBotCode = false;
-  delayedBatch=null;uploadFailed=true;batchStatus={...completed,id:'new-batch',source:'uploaded',status:'pending',phase:'awaiting_upload'};
+  delayedBatch=null;delayedMutation=null;batchesByLine=null;uploadFailed=true;batchStatus={...completed,id:'new-batch',source:'uploaded',status:'pending',phase:'awaiting_upload'};
   uploads.hash.mockReset().mockResolvedValue('a'.repeat(64));
   uploads.upload.mockReset().mockImplementation(async(_file,_grant,_progress,state)=>{
     state.startAttempted=true;
@@ -63,10 +65,11 @@ beforeEach(() => {
       case 'lines': data = lines; break;
       case 'batches': {
         const delayed=delayedBatch;
-        if(delayed && delayed.businessId===params.businessId){
+        if(delayed && delayed.businessId===params.businessId && (!delayed.lineId || delayed.lineId===params.lineId)){
           delayedBatch=null;data=await delayed.promise;break;
         }
-        const offset=params.after?batches.findIndex(row=>row.id===params.after)+1:0;data=batches.slice(offset,offset+50);break;
+        const list=batchesByLine?.get(String(params.lineId))||batches;
+        const offset=params.after?list.findIndex(row=>row.id===params.after)+1:0;data=list.slice(offset,offset+50);break;
       }
       case 'batch_status': {
         data=params.batchId===batchStatus.id ? batchStatus : batches.find(row=>row.id===params.batchId);
@@ -82,7 +85,9 @@ beforeEach(() => {
         if(rejectBotCode) return {ok:false,status:409,json:async()=>({error:'Contact Waaiio Support to set a valid WhatsApp name before adding Verify codes.',code:'bot_code_unavailable'})};
         data = { batch_id: 'new-batch' }; break;
       case 'void_item': data = true; break;
-      case 'void_batch': data = true; break;
+      case 'void_batch': {
+        const mutation=delayedMutation;delayedMutation=null;data=mutation?await mutation:true;break;
+      }
       case 'void_line': data = true; break;
       case 'request_export': data = { export_id: 'export-1' }; break;
       case 'export_status': data = { id: 'export-1', state: answerExport, expected_rows: 123, exported_rows: answerExport === 'complete' ? 123 : 12, expires_at: new Date(Date.now() + 3600_000).toISOString(), link_available: answerExport === 'complete' }; break;
@@ -181,9 +186,7 @@ describe('rendered Verify merchant journeys', () => {
   it.each([0,50])('keeps selected page-two batch and polls a pending batch on page %s',async(pendingIndex)=>{
     batches=Array.from({length:52},(_,i)=>({...completed,id:'batch-'+String(i).padStart(3,'0'),total_rows:i+1}));
     batches[pendingIndex]={...batches[pendingIndex],status:'validating',phase:'validating',scan_cursor:2};
-    const callbacks:Array<()=>void>=[];
-    const intervals=vi.spyOn(globalThis,'setInterval').mockImplementation(((cb:()=>void,ms:number)=>{if(ms===5000)callbacks.push(cb);return 1;}) as typeof setInterval);
-    const clear=vi.spyOn(globalThis,'clearInterval').mockImplementation(()=>{});
+    const poll=manualPoll();
     try{
       render(<VerifyManager businessId={business}/>);
       fireEvent.click(await screen.findByRole('button',{name:'Load more batches'}));
@@ -191,11 +194,11 @@ describe('rendered Verify merchant journeys', () => {
       const select=screen.getAllByRole('button',{name:'View masked inventory'}).at(-1)!;
       fireEvent.click(select);await screen.findByText('••••1234');
       batches[pendingIndex]={...batches[pendingIndex],scan_cursor:3};
-      await act(async()=>{callbacks.at(-1)?.();await Promise.resolve();});
+      await poll.tick();
       await waitFor(()=>expect(screen.getByText(/validating · 3 processed/)).toBeTruthy());
       expect(screen.getAllByRole('button',{name:'View masked inventory'})).toHaveLength(51);
       expect(screen.getAllByRole('button',{name:'View masked inventory'}).at(-1)?.getAttribute('aria-pressed')).toBe('true');
-    }finally{intervals.mockRestore();clear.mockRestore();}
+    }finally{poll.restore();}
   });
   it('rebuilds both keyset pages after an insert preceding the old first-page boundary',async()=>{
     batches=windowRows(100);
@@ -283,6 +286,37 @@ describe('rendered Verify merchant journeys', () => {
       expect(captured.filter(c=>c.op==='batches'&&c.businessId==='tenant-a').map(c=>c.after)).toEqual([undefined]);
       expect(screen.getByText('validating · 61 processed')).toBeTruthy();
     }finally{poll.restore();}
+  });
+  it('ignores a completed old-line mutation callback before it can replace the held current-line window',async()=>{
+    const secondLine={...line,id:'line-2',product_name:'Second product',batch_label:null};
+    lines=[line,secondLine];
+    const firstBatch={...completed,id:'A001',total_rows:11};
+    const secondBatch={...completed,id:'B001',total_rows:777};
+    batchesByLine=new Map([[line.id,[firstBatch]],[secondLine.id,[secondBatch]]]);
+    render(<VerifyManager businessId={business}/>);
+    await screen.findByRole('button',{name:'Edit'});
+    await waitFor(()=>expect(captured.filter(c=>c.op==='batches')).toEqual([expect.objectContaining({businessId:business,lineId:line.id})]));
+    fireEvent.click(await screen.findByRole('button',{name:'View masked inventory'}));
+    await screen.findByText('••••1234');
+    let finishMutation!:(value:boolean)=>void;
+    delayedMutation=new Promise(resolve=>{finishMutation=resolve;});
+    fireEvent.click(screen.getByRole('button',{name:'Void batch'}));
+    expect(captured.some(c=>c.op==='void_batch'&&c.lineId===line.id)).toBe(true);
+    let finishSecondPage!:(rows:VerifyBatch[])=>void;
+    delayedBatch={businessId:business,lineId:secondLine.id,promise:new Promise(resolve=>{finishSecondPage=resolve;})};
+    captured.length=0;
+    fireEvent.click(screen.getByRole('button',{name:/Second product/}));
+    await waitFor(()=>expect(captured.some(c=>c.op==='batches'&&c.lineId===secondLine.id)).toBe(true));
+    await act(async()=>{finishMutation(true);await Promise.resolve();});
+    await screen.findByText('Inventory status updated.');
+    expect(captured.some(c=>['batches','items'].includes(String(c.op))&&c.lineId===line.id)).toBe(false);
+    await act(async()=>{finishSecondPage([secondBatch]);await Promise.resolve();});
+    await screen.findByText(/generated · 777 codes/i);
+    expect(screen.queryByText(/generated · 11 codes/i)).toBeNull();
+    expect(screen.getAllByRole('button',{name:'View masked inventory'})).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button',{name:'View masked inventory'}));
+    await screen.findByText('••••1234');
+    expect(captured.some(c=>c.op==='items'&&c.lineId===secondLine.id&&c.batchId===secondBatch.id)).toBe(true);
   });
   it('manager sees edit and safe void yet cannot generate, import or export', async () => {
     access = { ...owner, owner: false, can_generate: false, can_export: false };
