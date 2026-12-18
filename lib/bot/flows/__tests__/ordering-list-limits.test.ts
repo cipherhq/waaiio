@@ -47,7 +47,7 @@ function makeSupabase(products: Product[], queries: ProductsQuery[] = []) {
     const rows = () => {
       if (table !== 'products') return [];
       const matched = products.filter(p => eqs.every(([c, v]) => c === 'business_id' || c === 'is_active' || (p as Record<string, unknown>)[c] === v)
-        && q.or.every(f => f === 'category.is.null,category.eq.Menu' && (p.category === null || p.category === 'Menu')));
+        && q.or.every(f => f === 'category.is.null,category.eq.Menu,category.eq.""' && (p.category === null || p.category === 'Menu' || p.category === '')));
       return q.limit === undefined ? matched : matched.slice(0, q.limit);
     };
     const b: Record<string, unknown> = {};
@@ -222,7 +222,7 @@ describe('ordering lists: Meta limits and every product reachable', () => {
     const menuQueries: ProductsQuery[] = [];
     const menuCtx = createMockContext({ ...makeCtx(big, {}, { _selected_category: 'Menu' }), supabase: makeSupabase(big, menuQueries) as unknown as FlowContext['supabase'] });
     await getStep(orderingFlow, 'browse_category_items').prompt(menuCtx);
-    expect(menuQueries[0].or).toEqual(['category.is.null,category.eq.Menu']);
+    expect(menuQueries[0].or).toEqual(['category.is.null,category.eq.Menu,category.eq.""']);
     expect(menuQueries[0].eqs).toEqual(expect.arrayContaining([['business_id', 'biz-1'], ['is_active', true]]));
     expect(menuQueries[0].is).toContainEqual(['deleted_at', null]);
   });
