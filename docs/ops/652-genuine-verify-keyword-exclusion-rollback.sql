@@ -1,11 +1,23 @@
 -- M652 rollback: remove the Q23 reservation only with disabled, ungranted Verify.
 BEGIN;
 SET LOCAL lock_timeout='5s';
+-- Serialize with the M649 setter before acquiring any domain locks.
+DO $rollout_guard$
+DECLARE v_enabled boolean;
+BEGIN
+  IF to_regclass('private.genuine_rollout_state_649') IS NULL THEN
+    RAISE EXCEPTION 'M652 rollback requires disabled and ungranted Verify';
+  END IF;
+  SELECT enabled INTO v_enabled FROM private.genuine_rollout_state_649 WHERE singleton FOR UPDATE;
+  IF NOT FOUND OR v_enabled IS DISTINCT FROM false THEN
+    RAISE EXCEPTION 'M652 rollback requires disabled and ungranted Verify';
+  END IF;
+END;
+$rollout_guard$;
 LOCK TABLE public.businesses,public.business_capabilities,public.capability_overrides,public.promo_campaigns,public.keyword_campaigns,public.custom_flows,public.bot_keywords IN SHARE ROW EXCLUSIVE MODE;
 DO $guard$
 BEGIN
-  IF EXISTS (SELECT 1 FROM private.genuine_rollout_state_649 WHERE enabled)
-    OR EXISTS (SELECT 1 FROM public.business_capabilities c JOIN public.capability_overrides o ON o.business_id=c.business_id AND o.capability=c.capability WHERE c.capability='genuine_check' AND c.is_enabled IS TRUE) THEN
+  IF EXISTS (SELECT 1 FROM public.business_capabilities c JOIN public.capability_overrides o ON o.business_id=c.business_id AND o.capability=c.capability WHERE c.capability='genuine_check' AND c.is_enabled IS TRUE) THEN
     RAISE EXCEPTION 'M652 rollback requires disabled and ungranted Verify';
   END IF;
 END;

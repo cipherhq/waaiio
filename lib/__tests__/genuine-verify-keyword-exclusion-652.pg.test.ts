@@ -228,4 +228,93 @@ describe('M652 exact reciprocal Verify keyword exclusion', () => {
       throw error;
     }
   });
+
+  async function rolloutFixture() {
+    const actor = randomUUID();
+    await db.query("INSERT INTO auth.users(id,email,raw_app_meta_data) VALUES($1,$2,'{\"role\":\"admin\"}'::jsonb)", [actor, `${actor}@m652.test`]);
+    return actor;
+  }
+  const setRollout = (client: Client, enabled: boolean, actor: string) =>
+    client.query('SELECT private.genuine_set_rollout_649($1,$2,$3) AS r', [enabled, actor, 'M652 disposable lifecycle race']);
+  const enabled = async () => (await db.query('SELECT enabled FROM private.genuine_rollout_state_649 WHERE singleton')).rows[0].enabled;
+  const installed = async () => (await db.query("SELECT to_regprocedure('private.genuine_keyword_lock_652()') IS NOT NULL AS installed")).rows[0].installed;
+  async function waitBlocked(holder: Client, waitingPid: number, holderPid: number) {
+    for (let i = 0; i < 200; i++) {
+      if ((await holder.query('SELECT $2::integer=ANY(pg_blocking_pids($1::integer)) AS blocked', [waitingPid, holderPid])).rows[0].blocked) return true;
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    return false;
+  }
+  async function restoreLifecycle(actor: string) {
+    await db.query('ROLLBACK');
+    await setRollout(db, false, actor);
+    if (!(await installed())) await runSql(migration);
+    await db.query('DELETE FROM auth.users WHERE id=$1', [actor]);
+  }
+  const lifecycles = [
+    { operation: 'install', sql: migration, before: false, rejection: 'M652 requires disabled Verify rollout' },
+    { operation: 'rollback', sql: rollback, before: true, rejection: 'M652 rollback requires disabled and ungranted Verify' },
+  ];
+
+  it('pending M649 setter wins, and both lifecycle operations wait then reject committed enablement', async () => {
+    const actor = await rolloutFixture();
+    const setter = new Client({ connectionString: databaseUrl }); await setter.connect();
+    try {
+      const setterPid = (await setter.query('SELECT pg_backend_pid() pid')).rows[0].pid;
+      const lifecyclePid = (await db.query('SELECT pg_backend_pid() pid')).rows[0].pid;
+      for (const lifecycle of lifecycles) {
+        if (!lifecycle.before) await runSql(rollback);
+        expect(await installed()).toBe(lifecycle.before);
+        expect(await enabled()).toBe(false);
+        await setter.query('BEGIN');
+        expect((await setRollout(setter, true, actor)).rows[0].r.enabled).toBe(true);
+        // The real lifecycle statement must wait on the pending singleton writer.
+        const rejection = expect(runSql(lifecycle.sql)).rejects.toThrow(lifecycle.rejection);
+        const blocked = await waitBlocked(setter, lifecyclePid, setterPid);
+        const domainLocks = await setter.query(`SELECT count(*)::integer AS n FROM pg_locks WHERE pid=$1 AND granted
+          AND mode='ShareRowExclusiveLock' AND relation=ANY(ARRAY['public.businesses'::regclass,'public.business_capabilities'::regclass,
+            'public.capability_overrides'::regclass,'public.promo_campaigns'::regclass,'public.keyword_campaigns'::regclass,
+            'public.custom_flows'::regclass,'public.bot_keywords'::regclass])`, [lifecyclePid]);
+        await setter.query('COMMIT');
+        await rejection;
+        expect(blocked, lifecycle.operation).toBe(true);
+        expect(domainLocks.rows[0].n, lifecycle.operation).toBe(0);
+        expect(await installed(), lifecycle.operation).toBe(lifecycle.before);
+        expect(await enabled()).toBe(true);
+        await setRollout(db, false, actor);
+        if (!lifecycle.before) await runSql(migration);
+      }
+    } finally {
+      await setter.query('ROLLBACK'); await setter.end();
+      await restoreLifecycle(actor);
+    }
+  });
+
+  it('both lifecycle operations win their singleton lock and competing M649 setter waits through commit', async () => {
+    const actor = await rolloutFixture();
+    const lifecycleClient = new Client({ connectionString: databaseUrl }); await lifecycleClient.connect();
+    try {
+      const lifecyclePid = (await lifecycleClient.query('SELECT pg_backend_pid() pid')).rows[0].pid;
+      const setterPid = (await db.query('SELECT pg_backend_pid() pid')).rows[0].pid;
+      for (const lifecycle of lifecycles) {
+        if (!lifecycle.before) await runSql(rollback);
+        expect(await installed()).toBe(lifecycle.before);
+        const held = lifecycle.sql.replace(/\nCOMMIT;\s*$/, '');
+        expect(held).not.toBe(lifecycle.sql);
+        await lifecycleClient.query(held);
+        expect((await lifecycleClient.query("SELECT to_regprocedure('private.genuine_keyword_lock_652()') IS NOT NULL AS installed")).rows[0].installed).toBe(!lifecycle.before);
+        const setting = setRollout(db, true, actor);
+        const blocked = await waitBlocked(lifecycleClient, setterPid, lifecyclePid);
+        await lifecycleClient.query('COMMIT');
+        expect((await setting).rows[0].r.enabled).toBe(true);
+        expect(blocked, lifecycle.operation).toBe(true);
+        expect(await installed(), lifecycle.operation).toBe(!lifecycle.before);
+        await setRollout(db, false, actor);
+        if (lifecycle.before) await runSql(migration);
+      }
+    } finally {
+      await lifecycleClient.query('ROLLBACK'); await lifecycleClient.end();
+      await restoreLifecycle(actor);
+    }
+  });
 });

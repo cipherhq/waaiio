@@ -327,7 +327,7 @@
   }
  ],
  "migration": "652_genuine_verify_keyword_exclusion.sql",
- "migration_sha256": "1eaff9f075fb7c44d896f0fc1e2f8a159e59d769c54ad68c5b137d9cf596fd53",
+ "migration_sha256": "36a3246bb02fe56b5ed750f6af4a3001e1073a105a38e8a315bb02f77ee3f86c",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1

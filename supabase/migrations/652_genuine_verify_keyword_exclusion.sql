@@ -2,14 +2,20 @@
 -- This does not activate Verify or change ordinary keyword matching.
 BEGIN;
 SET LOCAL lock_timeout='5s';
-LOCK TABLE public.businesses,public.business_capabilities,public.capability_overrides,public.promo_campaigns,public.keyword_campaigns,public.custom_flows,public.bot_keywords IN SHARE ROW EXCLUSIVE MODE;
+-- Match M649's singleton-first lock order and retain the row lock through commit.
 DO $dependency$
+DECLARE v_enabled boolean;
 BEGIN
-  IF to_regclass('private.genuine_rollout_state_649') IS NULL OR EXISTS (SELECT 1 FROM private.genuine_rollout_state_649 WHERE enabled) THEN
+  IF to_regclass('private.genuine_rollout_state_649') IS NULL THEN
+    RAISE EXCEPTION 'M652 requires disabled Verify rollout';
+  END IF;
+  SELECT enabled INTO v_enabled FROM private.genuine_rollout_state_649 WHERE singleton FOR UPDATE;
+  IF NOT FOUND OR v_enabled IS DISTINCT FROM false THEN
     RAISE EXCEPTION 'M652 requires disabled Verify rollout';
   END IF;
 END;
 $dependency$;
+LOCK TABLE public.businesses,public.business_capabilities,public.capability_overrides,public.promo_campaigns,public.keyword_campaigns,public.custom_flows,public.bot_keywords IN SHARE ROW EXCLUSIVE MODE;
 
 CREATE OR REPLACE FUNCTION private.genuine_keyword_lock_652()
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
