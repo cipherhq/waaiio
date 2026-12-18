@@ -24,7 +24,7 @@ type BatchContext = {
 };
 type VoidJob = { id: string; lease_token: string; lease_until: string; cursor_id: string | null };
 type OrphanImport = { batch_id: string; business_id: string; source_path: string; upload_token_valid_until: string | null; lease_token: string; lease_until: string };
-type OrphanAssembly = { export_id: string; business_id: string; object_path: string; provider_locator: string | null; provider_attempt_started_at: string | null; lease_token: string; lease_until: string };
+type OrphanAssembly = { export_id: string; business_id: string; object_path: string; provider_locator: string | null; provider_attempt_started_at: string | null; provider_dispatched_at: string | null; lease_token: string; lease_until: string };
 type ExportJob = VoidJob & {
   business_id: string; state: string; owner_current: boolean; expires_at: string; maintenance_only:boolean;
   expected_rows: number; exported_rows: number; part_count: number;
@@ -37,6 +37,7 @@ type RowError = { row: number; reason: string };
 type Part = { part_number: number; deleted_at: string | null; object_bytes: number; object_digest: string };
 type Assembly = {
   expected_bytes: number; object_path: string; provider_locator: string | null; provider_attempt_started_at: string | null;
+  provider_dispatched_at: string | null; dispatch_rollout_revision: string | null;
   assembly_offset: number; next_part: number; assembly_part_offset: number;
   verification_offset: number; verification_next_part: number; verification_part_offset: number;
   verification_state_hex: string | null; object_version: string | null; verified_digest: string | null;
@@ -257,7 +258,10 @@ async function canonicalSegment(
   while (remaining > 0) {
     if (Date.now() >= deadline) throw new VerifyStorageError('unavailable');
     const page = await fetchParts(part - 1);
-    if (!page?.length) throw new VerifyStorageError('changed');
+    // A null page is the authority/lease fence, including a pause during
+    // this read. A successful empty page is a missing committed part.
+    if (page === null) return null;
+    if (!page.length) throw new VerifyStorageError('changed');
     for (const item of page) {
       if (Date.now() >= deadline) throw new VerifyStorageError('unavailable');
       if (item.part_number !== part || item.deleted_at || !Number.isSafeInteger(item.object_bytes) ||
@@ -300,7 +304,7 @@ export async function runExportJob(service: SupabaseClient, storage: VerifyStora
     // Stop or verify expiration of the resumable write before deleting the
     // artifact. Otherwise a stale provider session might recreate it.
     const sessionGone = assembly.provider_locator ? await storage.abortArtifact(assembly.provider_locator)
-      : !assembly.provider_attempt_started_at || storage.unknownArtifactSessionGone(assembly.provider_attempt_started_at);
+      : assembly.provider_dispatched_at === null || (typeof assembly.provider_dispatched_at === 'string' && storage.unknownArtifactSessionGone(assembly.provider_dispatched_at));
     if (!sessionGone || Date.now() >= deadline) return 'cleanup_pending';
     await storage.remove(VERIFY_EXPORTS, finalPath);
     const partsDeleted = await storage.removeExportParts(finalPath.replace(/codes\.csv$/, 'parts'), deadline);
@@ -348,28 +352,36 @@ export async function runExportJob(service: SupabaseClient, storage: VerifyStora
       if (!assembly.manifest_complete || assembly.object_path !== finalPath ||
         !Number.isSafeInteger(assembly.expected_bytes) || assembly.expected_bytes < 1) throw new VerifyStorageError('changed');
       if (!assembly.provider_locator) {
-        const intent = await rpc<{ prepared: boolean; replay: boolean }>('prepare_assembly', scope, 649);
-        if (!intent.prepared) return 'yield';
-        // A replay without a recorded locator is an ambiguous prior POST.
-        // Never create another upload session; let failed-job cleanup retain
-        // the durable attempt until provider absence or certified expiry.
-        if (intent.replay) {
+        // The prepared intent alone proves no dispatch. An already-dispatched
+        // attempt without a receipt is genuinely ambiguous and cannot POST again.
+        if (assembly.provider_dispatched_at !== null) {
           return await rpc<boolean>('export_fail', {...scope,...mode}) ? 'failed' : 'yield';
         }
+        let startedAt = assembly.provider_attempt_started_at;
+        if (!startedAt) {
+          const intent = await rpc<{ prepared: boolean; provider_attempt_started_at?: string }>('prepare_assembly', scope);
+          if (!intent.prepared || !intent.provider_attempt_started_at) return 'yield';
+          startedAt = intent.provider_attempt_started_at;
+        }
         if (Date.now() >= deadline) return 'yield';
+        const attempt = { ...scope, p_attempt_started_at: startedAt, p_object_path: finalPath, p_expected_bytes: assembly.expected_bytes };
+        // This atomic gate is immediately before the non-repeatable POST.
+        // A denied or unacknowledged dispatch must never cause a provider call.
+        const dispatch = await rpc<{ dispatched: boolean; provider_dispatched_at?: string; dispatch_rollout_revision?: string }>('dispatch_assembly', attempt);
+        if (!dispatch.dispatched || !dispatch.provider_dispatched_at ||
+          typeof dispatch.dispatch_rollout_revision !== 'string' || !/^[1-9]\d*$/.test(dispatch.dispatch_rollout_revision)) return 'yield';
         const locator = await storage.beginArtifact(finalPath, assembly.expected_bytes);
-        // POST is not repeatable with the same provider session ID. If the
-        // durable write fails, abort the newly created incomplete session.
-        // If the DB acknowledgement was lost, reread before aborting it.
-        let stored = false;
+        const receipt = { ...attempt, p_dispatched_at: dispatch.provider_dispatched_at,
+          p_dispatch_rollout_revision: dispatch.dispatch_rollout_revision, p_provider_locator: locator };
+        // Receipt-only authority can safely record a known result while the
+        // rollout is paused. Retrying the exact receipt is idempotent. If
+        // acknowledgement is uncertain, never abort a possibly recorded session.
+        let stored: boolean;
         try {
-          stored = await rpc<boolean>('begin_assembly', {
-            ...scope, p_provider_locator: locator, p_expected_bytes: assembly.expected_bytes,
-          }, 649);
+          stored = await rpc<boolean>('record_assembly_receipt', receipt);
         } catch {
-          const fresh = await context();
-          if (!fresh) throw new VerifyStorageError('unavailable');
-          stored = fresh.provider_locator === locator;
+          if (!await rpc<boolean>('record_assembly_receipt', receipt)) return 'yield';
+          stored = true;
         }
         if (!stored) { await storage.abortArtifact(locator); return 'yield'; }
       } else if (assembly.assembly_offset < assembly.expected_bytes) {
@@ -380,6 +392,7 @@ export async function runExportJob(service: SupabaseClient, storage: VerifyStora
           if (info.bytes !== item.object_bytes) throw new VerifyStorageError('changed');
           return storage.range(VERIFY_EXPORTS, path, info, 0, info.bytes - 1);
         }, at, assembly.next_part, assembly.assembly_part_offset, Math.min(TUS_CHUNK_BYTES, assembly.expected_bytes - at), deadline);
+        if (!segment) return 'yield';
         const permitted = await context();
         if (Date.now() >= deadline || !permitted || permitted.maintenance_only || permitted.provider_locator !== assembly.provider_locator) return 'yield';
         const expectedNext = at + segment.bytes.length;
@@ -413,6 +426,7 @@ export async function runExportJob(service: SupabaseClient, storage: VerifyStora
         const segment = await canonicalSegment(fetchParts, async (item, start) => {
           return storage.range(VERIFY_EXPORTS, finalPath, info, start, start + item.object_bytes - 1);
         }, at, assembly.verification_next_part, assembly.verification_part_offset, next - at, deadline);
+        if (!segment) return 'yield';
         const hash = restoreHash(at, assembly.verification_state_hex);
         hash.update(segment.bytes);
         const final = next === assembly.expected_bytes;
@@ -444,13 +458,13 @@ export async function runExportJob(service: SupabaseClient, storage: VerifyStora
 }
 
 export async function runOrphanExportJob(service: SupabaseClient, storage: VerifyStorage, stopAt: number) {
-  const rpc = <T,>(name: string, args?: Record<string, unknown>) => verifyRpc<T>(service, 'worker_' + name, args, 646);
-  const job = await rpc<OrphanAssembly | null>('claim_orphan_assembly');
+  const rpc = <T,>(name: string, args?: Record<string, unknown>, version: 646 | 649 = 646) => verifyRpc<T>(service, 'worker_' + name, args, version);
+  const job = await rpc<OrphanAssembly | null>('claim_orphan_assembly', {}, 649);
   if (!job) return 'idle';
   const deadline = Math.min(stopAt, Date.parse(job.lease_until) - 5000);
   if (job.object_path !== exportPath(job.business_id, job.export_id)) throw new VerifyStorageError('changed');
   const gone = job.provider_locator ? await storage.abortArtifact(job.provider_locator)
-    : !job.provider_attempt_started_at || storage.unknownArtifactSessionGone(job.provider_attempt_started_at);
+    : job.provider_dispatched_at === null || (typeof job.provider_dispatched_at === 'string' && storage.unknownArtifactSessionGone(job.provider_dispatched_at));
   if (!gone || Date.now() >= deadline) return 'cleanup_pending';
   await storage.remove(VERIFY_EXPORTS, job.object_path);
   const partsDeleted = await storage.removeExportParts(job.object_path.replace(/codes\.csv$/, 'parts'), deadline);

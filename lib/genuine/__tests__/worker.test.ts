@@ -271,22 +271,40 @@ function exportFixture() {
   });
   const state: Args = {
     expected_bytes: expected.length, object_path: final, provider_locator: null, provider_attempt_started_at: null,
+    provider_dispatched_at:null,dispatch_rollout_revision:null,
     assembly_offset: 0, next_part: 1, assembly_part_offset: 0,
     verification_offset: 0, verification_next_part: 1, verification_part_offset: 0,
     verification_state_hex: null, object_version: null, verified_digest: null,
     manifest_complete: true, maintenance_only:false,
   };
   let completed = false, failed = false;
+  let paused=false, pauseAfterPrepare=false, refuseReceipt=false, nullManifestOnce=false, loseReceiptAck=false;
   const { client, rpc } = service((name, a) => {
     switch (name) {
-      case 'svc_genuine_worker_claim_export_649': return { id: job, business_id: business, state: 'queued', owner_current: true, maintenance_only:false, expected_rows: 12000, exported_rows: 12000, part_count: manifests.length, lease_token: token, lease_until: lease(), expires_at: new Date(Date.now() + 3600_000).toISOString() };
-      case 'svc_genuine_worker_export_assembly_context_649': return { ...state };
-      case 'svc_genuine_worker_export_parts_649': return manifests.filter(part => part.part_number > a.p_after).slice(0, a.p_limit);
+      case 'svc_genuine_worker_claim_export_649': return paused || a.p_maintenance_only ? null : { id: job, business_id: business, state: 'queued', owner_current: true, maintenance_only:false, expected_rows: 12000, exported_rows: 12000, part_count: manifests.length, lease_token: token, lease_until: lease(), expires_at: new Date(Date.now() + 3600_000).toISOString() };
+      case 'svc_genuine_worker_export_assembly_context_649': return paused ? null : { ...state };
+      case 'svc_genuine_worker_export_parts_649':
+        if(nullManifestOnce){nullManifestOnce=false;return null;}
+        return paused ? null : manifests.filter(part => part.part_number > a.p_after).slice(0, a.p_limit);
       case 'svc_genuine_worker_prepare_assembly_649': {
-        if (state.provider_attempt_started_at) return { prepared: true, replay: true };
-        state.provider_attempt_started_at = new Date().toISOString(); return { prepared: true, replay: false };
+        if (paused) return {prepared:false};
+        if (state.provider_attempt_started_at) return {prepared:true,replay:true,provider_attempt_started_at:state.provider_attempt_started_at};
+        state.provider_attempt_started_at = new Date().toISOString();
+        if(pauseAfterPrepare) paused=true;
+        return {prepared:true,replay:false,provider_attempt_started_at:state.provider_attempt_started_at};
       }
-      case 'svc_genuine_worker_begin_assembly_649': state.provider_locator = a.p_provider_locator; return true;
+      case 'svc_genuine_worker_dispatch_assembly_649':
+        expect(a).toMatchObject({p_attempt_started_at:state.provider_attempt_started_at,p_object_path:final,p_expected_bytes:expected.length});
+        if(paused || state.provider_dispatched_at) return {dispatched:false};
+        state.provider_dispatched_at='2026-12-18T20:31:00.123456+00:00';
+        state.dispatch_rollout_revision='9007199254740993';
+        return {dispatched:true,provider_dispatched_at:state.provider_dispatched_at,dispatch_rollout_revision:state.dispatch_rollout_revision};
+      case 'svc_genuine_worker_record_assembly_receipt_649':
+        expect(a).toMatchObject({p_attempt_started_at:state.provider_attempt_started_at,p_dispatched_at:state.provider_dispatched_at,p_dispatch_rollout_revision:state.dispatch_rollout_revision,p_object_path:final,p_expected_bytes:expected.length});
+        if(refuseReceipt) return false;
+        state.provider_locator = a.p_provider_locator;
+        if(loseReceiptAck){loseReceiptAck=false;throw new VerifyStorageError('unavailable');}
+        return true;
       case 'svc_genuine_worker_advance_assembly_649':
         expect(a.p_expected_offset).toBe(state.assembly_offset);
         state.assembly_offset = a.p_next_offset; state.next_part = a.p_next_part; state.assembly_part_offset = a.p_next_part_offset; return true;
@@ -298,11 +316,14 @@ function exportFixture() {
         return true;
       case 'svc_genuine_worker_export_finish_649':
         expect(a.p_digest).toBe(sha(expected)); expect(a.p_bytes).toBe(expected.length); completed = true; return true;
-      case 'svc_genuine_worker_export_fail_649': failed = true; return true;
+      case 'svc_genuine_worker_export_fail_649': if(paused) return false; failed = true; return true;
       default: throw new Error('Unexpected RPC ' + name);
     }
   });
-  return { client, rpc, store, state, expected, final, isComplete: () => completed, isFailed: () => failed };
+  return { client, rpc, store, state, expected, final, isComplete: () => completed, isFailed: () => failed,
+    pause:(value:boolean)=>{paused=value;}, pauseAfterPrepare:()=>{pauseAfterPrepare=true;},
+    refuseReceipt:()=>{refuseReceipt=true;}, nullManifestOnce:()=>{nullManifestOnce=true;}, loseReceiptAck:()=>{loseReceiptAck=true;},
+  };
 }
 
 describe('fenced export assembly and cleanup', () => {
@@ -330,9 +351,60 @@ describe('fenced export assembly and cleanup', () => {
   it('fails closed on unknown POST acknowledgement rather than creating duplicate session', async () => {
     const f = exportFixture();
     f.state.provider_attempt_started_at = new Date().toISOString();
+    f.state.provider_dispatched_at = new Date().toISOString();
     expect(await runExportJob(f.client, f.store.storage, stop(),false)).toBe('failed');
     expect(f.store.storage.beginArtifact).not.toHaveBeenCalled();
     expect(f.isFailed()).toBe(true);
+  });
+  it('resumes a prepared but provably unsent POST after pause without re-preparing',async()=>{
+    const f=exportFixture();f.pauseAfterPrepare();
+    expect(await runExportJob(f.client,f.store.storage,stop(),false)).toBe('yield');
+    expect(f.state.provider_attempt_started_at).not.toBeNull();
+    expect(f.state.provider_dispatched_at).toBeNull();
+    expect(f.store.storage.beginArtifact).not.toHaveBeenCalled();
+    f.pause(false);
+    expect(await runExportJob(f.client,f.store.storage,stop(),false)).toBe('complete');
+    expect(f.rpc.mock.calls.filter(([name])=>name==='svc_genuine_worker_prepare_assembly_649')).toHaveLength(1);
+    expect(f.store.storage.beginArtifact).toHaveBeenCalledTimes(1);
+  });
+  it('records the known successful POST while paused and resumes the same session once',async()=>{
+    const f=exportFixture();
+    const begin=f.store.storage.beginArtifact;
+    const original=vi.mocked(begin).getMockImplementation()!;
+    vi.mocked(begin).mockImplementationOnce(async(...args)=>{const locator=await original(...args);f.pause(true);return locator;});
+    expect(await runExportJob(f.client,f.store.storage,stop(),false)).toBe('yield');
+    expect(f.state.provider_locator).toBe('/storage/v1/upload/resumable/mock-session');
+    expect(f.store.storage.abortArtifact).not.toHaveBeenCalled();
+    expect(f.store.storage.appendArtifact).not.toHaveBeenCalled();
+    f.pause(false);
+    expect(await runExportJob(f.client,f.store.storage,stop(),false)).toBe('complete');
+    expect(f.store.storage.beginArtifact).toHaveBeenCalledTimes(1);
+  });
+  it('retries an uncertain receipt acknowledgement with identical arguments and preserves the recorded session',async()=>{
+    const f=exportFixture();f.loseReceiptAck();
+    expect(await runExportJob(f.client,f.store.storage,stop(),false)).toBe('complete');
+    const receipts=f.rpc.mock.calls.filter(([name])=>name==='svc_genuine_worker_record_assembly_receipt_649');
+    expect(receipts).toHaveLength(2);
+    expect(receipts[0]).toEqual(receipts[1]);
+    expect(f.store.storage.beginArtifact).toHaveBeenCalledTimes(1);
+    expect(f.store.storage.abortArtifact).not.toHaveBeenCalled();
+  });
+  it('aborts only the exact newly created locator on a proven receipt refusal',async()=>{
+    const f=exportFixture();f.refuseReceipt();
+    expect(await runExportJob(f.client,f.store.storage,stop(),false)).toBe('yield');
+    expect(f.state.provider_locator).toBeNull();
+    expect(f.store.storage.abortArtifact).toHaveBeenCalledWith('/storage/v1/upload/resumable/mock-session');
+    expect(f.store.storage.appendArtifact).not.toHaveBeenCalled();
+    expect(await runExportJob(f.client,f.store.storage,stop(),false)).toBe('failed');
+    expect(f.store.storage.beginArtifact).toHaveBeenCalledTimes(1);
+  });
+  it('yields on a null manifest fence even when rollout has resumed before failure handling',async()=>{
+    const f=exportFixture();f.nullManifestOnce();
+    expect(await runExportJob(f.client,f.store.storage,stop(),false)).toBe('yield');
+    expect(f.isFailed()).toBe(false);
+    expect(f.rpc.mock.calls.some(([name])=>name==='svc_genuine_worker_export_fail_649')).toBe(false);
+    expect(await runExportJob(f.client,f.store.storage,stop(),false)).toBe('complete');
+    expect(f.store.storage.beginArtifact).toHaveBeenCalledTimes(1);
   });
   it('fails if completed artifact bytes diverge from committed manifest', async () => {
     const f = exportFixture();
@@ -346,19 +418,26 @@ describe('fenced export assembly and cleanup', () => {
   });
   it('orphan registry does not acknowledge uncertain provider expiry; confirms deletion and prefix only when safe', async () => {
     const store = memoryStorage();
+    const prepared='2026-12-17T01:00:00Z',dispatched='2026-12-18T01:00:00Z';
+    let actualDispatch:string|null=dispatched;
     const { client, rpc } = service(name => {
-      if (name === 'svc_genuine_worker_claim_orphan_assembly_646') return { export_id: job, business_id: business, object_path: exportPath(business, job), provider_locator: null, provider_attempt_started_at: new Date().toISOString(), lease_token: token, lease_until: lease() };
+      if (name === 'svc_genuine_worker_claim_orphan_assembly_649') return { export_id: job, business_id: business, object_path: exportPath(business, job), provider_locator: null, provider_attempt_started_at: prepared, provider_dispatched_at:actualDispatch, lease_token: token, lease_until: lease() };
       if (name === 'svc_genuine_worker_orphan_assembly_cleanup_646') return true;
       throw new Error('Unexpected RPC ' + name);
     });
     expect(await runOrphanExportJob(client, store.storage, stop())).toBe('cleanup_pending');
     expect(store.storage.remove).not.toHaveBeenCalled();
+    expect(store.storage.unknownArtifactSessionGone).toHaveBeenCalledWith(dispatched);
     vi.mocked(store.storage.unknownArtifactSessionGone).mockReturnValue(true);
     expect(await runOrphanExportJob(client, store.storage, stop())).toBe('cleanup');
     expect(store.storage.removeExportParts).toHaveBeenCalledWith(exportPath(business, job).replace(/codes\.csv$/, 'parts'), expect.any(Number));
     expect(rpc).toHaveBeenLastCalledWith('svc_genuine_worker_orphan_assembly_cleanup_646', {
       p_export_id: job, p_token: token, p_session_gone: true, p_artifact_deleted: true, p_parts_deleted: true,
     });
+    actualDispatch=null;
+    vi.mocked(store.storage.unknownArtifactSessionGone).mockClear().mockReturnValue(false);
+    expect(await runOrphanExportJob(client,store.storage,stop())).toBe('cleanup');
+    expect(store.storage.unknownArtifactSessionGone).not.toHaveBeenCalled();
   });
   it('retains import cleanup duty until certified signed expiry and proves exact source absence before ack', async () => {
     const store=memoryStorage();

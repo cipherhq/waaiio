@@ -8,7 +8,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { VerifyStorage } from '@/lib/genuine/storage';
 
 const url=process.env.WAAIIO_VERIFY_PR6_TEST_DATABASE_URL;
-if (!url || !['localhost','127.0.0.1'].includes(new URL(url).hostname) || !['/waaiio_verify_pr6_app_test','/waaiio_verify_pr6_corrections_retest','/waaiio_verify_pr6_app_649_test'].includes(new URL(url).pathname)) {
+if (!url || !['localhost','127.0.0.1'].includes(new URL(url).hostname) || !['/waaiio_verify_pr6_app_test','/waaiio_verify_pr6_corrections_retest','/waaiio_verify_pr6_app_649_receipt_test'].includes(new URL(url).pathname)) {
   throw new Error('Dedicated disposable Verify PR6 PostgreSQL17 is required');
 }
 const h=vi.hoisted(()=>{
@@ -265,7 +265,7 @@ describe('Verify merchant actual HTTP + worker on disposable full-replayed Postg
     const artifact=store.objects.get(store.key(VERIFY_EXPORTS,exportPath(b.id,exportId)))!;
     expect(await value('SELECT artifact_digest r FROM public.genuine_export_jobs WHERE id=$1',[exportId])).toBe(sha(artifact));
   });
-  it('actual paused unacknowledged provider intent never creates a duplicate export session',async()=>{
+  it('actual known successful private POST survives durable pause and resumes the original session',async()=>{
     const b=await brand();actor=b.owner;const l=await line(b);
     const admitted=await post(b.id,'admit_batch',{lineId:l,source:'generated',rows:1,requestId:randomUUID()});
     expect(admitted.status).toBe(200);const batchId=(await admitted.json()).data.batch_id;
@@ -279,17 +279,88 @@ describe('Verify merchant actual HTTP + worker on disposable full-replayed Postg
       sessions++;const locator=await begin(...args);await toggle(false);return locator;
     };
     store.storage.abortArtifact=async()=>{aborts++;return true;};
-    expect(await runExportJob(service,store.storage,Date.now()+30_000,false)).toBe('yield');
-    expect({sessions,aborts}).toEqual({sessions:1,aborts:1});
+    let receipt:Record<string,unknown>|undefined;
+    const captureReceipt={...service,rpc:async(name:string,args:Record<string,unknown>)=>{
+      if(name==='svc_genuine_worker_record_assembly_receipt_649') receipt=args;
+      return rpc(name,args);
+    }} as unknown as SupabaseClient;
+    expect(await runExportJob(captureReceipt,store.storage,Date.now()+30_000,false)).toBe('yield');
+    expect({sessions,aborts}).toEqual({sessions:1,aborts:0});
+    expect(receipt).toBeDefined();
+    expect(await value('SELECT provider_locator r FROM private.genuine_export_assembly_646 WHERE export_id=$1',[exportId])).toBe('/storage/v1/upload/resumable/disposable-test');
     const job=(await query('SELECT state,lease_token FROM public.genuine_export_jobs WHERE id=$1',[exportId]))[0];
     expect(job.state).toBe('queued');
     expect(await rpc('svc_genuine_worker_export_fail_649',{p_export_id:exportId,p_token:job.lease_token,p_maintenance_only:false})).toEqual({data:false,error:null});
+    expect(await rpc('svc_genuine_worker_record_assembly_receipt_649',{...receipt,p_token:randomUUID()})).toEqual({data:false,error:null});
+    await query("UPDATE public.genuine_export_jobs SET lease_until=clock_timestamp()-interval '1 second' WHERE id=$1",[exportId]);
+    expect(await runExportJob(service,store.storage,Date.now()+30_000,true)).toBe('idle');
+    await toggle(true);
+    // The manifest read itself must be fenced. Resuming the rollout before
+    // returning its null response cannot turn an authorization denial into corruption.
+    let fenced=false;
+    const intermittent={...service,rpc:async(name:string,args:Record<string,unknown>)=>{
+      if(name==='svc_genuine_worker_export_parts_649'&&!fenced){
+        fenced=true;await toggle(false);const result=await rpc(name,args);await toggle(true);
+        expect(result).toEqual({data:null,error:null});return result;
+      }
+      return rpc(name,args);
+    }} as unknown as SupabaseClient;
+    expect(await runExportJob(intermittent,store.storage,Date.now()+30_000,false)).toBe('yield');
+    expect(fenced).toBe(true);
+    expect(await value('SELECT state r FROM public.genuine_export_jobs WHERE id=$1',[exportId])).toBe('queued');
+    await query("UPDATE public.genuine_export_jobs SET lease_until=clock_timestamp()-interval '1 second' WHERE id=$1",[exportId]);
+    expect(await runExportJob(service,store.storage,Date.now()+30_000,false)).toBe('complete');
+    expect({sessions,aborts}).toEqual({sessions:1,aborts:0});
+    const artifact=store.objects.get(store.key(VERIFY_EXPORTS,exportPath(b.id,exportId)))!;
+    expect(await value('SELECT artifact_digest r FROM public.genuine_export_jobs WHERE id=$1',[exportId])).toBe(sha(artifact));
+  });
+  it('actual prepared but unsent export is resumed without a duplicate prepare or provider dispatch',async()=>{
+    const b=await brand();actor=b.owner;const l=await line(b);
+    const admitted=await post(b.id,'admit_batch',{lineId:l,source:'generated',rows:1,requestId:randomUUID()});
+    expect(admitted.status).toBe(200);const batchId=(await admitted.json()).data.batch_id;
+    const store=fakeStorage();h.storage.mockReturnValue(store.storage);
+    expect(await runBatchJob(service,store.storage,Date.now()+30_000,false)).toBe('completed');
+    const requested=await post(b.id,'request_export',{lineId:l,batchId,requestId:randomUUID()});
+    expect(requested.status).toBe(200);const exportId=(await requested.json()).data.export_id;
+    const begin=store.storage.beginArtifact.bind(store.storage);
+    let sessions=0,prepares=0;
+    store.storage.beginArtifact=async(...args)=>{sessions++;return begin(...args);};
+    const pauseAfterPrepare={...service,rpc:async(name:string,args:Record<string,unknown>)=>{
+      const result=await rpc(name,args);
+      if(name==='svc_genuine_worker_prepare_assembly_649'){prepares++;await toggle(false);}
+      return result;
+    }} as unknown as SupabaseClient;
+    expect(await runExportJob(pauseAfterPrepare,store.storage,Date.now()+30_000,false)).toBe('yield');
+    expect({sessions,prepares}).toEqual({sessions:0,prepares:1});
+    const intent=(await query('SELECT provider_attempt_started_at,provider_dispatched_at FROM private.genuine_export_assembly_646 WHERE export_id=$1',[exportId]))[0];
+    expect(intent.provider_attempt_started_at).not.toBeNull();expect(intent.provider_dispatched_at).toBeNull();
+    await query("UPDATE public.genuine_export_jobs SET lease_until=clock_timestamp()-interval '1 second' WHERE id=$1",[exportId]);
+    expect(await runExportJob(service,store.storage,Date.now()+30_000,true)).toBe('idle');
+    await toggle(true);
+    expect(await runExportJob(pauseAfterPrepare,store.storage,Date.now()+30_000,false)).toBe('complete');
+    expect({sessions,prepares}).toEqual({sessions:1,prepares:1});
+  });
+  it('actual dispatch with genuinely uncertain provider POST never starts another session after pause',async()=>{
+    const b=await brand();actor=b.owner;const l=await line(b);
+    const admitted=await post(b.id,'admit_batch',{lineId:l,source:'generated',rows:1,requestId:randomUUID()});
+    expect(admitted.status).toBe(200);const batchId=(await admitted.json()).data.batch_id;
+    const store=fakeStorage();h.storage.mockReturnValue(store.storage);
+    expect(await runBatchJob(service,store.storage,Date.now()+30_000,false)).toBe('completed');
+    const requested=await post(b.id,'request_export',{lineId:l,batchId,requestId:randomUUID()});
+    expect(requested.status).toBe(200);const exportId=(await requested.json()).data.export_id;
+    const begin=store.storage.beginArtifact.bind(store.storage);
+    let sessions=0,aborts=0;
+    store.storage.beginArtifact=async(...args)=>{sessions++;await begin(...args);await toggle(false);throw new VerifyStorageError('unavailable');};
+    store.storage.abortArtifact=async()=>{aborts++;return true;};
+    await expect(runExportJob(service,store.storage,Date.now()+30_000,false)).rejects.toThrow('Verify storage unavailable');
+    expect({sessions,aborts}).toEqual({sessions:1,aborts:0});
+    const intent=(await query('SELECT provider_dispatched_at,provider_locator FROM private.genuine_export_assembly_646 WHERE export_id=$1',[exportId]))[0];
+    expect(intent.provider_dispatched_at).not.toBeNull();expect(intent.provider_locator).toBeNull();
     await query("UPDATE public.genuine_export_jobs SET lease_until=clock_timestamp()-interval '1 second' WHERE id=$1",[exportId]);
     expect(await runExportJob(service,store.storage,Date.now()+30_000,true)).toBe('idle');
     await toggle(true);
     expect(await runExportJob(service,store.storage,Date.now()+30_000,false)).toBe('failed');
-    expect({sessions,aborts}).toEqual({sessions:1,aborts:1});
-    expect(await value('SELECT state r FROM public.genuine_export_jobs WHERE id=$1',[exportId])).toBe('failed');
+    expect({sessions,aborts}).toEqual({sessions:1,aborts:0});
     expect(store.objects.has(store.key(VERIFY_EXPORTS,exportPath(b.id,exportId)))).toBe(false);
   });
   it('actual valid immutable uploaded source passes both hash checkpoints and publishes only completed masked inventory',async()=>{
