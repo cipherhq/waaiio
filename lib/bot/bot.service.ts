@@ -5767,6 +5767,11 @@ export class BotService {
       }
     }
     if (intent.kind === 'ordinary') return false;
+    // Unbound item-shaped text is a QR hint only on an authenticated shared
+    // conversation. A dedicated customer starting a fresh chat still gets the
+    // ordinary first-message flow until reaching a valid bare-code step.
+    if (intent.kind === 'unbound_bare' && (this.inboundChannel?.channel_type !== 'shared'
+      || shared?.channelId !== this.inboundChannel.id || dedicatedBusinessId || shared?.session?.business_id)) return false;
     const prefill = intent.kind === 'prefill';
     const existingState = readVerifyState(session);
     // An ungranted merchant can still have an ordinary VERIFY promo or keyword.
@@ -5830,7 +5835,7 @@ export class BotService {
       // Exact ordinary business codes still take precedence over a code-shaped
       // unbound item. Only the neutral QR hint is emitted for other item-shaped
       // input; no item inventory or merchant binding is touched.
-      if (intent.kind === 'check' && intent.mode === 'bare' && /^[a-z0-9-]{2,30}$/i.test(text.trim())) {
+      if (intent.kind === 'unbound_bare' && /^[a-z0-9-]{2,30}$/i.test(text.trim())) {
         const exact = await this.supabase.from('businesses').select('id').ilike('bot_code', text.trim()).eq('status', 'active').maybeSingle();
         if (exact.error || exact.data) return false;
       }

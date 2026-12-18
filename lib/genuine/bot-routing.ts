@@ -39,6 +39,7 @@ const ORDINARY_NAVIGATION = /^(?:hi|hello|hey|start|restart|menu|exit|quit|stop|
 
 export type VerifyInboundIntent =
   | { kind: 'prefill' }
+  | { kind: 'unbound_bare' }
   | { kind: 'ask' }
   | { kind: 'invalid' }
   | { kind: 'check'; mode: 'explicit' | 'bare' | 'ask_code'; code: string }
@@ -97,7 +98,7 @@ export function classifyVerifyInbound(text: string, messageType: string, interna
   }
   if (ordinaryNavigation || (session && isPayingSession(session.current_step, session.session_data))) return { kind: 'ordinary' };
   const bare = /^[A-Za-z0-9 ._-]+$/.test(text) && text.length <= 64 && isRoutablePromoCode(normalizePromoCode(text));
-  if (!session?.business_id) return bare && isImportablePromoCode(normalizePromoCode(text)) ? { kind: 'check', mode: 'bare', code: normalizePromoCode(text) } : { kind: 'ordinary' };
+  if (!session?.business_id) return bare && isImportablePromoCode(normalizePromoCode(text)) ? { kind: 'unbound_bare' } : { kind: 'ordinary' };
   const atMenu = MENU_STEPS.has(session.current_step);
   const code = normalizePromoCode(text);
   if (state?.mode === 'ask_code') return isRoutablePromoCode(code) && /^[A-Za-z0-9 ._-]+$/.test(text) && text.length <= 64

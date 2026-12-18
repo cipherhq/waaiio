@@ -254,6 +254,15 @@ describe('Verify inbound typed routes through actual BotService',()=>{
     const exact=fixture(null,{exactCode:true});await exact.inbound(CODE);
     expect(exact.sender.getTextMessages().join(' ')).not.toContain('scan the QR code');expect(exact.check()).toHaveLength(0);
   });
+  it('a dedicated unbound first item-shaped message uses its ordinary first-contact flow, not Verify',async()=>{
+    const f=fixture(null,{channel:'dedicated',menuCaps:['genuine_check','scheduling'],serviceCount:1});await f.inbound(CODE);
+    expect(f.check()).toHaveLength(0);
+    expect(f.sessions.get(A)?.session_data._verify_created_by_check).toBeUndefined();
+    expect(f.sessions.get(A)?.session_data._verify).toBeUndefined();
+    expect(f.sessions.get(A)?.business_id).toBe(A);
+    expect(f.sender.getMessages().length).toBeGreaterThan(0);
+    expect(f.sender.getTextMessages().join(' ')).not.toContain('scan the QR code');
+  });
   it('shared QR session provenance remains untrusted while the dedicated number retains its authority',async()=>{
     const f=fixture(null);await f.inbound(`BRANDA:verify:${CODE}`);expect(f.sessions.get(A)?.session_data.biz_resolution).toBe('fuzzy');
     const g=fixture(null,{channel:'dedicated'});await g.inbound(`BRANDA:verify:${CODE}`);expect(g.sessions.get(A)?.session_data.biz_resolution).toBe('dedicated_number');
