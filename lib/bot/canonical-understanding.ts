@@ -67,10 +67,12 @@ export async function understandCanonicalMessage(params: {
   timezone?: string;
   /** Regex only — the text is a selection or a typed answer, so the LLM fallback cannot help. */
   skipLLM?: boolean;
+  /** Verified audio input may be understood, but its content is excluded from AI analytics and cache. */
+  verifiedVoiceTranscript?: boolean;
   /** The caller's per-message reader of the business's configured languages (one read per message). */
   loadConfiguredLanguages?: (businessId: string) => Promise<string[] | null>;
 }): Promise<CanonicalUnderstanding> {
-  const { text, businessId, businessCategory, subscriptionTier, supabase, timezone, skipLLM, loadConfiguredLanguages } = params;
+  const { text, businessId, businessCategory, subscriptionTier, supabase, timezone, skipLLM, verifiedVoiceTranscript, loadConfiguredLanguages } = params;
 
   if (!text || text.length < 2) return EMPTY_RESULT;
 
@@ -135,7 +137,7 @@ export async function understandCanonicalMessage(params: {
     // 7. LLM hybrid fallback (Growth/Business only)
     const { parseSmartIntentHybrid } = await import('./smart-intent');
     const hybridResult = await parseSmartIntentHybrid(
-      text, businessCategory, supabase, businessId, timezone, subscriptionTier, { skipLLM },
+      text, businessCategory, supabase, businessId, timezone, subscriptionTier, { skipLLM, verifiedVoiceTranscript },
     );
 
     const llmConfidence = ('confidence' in hybridResult && typeof hybridResult.confidence === 'number')
@@ -176,7 +178,7 @@ export async function understandCanonicalMessage(params: {
       allowedLanguageNames: allowedNames,
     };
   } catch (err) {
-    logger.warn('[CANONICAL] Understanding error (non-fatal):', err);
+    logger.warn('[CANONICAL] Understanding error (non-fatal):', verifiedVoiceTranscript ? 'Voice understanding failed' : err);
     return EMPTY_RESULT;
   }
 }

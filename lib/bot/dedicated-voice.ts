@@ -1,0 +1,187 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { getConfiguredCapabilities } from '@/lib/capabilities/service';
+import { getLegacyDefaultCapabilities, withLegacyPublicCapabilities } from '@/lib/capabilities/legacy-defaults';
+import { getEffectiveCapabilities as resolveEffectiveCaps } from '@/lib/capabilities/policy';
+import { getUserFacingCapabilities } from './handlers/flow-routing';
+import { chatAudioType, newObjectName, PRIVATE_UPLOADS_BUCKET, PRIVATE_UPLOADS_MAX_BYTES } from '@/lib/storage/private-uploads';
+import { getVoiceNotSupportedMessage } from './ai-tier-guard';
+import { normalizeInboundCommand, recognizeNavigationCommand } from './inbound-command-normalization';
+import { hasVoiceProviderKey, MAX_VOICE_BYTES, MAX_VOICE_PROVIDER_MS, transcribeAudio, voiceDurationMs } from './transcription';
+
+export const VOICE_FAILURE_TEXT = "Sorry, I couldn't make out that voice note. Please type it instead.";
+export const VOICE_PROTECTED_TEXT = 'Please type your answer or use the buttons shown.';
+export const VOICE_CHAT_PLACEHOLDER = '[Voice message]';
+const VOICE_WEBHOOK_BUDGET_MS = 30_000;
+const BOT_RESPONSE_RESERVE_MS = 6_000;
+const CHAT_STEPS = new Set(['chat_start', 'chat_handoff']);
+
+// Voice may supply ordinary typed fields and commerce intents. Confirmations,
+// money, identity, opt-ins and other privileged steps keep authentic input.
+const VOICE_ORDINARY_STEPS = new Set([
+  'greeting', 'select_capability', 'select_location', 'select_service', 'select_appointment',
+  'select_class_session', 'select_staff', 'select_date', 'select_time', 'select_addons', 'select_table',
+  'select_quantity', 'select_party_size', 'select_table_package', 'collect_guest_names',
+  'special_requests', 'pre_booking_questions', 'collect_venue', 'select_end_date', 'select_delivery', 'book_for_other',
+  'collect_other_name', 'collect_name', 'collect_email', 'select_apartment', 'select_checkin',
+  'select_checkout', 'select_guests', 'airport_pickup_time', 'airport_pickup_passengers',
+  'airport_pickup_flight', 'browse_catalog', 'browse_category_items', 'select_option_axis',
+  'select_variant_error', 'select_variant', 'collect_measurements', 'collect_design_notes',
+  'collect_deadline', 'select_addon_quantity', 'select_delivery_zone', 'delivery_details', 'collect_pickup_address',
+  'collect_dropoff_address', 'collect_package_description', 'collect_address', 'edit_name',
+  'edit_address', 'select_category', 'enter_amount', 'select_event', 'select_ticket_type',
+]);
+
+function normalizedVoiceCommand(text: string): string {
+  return text.trim().toLowerCase().replace(/[.!?]+$/, '').trim();
+}
+
+/** The Owner explicitly permits a clearly recognized spoken opt-out. */
+export function spokenStop(text: string): boolean {
+  return /^(stop|unsubscribe|opt out)$/.test(normalizeInboundCommand(text));
+}
+
+/** Navigation aliases may abandon a pending flow. Keep their typed authority. */
+export function voiceNavigationRequiresTypedInput(text: string): boolean {
+  if (spokenStop(text)) return false;
+  const command = recognizeNavigationCommand(text);
+  return command !== null && command !== 'help';
+}
+
+/** Deterministic control words and machine payloads are ineligible as voice answers. */
+export function voiceRequiresTypedInput(text: string, step: string | null): boolean {
+  if (spokenStop(text)) return false;
+  if (step && CHAT_STEPS.has(step)) return false;
+  if (voiceNavigationRequiresTypedInput(text)) return true;
+  if (step && !VOICE_ORDINARY_STEPS.has(step)) return true;
+  const command = normalizedVoiceCommand(text);
+  if (/^(start|subscribe|opt in|opt-in|cancel|quit|exit|end|reset|restart|start over|start again|back|go back|previous|annuler|arreter|dake|dawó|gyae|recommencer|tun bẹrẹ|done|paid|i['’]?ve paid|i have paid|payment made|confirm|confirm payment|yes|no|skip|accept|decline|approve|reject|save card|remove card|delete card|my account|my cards|saved cards|my bookings|my orders|my transactions|history|get updates|updates)$/i.test(command)) return true;
+  if (/^(connect|switch|save|remove|delete|cancel)\s+/i.test(command)) return true;
+  if (/\b(?:already paid|i (?:have )?paid|i['’]ve (?:already )?paid|payment (?:is |was )?(?:made|sent|done|completed)|i have (?:already )?paid)\b/i.test(command)) return true;
+  // Postback identifiers, links and UUIDs never acquire interactive provenance.
+  return /^[a-z][a-z0-9-]*[_:][a-z0-9_.:\/-]+$/i.test(command)
+    || /^https?:\/\//i.test(command)
+    || /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(command);
+}
+
+/** The same configured/legacy/override/tier policy used by the ordinary bot. */
+export async function voiceChatCapabilities(db: SupabaseClient, businessId: string) {
+  const [business, configured, overrides] = await Promise.all([
+    db.from('businesses').select('category, subscription_tier, feature_trial_ends_at').eq('id', businessId).single(),
+    getConfiguredCapabilities(db, businessId),
+    db.from('capability_overrides').select('capability').eq('business_id', businessId),
+  ]);
+  if (business.error || !business.data || !configured.ok || overrides.error) return null;
+  const rows = withLegacyPublicCapabilities(configured.rows, getLegacyDefaultCapabilities(business.data.category));
+  return getUserFacingCapabilities(resolveEffectiveCaps({
+    configuredCapabilities: rows, overrides: (overrides.data ?? []).map(row => row.capability),
+    tier: business.data.subscription_tier ?? 'free', trialEndsAt: business.data.feature_trial_ends_at,
+  }).effective);
+}
+
+export interface DedicatedVoiceDelivery {
+  businessId: string;
+  channelId: string;
+  sessionId: string | null;
+  sessionVersion: number | null;
+  currentStep: string | null;
+  chatOnly: boolean;
+  text: string | null;
+  guidance: string;
+  media: { buffer: Buffer; mimeType: string } | null;
+}
+
+type Reservation = {
+  reason: string;
+  session_id?: string | null;
+  session_version?: string | number | null;
+  current_step?: string | null;
+};
+
+type BoundedDownload = (maximumBytes: number, remainingMs: number) => Promise<
+  { ok: true; buffer: Buffer; mimeType: string } | { ok: false; reason: 'too_large' | 'unavailable' }
+>;
+
+interface PrepareArgs {
+  db: SupabaseClient;
+  businessId: string;
+  channelId: string;
+  from: string;
+  messageId: string;
+  claimToken: string;
+  requestStart: number;
+  download: BoundedDownload;
+}
+
+/** Dedicated only. The signed webhook and the existing BotService gates run first. */
+export async function prepareDedicatedVoice(args: PrepareArgs): Promise<DedicatedVoiceDelivery | null> {
+  const { db, businessId, channelId, messageId, claimToken, from, requestStart } = args;
+  const remaining = () => VOICE_WEBHOOK_BUDGET_MS - (Date.now() - requestStart) - BOT_RESPONSE_RESERVE_MS;
+  const { data, error } = await db.rpc('reserve_voice_transcription', {
+    p_message_id: messageId, p_claim_token: claimToken, p_channel_id: channelId,
+    p_business_id: businessId, p_phone: from,
+    p_provider_available: hasVoiceProviderKey() && remaining() > MAX_VOICE_PROVIDER_MS,
+  });
+  const reservation = data as Reservation | null;
+  if (error || !reservation || !['ok', 'free', 'merchant_limit', 'rate_limit', 'budget', 'busy', 'pin', 'unavailable'].includes(reservation.reason)) return null;
+
+  const currentStep = reservation.current_step ?? null;
+  const sessionId = reservation.session_id ?? null;
+  const sessionVersion = reservation.session_version == null ? null : Number(reservation.session_version);
+  const activeChat = currentStep !== null && CHAT_STEPS.has(currentStep);
+  const caps = sessionId === null || activeChat ? await voiceChatCapabilities(db, businessId) : [];
+  const chatOnly = sessionId === null && caps?.length === 1 && caps[0] === 'chat';
+  const allowsChatMedia = (activeChat && caps?.includes('chat')) || chatOnly;
+  const canTryProvider = reservation.reason === 'ok' && caps !== null && (!activeChat || allowsChatMedia)
+    && hasVoiceProviderKey() && remaining() > MAX_VOICE_PROVIDER_MS;
+  let media: DedicatedVoiceDelivery['media'] = null;
+  let transcript: string | null = null;
+  let guidance = reservation.reason === 'free' ? getVoiceNotSupportedMessage()
+    : reservation.reason === 'merchant_limit' ? 'This business has reached its monthly voice message limit. Please type your message instead.'
+      : reservation.reason === 'rate_limit' ? 'You have sent several voice notes. Please type your message or try again shortly.'
+        : reservation.reason === 'busy' || reservation.reason === 'budget' ? 'Voice transcription is temporarily unavailable. Please type your message instead.'
+          : reservation.reason === 'pin' ? VOICE_PROTECTED_TEXT : VOICE_FAILURE_TEXT;
+
+  if (currentStep === 'collect_style_photo' || currentStep === 'collect_package_photo') guidance = 'Please send a photo or use the available options.';
+
+  // A PIN-sensitive step never downloads or stores the note. An authorized
+  // chat can retain the raw attachment even when ASR is ineligible or fails.
+  if (reservation.reason !== 'pin' && (canTryProvider || allowsChatMedia) && remaining() > 0) {
+    const downloadBudget = canTryProvider ? remaining() - MAX_VOICE_PROVIDER_MS : remaining();
+    if (downloadBudget > 0) {
+      const downloaded = await args.download(allowsChatMedia ? PRIVATE_UPLOADS_MAX_BYTES : MAX_VOICE_BYTES, downloadBudget);
+      if (downloaded.ok) media = downloaded;
+    }
+    if (canTryProvider && media && remaining() > 0 && voiceDurationMs(media.buffer, media.mimeType) !== null) {
+      const begun = await db.rpc('begin_voice_transcription', { p_message_id: messageId, p_claim_token: claimToken });
+      if (begun.error || begun.data !== true) return null;
+      transcript = await transcribeAudio(media.buffer, media.mimeType, remaining());
+      if (transcript && !allowsChatMedia && voiceRequiresTypedInput(transcript, currentStep)) {
+        transcript = null;
+        guidance = currentStep === 'collect_style_photo' || currentStep === 'collect_package_photo'
+          ? 'Please send a photo or use the available options.' : VOICE_PROTECTED_TEXT;
+      }
+    }
+  }
+
+  const settled = await db.rpc('settle_voice_transcription', {
+    p_message_id: messageId, p_claim_token: claimToken, p_accepted: transcript !== null,
+  });
+  if (settled.error || (settled.data !== 'accepted' && settled.data !== 'fallback')) return null;
+  if (settled.data !== 'accepted') transcript = null;
+
+  // Pure bot audio is held only in memory. A later authorized chat handler can
+  // persist it privately if the actual text route enters chat.
+  return { businessId, channelId, sessionId, sessionVersion, currentStep, chatOnly: chatOnly && Boolean(transcript || (media && chatAudioType(media.mimeType))), text: transcript, guidance, media };
+}
+
+/** Called only by an authorized chat handler after verifying its session. */
+export async function storeDedicatedVoiceAudio(db: SupabaseClient, delivery: DedicatedVoiceDelivery): Promise<string | undefined> {
+  if (!delivery.media) return undefined;
+  const type = chatAudioType(delivery.media.mimeType);
+  if (!type) return undefined;
+  const path = `${delivery.businessId}/chat-audio/voice-inbound-${newObjectName(type.ext)}`;
+  const { error } = await db.storage.from(PRIVATE_UPLOADS_BUCKET).upload(path, delivery.media.buffer, {
+    contentType: type.contentType, upsert: false,
+  });
+  return error ? undefined : path;
+}

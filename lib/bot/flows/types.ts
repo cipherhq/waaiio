@@ -128,6 +128,8 @@ export interface FlowContext {
   mediaUrl?: string;
   /** Current message media type */
   mediaType?: string;
+  /** Request-scoped: usable transcript accepted for a verified dedicated voice message. */
+  verifiedVoiceTranscript?: boolean;
   /**
    * Waaiio Delivery (PR-2): the location pin sent with this message, only when the session is at the drop-off
    * step. Used once for the quote, never stored in session data or logged.

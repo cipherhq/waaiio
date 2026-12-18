@@ -7,6 +7,7 @@ import { PRIVATE_UPLOADS_BUCKET, SHARED_CHAT_AUDIO_PREFIX, chatAudioType, newObj
 import { createHmac, timingSafeEqual } from 'crypto';
 import { createServiceClient } from '@/lib/supabase/service';
 import { ChannelResolver } from '@/lib/channels/channel-resolver';
+import { isOwnNumber } from '@/lib/channels/channel-key';
 import { installCustomerReplyGuard } from '@/lib/messaging/customer-message-guard';
 import { installReplyTurn } from '@/lib/messaging/reply-turn';
 import { recordInboundReceipt } from '@/lib/channels/inbound-receipts';
@@ -19,8 +20,7 @@ import { StandaloneService } from '@/lib/bot/standalone.service';
 import { logger, generateRequestId } from '@/lib/logger';
 import { reportFailure } from '@/lib/observability/report-failure';
 import { gateSuspendedCustomer } from '@/lib/customer-suspension';
-import { transcribeAudio } from '@/lib/bot/transcription';
-import { checkAIFeature, incrementAIUsage, getVoiceNotSupportedMessage } from '@/lib/bot/ai-tier-guard';
+import { prepareDedicatedVoice } from '@/lib/bot/dedicated-voice';
 import { createWhatsAppUser } from '@/lib/bot/flows/shared/user';
 import { getPaymentGateway, getPaymentGatewayByName } from '@/lib/payments/factory';
 import { getCurrencyForCountry } from '@/lib/channels/catalog';
@@ -774,7 +774,31 @@ export async function POST(request: NextRequest) {
                 }
               }
 
-              // Handle audio messages: download from Meta, upload to Supabase Storage
+              // Dedicated voice uses the verified channel and the original claim.
+              // The BotService applies its existing inbound guards before downloading or admitting ASR.
+              if (msg.type === 'audio' && resolved.channel.channel_type === 'dedicated' && preResolvedBusinessId) {
+                const cloud = resolved.cloud;
+                const mediaId = msg.audio?.id;
+                // An own number without its own usable Meta key has no fallback transport.
+                const ownKeyExpired = isOwnNumber(resolved.channel) && resolved.channel.meta_token_expires_at
+                  && Date.parse(resolved.channel.meta_token_expires_at) <= Date.now();
+                if (cloud && !ownKeyExpired && mediaId && source) {
+                  cloud.markAsRead(metaMsgId).catch(() => {});
+                  const bot = new BotService(supabase, guardedSender, new StandaloneService(supabase), intelligenceSvc,
+                    sender => createDeadlineGuardedSender(sender, t0), resolved.channel, msg.context?.id);
+                  bot.markSuspensionGated();
+                  bot.setDedicatedVoiceLoader(() => prepareDedicatedVoice({
+                    db: supabase, businessId: preResolvedBusinessId, channelId: resolved.channel.id,
+                    from: source, messageId: metaMsgId, claimToken, requestStart: t0,
+                    download: (maxBytes, remainingMs) => cloud.downloadMediaWithin(mediaId, maxBytes, remainingMs),
+                  }));
+                  await bot.handleMessage(source, '', 'audio', phoneNumberId, preResolvedBusinessId, undefined, metaMsgId);
+                }
+                await supabase.rpc('complete_webhook_event', { p_event_id: eventId, p_claim_token: claimToken });
+                continue;
+              }
+
+              // Shared-number audio keeps its existing behavior until its separate routing PR.
               let mediaUrl: string | undefined;
               if (msg.type === 'audio' && msg.audio?.id) {
                 try {
@@ -810,34 +834,7 @@ export async function POST(request: NextRequest) {
                       else msgLog.error('[META-WEBHOOK] Voice note storage upload failed');
                     }
 
-                    // Transcribe audio with Whisper (tier-gated)
-                    if (preResolvedBusinessId) {
-                      const { data: bizTier } = await supabase.from('businesses').select('subscription_tier').eq('id', preResolvedBusinessId).single();
-                      const tier = bizTier?.subscription_tier || 'free';
-                      const { allowed } = await checkAIFeature(supabase, preResolvedBusinessId, tier, 'voice_transcription');
 
-                      if (allowed) {
-                        try {
-                          const transcript = await transcribeAudio(
-                            audioBuffer,
-                            msg.audio.mime_type || 'audio/ogg',
-                            `meta-${msg.id || source}`,
-                          );
-                          if (transcript) {
-                            text = transcript;
-                            await incrementAIUsage(supabase, preResolvedBusinessId, 'voice_transcription');
-                            msgLog.debug('[META-WEBHOOK] Voice transcribed, length:', transcript.length);
-                          }
-                        } catch (transcribeErr) {
-                          msgLog.error('[META-WEBHOOK] Transcription error:', transcribeErr);
-                        }
-                      } else {
-                        // Free tier: tell customer to type instead
-                        try {
-                          await guardedSender.sendText({ to: source, text: getVoiceNotSupportedMessage() });
-                        } catch { /* ignore */ }
-                      }
-                    }
                   }
                 } catch (err) {
                   msgLog.error('[META-WEBHOOK] Audio download/upload error:', err);
