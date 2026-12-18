@@ -6,6 +6,8 @@ import type { BotSession } from '../bot-types';
 import { createCaptureSender } from './bot-harness';
 import { classifyVerifyInbound } from '@/lib/genuine/bot-routing';
 import { hashGenuineCode, hashGenuinePhone } from '@/lib/genuine/crypto';
+import { openVerifyDraft, sealVerifyDraft, type VerifyDraftScope } from '@/lib/genuine/session-draft';
+import { hashPromoCode } from '@/lib/promotions/crypto';
 import type { VerifyCheckResult } from '@/lib/genuine/check';
 
 const promo = vi.hoisted(() => vi.fn(async () => ({ handled: true })));
@@ -39,7 +41,7 @@ function sess(id: string, step: string, extra: Record<string, unknown> = {}): Bo
     session_data:{ _inbound_channel_id:CH, business_id:id, capabilities:['scheduling','promo_verification'], biz_resolution:'dedicated_number', ...extra } };
 }
 type RpcCall = { name:string; args:Record<string, unknown> };
-function fixture(initial: BotSession | null, opts: { channel?: 'shared'|'dedicated'; cas?: boolean; granted?: boolean; result?: VerifyCheckResult; blocked?:boolean; off?:boolean; switchAfterCheck?:boolean; reportStatus?:'eligible'|'already'|'unavailable'; menuCaps?:string[]; serviceCount?:number; menuLabel?:string; tappedFrom?:string } = {}) {
+function fixture(initial: BotSession | null, opts: { channel?: 'shared'|'dedicated'; cas?: boolean; granted?: boolean; result?: VerifyCheckResult; blocked?:boolean; off?:boolean; switchAfterCheck?:boolean; reportStatus?:'eligible'|'already'|'unavailable'; menuCaps?:string[]; serviceCount?:number; menuLabel?:string; tappedFrom?:string; autoReply?:boolean; exactCode?:boolean } = {}) {
   const channel=opts.channel ?? 'shared';
   const effectiveConfig = opts.menuCaps ? opts.menuCaps.map((capability,sort_order)=>({capability,is_enabled:true,sort_order})) : config;
   // A previously configured Verify-only shop explicitly disabled public
@@ -65,7 +67,7 @@ function fixture(initial: BotSession | null, opts: { channel?: 'shared'|'dedicat
         if(table==='ai_conversation_config')return {enabled_languages:['en']};
         if(table==='whatsapp_channels')return {id:CH,channel_type:channel,business_id:channel==='shared'?null:A};
         if(table==='businesses'){
-          if(record.filters.bot_code){const code=String(record.filters.bot_code).toUpperCase(); return code==='BRANDA'?shop(A,channel):code==='BRANDB'?shop(B,channel):null;}
+          if(record.filters.bot_code){const code=String(record.filters.bot_code).toUpperCase(); return code==='BRANDA'?shop(A,channel):code==='BRANDB'||(code===CODE&&opts.exactCode)?shop(B,channel):null;}
           return record.filters.id===B?shop(B,channel):shop(A,channel);
         }
         if(table==='business_capabilities') return opts.granted===false?effectiveConfig.filter(c=>c.capability!=='genuine_check'):effectiveConfig;
@@ -108,7 +110,7 @@ function fixture(initial: BotSession | null, opts: { channel?: 'shared'|'dedicat
   };
   const sender=createCaptureSender();
   sender.bindBusiness=vi.fn();sender.enterPlatformDiscovery=vi.fn();
-  const standalone={loadWhatsAppConfigBundle:vi.fn(async()=>({auto_reply_enabled:false,templates:{greeting:'Welcome'},welcome_buttons:[],alias:null})),checkTierLimitsFromBusiness:vi.fn(async()=>({allowed:true})),fillTemplate:vi.fn((t:string)=>t),getBotAlias:vi.fn(async()=>null)};
+  const standalone={loadWhatsAppConfigBundle:vi.fn(async()=>({auto_reply_enabled:!!opts.autoReply,business_hours:opts.autoReply?{timezone:'UTC'}:null,away_message:'We are closed right now.',templates:{greeting:'Welcome'},welcome_buttons:[],alias:null})),checkTierLimitsFromBusiness:vi.fn(async()=>({allowed:true})),fillTemplate:vi.fn((t:string)=>t),getBotAlias:vi.fn(async()=>null)};
   const intel={getHelpText:vi.fn(()=>''),getPersonaGreeting:vi.fn(()=>''),getContextualHelp:vi.fn(()=>''),isTimedOut:vi.fn(()=>({timedOut:false,remaining:0})),containsProfanity:vi.fn(()=>false),recordProfanity:vi.fn(()=>({timeout:false,warn:false})),resetAbuse:vi.fn()};
   const inbound=(text:string,type='text',messageId=MSG,location?:{latitude:number,longitude:number})=>{
     const bot=new BotService(client as never,sender,standalone as never,intel as never,undefined,{id:CH,channel_type:channel,business_id:channel==='dedicated'?A:null},opts.tappedFrom?'wamid.menu-source':undefined);bot.markSuspensionGated();
@@ -117,6 +119,14 @@ function fixture(initial: BotSession | null, opts: { channel?: 'shared'|'dedicat
   };
   const check=()=>calls.filter(c=>c.name==='svc_genuine_check_v2_649');
   return {inbound,client,sender,sessions,calls,reads,check,setResult:(next:VerifyCheckResult)=>{result=next;}};
+}
+
+
+function storedDraft(f:ReturnType<typeof fixture>,id=A) {
+  const session=f.sessions.get(id)!;
+  const marker=session.session_data._verify as {mode:VerifyDraftScope['kind'];challengeId:string;eventId?:string;sealed:string};
+  const scope={kind:marker.mode,businessId:id,sessionId:session.id,channelId:CH,from:PHONE,version:session.version,challengeId:marker.challengeId,eventId:marker.eventId};
+  return {session,marker,scope,draft:openVerifyDraft(scope,marker.sealed)};
 }
 
 beforeEach(()=>{vi.clearAllMocks();promoActive.mockResolvedValue(false);vi.stubEnv('WAAIIO_VERIFY_ENABLED','true');vi.stubEnv('WAAIIO_VERIFY_MAINTENANCE_ENABLED','true');vi.stubEnv('GENUINE_CODE_HMAC_KEY','synthetic-verify-code-key-aaaaaaaaaaaa');vi.stubEnv('GENUINE_PHONE_HMAC_KEY','synthetic-verify-phone-key-bbbbbbbbbbbb');vi.stubEnv('PROMO_HMAC_KEY','synthetic-promo-hmac-key-cccccccccccc');vi.stubEnv('TOKEN_ENCRYPTION_KEY','00'.repeat(32));});
@@ -189,15 +199,28 @@ describe('Verify inbound typed routes through actual BotService',()=>{
   });
   it('age challenge uses stored digests and a fresh provider message identity, refusing a stale challenge',async()=>{
     const f=fixture(sess(A,'select_capability'),{result:{result:'age_question',replay:false}});await f.inbound(`VERIFY ${CODE}`);
-    const state=f.sessions.get(A)?.session_data._verify as {challengeId:string,digests:Record<string,unknown>};
+    const {marker:state,draft,session}=storedDraft(f);
     expect(state.challengeId).toMatch(/^[0-9a-f-]{36}$/);
-    expect(JSON.stringify(state)).not.toContain(CODE);
-    expect(state.digests.genuineHash).toBe(hashGenuineCode(CODE));
+    const browserJson=JSON.stringify(session.session_data);
+    expect(browserJson).not.toContain(CODE);expect(browserJson).not.toContain(hashGenuineCode(CODE));expect(browserJson).not.toContain(hashPromoCode(CODE));
+    expect(draft).toMatchObject({kind:'age',digests:{genuineHash:hashGenuineCode(CODE)}});
     await f.inbound(`verify_age_yes:${B}`,'button','wamid.stale');expect(f.check()).toHaveLength(1);
     f.setResult({result:'first',replay:false,check_event_id:EVENT,product_name:'Milk'});
     await f.inbound(`verify_age_yes:${state.challengeId}`,'button','wamid.age-answer');
     expect(f.check()).toHaveLength(2);expect(f.check()[1].args).toMatchObject({p_inbound_message_id:'wamid.age-answer',p_age_answer:'yes',p_genuine_hash:hashGenuineCode(CODE),p_business_id:A});
     expect(f.sessions.get(A)?.session_data._verify).toEqual({mode:'after_check',eventId:EVENT});
+    const completed=f.sessions.get(A)!;completed.session_data._verify=state; // simulate restoring the browser-visible old marker
+    await f.inbound(`verify_age_yes:${state.challengeId}`,'button','wamid.replayed');expect(f.check()).toHaveLength(2);
+  });
+  it('bare age confirmation keeps both genuine and legacy promo digests out of browser-readable session JSON',async()=>{
+    const f=fixture(sess(A,'select_capability'),{result:{result:'age_question',replay:false}});await f.inbound(CODE);
+    const {session,marker,draft}=storedDraft(f);
+    const browserJson=JSON.stringify(session.session_data);
+    expect(browserJson).not.toContain(hashGenuineCode(CODE));expect(browserJson).not.toContain(hashPromoCode(CODE));expect(browserJson).not.toContain(CODE);
+    expect(draft).toEqual({kind:'age',digests:{mode:'bare',genuineHash:hashGenuineCode(CODE),promoHash:hashPromoCode(CODE)}});
+    f.setResult({result:'first',replay:false,check_event_id:EVENT,product_name:'Milk'});
+    await f.inbound(`verify_age_yes:${marker.challengeId}`,'button','wamid.age-bare');
+    expect(f.check()[1].args).toMatchObject({p_mode:'bare',p_genuine_hash:hashGenuineCode(CODE),p_promo_hash:hashPromoCode(CODE),p_age_answer:'yes'});
   });
   it('new check-created session runs ordinary visit start exactly once on the subsequent message',async()=>{
     const f=fixture(null);await f.inbound(`BRANDA:verify:${CODE}`);
@@ -206,7 +229,8 @@ describe('Verify inbound typed routes through actual BotService',()=>{
     expect(f.calls.filter(c=>c.name==='svc_claim_bot_visit_start')).toHaveLength(1);
     expect(f.sessions.get(A)?.session_data._verify_created_by_check).toBeUndefined();
     expect(f.sender.getMessages().length).toBeGreaterThan(1);
-    await f.inbound('Hi','text','wamid.next');
+    if(f.sender.hasListItem('English'))await f.inbound('lang_pick_en','list','wamid.language');
+    expect(f.sender.getMessages().some(m=>(m.body??m.text??'').includes('Welcome'))).toBe(true);
     expect(f.calls.filter(c=>c.name==='svc_claim_bot_visit_start')).toHaveLength(1);
   });
   it('same dedicated number checks its own exact item without shared CAS',async()=>{
@@ -224,6 +248,40 @@ describe('Verify inbound typed routes through actual BotService',()=>{
     expect(f.check()).toHaveLength(0);expect(f.calls.some(c=>c.name==='select_shared_conversation')).toBe(false);
     expect(f.sender.getTextMessages().join(' ')).toContain('scan the QR code');
   });
+  it('unbound exact product-shaped text gets only the neutral hint, while exact business discovery is not taken over',async()=>{
+    const f=fixture(null);await f.inbound(CODE);expect(f.sender.getTextMessages().join(' ')).toContain('scan the QR code');
+    expect(f.check()).toHaveLength(0);expect(f.calls.some(c=>c.name==='select_shared_conversation')).toBe(false);
+    const exact=fixture(null,{exactCode:true});await exact.inbound(CODE);
+    expect(exact.sender.getTextMessages().join(' ')).not.toContain('scan the QR code');expect(exact.check()).toHaveLength(0);
+  });
+  it('shared QR session provenance remains untrusted while the dedicated number retains its authority',async()=>{
+    const f=fixture(null);await f.inbound(`BRANDA:verify:${CODE}`);expect(f.sessions.get(A)?.session_data.biz_resolution).toBe('fuzzy');
+    const g=fixture(null,{channel:'dedicated'});await g.inbound(`BRANDA:verify:${CODE}`);expect(g.sessions.get(A)?.session_data.biz_resolution).toBe('dedicated_number');
+  });
+  it('Talk only clears the deferred marker and sends due away reply, without greeting, picker or visit claim',async()=>{
+    const f=fixture(sess(A,'select_capability',{_verify_created_by_check:true,_verify:{mode:'after_check',eventId:EVENT}}),{menuCaps:['genuine_check','chat','auto_reply'],autoReply:true});
+    await f.inbound(`verify_talk:${EVENT}`,'button','wamid.talk');
+    expect(f.sessions.get(A)?.session_data._verify_created_by_check).toBeUndefined();expect(f.sender.getTextMessages().join(' ')).toContain('We are closed right now.');
+    expect(f.sender.hasListItem('English')).toBe(false);expect(f.calls.filter(c=>c.name==='svc_claim_bot_visit_start')).toHaveLength(0);expect(f.sender.getTextMessages()).not.toContain('Welcome');
+  });
+  it('first nonrestart ordinary text preserves the pending input across picker and emits a once-only welcome and visit',async()=>{
+    const f=fixture(null,{autoReply:true,menuCaps:['genuine_check','scheduling','auto_reply']});await f.inbound(`BRANDA:verify:${CODE}`);
+    await f.inbound('I want a haircut','text','wamid.ordinary');
+    expect(f.sessions.get(A)?.session_data._pending_first_message).toBe('I want a haircut');expect(f.sender.hasListItem('English')).toBe(true);
+    expect(f.calls.filter(c=>c.name==='svc_claim_bot_visit_start')).toHaveLength(1);await f.inbound('lang_pick_en','list','wamid.lang');
+    expect(f.sessions.get(A)?.session_data._pending_first_message).toBeUndefined();expect(f.sender.getTextMessages().join(' ')).toContain('Welcome');
+    expect(f.calls.filter(c=>c.name==='svc_claim_bot_visit_start')).toHaveLength(1);expect(f.sender.getTextMessages().filter(t=>t==='We are closed right now.')).toHaveLength(1);
+    expect(promo.mock.calls.some(call=>(call as unknown[]).includes('I want a haircut'))).toBe(true);
+  });
+  it('first ordinary text with a saved language sends greeting and does not repeat first-contact claim',async()=>{
+    const f=fixture(sess(A,'select_capability',{_verify_created_by_check:true,_detected_language:'en',_verify:{mode:'after_check',eventId:EVENT}}),{autoReply:true,menuCaps:['genuine_check','scheduling','auto_reply']});
+    await f.inbound('I want a haircut','text','wamid.ordinary');
+    expect(f.sender.hasListItem('English')).toBe(false);expect(f.sender.getTextMessages().join(' ')).toContain('Welcome');
+    expect(f.sender.getTextMessages().filter(t=>t==='We are closed right now.')).toHaveLength(1);
+    expect(f.calls.filter(c=>c.name==='svc_claim_bot_visit_start')).toHaveLength(1);
+    expect(promo.mock.calls.some(call=>(call as unknown[]).includes('I want a haircut'))).toBe(true);
+    await f.inbound('Another question','text','wamid.next');expect(f.calls.filter(c=>c.name==='svc_claim_bot_visit_start')).toHaveLength(1);
+  });
   it('blocked shop cannot check or reply',async()=>{
     const f=fixture(null,{blocked:true});await f.inbound(`BRANDA:verify:${CODE}`);
     expect(f.check()).toHaveLength(0);expect(f.sender.sendButtons).not.toHaveBeenCalled();expect(f.sender.sendText).not.toHaveBeenCalled();
@@ -236,10 +294,11 @@ describe('Verify report journey uses the current authenticated event through Bot
   it('privacy notice precedes place and a location report saves only the exact current tenant and event',async()=>{
     const f=fixture(reportSession());await f.inbound(`verify_report:${EVENT}`,'button','wamid.report');
     expect(f.sender.getTextMessages().join(' ')).toContain('may contact you on this number');
-    expect(f.sessions.get(A)?.session_data._verify).toEqual({mode:'report_place',eventId:EVENT,reportNoticeSent:true,reportChannelId:CH});
+    expect(storedDraft(f).draft).toEqual({kind:'report_place',noticeSent:true});
     expect(submits(f)).toHaveLength(0);
     await f.inbound('TK-ABC123','text','wamid.place'); // Must be a report place, never the ticket-code route.
-    expect(f.sessions.get(A)?.session_data._verify).toEqual({mode:'report_location',eventId:EVENT,reportPlace:'TK-ABC123',reportNoticeSent:true,reportChannelId:CH});
+    expect(storedDraft(f).draft).toEqual({kind:'report_location',place:'TK-ABC123'});
+    expect(JSON.stringify(storedDraft(f).session.session_data)).not.toContain('TK-ABC123');
     expect(submits(f)).toHaveLength(0);
     await f.inbound('[Location]','location','wamid.location',{latitude:5.25,longitude:3.1});
     expect(submits(f)).toHaveLength(1);
@@ -261,9 +320,9 @@ describe('Verify report journey uses the current authenticated event through Bot
   it('failed contact-notice delivery cannot accept a place until a fresh confirmed notice',async()=>{
     const f=fixture(reportSession());vi.mocked(f.sender.sendText).mockResolvedValueOnce({success:false});
     await f.inbound(`verify_report:${EVENT}`,'button','wamid.report');
-    expect(f.sessions.get(A)?.session_data._verify).toEqual({mode:'report_place',eventId:EVENT,reportNoticeSent:false,reportChannelId:CH});
+    expect(storedDraft(f).draft).toEqual({kind:'report_place',noticeSent:false});
     await f.inbound('First attempt','text','wamid.place1');
-    expect(f.sessions.get(A)?.session_data._verify).toEqual({mode:'report_place',eventId:EVENT,reportNoticeSent:true,reportChannelId:CH});
+    expect(storedDraft(f).draft).toEqual({kind:'report_place',noticeSent:true});
     expect(submits(f)).toHaveLength(0);
     await f.inbound('Second attempt','text','wamid.place2');await f.inbound(`verify_report_skip:${EVENT}`,'button','wamid.skip');
     expect(submits(f)[0].args.p_shop_text).toBe('Second attempt');
@@ -287,9 +346,20 @@ describe('Verify report journey uses the current authenticated event through Bot
     expect(f.sessions.get(B)?.session_data._verify).toBeUndefined();expect(f.check().map(x=>x.args.p_business_id)).toEqual([A]);expect(submits(f)).toHaveLength(0);
   });
   it('a report draft from a different channel cannot save a location on this channel',async()=>{
-    const f=fixture(sess(A,'select_capability',{_verify:{mode:'report_location',eventId:EVENT,reportPlace:'Old shop',reportNoticeSent:true,reportChannelId:'other-channel'}}));
+    const f=fixture(sess(A,'select_capability',{_verify:{mode:'report_location',eventId:EVENT,challengeId:B,sealed:sealVerifyDraft({kind:'report_location',eventId:EVENT,challengeId:B,businessId:A,sessionId:`session-${A}`,channelId:'other-channel',from:PHONE,version:4},{kind:'report_location',place:'Old shop'})}}));
     await f.inbound('[Location]','location','wamid.location',{latitude:5,longitude:3});
     expect(submits(f)).toHaveLength(0);
+  });
+  it('an OFF rollout consumes persisted private report input and retains explicit ordinary escape',async()=>{
+    const f=fixture(reportSession());await f.inbound(`verify_report:${EVENT}`,'button','wamid.report');
+    vi.stubEnv('WAAIIO_VERIFY_ENABLED','false');f.sender.clear();await f.inbound('TK-ABC123','text','wamid.off-report');
+    expect(submits(f)).toHaveLength(0);expect(f.sender.getMessages()).toHaveLength(0);expect(promo).not.toHaveBeenCalled();expect(rules).not.toHaveBeenCalled();
+    await f.inbound('fagilé','text','wamid.cancel');expect(f.sessions.get(A)?.session_data._verify).toBeUndefined();expect(submits(f)).toHaveLength(0);
+  });
+  it('tampering with the persisted report ciphertext never reaches save or ordinary routing',async()=>{
+    const f=fixture(reportSession());await f.inbound(`verify_report:${EVENT}`,'button','wamid.report');await f.inbound('Private stall','text','wamid.place');
+    const {marker,session}=storedDraft(f);session.session_data._verify={...marker,sealed:marker.sealed.slice(0,-1)+(marker.sealed.endsWith('0')?'1':'0')};
+    await f.inbound(`verify_report_skip:${EVENT}`,'button','wamid.tamper');expect(submits(f)).toHaveLength(0);expect(promo).not.toHaveBeenCalled();
   });
   it('location outside the report never reaches the Verify report RPC',async()=>{
     const f=fixture(reportSession());await f.inbound('[Location]','location','wamid.location',{latitude:5,longitude:3});

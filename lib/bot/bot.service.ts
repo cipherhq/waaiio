@@ -122,6 +122,8 @@ import { parseVerifyPrefill } from '@/lib/genuine/links';
 import { resolveVerifyPrefill } from '@/lib/genuine/prefill-routing';
 import { classifyVerifyInbound, isVerifyReportDraft, readVerifyState, verifyProtectedStep, type VerifySessionState } from '@/lib/genuine/bot-routing';
 import { prepareVerifyCheck, runVerifyCheck } from '@/lib/genuine/check';
+import { recognizeNavigationCommand } from './inbound-command-normalization';
+import { openVerifyDraft, sealVerifyDraft, type VerifyDraft } from '@/lib/genuine/session-draft';
 import type { VerifyBotReply, VerifyBotReplyInput } from '@/lib/genuine/bot-replies';
 import { readVerifyReportStatus, renderVerifyReportPrompt, submitVerifyReport, verifyReportLocation, verifyReportPlace } from '@/lib/genuine/report';
 import { verifyRolloutEnabled } from '@/lib/genuine/service';
@@ -360,27 +362,28 @@ export class BotService {
     let cachedVerifyContext: { channelId: string; kind: 'shared' | 'dedicated'; data: Awaited<ReturnType<SupabaseClient['rpc']>>['data'] } | null = null;
     const reportChannel = this.inboundChannel;
     if (reportChannel && messageId && !_internalProvenance && !_internalRestart && !_pickerSelection
-      && verifyRolloutEnabled() && isBillingPurpose('genuine_check') && !['audio','voice'].includes(messageType)) {
+      && !['audio','voice'].includes(messageType)) {
       const reportRead = reportChannel.channel_type === 'shared' && !preResolvedBusinessId
         ? await this.supabase.rpc('get_shared_conversation', { p_phone: from, p_channel_id: reportChannel.id })
         : reportChannel.channel_type === 'dedicated' && !!preResolvedBusinessId && reportChannel.business_id === preResolvedBusinessId
           ? await this.supabase.rpc('get_bot_context', { p_phone: from, p_business_id: preResolvedBusinessId }) : null;
       if (reportRead?.error) {
-        // With Verify enabled, a context-read failure cannot authorize forwarding
+        // A context-read failure, even while Verify is off, cannot authorize forwarding
         // a potentially private report response to an unrelated command path.
         await this.sendPlatformText(from, 'Business selection is temporarily unavailable. Please try again shortly.');
         return;
       }
-      if (reportRead && reportRead.data?.session && isVerifyReportDraft(readVerifyState(reportRead.data.session))
-        && readVerifyState(reportRead.data.session)?.reportChannelId === reportChannel.id) {
+      if (reportRead && reportRead.data?.session && isVerifyReportDraft(readVerifyState(reportRead.data.session))) {
         const pendingSession = reportRead.data.session as BotSession;
+        if (pendingSession.whatsapp_number !== from || !pendingSession.business_id || !pendingSession.is_active
+          || (reportChannel.channel_type === 'shared' ? reportRead.data.business_id !== pendingSession.business_id : reportChannel.business_id !== pendingSession.business_id)) return;
         const pendingIntent = classifyVerifyInbound(reservedVerifyPrefill ?? text, messageType, false, pendingSession);
         if (pendingIntent.kind.startsWith('report_')) {
           maskedVerifyReport = text;
           text = '__verify_report__';
           this.inboundText = text;
           cachedVerifyContext = { channelId: reportChannel.id, kind: reportChannel.channel_type === 'shared' ? 'shared' : 'dedicated', data: reportRead.data };
-        } else if (pendingIntent.kind === 'ordinary' && !verifyProtectedStep(pendingSession)) {
+        } else if (pendingIntent.kind === 'ordinary') {
           // An ordinary control can leave the report through an earlier existing
           // action path without starting a normal bot flow. Drop its draft now.
           const binding = reportChannel.channel_type === 'shared' ? { channelId: reportChannel.id, version: reportRead.data.version } : undefined;
@@ -1639,7 +1642,7 @@ export class BotService {
     _bmark('session_revalidated');
 
     if (session?.business_id && !this.dedicatedVoiceDelivery && !_internalProvenance && !_internalRestart && !_pickerSelection
-      && !await this.releaseVerifyFirstContact(from, session, sharedConversation)) return;
+      && !await this.releaseVerifyFirstContact(from, session, sharedConversation, { kind: 'ordinary', text, messageType })) return;
     if (sharedVoice && (!session || !(await this.guardSharedVoice(session)))) return;
 
     // ── Custom Flow (Issue #1013, Phase 1) ──
@@ -3992,6 +3995,8 @@ export class BotService {
 
       // Process any pending first message stored before the picker was shown
       const pendingFirstMsg = session.session_data._pending_first_message as string | undefined;
+      const deferredVerifyWelcome = session.session_data._verify_deferred_welcome === true;
+      delete session.session_data._verify_deferred_welcome;
       delete session.session_data._pending_first_message; // Clear it (saved in CAS write below)
 
       // Is the pending message a greeting? If so, treat as empty input (show menu).
@@ -4019,6 +4024,17 @@ export class BotService {
           // Non-greeting pending message → re-dispatch through full routing
           // (intent detection, canonical understanding, flow start).
           // _internalProvenance prevents the picker from re-triggering.
+          if (deferredVerifyWelcome) {
+            const { data: pickBiz } = await this.supabase.from('businesses').select(LEGACY_BUSINESS_FIELDS).eq('id', session.business_id).single();
+            if (pickBiz) {
+              const [config, tier, overrides] = await Promise.all([
+                this.standaloneService.loadWhatsAppConfigBundle(session.business_id),
+                this.standaloneService.checkTierLimitsFromBusiness(session.business_id, pickBiz.subscription_tier, pickBiz.is_whitelabel),
+                getOverrides(session.business_id),
+              ]);
+              if (config && tier?.allowed) await this.sendSessionLocalizedText(from, this.buildBusinessGreeting(pickBiz, config, tier, langCode, overrides), session);
+            }
+          }
           await this.handleMessage(from, executeInput, 'text', destinationPhone, session.business_id, undefined, undefined, 'lang_pick_redispatch');
         } else {
           // Greeting or no pending message → show the menu
@@ -4032,7 +4048,7 @@ export class BotService {
             // On Verify's first greeting, the language picker precedes the
             // brand's welcome. Reuse the ordinary greeting builder once the
             // customer's language is known, before presenting the choices.
-            if (pendingFirstMsg && !session.session_data._greeting && (session.session_data.capabilities as string[] | undefined)?.includes('genuine_check')) {
+            if (pendingFirstMsg && !session.session_data._greeting && (deferredVerifyWelcome || (session.session_data.capabilities as string[] | undefined)?.includes('genuine_check'))) {
               const [config, tier] = await Promise.all([
                 this.standaloneService.loadWhatsAppConfigBundle(session.business_id),
                 this.standaloneService.checkTierLimitsFromBusiness(session.business_id, pickBiz.subscription_tier, pickBiz.is_whitelabel),
@@ -5811,8 +5827,13 @@ export class BotService {
       businessId = resolved.businessId;
       code = resolved.code;
     } else if (!businessId) {
-      // Bare text in the shared directory is still ordinary business discovery.
-      if (intent.kind === 'check' && intent.mode === 'bare') return false;
+      // Exact ordinary business codes still take precedence over a code-shaped
+      // unbound item. Only the neutral QR hint is emitted for other item-shaped
+      // input; no item inventory or merchant binding is touched.
+      if (intent.kind === 'check' && intent.mode === 'bare' && /^[a-z0-9-]{2,30}$/i.test(text.trim())) {
+        const exact = await this.supabase.from('businesses').select('id').ilike('bot_code', text.trim()).eq('status', 'active').maybeSingle();
+        if (exact.error || exact.data) return false;
+      }
       await notice('shared_no_brand');
       return true;
     }
@@ -5907,7 +5928,7 @@ export class BotService {
           session_data: { _verify_created_by_check: true, _inbound_channel_id: channel!.id,
             business_id: businessId, business_name: shop.name, business_category: shop.category, _force_capability_menu: true,
             ...(savedLanguage ? { _detected_language: savedLanguage } : {}),
-            biz_resolution: dedicated ? 'dedicated_number' : 'bot_code', capabilities: await resolveCustomerBotCapabilities(this.supabase, policy.effective) },
+            biz_resolution: dedicated ? 'dedicated_number' : 'fuzzy', capabilities: await resolveCustomerBotCapabilities(this.supabase, policy.effective) },
         }).select().single();
         // On concurrent insert fail closed. A later inbound re-resolves the
         // canonical session rather than sending against an unbound row.
@@ -5948,17 +5969,33 @@ export class BotService {
       session!.session_data = data;
       return await current();
     };
+    const draftScope = (kind: VerifyDraft['kind'], challengeId: string, eventId: string | undefined, version: number) => ({
+      kind, challengeId, eventId, version, businessId, sessionId: session!.id, channelId: channel!.id, from,
+    });
+    const persistDraft = async (draft: VerifyDraft, challengeId: string, eventId?: string): Promise<boolean> => {
+      try {
+        const sealed = sealVerifyDraft(draftScope(draft.kind, challengeId, eventId, session!.version + 1), draft);
+        return await persist({ mode: draft.kind, eventId, challengeId, sealed });
+      } catch { return false; }
+    };
+    const readDraft = (state: VerifySessionState | undefined): VerifyDraft | null => {
+      if (!state?.challengeId || (state.mode !== 'age' && state.mode !== 'report_place' && state.mode !== 'report_location')) return null;
+      return openVerifyDraft(draftScope(state.mode, state.challengeId, state.eventId, session!.version), state.sealed);
+    };
     if (intent.kind === 'report_start' || intent.kind === 'report_place' || intent.kind === 'report_location' || intent.kind === 'report_retry') {
       const eventId = existingState?.eventId;
-      if (!eventId || (isVerifyReportDraft(existingState) && existingState?.reportChannelId !== channel!.id) || !await current()) return true;
+      if (!eventId || !await current()) return true;
+      const draft = readDraft(existingState);
+      if (isVerifyReportDraft(existingState) && !draft) return true;
+      const draftId = isVerifyReportDraft(existingState) ? existingState!.challengeId! : randomUUID();
       const identity = { businessId, from, eventId };
       const reply = (kind: 'place' | 'location' | 'thanks' | 'already') => renderVerifyReportPrompt(kind, eventId, replyBase);
       const promptPlace = async () => {
-        if (!await persist({ mode: 'report_place', eventId, reportNoticeSent: false, reportChannelId: channel!.id })) return;
+        if (!await persistDraft({ kind: 'report_place', noticeSent: false }, draftId, eventId)) return;
         // Retain the contact notice acceptance only after the provider confirms
         // the exact prompt. A lost or ambiguous send cannot permit submission.
         if (await this.sendRenderedVerifyReply(from, reply('place'))) {
-          await persist({ mode: 'report_place', eventId, reportNoticeSent: true, reportChannelId: channel!.id });
+          await persistDraft({ kind: 'report_place', noticeSent: true }, draftId, eventId);
         }
       };
       if (intent.kind === 'report_start') {
@@ -5967,7 +6004,7 @@ export class BotService {
         if (status === 'already') {
           if (await persist({ mode: 'after_check', eventId })) await this.sendRenderedVerifyReply(from, reply('already'));
         } else if (status === 'eligible') {
-          if (existingState?.mode === 'report_location' && existingState.reportNoticeSent === true && existingState.reportPlace) {
+          if (draft?.kind === 'report_location') {
             await this.sendRenderedVerifyReply(from, reply('location'));
           } else {
             await promptPlace();
@@ -5977,18 +6014,18 @@ export class BotService {
         }
         return true;
       }
-      if (existingState?.mode === 'report_place') {
+      if (draft?.kind === 'report_place') {
         const place = intent.kind === 'report_place' ? verifyReportPlace(intent.place) : null;
-        if (!place || existingState.reportNoticeSent !== true) {
+        if (!place || !draft.noticeSent) {
           await promptPlace();
           return true;
         }
-        if (await persist({ mode: 'report_location', eventId, reportPlace: place, reportNoticeSent: true, reportChannelId: channel!.id })) {
+        if (await persistDraft({ kind: 'report_location', place }, draftId, eventId)) {
           await this.sendRenderedVerifyReply(from, reply('location'));
         }
         return true;
       }
-      if (existingState?.mode !== 'report_location' || existingState.reportNoticeSent !== true || !existingState.reportPlace) return true;
+      if (draft?.kind !== 'report_location') return true;
       if (intent.kind !== 'report_location') {
         await this.sendRenderedVerifyReply(from, reply('location'));
         return true;
@@ -5998,7 +6035,7 @@ export class BotService {
         await this.sendRenderedVerifyReply(from, reply('location'));
         return true;
       }
-      const result = await submitVerifyReport(this.supabase, { ...identity, place: existingState.reportPlace, location });
+      const result = await submitVerifyReport(this.supabase, { ...identity, place: draft.place, location });
       if (!await current()) return true;
       if (result === 'created' || result === 'already') {
         if (await persist({ mode: 'after_check', eventId })) await this.sendRenderedVerifyReply(from, reply(result === 'created' ? 'thanks' : 'already'));
@@ -6018,7 +6055,7 @@ export class BotService {
         return true;
       }
       session.session_data.capabilities = await resolveCustomerBotCapabilities(this.supabase, policy.effective);
-      if (!await this.releaseVerifyFirstContact(from, session, verifiedShared ? { channelId: shared!.channelId, version: bindingVersion! } : null) || !await current()) return true;
+      if (!await this.releaseVerifyFirstContact(from, session, verifiedShared ? { channelId: shared!.channelId, version: bindingVersion! } : null, { kind: 'talk' }) || !await current()) return true;
       const data = { ...repeatSessionData(session.session_data), active_capability: 'chat', _step_history: ['select_capability', 'chat_start'] };
       const response = await this.supabase.rpc('update_session_cas', { p_session_id: session.id, p_expected_version: session.version,
         p_current_step: 'chat_start', p_session_data: data });
@@ -6038,7 +6075,8 @@ export class BotService {
       return true;
     }
     try {
-      const digests = intent.kind === 'age' ? intent.digests : code ? prepareVerifyCheck(code, intent.kind === 'check' ? intent.mode : 'explicit') : null;
+      const pendingAge = intent.kind === 'age' ? readDraft(existingState) : null;
+      const digests = intent.kind === 'age' ? pendingAge?.kind === 'age' ? pendingAge.digests : null : code ? prepareVerifyCheck(code, intent.kind === 'check' ? intent.mode : 'explicit') : null;
       if (!digests) return true;
       const checked = await runVerifyCheck(this.supabase, { businessId, from, inboundMessageId: messageId, digests,
         ageAnswer: intent.kind === 'age' ? intent.answer : undefined });
@@ -6054,9 +6092,9 @@ export class BotService {
       }
       if (checked.replay || checked.send === false) return true;
       const challengeId = checked.result === 'age_question' ? randomUUID() : undefined;
-      const state: VerifySessionState = challengeId ? { mode: 'age', challengeId, digests }
-        : { mode: 'after_check', eventId: checked.check_event_id };
-      if (await persist(state)) await this.sendVerifyReply(from, { ...replyBase, kind: checked.result, result: checked, challengeId });
+      const persisted = challengeId ? await persistDraft({ kind: 'age', digests }, challengeId)
+        : await persist({ mode: 'after_check', eventId: checked.check_event_id });
+      if (persisted) await this.sendVerifyReply(from, { ...replyBase, kind: checked.result, result: checked, challengeId });
       return true;
     } catch {
       // Never log raw item text, hashes, or the upstream exception. No fallback
@@ -6084,7 +6122,8 @@ export class BotService {
 
   /** A check-created session defers ordinary first-contact side effects until a
    * later ordinary message. Claim the marker with session CAS before any send. */
-  private async releaseVerifyFirstContact(from: string, session: BotSession, shared?: { channelId: string; version: number } | null): Promise<boolean> {
+  private async releaseVerifyFirstContact(from: string, session: BotSession, shared: { channelId: string; version: number } | null,
+    action: { kind: 'ordinary'; text: string; messageType: string } | { kind: 'talk' }): Promise<boolean> {
     const state = readVerifyState(session);
     const deferred = session.session_data._verify_created_by_check === true;
     if (!state && !deferred) return true;
@@ -6106,10 +6145,10 @@ export class BotService {
     if (!await stillBound()) return false;
     if (!deferred || !session.business_id) return true;
     const businessId = session.business_id;
-    const shop = await this.supabase.from('businesses').select(`id,name,status,metadata,messaging_suspended,${VISIT_AUTOMATION_EMBED}`).eq('id', businessId).maybeSingle();
+    const shop = await this.supabase.from('businesses').select(`id,name,status,metadata,messaging_suspended,category,slug,flow_type,subscription_tier,trial_ends_at,is_whitelabel,country_code,payment_gateway,operating_hours,timezone,${VISIT_AUTOMATION_EMBED}`).eq('id', businessId).maybeSingle();
     if (shop.error || !shop.data || shop.data.status !== 'active' || shop.data.messaging_suspended || await this.isBlockedByShop(from, shop.data)) return false;
     this.messageSender.bindBusiness?.(businessId);
-    trackInboundMessage(this.supabase, businessId, null).catch(() => {});
+    if (action.kind === 'ordinary') trackInboundMessage(this.supabase, businessId, null).catch(() => {});
     const config = await this.standaloneService.loadWhatsAppConfigBundle(businessId);
     const capabilities = (session.session_data.capabilities || []) as string[];
     if (capabilities.includes('auto_reply') && config?.auto_reply_enabled && config.business_hours) {
@@ -6117,6 +6156,9 @@ export class BotService {
       if (!open) await this.sendText(from, config.away_message || getFlowCopy('en', 'greeting.away'));
       else if (config.instant_reply_enabled && config.instant_reply_message) await this.sendText(from, config.instant_reply_message);
     }
+    // Talk only clears the deferred marker and sends the due away/instant
+    // reply. It never starts a visit, greeting, or language picker.
+    if (action.kind === 'talk') return true;
     if (shopUsesVisitAutomation(shop.data as Parameters<typeof shopUsesVisitAutomation>[0])) {
       const visit = fireVisitAutomation({ supabase: this.supabase, businessId, businessName: shop.data.name, customerPhone: from,
         sendMessage: async (to, txt) => { await this.messageSender.sendText({ to, text: txt }); } });
@@ -6124,6 +6166,35 @@ export class BotService {
     } else {
       await claimConversationStart(this.supabase, businessId, from);
     }
+    // Only the first ordinary turn reaches here. Navigation already has its
+    // own established escape behavior; a Menu/greeting is rendered directly
+    // on this check-created session instead of restarting and claiming twice.
+    const ordinaryText = action.text.trim();
+    const nav = recognizeNavigationCommand(ordinaryText);
+    const wantsMenu = nav === 'menu' || nav === 'restart' || isRestartGreeting(ordinaryText.replace(/[.!?,]+$/, '').trim());
+    if (!wantsMenu && (nav === 'exit' || nav === 'cancel' || nav === 'back' || /^(?:directory|home)$/i.test(ordinaryText))) return true;
+    if (!config || !await stillBound()) return false;
+    const overrides = await createOverridesLoader(this.supabase).get(businessId);
+    const allowed = offeredLanguages(getEffectiveLanguages(shop.data.subscription_tier, await this.aiConfig.languages(businessId)));
+    const existingLanguage = typeof session.session_data._detected_language === 'string' ? session.session_data._detected_language : null;
+    if (!existingLanguage && allowed.length > 1 && (action.messageType === 'text' || wantsMenu)) {
+      const pending = { ...session.session_data, _pending_first_message: wantsMenu ? 'menu' : action.text, _verify_deferred_welcome: true };
+      const posted = await this.supabase.rpc('update_session_cas', { p_session_id: session.id, p_expected_version: session.version,
+        p_current_step: session.current_step, p_session_data: pending });
+      if (posted.error || !posted.data?.success) return false;
+      session.session_data = pending; session.version = posted.data.version;
+      if (await stillBound()) await runWithTranslationOverrides(overrides, () => this.sendLanguagePicker(from, { id: businessId, name: shop.data!.name }, allowed, this.messageSender));
+      return false;
+    }
+    const tier = await this.standaloneService.checkTierLimitsFromBusiness(businessId, shop.data.subscription_tier, shop.data.is_whitelabel);
+    if (!tier?.allowed || !await stillBound()) return false;
+    const greeting = this.buildBusinessGreeting(shop.data as BusinessRecord, config, tier, existingLanguage || 'en', overrides);
+    if (wantsMenu) {
+      session.session_data._greeting = greeting;
+      await runWithTranslationOverrides(overrides, () => this.flowExecutor.execute(from, '', session, shop.data));
+      return false;
+    }
+    await this.sendSessionLocalizedText(from, greeting, session);
     return true;
   }
 

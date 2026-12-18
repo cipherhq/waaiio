@@ -8,7 +8,7 @@ import { isUuid } from './service';
 export type VerifyCheckMode = 'explicit' | 'bare' | 'ask_code';
 export type VerifyAgeAnswer = 'yes' | 'no';
 
-/** Store only these values when an age confirmation needs to resume a check. */
+/** These digests resume an age-confirmed check inside an encrypted session draft. */
 export interface VerifyCheckDigests {
   mode: VerifyCheckMode;
   genuineHash: string;

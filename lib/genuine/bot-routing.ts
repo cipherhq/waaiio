@@ -1,18 +1,16 @@
 import type { BotSession } from '@/lib/bot/bot-types';
 import { isAwaitingCardPin } from '@/lib/bot/card-pin-guard';
 import { isPayingSession } from '@/lib/messaging/customer-message-guard';
-import { isRoutablePromoCode, normalizePromoCode } from '@/lib/promotions/normalize';
-import { parseTypedVerify, type VerifyCheckDigests, type VerifyAgeAnswer } from './check';
+import { isImportablePromoCode, isRoutablePromoCode, normalizePromoCode } from '@/lib/promotions/normalize';
+import { parseTypedVerify, type VerifyAgeAnswer } from './check';
 import { parseVerifyPrefill } from './links';
+import { recognizeNavigationCommand } from '@/lib/bot/inbound-command-normalization';
 
 export interface VerifySessionState {
   mode: 'ask_code' | 'after_check' | 'age' | 'report_place' | 'report_location';
   eventId?: string;
   challengeId?: string;
-  digests?: VerifyCheckDigests;
-  reportNoticeSent?: boolean;
-  reportPlace?: string;
-  reportChannelId?: string;
+  sealed?: string;
 }
 
 export function verifyProtectedStep(session: BotSession | null): 'staff_chat' | 'card_pin' | undefined {
@@ -25,7 +23,10 @@ export function readVerifyState(session: BotSession | null): VerifySessionState 
   const state = session?.session_data?._verify;
   if (typeof state !== 'object' || state === null) return undefined;
   const s = state as VerifySessionState;
-  return ['ask_code', 'after_check', 'age', 'report_place', 'report_location'].includes(s.mode) ? s : undefined;
+  if (!['ask_code', 'after_check', 'age', 'report_place', 'report_location'].includes(s.mode)) return undefined;
+  return { mode: s.mode, ...(typeof s.eventId === 'string' ? { eventId: s.eventId } : {}),
+    ...(typeof s.challengeId === 'string' ? { challengeId: s.challengeId } : {}),
+    ...(typeof s.sealed === 'string' ? { sealed: s.sealed } : {}) };
 }
 
 export function isVerifyReportDraft(state: VerifySessionState | undefined): boolean {
@@ -41,7 +42,7 @@ export type VerifyInboundIntent =
   | { kind: 'ask' }
   | { kind: 'invalid' }
   | { kind: 'check'; mode: 'explicit' | 'bare' | 'ask_code'; code: string }
-  | { kind: 'age'; answer: VerifyAgeAnswer; digests: VerifyCheckDigests }
+  | { kind: 'age'; answer: VerifyAgeAnswer }
   | { kind: 'event_navigation'; action: 'menu' | 'talk' }
   | { kind: 'report_start' }
   | { kind: 'report_place'; place: string }
@@ -61,8 +62,8 @@ export function classifyVerifyInbound(text: string, messageType: string, interna
     if (text === 'cap_genuine_check') return protectedStep ? { kind: 'stale' } : { kind: 'ask' };
     const age = /^verify_age_(yes|no):([0-9a-f-]{36})$/.exec(text);
     if (age) {
-      if (!protectedStep && state?.mode === 'age' && state.challengeId === age[2] && state.digests) {
-        return { kind: 'age', answer: age[1] === 'yes' ? 'yes' : 'no', digests: state.digests };
+      if (!protectedStep && state?.mode === 'age' && state.challengeId === age[2] && typeof state.sealed === 'string') {
+        return { kind: 'age', answer: age[1] === 'yes' ? 'yes' : 'no' };
       }
       return { kind: 'stale' };
     }
@@ -89,11 +90,14 @@ export function classifyVerifyInbound(text: string, messageType: string, interna
   if (explicit?.kind === 'ask') return { kind: 'ask' };
   if (explicit?.kind === 'invalid') return { kind: 'invalid' };
   if (explicit?.kind === 'code') return { kind: 'check', mode: 'explicit', code: explicit.code };
-  if (isVerifyReportDraft(state) && !ORDINARY_NAVIGATION.test(text.trim())) {
+  const ordinaryNavigation = ORDINARY_NAVIGATION.test(text.trim()) || !!recognizeNavigationCommand(text);
+  if (isVerifyReportDraft(state) && !ordinaryNavigation) {
     if (state?.mode === 'report_place') return /^skip$/i.test(text.trim()) ? {kind:'report_retry'} : {kind:'report_place',place:text};
     return /^skip$/i.test(text.trim()) ? {kind:'report_location',skip:true} : {kind:'report_retry'};
   }
-  if (!session || !session.business_id || ORDINARY_NAVIGATION.test(text.trim()) || isPayingSession(session.current_step, session.session_data)) return { kind: 'ordinary' };
+  if (ordinaryNavigation || (session && isPayingSession(session.current_step, session.session_data))) return { kind: 'ordinary' };
+  const bare = /^[A-Za-z0-9 ._-]+$/.test(text) && text.length <= 64 && isRoutablePromoCode(normalizePromoCode(text));
+  if (!session?.business_id) return bare && isImportablePromoCode(normalizePromoCode(text)) ? { kind: 'check', mode: 'bare', code: normalizePromoCode(text) } : { kind: 'ordinary' };
   const atMenu = MENU_STEPS.has(session.current_step);
   const code = normalizePromoCode(text);
   if (state?.mode === 'ask_code') return isRoutablePromoCode(code) && /^[A-Za-z0-9 ._-]+$/.test(text) && text.length <= 64
