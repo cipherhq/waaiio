@@ -185,7 +185,7 @@ export default function CapabilitiesPage() {
     try {
       // Detect newly enabled vs previous SELECTED state (not effective).
       // A paused selected capability is NOT newly activated.
-      const previousSelected = new Set<CapabilityId>(serverSelected);
+      const previousSelected = new Set(serverSelected);
       const newlyEnabled = enabled.filter(cap => !previousSelected.has(cap));
 
       // Use atomic bulk configuration endpoint
@@ -266,7 +266,7 @@ export default function CapabilitiesPage() {
   const totalCount = visibleCapabilities(CAPABILITIES, riderDispatchOn).length;
 
   // Compare against server-selected (includes paused), NOT effective
-  const serverSelected = (business.selectedCapabilities || business.capabilities).filter(isSelfServiceCapabilityId);
+  const serverSelected: CapabilityId[] = (business.selectedCapabilities || business.capabilities).filter(isSelfServiceCapabilityId);
   const hasChanges = (() => {
     // Selection changed?
     if (enabled.length !== serverSelected.length) return true;
