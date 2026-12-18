@@ -8,7 +8,7 @@
  * This guard reads every non-test source file in the repository (all folders
  * and root files, except dependencies, build output and agent folders) and:
  *  - finds every file that talks to an AI model: it imports the Anthropic SDK,
- *    calls the Anthropic HTTP API, or calls `.messages.create(`,
+ *    calls the Anthropic HTTP API or fixed OpenAI transcription endpoint, or calls `.messages.create(`,
  *    `.messages.stream(` or `beta.messages` (so wrappers such as
  *    `getClient().messages.create(` are covered);
  *  - fails if any of those files passes `tools` or `tool_choice`, in either
@@ -35,9 +35,9 @@ const SKIP_DIR = new Set([
 const TEST_FILE = /\.(test|spec)\.[a-z]+$/;
 
 /** A file talks to an AI model if it imports the SDK, calls the HTTP API, or calls the messages API. */
-const CALLS_AI = /@anthropic-ai\/sdk|api\.anthropic\.com|\.messages\.create\s*\(|\.messages\.stream\s*\(|\bbeta\.messages\b/;
+const CALLS_AI = /@anthropic-ai\/sdk|api\.anthropic\.com|api\.openai\.com\/v1\/audio\/transcriptions|\.messages\.create\s*\(|\.messages\.stream\s*\(|\bbeta\.messages\b/;
 /** A tool definition or tool choice: `tools:`, shorthand `{ tools }` / `{ tools, x }`, `"tools":`, `tool_choice`. */
-const TOOL_PARAM = /\btools\b\s*[:,}]|["']tools["']\s*:|\btool_choice\b/;
+const TOOL_PARAM = /\btools\b\s*[:,}]|["']tools["']\s*:|\btool_choice\b|\.(?:set|append)\s*\(\s*["']tools["']/;
 /** Imports of other AI SDKs. Adding a provider needs review against SEC-006 first. */
 const OTHER_AI_SDK = /(?:from\s+|import\s*\(\s*|require\s*\(\s*)["'](?:openai|ai|@ai-sdk\/[^"']+|@google\/generative-ai|@google\/genai|@mistralai\/[^"']+|cohere-ai|groq-sdk|@langchain\/[^"']+|langchain)["']/;
 
@@ -85,6 +85,10 @@ describe('SEC-006: AI calls have no tools', () => {
     expect(CALLS_AI.test('const s = anthropic.messages.stream({})')).toBe(true);
     expect(CALLS_AI.test('import Anthropic from "@anthropic-ai/sdk";')).toBe(true);
     expect(CALLS_AI.test('const x = list.messages.length;')).toBe(false);
+    expect(CALLS_AI.test("fetch('https://api.openai.com/v1/audio/transcriptions')")).toBe(true);
+    expect(TOOL_PARAM.test("body.set('tools', 'bad')")).toBe(true);
+    expect(TOOL_PARAM.test("body.append('tool_choice', 'bad')")).toBe(true);
+    expect(TOOL_PARAM.test("body.set('model', 'gpt-transcribe')")).toBe(false);
     // other AI SDKs
     expect(OTHER_AI_SDK.test('import OpenAI from "openai";')).toBe(true);
     expect(OTHER_AI_SDK.test("import { generateText } from 'ai';")).toBe(true);
@@ -114,6 +118,12 @@ describe('SEC-006: AI calls have no tools', () => {
       .filter((s) => CALLS_AI.test(s.code) && TOOL_PARAM.test(s.code))
       .map((s) => s.file);
     expect(offenders).toEqual([]);
+  });
+
+  it('voice provider key is never exposed to browser environment names', () => {
+    const exposed = /(?:NEXT_PUBLIC_|VITE_)OPENAI_API_KEY/;
+    expect(sourceFiles().filter(row => exposed.test(row.code)).map(row => row.file)).toEqual([]);
+    expect(exposed.test(readFileSync(path.join(ROOT, '.env.example'), 'utf8'))).toBe(false);
   });
 
   it('no non-test file imports another AI SDK', () => {

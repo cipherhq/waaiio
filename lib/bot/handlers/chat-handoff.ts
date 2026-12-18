@@ -32,7 +32,7 @@ export async function handleChatHandoff(
   forwardToBusinessOwner: (businessId: string, customerPhone: string, customerName: string | null, messageText: string) => Promise<void>,
 ): Promise<void> {
   const restartMatch = /^(restart|start\s*over|end\s*chat|exit\s*chat|close\s*chat|stop\s*chat|back|cancel|exit|quit|stop|menu)$/i.test(text);
-  if (restartMatch) {
+  if (messageType !== 'audio' && restartMatch) {
     await deactivateSession(session.id);
     // Also resolve the conversation so the dashboard shows it as resolved
     try {
@@ -49,7 +49,7 @@ export async function handleChatHandoff(
   }
 
   // Allow bot capability selections (button payloads) during live chat
-  if (text.startsWith('cap_')) {
+  if (messageType !== 'audio' && text.startsWith('cap_')) {
     await deactivateSession(session.id);
     return reenterBot(from, text, messageType, undefined, session.business_id);
   }
@@ -174,7 +174,7 @@ export async function handleChatStart(
 ): Promise<void> {
   // Allow user to exit chat_start mode
   const chatExitMatch = /^(restart|start\s*over|end\s*chat|exit\s*chat|close\s*chat|stop\s*chat|hi|hello|menu)$/i.test(text);
-  if (chatExitMatch) {
+  if (messageType !== 'audio' && chatExitMatch) {
     await deactivateSession(session.id);
     try {
       await supabase.from('chat_conversations').update({
@@ -189,7 +189,7 @@ export async function handleChatStart(
   }
 
   // Allow bot capability selections during chat
-  if (text.startsWith('cap_')) {
+  if (messageType !== 'audio' && text.startsWith('cap_')) {
     await deactivateSession(session.id);
     return reenterBot(from, text, messageType, undefined, session.business_id);
   }
@@ -265,7 +265,7 @@ export async function handleChatStart(
     ).catch((err) => logger.error('[BOT] Usage tracking failed:', err));
 
     // Try FAQ auto-response first
-    if (text && session.business_id) {
+    if (text && session.business_id && !(messageType === 'audio' && text === '[Voice message]')) {
       try {
         const { tryFaqResponse } = await import('@/lib/bot/faq-responder');
         const { data: biz } = await supabase
