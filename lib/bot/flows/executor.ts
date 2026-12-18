@@ -66,6 +66,12 @@ function promptLogText(msg: PromptMessage): string {
 
 export class FlowExecutor {
   private currentBusinessId: string | null = null;
+  private sharedVoiceGuard?: (session: { id: string; business_id?: string | null; version: number }) => Promise<boolean>;
+
+  /** One signed shared voice request may execute only its pinned session. */
+  setSharedVoiceGuard(guard: NonNullable<FlowExecutor['sharedVoiceGuard']>): void {
+    this.sharedVoiceGuard = guard;
+  }
   /** Waaiio Delivery (PR-2): a pin for the next execute() only; cleared when read. */
   private inboundLocationPin: { lat: number; lng: number } | null = null;
 
@@ -120,6 +126,7 @@ export class FlowExecutor {
     _skipInstrumentation?: boolean,
     verifiedVoiceTranscript = false,
   ): Promise<void> {
+    if (this.sharedVoiceGuard && !(await this.sharedVoiceGuard(session))) return;
     // Waaiio Delivery (PR-2): the pin belongs to this message only, taken before any early return.
     const locationPin = this.inboundLocationPin;
     this.inboundLocationPin = null;
@@ -147,9 +154,21 @@ export class FlowExecutor {
     // Two overlapping execute() calls on the same FlowExecutor instance each
     // get their own collector-backed proxy. Private send methods accept an
     // optional sender parameter so they use the execution-local proxy.
+    const guard = this.sharedVoiceGuard;
+    const guardedSender = guard ? new Proxy(this.sender, {
+      get(target, property) {
+        const value = Reflect.get(target, property, target);
+        if (typeof value !== 'function') return value;
+        if (typeof property !== 'string' || !property.startsWith('send')) return value.bind(target);
+        return async (...args: unknown[]) => {
+          if (!(await guard(session))) return { success: false };
+          return value.apply(target, args);
+        };
+      },
+    }) : this.sender;
     const scopedSender = collector
-      ? createScopedSender(this.sender as unknown as Record<string, unknown>, collector) as unknown as MessageSender
-      : this.sender;
+      ? createScopedSender(guardedSender as unknown as Record<string, unknown>, collector) as unknown as MessageSender
+      : guardedSender;
 
     try { // #267: try/finally for instrumentation flush
 
@@ -280,6 +299,7 @@ export class FlowExecutor {
     };
 
     // Check conversation limit result
+    if (this.sharedVoiceGuard && !(await this.sharedVoiceGuard(session))) return;
     if (!convLimitResult.allowed) {
       await this.sendText(from, getConversationLimitMessage(), scopedSender);
       return;
@@ -317,6 +337,7 @@ export class FlowExecutor {
     _fmark('skip_check');
 
     if (shouldSkip) {
+      if (this.sharedVoiceGuard && !(await this.sharedVoiceGuard(session))) return;
       const nextStepId = await step.next(ctx);
       if (nextStepId) {
         await this.advanceToStep(session, nextStepId, from, ctx, translationCtx, scopedSender);
@@ -566,6 +587,7 @@ export class FlowExecutor {
     // side effects (for example, live-chat forwarding or DB writes).
     let preValidation: Awaited<ReturnType<typeof step.validate>> | undefined;
     if (languagePreferenceIntent?.isBare && step) {
+      if (this.sharedVoiceGuard && !(await this.sharedVoiceGuard(session))) return;
       preValidation = await step.validate(input, ctx);
       if (preValidation.valid) skipBareSwitch = true;
     }
@@ -661,6 +683,7 @@ export class FlowExecutor {
         if (profile?.first_name) {
           customerName = `${profile.first_name}${profile.last_name ? ' ' + profile.last_name : ''}`;
         }
+        if (this.sharedVoiceGuard && !(await this.sharedVoiceGuard(session))) return;
         const result = await escalateToHuman({
           supabase: this.supabase,
           sender: scopedSender,
@@ -810,6 +833,7 @@ export class FlowExecutor {
 
     // Validate input — reuse the probe result from bare-name disambiguation if available
     _fmark('pre_validate');
+    if (this.sharedVoiceGuard && !(await this.sharedVoiceGuard(session))) return;
     const result = preValidation ?? await step.validate(input, ctx);
     _fmark('step_validate');
 
@@ -968,6 +992,7 @@ export class FlowExecutor {
     }
     // Fall through to default next() if no branch matched
     if (!nextStepId) {
+      if (this.sharedVoiceGuard && !(await this.sharedVoiceGuard(session))) return;
       nextStepId = await step.next(ctx);
     }
     _fmark('step_next');
@@ -1096,6 +1121,7 @@ export class FlowExecutor {
       || (nextOverride?.action !== 'require' && nextStep.skipIf && await nextStep.skipIf(ctx));
 
     if (shouldSkipNext) {
+      if (this.sharedVoiceGuard && !(await this.sharedVoiceGuard(session))) return;
       const afterNext = await nextStep.next(ctx);
       if (afterNext) {
         await this.advanceToStep(session, afterNext, from, ctx, tCtx, sender, forwardCheckoutProgress(progress, nextStepId, afterNext));
@@ -1107,6 +1133,7 @@ export class FlowExecutor {
 
     // Destination CAS succeeded; scope closes even on refusal or a thrown prompt.
     await withCheckoutReply(progress, async () => {
+      if (this.sharedVoiceGuard && !(await this.sharedVoiceGuard(session))) return;
       const deferred = ctx.deferredTransitionMessages?.splice(0) || [];
       // Show next step's prompt (possibly customized)
       if (nextOverride?.action === 'custom' && nextOverride.customPrompt) {
@@ -1525,6 +1552,7 @@ export class FlowExecutor {
       step_history?: string[];
     },
   ): Promise<boolean> {
+    if (this.sharedVoiceGuard && !(await this.sharedVoiceGuard(session))) return false;
     const { data: casResult } = await this.supabase.rpc('update_session_cas', {
       p_session_id: session.id,
       p_expected_version: session.version ?? 0,

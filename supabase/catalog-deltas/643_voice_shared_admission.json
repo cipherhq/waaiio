@@ -1,0 +1,377 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "boolean"
+   },
+   "after_sha256": "9a349381b5efba1919868be1a74c6f046a2f22e7d068a81531a7c2f099d471e8",
+   "identity": "column:private.voice_shared_643_used.used",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "bigint"
+   },
+   "after_sha256": "bda29b726c8a3024c39ef4914f25307a75b07d4f0d210da6bd776b618392b46a",
+   "identity": "column:public.voice_transcription_attempts.shared_binding_version",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (used)",
+    "validated": true
+   },
+   "after_sha256": "3974050102f304675f46dc7c81a06c3f7eed6cadb50a05e6c4a4d470f80be529",
+   "identity": "constraint:private.voice_shared_643_used.voice_shared_643_used_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (used)",
+    "validated": true
+   },
+   "after_sha256": "c67de72dc7c7b2765c65b7245b16671410cfce7d431ad364b8a9d98a66b3ca71",
+   "identity": "constraint:private.voice_shared_643_used.voice_shared_643_used_used_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (shared_binding_version IS NULL OR shared_binding_version > 0 AND session_id IS NOT NULL AND session_version IS NOT NULL)",
+    "validated": true
+   },
+   "after_sha256": "7e0a25b200d1c66e407a935e27a97d20cf5209c92ee8aba1c4ff79a6eed2948b",
+   "identity": "constraint:public.voice_transcription_attempts.voice_transcription_attempts_check1",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_message_id text, p_claim_token uuid, p_channel_id uuid, p_business_id uuid, p_phone text, p_provider_available boolean, p_session_id uuid, p_session_version bigint, p_binding_version bigint",
+    "body_sha256": "389b8a9e66c01d5f68ff17ae50fd6627124a51062df78ddceea10d7a2d471034",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "d5b384b2c21e0f12bc5cba86021480ce1c09a736efdcf681ab9cb4a89b53a3f5",
+   "identity": "function:private.reserve_voice_common_643(p_message_id text, p_claim_token uuid, p_channel_id uuid, p_business_id uuid, p_phone text, p_provider_available boolean, p_session_id uuid, p_session_version bigint, p_binding_version bigint)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_message_id text, p_claim_token uuid, p_channel_id uuid, p_business_id uuid, p_session_id uuid, p_session_version bigint, p_binding_version bigint",
+    "body_sha256": "90702b80bd9d69668a2ba0e0c3b38383c308e0a6bb563e3e999de9c9db462645",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "3b43c263975de4ee19a4e03a078664e3ef04b4aba2edf418ba6c2e68d2df79e0",
+   "identity": "function:private.voice_shared_authority_643(p_message_id text, p_claim_token uuid, p_channel_id uuid, p_business_id uuid, p_session_id uuid, p_session_version bigint, p_binding_version bigint)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_message_id text, p_claim_token uuid",
+    "body_sha256": "cae4cdc85e9354e9ce468a81914c443f34319edd664ea7d9508c50ef62e2597a",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "0d39afc6e4ec78de9fbce17464c491aa5d3cb98352cbf8f65ef1ded5ed56fe20",
+   "identity": "function:public.begin_voice_transcription(p_message_id text, p_claim_token uuid)",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_message_id text, p_claim_token uuid, p_session_version bigint, p_before_download boolean",
+    "body_sha256": "e7e530f66bd423a047d4f1f06732bce60fdee60ed731506def1a82909bd58fff",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "2c691a55e1d1d7fddcc3aca1b64b2f1ee774411310c18f86c298d7eed7dd429a",
+   "identity": "function:public.check_shared_voice_dispatch(p_message_id text, p_claim_token uuid, p_session_version bigint, p_before_download boolean)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_message_id text, p_claim_token uuid, p_channel_id uuid, p_business_id uuid, p_phone text, p_provider_available boolean, p_session_id uuid, p_session_version bigint, p_binding_version bigint",
+    "body_sha256": "6816a19bdda702abc0ade9fed5d6e473d89778e4afdad67ef5350fe34c72ae14",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "92481bef5c6a09bb5e50fa87b2433eb69cfa3467505b9b62fffc34d2010ea6d4",
+   "identity": "function:public.reserve_shared_voice_transcription(p_message_id text, p_claim_token uuid, p_channel_id uuid, p_business_id uuid, p_phone text, p_provider_available boolean, p_session_id uuid, p_session_version bigint, p_binding_version bigint)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_message_id text, p_claim_token uuid, p_channel_id uuid, p_business_id uuid, p_phone text, p_provider_available boolean",
+    "body_sha256": "bc7134590cbdcc6a795c64eac5d7d1d66bf6a8e8be40645dbd24c085687a7d74",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "cbfd5b782256d883978b61c5c9156e0175b41bdba9bb87ea5e5c83c545b78131",
+   "identity": "function:public.reserve_voice_transcription(p_message_id text, p_claim_token uuid, p_channel_id uuid, p_business_id uuid, p_phone text, p_provider_available boolean)",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_message_id text, p_claim_token uuid, p_accepted boolean",
+    "body_sha256": "272d2e13915b9f8698d4498c98814ece2643f9545de80d846b1c50d62d8c02c6",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "text",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "cfd7a80fd2a64ac0dd59092eafa1ab5ed0707f621587cf591eea84a9da2c1964",
+   "identity": "function:public.settle_voice_transcription(p_message_id text, p_claim_token uuid, p_accepted boolean)",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX voice_shared_643_used_pkey ON private.voice_shared_643_used USING btree (used)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "cc3368ac23e59d476a009c147bf8936532d64d3d0854bb39068ed3a5e4e4c564",
+   "identity": "index:private.voice_shared_643_used.voice_shared_643_used_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "6c3311e74432f322c967ccbd41eb56c959b738f833e7c83d4d1a31afd9d5ae3c",
+   "identity": "table:private.voice_shared_643_used",
+   "operation": "add"
+  }
+ ],
+ "migration": "643_voice_shared_admission.sql",
+ "migration_sha256": "75f739fb8d2d701f328cc63d376d7e47e747ba7d8dd761fc5b377279acae9d4c",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}
