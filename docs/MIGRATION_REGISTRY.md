@@ -989,3 +989,11 @@ Owner approved M649 reservation in sequence after M648, recorded #1383 comment 7
 | 654 | genuine_report_authority | codex/verify-report-authority-654 | Reserved; local build; not applied |
 
 Owner approved #1383 comment 7852654888 following the collision scan of 1,110 unique remote branch trees and 60 worktrees. Depends on M649; M652 and M653 ordered separately. F12/Q4 B/Q5 A: exact tenant/event/phone key eligibility, service-only report status and submission, one report per phone/code with atomic daily counters and no change to billable checks. Revoke direct report table grants; subsequent read/reveal/retention authority is reviewed separately. Requires disabled rollout for installation. Guarded rollback requires disabled state and no report history. Named full-replay PG17 suite `lib/__tests__/genuine-report-authority-654.pg.test.ts` requires all 12 passed, zero skips and exact SHA receipt; generated catalog `supabase/catalog-deltas/654_genuine_report_authority.json`. Historical Verify suites remove the pristine dependent layer first. No activation, public code publication or live change.
+
+### Reservation — Verify dashboard and privacy authority (#1383)
+
+| Version | Name | Branch | Status |
+|---|---|---|---|
+| 655 | genuine_dashboard_authority | codex/verify-dashboard-authority-655 | Reserved; not applied |
+
+Owner authorized reservation #1383 comment 7852654888. Depends on M654 scoped report authority and disabled M649 rollout. Exact tenant/role scoped masked dashboard, audited current-contract contact reveal, flag review/dismiss, audited masked export, admin monthly counts and ceiling, daily 24-month report clearing and age expiry, and owner dashboard flag and daily local-time digest authority. No provider call or activation. Enterprise retention overrides require separately documented contract authority. Named PostgreSQL17 suite (16 tests, zero skips) and exact generated catalog required.
