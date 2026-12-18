@@ -9,8 +9,10 @@ import { hashGenuineCode, hashGenuinePhone } from '@/lib/genuine/crypto';
 import type { VerifyCheckResult } from '@/lib/genuine/check';
 
 const promo = vi.hoisted(() => vi.fn(async () => ({ handled: true })));
+const promoActive = vi.hoisted(() => vi.fn(async () => false));
 const rules = vi.hoisted(() => vi.fn(async () => undefined));
 vi.mock('../handlers/promo-verification', () => ({ handlePromoVerification: promo }));
+vi.mock('@/lib/promotions/entry', async importOriginal => ({ ...await importOriginal<typeof import('@/lib/promotions/entry')>(), hasActivePromoCampaigns: promoActive, getActivePromoEntryCampaigns: vi.fn(async () => [{ id: 'campaign' }]), renderPromoEntryMessage: vi.fn(() => 'Enter your promo code') }));
 vi.mock('../automation/rules-engine', () => ({ evaluateRules: rules }));
 vi.mock('@/lib/posthog/flags', () => ({ isFeatureEnabledServer: vi.fn().mockResolvedValue(false), FLAGS: {} }));
 vi.mock('@/lib/trial-status', () => ({ resolveFeatureTrialEndsAt: vi.fn().mockResolvedValue(null), resolveLimitTier: vi.fn().mockResolvedValue('business'), resolveTrialCredit: vi.fn().mockResolvedValue(false), resolveTrialStatus: vi.fn().mockResolvedValue(false) }));
@@ -37,8 +39,12 @@ function sess(id: string, step: string, extra: Record<string, unknown> = {}): Bo
     session_data:{ _inbound_channel_id:CH, business_id:id, capabilities:['scheduling','promo_verification'], biz_resolution:'dedicated_number', ...extra } };
 }
 type RpcCall = { name:string; args:Record<string, unknown> };
-function fixture(initial: BotSession | null, opts: { channel?: 'shared'|'dedicated'; cas?: boolean; granted?: boolean; result?: VerifyCheckResult; blocked?:boolean; off?:boolean; switchAfterCheck?:boolean; reportStatus?:'eligible'|'already'|'unavailable' } = {}) {
+function fixture(initial: BotSession | null, opts: { channel?: 'shared'|'dedicated'; cas?: boolean; granted?: boolean; result?: VerifyCheckResult; blocked?:boolean; off?:boolean; switchAfterCheck?:boolean; reportStatus?:'eligible'|'already'|'unavailable'; menuCaps?:string[]; serviceCount?:number; menuLabel?:string; tappedFrom?:string } = {}) {
   const channel=opts.channel ?? 'shared';
+  const effectiveConfig = opts.menuCaps ? opts.menuCaps.map((capability,sort_order)=>({capability,is_enabled:true,sort_order})) : config;
+  // A previously configured Verify-only shop explicitly disabled public
+  // capabilities. A lone managed row otherwise preserves legacy defaults.
+  if (opts.menuCaps?.length === 1 && opts.menuCaps[0] === 'genuine_check') effectiveConfig.push({capability:'scheduling',is_enabled:false,sort_order:1});
   const sessions=new Map<string, BotSession>(); if (initial?.business_id) sessions.set(initial.business_id, initial);
   let selected=initial?.business_id ?? null;
   let bindingVersion=initial ? 7 : 0;
@@ -56,13 +62,16 @@ function fixture(initial: BotSession | null, opts: { channel?: 'shared'|'dedicat
       for(const action of ['insert','update','upsert','delete']) chain[action]=vi.fn((payload?:unknown)=>{record.action=action;record.payload=payload;return chain;});
       const data=()=>{
         if(table==='platform_settings')return {value:false};
+        if(table==='ai_conversation_config')return {enabled_languages:['en']};
         if(table==='whatsapp_channels')return {id:CH,channel_type:channel,business_id:channel==='shared'?null:A};
         if(table==='businesses'){
           if(record.filters.bot_code){const code=String(record.filters.bot_code).toUpperCase(); return code==='BRANDA'?shop(A,channel):code==='BRANDB'?shop(B,channel):null;}
           return record.filters.id===B?shop(B,channel):shop(A,channel);
         }
-        if(table==='business_capabilities') return opts.granted===false?config.slice(1):config;
+        if(table==='business_capabilities') return opts.granted===false?effectiveConfig.filter(c=>c.capability!=='genuine_check'):effectiveConfig;
         if(table==='capability_overrides') return opts.granted===false?[]:[{capability:'genuine_check'}];
+        if(table==='bot_translation_overrides') return opts.menuLabel ? [{lang:'en',key:'cap.genuine_check',value:opts.menuLabel},{lang:'en',key:'genuine.button_check',value:'Should not override'}] : [];
+        if(table==='message_send_attempts' && record.filters.meta_message_id) return record.filters.business_id===opts.tappedFrom?{id:'attempt'}:null;
         if(table==='bot_sessions' && record.action==='insert'){
           const row=record.payload as Partial<BotSession>;const next={id:`new-${row.business_id}`,version:0,...row} as BotSession; sessions.set(next.business_id!,next);return next;
         }
@@ -70,14 +79,14 @@ function fixture(initial: BotSession | null, opts: { channel?: 'shared'|'dedicat
         return null;
       };
       chain.single=vi.fn(async()=>response(data()));chain.maybeSingle=vi.fn(async()=>response(data()));
-      chain.then=(ok:(value:unknown)=>unknown,bad:(error:unknown)=>unknown)=>Promise.resolve(response(data(),table==='blocked_phones'?opts.blocked?1:0:0)).then(ok,bad);
+      chain.then=(ok:(value:unknown)=>unknown,bad:(error:unknown)=>unknown)=>Promise.resolve(response(data(),table==='blocked_phones'?opts.blocked?1:0:table==='services'?opts.serviceCount??0:0)).then(ok,bad);
       return chain;
     }),
     rpc: vi.fn(async (name:string,args:Record<string,unknown>={})=>{
       calls.push({name,args});
       if(name==='get_shared_conversation')return response({business_id:selected,version:bindingVersion,session:selected?sessions.get(selected):null,moved:false});
       if(name==='get_bot_context'){
-        const row=sessions.get(String(args.p_business_id));return response({has_session:!!row,session:row??null,business:shop(String(args.p_business_id),channel),capabilities:config,capability_overrides:[{capability:'genuine_check'}]});
+        const row=sessions.get(String(args.p_business_id));return response({has_session:!!row,session:row??null,business:shop(String(args.p_business_id),channel),capabilities:effectiveConfig,capability_overrides:opts.granted===false?[]:['genuine_check']});
       }
       if(name==='select_shared_conversation'){
         if(opts.cas===false || args.p_expected_version!==bindingVersion)return response(false);
@@ -102,7 +111,7 @@ function fixture(initial: BotSession | null, opts: { channel?: 'shared'|'dedicat
   const standalone={loadWhatsAppConfigBundle:vi.fn(async()=>({auto_reply_enabled:false,templates:{greeting:'Welcome'},welcome_buttons:[],alias:null})),checkTierLimitsFromBusiness:vi.fn(async()=>({allowed:true})),fillTemplate:vi.fn((t:string)=>t),getBotAlias:vi.fn(async()=>null)};
   const intel={getHelpText:vi.fn(()=>''),getPersonaGreeting:vi.fn(()=>''),getContextualHelp:vi.fn(()=>''),isTimedOut:vi.fn(()=>({timedOut:false,remaining:0})),containsProfanity:vi.fn(()=>false),recordProfanity:vi.fn(()=>({timeout:false,warn:false})),resetAbuse:vi.fn()};
   const inbound=(text:string,type='text',messageId=MSG,location?:{latitude:number,longitude:number})=>{
-    const bot=new BotService(client as never,sender,standalone as never,intel as never,undefined,{id:CH,channel_type:channel,business_id:channel==='dedicated'?A:null});bot.markSuspensionGated();
+    const bot=new BotService(client as never,sender,standalone as never,intel as never,undefined,{id:CH,channel_type:channel,business_id:channel==='dedicated'?A:null},opts.tappedFrom?'wamid.menu-source':undefined);bot.markSuspensionGated();
     if(location) bot.setInboundLocation(location);
     return bot.handleMessage(PHONE,text,type,'provider-number',channel==='dedicated'?A:undefined,undefined,messageId);
   };
@@ -110,7 +119,7 @@ function fixture(initial: BotSession | null, opts: { channel?: 'shared'|'dedicat
   return {inbound,client,sender,sessions,calls,reads,check,setResult:(next:VerifyCheckResult)=>{result=next;}};
 }
 
-beforeEach(()=>{vi.clearAllMocks();vi.stubEnv('WAAIIO_VERIFY_ENABLED','true');vi.stubEnv('WAAIIO_VERIFY_MAINTENANCE_ENABLED','true');vi.stubEnv('GENUINE_CODE_HMAC_KEY','synthetic-verify-code-key-aaaaaaaaaaaa');vi.stubEnv('GENUINE_PHONE_HMAC_KEY','synthetic-verify-phone-key-bbbbbbbbbbbb');vi.stubEnv('PROMO_HMAC_KEY','synthetic-promo-hmac-key-cccccccccccc');vi.stubEnv('TOKEN_ENCRYPTION_KEY','00'.repeat(32));});
+beforeEach(()=>{vi.clearAllMocks();promoActive.mockResolvedValue(false);vi.stubEnv('WAAIIO_VERIFY_ENABLED','true');vi.stubEnv('WAAIIO_VERIFY_MAINTENANCE_ENABLED','true');vi.stubEnv('GENUINE_CODE_HMAC_KEY','synthetic-verify-code-key-aaaaaaaaaaaa');vi.stubEnv('GENUINE_PHONE_HMAC_KEY','synthetic-verify-phone-key-bbbbbbbbbbbb');vi.stubEnv('PROMO_HMAC_KEY','synthetic-promo-hmac-key-cccccccccccc');vi.stubEnv('TOKEN_ENCRYPTION_KEY','00'.repeat(32));});
 afterEach(()=>vi.unstubAllEnvs());
 
 describe('Verify inbound typed routes through actual BotService',()=>{
@@ -285,6 +294,71 @@ describe('Verify report journey uses the current authenticated event through Bot
   it('location outside the report never reaches the Verify report RPC',async()=>{
     const f=fixture(reportSession());await f.inbound('[Location]','location','wamid.location',{latitude:5,longitude:3});
     expect(submits(f)).toHaveLength(0);
+  });
+});
+
+describe('Verify live customer menu inclusion through actual BotService',()=>{
+  const openMenu=async(f:ReturnType<typeof fixture>)=>{
+    await f.inbound('Hi','text','wamid.hi');
+    if(f.sender.hasListItem('English')) await f.inbound('lang_pick_en','list','wamid.language');
+  };
+  it('Verify-only greeting opens a visible generic Check a product entry without a generic active flow',async()=>{
+    const f=fixture(null,{channel:'dedicated',menuCaps:['genuine_check']});await openMenu(f);
+    expect(f.sender.hasButtonWithId('cap_genuine_check')||f.sender.hasListItem('Check a product')).toBe(true);
+    expect(f.sessions.get(A)?.current_step).toBe('select_capability');
+    expect(f.sessions.get(A)?.session_data.active_capability).not.toBe('genuine_check');
+    expect(f.check()).toHaveLength(0);
+  });
+  it('Verify plus live Instant Win-only greeting uses exact fixed two buttons, ignoring a merchant generic override',async()=>{
+    promoActive.mockResolvedValue(true);
+    const f=fixture(null,{channel:'dedicated',menuCaps:['genuine_check','promo_verification'],menuLabel:'Check my brand'});await openMenu(f);
+    const menu=f.sender.getMessages().find(m=>m.buttons?.some(b=>b.id==='cap_genuine_check'));
+    expect(menu?.buttons).toEqual([{id:'cap_genuine_check',title:'Check a product'},{id:'cap_promo_verification',title:'Enter a promo code'}]);
+    expect(menu?.body).toContain('Welcome');
+    expect(f.sessions.get(A)?.current_step).toBe('select_capability');
+  });
+  it('the fixed Verify and Instant Win menu can add only the available live-chat action',async()=>{
+    promoActive.mockResolvedValue(true);
+    const f=fixture(null,{channel:'dedicated',menuCaps:['genuine_check','promo_verification','chat']});await openMenu(f);
+    const buttons=f.sender.getMessages().find(m=>m.buttons?.some(b=>b.id==='cap_genuine_check'))?.buttons;
+    expect(buttons?.map(b=>b.id)).toEqual(['cap_genuine_check','cap_promo_verification','cap_chat']);
+    expect(buttons?.[2].title).toBe('Talk to us');
+  });
+  it('mixed Verify and ordinary scheduling menu retains both using the editable generic label',async()=>{
+    const f=fixture(null,{channel:'dedicated',menuCaps:['genuine_check','scheduling'],serviceCount:1,menuLabel:'Verify my brand'});await openMenu(f);
+    const shown=f.sender.getMessages().find(m=>m.buttons?.some(b=>b.id==='cap_genuine_check')||m.items?.some(i=>i.postbackText==='cap_genuine_check'));
+    expect(JSON.stringify(shown)).toContain('Verify my brand');expect(JSON.stringify(shown)).toContain('cap_scheduling');
+  });
+  it('durable OFF or no grant omits Verify entry even when prior session contains it',async()=>{
+    const stale=sess(A,'select_capability',{capabilities:['genuine_check','scheduling']});
+    const f=fixture(stale,{channel:'dedicated',menuCaps:['genuine_check','scheduling'],off:true,serviceCount:1});await f.inbound('Menu','text','wamid.menu');
+    expect(f.sender.hasButtonWithId('cap_genuine_check')).toBe(false);
+    expect(f.sessions.get(A)?.session_data.capabilities).not.toContain('genuine_check');
+  });
+  it('a revoked managed grant never renders a Verify entry while ordinary scheduling remains',async()=>{
+    const f=fixture(null,{channel:'dedicated',menuCaps:['genuine_check','scheduling'],granted:false,serviceCount:1});await openMenu(f);
+    expect(f.sender.hasButtonWithId('cap_genuine_check')).toBe(false);
+    expect(f.sessions.get(A)?.session_data.capabilities).not.toContain('genuine_check');
+    expect(f.sessions.get(A)?.session_data.capabilities).toContain('scheduling');
+  });
+  it('Verify with an inactive promo campaign falls back to the editable generic menu',async()=>{
+    const f=fixture(null,{channel:'dedicated',menuCaps:['genuine_check','promo_verification'],menuLabel:'Verify my brand'});await openMenu(f);
+    const menu=f.sender.getMessages().find(m=>m.buttons?.some(b=>b.id==='cap_genuine_check'));
+    expect(menu?.buttons).toContainEqual({id:'cap_genuine_check',title:'Verify my brand'});
+    expect(menu?.buttons?.some(button=>button.id==='cap_promo_verification')).toBe(false);
+  });
+  it('exact displayed menu number or generic label reaches ask-code, without starting an ordinary transaction',async()=>{
+    const menu={businessId:A,sessionId:`session-${A}`,postbacks:['cap_genuine_check','cap_scheduling']};
+    const f=fixture(sess(A,'select_capability',{_custom_flow_menu:menu,_verify_menu_label:'Verify my brand'}),{channel:'dedicated'});
+    await f.inbound('1','text','wamid.number');expect(f.sessions.get(A)?.session_data._verify).toEqual({mode:'ask_code'});
+    expect(f.sender.getTextMessages().join(' ')).toContain('Send the code printed');
+    const g=fixture(sess(A,'select_capability',{_custom_flow_menu:menu,_verify_menu_label:'Verify my brand'}),{channel:'dedicated'});
+    await g.inbound('Verify my brand','text','wamid.label');expect(g.sessions.get(A)?.session_data._verify).toEqual({mode:'ask_code'});
+    expect(g.check()).toHaveLength(0);
+  });
+  it('old menu postback from another business cannot open Verify in the selected business',async()=>{
+    const f=fixture(sess(A,'select_capability'),{tappedFrom:B});await f.inbound('cap_genuine_check','button','wamid.oldmenu');
+    expect(f.sessions.get(A)?.session_data._verify).toBeUndefined();expect(f.sender.sendText).not.toHaveBeenCalled();
   });
 });
 

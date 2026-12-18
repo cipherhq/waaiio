@@ -1,4 +1,3 @@
-import { isSelfServiceCapabilityId } from '@/lib/capabilities/types';
 import { getLegacyDefaultCapabilities, withLegacyPublicCapabilities } from '@/lib/capabilities/legacy-defaults';
 import { LEGACY_BUSINESS_FIELDS } from '@/lib/supabase/business-projection';
 import { isMenuSelectionToken } from './flows/capability-selection.flow';
@@ -126,6 +125,8 @@ import { prepareVerifyCheck, runVerifyCheck } from '@/lib/genuine/check';
 import type { VerifyBotReply, VerifyBotReplyInput } from '@/lib/genuine/bot-replies';
 import { readVerifyReportStatus, renderVerifyReportPrompt, submitVerifyReport, verifyReportLocation, verifyReportPlace } from '@/lib/genuine/report';
 import { verifyRolloutEnabled } from '@/lib/genuine/service';
+import { resolveCustomerBotCapabilities } from '@/lib/genuine/bot-menu';
+import { resolveFlowMenuSelection } from '@/lib/bot/custom-flow/menu';
 
 const CARD_STEPS = ['save_card_pin', 'verify_card_pin', 'replace_card_pin'];
 
@@ -1545,7 +1546,8 @@ export class BotService {
           });
 
           // Refresh the session's capabilities array with CURRENT effective set
-          session.session_data.capabilities = policyResult.effective.filter(isSelfServiceCapabilityId);
+          const customerCapabilities = await resolveCustomerBotCapabilities(this.supabase, policyResult.effective);
+          session.session_data.capabilities = customerCapabilities;
 
           // CAS-007: Check if active_capability is still in the effective set.
           // If revoked, clear transactional state and redirect to capability selection.
@@ -1564,7 +1566,7 @@ export class BotService {
             const { clearRejectedTransactionalState, buildCapabilityRecoveryMessage } = await import('./capability-recovery');
             const { getUserFacingCapabilities } = await import('./handlers/flow-routing');
             clearRejectedTransactionalState(session.session_data);
-            session.session_data.capabilities = policyResult.effective.filter(isSelfServiceCapabilityId);
+            session.session_data.capabilities = customerCapabilities;
             session.current_step = 'select_capability';
             const ufCaps = getUserFacingCapabilities(policyResult.effective);
             const recoveryMsg = buildCapabilityRecoveryMessage(activeCap, ufCaps, (currentBiz.category as string) || 'other');
@@ -2511,7 +2513,7 @@ export class BotService {
           trialEndsAt: featureTrialEndsAt,
         });
         // Verify application routing is introduced only in the later approved PR.
-        capabilities = policyResult.effective.filter(isSelfServiceCapabilityId);
+        capabilities = await resolveCustomerBotCapabilities(this.supabase, policyResult.effective);
         waConfig = config;
         tierInfo = tier;
       }
@@ -3345,29 +3347,7 @@ export class BotService {
         // Standalone bot greeting — use pre-fetched config (no extra queries)
         // All greeting keys render through the translation resolver (ALS overrides)
         const _greetOv = await getOverrides(business.id);
-        const greeting: string = await runWithTranslationOverrides(_greetOv, async () => {
-          const { getFlowCopy } = await import('@/lib/bot/flows/flow-localization');
-          let g: string;
-          const isCustomGreeting = waConfig!.templates.greeting !== 'Welcome! How can I help you today?';
-          if (isCustomGreeting) {
-            // Custom greeting set by business owner — always use it
-            g = this.standaloneService.fillTemplate(waConfig!.templates.greeting, {
-              restaurant_name: business!.name,
-              business_name: business!.name,
-            });
-          } else if (waConfig!.alias) {
-            const catLabels = getCategoryLabels(business!.category);
-            g = this.intelligence.getPersonaGreeting(waConfig!.alias, business!.name, catLabels.confirmationEmoji);
-          } else {
-            // Default greeting — resolve through translation overrides
-            g = getFlowCopy(greetLang, 'greeting.welcome_default');
-          }
-
-          // Powered by and cancel hint — always from resolver
-          if (!tierInfo!.isWhitelabel) g += '\n\n' + getFlowCopy(greetLang, 'greeting.powered_by');
-          g += '\n\n' + getFlowCopy(greetLang, 'greeting.cancel_hint');
-          return g;
-        });
+        const greeting = this.buildBusinessGreeting(business, waConfig, tierInfo, greetLang, _greetOv);
 
         // Store greeting in session for capability selection to merge into one message
         session.session_data._greeting = greeting;
@@ -3535,7 +3515,7 @@ export class BotService {
           const nonUF = new Set(['reminders', 'feedback', 'loyalty', 'referral', 'reports', 'staff', 'whatsapp_sign', 'survey', 'poll', 'broadcast', 'recurring', 'auto_reply', 'membership', 'delivery']);
           if (capabilities.includes('scheduling')) { nonUF.add('payment'); nonUF.add('invoice'); }
           const ufCount = capabilities.filter(c => !nonUF.has(c)).length;
-          if (waConfig.welcome_buttons.length > 0 && ufCount <= 1 && !givingLinkApplies) {
+          if (waConfig.welcome_buttons.length > 0 && ufCount <= 1 && !givingLinkApplies && !capabilities.includes('genuine_check')) {
             const buttons = waConfig.welcome_buttons.slice(0, 3).map((btn, i) => ({
               id: `wb_${i}`,
               title: truncTitle(btn.label),
@@ -4049,6 +4029,16 @@ export class BotService {
             .single();
           if (pickBiz) {
             const _pickOv = await getOverrides(session.business_id);
+            // On Verify's first greeting, the language picker precedes the
+            // brand's welcome. Reuse the ordinary greeting builder once the
+            // customer's language is known, before presenting the choices.
+            if (pendingFirstMsg && !session.session_data._greeting && (session.session_data.capabilities as string[] | undefined)?.includes('genuine_check')) {
+              const [config, tier] = await Promise.all([
+                this.standaloneService.loadWhatsAppConfigBundle(session.business_id),
+                this.standaloneService.checkTierLimitsFromBusiness(session.business_id, pickBiz.subscription_tier, pickBiz.is_whitelabel),
+              ]);
+              if (config && tier?.allowed) session.session_data._greeting = this.buildBusinessGreeting(pickBiz, config, tier, langCode, _pickOv);
+            }
             await runWithTranslationOverrides(_pickOv, () =>
               this.flowExecutor.execute(from, '', session!, pickBiz)
             );
@@ -5544,7 +5534,9 @@ export class BotService {
   }
 
   private getFirstStepFromCapabilities(capabilities: CapabilityId[], flowType: FlowType): string {
-    return _getFirstStepFromCapabilities(capabilities, flowType);
+    // The generic flow resolver intentionally excludes admin-managed Verify.
+    // An admitted customer Verify entry is always shown via the capability menu.
+    return capabilities.includes('genuine_check') ? 'select_capability' : _getFirstStepFromCapabilities(capabilities, flowType);
   }
 
   private capabilityToFirstStep(cap: CapabilityId): string {
@@ -5674,6 +5666,28 @@ export class BotService {
     return true;
   }
 
+  private buildBusinessGreeting(
+    business: BusinessRecord,
+    config: import('./standalone.service').WhatsAppConfigBundle,
+    tierInfo: import('./standalone.service').TierCheckResult,
+    language: string,
+    overrides: Parameters<typeof runWithTranslationOverrides>[0],
+  ): string {
+    return runWithTranslationOverrides(overrides, () => {
+      let greeting: string;
+      if (config.templates.greeting !== 'Welcome! How can I help you today?') {
+        greeting = this.standaloneService.fillTemplate(config.templates.greeting, { restaurant_name: business.name, business_name: business.name });
+      } else if (config.alias) {
+        const labels = getCategoryLabels(business.category);
+        greeting = this.intelligence.getPersonaGreeting(config.alias, business.name, labels.confirmationEmoji);
+      } else {
+        greeting = getFlowCopy(language, 'greeting.welcome_default');
+      }
+      if (!tierInfo.isWhitelabel) greeting += '\n\n' + getFlowCopy(language, 'greeting.powered_by');
+      return greeting + '\n\n' + getFlowCopy(language, 'greeting.cancel_hint');
+    });
+  }
+
   private async sendVerifyReply(from: string, input: VerifyBotReplyInput, platform = false): Promise<void> {
     try {
       const { renderVerifyBotReply } = await import('@/lib/genuine/bot-replies');
@@ -5713,14 +5727,36 @@ export class BotService {
   }): Promise<boolean | 'menu'> {
     const { from, text, messageType, messageId, internal, shared, dedicatedBusinessId, getProfile } = args;
     let session = args.session;
-    const intent = classifyVerifyInbound(text, messageType, internal, session);
+    let intent = classifyVerifyInbound(text, messageType, internal, session);
+    let displayedVerifySelection = false;
+    if (!internal && messageType === 'text' && session?.business_id && session.current_step === 'select_capability'
+      && !isVerifyReportDraft(readVerifyState(session)) && !verifyProtectedStep(session)
+      && (intent.kind === 'ordinary' || intent.kind === 'check' || intent.kind === 'invalid' || intent.kind === 'ask')) {
+      const choice = resolveFlowMenuSelection(session, session.business_id, text);
+      const label = session.session_data._verify_menu_label;
+      const snapshot = session.session_data._custom_flow_menu as { businessId?: string; sessionId?: string; postbacks?: string[] } | undefined;
+      const exactLabel = typeof label === 'string' && text.trim().toLowerCase() === label.toLowerCase()
+        && snapshot?.businessId === session.business_id && snapshot.sessionId === session.id && snapshot.postbacks?.includes('cap_genuine_check');
+      displayedVerifySelection = (intent.kind === 'ordinary' && choice.kind === 'selection' && choice.postback === 'cap_genuine_check') || !!exactLabel;
+      if (displayedVerifySelection) {
+        // Preserve business-code and already-live Custom Flow precedence, as
+        // the established numbered-menu adapter does for other entries.
+        if (/^[a-z0-9-]{2,30}$/i.test(text.trim())) {
+          const exact = await this.supabase.from('businesses').select('id').ilike('bot_code', text.trim()).eq('status', 'active').maybeSingle();
+          if (exact.error || exact.data) return false;
+        }
+        const { loadActiveSession } = await import('@/lib/bot/custom-flow/session');
+        if (await loadActiveSession(this.supabase, session.business_id, from)) return false;
+        intent = { kind: 'ask' };
+      }
+    }
     if (intent.kind === 'ordinary') return false;
     const prefill = intent.kind === 'prefill';
     const existingState = readVerifyState(session);
     // An ungranted merchant can still have an ordinary VERIFY promo or keyword.
     // Reserved scan envelopes and Verify machine postbacks never fall through.
     if (intent.kind === 'stale') return true;
-    const reserved = prefill || !!existingState || messageType !== 'text';
+    const reserved = prefill || displayedVerifySelection || !!existingState || messageType !== 'text';
     if (!verifyRolloutEnabled() || !isBillingPurpose('genuine_check')) return reserved;
     // M653 is the read-only readiness check, before any lookup or session
     // binding. M649 check and M653 send authorities still fence actual usage.
@@ -5781,6 +5817,8 @@ export class BotService {
       return true;
     }
     if (!businessId) return true;
+    if ((messageType === 'button' || messageType === 'list') && text === 'cap_genuine_check' && this.tappedMessageId
+      && !await this.tappedMessageIsFrom(businessId)) return true;
     if (intent.kind === 'check' && intent.mode === 'bare' && verifiedShared && /^[a-z0-9-]{2,30}$/i.test(text.trim())) {
       const exact = await this.supabase.from('businesses').select('id').ilike('bot_code', text.trim()).eq('status', 'active').maybeSingle();
       if (exact.error || exact.data) return false;
@@ -5813,7 +5851,7 @@ export class BotService {
     ]);
     const granted = configured.ok && !overrides.error && configured.rows.some(c => c.capability === 'genuine_check' && c.is_enabled)
       && (overrides.data || []).some(c => c.capability === 'genuine_check');
-    if (!prefill && !existingState && messageType === 'text' && !granted) return false;
+    if (!prefill && !displayedVerifySelection && !existingState && messageType === 'text' && !granted) return false;
     const featureTrial = await resolveFeatureTrialEndsAt(this.supabase, businessId);
     const policy = resolveEffectiveCaps({ configuredCapabilities: withLegacyPublicCapabilities(configured.ok ? configured.rows : [], getLegacyDefaultCapabilities(shop.category)),
       overrides: (overrides.data || []).map(r => r.capability), tier: shop.subscription_tier, trialEndsAt: featureTrial });
@@ -5869,7 +5907,7 @@ export class BotService {
           session_data: { _verify_created_by_check: true, _inbound_channel_id: channel!.id,
             business_id: businessId, business_name: shop.name, business_category: shop.category, _force_capability_menu: true,
             ...(savedLanguage ? { _detected_language: savedLanguage } : {}),
-            biz_resolution: dedicated ? 'dedicated_number' : 'bot_code', capabilities: policy.effective.filter(isSelfServiceCapabilityId) },
+            biz_resolution: dedicated ? 'dedicated_number' : 'bot_code', capabilities: await resolveCustomerBotCapabilities(this.supabase, policy.effective) },
         }).select().single();
         // On concurrent insert fail closed. A later inbound re-resolves the
         // canonical session rather than sending against an unbound row.
@@ -5979,7 +6017,7 @@ export class BotService {
         await this.sendSessionLocalizedText(from, getFlowCopy(language, 'nav.cancel_retry'), session);
         return true;
       }
-      session.session_data.capabilities = policy.effective.filter(isSelfServiceCapabilityId);
+      session.session_data.capabilities = await resolveCustomerBotCapabilities(this.supabase, policy.effective);
       if (!await this.releaseVerifyFirstContact(from, session, verifiedShared ? { channelId: shared!.channelId, version: bindingVersion! } : null) || !await current()) return true;
       const data = { ...repeatSessionData(session.session_data), active_capability: 'chat', _step_history: ['select_capability', 'chat_start'] };
       const response = await this.supabase.rpc('update_session_cas', { p_session_id: session.id, p_expected_version: session.version,
