@@ -13,6 +13,20 @@ const danger = button + ' text-red-700 dark:text-red-300';
 const number = (value: number) => value.toLocaleString();
 const label = (value: string) => value.replace(/_/g, ' ');
 
+const pendingBatchPhase = (batch: VerifyBatch) => !['completed', 'failed'].includes(batch.phase);
+interface BatchWindow {
+  scope: string;
+  loadedPages: number;
+  requestedPages: number;
+  rows: VerifyBatch[];
+  epoch: number;
+  refreshRequested: boolean;
+  running: Promise<void> | null;
+}
+const newBatchWindow = (scope: string): BatchWindow => ({
+  scope, loadedPages: 0, requestedPages: 1, rows: [], epoch: 0, refreshRequested: false, running: null,
+});
+
 class VerifyUiError extends Error {}
 class VerifyRequestError extends Error { constructor(message: string, readonly status: number) { super(message); } }
 
@@ -84,7 +98,7 @@ export function VerifyManager({ businessId, teamLink = false }: { businessId: st
   const pendingExports = useRef(new Map<string, string>());
   const currentSelection = useRef({ business: businessId, line: selected, batch: batchId });
   currentSelection.current = { business: businessId, line: selected, batch: batchId };
-  const batchPages = useRef<{ scope: string; pages: Map<string, VerifyBatch[]>; sequence: Map<string, number>; polling: boolean }>({scope:'',pages:new Map(),sequence:new Map(),polling:false});
+  const batchPages = useRef<BatchWindow>(newBatchWindow(''));
   const nextBatchCursor = useRef<string | undefined>(undefined);
   const exportStorageKey = 'verify-export-' + businessId + '-' + (selected || '');
 
@@ -96,6 +110,7 @@ export function VerifyManager({ businessId, teamLink = false }: { businessId: st
 
   const loadLines = useCallback(async (after?: string) => {
     const list = await request<ProductLine[]>(businessId, 'lines', { after });
+    if (currentSelection.current.business !== businessId) return;
     setLines(previous => after ? [...previous, ...list] : list);
     setMoreLines(list.length === 50);
     if (!after) setSelected(previous => list.some(item => item.id === previous) ? previous : list[0]?.id || null);
@@ -104,62 +119,111 @@ export function VerifyManager({ businessId, teamLink = false }: { businessId: st
   const loadBatches = useCallback(async (after?: string, poll = false) => {
     if (!selected) return;
     const scope = businessId + ':' + selected;
-    if (batchPages.current.scope !== scope) {
-      batchPages.current = { scope, pages: new Map(), sequence: new Map(), polling:false };
-    }
+    if (batchPages.current.scope !== scope) batchPages.current = newBatchWindow(scope);
     const cache = batchPages.current;
-    if(poll && cache.polling)return;
-    if(poll)cache.polling=true;
-    try {
-      const keys = after ? [after] : Array.from(cache.pages.keys()).filter(key =>
-        !poll || cache.pages.get(key)?.some(item => !['completed','failed'].includes(item.phase)));
-      if (!keys.length && !poll) keys.push('');
-      // Refresh the loaded keyset pages, including pending batches beyond page
-      // one, in bounded groups. Never mix data from a changed merchant/line.
-      for (let index=0; index<keys.length; index+=4) {
-        await Promise.all(keys.slice(index,index+4).map(async key => {
-          const sequence=(cache.sequence.get(key)||0)+1;
-          cache.sequence.set(key,sequence);
-          const list=await request<VerifyBatch[]>(businessId,'batches',{lineId:selected,after:key||undefined});
-          if (currentSelection.current.business !== businessId || currentSelection.current.line !== selected ||
-            batchPages.current !== cache || cache.sequence.get(key)!==sequence) return;
-          cache.pages.set(key,list);
-        }));
+    if (poll && cache.running) return;
+    if (after) {
+      if (after !== nextBatchCursor.current) return;
+      cache.requestedPages = Math.max(cache.requestedPages, cache.loadedPages + 1);
+    }
+    cache.refreshRequested = true;
+    if (cache.running) return cache.running;
+    const inScope = () => batchPages.current === cache &&
+      currentSelection.current.business === businessId && currentSelection.current.line === selected;
+
+    // Every refresh is rebuilt from the root using each newly read tail.
+    // A load-more tap during a refresh queues one deeper cycle. No overlapping
+    // refresh can apply a stale tail or replace a newer window.
+    const refresh = async () => {
+      while (cache.refreshRequested && inScope()) {
+        cache.refreshRequested = false;
+        const epoch = ++cache.epoch;
+        const target = cache.requestedPages;
+        const current = () => inScope() && cache.epoch === epoch;
+        const previous = new Map(cache.rows.map(row => [row.id, row]));
+        const fresh = new Map<string, VerifyBatch>();
+        const visited = new Set<string>();
+        let cursor: string | undefined;
+        let pages = 0;
+        for (let page = 0; page < target; page++) {
+          const list = await request<VerifyBatch[]>(businessId, 'batches', {lineId:selected, after:cursor});
+          if (!current()) return;
+          pages++;
+          for (const row of list) fresh.set(row.id, row);
+          const tail = list.length === 50 ? list.at(-1)?.id : undefined;
+          cursor = tail && !visited.has(tail) ? tail : undefined;
+          if (!cursor) break;
+          visited.add(cursor);
+        }
+
+        // A new admission may push a previously displayed pending job past
+        // the refreshed tail. Keep its authoritative scoped status, even when
+        // it is outside the window. One exact read per displaced pending row,
+        // at most four concurrent requests, and do not advance the page cursor.
+        const retained = Array.from(previous.values()).filter(row => pendingBatchPhase(row) && !fresh.has(row.id));
+        const attemptedStatuses = new Set<string>();
+        async function retain(row: VerifyBatch) {
+          if (attemptedStatuses.has(row.id)) return;
+          attemptedStatuses.add(row.id);
+          try {
+            const verified = await request<VerifyBatch>(businessId, 'batch_status', {lineId:selected,batchId:row.id});
+            if (current() && verified.id === row.id) fresh.set(row.id,verified);
+          } catch (error) {
+            if (!current()) return;
+            if (!(error instanceof VerifyRequestError && (error.status === 403 || error.status === 404))) {
+              // Keep the last known masked row on a transient status failure
+              // so a pending job remains eligible for the next poll.
+              fresh.set(row.id,row);
+              setError('Could not refresh progress.');
+            }
+          }
+        }
+        for (let index=0; index<retained.length; index+=4) {
+          await Promise.all(retained.slice(index,index+4).map(retain));
+          if (!current()) return;
+        }
+
+        const active = currentSelection.current.batch;
+        const selectedRow = active ? previous.get(active) : undefined;
+        if (selectedRow && !fresh.has(selectedRow.id)) {
+          await retain(selectedRow);
+          if (!current()) return;
+        }
+        // The user may select another visible row while exact status calls
+        // are underway. Rebuild once more rather than losing that selection.
+        const latestSelection = currentSelection.current.batch;
+        if (latestSelection && latestSelection !== active && !fresh.has(latestSelection)) {
+          cache.refreshRequested = true;
+          continue;
+        }
+
+        const merged = Array.from(fresh.values());
+        cache.rows = merged;
+        cache.loadedPages = pages;
+        if (cache.requestedPages === target) cache.requestedPages = pages;
+        nextBatchCursor.current = cursor;
+        setMoreBatches(!!cursor);
+        setBatches(merged);
+        setBatchId(previous => merged.some(row => row.id === previous) ? previous : null);
       }
-      if (currentSelection.current.business !== businessId || currentSelection.current.line !== selected || batchPages.current !== cache) return;
-      const active=currentSelection.current.batch;
-      let activeStatus: VerifyBatch | null=null;
-      if(active&&!Array.from(cache.pages.values()).flat().some(item=>item.id===active)){
-        try {
-          const current=await request<VerifyBatch>(businessId,'batch_status',{lineId:selected,batchId:active});
-          if(current.id===active) activeStatus=current;
-        } catch { /* Scoped row no longer available. */ }
-      }
-      if(currentSelection.current.business!==businessId||currentSelection.current.line!==selected||batchPages.current!==cache)return;
-      // Rebuild from the latest cache after the optional async read so an older
-      // polling request cannot overwrite a page loaded by a concurrent tap.
-      const pages=Array.from(cache.pages.values());
-      const merged=Array.from(new Map(pages.flat().map(item=>[item.id,item])).values());
-      if(activeStatus && currentSelection.current.batch===active&&!merged.some(item=>item.id===active))merged.push(activeStatus);
-      const last=pages.at(-1);
-      const next=last?.length===50 ? last.at(-1)?.id : undefined;
-      nextBatchCursor.current=next && !cache.pages.has(next) ? next : undefined;
-      setMoreBatches(!!nextBatchCursor.current);
-      setBatches(merged);
-      setBatchId(previous=>merged.some(item=>item.id===previous)?previous:null);
-    } finally { if(poll)cache.polling=false; }
+    };
+    const task = refresh();
+    cache.running = task;
+    try { await task; }
+    finally { if (cache.running === task) cache.running = null; }
   }, [businessId, selected]);
 
   const loadItems = useCallback(async (after?: string) => {
     if (!selected || !batchId) return;
     const list = await request<MaskedItem[]>(businessId, 'items', { lineId: selected, batchId, after });
-    if (currentSelection.current.line !== selected || currentSelection.current.batch !== batchId) return;
+    if (currentSelection.current.business !== businessId || currentSelection.current.line !== selected || currentSelection.current.batch !== batchId) return;
     setItems(previous => after ? [...previous, ...list] : list);
     setMoreItems(list.length === 50);
   }, [businessId, selected, batchId]);
 
   const loadAccess = useCallback(async () => {
     const current = await request<VerifyAccess>(businessId, 'access');
+    if (currentSelection.current.business !== businessId) return;
     setAccess(current);
     await loadLines();
   }, [businessId, loadLines]);
@@ -169,20 +233,22 @@ export function VerifyManager({ businessId, teamLink = false }: { businessId: st
     loadAccess().catch(() => setError('Verify is unavailable for this business.')).finally(() => setLoading(false));
   }, [loadAccess]);
   useEffect(() => {
-    batchPages.current = {scope:businessId+':'+selected,pages:new Map(),sequence:new Map(),polling:false};
+    const window = newBatchWindow(businessId+':'+selected);
+    batchPages.current = window;
     nextBatchCursor.current=undefined;
     setBatches([]); setBatchId(null); setItems([]); setExportJob(null); setForm(null);
-    loadBatches().catch(() => setError('Could not load batches.'));
+    loadBatches().catch(() => { if(batchPages.current===window)setError('Could not load batches.'); });
+    return () => { if(batchPages.current===window)batchPages.current=newBatchWindow(''); };
   }, [loadBatches,businessId,selected]);
   useEffect(() => {
     setItems([]);
     if (batch?.status === 'completed') loadItems().catch(() => setError('Could not load inventory.'));
   }, [loadItems, batch?.status]);
 
-  // Poll just the currently displayed job page, retaining selection. A fresh
+  // Rebuild the loaded window while any displayed job is pending. A fresh
   // API authorization is required on each poll and mutation.
   useEffect(() => {
-    if (!batches.some(item => !['completed', 'failed'].includes(item.phase))) return;
+    if (!batches.some(pendingBatchPhase)) return;
     const interval = setInterval(() => { loadBatches(undefined,true).catch(() => setError('Could not refresh progress.')); }, 5000);
     return () => clearInterval(interval);
   }, [batches, loadBatches]);

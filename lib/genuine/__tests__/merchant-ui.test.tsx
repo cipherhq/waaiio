@@ -37,11 +37,13 @@ let answerExport: 'queued' | 'complete';
 let rejectBotCode: boolean;
 let uploadFailed:boolean;
 let batchStatus:VerifyBatch;
+let delayedBatch: {businessId:string; promise:Promise<VerifyBatch[]>} | null;
+
 
 beforeEach(() => {
   access = { ...owner }; lines = [line]; batches = [completed,failed,validating]; captured = [];
   answerExport = 'queued'; rejectBotCode = false;
-  uploadFailed=true;batchStatus={...completed,id:'new-batch',source:'uploaded',status:'pending',phase:'awaiting_upload'};
+  delayedBatch=null;uploadFailed=true;batchStatus={...completed,id:'new-batch',source:'uploaded',status:'pending',phase:'awaiting_upload'};
   uploads.hash.mockReset().mockResolvedValue('a'.repeat(64));
   uploads.upload.mockReset().mockImplementation(async(_file,_grant,_progress,state)=>{
     state.startAttempted=true;
@@ -59,8 +61,18 @@ beforeEach(() => {
     switch (params.op) {
       case 'access': if (!access) return { ok: false, status: 403, json: async () => ({ error: 'denied' }) }; data = access; break;
       case 'lines': data = lines; break;
-      case 'batches': {const offset=params.after?batches.findIndex(row=>row.id===params.after)+1:0;data=batches.slice(offset,offset+50);break;}
-      case 'batch_status': data=batchStatus;break;
+      case 'batches': {
+        const delayed=delayedBatch;
+        if(delayed && delayed.businessId===params.businessId){
+          delayedBatch=null;data=await delayed.promise;break;
+        }
+        const offset=params.after?batches.findIndex(row=>row.id===params.after)+1:0;data=batches.slice(offset,offset+50);break;
+      }
+      case 'batch_status': {
+        data=params.batchId===batchStatus.id ? batchStatus : batches.find(row=>row.id===params.batchId);
+        if(!data)return {ok:false,status:403,json:async()=>({error:'denied'})};
+        break;
+      }
       case 'upload_token': data={token:'mock',maxBytes:MAX_IMPORT_BYTES};break;
       case 'finalize_upload': if(uploadFailed)return {ok:false,status:503,json:async()=>({error:'pending'})};data=true;break;
       case 'items': data = [item]; break;
@@ -80,6 +92,22 @@ beforeEach(() => {
   }));
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); sessionStorage.clear(); });
+
+function manualPoll() {
+  let callback:(()=>void)|undefined;
+  const schedule=globalThis.setInterval.bind(globalThis);
+  const cancel=globalThis.clearInterval.bind(globalThis);
+  const intervals=vi.spyOn(globalThis,'setInterval').mockImplementation(((cb:()=>void,delay:number,...args:unknown[])=>{
+    if(delay===5000){callback=cb;return -12345;}
+    return schedule(cb,delay,...args);
+  }) as typeof setInterval);
+  const clear=vi.spyOn(globalThis,'clearInterval').mockImplementation((id)=>{if(id===-12345)return;cancel(id);});
+  return { async tick(){await act(async()=>{callback?.();await Promise.resolve();});}, restore(){intervals.mockRestore();clear.mockRestore();} };
+}
+const windowRows=(count:number)=>Array.from({length:count},(_,i)=>({
+  ...completed,id:'A'+String(i+1).padStart(3,'0'),total_rows:i+100,
+}));
+const pendingRow=(row:VerifyBatch,progress:number):VerifyBatch=>({...row,status:'validating',phase:'validating',scan_cursor:progress});
 
 describe('rendered Verify merchant journeys', () => {
   it('renders real product form, month precision, threshold and explicit age', async () => {
@@ -168,6 +196,93 @@ describe('rendered Verify merchant journeys', () => {
       expect(screen.getAllByRole('button',{name:'View masked inventory'})).toHaveLength(51);
       expect(screen.getAllByRole('button',{name:'View masked inventory'}).at(-1)?.getAttribute('aria-pressed')).toBe('true');
     }finally{intervals.mockRestore();clear.mockRestore();}
+  });
+  it('rebuilds both keyset pages after an insert preceding the old first-page boundary',async()=>{
+    batches=windowRows(100);
+    const boundary=batches[49].id;
+    batches[49]=pendingRow(batches[49],21);
+    const poll=manualPoll();
+    try{
+      render(<VerifyManager businessId={business}/>);
+      await screen.findByText('validating · 21 processed');
+      fireEvent.click(await screen.findByRole('button',{name:'Load more batches'}));
+      await waitFor(()=>expect(screen.getAllByRole('button',{name:'View masked inventory'})).toHaveLength(99));
+      const selected=screen.getAllByRole('button',{name:'View masked inventory'}).at(-1)!;
+      fireEvent.click(selected);await screen.findByText('••••1234');
+      batches=[{...completed,id:'A000',total_rows:999},...batches.map(row=>row.id===boundary?pendingRow(row,22):row)];
+      captured.length=0;await poll.tick();
+      await screen.findByText('validating · 22 processed');
+      const pageReads=captured.filter(c=>c.op==='batches');
+      expect(pageReads.map(c=>c.after)).toEqual([undefined,'A049']);
+      expect(screen.getByRole('button',{name:'Load more batches'})).toBeTruthy();
+      // A100 was selected and pushed beyond the loaded tail; its exact
+      // masked status is retained without changing that tail.
+      expect(captured.some(c=>c.op==='batch_status'&&c.batchId==='A100')).toBe(true);
+      expect(screen.getAllByRole('button',{name:'View masked inventory'})).toHaveLength(100);
+      expect(screen.getAllByRole('button',{name:'View masked inventory'}).at(-1)?.getAttribute('aria-pressed')).toBe('true');
+    }finally{poll.restore();}
+  });
+  it('retains and polls a pending row displaced beyond the two-page tail, including after a deletion changes the boundary',async()=>{
+    batches=windowRows(100);
+    const last=batches[99].id;batches[99]=pendingRow(batches[99],31);
+    const poll=manualPoll();
+    try{
+      render(<VerifyManager businessId={business}/>);
+      fireEvent.click(await screen.findByRole('button',{name:'Load more batches'}));
+      await screen.findByText('validating · 31 processed');
+      batches=[{...completed,id:'A000',total_rows:999},...batches.map(row=>row.id===last?pendingRow(row,32):row)];
+      captured.length=0;await poll.tick();
+      await screen.findByText('validating · 32 processed');
+      expect(captured.some(c=>c.op==='batch_status'&&c.batchId===last&&c.businessId===business&&c.lineId===line.id)).toBe(true);
+      expect(screen.getByRole('button',{name:'Load more batches'})).toBeTruthy();
+      expect(screen.getAllByRole('button',{name:'View masked inventory'})).toHaveLength(100);
+      batches=batches.filter(row=>row.id!=='A001').map(row=>row.id===last?pendingRow(row,33):row);
+      captured.length=0;await poll.tick();
+      await screen.findByText('validating · 33 processed');
+      expect(captured.filter(c=>c.op==='batches').map(c=>c.after)).toEqual([undefined,'A050']);
+      expect(screen.getAllByRole('button',{name:'View masked inventory'})).toHaveLength(99);
+      expect(captured.some(c=>c.op==='batch_status'&&c.batchId===last)).toBe(false);
+    }finally{poll.restore();}
+  });
+  it('queues load more behind an in-flight poll and derives the new page from the refreshed first tail',async()=>{
+    batches=windowRows(70);batches[0]=pendingRow(batches[0],41);
+    const poll=manualPoll();
+    try{
+      render(<VerifyManager businessId={business}/>);
+      await screen.findByText('validating · 41 processed');
+      let release!:(rows:VerifyBatch[])=>void;
+      delayedBatch={businessId:business,promise:new Promise(resolve=>{release=resolve;})};
+      captured.length=0;await poll.tick();
+      fireEvent.click(screen.getByRole('button',{name:'Load more batches'}));
+      // The load-more request is queued; it cannot independently use A050.
+      expect(captured.filter(c=>c.op==='batches').map(c=>c.after)).toEqual([undefined]);
+      batches=[{...completed,id:'A000',total_rows:999},...batches.map(row=>row.id==='A001'?pendingRow(row,42):row)];
+      await act(async()=>{release(batches.slice(0,50));await Promise.resolve();});
+      await waitFor(()=>expect(screen.getAllByRole('button',{name:'View masked inventory'})).toHaveLength(70));
+      expect(captured.filter(c=>c.op==='batches').map(c=>c.after)).toEqual([undefined,undefined,'A049']);
+      expect(screen.queryByRole('button',{name:'Load more batches'})).toBeNull();
+    }finally{poll.restore();}
+  });
+  it('discards a delayed old-business page and makes no follow-on keyset calls for that old scope',async()=>{
+    batches=windowRows(60);batches[0]=pendingRow(batches[0],51);
+    const poll=manualPoll();
+    try{
+      render(<TeamVerifyManager shops={[{id:'tenant-a',name:'Business A'},{id:'tenant-b',name:'Business B'}]}/>);
+      await screen.findByText('validating · 51 processed');
+      fireEvent.click(screen.getByRole('button',{name:'Load more batches'}));
+      await waitFor(()=>expect(screen.getAllByRole('button',{name:'View masked inventory'})).toHaveLength(59));
+      let release!:(rows:VerifyBatch[])=>void;
+      const old=batches.slice(0,50);
+      delayedBatch={businessId:'tenant-a',promise:new Promise(resolve=>{release=resolve;})};
+      captured.length=0;await poll.tick();
+      batches=[{...pendingRow(completed,61),id:'B001',total_rows:777}];
+      fireEvent.change(screen.getByLabelText('Business'),{target:{value:'tenant-b'}});
+      await screen.findByText('validating · 61 processed');
+      await act(async()=>{release(old);await Promise.resolve();});
+      expect(screen.queryByText('validating · 51 processed')).toBeNull();
+      expect(captured.filter(c=>c.op==='batches'&&c.businessId==='tenant-a').map(c=>c.after)).toEqual([undefined]);
+      expect(screen.getByText('validating · 61 processed')).toBeTruthy();
+    }finally{poll.restore();}
   });
   it('manager sees edit and safe void yet cannot generate, import or export', async () => {
     access = { ...owner, owner: false, can_generate: false, can_export: false };
