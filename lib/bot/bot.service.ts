@@ -242,6 +242,13 @@ export class BotService {
     const reservedVerifyPrefill = messageType === 'text' && !_internalProvenance && !_internalRestart && !_pickerSelection
       && parseVerifyPrefill(messageText) ? messageText.trim() : null;
     let text = reservedVerifyPrefill ? '__verify_prefill__' : messageText.trim();
+    // Q22's unavailable-menu button is a separate, session-scoped authority.
+    // Its namespace is consumed even for malformed/typed or internal inputs.
+    const unavailableMenu = /^verify_unavailable_menu(?::|$)/i.test(text);
+    const unavailableMenuTap = unavailableMenu
+      ? /^verify_unavailable_menu:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}):([a-z0-9-]{1,80}):(\d{1,15}):(\d{1,15})$/i.exec(text) : null;
+    if (unavailableMenu && (!unavailableMenuTap || messageType !== 'button' || !messageId || !this.tappedMessageId
+      || _internalProvenance || _internalRestart || _pickerSelection || this.dedicatedVoiceDelivery)) return;
     this.inboundText ??= text;
     // "menu:<businessId>" / "pc_options:<businessId>" behave exactly like the bare ids;
     // the business is used only when no chat is open (see the stale next-steps branch).
@@ -355,6 +362,11 @@ export class BotService {
     if (maintResult.data?.value === true && !_preResolvedPendingStop) {
       // R6: pending STOP selections bypass maintenance (completing an approved consent action)
       await this.sendPlatformText(from, "We're currently undergoing maintenance and will be back shortly. Please try again in a few minutes. 🙏");
+      return;
+    }
+
+    if (unavailableMenuTap) {
+      await this.handleVerifyUnavailableMenu(from, destinationPhone, preResolvedBusinessId, unavailableMenuTap);
       return;
     }
 
@@ -5981,7 +5993,8 @@ export class BotService {
       if (!idle) {
         // A scan is not consent to cancel an existing checkout or reservation.
         // Let an explicit, target-scoped Menu tap use ordinary safe cleanup.
-        reply.buttons = [{ id: viewOptionsPostback('menu', businessId), title: getFlowCopy(replyBase.language, 'genuine.button_menu') }];
+        reply.buttons = [{ id: `verify_unavailable_menu:${businessId}:${session.id}:${session.version}:${verifiedShared ? bindingVersion : 0}`,
+          title: getFlowCopy(replyBase.language, 'genuine.button_menu') }];
         await this.sendRenderedVerifyReply(from, reply);
         return true;
       }
@@ -6147,6 +6160,85 @@ export class BotService {
       if (await current()) await this.sendVerifyReply(from, { ...replyBase, kind: 'unavailable' });
       return true;
     }
+  }
+
+  /** Q22 Menu taps confer only the exact active session's ordinary navigation authority. */
+  private async handleVerifyUnavailableMenu(from: string, destinationPhone: string | undefined,
+    dedicatedBusinessId: string | undefined, tap: RegExpExecArray): Promise<void> {
+    const [, businessId, sessionId, rawVersion, rawBinding] = tap;
+    const version = Number(rawVersion), bindingVersion = Number(rawBinding);
+    const channel = this.inboundChannel;
+    if (!channel || !Number.isSafeInteger(version) || !Number.isSafeInteger(bindingVersion)) return;
+    const shared = channel.channel_type === 'shared' && !dedicatedBusinessId && bindingVersion > 0;
+    const dedicated = channel.channel_type === 'dedicated' && channel.business_id === businessId
+      && dedicatedBusinessId === businessId && bindingVersion === 0;
+    if (!shared && !dedicated) return;
+
+    // The signed provider tap must identify a Verify service reply sent on
+    // this exact number to this customer, not just another message from A.
+    const attempt = await this.supabase.from('message_send_attempts').select('id')
+      .eq('meta_message_id', this.tappedMessageId!).eq('business_id', businessId)
+      .eq('recipient_phone', from).eq('channel_id', channel.id).eq('billing_purpose', 'genuine_check')
+      .limit(1).maybeSingle();
+    if (attempt.error || !attempt.data) return;
+    const read = async (expected: number): Promise<BotSession | null> => {
+      const result = shared
+        ? await this.supabase.rpc('get_shared_conversation', { p_phone: from, p_channel_id: channel.id })
+        : await this.supabase.rpc('get_bot_context', { p_phone: from, p_business_id: businessId });
+      if (result.error || (shared && (result.data?.business_id !== businessId || result.data?.version !== bindingVersion))
+        || (!shared && result.data?.has_session !== true)) return null;
+      const row = result.data?.session as BotSession | null | undefined;
+      if (!row || row.id !== sessionId || row.business_id !== businessId || row.whatsapp_number !== from
+        || !row.is_active || row.version !== expected || row.session_data?._inbound_channel_id !== channel.id
+        || verifyProtectedStep(row) || row.session_data._pending_stop || row.session_data._pending_stop_choice) return null;
+      return { ...row, session_data: { ...row.session_data } };
+    };
+    const session = await read(version);
+    if (!session) return;
+    const shop = await this.supabase.from('businesses').select('id,status,metadata,messaging_suspended')
+      .eq('id', businessId).maybeSingle();
+    if (shop.error || !shop.data || shop.data.status !== 'active' || shop.data.messaging_suspended
+      || await this.isBlockedByShop(from, shop.data)) return;
+
+    // This reserved branch runs before ordinary dispatch, so reuse the same
+    // pause and repeated-message guard rather than letting a special tap bypass it.
+    if (!this.inboundRecorded) {
+      this.inboundRecorded = true;
+      const inbound = await recordCustomerInbound(this.supabase, from, tap[0], 'button');
+      if (inbound.ignore) {
+        if (inbound.pausedNoticeDue) await this.sendPlatformText(from, pausedNotice(inbound.pausedMinutes));
+        return;
+      }
+    }
+    const timeout = this.intelligence.isTimedOut(from);
+    if (timeout.timedOut) {
+      await this.sendPlatformText(from, pausedNotice(timeout.remaining));
+      return;
+    }
+
+    // Claim the exact button version before any commerce cleanup; a duplicate
+    // or replaced session cannot claim it again. Recheck the canonical binding
+    // after our CAS so a switch while authorizing the tap is a silent no-op.
+    if (!await read(version)) return;
+    const claim = await this.supabase.rpc('update_session_cas', { p_session_id: session.id,
+      p_expected_version: version, p_current_step: session.current_step, p_session_data: session.session_data });
+    if (claim.error || !claim.data?.success || !Number.isSafeInteger(claim.data.version)) return;
+    const admitted = await read(claim.data.version);
+    if (!admitted) return;
+
+    this.messageSender.bindBusiness?.(businessId);
+    // Existing explicit Menu navigation owns payment/booking cancellation and
+    // recovery. It receives only this admitted target, never a fresh B session.
+    // After it deactivates A, do not reopen A if the shared selection moved.
+    await _handleEscapeHatch(this.ctx, from, admitted, 'menu', 'button', destinationPhone,
+      admitted.current_step, this.sendText.bind(this), this.deactivateSession.bind(this),
+      async (...args) => {
+        if (shared) {
+          const live = await this.supabase.rpc('get_shared_conversation', { p_phone: from, p_channel_id: channel.id });
+          if (live.error || live.data?.business_id !== businessId || live.data?.version !== bindingVersion) return;
+        }
+        await this.handleMessage(...args);
+      }, () => this.resolveHandlerCopyLang(admitted));
   }
 
   private async discardVerifyReportDraft(from: string, session: BotSession, shared?: { channelId: string; version: number }): Promise<boolean> {
