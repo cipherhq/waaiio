@@ -60,13 +60,15 @@ function words(cmd) {
 
 const nameOf = word => word?.split('/').at(-1);
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
-const CONTROL_PREFIXES = new Set(['if', 'then', 'elif', 'else', 'while', 'until', 'do', '!', '{']);
+const CONTROL_PREFIXES = new Set(['if', 'then', 'elif', 'else', 'while', 'until', 'do', '!', '{', '(']);
 const WRAPPER_OPTIONS_WITH_VALUE = {
   command: [],
+  builtin: [],
   env: ['-u', '--unset', '-C', '--chdir', '-S', '--split-string'],
   exec: ['-a'],
   sudo: ['-u', '--user', '-g', '--group', '-h', '--host', '-p', '--prompt', '-C', '-R', '-T'],
   time: ['-f', '--format', '-o', '--output'],
+  timeout: ['-k', '--kill-after', '-s', '--signal'],
   nice: ['-n', '--adjustment'],
   nohup: [],
   xargs: ['-I', '-i', '-n', '-P', '-L', '-l', '-d', '-E', '-e', '-s', '--max-args', '--max-procs'],
@@ -78,6 +80,9 @@ function commandPosition(w) {
   while (i < w.length) {
     const word = w[i];
     if (ASSIGNMENT.test(word) || CONTROL_PREFIXES.has(word)) { i++; continue; }
+    // Leading shell redirections may have an attached or separate target.
+    const redirection = /^(?:[0-9]+)?(?:<<<|<<-?|>>|<>|>\||>&|<&|>|<)(.*)$/.exec(word);
+    if (redirection) { i += redirection[1] ? 1 : 2; continue; }
 
     const wrapper = nameOf(word);
     if (!Object.hasOwn(WRAPPER_OPTIONS_WITH_VALUE, wrapper)) return i;
@@ -87,6 +92,8 @@ function commandPosition(w) {
       if (w[i] === '--') { i++; break; }
       i += valueOptions.includes(w[i]) ? 2 : 1;
     }
+    // timeout takes a duration before the wrapped executable.
+    if (wrapper === 'timeout') i++;
   }
   return i;
 }
@@ -108,7 +115,7 @@ function shellReadsStdin(command) {
 /** Check the two bounded stdin forms: a shell's own heredoc and a cat-to-shell pipe. */
 function executableHeredoc(segments, heredoc) {
   const source = segments[heredoc.segment];
-  if (!source) return false;
+  if (!source || !heredoc.stdin) return false;
   const command = source.command.slice(0, heredoc.offset) +
     source.command.slice(heredoc.offset + heredoc.marker.length);
   if (shellReadsStdin(command)) return true;
@@ -162,12 +169,20 @@ function simpleCommands(line) {
       if (ch === '<' && text[i + 1] === '<' && text[i + 2] !== '<' && text[i - 1] !== '<') {
         const m = /^<<(-?)\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\2/.exec(text.slice(i));
         if (m && !heredoc) {
-          heredoc = { delimiter: m[3], stripTabs: m[1] === '-', marker: m[0],
-            segment: segments.length, offset: cur.length, body: [], executable: false };
+          const descriptor = /(?:^|\s)([0-9]+)$/.exec(cur)?.[1];
+          const prefix = descriptor ?? '';
+          heredoc = { delimiter: m[3], stripTabs: m[1] === '-', marker: prefix + m[0],
+            segment: segments.length, offset: cur.length - prefix.length,
+            stdin: !descriptor || descriptor === '0', body: [], executable: false };
           cur += m[0];
           i += m[0].length - 1;
           continue;
         }
+      }
+      // A descriptor duplicate or clobber redirection is not a command separator.
+      if ((ch === '&' || ch === '|') && (cur.endsWith('>') || cur.endsWith('<'))) {
+        cur += ch;
+        continue;
       }
       if (ch === ';' || ch === '&' || ch === '|') {
         const next = text[i + 1];
