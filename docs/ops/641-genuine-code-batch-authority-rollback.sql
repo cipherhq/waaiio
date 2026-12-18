@@ -8,6 +8,9 @@ LOCK TABLE public.genuine_product_lines,public.genuine_upload_batches,public.gen
 LOCK TABLE storage.objects,storage.buckets IN SHARE ROW EXCLUSIVE MODE;
 DO $m641_rollback$
 BEGIN
+ IF to_regprocedure('public.svc_genuine_check_v2(uuid,text,text,text,text,text,text,text)') IS NOT NULL THEN
+   RAISE EXCEPTION 'M641 rollback refused: roll back M642 first';
+ END IF;
  IF EXISTS(SELECT 1 FROM public.genuine_product_lines) OR EXISTS(SELECT 1 FROM public.genuine_upload_batches)
     OR EXISTS(SELECT 1 FROM public.genuine_item_codes) OR EXISTS(SELECT 1 FROM public.genuine_check_events)
     OR EXISTS(SELECT 1 FROM public.genuine_brand_capacity) OR EXISTS(SELECT 1 FROM public.genuine_batch_jobs)
