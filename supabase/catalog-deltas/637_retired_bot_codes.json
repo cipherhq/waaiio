@@ -1,0 +1,239 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.retired_bot_codes.bot_code",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.retired_bot_codes.business_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "now()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "03644eced6a7eaaaabbff0b34a0df8e9e349831acf388a4612a095f9f9cfaf5f",
+   "identity": "column:public.retired_bot_codes.retired_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (bot_code = upper(bot_code))",
+    "validated": true
+   },
+   "after_sha256": "3632c630e1829e3b1189149e43a9e66c3f4fa026d5ed47f78c9e466d36fd4cf7",
+   "identity": "constraint:public.retired_bot_codes.retired_bot_codes_bot_code_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (business_id) REFERENCES businesses(id) ON DELETE SET NULL",
+    "validated": true
+   },
+   "after_sha256": "6737831388d4ce0e10ca94d9d492974bf6a7bef3cf758f1887a4f055d10754c9",
+   "identity": "constraint:public.retired_bot_codes.retired_bot_codes_business_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (bot_code)",
+    "validated": true
+   },
+   "after_sha256": "72f96a9e2438682ed623d2f27a4ddee3705bc25d4749c6c30c6cc10b1140328b",
+   "identity": "constraint:public.retired_bot_codes.retired_bot_codes_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "0d8593f03da204a5f5fff66e254496b881fd7239ccc20ef0f453e2966f77cb74",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "trigger",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "01f4e90b44bc9aa98aceb1b704ec6a5f8bb1f30ada373c9ae3be7e1d436f94d3",
+   "identity": "function:private.trg_guard_genuine_bot_code()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "3ff396b6b0f300a1f89e744df41e80d83078e4d5f4b479439ca5e728d6afa251",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "trigger",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "2314672412c4957f2757113ea20589c62a709c456bc2162f4d062f62e2691bc1",
+   "identity": "function:private.trg_retire_bot_code_on_batch()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX retired_bot_codes_pkey ON public.retired_bot_codes USING btree (bot_code)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "b02748a69bee16b2ac625b6b5b3de592c2fcce47ba714e9c5d3dc21db0458f1b",
+   "identity": "index:public.retired_bot_codes.retired_bot_codes_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "c8b17fa0421ab69722bac36aa1e25300c6e52364d1ddfefbab62b0c60217afe0",
+   "identity": "table:public.retired_bot_codes",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE TRIGGER trg_guard_genuine_bot_code BEFORE INSERT OR UPDATE ON businesses FOR EACH ROW EXECUTE FUNCTION private.trg_guard_genuine_bot_code()",
+    "enabled": "O"
+   },
+   "after_sha256": "3f33be37b69d84838abcb036781fe8e2e0c91e609cdef3b436542c01f2112a7f",
+   "identity": "trigger:public.businesses.trg_guard_genuine_bot_code",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE TRIGGER trg_retire_bot_code_on_batch BEFORE INSERT ON genuine_upload_batches FOR EACH ROW EXECUTE FUNCTION private.trg_retire_bot_code_on_batch()",
+    "enabled": "O"
+   },
+   "after_sha256": "e263e5653a8bb42801f6b7d89d39680d0c2b628aa4a0a6bc0adf14f5eb04a6a3",
+   "identity": "trigger:public.genuine_upload_batches.trg_retire_bot_code_on_batch",
+   "operation": "add"
+  }
+ ],
+ "migration": "637_retired_bot_codes.sql",
+ "migration_sha256": "29ec92864a7bdcdc9c9ef01898977e453046e2cff85d33d2e0aab8298abbfaf1",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}
