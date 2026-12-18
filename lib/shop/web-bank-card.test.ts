@@ -98,38 +98,39 @@ describe('managed provider launch and exact evidence',()=>{
  function rotatedByo(){
   const replacement='99999999-9999-4999-8999-999999999999';
   f.classification='byo';f.historical={id:CRED,gateway:'paystack',secret_key:'fixture-encrypted',platform_subaccount_code:'ACCT_platform',is_active:false,verified_at:'fixture'};
-  f.credential={id:replacement,gateway:'paystack',secret_key:'rotated-fixture',platform_subaccount_code:'ACCT_platform'};
+  f.credential={id:replacement,gateway:'paystack',secret_key:'rotated-fixture',platform_subaccount_code:'ACCT_new_platform'};
   vi.stubEnv('WAAIIO_BANK_VERIFIED_PROVIDER_ACCOUNTS',JSON.stringify({paystack:{[CRED]:{id:'456',live:false},[replacement]:{id:'456',live:false}}}));
   return world({locator_kind:'credential',locator_id:CRED,payment_origin:'byo',provider_connection_id:CRED,byo_platform_subaccount:'ACCT_platform',account_identity:'paystack:456:test'});
  }
- it('revoked BYO key can recover a historical exact account using a separately certified current key without relaunch',async()=>{
-  const w=rotatedByo();vi.stubEnv('WAAIIO_WEB_BANK_ENABLED','false');fetchMock.mockResolvedValueOnce(identity(456)).mockResolvedValueOnce(json({status:true,data:{reference:INTENT,amount:20000,currency:'NGN',domain:'test',integration:456,status:'success'}}));
+ it('unusable original BYO key can recover the same historical account using a separately certified replacement with a new fee subaccount',async()=>{
+  const w=rotatedByo();vi.stubEnv('WAAIIO_WEB_BANK_ENABLED','false');fetchMock.mockResolvedValueOnce(json({error:'fixture key rejected'},401)).mockResolvedValueOnce(identity(456)).mockResolvedValueOnce(json({status:true,data:{reference:INTENT,amount:20000,currency:'NGN',domain:'test',integration:456,status:'success'}}));
   expect((await verifyManagedCard(w.service,attempt)).status).toBe('verified');
-  expect(fetchMock.mock.calls.every(c=>c[1].headers.Authorization==='Bearer sk_test_rotated_fixture'&&c[1].method==='GET')).toBe(true);
+  expect(fetchMock.mock.calls.map(c=>c[1].headers.Authorization)).toEqual(['Bearer sk_test_byo_fixture','Bearer sk_test_rotated_fixture','Bearer sk_test_rotated_fixture']);
+  expect(fetchMock.mock.calls.every(c=>c[1].method==='GET')).toBe(true);
   expect(w.rpc.mock.calls.map(c=>c[0])).toEqual(['svc_web_bank_card_context_651','svc_web_bank_card_recover_reference_647']);
   expect(w.rpc.mock.calls[1][1]).toMatchObject({p_account:'paystack:456:test',p_intent:INTENT,p_reference:INTENT,p_payment:PAYMENT});
  });
- it('active frozen BYO key remains first; a stale account can only recover with the uniquely attested replacement',async()=>{
-  const w=rotatedByo();f.historical.is_active=true;
+ it('deactivated frozen BYO key remains first when it still attests the account; a stale key can only recover with the uniquely attested replacement',async()=>{
+  const w=rotatedByo();expect(f.historical.is_active).toBe(false);
   fetchMock.mockResolvedValueOnce(identity(456)).mockResolvedValueOnce(json({status:true,data:{reference:INTENT,amount:20000,currency:'NGN',domain:'test',status:'success'}}));
   expect((await verifyManagedCard(w.service,attempt)).status).toBe('verified');expect(fetchMock.mock.calls.every(c=>c[1].headers.Authorization==='Bearer sk_test_byo_fixture')).toBe(true);
   fetchMock.mockClear().mockResolvedValueOnce(identity(999)).mockResolvedValueOnce(identity(456)).mockResolvedValueOnce(json({status:true,data:{reference:INTENT,amount:20000,currency:'NGN',domain:'test',status:'failed'}}));
   expect((await verifyManagedCard(w.service,attempt)).status).toBe('not_paid');expect(fetchMock.mock.calls.map(c=>c[1].headers.Authorization)).toEqual(['Bearer sk_test_byo_fixture','Bearer sk_test_rotated_fixture','Bearer sk_test_rotated_fixture']);
  });
- it.each(['ambiguous','missing','wrong gateway','split changed','unconfigured','different account','wrong domain','uncertain payment'])('rotated BYO verification fails closed on %s',async(reason)=>{
+ it.each(['ambiguous','missing','wrong gateway','unconfigured','different account','wrong domain','uncertain payment'])('rotated BYO verification fails closed on %s',async(reason)=>{
   const w=rotatedByo();
   if(reason==='ambiguous')f.classification='error';
   if(reason==='missing')f.credential=null;
   if(reason==='wrong gateway')f.credential.gateway='stripe';
-  if(reason==='split changed')f.credential.platform_subaccount_code='ACCT_other';
   if(reason==='unconfigured')vi.stubEnv('WAAIIO_BANK_VERIFIED_PROVIDER_ACCOUNTS','{}');
+  else fetchMock.mockResolvedValueOnce(json({error:'fixture key rejected'},401));
   if(reason==='different account'){
-    vi.stubEnv('WAAIIO_BANK_VERIFIED_PROVIDER_ACCOUNTS',JSON.stringify({paystack:{[f.credential.id]:{id:'999',live:false}}}));fetchMock.mockResolvedValueOnce(identity(999));
+    vi.stubEnv('WAAIIO_BANK_VERIFIED_PROVIDER_ACCOUNTS',JSON.stringify({paystack:{[CRED]:{id:'456',live:false},[f.credential.id]:{id:'999',live:false}}}));fetchMock.mockResolvedValueOnce(identity(999));
   }
   if(reason==='wrong domain')fetchMock.mockResolvedValueOnce(json({status:true,data:[{integration:456,domain:'live'}]}));
   if(reason==='uncertain payment')fetchMock.mockResolvedValueOnce(identity(456)).mockResolvedValueOnce(json({status:true,data:{reference:INTENT,amount:20000,currency:'NGN',domain:'test',status:'pending'}}));
   expect((await verifyManagedCard(w.service,attempt)).status).toBe('retryable_error');expect(w.rpc.mock.calls.map(c=>c[0])).toEqual(['svc_web_bank_card_context_651']);
-  expect(fetchMock.mock.calls.length).toBe(reason==='uncertain payment'?2:['different account','wrong domain'].includes(reason)?1:0);
+  expect(fetchMock.mock.calls.length).toBe(reason==='unconfigured'?0:reason==='uncertain payment'?3:['different account','wrong domain'].includes(reason)?2:1);
  });
  it('connected Stripe paid evidence requires the frozen application fee and exact connected account',async()=>{
   f.gateway='stripe';f.classification='connect';f.credential={id:CRED,web_bank_revision_651:REVISION,gateway:'stripe',connect_account_id:'acct_connected',platform_subaccount_code:null};

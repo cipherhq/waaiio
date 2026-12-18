@@ -113,29 +113,30 @@ function contextRoute(c: Context): Route {
  * Keep the original route, locator, split and payment identity for all database evidence. */
 async function historicalByoRoute(service: SupabaseClient, businessId: string, gateway: Gateway, frozen: Route): Promise<BoundRoute | null> {
   const old = await service.from('business_payment_credentials')
-    .select('id,gateway,secret_key,platform_subaccount_code,is_active,verified_at')
+    .select('id,gateway,secret_key')
     .eq('id', frozen.locator_id).eq('business_id', businessId).eq('gateway', gateway).maybeSingle();
   if (old.error) return null;
   const original = old.data;
-  const matchesFrozenSplit = (credential: {secret_key?: string | null; platform_subaccount_code?: string | null}) =>
-    !!credential.secret_key && credential.platform_subaccount_code === frozen.byo_platform_subaccount;
   const attest = async (id: string, encrypted: string) => {
     let key: string;
     try { key = decryptToken(encrypted); } catch { return null; }
     const bound = await authenticateRoute(gateway, frozen, key, id);
     return bound && routeMatch(frozen, bound.route) ? bound : null;
   };
-  const oldUsable = original?.is_active === true && !!original.verified_at && matchesFrozenSplit(original);
-  if (oldUsable) {
-    const bound = await attest(original.id, original.secret_key!);
+  // Deactivation closes new admission; the exact original credential can still
+  // read its historical account when the provider independently attests it.
+  if (original?.secret_key) {
+    const bound = await attest(original.id, original.secret_key);
     if (bound) return bound;
   }
   // This helper selects one currently active, verified credential for the same business;
   // ambiguous, missing and failed lookups cannot fall back to a platform or another route.
   const { classification, credential } = await classifyBusinessPaymentCredential(service, businessId);
-  if (classification !== 'byo' || !credential || credential.gateway !== gateway || !matchesFrozenSplit(credential)) return null;
-  if (oldUsable && credential.id === original.id && credential.secret_key === original.secret_key) return null;
-  return attest(credential.id, credential.secret_key!);
+  if (classification !== 'byo' || !credential?.secret_key || credential.gateway !== gateway) return null;
+  if (original?.id === credential.id && original.secret_key === credential.secret_key) return null;
+  // Setup may create a new fee subaccount on rotation. The replacement key is
+  // used solely for reads; the payment's original split remains frozen above.
+  return attest(credential.id, credential.secret_key);
 }
 
 async function historicalRoute(service: SupabaseClient, businessId: string, c: Context): Promise<BoundRoute | null> {

@@ -175,8 +175,8 @@ describe('managed Bank customer HTTP routes through real PG17',()=>{
  });
  it('rotated BYO credential recovers a real dispatched historical attempt only on its original authenticated account',async()=>{
   const b=await placed('card'),old=randomUUID(),replacement=randomUUID(),requestId=randomUUID(),intent=`WB-${b.order}-${requestId}`;
-  const connectCredential=async(id:string,key:string)=>q("INSERT INTO business_payment_credentials(id,business_id,gateway,secret_key,platform_subaccount_code,is_active,connection_type,verified_at) VALUES($1,$2,'paystack',$3,'ACCT_platform',true,'connect',now())",[id,b.biz,key]);
-  await connectCredential(old,'sk_test_old_fixture');vi.stubEnv('WAAIIO_BANK_VERIFIED_PROVIDER_ACCOUNTS',JSON.stringify({paystack:{[old]:{id:'456',live:false},[replacement]:{id:'456',live:false}}}));
+  const connectCredential=async(id:string,key:string,split:string)=>q("INSERT INTO business_payment_credentials(id,business_id,gateway,secret_key,platform_subaccount_code,is_active,connection_type,verified_at) VALUES($1,$2,'paystack',$3,$4,true,'connect',now())",[id,b.biz,key,split]);
+  await connectCredential(old,'sk_test_old_fixture','ACCT_platform');vi.stubEnv('WAAIIO_BANK_VERIFIED_PROVIDER_ACCOUNTS',JSON.stringify({paystack:{[old]:{id:'456',live:false},[replacement]:{id:'456',live:false}}}));
   const launchFetch=vi.fn(async(input:string,options:RequestInit)=>{
     expect((options.headers as Record<string,string>).Authorization).toBe('Bearer sk_test_old_fixture');
     if(input==='https://api.paystack.co/customer?perPage=1')return Response.json({status:true,data:[{integration:456,domain:'test'}]});
@@ -186,15 +186,24 @@ describe('managed Bank customer HTTP routes through real PG17',()=>{
   const attempt=await one('SELECT id,business_id,order_id,payment_id,gateway,intent_reference,state FROM web_order_card_attempts WHERE order_id=$1',[b.order]);expect(attempt.state).toBe('dispatched');
   const ctxScope={p_business:b.biz,p_order:b.order,p_attempt:attempt.id,p_payment:attempt.payment_id};
   const frozen=(await rpc('svc_web_bank_card_context_651',ctxScope)).data;expect(frozen).toMatchObject({locator_id:old,payment_origin:'byo',account_identity:'paystack:456:test',byo_platform_subaccount:'ACCT_platform',provider_reference:null});
-  await q('UPDATE business_payment_credentials SET is_active=false WHERE id=$1',[old]);await connectCredential(replacement,'sk_test_rotated_fixture');
+  await q('UPDATE business_payment_credentials SET is_active=false WHERE id=$1',[old]);await connectCredential(replacement,'sk_test_rotated_fixture','ACCT_new_platform');
   vi.stubEnv('WAAIIO_WEB_BANK_ENABLED','false');
+  const oldStillValid=vi.fn(async(input:string,options:RequestInit)=>{
+    expect(options.method).toBe('GET');expect((options.headers as Record<string,string>).Authorization).toBe('Bearer sk_test_old_fixture');
+    if(input==='https://api.paystack.co/customer?perPage=1')return Response.json({status:true,data:[{integration:456,domain:'test'}]});
+    expect(input).toBe(`https://api.paystack.co/transaction/verify/${intent}`);
+    return Response.json({status:true,data:{reference:intent,amount:20000,currency:'NGN',domain:'test',integration:456,status:'pending'}});
+  });vi.stubGlobal('fetch',oldStillValid);
+  expect((await verifyManagedCard(m.client as SupabaseClient,attempt)).status).toBe('retryable_error');expect(oldStillValid).toHaveBeenCalledTimes(2);
   const readFetch=vi.fn(async(input:string,options:RequestInit)=>{
-    expect(options.method).toBe('GET');expect((options.headers as Record<string,string>).Authorization).toBe('Bearer sk_test_rotated_fixture');
+    expect(options.method).toBe('GET');const authorization=(options.headers as Record<string,string>).Authorization;
+    if(authorization==='Bearer sk_test_old_fixture'){expect(input).toBe('https://api.paystack.co/customer?perPage=1');return Response.json({error:'fixture key rejected'},{status:401});}
+    expect(authorization).toBe('Bearer sk_test_rotated_fixture');
     if(input==='https://api.paystack.co/customer?perPage=1')return Response.json({status:true,data:[{integration:456,domain:'test'}]});
     expect(input).toBe(`https://api.paystack.co/transaction/verify/${intent}`);
     return Response.json({status:true,data:{reference:intent,amount:20000,currency:'NGN',domain:'test',integration:456,status:'failed'}});
   });vi.stubGlobal('fetch',readFetch);
-  expect((await verifyManagedCard(m.client as SupabaseClient,attempt)).status).toBe('not_paid');expect(readFetch).toHaveBeenCalledTimes(2);
+  expect((await verifyManagedCard(m.client as SupabaseClient,attempt)).status).toBe('not_paid');expect(readFetch).toHaveBeenCalledTimes(3);
   const recovered=(await rpc('svc_web_bank_card_context_651',ctxScope)).data;
   expect(recovered).toMatchObject({locator_id:old,credential_revision:frozen.credential_revision,account_identity:frozen.account_identity,byo_platform_subaccount:frozen.byo_platform_subaccount,provider_reference:intent,state:'terminal'});
   expect(await one('SELECT count(*)::integer AS count FROM payments WHERE order_id=$1',[b.order])).toEqual({count:1});
