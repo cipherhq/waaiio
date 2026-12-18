@@ -42,6 +42,17 @@ describe('buildOrderLines — database is the only source of names and prices', 
     }] });
   });
 
+  it('keeps separately selected repeated variants with different add-ons as distinct ordered rows', () => {
+    const cart = parseCartLines([{ product_id: P1, variant_id: V1, quantity: 1, unit_price: 1500 },
+      { product_id: P1, variant_id: V1, quantity: 2, unit_price: 1500, addons: [{ id: A1 }] }])!;
+    expect(buildOrderLines(cart, rows([product({ has_variants: true })], [variant()], [addon()]), TODAY)).toEqual({
+      ok: true, subtotal: 4500, addonsTotal: 300, lines: [
+        { product_id: P1, quantity: 1, unit_price: 1500, variant_id: V1, variant_label: 'Large', addons: null },
+        { product_id: P1, quantity: 2, unit_price: 1500, variant_id: V1, variant_label: 'Large', addons: [{ id: A1, name: 'Plantain', price: 300, quantity: 1 }] },
+      ],
+    });
+  });
+
   it('reports a changed price instead of charging it', () => {
     const r = buildOrderLines(parseCartLines([{ product_id: P1, quantity: 1, unit_price: 900 }])!, rows([product()]), TODAY);
     expect(r).toMatchObject({ ok: false, code: 'PRICE_CHANGED', staleItems: [{ product_id: P1, oldPrice: 900, newPrice: 1000 }] });

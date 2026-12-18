@@ -13,6 +13,17 @@ describe('authoritative tax preview boundaries',()=>{
   db.rpc.mockResolvedValue({data:{is_preview:true,created:false,server_total:10,tax_snapshot:snapshot},error:null});
   await expect(quoteOrderTax(db as unknown as SupabaseClient,input)).rejects.toThrow(/reconcile/);
  });
+ it('passes separate ordered repeated cart configurations without rewriting their tax snapshot',async()=>{
+  const items=[{product_id:'p',quantity:1,variant_id:'v'},{product_id:'p',quantity:2,variant_id:'v',addons:[{id:'a',quantity:1}]}];
+  const repeated=calculateTaxQuote({enabled:true,label:'VAT',rateBps:750,priceMode:'exclusive'},'USD',[
+   {id:'product:p:v:line:1',description:'Item',quantity:1,unitAmount:1000},
+   {id:'product:p:v:line:2',description:'Item',quantity:2,unitAmount:1000},
+   {id:'addon:product:p:v:line:2:a',description:'Extra',quantity:1,unitAmount:200},
+  ]);
+  const db=client({is_preview:true,created:false,server_total:34.4,server_discount:0,server_volume_discount:0,tax_snapshot:repeated});
+  expect((await quoteOrderTax(db as unknown as SupabaseClient,{businessId:'b',userId:null,sessionId:'s',items,shippingCost:0})).tax_snapshot).toEqual(repeated);
+  expect(db.rpc).toHaveBeenCalledWith('create_order_atomic',expect.objectContaining({p_items:items,p_validate_products:true,p_preview:true}));
+ });
  it('fails closed on RPC failure and invalid booking deposit, never fabricates a fallback',async()=>{
   const input={businessId:'b',serviceId:'s',partySize:1,addons:[],expectedTerms:{}};
   await expect(quoteBookingTax(client(null,{message:'tax_terms_changed'}) as unknown as SupabaseClient,input)).rejects.toThrow('tax_terms_changed');
