@@ -239,8 +239,11 @@ describe('a shop that never moved is served as before', () => {
     // M598 (fair-use replies, requirements r4.2 R-C2a) adds exactly one bot_sessions read per inbound message
     // for each shop that replies (lib/messaging/reply-turn.ts), so every step that replies for a shop is +1;
     // directory and unknown words reply for no shop and are unchanged. Checked call by call against main b2f74ece0.
-    expect(calls).toEqual({ code: 61, 'next reply': 42, 'mid-flow Hi': 81, 'start over': 51, 'old View Options': 68, 'old My bookings': 26,
-      'go back': 64, directory: 22, name: 64, 'waitlist yes': 73, 'card menu': 71, 'unknown words': 27 });
+    // Verify Q25/F18c adds one mandatory early shared-context read on every
+    // inbound, even while Verify is off, to protect any private report draft
+    // before ordinary dispatch. The own-number record prohibition above stays.
+    expect(calls).toEqual({ code: 62, 'next reply': 43, 'mid-flow Hi': 82, 'start over': 52, 'old View Options': 69, 'old My bookings': 27,
+      'go back': 65, directory: 23, name: 65, 'waitlist yes': 74, 'card menu': 72, 'unknown words': 28 });
   });
   it.each<[string, (shop: Shop) => Promise<unknown>]>([
     ['its pointer is the shared number', async shop => q(`UPDATE businesses SET wa_method = 'transfer' WHERE id = $1`, [shop.id])],
@@ -1295,7 +1298,8 @@ describe('"loyalty", "my subscriptions" and "invoices" typed with no chat open',
       const out = await text(SHARED, from, query);
       expect(texts(out).join()).not.toContain('own WhatsApp number');
       expect((await shopSessions(from, shop)).map(x => x.current_step)).toHaveLength(1);
-      expect(calledTimes()).toBe({ loyalty: 26, 'my subscriptions': 23, invoices: 23 }[query]); // counted on main fbf8aec1c
+      // Main fbf8aec1c baseline + one Verify private-draft context read (Q25/F18c), before ordinary account routing.
+      expect(calledTimes()).toBe({ loyalty: 27, 'my subscriptions': 24, invoices: 24 }[query]);
     });
   });
 });
