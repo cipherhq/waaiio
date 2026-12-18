@@ -156,6 +156,7 @@ describe('#551 rollback safety — provisionAdminBusiness profile failure carrie
     // Service where provisionPendingBusiness succeeds but profile update fails
     const service = {
       from: (table: string) => {
+        if (table === 'retired_bot_codes') return { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) }) };
         if (table === 'businesses') {
           return {
             select: () => ({

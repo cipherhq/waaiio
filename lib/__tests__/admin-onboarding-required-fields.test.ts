@@ -44,7 +44,7 @@ function chain(result: { data?: unknown; error?: unknown }) {
   return q;
 }
 
-function fakeService({ takenBotCode = null as string | null, prior = null as Record<string, unknown> | null } = {}) {
+function fakeService({ takenBotCode = null as string | null, retiredBotCode = null as string | null, prior = null as Record<string, unknown> | null } = {}) {
   const inviteInserts: Array<Record<string, unknown>> = [];
   const businessInserts: Array<Record<string, unknown>> = [];
   const service = {
@@ -59,6 +59,11 @@ function fakeService({ takenBotCode = null as string | null, prior = null as Rec
         select: vi.fn(() => chain({ data: prior, error: null })),
         insert: vi.fn((row: Record<string, unknown>) => { inviteInserts.push(row); return { select: () => ({ single: async () => ({ data: { id: 'onboarding-1', status: 'provisioning' }, error: null }) }) }; }),
         update: vi.fn(() => chain({ data: null, error: null })),
+      };
+      if (table === 'retired_bot_codes') return {
+        select: () => ({
+          eq: (_column: string, value: string) => chain({ data: value === retiredBotCode ? { bot_code: value } : null, error: null }),
+        }),
       };
       if (table === 'businesses') return {
         select: vi.fn(() => {
@@ -99,7 +104,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllEnvs());
 
-async function expectRejected(body: Record<string, unknown>, error: string, options?: { takenBotCode?: string }) {
+async function expectRejected(body: Record<string, unknown>, error: string, options?: { takenBotCode?: string; retiredBotCode?: string }) {
   const { service, inviteInserts } = fakeService(options);
   m.service.mockReturnValue(service);
   const response = await createOnboarding(createRequest(body));
@@ -137,6 +142,10 @@ describe('admin onboarding create rejects what Get Started requires', () => {
 
   it('rejects a taken WhatsApp Name before creating the invite', async () => {
     await expectRejected({ ...input, bot_code: 'taken name' }, 'Bot code is already taken. Please choose a different one.', { takenBotCode: 'TAKEN-NAME' });
+  });
+
+  it('rejects a retired WhatsApp Name before creating the invite', async () => {
+    await expectRejected({ ...input, bot_code: 'retired name' }, 'Bot code is already taken. Please choose a different one.', { retiredBotCode: 'RETIRED-NAME' });
   });
 
   it('returns the earlier record for a repeat of a request that already succeeded, though its name is now taken', async () => {

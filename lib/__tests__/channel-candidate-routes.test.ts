@@ -72,8 +72,11 @@ const mockServiceFrom = vi.fn((table: string): Record<string, unknown> => {
   }
   if (table === 'businesses') {
     return {
-      select: (_c?: string, opts?: { count?: string; head?: boolean }) => {
+      select: (columns?: string, opts?: { count?: string; head?: boolean }) => {
         if (opts?.head || opts?.count) return dc(null);
+        // These happy-path registrations have no existing identity collision.
+        // Keep the default business for subsequent channel/lifecycle reads.
+        if (columns === 'bot_code' || columns === 'slug') return dc(null);
         return dc(defaultBiz);
       },
       insert: (data: Record<string, unknown>) => {
@@ -83,6 +86,7 @@ const mockServiceFrom = vi.fn((table: string): Record<string, unknown> => {
       update: () => dc(null),
     };
   }
+  if (table === 'retired_bot_codes') return { select: () => dc(null) };
   if (table === 'whatsapp_channels') return { select: () => dc(null) };
   if (table === 'countries') {
     const countriesListResponse = { data: [{ code: 'NG', dialing_code: '+234' }], error: null };

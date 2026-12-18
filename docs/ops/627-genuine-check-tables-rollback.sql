@@ -5,13 +5,23 @@
 -- READ FIRST:
 --   * Revert the genuine-check app first (and any later genuine-check migration, M628 onward, that uses these
 --     tables). The feature ships switched off.
+--   * M637 attaches a trigger to genuine_upload_batches and guards changes to businesses.bot_code.
+--     Roll back M637 first; re-apply M627 before M637. This script refuses if the M637 objects remain.
 --   * Refused while any genuine-check table holds a row: dropping them would lose brands' codes, checks and
 --     customers' reports. Removing data is a separate Owner decision; this file never deletes a row.
 BEGIN;
 
+-- Match M637 install lock order before checking for its dependent objects.
+LOCK TABLE public.businesses IN SHARE ROW EXCLUSIVE MODE;
+
 DO $m627_rollback_guard$
 DECLARE v_table text; v_has boolean;
 BEGIN
+  IF to_regclass('public.retired_bot_codes') IS NOT NULL
+     OR to_regprocedure('private.trg_guard_genuine_bot_code()') IS NOT NULL
+     OR to_regprocedure('private.trg_retire_bot_code_on_batch()') IS NOT NULL THEN
+    RAISE EXCEPTION 'M627 rollback refused: roll back M637 first';
+  END IF;
   FOREACH v_table IN ARRAY ARRAY['genuine_product_lines', 'genuine_upload_batches', 'genuine_item_codes',
     'genuine_checker_records', 'genuine_check_events', 'genuine_reports', 'genuine_age_confirmations',
     'genuine_line_daily_counts', 'genuine_business_daily_counts'] LOOP

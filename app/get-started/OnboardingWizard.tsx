@@ -434,6 +434,7 @@ function OnboardingWizard() {
         const currentBizId = pendingRetryId || businessId;
         const pendingParam = currentBizId ? `&business_id=${encodeURIComponent(currentBizId)}` : '';
         const res = await fetch(`/api/onboarding/check-name?name=${encodeURIComponent(value.trim())}${codeParam}${pendingParam}`);
+        if (!res.ok) throw new Error('Unable to check the WhatsApp Name. Please try again.');
         const data = await res.json();
         setNameCheckStatus(data.slug_available !== false ? (data.code_available ? 'available' : 'taken') : 'taken');
         setSuggestedBotCode(data.suggested_code || data.bot_code || '');
@@ -444,6 +445,7 @@ function OnboardingWizard() {
         }
       } catch {
         setNameCheckStatus('idle');
+        if (!botCodeEdited) setBotCodeStatus('idle');
       }
     }, 500);
   }
@@ -464,6 +466,7 @@ function OnboardingWizard() {
         const currentBizId = pendingRetryId || businessId;
         const pendingParam = currentBizId ? `&business_id=${encodeURIComponent(currentBizId)}` : '';
         const res = await fetch(`/api/onboarding/check-name?name=${encodeURIComponent(name.trim())}&bot_code=${encodeURIComponent(cleaned)}${pendingParam}`);
+        if (!res.ok) throw new Error('Unable to check the WhatsApp Name. Please try again.');
         const data = await res.json();
         setBotCodeStatus(data.code_available ? 'available' : 'taken');
       } catch {

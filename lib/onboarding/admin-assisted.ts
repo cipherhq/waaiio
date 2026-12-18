@@ -115,6 +115,9 @@ export async function assertWhatsAppNameAvailable(service: SupabaseClient, botCo
   const { data: taken, error } = await service.from('businesses').select('id').eq('bot_code', botCode).maybeSingle();
   if (error) throw new Error('Unable to check the WhatsApp Name. Please try again.');
   if (taken) throw new Error('Bot code is already taken. Please choose a different one.');
+  const { data: retired, error: retiredError } = await service.from('retired_bot_codes').select('bot_code').eq('bot_code', botCode.toUpperCase()).maybeSingle();
+  if (retiredError) throw new Error('Unable to check the WhatsApp Name. Please try again.');
+  if (retired) throw new Error('Bot code is already taken. Please choose a different one.');
 }
 
 export async function provisionAdminBusiness(service: SupabaseClient, input: AdminOnboardingInput, userId: string, onboardingId: string) {
