@@ -9,6 +9,9 @@ LOCK TABLE public.web_order_tenders, public.web_order_bank_offers, public.web_or
   public.web_order_tender_events, private.web_tender_write_marks_640 IN ACCESS EXCLUSIVE MODE;
 DO $m640_rollback_empty$
 BEGIN
+  IF to_regclass('private.web_bank_proofs_644') IS NOT NULL THEN
+    RAISE EXCEPTION 'M640 rollback refused: roll back M644 proof authority first';
+  END IF;
   IF EXISTS (SELECT 1 FROM public.web_order_tenders) OR EXISTS (SELECT 1 FROM public.web_order_bank_offers)
       OR EXISTS (SELECT 1 FROM public.web_order_card_attempts) OR EXISTS (SELECT 1 FROM public.web_order_tender_events)
       OR EXISTS (SELECT 1 FROM private.web_tender_write_marks_640) THEN
