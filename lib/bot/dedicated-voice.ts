@@ -18,14 +18,14 @@ const CHAT_STEPS = new Set(['chat_start', 'chat_handoff']);
 // money, identity, opt-ins and other privileged steps keep authentic input.
 const VOICE_ORDINARY_STEPS = new Set([
   'greeting', 'select_capability', 'select_location', 'select_service', 'select_appointment',
-  'select_class_session', 'select_staff', 'select_date', 'select_time', 'select_addons',
+  'select_class_session', 'select_staff', 'select_date', 'select_time', 'select_addons', 'select_table',
   'select_quantity', 'select_party_size', 'select_table_package', 'collect_guest_names',
-  'special_requests', 'pre_booking_questions', 'collect_venue', 'select_end_date',
+  'special_requests', 'pre_booking_questions', 'collect_venue', 'select_end_date', 'select_delivery', 'book_for_other',
   'collect_other_name', 'collect_name', 'collect_email', 'select_apartment', 'select_checkin',
   'select_checkout', 'select_guests', 'airport_pickup_time', 'airport_pickup_passengers',
   'airport_pickup_flight', 'browse_catalog', 'browse_category_items', 'select_option_axis',
   'select_variant_error', 'select_variant', 'collect_measurements', 'collect_design_notes',
-  'collect_deadline', 'select_addon_quantity', 'select_delivery_zone', 'collect_pickup_address',
+  'collect_deadline', 'select_addon_quantity', 'select_delivery_zone', 'delivery_details', 'collect_pickup_address',
   'collect_dropoff_address', 'collect_package_description', 'collect_address', 'edit_name',
   'edit_address', 'select_category', 'enter_amount', 'select_event', 'select_ticket_type',
 ]);
