@@ -3,6 +3,7 @@ import * as Sentry from '@sentry/nextjs';
 import { sendEmail } from '@/lib/email/client';
 import { wrap } from '@/lib/email/templates';
 import { isMerchantNotificationsEnabled } from '@/lib/merchant-notifications/types';
+import { ADMIN_ALERT_ADDRESS } from '@/lib/payments/refund-approval-notify';
 import { isUuid, verifyRolloutEnabled, verifyRpc } from './service';
 
 interface RetentionRun {day:string;state:'running'|'complete'|'failed';reports_cleared:number;ages_expired:number}
@@ -59,5 +60,48 @@ export async function runVerifyDigest(service:SupabaseClient,deadline:number):Pr
     const recorded=await verifyRpc<boolean>(service,'digest_finish',finish,655).catch(()=>false);
     if(!recorded){const retried=await verifyRpc<boolean>(service,'digest_finish',finish,655).catch(()=>false);if(!retried)return 'retry_pending';}
     return 'sent';
+  }catch{return 'retry_pending';}
+}
+
+interface CeilingJob {job_id:string;event_id:string;business_id:string;audience:'owner'|'admin';hour_start:string;alert_at:string;not_found_count:number;lease_token:string;lease_until:string}
+interface CeilingDispatch {job_id:string;event_id:string;business_id:string;audience:'owner'|'admin';owner_id:string|null;email:string|null;hour_start:string;alert_at:string;not_found_count:number;idempotency_key:string}
+
+export async function runVerifyCeilingCleanup(service:SupabaseClient):Promise<'complete'|'retry_pending'>{
+  try{const count=await verifyRpc<number|null>(service,'ceiling_cleanup',{p_limit:1000},656);return typeof count==='number'&&count>=0?'complete':'retry_pending';}catch{return 'retry_pending';}
+}
+
+function ceilingCopy(name:string,timezone:string,job:CeilingJob){
+  let time:Intl.DateTimeFormat;try{time=new Intl.DateTimeFormat('en-GB',{timeZone:timezone,hour:'numeric',minute:'2-digit',hour12:true});}catch{time=new Intl.DateTimeFormat('en-GB',{timeZone:'UTC',hour:'numeric',minute:'2-digit',hour12:true});}
+  const at=time.format(new Date(job.alert_at)),next=time.format(new Date(Date.parse(job.hour_start)+3600000));
+  const subject=`Unknown-code checks for ${name.replace(/[\r\n]/g,' ')} reached the hourly limit at ${at}`;
+  const href=job.audience==='admin'?'https://admin.waaiio.com':'https://www.waaiio.com/dashboard/genuine-check';
+  return {subject,html:wrap(`<h1>${escape(subject)}</h1><p>Further unknown codes get a short reply until ${escape(next)}.</p><p><a href="${href}">Open Waaiio Verify</a></p>`)};
+}
+
+/** One dashboard occurrence has at most one leased and dispatched email per
+ * audience/hour. Ambiguous email outcomes leave the durable marker fenced. */
+export async function runVerifyCeilingAlerts(service:SupabaseClient,deadline:number):Promise<'disabled'|'idle'|'sent'|'retry_pending'>{
+  if(!verifyRolloutEnabled()||!isMerchantNotificationsEnabled()||!process.env.RESEND_API_KEY)return 'disabled';
+  let sentAny=false;
+  try{
+    for(let n=0;n<20&&Date.now()<deadline;n++){
+      if(!verifyRolloutEnabled()||!isMerchantNotificationsEnabled())return sentAny?'sent':'disabled';
+      const job=await verifyRpc<CeilingJob|null>(service,'ceiling_claim',{p_notifications_enabled:true},656);if(!job)return sentAny?'sent':'idle';
+      if(!isUuid(job.job_id)||!isUuid(job.event_id)||!isUuid(job.business_id)||!isUuid(job.lease_token)||!['owner','admin'].includes(job.audience)||!Number.isFinite(Date.parse(job.hour_start))||!Number.isFinite(Date.parse(job.alert_at)))return 'retry_pending';
+      const {data:business,error}=await service.from('businesses').select('name,timezone').eq('id',job.business_id).maybeSingle();
+      if(error||!business||typeof business.name!=='string'||!business.name||Date.now()>=deadline||!verifyRolloutEnabled()||!isMerchantNotificationsEnabled())return 'retry_pending';
+      const copy=ceilingCopy(business.name,business.timezone||'UTC',job);
+      const dispatch=await verifyRpc<CeilingDispatch|null>(service,'ceiling_dispatch',{p_job_id:job.job_id,p_lease:job.lease_token,p_notifications_enabled:true},656);
+      if(!dispatch||dispatch.job_id!==job.job_id||dispatch.event_id!==job.event_id||dispatch.business_id!==job.business_id||dispatch.audience!==job.audience||dispatch.hour_start!==job.hour_start||typeof dispatch.idempotency_key!=='string'||!dispatch.idempotency_key)return 'retry_pending';
+      const to=job.audience==='admin'?ADMIN_ALERT_ADDRESS:dispatch.email;
+      if(typeof to!=='string'||!to||(job.audience==='owner'&&!isUuid(dispatch.owner_id)))return 'retry_pending';
+      const sent=await sendEmail({...copy,to,noRetry:true,idempotencyKey:dispatch.idempotency_key});
+      if(!sent.success||!('id' in sent)||typeof sent.id!=='string'||!sent.id)return 'retry_pending';
+      const finish={p_job_id:job.job_id,p_lease:job.lease_token,p_outcome:'sent',p_receipt:sent.id};
+      const recorded=await verifyRpc<boolean>(service,'ceiling_finish',finish,656).catch(()=>false);
+      if(!recorded&&!await verifyRpc<boolean>(service,'ceiling_finish',finish,656).catch(()=>false))return 'retry_pending';
+      sentAny=true;
+    }
+    return sentAny?'sent':'retry_pending';
   }catch{return 'retry_pending';}
 }
