@@ -79,6 +79,14 @@ async function payment(s:Shop,id:string,attemptId:string,tax=false,revision=1) {
       paymentId=(await one("INSERT INTO payments(business_id,order_id,user_id,amount,currency,gateway,gateway_reference,status,payment_authority_version,fee_policy_version,provider_init_state,metadata) VALUES($1,$2,$3,$4,$5,$6,$7,'pending',1,0,'pre_dispatch',$8) RETURNING id",[s.business,id,s.owner,attempt.amount,attempt.currency,attempt.gateway,attempt.intent_reference,JSON.stringify({order_id:id,source:'web_shop',channel:'web',_confirmation_origin:'web',payment_origin:'platform'})],conn)).id;
     }
     expect(await val('SELECT private.web_tender_bind_card_640($1,$2,$3,$4,$5) r',[s.business,id,revision,attemptId,paymentId],conn)).toBe(true);
+    if(tax){
+      // The canonical fee authority updates the already-bound payment before
+      // provider dispatch, exactly as required by the existing M532 guard.
+      const fee=await val('SELECT public.bind_merchant_tax_fee_980($1) r',[paymentId],conn);
+      expect(fee).toMatchObject({version:1,currency:attempt.currency,grossAmount:Number(attempt.amount)*100});
+      expect((await one('SELECT tax_fee_basis FROM payments WHERE id=$1',[paymentId],conn)).tax_fee_basis).toEqual(fee);
+      expect((await one('SELECT fee_basis FROM merchant_tax_payment_ledger WHERE payment_id=$1',[paymentId],conn)).fee_basis).toEqual(fee);
+    }
     return paymentId;
   });
 }
@@ -322,6 +330,26 @@ describe('M640 inert managed web tender (real PG17)',()=>{
     }finally{await db.query('ROLLBACK');}
     await db.query('BEGIN');
     try{
+      // The fresh replay does not contain live commercial messaging settings.
+      // Seed a complete transaction-scoped fixture before the actual M378
+      // activation guard, including the currently active USD/US market.
+      const markets: {code:string;currency_code:string}[]=await rows('SELECT code,currency_code FROM countries WHERE is_active ORDER BY code');
+      const pricing: Record<string,{rates:Record<string,{'*':number}>;default_spend_cap_minor:number}>={};
+      const trial: Record<string,number>={};
+      const growth: Record<string,number>={};
+      const business: Record<string,number>={};
+      for(const market of markets){
+        pricing[market.currency_code]??={rates:{},default_spend_cap_minor:5000000};
+        pricing[market.currency_code].rates[market.code]={'*':400};
+        trial[market.currency_code]=50000;
+        growth[market.currency_code]=100000;
+        business[market.currency_code]=200000;
+      }
+      expect(pricing.USD.rates.US).toBeDefined();
+      const bundle={messaging_pricing:pricing,trial_credit_minor_by_currency:trial,subscription_included_minor_by_tier_currency:{growth,business}};
+      await rows(`INSERT INTO platform_config_versions(config_snapshot,effective_from)
+        SELECT config_snapshot||$1::jsonb,clock_timestamp() FROM platform_config_versions
+        WHERE effective_from<=clock_timestamp() ORDER BY effective_from DESC LIMIT 1`,[JSON.stringify(bundle)]);
       // Same test-only transaction-scoped country/provider config authority used
       // by the repository's provider-neutral migration tests; no external provider.
       await rows("SELECT set_config('waaiio.gateway_switch_auth','true',true),set_config('waaiio.provider_ref_auth','true',true)");
@@ -369,8 +397,15 @@ describe('M640 inert managed web tender (real PG17)',()=>{
       await expect(place(s,t,'bank_transfer')).rejects.toThrow(/managed_web_bank_offer_refused:bank_not_available/);
       expect(await stats(s,t)).toEqual({orders:0,stock:10,unused:true,tenders:0});
     }
-    const s=await shop({price:100.25}),t=await token(s);
-    await expect(place(s,t,'bank_transfer',body(s,1,100.25))).rejects.toThrow(/managed_web_bank_offer_refused:bank_not_available/);
+    // Products are integer major units. Use the real exclusive-tax quote to
+    // reach a fractional total and exercise the whole-unit bank boundary.
+    const s=await shop({tax:true,price:100}),t=await token(s);
+    const items=[{product_id:s.product,quantity:1,unit_price:100}];
+    const quote=await val("SELECT public.create_order_atomic(p_bot_session_id:=NULL,p_business_id:=$1,p_user_id:=$2,p_items:=$3,p_validate_products:=true,p_preview:=true,p_channel:='web') r",[s.business,s.owner,JSON.stringify(items)]);
+    expect(quote.server_total).toBe(107.5);
+    expect(quote.tax_snapshot).toMatchObject({netAmount:10000,taxAmount:750,grossAmount:10750});
+    const payload={total_amount:quote.server_total,discount_amount:quote.server_discount,volume_discount_amount:quote.server_volume_discount,tax_snapshot:quote.tax_snapshot,items};
+    await expect(place(s,t,'bank_transfer',payload)).rejects.toThrow(/managed_web_bank_offer_refused:bank_not_available/);
     expect(await stats(s,t)).toEqual({orders:0,stock:10,unused:true,tenders:0});
   });
 
