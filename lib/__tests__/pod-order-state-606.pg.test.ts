@@ -349,6 +349,7 @@ describe('M606 catalog', () => {
     // M640 later restates the M606 payment authorities. Prove the historical
     // idempotence on its own predecessor, then restore today's exact catalog.
     expect((await q('SELECT NOT EXISTS(SELECT 1 FROM public.web_order_tenders) AS empty'))[0].empty).toBe(true);
+    await q(readFileSync('docs/ops/650-web-bank-proof-maintenance-rollback.sql', 'utf8'));
     await q(readFileSync('docs/ops/647-web-bank-service-authority-rollback.sql', 'utf8'));
     await q(readFileSync('docs/ops/644-web-bank-proof-authority-rollback.sql', 'utf8'));
     await q(readFileSync('docs/ops/640-web-bank-tender-authority-rollback.sql', 'utf8'));
@@ -359,6 +360,7 @@ describe('M606 catalog', () => {
     await q(readFileSync('supabase/migrations/640_web_bank_tender_authority.sql', 'utf8'));
     await q(readFileSync('supabase/migrations/644_web_bank_proof_authority.sql', 'utf8'));
     await q(readFileSync('supabase/migrations/647_web_bank_service_authority.sql', 'utf8'));
+    await q(readFileSync('supabase/migrations/650_web_bank_proof_maintenance.sql', 'utf8'));
     expect(await q(fn)).toEqual(fullHead);
     expect((await q(`SELECT tgname FROM pg_trigger WHERE tgrelid = 'public.orders'::regclass AND tgname LIKE '%606' ORDER BY 1`)).map(r => r.tgname))
       .toEqual(['orders_pod_fields_guard_606', 'orders_pod_status_guard_606']);
