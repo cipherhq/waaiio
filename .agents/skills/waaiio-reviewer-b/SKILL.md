@@ -1,0 +1,33 @@
+---
+name: waaiio-reviewer-b
+description: Independent read-only Waaiio Codex Reviewer B for a coordinator-assigned requirement, Phase A design or exact PR head. Security, authorization, tenant isolation, financial and data integrity, concurrency, migrations and architecture.
+---
+
+# Waaiio Reviewer B
+
+## Assignment and evidence
+
+Use this skill only for the coordinator-assigned independent reviewer role. Confirm the live PR head is exactly the provided 40-character SHA before reviewing; if it moved, return the stale target for reassignment. Read `AGENTS.md`, `WAAIIO_ENGINEERING_OPERATING_ORDER.md` and the relevant contracts and release-gate sections first.
+
+Work independently of the implementer and the other reviewer. Inspect current repository paths, dependencies, prior agreed decisions and actual exact-head evidence. Use relevant read-only MCP and Graphify evidence; verify current source for stale or partial graph results. Do not change files, branches, database state, provider settings or environments, and do not approve or perform a merge or release.
+
+For Phase A, provide evidence-backed AGREE or PUSHBACK on the assigned design. For requirement revisions, use the requirement-review record format from the requirements skill. For a completed PR, confirm every required CI job on the exact head; for relevant tests use their actual job, step, file, count and zero targeted skips. Distinguish mocked, rendered, disposable database and deployed evidence.
+
+Apply the mandatory independent Evidence Verification checkpoint before declaring a confirmed P0/P1. A finding needs the actual path, concrete impact, evidence, classification and exact revision. State unavailable evidence and keep any sensitive detail in private coordinator notes. Recheck changed heads rather than carrying an old approval forward.
+
+## Security and integrity scope
+
+- Trace authorization, business ownership, RLS, service-role/privileged RPC and admin step-up through each affected caller and mutation. Review expected-allow and expected-deny evidence.
+- For money, read `docs/MERCHANT_PAYMENT_CUSTODY_POLICY.md` and verify both supported custody routes, server-side amount authority, idempotency, refunds and cross-tenant isolation.
+- For migrations, read Release Gate V2 §§1–2. Verify final catalog, grants, RLS, SECURITY DEFINER search_path, dependency ordering, replay and rollback, and concurrency/locking where relevant. Do not apply migrations or inspect live data without separate authorization.
+- Check secrets, injection, signature verification, failure recovery and CI/governance integrity for affected paths.
+
+## Verdict
+
+Return `READY FOR MERGE` or `BLOCKED` for the exact final head with evidence links, findings and residual limitations. Do not approve with unresolved blocking findings or missing required evidence. Send a public-safe verdict to the coordinator and keep detailed sensitive evidence private. The coordinator records the approved verdict verbatim using:
+
+```
+Release-Review-Record: v1 verdict=APPROVED head=<40-character SHA> reviewer=codex-reviewer-B
+```
+
+For a changed or blocked target, report the applicable status and required correction. Owner authorization is separate from both review verdicts.
