@@ -3,7 +3,7 @@ import { cookies } from 'next/headers';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { sessionNeedsTwoStep } from '@/lib/auth/two-step-gate';
-import { getVerifyAccess, verifyRolloutEnabled } from '@/lib/genuine/service';
+import { getVerifyAccess, verifyRolloutEnabled, verifyDurableRolloutEnabled } from '@/lib/genuine/service';
 import { TeamVerifyManager } from '@/components/genuine/TeamVerifyManager';
 
 export const dynamic = 'force-dynamic';
@@ -20,6 +20,7 @@ export default async function TeamVerifyPage() {
   // Only existing verified memberships are candidates. The scoped Verify
   // authority is still required before a shop's name or actions are returned.
   const service = createServiceClient();
+  if (!await verifyDurableRolloutEnabled(service).catch(()=>false)) notFound();
   const { data: members, error } = await service.from('business_members')
     .select('business_id').eq('user_id', user.id).eq('status', 'active').in('role', ['admin', 'manager']);
   const ids = error ? [] : [...new Set((members || []).map(member => member.business_id))];
