@@ -58,6 +58,7 @@ export interface VerifyCheckResult {
   silent_miss?: boolean;
   send?: boolean;
   retry_minutes?: number;
+  next_hour?: string;
   product_line_id?: string;
   product_name?: string;
   batch_label?: string | null;
