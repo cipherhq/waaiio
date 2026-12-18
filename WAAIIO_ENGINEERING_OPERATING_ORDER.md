@@ -9,10 +9,10 @@
 
 - **Owner** = final business/product authority and separate merge/deploy/production-mutation authority.
 - **Implementation agent** = the assigned implementation chat or agent, including Claude or Codex.
-- **Reviewer A (Claude)** = functional correctness, requirements, customer journeys, regressions, test coverage and accessibility.
-- **Reviewer B (Claude)** = security, authorization, tenant isolation, financial and data integrity, concurrency, migrations and architecture.
+- **Reviewer A (Codex)** = functional correctness, requirements, customer journeys, regressions, test coverage and accessibility.
+- **Reviewer B (Codex)** = security, authorization, tenant isolation, financial and data integrity, concurrency, migrations and architecture.
 
-**Two Claude reviewers (Owner decision 2026-12-01).** Two independent Claude reviewers, A and B, review completed work across assigned chats, including documentation changes. This replaces the Codex pair from 2026-11-14; a Codex security check may be added when available but never replaces a reviewer. Elsewhere, the CTO review gate means this pair acting within their respective responsibilities, with both verdicts required.
+**Two Codex reviewers (Owner standing decision 2026-12-17, Issue #220).** Two independent Codex reviewers, A and B, review completed work across assigned chats, including documentation changes. This supersedes the 2026-12-01 Claude reviewer assignment. Elsewhere, the CTO review gate means this pair acting within their respective responsibilities, with both verdicts required. The coordinator assigns separate Codex review agents using the reusable `waaiio-reviewer-a` and `waaiio-reviewer-b` skills. These role identities persist across reviews; each assignment independently verifies the current target and evidence.
 
 - Both reviewers independently inspect the exact final head SHA and current evidence. They are separate from the implementer and each other. Each reviews its full responsibility scope and relevant dependencies using current GitHub evidence, relevant MCP connectors and Graphify. Record unavailable evidence honestly.
 - Reviews are read-only for code, branches, data, infrastructure and providers. Reviewers may post their own GitHub review/checkpoint. An orchestrating chat may post a review verbatim with reviewer identity and reviewed SHA if the reviewer cannot post it.
@@ -74,7 +74,7 @@ For security, payments, financial state, migrations, authorization, concurrency,
 6. If they cannot agree on a genuine product/business tradeoff, escalate to Owner with a concise decision question and recommended options.
 7. The implementation agent implements only after agreement, on a dedicated branch/PR.
 8. The implementation agent runs executable tests/CI, posts evidence to GitHub, then stops.
-9. Both Claude reviewers independently review the exact final PR head SHA and each return **READY FOR MERGE** or **BLOCKED**.
+9. Both Codex reviewers independently review the exact final PR head SHA and each return **READY FOR MERGE** or **BLOCKED**.
 10. Owner separately authorizes merge.
 11. Protected-main CI must pass after merge.
 12. Deployment and production/database mutation are separate authorization phases unless Owner explicitly combines them.

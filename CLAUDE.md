@@ -8,7 +8,7 @@ Everything above is imported from the shared rulebook, which Codex reads too. Pu
 
 - **Reference:** `docs/agents/REFERENCE.md` (architecture, directories, patterns, commands). Read it when a task needs it.
 - **Hooks:** `.claude/settings.json` runs `.claude/hooks/guard-bash.mjs` before every Bash command. It blocks, earlier, what the git hooks and CI refuse (AI attribution lines, machine-only paths, pushes to `main`, force-pushes), plus `git add -A`/`.`/`-u`, `git commit -a`, `--no-verify` and worktrees in `/tmp`, which no git hook covers. It is an early warning only; the git hooks and CI are the guard rails. `.claude/settings.local.json` stays personal and is never committed.
-- **Reviewers:** `.claude/agents/reviewer-a.md` and `.claude/agents/reviewer-b.md` are the read-only Reviewer A and Reviewer B. Give each the PR number and exact head SHA. Each writes `~/Documents/Waaiio-work/pr<N>-review-<a|b>.md` and ends with its `Release-Review-Record` line, which you post as a PR comment.
+- **Reviewers:** Route completed work through the coordinator to two independent Codex agents using `waaiio-reviewer-a` and `waaiio-reviewer-b` in `.agents/skills/`. Supply each the PR number, exact head SHA, requirements and evidence. The coordinator records their independent verdicts on the PR. The local Claude reviewer templates are advisory and do not issue approval records.
 - **Older references:** documents that cite a `CLAUDE.md` section (for example "CLAUDE.md Golden Rule 9", "rule 16" or "Product decisions") mean that section, now in `AGENTS.md` or `docs/agents/REFERENCE.md`.
 - **Code tools order:** Graphify first, then Serena, then grep.
 - **Skills:** `.claude/skills/<name>` links to `.agents/skills/<name>`; both tools see the same skills.
