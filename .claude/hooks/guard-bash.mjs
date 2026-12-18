@@ -29,10 +29,109 @@ try {
   process.exit(0);
 }
 
+/** Split words without interpreting expansions; quoted fragments stay in their word. */
+function words(cmd) {
+  const out = [];
+  let word = '';
+  let started = false;
+  let quote = null;
+  for (let i = 0; i < cmd.length; i++) {
+    const ch = cmd[i];
+    if (quote) {
+      if (ch === quote) quote = null;
+      else if (ch === '\\' && quote === '"' && i + 1 < cmd.length) word += cmd[++i];
+      else word += ch;
+      continue;
+    }
+    if (ch === "'" || ch === '"') { quote = ch; started = true; continue; }
+    if (ch === '\\' && i + 1 < cmd.length) { word += cmd[++i]; started = true; continue; }
+    if (/\s/.test(ch)) {
+      if (started) out.push(word);
+      word = '';
+      started = false;
+      continue;
+    }
+    word += ch;
+    started = true;
+  }
+  if (started) out.push(word);
+  return out;
+}
+
+const nameOf = word => word?.split('/').at(-1);
+const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
+const CONTROL_PREFIXES = new Set(['if', 'then', 'elif', 'else', 'while', 'until', 'do', '!', '{', '(']);
+const WRAPPER_OPTIONS_WITH_VALUE = {
+  command: [],
+  builtin: [],
+  env: ['-u', '--unset', '-C', '--chdir', '-S', '--split-string'],
+  exec: ['-a'],
+  sudo: ['-u', '--user', '-g', '--group', '-h', '--host', '-p', '--prompt', '-C', '-R', '-T'],
+  time: ['-f', '--format', '-o', '--output'],
+  timeout: ['-k', '--kill-after', '-s', '--signal'],
+  nice: ['-n', '--adjustment'],
+  nohup: [],
+  xargs: ['-I', '-i', '-n', '-P', '-L', '-l', '-d', '-E', '-e', '-s', '--max-args', '--max-procs'],
+};
+
+/** Locate the executable word, skipping assignments and recognized command wrappers. */
+function commandPosition(w) {
+  let i = 0;
+  while (i < w.length) {
+    const word = w[i];
+    if (ASSIGNMENT.test(word) || CONTROL_PREFIXES.has(word)) { i++; continue; }
+    // Leading shell redirections may have an attached or separate target.
+    const redirection = /^(?:[0-9]+)?(?:<<<|<<-?|>>|<>|>\||>&|<&|>|<)(.*)$/.exec(word);
+    if (redirection) { i += redirection[1] ? 1 : 2; continue; }
+
+    const wrapper = nameOf(word);
+    if (!Object.hasOwn(WRAPPER_OPTIONS_WITH_VALUE, wrapper)) return i;
+    const valueOptions = WRAPPER_OPTIONS_WITH_VALUE[wrapper];
+    i++;
+    while (i < w.length && w[i].startsWith('-')) {
+      if (w[i] === '--') { i++; break; }
+      i += valueOptions.includes(w[i]) ? 2 : 1;
+    }
+    // timeout takes a duration before the wrapped executable.
+    if (wrapper === 'timeout') i++;
+  }
+  return i;
+}
+
+/** A recognized shell reading its program from stdin, not running a script or -c string. */
+function shellReadsStdin(command) {
+  const w = words(command);
+  const i = commandPosition(w);
+  if (!['bash', 'sh', 'dash', 'zsh', 'ksh'].includes(nameOf(w[i]))) return false;
+  const args = w.slice(i + 1);
+  const stop = args.findIndex(a => a === '--' || !a.startsWith('-'));
+  const options = stop < 0 ? args : args.slice(0, stop);
+  const shortOption = (a, flag) => /^-[A-Za-z]+$/.test(a) && a.slice(1).includes(flag);
+  if (options.some(a => shortOption(a, 'c'))) return false;
+  if (options.some(a => shortOption(a, 's'))) return true;
+  return stop < 0 || (args[stop] === '--' && stop === args.length - 1);
+}
+
+/** Check the two bounded stdin forms: a shell's own heredoc and a cat-to-shell pipe. */
+function executableHeredoc(segments, heredoc) {
+  const source = segments[heredoc.segment];
+  if (!source || !heredoc.stdin) return false;
+  const command = source.command.slice(0, heredoc.offset) +
+    source.command.slice(heredoc.offset + heredoc.marker.length);
+  if (shellReadsStdin(command)) return true;
+
+  const w = words(command);
+  const i = commandPosition(w);
+  if (nameOf(w[i]) !== 'cat' || !w.slice(i + 1).every(a => a.startsWith('-'))) return false;
+  const downstream = segments[heredoc.segment + 1];
+  return (source.separator === '|' || source.separator === '|&') &&
+    Boolean(downstream && shellReadsStdin(downstream.command));
+}
+
 /**
- * Split a shell command line into simple commands on unquoted ;, &, |, and newlines.
- * Quoted text (a commit message) stays inside its command, and the body of a heredoc
- * is dropped (it is data, not commands), so words in a message are never read as commands.
+ * Split simple commands on unquoted shell separators. A literal heredoc is data;
+ * a recognized executable stdin heredoc is checked with the same parser.
+ * This is a bounded early-warning parser, never an interpreter.
  */
 function simpleCommands(line) {
   const out = [];
@@ -40,12 +139,23 @@ function simpleCommands(line) {
   let quote = null;
   let heredoc = null;
   const lines = line.split('\n');
-  for (let li = 0; li < lines.length; li++) {
-    const text = lines[li];
+  for (const text of lines) {
     if (heredoc && !quote) {
-      if (text.replace(/^\t+/, '') === heredoc) heredoc = null;
+      const data = heredoc.stripTabs ? text.replace(/^\t+/, '') : text;
+      if (data === heredoc.delimiter) {
+        if (heredoc.executable) out.push(...simpleCommands(heredoc.body.join('\n')));
+        heredoc = null;
+      } else if (heredoc.executable) {
+        heredoc.body.push(data);
+      }
       continue;
     }
+
+    const segments = [];
+    const push = separator => {
+      if (cur.trim()) { segments.push({ command: cur, separator }); out.push(cur); }
+      cur = '';
+    };
     for (let i = 0; i < text.length; i++) {
       const ch = text[i];
       if (quote) {
@@ -55,37 +165,53 @@ function simpleCommands(line) {
         continue;
       }
       if (ch === "'" || ch === '"') { quote = ch; cur += ch; continue; }
-      if (ch === '<' && text[i + 1] === '<' && text[i + 2] !== '<') {
-        const m = /^<<-?\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\1/.exec(text.slice(i));
-        if (m) { heredoc = m[2]; cur += m[0]; i += m[0].length - 1; continue; }
+      if (ch === '\\' && i + 1 < text.length) { cur += ch + text[++i]; continue; }
+      if (ch === '<' && text[i + 1] === '<' && text[i + 2] !== '<' && text[i - 1] !== '<') {
+        const m = /^<<(-?)\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\2/.exec(text.slice(i));
+        if (m && !heredoc) {
+          const descriptor = /(?:^|\s)([0-9]+)$/.exec(cur)?.[1];
+          const prefix = descriptor ?? '';
+          heredoc = { delimiter: m[3], stripTabs: m[1] === '-', marker: prefix + m[0],
+            segment: segments.length, offset: cur.length - prefix.length,
+            stdin: !descriptor || descriptor === '0', body: [], executable: false };
+          cur += m[0];
+          i += m[0].length - 1;
+          continue;
+        }
       }
-      if (ch === ';' || ch === '&' || ch === '|') { out.push(cur); cur = ''; continue; }
+      // A descriptor duplicate or clobber redirection is not a command separator.
+      if ((ch === '&' || ch === '|') && (cur.endsWith('>') || cur.endsWith('<'))) {
+        cur += ch;
+        continue;
+      }
+      if (ch === ';' || ch === '&' || ch === '|') {
+        const next = text[i + 1];
+        const pair = (ch === '&' && next === '&') || (ch === '|' && (next === '|' || next === '&'));
+        push(pair ? ch + next : ch);
+        if (pair) i++;
+        continue;
+      }
       cur += ch;
     }
     if (quote) cur += '\n';
-    else { out.push(cur); cur = ''; }
+    else {
+      push(null);
+      if (heredoc) heredoc.executable = executableHeredoc(segments, heredoc);
+    }
   }
+  if (heredoc?.executable) out.push(...simpleCommands(heredoc.body.join('\n')));
   out.push(cur);
-  return out.map((x) => x.trim()).filter(Boolean);
-}
-
-/** Rough shell word split that respects single and double quotes. */
-function words(cmd) {
-  const out = [];
-  const re = /"((?:[^"\\]|\\.)*)"|'([^']*)'|(\S+)/g;
-  let m;
-  while ((m = re.exec(cmd))) out.push(m[1] ?? m[2] ?? m[3]);
-  return out;
+  return out.map(x => x.trim()).filter(Boolean);
 }
 
 /** The git subcommand and its arguments, skipping options such as -C <dir> and -c k=v. */
 function gitInvocation(w) {
-  const i = w.findIndex((x) => x === 'git' || x.endsWith('/git'));
-  if (i < 0) return null;
+  const i = commandPosition(w);
+  if (nameOf(w[i]) !== 'git') return null;
   let j = i + 1;
   while (j < w.length && w[j].startsWith('-')) {
     if (['-C', '-c', '--git-dir', '--work-tree'].includes(w[j])) j += 2;
-    else j += 1;
+    else j++;
   }
   return { sub: w[j], args: w.slice(j + 1) };
 }

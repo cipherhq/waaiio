@@ -2,6 +2,7 @@
  * the SQL authority itself (token use, caps, order) is proven in web-checkout-636.pg.test.ts. */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
+import { calculateTaxQuote } from '@/lib/tax/calculation';
 
 const BIZ = '11111111-1111-4111-8111-111111111111';
 const TOKEN = '22222222-2222-4222-8222-222222222222';
@@ -78,6 +79,24 @@ describe('POST /api/web-shop/checkout', () => {
     expect(args.p_order.total_amount).toBe(3300);
     expect(pay.mock.calls[0][1]).toMatchObject({ orderId: ORDER, confirmationOrigin: 'web', skipSaveCard: true, paymentSource: 'web_shop', checkoutExpiresAt: Date.parse('2026-12-17T10:00:00.000Z') / 1000 + 33 * 60,
       phone: '+2348011111111', userEmail: undefined });
+  });
+
+  it('commits a repeated-variant tax quote unchanged and initializes payment only from the persisted gross', async () => {
+    const parent = `product:${P1}:${V1}`;
+    const snapshot = calculateTaxQuote({ enabled: true, label: 'Tax', rateBps: 750, priceMode: 'exclusive' }, 'NGN', [
+      { id: `${parent}:line:1`, description: 'Jollof', quantity: 1, unitAmount: 150000 },
+      { id: `${parent}:line:2`, description: 'Jollof', quantity: 2, unitAmount: 150000 },
+      { id: `addon:${parent}:line:2:${A1}`, description: 'Plantain', quantity: 1, unitAmount: 30000 },
+    ]);
+    quote.mockResolvedValueOnce({ is_preview: true, created: false, server_total: 5160, server_discount: 0, server_volume_discount: 0, tax_snapshot: snapshot });
+    tables.orders[0] = { ...(tables.orders[0] as object), total_amount: 5160 };
+    const items = [{ product_id: P1, variant_id: V1, quantity: 1, unit_price: 1500 },
+      { product_id: P1, variant_id: V1, quantity: 2, unit_price: 1500, addons: [{ id: A1, quantity: 1 }] }];
+    const response = await call(cartBody({ items, expectedTotal: 5160 }));
+    expect(response.status).toBe(200);
+    expect(rpc.mock.calls[0][1].p_order).toMatchObject({ items: quote.mock.calls[0][1].items, tax_snapshot: snapshot, total_amount: 5160 });
+    expect(rpc.mock.calls[0][1].p_order.items).toHaveLength(2);
+    expect(pay.mock.calls[0][1]).toMatchObject({ orderId: ORDER, amount: 5160 });
   });
 
   it('never uses the code when the phone is not verified, the shop is not eligible, or the price changed', async () => {

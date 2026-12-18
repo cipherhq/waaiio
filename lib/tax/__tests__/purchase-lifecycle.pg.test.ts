@@ -70,10 +70,13 @@ describe.skipIf(!url)('full-schema taxed purchase lifecycle',()=>{
   {name:'waived fee partial refund',routing:'platform',mode:'partial',settled:false,waived:true},
   {name:'waived fee full refund',routing:'platform',mode:'full',settled:false,waived:true},
   {name:'concurrent payout creation consumes balance once',routing:'platform',mode:'partial',settled:false,waived:false,concurrent:true},
+  {name:'M638 repeated selections refund independently in Waaiio custody',routing:'platform',mode:'sequential',settled:false,waived:false,repeated:true},
+  {name:'M638 repeated selections refund independently in merchant-provider custody',routing:'byo',mode:'sequential',settled:false,waived:false,repeated:true},
  ] as const)('$name',async scenario=>{
   const {routing,mode,settled,waived}=scenario;
   const concurrent='concurrent' in scenario && scenario.concurrent;
   const split='split' in scenario && scenario.split;
+  const repeated='repeated' in scenario && scenario.repeated;
   const merchantHeld=routing==='byo'||split;
   await db.query('BEGIN');
   try{
@@ -84,18 +87,28 @@ describe.skipIf(!url)('full-schema taxed purchase lifecycle',()=>{
    await db.query("INSERT INTO bot_sessions(id,business_id,user_id,whatsapp_number) VALUES($1,$2,$3,'15550000001')",[session,business,owner]);
    await db.query("INSERT INTO merchant_tax_settings(business_id,enabled,label,rate_bps) VALUES($1,true,'Tax',750)",[business]);
    await db.query("INSERT INTO platform_config_versions(id,config_snapshot,effective_from) VALUES($1,$2,clock_timestamp())",[config,{pricing_tiers:{free:{feePercentage:10,feeFlat:0}},category_fee_rates:{ordering:{feePercentage:10}}}]);
+   const addonA=randomUUID(),addonB=randomUUID();
+   if(repeated){
+    await db.query('UPDATE products SET price=90 WHERE id=$1',[product]);
+    await db.query("INSERT INTO product_addons(id,business_id,product_id,name,price,price_type,is_active) VALUES($1,$2,$3,'Side A',10,'fixed',true),($4,$2,$3,'Side B',10,'fixed',true)",[addonA,business,product,addonB]);
+   }
    await db.query('SET LOCAL ROLE service_role');
-   const items=[{product_id:product,quantity:2,unit_price:100}];
+   const items=repeated?[{product_id:product,quantity:1,unit_price:90,addons:[{id:addonA,quantity:1}]},{product_id:product,quantity:1,unit_price:90,addons:[{id:addonB,quantity:1}]}]:[{product_id:product,quantity:2,unit_price:100}];
    const quote=await value('SELECT create_order_atomic(p_bot_session_id:=$1,p_business_id:=$2,p_user_id:=$3,p_items:=$4,p_validate_products:=true,p_preview:=true) result',[session,business,owner,JSON.stringify(items)]);
    expect(quote.tax_snapshot).toMatchObject({netAmount:20000,taxAmount:1500,grossAmount:21500,percentageFeeBase:20000});
+   if(repeated){
+    const parent=`product:${product}:base`;
+    expect(quote.tax_snapshot.lines.map((line:{id:string})=>line.id)).toEqual([`${parent}:line:1`,`addon:${parent}:line:1:${addonA}`,`${parent}:line:2`,`addon:${parent}:line:2:${addonB}`]);
+   }
    expect(Number((await one('SELECT stock_quantity FROM products WHERE id=$1',[product])).stock_quantity)).toBe(10);
-   const order=await value('SELECT create_order_atomic(p_bot_session_id:=$1,p_business_id:=$2,p_user_id:=$3,p_items:=$4,p_validate_products:=true,p_expected_total:=215,p_total_amount:=215,p_expected_tax_snapshot:=$5) result',[session,business,owner,JSON.stringify(items),JSON.stringify(quote.tax_snapshot)]);
+   const order=await value('SELECT create_order_atomic(p_bot_session_id:=$1,p_business_id:=$2,p_user_id:=$3,p_items:=$4,p_validate_products:=true,p_expected_total:=215,p_total_amount:=215,p_expected_tax_snapshot:=$5,p_addons_total:=$6) result',[session,business,owner,JSON.stringify(items),JSON.stringify(quote.tax_snapshot),repeated?20:0]);
    expect(order.created).toBe(true);expect(Number((await one('SELECT stock_quantity FROM products WHERE id=$1',[product])).stock_quantity)).toBe(8);
    const basis={payment_routing:routing,tier:'free',is_in_trial:false,custom_fee_percentage:null,custom_fee_flat:null};
    const intent={business_id:business,user_id:owner,order_id:order.order_id,amount:215,currency:'NGN',gateway:'paystack',gateway_reference:'tax-lifecycle-'+randomUUID(),fee_policy_version:1,config_version_id:config,transaction_category:'ordering',fee_basis:basis,metadata:{payment_origin:routing,...(split&&{provider_split:'paystack_subaccount'})}};
    await denied('SELECT reserve_merchant_tax_payment_980($1)',[JSON.stringify({...intent,business_id:randomUUID()})],/tax_source_business_mismatch/);
    const reserved=await value('SELECT reserve_merchant_tax_payment_980($1) result',[JSON.stringify(intent)]);const payment=reserved.payment;
    expect(payment.tax_allocation).toMatchObject({netAmount:20000,taxAmount:1500,grossAmount:21500});
+   if(repeated)expect(payment.tax_allocation.lines.map((line:{id:string})=>line.id)).toEqual(quote.tax_snapshot.lines.map((line:{id:string})=>line.id));
    const fee=await value('SELECT bind_merchant_tax_fee_980($1) result',[payment.id]);expect(fee).toMatchObject({feeTotal:20,percentageMinor:2000,netAmount:20000,grossAmount:21500});
    expect((await value('SELECT reserve_merchant_tax_payment_980($1) result',[JSON.stringify(intent)])).payment.id).toBe(payment.id);
    // Explicit synthetic provider boundary. This is the verified event state the
@@ -144,14 +157,26 @@ describe.skipIf(!url)('full-schema taxed purchase lifecycle',()=>{
    let staleProjection:Record<string,unknown>|undefined;
    for(let index=0;index<(mode==='sequential'?2:1);index++){
     const full=mode==='full',amount=full?215:107.5,quantity=full?2:1;
-    const refund=await value("SELECT reserve_merchant_tax_refund_980($1,$2,$3,$4,$5,'Lifecycle fixture',$6,'business') result",[payment.id,business,amount,JSON.stringify({mode:'items',items:[{id:quote.tax_snapshot.lines[0].id,quantity}]}),randomUUID(),owner]);
+    const selected=repeated?quote.tax_snapshot.lines.slice(index*2,index*2+2).map((line:{id:string})=>({id:line.id,quantity:1})):[{id:quote.tax_snapshot.lines[0].id,quantity}];
+    const selection=JSON.stringify({mode:'items',items:selected});
+    const request=randomUUID();
+    const refundSql="SELECT reserve_merchant_tax_refund_980($1,$2,$3,$4,$5,'Lifecycle fixture',$6,'business') result";
+    const refund=await value(refundSql,[payment.id,business,amount,selection,request,owner]);
     expect(refund.allocation).toMatchObject({netAmount:full?20000:10000,taxAmount:full?1500:750,grossAmount:full?21500:10750});
+    if(repeated){
+     expect(refund.allocation.lines.map((line:{id:string})=>line.id)).toEqual(selected.map((line:{id:string})=>line.id));
+     expect(await value(refundSql,[payment.id,business,amount,selection,request,owner])).toMatchObject({reused:true,refund_id:refund.refund_id});
+     await denied(refundSql,[payment.id,business,amount,JSON.stringify({mode:'items',items:[{id:'unknown',quantity:1}]}),randomUUID(),owner],/unknown_tax_refund_line/);
+     await denied(refundSql,[payment.id,business,amount,JSON.stringify({mode:'items',items:[selected[0],selected[0]]}),randomUUID(),owner],/duplicate_tax_refund_line/);
+     await denied(refundSql,[payment.id,business,amount+1,selection,request,owner],/tax_refund_request_mismatch/);
+    }
     await db.query("UPDATE refunds SET status='provider_success_unfinalized' WHERE id=$1",[refund.refund_id]);
     const finalized=await value('SELECT finalize_refund_execution($1) result',[refund.refund_id]);expect(finalized.finalized).toBe(true);
     expect((await value('SELECT finalize_refund_execution($1) result',[refund.refund_id])).finalized).toBe(true);
     const intermediate=await one('SELECT fee_total FROM platform_fees WHERE payment_id=$1',[payment.id]);
     expect(intermediate.fee_total).toBe(full||index===1?'0.00':'10.00');
-    if(mode==='sequential' && index===0) staleProjection=await value("SELECT tax_refund_payout_projection_980($1,'NGN') result",[business]);
+    if(repeated && index===0) await denied(refundSql,[payment.id,business,amount,selection,randomUUID(),owner],/tax_return_quantity_exceeded|tax_refund_exceeds_paid_line/);
+    if(mode==='sequential' && index===0 && !merchantHeld) staleProjection=await value("SELECT tax_refund_payout_projection_980($1,'NGN') result",[business]);
    }
    const after=await one('SELECT transaction_amount,fee_total,gateway_fee FROM platform_fees WHERE payment_id=$1',[payment.id]);
    const projection=await value("SELECT tax_refund_payout_projection_980($1,'NGN') result",[business]);
