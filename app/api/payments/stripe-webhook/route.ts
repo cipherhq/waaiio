@@ -87,7 +87,9 @@ export async function POST(request: NextRequest) {
       let attempt = metadata?.reference_code ? await managedStripeIntent(supabase, metadata.reference_code) : null;
       if (!attempt) {
         const known = await supabase.from('payments').select('id,order_id').eq('gateway_reference', data.id).eq('gateway', 'stripe').maybeSingle();
-        if (known.error) return NextResponse.json({ error: 'Payment lookup temporarily unavailable' }, { status: 503 });
+        if (known.error) return event === 'checkout.session.expired'
+          ? NextResponse.json({ error: 'Expired checkout lookup failed' }, { status: 500 })
+          : NextResponse.json({ error: 'Payment lookup temporarily unavailable' }, { status: 503 });
         if (known.data?.order_id) attempt = await managedAttempt(supabase, known.data.id);
       }
       if (attempt) {

@@ -71,7 +71,7 @@ async function upload(b:Managed,withObject=true){
  return {up,obj:withObject?obj:null,version:withObject?version:null,args};
 }
 async function expire(uploadId:string,grantExpired=true){
- await rows("UPDATE private.web_bank_uploads_644 SET created_at=clock_timestamp()-interval '2 hours 10 minutes',expires_at=clock_timestamp()-interval '2 hours',validation_until=CASE WHEN validation_lease IS NULL THEN NULL ELSE clock_timestamp()-interval '2 hours' END WHERE id=$1",[uploadId]);
+ await rows("UPDATE private.web_bank_uploads_644 SET created_at=statement_timestamp()-interval '2 hours 10 minutes',expires_at=statement_timestamp()-interval '2 hours',validation_until=CASE WHEN validation_lease IS NULL THEN NULL ELSE statement_timestamp()-interval '2 hours' END WHERE id=$1",[uploadId]);
  if(grantExpired)await rows("UPDATE private.web_bank_upload_maintenance_650 SET provider_grant_until=clock_timestamp()-interval '6 minutes' WHERE upload_id=$1",[uploadId]);
 }
 const findClaim=(v:any[],id:string)=>v.find(c=>c.upload_id===id);
