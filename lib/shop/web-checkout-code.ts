@@ -17,6 +17,16 @@ export function webCodeHash(kind: 'phone' | 'email', target: string, code: strin
   return createHmac('sha256', otpSecret()).update(`web-checkout:${kind}:${target}:${code}`).digest('hex');
 }
 
+/** Recovery codes are valid only for the original order and merchant, never for checkout. */
+export function webRecoveryCodeHash(businessId: string, orderId: string, phone: string, code: string): string {
+  return createHmac('sha256', otpSecret()).update(`web-bank-recovery:${businessId}:${orderId}:${phone}:${code}`).digest('hex');
+}
+
+/** Stable secret-keyed sender scope for private proof admission limits. */
+export function webBankSenderHash(phone: string): string {
+  return createHmac('sha256', otpSecret()).update(`web-bank-sender:${phone}`).digest('hex');
+}
+
 export function newWebCode(): string {
   return String(randomInt(100000, 1000000));
 }

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
-const f=vi.hoisted(()=>({admin:vi.fn(),step:vi.fn(),process:vi.fn(),user:vi.fn(),capability:vi.fn(),audit:vi.fn(),allowed:true}));
-function db() {return {auth:{getUser:f.user},from:()=>{const chain:any={select:()=>chain,eq:()=>chain,single:async()=>({data:f.allowed?{id:'payment',business_id:'business'}:null,error:null})};return chain;}};}
+const f=vi.hoisted(()=>({admin:vi.fn(),step:vi.fn(),process:vi.fn(),user:vi.fn(),capability:vi.fn(),audit:vi.fn(),refundMode:vi.fn(),allowed:true}));
+function db() {return {auth:{getUser:f.user},rpc:f.refundMode,from:()=>{const chain:any={select:()=>chain,eq:()=>chain,single:async()=>({data:f.allowed?{id:'payment',business_id:'business'}:null,error:null})};return chain;}};}
 vi.mock('@supabase/supabase-js',()=>({createClient:()=>db()}));
 vi.mock('@/lib/supabase/server',()=>({createClient:async()=>db()}));
 vi.mock('@/lib/supabase/service',()=>({createServiceClient:()=>db()}));
@@ -17,7 +17,7 @@ const requestId='20000000-0000-4000-8000-000000000001';
 const body={paymentId:'payment',businessId:'business',amount:0,reason:'return',stepUpId:'step',requestId,
   taxSelection:{mode:'items',items:[{id:'b',quantity:1},{id:'a',quantity:2}]}};
 const req=(value:unknown)=>new NextRequest('https://example.test/api/payments/refund',{method:'POST',headers:{authorization:'Bearer test','content-type':'application/json'},body:JSON.stringify(value)});
-beforeEach(()=>{vi.clearAllMocks();f.allowed=true;f.admin.mockResolvedValue({id:'admin'});f.step.mockResolvedValue(undefined);
+beforeEach(()=>{vi.clearAllMocks();f.allowed=true;f.refundMode.mockResolvedValue({data:false,error:null});f.admin.mockResolvedValue({id:'admin'});f.step.mockResolvedValue(undefined);
   f.user.mockResolvedValue({data:{user:{id:'owner'}}});f.capability.mockResolvedValue({allowed:true});
   f.process.mockResolvedValue({success:true,zeroValueReturn:true,returnId:'return-1',state:'success'});});
 describe('tax refund route authorization and selection binding',()=>{
@@ -41,6 +41,12 @@ describe('tax refund route authorization and selection binding',()=>{
   it('denies unauthenticated and non-owning merchants before reservation',async()=>{
     f.user.mockResolvedValueOnce({data:{user:null}});expect((await merchantPost(req(body))).status).toBe(401);
     f.allowed=false;expect((await merchantPost(req(body))).status).toBe(403);expect(f.process).not.toHaveBeenCalled();
+  });
+  it('managed direct bank refunds stop before step-up or provider reservation for both actors',async()=>{
+    f.refundMode.mockResolvedValue({data:true,error:null});
+    expect((await adminPost(req(body))).status).toBe(409);
+    expect((await merchantPost(req(body))).status).toBe(409);
+    expect(f.step).not.toHaveBeenCalled();expect(f.process).not.toHaveBeenCalled();
   });
   it('rejects malformed quantities and an unselected zero refund',async()=>{
     expect((await merchantPost(req({...body,taxSelection:{mode:'items',items:[{id:'a',quantity:0}]}}))).status).toBe(400);

@@ -1,5 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
+import { bankRpc, managedRequestAllowed, uuidPattern } from '@/lib/shop/web-bank-service';
+import { classifyManagedTransfer, resumeManagedFulfillment } from '@/lib/shop/web-bank-merchant';
 import { createServiceClient } from '@/lib/supabase/service';
 import { formatCurrency, type CountryCode } from '@/lib/constants';
 import { logger } from '@/lib/logger';
@@ -57,6 +59,28 @@ export async function PATCH(
 
     if (!transfer) {
       return NextResponse.json({ error: 'Transfer not found' }, { status: 404 });
+    }
+
+    const managed = await classifyManagedTransfer(service, business_id, transfer);
+    if (managed.kind !== 'legacy') {
+      if (!managedRequestAllowed(request) || managed.kind !== 'managed' || !managed.offer.accepted_proof_id || !uuidPattern.test(body.requestId ?? '')
+        || body.offerId !== managed.offer.id || body.proofId !== managed.offer.accepted_proof_id || body.revision !== managed.offer.revision
+        || (action === 'confirm' && typeof approve_fulfillment !== 'boolean')) {
+        return NextResponse.json({ error: 'Review the accepted proof before making a decision' }, { status: 409 });
+      }
+      const result = await bankRpc<{ resolution: string; payment_id?: string } | null>(service, 'resolve', {
+        p_business: business_id, p_order: managed.offer.order_id, p_revision: managed.offer.revision,
+        p_offer: managed.offer.id, p_proof: managed.offer.accepted_proof_id, p_owner: user.id, p_request: body.requestId,
+        p_action: action, p_approve: action === 'confirm' ? approve_fulfillment : null,
+        p_reason: action === 'reject' ? (typeof reason === 'string' ? reason.trim() : '') : null,
+      });
+      if (!result) return NextResponse.json({ error: 'This proof cannot be resolved. Reload and try again.' }, { status: 409 });
+      let finalizationStatus = 'deferred';
+      if (action === 'confirm' && approve_fulfillment && result.payment_id) {
+        try { finalizationStatus = (await resumeManagedFulfillment(service, result.payment_id)).status; }
+        catch { finalizationStatus = 'error'; }
+      }
+      return NextResponse.json({ success: true, action: result.resolution, paymentId: result.payment_id, finalizationStatus });
     }
 
     // R3-B9: Already-confirmed order transfer retry — exact fail-closed lookup

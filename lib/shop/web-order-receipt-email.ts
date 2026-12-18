@@ -7,6 +7,7 @@
  * confirmation (lib/payments/send-confirmation.ts); a failed send throws, so the effect
  * is retried, never recorded as sent.
  */
+import { managedTender, bankRpc, type ManagedTender } from './web-bank-service';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 /** The confirmed email for this web order's payment, or null when none applies. */
@@ -16,11 +17,21 @@ export async function loadWebOrderReceiptEmail(
   const { data: pay } = await supabase.from('payments').select('metadata').eq('id', paymentId).maybeSingle();
   const meta = (pay?.metadata || {}) as Record<string, unknown>;
   if (meta._confirmation_origin !== 'web' && meta.source !== 'web_shop') return null;
+  const tender = await managedTender(supabase, orderId);
+  if (tender) return loadManagedReceiptEmail(supabase, tender, paymentId);
   const { data: token } = await supabase
     .from('web_checkout_tokens').select('email, email_verified')
     .eq('order_id', orderId).maybeSingle();
   const email = typeof token?.email === 'string' ? token.email.trim() : '';
   return token?.email_verified === true && email ? email : null;
+}
+
+export async function loadManagedReceiptEmail(supabase: SupabaseClient, tender: ManagedTender, paymentId: string): Promise<string | null> {
+  if (tender.winner_payment_id !== paymentId) return null;
+  const contact = await bankRpc<{ verified_email: string | null } | null>(supabase, 'receipt_contact', {
+    p_business: tender.business_id, p_order: tender.order_id, p_payment: paymentId,
+  });
+  return contact?.verified_email?.trim() || null;
 }
 
 export async function sendWebOrderReceiptEmail(params: {

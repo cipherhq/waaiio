@@ -4,6 +4,7 @@ import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
 import { initializePayment } from '@/lib/bot/flows/shared/payment';
 import { quoteOrderTax } from '@/lib/tax/server-quote';
 import { webCheckoutBlocked } from '@/lib/customer-block';
+import { bankEligible, managedRequestAllowed, managedAccess, newReceiptSecret, receiptDigest, setReceiptCookie } from '@/lib/shop/web-bank-service';
 import { loadWebCheckoutBusiness } from '@/lib/shop/web-checkout-gate';
 import { buildOrderLines, parseCartLines } from '@/lib/shop/web-checkout-lines';
 import { resolveWebGuestUser } from '@/lib/shop/web-guest-user';
@@ -50,17 +51,29 @@ export async function POST(request: NextRequest) {
     if (notes.length > MAX_NOTES) return fail(400, 'NOTES_TOO_LONG', `Notes can be up to ${MAX_NOTES} characters`);
     if (address.length > MAX_ADDRESS) return fail(400, 'ADDRESS_TOO_LONG', `Address can be up to ${MAX_ADDRESS} characters`);
 
-    const biz = await loadWebCheckoutBusiness(supabase, businessId);
-    if (!biz) return fail(400, 'NOT_AVAILABLE', 'Online ordering is not available for this shop');
-
     // The verified phone token (read only here; it is used up in the order transaction).
     const { data: token } = await supabase.from('web_checkout_tokens')
       .select('id, business_id, phone_e164, phone_verified, name_first, name_last, email, email_verified, expires_at, used_at, order_id')
       .eq('id', tokenId).maybeSingle();
     if (!token || token.business_id !== businessId) return fail(401, 'NOT_VERIFIED', 'Please verify your phone first');
     if (token.used_at && token.order_id) {
-      return startPayment(supabase, biz, token.order_id as string, token.phone_e164 as string, token.email_verified ? (token.email as string) : null);
+      const access = await managedAccess(supabase, request, token.order_id as string);
+      if (access.kind !== 'legacy') {
+        if (!managedRequestAllowed(request)) return fail(403, 'INVALID_REQUEST', 'Please try again');
+        if (access.kind === 'denied' || access.tender.business_id !== businessId) {
+          return fail(401, 'RECEIPT_REQUIRED', 'Verify your phone again to open this order', { orderPageUrl: orderPageUrl(token.order_id as string) });
+        }
+        // Existing managed receipts remain accessible even after merchant/rollout closure.
+        return NextResponse.json({ orderId: access.status.order_id, referenceCode: access.status.reference_code,
+          orderPageUrl: orderPageUrl(access.status.order_id), paymentUrl: access.status.checkout_url },
+        { headers: { 'Cache-Control': 'private, no-store' } });
+      }
+      const legacyBiz = await loadWebCheckoutBusiness(supabase, businessId);
+      if (!legacyBiz) return fail(400, 'NOT_AVAILABLE', 'Online ordering is not available for this shop');
+      return startPayment(supabase, legacyBiz, token.order_id as string, token.phone_e164 as string, token.email_verified ? (token.email as string) : null);
     }
+    const biz = await loadWebCheckoutBusiness(supabase, businessId);
+    if (!biz) return fail(400, 'NOT_AVAILABLE', 'Online ordering is not available for this shop');
     if (token.used_at) return fail(401, 'NOT_VERIFIED', 'Please verify your phone again');
     if (!token.phone_verified) return fail(401, 'NOT_VERIFIED', 'Please verify your phone first');
     if (new Date(token.expires_at as string).getTime() < Date.now()) return fail(401, 'VERIFY_EXPIRED', 'Your verification expired. Please verify your phone again.');
@@ -147,11 +160,7 @@ export async function POST(request: NextRequest) {
     });
     if (!userId) return fail(500, 'ERROR', SOMETHING_WRONG);
 
-    const { data: placed, error: placeErr } = await supabase.rpc('svc_web_checkout_place_order', {
-      p_token_id: tokenId,
-      p_business_id: businessId,
-      p_user_id: userId,
-      p_order: {
+    const orderPayload = {
         total_amount: quote.server_total,
         discount_amount: quote.server_discount,
         volume_discount_amount: quote.server_volume_discount ?? 0,
@@ -165,7 +174,32 @@ export async function POST(request: NextRequest) {
         notes: noZones && isPickup ? (notes ? `Pickup order — ${notes}` : 'Pickup order') : (notes || null),
         items: built.lines,
         tax_snapshot: quote.tax_snapshot ?? null,
-      },
+      };
+    const method = body.paymentMethod == null ? 'card' : body.paymentMethod;
+    if (method !== 'card' && method !== 'bank_transfer') return fail(400, 'INVALID_PAYMENT_METHOD', 'Choose a payment method');
+    const managed = await bankEligible(supabase, biz, quote.server_total);
+    if (method === 'bank_transfer' && !managed) return fail(409, 'BANK_UNAVAILABLE', 'Bank transfer is not available for this order');
+    if (managed) {
+      if (!managedRequestAllowed(request)) return fail(403, 'INVALID_REQUEST', 'Please try again');
+      // This transaction consumes the verified token and stores only the receipt digest.
+      // Any ambiguous RPC outcome requires recovery on retry; it cannot fall back to legacy placement.
+      const secret = newReceiptSecret();
+      const { data, error } = await supabase.rpc('svc_web_bank_place_647', {
+        p_token: tokenId, p_business: businessId, p_customer: userId,
+        p_order: orderPayload, p_method: method, p_digest: receiptDigest(secret),
+      });
+      if (error) return mapOrderError(error, 'place');
+      const result = (data || {}) as Json;
+      if (result.error === 'managed_admission_disabled' || result.error === 'bank_not_available') {
+        return fail(409, 'BANK_UNAVAILABLE', 'This payment method is temporarily unavailable. Please try again.');
+      }
+      if (result.error) return mapPlaceResult(result, biz);
+      if (typeof result.order_id !== 'string') return fail(500, 'ERROR', SOMETHING_WRONG);
+      return setReceiptCookie(NextResponse.json({ orderId: result.order_id, referenceCode: result.reference_code,
+        orderPageUrl: orderPageUrl(result.order_id), paymentUrl: null }), result.order_id, secret);
+    }
+    const { data: placed, error: placeErr } = await supabase.rpc('svc_web_checkout_place_order', {
+      p_token_id: tokenId, p_business_id: businessId, p_user_id: userId, p_order: orderPayload,
     });
     if (placeErr) return mapOrderError(placeErr, 'place');
     const result = (placed || {}) as Json;

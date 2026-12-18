@@ -719,8 +719,15 @@ export async function sendProactiveConfirmation(
   let directOrderCustomerEmail: string | null = null;
   if (isDirectOrderTransfer && customerPhone && businessId) {
     try {
-      const { findCustomerEmail } = await import('@/lib/channels/send-or-email');
-      directOrderCustomerEmail = await findCustomerEmail(supabase, customerPhone, businessId);
+      const { managedTender } = await import('@/lib/shop/web-bank-service');
+      const managed = payment.order_id ? await managedTender(supabase, payment.order_id) : null;
+      if (managed && payment.order_id) {
+        const { loadManagedReceiptEmail } = await import('@/lib/shop/web-order-receipt-email');
+        directOrderCustomerEmail = await loadManagedReceiptEmail(supabase, managed, payment.id);
+      } else {
+        const { findCustomerEmail } = await import('@/lib/channels/send-or-email');
+        directOrderCustomerEmail = await findCustomerEmail(supabase, customerPhone, businessId);
+      }
     } catch { /* non-critical — customer_order_email simply won't be in manifest */ }
   }
 
