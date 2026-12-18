@@ -8,6 +8,7 @@
  *   lock         bot_code freezes at the first batch, even before item codes exist (every role, including service_role)
  *   concurrency  both first batch and rename lock orders, both cross-business case-claim orders, rollback and unrelated-code isolation
  *   backfill     reservations from previously created batches
+ *   isolation   non-READ COMMITTED claiming and batch paths refuse; unrelated writes remain available
  *   retired      INSERT/UPDATE of businesses.bot_code to a retired code is blocked
  *   delete       retirement survives business deletion (ON DELETE SET NULL)
  *   re-run       the exact file again changes nothing
@@ -31,10 +32,16 @@ type Row = Record<string, unknown>;
 const q = async <T = Row>(sql: string, args: unknown[] = []) => (await pool.query(sql, args)).rows as T[];
 const one = async <T>(sql: string, args: unknown[] = []) => Object.values((await q(sql, args))[0])[0] as T;
 
-async function as<T = Row>(role: string, sql: string, args: unknown[] = []): Promise<T[]> {
+const roles = ['postgres', 'service_role'] as const;
+const isolationLevels = ['REPEATABLE READ', 'SERIALIZABLE'] as const;
+type HigherIsolation = typeof isolationLevels[number];
+type TestRole = typeof roles[number];
+const isolationCases = roles.flatMap(role => isolationLevels.map(isolation => ({ role, isolation })));
+
+async function as<T = Row>(role: string, sql: string, args: unknown[] = [], isolation?: HigherIsolation): Promise<T[]> {
   const c = await pool.connect();
   try {
-    await c.query('BEGIN');
+    await c.query(isolation ? `BEGIN ISOLATION LEVEL ${isolation}` : 'BEGIN');
     await c.query(`SET LOCAL ROLE ${role}`);
     const r = await c.query(sql, args);
     await c.query('COMMIT');
@@ -186,6 +193,26 @@ async function runCaseClaimInterleaving(reservationFirst: boolean, commitFirst: 
     await second.query('ROLLBACK');
     first.release();
     second.release();
+  }
+}
+
+async function openIsolationClients(role: TestRole, isolation: HigherIsolation) {
+  const rc = await pool.connect();
+  const higher = await pool.connect();
+  try {
+    await rc.query('BEGIN');
+    await higher.query(`BEGIN ISOLATION LEVEL ${isolation}`);
+    await rc.query(`SET LOCAL ROLE ${role}`);
+    await higher.query(`SET LOCAL ROLE ${role}`);
+    await rc.query("SET LOCAL lock_timeout = '5s'");
+    await higher.query("SET LOCAL lock_timeout = '1s'");
+    return { rc, higher };
+  } catch (error) {
+    await rc.query('ROLLBACK');
+    await higher.query('ROLLBACK');
+    rc.release();
+    higher.release();
+    throw error;
   }
 }
 
@@ -461,6 +488,149 @@ describe('M637 retired bot-code store (S9, C4)', () => {
     await script(MIGRATION);
     const countAfter = await one<number>(`SELECT count(*)::int FROM public.retired_bot_codes`);
     expect(countAfter).toBe(countBefore);
+  });
+
+  it.each(isolationCases)('$role $isolation forbids code claims, code changes and any first batch but permits non-claims', async ({ role, isolation }) => {
+    const current = code();
+    const biz = await business(current);
+    const nullBiz = await business(null);
+    const lineId = await line(biz);
+    const nullLineId = await line(nullBiz);
+    const claim = await businessArgs(code());
+    const noClaim = await businessArgs(null);
+    const attempt = (sql: string, args: unknown[] = []) => outcome(as(role, sql, args, isolation));
+    const change = 'UPDATE public.businesses SET bot_code = $1 WHERE id = $2';
+    expect(await attempt(businessInsert, claim)).toBe('25001');
+    expect(await attempt(change, [code(), biz])).toBe('25001');
+    expect(await attempt(change, [null, biz])).toBe('25001');
+    expect(await attempt(change, [code(), nullBiz])).toBe('25001');
+    expect(await attempt(batchInsert, [biz, lineId])).toBe('25001');
+    expect(await attempt(batchInsert, [nullBiz, nullLineId])).toBe('25001');
+    expect(await attempt('UPDATE public.businesses SET name = $1 WHERE id = $2', ['Renamed shop', biz])).toBe('ok');
+    expect(await attempt(change, [current, biz])).toBe('ok');
+    expect(await attempt(businessInsert, noClaim)).toBe('ok');
+
+    expect(await one<string>('SELECT bot_code FROM public.businesses WHERE id = $1', [biz])).toBe(current);
+    expect(await one<string>('SELECT name FROM public.businesses WHERE id = $1', [biz])).toBe('Renamed shop');
+    expect(await one<string | null>('SELECT bot_code FROM public.businesses WHERE id = $1', [nullBiz])).toBeNull();
+    expect(await one<number>('SELECT count(*)::int FROM public.businesses WHERE id = $1', [claim[0]])).toBe(0);
+    expect(await one<number>('SELECT count(*)::int FROM public.businesses WHERE id = $1 AND bot_code IS NULL', [noClaim[0]])).toBe(1);
+    expect(await one<number>('SELECT count(*)::int FROM public.genuine_upload_batches WHERE business_id = ANY($1)', [[biz, nullBiz]])).toBe(0);
+    expect(await one<number>('SELECT count(*)::int FROM public.retired_bot_codes WHERE business_id = ANY($1)', [[biz, nullBiz, claim[0], noClaim[0]]])).toBe(0);
+  });
+
+  it('also checks the implicit transaction isolation selected by the session default', async () => {
+    for (const { role, isolation } of isolationCases) {
+      const args = await businessArgs(code());
+      const client = await pool.connect();
+      try {
+        await client.query(`SET default_transaction_isolation = '${isolation.toLowerCase()}'`);
+        await client.query('BEGIN');
+        await client.query(`SET LOCAL ROLE ${role}`);
+        const result = await client.query<{ transaction_isolation: string }>('SHOW transaction_isolation');
+        expect(result.rows[0].transaction_isolation).toBe(isolation.toLowerCase());
+        expect(await outcome(client.query(businessInsert, args))).toBe('25001');
+        await client.query('ROLLBACK');
+        expect(await one<number>('SELECT count(*)::int FROM public.businesses WHERE id = $1', [args[0]])).toBe(0);
+      } finally {
+        await client.query('ROLLBACK');
+        await client.query('RESET default_transaction_isolation');
+        client.release();
+      }
+    }
+  });
+
+  it.each(isolationCases)('$role $isolation refuses an open-reservation case variant immediately', async ({ role, isolation }) => {
+    const raw = code().toLowerCase();
+    const biz = await business(raw);
+    const lineId = await line(biz);
+    const args = await businessArgs(raw.toUpperCase());
+    const { rc, higher } = await openIsolationClients(role, isolation);
+    try {
+      await rc.query(batchInsert, [biz, lineId]);
+      // RC still holds its code lock. A blocking attempt would fail with 55P03,
+      // not the guard's 25001, and cannot succeed before the RC outcome.
+      expect(await outcome(higher.query(businessInsert, args))).toBe('25001');
+      await higher.query('ROLLBACK');
+      await rc.query('COMMIT');
+      expect(await q('SELECT bot_code FROM public.retired_bot_codes WHERE business_id = $1', [biz]))
+        .toEqual([{ bot_code: raw.toUpperCase() }]);
+      expect(await one<number>('SELECT count(*)::int FROM public.businesses WHERE id = $1', [args[0]])).toBe(0);
+    } finally {
+      await rc.query('ROLLBACK');
+      await higher.query('ROLLBACK');
+      rc.release();
+      higher.release();
+    }
+  });
+
+  it.each(isolationCases)('$role $isolation rejects a stale snapshot rename after the RC first batch commits', async ({ role, isolation }) => {
+    const current = code();
+    const biz = await business(current);
+    const lineId = await line(biz);
+    const { rc, higher } = await openIsolationClients(role, isolation);
+    try {
+      const snapshot = await higher.query('SELECT count(*)::int AS batches FROM public.genuine_upload_batches WHERE business_id = $1', [biz]);
+      expect(snapshot.rows[0].batches).toBe(0);
+      await rc.query(batchInsert, [biz, lineId]);
+      await rc.query('COMMIT');
+      expect(await outcome(higher.query('UPDATE public.businesses SET bot_code = $1 WHERE id = $2', [code(), biz]))).toBe('25001');
+      await higher.query('ROLLBACK');
+      expect(await one<string>('SELECT bot_code FROM public.businesses WHERE id = $1', [biz])).toBe(current);
+      expect(await q('SELECT bot_code FROM public.retired_bot_codes WHERE business_id = $1', [biz]))
+        .toEqual([{ bot_code: current }]);
+    } finally {
+      await rc.query('ROLLBACK');
+      await higher.query('ROLLBACK');
+      rc.release();
+      higher.release();
+    }
+  });
+
+  it.each(isolationCases)('$role $isolation rejects a stale case-variant claim after the RC first reservation commits', async ({ role, isolation }) => {
+    const raw = code().toLowerCase();
+    const biz = await business(raw);
+    const lineId = await line(biz);
+    const args = await businessArgs(raw.toUpperCase());
+    const { rc, higher } = await openIsolationClients(role, isolation);
+    try {
+      const snapshot = await higher.query('SELECT count(*)::int AS reservations FROM public.retired_bot_codes WHERE bot_code = $1', [raw.toUpperCase()]);
+      expect(snapshot.rows[0].reservations).toBe(0);
+      await rc.query(batchInsert, [biz, lineId]);
+      await rc.query('COMMIT');
+      expect(await outcome(higher.query(businessInsert, args))).toBe('25001');
+      await higher.query('ROLLBACK');
+      expect(await q('SELECT bot_code FROM public.retired_bot_codes WHERE business_id = $1', [biz]))
+        .toEqual([{ bot_code: raw.toUpperCase() }]);
+      expect(await one<number>('SELECT count(*)::int FROM public.businesses WHERE id = $1', [args[0]])).toBe(0);
+    } finally {
+      await rc.query('ROLLBACK');
+      await higher.query('ROLLBACK');
+      rc.release();
+      higher.release();
+    }
+  });
+
+  it.each(roles)('%s SERIALIZABLE batch is refused immediately while an RC case-variant claim is open', async role => {
+    const raw = code().toLowerCase();
+    const biz = await business(raw);
+    const lineId = await line(biz);
+    const args = await businessArgs(raw.toUpperCase());
+    const { rc, higher } = await openIsolationClients(role, 'SERIALIZABLE');
+    try {
+      await rc.query(businessInsert, args);
+      expect(await outcome(higher.query(batchInsert, [biz, lineId]))).toBe('25001');
+      await higher.query('ROLLBACK');
+      await rc.query('COMMIT');
+      expect(await one<number>('SELECT count(*)::int FROM public.businesses WHERE id = $1', [args[0]])).toBe(1);
+      expect(await one<number>('SELECT count(*)::int FROM public.retired_bot_codes WHERE business_id = $1', [biz])).toBe(0);
+      expect(await one<number>('SELECT count(*)::int FROM public.genuine_upload_batches WHERE business_id = $1', [biz])).toBe(0);
+    } finally {
+      await rc.query('ROLLBACK');
+      await higher.query('ROLLBACK');
+      rc.release();
+      higher.release();
+    }
   });
 
   it('rollback refuses to drop permanent retirement records', async () => {

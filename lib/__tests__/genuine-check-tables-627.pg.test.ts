@@ -547,15 +547,21 @@ describe('M627 re-run and rollback', () => {
 
   it('the rollback is refused while any table has a row; once empty it drops all nine and the file re-applies', async () => {
     const shape = await catalog();
-    await expect(script(ROLLBACK)).rejects.toThrow(/M627 rollback refused/);
+    await expect(script(ROLLBACK)).rejects.toThrow('M627 rollback refused: roll back M637 first');
     for (const t of TABLES) expect(await one<string | null>(`SELECT to_regclass($1)::text`, [`public.${t}`]), t).not.toBeNull();
-    await q(`DELETE FROM public.businesses WHERE id = ANY($1)`, [created]);
-    for (const t of TABLES) expect(await one<number>(`SELECT count(*)::int FROM public.${t}`), t).toBe(0);
     // M637 attaches a trigger to M627's upload-batches table. Roll back the later
-    // dependency first, then restore it after re-applying M627 to retain catalog equality.
+    // dependency first, then independently prove the original nonempty-table refusal.
     expect(await one<number>('SELECT count(*)::int FROM public.retired_bot_codes')).toBe(0);
     await script(ROLLBACK_637);
     expect(await one<string | null>("SELECT to_regclass('public.retired_bot_codes')::text")).toBeNull();
+    await expect(script(ROLLBACK)).rejects.toThrow(/M627 rollback refused: public\.\w+ has rows/);
+    for (const t of TABLES) expect(await one<string | null>(`SELECT to_regclass($1)::text`, [`public.${t}`]), t).not.toBeNull();
+    await q(`DELETE FROM public.businesses WHERE id = ANY($1)`, [created]);
+    for (const t of TABLES) expect(await one<number>(`SELECT count(*)::int FROM public.${t}`), t).toBe(0);
+    // Even with empty M627 tables, the dependency guard must refuse a premature rollback.
+    await script(MIGRATION_637);
+    await expect(script(ROLLBACK)).rejects.toThrow('M627 rollback refused: roll back M637 first');
+    await script(ROLLBACK_637);
     await script(ROLLBACK);
     for (const t of TABLES) expect(await one<string | null>(`SELECT to_regclass($1)::text`, [`public.${t}`]), t).toBeNull();
     await script(MIGRATION);

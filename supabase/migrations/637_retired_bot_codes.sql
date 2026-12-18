@@ -41,12 +41,18 @@ BEGIN
     IF NEW.bot_code IS NOT DISTINCT FROM OLD.bot_code THEN
       RETURN NEW;
     END IF;
+    -- Lock-then-check requires fresh READ COMMITTED statement snapshots.
+    IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
+      RAISE EXCEPTION 'This operation requires READ COMMITTED isolation' USING ERRCODE = '25001';
+    END IF;
     -- UPDATE already holds the business row lock. The batch trigger takes
     -- the same lock before using any code lock, keeping the lock order stable.
     IF EXISTS (SELECT 1 FROM public.genuine_upload_batches WHERE business_id = OLD.id) THEN
       RAISE EXCEPTION 'bot_code cannot change after the first genuine-check batch'
         USING ERRCODE = '23514';
     END IF;
+  ELSIF NEW.bot_code IS NOT NULL AND pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
+    RAISE EXCEPTION 'This operation requires READ COMMITTED isolation' USING ERRCODE = '25001';
   END IF;
 
   -- Reserve one canonical code at a time. A NULL code claims nothing.
@@ -79,6 +85,9 @@ SET search_path = ''
 AS $$
 DECLARE v_code text;
 BEGIN
+  IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
+    RAISE EXCEPTION 'This operation requires READ COMMITTED isolation' USING ERRCODE = '25001';
+  END IF;
   -- Lock the business before any reservation. UPDATE of bot_code is serialized
   -- on this same row, and the first batch freezes it even when no items exist.
   SELECT upper(b.bot_code) INTO v_code FROM public.businesses b

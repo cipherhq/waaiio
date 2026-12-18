@@ -1,4 +1,6 @@
 -- Rollback M637. Revert the app code that reads retired_bot_codes first.
+-- Run this before any M627 rollback; restore M627 before re-applying M637.
+-- Any authorized bot-code/batch repair must run at READ COMMITTED with normal trigger enforcement.
 -- Never drop permanent retirement history. Once any row exists this rollback is refused.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
