@@ -41,8 +41,12 @@ function database(tables: Record<string, Row[]>, casSucceeds = true) {
       is: (key: string, value: unknown) => { filters.push(row => row[key] === value); return q; },
       in: (key: string, values: unknown[]) => { filters.push(row => values.includes(row[key])); return q; },
       or: (filter: string) => {
-        expect(filter).toBe('is_class.is.null,is_class.eq.false');
-        filters.push(row => row.is_class !== true);
+        if (filter === 'category.is.null,category.eq.Menu') {
+          filters.push(row => row.category === null || row.category === 'Menu');
+        } else {
+          expect(filter).toBe('is_class.is.null,is_class.eq.false');
+          filters.push(row => row.is_class !== true);
+        }
         return q;
       },
       ilike: (key: string, value: string) => {
@@ -115,6 +119,194 @@ describe.each(['browse_catalog', 'browse_category_items'])('%s typed product nam
     expect(await step.validate(id(8), tapped)).toMatchObject({ valid: false });
     expect(await step.validate(id(1), tapped)).toMatchObject({ valid: false });
   });
+});
+
+const categoryProducts = (names: string[]) => Array.from({ length: 12 }, (_, i) =>
+  ({ ...product(i + 1, `Product ${i + 1}`), category: names[i % names.length] }));
+
+describe.each(['browse_catalog', 'continue_or_checkout'])('%s typed category names', stepId => {
+  const step = getStep(orderingFlow, stepId);
+  const cart = [{ product_id: id(100), name: 'Already selected', quantity: 1, price: 10 }];
+
+  it('accepts a normalized typed category exactly like its list row and keeps the cart', async () => {
+    const products = categoryProducts(['Signature Oils', 'Diffusers']);
+    const ctx = context(database({ products }), { cart: [...cart], cart_created_at: Date.now() });
+    const list = (await step.prompt(ctx)).find(message => message.type === 'list');
+    expect(list?.items).toEqual(expect.arrayContaining([expect.objectContaining({ postbackText: 'cat:Signature Oils' })]));
+    const typed = await step.validate('  SIGNATURE   OILS  ', ctx);
+    const tapped = await step.validate('cat:Signature Oils', { ...ctx, mediaType: 'list' });
+    expect(typed).toEqual(tapped);
+    expect(typed).toMatchObject({ valid: true, data: { _selected_category: 'Signature Oils', _category_page: 0 } });
+    Object.assign(ctx.session.session_data, typed.data);
+    expect(await step.next!(ctx)).toBe('browse_category_items');
+    const itemList = (await getStep(orderingFlow, 'browse_category_items').prompt(ctx)).find(message => message.type === 'list');
+    expect(itemList?.items.slice(1).map(row => row.postbackText)).toEqual(products.filter(p => p.category === 'Signature Oils').map(p => p.id));
+    expect(ctx.session.session_data.cart).toEqual(cart);
+    expect(ctx.session.session_data.current_product_id).toBeUndefined();
+  });
+
+  it('suggests no more than three eligible categories and rejects a stale choice', async () => {
+    const categoryNames = ['Diffuser A', 'Diffuser B', 'Diffuser C', 'Diffuser D'];
+    const products = categoryProducts(categoryNames);
+    const ctx = context(database({ products: [
+      product(100, 'Foreign', { category: 'Diffuser foreign', business_id: OTHER }),
+      product(101, 'Inactive', { category: 'Diffuser inactive', is_active: false }),
+      product(102, 'Deleted', { category: 'Diffuser deleted', deleted_at: '2026-01-01' }),
+      product(103, 'Sold out', { category: 'Diffuser stock', track_inventory: true, stock_quantity: 0 }),
+      product(104, 'Variants sold out', { category: 'Diffuser variant', has_variants: true }),
+      product(105, 'Not today', { category: 'Diffuser future', available_from: '2099-01-01' }),
+      ...products,
+    ] }), { cart: [...cart], cart_created_at: Date.now() });
+    await step.prompt(ctx);
+    const result = await step.validate('Diffuser', ctx);
+    expect(result.valid).toBe(false);
+    expect(result.data).toBeUndefined();
+    expect(result.choicePrompt?.items.map(row => row.postbackText)).toEqual(['cat:Diffuser A', 'cat:Diffuser B', 'cat:Diffuser C']);
+    expect(ctx.session.session_data.cart).toEqual(cart);
+    for (const p of products.filter(p => p.category === 'Diffuser A')) p.is_active = false;
+    expect(await step.validate('cat:Diffuser A', { ...ctx, mediaType: 'list' })).toMatchObject({ valid: false });
+    expect(await step.validate('cat:Diffuser foreign', { ...ctx, mediaType: 'list' })).toMatchObject({ valid: false });
+    expect(await step.validate('cat:Diffuser B', { ...ctx, mediaType: 'list' })).toMatchObject({ valid: true, data: { _selected_category: 'Diffuser B' } });
+    expect(ctx.session.session_data.cart).toEqual(cart);
+  });
+
+  it('labels both choices on an exact product/category collision and checks each selected row', async () => {
+    const products = categoryProducts(['Signature Oils', 'Diffusers']);
+    products[1].name = 'Signature Oils';
+    const ctx = context(database({ products }), { cart: [...cart], cart_created_at: Date.now() });
+    await step.prompt(ctx);
+    const result = await step.validate('Signature Oils', ctx);
+    expect(result.valid).toBe(false);
+    expect(result.data).toBeUndefined();
+    expect(result.choicePrompt?.items).toEqual([
+      expect.objectContaining({ title: 'Signature Oils', description: expect.stringContaining('Category'), postbackText: 'cat:Signature Oils' }),
+      expect.objectContaining({ title: 'Signature Oils', description: expect.stringContaining('Product'), postbackText: products[1].id }),
+    ]);
+    expect(await step.validate('cat:Signature Oils', { ...ctx, mediaType: 'list' })).toMatchObject({ valid: true, data: { _selected_category: 'Signature Oils' } });
+    expect(await step.validate(products[1].id, { ...ctx, mediaType: 'list' })).toMatchObject({ valid: true, data: { current_product_id: products[1].id } });
+    products[1].is_active = false;
+    expect(await step.validate(products[1].id, { ...ctx, mediaType: 'list' })).toMatchObject({ valid: false });
+    expect(ctx.session.session_data.cart).toEqual(cart);
+  });
+
+  it('caps combined exact collisions at three rows while preserving both kinds', async () => {
+    const products = categoryProducts(['Aroma', 'aroma', 'AROMA', 'Diffusers']);
+    products[3].name = 'Aroma';
+    products[7].name = 'aroma';
+    products[11].name = 'AROMA';
+    const ctx = context(database({ products }), { cart: [...cart], cart_created_at: Date.now() });
+    await step.prompt(ctx);
+    const result = await step.validate('Aroma', ctx);
+    const rows = result.choicePrompt?.items || [];
+    expect(rows).toHaveLength(3);
+    expect(rows.filter(row => row.postbackText.startsWith('cat:'))).toHaveLength(2);
+    expect(rows.filter(row => !row.postbackText.startsWith('cat:'))).toHaveLength(1);
+    expect(rows[0].description).toContain('Category');
+    expect(rows[2].description).toContain('Product');
+    expect(result.valid).toBe(false);
+    expect(ctx.session.session_data.cart).toEqual(cart);
+  });
+
+  it('keeps the real Menu group and declines malformed or empty category taps', async () => {
+    const products = categoryProducts(['Menu', 'Diffusers']);
+    Object.assign(products[0], { category: null });
+    const ctx = context(database({ products }), { cart: [...cart], cart_created_at: Date.now() });
+    await step.prompt(ctx);
+    const typed = await step.validate('Menu', ctx);
+    const tapped = await step.validate('cat:Menu', { ...ctx, mediaType: 'list' });
+    expect(typed).toEqual(tapped);
+    expect(tapped).toMatchObject({ valid: true, data: { _selected_category: 'Menu' } });
+    expect(await step.validate('cat:', { ...ctx, mediaType: 'list' })).toMatchObject({ valid: false });
+    expect(await step.validate('cat:Unavailable', { ...ctx, mediaType: 'list' })).toMatchObject({ valid: false });
+  });
+
+  it('offers explicit choices for normalized collisions and for shortened category labels', async () => {
+    const first = 'Signature Oils and Diffuser Sets';
+    const second = 'Signature Oils and Diffuser Extras';
+    const products = categoryProducts([first, second, 'C++ Oils', 'c++ oils']);
+    const ctx = context(database({ products }), { cart: [...cart], cart_created_at: Date.now() });
+    const list = (await step.prompt(ctx)).find(message => message.type === 'list');
+    const short = list?.items.find(row => row.postbackText === `cat:${first}`)?.title;
+    expect(short).not.toBe(first);
+    expect(short).toBe(list?.items.find(row => row.postbackText === `cat:${second}`)?.title);
+    const shortened = await step.validate(short!, ctx);
+    expect(shortened.choicePrompt?.items.map(row => row.postbackText)).toEqual([`cat:${first}`, `cat:${second}`]);
+    expect(shortened.choicePrompt?.items[0].description).toContain(first);
+    expect(await step.validate(first, ctx)).toMatchObject({ valid: true, data: { _selected_category: first } });
+    const ambiguous = await step.validate('C++ OILS', ctx);
+    expect(ambiguous.choicePrompt?.items.map(row => row.postbackText)).toEqual(['cat:C++ Oils', 'cat:c++ oils']);
+    expect((await step.validate('No such category at all', ctx)).choicePrompt).toBeUndefined();
+  });
+
+  it('keeps controls and product-only menus working', async () => {
+    const products = [product(1, 'Signature Oils', { category: 'Diffusers' }), product(2, 'Large Diffuser', { category: 'Signature Oils' })];
+    const ctx = context(database({ products }), { cart: [...cart], cart_created_at: Date.now() });
+    await step.prompt(ctx);
+    const typed = await step.validate('Signature Oils', ctx);
+    expect(typed.choicePrompt).toBeUndefined();
+    if (stepId === 'browse_catalog') {
+      expect(typed).toMatchObject({ valid: true, data: { current_product_id: id(1) } });
+      expect(await step.validate('full_menu', ctx)).toMatchObject({ valid: true, data: { _full_menu: true } });
+    } else {
+      expect(typed.valid).toBe(false);
+      expect(await step.validate('checkout', ctx)).toMatchObject({ valid: true, data: { _action: 'checkout' } });
+      expect(await step.validate('browse_more', ctx)).toMatchObject({ valid: true, data: { _action: 'browse_more' } });
+    }
+    expect(await step.validate(id(1), { ...ctx, mediaType: 'list' })).toMatchObject({ valid: true, data: { current_product_id: id(1) } });
+    // Legacy sessions could have a stale category inventory even after a
+    // product-only prompt. The fresh menu mode must decide in that case.
+    delete ctx.session.session_data._category_menu_shown;
+    ctx.session.session_data._category_list = ['Signature Oils', 'Diffusers'];
+    const legacy = await step.validate('Signature Oils', ctx);
+    expect(legacy.choicePrompt).toBeUndefined();
+    if (stepId === 'browse_catalog') {
+      expect(legacy).toMatchObject({ valid: true, data: { current_product_id: id(1) } });
+    } else {
+      expect(legacy.valid).toBe(false);
+    }
+  });
+});
+
+it('does not offer category typing on the limited Today’s Menu', async () => {
+  const products = categoryProducts(['Signature Oils', 'Diffusers']);
+  Object.assign(products[0], { available_from: '2000-01-01' });
+  const ctx = context(database({ products }), { cart: [], cart_created_at: Date.now() });
+  const step = getStep(orderingFlow, 'browse_catalog');
+  await step.prompt(ctx);
+  expect(ctx.session.session_data._today_menu_shown).toBe(true);
+  // A session may still carry the old category list from before this fix.
+  ctx.session.session_data._category_list = ['Signature Oils', 'Diffusers'];
+  expect((await step.validate('Signature Oils', ctx)).valid).toBe(false);
+  Object.assign(ctx.session.session_data, (await step.validate('full_menu', ctx)).data);
+  await step.prompt(ctx);
+  expect(await step.validate('Signature Oils', ctx)).toMatchObject({ valid: true, data: { _selected_category: 'Signature Oils' } });
+});
+
+it.each([true, false])('sends labeled collision choices only when the category step CAS succeeds (%s)', async casSucceeds => {
+  const products = categoryProducts(['Signature Oils', 'Diffusers']);
+  products[1].name = 'Signature Oils';
+  const db = database({ products }, casSucceeds);
+  const ctx = context(db, {
+    capabilities: ['ordering'], active_capability: 'ordering', cart: [],
+    _category_menu_shown: true,
+  });
+  const session = { ...ctx.session, current_step: 'browse_catalog', conversation_log: [] };
+  const executor = new FlowExecutor(ctx.supabase, ctx.sender, ctx.standalone, ctx.intelligence);
+  await executor.execute(ctx.from, 'Signature Oils', session, ctx.business, undefined, 'text');
+  expect(session.current_step).toBe('browse_catalog');
+  expect(session.session_data.cart).toEqual([]);
+  expect(session.session_data.current_product_id).toBeUndefined();
+  expect(session.session_data._selected_category).toBeUndefined();
+  expect(ctx.sender.sendList).toHaveBeenCalledTimes(casSucceeds ? 1 : 0);
+  expect(ctx.sender.sendText).not.toHaveBeenCalled();
+  if (casSucceeds) {
+    expect(ctx.sender.sendList).toHaveBeenCalledWith(expect.objectContaining({
+      items: [
+        expect.objectContaining({ description: expect.stringContaining('Category'), postbackText: 'cat:Signature Oils' }),
+        expect.objectContaining({ description: expect.stringContaining('Product'), postbackText: products[1].id }),
+      ],
+    }));
+  }
 });
 
 describe('select_service typed names', () => {
