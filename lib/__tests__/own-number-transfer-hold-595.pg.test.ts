@@ -41,7 +41,10 @@ const M532_COA_MD5 = '2f256ac2930f8a06aa7124ecd5a9ae0c';
 // M595 catalog checks undo M606 first, inside the same rolled-back transaction, when the database has it.
 const M606_ROLLBACK_IN_TX = read('docs/ops/606-pod-unpaid-order-protection-rollback.sql').replace(/^(BEGIN|COMMIT);$/gm, '');
 const M640_ROLLBACK_IN_TX = read('docs/ops/640-web-bank-tender-authority-rollback.sql').replace(/^(BEGIN|COMMIT);$/gm, '');
+const M644_ROLLBACK_IN_TX = read('docs/ops/644-web-bank-proof-authority-rollback.sql').replace(/^(BEGIN|COMMIT);$/gm, '');
 async function undoLaterMigrations(c: pg.PoolClient) {
+  const proof = await c.query("SELECT to_regclass('private.web_bank_proofs_644') IS NOT NULL AS present");
+  if (proof.rows[0].present) await c.query(M644_ROLLBACK_IN_TX);
   const later = await c.query("SELECT to_regclass('public.web_order_tenders') IS NOT NULL AS present");
   if (later.rows[0].present) {
     const empty = await c.query('SELECT NOT EXISTS (SELECT 1 FROM public.web_order_tenders) AS empty');
