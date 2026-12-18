@@ -1,4 +1,4 @@
-# Issue #736 — Full 33-Capability WhatsApp E2E Certification Contract
+# Issue #736 — Full 35-Capability WhatsApp E2E Certification Contract
 
 > **Phase A: Contract, Dependency Audit, Traceability Matrix, and Certification Plan**
 >
@@ -12,9 +12,9 @@
 
 ---
 
-## 1. Canonical 33-Capability Lifecycle Matrix
+## 1. Canonical 35-Capability Lifecycle Matrix
 
-Source: `shared/capabilities.ts` + `docs/contracts/capability-index.json` at HEAD `1c6ed975`.
+Source: `shared/capabilities.ts` + `docs/contracts/capability-index.json`. Original 33-capability evidence at `1c6ed975` remains historical.
 
 ### 1.1 Dimension Definitions
 
@@ -28,7 +28,7 @@ Each capability has **five independent dimensions**:
 | **Certification Level** | `code-tested`, `staging-e2e-verified`, `unverified` | Highest verification tier achieved (no staging E2E in Phase A) |
 | **Dependency Status** | `ready`, `blocked-pr-NNN`, `owner-decision-needed` | Whether external dependencies prevent certification |
 
-### 1.2 Full 33-Capability Matrix
+### 1.2 Full 35-Capability Matrix
 
 **Invariant: exactly 35 rows (34 self-service, one admin-contract), matching `shared/capabilities.ts` CapabilityId union and `capability-index.json` array length.**
 
