@@ -166,9 +166,10 @@ $$;
 -- The same merchant/country facts used by loadWebCheckoutBusiness and
 -- resolveBusinessGateway. The country table alone selects gateway/currency;
 -- provider credentials and both custody routes are handled by the existing adapter.
--- For a legacy zero-row business, use its current active category template rather
--- than inventing a second static market/capability map. App activation must retain
--- the established public-capability fallback and category compatibility checks.
+-- Use the current active category template for legacy zero public capability
+-- rows. The admin-managed genuine_check row is not a public configuration;
+-- disabled public rows still count, matching Verify PR5. App activation must
+-- retain the public-capability fallback and category compatibility checks.
 CREATE OR REPLACE FUNCTION private.web_tender_market_640(p_business_id uuid)
 RETURNS public.countries LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = ''
 AS $$
@@ -183,7 +184,8 @@ BEGIN
       AND NOT COALESCE(b.metadata->'logistics_mode' NOT IN ('null'::jsonb,'false'::jsonb,'0'::jsonb,'""'::jsonb),false)
       AND c.is_active IS TRUE AND c.code<>'GH' AND c.payment_gateway IN ('stripe','paystack')
       AND c.currency_code ~ '^[A-Z]{3}$'
-      AND CASE WHEN EXISTS(SELECT 1 FROM public.business_capabilities bc WHERE bc.business_id=b.id)
+      AND CASE WHEN EXISTS(SELECT 1 FROM public.business_capabilities bc
+        WHERE bc.business_id=b.id AND bc.capability<>'genuine_check')
         THEN EXISTS(SELECT 1 FROM public.business_capabilities bc WHERE bc.business_id=b.id AND bc.capability='ordering' AND bc.is_enabled)
         ELSE EXISTS(SELECT 1 FROM public.category_templates ct WHERE ct.key=b.category::text AND ct.is_active
           AND jsonb_typeof(ct.default_capabilities)='array' AND ct.default_capabilities ? 'ordering')

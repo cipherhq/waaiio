@@ -274,6 +274,21 @@ describe('M640 inert managed web tender (real PG17)',()=>{
     }
   });
 
+  it('Verify admin-managed rows preserve the legacy public ordering fallback, but explicit disabled ordering denies',async()=>{
+    for(const enabled of [true,false]){
+      const s=await shop({legacyOrdering:true,category:'shop'}),t=await token(s);
+      // Disposable database fixtures represent enabled and revoked managed rows;
+      // neither is a configured public capability and neither is a Verify activation.
+      await rows("INSERT INTO business_capabilities(business_id,capability,is_enabled) VALUES($1,'genuine_check',$2)",[s.business,enabled]);
+      expect(await place(s,t)).toMatchObject({created:true});
+    }
+    const s=await shop(),t=await token(s);
+    await rows("INSERT INTO business_capabilities(business_id,capability,is_enabled) VALUES($1,'genuine_check',true) ON CONFLICT(business_id,capability) DO UPDATE SET is_enabled=true",[s.business]);
+    await rows("UPDATE business_capabilities SET is_enabled=false WHERE business_id=$1 AND capability='ordering'",[s.business]);
+    expect(await place(s,t)).toEqual({error:'web_checkout_not_available'});
+    expect(await stats(s,t)).toEqual({orders:0,stock:10,unused:true,tenders:0});
+  });
+
   it('Ghana offers neither managed web checkout method even with an active merchant bank account',async()=>{
     const s=await shop({country:'GH'}),t=await token(s);
     expect(await place(s,t,'card')).toEqual({error:'web_checkout_not_available'});
