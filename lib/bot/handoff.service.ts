@@ -18,11 +18,19 @@ interface EscalateParams {
   customerName: string | null;
   /** #267: Optional raw sender for owner/staff notifications (excluded from instrumentation counting) */
   notificationSender?: MessageSender;
+  /** Present only for a verified accepted shared voice request. */
+  sharedVoice?: {
+    messageId: string;
+    claimToken: string;
+    sessionVersion: number;
+    onCommitted: (version: number) => void;
+    recheck: () => Promise<boolean>;
+  };
 }
 
 export interface EscalateResult {
   success: boolean;
-  reason?: 'already_active' | 'session_not_found' | 'transaction_failed' | 'cross_business' | 'phone_mismatch';
+  reason?: 'already_active' | 'session_not_found' | 'transaction_failed' | 'cross_business' | 'phone_mismatch' | 'stale_voice';
 }
 
 interface ResolveParams {
@@ -36,7 +44,7 @@ interface ResolveParams {
 export async function escalateToHuman(params: EscalateParams): Promise<EscalateResult> {
   const {
     supabase, sender, from, businessId, businessName,
-    sessionId, sessionData, currentStep, customerName,
+    sessionId, sessionData, currentStep, customerName, sharedVoice,
   } = params;
 
   // Resolve customer language for localized messages
@@ -44,13 +52,14 @@ export async function escalateToHuman(params: EscalateParams): Promise<EscalateR
   const copyLang = l10n.language;
 
   // Atomic handoff: session update + conversation upsert in one transaction
-  const { data: rpcResult, error: rpcErr } = await supabase.rpc('atomic_escalate_to_human', {
+  const { data: rpcResult, error: rpcErr } = await supabase.rpc(sharedVoice ? 'escalate_shared_voice' : 'atomic_escalate_to_human', {
     p_session_id: sessionId,
     p_business_id: businessId,
     p_customer_phone: from,
     p_customer_name: customerName,
     p_session_data: sessionData as any,
     p_current_step: currentStep,
+    ...(sharedVoice ? {p_message_id: sharedVoice.messageId,p_claim_token:sharedVoice.claimToken,p_session_version:sharedVoice.sessionVersion} : {}),
   });
 
   if (rpcErr) {
@@ -60,6 +69,7 @@ export async function escalateToHuman(params: EscalateParams): Promise<EscalateR
 
   if (!rpcResult || !rpcResult.success) {
     const reason = rpcResult?.reason;
+    if (sharedVoice && reason === 'stale_voice') return { success: false, reason: 'stale_voice' };
     if (reason === 'cross_business') {
       logger.error('[HANDOFF] Cross-business escalation blocked:', { sessionId, businessId });
       return { success: false, reason: 'cross_business' };
@@ -76,6 +86,12 @@ export async function escalateToHuman(params: EscalateParams): Promise<EscalateR
     return { success: false, reason: 'transaction_failed' };
   }
 
+  if (sharedVoice) {
+    const version = Number(rpcResult.session_version);
+    if (!Number.isSafeInteger(version) || version < sharedVoice.sessionVersion) return {success:false,reason:'stale_voice'};
+    sharedVoice.onCommitted(version);
+    if (!(await sharedVoice.recheck())) return {success:true};
+  }
   const outcome = rpcResult.outcome as string;
 
   // Already-active: idempotent response, no duplicate state
@@ -94,6 +110,7 @@ export async function escalateToHuman(params: EscalateParams): Promise<EscalateR
   });
 
   // Non-critical: insert system message in chat_messages
+  if (sharedVoice && !(await sharedVoice.recheck())) return {success:true};
   try {
     const convId = rpcResult.conversation_id;
     await supabase.from('chat_messages').insert({
@@ -108,6 +125,7 @@ export async function escalateToHuman(params: EscalateParams): Promise<EscalateR
   } catch (err) { logger.warn('[HANDOFF] System message insert failed (non-critical):', err); }
 
   // Non-critical: dispatch webhook
+  if (sharedVoice && !(await sharedVoice.recheck())) return {success:true};
   try {
     await dispatchWebhook(supabase, businessId, 'chat.escalated', {
       customer_phone: from,
@@ -119,6 +137,7 @@ export async function escalateToHuman(params: EscalateParams): Promise<EscalateR
   // Non-critical: tell the business owner. #1193 Q17 = A (Owner 2026-11-29): a paid template
   // alert as a new inquiry, to the owner's confirmed number only, sent only if the owner switched
   // inquiries on for WhatsApp (default off). Never free text (F29).
+  if (sharedVoice && !(await sharedVoice.recheck())) return {success:true};
   try {
     await queueMerchantAlert(supabase, {
       businessId, kind: 'new_inquiry', eventKey: `handoff:${sessionId}`,

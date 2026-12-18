@@ -84,7 +84,7 @@ jobs:
           test -f scripts/__tests__/release-v3-partial.test.ts
           test -f scripts/__tests__/release-v3-diagnostics.test.ts
           test -f scripts/__tests__/release-v3-oracle-accounting.test.ts
-          npm run test -- --exclude lib/__tests__/assisted-catalog-1352-migration.pg.test.ts --exclude lib/__tests__/assisted-catalog-1352-routes.pg.test.ts --exclude lib/__tests__/assisted-catalog-1352-lifecycle.pg.test.ts --exclude lib/__tests__/seating-holds-542.pg.test.ts --exclude lib/__tests__/native-form-lifecycle-591.pg.test.ts --exclude lib/__tests__/customer-message-guards-536.pg.test.ts --exclude lib/__tests__/admin-passkey-step-up-538.pg.test.ts --exclude lib/__tests__/admin-passkey-acl-539.pg.test.ts --exclude lib/__tests__/party-multi-question-tags-537.pg.test.ts --exclude lib/__tests__/party-rsvp-flow-540.pg.test.ts --exclude lib/__tests__/custom-flow-541.pg.test.ts --exclude lib/__tests__/custom-flow-guided-543.pg.test.ts --exclude lib/__tests__/custom-flow-answers-546.pg.test.ts --exclude lib/__tests__/customer-suspensions-547.pg.test.ts --exclude lib/__tests__/admin-whatsapp-broadcasts-548.pg.test.ts --exclude lib/__tests__/subscription-admin-action-553.pg.test.ts --exclude lib/__tests__/stay-confirmation-code-552.pg.test.ts --exclude lib/__tests__/product-day-availability-555.pg.test.ts --exclude lib/__tests__/weekly-menu-upload-556.pg.test.ts --exclude lib/__tests__/table-packages-557.pg.test.ts --exclude lib/__tests__/service-role-writes-558.pg.test.ts --exclude lib/__tests__/customer-email-blocks-559.pg.test.ts --exclude lib/__tests__/admin-step-up-signin-actions-560.pg.test.ts --exclude lib/__tests__/business-phone-changed-at-561.pg.test.ts --exclude lib/__tests__/fee-round-to-cent-550-db.test.ts --exclude lib/__tests__/sms-billing-551-db.test.ts --exclude lib/__tests__/merchant-alerts-562-db.test.ts --exclude lib/__tests__/merchant-alerts-563-db.test.ts --exclude lib/__tests__/own-number-payer-564-db.test.ts --exclude lib/__tests__/fair-use-replies-598-db.test.ts --exclude lib/__tests__/own-number-objects-565-db.test.ts --exclude lib/__tests__/own-number-step-up-568-db.test.ts --exclude lib/__tests__/recurring-record-writes-566.pg.test.ts --exclude lib/__tests__/recurring-record-writes-566-db.test.ts --exclude lib/__tests__/own-number-notice-email-db.test.ts --exclude lib/__tests__/admin-access-tightening-549.pg.test.ts --exclude lib/__tests__/saved-card-shared-routing.pg.test.ts --exclude lib/tax/__tests__/purchase-lifecycle.pg.test.ts --exclude lib/tax/__tests__/order-tax-line-638.pg.test.ts --exclude lib/__tests__/web-bank-tender-640.pg.test.ts --exclude lib/__tests__/web-bank-proof-644.pg.test.ts --exclude lib/__tests__/web-bank-service-647.pg.test.ts --exclude lib/__tests__/web-bank-proof-maintenance-650.pg.test.ts --exclude lib/tax/__tests__/precision-db.test.ts --exclude lib/tax/__tests__/finance-authority-db.test.ts --exclude lib/tax/__tests__/invoice-authority.pg.test.ts --exclude lib/tax/__tests__/sql-calculation-authority.pg.test.ts --exclude lib/tax/__tests__/sql-calculation.pg.test.ts --exclude lib/__tests__/channel-number-continuity.pg.test.ts --exclude lib/__tests__/legacy-accounting-hold.pg.test.ts --exclude lib/__tests__/recurring-payment-provenance.pg.test.ts --exclude lib/__tests__/accounting-migration-installation.pg.test.ts --exclude lib/__tests__/recurring-cancellation-503.pg.test.ts --exclude lib/__tests__/party-slug-foundation-504.pg.test.ts --exclude lib/__tests__/full-release-additive-506.pg.test.ts --exclude lib/__tests__/subscription-owner-downgrade.pg.test.ts --exclude lib/__tests__/first-shared-assignment-507.pg.test.ts --exclude lib/__tests__/business-control-columns-508.pg.test.ts --exclude lib/__tests__/table-keyword-whole-word-509.pg.test.ts --exclude lib/__tests__/table-overnight-510.pg.test.ts --exclude lib/__tests__/party-seating-by-tag-514.pg.test.ts --exclude lib/__tests__/profile-consent-preferences-515.pg.test.ts --exclude lib/__tests__/seating-resource-gallery-516.pg.test.ts --exclude lib/__tests__/form-sends-517.pg.test.ts --exclude lib/__tests__/payout-covered-range-521.pg.test.ts --exclude lib/__tests__/property-stay-no-overlap-522.pg.test.ts --exclude lib/__tests__/public-views-security-invoker-523.pg.test.ts --exclude lib/__tests__/resellers-own-record-read-only-524.pg.test.ts --exclude lib/__tests__/feature-trial-clock-525.pg.test.ts --exclude lib/__tests__/booking-intakes-526.pg.test.ts --exclude lib/__tests__/shared-channel-has-no-owner-527.pg.test.ts --exclude lib/__tests__/scheduling-price-authority-604.pg.test.ts --exclude lib/__tests__/party-tables-grants-519.pg.test.ts --exclude lib/__tests__/api-key-dml-lockdown-520.pg.test.ts --exclude lib/__tests__/business-upload-paths-878.pg.test.ts --exclude scripts/__tests__/release-v3-observer.pg.test.ts --exclude scripts/__tests__/release-v3-catalog-scope.pg.test.ts --exclude lib/__tests__/own-number-connect-routes-db.test.ts --exclude lib/__tests__/followup-superseded-prompt-db.test.ts --exclude lib/__tests__/shared-conversation-after-connect-567-db.test.ts --exclude lib/__tests__/own-number-shared-bot-db.test.ts --exclude lib/__tests__/own-number-health-db.test.ts --exclude lib/__tests__/own-number-s5-chat-timeout-db.test.ts --exclude lib/__tests__/saved-card-prompt-routing-db.test.ts --exclude lib/__tests__/refund-settlement.pg.test.ts --exclude lib/__tests__/refund-migration-guard.pg.test.ts --exclude lib/__tests__/refund-fix-catalog.pg.test.ts --exclude lib/__tests__/refund-fix-cases.pg.test.ts --exclude lib/__tests__/reseller-payout-cents-575-db.test.ts --exclude lib/__tests__/number-change-proof-569-db.test.ts --exclude lib/__tests__/payout-figures.pg.test.ts --exclude lib/__tests__/payout-lock-order.pg.test.ts --exclude lib/__tests__/payout-create-settle.pg.test.ts --exclude lib/__tests__/outside-refunds.pg.test.ts --exclude lib/__tests__/refund-approval.pg.test.ts --exclude lib/__tests__/step-up-hash-parity.pg.test.ts --exclude lib/__tests__/withheld-payout.pg.test.ts --exclude lib/__tests__/write-off.pg.test.ts --exclude lib/__tests__/payout-one-sum.pg.test.ts --exclude lib/__tests__/refund-approval-routes.pg.test.ts --exclude lib/__tests__/refund-fix-emails.pg.test.ts --exclude lib/__tests__/fee-only-allowance-equivalence.pg.test.ts --exclude lib/__tests__/refund-hourly-check.pg.test.ts --exclude lib/__tests__/money-table-grants-585.pg.test.ts --exclude lib/__tests__/platform-fees-per-payment-586.pg.test.ts --exclude lib/__tests__/refund-request-decide-588.pg.test.ts --exclude lib/__tests__/campaign-donations-589-db.test.ts --exclude lib/__tests__/refund-requests-read-only-590.pg.test.ts --exclude lib/__tests__/refund-request-follow-591.pg.test.ts --exclude lib/__tests__/refund-request-amount-cents-597.pg.test.ts --exclude lib/__tests__/admin-platform-money.pg.test.ts --exclude lib/__tests__/admin-platform-money-catalog.pg.test.ts --exclude lib/__tests__/admin-finance-money-594.pg.test.ts --exclude lib/__tests__/admin-finance-money-catalog.pg.test.ts --exclude lib/__tests__/admin-dashboard-summary-giving.pg.test.ts --exclude lib/__tests__/admin-dashboard-owed.pg.test.ts --exclude lib/__tests__/own-number-conversation-count-583.pg.test.ts --exclude lib/__tests__/own-number-receipt-pass-593.pg.test.ts --exclude lib/__tests__/own-number-pass-digits-610.pg.test.ts --exclude lib/__tests__/own-number-refresh-new-account-612.pg.test.ts --exclude lib/__tests__/own-number-s6a-pass-db.test.ts --exclude lib/__tests__/own-number-s6a-money-matrix-db.test.ts --exclude lib/__tests__/own-number-s6a-receipts.test.ts --exclude lib/__tests__/own-number-transfer-hold-595.pg.test.ts --exclude lib/__tests__/own-number-leave-change-596.pg.test.ts --exclude lib/__tests__/own-number-s7-app-db.test.ts --exclude lib/__tests__/own-number-s6b-hold-routes-db.test.ts --exclude lib/__tests__/own-number-s6b-pending-page.test.tsx --exclude lib/__tests__/own-number-give-back-600.pg.test.ts --exclude lib/__tests__/own-number-s7c-change-screen.test.tsx --exclude lib/__tests__/own-number-s7c-change-db.test.ts --exclude lib/__tests__/rider-dispatch-599.pg.test.ts --exclude lib/__tests__/rider-dispatch-599-money.pg.test.ts --exclude lib/__tests__/late-payments-601-db.test.ts --exclude lib/__tests__/late-payment-refund-guard-db.test.ts --exclude lib/__tests__/late-payment-stage2-db.test.ts --exclude lib/__tests__/late-payment-race-db.test.ts --exclude lib/__tests__/late-payments-607-db.test.ts --exclude lib/__tests__/late-payment-notices-616-db.test.ts --exclude lib/__tests__/late-payment-reopen-db.test.ts --exclude lib/__tests__/late-payment-hand-close-db.test.ts --exclude lib/__tests__/late-payment-payout-invariance-db.test.ts --exclude lib/__tests__/rider-dispatch-slice-b-routes.pg.test.ts --exclude lib/__tests__/rider-dispatch-slice-c.pg.test.ts --exclude lib/__tests__/rider-web-session.pg.test.ts --exclude lib/__tests__/rider-multi-job-613.pg.test.ts --exclude lib/__tests__/product-size-weight-614.pg.test.ts --exclude lib/__tests__/notifications-read-at-620.pg.test.ts --exclude lib/__tests__/feedback-reply-status-621.pg.test.ts --exclude lib/__tests__/bot-visit-starts-625.pg.test.ts --exclude lib/__tests__/genuine-check-capability-626.pg.test.ts --exclude lib/__tests__/genuine-check-capability-wiring-1383.pg.test.ts --exclude lib/__tests__/hardening-630.pg.test.ts --exclude lib/__tests__/storage-read-policy-633.pg.test.ts --exclude lib/__tests__/private-uploads-634.pg.test.ts --exclude lib/__tests__/waaiio-delivery-617.pg.test.ts --exclude lib/__tests__/waaiio-delivery-624.pg.test.ts --exclude lib/__tests__/waaiio-delivery-603.pg.test.ts --exclude lib/__tests__/fair-use-warnings-602-db.test.ts --exclude lib/__tests__/fair-use-trial-scope-608-db.test.ts --exclude lib/__tests__/waaiio-delivery-605.pg.test.ts --exclude lib/__tests__/waaiio-delivery-619.pg.test.ts --exclude lib/__tests__/waaiio-delivery-604.pg.test.ts --exclude lib/__tests__/pod-order-state-606.pg.test.ts --exclude lib/__tests__/pod-status-guard-606-routes.pg.test.ts --exclude lib/__tests__/waaiio-delivery-609.pg.test.ts --exclude lib/__tests__/agent-business-compat-1353.pg.test.ts --exclude lib/__tests__/process-sequences-1396-db.test.ts --exclude lib/__tests__/waaiio-delivery-631.pg.test.ts --exclude lib/__tests__/genuine-check-tables-627.pg.test.ts --exclude lib/__tests__/genuine-check-db-628.pg.test.ts --exclude lib/__tests__/retired-bot-codes-637.pg.test.ts --exclude lib/__tests__/voice-usage-639.pg.test.ts --exclude lib/__tests__/waaiio-delivery-635.pg.test.ts --exclude lib/__tests__/web-checkout-636.pg.test.ts
+          npm run test -- --exclude lib/__tests__/assisted-catalog-1352-migration.pg.test.ts --exclude lib/__tests__/assisted-catalog-1352-routes.pg.test.ts --exclude lib/__tests__/assisted-catalog-1352-lifecycle.pg.test.ts --exclude lib/__tests__/seating-holds-542.pg.test.ts --exclude lib/__tests__/native-form-lifecycle-591.pg.test.ts --exclude lib/__tests__/customer-message-guards-536.pg.test.ts --exclude lib/__tests__/admin-passkey-step-up-538.pg.test.ts --exclude lib/__tests__/admin-passkey-acl-539.pg.test.ts --exclude lib/__tests__/party-multi-question-tags-537.pg.test.ts --exclude lib/__tests__/party-rsvp-flow-540.pg.test.ts --exclude lib/__tests__/custom-flow-541.pg.test.ts --exclude lib/__tests__/custom-flow-guided-543.pg.test.ts --exclude lib/__tests__/custom-flow-answers-546.pg.test.ts --exclude lib/__tests__/customer-suspensions-547.pg.test.ts --exclude lib/__tests__/admin-whatsapp-broadcasts-548.pg.test.ts --exclude lib/__tests__/subscription-admin-action-553.pg.test.ts --exclude lib/__tests__/stay-confirmation-code-552.pg.test.ts --exclude lib/__tests__/product-day-availability-555.pg.test.ts --exclude lib/__tests__/weekly-menu-upload-556.pg.test.ts --exclude lib/__tests__/table-packages-557.pg.test.ts --exclude lib/__tests__/service-role-writes-558.pg.test.ts --exclude lib/__tests__/customer-email-blocks-559.pg.test.ts --exclude lib/__tests__/admin-step-up-signin-actions-560.pg.test.ts --exclude lib/__tests__/business-phone-changed-at-561.pg.test.ts --exclude lib/__tests__/fee-round-to-cent-550-db.test.ts --exclude lib/__tests__/sms-billing-551-db.test.ts --exclude lib/__tests__/merchant-alerts-562-db.test.ts --exclude lib/__tests__/merchant-alerts-563-db.test.ts --exclude lib/__tests__/own-number-payer-564-db.test.ts --exclude lib/__tests__/fair-use-replies-598-db.test.ts --exclude lib/__tests__/own-number-objects-565-db.test.ts --exclude lib/__tests__/own-number-step-up-568-db.test.ts --exclude lib/__tests__/recurring-record-writes-566.pg.test.ts --exclude lib/__tests__/recurring-record-writes-566-db.test.ts --exclude lib/__tests__/own-number-notice-email-db.test.ts --exclude lib/__tests__/admin-access-tightening-549.pg.test.ts --exclude lib/__tests__/saved-card-shared-routing.pg.test.ts --exclude lib/tax/__tests__/purchase-lifecycle.pg.test.ts --exclude lib/tax/__tests__/order-tax-line-638.pg.test.ts --exclude lib/__tests__/web-bank-tender-640.pg.test.ts --exclude lib/__tests__/web-bank-proof-644.pg.test.ts --exclude lib/tax/__tests__/precision-db.test.ts --exclude lib/tax/__tests__/finance-authority-db.test.ts --exclude lib/tax/__tests__/invoice-authority.pg.test.ts --exclude lib/tax/__tests__/sql-calculation-authority.pg.test.ts --exclude lib/tax/__tests__/sql-calculation.pg.test.ts --exclude lib/__tests__/channel-number-continuity.pg.test.ts --exclude lib/__tests__/legacy-accounting-hold.pg.test.ts --exclude lib/__tests__/recurring-payment-provenance.pg.test.ts --exclude lib/__tests__/accounting-migration-installation.pg.test.ts --exclude lib/__tests__/recurring-cancellation-503.pg.test.ts --exclude lib/__tests__/party-slug-foundation-504.pg.test.ts --exclude lib/__tests__/full-release-additive-506.pg.test.ts --exclude lib/__tests__/subscription-owner-downgrade.pg.test.ts --exclude lib/__tests__/first-shared-assignment-507.pg.test.ts --exclude lib/__tests__/business-control-columns-508.pg.test.ts --exclude lib/__tests__/table-keyword-whole-word-509.pg.test.ts --exclude lib/__tests__/table-overnight-510.pg.test.ts --exclude lib/__tests__/party-seating-by-tag-514.pg.test.ts --exclude lib/__tests__/profile-consent-preferences-515.pg.test.ts --exclude lib/__tests__/seating-resource-gallery-516.pg.test.ts --exclude lib/__tests__/form-sends-517.pg.test.ts --exclude lib/__tests__/payout-covered-range-521.pg.test.ts --exclude lib/__tests__/property-stay-no-overlap-522.pg.test.ts --exclude lib/__tests__/public-views-security-invoker-523.pg.test.ts --exclude lib/__tests__/resellers-own-record-read-only-524.pg.test.ts --exclude lib/__tests__/feature-trial-clock-525.pg.test.ts --exclude lib/__tests__/booking-intakes-526.pg.test.ts --exclude lib/__tests__/shared-channel-has-no-owner-527.pg.test.ts --exclude lib/__tests__/scheduling-price-authority-604.pg.test.ts --exclude lib/__tests__/party-tables-grants-519.pg.test.ts --exclude lib/__tests__/api-key-dml-lockdown-520.pg.test.ts --exclude lib/__tests__/business-upload-paths-878.pg.test.ts --exclude scripts/__tests__/release-v3-observer.pg.test.ts --exclude scripts/__tests__/release-v3-catalog-scope.pg.test.ts --exclude lib/__tests__/own-number-connect-routes-db.test.ts --exclude lib/__tests__/followup-superseded-prompt-db.test.ts --exclude lib/__tests__/shared-conversation-after-connect-567-db.test.ts --exclude lib/__tests__/own-number-shared-bot-db.test.ts --exclude lib/__tests__/own-number-health-db.test.ts --exclude lib/__tests__/own-number-s5-chat-timeout-db.test.ts --exclude lib/__tests__/saved-card-prompt-routing-db.test.ts --exclude lib/__tests__/refund-settlement.pg.test.ts --exclude lib/__tests__/refund-migration-guard.pg.test.ts --exclude lib/__tests__/refund-fix-catalog.pg.test.ts --exclude lib/__tests__/refund-fix-cases.pg.test.ts --exclude lib/__tests__/reseller-payout-cents-575-db.test.ts --exclude lib/__tests__/number-change-proof-569-db.test.ts --exclude lib/__tests__/payout-figures.pg.test.ts --exclude lib/__tests__/payout-lock-order.pg.test.ts --exclude lib/__tests__/payout-create-settle.pg.test.ts --exclude lib/__tests__/outside-refunds.pg.test.ts --exclude lib/__tests__/refund-approval.pg.test.ts --exclude lib/__tests__/step-up-hash-parity.pg.test.ts --exclude lib/__tests__/withheld-payout.pg.test.ts --exclude lib/__tests__/write-off.pg.test.ts --exclude lib/__tests__/payout-one-sum.pg.test.ts --exclude lib/__tests__/refund-approval-routes.pg.test.ts --exclude lib/__tests__/refund-fix-emails.pg.test.ts --exclude lib/__tests__/fee-only-allowance-equivalence.pg.test.ts --exclude lib/__tests__/refund-hourly-check.pg.test.ts --exclude lib/__tests__/money-table-grants-585.pg.test.ts --exclude lib/__tests__/platform-fees-per-payment-586.pg.test.ts --exclude lib/__tests__/refund-request-decide-588.pg.test.ts --exclude lib/__tests__/campaign-donations-589-db.test.ts --exclude lib/__tests__/refund-requests-read-only-590.pg.test.ts --exclude lib/__tests__/refund-request-follow-591.pg.test.ts --exclude lib/__tests__/refund-request-amount-cents-597.pg.test.ts --exclude lib/__tests__/admin-platform-money.pg.test.ts --exclude lib/__tests__/admin-platform-money-catalog.pg.test.ts --exclude lib/__tests__/admin-finance-money-594.pg.test.ts --exclude lib/__tests__/admin-finance-money-catalog.pg.test.ts --exclude lib/__tests__/admin-dashboard-summary-giving.pg.test.ts --exclude lib/__tests__/admin-dashboard-owed.pg.test.ts --exclude lib/__tests__/own-number-conversation-count-583.pg.test.ts --exclude lib/__tests__/own-number-receipt-pass-593.pg.test.ts --exclude lib/__tests__/own-number-pass-digits-610.pg.test.ts --exclude lib/__tests__/own-number-refresh-new-account-612.pg.test.ts --exclude lib/__tests__/own-number-s6a-pass-db.test.ts --exclude lib/__tests__/own-number-s6a-money-matrix-db.test.ts --exclude lib/__tests__/own-number-s6a-receipts.test.ts --exclude lib/__tests__/own-number-transfer-hold-595.pg.test.ts --exclude lib/__tests__/own-number-leave-change-596.pg.test.ts --exclude lib/__tests__/own-number-s7-app-db.test.ts --exclude lib/__tests__/own-number-s6b-hold-routes-db.test.ts --exclude lib/__tests__/own-number-s6b-pending-page.test.tsx --exclude lib/__tests__/own-number-give-back-600.pg.test.ts --exclude lib/__tests__/own-number-s7c-change-screen.test.tsx --exclude lib/__tests__/own-number-s7c-change-db.test.ts --exclude lib/__tests__/rider-dispatch-599.pg.test.ts --exclude lib/__tests__/rider-dispatch-599-money.pg.test.ts --exclude lib/__tests__/late-payments-601-db.test.ts --exclude lib/__tests__/late-payment-refund-guard-db.test.ts --exclude lib/__tests__/late-payment-stage2-db.test.ts --exclude lib/__tests__/late-payment-race-db.test.ts --exclude lib/__tests__/late-payments-607-db.test.ts --exclude lib/__tests__/late-payment-notices-616-db.test.ts --exclude lib/__tests__/late-payment-reopen-db.test.ts --exclude lib/__tests__/late-payment-hand-close-db.test.ts --exclude lib/__tests__/late-payment-payout-invariance-db.test.ts --exclude lib/__tests__/rider-dispatch-slice-b-routes.pg.test.ts --exclude lib/__tests__/rider-dispatch-slice-c.pg.test.ts --exclude lib/__tests__/rider-web-session.pg.test.ts --exclude lib/__tests__/rider-multi-job-613.pg.test.ts --exclude lib/__tests__/product-size-weight-614.pg.test.ts --exclude lib/__tests__/notifications-read-at-620.pg.test.ts --exclude lib/__tests__/feedback-reply-status-621.pg.test.ts --exclude lib/__tests__/bot-visit-starts-625.pg.test.ts --exclude lib/__tests__/genuine-check-capability-626.pg.test.ts --exclude lib/__tests__/genuine-check-capability-wiring-1383.pg.test.ts --exclude lib/__tests__/hardening-630.pg.test.ts --exclude lib/__tests__/storage-read-policy-633.pg.test.ts --exclude lib/__tests__/private-uploads-634.pg.test.ts --exclude lib/__tests__/waaiio-delivery-617.pg.test.ts --exclude lib/__tests__/waaiio-delivery-624.pg.test.ts --exclude lib/__tests__/waaiio-delivery-603.pg.test.ts --exclude lib/__tests__/fair-use-warnings-602-db.test.ts --exclude lib/__tests__/fair-use-trial-scope-608-db.test.ts --exclude lib/__tests__/waaiio-delivery-605.pg.test.ts --exclude lib/__tests__/waaiio-delivery-619.pg.test.ts --exclude lib/__tests__/waaiio-delivery-604.pg.test.ts --exclude lib/__tests__/pod-order-state-606.pg.test.ts --exclude lib/__tests__/pod-status-guard-606-routes.pg.test.ts --exclude lib/__tests__/waaiio-delivery-609.pg.test.ts --exclude lib/__tests__/agent-business-compat-1353.pg.test.ts --exclude lib/__tests__/process-sequences-1396-db.test.ts --exclude lib/__tests__/waaiio-delivery-631.pg.test.ts --exclude lib/__tests__/genuine-check-tables-627.pg.test.ts --exclude lib/__tests__/genuine-check-db-628.pg.test.ts --exclude lib/__tests__/retired-bot-codes-637.pg.test.ts --exclude lib/__tests__/genuine-batch-authority-641.pg.test.ts --exclude lib/__tests__/genuine-check-v2-642.pg.test.ts --exclude lib/__tests__/genuine-service-authority-645.pg.test.ts --exclude lib/__tests__/genuine-worker-checkpoints-646.pg.test.ts --exclude lib/__tests__/voice-shared-643.pg.test.ts --exclude lib/__tests__/voice-usage-639.pg.test.ts --exclude lib/__tests__/waaiio-delivery-635.pg.test.ts --exclude lib/__tests__/web-checkout-636.pg.test.ts --exclude lib/__tests__/web-bank-service-647.pg.test.ts --exclude lib/__tests__/genuine-invalid-record-checkpoint-648.pg.test.ts --exclude lib/__tests__/genuine-rollout-maintenance-649.pg.test.ts --exclude lib/__tests__/web-bank-proof-maintenance-650.pg.test.ts
       - name: Build
         env:
           NODE_OPTIONS: --max-old-space-size=6144
@@ -6152,6 +6152,17 @@ jobs:
           set -euo pipefail
           test -f lib/__tests__/genuine-check-tables-627.pg.test.ts
           createdb --template=waaiio_release_oracle waaiio_genuine_check_627_test
+          # Remove the pristine M649 rollout layer before historical Verify tests.
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_check_627_test -f docs/ops/649-genuine-rollout-maintenance-rollback.sql
+          # Remove the empty M648 discard layer before historical dependency rollback.
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_check_627_test -f docs/ops/648-genuine-invalid-record-checkpoint-rollback.sql
+          # Remove the empty M646 checkpoint layer before historical dependency rollback.
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_check_627_test -f docs/ops/646-genuine-worker-checkpoints-rollback.sql
+          # Remove the empty M645 app facade before historical dependency rollback.
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_check_627_test -f docs/ops/645-genuine-service-authority-rollback.sql
+          # Historical rollback proof: remove the empty dependent M642 and M641 layers first.
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_check_627_test -f docs/ops/642-genuine-check-v2-authority-rollback.sql
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_check_627_test -f docs/ops/641-genuine-code-batch-authority-rollback.sql
           npx vitest run lib/__tests__/genuine-check-tables-627.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=genuine-check-tables-627.json
           node -e "const r=require('./genuine-check-tables-627.json');if(r.numTotalTests!==18||r.numPassedTests!==18||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 18 passed, 0 skipped');process.exit(1)}console.log('Genuine check M627: 18 passed, 0 skipped')"
       - name: "Genuine check M628: check function, limits, ceiling, promo hand-off, re-run, rollback (real PostgreSQL 17)"
@@ -6165,6 +6176,17 @@ jobs:
           set -euo pipefail
           test -f lib/__tests__/genuine-check-db-628.pg.test.ts
           createdb --template=waaiio_release_oracle waaiio_genuine_check_628_test
+          # Remove the pristine M649 rollout layer before historical Verify tests.
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_check_628_test -f docs/ops/649-genuine-rollout-maintenance-rollback.sql
+          # Remove the empty M648 discard layer before historical dependency rollback.
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_check_628_test -f docs/ops/648-genuine-invalid-record-checkpoint-rollback.sql
+          # Remove the empty M646 checkpoint layer before historical dependency rollback.
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_check_628_test -f docs/ops/646-genuine-worker-checkpoints-rollback.sql
+          # Remove the empty M645 app facade before historical dependency rollback.
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_check_628_test -f docs/ops/645-genuine-service-authority-rollback.sql
+          # Historical rollback proof: remove the empty dependent M642 and M641 layers first.
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_check_628_test -f docs/ops/642-genuine-check-v2-authority-rollback.sql
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_check_628_test -f docs/ops/641-genuine-code-batch-authority-rollback.sql
           npx vitest run lib/__tests__/genuine-check-db-628.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=genuine-check-db-628.json
           node -e "const r=require('./genuine-check-db-628.json');if(r.numTotalTests!==25||r.numPassedTests!==25||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 25 passed, 0 skipped');process.exit(1)}console.log('Genuine check M628: 25 passed, 0 skipped')"
       - name: "Verify PR5 capability grant, revoke, service-only ACL and concurrent configure (real PostgreSQL 17)"
@@ -6208,8 +6230,229 @@ jobs:
           set -euo pipefail
           test -f lib/__tests__/retired-bot-codes-637.pg.test.ts
           createdb --template=waaiio_release_oracle waaiio_genuine_check_637_test
+          # Remove the pristine M649 rollout layer before historical Verify tests.
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_check_637_test -f docs/ops/649-genuine-rollout-maintenance-rollback.sql
+          # Remove the empty M648 discard layer before historical dependency rollback.
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_check_637_test -f docs/ops/648-genuine-invalid-record-checkpoint-rollback.sql
+          # Remove the empty M646 checkpoint layer before historical dependency rollback.
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_check_637_test -f docs/ops/646-genuine-worker-checkpoints-rollback.sql
+          # Remove the empty M645 app facade before historical dependency rollback.
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_check_637_test -f docs/ops/645-genuine-service-authority-rollback.sql
+          # Historical rollback proof: remove the empty dependent M642 and M641 layers first.
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_check_637_test -f docs/ops/642-genuine-check-v2-authority-rollback.sql
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_check_637_test -f docs/ops/641-genuine-code-batch-authority-rollback.sql
           npx vitest run lib/__tests__/retired-bot-codes-637.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=retired-bot-codes-637.json
           node -e "const r=require('./retired-bot-codes-637.json');if(r.numTotalTests!==46||r.numPassedTests!==46||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 46 passed, 0 skipped');process.exit(1)}console.log('Genuine check M637: 46 passed, 0 skipped')"
+      - name: "Verify M641 worker, quotas, cutoff, private storage, export and safe rollback (real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          GENUINE_BATCH_AUTHORITY_641_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_genuine_batch_authority_641_test
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/genuine-batch-authority-641.pg.test.ts
+          export TESTED_COMMIT_SHA=$(git rev-parse HEAD)
+          createdb --template=waaiio_release_oracle waaiio_genuine_batch_authority_641_test
+          # Remove the pristine M649 rollout layer before historical Verify tests.
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_batch_authority_641_test -f docs/ops/649-genuine-rollout-maintenance-rollback.sql
+          # Remove the empty M648 discard layer before historical dependency rollback.
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_batch_authority_641_test -f docs/ops/648-genuine-invalid-record-checkpoint-rollback.sql
+          # Remove the empty M646 checkpoint layer before historical dependency rollback.
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_batch_authority_641_test -f docs/ops/646-genuine-worker-checkpoints-rollback.sql
+          # Remove the empty M645 app facade before historical dependency rollback.
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_batch_authority_641_test -f docs/ops/645-genuine-service-authority-rollback.sql
+          # Historical M641 authority/grant/rollback proof uses its exact boundary.
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_batch_authority_641_test -f docs/ops/642-genuine-check-v2-authority-rollback.sql
+          npx vitest run lib/__tests__/genuine-batch-authority-641.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=genuine-batch-authority-641.json
+          node - <<'NODE'
+          const fs = require('node:fs');
+          const report = JSON.parse(fs.readFileSync('genuine-batch-authority-641.json', 'utf8'));
+          const tests = report.testResults.flatMap(suite => suite.assertionResults || []);
+          if (!report.success || tests.length !== 27 || tests.some(test => test.status !== 'passed') || report.numPendingTests || report.numTodoTests || report.numFailedTests) throw new Error('Expected all 27 Verify M641 PostgreSQL tests to pass without skips');
+          const receipt = { sha: process.env.TESTED_COMMIT_SHA, file: 'lib/__tests__/genuine-batch-authority-641.pg.test.ts', passed: tests.length, skipped: 0, database: 'full migration-replayed disposable PostgreSQL17' };
+          fs.writeFileSync('genuine-batch-authority-641.receipt.json', JSON.stringify(receipt, null, 2));
+          console.log(JSON.stringify(receipt));
+          NODE
+      - name: Upload Verify M641 PostgreSQL receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: genuine-batch-authority-641-pg17-receipts
+          path: genuine-batch-authority-641*.json
+          if-no-files-found: warn
+          retention-days: 7
+      - name: "Verify M642 dual-domain check, managed cutoff, replay and safe rollback (real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          GENUINE_CHECK_V2_642_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_genuine_check_v2_642_test
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/genuine-check-v2-642.pg.test.ts
+          export TESTED_COMMIT_SHA=$(git rev-parse HEAD)
+          createdb --template=waaiio_release_oracle waaiio_genuine_check_v2_642_test
+          # Remove the pristine M649 rollout layer before historical Verify tests.
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_check_v2_642_test -f docs/ops/649-genuine-rollout-maintenance-rollback.sql
+          # Remove the empty M648 discard layer before historical dependency rollback.
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_check_v2_642_test -f docs/ops/648-genuine-invalid-record-checkpoint-rollback.sql
+          # Remove the empty M646 checkpoint layer before historical dependency rollback.
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_check_v2_642_test -f docs/ops/646-genuine-worker-checkpoints-rollback.sql
+          # Remove the empty M645 app facade before historical dependency rollback.
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_check_v2_642_test -f docs/ops/645-genuine-service-authority-rollback.sql
+          npx vitest run lib/__tests__/genuine-check-v2-642.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=genuine-check-v2-642.json
+          node - <<'NODE'
+          const fs = require('node:fs');
+          const report = JSON.parse(fs.readFileSync('genuine-check-v2-642.json', 'utf8'));
+          const tests = report.testResults.flatMap(suite => suite.assertionResults || []);
+          if (!report.success || tests.length !== 30 || tests.some(test => test.status !== 'passed') || report.numPendingTests || report.numTodoTests || report.numFailedTests) throw new Error('Expected all 30 Verify M642 PostgreSQL tests to pass without skips');
+          const receipt = { sha: process.env.TESTED_COMMIT_SHA, file: 'lib/__tests__/genuine-check-v2-642.pg.test.ts', passed: tests.length, skipped: 0, database: 'full migration-replayed disposable PostgreSQL17' };
+          fs.writeFileSync('genuine-check-v2-642.receipt.json', JSON.stringify(receipt, null, 2));
+          console.log(JSON.stringify(receipt));
+          NODE
+      - name: Upload Verify M642 PostgreSQL receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: genuine-check-v2-642-pg17-receipts
+          path: genuine-check-v2-642*.json
+          if-no-files-found: warn
+          retention-days: 7
+      - name: "Verify M645 scoped service facade, worker fencing, historical permissions and safe rollback (real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          GENUINE_SERVICE_645_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_genuine_service_645_test
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/genuine-service-authority-645.pg.test.ts
+          export TESTED_COMMIT_SHA=$(git rev-parse HEAD)
+          createdb --template=waaiio_release_oracle waaiio_genuine_service_645_test
+          # Remove the pristine M649 rollout layer before historical Verify tests.
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_service_645_test -f docs/ops/649-genuine-rollout-maintenance-rollback.sql
+          # Remove the empty M648 discard layer before historical dependency rollback.
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_service_645_test -f docs/ops/648-genuine-invalid-record-checkpoint-rollback.sql
+          # Remove the empty M646 checkpoint layer before historical dependency rollback.
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_service_645_test -f docs/ops/646-genuine-worker-checkpoints-rollback.sql
+          npx vitest run lib/__tests__/genuine-service-authority-645.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=genuine-service-authority-645.json
+          node - <<'NODE'
+          const fs = require('node:fs');
+          const report = JSON.parse(fs.readFileSync('genuine-service-authority-645.json', 'utf8'));
+          const tests = report.testResults.flatMap(suite => suite.assertionResults || []);
+          if (!report.success || tests.length !== 19 || tests.some(test => test.status !== 'passed') || report.numPendingTests || report.numTodoTests || report.numFailedTests) throw new Error('Expected all 19 Verify M645 PostgreSQL tests to pass without skips');
+          const receipt = { sha: process.env.TESTED_COMMIT_SHA, file: 'lib/__tests__/genuine-service-authority-645.pg.test.ts', passed: tests.length, skipped: 0, database: 'full migration-replayed disposable PostgreSQL17' };
+          fs.writeFileSync('genuine-service-authority-645.receipt.json', JSON.stringify(receipt, null, 2));
+          console.log(JSON.stringify(receipt));
+          NODE
+      - name: Upload Verify M645 PostgreSQL receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: genuine-service-authority-645-pg17-receipts
+          path: genuine-service-authority-645*.json
+          if-no-files-found: warn
+          retention-days: 7
+      - name: "Verify M646 resumable validation, worker checkpoints, export assembly and orphan cleanup (real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          GENUINE_WORKER_646_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_genuine_worker_646_test
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/genuine-worker-checkpoints-646.pg.test.ts
+          export TESTED_COMMIT_SHA=$(git rev-parse HEAD)
+          createdb --template=waaiio_release_oracle waaiio_genuine_worker_646_test
+          # Remove the pristine M649 rollout layer before historical Verify tests.
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_worker_646_test -f docs/ops/649-genuine-rollout-maintenance-rollback.sql
+          # Remove the empty M648 discard layer before historical dependency rollback.
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_worker_646_test -f docs/ops/648-genuine-invalid-record-checkpoint-rollback.sql
+          npx vitest run lib/__tests__/genuine-worker-checkpoints-646.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=genuine-worker-checkpoints-646.json
+          node - <<'NODE'
+          const fs = require('node:fs');
+          const report = JSON.parse(fs.readFileSync('genuine-worker-checkpoints-646.json', 'utf8'));
+          const tests = report.testResults.flatMap(suite => suite.assertionResults || []);
+          if (!report.success || tests.length !== 26 || tests.some(test => test.status !== 'passed') || report.numPendingTests || report.numTodoTests || report.numFailedTests) throw new Error('Expected all 26 Verify M646 PostgreSQL tests to pass without skips');
+          const receipt = { sha: process.env.TESTED_COMMIT_SHA, file: 'lib/__tests__/genuine-worker-checkpoints-646.pg.test.ts', passed: tests.length, skipped: 0, database: 'full migration-replayed disposable PostgreSQL17' };
+          fs.writeFileSync('genuine-worker-checkpoints-646.receipt.json', JSON.stringify(receipt, null, 2));
+          console.log(JSON.stringify(receipt));
+          NODE
+      - name: Upload Verify M646 PostgreSQL receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: genuine-worker-checkpoints-646-pg17-receipts
+          path: genuine-worker-checkpoints-646*.json
+          if-no-files-found: warn
+          retention-days: 7
+      - name: "Verify M648 invalid-record checkpoint, exact CSV boundaries and lease fencing (real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          GENUINE_DISCARD_648_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_genuine_discard_648_test
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/genuine-invalid-record-checkpoint-648.pg.test.ts
+          export TESTED_COMMIT_SHA=$(git rev-parse HEAD)
+          createdb --template=waaiio_release_oracle waaiio_genuine_discard_648_test
+          # Remove the pristine M649 rollout layer before historical Verify tests.
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_discard_648_test -f docs/ops/649-genuine-rollout-maintenance-rollback.sql
+          npx vitest run lib/__tests__/genuine-invalid-record-checkpoint-648.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=genuine-invalid-record-checkpoint-648.json
+          node - <<'NODE'
+          const fs = require('node:fs');
+          const report = JSON.parse(fs.readFileSync('genuine-invalid-record-checkpoint-648.json', 'utf8'));
+          const tests = report.testResults.flatMap(suite => suite.assertionResults || []);
+          if (!report.success || tests.length !== 13 || tests.some(test => test.status !== 'passed') || report.numPendingTests || report.numTodoTests || report.numFailedTests) throw new Error('Expected all 13 Verify M648 PostgreSQL tests to pass without skips');
+          const receipt = { sha: process.env.TESTED_COMMIT_SHA, file: 'lib/__tests__/genuine-invalid-record-checkpoint-648.pg.test.ts', passed: tests.length, skipped: 0, database: 'full migration-replayed disposable PostgreSQL17' };
+          fs.writeFileSync('genuine-invalid-record-checkpoint-648.receipt.json', JSON.stringify(receipt, null, 2));
+          console.log(JSON.stringify(receipt));
+          NODE
+      - name: Upload Verify M648 PostgreSQL receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: genuine-invalid-record-checkpoint-648-pg17-receipts
+          path: genuine-invalid-record-checkpoint-648*.json
+          if-no-files-found: warn
+          retention-days: 7
+      - name: "Verify M649 atomic rollout fence and maintenance-only claims (real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          GENUINE_ROLLOUT_649_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_genuine_rollout_649_test
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/genuine-rollout-maintenance-649.pg.test.ts
+          export TESTED_COMMIT_SHA=$(git rev-parse HEAD)
+          createdb --template=waaiio_release_oracle waaiio_genuine_rollout_649_test
+          npx vitest run lib/__tests__/genuine-rollout-maintenance-649.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=genuine-rollout-maintenance-649.json
+          node - <<'NODE'
+          const fs = require('node:fs');
+          const report = JSON.parse(fs.readFileSync('genuine-rollout-maintenance-649.json', 'utf8'));
+          const tests = report.testResults.flatMap(suite => suite.assertionResults || []);
+          if (!report.success || tests.length !== 25 || tests.some(test => test.status !== 'passed') || report.numPendingTests || report.numTodoTests || report.numFailedTests) throw new Error('Expected all 25 Verify M649 PostgreSQL tests to pass without skips');
+          const receipt = { sha: process.env.TESTED_COMMIT_SHA, file: 'lib/__tests__/genuine-rollout-maintenance-649.pg.test.ts', passed: tests.length, skipped: 0, database: 'full migration-replayed disposable PostgreSQL17' };
+          fs.writeFileSync('genuine-rollout-maintenance-649.receipt.json', JSON.stringify(receipt, null, 2));
+          console.log(JSON.stringify(receipt));
+          NODE
+      - name: Upload Verify M649 PostgreSQL receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: genuine-rollout-maintenance-649-pg17-receipts
+          path: genuine-rollout-maintenance-649*.json
+          if-no-files-found: warn
+          retention-days: 7
       - name: "Waaiio Delivery PR-1 database (M603, full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost
@@ -6507,6 +6750,36 @@ jobs:
           createdb --template=waaiio_release_oracle waaiio_voice_usage_639_test
           npx vitest run lib/__tests__/voice-usage-639.pg.test.ts --testTimeout=60000 --reporter=verbose --reporter=json --outputFile.json=voice-usage-639.json
           node -e "const r=require('./voice-usage-639.json');if(r.numTotalTests!==16||r.numPassedTests!==16||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected M639: 16 passed, 0 skipped');process.exit(1)}console.log('M639 voice usage: 16 passed, 0 skipped, SHA '+process.argv[1])" "$(git rev-parse HEAD)"
+      - name: "M643 shared voice binding and admission (full replay, real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          VOICE_SHARED_643_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_voice_shared_643_test
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/voice-shared-643.pg.test.ts
+          export TESTED_COMMIT_SHA=$(git rev-parse HEAD)
+          createdb --template=waaiio_release_oracle waaiio_voice_shared_643_test
+          npx vitest run lib/__tests__/voice-shared-643.pg.test.ts --testTimeout=60000 --reporter=verbose --reporter=json --outputFile.json=voice-shared-643.json
+          node - <<'NODE'
+          const fs = require('node:fs');
+          const report = JSON.parse(fs.readFileSync('voice-shared-643.json', 'utf8'));
+          const tests = report.testResults.flatMap(suite => suite.assertionResults || []);
+          if (!report.success || tests.length !== 28 || tests.some(test => test.status !== 'passed') || report.numPendingTests || report.numTodoTests || report.numFailedTests) throw new Error('Expected all 28 M643 tests to pass without skips');
+          const receipt = { sha: process.env.TESTED_COMMIT_SHA, file: 'lib/__tests__/voice-shared-643.pg.test.ts', passed: tests.length, skipped: 0, database: 'full migration-replayed disposable PostgreSQL17' };
+          fs.writeFileSync('voice-shared-643.receipt.json', JSON.stringify(receipt, null, 2));
+          console.log(JSON.stringify(receipt));
+          NODE
+      - name: Upload M643 shared voice receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: voice-shared-643-pg17-receipts
+          path: voice-shared-643*.json
+          if-no-files-found: warn
+          retention-days: 7
       - name: "Waaiio Delivery PR-4 database (M605, full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost
@@ -7096,7 +7369,7 @@ jobs:
           set -uo pipefail
 
           # Discover files
-          mapfile -t PG_FILES < <(find lib -name '*.pg.test.ts' -type f ! -path 'lib/__tests__/waaiio-delivery-609.pg.test.ts' ! -path 'lib/__tests__/web-checkout-636.pg.test.ts' ! -path 'lib/tax/__tests__/purchase-lifecycle.pg.test.ts' ! -path 'lib/tax/__tests__/order-tax-line-638.pg.test.ts' ! -path 'lib/__tests__/web-bank-tender-640.pg.test.ts' ! -path 'lib/__tests__/web-bank-proof-644.pg.test.ts' ! -path 'lib/__tests__/web-bank-service-647.pg.test.ts' ! -path 'lib/__tests__/web-bank-proof-maintenance-650.pg.test.ts' ! -path 'lib/tax/__tests__/precision-db.test.ts' ! -path 'lib/tax/__tests__/finance-authority-db.test.ts' ! -path 'lib/tax/__tests__/invoice-authority.pg.test.ts' ! -path 'lib/tax/__tests__/sql-calculation-authority.pg.test.ts' ! -path 'lib/tax/__tests__/sql-calculation.pg.test.ts' ! -path 'lib/__tests__/refund-settlement.pg.test.ts' ! -path 'lib/__tests__/refund-migration-guard.pg.test.ts' ! -path 'lib/__tests__/refund-fix-catalog.pg.test.ts' ! -path 'lib/__tests__/refund-fix-cases.pg.test.ts' ! -path 'lib/__tests__/payout-figures.pg.test.ts' ! -path 'lib/__tests__/payout-lock-order.pg.test.ts' ! -path 'lib/__tests__/payout-create-settle.pg.test.ts' ! -path 'lib/__tests__/outside-refunds.pg.test.ts' ! -path 'lib/__tests__/refund-approval.pg.test.ts' ! -path 'lib/__tests__/step-up-hash-parity.pg.test.ts' ! -path 'lib/__tests__/withheld-payout.pg.test.ts' ! -path 'lib/__tests__/write-off.pg.test.ts' ! -path 'lib/__tests__/payout-one-sum.pg.test.ts' ! -path 'lib/__tests__/refund-approval-routes.pg.test.ts' ! -path 'lib/__tests__/refund-fix-emails.pg.test.ts' ! -path 'lib/__tests__/fee-only-allowance-equivalence.pg.test.ts' ! -path 'lib/__tests__/refund-hourly-check.pg.test.ts' ! -path 'lib/__tests__/money-table-grants-585.pg.test.ts' ! -path 'lib/__tests__/platform-fees-per-payment-586.pg.test.ts' ! -path 'lib/__tests__/refund-request-decide-588.pg.test.ts' ! -path 'lib/__tests__/refund-requests-read-only-590.pg.test.ts' ! -path 'lib/__tests__/refund-request-follow-591.pg.test.ts' ! -path 'lib/__tests__/refund-request-amount-cents-597.pg.test.ts' ! -path 'lib/__tests__/admin-platform-money.pg.test.ts' ! -path 'lib/__tests__/admin-platform-money-catalog.pg.test.ts' ! -path 'lib/__tests__/admin-finance-money-594.pg.test.ts' ! -path 'lib/__tests__/admin-finance-money-catalog.pg.test.ts' ! -path 'lib/__tests__/admin-dashboard-summary-giving.pg.test.ts' ! -path 'lib/__tests__/admin-dashboard-owed.pg.test.ts' ! -path 'lib/__tests__/own-number-conversation-count-583.pg.test.ts' ! -path 'lib/__tests__/own-number-receipt-pass-593.pg.test.ts' ! -path 'lib/__tests__/own-number-pass-digits-610.pg.test.ts' ! -path 'lib/__tests__/own-number-refresh-new-account-612.pg.test.ts' ! -path 'lib/__tests__/own-number-transfer-hold-595.pg.test.ts' ! -path 'lib/__tests__/own-number-leave-change-596.pg.test.ts' ! -path 'lib/__tests__/own-number-give-back-600.pg.test.ts' ! -path 'lib/__tests__/rider-dispatch-599.pg.test.ts' ! -path 'lib/__tests__/rider-dispatch-599-money.pg.test.ts' ! -path 'lib/__tests__/rider-dispatch-slice-b-routes.pg.test.ts' ! -path 'lib/__tests__/rider-dispatch-slice-c.pg.test.ts' ! -path 'lib/__tests__/rider-web-session.pg.test.ts' ! -path 'lib/__tests__/rider-multi-job-613.pg.test.ts' ! -path 'lib/__tests__/product-size-weight-614.pg.test.ts' ! -path 'lib/__tests__/notifications-read-at-620.pg.test.ts' ! -path 'lib/__tests__/feedback-reply-status-621.pg.test.ts' ! -path 'lib/__tests__/bot-visit-starts-625.pg.test.ts' ! -path 'lib/__tests__/genuine-check-capability-626.pg.test.ts' ! -path 'lib/__tests__/genuine-check-capability-wiring-1383.pg.test.ts' ! -path 'lib/__tests__/hardening-630.pg.test.ts' ! -path 'lib/__tests__/storage-read-policy-633.pg.test.ts' ! -path 'lib/__tests__/private-uploads-634.pg.test.ts' ! -path 'lib/__tests__/waaiio-delivery-617.pg.test.ts' ! -path 'lib/__tests__/waaiio-delivery-624.pg.test.ts' ! -path 'lib/__tests__/waaiio-delivery-603.pg.test.ts' ! -path 'lib/__tests__/waaiio-delivery-604.pg.test.ts' ! -path 'lib/__tests__/waaiio-delivery-605.pg.test.ts' ! -path 'lib/__tests__/waaiio-delivery-619.pg.test.ts' ! -path 'lib/__tests__/pod-order-state-606.pg.test.ts' ! -path 'lib/__tests__/pod-status-guard-606-routes.pg.test.ts' ! -path 'lib/__tests__/waaiio-delivery-631.pg.test.ts' ! -path 'lib/__tests__/genuine-check-tables-627.pg.test.ts' ! -path 'lib/__tests__/genuine-check-db-628.pg.test.ts' ! -path 'lib/__tests__/retired-bot-codes-637.pg.test.ts' ! -path 'lib/__tests__/voice-usage-639.pg.test.ts' ! -path 'lib/__tests__/waaiio-delivery-635.pg.test.ts' | sort)
+          mapfile -t PG_FILES < <(find lib -name '*.pg.test.ts' -type f ! -path 'lib/__tests__/waaiio-delivery-609.pg.test.ts' ! -path 'lib/__tests__/web-checkout-636.pg.test.ts' ! -path 'lib/tax/__tests__/purchase-lifecycle.pg.test.ts' ! -path 'lib/tax/__tests__/order-tax-line-638.pg.test.ts' ! -path 'lib/__tests__/web-bank-tender-640.pg.test.ts' ! -path 'lib/__tests__/web-bank-proof-644.pg.test.ts' ! -path 'lib/tax/__tests__/precision-db.test.ts' ! -path 'lib/tax/__tests__/finance-authority-db.test.ts' ! -path 'lib/tax/__tests__/invoice-authority.pg.test.ts' ! -path 'lib/tax/__tests__/sql-calculation-authority.pg.test.ts' ! -path 'lib/tax/__tests__/sql-calculation.pg.test.ts' ! -path 'lib/__tests__/refund-settlement.pg.test.ts' ! -path 'lib/__tests__/refund-migration-guard.pg.test.ts' ! -path 'lib/__tests__/refund-fix-catalog.pg.test.ts' ! -path 'lib/__tests__/refund-fix-cases.pg.test.ts' ! -path 'lib/__tests__/payout-figures.pg.test.ts' ! -path 'lib/__tests__/payout-lock-order.pg.test.ts' ! -path 'lib/__tests__/payout-create-settle.pg.test.ts' ! -path 'lib/__tests__/outside-refunds.pg.test.ts' ! -path 'lib/__tests__/refund-approval.pg.test.ts' ! -path 'lib/__tests__/step-up-hash-parity.pg.test.ts' ! -path 'lib/__tests__/withheld-payout.pg.test.ts' ! -path 'lib/__tests__/write-off.pg.test.ts' ! -path 'lib/__tests__/payout-one-sum.pg.test.ts' ! -path 'lib/__tests__/refund-approval-routes.pg.test.ts' ! -path 'lib/__tests__/refund-fix-emails.pg.test.ts' ! -path 'lib/__tests__/fee-only-allowance-equivalence.pg.test.ts' ! -path 'lib/__tests__/refund-hourly-check.pg.test.ts' ! -path 'lib/__tests__/money-table-grants-585.pg.test.ts' ! -path 'lib/__tests__/platform-fees-per-payment-586.pg.test.ts' ! -path 'lib/__tests__/refund-request-decide-588.pg.test.ts' ! -path 'lib/__tests__/refund-requests-read-only-590.pg.test.ts' ! -path 'lib/__tests__/refund-request-follow-591.pg.test.ts' ! -path 'lib/__tests__/refund-request-amount-cents-597.pg.test.ts' ! -path 'lib/__tests__/admin-platform-money.pg.test.ts' ! -path 'lib/__tests__/admin-platform-money-catalog.pg.test.ts' ! -path 'lib/__tests__/admin-finance-money-594.pg.test.ts' ! -path 'lib/__tests__/admin-finance-money-catalog.pg.test.ts' ! -path 'lib/__tests__/admin-dashboard-summary-giving.pg.test.ts' ! -path 'lib/__tests__/admin-dashboard-owed.pg.test.ts' ! -path 'lib/__tests__/own-number-conversation-count-583.pg.test.ts' ! -path 'lib/__tests__/own-number-receipt-pass-593.pg.test.ts' ! -path 'lib/__tests__/own-number-pass-digits-610.pg.test.ts' ! -path 'lib/__tests__/own-number-refresh-new-account-612.pg.test.ts' ! -path 'lib/__tests__/own-number-transfer-hold-595.pg.test.ts' ! -path 'lib/__tests__/own-number-leave-change-596.pg.test.ts' ! -path 'lib/__tests__/own-number-give-back-600.pg.test.ts' ! -path 'lib/__tests__/rider-dispatch-599.pg.test.ts' ! -path 'lib/__tests__/rider-dispatch-599-money.pg.test.ts' ! -path 'lib/__tests__/rider-dispatch-slice-b-routes.pg.test.ts' ! -path 'lib/__tests__/rider-dispatch-slice-c.pg.test.ts' ! -path 'lib/__tests__/rider-web-session.pg.test.ts' ! -path 'lib/__tests__/rider-multi-job-613.pg.test.ts' ! -path 'lib/__tests__/product-size-weight-614.pg.test.ts' ! -path 'lib/__tests__/notifications-read-at-620.pg.test.ts' ! -path 'lib/__tests__/feedback-reply-status-621.pg.test.ts' ! -path 'lib/__tests__/bot-visit-starts-625.pg.test.ts' ! -path 'lib/__tests__/genuine-check-capability-626.pg.test.ts' ! -path 'lib/__tests__/genuine-check-capability-wiring-1383.pg.test.ts' ! -path 'lib/__tests__/hardening-630.pg.test.ts' ! -path 'lib/__tests__/storage-read-policy-633.pg.test.ts' ! -path 'lib/__tests__/private-uploads-634.pg.test.ts' ! -path 'lib/__tests__/waaiio-delivery-617.pg.test.ts' ! -path 'lib/__tests__/waaiio-delivery-624.pg.test.ts' ! -path 'lib/__tests__/waaiio-delivery-603.pg.test.ts' ! -path 'lib/__tests__/waaiio-delivery-604.pg.test.ts' ! -path 'lib/__tests__/waaiio-delivery-605.pg.test.ts' ! -path 'lib/__tests__/waaiio-delivery-619.pg.test.ts' ! -path 'lib/__tests__/pod-order-state-606.pg.test.ts' ! -path 'lib/__tests__/pod-status-guard-606-routes.pg.test.ts' ! -path 'lib/__tests__/waaiio-delivery-631.pg.test.ts' ! -path 'lib/__tests__/genuine-check-tables-627.pg.test.ts' ! -path 'lib/__tests__/genuine-check-db-628.pg.test.ts' ! -path 'lib/__tests__/retired-bot-codes-637.pg.test.ts' ! -path 'lib/__tests__/genuine-batch-authority-641.pg.test.ts' ! -path 'lib/__tests__/genuine-check-v2-642.pg.test.ts' ! -path 'lib/__tests__/genuine-service-authority-645.pg.test.ts' ! -path 'lib/__tests__/genuine-worker-checkpoints-646.pg.test.ts' ! -path 'lib/__tests__/voice-shared-643.pg.test.ts' ! -path 'lib/__tests__/voice-usage-639.pg.test.ts' ! -path 'lib/__tests__/waaiio-delivery-635.pg.test.ts' ! -path 'lib/__tests__/web-bank-service-647.pg.test.ts' ! -path 'lib/__tests__/genuine-invalid-record-checkpoint-648.pg.test.ts' ! -path 'lib/__tests__/genuine-rollout-maintenance-649.pg.test.ts' ! -path 'lib/__tests__/web-bank-proof-maintenance-650.pg.test.ts' | sort)
           test -f lib/__tests__/agent-business-compat-1353.pg.test.ts || exit 1
           test -f lib/__tests__/native-form-lifecycle-591.pg.test.ts || exit 1
           test -f lib/__tests__/refund-request-decide-588.pg.test.ts || exit 1
