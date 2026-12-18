@@ -98,7 +98,7 @@ describe('public form page — bot check widget', () => {
     act(() => { widget.opts!.callback('tok-used'); });
     fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
     expect(await screen.findByText('Security check failed. Please try again.')).toBeTruthy();
-    expect(widget.reset).toHaveBeenCalledWith('widget-1');
+    await waitFor(() => expect(widget.reset).toHaveBeenCalledWith('widget-1'));
 
     // The spent token is dropped, so a second click waits for a new one.
     fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
