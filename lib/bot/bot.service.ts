@@ -112,6 +112,7 @@ import {
   type DirectorySessionData,
 } from './handlers/directory-search';
 import { WD_DROPOFF_STEP } from '@/lib/waaiio-delivery/checkout';
+import { type DedicatedVoiceDelivery, spokenStop, storeDedicatedVoiceAudio, voiceChatCapabilities, voiceNavigationRequiresTypedInput, voiceRequiresTypedInput, VOICE_CHAT_PLACEHOLDER, VOICE_PROTECTED_TEXT } from './dedicated-voice';
 
 /** Waaiio's own directory, business pickers, STOP menu and account rows (of any shop): never one shop's, even in a message it sent. */
 const PLATFORM_TAP = /^(dir_|biz_\d+$|stop_(merchant|platform)$|(booking|ticket|reservation|order)_[0-9a-f-]{36}$)/i;
@@ -137,6 +138,8 @@ export class BotService {
   private readonly aiConfig: AiConfigReader;
   /** The customer's own words or tapped id. A re-entry passes the bot's words instead (a code, "Hi"). */
   private inboundText: string | undefined;
+  private dedicatedVoiceLoader: (() => Promise<DedicatedVoiceDelivery | null>) | undefined;
+  private dedicatedVoiceDelivery: DedicatedVoiceDelivery | undefined;
   /** wa_method of a shop this message already read, so a re-entry about a shared shop reads nothing more. */
   private readonly waMethods = new Map<string, string>();
   private readonly ctx: BotContext;
@@ -167,6 +170,11 @@ export class BotService {
     this.suspensionGated = true;
   }
 
+  /** One request-scoped loader, installed only by the verified dedicated Meta audio route. */
+  setDedicatedVoiceLoader(loader: () => Promise<DedicatedVoiceDelivery | null>): void {
+    this.dedicatedVoiceLoader = loader;
+  }
+
   async handleMessage(
     from: string,
     messageText: string,
@@ -193,6 +201,11 @@ export class BotService {
     _menuPostbackRedispatch?: boolean,
   ): Promise<void> {
     try {
+    // Recursive intent handling cannot leave the authorized merchant while handling a voice note.
+    if (this.dedicatedVoiceDelivery) {
+      if (preResolvedBusinessId && preResolvedBusinessId !== this.dedicatedVoiceDelivery.businessId) return;
+      preResolvedBusinessId = this.dedicatedVoiceDelivery.businessId;
+    }
     let text = messageText.trim();
     this.inboundText ??= text;
     // "menu:<businessId>" / "pc_options:<businessId>" behave exactly like the bare ids;
@@ -1050,6 +1063,28 @@ export class BotService {
       }
     }
 
+    // Voice is admitted after all existing inbound suspension, rate, maintenance,
+    // pause and early verified-control gates. Earlier code sees an empty audio input.
+    let processingDedicatedVoice = false;
+    if (this.dedicatedVoiceLoader) {
+      const load = this.dedicatedVoiceLoader;
+      this.dedicatedVoiceLoader = undefined;
+      if (!preResolvedBusinessId || this.inboundChannel?.channel_type !== 'dedicated'
+          || this.inboundChannel.business_id !== preResolvedBusinessId || messageType !== 'audio') return;
+      const voice = await load();
+      if (!voice || voice.businessId !== preResolvedBusinessId) return;
+      this.dedicatedVoiceDelivery = voice;
+      processingDedicatedVoice = true;
+      if (voice.text && spokenStop(voice.text)) {
+        await this._handleStopRequest(from, preResolvedBusinessId, destinationPhone);
+        return;
+      }
+      // A first note to a chat-only merchant is human chat content. Keep the
+      // original in the voice envelope, and initialize chat without interpreting it.
+      text = voice.chatOnly ? '' : voice.text ?? '';
+      this.inboundText = text;
+    }
+
     // ── BOT-PERF: Single round-trip context bootstrap ──
     // When preResolvedBusinessId is available (inbound webhook with trusted channel),
     // use get_bot_context RPC to collapse session + business + capabilities + overrides
@@ -1090,10 +1125,11 @@ export class BotService {
         && !CARD_STEPS.includes(session.current_step) && !session.session_data?._awaiting_card_pin) session = null;
     } else if (preResolvedBusinessId) {
       // BOT-PERF fast path: tenant-scoped single RPC
-      const { data: ctx } = await this.supabase.rpc('get_bot_context', {
+      const { data: ctx, error: contextError } = await this.supabase.rpc('get_bot_context', {
         p_phone: from,
         p_business_id: preResolvedBusinessId,
       });
+      if (processingDedicatedVoice && (contextError || !ctx)) return;
       _bmark('rpc_get_bot_context');
 
       if (ctx?.has_session && ctx.session) {
@@ -1137,6 +1173,27 @@ export class BotService {
         _rpcCapabilities = Array.isArray(ctx.capabilities) ? ctx.capabilities : null;
         _rpcOverrides = Array.isArray(ctx.capability_overrides) ? ctx.capability_overrides : null;
       }
+      if (processingDedicatedVoice && this.dedicatedVoiceDelivery) {
+        const voice = this.dedicatedVoiceDelivery;
+        // The acceptance transaction pinned the session. A concurrent session
+        // change must not change which chat/step receives the voice input.
+        if ((session?.id ?? null) !== voice.sessionId || (session?.version ?? null) !== voice.sessionVersion) return;
+        if (session?.business_id === voice.businessId && (session.current_step === 'chat_start' || session.current_step === 'chat_handoff')) {
+          await this.handleDedicatedVoiceChat(from, session, voice);
+          return;
+        }
+        if (voice.text && !voice.chatOnly && voiceRequiresTypedInput(voice.text, voice.currentStep)) {
+          if (session) await this.sendSessionLocalizedText(from, VOICE_PROTECTED_TEXT, session);
+          else await this.sendText(from, VOICE_PROTECTED_TEXT);
+          return;
+        }
+        if (!voice.text && !voice.chatOnly) {
+          if (session) await this.sendSessionLocalizedText(from, voice.guidance, session);
+          else await this.sendText(from, voice.guidance);
+          return;
+        }
+      }
+
       // If no session found for this business, session remains null — normal new-session flow
 
       // Own number: a chat that started on another number is not continued on the shop's own number.
@@ -1570,7 +1627,7 @@ export class BotService {
       : undefined;
 
     // ── Global "my X" query handlers (location, orders, bookings, receipts, etc.) ──
-    const globalResult = await handleGlobalQuery({
+    const globalResult = this.dedicatedVoiceDelivery ? { handled: false, session } : await handleGlobalQuery({
       supabase: this.supabase,
       messageSender: this.messageSender,
       flowExecutor: this.flowExecutor,
@@ -1621,7 +1678,7 @@ export class BotService {
     // Owner rule: message must START with the keyword; look up first; only deactivate
     // the current session on a match or suggestions. Inside an active business flow
     // with no match: fall through so the flow handles the text normally.
-    const switchMatch = text.match(/^(?:switch|connect)\s+(.+)$/i);
+    const switchMatch = this.dedicatedVoiceDelivery ? null : text.match(/^(?:switch|connect)\s+(.+)$/i);
     if (switchMatch) {
       const keyword = switchMatch[1].trim().toLowerCase();
 
@@ -1738,9 +1795,9 @@ export class BotService {
     let explicitRestartBusinessId: string | null = null;
     // A scanned giving-category link ("CODE:giving:ref") restarts like its bot code,
     // also from a free-text step such as the amount prompt (not from live chat).
-    const givingLinkText = parseGivingCategoryPrefill(text);
+    const givingLinkText = this.dedicatedVoiceDelivery ? null : parseGivingCategoryPrefill(text);
     const restartCodeText = givingLinkText ? givingLinkText.botCode : text.trim();
-    if ((!isFreeTextStep || (givingLinkText && !isChatStep)) && session && !isAwaitingCardPin(session) && /^[a-z0-9-]{2,30}$/i.test(restartCodeText)) {
+    if (!this.dedicatedVoiceDelivery && (!isFreeTextStep || (givingLinkText && !isChatStep)) && session && !isAwaitingCardPin(session) && /^[a-z0-9-]{2,30}$/i.test(restartCodeText)) {
       const potentialCode = restartCodeText.toLowerCase();
       const { data: codeMatch } = await this.supabase
         .from('businesses')
@@ -1854,9 +1911,13 @@ export class BotService {
           biz = data;
         }
         const _restartElseOv = session.business_id ? await getOverrides(session.business_id) : emptyOverrides;
-        await runWithTranslationOverrides(_restartElseOv, () =>
-          this.flowExecutor.execute(from, text, session as unknown as BotSession, biz, mediaUrl, messageType)
-        );
+        await runWithTranslationOverrides(_restartElseOv, () => {
+          if (messageType === 'audio' && text.length > 0 && this.dedicatedVoiceDelivery?.text === text
+              && this.dedicatedVoiceDelivery.businessId === session?.business_id && biz?.id === session?.business_id) {
+            return this.flowExecutor.execute(from, text, session as unknown as BotSession, biz, mediaUrl, messageType, undefined, undefined, true);
+          }
+          return this.flowExecutor.execute(from, text, session as unknown as BotSession, biz, mediaUrl, messageType);
+        });
         return;
       }
     }
@@ -2410,7 +2471,7 @@ export class BotService {
       // ACC-204 Blocker 1: 'restart' removed — restart now carries original provenance.
       const PROMO_TRUSTED_SOURCES: ReadonlySet<string> = new Set(['pre_resolved', 'dedicated_number']);
       let promoHandledFirstMessage = false;
-      if (business && tierInfo?.allowed && bizResolution && PROMO_TRUSTED_SOURCES.has(bizResolution)
+      if (!this.dedicatedVoiceDelivery && business && tierInfo?.allowed && bizResolution && PROMO_TRUSTED_SOURCES.has(bizResolution)
           && capabilities.includes('promo_verification' as CapabilityId) && text.length >= 4) {
         const promoResult = await _handlePromoVerification(
           this.supabase, this.sendText.bind(this), from, text,
@@ -2465,8 +2526,13 @@ export class BotService {
             loadConfiguredLanguages: bizId => this.aiConfig.languages(bizId),
             timezone: (waConfig?.business_hours as BusinessHours | undefined)?.timezone,
             skipLLM: textIsBareBotCode,
+            verifiedVoiceTranscript: Boolean(this.dedicatedVoiceDelivery?.text),
           });
 
+          if (this.dedicatedVoiceDelivery && (canonicalResult.requestedAction === 'manage_existing' || canonicalResult.requestedAction === 'read_history')) {
+            await this.sendText(from, VOICE_PROTECTED_TEXT);
+            return;
+          }
           // Language blocked → accurate recovery and return
           if (canonicalResult.languageBlocked) {
             const langNames = canonicalResult.allowedLanguageNames || ['English'];
@@ -2538,7 +2604,7 @@ export class BotService {
             // Store for auto-activation — legacy detector will see this and skip confirmation
             canonicalActivatedLanguage = canonicalResult.language;
           }
-        } catch (err) { logger.warn('[BOT] CAS-004 canonical understanding error (non-fatal):', err); }
+        } catch (err) { logger.warn('[BOT] CAS-004 canonical understanding error (non-fatal):', this.dedicatedVoiceDelivery ? 'Voice understanding failed' : err); }
       }
 
       // Deep-link / firstStep determination
@@ -2592,6 +2658,16 @@ export class BotService {
       // Explicit product/booking intents still take the fast path above.
       if (business && !directCanonicalCap && !deepLinkCapability && (sharedConversation || profile?.id)) {
         firstStep = 'select_capability';
+      }
+
+      if (processingDedicatedVoice && this.dedicatedVoiceDelivery?.chatOnly) {
+        const { getUserFacingCapabilities } = await import('./handlers/flow-routing');
+        const userFacing = getUserFacingCapabilities(capabilities);
+        if (userFacing.length === 1 && userFacing[0] === 'chat') firstStep = 'chat_start';
+        else {
+          await this.sendText(from, this.dedicatedVoiceDelivery.guidance);
+          return;
+        }
       }
 
       const sessionData: Record<string, unknown> = businessId && business
@@ -2946,6 +3022,12 @@ export class BotService {
         }
       }
 
+      if (processingDedicatedVoice && this.dedicatedVoiceDelivery && session.business_id === this.dedicatedVoiceDelivery.businessId
+          && (session.current_step === 'chat_start' || session.current_step === 'chat_handoff')) {
+        await this.handleDedicatedVoiceChat(from, session, this.dedicatedVoiceDelivery);
+        return;
+      }
+
       // CAS-004: Language activation uses canonical policy only.
       // If canonical understanding detected + activated a language, it's already
       // stored in sessionData._detected_language. No separate detection needed.
@@ -3084,7 +3166,7 @@ export class BotService {
           // If not allowed: fall through to picker (hasRememberedLanguage stays false)
         }
 
-        if (!hasRememberedLanguage && !_internalProvenance) {
+        if (!hasRememberedLanguage && !_internalProvenance && !processingDedicatedVoice) {
           const pickerConfiguredLangs = await this.aiConfig.languages(business.id);
           const pickerEntitlement = getEffectiveLanguages(
             business.subscription_tier,
@@ -4006,6 +4088,13 @@ export class BotService {
 
     const isChatMode = step === 'chat_handoff' || step === 'chat_start';
 
+    // Defense at the cleanup boundary: translated or internally recognized
+    // navigation must not create typed cancellation authority from audio.
+    if (this.dedicatedVoiceDelivery && !isChatMode && voiceNavigationRequiresTypedInput(text)) {
+      await this.sendSessionLocalizedText(from, VOICE_PROTECTED_TEXT, session);
+      return;
+    }
+
     // ── Escape hatches: back/cancel, menu/restart, exit/quit/stop ──
     const escapeResult = await _handleEscapeHatch(
       this.ctx,
@@ -4053,7 +4142,7 @@ export class BotService {
     // Check if this message is a promo code attempt (keyword mode or bare code mode).
     // Pass effective capabilities from the session — the bot already resolved them,
     // so we avoid a redundant businesses.capabilities DB read here.
-    if (!isChatMode && session.business_id && !isAwaitingCardPin(session)) {
+    if (!this.dedicatedVoiceDelivery && !isChatMode && session.business_id && !isAwaitingCardPin(session)) {
       const sessionCapabilities = (session.session_data?.capabilities as string[] | undefined) || [];
       // ACC-204 Blocker 1: Read persisted provenance from session creation.
       // Only sessions created from authoritative sources (pre_resolved, dedicated_number, restart)
@@ -4348,6 +4437,10 @@ export class BotService {
       const kwMatch = matchUnifiedKeyword(text, keywords);
 
       if (kwMatch) {
+        if (this.dedicatedVoiceDelivery && !['reply', 'acknowledge', 'show_menu', 'start_flow', 'start_capability'].includes(kwMatch.action_type)) {
+          await this.sendSessionLocalizedText(from, VOICE_PROTECTED_TEXT, session);
+          return;
+        }
         const handled = await this.executeKeywordAction(from, session, kwMatch);
         if (handled) return;
       }
@@ -4958,8 +5051,13 @@ export class BotService {
           supabase: this.supabase,
           loadConfiguredLanguages: bizId => this.aiConfig.languages(bizId),
           skipLLM: skipIntentLLM,
+          verifiedVoiceTranscript: Boolean(this.dedicatedVoiceDelivery?.text),
         });
 
+        if (this.dedicatedVoiceDelivery && (resumedCanonical.requestedAction === 'manage_existing' || resumedCanonical.requestedAction === 'read_history')) {
+          await this.sendSessionLocalizedText(from, VOICE_PROTECTED_TEXT, session);
+          return;
+        }
         // Language blocked — use actual allowed language names
         if (resumedCanonical.languageBlocked) {
           const rLangNames = resumedCanonical.allowedLanguageNames || ['English'];
@@ -4987,7 +5085,7 @@ export class BotService {
           return;
         }
       } catch (err) {
-        logger.warn('[BOT] CAS-004 action routing error (non-fatal):', err);
+        logger.warn('[BOT] CAS-004 action routing error (non-fatal):', this.dedicatedVoiceDelivery ? 'Voice understanding failed' : err);
       }
     }
 
@@ -5015,7 +5113,7 @@ export class BotService {
             undefined,
             sessionTier,
             resumedCanonical || undefined, // CAS-004: avoid second LLM call
-            { skipLLM: skipIntentLLM },
+            { skipLLM: skipIntentLLM, verifiedVoiceTranscript: Boolean(this.dedicatedVoiceDelivery?.text) },
           );
 
           // Handle temporary questions (mid-flow "what are your hours?" etc.)
@@ -5094,7 +5192,7 @@ export class BotService {
           }
 
           // Handle marketplace search (no business context needed)
-          if (understanding.recommendedAction === 'search_marketplace') {
+          if (!this.dedicatedVoiceDelivery && understanding.recommendedAction === 'search_marketplace') {
             const hiddenIds = await loadDirectoryHiddenIds(this.supabase);
             if (hiddenIds === null) {
               await this.sendText(from, 'Business search is temporarily unavailable. Please try again shortly.');
@@ -5151,7 +5249,7 @@ export class BotService {
         }
       } catch (err) {
         // Non-fatal: if the AI layer fails, fall through to default behavior
-        logger.error('[BOT] Conversational AI layer error (non-fatal):', err);
+        logger.error('[BOT] Conversational AI layer error (non-fatal):', this.dedicatedVoiceDelivery ? 'Voice understanding failed' : err);
       }
     }
 
@@ -5197,6 +5295,9 @@ export class BotService {
 
     // Chat handoff: bot is paused, route messages to human agent (delegated to handlers/chat-handoff.ts)
     if (session.business_id && step === 'chat_handoff') {
+      if (this.dedicatedVoiceDelivery && session.business_id === this.dedicatedVoiceDelivery.businessId) {
+        return this.handleDedicatedVoiceChat(from, session, this.dedicatedVoiceDelivery);
+      }
       // ACC-204 R4: Capture provenance before passing to handler — prevents laundering via reenterBot
       const chatHandoffProvenance = deriveReentryProvenance(session.session_data?.biz_resolution as string | undefined);
       return _handleChatHandoff(
@@ -5210,6 +5311,9 @@ export class BotService {
 
     // Chat fallback: if message doesn't match any flow step and chat is enabled (delegated to handlers/chat-handoff.ts)
     if (session.business_id && step === 'chat_start') {
+      if (this.dedicatedVoiceDelivery && session.business_id === this.dedicatedVoiceDelivery.businessId) {
+        return this.handleDedicatedVoiceChat(from, session, this.dedicatedVoiceDelivery);
+      }
       // ACC-204 R4: Capture provenance before passing to handler — prevents laundering via reenterBot
       const chatStartProvenance = deriveReentryProvenance(session.session_data?.biz_resolution as string | undefined);
       return _handleChatStart(
@@ -5223,9 +5327,13 @@ export class BotService {
 
     _bmark('flow_exec_start');
     const _finalOv = session.business_id ? await getOverrides(session.business_id) : emptyOverrides;
-    await runWithTranslationOverrides(_finalOv, () =>
-      this.flowExecutor.execute(from, text, session as unknown as BotSession, business, mediaUrl, messageType, resumedCanonical || undefined)
-    );
+    await runWithTranslationOverrides(_finalOv, () => {
+      if (messageType === 'audio' && text.length > 0 && this.dedicatedVoiceDelivery?.text === text
+          && this.dedicatedVoiceDelivery.businessId === session.business_id && business?.id === session.business_id) {
+        return this.flowExecutor.execute(from, text, session as unknown as BotSession, business, mediaUrl, messageType, resumedCanonical || undefined, undefined, true);
+      }
+      return this.flowExecutor.execute(from, text, session as unknown as BotSession, business, mediaUrl, messageType, resumedCanonical || undefined);
+    });
     _bmark('flow_exec_done');
     logger.info('[BOT-PERF] timings_ms', _btimings);
     } catch (err) {
@@ -5257,9 +5365,9 @@ export class BotService {
           } catch (_) { /* best-effort */ }
         }
       } else {
-        const fullMsg = err instanceof Error ? `${errMsg}\n${err.stack?.slice(0, 300)}` : errMsg;
+        const fullMsg = this.dedicatedVoiceDelivery ? 'Voice input processing failed' : err instanceof Error ? `${errMsg}\n${err.stack?.slice(0, 300)}` : errMsg;
         logger.error('[BOT] handleMessage CRASH:', fullMsg);
-        reportFailure(err, { area: 'bot', op: 'handle_message', businessId: preResolvedBusinessId });
+        reportFailure(this.dedicatedVoiceDelivery ? new Error(fullMsg) : err, { area: 'bot', op: 'handle_message', businessId: preResolvedBusinessId });
         try { await this.sendText(from, 'Something went wrong on our end. Send *Hi* to start over.'); } catch (_) { /* ignore */ }
       }
     }
@@ -5985,6 +6093,27 @@ export class BotService {
       : null;
     const entitlement = getEffectiveLanguages(tier, configuredLangs);
     return { entitlement, businessId: businessId || '', supabase: this.supabase };
+  }
+
+  private async handleDedicatedVoiceChat(from: string, session: BotSession, voice: DedicatedVoiceDelivery): Promise<void> {
+    if (session.business_id !== voice.businessId || session.whatsapp_number !== from
+        || (session.session_data._inbound_channel_id && session.session_data._inbound_channel_id !== voice.channelId)) return;
+    if (!(await voiceChatCapabilities(this.supabase, voice.businessId))?.includes('chat')) {
+      await this.sendSessionLocalizedText(from, voice.guidance, session);
+      return;
+    }
+    const path = await storeDedicatedVoiceAudio(this.supabase, voice);
+    if (!voice.text && !path) {
+      await this.sendSessionLocalizedText(from, voice.guidance, session);
+      return;
+    }
+    const handler = session.current_step === 'chat_handoff' ? _handleChatHandoff : _handleChatStart;
+    await handler(this.supabase, this.messageSender, this.sendText.bind(this), from,
+      session as { id: string; business_id: string; session_data: Record<string, unknown> },
+      voice.text ?? VOICE_CHAT_PLACEHOLDER, 'audio', path, this.deactivateSession.bind(this),
+      async () => {}, this.forwardToBusinessOwner.bind(this));
+    // Any re-entry remains request-scoped, and the attachment is only saved once.
+    this.dedicatedVoiceDelivery = undefined;
   }
 
   private async forwardToBusinessOwner(
