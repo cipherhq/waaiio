@@ -112,8 +112,10 @@ describe('web order page', () => {
     render(<WebOrderPage />);
     fireEvent.click(await screen.findByRole('button', { name: 'Order again' }));
     await screen.findByText('Zobo is no longer available.');
-    expect(H.clearCart).toHaveBeenCalled();
-    expect(H.addItem).toHaveBeenCalledWith(item);
+    await waitFor(() => {
+      expect(H.clearCart).toHaveBeenCalled();
+      expect(H.addItem).toHaveBeenCalledWith(item);
+    });
     expect(H.push).not.toHaveBeenCalled();
   });
 
