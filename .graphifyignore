@@ -343,8 +343,6 @@
 /lib/__tests__/channel-change-admin-routes.test.ts
 /lib/__tests__/charge-role-resolver.test.ts
 /lib/__tests__/chat-send-failure-ui.test.tsx
-/lib/__tests__/check-name-resumed-url.test.ts
-/lib/__tests__/check-name-self-collision.test.ts
 /lib/__tests__/checkout-promo-eligibility-598.test.ts
 /lib/__tests__/checkout-reply-progress.test.ts
 /lib/__tests__/checkout-reply-scope.test.ts
@@ -404,7 +402,6 @@
 /lib/__tests__/fee-round-to-cent-routes.test.ts
 /lib/__tests__/finance-role-reconciliation.test.ts
 /lib/__tests__/flow-dropoffs-page.test.tsx
-/lib/__tests__/flow-onboarding-no-hand-set-trial.test.ts
 /lib/__tests__/flow-onboarding-password.test.ts
 /lib/__tests__/flow-onboarding-staging-confirmation.test.ts
 /lib/__tests__/flutterwave-renewal-executable.test.ts
@@ -495,7 +492,6 @@
 /lib/__tests__/onboarding-655-selfheal.test.ts
 /lib/__tests__/onboarding-655-stepup.test.ts
 /lib/__tests__/onboarding-activation-recovery-682.test.ts
-/lib/__tests__/onboarding-behavioral.test.ts
 /lib/__tests__/onboarding-checklist-762.test.tsx
 /lib/__tests__/onboarding-country-authority.test.ts
 /lib/__tests__/onboarding-free-defaults-component.test.ts
