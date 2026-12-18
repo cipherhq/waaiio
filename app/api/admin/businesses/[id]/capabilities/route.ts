@@ -107,7 +107,10 @@ export async function POST(
     if (conflicts.length) return NextResponse.json({ error: 'An existing VERIFY keyword must be resolved before activation.', code: 'verify_keyword_conflict', stores: conflicts }, { status: 409 });
 
     // The release-controlled environment and database authority must both be
-    // enabled. M652 enforces keyword exclusion transactionally on the grant.
+    // enabled when admitting a new grant. Owner decision 2026-12-18: an admitted
+    // contract grant may finish across a global pause, remaining inactive until
+    // rollout resumes. M649/M653 independently fence feature usage and M652
+    // enforces keyword exclusion transactionally on the grant.
     if (!verifyRolloutEnabled()) {
       return NextResponse.json({ error: 'Waaiio Verify activation is not available yet.', code: 'verify_activation_pending' }, { status: 409 });
     }
