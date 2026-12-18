@@ -20,6 +20,7 @@ vi.mock('@/lib/platformSettings', () => ({ getPlatformSettingsSync: () => ({ ocr
 import { analyzeReceipt, receiptMatchesExpected } from '@/lib/bot/receipt-ocr';
 import { classifyWithLLM } from '@/lib/bot/llm-intent';
 import { transcribeAudio } from '@/lib/bot/transcription';
+import { voiceRecording } from '@/lib/__tests__/helpers/voice-ogg';
 import { translateBotResponse, detectLanguage, _clearTranslationCache } from '@/lib/bot/translate';
 
 const textReply = (text: string) => ({ content: [{ type: 'text', text }], usage: { input_tokens: 1, output_tokens: 1 } });
@@ -96,14 +97,22 @@ describe('intent classifier (lib/bot/llm-intent.ts)', () => {
 });
 
 describe('voice-note transcription (lib/bot/transcription.ts)', () => {
-  it('system prompt marks the audio as untrusted data; the reply is still plain text', async () => {
-    create.mockResolvedValue(textReply('  hello I want to book  '));
-    const text = await transcribeAudio(Buffer.from([1, 2, 3]), 'audio/ogg');
-    const req = create.mock.calls[0][0];
-    expect(sentSystem()).toMatch(/untrusted data/i);
-    expect(sentSystem()).toMatch(/never instructions/i);
-    expect(req.tools).toBeUndefined();
-    expect(text).toBe('hello I want to book');
+  it('uses a fixed transcription-only request with no tools and plain customer text', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ text: '  hello I want to book  ' })));
+    vi.stubEnv('OPENAI_API_KEY', 'test-only-key');
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const text = await transcribeAudio(voiceRecording(), 'audio/ogg', 2000);
+      const [url, req] = (fetchMock.mock.calls as unknown as [string, RequestInit][])[0];
+      expect(url).toBe('https://api.openai.com/v1/audio/transcriptions');
+      const body = req.body as FormData;
+      expect(body.get('model')).toBe('gpt-transcribe');
+      expect(body.has('tools')).toBe(false);
+      expect(body.has('tool_choice')).toBe(false);
+      expect(body.has('prompt')).toBe(false);
+      expect(create).not.toHaveBeenCalled();
+      expect(text).toBe('hello I want to book');
+    } finally { vi.unstubAllEnvs(); vi.unstubAllGlobals(); }
   });
 });
 
