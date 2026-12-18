@@ -335,6 +335,12 @@ describe('requireCapability — zero-row legacy', () => {
     expect(result.allowed).toBe(true);
   });
 
+  it.each([true,false])('a Verify row enabled=%s does not remove a real legacy appointment journey',async is_enabled=>{
+    const service=mockService({capabilities:[{capability:'genuine_check',is_enabled,sort_order:0}],overrides:is_enabled?['genuine_check']:[]});
+    const result=await requireCapability(mockSupabase({business:ACTIVE_BIZ}),service,{businessId:'biz-1',userId:'user-1',capability:'appointment',action:'create_new'});
+    expect(result.allowed).toBe(true);
+  });
+
   it('zero rows + category without matching cap → denied', async () => {
     // salon defaults don't include 'invoice'
     const result = await requireCapability(

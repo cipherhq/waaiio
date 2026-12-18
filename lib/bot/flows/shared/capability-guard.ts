@@ -20,7 +20,7 @@ import {
   canPerformAction,
 } from '@/lib/capabilities/policy';
 import { getConfiguredCapabilities } from '@/lib/capabilities/service';
-import { getLegacyDefaultCapabilities } from '@/lib/capabilities/legacy-defaults';
+import { getLegacyDefaultCapabilities, withLegacyPublicCapabilities } from '@/lib/capabilities/legacy-defaults';
 import { resolveFeatureTrialEndsAt } from '@/lib/trial-status';
 import { logger } from '@/lib/logger';
 
@@ -126,15 +126,7 @@ export async function requireCurrentCapability(
   const overrides = (overrideRows || []).map(r => r.capability as string);
 
   // 5. Zero-row legacy fallback using canonical helper
-  let configuredRows = capResult.rows;
-  if (configuredRows.length === 0) {
-    const defaultCaps = getLegacyDefaultCapabilities(business.category);
-    configuredRows = defaultCaps.map((cap, i) => ({
-      capability: cap,
-      is_enabled: true,
-      sort_order: i,
-    }));
-  }
+  const configuredRows = withLegacyPublicCapabilities(capResult.rows, getLegacyDefaultCapabilities(business.category));
 
   // Feature-trial clock (set at sign-up, M525); independent of the messaging credit
   const featureTrialEndsAt = await resolveFeatureTrialEndsAt(supabase, business.id);

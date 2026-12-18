@@ -37,6 +37,9 @@ const APPOINTMENT_CATEGORY_KEYS: Record<string, string> = {
  *  Custom label overrides the default if provided. */
 export function getCapabilityLabel(cap: CapabilityId, category: string, customLabel?: string | null, lang?: string): string {
   if (customLabel) return customLabel;
+  // Approved English entry label. The customer route and certified language
+  // blocks are introduced in the later Verify PRs.
+  if (cap === 'genuine_check') return 'Check a product';
 
   // Category-specific appointment labels
   if (cap === 'appointment' && APPOINTMENT_CATEGORY_KEYS[category]) {

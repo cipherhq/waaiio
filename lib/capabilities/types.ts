@@ -9,6 +9,13 @@ export {
   type CapabilityId,
   type SubscriptionTier,
   type CapabilityDefinition,
+  type SelfServiceCapabilityId,
+  type AdminManagedCapabilityId,
+  ADMIN_MANAGED_CAPABILITIES,
+  ALL_CAPABILITIES,
+  ALL_CAPABILITY_IDS,
+  isSelfServiceCapabilityId,
+  isAdminManagedCapabilityId,
   CAPABILITIES,
   CAPABILITY_MAP,
   CAPABILITY_IDS,
@@ -20,12 +27,12 @@ export {
 
 // Re-export for backward compatibility
 import type { CapabilityId, SubscriptionTier } from '@/shared/capabilities';
-import { CAPABILITY_TIER_REQUIREMENTS, tierMeetsRequirement } from '@/shared/capabilities';
+import { CAPABILITY_TIER_REQUIREMENTS, tierMeetsRequirement, isSelfServiceCapabilityId } from '@/shared/capabilities';
 
 /**
  * Get the minimum tier required for a capability.
  */
-export function getRequiredTier(capId: CapabilityId): SubscriptionTier {
+export function getRequiredTier(capId: CapabilityId): SubscriptionTier | undefined {
   return CAPABILITY_TIER_REQUIREMENTS[capId];
 }
 
@@ -40,7 +47,7 @@ export function getRequiredTier(capId: CapabilityId): SubscriptionTier {
 export function getOnboardingDefaultCapabilities(category: string): CapabilityId[] {
   const defaults = CATEGORY_DEFAULT_CAPABILITIES[category];
   if (!defaults) return ['chat'];
-  const freeOnly = defaults.filter(id => CAPABILITY_TIER_REQUIREMENTS[id] === 'free');
+  const freeOnly = defaults.filter(id => isSelfServiceCapabilityId(id) && CAPABILITY_TIER_REQUIREMENTS[id] === 'free');
   return freeOnly.length > 0 ? freeOnly : ['chat'];
 }
 
@@ -52,6 +59,7 @@ export function canEnableCapability(
   currentTier: SubscriptionTier,
   overrides?: CapabilityId[],
 ): boolean {
+  if (!isSelfServiceCapabilityId(capId)) return false;
   if (overrides?.includes(capId)) return true;
   return tierMeetsRequirement(currentTier, CAPABILITY_TIER_REQUIREMENTS[capId]);
 }

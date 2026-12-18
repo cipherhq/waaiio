@@ -141,7 +141,7 @@ Every B, F and S ID → the planned test and its kind: handler test, rendered UI
 
 Implementation must not start until all four steps are done.
 
-1. **Two independent reviewers.** Each is a fresh-context, read-only Claude subagent with no shared notes. Give each the issue number, revision, `main` SHA and the governance docs, and ask them to verify the claims, not trust them.
+1. **Two independent reviewers.** Each is a separate, fresh-context, read-only Codex agent assigned through the coordinator, using `waaiio-reviewer-a` and `waaiio-reviewer-b` within their respective scope, with no shared reviewer notes. Give each the issue number, revision, `main` SHA and the governance docs, and ask them to verify the claims, not trust them.
    - **req-reviewer-a (business/functional):** completeness; every edge case in §2 covered or justified; consistency with Owner decisions (memory, docs, issues); no product gap filled with an assumption instead of a card; every F-line testable; wording proposals present; ledger complete.
    - **req-reviewer-b (system/feasibility/security):** re-verifies every citation against the code at the SHA and the live schema, using the same tool order; re-runs the overlap check itself; checks RLS/grants/SECURITY DEFINER, custody, provider limits and routing; confirms that `UNVERIFIED` marks are honest and that nothing sensitive is in the public issue.
 2. **Review records.** Each reviewer's report is posted on the issue verbatim, ending with this line on its own, unformatted:

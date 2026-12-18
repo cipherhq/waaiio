@@ -1,3 +1,4 @@
+import { isSelfServiceCapabilityId } from '@/lib/capabilities/types';
 import { NextResponse, type NextRequest } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
@@ -121,6 +122,7 @@ export async function GET(request: NextRequest) {
   // Build capability map
   const capMap = new Map<string, string[]>();
   for (const row of (capRows || [])) {
+    if (!isSelfServiceCapabilityId(row.capability)) continue;
     const existing = capMap.get(row.business_id) || [];
     existing.push(row.capability);
     capMap.set(row.business_id, existing);

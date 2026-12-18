@@ -32,6 +32,14 @@ describe('P0-CAP: Canonical capability catalog drift prevention', () => {
     expect(CAPABILITY_IDS).toHaveLength(34);
   });
 
+  it('separates the 35th admin contract definition from all 34 public plans',async()=>{
+    const {CAPABILITIES,CAPABILITY_IDS,ALL_CAPABILITY_IDS,ADMIN_MANAGED_CAPABILITIES,CAPABILITY_TIER_REQUIREMENTS,CAPABILITY_MAP}=await import('@/shared/capabilities');
+    expect(CAPABILITIES).toHaveLength(34);expect(CAPABILITY_IDS).not.toContain('genuine_check');
+    expect(ALL_CAPABILITY_IDS).toHaveLength(35);expect(new Set(ALL_CAPABILITY_IDS).size).toBe(35);
+    expect(ADMIN_MANAGED_CAPABILITIES.map(c=>c.id)).toEqual(['genuine_check']);
+    expect(CAPABILITY_TIER_REQUIREMENTS.genuine_check).toBeUndefined();expect(CAPABILITY_MAP.genuine_check.label).toBe('Waaiio Verify');
+  });
+
   it('2. no duplicate IDs in canonical catalog', async () => {
     const { CAPABILITY_IDS } = await import('@/shared/capabilities');
     const unique = new Set(CAPABILITY_IDS);
@@ -114,6 +122,7 @@ describe('P0-CAP: Canonical capability catalog drift prevention', () => {
 
 const mockRpc = vi.fn();
 const mockRequirePlatformAdmin = vi.fn();
+const mockKeywordLookup = vi.fn<(table: string, filters: Record<string, unknown>) => { data: unknown[]|null; error: unknown }>();
 
 vi.mock('@/lib/admin-auth', () => ({
   requirePlatformAdmin: (...args: unknown[]) => mockRequirePlatformAdmin(...args),
@@ -129,15 +138,18 @@ vi.mock('@/lib/supabase/service', () => ({
   createServiceClient: () => ({
     rpc: (...args: unknown[]) => mockRpc(...args),
     from: (table: string) => {
-      const row = table === 'businesses' ? { id: 'biz-1', subscription_tier: 'growth' } : null;
+      const row = table === 'businesses' ? { id: 'biz-1', subscription_tier: 'growth', category: 'restaurant' } : null;
       const single = () => Promise.resolve({ data: row, error: null });
       const result = { data: table === 'businesses' ? [row] : [], error: null };
+      const filters: Record<string,unknown> = {};
       const chain = {
         select: () => chain,
-        eq: (_col: string, _val: unknown) => chain,
+        eq: (col: string, val: unknown) => { filters[col]=val; return chain; },
+        ilike: (col: string, val: unknown) => { filters[col]=val; return chain; },
+        limit: () => chain,
         single,
         maybeSingle: single,
-        then: (resolve: (value: typeof result) => unknown) => Promise.resolve(result).then(resolve),
+        then: (resolve: (value: unknown) => unknown) => Promise.resolve(['promo_campaigns','keyword_campaigns','custom_flows','bot_keywords'].includes(table)?mockKeywordLookup(table,filters):result).then(resolve),
       };
       return chain;
     },
@@ -155,6 +167,7 @@ function makeAdminRequest(bizId: string, body: Record<string, unknown>): NextReq
 describe('P0-ADMIN: Admin capability route security', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockKeywordLookup.mockReturnValue({data:[],error:null});
   });
 
   it('11. non-admin gets 403', async () => {
@@ -196,6 +209,48 @@ describe('P0-ADMIN: Admin capability route security', () => {
 
     expect(res.status).toBe(400);
     expect(mockRpc).not.toHaveBeenCalled();
+  });
+
+  const verifyGrant={capability:'genuine_check',action:'grant',reason:'Brand contract checked',brandVerificationConfirmed:true,confirmedBusinessId:'biz-1'};
+  it.each([{reason:' '},{brandVerificationConfirmed:false},{confirmedBusinessId:'other'}])('refuses missing or mismatched brand attestation %j before lookup or writes',async invalid=>{
+    mockRequirePlatformAdmin.mockResolvedValue({id:'admin-1',aal:'aal2'});
+    const {POST}=await import('@/app/api/admin/businesses/[id]/capabilities/route');
+    const res=await POST(makeAdminRequest('biz-1',{...verifyGrant,...invalid}),{params:Promise.resolve({id:'biz-1'})});
+    expect(res.status).toBe(400);expect(mockKeywordLookup).not.toHaveBeenCalled();expect(mockRpc).not.toHaveBeenCalled();
+  });
+  it('holds genuine activation server-side after all six applicable keyword scope reads',async()=>{
+    mockRequirePlatformAdmin.mockResolvedValue({id:'admin-1',aal:'aal2'});
+    const {POST}=await import('@/app/api/admin/businesses/[id]/capabilities/route');
+    const res=await POST(makeAdminRequest('biz-1',verifyGrant),{params:Promise.resolve({id:'biz-1'})});
+    expect(res.status).toBe(409);expect(await res.json()).toMatchObject({code:'verify_activation_pending'});
+    expect(mockRequirePlatformAdmin).toHaveBeenCalledWith(expect.anything(),{requiredRole:'admin'});
+    expect(mockKeywordLookup.mock.calls).toEqual([
+      ['promo_campaigns',{business_id:'biz-1',keyword:'VERIFY'}],['keyword_campaigns',{business_id:'biz-1',keyword:'VERIFY'}],['custom_flows',{business_id:'biz-1',entry_keyword:'VERIFY'}],
+      ['bot_keywords',{scope:'system',keyword:'VERIFY'}],['bot_keywords',{scope:'business',business_id:'biz-1',keyword:'VERIFY'}],['bot_keywords',{scope:'category',category:'restaurant',keyword:'VERIFY'}],
+    ]);
+    expect(mockRpc).not.toHaveBeenCalled();
+  });
+  it.each([['promo_campaigns',undefined],['keyword_campaigns',undefined],['custom_flows',undefined],['bot_keywords','system'],['bot_keywords','business'],['bot_keywords','category']])('reports existing %s %s VERIFY conflicts without a grant',async (store,scope)=>{
+    mockRequirePlatformAdmin.mockResolvedValue({id:'admin-1',aal:'aal2'});
+    mockKeywordLookup.mockImplementation((table,filters)=>({data:table===store&&filters.scope===scope?[{id:'existing'}]:[],error:null}));
+    const {POST}=await import('@/app/api/admin/businesses/[id]/capabilities/route');
+    const res=await POST(makeAdminRequest('biz-1',verifyGrant),{params:Promise.resolve({id:'biz-1'})});
+    expect(res.status).toBe(409);expect(await res.json()).toMatchObject({code:'verify_keyword_conflict',stores:[store]});expect(mockRpc).not.toHaveBeenCalled();
+  });
+  it('fails closed on the failed read and refuses access from the existing admin AAL2 boundary',async()=>{
+    const {POST}=await import('@/app/api/admin/businesses/[id]/capabilities/route');
+    mockRequirePlatformAdmin.mockResolvedValue(null);
+    expect((await POST(makeAdminRequest('biz-1',verifyGrant),{params:Promise.resolve({id:'biz-1'})})).status).toBe(403);
+    expect(mockKeywordLookup).not.toHaveBeenCalled();
+    mockRequirePlatformAdmin.mockResolvedValue({id:'admin-1',aal:'aal2'});mockKeywordLookup.mockReturnValueOnce({data:null,error:{message:'unavailable'}});
+    expect((await POST(makeAdminRequest('biz-1',verifyGrant),{params:Promise.resolve({id:'biz-1'})})).status).toBe(503);expect(mockRpc).not.toHaveBeenCalled();
+  });
+  it('allows admin revoke/repair during the hold and records the actor and reason through the existing RPC',async()=>{
+    mockRequirePlatformAdmin.mockResolvedValue({id:'admin-1',aal:'aal2'});mockRpc.mockResolvedValue({data:{success:true},error:null});
+    const {POST}=await import('@/app/api/admin/businesses/[id]/capabilities/route');
+    const res=await POST(makeAdminRequest('biz-1',{capability:'genuine_check',action:'revoke',reason:'Contract ended'}),{params:Promise.resolve({id:'biz-1'})});
+    expect(res.status).toBe(200);expect(mockKeywordLookup).not.toHaveBeenCalled();
+    expect(mockRpc).toHaveBeenCalledWith('admin_revoke_capability',{p_business_id:'biz-1',p_capability:'genuine_check',p_granted_by:'admin-1',p_reason:'Contract ended'});
   });
 
   it('14. grant calls admin_grant_capability RPC via service client', async () => {

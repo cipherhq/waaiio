@@ -4,7 +4,7 @@ import { filterAvailableToday } from '@/lib/products/availability-today';
 import { FLOW_START_PREFIX, publishedFlowChoices, rememberFlowMenu, resolveFlowMenuSelection, type PublishedFlowChoice } from '../custom-flow/menu';
 import { isSharedConversation, DIRECTORY_ACTION } from './shared/navigation';
 import type { FlowDefinition, FlowStepConfig, FlowContext, PromptMessage, ValidationResult } from './types';
-import type { CapabilityId } from '@/lib/capabilities/types';
+import { isAdminManagedCapabilityId, type CapabilityId } from '@/lib/capabilities/types';
 import { formatCurrency, type CountryCode } from '@/lib/constants';
 import { logger } from '@/lib/logger';
 import { sanitizeFilterValue } from '@/lib/utils/sanitize';
@@ -551,7 +551,7 @@ const selectCapabilityStep: FlowStepConfig = {
       capId = input.replace('cap_', '') as CapabilityId;
       // Verify capability is still in the business's session capabilities
       // (guards against stale postback from a removed/changed capability)
-      if (!capabilities.includes(capId)) {
+      if (isAdminManagedCapabilityId(capId) || !capabilities.includes(capId)) {
         return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'error.capability_unavailable'), persistSessionDataOnFailure: true };
       }
     } else {

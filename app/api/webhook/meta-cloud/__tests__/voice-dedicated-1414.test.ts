@@ -7,14 +7,16 @@ import type { DedicatedVoiceDelivery } from '@/lib/bot/dedicated-voice';
 const m = vi.hoisted(() => ({
   rpcs: [] as Array<{ name: string; args?: Record<string, unknown> }>, claimed: new Set<string>(),
   reason: 'ok', step: null as string | null, channelType: 'dedicated', business: 'test-biz' as string | null,
+  capabilities: null as Array<{ capability: string; is_enabled: boolean; sort_order: number }> | null,
+  overrides: [] as Array<{ capability: string }>,
   hasMetaKey: true, metaExpires: null as string | null, deliveries: [] as DedicatedVoiceDelivery[], ordinary: vi.fn(),
   download: vi.fn(), legacyDownload: vi.fn(), sent: vi.fn(), provider: vi.fn(),
 }));
 vi.mock('@/lib/supabase/service', () => ({ createServiceClient: () => ({
   from(table: string) {
     const data = table === 'businesses' ? { category: 'restaurant', subscription_tier: 'business', feature_trial_ends_at: null }
-      : table === 'business_capabilities' ? [{ capability: m.step?.startsWith('chat') ? 'chat' : 'ordering', is_enabled: true, sort_order: 0 }]
-        : table === 'capability_overrides' ? [] : null;
+      : table === 'business_capabilities' ? (m.capabilities ?? [{ capability: m.step?.startsWith('chat') ? 'chat' : 'ordering', is_enabled: true, sort_order: 0 }])
+        : table === 'capability_overrides' ? m.overrides : null;
     const query: unknown = new Proxy(() => query, {
       get: (_target, key) => key === 'then' ? (resolve: (value: unknown) => void) => resolve({ data, error: null }) : query,
       apply: () => query,
@@ -72,7 +74,7 @@ async function post(id='wamid.voice.fixture', valid = true) {
 const calls = () => m.rpcs.map(x=>x.name);
 
 beforeEach(() => {
-  m.rpcs.length=0; m.claimed.clear(); m.deliveries.length=0; m.reason='ok'; m.step=null; m.channelType='dedicated'; m.business='test-biz'; m.hasMetaKey=true; m.metaExpires=null;
+  m.rpcs.length=0; m.claimed.clear(); m.deliveries.length=0; m.reason='ok'; m.step=null; m.channelType='dedicated'; m.business='test-biz'; m.hasMetaKey=true; m.metaExpires=null; m.capabilities=null; m.overrides=[];
   m.ordinary.mockClear(); m.sent.mockReset().mockResolvedValue({success:true});
   m.download.mockReset().mockResolvedValue({ok:true,buffer:voiceRecording(),mimeType:'audio/ogg'});
   m.legacyDownload.mockReset().mockResolvedValue(null);
@@ -127,6 +129,28 @@ describe('dedicated voice signed webhook (#1414)', { timeout: 60_000 }, () => {
   it('provider failure in authorized chat keeps playable raw audio and no merchant success acceptance', async () => {
     m.step='chat_start';m.provider.mockImplementation(async()=>new Response('unavailable',{status:503}));
     expect((await post()).status).toBe(200);expect(m.deliveries[0]).toMatchObject({currentStep:'chat_start',text:null,media:{mimeType:'audio/ogg'}});
+    expect(m.rpcs.find(x=>x.name==='settle_voice_transcription')?.args?.p_accepted).toBe(false);
+  });
+  it.each([true, false])('provider failure retains authorized legacy chat media with managed-only Verify enabled=%s', async (enabled) => {
+    m.step='chat_start';
+    m.capabilities=[{capability:'genuine_check',is_enabled:enabled,sort_order:0}];
+    m.overrides=enabled?[{capability:'genuine_check'}]:[];
+    m.provider.mockImplementation(async()=>new Response('unavailable',{status:503}));
+    expect((await post()).status).toBe(200);
+    expect(m.provider).toHaveBeenCalledOnce();
+    expect(m.deliveries[0]).toMatchObject({currentStep:'chat_start',text:null,media:{mimeType:'audio/ogg'}});
+    expect(m.rpcs.find(x=>x.name==='settle_voice_transcription')?.args?.p_accepted).toBe(false);
+  });
+  it('explicitly disabled public chat prevents media download and provider dispatch with a managed Verify grant',async()=>{
+    m.step='chat_handoff';
+    m.capabilities=[
+      {capability:'genuine_check',is_enabled:true,sort_order:0},
+      {capability:'chat',is_enabled:false,sort_order:1},
+    ];
+    m.overrides=[{capability:'genuine_check'}];
+    expect((await post()).status).toBe(200);
+    expect(m.download).not.toHaveBeenCalled();expect(m.provider).not.toHaveBeenCalled();
+    expect(m.deliveries[0]).toMatchObject({currentStep:'chat_handoff',text:null,media:null});
     expect(m.rpcs.find(x=>x.name==='settle_voice_transcription')?.args?.p_accepted).toBe(false);
   });
   it('shared-number audio does not enter the dedicated provider workflow', async () => {

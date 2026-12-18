@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { getConfiguredCapabilities } from '@/lib/capabilities/service';
-import { getLegacyDefaultCapabilities } from '@/lib/capabilities/legacy-defaults';
+import { getLegacyDefaultCapabilities, withLegacyPublicCapabilities } from '@/lib/capabilities/legacy-defaults';
 import { getEffectiveCapabilities as resolveEffectiveCaps } from '@/lib/capabilities/policy';
 import { getUserFacingCapabilities } from './handlers/flow-routing';
 import { chatAudioType, newObjectName, PRIVATE_UPLOADS_BUCKET, PRIVATE_UPLOADS_MAX_BYTES } from '@/lib/storage/private-uploads';
@@ -71,7 +71,7 @@ export async function voiceChatCapabilities(db: SupabaseClient, businessId: stri
     db.from('capability_overrides').select('capability').eq('business_id', businessId),
   ]);
   if (business.error || !business.data || !configured.ok || overrides.error) return null;
-  const rows = configured.rows.length ? configured.rows : getLegacyDefaultCapabilities(business.data.category).map((capability, sort_order) => ({ capability, sort_order, is_enabled: true }));
+  const rows = withLegacyPublicCapabilities(configured.rows, getLegacyDefaultCapabilities(business.data.category));
   return getUserFacingCapabilities(resolveEffectiveCaps({
     configuredCapabilities: rows, overrides: (overrides.data ?? []).map(row => row.capability),
     tier: business.data.subscription_tier ?? 'free', trialEndsAt: business.data.feature_trial_ends_at,

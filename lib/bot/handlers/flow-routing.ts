@@ -1,3 +1,4 @@
+import { isSelfServiceCapabilityId } from '@/lib/capabilities/types';
 import type { CapabilityId } from '@/lib/capabilities/types';
 import type { FlowType } from '@/lib/constants';
 
@@ -40,18 +41,19 @@ export function getUserFacingCapabilities(capabilities: CapabilityId[]): Capabil
     nonUserFacing.add('payment');
     nonUserFacing.add('invoice');
   }
-  return capabilities.filter(c => !nonUserFacing.has(c));
+  return capabilities.filter(c => isSelfServiceCapabilityId(c) && !nonUserFacing.has(c));
 }
 
 export function getFirstStepFromCapabilities(capabilities: CapabilityId[], flowType: FlowType): string {
-  if (capabilities.length === 0) {
+  const publicCapabilities = capabilities.filter(isSelfServiceCapabilityId);
+  if (publicCapabilities.length === 0) {
     return getFirstStep(flowType);
   }
 
-  const userFacing = getUserFacingCapabilities(capabilities);
+  const userFacing = getUserFacingCapabilities(publicCapabilities);
 
   if (userFacing.length <= 1) {
-    return capabilityToFirstStep(userFacing[0] || capabilities[0]);
+    return capabilityToFirstStep(userFacing[0] || publicCapabilities[0]);
   }
 
   // Multiple user-facing capabilities — route to capability selection
@@ -85,6 +87,7 @@ export function capabilityToFirstStep(cap: CapabilityId): string {
     case 'packages': return 'select_service'; // purchased at point of booking, falls through to scheduling
     case 'class_booking': return 'select_service'; // uses scheduling flow with is_class=true
     case 'multi_location': return 'select_service'; // location selection is a step within scheduling
+    case 'genuine_check': return 'greeting'; // Inert until the approved Verify customer routing PR.
     case 'promo_verification': return 'promo_entry'; // Dedicated contextual entry step
     default: return 'select_service';
   }

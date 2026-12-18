@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { createMockContext, getStep } from './helpers';
 import { capabilitySelectionFlow, getCapabilityLabel } from '../capability-selection.flow';
+import { getFirstStepFromCapabilities, getUserFacingCapabilities, capabilityToFirstStep } from '../../handlers/flow-routing';
 
 describe('Capability Selection Flow', () => {
   const step = getStep(capabilitySelectionFlow, 'select_capability');
@@ -48,6 +49,26 @@ describe('Capability Selection Flow', () => {
 
     const result = await step.validate('nonexistent', ctx);
     expect(result.valid).toBe(false);
+  });
+
+  it('rejects managed Verify postbacks even in a stale raw session and preserves public selections', async () => {
+    const ctx = createMockContext({
+      session: {
+        id: 's1', user_id: 'u1', business_id: 'b1', current_step: 'select_capability', version: 0,
+        session_data: { capabilities: ['genuine_check', 'chat'] },
+      },
+    });
+    const unavailable = await step.validate('cap_genuine_check', ctx);
+    expect(unavailable.valid).toBe(false);
+    expect(ctx.session.session_data.active_capability).toBeUndefined();
+    expect((await step.validate('cap_chat', ctx)).data?.active_capability).toBe('chat');
+  });
+
+  it('excludes managed Verify from current flow routing and preserves contextual promotions', () => {
+    expect(getUserFacingCapabilities(['genuine_check', 'chat', 'ordering'])).toEqual(['chat', 'ordering']);
+    expect(getFirstStepFromCapabilities(['genuine_check', 'promo_verification'], 'scheduling')).toBe('promo_entry');
+    expect(getFirstStepFromCapabilities(['genuine_check'], 'ordering')).toBe('browse_catalog');
+    expect(capabilityToFirstStep('genuine_check')).toBe('greeting');
   });
 
   it('getCapabilityLabel returns correct labels', () => {

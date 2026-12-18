@@ -1,3 +1,4 @@
+import { isSelfServiceCapabilityId } from '@/lib/capabilities/types';
 import { channelOperationsEnabled, firstSharedAssignmentEnabled, CHANNEL_OPERATIONS_UNAVAILABLE, WHATSAPP_NUMBER_UNAVAILABLE } from '@/lib/channels/operation-admission';
 import { NextResponse, type NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
@@ -333,7 +334,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (!capRows || capRows.length === 0) {
+    if (!capRows?.some(row => row.is_enabled && isSelfServiceCapabilityId(row.capability))) {
       return NextResponse.json(
         { status: 'error', message: 'Business setup incomplete. Please complete capability configuration first.', recoverable: true, businessId },
         { status: 400 },
@@ -342,7 +343,7 @@ export async function POST(request: NextRequest) {
 
     // 2. Derive trusted capability IDs from DB rows (never from request)
     const trustedCapabilities = capRows
-      .filter(r => r.is_enabled)
+      .filter(r => r.is_enabled && isSelfServiceCapabilityId(r.capability))
       .map(r => r.capability as CapabilityId);
 
     // 3. Run required finalization (idempotent — safe to retry)
@@ -846,7 +847,7 @@ export async function POST(request: NextRequest) {
         .select('id, created_by_admin_id, whatsapp_method, status, intended_plan, metadata')
         .eq('business_id', businessId).eq('target_user_id', user.id)
         .eq('status', 'customer_action_required').maybeSingle();
-      const requestedCapabilities = ((assisted?.metadata as { input?: { capabilities?: CapabilityId[] } } | null)?.input?.capabilities || []);
+      const requestedCapabilities = ((assisted?.metadata as { input?: { capabilities?: CapabilityId[] } } | null)?.input?.capabilities || []).filter(isSelfServiceCapabilityId);
       if (assisted?.intended_plan === plan && requestedCapabilities.length > 0) {
         const { data: activatedBusiness } = await service.from('businesses').select('category, status, subscription_tier').eq('id', businessId).single();
         if (activatedBusiness?.status === 'active' && activatedBusiness.subscription_tier === plan) {

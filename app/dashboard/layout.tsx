@@ -14,8 +14,9 @@ import { DashboardTour } from '@/components/dashboard/DashboardTour';
 import { Copilot } from '@/components/dashboard/Copilot';
 import { NotificationBell } from '@/components/dashboard/NotificationBell';
 import { IdleTimeout } from '@/components/dashboard/IdleTimeout';
-import { CATEGORY_DEFAULT_CAPABILITIES } from '@/lib/capabilities/types';
-import { getEffectiveCapabilities, type ConfiguredCapability } from '@/lib/capabilities/policy';
+import { CATEGORY_DEFAULT_CAPABILITIES, isSelfServiceCapabilityId } from '@/lib/capabilities/types';
+import { withLegacyPublicCapabilities } from '@/lib/capabilities/legacy-defaults';
+import { getEffectiveCapabilities } from '@/lib/capabilities/policy';
 import { resolveFeatureTrialEndsAt } from '@/lib/trial-status';
 import type { CapabilityId } from '@/lib/capabilities/types';
 import { logger } from '@/lib/logger';
@@ -101,12 +102,14 @@ export default async function DashboardLayout({
           .order('capability', { ascending: true });
 
         let capabilities: CapabilityId[];
-        if (capRows && capRows.length > 0) {
-          capabilities = capRows.map(r => r.capability as CapabilityId);
+        const publicRows = (capRows || []).filter(row => isSelfServiceCapabilityId(row.capability));
+        if (publicRows.length > 0) {
+          capabilities = publicRows.map(r => r.capability as CapabilityId);
         } else {
           capabilities = CATEGORY_DEFAULT_CAPABILITIES[impBiz.category] ||
             [impBiz.flow_type as CapabilityId] ||
             ['scheduling'];
+          capabilities = capabilities.filter(isSelfServiceCapabilityId);
         }
 
         // capability_overrides is service-role-only (M419/M422 design);
@@ -119,7 +122,7 @@ export default async function DashboardLayout({
 
         const capabilityOverrides: CapabilityId[] = (overrideRows || []).map(
           r => r.capability as CapabilityId,
-        );
+        ).filter(isSelfServiceCapabilityId);
 
         const businessWithCaps = { ...impBiz, capabilities, capabilityOverrides };
 
@@ -207,36 +210,20 @@ export default async function DashboardLayout({
     // DB read error — fail closed with empty capabilities rather than exposing defaults
     console.warn('[DASHBOARD] Capability read failed:', capError.message);
     capabilities = [];
-  } else if (capRows && capRows.length > 0) {
-    // Use the authoritative policy resolver
-    const policyResult = getEffectiveCapabilities({
-      configuredCapabilities: capRows as ConfiguredCapability[],
-      overrides: overrideError ? [] : capabilityOverrides,
-      tier: business.subscription_tier,
-      trialEndsAt: featureTrialEndsAt,
-    });
-    capabilities = policyResult.effective;
-    selectedCapabilities = policyResult.selected;
-    pausedCapabilities = policyResult.paused;
-    disabledCapabilities = policyResult.disabled;
   } else {
-    // Zero-row fallback for legacy businesses — route through policy for tier/trial filtering
     const legacyDefaults = CATEGORY_DEFAULT_CAPABILITIES[business.category] ||
-      [business.flow_type as CapabilityId] ||
-      ['scheduling'];
-    const legacyRows = legacyDefaults.map((cap: CapabilityId) => ({
-      capability: cap, is_enabled: true, sort_order: 0,
-    }));
+      [business.flow_type as CapabilityId] || ['scheduling'];
     const policyResult = getEffectiveCapabilities({
-      configuredCapabilities: legacyRows,
+      configuredCapabilities: withLegacyPublicCapabilities(capRows || [], legacyDefaults),
       overrides: overrideError ? [] : capabilityOverrides,
       tier: business.subscription_tier,
       trialEndsAt: featureTrialEndsAt,
     });
-    capabilities = policyResult.effective;
-    selectedCapabilities = policyResult.selected;
-    pausedCapabilities = policyResult.paused;
-    disabledCapabilities = policyResult.disabled;
+    // The real Verify dashboard is introduced in PR6, not a dead link here.
+    capabilities = policyResult.effective.filter(isSelfServiceCapabilityId);
+    selectedCapabilities = policyResult.selected.filter(isSelfServiceCapabilityId);
+    pausedCapabilities = policyResult.paused.filter(row => isSelfServiceCapabilityId(row.capability));
+    disabledCapabilities = policyResult.disabled.filter(isSelfServiceCapabilityId);
   }
 
   const businessWithCaps = {

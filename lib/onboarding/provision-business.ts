@@ -1,3 +1,4 @@
+import { isSelfServiceCapabilityId } from '@/lib/capabilities/types';
 import { channelOperationsEnabled, firstSharedAssignmentEnabled, CHANNEL_OPERATIONS_UNAVAILABLE } from '@/lib/channels/operation-admission';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { CATEGORY_FLOW_MAP, generateBotCode, generateSlug, getPayoutLimit, type BusinessCategoryKey, type CountryCode } from '@/lib/constants';
@@ -144,8 +145,9 @@ export async function provisionPendingBusiness(service: SupabaseClient, input: P
   });
   if (configError) throw new OnboardingProvisionError(`WhatsApp configuration failed: ${configError.message}`, 500, business.id);
 
-  const templateCaps = (template?.metadata as Record<string, unknown> | null)?.default_capabilities as CapabilityId[] | undefined;
-  const capabilities = input.capabilities || (templateCaps?.length ? templateCaps : undefined);
+  const templateCaps = (template?.metadata as Record<string, unknown> | null)?.default_capabilities;
+  const publicTemplateCaps = Array.isArray(templateCaps) ? templateCaps.filter(isSelfServiceCapabilityId) : [];
+  const capabilities = input.capabilities?.filter(isSelfServiceCapabilityId) || (publicTemplateCaps.length ? publicTemplateCaps : undefined);
   try {
     await initCapabilities(service, business.id, input.category, capabilities);
   } catch {

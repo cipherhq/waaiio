@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createMemoryDb } from '@/lib/__tests__/helpers/memory-db';
 import { handleChatStart, handleChatHandoff } from '../handlers/chat-handoff';
-import { type DedicatedVoiceDelivery, storeDedicatedVoiceAudio, VOICE_CHAT_PLACEHOLDER } from '../dedicated-voice';
+import { type DedicatedVoiceDelivery, storeDedicatedVoiceAudio, voiceChatCapabilities, VOICE_CHAT_PLACEHOLDER } from '../dedicated-voice';
 import { sweepVoiceAudio } from '@/lib/storage/voice-audio-retention';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { MessageSender } from '@/lib/channels/message-sender';
@@ -26,6 +26,26 @@ function fixture(){
 function delivery():DedicatedVoiceDelivery { return {businessId:BIZ,channelId:'channel',sessionId:'session',sessionVersion:1,currentStep:'chat_start',chatOnly:false,text:null,guidance:'type please',media:{buffer:Buffer.from([1,2,3]),mimeType:'audio/ogg'}}; }
 
 describe('private voice chat (#1414)',()=>{
+  it.each([true, false])('legacy restaurant retains ordering and chat with managed-only Verify enabled=%s', async (enabled)=>{
+    const f=fixture();
+    f.db.tables.businesses[0].category='restaurant';
+    f.db.tables.business_capabilities=[{business_id:BIZ,capability:'genuine_check',is_enabled:enabled,sort_order:0}];
+    f.db.tables.capability_overrides=enabled?[{business_id:BIZ,capability:'genuine_check'}]:[];
+    const capabilities=await voiceChatCapabilities(f.supabase,BIZ);
+    expect(capabilities).toEqual(expect.arrayContaining(['ordering','chat']));
+    expect(capabilities).not.toContain('genuine_check');
+  });
+  it('explicit public chat disablement still denies chat instead of restoring legacy defaults',async()=>{
+    const f=fixture();
+    f.db.tables.businesses[0].category='restaurant';
+    f.db.tables.business_capabilities=[
+      {business_id:BIZ,capability:'genuine_check',is_enabled:true,sort_order:0},
+      {business_id:BIZ,capability:'ordering',is_enabled:true,sort_order:1},
+      {business_id:BIZ,capability:'chat',is_enabled:false,sort_order:2},
+    ];
+    f.db.tables.capability_overrides=[{business_id:BIZ,capability:'genuine_check'}];
+    expect(await voiceChatCapabilities(f.supabase,BIZ)).toEqual(['ordering']);
+  });
   it('first human chat note retains private media without treating unreadable audio as FAQ/commerce',async()=>{
     const f=fixture();faq.mockClear();
     await handleChatStart(f.supabase,f.sender,f.send,PHONE,f.session,VOICE_CHAT_PLACEHOLDER,'audio',path,f.deactivate,f.reenter,f.forward);

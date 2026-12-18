@@ -59,7 +59,7 @@ const FLOW_BADGE_COLORS: Record<string, string> = {
   queue: 'bg-orange-100 text-orange-700',
 };
 
-import { CAPABILITIES as ALL_CAPABILITIES } from '@shared/capabilities';
+import { CAPABILITIES as ALL_CAPABILITIES, isSelfServiceCapabilityId } from '@shared/capabilities';
 
 const EMPTY_SERVICE: DefaultService = {
   name: '',
@@ -224,7 +224,7 @@ export default function CategoryTemplates() {
     });
     setFormServices(Array.isArray(t.default_services) ? [...t.default_services] : []);
     const metaCaps = (t.metadata as Record<string, unknown>)?.default_capabilities;
-    setFormCapabilities(Array.isArray(metaCaps) ? [...metaCaps] : ['scheduling', 'feedback', 'chat']);
+    setFormCapabilities(Array.isArray(metaCaps) ? metaCaps.filter(isSelfServiceCapabilityId) : ['scheduling', 'feedback', 'chat']);
     setModalOpen(true);
   }
 
@@ -248,7 +248,7 @@ export default function CategoryTemplates() {
         labels: formLabels,
         default_services: formServices.filter(s => s.name.trim()),
         category_group: formGroup,
-        metadata: { default_capabilities: formCapabilities },
+        metadata: { default_capabilities: formCapabilities.filter(isSelfServiceCapabilityId) },
         updated_at: new Date().toISOString(),
       };
 

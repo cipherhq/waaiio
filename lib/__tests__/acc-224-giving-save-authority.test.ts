@@ -147,6 +147,7 @@ describe('#224 LAYER 1: real POST() handler with mocked Supabase transport', () 
 
   async function setupRoute(mockOpts: Parameters<typeof createMockSupabaseClient>[0] & {
     overrides?: string[];
+    legacyDefaults?: string[];
     overrideError?: { message: string } | null;
     configOk?: boolean;
   }) {
@@ -192,8 +193,9 @@ describe('#224 LAYER 1: real POST() handler with mocked Supabase transport', () 
       }),
     }));
 
-    vi.doMock('@/lib/capabilities/legacy-defaults', () => ({
-      getLegacyDefaultCapabilities: vi.fn().mockReturnValue(['scheduling']),
+    vi.doMock('@/lib/capabilities/legacy-defaults', async (original) => ({
+      ...await original<typeof import('@/lib/capabilities/legacy-defaults')>(),
+      getLegacyDefaultCapabilities: vi.fn().mockReturnValue(mockOpts.legacyDefaults || ['scheduling']),
     }));
 
     vi.doMock('@/lib/logger', () => ({
@@ -323,6 +325,12 @@ describe('#224 LAYER 1: real POST() handler with mocked Supabase transport', () 
     expect(upd.filters).toHaveProperty('is:deleted_at', null);
   });
 
+  it.each([true,false])('only a managed row enabled=%s keeps the actual legacy recurring giving save',async is_enabled=>{
+    const {calls}=await setupRoute({user:{id:OWNER_ID},business:eligibleBusiness,capabilities:[{capability:'genuine_check',is_enabled,sort_order:0}],overrides:is_enabled?['genuine_check']:[],legacyDefaults:['recurring']});
+    expect((await POST(makeRequest({businessId:BIZ_ID,serviceId:SVC_ID,name:'Legacy giving',isRecurring:true,interval:'monthly'}))).status).toBe(200);
+    expect(calls.some(call=>call.table==='services'&&call.op==='update')).toBe(true);
+  });
+
   it('eligible weekly recurring save reaches services.update', async () => {
     const { calls } = await setupRoute({
       user: { id: OWNER_ID },
@@ -426,7 +434,8 @@ describe('#224 LAYER 1: real POST() handler with mocked Supabase transport', () 
     vi.doMock('@/lib/capabilities/service', () => ({
       getConfiguredCapabilities: vi.fn().mockResolvedValue({ ok: true, rows: [] }),
     }));
-    vi.doMock('@/lib/capabilities/legacy-defaults', () => ({
+    vi.doMock('@/lib/capabilities/legacy-defaults', async (original) => ({
+      ...await original<typeof import('@/lib/capabilities/legacy-defaults')>(),
       getLegacyDefaultCapabilities: vi.fn().mockReturnValue(['scheduling']),
     }));
     vi.doMock('@/lib/logger', () => ({
