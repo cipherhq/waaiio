@@ -3,7 +3,7 @@ import type { CountryCode } from '@/lib/constants';
 import { validateBusinessAuthorityInputs } from '@/lib/onboarding/validation';
 import { OnboardingProvisionError, provisionPendingBusiness } from '@/lib/onboarding/provision-business';
 import { resolveBusinessTimezone } from '@/shared/business-timezones';
-import { CAPABILITY_IDS, type CapabilityId, type SubscriptionTier } from '@/shared/capabilities';
+import { isSelfServiceCapabilityId, type CapabilityId, type SubscriptionTier } from '@/shared/capabilities';
 import { EMAIL_PATTERN, FEATURES_REQUIRED, WHATSAPP_NAME_TOO_SHORT, businessNameProblem, cleanText, emailProblem, fullPhoneNumberMessage, normalizeFullPhoneNumber, normalizeWhatsAppName, personNameProblem } from '@/shared/onboarding-fields';
 
 export interface AdminOnboardingInput {
@@ -66,7 +66,7 @@ export async function validateAdminOnboardingInput(service: SupabaseClient, raw:
   if (!EMAIL_PATTERN.test(input.owner_email)) throw new Error('Owner email is invalid');
   if (!['free', 'growth', 'business'].includes(input.intended_plan)) throw new Error('Starting plan is invalid');
   if (!['shared', 'dedicated', 'coexistence'].includes(input.whatsapp_method)) throw new Error('WhatsApp method is invalid');
-  if (input.capabilities.some(capability => !CAPABILITY_IDS.includes(capability))) throw new Error('A capability is invalid');
+  if (input.capabilities.some(capability => !isSelfServiceCapabilityId(capability))) throw new Error('A capability is invalid');
   // Checked here so a missing US/Canada zone is refused before the invite user is created.
   input.timezone = resolveBusinessTimezone(input.country, input.timezone);
 

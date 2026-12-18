@@ -150,6 +150,21 @@ describe('POST /api/onboarding/verify — activation invariant', () => {
     expect(finalizeArgs).toHaveLength(1);
   });
 
+  it.each([true,false])('managed-only setup enabled=%s is not eligible for onboarding activation',async is_enabled=>{
+    const standard=mockServiceFrom.getMockImplementation()!;
+    mockServiceFrom.mockImplementation((table:string)=>table==='business_capabilities'?{select:()=>({eq:()=>Promise.resolve({data:[{capability:'genuine_check',is_enabled}],error:null})})}:standard(table));
+    const {POST}=await import('@/app/api/onboarding/verify/route');
+    expect((await POST(makeRequest({business_id:'biz-1',plan:'free'}))).status).toBe(400);
+    expect(finalizeArgs).toHaveLength(0);expect(subscriptionUpserts).toHaveLength(0);
+  });
+  it('excludes the managed row from ordinary trusted onboarding capabilities',async()=>{
+    const standard=mockServiceFrom.getMockImplementation()!;
+    mockServiceFrom.mockImplementation((table:string)=>table==='business_capabilities'?{select:()=>({eq:()=>Promise.resolve({data:[{capability:'genuine_check',is_enabled:true},{capability:'chat',is_enabled:true}],error:null})})}:standard(table));
+    const {POST}=await import('@/app/api/onboarding/verify/route');
+    expect((await POST(makeRequest({business_id:'biz-1',plan:'free'}))).status).toBe(200);
+    expect(finalizeArgs[0]).toEqual([expect.anything(),expect.objectContaining({capabilities:['chat']})]);
+  });
+
   it('TEST 1: zero capability rows → 400 recoverable, no activation', async () => {
     // Override: no capability rows
     mockServiceFrom.mockImplementation((table: string) => {

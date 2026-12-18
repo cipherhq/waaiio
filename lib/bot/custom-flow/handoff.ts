@@ -16,7 +16,8 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { logger } from '@/lib/logger';
 import { getEffectiveCapabilities } from '@/lib/capabilities/policy';
 import { getConfiguredCapabilities } from '@/lib/capabilities/service';
-import { getLegacyDefaultCapabilities } from '@/lib/capabilities/legacy-defaults';
+import { isSelfServiceCapabilityId } from '@/lib/capabilities/types';
+import { getLegacyDefaultCapabilities, withLegacyPublicCapabilities } from '@/lib/capabilities/legacy-defaults';
 import { resolveFeatureTrialEndsAt } from '@/lib/trial-status';
 import { repeatSessionData } from '../flows/shared/navigation';
 import type { CustomFlowHandoffCapability, CustomFlowHandoffNode } from './types';
@@ -114,19 +115,14 @@ async function loadEffectiveCapabilities(
   if (!capResult.ok) return null;
   const { data: overrideRows, error } = await supabase.from('capability_overrides').select('capability').eq('business_id', business.id);
   if (error) return null;
-  let configured = capResult.rows;
-  if (configured.length === 0) {
-    configured = getLegacyDefaultCapabilities(business.category ?? 'other').map((capability, index) => ({
-      capability, is_enabled: true, sort_order: index,
-    }));
-  }
+  const configured = withLegacyPublicCapabilities(capResult.rows, getLegacyDefaultCapabilities(business.category ?? 'other'));
   const trialEndsAt = await resolveFeatureTrialEndsAt(supabase, business.id);
   return getEffectiveCapabilities({
     configuredCapabilities: configured,
     overrides: (overrideRows ?? []).map((row: { capability: string }) => row.capability),
     tier: business.subscription_tier || 'free',
     trialEndsAt,
-  }).effective;
+  }).effective.filter(isSelfServiceCapabilityId);
 }
 
 interface BotSessionLike {

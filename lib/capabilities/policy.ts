@@ -5,7 +5,8 @@
 
 import {
   type CapabilityId,
-  CAPABILITIES,
+  ALL_CAPABILITY_IDS,
+  isAdminManagedCapabilityId,
   CAPABILITY_TIER_REQUIREMENTS,
 } from '@/lib/capabilities/types';
 
@@ -20,7 +21,7 @@ const TIER_RANK: Record<SubscriptionTier, number> = {
 };
 
 const VALID_CAPABILITY_IDS: ReadonlySet<string> = new Set(
-  CAPABILITIES.map((c) => c.id),
+  ALL_CAPABILITY_IDS,
 );
 
 function isValidCapabilityId(id: string): id is CapabilityId {
@@ -29,9 +30,9 @@ function isValidCapabilityId(id: string): id is CapabilityId {
 
 function isTierSufficient(
   businessTier: SubscriptionTier,
-  required: SubscriptionTier,
+  required: SubscriptionTier | undefined,
 ): boolean {
-  return TIER_RANK[businessTier] >= TIER_RANK[required];
+  return required !== undefined && TIER_RANK[businessTier] >= TIER_RANK[required];
 }
 
 // ── 1. isTrialActive ────────────────────────────────────
@@ -156,6 +157,11 @@ export function getEffectiveCapabilities(
     selected.push(capId);
 
     const hasOverride = overrideSet.has(capId);
+    if (isAdminManagedCapabilityId(capId)) {
+      if (hasOverride) effective.push(capId);
+      else blocked.push({ capability: capId, reason: 'admin_grant_required' });
+      continue;
+    }
     const required = CAPABILITY_TIER_REQUIREMENTS[capId];
     const tierAllows = isTierSufficient(safeTier, required);
 
@@ -200,6 +206,10 @@ export function canModifyCapability(
 
   if (!isValidCapabilityId(capabilityId)) {
     return { allowed: false, reason: 'unknown_capability' };
+  }
+
+  if (isAdminManagedCapabilityId(capabilityId)) {
+    return { allowed: false, reason: 'admin_grant_required' };
   }
 
   if (!requestedState) {

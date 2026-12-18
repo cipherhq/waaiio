@@ -56,7 +56,8 @@ vi.mock('@/lib/capabilities/policy', () => ({
   }),
 }));
 
-vi.mock('@/lib/capabilities/legacy-defaults', () => ({
+vi.mock('@/lib/capabilities/legacy-defaults', async (original) => ({
+  ...await original<typeof import('@/lib/capabilities/legacy-defaults')>(),
   getLegacyDefaultCapabilities: vi.fn().mockReturnValue(['scheduling']),
 }));
 

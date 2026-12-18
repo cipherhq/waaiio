@@ -3,7 +3,7 @@ import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { getConfiguredCapabilities } from '@/lib/capabilities/service';
 import { getEffectiveCapabilities } from '@/lib/capabilities/policy';
-import { getLegacyDefaultCapabilities } from '@/lib/capabilities/legacy-defaults';
+import { getLegacyDefaultCapabilities, withLegacyPublicCapabilities } from '@/lib/capabilities/legacy-defaults';
 import { resolveFeatureTrialEndsAt } from '@/lib/trial-status';
 import { buildGivingServicePayload, type GivingServiceInput } from '@/lib/services/payload-builders';
 import { logger } from '@/lib/logger';
@@ -113,11 +113,7 @@ export async function POST(request: NextRequest) {
     const overrides = (overrideRows || []).map(r => r.capability as string);
 
     // Safeguard C: legacy defaults for zero-row businesses
-    let configuredRows = configResult.rows;
-    if (configuredRows.length === 0) {
-      const defaultCaps = getLegacyDefaultCapabilities(business.category);
-      configuredRows = defaultCaps.map((cap, i) => ({ capability: cap, is_enabled: true, sort_order: i }));
-    }
+    const configuredRows = withLegacyPublicCapabilities(configResult.rows, getLegacyDefaultCapabilities(business.category));
 
     // Feature-trial clock (set at sign-up, M525); independent of the messaging credit
     const featureTrialEndsAt = await resolveFeatureTrialEndsAt(service, businessId);

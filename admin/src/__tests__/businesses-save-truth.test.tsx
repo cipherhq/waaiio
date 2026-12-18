@@ -57,6 +57,19 @@ async function changeStatus() {
 function deferred() { let resolve!: (value: Response) => void; const promise = new Promise<Response>(done => { resolve = done; }); return { promise, resolve }; }
 function saves() { return f.fetch.mock.calls.filter(([url, options]) => /\/(profile|status)$/.test(url) && options?.method === 'POST'); }
 describe('persisted admin save truth', () => {
+  it('shows Verify as an admin contract, checks readiness after identity attestation and never displays it as enabled on refusal',async()=>{
+    const standard=f.fetch.getMockImplementation()!;
+    f.fetch.mockImplementation((url:string,options?:RequestInit)=>url.endsWith('/capabilities')&&options?.method==='POST'
+      ?Promise.resolve(response({error:'Waaiio Verify activation is not available yet.',code:'verify_activation_pending'},409)):standard(url,options));
+    vi.stubGlobal('confirm',vi.fn().mockReturnValue(true));vi.stubGlobal('prompt',vi.fn().mockReturnValue('Brand rights checked'));
+    render(<Businesses/>);await open();await userEvent.click(screen.getByText('Capabilities',{selector:'button'}));
+    const button=await screen.findByRole('button',{name:'Check activation readiness'});await userEvent.click(button);
+    expect(await screen.findByText('Waaiio Verify activation is not available yet.')).toBeInTheDocument();
+    expect(screen.getByText('Off · Admin contract')).toBeInTheDocument();
+    const mutation=f.fetch.mock.calls.find(([url,options])=>url.endsWith('/capabilities')&&options?.method==='POST');
+    expect(JSON.parse(mutation![1]!.body as string)).toMatchObject({capability:'genuine_check',action:'grant',brandVerificationConfirmed:true,confirmedBusinessId:'a',reason:'Brand rights checked'});
+    expect(f.directWrite).not.toHaveBeenCalled();
+  });
   it('shows the selected business contact email without confusing it with the admin identity', async () => {
     render(<Businesses />); await open();
     expect(screen.getByText('Business contact email')).toBeInTheDocument();

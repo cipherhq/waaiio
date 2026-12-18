@@ -1,3 +1,4 @@
+import { isSelfServiceCapabilityId } from '@/lib/capabilities/types';
 import { channelOperationsEnabled, CHANNEL_OPERATIONS_UNAVAILABLE } from '@/lib/channels/operation-admission';
 import { createServiceClient } from '@/lib/supabase/service';
 import { initCapabilities } from '@/lib/capabilities/service';
@@ -80,7 +81,9 @@ export async function handleOnboardingComplete(
   const category = (data.category as string || 'other');
   const country = (data.country as string || 'NG') as CountryCode;
   const city = (data.city as string || '').trim();
-  const capabilities = (data.capabilities as string[] || ['scheduling']);
+  const requestedCapabilities = Array.isArray(data.capabilities) ? data.capabilities : ['scheduling'];
+  if (requestedCapabilities.some(capability => !isSelfServiceCapabilityId(capability))) return { success: false, error: 'Invalid self-service capability' };
+  const capabilities = requestedCapabilities.filter(isSelfServiceCapabilityId);
 
   if (!firstName || !email || !password || !businessName) {
     return { success: false, error: 'Missing required fields' };

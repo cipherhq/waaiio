@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { logger } from '@/lib/logger';
-import { CAPABILITY_TIER_REQUIREMENTS, type CapabilityId } from '@/lib/capabilities/types';
+import { CAPABILITY_IDS, CAPABILITY_TIER_REQUIREMENTS, type CapabilityId } from '@/lib/capabilities/types';
 import { buildAiSetupProductRow, buildAiSetupServiceRow } from '@/lib/services/payload-builders';
 
 interface ServiceItem {
@@ -128,9 +128,8 @@ export async function POST(request: NextRequest) {
   // Determine allowed capabilities for this tier
   const tier = (biz.subscription_tier || 'free') as 'free' | 'growth' | 'business';
   const tierRank: Record<string, number> = { free: 0, growth: 1, business: 2 };
-  const allowedCapabilities = Object.entries(CAPABILITY_TIER_REQUIREMENTS)
-    .filter(([, requiredTier]) => tierRank[tier] >= tierRank[requiredTier])
-    .map(([capId]) => capId);
+  const allowedCapabilities: string[] = CAPABILITY_IDS
+    .filter(capId => tierRank[tier] >= tierRank[CAPABILITY_TIER_REQUIREMENTS[capId]]);
 
   const service = createServiceClient();
   const results: Record<string, unknown> = {};

@@ -10,6 +10,7 @@ import {
   type CapabilityId,
   type CapabilityDefinition,
   canEnableCapability,
+  isSelfServiceCapabilityId,
   getRequiredTier,
   TIER_LABELS,
 } from '@/lib/capabilities/types';
@@ -68,7 +69,7 @@ export default function CapabilitiesPage() {
   const tier = (business.subscription_tier || 'free') as SubscriptionTier;
   const overrides = business.capabilityOverrides || [];
   // Initialize from selectedCapabilities (includes paused) not effective capabilities
-  const selected = business.selectedCapabilities || business.capabilities;
+  const selected = (business.selectedCapabilities || business.capabilities).filter(isSelfServiceCapabilityId);
   const [enabled, setEnabled] = useState<CapabilityId[]>(selected);
   const [saving, setSaving] = useState(false);
   const [search, setSearch] = useState('');
@@ -136,6 +137,7 @@ export default function CapabilitiesPage() {
 
   // During trial, everything is toggleable regardless of tier
   const canToggle = (capId: CapabilityId) => {
+    if (!isSelfServiceCapabilityId(capId)) return false;
     if (isInTrial) return true;
     return canEnableCapability(capId, tier, overrides);
   };
@@ -143,7 +145,7 @@ export default function CapabilitiesPage() {
   // Tier badge info
   const getTierBadge = (capId: CapabilityId) => {
     const required = getRequiredTier(capId);
-    if (required === 'free') return null;
+    if (!required || required === 'free') return null;
     return {
       label: TIER_LABELS[required],
       className:
@@ -183,7 +185,7 @@ export default function CapabilitiesPage() {
     try {
       // Detect newly enabled vs previous SELECTED state (not effective).
       // A paused selected capability is NOT newly activated.
-      const previousSelected = new Set(serverSelected);
+      const previousSelected = new Set<CapabilityId>(serverSelected);
       const newlyEnabled = enabled.filter(cap => !previousSelected.has(cap));
 
       // Use atomic bulk configuration endpoint
@@ -264,7 +266,7 @@ export default function CapabilitiesPage() {
   const totalCount = visibleCapabilities(CAPABILITIES, riderDispatchOn).length;
 
   // Compare against server-selected (includes paused), NOT effective
-  const serverSelected = (business.selectedCapabilities || business.capabilities) as CapabilityId[];
+  const serverSelected = (business.selectedCapabilities || business.capabilities).filter(isSelfServiceCapabilityId);
   const hasChanges = (() => {
     // Selection changed?
     if (enabled.length !== serverSelected.length) return true;
@@ -359,6 +361,7 @@ export default function CapabilitiesPage() {
             {/* Capability cards */}
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-2 xl:grid-cols-3">
               {group.ids.map(capId => {
+                if (!isSelfServiceCapabilityId(capId)) return null;
                 const cap = CAP_MAP.get(capId);
                 if (!cap) return null;
 
