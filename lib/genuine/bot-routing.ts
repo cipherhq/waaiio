@@ -6,10 +6,13 @@ import { parseTypedVerify, type VerifyCheckDigests, type VerifyAgeAnswer } from 
 import { parseVerifyPrefill } from './links';
 
 export interface VerifySessionState {
-  mode: 'ask_code' | 'after_check' | 'age';
+  mode: 'ask_code' | 'after_check' | 'age' | 'report_place' | 'report_location';
   eventId?: string;
   challengeId?: string;
   digests?: VerifyCheckDigests;
+  reportNoticeSent?: boolean;
+  reportPlace?: string;
+  reportChannelId?: string;
 }
 
 export function verifyProtectedStep(session: BotSession | null): 'staff_chat' | 'card_pin' | undefined {
@@ -19,10 +22,14 @@ export function verifyProtectedStep(session: BotSession | null): 'staff_chat' | 
 }
 
 export function readVerifyState(session: BotSession | null): VerifySessionState | undefined {
-  const state = session?.session_data._verify;
+  const state = session?.session_data?._verify;
   if (typeof state !== 'object' || state === null) return undefined;
   const s = state as VerifySessionState;
-  return ['ask_code', 'after_check', 'age'].includes(s.mode) ? s : undefined;
+  return ['ask_code', 'after_check', 'age', 'report_place', 'report_location'].includes(s.mode) ? s : undefined;
+}
+
+export function isVerifyReportDraft(state: VerifySessionState | undefined): boolean {
+  return state?.mode === 'report_place' || state?.mode === 'report_location';
 }
 
 const MENU_STEPS = new Set(['greeting', 'select_capability', 'promo_entry', 'post_completion']);
@@ -36,6 +43,10 @@ export type VerifyInboundIntent =
   | { kind: 'check'; mode: 'explicit' | 'bare' | 'ask_code'; code: string }
   | { kind: 'age'; answer: VerifyAgeAnswer; digests: VerifyCheckDigests }
   | { kind: 'event_navigation'; action: 'menu' | 'talk' }
+  | { kind: 'report_start' }
+  | { kind: 'report_place'; place: string }
+  | { kind: 'report_location'; skip: boolean }
+  | { kind: 'report_retry' }
   | { kind: 'stale' }
   | { kind: 'ordinary' };
 
@@ -56,19 +67,32 @@ export function classifyVerifyInbound(text: string, messageType: string, interna
       return { kind: 'stale' };
     }
     const another = /^verify_another:([0-9a-f-]{36})$/.exec(text);
-    if (another) return !protectedStep && state?.mode === 'after_check' && state.eventId === another[1]
+    if (another) return !protectedStep && state && (state.mode === 'after_check' || isVerifyReportDraft(state)) && state.eventId === another[1]
       ? { kind: 'ask' } : { kind: 'stale' };
     const navigation = /^verify_(menu|talk):([0-9a-f-]{36})$/.exec(text);
-    if (navigation) return !protectedStep && state?.mode === 'after_check' && state.eventId === navigation[2]
+    if (navigation) return !protectedStep && state && (state.mode === 'after_check' || isVerifyReportDraft(state)) && state.eventId === navigation[2]
       ? { kind: 'event_navigation', action: navigation[1] === 'menu' ? 'menu' : 'talk' } : { kind: 'stale' };
-    if (text.startsWith('verify_report:')) return { kind: 'stale' }; // PR8 owns reporting authority.
+    const report = /^verify_report:([0-9a-f-]{36})$/.exec(text);
+    if (report) return !protectedStep && state && (state.mode === 'after_check' || isVerifyReportDraft(state)) && state.eventId === report[1]
+      ? { kind: 'report_start' } : { kind: 'stale' };
+    const skip = /^verify_report_skip:([0-9a-f-]{36})$/.exec(text);
+    if (skip) return !protectedStep && state?.mode === 'report_location' && state.eventId === skip[1]
+      ? { kind: 'report_location', skip: true } : { kind: 'stale' };
+    if (text.startsWith('verify_report:') || text.startsWith('verify_report_skip:')) return { kind: 'stale' };
     return { kind: 'ordinary' };
   }
-  if (messageType !== 'text' || protectedStep) return { kind: 'ordinary' };
+  if (protectedStep) return { kind: 'ordinary' };
+  if (isVerifyReportDraft(state) && messageType === 'location') return state?.mode === 'report_location'
+    ? { kind: 'report_location', skip: false } : { kind: 'report_retry' };
+  if (messageType !== 'text') return isVerifyReportDraft(state) && messageType !== 'audio' ? { kind: 'report_retry' } : { kind: 'ordinary' };
   const explicit = parseTypedVerify(text);
   if (explicit?.kind === 'ask') return { kind: 'ask' };
   if (explicit?.kind === 'invalid') return { kind: 'invalid' };
   if (explicit?.kind === 'code') return { kind: 'check', mode: 'explicit', code: explicit.code };
+  if (isVerifyReportDraft(state) && !ORDINARY_NAVIGATION.test(text.trim())) {
+    if (state?.mode === 'report_place') return /^skip$/i.test(text.trim()) ? {kind:'report_retry'} : {kind:'report_place',place:text};
+    return /^skip$/i.test(text.trim()) ? {kind:'report_location',skip:true} : {kind:'report_retry'};
+  }
   if (!session || !session.business_id || ORDINARY_NAVIGATION.test(text.trim()) || isPayingSession(session.current_step, session.session_data)) return { kind: 'ordinary' };
   const atMenu = MENU_STEPS.has(session.current_step);
   const code = normalizePromoCode(text);
