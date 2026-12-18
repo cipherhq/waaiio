@@ -1,0 +1,657 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:private.web_bank_upload_maintenance_650.cleanup_lease",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:private.web_bank_upload_maintenance_650.completed_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:private.web_bank_upload_maintenance_650.lease_until",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:private.web_bank_upload_maintenance_650.object_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:private.web_bank_upload_maintenance_650.object_path",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:private.web_bank_upload_maintenance_650.object_version",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "802a37c53cc07fe448a9c9e6b3bc47b6e15da4242d7db169dbe19c00e7f771a0",
+   "identity": "column:private.web_bank_upload_maintenance_650.provider_grant_until",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.web_bank_upload_maintenance_650.upload_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((cleanup_lease IS NULL) = (lease_until IS NULL))",
+    "validated": true
+   },
+   "after_sha256": "3076214e4382429c0c74de831d853c8788456cf5de1ff653187e7b37b9923a85",
+   "identity": "constraint:private.web_bank_upload_maintenance_650.web_bank_upload_maintenance_650_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((object_id IS NULL) = (object_version IS NULL))",
+    "validated": true
+   },
+   "after_sha256": "3c27fce67f8678487a13574a3b654690375d43a853ece08ef15c747f34b62e91",
+   "identity": "constraint:private.web_bank_upload_maintenance_650.web_bank_upload_maintenance_650_check1",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (completed_at IS NULL OR cleanup_lease IS NOT NULL)",
+    "validated": true
+   },
+   "after_sha256": "1168e87522264256bbc19a5852cfa57de19910a565873b14521441005ae87409",
+   "identity": "constraint:private.web_bank_upload_maintenance_650.web_bank_upload_maintenance_650_check2",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (cleanup_lease IS NOT NULL OR object_id IS NULL)",
+    "validated": true
+   },
+   "after_sha256": "3825b8be1301acdc0e88fd70213ce88a42ae1a18ad1e923c8666a4b1f7415780",
+   "identity": "constraint:private.web_bank_upload_maintenance_650.web_bank_upload_maintenance_650_check3",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (object_path)",
+    "validated": true
+   },
+   "after_sha256": "f671f8b3ce74554266de36470745b693a44a29a7faa0cf5cf59eeb94e020a9d0",
+   "identity": "constraint:private.web_bank_upload_maintenance_650.web_bank_upload_maintenance_650_object_path_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (object_version IS NULL OR char_length(object_version) >= 1 AND char_length(object_version) <= 128)",
+    "validated": true
+   },
+   "after_sha256": "bbfe6168f9c516fa15f7564c80a54a3bcb4bc9fe9ba892b3f96a0ca6cfcedcf4",
+   "identity": "constraint:private.web_bank_upload_maintenance_650.web_bank_upload_maintenance_650_object_version_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (upload_id)",
+    "validated": true
+   },
+   "after_sha256": "33d6ef676b5d2168f3afbb93585fd44d713f31b2865471a59472dbf20e7d9735",
+   "identity": "constraint:private.web_bank_upload_maintenance_650.web_bank_upload_maintenance_650_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (upload_id) REFERENCES private.web_bank_uploads_644(id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "6b2f0d64e55a18a30ea2e39f3be921e3a6afc03d8b757cc25cf5d2b95108372a",
+   "identity": "constraint:private.web_bank_upload_maintenance_650.web_bank_upload_maintenance_650_upload_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business uuid, p_order uuid, p_offer uuid, p_owner uuid, p_limit integer, p_after_created_at timestamp with time zone, p_after_id uuid",
+    "body_sha256": "673b2403ff5b325a481495c086598a5f75c9ab99eb1fefe4eafced25dad4c4eb",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "53b5506fc4d529974bca5942bfd0ecfe48142dda14abc19aaf1e12e7a3c2f949",
+   "identity": "function:private.web_bank_service_late_funds_list_650(p_business uuid, p_order uuid, p_offer uuid, p_owner uuid, p_limit integer, p_after_created_at timestamp with time zone, p_after_id uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_lease uuid, p_limit integer",
+    "body_sha256": "8ba1dd3606cedbb4089c2c4859e97a8041b7bfb08969f8118618ea1269ec0a2b",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "c69156b09f154abaf530e00bc98602bf94a2610da1fe30ab58dbeda54a707487",
+   "identity": "function:private.web_bank_service_proof_cleanup_claim_650(p_lease uuid, p_limit integer)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_upload uuid, p_lease uuid, p_object uuid, p_version text, p_provider_absent boolean",
+    "body_sha256": "01ba442dba499f046b7ab8cc192f9eb06b4c3f439a6fd5414500635ab49c5de7",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "a411fa55b62792c63c9f31fa5e90c5b0cae1e92b5842176c85d658b07ec33333",
+   "identity": "function:private.web_bank_service_proof_cleanup_complete_650(p_upload uuid, p_lease uuid, p_object uuid, p_version text, p_provider_absent boolean)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business uuid, p_order uuid, p_revision integer, p_offer uuid, p_customer uuid, p_digest text, p_request uuid, p_sender_hash text, p_mime text, p_bytes integer",
+    "body_sha256": "0d2143fc3a83a8035df11478ff5528a06eaecbe64a3d8aa77448af826e07e935",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "d9fb5a37608634d5acdec5ad05b28a8fe4faaa8a6e45ced3befd4f180eb65de3",
+   "identity": "function:private.web_bank_service_upload_admit_647(p_business uuid, p_order uuid, p_revision integer, p_offer uuid, p_customer uuid, p_digest text, p_request uuid, p_sender_hash text, p_mime text, p_bytes integer)",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business uuid, p_order uuid, p_revision integer, p_offer uuid, p_customer uuid, p_digest text, p_request uuid, p_sender_hash text, p_mime text, p_bytes integer",
+    "body_sha256": "32c5ccaeb4b4d21910d06e5927a559e865114c4853cf707f108d361328ab8d35",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "f3bdb0068d358de0fbdbbce02c20b059670d3cf06272ca4410a8145a039d0e97",
+   "identity": "function:private.web_bank_service_upload_admit_650(p_business uuid, p_order uuid, p_revision integer, p_offer uuid, p_customer uuid, p_digest text, p_request uuid, p_sender_hash text, p_mime text, p_bytes integer)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "4f3ae1d82756e28587c385c387124af11620b73dc20a889c4df87dc470a16125",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "trigger",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "6ecabaff92b43d2b885001d195f46fcb0c193a2a8cd91a3f85796ee7c6fa6437",
+   "identity": "function:private.web_bank_storage_guard_644()",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business uuid, p_order uuid, p_offer uuid, p_owner uuid, p_limit integer, p_after_created_at timestamp with time zone, p_after_id uuid",
+    "body_sha256": "9ddb045d3ac39aad6db7bfd1627b665041001d525a03d28590243ca10d0adbe3",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "fd3a9a140526242041c581ca9c6f50b6c8b11dfd97a279166ce93c4751879549",
+   "identity": "function:public.svc_web_bank_late_funds_list_650(p_business uuid, p_order uuid, p_offer uuid, p_owner uuid, p_limit integer, p_after_created_at timestamp with time zone, p_after_id uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_lease uuid, p_limit integer",
+    "body_sha256": "3a97649e69aafb8ce5621c51d0afd71da5817b5ac252f59ed52136e5e28d2c7d",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "bdc2d5020ad082d9e72c2d0da612fdb762c4e865c128e32435c6925f2307cc21",
+   "identity": "function:public.svc_web_bank_proof_cleanup_claim_650(p_lease uuid, p_limit integer)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_upload uuid, p_lease uuid, p_object uuid, p_version text, p_provider_absent boolean",
+    "body_sha256": "bb1973e34ac1271532d376d029ff14dbd1d90ceeef228811ae3c8ea05ce72953",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "f313729f086858a8007ac69e11aa1167792a252d94b9a68b8ef9f877f872e341",
+   "identity": "function:public.svc_web_bank_proof_cleanup_complete_650(p_upload uuid, p_lease uuid, p_object uuid, p_version text, p_provider_absent boolean)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business uuid, p_order uuid, p_revision integer, p_offer uuid, p_customer uuid, p_digest text, p_request uuid, p_sender_hash text, p_mime text, p_bytes integer",
+    "body_sha256": "cc38d24c0b80567c81efc98a11e71379c6819e4c15f7604ef37b65622730b34a",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "84c6abb7d3affbe7879e480f72e7248245000dbc08bef1854d345d1171f0f7a0",
+   "identity": "function:public.svc_web_bank_upload_admit_647(p_business uuid, p_order uuid, p_revision integer, p_offer uuid, p_customer uuid, p_digest text, p_request uuid, p_sender_hash text, p_mime text, p_bytes integer)",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business uuid, p_order uuid, p_revision integer, p_offer uuid, p_customer uuid, p_digest text, p_request uuid, p_sender_hash text, p_mime text, p_bytes integer",
+    "body_sha256": "1827fda3e3c9ef3717b095d56bb99734bf3ed55206ff70d02ceede66f8e1d3b7",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "604d41cdf4fb9d78b1d780a3f8f59db98efff72adf07311aafc0edb592c95665",
+   "identity": "function:public.svc_web_bank_upload_admit_650(p_business uuid, p_order uuid, p_revision integer, p_offer uuid, p_customer uuid, p_digest text, p_request uuid, p_sender_hash text, p_mime text, p_bytes integer)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX web_bank_upload_maintenance_650_object_path_key ON private.web_bank_upload_maintenance_650 USING btree (object_path)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "29bfcd7f8608f062cbb3046131442cfc3a6f4c3d5cb6680108154d21c4ab78bb",
+   "identity": "index:private.web_bank_upload_maintenance_650.web_bank_upload_maintenance_650_object_path_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX web_bank_upload_maintenance_650_pkey ON private.web_bank_upload_maintenance_650 USING btree (upload_id)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "0ed53f274dd97b4cc2f5d05cd5e1e741f65ee7843a803b70f1009fb19342f1f9",
+   "identity": "index:private.web_bank_upload_maintenance_650.web_bank_upload_maintenance_650_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "6c3311e74432f322c967ccbd41eb56c959b738f833e7c83d4d1a31afd9d5ae3c",
+   "identity": "table:private.web_bank_upload_maintenance_650",
+   "operation": "add"
+  }
+ ],
+ "migration": "650_web_bank_proof_maintenance.sql",
+ "migration_sha256": "42b7870d16697478eaef928d074e9fb890ee71a53f3e530bd6a544a92058cf5a",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}

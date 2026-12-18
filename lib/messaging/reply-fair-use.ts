@@ -8,19 +8,19 @@
 /**
  * Why a message is sent. Stored on message_send_attempts.billing_purpose (CHECK-constrained) and
  * read by check_or_authorize_send. NULL (no purpose) is an ordinary counted reply.
- *   - never counted (exempt): payment_receipt, paid_check, refund, security, delivery_update, bill_sent
+ *   - never counted (exempt): payment_receipt, paid_check, refund, security, delivery_update, bill_sent, genuine_check
  *   - payment_step: exempt up to the daily cap per customer, then counted
  *   - staff_chat: counted like any reply; past the limit with no credit it may use the grace allowance
  *   - delivery_update is set by the rider-dispatch build (#1305); nothing in this PR sends one.
  */
 export const BILLING_PURPOSES = [
-  'payment_receipt', 'paid_check', 'payment_step', 'refund', 'security', 'staff_chat', 'delivery_update', 'bill_sent',
+  'payment_receipt', 'paid_check', 'payment_step', 'refund', 'security', 'staff_chat', 'delivery_update', 'bill_sent', 'genuine_check',
 ] as const;
 export type BillingPurpose = typeof BILLING_PURPOSES[number];
 
-/** Purposes never counted and never capped. Must equal the list in migration 598 (pinned by a test). */
+/** Purposes never counted and never capped. Must equal the current SQL list (M653, pinned by a test). */
 export const EXEMPT_PURPOSES: readonly BillingPurpose[] = [
-  'payment_receipt', 'paid_check', 'refund', 'security', 'delivery_update', 'bill_sent',
+  'payment_receipt', 'paid_check', 'refund', 'security', 'delivery_update', 'bill_sent', 'genuine_check',
 ];
 
 export function isBillingPurpose(value: unknown): value is BillingPurpose {
