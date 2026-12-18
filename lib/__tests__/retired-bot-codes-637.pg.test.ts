@@ -6,7 +6,7 @@
  *   table        retired_bot_codes exists, RLS on, no policy
  *   C4           batch INSERT retires the current bot_code (idempotent)
  *   lock         bot_code freezes at the first batch, even before item codes exist (every role, including service_role)
- *   concurrency  both first batch and rename lock orders, including null and case variants
+ *   concurrency  both first batch and rename lock orders, both cross-business case-claim orders, rollback and unrelated-code isolation
  *   backfill     reservations from previously created batches
  *   retired      INSERT/UPDATE of businesses.bot_code to a retired code is blocked
  *   delete       retirement survives business deletion (ON DELETE SET NULL)
@@ -61,12 +61,18 @@ const code = () => `M637-${randomUUID().slice(0, 8)}`.toUpperCase();
 
 const created: string[] = [];
 
-async function business(botCode: string | null) {
+const businessInsert = `INSERT INTO public.businesses (id, name, slug, bot_code, owner_id, country_code, address, city, phone, status, subscription_tier, timezone)
+    VALUES ($1, 'Test Shop', $2, $3, $4, 'NG', '1 Test Road', 'Yaba', '+2348011111111', 'active', 'growth', 'Africa/Lagos')`;
+async function businessArgs(botCode: string | null): Promise<[string, string, string | null, string]> {
   const owner = randomUUID();
   await q('INSERT INTO auth.users (id, email) VALUES ($1, $2)', [owner, `${owner}@m637.test`]);
   const id = randomUUID();
-  await q(`INSERT INTO public.businesses (id, name, slug, bot_code, owner_id, country_code, address, city, phone, status, subscription_tier, timezone)
-    VALUES ($1, 'Test Shop', $2, $3, $4, 'NG', '1 Test Road', 'Yaba', '+2348011111111', 'active', 'growth', 'Africa/Lagos')`, [id, `m637-${id}`, botCode, owner]);
+  return [id, `m637-${id}`, botCode, owner];
+}
+async function business(botCode: string | null) {
+  const args = await businessArgs(botCode);
+  const [id] = args;
+  await q(businessInsert, args);
   created.push(id);
   return id;
 }
@@ -129,6 +135,51 @@ async function runInterleaving(batchFirst: boolean) {
     const expected = batchFirst ? initial : renamed;
     expect(await one<string>('SELECT bot_code FROM public.businesses WHERE id = $1', [biz])).toBe(expected);
     expect(await q('SELECT bot_code FROM public.retired_bot_codes WHERE business_id = $1', [biz])).toEqual([{ bot_code: expected }]);
+  } finally {
+    await first.query('ROLLBACK');
+    if (pending) await pending;
+    await second.query('ROLLBACK');
+    first.release();
+    second.release();
+  }
+}
+
+async function runCaseClaimInterleaving(reservationFirst: boolean, commitFirst: boolean) {
+  const raw = code().toLowerCase();
+  const biz = await business(raw);
+  const lineId = await line(biz);
+  const args = await businessArgs(raw.toUpperCase());
+  const [variantId] = args;
+  const first = await pool.connect();
+  const second = await pool.connect();
+  let pending: Promise<string> | undefined;
+  try {
+    await first.query('BEGIN');
+    await second.query('BEGIN');
+    await first.query("SET LOCAL lock_timeout = '10s'");
+    await second.query("SET LOCAL lock_timeout = '10s'");
+    await first.query('SET LOCAL ROLE service_role');
+    await second.query('SET LOCAL ROLE service_role');
+    const secondPid = (await second.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')).rows[0].pid;
+    if (reservationFirst) {
+      await first.query(batchInsert, [biz, lineId]);
+      pending = outcome(second.query(businessInsert, args));
+    } else {
+      await first.query(businessInsert, args);
+      pending = outcome(second.query(batchInsert, [biz, lineId]));
+    }
+    await waitForLock(secondPid);
+    await first.query(commitFirst ? 'COMMIT' : 'ROLLBACK');
+    expect(await pending).toBe(commitFirst ? '23514' : 'ok');
+    await second.query(commitFirst ? 'ROLLBACK' : 'COMMIT');
+
+    const reservationWon = reservationFirst === commitFirst;
+    expect(await one<number>('SELECT count(*)::int FROM public.genuine_upload_batches WHERE business_id = $1', [biz]))
+      .toBe(reservationWon ? 1 : 0);
+    expect(await q('SELECT bot_code FROM public.retired_bot_codes WHERE business_id = $1', [biz]))
+      .toEqual(reservationWon ? [{ bot_code: raw.toUpperCase() }] : []);
+    expect(await one<number>('SELECT count(*)::int FROM public.businesses WHERE id = $1', [variantId]))
+      .toBe(reservationWon ? 0 : 1);
   } finally {
     await first.query('ROLLBACK');
     if (pending) await pending;
@@ -249,6 +300,61 @@ describe('M637 retired bot-code store (S9, C4)', () => {
     expect(await outcome(svc(`INSERT INTO public.businesses (id, name, slug, bot_code, owner_id, country_code, address, city, phone, status, subscription_tier, timezone)
       VALUES ($1, 'New Shop', $2, $3, $4, 'NG', '1 Test Road', 'Yaba', '+2348011111111', 'active', 'growth', 'Africa/Lagos')`,
       [id, `m637-${id}`, c.toUpperCase(), owner]))).toBe('23514');
+  });
+
+  it('refuses a first batch while a different live business already has a case variant', async () => {
+    const raw = code().toLowerCase();
+    const biz = await business(raw);
+    await business(raw.toUpperCase()); // Existing case-sensitive uniqueness rule remains intact.
+    const lineId = await line(biz);
+    expect(await outcome(batch(biz, lineId))).toBe('23514');
+    expect(await one<number>('SELECT count(*)::int FROM public.genuine_upload_batches WHERE business_id = $1', [biz])).toBe(0);
+    expect(await one<number>('SELECT count(*)::int FROM public.retired_bot_codes WHERE business_id = $1', [biz])).toBe(0);
+  });
+
+  it('a waiting case-variant claim loses when the first reservation commits', async () => {
+    await runCaseClaimInterleaving(true, true);
+  });
+
+  it('a waiting case-variant claim succeeds when the first reservation rolls back', async () => {
+    await runCaseClaimInterleaving(true, false);
+  });
+
+  it('a waiting batch is refused when a competing case-variant claim commits', async () => {
+    await runCaseClaimInterleaving(false, true);
+  });
+
+  it('a waiting batch reserves when a competing case-variant claim rolls back', async () => {
+    await runCaseClaimInterleaving(false, false);
+  });
+
+  it('an unrelated code claim does not wait for an open reservation', async () => {
+    const initial = code();
+    const biz = await business(initial);
+    const lineId = await line(biz);
+    const args = await businessArgs(code());
+    const first = await pool.connect();
+    const second = await pool.connect();
+    try {
+      await first.query('BEGIN');
+      await second.query('BEGIN');
+      await first.query("SET LOCAL lock_timeout = '5s'");
+      await second.query("SET LOCAL lock_timeout = '1s'");
+      await first.query('SET LOCAL ROLE service_role');
+      await second.query('SET LOCAL ROLE service_role');
+      await first.query(batchInsert, [biz, lineId]);
+      // Finish and commit the unrelated claim before releasing the reservation lock.
+      expect(await outcome(second.query(businessInsert, args))).toBe('ok');
+      await second.query('COMMIT');
+      await first.query('COMMIT');
+      expect(await one<number>('SELECT count(*)::int FROM public.businesses WHERE id = $1', [args[0]])).toBe(1);
+      expect(await one<number>('SELECT count(*)::int FROM public.retired_bot_codes WHERE bot_code = $1', [initial])).toBe(1);
+    } finally {
+      await first.query('ROLLBACK');
+      await second.query('ROLLBACK');
+      first.release();
+      second.release();
+    }
   });
 
   it('batch-before-rename uses the same business lock and rejects the waiting rename', async () => {

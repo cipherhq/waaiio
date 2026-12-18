@@ -35,46 +35,29 @@ LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = ''
 AS $$
-DECLARE
-  v_has_batches boolean;
-  v_retired   boolean;
+DECLARE v_code text;
 BEGIN
-  -- INSERT: check the new bot_code is not retired
-  IF TG_OP = 'INSERT' THEN
-    SELECT EXISTS (
-      SELECT 1 FROM public.retired_bot_codes WHERE bot_code = upper(NEW.bot_code)
-    ) INTO v_retired;
-    IF v_retired THEN
+  IF TG_OP = 'UPDATE' THEN
+    IF NEW.bot_code IS NOT DISTINCT FROM OLD.bot_code THEN
+      RETURN NEW;
+    END IF;
+    -- UPDATE already holds the business row lock. The batch trigger takes
+    -- the same lock before using any code lock, keeping the lock order stable.
+    IF EXISTS (SELECT 1 FROM public.genuine_upload_batches WHERE business_id = OLD.id) THEN
+      RAISE EXCEPTION 'bot_code cannot change after the first genuine-check batch'
+        USING ERRCODE = '23514';
+    END IF;
+  END IF;
+
+  -- Reserve one canonical code at a time. A NULL code claims nothing.
+  v_code := upper(NEW.bot_code);
+  IF v_code IS NOT NULL THEN
+    PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('waaiio:genuine-bot-code:' || v_code, 0));
+    IF EXISTS (SELECT 1 FROM public.retired_bot_codes WHERE bot_code = v_code) THEN
       RAISE EXCEPTION 'Bot code is already taken. Please choose a different one.'
         USING ERRCODE = '23514';
     END IF;
-    RETURN NEW;
   END IF;
-
-  -- UPDATE: only act when bot_code is changing
-  IF NEW.bot_code IS NOT DISTINCT FROM OLD.bot_code THEN
-    RETURN NEW;
-  END IF;
-
-  -- Business UPDATE locks its row before this guard. The batch trigger locks the
-  -- same row before reserving a code, so first batch and rename cannot race.
-  SELECT EXISTS (
-    SELECT 1 FROM public.genuine_upload_batches WHERE business_id = OLD.id
-  ) INTO v_has_batches;
-  IF v_has_batches THEN
-    RAISE EXCEPTION 'bot_code cannot change after the first genuine-check batch'
-      USING ERRCODE = '23514';
-  END IF;
-
-  -- Block change to a retired code
-  SELECT EXISTS (
-    SELECT 1 FROM public.retired_bot_codes WHERE bot_code = upper(NEW.bot_code)
-  ) INTO v_retired;
-  IF v_retired THEN
-    RAISE EXCEPTION 'Bot code is already taken. Please choose a different one.'
-      USING ERRCODE = '23514';
-  END IF;
-
   RETURN NEW;
 END;
 $$;
@@ -101,6 +84,14 @@ BEGIN
   SELECT upper(b.bot_code) INTO v_code FROM public.businesses b
     WHERE b.id = NEW.business_id FOR UPDATE;
   IF v_code IS NOT NULL THEN
+    -- Do not reserve a code while another live business holds a case variant.
+    -- This lock is also acquired by the business guard, after its own row lock.
+    PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('waaiio:genuine-bot-code:' || v_code, 0));
+    IF EXISTS (SELECT 1 FROM public.businesses b
+      WHERE b.id <> NEW.business_id AND upper(b.bot_code) = v_code) THEN
+      RAISE EXCEPTION 'Bot code is already taken. Please choose a different one.'
+        USING ERRCODE = '23514';
+    END IF;
     INSERT INTO public.retired_bot_codes (bot_code, business_id)
       VALUES (v_code, NEW.business_id)
       ON CONFLICT (bot_code) DO NOTHING;
@@ -139,8 +130,12 @@ BEGIN
     SELECT 1 FROM public.businesses b
     WHERE b.bot_code IS NOT NULL
       AND EXISTS (SELECT 1 FROM public.genuine_upload_batches WHERE business_id = b.id)
-      AND NOT EXISTS (SELECT 1 FROM public.retired_bot_codes r
-        WHERE r.bot_code = upper(b.bot_code) AND r.business_id = b.id)
+      AND (
+        NOT EXISTS (SELECT 1 FROM public.retired_bot_codes r
+          WHERE r.bot_code = upper(b.bot_code) AND r.business_id = b.id)
+        OR EXISTS (SELECT 1 FROM public.businesses rival
+          WHERE rival.id <> b.id AND upper(rival.bot_code) = upper(b.bot_code))
+      )
   ) THEN
     RAISE EXCEPTION 'M637: existing genuine-check batches have conflicting retired bot codes';
   END IF;

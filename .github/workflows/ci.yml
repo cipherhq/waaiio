@@ -6023,7 +6023,7 @@ jobs:
           test -f lib/__tests__/retired-bot-codes-637.pg.test.ts
           createdb --template=waaiio_release_oracle waaiio_genuine_check_637_test
           npx vitest run lib/__tests__/retired-bot-codes-637.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=retired-bot-codes-637.json
-          node -e "const r=require('./retired-bot-codes-637.json');if(r.numTotalTests!==21||r.numPassedTests!==21||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 21 passed, 0 skipped');process.exit(1)}console.log('Genuine check M637: 21 passed, 0 skipped')"
+          node -e "const r=require('./retired-bot-codes-637.json');if(r.numTotalTests!==27||r.numPassedTests!==27||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 27 passed, 0 skipped');process.exit(1)}console.log('Genuine check M637: 27 passed, 0 skipped')"
       - name: "Waaiio Delivery PR-1 database (M603, full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost
