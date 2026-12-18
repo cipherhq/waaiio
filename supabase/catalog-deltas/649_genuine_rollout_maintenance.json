@@ -7,6 +7,32 @@
     "default": null,
     "generated": "",
     "identity": "",
+    "notnull": false,
+    "type": "bigint"
+   },
+   "after_sha256": "bda29b726c8a3024c39ef4914f25307a75b07d4f0d210da6bd776b618392b46a",
+   "identity": "column:private.genuine_export_assembly_646.dispatch_rollout_revision",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:private.genuine_export_assembly_646.provider_dispatched_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
     "notnull": true,
     "type": "uuid"
    },
@@ -142,6 +168,17 @@
    },
    "after_sha256": "9a349381b5efba1919868be1a74c6f046a2f22e7d068a81531a7c2f099d471e8",
    "identity": "column:private.genuine_rollout_state_649.singleton",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((provider_dispatched_at IS NULL) = (dispatch_rollout_revision IS NULL) AND (provider_dispatched_at IS NULL OR provider_attempt_started_at IS NOT NULL AND provider_dispatched_at >= provider_attempt_started_at AND dispatch_rollout_revision > 0) AND (provider_locator IS NULL OR provider_dispatched_at IS NOT NULL))",
+    "validated": true
+   },
+   "after_sha256": "5d56a901c5181762d92a69e6cc8105c4b711a2fe87c8069df0655eb694c5a528",
+   "identity": "constraint:private.genuine_export_assembly_646.genuine_dispatch_receipt_649",
    "operation": "add"
   },
   {
@@ -1357,41 +1394,6 @@
       "grantee": "postgres",
       "grantor": "postgres",
       "privilege": "EXECUTE"
-     },
-     {
-      "grantable": false,
-      "grantee": "service_role",
-      "grantor": "postgres",
-      "privilege": "EXECUTE"
-     }
-    ],
-    "arguments": "p_export_id uuid, p_token uuid, p_provider_locator text, p_expected_bytes bigint",
-    "body_sha256": "6215890343904a0ada3175bed8a938aed302aad14ab30ff1d866c881710968cb",
-    "config": [
-     "search_path=\"\""
-    ],
-    "definer": true,
-    "kind": "f",
-    "language": "plpgsql",
-    "leakproof": false,
-    "owner": "postgres",
-    "parallel": "u",
-    "returns": "boolean",
-    "strict": false,
-    "volatility": "v"
-   },
-   "after_sha256": "1ada4d940476cd081fb147f66749831bee3d0d8ffdcab6ba5fcab5c8890f9284",
-   "identity": "function:private.genuine_service_worker_begin_assembly_649(p_export_id uuid, p_token uuid, p_provider_locator text, p_expected_bytes bigint)",
-   "operation": "add"
-  },
-  {
-   "after": {
-    "acl": [
-     {
-      "grantable": false,
-      "grantee": "postgres",
-      "grantor": "postgres",
-      "privilege": "EXECUTE"
      }
     ],
     "arguments": "",
@@ -1510,6 +1512,70 @@
    },
    "after_sha256": "f22fd982541e9ed4971a35e7e817aff2c71ea82c63eed52ea9969029ea4bdcf3",
    "identity": "function:private.genuine_service_worker_claim_export_649(p_maintenance_only boolean)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "3a6a8ee55b0b792883a1d625f9e6cdadf895b645f4f9074cea04f2c73e7f74fa",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "a2c4d14db24fb7da3cb0c5cb89b5b194e61e2a1449c7212faf2bdcd14f7287f6",
+   "identity": "function:private.genuine_service_worker_claim_orphan_assembly_646()",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "c2c432d55a5007b552bae5c8bcbdd477c9f30b01b3b20ee466e4b5daa5dca6ac",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "698affd602710eedaafeb4a1b6bf10ed0f0bbda645ee55b14055e6bcb9a6c689",
+   "identity": "function:private.genuine_service_worker_claim_orphan_assembly_649()",
    "operation": "add"
   },
   {
@@ -1648,6 +1714,41 @@
       "grantee": "postgres",
       "grantor": "postgres",
       "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_export_id uuid, p_token uuid, p_attempt_started_at timestamp with time zone, p_object_path text, p_expected_bytes bigint",
+    "body_sha256": "a3b06e5a83a0a247d7740f7c80905805e0d5029155261315276a9e932628f334",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "4bd00c1016ae7c82a49ffc45799077f23d7124a3978be5e8df269f762dec9ca6",
+   "identity": "function:private.genuine_service_worker_dispatch_assembly_649(p_export_id uuid, p_token uuid, p_attempt_started_at timestamp with time zone, p_object_path text, p_expected_bytes bigint)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
      }
     ],
     "arguments": "p_export_id uuid, p_token uuid",
@@ -1686,7 +1787,7 @@
      }
     ],
     "arguments": "p_export_id uuid, p_token uuid, p_maintenance_only boolean",
-    "body_sha256": "b172f1bfc70bfb098d8f30638f8bd8f3d8f7d9d195063c4ca8ec110c68d28aba",
+    "body_sha256": "7daebb5b4f16a7ca8f8d364e75f2503500220429cee85c5123265a9e0c8cb40a",
     "config": [
      "search_path=\"\""
     ],
@@ -1700,7 +1801,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "d3ed9cd5f61630e325141c9165baaa83223e27355c7508718c10ac5acf260b76",
+   "after_sha256": "c8116dc04cc39c30b93a1ab41b8f8e3e6943691099ae600120cd1ffe1cdac3a9",
    "identity": "function:private.genuine_service_worker_export_assembly_context_649(p_export_id uuid, p_token uuid, p_maintenance_only boolean)",
    "operation": "add"
   },
@@ -2278,6 +2379,41 @@
    },
    "after_sha256": "40d50436ffd463a3f41c2e2d6705e4218c0bd2620e49e256cecfa0ff4e83c42c",
    "identity": "function:private.genuine_service_worker_prepare_assembly_649(p_export_id uuid, p_token uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_export_id uuid, p_token uuid, p_attempt_started_at timestamp with time zone, p_dispatched_at timestamp with time zone, p_dispatch_rollout_revision bigint, p_object_path text, p_expected_bytes bigint, p_provider_locator text",
+    "body_sha256": "114d665ed1b0cfd82778cfdb8f14861385a5feb74768bebbfc2a024e6bf25cb3",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "ef7129ecafe49c80535d37c765c6d1a9b920471cb217859b132fced1ede5e933",
+   "identity": "function:private.genuine_service_worker_record_assembly_receipt_649(p_export_id uuid, p_token uuid, p_attempt_started_at timestamp with time zone, p_dispatched_at timestamp with time zone, p_dispatch_rollout_revision bigint, p_object_path text, p_expected_bytes bigint, p_provider_locator text)",
    "operation": "add"
   },
   {
@@ -3568,41 +3704,6 @@
       "grantee": "postgres",
       "grantor": "postgres",
       "privilege": "EXECUTE"
-     },
-     {
-      "grantable": false,
-      "grantee": "service_role",
-      "grantor": "postgres",
-      "privilege": "EXECUTE"
-     }
-    ],
-    "arguments": "p_export_id uuid, p_token uuid, p_provider_locator text, p_expected_bytes bigint",
-    "body_sha256": "b6630c7062d717dd42bcbb9e74ff35cad7be7869426cf28e63c13173200f89fb",
-    "config": [
-     "search_path=\"\""
-    ],
-    "definer": false,
-    "kind": "f",
-    "language": "sql",
-    "leakproof": false,
-    "owner": "postgres",
-    "parallel": "u",
-    "returns": "boolean",
-    "strict": false,
-    "volatility": "v"
-   },
-   "after_sha256": "2b5b68811a811929dddaaf923a6c13e58bb3560169c726aa61b9488bb6ae6a59",
-   "identity": "function:public.svc_genuine_worker_begin_assembly_649(p_export_id uuid, p_token uuid, p_provider_locator text, p_expected_bytes bigint)",
-   "operation": "add"
-  },
-  {
-   "after": {
-    "acl": [
-     {
-      "grantable": false,
-      "grantee": "postgres",
-      "grantor": "postgres",
-      "privilege": "EXECUTE"
      }
     ],
     "arguments": "",
@@ -3733,6 +3834,70 @@
       "privilege": "EXECUTE"
      }
     ],
+    "arguments": "",
+    "body_sha256": "f5c490afbd5d0384cc96e06551762a44e7265eb8ba7aaf322595219889e36b91",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "9c76863f2c3dbad9426e169a1e080c6e32b35cd84ad1c725a3a32f86628aac12",
+   "identity": "function:public.svc_genuine_worker_claim_orphan_assembly_646()",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "630473483ffd0d5404101d585d9212bf4ddfacd3e1b6da968fe281b3367a9483",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "9ed8774de8f90eeffc4276b24aa499f20048fa6f0939b66f5d3dd77af0464eaf",
+   "identity": "function:public.svc_genuine_worker_claim_orphan_assembly_649()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
     "arguments": "p_batch_id uuid, p_token uuid, p_digest text",
     "body_sha256": "cb17b60a45b469c6f966b73bb1e39051f0f16b5b3c586d64a57a77541b814a7e",
     "config": [
@@ -3849,6 +4014,41 @@
    },
    "after_sha256": "cf01f7e811d472b32b55f6b3e133027d2015df2d04ac7aeee29e426693e9b856",
    "identity": "function:public.svc_genuine_worker_discard_progress_649(p_batch_id uuid, p_token uuid, p_object_version text, p_record_start bigint, p_expected_offset bigint, p_next_offset bigint, p_expected_state text, p_parser_state text, p_reason text, p_boundary boolean, p_terminal_structure boolean)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_export_id uuid, p_token uuid, p_attempt_started_at timestamp with time zone, p_object_path text, p_expected_bytes bigint",
+    "body_sha256": "ebcdc48fd7b8fae55724c922975f8a7f84024d7d24335d94d6a557e3a2b8055c",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "4e33b1d7e122700e1f1b1e3dea6e1a33cd19bb1b1b5ee9b2df93b71aa7a35908",
+   "identity": "function:public.svc_genuine_worker_dispatch_assembly_649(p_export_id uuid, p_token uuid, p_attempt_started_at timestamp with time zone, p_object_path text, p_expected_bytes bigint)",
    "operation": "add"
   },
   {
@@ -4499,6 +4699,41 @@
       "grantee": "postgres",
       "grantor": "postgres",
       "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_export_id uuid, p_token uuid, p_attempt_started_at timestamp with time zone, p_dispatched_at timestamp with time zone, p_dispatch_rollout_revision bigint, p_object_path text, p_expected_bytes bigint, p_provider_locator text",
+    "body_sha256": "b27e8ffdf456bc1604b77c049c8eaebe88e196d80f5d7c7bc15ea64f43895c2c",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "1364a4e74826ed59f405f56e86d5d1ef74ef2b5fdd5b0360f218326626803556",
+   "identity": "function:public.svc_genuine_worker_record_assembly_receipt_649(p_export_id uuid, p_token uuid, p_attempt_started_at timestamp with time zone, p_dispatched_at timestamp with time zone, p_dispatch_rollout_revision bigint, p_object_path text, p_expected_bytes bigint, p_provider_locator text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
      }
     ],
     "arguments": "p_batch_id uuid, p_token uuid, p_phase text, p_object_version text, p_expected_offset bigint, p_next_offset bigint, p_sha256_state_hex text, p_final_digest text",
@@ -4835,7 +5070,7 @@
   }
  ],
  "migration": "649_genuine_rollout_maintenance.sql",
- "migration_sha256": "82c3945d1c3d3f63efccf9270c506bda7fdff37b793359d4b748a904fdb6a164",
+ "migration_sha256": "4983555569203c290b153e6de81dbe7d91372a1b44de701d7ad3f28ca9bd7d59",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1

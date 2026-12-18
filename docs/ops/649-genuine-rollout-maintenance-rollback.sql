@@ -37,6 +37,7 @@ GRANT EXECUTE ON FUNCTION private.genuine_service_worker_claim_export_645(),publ
 GRANT EXECUTE ON FUNCTION private.genuine_service_worker_export_assembly_context_646(uuid, uuid),public.svc_genuine_worker_export_assembly_context_646(uuid, uuid) TO service_role;
 GRANT EXECUTE ON FUNCTION private.genuine_service_worker_export_parts_645(uuid, uuid, integer, integer),public.svc_genuine_worker_export_parts_645(uuid, uuid, integer, integer) TO service_role;
 GRANT EXECUTE ON FUNCTION private.genuine_service_worker_export_fail_645(uuid, uuid),public.svc_genuine_worker_export_fail_645(uuid, uuid) TO service_role;
+GRANT EXECUTE ON FUNCTION private.genuine_service_worker_claim_orphan_assembly_646(),public.svc_genuine_worker_claim_orphan_assembly_646() TO service_role;
 GRANT EXECUTE ON FUNCTION private.genuine_check_v2(uuid,text,text,text,text,text,text,text),public.svc_genuine_check_v2(uuid,text,text,text,text,text,text,text) TO service_role;
 DROP FUNCTION public.svc_genuine_create_line_649(uuid, uuid, text, text, date, text, date, text, text, text, integer, boolean);
 DROP FUNCTION private.genuine_service_create_line_649(uuid, uuid, text, text, date, text, date, text, text, text, integer, boolean);
@@ -80,8 +81,12 @@ DROP FUNCTION public.svc_genuine_worker_export_commit_part_649(uuid, uuid, uuid,
 DROP FUNCTION private.genuine_service_worker_export_commit_part_649(uuid, uuid, uuid, uuid, integer, text, bigint);
 DROP FUNCTION public.svc_genuine_worker_prepare_assembly_649(uuid, uuid);
 DROP FUNCTION private.genuine_service_worker_prepare_assembly_649(uuid, uuid);
-DROP FUNCTION public.svc_genuine_worker_begin_assembly_649(uuid, uuid, text, bigint);
-DROP FUNCTION private.genuine_service_worker_begin_assembly_649(uuid, uuid, text, bigint);
+DROP FUNCTION public.svc_genuine_worker_dispatch_assembly_649(uuid, uuid, timestamptz, text, bigint);
+DROP FUNCTION private.genuine_service_worker_dispatch_assembly_649(uuid, uuid, timestamptz, text, bigint);
+DROP FUNCTION public.svc_genuine_worker_record_assembly_receipt_649(uuid, uuid, timestamptz, timestamptz, bigint, text, bigint, text);
+DROP FUNCTION private.genuine_service_worker_record_assembly_receipt_649(uuid, uuid, timestamptz, timestamptz, bigint, text, bigint, text);
+DROP FUNCTION public.svc_genuine_worker_claim_orphan_assembly_649();
+DROP FUNCTION private.genuine_service_worker_claim_orphan_assembly_649();
 DROP FUNCTION public.svc_genuine_worker_advance_assembly_649(uuid, uuid, bigint, bigint, integer, bigint, integer, bigint);
 DROP FUNCTION private.genuine_service_worker_advance_assembly_649(uuid, uuid, bigint, bigint, integer, bigint, integer, bigint);
 DROP FUNCTION public.svc_genuine_worker_verify_assembly_649(uuid, uuid, text, bigint, bigint, integer, bigint, integer, bigint, text, text);
@@ -109,6 +114,8 @@ DROP FUNCTION private.genuine_service_worker_export_fail_649(uuid, uuid, boolean
 DROP FUNCTION public.svc_genuine_check_v2_649(uuid, text, text, text, text, text, text, text);
 DROP FUNCTION private.genuine_service_check_v2_649(uuid, text, text, text, text, text, text, text);
 DROP FUNCTION private.genuine_rollout_unused_649();
+ALTER TABLE private.genuine_export_assembly_646 DROP CONSTRAINT genuine_dispatch_receipt_649,
+  DROP COLUMN dispatch_rollout_revision,DROP COLUMN provider_dispatched_at;
 DROP FUNCTION private.genuine_set_rollout_649(boolean,uuid,text);
 DROP FUNCTION private.genuine_rollout_locked_649();
 DROP TABLE private.genuine_rollout_audit_649;
