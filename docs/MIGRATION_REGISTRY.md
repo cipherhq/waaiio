@@ -997,3 +997,11 @@ Owner approved #1383 comment 7852654888 following the collision scan of 1,110 un
 | 655 | genuine_dashboard_authority | codex/verify-dashboard-authority-655 | Reserved; not applied |
 
 Owner authorized reservation #1383 comment 7852654888. Depends on M654 scoped report authority and disabled M649 rollout. Exact tenant/role scoped masked dashboard, audited current-contract contact reveal, flag review/dismiss, audited masked export, admin monthly counts and ceiling, daily 24-month report clearing and age expiry, and owner dashboard flag and daily local-time digest authority. No provider call or activation. Enterprise retention overrides require separately documented contract authority. Named PostgreSQL17 suite (16 tests, zero skips) and exact generated catalog required.
+
+### Reservation — Verify hourly ceiling notifications (#1383)
+
+| Version | Name | Branch | Status |
+|---|---|---|---|
+| 656 | genuine_ceiling_alerts | codex/verify-ceiling-alerts-656 | Reserved; not applied |
+
+Owner authorized reservation #1383 comment 7853620288 after 1,114 unique remote trees and 65 worktrees were checked. Depends on M655 and disabled M649 rollout. Captures only the first canonical M642 ceiling claim per tenant/local-hour, creates one shared protected dashboard alert and two durable owner/platform-inbox email jobs. Exact current owner and notification preferences, active grant and rollout, one-time dispatch and receipt fencing; no replay of uncertain delivery or past hours. Named full replay PostgreSQL17 suite (12 cases, zero skips); no provider send or activation.
