@@ -758,7 +758,8 @@ describe('M642 domain separation and managed authority',()=>{
       await c.query('BEGIN');const changed=await c.query('SELECT private.genuine_void_line_641($1,$2,$3,0,false) r',[biz,lineId,asOwner(biz)]);expect(changed.rows[0].r).toBeTruthy();
       pending=check(biz,code.hash,hex(),'explicit',{on:wide});
       let waiting=false;
-      for(let i=0;i<200&&!waiting;i++){waiting=await one<number>(`SELECT count(*)::int FROM pg_locks WHERE NOT granted AND database=(SELECT oid FROM pg_database WHERE datname=current_database())`)>0;if(!waiting)await new Promise(r=>setTimeout(r,25));}
+      const pid=Number((await c.query('SELECT pg_backend_pid() pid')).rows[0].pid);
+      for(let i=0;i<200&&!waiting;i++){waiting=await one<number>('SELECT count(*)::int FROM pg_stat_activity a WHERE $1::int = ANY(pg_blocking_pids(a.pid))',[pid])>0;if(!waiting)await new Promise(r=>setTimeout(r,25));}
       expect(waiting).toBe(true);await c.query('COMMIT');expect((await pending).result).toBe('voided');
       await c.query('BEGIN');await c.query('SELECT id FROM public.businesses WHERE id=$1 FOR SHARE',[biz]);
       expect((await check(biz,code.hash,hex(),'explicit',{on:wide})).result).toBe('voided');

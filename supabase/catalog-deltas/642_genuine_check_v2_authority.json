@@ -1,0 +1,366 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [],
+    "default": "clock_timestamp()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "eafc3f546168b8528335b06c2ae72563b55065f0f898dbb9983b2cf3e7620ef8",
+   "identity": "column:private.genuine_v2_use_642.first_used_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "boolean"
+   },
+   "after_sha256": "9a349381b5efba1919868be1a74c6f046a2f22e7d068a81531a7c2f099d471e8",
+   "identity": "column:private.genuine_v2_use_642.singleton",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (singleton)",
+    "validated": true
+   },
+   "after_sha256": "d0e3168bf7b49c4d29e42698bafc440b8abc861b901143d9e7768878f4e4b65a",
+   "identity": "constraint:private.genuine_v2_use_642.genuine_v2_use_642_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (singleton)",
+    "validated": true
+   },
+   "after_sha256": "22b7e980bd326d40936ee07e385887c584feea06d44cada22e124619c40f2f77",
+   "identity": "constraint:private.genuine_v2_use_642.genuine_v2_use_642_singleton_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business_id uuid, p_code_hash text, p_phone_key text, p_promo_phone text, p_inbound_message_id text, p_mode text, p_age_answer text",
+    "body_sha256": "65c1b2c6c59e27f3ec56b2bb28e0bd7de8bed863bebff7eabfc4f88f6b5a9e0a",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "ed770d27ec929fe39a6c91e6ec4655711c4d740e94303971301b1d84a0b6a1df",
+   "identity": "function:private.genuine_check(p_business_id uuid, p_code_hash text, p_phone_key text, p_promo_phone text, p_inbound_message_id text, p_mode text, p_age_answer text)",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_result text, p_event_id uuid, p_code_id uuid, p_replay boolean",
+    "body_sha256": "dc4e18f8c1ff292eff750e1592be38b9bbb16c32887ad000d3f2c4e76342ec07",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "s"
+   },
+   "after_sha256": "43041c62c5047a601cd5d9592ec485d854f2a7a434789f6028593c153cb6748a",
+   "identity": "function:private.genuine_check_answer_v2(p_result text, p_event_id uuid, p_code_id uuid, p_replay boolean)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business_id uuid, p_genuine_hash text, p_promo_hash text, p_phone_key text, p_promo_phone text, p_inbound_message_id text, p_mode text, p_age_answer text",
+    "body_sha256": "9a94a5c1373a1f40c2ea16512102a3538ac8a4144850c80d1c73b0e56f9c3737",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "4bbbc57933f954af4f52d84cf5367973070c209ada9b8e5471624fbef928efc8",
+   "identity": "function:private.genuine_check_v2(p_business_id uuid, p_genuine_hash text, p_promo_hash text, p_phone_key text, p_promo_phone text, p_inbound_message_id text, p_mode text, p_age_answer text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "fd6d77fe298f925cc53e3da24fba40f938797b0fdced30aed45bbdc0b6b5535b",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "trigger",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "ed730343e5d0d4632975f0545f8ba5574101feb84b56cb665e2bd882213ec8d7",
+   "identity": "function:private.genuine_mark_managed_use_642()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "c142f91431224faf824220fb455208bd1c70596e8366c9c302e86390341d132d",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "void",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "812179143e00faeca4a82f766b39ef5fdb5f88a1dc5cb3c85cd7f8ea82806438",
+   "identity": "function:private.genuine_mark_v2_use()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business_id uuid, p_code_hash text, p_phone_key text, p_promo_phone text, p_inbound_message_id text, p_mode text, p_age_answer text",
+    "body_sha256": "ff7acc9811e44ea89c7d6b3cdbb6f4d8ee2784188f97a109831a20dfcdfdda4b",
+    "config": [
+     "search_path=public, pg_temp"
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "00d91eba0c47fbf2574e9ccc16f270ac18cccc568f88d668ed684a947ad57f7c",
+   "identity": "function:public.svc_genuine_check(p_business_id uuid, p_code_hash text, p_phone_key text, p_promo_phone text, p_inbound_message_id text, p_mode text, p_age_answer text)",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business_id uuid, p_genuine_hash text, p_promo_hash text, p_phone_key text, p_promo_phone text, p_inbound_message_id text, p_mode text, p_age_answer text",
+    "body_sha256": "8313d759e40bad46e3d5e5a6179add5130cdeea10ae1602cdff936fdc5e15fb1",
+    "config": [
+     "search_path=public, pg_temp"
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "7761c3621ff7abb2564296b523656da4216ca9fc7d43d450aad33a6c03d41439",
+   "identity": "function:public.svc_genuine_check_v2(p_business_id uuid, p_genuine_hash text, p_promo_hash text, p_phone_key text, p_promo_phone text, p_inbound_message_id text, p_mode text, p_age_answer text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX genuine_v2_use_642_pkey ON private.genuine_v2_use_642 USING btree (singleton)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "fb81780cf65e83ebe4a265789dc7ea000e999704b3946f1294f3b8377bda2d5c",
+   "identity": "index:private.genuine_v2_use_642.genuine_v2_use_642_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "6c3311e74432f322c967ccbd41eb56c959b738f833e7c83d4d1a31afd9d5ae3c",
+   "identity": "table:private.genuine_v2_use_642",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE TRIGGER genuine_mark_line_use_642 BEFORE INSERT OR UPDATE ON genuine_product_lines FOR EACH ROW WHEN (new.contract_admitted_at IS NOT NULL) EXECUTE FUNCTION private.genuine_mark_managed_use_642()",
+    "enabled": "O"
+   },
+   "after_sha256": "6a351bf39ecfbb662615a926d57eb194ac59153956b7bde5c54a287dfe93d452",
+   "identity": "trigger:public.genuine_product_lines.genuine_mark_line_use_642",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE TRIGGER genuine_mark_batch_use_642 BEFORE INSERT OR UPDATE ON genuine_upload_batches FOR EACH ROW WHEN (new.admitted_generation IS NOT NULL) EXECUTE FUNCTION private.genuine_mark_managed_use_642()",
+    "enabled": "O"
+   },
+   "after_sha256": "f76558b0d9af5531a75906ef347024a3599881f22b58d3481a88bba40d07b9b6",
+   "identity": "trigger:public.genuine_upload_batches.genuine_mark_batch_use_642",
+   "operation": "add"
+  }
+ ],
+ "migration": "642_genuine_check_v2_authority.sql",
+ "migration_sha256": "5527996d9e36bcc51d1708ca8390d8f5fc06dc317302e466d1da163155d4e11d",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}

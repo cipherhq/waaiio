@@ -524,7 +524,7 @@ BEGIN
     SELECT p.*,n.nspname INTO STRICT f FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE p.oid=sig;
     IF pg_get_userbyid(f.proowner)<>'postgres'
        OR f.prosecdef<>(f.proname IN ('genuine_check_v2','genuine_mark_managed_use_642'))
-       OR f.proconfig IS DISTINCT FROM CASE WHEN f.nspname='public' THEN ARRAY['search_path=public, pg_temp'] ELSE ARRAY['search_path=""'] END
+       OR f.proconfig IS DISTINCT FROM (CASE WHEN f.nspname='public' THEN ARRAY['search_path=public, pg_temp'] ELSE ARRAY['search_path=""'] END)
        OR has_function_privilege('anon',sig,'EXECUTE') OR has_function_privilege('authenticated',sig,'EXECUTE')
        OR has_function_privilege('service_role',sig,'EXECUTE')<>(f.proname IN ('genuine_check_v2','svc_genuine_check_v2'))
        OR EXISTS(SELECT 1 FROM aclexplode(COALESCE(f.proacl,acldefault('f',f.proowner))) a
