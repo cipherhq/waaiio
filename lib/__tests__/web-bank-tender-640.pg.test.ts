@@ -154,12 +154,16 @@ describe('M640 inert managed web tender (real PG17)',()=>{
   });
 
   it('no public admissions, owner-only functions and service read-only tables with RLS',async()=>{
-    const f=await rows("SELECT p.oid::regprocedure::text id,p.prosecdef,p.proconfig,pg_get_userbyid(p.proowner) owner FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='private' AND p.proname LIKE 'web_tender_%_640'");
+    const f=await rows("SELECT p.oid::regprocedure::text id,p.proname,p.prosecdef,p.proconfig,pg_get_userbyid(p.proowner) owner FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='private' AND p.proname LIKE 'web_tender_%_640'");
     expect(f).toHaveLength(20);
+    expect(f.filter(fn=>fn.proname==='web_tender_open_offer_640')).toHaveLength(1);
     for(const fn of f){
-      expect(fn).toMatchObject({prosecdef:true,proconfig:['search_path=""'],owner:'postgres'});
+      const searchPath=fn.proname==='web_tender_open_offer_640'?'search_path=pg_catalog, extensions':'search_path=""';
+      expect(fn).toMatchObject({prosecdef:true,proconfig:[searchPath],owner:'postgres'});
       for(const r of ['anon','authenticated','service_role']) expect(await val("SELECT has_function_privilege($1,$2,'EXECUTE') r",[r,fn.id])).toBe(false);
     }
+    for(const r of ['anon','authenticated','service_role']) expect(await val("SELECT has_schema_privilege($1,'extensions','CREATE') r",[r])).toBe(false);
+    expect(await val("SELECT EXISTS(SELECT 1 FROM pg_namespace n,LATERAL aclexplode(COALESCE(n.nspacl,acldefault('n',n.nspowner))) a WHERE n.nspname='extensions' AND a.grantee=0 AND a.privilege_type='CREATE') r")).toBe(false);
     for(const table of ['web_order_tenders','web_order_bank_offers','web_order_card_attempts','web_order_tender_events']){
       expect(await val("SELECT relrowsecurity r FROM pg_class WHERE oid=$1::regclass",['public.'+table])).toBe(true);
       for(const r of ['anon','authenticated','service_role']){

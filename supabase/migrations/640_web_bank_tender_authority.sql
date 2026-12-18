@@ -396,7 +396,7 @@ CREATE TRIGGER web_tender_payment_guard_640 BEFORE INSERT OR UPDATE OR DELETE ON
 -- Internal bank offer. An existing open offer is returned exactly once per
 -- revision; expiry and external bank instructions never get refreshed by retries.
 CREATE OR REPLACE FUNCTION private.web_tender_open_offer_640(p_business_id uuid, p_order_id uuid, p_revision integer)
-RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, extensions
 AS $$
 DECLARE
   v_tender public.web_order_tenders%ROWTYPE; v_order public.orders%ROWTYPE;
@@ -475,7 +475,7 @@ BEGIN
   IF v_bank_deadline <= v_now THEN RETURN jsonb_build_object('error','bank_window_expired'); END IF;
   v_revision := v_tender.revision + CASE WHEN v_tender.method='card' THEN 1 ELSE 0 END;
   v_currency := v_market.currency_code;
-  v_reference := 'WB-' || upper(substr(replace(gen_random_uuid()::text,'-',''),1,16));
+  v_reference := 'WB-' || upper(substr(replace(pg_catalog.gen_random_uuid()::text,'-',''),1,16));
   INSERT INTO private.web_tender_write_marks_640 VALUES (txid_current(),p_order_id,'offer');
   INSERT INTO public.pending_transfers (business_id,order_id,customer_phone,customer_name,
       expected_amount,currency,reference_code,status,expires_at,created_at,metadata)
@@ -2039,13 +2039,29 @@ ALTER FUNCTION private.web_tender_bound_payment_640() OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.web_tender_bound_payment_640() FROM PUBLIC,anon,authenticated,service_role;
 
 DO $m640_inert$
-DECLARE v_oid oid;
+DECLARE v_proc record; v_expected_path text[];
 BEGIN
-  FOR v_oid IN SELECT p.oid FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
-    WHERE n.nspname='private' AND p.proname LIKE 'web_tender_%_640' LOOP
-    IF pg_catalog.has_function_privilege('anon',v_oid,'EXECUTE') OR pg_catalog.has_function_privilege('authenticated',v_oid,'EXECUTE')
-       OR pg_catalog.has_function_privilege('service_role',v_oid,'EXECUTE') THEN
-      RAISE EXCEPTION 'M640 unexpected managed admission grant';
+  -- The bank-reference helper uses the canonical PostgreSQL UUID function.
+  -- Its fixed release-lint extension path contains no schema app roles may write.
+  IF pg_catalog.has_schema_privilege('anon','extensions','CREATE')
+     OR pg_catalog.has_schema_privilege('authenticated','extensions','CREATE')
+     OR pg_catalog.has_schema_privilege('service_role','extensions','CREATE')
+     OR EXISTS(SELECT 1 FROM pg_catalog.pg_namespace n,
+       LATERAL pg_catalog.aclexplode(COALESCE(n.nspacl,pg_catalog.acldefault('n',n.nspowner))) a
+       WHERE n.nspname='extensions' AND a.grantee=0 AND a.privilege_type='CREATE') THEN
+    RAISE EXCEPTION 'M640 extensions schema must not be app-writable';
+  END IF;
+  FOR v_proc IN SELECT p.oid,p.proname,p.proconfig,p.prosecdef,p.proowner
+      FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
+      WHERE n.nspname='private' AND p.proname LIKE 'web_tender_%_640' LOOP
+    v_expected_path:=CASE WHEN v_proc.proname='web_tender_open_offer_640'
+      THEN ARRAY['search_path=pg_catalog, extensions']::text[] ELSE ARRAY['search_path=""']::text[] END;
+    IF NOT v_proc.prosecdef OR v_proc.proowner<>'postgres'::regrole
+       OR v_proc.proconfig IS DISTINCT FROM v_expected_path
+       OR pg_catalog.has_function_privilege('anon',v_proc.oid,'EXECUTE')
+       OR pg_catalog.has_function_privilege('authenticated',v_proc.oid,'EXECUTE')
+       OR pg_catalog.has_function_privilege('service_role',v_proc.oid,'EXECUTE') THEN
+      RAISE EXCEPTION 'M640 unexpected managed authority attributes or admission grant: %',v_proc.proname;
     END IF;
   END LOOP;
 END $m640_inert$;
