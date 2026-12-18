@@ -9,6 +9,7 @@ import { normalizeInboundCommand, recognizeNavigationCommand } from './inbound-c
 import { hasVoiceProviderKey, MAX_VOICE_BYTES, MAX_VOICE_PROVIDER_MS, transcribeAudio, voiceDurationMs } from './transcription';
 
 export const VOICE_FAILURE_TEXT = "Sorry, I couldn't make out that voice note. Please type it instead.";
+export const VOICE_SELECTION_TEXT = 'Please use the options shown to complete your selection, then send your voice note again.';
 export const VOICE_PROTECTED_TEXT = 'Please type your answer or use the buttons shown.';
 export const VOICE_CHAT_PLACEHOLDER = '[Voice message]';
 const VOICE_WEBHOOK_BUDGET_MS = 30_000;
@@ -34,6 +35,13 @@ const VOICE_ORDINARY_STEPS = new Set([
 function normalizedVoiceCommand(text: string): string {
   return text.trim().toLowerCase().replace(/[.!?]+$/, '').trim();
 }
+
+/** The existing typed restart greeting detector, reused by shared voice admission. */
+export function isRestartGreeting(text: string): boolean {
+  return /^(hello|hi|hey|yo|howdy|hiya|sup|how\s*far|howfar|wetin\s*dey|e\s*kaaro|e\s*kaasan|sannu|kedu|ndewo|maakye)$/i.test(text)
+    || /^good\s+(morning|afternoon|evening)$/i.test(text);
+}
+
 
 /** The Owner explicitly permits a clearly recognized spoken opt-out. */
 export function spokenStop(text: string): boolean {
@@ -90,6 +98,40 @@ export interface DedicatedVoiceDelivery {
   media: { buffer: Buffer; mimeType: string } | null;
 }
 
+export interface SharedVoiceSelection {
+  businessId: string;
+  sessionId: string;
+  sessionVersion: number;
+  bindingVersion: number;
+}
+
+export interface SharedVoiceDelivery extends DedicatedVoiceDelivery {
+  bindingVersion: number;
+  sessionId: string;
+  sessionVersion: number;
+  messageId: string;
+  claimToken: string;
+}
+
+export type SharedVoicePreparation = SharedVoiceDelivery | 'selection_required' | null;
+
+export function isSharedVoiceDelivery(voice: DedicatedVoiceDelivery): voice is SharedVoiceDelivery {
+  return 'bindingVersion' in voice;
+}
+
+export async function checkSharedVoiceDispatch(
+  db: SupabaseClient,
+  voice: Pick<SharedVoiceDelivery, 'messageId' | 'claimToken'>,
+  sessionVersion: number,
+  beforeDownload = false,
+): Promise<boolean> {
+  const { data, error } = await db.rpc('check_shared_voice_dispatch', {
+    p_message_id: voice.messageId, p_claim_token: voice.claimToken,
+    p_session_version: sessionVersion, p_before_download: beforeDownload,
+  });
+  return !error && data === true;
+}
+
 type Reservation = {
   reason: string;
   session_id?: string | null;
@@ -114,19 +156,36 @@ interface PrepareArgs {
 
 /** Dedicated only. The signed webhook and the existing BotService gates run first. */
 export async function prepareDedicatedVoice(args: PrepareArgs): Promise<DedicatedVoiceDelivery | null> {
+  const voice = await prepareVoice(args);
+  return voice === 'selection_required' ? null : voice;
+}
+
+/** Shared media is lazy and always names the already selected session and its exact binding revision. */
+export async function prepareSharedVoice(args: Omit<PrepareArgs, 'businessId'>, selection: SharedVoiceSelection): Promise<SharedVoicePreparation> {
+  const voice = await prepareVoice({ ...args, businessId: selection.businessId }, selection);
+  if (voice === 'selection_required') return voice;
+  if (!voice || voice.sessionId !== selection.sessionId || voice.sessionVersion !== selection.sessionVersion) return null;
+  return { ...voice, ...selection, messageId: args.messageId, claimToken: args.claimToken };
+}
+
+async function prepareVoice(args: PrepareArgs, selection?: SharedVoiceSelection): Promise<DedicatedVoiceDelivery | 'selection_required' | null> {
   const { db, businessId, channelId, messageId, claimToken, from, requestStart } = args;
   const remaining = () => VOICE_WEBHOOK_BUDGET_MS - (Date.now() - requestStart) - BOT_RESPONSE_RESERVE_MS;
-  const { data, error } = await db.rpc('reserve_voice_transcription', {
+  const { data, error } = await db.rpc(selection ? 'reserve_shared_voice_transcription' : 'reserve_voice_transcription', {
     p_message_id: messageId, p_claim_token: claimToken, p_channel_id: channelId,
     p_business_id: businessId, p_phone: from,
     p_provider_available: hasVoiceProviderKey() && remaining() > MAX_VOICE_PROVIDER_MS,
+    ...(selection ? { p_session_id: selection.sessionId, p_session_version: selection.sessionVersion,
+      p_binding_version: selection.bindingVersion } : {}),
   });
   const reservation = data as Reservation | null;
+  if (!error && selection && reservation?.reason === 'selection_required') return 'selection_required';
   if (error || !reservation || !['ok', 'free', 'merchant_limit', 'rate_limit', 'budget', 'busy', 'pin', 'unavailable'].includes(reservation.reason)) return null;
 
   const currentStep = reservation.current_step ?? null;
   const sessionId = reservation.session_id ?? null;
   const sessionVersion = reservation.session_version == null ? null : Number(reservation.session_version);
+  if (selection && (selection.sessionId !== sessionId || selection.sessionVersion !== sessionVersion)) return null;
   const activeChat = currentStep !== null && CHAT_STEPS.has(currentStep);
   const caps = sessionId === null || activeChat ? await voiceChatCapabilities(db, businessId) : [];
   const chatOnly = sessionId === null && caps?.length === 1 && caps[0] === 'chat';
@@ -148,6 +207,7 @@ export async function prepareDedicatedVoice(args: PrepareArgs): Promise<Dedicate
   if (reservation.reason !== 'pin' && (canTryProvider || allowsChatMedia) && remaining() > 0) {
     const downloadBudget = canTryProvider ? remaining() - MAX_VOICE_PROVIDER_MS : remaining();
     if (downloadBudget > 0) {
+      if (selection && !(await checkSharedVoiceDispatch(db, { messageId, claimToken }, selection.sessionVersion, true))) return null;
       const downloaded = await args.download(allowsChatMedia ? PRIVATE_UPLOADS_MAX_BYTES : MAX_VOICE_BYTES, downloadBudget);
       if (downloaded.ok) media = downloaded;
     }
@@ -155,7 +215,8 @@ export async function prepareDedicatedVoice(args: PrepareArgs): Promise<Dedicate
       const begun = await db.rpc('begin_voice_transcription', { p_message_id: messageId, p_claim_token: claimToken });
       if (begun.error || begun.data !== true) return null;
       transcript = await transcribeAudio(media.buffer, media.mimeType, remaining());
-      if (transcript && !allowsChatMedia && voiceRequiresTypedInput(transcript, currentStep)) {
+      if (transcript && !allowsChatMedia && (voiceRequiresTypedInput(transcript, currentStep)
+          || (selection && isRestartGreeting(transcript.trim().replace(/[.!?,]+$/, ''))))) {
         transcript = null;
         guidance = currentStep === 'collect_style_photo' || currentStep === 'collect_package_photo'
           ? 'Please send a photo or use the available options.' : VOICE_PROTECTED_TEXT;

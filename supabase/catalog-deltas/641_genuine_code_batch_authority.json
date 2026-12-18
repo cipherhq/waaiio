@@ -1,0 +1,3590 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.genuine_batch_jobs.admitted_by",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.genuine_batch_jobs.batch_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.genuine_batch_jobs.business_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:public.genuine_batch_jobs.capacity_released_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "clock_timestamp()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "eafc3f546168b8528335b06c2ae72563b55065f0f898dbb9983b2cf3e7620ef8",
+   "identity": "column:public.genuine_batch_jobs.created_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "802a37c53cc07fe448a9c9e6b3bc47b6e15da4242d7db169dbe19c00e7f771a0",
+   "identity": "column:public.genuine_batch_jobs.deadline",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.genuine_batch_jobs.grant_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "0",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "bigint"
+   },
+   "after_sha256": "e2bb5f0151bd2325b8a43f08f56d69152aeda5a25e801372b6cc6b6cbcd9e27f",
+   "identity": "column:public.genuine_batch_jobs.insertion_byte",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "0",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "integer"
+   },
+   "after_sha256": "b8bc4c99d1437b74d7304389a05994da672bcd4e2837a0f171fa558eb13d5ee0",
+   "identity": "column:public.genuine_batch_jobs.insertion_cursor",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.genuine_batch_jobs.lease_token",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:public.genuine_batch_jobs.lease_until",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "bigint"
+   },
+   "after_sha256": "bda29b726c8a3024c39ef4914f25307a75b07d4f0d210da6bd776b618392b46a",
+   "identity": "column:public.genuine_batch_jobs.object_bytes",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:public.genuine_batch_jobs.object_deleted_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:public.genuine_batch_jobs.object_digest",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.genuine_batch_jobs.phase",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.genuine_batch_jobs.product_line_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.genuine_batch_jobs.request_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "integer"
+   },
+   "after_sha256": "f6282d5dfbab4063a71d5ce7f9ac1632a87d79417d7dcacaced8e4a2e9509127",
+   "identity": "column:public.genuine_batch_jobs.reserved_rows",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "0",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "bigint"
+   },
+   "after_sha256": "e2bb5f0151bd2325b8a43f08f56d69152aeda5a25e801372b6cc6b6cbcd9e27f",
+   "identity": "column:public.genuine_batch_jobs.validation_byte",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "0",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "integer"
+   },
+   "after_sha256": "b8bc4c99d1437b74d7304389a05994da672bcd4e2837a0f171fa558eb13d5ee0",
+   "identity": "column:public.genuine_batch_jobs.validation_cursor",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.genuine_brand_capacity.business_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "0",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "bigint"
+   },
+   "after_sha256": "e2bb5f0151bd2325b8a43f08f56d69152aeda5a25e801372b6cc6b6cbcd9e27f",
+   "identity": "column:public.genuine_brand_capacity.committed_rows",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "0",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "bigint"
+   },
+   "after_sha256": "e2bb5f0151bd2325b8a43f08f56d69152aeda5a25e801372b6cc6b6cbcd9e27f",
+   "identity": "column:public.genuine_brand_capacity.completion_highwater",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "0",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "bigint"
+   },
+   "after_sha256": "e2bb5f0151bd2325b8a43f08f56d69152aeda5a25e801372b6cc6b6cbcd9e27f",
+   "identity": "column:public.genuine_brand_capacity.owner_revision",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "0",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "bigint"
+   },
+   "after_sha256": "e2bb5f0151bd2325b8a43f08f56d69152aeda5a25e801372b6cc6b6cbcd9e27f",
+   "identity": "column:public.genuine_brand_capacity.reserved_rows",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "bigint"
+   },
+   "after_sha256": "bda29b726c8a3024c39ef4914f25307a75b07d4f0d210da6bd776b618392b46a",
+   "identity": "column:public.genuine_export_jobs.artifact_bytes",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:public.genuine_export_jobs.artifact_deleted_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:public.genuine_export_jobs.artifact_digest",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.genuine_export_jobs.batch_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.genuine_export_jobs.business_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "bigint"
+   },
+   "after_sha256": "a621f2529bb0af7d43b5591f007b180d353e4f1200b3ef12ab4e01209c85729e",
+   "identity": "column:public.genuine_export_jobs.completion_highwater",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "clock_timestamp()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "eafc3f546168b8528335b06c2ae72563b55065f0f898dbb9983b2cf3e7620ef8",
+   "identity": "column:public.genuine_export_jobs.created_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.genuine_export_jobs.cursor_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "bigint"
+   },
+   "after_sha256": "a621f2529bb0af7d43b5591f007b180d353e4f1200b3ef12ab4e01209c85729e",
+   "identity": "column:public.genuine_export_jobs.expected_rows",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "802a37c53cc07fe448a9c9e6b3bc47b6e15da4242d7db169dbe19c00e7f771a0",
+   "identity": "column:public.genuine_export_jobs.expires_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "0",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "bigint"
+   },
+   "after_sha256": "e2bb5f0151bd2325b8a43f08f56d69152aeda5a25e801372b6cc6b6cbcd9e27f",
+   "identity": "column:public.genuine_export_jobs.exported_rows",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "gen_random_uuid()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "efcf5c768bde6718ea5310aefd42725602962afe5bc7b36464b82d114617028f",
+   "identity": "column:public.genuine_export_jobs.id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.genuine_export_jobs.lease_token",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:public.genuine_export_jobs.lease_until",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.genuine_export_jobs.owner_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "bigint"
+   },
+   "after_sha256": "a621f2529bb0af7d43b5591f007b180d353e4f1200b3ef12ab4e01209c85729e",
+   "identity": "column:public.genuine_export_jobs.owner_revision",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "0",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "integer"
+   },
+   "after_sha256": "b8bc4c99d1437b74d7304389a05994da672bcd4e2837a0f171fa558eb13d5ee0",
+   "identity": "column:public.genuine_export_jobs.part_count",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.genuine_export_jobs.product_line_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.genuine_export_jobs.request_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "'queued'::text",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "af231c8c46dcc5c183a15cba25ab4595ce332584a72d8464307eeea674296700",
+   "identity": "column:public.genuine_export_jobs.state",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.genuine_export_link_audit.business_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.genuine_export_link_audit.export_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "gen_random_uuid()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "efcf5c768bde6718ea5310aefd42725602962afe5bc7b36464b82d114617028f",
+   "identity": "column:public.genuine_export_link_audit.id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "802a37c53cc07fe448a9c9e6b3bc47b6e15da4242d7db169dbe19c00e7f771a0",
+   "identity": "column:public.genuine_export_link_audit.issued_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "802a37c53cc07fe448a9c9e6b3bc47b6e15da4242d7db169dbe19c00e7f771a0",
+   "identity": "column:public.genuine_export_link_audit.link_expires_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.genuine_export_link_audit.owner_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "bigint"
+   },
+   "after_sha256": "a621f2529bb0af7d43b5591f007b180d353e4f1200b3ef12ab4e01209c85729e",
+   "identity": "column:public.genuine_export_link_audit.row_count",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.genuine_export_parts.business_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:public.genuine_export_parts.deleted_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.genuine_export_parts.end_cursor",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.genuine_export_parts.export_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "bigint"
+   },
+   "after_sha256": "a621f2529bb0af7d43b5591f007b180d353e4f1200b3ef12ab4e01209c85729e",
+   "identity": "column:public.genuine_export_parts.object_bytes",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.genuine_export_parts.object_digest",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "integer"
+   },
+   "after_sha256": "f6282d5dfbab4063a71d5ce7f9ac1632a87d79417d7dcacaced8e4a2e9509127",
+   "identity": "column:public.genuine_export_parts.part_number",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "integer"
+   },
+   "after_sha256": "f6282d5dfbab4063a71d5ce7f9ac1632a87d79417d7dcacaced8e4a2e9509127",
+   "identity": "column:public.genuine_export_parts.row_count",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "0",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "bigint"
+   },
+   "after_sha256": "e2bb5f0151bd2325b8a43f08f56d69152aeda5a25e801372b6cc6b6cbcd9e27f",
+   "identity": "column:public.genuine_product_lines.admission_generation",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:public.genuine_product_lines.best_before_precision",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:public.genuine_product_lines.contract_admitted_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.genuine_product_lines.contract_admitted_by",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "bigint"
+   },
+   "after_sha256": "bda29b726c8a3024c39ef4914f25307a75b07d4f0d210da6bd776b618392b46a",
+   "identity": "column:public.genuine_upload_batches.admitted_generation",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "bigint"
+   },
+   "after_sha256": "bda29b726c8a3024c39ef4914f25307a75b07d4f0d210da6bd776b618392b46a",
+   "identity": "column:public.genuine_upload_batches.completion_sequence",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.genuine_validation_rows.batch_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.genuine_validation_rows.business_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.genuine_validation_rows.item_hash",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.genuine_validation_rows.promo_hash",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "integer"
+   },
+   "after_sha256": "f6282d5dfbab4063a71d5ce7f9ac1632a87d79417d7dcacaced8e4a2e9509127",
+   "identity": "column:public.genuine_validation_rows.row_number",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.genuine_void_jobs.actor_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.genuine_void_jobs.batch_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.genuine_void_jobs.business_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:public.genuine_void_jobs.completed_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "clock_timestamp()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "eafc3f546168b8528335b06c2ae72563b55065f0f898dbb9983b2cf3e7620ef8",
+   "identity": "column:public.genuine_void_jobs.created_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.genuine_void_jobs.cursor_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "bigint"
+   },
+   "after_sha256": "bda29b726c8a3024c39ef4914f25307a75b07d4f0d210da6bd776b618392b46a",
+   "identity": "column:public.genuine_void_jobs.cutoff_generation",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "gen_random_uuid()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "efcf5c768bde6718ea5310aefd42725602962afe5bc7b36464b82d114617028f",
+   "identity": "column:public.genuine_void_jobs.id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.genuine_void_jobs.lease_token",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:public.genuine_void_jobs.lease_until",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.genuine_void_jobs.product_line_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "'queued'::text",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "af231c8c46dcc5c183a15cba25ab4595ce332584a72d8464307eeea674296700",
+   "identity": "column:public.genuine_void_jobs.state",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (business_id, batch_id)",
+    "validated": true
+   },
+   "after_sha256": "288e2a8693d4e1ef7c8c8da2baacd81f65018dac716509cb83888e52e0b7fa6f",
+   "identity": "constraint:public.genuine_batch_jobs.genuine_batch_jobs_business_id_batch_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (business_id, product_line_id, batch_id) REFERENCES genuine_upload_batches(business_id, product_line_id, id) ON DELETE CASCADE",
+    "validated": true
+   },
+   "after_sha256": "187364cbd2b7da3bcead2286a2a322f13641c5a743e2885705fc339fc74c7ed8",
+   "identity": "constraint:public.genuine_batch_jobs.genuine_batch_jobs_business_id_product_line_id_batch_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (business_id, request_id)",
+    "validated": true
+   },
+   "after_sha256": "71e27ecc3219bd60ccb907b1b7a98224798fb9b4bb7fa6b35e53d14b3a62556a",
+   "identity": "constraint:public.genuine_batch_jobs.genuine_batch_jobs_business_id_request_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((object_bytes IS NULL) = (object_digest IS NULL))",
+    "validated": true
+   },
+   "after_sha256": "fc322e0d8af5959164e8d97f811ff82807f62cada6f06250feb116dd967fe229",
+   "identity": "constraint:public.genuine_batch_jobs.genuine_batch_jobs_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((lease_token IS NULL) = (lease_until IS NULL))",
+    "validated": true
+   },
+   "after_sha256": "6ae0c8b9820cd7c80296fcc6c6f026d8f18275e9660c15a5c2938cb93944b278",
+   "identity": "constraint:public.genuine_batch_jobs.genuine_batch_jobs_check1",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (insertion_cursor <= reserved_rows AND validation_cursor <= reserved_rows)",
+    "validated": true
+   },
+   "after_sha256": "5ab0419ac670d32b7b0db834788316387d17b053c6b95215fa5f0c050e2d985a",
+   "identity": "constraint:public.genuine_batch_jobs.genuine_batch_jobs_check2",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (object_bytes IS NULL OR validation_byte <= object_bytes AND insertion_byte <= object_bytes)",
+    "validated": true
+   },
+   "after_sha256": "aeff1270ae5194b4afa44ca89e5d026099cfcc5b80ce40a015a6db1d0905ccba",
+   "identity": "constraint:public.genuine_batch_jobs.genuine_batch_jobs_check3",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((phase = ANY (ARRAY['completed_cleanup'::text, 'completed'::text, 'failed'::text])) = (capacity_released_at IS NOT NULL))",
+    "validated": true
+   },
+   "after_sha256": "a9772b36a51780911684dfec66aab451266ecd9835b0bd68cf494ae6851dc9d1",
+   "identity": "constraint:public.genuine_batch_jobs.genuine_batch_jobs_check4",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (insertion_byte >= 0)",
+    "validated": true
+   },
+   "after_sha256": "6a1fea9bdac5cceee9a5df3a3ef7bde609f807f91d90d63dafec780e1bc607a9",
+   "identity": "constraint:public.genuine_batch_jobs.genuine_batch_jobs_insertion_byte_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (insertion_cursor >= 0 AND insertion_cursor <= 5000000)",
+    "validated": true
+   },
+   "after_sha256": "0595f4e3259620aaca517ffecf408e41952abe48a8627272925027245535c0b8",
+   "identity": "constraint:public.genuine_batch_jobs.genuine_batch_jobs_insertion_cursor_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (object_bytes > 0)",
+    "validated": true
+   },
+   "after_sha256": "d10cdfff16150bbe5e0d7e72509d39ec53a7c112860130d06bc2bdb766c70c4a",
+   "identity": "constraint:public.genuine_batch_jobs.genuine_batch_jobs_object_bytes_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (object_digest ~ '^[0-9a-f]{64}$'::text)",
+    "validated": true
+   },
+   "after_sha256": "8a452552edde67a14b8666085413754668d7574606117e2264c8ef59ed293cd0",
+   "identity": "constraint:public.genuine_batch_jobs.genuine_batch_jobs_object_digest_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (phase = ANY (ARRAY['awaiting_upload'::text, 'validating'::text, 'inserting'::text, 'completed_cleanup'::text, 'failed_cleanup'::text, 'completed'::text, 'failed'::text]))",
+    "validated": true
+   },
+   "after_sha256": "7d085b37b9a4171f3e799122cebda93954d0551c51eafc2441af1ef2445df86c",
+   "identity": "constraint:public.genuine_batch_jobs.genuine_batch_jobs_phase_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (batch_id)",
+    "validated": true
+   },
+   "after_sha256": "a06be275b2f94953777f44c93446a113b826e87f4ee6090fbb3909a910f66131",
+   "identity": "constraint:public.genuine_batch_jobs.genuine_batch_jobs_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (reserved_rows >= 1 AND reserved_rows <= 5000000)",
+    "validated": true
+   },
+   "after_sha256": "f45689e8ad7a8236f94dc747257e06b8c07ea013e83a49c4f5e04e539a5ebecc",
+   "identity": "constraint:public.genuine_batch_jobs.genuine_batch_jobs_reserved_rows_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (validation_byte >= 0)",
+    "validated": true
+   },
+   "after_sha256": "e6e902c92a89da17f6223569e0f265a62547eb1ce6735433ec4d57138035ce65",
+   "identity": "constraint:public.genuine_batch_jobs.genuine_batch_jobs_validation_byte_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (validation_cursor >= 0 AND validation_cursor <= 5000000)",
+    "validated": true
+   },
+   "after_sha256": "b5d87566806cad1cde0b5f9a86e6df37f2a46f3b2b635c8bc4db5f3912cd5383",
+   "identity": "constraint:public.genuine_batch_jobs.genuine_batch_jobs_validation_cursor_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (business_id) REFERENCES businesses(id) ON DELETE CASCADE",
+    "validated": true
+   },
+   "after_sha256": "599b555b0623c7fac3c77b88ecb6c26d33d87e0c63320beb83966ecc4cf8d1a7",
+   "identity": "constraint:public.genuine_brand_capacity.genuine_brand_capacity_business_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((committed_rows + reserved_rows) <= 50000000)",
+    "validated": true
+   },
+   "after_sha256": "28b78f5e8ce1233f9698fb4e410d3ed7d10bd1e42735e0a17ee5dcad5ff02e89",
+   "identity": "constraint:public.genuine_brand_capacity.genuine_brand_capacity_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (committed_rows >= 0)",
+    "validated": true
+   },
+   "after_sha256": "bad91862df637285067286c4efc8868dfe6a4d06354082a6196c44cafc492063",
+   "identity": "constraint:public.genuine_brand_capacity.genuine_brand_capacity_committed_rows_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (completion_highwater >= 0)",
+    "validated": true
+   },
+   "after_sha256": "225be51d7f94305ff6f6cb243943fb24049828ad8753c3322dd945d75a5f3097",
+   "identity": "constraint:public.genuine_brand_capacity.genuine_brand_capacity_completion_highwater_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (owner_revision >= 0)",
+    "validated": true
+   },
+   "after_sha256": "a42193c4867b93bbf07461786bb1310554f2b5763b2ae37e4928b2ea587543f0",
+   "identity": "constraint:public.genuine_brand_capacity.genuine_brand_capacity_owner_revision_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (business_id)",
+    "validated": true
+   },
+   "after_sha256": "f5ee967b24f73d7a7c3d265aef572a29d8d6d2734c3cb45d4e74f37f14f784a5",
+   "identity": "constraint:public.genuine_brand_capacity.genuine_brand_capacity_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (reserved_rows >= 0)",
+    "validated": true
+   },
+   "after_sha256": "18e1b5a40593f20abfd5ebb1dd1cf5417234f6a77a4fda36fe5d955c0e032271",
+   "identity": "constraint:public.genuine_brand_capacity.genuine_brand_capacity_reserved_rows_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (artifact_bytes > 0)",
+    "validated": true
+   },
+   "after_sha256": "6f62db0f2312cf1f3a75264a2e6fc77a89ae391151c2ec98d84bc88f91c2b7f0",
+   "identity": "constraint:public.genuine_export_jobs.genuine_export_jobs_artifact_bytes_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (artifact_digest ~ '^[0-9a-f]{64}$'::text)",
+    "validated": true
+   },
+   "after_sha256": "357c6bbb624a017ad3a8aeb0a535e5349fd912c8b4881cf9b9d5efeeef50e58e",
+   "identity": "constraint:public.genuine_export_jobs.genuine_export_jobs_artifact_digest_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (business_id, id)",
+    "validated": true
+   },
+   "after_sha256": "5d51c15a6bcefacb491559b23bbbc431753b7d9a1b18203e469fac653b87bff8",
+   "identity": "constraint:public.genuine_export_jobs.genuine_export_jobs_business_id_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (business_id, product_line_id, batch_id) REFERENCES genuine_upload_batches(business_id, product_line_id, id) ON DELETE CASCADE",
+    "validated": true
+   },
+   "after_sha256": "187364cbd2b7da3bcead2286a2a322f13641c5a743e2885705fc339fc74c7ed8",
+   "identity": "constraint:public.genuine_export_jobs.genuine_export_jobs_business_id_product_line_id_batch_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (business_id, product_line_id) REFERENCES genuine_product_lines(business_id, id) ON DELETE CASCADE",
+    "validated": true
+   },
+   "after_sha256": "0b6adc316a51e8c52d0530e86441aab11d15e5d4c0ae04715bfce7f3df0c5418",
+   "identity": "constraint:public.genuine_export_jobs.genuine_export_jobs_business_id_product_line_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (business_id, request_id)",
+    "validated": true
+   },
+   "after_sha256": "71e27ecc3219bd60ccb907b1b7a98224798fb9b4bb7fa6b35e53d14b3a62556a",
+   "identity": "constraint:public.genuine_export_jobs.genuine_export_jobs_business_id_request_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (exported_rows >= 0 AND exported_rows <= expected_rows)",
+    "validated": true
+   },
+   "after_sha256": "cc587449f7fac8d34084050dd9321107e823d14ce5860dc8a81469e80297ca5b",
+   "identity": "constraint:public.genuine_export_jobs.genuine_export_jobs_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((lease_token IS NULL) = (lease_until IS NULL))",
+    "validated": true
+   },
+   "after_sha256": "6ae0c8b9820cd7c80296fcc6c6f026d8f18275e9660c15a5c2938cb93944b278",
+   "identity": "constraint:public.genuine_export_jobs.genuine_export_jobs_check1",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((artifact_digest IS NULL) = (artifact_bytes IS NULL))",
+    "validated": true
+   },
+   "after_sha256": "c2bd85eeaf3f594c8f0de575602f69e1105490af13e2f2725de0d7a4ec86804a",
+   "identity": "constraint:public.genuine_export_jobs.genuine_export_jobs_check2",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (state <> 'complete'::text OR artifact_digest IS NOT NULL AND exported_rows = expected_rows)",
+    "validated": true
+   },
+   "after_sha256": "0eaa39640a6add3d0252a9f1c85d0a8c8048d31ed71be3a358c114ed77761c38",
+   "identity": "constraint:public.genuine_export_jobs.genuine_export_jobs_check3",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (completion_highwater > 0)",
+    "validated": true
+   },
+   "after_sha256": "fc9de83a601f4349e8bc36cf8a45c7ea8acec8350214a9e656c9506513f2ee5a",
+   "identity": "constraint:public.genuine_export_jobs.genuine_export_jobs_completion_highwater_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (expected_rows >= 1 AND expected_rows <= 50000000)",
+    "validated": true
+   },
+   "after_sha256": "3421189d20cfb02c39e2b848275855cf9d38511761091efc16233706fed728d5",
+   "identity": "constraint:public.genuine_export_jobs.genuine_export_jobs_expected_rows_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (owner_revision >= 0)",
+    "validated": true
+   },
+   "after_sha256": "a42193c4867b93bbf07461786bb1310554f2b5763b2ae37e4928b2ea587543f0",
+   "identity": "constraint:public.genuine_export_jobs.genuine_export_jobs_owner_revision_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (part_count >= 0)",
+    "validated": true
+   },
+   "after_sha256": "cdc8915ef38ac4af0a19d823aa9ae97f421731531775c3edb66732e7142c9ab8",
+   "identity": "constraint:public.genuine_export_jobs.genuine_export_jobs_part_count_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (id)",
+    "validated": true
+   },
+   "after_sha256": "ceeed3e1b6b0f71197286468986349d099d90ea1af0bc7dc10eec8147ca0bd38",
+   "identity": "constraint:public.genuine_export_jobs.genuine_export_jobs_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (state = ANY (ARRAY['queued'::text, 'complete'::text, 'failed'::text, 'cleaned'::text]))",
+    "validated": true
+   },
+   "after_sha256": "92845fafc57b15bfe66b4e6dc65da7ead8e722ea6e279e20f7243f3077f50675",
+   "identity": "constraint:public.genuine_export_jobs.genuine_export_jobs_state_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (business_id, export_id) REFERENCES genuine_export_jobs(business_id, id) ON DELETE CASCADE",
+    "validated": true
+   },
+   "after_sha256": "cdc0f5298186d176298d6e5f2e1cdb21dfbce944ff7ccedad84198a5e27a052a",
+   "identity": "constraint:public.genuine_export_link_audit.genuine_export_link_audit_business_id_export_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (link_expires_at > issued_at AND link_expires_at <= (issued_at + '01:00:00'::interval))",
+    "validated": true
+   },
+   "after_sha256": "165d21ac4f6d001077e560637d5a1f25b602141a68d0a6c0e89dc1d383b25891",
+   "identity": "constraint:public.genuine_export_link_audit.genuine_export_link_audit_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (id)",
+    "validated": true
+   },
+   "after_sha256": "ceeed3e1b6b0f71197286468986349d099d90ea1af0bc7dc10eec8147ca0bd38",
+   "identity": "constraint:public.genuine_export_link_audit.genuine_export_link_audit_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (row_count > 0)",
+    "validated": true
+   },
+   "after_sha256": "12b3328a48596b47632c8daee116b2e6f2b7c9f0a6660125fc9e81c1a8d1af00",
+   "identity": "constraint:public.genuine_export_link_audit.genuine_export_link_audit_row_count_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (business_id, export_id) REFERENCES genuine_export_jobs(business_id, id) ON DELETE CASCADE",
+    "validated": true
+   },
+   "after_sha256": "cdc0f5298186d176298d6e5f2e1cdb21dfbce944ff7ccedad84198a5e27a052a",
+   "identity": "constraint:public.genuine_export_parts.genuine_export_parts_business_id_export_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (object_bytes > 0)",
+    "validated": true
+   },
+   "after_sha256": "d10cdfff16150bbe5e0d7e72509d39ec53a7c112860130d06bc2bdb766c70c4a",
+   "identity": "constraint:public.genuine_export_parts.genuine_export_parts_object_bytes_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (object_digest ~ '^[0-9a-f]{64}$'::text)",
+    "validated": true
+   },
+   "after_sha256": "8a452552edde67a14b8666085413754668d7574606117e2264c8ef59ed293cd0",
+   "identity": "constraint:public.genuine_export_parts.genuine_export_parts_object_digest_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (part_number > 0)",
+    "validated": true
+   },
+   "after_sha256": "5c575143333416186119f5f522192f3cc991f7ed521ee4523d00679da5ab5f86",
+   "identity": "constraint:public.genuine_export_parts.genuine_export_parts_part_number_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (export_id, part_number)",
+    "validated": true
+   },
+   "after_sha256": "a787fada83dd65ab1ffb6a0fac4576c7103d63229732c96c2b545b8d3a1cd34d",
+   "identity": "constraint:public.genuine_export_parts.genuine_export_parts_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (row_count >= 1 AND row_count <= 1000)",
+    "validated": true
+   },
+   "after_sha256": "413f46a336376d1646df3b2dd981edf072e1fe9c1d82dd177fb58145091f3c4d",
+   "identity": "constraint:public.genuine_export_parts.genuine_export_parts_row_count_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (admission_generation >= 0 AND (contract_admitted_at IS NULL) = (contract_admitted_by IS NULL) AND (best_before_precision IS NULL OR (best_before_precision = ANY (ARRAY['day'::text, 'month'::text]))) AND (best_before_precision IS NULL OR best_before IS NOT NULL) AND (contract_admitted_at IS NULL OR (best_before IS NULL) = (best_before_precision IS NULL)) AND (best_before_precision IS DISTINCT FROM 'month'::text OR isfinite(best_before) AND best_before = (date_trunc('month'::text, best_before::timestamp without time zone) + '1 mon -1 days'::interval)::date) AND (best_before IS NULL OR isfinite(best_before)) AND (made_on IS NULL OR isfinite(made_on)))",
+    "validated": true
+   },
+   "after_sha256": "18dad4c91064c4e8a0497d27bb3bd41949f1e30d3643c6cfb5a3fbe7ce5f0ad9",
+   "identity": "constraint:public.genuine_product_lines.genuine_line_authority_641",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((admitted_generation IS NULL OR admitted_generation >= 0) AND (completion_sequence IS NULL OR completion_sequence > 0 AND admitted_generation IS NOT NULL AND status = 'completed'::text) AND (admitted_generation IS NULL OR (status = 'completed'::text) = (completion_sequence IS NOT NULL)))",
+    "validated": true
+   },
+   "after_sha256": "55beda02b6ac4fc0f775c9992f9862eaedabc45af872da117eac8541196ec8dc",
+   "identity": "constraint:public.genuine_upload_batches.genuine_batch_generation_641",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (item_hash <> promo_hash)",
+    "validated": true
+   },
+   "after_sha256": "569a493463aaf41cb6d358ef72ad8bc2a66aa02ed38634b9dc0a3556ab25a53a",
+   "identity": "constraint:public.genuine_validation_rows.genuine_validation_distinct_hashes_641",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (batch_id, item_hash)",
+    "validated": true
+   },
+   "after_sha256": "ad847706cec557decc2a59ab4d0a3279438badef75a52f6062f23fb550ec3f71",
+   "identity": "constraint:public.genuine_validation_rows.genuine_validation_rows_batch_id_item_hash_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (business_id, batch_id) REFERENCES genuine_batch_jobs(business_id, batch_id) ON DELETE CASCADE",
+    "validated": true
+   },
+   "after_sha256": "bca2cc01cc971830a807f1d99b1397deb6e2d2a5b3c52ef2a991157d8c9d1b29",
+   "identity": "constraint:public.genuine_validation_rows.genuine_validation_rows_business_id_batch_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (item_hash ~ '^[0-9a-f]{64}$'::text)",
+    "validated": true
+   },
+   "after_sha256": "c3fcd7a72b82776fcb67d548a2e7ce51e5a40bdd541710653437f94df088a1ec",
+   "identity": "constraint:public.genuine_validation_rows.genuine_validation_rows_item_hash_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (batch_id, row_number)",
+    "validated": true
+   },
+   "after_sha256": "d796562144144dcbf1b5b0f4913b45556eaa5c41f13632acc4588683f5a6cb0b",
+   "identity": "constraint:public.genuine_validation_rows.genuine_validation_rows_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (promo_hash ~ '^[0-9a-f]{64}$'::text)",
+    "validated": true
+   },
+   "after_sha256": "3c1c77210fc7fa50de255902ea92f64fff9116cf5ccd8ea468c2ef3ad8cef9ba",
+   "identity": "constraint:public.genuine_validation_rows.genuine_validation_rows_promo_hash_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (row_number >= 1 AND row_number <= 5000000)",
+    "validated": true
+   },
+   "after_sha256": "6cbdd712bd45564bd02be1a37859bc2ffaca7d159e8a9af56acd12ed62f5a8e8",
+   "identity": "constraint:public.genuine_validation_rows.genuine_validation_rows_row_number_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (business_id, product_line_id, batch_id) REFERENCES genuine_upload_batches(business_id, product_line_id, id) ON DELETE CASCADE",
+    "validated": true
+   },
+   "after_sha256": "187364cbd2b7da3bcead2286a2a322f13641c5a743e2885705fc339fc74c7ed8",
+   "identity": "constraint:public.genuine_void_jobs.genuine_void_jobs_business_id_product_line_id_batch_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (business_id, product_line_id) REFERENCES genuine_product_lines(business_id, id) ON DELETE CASCADE",
+    "validated": true
+   },
+   "after_sha256": "0b6adc316a51e8c52d0530e86441aab11d15e5d4c0ae04715bfce7f3df0c5418",
+   "identity": "constraint:public.genuine_void_jobs.genuine_void_jobs_business_id_product_line_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((batch_id IS NULL) <> (cutoff_generation IS NULL))",
+    "validated": true
+   },
+   "after_sha256": "393019edc8e4fdcd0e8c02060c20ffd99ef799ed49d2fbc4ab22c2e533424b25",
+   "identity": "constraint:public.genuine_void_jobs.genuine_void_jobs_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((lease_token IS NULL) = (lease_until IS NULL))",
+    "validated": true
+   },
+   "after_sha256": "6ae0c8b9820cd7c80296fcc6c6f026d8f18275e9660c15a5c2938cb93944b278",
+   "identity": "constraint:public.genuine_void_jobs.genuine_void_jobs_check1",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((state = 'completed'::text) = (completed_at IS NOT NULL))",
+    "validated": true
+   },
+   "after_sha256": "2f46f50bcb8e6bdfabf934fe84eb5173bd7563721affbbac1c78c1f996faa89b",
+   "identity": "constraint:public.genuine_void_jobs.genuine_void_jobs_check2",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (cutoff_generation IS NULL OR cutoff_generation >= 0)",
+    "validated": true
+   },
+   "after_sha256": "ff7d8c072115fe079c7c742658c16ff362344e4e6990db4a547fb6a362995a7d",
+   "identity": "constraint:public.genuine_void_jobs.genuine_void_jobs_cutoff_generation_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (id)",
+    "validated": true
+   },
+   "after_sha256": "ceeed3e1b6b0f71197286468986349d099d90ea1af0bc7dc10eec8147ca0bd38",
+   "identity": "constraint:public.genuine_void_jobs.genuine_void_jobs_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (state = ANY (ARRAY['queued'::text, 'completed'::text]))",
+    "validated": true
+   },
+   "after_sha256": "0e06598df519a960b9d78d7542c39051972c24352a054f3d7eca2a24986d7847",
+   "identity": "constraint:public.genuine_void_jobs.genuine_void_jobs_state_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business_id uuid, p_actor uuid, p_allow_manager boolean",
+    "body_sha256": "f8a4aea3d8f7620fb83ac131648afa6e1e0dd126488c4ef5da87125ffd59cb18",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "s"
+   },
+   "after_sha256": "1b5cb0bd638d17833cc306798fdf5b5ce70f7515ac0a89e9f71771869b18a226",
+   "identity": "function:private.genuine_actor_641(p_business_id uuid, p_actor uuid, p_allow_manager boolean)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business_id uuid, p_line_id uuid, p_actor uuid, p_request_id uuid, p_source text, p_reserved_rows integer",
+    "body_sha256": "c2e0b840530417e70c1619e886afe4c3b1eeac2634ce8dffb9875ab5d03cbc1b",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "c63a0a78efbb6b5b04d9af27ce7afef5f75a3271d5143530cf2216473dfe36ba",
+   "identity": "function:private.genuine_admit_batch_641(p_business_id uuid, p_line_id uuid, p_actor uuid, p_request_id uuid, p_source text, p_reserved_rows integer)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "2b49bf69f0de009b99826a487d62f5538dc035d1c1365c505b593286eda90f02",
+    "config": [
+     "search_path=pg_catalog, extensions"
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "92282a2c4ad20567502ce6205c71638e263a23f18064061d8b6f9f3ceb5c931c",
+   "identity": "function:private.genuine_claim_batch_641()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "9ee75f0ad8367c8e804b54bc5fe3008e233df4619c583d3ddd4e331f62415d55",
+    "config": [
+     "search_path=pg_catalog, extensions"
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "15f1e6535ce45270feb05e1c495e56c2fc94da54ad771855d4212954ffe086da",
+   "identity": "function:private.genuine_claim_export_641()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "93b80d0503e4b27ffff6d581e4d2931532aa30060177d6b1310de7d4db8d483e",
+    "config": [
+     "search_path=pg_catalog, extensions"
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "e0a2ba848e32a77663a982b8dddff15ddf49ce039d3f8384c9d02c204684f1dc",
+   "identity": "function:private.genuine_claim_void_641()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_batch_id uuid, p_token uuid, p_object_deleted boolean",
+    "body_sha256": "98bb19c0785644a4b8cb7003317303a93e23d7ea2022295458dd898ab1b8ddd9",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "eab7b22e02fe27aa4561b817de226273a83166e5d057b134ef156de92633bd70",
+   "identity": "function:private.genuine_cleanup_batch_641(p_batch_id uuid, p_token uuid, p_object_deleted boolean)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_batch_id uuid, p_token uuid, p_digest text",
+    "body_sha256": "83a8b653d7ef29acf6611e4fa63af521504947d75179d45b629faa10b9ec24ea",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "dbf3fef18ee2ecb3f0a787b1e10cb5c85cbe68cfa559c27ded52f841404765a8",
+   "identity": "function:private.genuine_complete_batch_641(p_batch_id uuid, p_token uuid, p_digest text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business_id uuid, p_actor uuid, p_name text, p_batch text, p_made_on date, p_made_at text, p_best_before date, p_precision text, p_note text, p_placement text, p_threshold integer, p_age boolean",
+    "body_sha256": "9a6be395e3cfb2399f9bfa1a3eb14d46f1009b30f6cf140eb061cfd569cecfbf",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "uuid",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "4c64ed19a11ac52123c0beba3c993d05a25440608e3479f4e0563a58c732e77c",
+   "identity": "function:private.genuine_create_line_641(p_business_id uuid, p_actor uuid, p_name text, p_batch text, p_made_on date, p_made_at text, p_best_before date, p_precision text, p_note text, p_placement text, p_threshold integer, p_age boolean)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business_id uuid, p_line_id uuid, p_actor uuid, p_name text, p_batch text, p_made_on date, p_made_at text, p_best_before date, p_precision text, p_note text, p_placement text, p_threshold integer, p_age boolean",
+    "body_sha256": "4f190be05d978da407cb3c1752e2bdb3a9b535adc71e39e2cf47702c7048a447",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "32debad289a8a841e656984cb1ed4f76b181efbcb31dba47cdfbe47bc3101258",
+   "identity": "function:private.genuine_edit_line_641(p_business_id uuid, p_line_id uuid, p_actor uuid, p_name text, p_batch text, p_made_on date, p_made_at text, p_best_before date, p_precision text, p_note text, p_placement text, p_threshold integer, p_age boolean)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business_id uuid, p_export_id uuid, p_actor uuid, p_expires_at timestamp with time zone",
+    "body_sha256": "4924f38ca7eff9a75f2d047f69bbb72d01d9374c20e412758cfbef144db842dc",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "17d619a60fed34d9c011d790edca4a32b36196e85f17bd334bddec671f17b37a",
+   "identity": "function:private.genuine_export_audit_link_641(p_business_id uuid, p_export_id uuid, p_actor uuid, p_expires_at timestamp with time zone)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_export_id uuid, p_token uuid, p_part integer, p_artifact_deleted boolean",
+    "body_sha256": "fcf7df050028eb39807f00a05a5e5de4aeb8a790fd9330ef0160c0ffe9939fbe",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "df08ce8eb3bfc7e8673625bbb4c45986b909e68cb496b26a47bd8a450662522e",
+   "identity": "function:private.genuine_export_cleanup_641(p_export_id uuid, p_token uuid, p_part integer, p_artifact_deleted boolean)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_export_id uuid, p_token uuid, p_expected_cursor uuid, p_end_cursor uuid, p_count integer, p_digest text, p_bytes bigint",
+    "body_sha256": "3682c6f8eec143924c9ad6f6f0cd249ca9de7a5bd92b7a6293568f0d8bf5c071",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "ebde99ebe47961420ba61be425132897fd46d65f5ad886b43e3381e0b93e8a9e",
+   "identity": "function:private.genuine_export_commit_part_641(p_export_id uuid, p_token uuid, p_expected_cursor uuid, p_end_cursor uuid, p_count integer, p_digest text, p_bytes bigint)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_export_id uuid, p_token uuid, p_digest text, p_bytes bigint",
+    "body_sha256": "414747fc051ca7ea7e684e1ba03d8dc7b0598adacd09cb1d478a7f67042816a3",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "d4b0c575cfe69d143d4508c16038b2cb23487955650a32a2c6241b1754946499",
+   "identity": "function:private.genuine_export_complete_641(p_export_id uuid, p_token uuid, p_digest text, p_bytes bigint)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_export_id uuid, p_token uuid",
+    "body_sha256": "6ac8fdc2102d34f406016b05f53653622ef1ae047f93943e4bea077ca61eda93",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "ef9ac93333dab9707251c6a7fa3fd6ed54ffe4fb8cb877fe64dff16400f3d32f",
+   "identity": "function:private.genuine_export_fail_641(p_export_id uuid, p_token uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "j genuine_export_jobs",
+    "body_sha256": "435272ba04e97539770c69bb76b43b36ef859e783bb3eb6f6ef4b549b81fa5d3",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "TABLE(item_id uuid, item_hash text, encrypted_code text, display_suffix text)",
+    "strict": false,
+    "volatility": "s"
+   },
+   "after_sha256": "f50b18d2d2760c31e967d95570cc344e3c5b771119292dceacc4d8f2c3beb1aa",
+   "identity": "function:private.genuine_export_members_641(j genuine_export_jobs)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "j genuine_export_jobs",
+    "body_sha256": "413c24bfd17ef12654aae01469b9233c95a9c1c74808831bf7a321f15bef3134",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "s"
+   },
+   "after_sha256": "03d605d5214138ecf261260db56d67dd8ad4b404f7f197324060385fca1deb5d",
+   "identity": "function:private.genuine_export_owner_641(j genuine_export_jobs)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "e3d49a972294410b9cedeffa0f9607c8c46bf27e70cdfdc940926eea7159c937",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "trigger",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "e26d21fc01a4d77dd4fab5f7ae8a7cb84280f39743c84452b102c7887e5fdf14",
+   "identity": "function:private.genuine_export_owner_revision_641()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_export_id uuid, p_token uuid, p_expected_cursor uuid",
+    "body_sha256": "cb97f59325662ed06e4204e7d920d6213c3ea78dadbbe8f605f04606f3702b74",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "4887114d7b59465cfea54e5c5dd7682525e72c6247e4a423219e0774d455447a",
+   "identity": "function:private.genuine_export_page_641(p_export_id uuid, p_token uuid, p_expected_cursor uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_batch_id uuid, p_token uuid, p_reason text, p_error_count integer, p_errors jsonb",
+    "body_sha256": "ecc88c10381cae9f1467a515713648b044919dc387c91d8ff961db49bc8c81bc",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "60a7a83cbadb9d35d06424d27e642418c77f5ca3e0e2305026bbba356a8b4f8d",
+   "identity": "function:private.genuine_fail_batch_641(p_batch_id uuid, p_token uuid, p_reason text, p_error_count integer, p_errors jsonb)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business_id uuid, p_batch_id uuid, p_actor uuid, p_bytes bigint, p_digest text",
+    "body_sha256": "3beea7211888d53ef839743370c97e7a555b357e74bf899d3f53ae18c162d9b7",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "e1def6251a722c204907637a46742ed69b3872b08f6b757a0400cb550c0ef2b0",
+   "identity": "function:private.genuine_finalize_upload_641(p_business_id uuid, p_batch_id uuid, p_actor uuid, p_bytes bigint, p_digest text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_batch_id uuid, p_token uuid, p_digest text",
+    "body_sha256": "cb8136eb311cf353c351140fc2de6d0cfba1eeb4c95ac2ffb4219b1787483c9a",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "8df78ef3893c90b269f78b617d94846f9132d79244a95f29211c025531b1ac85",
+   "identity": "function:private.genuine_finish_validation_641(p_batch_id uuid, p_token uuid, p_digest text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business_id uuid",
+    "body_sha256": "81d6866d778fd73d9225df55fce8518926a3083fbfe8f9528a16061d6325ea7b",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "uuid",
+    "strict": false,
+    "volatility": "s"
+   },
+   "after_sha256": "7eaba70022353a7a280746dbb5b9bdc1f99b3f2629a3826ec74c4002e1129fe5",
+   "identity": "function:private.genuine_grant_641(p_business_id uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_batch_id uuid, p_token uuid, p_expected_cursor integer, p_expected_byte bigint, p_next_byte bigint, p_rows jsonb",
+    "body_sha256": "1044be655464401911d9ad04e7314cef2df98b600c6484d36f5791f4f0579408",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "a0861ca3fdabf23ff5cd2d511b9c1dc03c69327bee7e7ebd0ffad6054ec3c6a4",
+   "identity": "function:private.genuine_insert_chunk_641(p_batch_id uuid, p_token uuid, p_expected_cursor integer, p_expected_byte bigint, p_next_byte bigint, p_rows jsonb)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "j genuine_batch_jobs, p_token uuid",
+    "body_sha256": "f9efc2fcbe342a535d14c6c6dd91144a2d8faece9da3343bd7670ce359460f3d",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "s"
+   },
+   "after_sha256": "de1a3be35a92551a63e9b8c1e3ed3ffe9ad80b2e45923bc902344d24c56a7fc8",
+   "identity": "function:private.genuine_job_current_641(j genuine_batch_jobs, p_token uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "j genuine_batch_jobs",
+    "body_sha256": "69d983fae090e5ab4778e6140899325bf170a2583a22521198e8a617ac3f52ed",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "s"
+   },
+   "after_sha256": "856acf4c9519db8c126308f54472fdb89d33b1d933c931c7ca4db8eaf8affe75",
+   "identity": "function:private.genuine_job_publishable_641(j genuine_batch_jobs)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_batch_id uuid",
+    "body_sha256": "9410aff67faacde50dd397032ae786605ff7f548f7b0562346140b6d1dbde6bd",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "genuine_batch_jobs",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "fa4467d1ad302507c444fac58d8b6fff488c7237c9125cec18148ed5d052af1b",
+   "identity": "function:private.genuine_lock_batch_641(p_batch_id uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business_id uuid",
+    "body_sha256": "473b5b15c7bd53b415f7dba16a97212ddeb68927e450e8bec7b7092d8ec0fb50",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "businesses",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "d51804d210382482ed773fb001ba85140e91ec49959820d7ee9340a5090ce1f2",
+   "identity": "function:private.genuine_lock_brand_641(p_business_id uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_export_id uuid",
+    "body_sha256": "4be2c816cb117464ce3ec6359ea919415ca2767f6792872d65398b6febab3959",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "genuine_export_jobs",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "78a89052ab6ab9978c2ac9abb84e0efe61b60570f386c39853eee18cc9492e4f",
+   "identity": "function:private.genuine_lock_export_641(p_export_id uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "efac3359054c4a8e57d8f8a7b6ed5dab0a68c1936b7fba11566365feeefe13bd",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "trigger",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "9507d6dc97caad311b889c26a96c7db22647260ac151cf1fb3605ea0106d932e",
+   "identity": "function:private.genuine_managed_rows_guard_641()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "533a0a96b2da2b69a6cfb0a0e384fc09add9a172e39d15643d1b9cdb1a20a173",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "void",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "0942c85667e0f5290c53401abeab548378c555b4856f034d1c3f8e9d0c399616",
+   "identity": "function:private.genuine_rc_641()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business_id uuid, p_line_id uuid, p_batch_id uuid, p_actor uuid, p_request_id uuid",
+    "body_sha256": "767a67e250e40191f93d938b5a7e6e5d4291552154a944a6ae5fd0b33125c243",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "0bcd793443c8a033f1eb11ece836faac527c88a2fe292f5b85e9d7fed0b1a89b",
+   "identity": "function:private.genuine_request_export_641(p_business_id uuid, p_line_id uuid, p_batch_id uuid, p_actor uuid, p_request_id uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_batch_id uuid, p_token uuid, p_expected_cursor integer, p_expected_byte bigint, p_next_byte bigint, p_rows jsonb",
+    "body_sha256": "15f19208c88f388b7b3919a483392958b00b5a8cfa0e1f71f6f9d00cdcda62d2",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "801d0aa7317bff9d6f8413691364e345c1fb223dfd27c76dd07a891d1a30ed53",
+   "identity": "function:private.genuine_validate_chunk_641(p_batch_id uuid, p_token uuid, p_expected_cursor integer, p_expected_byte bigint, p_next_byte bigint, p_rows jsonb)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business_id uuid, p_line_id uuid, p_batch_id uuid, p_actor uuid",
+    "body_sha256": "e89c817bbd1a0d173aa5155bec70115b83772be2809981def04002f91c0912cc",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "uuid",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "cba9fcce0214158ed76b2fc16df59526826586d8b88026e35c83a6a6bbc06da7",
+   "identity": "function:private.genuine_void_batch_641(p_business_id uuid, p_line_id uuid, p_batch_id uuid, p_actor uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_job_id uuid, p_token uuid, p_expected_cursor uuid",
+    "body_sha256": "9a36ed8d6568e771ddf7191274c8a912cbafeb1c08011b8bb2bb65d11cc461f1",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "15d4c5caa74dae6dfa9c85360c40b439b220e1272b2c5cae92f0c72fdae6cd09",
+   "identity": "function:private.genuine_void_chunk_641(p_job_id uuid, p_token uuid, p_expected_cursor uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business_id uuid, p_line_id uuid, p_batch_id uuid, p_item_id uuid, p_actor uuid",
+    "body_sha256": "dec0d8c9defc5cbf85222aff2d336dfdcd316a8944939f4bfa834cf94492c788",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "aa357e3a10efbdd194787645ff4c7988fe8776b95a8217f1a5a83245ccd6417f",
+   "identity": "function:private.genuine_void_item_641(p_business_id uuid, p_line_id uuid, p_batch_id uuid, p_item_id uuid, p_actor uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business_id uuid, p_line_id uuid, p_actor uuid, p_expected_generation bigint, p_archive boolean",
+    "body_sha256": "26326a5d772c06854c688e72dadb9337b1e1472a28f66d4d72ffd78bf0d43509",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "uuid",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "acf0a55ea0da42bdb354bdeef89141625154873c6bbe8ad1d7f0f5dc4c6334fd",
+   "identity": "function:private.genuine_void_line_641(p_business_id uuid, p_line_id uuid, p_actor uuid, p_expected_generation bigint, p_archive boolean)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX genuine_batch_jobs_business_id_batch_id_key ON public.genuine_batch_jobs USING btree (business_id, batch_id)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "e61ba6676d41d2940d601cc58f6039a532c40edf6944cdb872c22aaf8bd3d371",
+   "identity": "index:public.genuine_batch_jobs.genuine_batch_jobs_business_id_batch_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX genuine_batch_jobs_business_id_request_id_key ON public.genuine_batch_jobs USING btree (business_id, request_id)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "64efbbec897642d917c926acfeab645b1af4d6a7f4e10af99357443b10f75170",
+   "identity": "index:public.genuine_batch_jobs.genuine_batch_jobs_business_id_request_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX genuine_batch_jobs_pkey ON public.genuine_batch_jobs USING btree (batch_id)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "0a60fadd9210a2937fca9946e2986bfef2a5e91a843ec52d313081d3a4c28eb4",
+   "identity": "index:public.genuine_batch_jobs.genuine_batch_jobs_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE INDEX genuine_batch_jobs_ready_641 ON public.genuine_batch_jobs USING btree (phase, created_at, batch_id)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": false,
+    "valid": true
+   },
+   "after_sha256": "59e2d87119e119d2d1ed58978faf7a0d626a05632736fc065b5d309bb57a3592",
+   "identity": "index:public.genuine_batch_jobs.genuine_batch_jobs_ready_641",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX genuine_batch_one_lease_641 ON public.genuine_batch_jobs USING btree (business_id) WHERE (lease_token IS NOT NULL)",
+    "predicate": "(lease_token IS NOT NULL)",
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "2ccc8e752db1b18d7cf40ae3551662b919ca9e1e5a022509c5aa6e1677d48106",
+   "identity": "index:public.genuine_batch_jobs.genuine_batch_one_lease_641",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX genuine_brand_capacity_pkey ON public.genuine_brand_capacity USING btree (business_id)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "976976f9ccaa3010fcb2ef18fbad7b0f2728e757737ba142d3e16b4db937de9c",
+   "identity": "index:public.genuine_brand_capacity.genuine_brand_capacity_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX genuine_export_jobs_business_id_id_key ON public.genuine_export_jobs USING btree (business_id, id)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "dbc6555a333533044fd0db37b167741bc04de636a73e174cfb3fc329d2262343",
+   "identity": "index:public.genuine_export_jobs.genuine_export_jobs_business_id_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX genuine_export_jobs_business_id_request_id_key ON public.genuine_export_jobs USING btree (business_id, request_id)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "01bb89be76fd73b0ee9777d653ba25994c414334a05fe57986733a9ce6c4ca35",
+   "identity": "index:public.genuine_export_jobs.genuine_export_jobs_business_id_request_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX genuine_export_jobs_pkey ON public.genuine_export_jobs USING btree (id)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "57d91eb0daf3316c33398032de0d263654d39e2c723ba4d877bdc28cd5af185e",
+   "identity": "index:public.genuine_export_jobs.genuine_export_jobs_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX genuine_export_link_audit_pkey ON public.genuine_export_link_audit USING btree (id)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "b8d3681261e0fe49cfdbfce9c93d4a7341297b9649c902e47a4ac782ebdbd489",
+   "identity": "index:public.genuine_export_link_audit.genuine_export_link_audit_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX genuine_export_parts_pkey ON public.genuine_export_parts USING btree (export_id, part_number)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "1469110d72ecd5fd536be37a1f4cb1734bbec3625df1dbe58b2b0b126dd6ca81",
+   "identity": "index:public.genuine_export_parts.genuine_export_parts_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE INDEX genuine_item_line_keyset_641 ON public.genuine_item_codes USING btree (business_id, product_line_id, id)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": false,
+    "valid": true
+   },
+   "after_sha256": "4a00460b482b8ab40a6fd3809e1fcc4a232205e633d4f29f1be8375a566d8fe9",
+   "identity": "index:public.genuine_item_codes.genuine_item_line_keyset_641",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX genuine_batch_completion_641 ON public.genuine_upload_batches USING btree (business_id, completion_sequence) WHERE (completion_sequence IS NOT NULL)",
+    "predicate": "(completion_sequence IS NOT NULL)",
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "41e7121e7b9ea758c2109af89fd4bc1d0b918ed40a030735ddf02bf4c12529cd",
+   "identity": "index:public.genuine_upload_batches.genuine_batch_completion_641",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE INDEX genuine_batch_generation_lookup_641 ON public.genuine_upload_batches USING btree (business_id, product_line_id, admitted_generation, completion_sequence)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": false,
+    "valid": true
+   },
+   "after_sha256": "28252fbd5df4ac844b551a94acd590926a58ab3b351f5597536fc48dfae5f765",
+   "identity": "index:public.genuine_upload_batches.genuine_batch_generation_lookup_641",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX genuine_validation_rows_batch_id_item_hash_key ON public.genuine_validation_rows USING btree (batch_id, item_hash)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "417919f458a5d77b50d352bfc5f2b0e0665bf7cf187485f90f67bc541c08e704",
+   "identity": "index:public.genuine_validation_rows.genuine_validation_rows_batch_id_item_hash_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX genuine_validation_rows_pkey ON public.genuine_validation_rows USING btree (batch_id, row_number)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "e3becc2bc2fa951b5006b5edccc97a16f3752bde12ba70f874164d79b5e14b80",
+   "identity": "index:public.genuine_validation_rows.genuine_validation_rows_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX genuine_void_jobs_pkey ON public.genuine_void_jobs USING btree (id)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "97be98f50ec23d08795bd96238573e0afd1d5887129bad62210eeaeeab538445",
+   "identity": "index:public.genuine_void_jobs.genuine_void_jobs_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "command": "ALL",
+    "permissive": "RESTRICTIVE",
+    "roles": [
+     "anon",
+     "authenticated"
+    ],
+    "using": "((bucket_id IS NULL) OR (bucket_id <> ALL (ARRAY['genuine-imports'::text, 'genuine-exports'::text])))",
+    "with_check": "((bucket_id IS NULL) OR (bucket_id <> ALL (ARRAY['genuine-imports'::text, 'genuine-exports'::text])))"
+   },
+   "after_sha256": "ed21de025f94a95ab63650eecbf0dfce1695db16f495a853cc9cbb8ef5133519",
+   "identity": "policy:storage.objects.Browser denies genuine job objects",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "command": "ALL",
+    "permissive": "PERMISSIVE",
+    "roles": [
+     "service_role"
+    ],
+    "using": "(bucket_id = ANY (ARRAY['genuine-imports'::text, 'genuine-exports'::text]))",
+    "with_check": "(bucket_id = ANY (ARRAY['genuine-imports'::text, 'genuine-exports'::text]))"
+   },
+   "after_sha256": "24c8fe81d76af03ace6070a7b62a6e9756c494234708e64a7cd3a4217ac3b2d3",
+   "identity": "policy:storage.objects.Service manages genuine job objects",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "6c3311e74432f322c967ccbd41eb56c959b738f833e7c83d4d1a31afd9d5ae3c",
+   "identity": "table:public.genuine_batch_jobs",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "6c3311e74432f322c967ccbd41eb56c959b738f833e7c83d4d1a31afd9d5ae3c",
+   "identity": "table:public.genuine_brand_capacity",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "6c3311e74432f322c967ccbd41eb56c959b738f833e7c83d4d1a31afd9d5ae3c",
+   "identity": "table:public.genuine_export_jobs",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "6c3311e74432f322c967ccbd41eb56c959b738f833e7c83d4d1a31afd9d5ae3c",
+   "identity": "table:public.genuine_export_link_audit",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "6c3311e74432f322c967ccbd41eb56c959b738f833e7c83d4d1a31afd9d5ae3c",
+   "identity": "table:public.genuine_export_parts",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "6c3311e74432f322c967ccbd41eb56c959b738f833e7c83d4d1a31afd9d5ae3c",
+   "identity": "table:public.genuine_validation_rows",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "6c3311e74432f322c967ccbd41eb56c959b738f833e7c83d4d1a31afd9d5ae3c",
+   "identity": "table:public.genuine_void_jobs",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE TRIGGER genuine_export_owner_revision_641 AFTER UPDATE OF owner_id ON businesses FOR EACH ROW WHEN (old.owner_id IS DISTINCT FROM new.owner_id) EXECUTE FUNCTION private.genuine_export_owner_revision_641()",
+    "enabled": "O"
+   },
+   "after_sha256": "ef45be075a9d31ac3f402053e4af321276b2b33be70a8ea70474fadff95f09cc",
+   "identity": "trigger:public.businesses.genuine_export_owner_revision_641",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE TRIGGER genuine_managed_item_641 BEFORE INSERT OR DELETE OR UPDATE ON genuine_item_codes FOR EACH ROW EXECUTE FUNCTION private.genuine_managed_rows_guard_641()",
+    "enabled": "O"
+   },
+   "after_sha256": "dea041970a76f608a12d789f1b34d02bb709195a688b205f62d37f6abfb4e264",
+   "identity": "trigger:public.genuine_item_codes.genuine_managed_item_641",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE TRIGGER genuine_managed_line_641 BEFORE INSERT OR DELETE OR UPDATE ON genuine_product_lines FOR EACH ROW EXECUTE FUNCTION private.genuine_managed_rows_guard_641()",
+    "enabled": "O"
+   },
+   "after_sha256": "27e832c6c5ccf15b141c1e8541a9f413f362535842285cd74e6d6ff2e64c16ed",
+   "identity": "trigger:public.genuine_product_lines.genuine_managed_line_641",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE TRIGGER genuine_managed_batch_641 BEFORE INSERT OR DELETE OR UPDATE ON genuine_upload_batches FOR EACH ROW EXECUTE FUNCTION private.genuine_managed_rows_guard_641()",
+    "enabled": "O"
+   },
+   "after_sha256": "2a20b142cf9b36992b7de3b291863fd7cc096b2b29553d176541c697b2ba1dd3",
+   "identity": "trigger:public.genuine_upload_batches.genuine_managed_batch_641",
+   "operation": "add"
+  }
+ ],
+ "migration": "641_genuine_code_batch_authority.sql",
+ "migration_sha256": "64b34cd855b1ed034095f5c634ccc27f46ca38b749effc45462df071aa6559a3",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}

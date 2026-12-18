@@ -1,3 +1,4 @@
+-- If installed, M641 must be rolled back first.
 -- ═══════════════════════════════════════════════════════
 -- Rollback for migration 628 (Waaiio Verify genuine check function, limit state and not-found ceiling).
 --
@@ -9,8 +10,14 @@
 -- 'invalid' promo attempts written by the ask-code pre-check stay: they are ordinary promo attempts.
 -- M627's tables and rows are not touched. The private schema and its USAGE grant pre-date M628 and stay.
 -- ═══════════════════════════════════════════════════════
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+LOCK TABLE public.businesses IN SHARE ROW EXCLUSIVE MODE;
 DO $m628_rollback$
 BEGIN
+  IF to_regclass('public.genuine_batch_jobs') IS NOT NULL THEN
+    RAISE EXCEPTION 'M628 rollback refused: roll back M641 first';
+  END IF;
   IF to_regclass('public.genuine_not_found_ceilings') IS NOT NULL
      AND EXISTS (SELECT 1 FROM public.genuine_not_found_ceilings) THEN
     RAISE EXCEPTION 'M628 rollback refused: a not-found ceiling is recorded';
@@ -35,3 +42,4 @@ DROP TABLE IF EXISTS public.genuine_silent_misses;
 DROP TABLE IF EXISTS public.genuine_notices;
 DROP TABLE IF EXISTS public.genuine_business_hours;
 DROP TABLE IF EXISTS public.genuine_phone_hours;
+COMMIT;
