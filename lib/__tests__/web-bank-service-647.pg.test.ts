@@ -130,11 +130,11 @@ describe('M647 inert service facade exact full PG17',()=>{
   await db.query(migration);expect(await rows(catSql)).toEqual(before);
   expect(await val("SELECT enabled r FROM private.web_bank_admission_647")).toBe(false);
  });
- it('exact 27 service invoker/definer pairs, no browser, raw helper or table grants',async()=>{
+ it('exact 28 service invoker/definer pairs, no browser, raw helper or table grants',async()=>{
   const f=await rows("SELECT p.oid::regprocedure::text id,p.proname,p.prosecdef,p.proconfig,n.nspname FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE (n.nspname='private' AND p.proname LIKE 'web_bank_%_647') OR (n.nspname='public' AND p.proname LIKE 'svc_web_bank_%_647')");
-  expect(f).toHaveLength(61);
-  expect(f.filter(x=>x.nspname==='public')).toHaveLength(27);
-  expect(f.filter(x=>x.proname.includes('_service_'))).toHaveLength(27);
+  expect(f).toHaveLength(64);
+  expect(f.filter(x=>x.nspname==='public')).toHaveLength(28);
+  expect(f.filter(x=>x.proname.includes('_service_'))).toHaveLength(28);
   for(const fn of f){
    expect(fn.prosecdef).toBe(fn.nspname==='private');expect(fn.proconfig).toEqual(['search_path=""']);
    for(const r of ['anon','authenticated','service_role'])
@@ -443,6 +443,88 @@ describe('M647 inert service facade exact full PG17',()=>{
   expect(await stock(card.s)).toBe(10);
   expect((await role('service_role',()=>svc('cleanup_candidates',[20]))).some((x:any)=>bankOrders.some(b=>b.order===x.order_id))).toBe(false);
  });
+ async function changeMarker(b:Managed,deadline:Date|string,cardDeadline=false){
+  await transaction(async conn=>{
+   if(cardDeadline)await rows('UPDATE web_order_tenders SET card_deadline=$2 WHERE order_id=$1',[b.order,deadline],conn);
+   await rows("INSERT INTO private.web_tender_write_marks_640 VALUES(txid_current(),$1,'offer')",[b.order],conn);
+   await rows('UPDATE order_stock_applications SET expires_at=$2 WHERE order_id=$1',[b.order,deadline],conn);
+   await rows("DELETE FROM private.web_tender_write_marks_640 WHERE txid=txid_current() AND order_id=$1 AND purpose='offer'",[b.order],conn);
+  });
+ }
+ const reconcileCandidates=(limit:number,afterDeadline:string|null=null,afterOrder:string|null=null)=>
+  role('service_role',()=>svc('expiry_reconciliation_candidates',[limit,afterDeadline,afterOrder]));
+ it('safe card closure cannot starve behind older ambiguous attempts or legacy web orders; reconciliation pages without releasing uncertainty',async()=>{
+  const blocked: {b:Managed;attemptId:string;paymentId:string;state:string}[]=[];
+  // A single identical microsecond timestamp exercises the UUID tiebreaker.
+  const older=(await one("SELECT (clock_timestamp()-interval '2 hours')::text deadline")).deadline;
+  for(let i=0;i<21;i++){
+   const b=await managed('card'),r=await role('service_role',()=>prep(b));
+   const state=i===20?'pre_dispatch':'dispatched';
+   if(state==='dispatched')expect(await role('service_role',()=>dispatch(b,r.attempt_id))).toBeTruthy();
+   await changeMarker(b,older,true);
+   blocked.push({b,attemptId:r.attempt_id,paymentId:r.payment_id,state});
+  }
+  async function legacy(withPayment:boolean){
+   const s=await shop(),t=await token(s);
+   const placed=await role('service_role',()=>val('SELECT public.svc_web_checkout_place_order($1,$2,$3,$4) r',[t,s.business,s.owner,JSON.stringify(body(s))]));
+   expect(placed.order_id).toBeTruthy();
+   await rows("UPDATE orders SET created_at=$2::timestamptz-interval '30 minutes' WHERE id=$1",[placed.order_id,older]);
+   const paymentId=withPayment?(await one("INSERT INTO payments(business_id,order_id,user_id,amount,currency,gateway,gateway_reference,status) VALUES($1,$2,$3,200,'NGN','paystack',$4,'pending') RETURNING id",[s.business,placed.order_id,s.owner,'fixture-'+randomUUID()])).id:null;
+   return {order:placed.order_id,s,paymentId};
+  }
+  const ordinary=await legacy(false),uncertain=await legacy(true),clean=await managed('card');
+  const cleanDeadline=(await one("SELECT clock_timestamp()-interval '1 minute' t")).t;
+  await changeMarker(clean,cleanDeadline,true);
+  for(let i=0;i<2;i++){
+   const batch=await role('service_role',()=>svc('cleanup_candidates',[20]));
+   expect(batch.map((x:any)=>x.order_id)).toContain(clean.order);
+   expect(batch.some((x:any)=>blocked.some(y=>y.b.order===x.order_id)||x.order_id===ordinary.order||x.order_id===uncertain.order)).toBe(false);
+  }
+  const page1=await reconcileCandidates(200),tail=page1.at(-1);
+  expect(page1).toHaveLength(20);
+  expect(await reconcileCandidates(20)).toEqual(page1);
+  expect(await reconcileCandidates(20,tail.deadline,null)).toEqual([]);
+  expect(await reconcileCandidates(20,null,tail.order_id)).toEqual([]);
+  const page2=await reconcileCandidates(20,tail.deadline,tail.order_id);
+  const seen=[...page1,...page2];
+  expect(new Set(seen.map(x=>x.order_id)).size).toBe(seen.length);
+  for(const x of blocked)expect(seen).toContainEqual(expect.objectContaining({order_id:x.b.order,action:'managed_review',attempt_id:x.attemptId,payment_id:x.paymentId,attempt_state:x.state}));
+  for(const x of [ordinary,uncertain])expect(seen).toContainEqual(expect.objectContaining({order_id:x.order,action:'legacy_check',attempt_id:null}));
+  const last=page2.at(-1);expect(await reconcileCandidates(20,last.deadline,last.order_id)).toEqual([]);
+  expect(await reconcileCandidates(20)).toEqual(page1);
+  expect(await role('service_role',()=>svc('expire',[clean.s.business,clean.order,clean.rev+1,null]))).toEqual({error:'not_current_tender'});
+  // Selection is advisory. A changed current marker after a read cannot close.
+  await changeMarker(clean,(await one("SELECT clock_timestamp()+interval '1 hour' t")).t);
+  expect(await role('service_role',()=>svc('expire',[clean.s.business,clean.order,clean.rev,null]))).toEqual({error:'reservation_not_current'});
+  expect(await stock(clean.s)).toBe(8);
+  await changeMarker(clean,cleanDeadline);
+  expect(await role('service_role',()=>svc('expire',[clean.s.business,clean.order,clean.rev,null]))).toMatchObject({cancelled:true});
+  expect(await stock(clean.s)).toBe(10);
+  const dispatched=blocked[0],pre=blocked.at(-1)!;
+  expect(await role('service_role',()=>svc('card_release',[dispatched.b.s.business,dispatched.b.order,dispatched.b.rev,dispatched.attemptId,null,null,true]))).toBe(false);
+  expect(await role('service_role',()=>svc('expire',[dispatched.b.s.business,dispatched.b.order,dispatched.b.rev,null]))).toEqual({error:'competing_payment'});
+  expect(await role('service_role',()=>svc('card_release',[pre.b.s.business,pre.b.order,pre.b.rev,pre.attemptId,null,null,true]))).toBe(true);
+  expect((await role('service_role',()=>svc('cleanup_candidates',[20]))).some((x:any)=>x.order_id===pre.b.order)).toBe(true);
+  // The terminal attempt alone is not enough if a competing finalization is
+  // present. Exercise that independent payment fence on disposable rows.
+  await rows('UPDATE payments SET finalization_processing_at=clock_timestamp() WHERE id=$1',[pre.paymentId]);
+  expect((await role('service_role',()=>svc('cleanup_candidates',[20]))).some((x:any)=>x.order_id===pre.b.order)).toBe(false);
+  expect(await role('service_role',()=>svc('expire',[pre.b.s.business,pre.b.order,pre.b.rev,null]))).toEqual({error:'competing_payment'});
+  expect(await stock(pre.b.s)).toBe(8);
+  await rows('UPDATE payments SET finalization_processing_at=NULL WHERE id=$1',[pre.paymentId]);
+  expect(await role('service_role',()=>svc('expire',[pre.b.s.business,pre.b.order,pre.b.rev,null]))).toMatchObject({cancelled:true});
+  for(const x of blocked.filter(x=>x.state==='dispatched')){
+   expect((await attempt(x.attemptId)).state).toBe('dispatched');
+   expect(await val('SELECT status r FROM payments WHERE id=$1',[x.paymentId])).toBe('pending');
+   expect(await stock(x.b.s)).toBe(8);
+  }
+  // The existing ordinary web cancellation endpoint can still call canonical
+  // close after its provider check; a reconciliation row itself does nothing.
+  expect(await role('service_role',()=>val("SELECT public.cancel_order_immediate($1,'auto_cancel') r",[ordinary.order]))).toMatchObject({cancelled:true});
+  expect(await stock(ordinary.s)).toBe(10);
+  expect(await val('SELECT status r FROM payments WHERE id=$1',[uncertain.paymentId])).toBe('pending');
+  expect(await stock(uncertain.s)).toBe(8);
+ });
  async function agedBank(delta:string){
   const b=await managed('card');
   return transaction(async conn=>{
@@ -468,6 +550,31 @@ describe('M647 inert service facade exact full PG17',()=>{
   expect(await role('service_role',()=>svc('expire',[protectedBank.s.business,protectedBank.order,protectedBank.rev,protectedBank.offer]))).toEqual({error:'merchant_resolution_required'});
   expect(await role('service_role',()=>svc('expire',[stale.s.business,stale.order,stale.rev,stale.offer]))).toMatchObject({cancelled:true});
   expect(await stock(stale.s)).toBe(10);expect(await stock(protectedBank.s)).toBe(8);
+ });
+ it('bank expiry skips older inconsistent reservations before LIMIT and keeps them reachable for bounded review',async()=>{
+  const blocked:Managed[]=[];
+  for(let i=0;i<21;i++){
+   const b=await agedBank('-2 hours');blocked.push(b);
+   await changeMarker(b,(await one("SELECT clock_timestamp()-interval '1 hour' t")).t);
+  }
+  const safe=await agedBank('-1 minute');
+  const protectedBank=await agedBank('2 seconds');
+  expect((await role('service_role',()=>proof(protectedBank))).proof_id).toBeTruthy();
+  await rows('SELECT pg_sleep(2.1)');
+  for(let i=0;i<2;i++){
+   const batch=await role('service_role',()=>svc('bank_expiry_candidates',[20]));
+   expect(batch.some((x:any)=>x.order_id===safe.order)).toBe(true);
+   expect(batch.some((x:any)=>blocked.some(b=>b.order===x.order_id)||x.order_id===protectedBank.order)).toBe(false);
+  }
+  let page=await reconcileCandidates(20),seen=[...page];
+  while(page.length){ const last=page.at(-1);page=await reconcileCandidates(20,last.deadline,last.order_id);seen.push(...page); }
+  expect(new Set(seen.map(x=>x.order_id)).size).toBe(seen.length);
+  for(const b of blocked)expect(seen).toContainEqual(expect.objectContaining({order_id:b.order,offer_id:b.offer,action:'managed_review'}));
+  expect(seen.some(x=>x.order_id===protectedBank.order||x.order_id===safe.order)).toBe(false);
+  expect(await role('service_role',()=>svc('expire',[blocked[0].s.business,blocked[0].order,blocked[0].rev,blocked[0].offer]))).toEqual({error:'reservation_not_current'});
+  expect(await role('service_role',()=>svc('expire',[protectedBank.s.business,protectedBank.order,protectedBank.rev,protectedBank.offer]))).toEqual({error:'merchant_resolution_required'});
+  expect(await role('service_role',()=>svc('expire',[safe.s.business,safe.order,safe.rev,safe.offer]))).toMatchObject({cancelled:true});
+  expect(await stock(safe.s)).toBe(10);expect(await stock(protectedBank.s)).toBe(8);
  });
  it('rollback refuses durable managed state even when admission is disabled',async()=>{
   await enable(false);await expect(db.query(rollback)).rejects.toThrow('M647 rollback refused');await db.query('ROLLBACK');

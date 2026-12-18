@@ -210,17 +210,41 @@ RETURNS jsonb LANGUAGE sql SECURITY DEFINER SET search_path='' AS $$
   SELECT private.web_tender_close_640(p_business,p_order,p_revision,p_offer,NULL,'expire',NULL)
 $$;
 
--- Only eligible instant orders enter the 30-minute cleaner's LIMIT; expired
--- unproved bank offers have a separate bounded selection.
+-- Read-only candidate predicates mirror the locked close authority. This is
+-- an advisory snapshot: expire must still recheck every row under its locks.
+CREATE OR REPLACE FUNCTION private.web_bank_expiry_safe_647(p_business uuid,p_order uuid,p_revision integer,p_offer uuid,p_at timestamptz)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ SELECT EXISTS(
+   SELECT 1 FROM public.web_order_tenders t
+   JOIN public.orders o ON o.id=t.order_id AND o.business_id=t.business_id
+   JOIN public.order_stock_applications m ON m.order_id=t.order_id
+   WHERE t.business_id=p_business AND t.order_id=p_order AND t.revision=p_revision
+     AND t.state='open' AND t.winner_payment_id IS NULL
+     AND o.channel='web' AND o.status='pending' AND o.payment_id IS NULL AND o.payment_due IS NULL
+     AND m.payment_id IS NULL AND m.expires_at<=p_at
+     AND ((t.method='card' AND p_offer IS NULL AND m.reservation_class='instant'
+       AND m.expires_at=t.card_deadline)
+       OR (t.method='bank_transfer' AND m.reservation_class='bank_transfer' AND EXISTS(
+         SELECT 1 FROM public.web_order_bank_offers b JOIN public.pending_transfers p ON p.id=b.transfer_id
+         WHERE b.id=p_offer AND b.business_id=t.business_id AND b.order_id=t.order_id AND b.revision=t.revision
+           AND b.state='open' AND b.accepted_proof_id IS NULL AND m.expires_at=b.expires_at
+           AND p.business_id=t.business_id AND p.order_id=t.order_id AND p.status='pending' AND p.expires_at=b.expires_at
+           AND p.proof_submitted_at IS NULL AND p.proof_protected IS NOT TRUE
+           AND p.proof_text IS NULL AND p.proof_image_url IS NULL)))
+     AND NOT EXISTS(SELECT 1 FROM public.web_order_card_attempts a WHERE a.order_id=o.id AND a.state<>'terminal')
+     AND NOT EXISTS(SELECT 1 FROM public.payments p WHERE (p.order_id=o.id OR p.metadata->>'order_id'=o.id::text)
+       AND (p.status<>'failed' OR p.finalization_processing_at IS NOT NULL OR p.finalization_completed_at IS NOT NULL)))
+$$;
+
+-- Safe managed holds get a dedicated batch; unresolved cards and legacy web
+-- orders cannot take this batch's capacity even if permanently blocked.
 CREATE OR REPLACE FUNCTION private.web_bank_service_cleanup_candidates_647(p_limit integer)
 RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
  SELECT COALESCE(jsonb_agg(to_jsonb(x) ORDER BY x.deadline,x.order_id),'[]'::jsonb) FROM (
-   SELECT o.id order_id,o.business_id,t.revision,NULL::uuid offer_id,
-     COALESCE(t.card_deadline,o.created_at+interval '30 minutes') deadline,(t.order_id IS NOT NULL) managed
-   FROM public.orders o LEFT JOIN public.web_order_tenders t ON t.order_id=o.id
-   WHERE o.channel='web' AND o.status='pending' AND (
-     (t.order_id IS NULL AND o.created_at+interval '30 minutes'<=clock_timestamp())
-     OR (t.state='open' AND t.method='card' AND t.card_deadline<=clock_timestamp()))
+   SELECT t.order_id,t.business_id,t.revision,NULL::uuid offer_id,t.card_deadline deadline,true managed
+   FROM public.web_order_tenders t
+   WHERE t.state='open' AND t.method='card' AND t.card_deadline<=statement_timestamp()
+     AND private.web_bank_expiry_safe_647(t.business_id,t.order_id,t.revision,NULL,statement_timestamp())
    ORDER BY 5,1 LIMIT greatest(0,least(COALESCE(p_limit,0),20))
  ) x
 $$;
@@ -231,10 +255,45 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
    SELECT t.order_id,t.business_id,t.revision,o.id offer_id,o.expires_at deadline
    FROM public.web_order_tenders t JOIN public.web_order_bank_offers o
      ON o.order_id=t.order_id AND o.business_id=t.business_id AND o.revision=t.revision
-   JOIN public.pending_transfers p ON p.id=o.transfer_id
-   WHERE t.state='open' AND t.method='bank_transfer' AND o.state='open' AND o.accepted_proof_id IS NULL
-     AND p.status='pending' AND p.proof_submitted_at IS NULL AND p.proof_protected IS NOT TRUE
-     AND p.proof_text IS NULL AND p.proof_image_url IS NULL AND o.expires_at<=clock_timestamp()
+   WHERE t.state='open' AND t.method='bank_transfer' AND o.state='open' AND o.expires_at<=statement_timestamp()
+     AND private.web_bank_expiry_safe_647(t.business_id,t.order_id,t.revision,o.id,statement_timestamp())
+   ORDER BY 5,1 LIMIT greatest(0,least(COALESCE(p_limit,0),20))
+ ) x
+$$;
+
+-- Separate reconciliation/legacy lane. Keep the exact deadline string and
+-- order UUID from the last returned row as a durable cursor across ticks;
+-- an empty page ends the sweep and the next tick starts with both NULL.
+-- Legacy rows still go through the existing provider-checked cancel route.
+-- Managed rows require current-state inspection, and a pre-dispatch abort
+-- may only use card_release with its own locked, exact expiry authority.
+CREATE OR REPLACE FUNCTION private.web_bank_service_expiry_reconciliation_candidates_647(p_limit integer,p_after_deadline timestamptz,p_after_order uuid)
+RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ SELECT COALESCE(jsonb_agg(to_jsonb(x) ORDER BY x.deadline,x.order_id),'[]'::jsonb) FROM (
+   SELECT o.id order_id,o.business_id,t.revision,b.id offer_id,
+     CASE WHEN t.order_id IS NULL THEN o.created_at+interval '30 minutes'
+       WHEN t.method='card' THEN t.card_deadline ELSE b.expires_at END deadline,
+     CASE WHEN t.order_id IS NULL THEN 'legacy_check' ELSE 'managed_review' END action,
+     a.id attempt_id,a.payment_id,a.state attempt_state
+   FROM public.orders o LEFT JOIN public.web_order_tenders t ON t.order_id=o.id
+   LEFT JOIN public.web_order_bank_offers b ON b.order_id=t.order_id AND b.business_id=t.business_id
+     AND b.revision=t.revision AND b.state='open' AND t.method='bank_transfer'
+   LEFT JOIN public.pending_transfers p ON p.id=b.transfer_id
+   LEFT JOIN LATERAL (SELECT c.id,c.payment_id,c.state FROM public.web_order_card_attempts c
+     WHERE c.order_id=t.order_id AND c.business_id=t.business_id AND c.state<>'terminal'
+     ORDER BY c.created_at,c.id LIMIT 1) a ON true
+   WHERE o.channel='web' AND o.status='pending'
+     AND ((t.order_id IS NULL AND o.created_at+interval '30 minutes'<=statement_timestamp())
+       OR (t.business_id=o.business_id AND t.state='open'
+         AND ((t.method='card' AND t.card_deadline<=statement_timestamp())
+           OR (t.method='bank_transfer' AND b.expires_at<=statement_timestamp() AND b.accepted_proof_id IS NULL
+             AND p.proof_submitted_at IS NULL AND p.proof_protected IS NOT TRUE
+             AND p.proof_text IS NULL AND p.proof_image_url IS NULL))
+         AND NOT private.web_bank_expiry_safe_647(t.business_id,t.order_id,t.revision,b.id,statement_timestamp())))
+     AND ((p_after_deadline IS NULL AND p_after_order IS NULL)
+       OR (p_after_deadline IS NOT NULL AND p_after_order IS NOT NULL
+         AND (CASE WHEN t.order_id IS NULL THEN o.created_at+interval '30 minutes'
+           WHEN t.method='card' THEN t.card_deadline ELSE b.expires_at END,o.id)>(p_after_deadline,p_after_order)))
    ORDER BY 5,1 LIMIT greatest(0,least(COALESCE(p_limit,0),20))
  ) x
 $$;
@@ -791,6 +850,8 @@ RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $fn$ SELECT pr
 ALTER FUNCTION public.svc_web_bank_expire_647(uuid,uuid,integer,uuid) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.svc_web_bank_expire_647(uuid,uuid,integer,uuid) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.svc_web_bank_expire_647(uuid,uuid,integer,uuid) TO service_role;
+ALTER FUNCTION private.web_bank_expiry_safe_647(uuid,uuid,integer,uuid,timestamptz) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.web_bank_expiry_safe_647(uuid,uuid,integer,uuid,timestamptz) FROM PUBLIC,anon,authenticated,service_role;
 ALTER FUNCTION private.web_bank_service_cleanup_candidates_647(integer) OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.web_bank_service_cleanup_candidates_647(integer) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION private.web_bank_service_cleanup_candidates_647(integer) TO service_role;
@@ -807,6 +868,14 @@ RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $fn$ SELECT pr
 ALTER FUNCTION public.svc_web_bank_bank_expiry_candidates_647(integer) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.svc_web_bank_bank_expiry_candidates_647(integer) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.svc_web_bank_bank_expiry_candidates_647(integer) TO service_role;
+ALTER FUNCTION private.web_bank_service_expiry_reconciliation_candidates_647(integer,timestamptz,uuid) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.web_bank_service_expiry_reconciliation_candidates_647(integer,timestamptz,uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION private.web_bank_service_expiry_reconciliation_candidates_647(integer,timestamptz,uuid) TO service_role;
+CREATE OR REPLACE FUNCTION public.svc_web_bank_expiry_reconciliation_candidates_647(p_limit integer, p_after_deadline timestamptz, p_after_order uuid)
+RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $fn$ SELECT private.web_bank_service_expiry_reconciliation_candidates_647(p_limit,p_after_deadline,p_after_order) $fn$;
+ALTER FUNCTION public.svc_web_bank_expiry_reconciliation_candidates_647(integer,timestamptz,uuid) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.svc_web_bank_expiry_reconciliation_candidates_647(integer,timestamptz,uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.svc_web_bank_expiry_reconciliation_candidates_647(integer,timestamptz,uuid) TO service_role;
 ALTER FUNCTION private.web_bank_service_upload_admit_647(uuid,uuid,integer,uuid,uuid,text,uuid,text,text,integer) OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.web_bank_service_upload_admit_647(uuid,uuid,integer,uuid,uuid,text,uuid,text,text,integer) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION private.web_bank_service_upload_admit_647(uuid,uuid,integer,uuid,uuid,text,uuid,text,text,integer) TO service_role;
