@@ -47,7 +47,7 @@ export class ConversationOrchestrator {
     /** CAS-004: Pre-computed canonical result — skips parseSmartIntentHybrid */
     preComputedCanonical?: import('./canonical-understanding').CanonicalUnderstanding,
     /** Regex only — the text is a typed answer to the current step, so the LLM fallback cannot help. */
-    options?: { skipLLM?: boolean },
+    options?: { skipLLM?: boolean; verifiedVoiceTranscript?: boolean },
   ): Promise<ConversationUnderstanding> {
     const normalizedText = text.trim();
 
