@@ -6107,7 +6107,7 @@ jobs:
           const fs = require('node:fs');
           const report = JSON.parse(fs.readFileSync('genuine-batch-authority-641.json', 'utf8'));
           const tests = report.testResults.flatMap(suite => suite.assertionResults || []);
-          if (!report.success || tests.length !== 23 || tests.some(test => test.status !== 'passed') || report.numPendingTests || report.numTodoTests || report.numFailedTests) throw new Error('Expected all 23 Verify M641 PostgreSQL tests to pass without skips');
+          if (!report.success || tests.length !== 27 || tests.some(test => test.status !== 'passed') || report.numPendingTests || report.numTodoTests || report.numFailedTests) throw new Error('Expected all 27 Verify M641 PostgreSQL tests to pass without skips');
           const receipt = { sha: process.env.TESTED_COMMIT_SHA, file: 'lib/__tests__/genuine-batch-authority-641.pg.test.ts', passed: tests.length, skipped: 0, database: 'full migration-replayed disposable PostgreSQL17' };
           fs.writeFileSync('genuine-batch-authority-641.receipt.json', JSON.stringify(receipt, null, 2));
           console.log(JSON.stringify(receipt));

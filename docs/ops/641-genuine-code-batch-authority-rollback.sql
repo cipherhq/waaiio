@@ -27,6 +27,8 @@ END $m641_rollback$;
 DROP POLICY "Browser denies genuine job objects" ON storage.objects;
 DROP POLICY "Service manages genuine job objects" ON storage.objects;
 DELETE FROM storage.buckets WHERE id IN ('genuine-imports','genuine-exports');
+DROP TRIGGER genuine_export_owner_revision_641 ON public.businesses;
+DROP FUNCTION private.genuine_export_owner_revision_641();
 DROP TRIGGER genuine_managed_item_641 ON public.genuine_item_codes;
 DROP TRIGGER genuine_managed_batch_641 ON public.genuine_upload_batches;
 DROP TRIGGER genuine_managed_line_641 ON public.genuine_product_lines;

@@ -58,6 +58,7 @@ CREATE TABLE IF NOT EXISTS public.genuine_brand_capacity (
   committed_rows bigint NOT NULL DEFAULT 0 CHECK (committed_rows>=0),
   reserved_rows bigint NOT NULL DEFAULT 0 CHECK (reserved_rows>=0),
   completion_highwater bigint NOT NULL DEFAULT 0 CHECK (completion_highwater>=0),
+  owner_revision bigint NOT NULL DEFAULT 0 CHECK (owner_revision>=0),
   CHECK (committed_rows+reserved_rows<=50000000)
 );
 
@@ -136,6 +137,7 @@ CREATE TABLE IF NOT EXISTS public.genuine_export_jobs (
   batch_id uuid,
   request_id uuid NOT NULL,
   owner_id uuid NOT NULL,
+  owner_revision bigint NOT NULL CHECK (owner_revision>=0),
   completion_highwater bigint NOT NULL CHECK (completion_highwater>0),
   expected_rows bigint NOT NULL CHECK (expected_rows BETWEEN 1 AND 50000000),
   exported_rows bigint NOT NULL DEFAULT 0,
@@ -235,6 +237,22 @@ RETURNS uuid LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
     WHERE co.business_id=p_business_id AND co.capability='genuine_check' AND bc.is_enabled
       AND b.status='active' AND NULLIF(btrim(co.reason),'') IS NOT NULL;
 $$;
+
+-- Existing managed inventory never regains an old export authorization after
+-- an ownership transfer, even if the original owner later returns. The UPDATE
+-- of businesses already holds the same brand lock used by export authority.
+-- Do not create capacity rows or otherwise affect businesses with no managed
+-- inventory.
+CREATE OR REPLACE FUNCTION private.genuine_export_owner_revision_641()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+BEGIN
+  UPDATE public.genuine_brand_capacity SET owner_revision=owner_revision+1 WHERE business_id=NEW.id;
+  RETURN NEW;
+END; $$;
+DROP TRIGGER IF EXISTS genuine_export_owner_revision_641 ON public.businesses;
+CREATE TRIGGER genuine_export_owner_revision_641 AFTER UPDATE OF owner_id ON public.businesses
+  FOR EACH ROW WHEN (OLD.owner_id IS DISTINCT FROM NEW.owner_id)
+  EXECUTE FUNCTION private.genuine_export_owner_revision_641();
 
 -- Existing M627 legacy grants remain unchanged at this boundary. Protect only
 -- newly managed rows/columns from direct app-role writes; the private owner
@@ -495,6 +513,13 @@ BEGIN
     IF EXISTS(SELECT 1 FROM jsonb_array_elements(p_rows) v WHERE NOT EXISTS(SELECT 1 FROM public.genuine_validation_rows s
        WHERE s.batch_id=p_batch_id AND s.row_number=(v->>'row_number')::integer AND s.item_hash=v->>'item_hash' AND s.promo_hash=v->>'promo_hash')) THEN RETURN false; END IF;
   ELSE
+    -- Generated candidates colliding with currently live promo hashes may be
+    -- rerolled before any insertion or cursor advancement. Final publication
+    -- still checks the complete live snapshot, including later promo changes.
+    IF EXISTS(SELECT 1 FROM jsonb_array_elements(p_rows) v JOIN public.promo_campaign_codes c
+      ON c.business_id=j.business_id AND c.normalized_code_hash=v->>'promo_hash'
+      JOIN public.promo_campaigns p ON p.id=c.campaign_id AND p.business_id=c.business_id
+      WHERE p.status IN ('active','scheduled') AND c.status IN ('unused','claimed')) THEN RETURN false; END IF;
     INSERT INTO public.genuine_validation_rows(business_id,batch_id,row_number,item_hash,promo_hash)
       SELECT j.business_id,p_batch_id,(v->>'row_number')::integer,v->>'item_hash',v->>'promo_hash' FROM jsonb_array_elements(p_rows) v;
   END IF;
@@ -721,7 +746,7 @@ END; $$;
 CREATE OR REPLACE FUNCTION private.genuine_request_export_641(p_business_id uuid,p_line_id uuid,p_batch_id uuid,p_actor uuid,p_request_id uuid)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE b public.businesses%ROWTYPE; l public.genuine_product_lines%ROWTYPE; j public.genuine_export_jobs%ROWTYPE;
-  v_seq bigint; v_count bigint;
+  v_seq bigint; v_owner_revision bigint; v_count bigint;
 BEGIN
   b:=private.genuine_lock_brand_641(p_business_id);
   IF b.id IS NULL OR b.status<>'active' OR b.owner_id IS DISTINCT FROM p_actor OR p_actor IS NULL OR p_request_id IS NULL THEN
@@ -734,18 +759,19 @@ BEGIN
       AND status='completed' AND completion_sequence IS NOT NULL FOR UPDATE;
     IF NOT FOUND THEN RETURN jsonb_build_object('error','batch_unavailable'); END IF;
   END IF;
+  SELECT completion_highwater,owner_revision INTO v_seq,v_owner_revision FROM public.genuine_brand_capacity WHERE business_id=p_business_id;
   SELECT * INTO j FROM public.genuine_export_jobs WHERE business_id=p_business_id AND request_id=p_request_id;
   IF FOUND THEN
-    IF j.owner_id<>p_actor OR j.product_line_id<>p_line_id OR j.batch_id IS DISTINCT FROM p_batch_id THEN RETURN jsonb_build_object('error','request_conflict'); END IF;
+    IF j.owner_id<>p_actor OR j.owner_revision IS DISTINCT FROM v_owner_revision
+       OR j.product_line_id<>p_line_id OR j.batch_id IS DISTINCT FROM p_batch_id THEN RETURN jsonb_build_object('error','request_conflict'); END IF;
     RETURN jsonb_build_object('export_id',j.id,'replay',true);
   END IF;
-  SELECT completion_highwater INTO v_seq FROM public.genuine_brand_capacity WHERE business_id=p_business_id;
   SELECT COALESCE(sum(total_rows),0) INTO v_count FROM public.genuine_upload_batches
     WHERE business_id=p_business_id AND product_line_id=p_line_id AND status='completed' AND completion_sequence<=v_seq
       AND (p_batch_id IS NULL OR id=p_batch_id);
   IF v_count=0 THEN RETURN jsonb_build_object('error','no_completed_inventory'); END IF;
-  INSERT INTO public.genuine_export_jobs(business_id,product_line_id,batch_id,request_id,owner_id,completion_highwater,expected_rows,expires_at)
-    VALUES(p_business_id,p_line_id,p_batch_id,p_request_id,p_actor,v_seq,v_count,clock_timestamp()+interval '24 hours')
+  INSERT INTO public.genuine_export_jobs(business_id,product_line_id,batch_id,request_id,owner_id,owner_revision,completion_highwater,expected_rows,expires_at)
+    VALUES(p_business_id,p_line_id,p_batch_id,p_request_id,p_actor,v_owner_revision,v_seq,v_count,clock_timestamp()+interval '24 hours')
     RETURNING * INTO j;
   RETURN jsonb_build_object('export_id',j.id,'expected_rows',v_count,'replay',false);
 END; $$;
@@ -771,7 +797,8 @@ END; $$;
 
 CREATE OR REPLACE FUNCTION private.genuine_export_owner_641(j public.genuine_export_jobs)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
-  SELECT EXISTS(SELECT 1 FROM public.businesses b WHERE b.id=j.business_id AND b.status='active' AND b.owner_id=j.owner_id);
+  SELECT EXISTS(SELECT 1 FROM public.businesses b JOIN public.genuine_brand_capacity c ON c.business_id=b.id
+    WHERE b.id=j.business_id AND b.status='active' AND b.owner_id=j.owner_id AND c.owner_revision=j.owner_revision);
 $$;
 
 CREATE OR REPLACE FUNCTION private.genuine_claim_export_641()
@@ -779,14 +806,16 @@ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog, exte
 DECLARE j public.genuine_export_jobs%ROWTYPE;
 BEGIN
   PERFORM private.genuine_rc_641();
-  SELECT * INTO j FROM public.genuine_export_jobs WHERE state IN ('queued','failed','complete')
-    AND (state<>'complete' OR expires_at<=clock_timestamp())
-    AND (lease_token IS NULL OR lease_until<=clock_timestamp())
-    ORDER BY created_at,id FOR UPDATE SKIP LOCKED LIMIT 1;
+  SELECT x.* INTO j FROM public.genuine_export_jobs x WHERE x.state IN ('queued','failed','complete')
+    AND (x.state<>'complete' OR x.expires_at<=clock_timestamp() OR NOT private.genuine_export_owner_641(x))
+    AND (x.lease_token IS NULL OR x.lease_until<=clock_timestamp())
+    ORDER BY x.created_at,x.id FOR UPDATE OF x SKIP LOCKED LIMIT 1;
   IF NOT FOUND THEN RETURN NULL; END IF;
   UPDATE public.genuine_export_jobs SET lease_token=pg_catalog.gen_random_uuid(),lease_until=clock_timestamp()+interval '2 minutes'
     WHERE id=j.id RETURNING * INTO j;
-  RETURN to_jsonb(j);
+  -- Claim only owns the job row. A stale owner can claim for failure/cleanup
+  -- without access to contents; actual preparation rechecks under brand lock.
+  RETURN to_jsonb(j)||jsonb_build_object('owner_current',private.genuine_export_owner_641(j));
 END; $$;
 
 -- Immutable membership via completion highwater and stable keyset. SQL emits
@@ -796,7 +825,7 @@ RETURNS TABLE(item_id uuid,item_hash text,encrypted_code text,display_suffix tex
   SELECT c.id,c.normalized_code_hash,c.encrypted_code,c.display_suffix FROM public.genuine_item_codes c
     JOIN public.genuine_upload_batches b ON b.id=c.batch_id AND b.business_id=c.business_id
     WHERE c.business_id=j.business_id AND c.product_line_id=j.product_line_id AND b.status='completed'
-      AND b.completion_sequence<=j.completion_highwater AND (j.batch_id IS NULL OR b.id=j.batch_id)
+      AND private.genuine_export_owner_641(j) AND b.completion_sequence<=j.completion_highwater AND (j.batch_id IS NULL OR b.id=j.batch_id)
       AND (j.cursor_id IS NULL OR c.id>j.cursor_id)
     ORDER BY c.id LIMIT 1000;
 $$;
@@ -881,7 +910,8 @@ DECLARE j public.genuine_export_jobs%ROWTYPE;
 BEGIN
   j:=private.genuine_lock_export_641(p_export_id);
   IF j.id IS NULL OR p_token IS NULL OR j.lease_token IS DISTINCT FROM p_token OR j.lease_until<=clock_timestamp()
-    OR (j.state<>'failed' AND (j.state<>'complete' OR j.expires_at>clock_timestamp())) THEN RETURN false; END IF;
+    OR (j.state<>'failed' AND (j.state<>'complete' OR
+      (j.expires_at>clock_timestamp() AND private.genuine_export_owner_641(j)))) THEN RETURN false; END IF;
   IF p_part IS NOT NULL THEN
     UPDATE public.genuine_export_parts SET deleted_at=COALESCE(deleted_at,clock_timestamp()) WHERE export_id=j.id AND part_number=p_part;
     RETURN FOUND;
@@ -901,6 +931,8 @@ ALTER FUNCTION private.genuine_actor_641(uuid,uuid,boolean) OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.genuine_actor_641(uuid,uuid,boolean) FROM PUBLIC,anon,authenticated,service_role;
 ALTER FUNCTION private.genuine_grant_641(uuid) OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.genuine_grant_641(uuid) FROM PUBLIC,anon,authenticated,service_role;
+ALTER FUNCTION private.genuine_export_owner_revision_641() OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.genuine_export_owner_revision_641() FROM PUBLIC,anon,authenticated,service_role;
 ALTER FUNCTION private.genuine_managed_rows_guard_641() OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.genuine_managed_rows_guard_641() FROM PUBLIC,anon,authenticated,service_role;
 ALTER FUNCTION private.genuine_create_line_641(uuid,uuid,text,text,date,text,date,text,text,text,integer,boolean) OWNER TO postgres;

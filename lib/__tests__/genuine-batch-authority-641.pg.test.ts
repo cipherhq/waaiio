@@ -73,11 +73,11 @@ async function upload(b:Brand,l:string,max=5){
   expect(await value('SELECT private.genuine_finalize_upload_641($1,$2,$3,100,$4) r',[b.id,a.batch_id,b.owner,digest])).toBe(true);
   const j=await claim();expect(j.batch_id).toBe(a.batch_id);return {...a,digest,t:j.lease_token};
 }
-async function promo(b:Brand,promoHash:string,status='active'){
+async function promo(b:Brand,promoHash:string,status='active',codeStatus='unused'){
   const id=randomUUID(),batch=randomUUID();
   await rows("INSERT INTO promo_campaigns(id,business_id,name,status,code_entry_mode,accept_bare_codes,rate_limit_max_attempts,rate_limit_window_minutes,max_attempts_per_phone,eligibility_mode) VALUES($1,$2,'Fixture promo',$3,'bare_code',true,10,60,50,'none')",[id,b.id,status]);
   await rows("INSERT INTO promo_code_batches(id,campaign_id,source,requested_count,generated_count,status) VALUES($1,$2,'generated',1,1,'completed')",[batch,id]);
-  await rows("INSERT INTO promo_campaign_codes(id,business_id,campaign_id,batch_id,normalized_code_hash,display_suffix,outcome,status) VALUES($1,$2,$3,$4,$5,'X12','try_again','unused')",[randomUUID(),b.id,id,batch,promoHash]);
+  await rows("INSERT INTO promo_campaign_codes(id,business_id,campaign_id,batch_id,normalized_code_hash,display_suffix,outcome,status) VALUES($1,$2,$3,$4,$5,'X12','try_again',$6)",[randomUUID(),b.id,id,batch,promoHash,codeStatus]);
   return id;
 }
 async function waitBlocked(a:number,b:number){
@@ -112,7 +112,7 @@ describe('M641 inert Verify worker and export authority (real PG17)',()=>{
   });
   it('all new authority and tables are inert owner-only, legacy M628/M627 access preserved',async()=>{
     const functions=await rows("SELECT p.oid::regprocedure::text signature,p.proname,p.prosecdef,p.proconfig,pg_get_userbyid(p.proowner) owner FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='private' AND p.proname LIKE 'genuine_%_641'");
-    expect(functions).toHaveLength(35);
+    expect(functions).toHaveLength(36);
     for(const f of functions){
       const path=['genuine_claim_batch_641','genuine_claim_void_641','genuine_claim_export_641'].includes(f.proname)?'search_path=pg_catalog, extensions':'search_path=""';
       expect(f).toMatchObject({owner:'postgres',prosecdef:f.proname!=='genuine_managed_rows_guard_641',proconfig:[path]});
@@ -240,6 +240,32 @@ describe('M641 inert Verify worker and export authority (real PG17)',()=>{
     expect(await quota(b)).toMatchObject({committed_rows:0,reserved_rows:1});
     expect(await fail(a.batch_id,a.t,'promo_conflict',1,[{row:1,reason:'promo_conflict'}])).toBe(true);
   });
+  it('generated candidates reroll same-brand live promo collisions without inserting or advancing, while inactive, void and foreign permit',async()=>{
+    const b=await brand(),other=await brand(),l=await line(b),a=await admit(b,l,3),j=await claim();
+    const liveCode=code(1),scheduledCode=code(2),inactiveCode=code(1),voidCode=code(2),foreignCode=code(3);
+    await promo(b,liveCode.promo_hash,'active');
+    await promo(b,scheduledCode.promo_hash,'scheduled','claimed');
+    await promo(b,inactiveCode.promo_hash,'ended');
+    await promo(b,voidCode.promo_hash,'active','void');
+    await promo(other,foreignCode.promo_hash,'active');
+    expect(await insert(a.batch_id,j.lease_token,0,[liveCode,scheduledCode,foreignCode])).toBe(false);
+    expect(await insert(a.batch_id,j.lease_token,0,[inactiveCode,scheduledCode,foreignCode])).toBe(false);
+    expect((await job(a.batch_id)).insertion_cursor).toBe(0);
+    expect(await value('SELECT count(*)::int r FROM genuine_validation_rows WHERE batch_id=$1',[a.batch_id])).toBe(0);
+    expect(await value('SELECT count(*)::int r FROM genuine_item_codes WHERE batch_id=$1',[a.batch_id])).toBe(0);
+    expect(await quota(b)).toMatchObject({committed_rows:0,reserved_rows:3});
+    expect(await insert(a.batch_id,j.lease_token,0,[inactiveCode,voidCode,foreignCode])).toBe(true);
+    expect(await complete(a.batch_id,j.lease_token)).toBe(true);
+    expect(await quota(b)).toMatchObject({committed_rows:3,reserved_rows:0});
+  });
+  it('generated batch final promo snapshot still refuses a collision committed after insertion',async()=>{
+    const b=await brand(),l=await line(b),a=await admit(b,l,1),j=await claim(),c=code(1);
+    expect(await insert(a.batch_id,j.lease_token,0,[c])).toBe(true);
+    await promo(b,c.promo_hash);
+    expect(await complete(a.batch_id,j.lease_token)).toBe(false);
+    expect(await quota(b)).toMatchObject({committed_rows:0,reserved_rows:1});
+    expect(await fail(a.batch_id,j.lease_token,'promo_conflict',1,[{row:1,reason:'promo_conflict'}])).toBe(true);
+  });
   it('same digest in both key domains is refused and cross-brand genuine hash reuse remains allowed',async()=>{
     const a=await brand(),b=await brand(),l=await line(a),otherLine=await line(b),first=await finished(a,l,1);
     const id=await admit(b,otherLine,1),j=await claim(),c=code(1);
@@ -362,6 +388,46 @@ describe('M641 inert Verify worker and export authority (real PG17)',()=>{
     expect(await exportAudit(b,q.export_id)).toEqual({error:'export_unavailable'});
     expect(await value('SELECT private.genuine_export_fail_641($1,$2) r',[q.export_id,exp.lease_token])).toBe(true);
     expect(await exportRequest(b,l,null,other.owner)).toMatchObject({expected_rows:1});
+  });
+  it('ownership ABA fences queued export preparation and request replay; fresh new and restored owners may request independently',async()=>{
+    const b=await brand(),other=await brand(),l=await line(b);await finished(b,l,1);
+    const request=randomUUID(),old=await exportRequest(b,l,null,b.owner,request),worker=await exportClaim();
+    expect(worker.owner_current).toBe(true);
+    const originalPage=await exportPage(old.export_id,worker.lease_token),oldCursor=originalPage.rows[0].item_id;
+    await rows('UPDATE businesses SET owner_id=$2 WHERE id=$1',[b.id,other.owner]);
+    expect(await exportPage(old.export_id,worker.lease_token)).toEqual({error:'stale_export'});
+    const otherRequest=await exportRequest(b,l,null,other.owner);expect(otherRequest.expected_rows).toBe(1);
+    await rows('UPDATE businesses SET owner_id=$2 WHERE id=$1',[b.id,b.owner]);
+    expect(await value('SELECT owner_revision::int r FROM genuine_brand_capacity WHERE business_id=$1',[b.id])).toBe(2);
+    expect(await exportRequest(b,l,null,b.owner,request)).toEqual({error:'request_conflict'});
+    expect(await exportPage(old.export_id,worker.lease_token)).toEqual({error:'stale_export'});
+    expect(await exportPart(old.export_id,worker.lease_token,null,oldCursor,1)).toBe(false);
+    expect(await exportComplete(old.export_id,worker.lease_token)).toBe(false);
+    expect(await value('SELECT private.genuine_export_fail_641($1,$2) r',[old.export_id,worker.lease_token])).toBe(true);
+    expect(await value('SELECT private.genuine_export_cleanup_641($1,$2,NULL,true) r',[old.export_id,worker.lease_token])).toBe(true);
+    const staleOther=await exportClaim();expect(staleOther).toMatchObject({id:otherRequest.export_id,owner_current:false});
+    expect(await exportPage(otherRequest.export_id,staleOther.lease_token)).toEqual({error:'stale_export'});
+    expect(await value('SELECT private.genuine_export_fail_641($1,$2) r',[otherRequest.export_id,staleOther.lease_token])).toBe(true);
+    const fresh=await exportRequest(b,l);expect(fresh).toMatchObject({expected_rows:1,replay:false});
+  });
+  it('completed export ABA prevents link reissue and request replay, while stale artifact cleanup and fresh owner export succeed',async()=>{
+    const b=await brand(),other=await brand(),l=await line(b);await finished(b,l,1);
+    const request=randomUUID(),old=await exportRequest(b,l,null,b.owner,request),j=await exportClaim(),page=await exportPage(old.export_id,j.lease_token);
+    expect(await exportPart(old.export_id,j.lease_token,null,page.rows[0].item_id,1)).toBe(true);
+    expect(await exportComplete(old.export_id,j.lease_token)).toBe(true);
+    expect(await exportAudit(b,old.export_id)).toMatchObject({count:1});
+    await rows('UPDATE businesses SET owner_id=$2 WHERE id=$1',[b.id,other.owner]);
+    expect(await exportAudit(b,old.export_id,other.owner)).toEqual({error:'export_unavailable'});
+    await rows('UPDATE businesses SET owner_id=$2 WHERE id=$1',[b.id,b.owner]);
+    expect(await exportAudit(b,old.export_id)).toEqual({error:'export_unavailable'});
+    expect(await exportRequest(b,l,null,b.owner,request)).toEqual({error:'request_conflict'});
+    expect(await value('SELECT count(*)::int r FROM genuine_export_link_audit WHERE export_id=$1',[old.export_id])).toBe(1);
+    const clean=await exportClaim();expect(clean).toMatchObject({id:old.export_id,owner_current:false});
+    expect(await value('SELECT private.genuine_export_cleanup_641($1,$2,1,false) r',[old.export_id,clean.lease_token])).toBe(true);
+    expect(await value('SELECT private.genuine_export_cleanup_641($1,$2,NULL,true) r',[old.export_id,clean.lease_token])).toBe(true);
+    const fresh=await exportRequest(b,l);expect(fresh.expected_rows).toBe(1);
+    const worker=await exportClaim();expect(worker).toMatchObject({id:fresh.export_id,owner_current:true});
+    expect((await exportPage(fresh.export_id,worker.lease_token)).rows).toHaveLength(1);
   });
   it('export cleanup records actual part and artifact acknowledgements and refuses old bearer issuance',async()=>{
     const b=await brand(),l=await line(b);await finished(b,l,1);
