@@ -24,7 +24,7 @@ async function shop(tier = 'business', trial: string | null = null, channelType 
     VALUES($1,$2,'Voice test',$1::uuid::text,'Test','City',$3,'NG','active','restaurant',$4::subscription_tier)`, [business, owner, phone(), tier]);
   await rows('UPDATE businesses SET feature_trial_ends_at=$2 WHERE id=$1', [business, trial]);
   await rows(`INSERT INTO whatsapp_channels(id,country_code,channel_type,business_id,provider,phone_number,phone_number_id,connection_method,meta_access_token)
-    VALUES($1,'NG',$2,$3,'meta_cloud',$4,$5,$6,'fixture-key')`, [channel, channelType, business, phone(), `pn-${channel}`, channelType === 'shared' ? 'shared' : 'coexist']);
+    VALUES($1,'NG',$2,$3,'meta_cloud',$4,$5,$6,'fixture-key')`, [channel, channelType, channelType === 'shared' ? null : business, phone(), `pn-${channel}`, channelType === 'shared' ? 'shared' : 'coexist']);
   return { business, channel };
 }
 async function event(s: Shop, sender = phone()): Promise<Note> {
