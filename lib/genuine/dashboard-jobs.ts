@@ -71,8 +71,19 @@ export async function runVerifyCeilingCleanup(service:SupabaseClient):Promise<'c
 }
 
 function ceilingCopy(name:string,timezone:string,job:CeilingJob){
-  let time:Intl.DateTimeFormat;try{time=new Intl.DateTimeFormat('en-GB',{timeZone:timezone,hour:'numeric',minute:'2-digit',hour12:true});}catch{time=new Intl.DateTimeFormat('en-GB',{timeZone:'UTC',hour:'numeric',minute:'2-digit',hour12:true});}
-  const at=time.format(new Date(job.alert_at)),next=time.format(new Date(Date.parse(job.hour_start)+3600000));
+  let time: Intl.DateTimeFormat;
+  const options: Intl.DateTimeFormatOptions = {year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'};
+  try {
+    time = new Intl.DateTimeFormat('en-GB', {...options,timeZone:timezone});
+  } catch {
+    timezone = 'UTC';
+    time = new Intl.DateTimeFormat('en-GB', {...options,timeZone:timezone});
+  }
+  const local = (value: Date) => {
+    const parts = Object.fromEntries(time.formatToParts(value).map(part=>[part.type,part.value]));
+    return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}:${parts.second} (${timezone})`;
+  };
+  const at=local(new Date(job.alert_at)),next=local(new Date(Date.parse(job.hour_start)+3600000));
   const subject=`Unknown-code checks for ${name.replace(/[\r\n]/g,' ')} reached the hourly limit at ${at}`;
   const href=job.audience==='admin'?'https://admin.waaiio.com':'https://www.waaiio.com/dashboard/genuine-check';
   return {subject,html:wrap(`<h1>${escape(subject)}</h1><p>Further unknown codes get a short reply until ${escape(next)}.</p><p><a href="${href}">Open Waaiio Verify</a></p>`)};

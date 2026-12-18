@@ -26,6 +26,8 @@ describe('Verify retention and daily owner digest',()=>{
   const {service,rpc}=fixture({'svc_genuine_ceiling_claim_656':ceilingJob,'svc_genuine_ceiling_dispatch_656':ceilingDispatch,'svc_genuine_ceiling_finish_656':true});
   rpc.mockImplementationOnce(async()=>({data:ceilingJob,error:null})).mockImplementationOnce(async()=>({data:ceilingDispatch,error:null})).mockImplementationOnce(async()=>({data:true,error:null})).mockImplementationOnce(async()=>({data:null,error:null}));
   expect(await runVerifyCeilingAlerts(service,Date.now()+10000)).toBe('sent');expect(h.email).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({to:'hello@waaiio.com',noRetry:true,idempotencyKey:'ceiling-exact'}));
+  expect(h.email.mock.calls[0][0].subject).toBe('Unknown-code checks for Test & Biz reached the hourly limit at 2026-12-18 11:05:00 (Africa/Lagos)');
+  expect(h.email.mock.calls[0][0].html).toContain('Further unknown codes get a short reply until 2026-12-18 12:00:00 (Africa/Lagos).');
   expect(rpc).toHaveBeenCalledWith('svc_genuine_ceiling_claim_656',{p_notifications_enabled:true});expect(rpc).toHaveBeenCalledWith('svc_genuine_ceiling_dispatch_656',{p_job_id:job.job_id,p_lease:job.lease_token,p_notifications_enabled:true});expect(rpc).toHaveBeenCalledWith('svc_genuine_ceiling_finish_656',{p_job_id:job.job_id,p_lease:job.lease_token,p_outcome:'sent',p_receipt:'receipt'});
  });
  it('ceiling notification gate and refused dispatch prevent any email, cleanup continues OFF',async()=>{
