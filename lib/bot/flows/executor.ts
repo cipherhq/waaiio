@@ -1197,7 +1197,7 @@ export class FlowExecutor {
     const footerLang = session ? this.resolveCopyLang(session, tCtx.entitlement) : 'en';
     const localizedFooter = getFlowCopy(footerLang, 'nav.footer');
     for (const m of messages) {
-      if ((m.type === 'buttons' || m.type === 'list') && !m.footer) {
+      if (!m._verifyAskCode && (m.type === 'buttons' || m.type === 'list') && !m.footer) {
         // Assign deterministic footer — replaces hardcoded NAV_FOOTER (#561-B)
         Object.assign(m, { footer: localizedFooter });
       }
@@ -1215,7 +1215,7 @@ export class FlowExecutor {
     const deliveryBudget = new DeliveryWaitBudget(PROMPT_DELIVERY_BUDGET_MS);
     for (let i = 0; i < messages.length; i++) {
       try {
-        const msg = shouldTranslate ? await this.translateMessage(messages[i], lang!, tCtx) : messages[i];
+        const msg = shouldTranslate && !messages[i]._verifyAskCode ? await this.translateMessage(messages[i], lang!, tCtx) : messages[i];
         const mediaWamid = await this.sendSingleMessage(to, msg, sender);
         sent++;
         const waitForMedia = Boolean(mediaWamid) && i < messages.length - 1;
@@ -1314,15 +1314,18 @@ export class FlowExecutor {
   /** Sends one prompt message. Returns the WAMID for an image/document (for #1070 delivery waits). */
   private async sendSingleMessage(to: string, msg: PromptMessage, sender?: MessageSender): Promise<string | undefined> {
     const s = sender || this.sender;
+    // The F15b prompt is already fixed/localized and has a server-owned
+    // Verify billing purpose; the sender's M653 authority fences rollout.
+    const verifyPurpose = msg._verifyAskCode ? { billingPurpose: 'genuine_check' as const, messageCategory: 'service', noRetry: true } : {};
     switch (msg.type) {
       case 'text':
-        await s.sendText({ to, text: msg.text });
+        await s.sendText({ to, text: msg.text, ...verifyPurpose });
         break;
       case 'list':
         await s.sendList({ to, title: msg.title, body: msg.body, buttonLabel: msg.buttonLabel, items: msg.items, sections: msg.sections, footer: msg.footer });
         break;
       case 'buttons':
-        await s.sendButtons({ to, body: msg.body, buttons: msg.buttons, footer: msg.footer });
+        await s.sendButtons({ to, body: msg.body, buttons: msg.buttons, footer: msg.footer, ...verifyPurpose });
         break;
       case 'image': {
         // WhatsApp doesn't support WebP — convert via our API proxy
