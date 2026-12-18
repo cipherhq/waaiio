@@ -46,7 +46,7 @@ import { sanitizeFilterValue } from '@/lib/utils/sanitize';
 import { parseGivingCategoryPrefill, resolveGivingCategoryRef } from '@/lib/giving-category-link';
 import { ensurePlus } from '@/lib/utils/phone';
 import { getPoweredByFooter, getPoweredByHtml, getPoweredByInteractiveFooter } from '@/lib/whitelabel';
-import { loadBotCustomConfig, matchQuickReply, loadUnifiedKeywords, matchUnifiedKeyword } from './keyword-service';
+import { loadBotCustomConfig, matchQuickReply, loadUnifiedKeywords, matchUnifiedKeyword, parseKeywordPayload } from './keyword-service';
 import type { UnifiedKeyword } from './keyword-service';
 import { evaluateRules } from './automation/rules-engine';
 import { isWithinBusinessHours, type BusinessHours } from './business-hours';
@@ -4510,7 +4510,12 @@ export class BotService {
       const keywords = await loadUnifiedKeywords(this.supabase, session.business_id, businessCategory);
       const kwMatch = matchUnifiedKeyword(text, keywords);
 
-      if (kwMatch) {
+      if (kwMatch && !(sharedVoice && kwMatch.action_type === 'start_capability')) {
+        if (sharedVoice && (kwMatch.action_type === 'start_flow'
+          || (kwMatch.action_type === 'show_menu' && parseKeywordPayload(kwMatch.payload)?.message === 'greeting'))) {
+          await this.sendSessionLocalizedText(from, VOICE_PROTECTED_TEXT, session);
+          return;
+        }
         if (this.dedicatedVoiceDelivery && !['reply', 'acknowledge', 'show_menu', 'start_flow', 'start_capability'].includes(kwMatch.action_type)) {
           await this.sendSessionLocalizedText(from, VOICE_PROTECTED_TEXT, session);
           return;
@@ -5576,6 +5581,9 @@ export class BotService {
     session: BotSession,
     kw: UnifiedKeyword,
   ): Promise<boolean> {
+    if (this.sharedVoiceSession) {
+      return _executeKeywordAction(this.ctx, from, session, kw, this.handleMessage.bind(this), () => this.guardSharedVoiceSend());
+    }
     return _executeKeywordAction(this.ctx, from, session, kw, this.handleMessage.bind(this));
   }
 

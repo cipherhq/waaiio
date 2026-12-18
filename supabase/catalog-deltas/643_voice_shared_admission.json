@@ -100,7 +100,7 @@
      }
     ],
     "arguments": "p_message_id text, p_claim_token uuid, p_channel_id uuid, p_business_id uuid, p_session_id uuid, p_session_version bigint, p_binding_version bigint",
-    "body_sha256": "ecc9ac764fa9dc0dc96ec825cd975c65a9883a2848da563243983b88784a1615",
+    "body_sha256": "0f0f2167a9c577d3b7c1b5ab87674514ec4f5471563fdb286f90b7a1cecac38d",
     "config": [
      "search_path=\"\""
     ],
@@ -114,7 +114,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "d40562282ed3b2528904718096c3602f47299e5909065fb6171171836905f30d",
+   "after_sha256": "fa7e8f6bcc6eee39b92318dce16ba0f341e4dcb56fd809310dd4150351ea4dbe",
    "identity": "function:private.voice_shared_authority_643(p_message_id text, p_claim_token uuid, p_channel_id uuid, p_business_id uuid, p_session_id uuid, p_session_version bigint, p_binding_version bigint)",
    "operation": "add"
   },
@@ -405,7 +405,7 @@
   }
  ],
  "migration": "643_voice_shared_admission.sql",
- "migration_sha256": "9fc76b17ac04d1a0331c842ee0c60a74e2384eb93667fb9a559fbfe87c373fb1",
+ "migration_sha256": "b3377f373d45328a81bbde96f06bd6eb6b7ce388941a55c2a141569062f5ec62",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1

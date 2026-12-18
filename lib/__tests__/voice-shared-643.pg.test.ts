@@ -144,6 +144,25 @@ describe('M643 shared voice admission (real PG17)', () => {
     expect(await one('SELECT count(*) n FROM private.voice_shared_643_used')).toEqual({n:'0'});
     expect(await one('SELECT is_active FROM bot_sessions WHERE id=$1',[id])).toEqual({is_active:true});
   });
+  it('malformed higher-priority STOP picker channels fall through to typed selection without a use marker',async()=>{
+    for(const fields of [
+      {_pending_stop_channel_id:17, _pending_stop_choice:{channelId:{legacy:true}}},
+      {_pending_stop_channel_id:{legacy:true}, _pending_stop_choice:{channelId:17}},
+      {_pending_stop_channel_id:'', _pending_stop_choice:{channelId:false}},
+      {_pending_stop_channel_id:false, _pending_stop_choice:{channelId:0},_inbound_channel_id:{legacy:true}},
+      {_pending_stop_channel_id:null, _pending_stop_choice:{channelId:null},_inbound_channel_id:''},
+    ]){
+      const n=await sharedNote();
+      await rows(`INSERT INTO bot_sessions(whatsapp_number,current_step,session_data,is_active,expires_at)
+        VALUES($1,'select_business_suggestion',$2,true,now()+interval '1 hour')`,
+        [n.sender,JSON.stringify({_inbound_channel_id:n.shop.channel,...fields})]);
+      expect((await sharedReserve(n)).reason).toBe('selection_required');
+      expect(await dispatch(n,true)).toBe(false);expect(await begin(n)).toBe(false);
+      expect(await one('SELECT count(*) n FROM voice_transcription_attempts')).toEqual({n:'0'});
+      expect(await one('SELECT count(*) n FROM private.voice_shared_643_used')).toEqual({n:'0'});
+      expect(await one('SELECT is_active FROM bot_sessions WHERE whatsapp_number=$1 AND business_id IS NULL',[n.sender])).toEqual({is_active:true});
+    }
+  });
   it('exact bound note reserves, rechecks before media, admits, settles once, and dispatches only its tenant',async()=>{
     const n=await sharedNote();
     expect((await sharedReserve(n))).toMatchObject({reason:'ok',session_id:n.sessionId});
@@ -152,6 +171,21 @@ describe('M643 shared voice admission (real PG17)', () => {
     expect(await dispatch(n)).toBe(true);expect(await dispatch({...n,claim:randomUUID()})).toBe(false);
     expect(await usage(n.shop)).toBe(1);expect((await sharedReserve(n)).reason).toBe('duplicate');
     expect(await one('SELECT shared_binding_version v FROM voice_transcription_attempts WHERE message_id=$1',[n.id])).toEqual({v:'1'});
+  });
+  it('a valid explicit other-channel STOP picker retains precedence over inbound metadata and allows selected voice',async()=>{
+    const other=await shop('business',null,'shared');
+    for(const fields of [
+      {_pending_stop_channel_id:other.channel,_pending_stop_choice:{channelId:{old:true}}},
+      {_pending_stop_channel_id:{old:true},_pending_stop_choice:{channelId:other.channel}},
+    ]){
+      const n=await sharedNote();
+      await rows(`INSERT INTO bot_sessions(whatsapp_number,current_step,session_data,is_active,expires_at)
+        VALUES($1,'select_business_suggestion',$2,true,now()+interval '1 hour')`,
+        [n.sender,JSON.stringify({...fields,_inbound_channel_id:n.shop.channel})]);
+      expect((await sharedReserve(n)).reason).toBe('ok');
+      expect(await dispatch(n,true)).toBe(true);expect(await begin(n)).toBe(true);
+      expect(await settle(n,true)).toBe('accepted');expect(await usage(n.shop)).toBe(1);
+    }
   });
   it('any shared fallback makes unused rollback refuse even after all attempt markers are pruned',async()=>{
     const n=await sharedNote(await shop('free',null,'shared'));

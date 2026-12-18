@@ -80,9 +80,14 @@ BEGIN
          AND session_data->>'_inbound_channel_id' = p_channel_id::text
          AND session_data->>'_conversation_version' = p_binding_version::text)
         OR ((session_data ? '_pending_stop' OR session_data ? '_pending_stop_choice')
-          AND COALESCE(NULLIF(session_data->>'_pending_stop_channel_id',''),
-            NULLIF(session_data->'_pending_stop_choice'->>'channelId',''),
-            NULLIF(session_data->>'_inbound_channel_id',''), p_channel_id::text) = p_channel_id::text)
+          AND COALESCE(
+            CASE WHEN jsonb_typeof(session_data->'_pending_stop_channel_id') = 'string'
+              THEN NULLIF(session_data->>'_pending_stop_channel_id','') END,
+            CASE WHEN jsonb_typeof(session_data->'_pending_stop_choice'->'channelId') = 'string'
+              THEN NULLIF(session_data->'_pending_stop_choice'->>'channelId','') END,
+            CASE WHEN jsonb_typeof(session_data->'_inbound_channel_id') = 'string'
+              THEN NULLIF(session_data->>'_inbound_channel_id','') END,
+            p_channel_id::text) = p_channel_id::text)
       )) THEN RETURN jsonb_build_object('reason', 'selection_required'); END IF;
   IF EXISTS (SELECT 1 FROM public.customer_suspensions WHERE phone = v_phone)
       OR EXISTS (SELECT 1 FROM public.blocked_phones WHERE business_id = p_business_id AND phone IN (v_phone, '+' || v_phone))

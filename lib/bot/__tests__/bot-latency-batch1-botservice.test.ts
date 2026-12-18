@@ -42,7 +42,8 @@ vi.mock('@/lib/bot/translate', () => ({
   detectLanguage: vi.fn(async () => 'en'),
   getLanguageName: vi.fn(() => 'English'),
 }));
-vi.mock('@/lib/bot/keyword-service', () => ({
+vi.mock('@/lib/bot/keyword-service', async importOriginal => ({
+  ...await importOriginal<typeof import('../keyword-service')>(),
   loadBotCustomConfig: vi.fn().mockResolvedValue({ welcome_buttons: [], quick_replies: [], default_reply: null }),
   matchQuickReply: vi.fn(() => null),
   loadUnifiedKeywords: vi.fn().mockResolvedValue([]),
@@ -51,6 +52,7 @@ vi.mock('@/lib/bot/keyword-service', () => ({
 vi.mock('@/lib/bot/automation/rules-engine', () => ({ evaluateRules: vi.fn().mockResolvedValue(undefined) }));
 
 import { BotService } from '../bot.service';
+import { loadUnifiedKeywords, matchUnifiedKeyword, type UnifiedKeyword } from '../keyword-service';
 import { checkRateLimitAsync } from '@/lib/rate-limit';
 import { translateBotResponse } from '@/lib/bot/translate';
 import { type SharedVoiceSelection, type SharedVoiceDelivery, VOICE_FAILURE_TEXT } from '../dedicated-voice';
@@ -162,12 +164,12 @@ function sessionAt(step: string, extra: Record<string, unknown> = {}) {
   };
 }
 
-function makeBot(db: ReturnType<typeof createDb>, sender: ReturnType<typeof createCaptureSender>, dedicatedVoice = false, businessId = BIZ, sharedVoice = false) {
+function makeBot(db: ReturnType<typeof createDb>, sender: ReturnType<typeof createCaptureSender>, dedicatedVoice = false, businessId = BIZ, sharedVoice = false, getAlias?: () => Promise<string | null>) {
   const standalone = {
     loadWhatsAppConfigBundle: vi.fn().mockResolvedValue({ templates: { greeting: 'Welcome!' }, welcome_buttons: [], auto_reply_enabled: false, business_hours: null, alias: null }),
     checkTierLimitsFromBusiness: vi.fn().mockResolvedValue({ allowed: true, isWhitelabel: false }),
     fillTemplate: vi.fn((t: string) => t),
-    getBotAlias: vi.fn().mockResolvedValue(null),
+    getBotAlias: getAlias ?? vi.fn().mockResolvedValue(null),
   } as any;
   const intelligence = {
     isTimedOut: vi.fn(() => ({ timedOut: false, remaining: 0 })), containsProfanity: vi.fn(() => false),
@@ -476,6 +478,48 @@ describe('shared voice retains the actual selected BotService journey (M643)', (
     expect(replyOf(audio)).toEqual(replyOf(typed));expect(replyOf(audio).length).toBeGreaterThan(0);
     expect(db.calls.filter(c=>c.name==='check_shared_voice_dispatch').length).toBeGreaterThan(1);
     expect(db.calls.some(c=>c.name==='get_bot_context'||c.name==='llm_classifications')).toBe(false);
+  });
+  const configured = (action:UnifiedKeyword['action_type'],payload:string):UnifiedKeyword => ({
+    id:'configured-keyword',keyword:'custom concierge',match_type:'exact',action_type:action,payload,
+    priority:100,scope:'business',category:null,business_id:BIZ,campaign_id:null,description:null,
+  });
+  it.each([['start_flow','{}'],['show_menu','{"message":"greeting"}']] as const)(
+    'shared spoken configured %s cannot deactivate or redispatch the selected conversation',async(action,payload)=>{
+      const kw=configured(action,payload);
+      vi.mocked(loadUnifiedKeywords).mockResolvedValueOnce([kw]);
+      vi.mocked(matchUnifiedKeyword).mockReturnValueOnce(kw);
+      const db=createDb(state('select_capability'),'shared',{sharedBinding:true});
+      const sender=createCaptureSender();const bot=makeBot(db,sender,false,BIZ,true);
+      bot.setSharedVoiceLoader(loadVoice('select_capability',kw.keyword));
+      await bot.handleMessage(PHONE,'','audio',PNID,undefined,undefined,'voice-fixture');
+      expect(matchUnifiedKeyword).toHaveBeenCalledWith(kw.keyword,[kw]);
+      expect(db.calls.some(c=>c.name==='deactivate_session_atomic'||c.name==='select_shared_conversation'||c.name==='get_bot_context')).toBe(false);
+      expect(replyOf(sender).some(m=>JSON.stringify(m).includes('type your answer'))).toBe(true);
+    });
+  it('a shared configured help menu still replies when the exact selected merchant remains current',async()=>{
+    const kw=configured('show_menu','{"message":"help"}');
+    vi.mocked(loadUnifiedKeywords).mockResolvedValueOnce([kw]);
+    vi.mocked(matchUnifiedKeyword).mockReturnValueOnce(kw);
+    const db=createDb(state('select_capability'),'shared',{sharedBinding:true});
+    const sender=createCaptureSender();const bot=makeBot(db,sender,false,BIZ,true);
+    bot.setSharedVoiceLoader(loadVoice('select_capability',kw.keyword));
+    await bot.handleMessage(PHONE,'','audio',PNID,undefined,undefined,'voice-fixture');
+    expect(replyOf(sender)).toMatchObject([{type:'text',text:'Help'}]);
+    expect(db.calls.some(c=>c.name==='deactivate_session_atomic'||c.name==='select_shared_conversation')).toBe(false);
+  });
+  it('a shared configured help menu suppresses its reply if the selection changes during the alias read',async()=>{
+    let current=true;const kw=configured('show_menu','{"message":"help"}');
+    vi.mocked(loadUnifiedKeywords).mockResolvedValueOnce([kw]);
+    vi.mocked(matchUnifiedKeyword).mockReturnValueOnce(kw);
+    const db=createDb(state('select_capability'),'shared',{sharedBinding:true,sharedCheck:()=>current});
+    const sender=createCaptureSender();
+    const alias=vi.fn(async()=>{await Promise.resolve();current=false;return null;});
+    const bot=makeBot(db,sender,false,BIZ,true,alias);
+    bot.setSharedVoiceLoader(loadVoice('select_capability',kw.keyword));
+    await bot.handleMessage(PHONE,'','audio',PNID,undefined,undefined,'voice-fixture');
+    expect(alias).toHaveBeenCalledOnce();expect(current).toBe(false);
+    expect(db.calls.some(c=>c.name==='deactivate_session_atomic'||c.name==='select_shared_conversation')).toBe(false);
+    expect(replyOf(sender)).toEqual([]);
   });
   it('a changed binding after transcription prevents actual commerce dispatch and session writes',async()=>{
     const db=createDb(state('select_service'),'shared',{sharedBinding:true,sharedCheck:()=>false});

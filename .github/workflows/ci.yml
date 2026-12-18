@@ -6398,7 +6398,7 @@ jobs:
           const fs = require('node:fs');
           const report = JSON.parse(fs.readFileSync('voice-shared-643.json', 'utf8'));
           const tests = report.testResults.flatMap(suite => suite.assertionResults || []);
-          if (!report.success || tests.length !== 26 || tests.some(test => test.status !== 'passed') || report.numPendingTests || report.numTodoTests || report.numFailedTests) throw new Error('Expected all 26 M643 tests to pass without skips');
+          if (!report.success || tests.length !== 28 || tests.some(test => test.status !== 'passed') || report.numPendingTests || report.numTodoTests || report.numFailedTests) throw new Error('Expected all 28 M643 tests to pass without skips');
           const receipt = { sha: process.env.TESTED_COMMIT_SHA, file: 'lib/__tests__/voice-shared-643.pg.test.ts', passed: tests.length, skipped: 0, database: 'full migration-replayed disposable PostgreSQL17' };
           fs.writeFileSync('voice-shared-643.receipt.json', JSON.stringify(receipt, null, 2));
           console.log(JSON.stringify(receipt));
