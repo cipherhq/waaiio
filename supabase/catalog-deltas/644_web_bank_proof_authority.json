@@ -1,0 +1,4060 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.web_bank_credentials_644.business_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.web_bank_credentials_644.customer_user_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:private.web_bank_credentials_644.digest",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "clock_timestamp()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "eafc3f546168b8528335b06c2ae72563b55065f0f898dbb9983b2cf3e7620ef8",
+   "identity": "column:private.web_bank_credentials_644.issued_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.web_bank_credentials_644.order_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:private.web_bank_credentials_644.revoked_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.web_bank_credentials_644.token_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:private.web_bank_fulfillments_644.action",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.web_bank_fulfillments_644.business_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "802a37c53cc07fe448a9c9e6b3bc47b6e15da4242d7db169dbe19c00e7f771a0",
+   "identity": "column:private.web_bank_fulfillments_644.decided_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.web_bank_fulfillments_644.offer_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.web_bank_fulfillments_644.order_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.web_bank_fulfillments_644.owner_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.web_bank_fulfillments_644.payment_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.web_bank_fulfillments_644.proof_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:private.web_bank_fulfillments_644.refund_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:private.web_bank_fulfillments_644.rejection_reason",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.web_bank_fulfillments_644.request_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "bigint"
+   },
+   "after_sha256": "a621f2529bb0af7d43b5591f007b180d353e4f1200b3ef12ab4e01209c85729e",
+   "identity": "column:private.web_bank_late_funds_644.amount_minor",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.web_bank_late_funds_644.business_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:private.web_bank_late_funds_644.disposition",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:private.web_bank_late_funds_644.evidence_reference",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "gen_random_uuid()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "efcf5c768bde6718ea5310aefd42725602962afe5bc7b36464b82d114617028f",
+   "identity": "column:private.web_bank_late_funds_644.id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "clock_timestamp()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "eafc3f546168b8528335b06c2ae72563b55065f0f898dbb9983b2cf3e7620ef8",
+   "identity": "column:private.web_bank_late_funds_644.occurred_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.web_bank_late_funds_644.offer_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.web_bank_late_funds_644.order_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.web_bank_late_funds_644.owner_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:private.web_bank_late_funds_644.received_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.web_bank_late_funds_644.request_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "802a37c53cc07fe448a9c9e6b3bc47b6e15da4242d7db169dbe19c00e7f771a0",
+   "identity": "column:private.web_bank_proof_notifications_644.created_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.web_bank_proof_notifications_644.proof_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "gen_random_uuid()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "efcf5c768bde6718ea5310aefd42725602962afe5bc7b36464b82d114617028f",
+   "identity": "column:private.web_bank_proof_views_644.id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.web_bank_proof_views_644.owner_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.web_bank_proof_views_644.proof_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "clock_timestamp()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "eafc3f546168b8528335b06c2ae72563b55065f0f898dbb9983b2cf3e7620ef8",
+   "identity": "column:private.web_bank_proof_views_644.viewed_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "802a37c53cc07fe448a9c9e6b3bc47b6e15da4242d7db169dbe19c00e7f771a0",
+   "identity": "column:private.web_bank_proofs_644.accepted_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.web_bank_proofs_644.business_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:private.web_bank_proofs_644.content_digest",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.web_bank_proofs_644.customer_user_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "gen_random_uuid()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "efcf5c768bde6718ea5310aefd42725602962afe5bc7b36464b82d114617028f",
+   "identity": "column:private.web_bank_proofs_644.id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:private.web_bank_proofs_644.object_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:private.web_bank_proofs_644.object_version",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.web_bank_proofs_644.offer_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.web_bank_proofs_644.order_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.web_bank_proofs_644.request_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:private.web_bank_proofs_644.typed_reference",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:private.web_bank_proofs_644.upload_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:private.web_bank_resolutions_644.action",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "boolean"
+   },
+   "after_sha256": "74401442300d4d8ed60d7c0cc761b56d7aac2f444616e8eba8730ca7393ed984",
+   "identity": "column:private.web_bank_resolutions_644.approved",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.web_bank_resolutions_644.business_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.web_bank_resolutions_644.offer_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.web_bank_resolutions_644.order_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.web_bank_resolutions_644.owner_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:private.web_bank_resolutions_644.payment_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.web_bank_resolutions_644.proof_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:private.web_bank_resolutions_644.rejection_reason",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.web_bank_resolutions_644.request_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "802a37c53cc07fe448a9c9e6b3bc47b6e15da4242d7db169dbe19c00e7f771a0",
+   "identity": "column:private.web_bank_resolutions_644.resolved_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:private.web_bank_uploads_644.accepted_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.web_bank_uploads_644.business_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "integer"
+   },
+   "after_sha256": "f6282d5dfbab4063a71d5ce7f9ac1632a87d79417d7dcacaced8e4a2e9509127",
+   "identity": "column:private.web_bank_uploads_644.byte_count",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "802a37c53cc07fe448a9c9e6b3bc47b6e15da4242d7db169dbe19c00e7f771a0",
+   "identity": "column:private.web_bank_uploads_644.created_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.web_bank_uploads_644.customer_user_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "802a37c53cc07fe448a9c9e6b3bc47b6e15da4242d7db169dbe19c00e7f771a0",
+   "identity": "column:private.web_bank_uploads_644.expires_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "gen_random_uuid()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "efcf5c768bde6718ea5310aefd42725602962afe5bc7b36464b82d114617028f",
+   "identity": "column:private.web_bank_uploads_644.id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:private.web_bank_uploads_644.mime_type",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:private.web_bank_uploads_644.object_path",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.web_bank_uploads_644.offer_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.web_bank_uploads_644.order_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.web_bank_uploads_644.request_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:private.web_bank_uploads_644.sender_hash",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:private.web_bank_uploads_644.validation_lease",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:private.web_bank_uploads_644.validation_until",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:private.web_card_provider_bindings_644.account_identity",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "numeric(20,2)"
+   },
+   "after_sha256": "a5dfc3a436ba248191929217eeb8faa08bfb02ecef4b6ba89981b2b0d22e7316",
+   "identity": "column:private.web_card_provider_bindings_644.amount",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.web_card_provider_bindings_644.attempt_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.web_card_provider_bindings_644.business_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "clock_timestamp()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "eafc3f546168b8528335b06c2ae72563b55065f0f898dbb9983b2cf3e7620ef8",
+   "identity": "column:private.web_card_provider_bindings_644.created_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:private.web_card_provider_bindings_644.currency",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:private.web_card_provider_bindings_644.gateway",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:private.web_card_provider_bindings_644.intent_reference",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.web_card_provider_bindings_644.order_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.web_card_provider_bindings_644.payment_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:private.web_card_provider_bindings_644.payment_origin",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:private.web_card_provider_bindings_644.payout_destination",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:private.web_card_provider_bindings_644.provider_connection_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:private.web_card_provider_references_644.account_identity",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.web_card_provider_references_644.attempt_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:private.web_card_provider_references_644.gateway",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:private.web_card_provider_references_644.provider_reference",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "clock_timestamp()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "eafc3f546168b8528335b06c2ae72563b55065f0f898dbb9983b2cf3e7620ef8",
+   "identity": "column:private.web_card_provider_references_644.recorded_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.web_card_terminal_observations_644.attempt_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.web_card_terminal_observations_644.evidence_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "802a37c53cc07fe448a9c9e6b3bc47b6e15da4242d7db169dbe19c00e7f771a0",
+   "identity": "column:private.web_card_terminal_observations_644.observed_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "clock_timestamp()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "eafc3f546168b8528335b06c2ae72563b55065f0f898dbb9983b2cf3e7620ef8",
+   "identity": "column:private.web_card_terminal_observations_644.recorded_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:private.web_card_terminal_observations_644.response_digest",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:private.web_card_terminal_observations_644.result",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (business_id, order_id) REFERENCES web_order_tenders(business_id, order_id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "314b1d0d275b03a41b6137ceb9631fc7b66dc6af56f2e2fe9da85ab76b7e5915",
+   "identity": "constraint:private.web_bank_credentials_644.web_bank_credentials_644_business_id_order_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (digest ~ '^[0-9a-f]{64}$'::text)",
+    "validated": true
+   },
+   "after_sha256": "41491d20aad976697b3e836b47f32fc755552b99a584c4eb8f828dc13ca6bfef",
+   "identity": "constraint:private.web_bank_credentials_644.web_bank_credentials_644_digest_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (digest)",
+    "validated": true
+   },
+   "after_sha256": "91f5b5da66e96271a4f9d74519bf63bdeaab14d6f091fe86e8af326e52a6a175",
+   "identity": "constraint:private.web_bank_credentials_644.web_bank_credentials_644_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (token_id) REFERENCES web_checkout_tokens(id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "1ad3b0f6dbb38e7747f41cbbd648f8dbc000fb39dcca2f46321e064c49fa8c9d",
+   "identity": "constraint:private.web_bank_credentials_644.web_bank_credentials_644_token_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (token_id)",
+    "validated": true
+   },
+   "after_sha256": "29813cf0db3f0cdc5b211e3e812316c96f3b630d786f16386c05c48dc7e287d6",
+   "identity": "constraint:private.web_bank_credentials_644.web_bank_credentials_644_token_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (action = ANY (ARRAY['approve'::text, 'reject'::text]))",
+    "validated": true
+   },
+   "after_sha256": "3f3cb2f4b2c824e442948d3a18342fad905bc7c1b1b3ec6a3369e813d304f09a",
+   "identity": "constraint:private.web_bank_fulfillments_644.web_bank_fulfillments_644_action_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (business_id, order_id, offer_id, proof_id) REFERENCES private.web_bank_proofs_644(business_id, order_id, offer_id, id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "584a49815520499f8da783304d001ef4fdbcfe43751f7e36dd2e718f03bbbcd7",
+   "identity": "constraint:private.web_bank_fulfillments_644.web_bank_fulfillments_644_business_id_order_id_offer_id_pr_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (action = 'approve'::text AND rejection_reason IS NULL AND refund_id IS NULL OR action = 'reject'::text AND rejection_reason IS NOT NULL AND refund_id IS NOT NULL)",
+    "validated": true
+   },
+   "after_sha256": "b794d81d23d1f6672d7351d105e53535f1d067b13d1923af086bd12fe1d424ba",
+   "identity": "constraint:private.web_bank_fulfillments_644.web_bank_fulfillments_644_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (order_id)",
+    "validated": true
+   },
+   "after_sha256": "9647183abe103507241578961b2815b9c20bc8ad6c73031771f72dd490f6b744",
+   "identity": "constraint:private.web_bank_fulfillments_644.web_bank_fulfillments_644_order_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (payment_id) REFERENCES payments(id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "c890103f07ee60287bc23ef22e578a9b60f6f14c458131a4fd301c54af6f1c1f",
+   "identity": "constraint:private.web_bank_fulfillments_644.web_bank_fulfillments_644_payment_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (payment_id)",
+    "validated": true
+   },
+   "after_sha256": "c7644a99603a99f51b06b2fa415ff77ab6637909c9ef2748f3809ead81f1fe19",
+   "identity": "constraint:private.web_bank_fulfillments_644.web_bank_fulfillments_644_payment_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (proof_id)",
+    "validated": true
+   },
+   "after_sha256": "e306a9461f81a67c6bd9c6479afbbb1646440077c56b2db710472ef94e187f39",
+   "identity": "constraint:private.web_bank_fulfillments_644.web_bank_fulfillments_644_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (proof_id) REFERENCES private.web_bank_resolutions_644(proof_id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "b633b330869ca368b039af5d8f9375ba331ceef51b0135d09d8a8248e7ab737b",
+   "identity": "constraint:private.web_bank_fulfillments_644.web_bank_fulfillments_644_proof_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (refund_id) REFERENCES refunds(id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "ec35d0d2b97a55ddf663fb517e57307f053445e96351bdb908345e53c281ce6a",
+   "identity": "constraint:private.web_bank_fulfillments_644.web_bank_fulfillments_644_refund_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (refund_id)",
+    "validated": true
+   },
+   "after_sha256": "6a09f3a1bbf7fbb8e8ac3a5914dfba3a9b5181d3da2414428b3915d8fb694361",
+   "identity": "constraint:private.web_bank_fulfillments_644.web_bank_fulfillments_644_refund_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (amount_minor > 0)",
+    "validated": true
+   },
+   "after_sha256": "4d7ed3689cb8452b4ac5e80efc2d15a2d2ae979f578a7e22e40634974af43010",
+   "identity": "constraint:private.web_bank_late_funds_644.web_bank_late_funds_644_amount_minor_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (business_id, order_id, offer_id) REFERENCES web_order_bank_offers(business_id, order_id, id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "f934ece2b1a1f148fa80e96f66f708bb1321680d2b4caf271ff5f2d2d4a30500",
+   "identity": "constraint:private.web_bank_late_funds_644.web_bank_late_funds_644_business_id_order_id_offer_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((disposition = 'received'::text) = (received_id IS NULL))",
+    "validated": true
+   },
+   "after_sha256": "1d04bec5d0d5e20497711408767c29fce55f6344fa2668d48503454a1d3efd36",
+   "identity": "constraint:private.web_bank_late_funds_644.web_bank_late_funds_644_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (disposition = ANY (ARRAY['received'::text, 'returned'::text]))",
+    "validated": true
+   },
+   "after_sha256": "52d88216156d6bd04a51d0cfd97b0e519a34f99a38a96dd64f318b6de1852fc8",
+   "identity": "constraint:private.web_bank_late_funds_644.web_bank_late_funds_644_disposition_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (char_length(evidence_reference) >= 1 AND char_length(evidence_reference) <= 128)",
+    "validated": true
+   },
+   "after_sha256": "bb7d4e46dcd5aaf3ac799e3556cd5f7d3735abb1b8bc12b01beb61f32a849bab",
+   "identity": "constraint:private.web_bank_late_funds_644.web_bank_late_funds_644_evidence_reference_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (offer_id, disposition, evidence_reference)",
+    "validated": true
+   },
+   "after_sha256": "bbf33efad08cfaf20356007721704aca44b501c0e9f970c14e8622c104714b4c",
+   "identity": "constraint:private.web_bank_late_funds_644.web_bank_late_funds_644_offer_id_disposition_evidence_refer_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (offer_id, request_id)",
+    "validated": true
+   },
+   "after_sha256": "e4511abe10c6ff7f97dcb14b203775f18c1344f5db3c96cce5fbf0ccdeb22d88",
+   "identity": "constraint:private.web_bank_late_funds_644.web_bank_late_funds_644_offer_id_request_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (id)",
+    "validated": true
+   },
+   "after_sha256": "ceeed3e1b6b0f71197286468986349d099d90ea1af0bc7dc10eec8147ca0bd38",
+   "identity": "constraint:private.web_bank_late_funds_644.web_bank_late_funds_644_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (received_id) REFERENCES private.web_bank_late_funds_644(id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "9a8106f7e2e475ba41f4d22d57229cc6b819cef3d7cbb63ef504561e9a4121eb",
+   "identity": "constraint:private.web_bank_late_funds_644.web_bank_late_funds_644_received_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (proof_id)",
+    "validated": true
+   },
+   "after_sha256": "e306a9461f81a67c6bd9c6479afbbb1646440077c56b2db710472ef94e187f39",
+   "identity": "constraint:private.web_bank_proof_notifications_644.web_bank_proof_notifications_644_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (proof_id) REFERENCES private.web_bank_proofs_644(id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "6191c17ccb973a72214f3950d716e8d98565411b2ffd24e32096c514dc9a9b3d",
+   "identity": "constraint:private.web_bank_proof_notifications_644.web_bank_proof_notifications_644_proof_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (id)",
+    "validated": true
+   },
+   "after_sha256": "ceeed3e1b6b0f71197286468986349d099d90ea1af0bc7dc10eec8147ca0bd38",
+   "identity": "constraint:private.web_bank_proof_views_644.web_bank_proof_views_644_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (proof_id) REFERENCES private.web_bank_proofs_644(id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "6191c17ccb973a72214f3950d716e8d98565411b2ffd24e32096c514dc9a9b3d",
+   "identity": "constraint:private.web_bank_proof_views_644.web_bank_proof_views_644_proof_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (business_id, order_id, offer_id) REFERENCES web_order_bank_offers(business_id, order_id, id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "f934ece2b1a1f148fa80e96f66f708bb1321680d2b4caf271ff5f2d2d4a30500",
+   "identity": "constraint:private.web_bank_proofs_644.web_bank_proofs_644_business_id_order_id_offer_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (business_id, order_id, offer_id, id)",
+    "validated": true
+   },
+   "after_sha256": "c26750f65428a70adf31f483d2e9f07d9e29b1219283ea420f2a91e9790a48f9",
+   "identity": "constraint:private.web_bank_proofs_644.web_bank_proofs_644_business_id_order_id_offer_id_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (business_id, order_id, offer_id, upload_id) REFERENCES private.web_bank_uploads_644(business_id, order_id, offer_id, id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "747582256ee4c1e0cd6be5bd8a5b1e3848e7e68a7c36f80575c6ecfd925de50b",
+   "identity": "constraint:private.web_bank_proofs_644.web_bank_proofs_644_business_id_order_id_offer_id_upload_i_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (typed_reference IS NOT NULL AND char_length(typed_reference) >= 1 AND char_length(typed_reference) <= 128 AND upload_id IS NULL AND object_id IS NULL AND object_version IS NULL AND content_digest IS NULL OR typed_reference IS NULL AND upload_id IS NOT NULL AND object_id IS NOT NULL AND object_version IS NOT NULL AND char_length(object_version) >= 1 AND char_length(object_version) <= 128 AND content_digest IS NOT NULL AND content_digest ~ '^[0-9a-f]{64}$'::text)",
+    "validated": true
+   },
+   "after_sha256": "fa286664acddd72adfa94cc00d9938750c307b5b13dcb2f98b69858fd75e75f4",
+   "identity": "constraint:private.web_bank_proofs_644.web_bank_proofs_644_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (object_id)",
+    "validated": true
+   },
+   "after_sha256": "e09571239117ede10194cf1f953eb72a51a2b260790b04542e3d16d97232d8e4",
+   "identity": "constraint:private.web_bank_proofs_644.web_bank_proofs_644_object_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (offer_id)",
+    "validated": true
+   },
+   "after_sha256": "f857681b199afcb0d44fe956cbf0f117a6e872a92bffec1bf606511364bdad01",
+   "identity": "constraint:private.web_bank_proofs_644.web_bank_proofs_644_offer_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (id)",
+    "validated": true
+   },
+   "after_sha256": "ceeed3e1b6b0f71197286468986349d099d90ea1af0bc7dc10eec8147ca0bd38",
+   "identity": "constraint:private.web_bank_proofs_644.web_bank_proofs_644_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (upload_id)",
+    "validated": true
+   },
+   "after_sha256": "82cfbaf60d50237bbaf6ecf0c85b94cb48940a41d3f593261aa90cf81bc6775c",
+   "identity": "constraint:private.web_bank_proofs_644.web_bank_proofs_644_upload_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (action = ANY (ARRAY['confirm'::text, 'reject'::text]))",
+    "validated": true
+   },
+   "after_sha256": "afeec69780b58e7c899f1a1f115f36891274190b52f82c89d46fb6d353627031",
+   "identity": "constraint:private.web_bank_resolutions_644.web_bank_resolutions_644_action_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (business_id, order_id, offer_id, proof_id) REFERENCES private.web_bank_proofs_644(business_id, order_id, offer_id, id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "584a49815520499f8da783304d001ef4fdbcfe43751f7e36dd2e718f03bbbcd7",
+   "identity": "constraint:private.web_bank_resolutions_644.web_bank_resolutions_644_business_id_order_id_offer_id_pro_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (action = 'confirm'::text AND approved IS NOT NULL AND rejection_reason IS NULL AND payment_id IS NOT NULL OR action = 'reject'::text AND approved IS NULL AND rejection_reason IS NOT NULL AND payment_id IS NULL)",
+    "validated": true
+   },
+   "after_sha256": "bf16e8fb6472b8576ad240bebcf5092c2e0fd4834dcdaa8c5cdf7c3991040c15",
+   "identity": "constraint:private.web_bank_resolutions_644.web_bank_resolutions_644_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (payment_id) REFERENCES payments(id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "c890103f07ee60287bc23ef22e578a9b60f6f14c458131a4fd301c54af6f1c1f",
+   "identity": "constraint:private.web_bank_resolutions_644.web_bank_resolutions_644_payment_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (payment_id)",
+    "validated": true
+   },
+   "after_sha256": "c7644a99603a99f51b06b2fa415ff77ab6637909c9ef2748f3809ead81f1fe19",
+   "identity": "constraint:private.web_bank_resolutions_644.web_bank_resolutions_644_payment_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (proof_id)",
+    "validated": true
+   },
+   "after_sha256": "e306a9461f81a67c6bd9c6479afbbb1646440077c56b2db710472ef94e187f39",
+   "identity": "constraint:private.web_bank_resolutions_644.web_bank_resolutions_644_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (proof_id) REFERENCES private.web_bank_proofs_644(id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "6191c17ccb973a72214f3950d716e8d98565411b2ffd24e32096c514dc9a9b3d",
+   "identity": "constraint:private.web_bank_resolutions_644.web_bank_resolutions_644_proof_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (business_id, order_id, offer_id) REFERENCES web_order_bank_offers(business_id, order_id, id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "f934ece2b1a1f148fa80e96f66f708bb1321680d2b4caf271ff5f2d2d4a30500",
+   "identity": "constraint:private.web_bank_uploads_644.web_bank_uploads_644_business_id_order_id_offer_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (business_id, order_id, offer_id, id)",
+    "validated": true
+   },
+   "after_sha256": "c26750f65428a70adf31f483d2e9f07d9e29b1219283ea420f2a91e9790a48f9",
+   "identity": "constraint:private.web_bank_uploads_644.web_bank_uploads_644_business_id_order_id_offer_id_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (business_id, order_id, offer_id, request_id)",
+    "validated": true
+   },
+   "after_sha256": "14d556c647d4e4e104ccc6ef78423b9aa56bb7ef917d2b4670764fa80e6fe236",
+   "identity": "constraint:private.web_bank_uploads_644.web_bank_uploads_644_business_id_order_id_offer_id_request__key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (byte_count >= 1 AND byte_count <= 10485760)",
+    "validated": true
+   },
+   "after_sha256": "b7138c935fdda82ed0e1e374d8b84dfbc3584bc1c6f084e5a420d3638092ad6a",
+   "identity": "constraint:private.web_bank_uploads_644.web_bank_uploads_644_byte_count_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (expires_at > created_at AND expires_at <= (created_at + '00:15:00'::interval))",
+    "validated": true
+   },
+   "after_sha256": "17f402bb29eb579e108c9668b6273a1cd61e32a04e42ef84edd48a981479df09",
+   "identity": "constraint:private.web_bank_uploads_644.web_bank_uploads_644_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((validation_lease IS NULL) = (validation_until IS NULL))",
+    "validated": true
+   },
+   "after_sha256": "08ff9e109ed8b0168112c6d26710d901dada6bdb726d2f53f7051b37856a404c",
+   "identity": "constraint:private.web_bank_uploads_644.web_bank_uploads_644_check1",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (validation_until IS NULL OR validation_until <= expires_at)",
+    "validated": true
+   },
+   "after_sha256": "77c62938802661c65ae40d35b43e196d6037d62e6243ad3b46e19e3872a7971c",
+   "identity": "constraint:private.web_bank_uploads_644.web_bank_uploads_644_check2",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (mime_type = ANY (ARRAY['image/jpeg'::text, 'image/png'::text, 'image/webp'::text, 'image/heic'::text]))",
+    "validated": true
+   },
+   "after_sha256": "03a4c63e2b057e9dd5179f88d42a6e748fd33bd4a00e5c5798426015ede7fe7d",
+   "identity": "constraint:private.web_bank_uploads_644.web_bank_uploads_644_mime_type_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (object_path)",
+    "validated": true
+   },
+   "after_sha256": "f671f8b3ce74554266de36470745b693a44a29a7faa0cf5cf59eeb94e020a9d0",
+   "identity": "constraint:private.web_bank_uploads_644.web_bank_uploads_644_object_path_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (id)",
+    "validated": true
+   },
+   "after_sha256": "ceeed3e1b6b0f71197286468986349d099d90ea1af0bc7dc10eec8147ca0bd38",
+   "identity": "constraint:private.web_bank_uploads_644.web_bank_uploads_644_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (sender_hash ~ '^[0-9a-f]{64}$'::text)",
+    "validated": true
+   },
+   "after_sha256": "14c7ad2eea838d988258cf0adb4cf0623cb9db4afe9d34390172a2686a3d641a",
+   "identity": "constraint:private.web_bank_uploads_644.web_bank_uploads_644_sender_hash_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (char_length(account_identity) >= 1 AND char_length(account_identity) <= 160)",
+    "validated": true
+   },
+   "after_sha256": "daf4d5169a6bd831c88079d442da06724ee62de63f4724e708641ad98c165ce8",
+   "identity": "constraint:private.web_card_provider_bindings_644.web_card_provider_bindings_644_account_identity_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (amount > 0::numeric)",
+    "validated": true
+   },
+   "after_sha256": "b4d1e6437d6753800419e746e452e1be1bce355c3c1bec1cfab444d45f6404f7",
+   "identity": "constraint:private.web_card_provider_bindings_644.web_card_provider_bindings_644_amount_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (attempt_id) REFERENCES web_order_card_attempts(id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "0e87ca43d9b3b923fcff9087e6e2413b608c7d1e11c83b98671bcf4238d618a8",
+   "identity": "constraint:private.web_card_provider_bindings_644.web_card_provider_bindings_644_attempt_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (gateway = ANY (ARRAY['stripe'::text, 'paystack'::text]))",
+    "validated": true
+   },
+   "after_sha256": "bca192d8c9f8ac6744eec529c3339cae9945002e49b7443faeb9008062d3ad0e",
+   "identity": "constraint:private.web_card_provider_bindings_644.web_card_provider_bindings_644_gateway_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (payment_id) REFERENCES payments(id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "c890103f07ee60287bc23ef22e578a9b60f6f14c458131a4fd301c54af6f1c1f",
+   "identity": "constraint:private.web_card_provider_bindings_644.web_card_provider_bindings_644_payment_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (payment_id)",
+    "validated": true
+   },
+   "after_sha256": "c7644a99603a99f51b06b2fa415ff77ab6637909c9ef2748f3809ead81f1fe19",
+   "identity": "constraint:private.web_card_provider_bindings_644.web_card_provider_bindings_644_payment_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (payment_origin = ANY (ARRAY['platform'::text, 'connect'::text, 'byo'::text]))",
+    "validated": true
+   },
+   "after_sha256": "79c61dbb6338b41b8d31b161c4eb3b6d990fc0f888c0c66530038bbe16fe9744",
+   "identity": "constraint:private.web_card_provider_bindings_644.web_card_provider_bindings_644_payment_origin_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (attempt_id)",
+    "validated": true
+   },
+   "after_sha256": "21405d386f190a1a21abe168fc43609094c639baf18fb952f940a51c2495012e",
+   "identity": "constraint:private.web_card_provider_bindings_644.web_card_provider_bindings_644_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (business_id, order_id, attempt_id) REFERENCES web_order_card_attempts(business_id, order_id, id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "4fcff6b59eabee516d4e96a2c96604bf278d2dd57a53b1d014da60dc6754a92a",
+   "identity": "constraint:private.web_card_provider_bindings_644.web_card_provider_bindings_64_business_id_order_id_attempt_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (attempt_id) REFERENCES private.web_card_provider_bindings_644(attempt_id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "269d7c75d3af06fec082d24329a6a4a34097ad76289102340cedde493765509d",
+   "identity": "constraint:private.web_card_provider_references_644.web_card_provider_references_644_attempt_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (gateway = ANY (ARRAY['stripe'::text, 'paystack'::text]))",
+    "validated": true
+   },
+   "after_sha256": "bca192d8c9f8ac6744eec529c3339cae9945002e49b7443faeb9008062d3ad0e",
+   "identity": "constraint:private.web_card_provider_references_644.web_card_provider_references_644_gateway_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (attempt_id)",
+    "validated": true
+   },
+   "after_sha256": "21405d386f190a1a21abe168fc43609094c639baf18fb952f940a51c2495012e",
+   "identity": "constraint:private.web_card_provider_references_644.web_card_provider_references_644_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (char_length(provider_reference) >= 1 AND char_length(provider_reference) <= 200)",
+    "validated": true
+   },
+   "after_sha256": "ffd6b2233545244647adec4b3c513d960f1c9e5ba51ec82bb38f3fa8551b31cf",
+   "identity": "constraint:private.web_card_provider_references_644.web_card_provider_references_644_provider_reference_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (gateway, account_identity, provider_reference)",
+    "validated": true
+   },
+   "after_sha256": "a969649736ef5199c812aadec0134bab01e27e4d8ed1f8a781876168fc8aaca1",
+   "identity": "constraint:private.web_card_provider_references_644.web_card_provider_references__gateway_account_identity_prov_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (attempt_id) REFERENCES private.web_card_provider_references_644(attempt_id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "3e68e77bb4c9a2df8e8ce10e3b5ade22ef99a02c9ccbd9983b0f7d44750c118c",
+   "identity": "constraint:private.web_card_terminal_observations_644.web_card_terminal_observations_644_attempt_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (evidence_id)",
+    "validated": true
+   },
+   "after_sha256": "3c5e57c2d200024963d0653c58f2de938685a0c99763a5ac3a4e689e18c7f0ea",
+   "identity": "constraint:private.web_card_terminal_observations_644.web_card_terminal_observations_644_evidence_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (attempt_id)",
+    "validated": true
+   },
+   "after_sha256": "21405d386f190a1a21abe168fc43609094c639baf18fb952f940a51c2495012e",
+   "identity": "constraint:private.web_card_terminal_observations_644.web_card_terminal_observations_644_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (response_digest ~ '^[0-9a-f]{64}$'::text)",
+    "validated": true
+   },
+   "after_sha256": "051b461f76e504cbadb5c5d39dac3f2a06e8cf19c7bcb288135bce4765920df5",
+   "identity": "constraint:private.web_card_terminal_observations_644.web_card_terminal_observations_644_response_digest_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (result = ANY (ARRAY['failed'::text, 'abandoned'::text, 'expired'::text]))",
+    "validated": true
+   },
+   "after_sha256": "cfafb51bc827c01b0d5bb3d9eea6f19253113e1327318c3dd44c0f7ef75c0417",
+   "identity": "constraint:private.web_card_terminal_observations_644.web_card_terminal_observations_644_result_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (purpose = ANY (ARRAY['offer'::text, 'close'::text, 'card_payment'::text, 'card_winner'::text, 'proof'::text, 'bank_winner'::text, 'merchant_reject'::text, 'bank_approve'::text, 'bank_paid_reject'::text]))",
+    "validated": true
+   },
+   "after_sha256": "e7ed686f8763d9ada2a0f96e4871b098ae2f07a8524a2b944803622faf9e7517",
+   "identity": "constraint:private.web_tender_write_marks_640.web_tender_write_marks_640_purpose_check",
+   "operation": "modify"
+  },
+  {
+   "identity": "constraint:public.web_order_bank_offers.web_bank_offers_no_proof_640",
+   "operation": "remove"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (business_id, order_id, id, accepted_proof_id) REFERENCES private.web_bank_proofs_644(business_id, order_id, offer_id, id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "f5ba6c622d4fb8c3b9fc90881ba6b5b020f155989c8b5e3e81c20e119bf58139",
+   "identity": "constraint:public.web_order_bank_offers.web_bank_offers_proof_644",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business uuid, p_order uuid, p_customer uuid, p_token uuid, p_digest text, p_recovery boolean",
+    "body_sha256": "ab9c96a7344ea64485ebfe5636f561a5039e304b8e8318f99adef383bf14b015",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "6b974454ef38796c5d2a26d8d73ec949ed1c0328dbae43338664f08e7d6f847c",
+   "identity": "function:private.web_bank_credential_issue_644(p_business uuid, p_order uuid, p_customer uuid, p_token uuid, p_digest text, p_recovery boolean)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business uuid, p_order uuid, p_customer uuid, p_digest text",
+    "body_sha256": "885012f01c4051202a717cb49e09296bbe82b33e218f0af754332a3f29a4163e",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "s"
+   },
+   "after_sha256": "64e148c0fa1cdfaa0a6768670bf94ea67c085aab809475797a39e02c710a1ca8",
+   "identity": "function:private.web_bank_credential_valid_644(p_business uuid, p_order uuid, p_customer uuid, p_digest text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business uuid, p_order uuid, p_offer uuid, p_proof uuid, p_owner uuid, p_request uuid, p_action text, p_reason text",
+    "body_sha256": "039b7e4eb2039a80bc68ac8a7b25c32f72dc04852855522b041be7074bb4fe99",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "448151bc156121f5f95cc4a1e33693c2e655ee73c07b31e336e87c300dda5939",
+   "identity": "function:private.web_bank_fulfill_644(p_business uuid, p_order uuid, p_offer uuid, p_proof uuid, p_owner uuid, p_request uuid, p_action text, p_reason text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business uuid, p_order uuid, p_offer uuid, p_owner uuid, p_request uuid, p_disposition text, p_amount bigint, p_reference text, p_received uuid",
+    "body_sha256": "6f0f27b8c9250a3c06960f00ac7670311a77074236ec94f4ae111d7d9375d7e6",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "uuid",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "e6238e8b558e1f5b9fea765d45bbde8871a97b9a14d8e50e2c16a716803b812b",
+   "identity": "function:private.web_bank_late_disposition_644(p_business uuid, p_order uuid, p_offer uuid, p_owner uuid, p_request uuid, p_disposition text, p_amount bigint, p_reference text, p_received uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business uuid, p_order uuid, p_revision integer, p_offer uuid",
+    "body_sha256": "d79f5614a37406acbee19a26169c121a2295a1496f09040894562f5da909f2b3",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "web_order_bank_offers",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "e417d1e275fea161db0958e7971bfa02636833ed6093d0b7c7056fec35900ffa",
+   "identity": "function:private.web_bank_lock_offer_644(p_business uuid, p_order uuid, p_revision integer, p_offer uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business uuid, p_order uuid, p_revision integer, p_offer uuid, p_customer uuid, p_digest text, p_request uuid, p_reference text, p_upload uuid, p_lease uuid, p_object uuid, p_version text, p_content_digest text, p_actual_mime text, p_actual_bytes integer",
+    "body_sha256": "02d0d497344b529c64f3e3a40aff496bd3000ce9b8f01f81f96fa110fb54c00c",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "b7f1561a8ae5721eb9f902d5b6534a054293eb4a3ad56e376240faa25e8d177c",
+   "identity": "function:private.web_bank_proof_accept_644(p_business uuid, p_order uuid, p_revision integer, p_offer uuid, p_customer uuid, p_digest text, p_request uuid, p_reference text, p_upload uuid, p_lease uuid, p_object uuid, p_version text, p_content_digest text, p_actual_mime text, p_actual_bytes integer)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business uuid, p_order uuid, p_offer uuid, p_proof uuid, p_owner uuid",
+    "body_sha256": "cbf1835f466d7e35249ebe3a310d17ae010653553fd0ee36fbabdf6412d895a1",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "ccb8cb25c667c0ce465b6a048b8b3786b410cc7ee9018c27ee0d274f2c67ac84",
+   "identity": "function:private.web_bank_proof_view_644(p_business uuid, p_order uuid, p_offer uuid, p_proof uuid, p_owner uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business uuid, p_order uuid, p_customer uuid, p_digest text, p_offer uuid",
+    "body_sha256": "4cb9cf7dcdd7545894c8cb1b87195a34b134c19ad11a628bab30b61496fb711d",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "450b22fd405bbc3268b148f7641ee6f2154d0db3930d21d2174d7ab11ee7fec1",
+   "identity": "function:private.web_bank_receipt_644(p_business uuid, p_order uuid, p_customer uuid, p_digest text, p_offer uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business uuid, p_order uuid, p_revision integer, p_offer uuid, p_proof uuid, p_owner uuid, p_request uuid, p_action text, p_approve boolean, p_reason text",
+    "body_sha256": "d3df386009bce2b73430eabf9fa37e044bb6652a9c26eec4341f68af45161704",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "fe30d0f273ba9702fb7e4cf53df736b4ae4edaf2445f5e1d5e1d4dfbec0138ae",
+   "identity": "function:private.web_bank_resolve_644(p_business uuid, p_order uuid, p_revision integer, p_offer uuid, p_proof uuid, p_owner uuid, p_request uuid, p_action text, p_approve boolean, p_reason text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "1654a3b0e2f359dc2804105b4d65476ea9319c00a5508b7291787a5e1b6cf156",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "trigger",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "e7b09127a4531f9f9fa3aecfdbb8aa4bd6d2ab883fd9c12dcff86a8119574326",
+   "identity": "function:private.web_bank_storage_guard_644()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business uuid, p_order uuid, p_revision integer, p_offer uuid, p_customer uuid, p_digest text, p_request uuid, p_sender_hash text, p_mime text, p_bytes integer",
+    "body_sha256": "8f6d2800178085d487cf742082e53c33875b5eb34c6f6e7eecf4f2e65cb03365",
+    "config": [
+     "search_path=pg_catalog, extensions"
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "dc2fdf453608a524f4e95210f6e434705c74af07735a1e41e4a66ef1c7b7a962",
+   "identity": "function:private.web_bank_upload_admit_644(p_business uuid, p_order uuid, p_revision integer, p_offer uuid, p_customer uuid, p_digest text, p_request uuid, p_sender_hash text, p_mime text, p_bytes integer)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business uuid, p_order uuid, p_revision integer, p_offer uuid, p_customer uuid, p_digest text, p_upload uuid, p_lease uuid",
+    "body_sha256": "5b81b8de0ad381a0307c9111f26eb89014a016c2955741dc0116a49be33d1d91",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "5b4a0421c3c2f7b9db8af3afac83d80092ed01fc3328a2f91484acb5e926a72c",
+   "identity": "function:private.web_bank_upload_lease_644(p_business uuid, p_order uuid, p_revision integer, p_offer uuid, p_customer uuid, p_digest text, p_upload uuid, p_lease uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business uuid, p_order uuid, p_revision integer, p_attempt uuid, p_payment uuid, p_account text, p_origin text, p_connection uuid, p_destination text",
+    "body_sha256": "904a818d0a693871459aae52c12d082dfe26be2e346eee61c9bcc52d1f583ed0",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "a11316f099245387738a6a4378f9ca87c6acc855e45f37eb5dfeb171797ec527",
+   "identity": "function:private.web_card_bind_account_644(p_business uuid, p_order uuid, p_revision integer, p_attempt uuid, p_payment uuid, p_account text, p_origin text, p_connection uuid, p_destination text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business uuid, p_order uuid, p_revision integer, p_attempt uuid, p_payment uuid, p_gateway text, p_account text, p_intent text, p_reference text",
+    "body_sha256": "94285bffcffece6583ff723798915b7a306d25c4e9ef8f490e5048c43c3155a1",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "c6c88e8a4134fb68599f4f4e4e60ae773e72b305a3f750ab3c4e3abc4e293c66",
+   "identity": "function:private.web_card_bind_reference_644(p_business uuid, p_order uuid, p_revision integer, p_attempt uuid, p_payment uuid, p_gateway text, p_account text, p_intent text, p_reference text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business uuid, p_order uuid, p_revision integer, p_attempt uuid, p_payment uuid, p_gateway text, p_account text, p_intent text, p_reference text, p_amount numeric, p_currency text, p_evidence uuid, p_result text, p_observed timestamp with time zone, p_response_digest text",
+    "body_sha256": "21588ef0d675009df3ea49c4f751155cd5b8fe30da21594580820f6a3de7493e",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "d249b73ea2648351016ffa3a1773641e052092fdee42c7ea5828698cc545d23c",
+   "identity": "function:private.web_card_terminal_observe_644(p_business uuid, p_order uuid, p_revision integer, p_attempt uuid, p_payment uuid, p_gateway text, p_account text, p_intent text, p_reference text, p_amount numeric, p_currency text, p_evidence uuid, p_result text, p_observed timestamp with time zone, p_response_digest text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "15a27377f369ff9381cff2379b80a98d8cd0083b2c3ae92e9e2604c12c7a23c8",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "trigger",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "538e17c3bceb643c5defa82d880eb57f3c16fec13cb541618cca5fc27b6f5882",
+   "identity": "function:private.web_tender_bound_payment_640()",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business_id uuid, p_order_id uuid, p_revision integer, p_attempt_id uuid",
+    "body_sha256": "a6371fd6ac56c06d4bcc651b17a8cd4df2a5a5bac4136cd9d13e6cdfae5d9c57",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "e9a65fb264f32569653099afc27c30c0ba19a75a50ba45fcb9ad3cd514fcc6ae",
+   "identity": "function:private.web_tender_dispatch_card_640(p_business_id uuid, p_order_id uuid, p_revision integer, p_attempt_id uuid)",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "863957171dafc7f3094dc3374240f12b73e8e40835c1d6549c9b3a60e6d169cd",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "trigger",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "2a103bfca07eea29a3ce960c818a0e6455e47659f46ea6856148379f7ab056ca",
+   "identity": "function:private.web_tender_order_guard_640()",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "5ffba566a715e87ef9ee4213cadf9927ccbe2c644617b4841f9846c086004ce6",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "trigger",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "4a1827c4984b8e511927afb8be974a72ce82a9871cbbbcf79e81076f17f28778",
+   "identity": "function:private.web_tender_payment_guard_640()",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "767c519f528256ab6476170418ada46375e3c363e2d02f93a42054dd8bea817f",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "trigger",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "6a5c898fdc809cb85ace8c7dded005994c72e8da457baabad87281bbc950f7c1",
+   "identity": "function:private.web_tender_stock_guard_640()",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business_id uuid, p_order_id uuid, p_revision integer, p_attempt_id uuid",
+    "body_sha256": "9a942dc13de5866d297da233368e12b93991192362bd882ad61608fab4a7e6b2",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "b39746df91eacfa66500a2f1d9aaf3ca3e0f7dd62e568cc55553fb72355f6d5e",
+   "identity": "function:private.web_tender_terminal_card_640(p_business_id uuid, p_order_id uuid, p_revision integer, p_attempt_id uuid)",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "8688fce9890dbe8ac8d7a49e1308a1f60e5530977a3af93881ecc09c822dfadf",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "trigger",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "16d36a65db2ed35db0b9d25c7e76fa73bd252fe491ce48ebd273c9ac3754ae60",
+   "identity": "function:private.web_tender_transfer_guard_640()",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_order_id uuid, p_payment_id uuid DEFAULT NULL::uuid, p_validate_sufficient boolean DEFAULT false",
+    "body_sha256": "9e7a0e21e76bd0211f644696db7c0cabef51ad7ce5f852aa23348cae8e60e77d",
+    "config": [
+     "search_path=public"
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "57379770642079f615d7befd277066918bda0871702fac2e7ba77b002c424527",
+   "identity": "function:public.apply_order_stock_once(p_order_id uuid, p_payment_id uuid, p_validate_sufficient boolean)",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_order_id uuid, p_business_id uuid, p_approved_by uuid",
+    "body_sha256": "9e29af30e4b366e966109ae5fbf82327b8f93f859345af919f1fea8c468f1257",
+    "config": [
+     "search_path=public"
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "b3027084124f5a9c230d24724c204673d6529fec7e57afc824a3bed334896074",
+   "identity": "function:public.approve_paid_order(p_order_id uuid, p_business_id uuid, p_approved_by uuid)",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_transfer_id uuid, p_order_id uuid, p_business_id uuid, p_confirmed_by uuid, p_approve_fulfillment boolean",
+    "body_sha256": "76e5d7962b9498843949e07963f71774a01be5ec615e4bd6db96a715d48214ae",
+    "config": [
+     "search_path=public"
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "e12eecd8ff1817e932714f810844d323a3799a1636375bd9209371a12bec41c5",
+   "identity": "function:public.confirm_order_transfer_atomic(p_transfer_id uuid, p_order_id uuid, p_business_id uuid, p_confirmed_by uuid, p_approve_fulfillment boolean)",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "PUBLIC",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "bbb6c80b4a34c1cce46d7d8b79704de5b5e67813e51d3790fa004d72270e5489",
+    "config": null,
+    "definer": false,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "trigger",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "4e2cd452ab4b14e8219d413429bf92987828e7d23e991d0560ce5f03118ef504",
+   "identity": "function:public.guard_fee_policy_immutability()",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_transfer_id uuid, p_order_id uuid, p_business_id uuid, p_reason text DEFAULT 'merchant_rejected'::text",
+    "body_sha256": "8d8808cf85488ff66c0b966b92f343d362af6117fd4cab729d984c8a9949ca32",
+    "config": [
+     "search_path=public"
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "1e3f96f3e8030b1e1ce6c773f0f439d641eb25578461e59aac0383ec8e8952c5",
+   "identity": "function:public.reject_order_transfer_atomic(p_transfer_id uuid, p_order_id uuid, p_business_id uuid, p_reason text)",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_order_id uuid, p_business_id uuid, p_rejected_by uuid, p_reason text DEFAULT 'merchant_rejected'::text",
+    "body_sha256": "ce7ae159faab36c176ad8a555d3172cbf739fb10dbe17c29526b24626e2d03d5",
+    "config": [
+     "search_path=public"
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "4ae1b4ea74eea876644892738194ff9828cf7d954f59d89de0a8c56acbc1b394",
+   "identity": "function:public.reject_paid_order(p_order_id uuid, p_business_id uuid, p_rejected_by uuid, p_reason text)",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX web_bank_active_credential_644 ON private.web_bank_credentials_644 USING btree (order_id) WHERE (revoked_at IS NULL)",
+    "predicate": "(revoked_at IS NULL)",
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "d6db0d0969ea92e549fcdf9ebc210c9a2543f4957500647e1c3a114f4fcd9f15",
+   "identity": "index:private.web_bank_credentials_644.web_bank_active_credential_644",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX web_bank_credentials_644_pkey ON private.web_bank_credentials_644 USING btree (digest)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "8ef31f10ba558e73e454a5d9818150f386e33182ca081be23f6d624d93477d7f",
+   "identity": "index:private.web_bank_credentials_644.web_bank_credentials_644_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX web_bank_credentials_644_token_id_key ON private.web_bank_credentials_644 USING btree (token_id)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "46dd1583df2134e1bcb3e82b223c6faca992b3270da79fc023c89d019cb4a328",
+   "identity": "index:private.web_bank_credentials_644.web_bank_credentials_644_token_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX web_bank_fulfillments_644_order_id_key ON private.web_bank_fulfillments_644 USING btree (order_id)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "c8de37a8d66035c9a957944fe132e350191ead185b7aadf2fcd1bb906c5fd249",
+   "identity": "index:private.web_bank_fulfillments_644.web_bank_fulfillments_644_order_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX web_bank_fulfillments_644_payment_id_key ON private.web_bank_fulfillments_644 USING btree (payment_id)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "515c76aed3dab7a5003a7cf3c24dec8d884a021da421589c5fc0597294989918",
+   "identity": "index:private.web_bank_fulfillments_644.web_bank_fulfillments_644_payment_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX web_bank_fulfillments_644_pkey ON private.web_bank_fulfillments_644 USING btree (proof_id)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "a62dc6854ba9f89f7da986fcbb8e53dfd631cf5f3d413b215627f87dbc3780a6",
+   "identity": "index:private.web_bank_fulfillments_644.web_bank_fulfillments_644_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX web_bank_fulfillments_644_refund_id_key ON private.web_bank_fulfillments_644 USING btree (refund_id)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "b16fbb5b73443461b65f9ddcc2d3dacac8dd52f5223a0eaed09a18ff68afd20a",
+   "identity": "index:private.web_bank_fulfillments_644.web_bank_fulfillments_644_refund_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX web_bank_late_funds_644_offer_id_disposition_evidence_refer_key ON private.web_bank_late_funds_644 USING btree (offer_id, disposition, evidence_reference)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "7ec6717173b45a3bcebe105c0cba11d07ca6182600322d9bc426e3cc7c221257",
+   "identity": "index:private.web_bank_late_funds_644.web_bank_late_funds_644_offer_id_disposition_evidence_refer_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX web_bank_late_funds_644_offer_id_request_id_key ON private.web_bank_late_funds_644 USING btree (offer_id, request_id)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "876449353eb764a27bdb2191f010503b087224231d9dcacb9dd15dc160ca2336",
+   "identity": "index:private.web_bank_late_funds_644.web_bank_late_funds_644_offer_id_request_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX web_bank_late_funds_644_pkey ON private.web_bank_late_funds_644 USING btree (id)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "c03ba6257bb5d5f0d2181bdd3c77d2bfbc84f09068bc4a170a3f9a96e6c284b8",
+   "identity": "index:private.web_bank_late_funds_644.web_bank_late_funds_644_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE INDEX web_bank_late_return_644 ON private.web_bank_late_funds_644 USING btree (received_id)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": false,
+    "valid": true
+   },
+   "after_sha256": "b2996e02939e854ccd44f70fc9c71e6374a7c40e8d0353554a77980ae2d407d2",
+   "identity": "index:private.web_bank_late_funds_644.web_bank_late_return_644",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX web_bank_proof_notifications_644_pkey ON private.web_bank_proof_notifications_644 USING btree (proof_id)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "8e0af0f029a9482e24cde0c44c449007981ed3a54a06116d7b85f152bfbe6513",
+   "identity": "index:private.web_bank_proof_notifications_644.web_bank_proof_notifications_644_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX web_bank_proof_views_644_pkey ON private.web_bank_proof_views_644 USING btree (id)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "b93a58865f41a34799edf4861de8c28b5183a9193c0e1a9c2d8b069a16dbea34",
+   "identity": "index:private.web_bank_proof_views_644.web_bank_proof_views_644_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX web_bank_proofs_644_business_id_order_id_offer_id_id_key ON private.web_bank_proofs_644 USING btree (business_id, order_id, offer_id, id)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "1af9e820336625bf51499f64ce2560f78abe5bdc5c109d70be8f1e01ba8792f2",
+   "identity": "index:private.web_bank_proofs_644.web_bank_proofs_644_business_id_order_id_offer_id_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX web_bank_proofs_644_object_id_key ON private.web_bank_proofs_644 USING btree (object_id)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "69350d75c0d95f835af06b89af91aa478f385f8a20c8b5953ff92c1f038f6a87",
+   "identity": "index:private.web_bank_proofs_644.web_bank_proofs_644_object_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX web_bank_proofs_644_offer_id_key ON private.web_bank_proofs_644 USING btree (offer_id)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "38c2648b3473988f601dad7ebb67e3741cf61e602b18ca478a12ef2f5ead82e4",
+   "identity": "index:private.web_bank_proofs_644.web_bank_proofs_644_offer_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX web_bank_proofs_644_pkey ON private.web_bank_proofs_644 USING btree (id)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "5d6748c8d92cced201e5e9fe7390bb700dccc0138d896b77f67a1291ad7a5e09",
+   "identity": "index:private.web_bank_proofs_644.web_bank_proofs_644_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX web_bank_proofs_644_upload_id_key ON private.web_bank_proofs_644 USING btree (upload_id)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "be563e994cc68f5e3c353d08e7ce68af833cecc5d35f046baf6c3827691470da",
+   "identity": "index:private.web_bank_proofs_644.web_bank_proofs_644_upload_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX web_bank_resolutions_644_payment_id_key ON private.web_bank_resolutions_644 USING btree (payment_id)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "52fb9465a672152e007a6fb926508825a8d00b246a241831d6ca50677ebed0da",
+   "identity": "index:private.web_bank_resolutions_644.web_bank_resolutions_644_payment_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX web_bank_resolutions_644_pkey ON private.web_bank_resolutions_644 USING btree (proof_id)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "037b99e20e3b320d0992c71719e85d5cdc2ed3df96c1420778fb3703bfae512c",
+   "identity": "index:private.web_bank_resolutions_644.web_bank_resolutions_644_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE INDEX web_bank_upload_quota_644 ON private.web_bank_uploads_644 USING btree (business_id, created_at)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": false,
+    "valid": true
+   },
+   "after_sha256": "fe2c4f924447a0354a1893336224638a66db0e36b29e30b66084d0ee0cb8abdb",
+   "identity": "index:private.web_bank_uploads_644.web_bank_upload_quota_644",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX web_bank_uploads_644_business_id_order_id_offer_id_id_key ON private.web_bank_uploads_644 USING btree (business_id, order_id, offer_id, id)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "30266eed3babb5732d02041f0c430ab96ea158ae6f6d31ce04d468a143cd0fb9",
+   "identity": "index:private.web_bank_uploads_644.web_bank_uploads_644_business_id_order_id_offer_id_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX web_bank_uploads_644_business_id_order_id_offer_id_request__key ON private.web_bank_uploads_644 USING btree (business_id, order_id, offer_id, request_id)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "0a6033f28108b2a0c294c4607ad195e406c47c413c5a564cb7ba2d4c3f05320b",
+   "identity": "index:private.web_bank_uploads_644.web_bank_uploads_644_business_id_order_id_offer_id_request__key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX web_bank_uploads_644_object_path_key ON private.web_bank_uploads_644 USING btree (object_path)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "39c4715f14ecd6c752991c7f7c71df41cc058d326a78136575e7974b1d8a0615",
+   "identity": "index:private.web_bank_uploads_644.web_bank_uploads_644_object_path_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX web_bank_uploads_644_pkey ON private.web_bank_uploads_644 USING btree (id)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "11161bafbfff4dc1c3a586967f92c70b6ec9f57251600c836f5d389ffe882e99",
+   "identity": "index:private.web_bank_uploads_644.web_bank_uploads_644_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX web_card_provider_bindings_644_payment_id_key ON private.web_card_provider_bindings_644 USING btree (payment_id)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "e1bd92482a193ebebc7b770b86fad448bd64bc4a2d4b00a26486218eef4aebc9",
+   "identity": "index:private.web_card_provider_bindings_644.web_card_provider_bindings_644_payment_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX web_card_provider_bindings_644_pkey ON private.web_card_provider_bindings_644 USING btree (attempt_id)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "c42ddabb5af0eda1432ee0fd85e07efd364eaea80481ae44d3548c2a0edd01c0",
+   "identity": "index:private.web_card_provider_bindings_644.web_card_provider_bindings_644_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX web_card_provider_references_644_pkey ON private.web_card_provider_references_644 USING btree (attempt_id)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "fc36113627c52caf33f2a98238864702b4594fa8ac6bf11743e8851d63e42c53",
+   "identity": "index:private.web_card_provider_references_644.web_card_provider_references_644_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX web_card_provider_references__gateway_account_identity_prov_key ON private.web_card_provider_references_644 USING btree (gateway, account_identity, provider_reference)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "89f3023d732a050706a9e16dd75c956999b32984bd0f0ced2dc01a1ff1c0922f",
+   "identity": "index:private.web_card_provider_references_644.web_card_provider_references__gateway_account_identity_prov_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX web_card_terminal_observations_644_evidence_id_key ON private.web_card_terminal_observations_644 USING btree (evidence_id)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "8f3952fbb985ea3ee9ee4ae505e61c7359c1c44ceb5a10386a566405a30d4603",
+   "identity": "index:private.web_card_terminal_observations_644.web_card_terminal_observations_644_evidence_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX web_card_terminal_observations_644_pkey ON private.web_card_terminal_observations_644 USING btree (attempt_id)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "066fddaee0fcbe20b88f5a41bea8c1f9c83ba711fa87bdfb9fcbad4b704aa2bd",
+   "identity": "index:private.web_card_terminal_observations_644.web_card_terminal_observations_644_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "command": "ALL",
+    "permissive": "RESTRICTIVE",
+    "roles": [
+     "anon",
+     "authenticated"
+    ],
+    "using": "(bucket_id <> 'web-bank-proof'::text)",
+    "with_check": "(bucket_id <> 'web-bank-proof'::text)"
+   },
+   "after_sha256": "40cc15c2e0269b5de348242237f6b3575b7efcecc28aea3fcc664cf36f4a8043",
+   "identity": "policy:storage.objects.Web bank proof browser isolation",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "command": "ALL",
+    "permissive": "PERMISSIVE",
+    "roles": [
+     "service_role"
+    ],
+    "using": "(bucket_id = 'web-bank-proof'::text)",
+    "with_check": "(bucket_id = 'web-bank-proof'::text)"
+   },
+   "after_sha256": "4bb857bd73f2781fc38ad655f7e79991084d48941748a7d3ba7be5d2dd17e66b",
+   "identity": "policy:storage.objects.Web bank proof service access",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "6c3311e74432f322c967ccbd41eb56c959b738f833e7c83d4d1a31afd9d5ae3c",
+   "identity": "table:private.web_bank_credentials_644",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "6c3311e74432f322c967ccbd41eb56c959b738f833e7c83d4d1a31afd9d5ae3c",
+   "identity": "table:private.web_bank_fulfillments_644",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "6c3311e74432f322c967ccbd41eb56c959b738f833e7c83d4d1a31afd9d5ae3c",
+   "identity": "table:private.web_bank_late_funds_644",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "6c3311e74432f322c967ccbd41eb56c959b738f833e7c83d4d1a31afd9d5ae3c",
+   "identity": "table:private.web_bank_proof_notifications_644",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "6c3311e74432f322c967ccbd41eb56c959b738f833e7c83d4d1a31afd9d5ae3c",
+   "identity": "table:private.web_bank_proof_views_644",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "6c3311e74432f322c967ccbd41eb56c959b738f833e7c83d4d1a31afd9d5ae3c",
+   "identity": "table:private.web_bank_proofs_644",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "6c3311e74432f322c967ccbd41eb56c959b738f833e7c83d4d1a31afd9d5ae3c",
+   "identity": "table:private.web_bank_resolutions_644",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "6c3311e74432f322c967ccbd41eb56c959b738f833e7c83d4d1a31afd9d5ae3c",
+   "identity": "table:private.web_bank_uploads_644",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "6c3311e74432f322c967ccbd41eb56c959b738f833e7c83d4d1a31afd9d5ae3c",
+   "identity": "table:private.web_card_provider_bindings_644",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "6c3311e74432f322c967ccbd41eb56c959b738f833e7c83d4d1a31afd9d5ae3c",
+   "identity": "table:private.web_card_provider_references_644",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "6c3311e74432f322c967ccbd41eb56c959b738f833e7c83d4d1a31afd9d5ae3c",
+   "identity": "table:private.web_card_terminal_observations_644",
+   "operation": "add"
+  }
+ ],
+ "migration": "644_web_bank_proof_authority.sql",
+ "migration_sha256": "132fd2388227b5a15f2845be5b8cf6998c3c4f573464bef139397dd3eeac1c46",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}

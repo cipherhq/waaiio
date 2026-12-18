@@ -92,6 +92,19 @@ describe.each(['browse_catalog', 'browse_category_items'])('%s typed product nam
     expect(ctx.session.session_data.cart).toEqual([]);
   });
 
+  it('verified dedicated voice names use the same exact and fuzzy matching without granting raw audio provenance', async () => {
+    const wig = product(7, 'Blue Wig', { category: 'Wigs' });
+    const foreign = product(8, 'Foreign Product', { business_id: OTHER });
+    const db = database({ products: [product(1, 'Bleu Wig', { business_id: OTHER }), wig, foreign] });
+    const ordinary = context(db, { cart: [], _selected_category: 'Wigs' });
+    const voice = { ...ordinary, mediaType: 'audio', verifiedVoiceTranscript: true };
+    expect(await step.validate('Blue Wig', voice)).toMatchObject({ valid: true, data: { current_product_id: wig.id } });
+    expect((await step.validate('Bleu Wig', voice)).choicePrompt?.items.map(item => item.postbackText)).toEqual([wig.id]);
+    expect((await step.validate('Foreign Product', voice)).valid).toBe(false);
+    expect((await step.validate('Blue Wig', { ...ordinary, mediaType: 'audio' })).valid).toBe(false);
+    expect(ordinary.session.session_data.cart).toEqual([]);
+  });
+
   it('offers at most three eligible close choices and rechecks availability on the tap', async () => {
     const variant = { product_id: id(8), is_active: true, stock_quantity: 3 };
     const items = [
@@ -417,6 +430,17 @@ describe('select_service typed names', () => {
     expect((await step.validate('unrelated', ctx)).choicePrompt).toBeUndefined();
     haircut.is_class = true;
     expect(await step.validate(id(4), { ...ctx, mediaType: 'list' })).toMatchObject({ valid: false });
+  });
+
+  it('verified dedicated voice service names preserve punctuation, suggestions and tenant scope', async () => {
+    const haircut = service(1, 'C++ Coaching');
+    const db = database({ services: [haircut, service(2, 'C+ Coaching', { business_id: OTHER }), service(3, 'Foreign Consultation', { business_id: OTHER })] });
+    const ordinary = context(db, { active_capability: 'scheduling' });
+    const voice = { ...ordinary, mediaType: 'audio', verifiedVoiceTranscript: true };
+    expect(await step.validate('Can I book C++ Coaching?', voice)).toMatchObject({ valid: true, data: { service_id: haircut.id } });
+    expect((await step.validate('C++ Coachng', voice)).choicePrompt?.items.map(item => item.postbackText)).toEqual([haircut.id]);
+    expect((await step.validate('Foreign Consultation', voice)).valid).toBe(false);
+    expect((await step.validate('C++ Coaching', { ...ordinary, mediaType: 'audio' })).valid).toBe(false);
   });
 
   it('asks for a choice when more than one service has the exact name', async () => {

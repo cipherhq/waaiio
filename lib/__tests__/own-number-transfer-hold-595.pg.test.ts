@@ -40,7 +40,26 @@ const M532_COA_MD5 = '2f256ac2930f8a06aa7124ecd5a9ae0c';
 // M606 (pay on delivery stage 1) later restates cancel_stale_order_atomic. A rollback runs newest first, so the
 // M595 catalog checks undo M606 first, inside the same rolled-back transaction, when the database has it.
 const M606_ROLLBACK_IN_TX = read('docs/ops/606-pod-unpaid-order-protection-rollback.sql').replace(/^(BEGIN|COMMIT);$/gm, '');
+const M640_ROLLBACK_IN_TX = read('docs/ops/640-web-bank-tender-authority-rollback.sql').replace(/^(BEGIN|COMMIT);$/gm, '');
+const M644_ROLLBACK_IN_TX = read('docs/ops/644-web-bank-proof-authority-rollback.sql').replace(/^(BEGIN|COMMIT);$/gm, '');
+const M647_ROLLBACK_IN_TX = read('docs/ops/647-web-bank-service-authority-rollback.sql').replace(/^(BEGIN|COMMIT);$/gm, '');
+const M650_ROLLBACK_IN_TX = read('docs/ops/650-web-bank-proof-maintenance-rollback.sql').replace(/^(BEGIN|COMMIT);$/gm, '');
+const M651_ROLLBACK_IN_TX = read('docs/ops/651-web-bank-provider-credential-fence-rollback.sql').replace(/^(BEGIN|COMMIT);$/gm, '');
 async function undoLaterMigrations(c: pg.PoolClient) {
+  const fence = await c.query("SELECT to_regclass('private.web_bank_card_credential_fences_651') IS NOT NULL AS present");
+  if (fence.rows[0].present) await c.query(M651_ROLLBACK_IN_TX);
+  const maintenance = await c.query("SELECT to_regclass('private.web_bank_upload_maintenance_650') IS NOT NULL AS present");
+  if (maintenance.rows[0].present) await c.query(M650_ROLLBACK_IN_TX);
+  const facade = await c.query("SELECT to_regclass('private.web_bank_admission_647') IS NOT NULL AS present");
+  if (facade.rows[0].present) await c.query(M647_ROLLBACK_IN_TX);
+  const proof = await c.query("SELECT to_regclass('private.web_bank_proofs_644') IS NOT NULL AS present");
+  if (proof.rows[0].present) await c.query(M644_ROLLBACK_IN_TX);
+  const later = await c.query("SELECT to_regclass('public.web_order_tenders') IS NOT NULL AS present");
+  if (later.rows[0].present) {
+    const empty = await c.query('SELECT NOT EXISTS (SELECT 1 FROM public.web_order_tenders) AS empty');
+    expect(empty.rows[0].empty).toBe(true);
+    await c.query(M640_ROLLBACK_IN_TX);
+  }
   const { rows } = await c.query(`SELECT 1 FROM pg_attribute WHERE attrelid = 'public.orders'::regclass AND attname = 'payment_due' AND NOT attisdropped`);
   if (rows.length) await c.query(M606_ROLLBACK_IN_TX);
 }

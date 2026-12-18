@@ -269,6 +269,17 @@ Before declaring a provider integration production-ready, prove these independen
 | Failure is safe | A timeout or provider error means Waaiio Delivery is not offered, with no retry storm and no guessed price |
 | Caching follows Google's terms | The cache periods for Geocoding and Routes results are confirmed against Google's terms before the cache is built, and no customer identity is in a cache key |
 
+### 4.5 OpenAI speech-to-text (WhatsApp voice notes)
+
+| Check | Evidence |
+|-------|----------|
+| Provider and key authorized | Fixed `gpt-transcribe` endpoint; server-only staging and production keys are independently configured with approved spending limits. Key provisioning and account checks have separate Owner approval. |
+| Privacy and processing terms verified | Confirm actual account data controls and applicable processor terms, and resolve any required notice before a real audio test. Privacy and DPA describe the audio processing purpose. |
+| Bounded audio and time | Controlled staged Ogg Opus note, maximum 60 seconds and 2 MB for transcription, provider request at most 15 seconds, no retry, WhatsApp acceptance timing under 30 seconds. |
+| Tenant authority and usage | A dedicated staging note proves the same merchant receives usable transcription, with one admitted provider attempt and one atomically accepted usage increment. Retest replay, fallback, exhausted quota and failed attempts without a merchant success charge. |
+| Shared-number certification | After dedicated certification and the separately reviewed shared-number implementation, demonstrate a current explicit merchant selection and the equivalent approved voice flow. |
+| Safe fallback and chat | Show ordinary text guidance when ASR cannot process a note, private playable audio for authorized human chat, protected PIN/payment/consent input behavior and the recorded retention policy. |
+
 ---
 
 ## 5. Exact-SHA Certification

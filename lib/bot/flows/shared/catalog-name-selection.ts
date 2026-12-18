@@ -7,8 +7,8 @@ const ITEM_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const MAX_CHOICES = 3;
 type NamedItem = { id: string; name: string };
 
-export function isTypedCatalogName(input: string, mediaType?: string): boolean {
-  return (!mediaType || mediaType === 'text') && input.length <= 256
+export function isTypedCatalogName(input: string, mediaType?: string, verifiedVoiceTranscript = false): boolean {
+  return (!mediaType || mediaType === 'text' || (mediaType === 'audio' && verifiedVoiceTranscript)) && input.length <= 256
     && /[\p{L}\p{N}]/u.test(input) && !ITEM_ID.test(input.trim());
 }
 

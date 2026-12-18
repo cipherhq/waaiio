@@ -31,6 +31,7 @@ export async function executeKeywordAction(
   session: BotSession,
   kw: UnifiedKeyword,
   onRestart: (from: string, text: string, type: string, dest?: string, bizId?: string) => Promise<void>,
+  guardSharedVoiceSend?: () => Promise<boolean>,
 ): Promise<boolean> {
   const { supabase, messageSender, standaloneService, intelligence, flowExecutor } = ctx;
   const payload = parseKeywordPayload(kw.payload);
@@ -38,7 +39,8 @@ export async function executeKeywordAction(
 
   const sendText = async (to: string, text: string, opts?: { billingPurpose?: BillingPurpose }) => {
     try {
-      logger.debug('[BOT] sendText to:', to, 'text:', text.slice(0, 100));
+      if (guardSharedVoiceSend && !(await guardSharedVoiceSend())) return;
+      logger.debug('[BOT] sendText to:', to, 'textLen:', text.length);
       const result = await messageSender.sendText({ to, text, ...(opts?.billingPurpose ? { billingPurpose: opts.billingPurpose } : {}) });
       logger.debug('[BOT] sendText result:', JSON.stringify(result));
     } catch (err) {

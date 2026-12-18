@@ -75,11 +75,13 @@ Rules:
 export async function classifyWithLLM(
   message: string,
   businessCategory: string | null,
+  verifiedVoiceTranscript = false,
 ): Promise<LLMIntentResult> {
-  const cacheKey = `${message.toLowerCase().trim()}:${businessCategory || ''}`;
+  // Voice transcripts and derived entities must not enter the shared intent cache.
+  const cacheKey = verifiedVoiceTranscript ? null : `${message.toLowerCase().trim()}:${businessCategory || ''}`;
 
   // Check cache
-  const cached = cache.get(cacheKey);
+  const cached = cacheKey === null ? undefined : cache.get(cacheKey);
   if (cached && cached.expiry > Date.now()) {
     return cached.result;
   }
@@ -130,7 +132,7 @@ export async function classifyWithLLM(
     };
 
     // Cache result
-    cache.set(cacheKey, { result, expiry: Date.now() + CACHE_TTL });
+    if (cacheKey !== null) cache.set(cacheKey, { result, expiry: Date.now() + CACHE_TTL });
 
     // Prune cache if too large
     if (cache.size > 500) {
@@ -142,7 +144,7 @@ export async function classifyWithLLM(
 
     return result;
   } catch (err) {
-    logger.warn('[LLM-INTENT] Classification failed, returning empty:', err);
+    logger.warn('[LLM-INTENT] Classification failed, returning empty:', verifiedVoiceTranscript ? 'Voice classification failed' : err);
     return EMPTY_RESULT;
   }
 }
