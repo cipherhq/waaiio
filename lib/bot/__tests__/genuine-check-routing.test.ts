@@ -1,0 +1,231 @@
+/** Actual inbound BotService routing with recording mocked database/provider.
+ * Native PostgreSQL authority and delivery billing are certified in their own suites. */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { BotService } from '../bot.service';
+import type { BotSession } from '../bot-types';
+import { createCaptureSender } from './bot-harness';
+import { classifyVerifyInbound } from '@/lib/genuine/bot-routing';
+import { hashGenuineCode, hashGenuinePhone } from '@/lib/genuine/crypto';
+import type { VerifyCheckResult } from '@/lib/genuine/check';
+
+const promo = vi.hoisted(() => vi.fn(async () => ({ handled: true })));
+const rules = vi.hoisted(() => vi.fn(async () => undefined));
+vi.mock('../handlers/promo-verification', () => ({ handlePromoVerification: promo }));
+vi.mock('../automation/rules-engine', () => ({ evaluateRules: rules }));
+vi.mock('@/lib/posthog/flags', () => ({ isFeatureEnabledServer: vi.fn().mockResolvedValue(false), FLAGS: {} }));
+vi.mock('@/lib/trial-status', () => ({ resolveFeatureTrialEndsAt: vi.fn().mockResolvedValue(null), resolveLimitTier: vi.fn().mockResolvedValue('business'), resolveTrialCredit: vi.fn().mockResolvedValue(false), resolveTrialStatus: vi.fn().mockResolvedValue(false) }));
+vi.mock('@/lib/rate-limit', () => ({ checkRateLimitAsync: vi.fn().mockResolvedValue({ allowed: true, remaining: 10 }), checkRateLimit: vi.fn(() => ({ allowed: true, remaining: 10 })) }));
+vi.mock('@/lib/countries', () => ({ loadCountries: vi.fn().mockResolvedValue([]), getCountry: vi.fn(), getCountryList: vi.fn().mockReturnValue([]), isValidCountryCode: vi.fn().mockReturnValue(true), getDialingCodeMap: vi.fn().mockReturnValue({}) }));
+vi.mock('@/lib/platformSettings', () => ({ loadPlatformSettings: vi.fn().mockResolvedValue({ bot_rate_limit_per_minute: 30, conversation_limits: { business: 10000 } }), getPlatformSettingsSync: vi.fn(() => ({ customer_repeat_message_limit: 3, abuse_cooldown_soft_minutes: 5 })) }));
+vi.mock('@sentry/nextjs', () => ({ captureException: vi.fn(), captureMessage: vi.fn() }));
+vi.mock('../transaction-followups', async importOriginal => ({ ...await importOriginal<typeof import('../transaction-followups')>(), dismissTransactionFollowups: vi.fn(async () => undefined) }));
+// M653 supplies this billing purpose in ordered integration. Here the provider
+// is an in-memory sender and never calls billing or WhatsApp endpoints.
+vi.mock('@/lib/messaging/reply-fair-use', async importOriginal => ({ ...await importOriginal<typeof import('@/lib/messaging/reply-fair-use')>(), isBillingPurpose: (value: unknown) => value === 'genuine_check' }));
+
+const PHONE = '2348011112222';
+const A = '00000000-0000-0000-0000-000000000001';
+const B = '00000000-0000-0000-0000-000000000002';
+const EVENT = '00000000-0000-0000-0000-000000000003';
+const CODE = 'ABCD12345678';
+const CH = 'channel-123';
+const MSG = 'wamid.synthetic-verify-message';
+const config = [{capability:'genuine_check',is_enabled:true,sort_order:0},{capability:'scheduling',is_enabled:true,sort_order:1},{capability:'promo_verification',is_enabled:true,sort_order:2}];
+function shop(id: string, channel: string) { return { id, name: id === A ? 'Brand A' : 'Brand B', bot_code: id === A ? 'BRANDA' : 'BRANDB', status:'active', messaging_suspended:false, assigned_channel_id:CH, wa_method:channel === 'shared' ? 'shared' : 'own', metadata:{}, category:'salon', flow_type:'scheduling', subscription_tier:'business', timezone:'UTC', trial_ends_at:null, is_whitelabel:false }; }
+function sess(id: string, step: string, extra: Record<string, unknown> = {}): BotSession {
+  return { id: `session-${id}`, whatsapp_number: PHONE, user_id:null, business_id:id, current_step:step, is_active:true, expires_at:'2099-01-01T00:00:00Z', version:4,
+    session_data:{ _inbound_channel_id:CH, business_id:id, capabilities:['scheduling','promo_verification'], biz_resolution:'dedicated_number', ...extra } };
+}
+type RpcCall = { name:string; args:Record<string, unknown> };
+function fixture(initial: BotSession | null, opts: { channel?: 'shared'|'dedicated'; cas?: boolean; granted?: boolean; result?: VerifyCheckResult; blocked?:boolean; off?:boolean; switchAfterCheck?:boolean } = {}) {
+  const channel=opts.channel ?? 'shared';
+  const sessions=new Map<string, BotSession>(); if (initial?.business_id) sessions.set(initial.business_id, initial);
+  let selected=initial?.business_id ?? null;
+  let bindingVersion=initial ? 7 : 0;
+  const calls: RpcCall[]=[];
+  const reads: Array<{ table:string; filters:Record<string,unknown>; action:string; payload?:unknown }>=[];
+  let result=opts.result ?? { result:'first', replay:false, check_event_id:EVENT, product_name:'Milk', batch_label:'Batch X' };
+  const response = (data:unknown,count?:number) => ({ data, error:null, count });
+  const client = {
+    from: vi.fn((table: string) => {
+      const record = {table,filters:{} as Record<string,unknown>,action:'select',payload:undefined as unknown}; reads.push(record);
+      const chain: Record<string, any> = {};
+      for(const action of ['eq','neq','ilike','is','not','lt','gt','gte','lte','in','or','order','limit','range','filter','contains','match']) chain[action]=vi.fn((column:string,value:unknown)=>{record.filters[column]=value;return chain;});
+      chain.select=vi.fn(()=>chain);
+      for(const action of ['insert','update','upsert','delete']) chain[action]=vi.fn((payload?:unknown)=>{record.action=action;record.payload=payload;return chain;});
+      const data=()=>{
+        if(table==='platform_settings')return {value:false};
+        if(table==='whatsapp_channels')return {id:CH,channel_type:channel,business_id:channel==='shared'?null:A};
+        if(table==='businesses'){
+          if(record.filters.bot_code){const code=String(record.filters.bot_code).toUpperCase(); return code==='BRANDA'?shop(A,channel):code==='BRANDB'?shop(B,channel):null;}
+          return record.filters.id===B?shop(B,channel):shop(A,channel);
+        }
+        if(table==='business_capabilities') return opts.granted===false?config.slice(1):config;
+        if(table==='capability_overrides') return opts.granted===false?[]:[{capability:'genuine_check'}];
+        if(table==='bot_sessions' && record.action==='insert'){
+          const row=record.payload as Partial<BotSession>;const next={id:`new-${row.business_id}`,version:0,...row} as BotSession; sessions.set(next.business_id!,next);return next;
+        }
+        if(table==='bot_sessions' && record.action==='select')return null;
+        return null;
+      };
+      chain.single=vi.fn(async()=>response(data()));chain.maybeSingle=vi.fn(async()=>response(data()));
+      chain.then=(ok:(value:unknown)=>unknown,bad:(error:unknown)=>unknown)=>Promise.resolve(response(data(),table==='blocked_phones'?opts.blocked?1:0:0)).then(ok,bad);
+      return chain;
+    }),
+    rpc: vi.fn(async (name:string,args:Record<string,unknown>={})=>{
+      calls.push({name,args});
+      if(name==='get_shared_conversation')return response({business_id:selected,version:bindingVersion,session:selected?sessions.get(selected):null,moved:false});
+      if(name==='get_bot_context'){
+        const row=sessions.get(String(args.p_business_id));return response({has_session:!!row,session:row??null,business:shop(String(args.p_business_id),channel),capabilities:config,capability_overrides:[{capability:'genuine_check'}]});
+      }
+      if(name==='select_shared_conversation'){
+        if(opts.cas===false || args.p_expected_version!==bindingVersion)return response(false);
+        const row=[...sessions.values()].find(v=>v.id===args.p_session_id); if(!row)return response(false);selected=row.business_id;bindingVersion++;return response(true);
+      }
+      if(name==='update_session_cas'){
+        const row=[...sessions.values()].find(s=>s.id===args.p_session_id);
+        if(!row || args.p_expected_version!==row.version)return response({success:false,reason:'version_conflict'});
+        const next={...row,version:row.version+1,current_step:String(args.p_current_step),session_data:args.p_session_data as Record<string,unknown>}; sessions.set(next.business_id!,next); return response({success:true,version:next.version});
+      }
+      if(name==='svc_genuine_bot_ready_653')return response(!opts.off);
+      if(name==='svc_genuine_check_v2_649'){ if(opts.switchAfterCheck)bindingVersion++; return response(result); }
+      if(name==='record_customer_inbound')return response({repeat_count:1});
+      if(name==='svc_claim_bot_visit_start')return response(true);
+      return response(null);
+    }),
+  };
+  const sender=createCaptureSender();
+  sender.bindBusiness=vi.fn();sender.enterPlatformDiscovery=vi.fn();
+  const standalone={loadWhatsAppConfigBundle:vi.fn(async()=>({auto_reply_enabled:false,templates:{greeting:'Welcome'},welcome_buttons:[],alias:null})),checkTierLimitsFromBusiness:vi.fn(async()=>({allowed:true})),fillTemplate:vi.fn((t:string)=>t),getBotAlias:vi.fn(async()=>null)};
+  const intel={getHelpText:vi.fn(()=>''),getPersonaGreeting:vi.fn(()=>''),getContextualHelp:vi.fn(()=>''),isTimedOut:vi.fn(()=>({timedOut:false,remaining:0})),containsProfanity:vi.fn(()=>false),recordProfanity:vi.fn(()=>({timeout:false,warn:false})),resetAbuse:vi.fn()};
+  const inbound=(text:string,type='text',messageId=MSG)=>{
+    const bot=new BotService(client as never,sender,standalone as never,intel as never,undefined,{id:CH,channel_type:channel,business_id:channel==='dedicated'?A:null});bot.markSuspensionGated();
+    return bot.handleMessage(PHONE,text,type,'provider-number',channel==='dedicated'?A:undefined,undefined,messageId);
+  };
+  const check=()=>calls.filter(c=>c.name==='svc_genuine_check_v2_649');
+  return {inbound,client,sender,sessions,calls,reads,check,setResult:(next:VerifyCheckResult)=>{result=next;}};
+}
+
+beforeEach(()=>{vi.clearAllMocks();vi.stubEnv('WAAIIO_VERIFY_ENABLED','true');vi.stubEnv('GENUINE_CODE_HMAC_KEY','synthetic-verify-code-key-aaaaaaaaaaaa');vi.stubEnv('GENUINE_PHONE_HMAC_KEY','synthetic-verify-phone-key-bbbbbbbbbbbb');vi.stubEnv('PROMO_HMAC_KEY','synthetic-promo-hmac-key-cccccccccccc');vi.stubEnv('TOKEN_ENCRYPTION_KEY','00'.repeat(32));});
+afterEach(()=>vi.unstubAllEnvs());
+
+describe('Verify inbound typed routes through actual BotService',()=>{
+  it('binds a new shared scan to the exact merchant before a dual-domain check, preserving deferred first contact',async()=>{
+    const f=fixture(null);await f.inbound(`BRANDA:verify:${CODE}`);
+    expect(f.check()).toHaveLength(1);
+    expect(f.check()[0].args).toMatchObject({p_business_id:A,p_genuine_hash:hashGenuineCode(CODE),p_promo_hash:null,p_phone_key:hashGenuinePhone('+'+PHONE),p_mode:'explicit',p_inbound_message_id:MSG});
+    expect(f.calls.findIndex(c=>c.name==='select_shared_conversation')).toBeLessThan(f.calls.findIndex(c=>c.name==='svc_genuine_check_v2_649'));
+    expect(f.sessions.get(A)?.session_data).toMatchObject({_verify_created_by_check:true,_verify:{mode:'after_check',eventId:EVENT}});
+    expect(f.calls.some(c=>c.name==='svc_claim_bot_visit_start')).toBe(false);
+    expect(f.sender.sendButtons).toHaveBeenCalledWith(expect.objectContaining({billingPurpose:'genuine_check',messageCategory:'service',noRetry:true}));
+    expect(JSON.stringify(f.sessions.get(A))).not.toContain(CODE);expect(rules).not.toHaveBeenCalled();expect(promo).not.toHaveBeenCalled();
+  });
+  it('a shared B session switches only through canonical CAS and keeps the B flow step',async()=>{
+    const f=fixture(sess(B,'collect_name'));await f.inbound(`BRANDA:verify:${CODE}`);
+    expect(f.check().map(c=>c.args.p_business_id)).toEqual([A]);expect(f.sessions.get(B)?.current_step).toBe('collect_name');
+    expect(f.calls.find(c=>c.name==='select_shared_conversation')?.args).toMatchObject({p_channel_id:CH,p_expected_version:7});
+  });
+  it('stale shared binding cannot check or send a result',async()=>{
+    const f=fixture(sess(B,'collect_name'),{cas:false});await f.inbound(`BRANDA:verify:${CODE}`);
+    expect(f.check()).toHaveLength(0);expect(f.sender.sendButtons).not.toHaveBeenCalled();expect(promo).not.toHaveBeenCalled();
+  });
+  it('dedicated wrong chat performs no target business lookup and no check',async()=>{
+    const f=fixture(sess(A,'select_capability'),{channel:'dedicated'});await f.inbound(`BRANDB:verify:${CODE}`);
+    expect(f.check()).toHaveLength(0);expect(f.reads.some(r=>r.table==='businesses'&&(r.filters.id===B||r.filters.bot_code==='BRANDB'))).toBe(false);
+    expect(f.sender.sendText).toHaveBeenCalledWith(expect.objectContaining({text:expect.stringContaining('another business'),billingPurpose:'genuine_check'}));
+  });
+  it.each(['chat_handoff','verify_card_pin'])('cannot switch or relay a scan during protected %s',async step=>{
+    const f=fixture(sess(B,step));await f.inbound(`BRANDA:verify:${CODE}`);
+    expect(f.check()).toHaveLength(0);expect(f.reads.some(r=>r.table==='businesses'&&r.filters.bot_code==='BRANDA')).toBe(false);
+    expect(f.reads.some(r=>r.table==='chat_messages'||r.table==='custom_flow_sessions')).toBe(false);expect(rules).not.toHaveBeenCalled();
+  });
+  it('explicit VERIFY checks only the selected tenant and preserves the typing step',async()=>{
+    const f=fixture(sess(B,'collect_name'));await f.inbound(`VERIFY ${CODE}`);
+    expect(f.check().map(c=>c.args.p_business_id)).toEqual([B]);expect(f.sessions.get(B)?.current_step).toBe('collect_name');
+    expect(f.calls.some(c=>c.name==='select_shared_conversation')).toBe(false);
+  });
+  it('a bare product candidate at a menu passes through to the unchanged promo handler for a silent miss',async()=>{
+    const f=fixture(sess(A,'select_capability'),{result:{result:'pass_through',replay:false,silent_miss:true}});await f.inbound(CODE);
+    expect(f.check()[0]?.args).toMatchObject({p_mode:'bare',p_business_id:A});expect(promo).toHaveBeenCalledOnce();
+    expect(f.sender.sendButtons).not.toHaveBeenCalled();
+  });
+  it('an ask-code promo hit is handed to the existing handler once',async()=>{
+    const f=fixture(sess(A,'select_capability',{_verify:{mode:'ask_code'}}),{result:{result:'promo_hit',replay:false,campaign_id:EVENT}});await f.inbound(CODE);
+    expect(f.check()[0]?.args).toMatchObject({p_mode:'ask_code',p_promo_phone:PHONE});expect(promo).toHaveBeenCalledOnce();expect(f.sender.sendButtons).not.toHaveBeenCalled();
+  });
+  it('replayed result produces no second result message or session mutation',async()=>{
+    const f=fixture(sess(A,'select_capability'),{result:{result:'first',replay:true,check_event_id:EVENT}});await f.inbound(`VERIFY ${CODE}`);
+    expect(f.check()).toHaveLength(1);expect(f.sender.sendButtons).not.toHaveBeenCalled();expect(f.calls.some(c=>c.name==='update_session_cas')).toBe(false);
+  });
+  it('durable OFF blocks lookup, binding, result, and charge before a reserved scan',async()=>{
+    const f=fixture(null,{off:true});await f.inbound(`BRANDA:verify:${CODE}`);
+    expect(f.calls.some(c=>c.name==='svc_genuine_bot_ready_653')).toBe(true);
+    expect(f.calls.some(c=>c.name==='select_shared_conversation')).toBe(false);
+    expect(f.reads.some(c=>c.table==='businesses'&&c.filters.bot_code==='BRANDA')).toBe(false);
+    expect(f.check()).toHaveLength(0);expect(f.sender.sendButtons).not.toHaveBeenCalled();expect(f.sender.sendText).not.toHaveBeenCalled();
+  });
+  it('rollout shutoff between readiness and check produces no reply or result-state write',async()=>{
+    const f=fixture(sess(A,'select_capability'),{result:{result:'rollout_off',replay:false}});await f.inbound(`VERIFY ${CODE}`);
+    expect(f.check()).toHaveLength(1);expect(f.sender.sendButtons).not.toHaveBeenCalled();expect(f.sender.sendText).not.toHaveBeenCalled();
+    expect(f.calls.some(c=>c.name==='update_session_cas')).toBe(false);
+  });
+  it('age challenge uses stored digests and a fresh provider message identity, refusing a stale challenge',async()=>{
+    const f=fixture(sess(A,'select_capability'),{result:{result:'age_question',replay:false}});await f.inbound(`VERIFY ${CODE}`);
+    const state=f.sessions.get(A)?.session_data._verify as {challengeId:string,digests:Record<string,unknown>};
+    expect(state.challengeId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(JSON.stringify(state)).not.toContain(CODE);
+    expect(state.digests.genuineHash).toBe(hashGenuineCode(CODE));
+    await f.inbound(`verify_age_yes:${B}`,'button','wamid.stale');expect(f.check()).toHaveLength(1);
+    f.setResult({result:'first',replay:false,check_event_id:EVENT,product_name:'Milk'});
+    await f.inbound(`verify_age_yes:${state.challengeId}`,'button','wamid.age-answer');
+    expect(f.check()).toHaveLength(2);expect(f.check()[1].args).toMatchObject({p_inbound_message_id:'wamid.age-answer',p_age_answer:'yes',p_genuine_hash:hashGenuineCode(CODE),p_business_id:A});
+    expect(f.sessions.get(A)?.session_data._verify).toEqual({mode:'after_check',eventId:EVENT});
+  });
+  it('new check-created session runs ordinary visit start exactly once on the subsequent message',async()=>{
+    const f=fixture(null);await f.inbound(`BRANDA:verify:${CODE}`);
+    expect(f.calls.filter(c=>c.name==='svc_claim_bot_visit_start')).toHaveLength(0);
+    await f.inbound('Menu','text','wamid.menu');
+    expect(f.calls.filter(c=>c.name==='svc_claim_bot_visit_start')).toHaveLength(1);
+    expect(f.sessions.get(A)?.session_data._verify_created_by_check).toBeUndefined();
+    expect(f.sender.getMessages().length).toBeGreaterThan(1);
+    await f.inbound('Hi','text','wamid.next');
+    expect(f.calls.filter(c=>c.name==='svc_claim_bot_visit_start')).toHaveLength(1);
+  });
+  it('same dedicated number checks its own exact item without shared CAS',async()=>{
+    const f=fixture(sess(A,'collect_name'),{channel:'dedicated'});await f.inbound(`BRANDA:verify:${CODE}`);
+    expect(f.check().map(c=>c.args.p_business_id)).toEqual([A]);expect(f.sessions.get(A)?.current_step).toBe('collect_name');
+    expect(f.calls.some(c=>c.name==='select_shared_conversation')).toBe(false);
+  });
+  it('a binding-version change while checking never sends or persists a stale event',async()=>{
+    const f=fixture(sess(A,'select_capability'),{switchAfterCheck:true});await f.inbound(`VERIFY ${CODE}`);
+    expect(f.check()).toHaveLength(1);expect(f.sender.sendButtons).not.toHaveBeenCalled();
+    expect(f.calls.some(c=>c.name==='update_session_cas')).toBe(false);
+  });
+  it('unbound explicit VERIFY gives the QR hint with no check or tenant binding',async()=>{
+    const f=fixture(null);await f.inbound(`VERIFY ${CODE}`);
+    expect(f.check()).toHaveLength(0);expect(f.calls.some(c=>c.name==='select_shared_conversation')).toBe(false);
+    expect(f.sender.getTextMessages().join(' ')).toContain('scan the QR code');
+  });
+  it('blocked shop cannot check or reply',async()=>{
+    const f=fixture(null,{blocked:true});await f.inbound(`BRANDA:verify:${CODE}`);
+    expect(f.check()).toHaveLength(0);expect(f.sender.sendButtons).not.toHaveBeenCalled();expect(f.sender.sendText).not.toHaveBeenCalled();
+  });
+});
+
+describe('Verify handler classification preserves other flows',()=>{
+  it.each(['collect_name','enter_amount','await_payment','verify_card_pin','chat_handoff'])('bare candidates are ordinary at %s',step=>{
+    expect(classifyVerifyInbound(CODE,'text',false,sess(A,step,{_verify:{mode:'after_check',eventId:EVENT}}))).toEqual({kind:'ordinary'});
+  });
+  it('transcribed and internal scan text cannot become a prefill or rebind',()=>{
+    expect(classifyVerifyInbound(`BRANDA:verify:${CODE}`,'audio',false,sess(B,'select_capability'))).toEqual({kind:'ordinary'});
+    expect(classifyVerifyInbound(`BRANDA:verify:${CODE}`,'text',true,sess(B,'select_capability'))).toEqual({kind:'ordinary'});
+  });
+  it('a scoped event action must match the current result and machine transport',()=>{
+    const s=sess(A,'select_capability',{_verify:{mode:'after_check',eventId:EVENT}});
+    expect(classifyVerifyInbound(`verify_another:${EVENT}`,'button',false,s)).toEqual({kind:'ask'});
+    expect(classifyVerifyInbound(`verify_menu:${EVENT}`,'button',false,s)).toEqual({kind:'event_navigation',action:'menu'});
+    expect(classifyVerifyInbound(`verify_talk:${EVENT}`,'button',false,s)).toEqual({kind:'event_navigation',action:'talk'});
+    expect(classifyVerifyInbound(`verify_another:${B}`,'button',false,s)).toEqual({kind:'stale'});
+    expect(classifyVerifyInbound(`verify_another:${EVENT}`,'text',false,s)).toEqual({kind:'ordinary'});
+  });
+});
