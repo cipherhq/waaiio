@@ -83,7 +83,7 @@ BEGIN
           AND COALESCE(NULLIF(session_data->>'_pending_stop_channel_id',''),
             NULLIF(session_data->'_pending_stop_choice'->>'channelId',''),
             NULLIF(session_data->>'_inbound_channel_id',''), p_channel_id::text) = p_channel_id::text)
-      )) THEN RETURN jsonb_build_object('reason', 'stale'); END IF;
+      )) THEN RETURN jsonb_build_object('reason', 'selection_required'); END IF;
   IF EXISTS (SELECT 1 FROM public.customer_suspensions WHERE phone = v_phone)
       OR EXISTS (SELECT 1 FROM public.blocked_phones WHERE business_id = p_business_id AND phone IN (v_phone, '+' || v_phone))
       OR COALESCE(v_metadata->'blocked_phones' ? v_phone, false)
@@ -100,9 +100,12 @@ BEGIN
     OR COALESCE(v_session.session_data->>'_awaiting_card_pin' = 'true', false)
     OR EXISTS (SELECT 1 FROM public.bot_sessions s
       WHERE s.whatsapp_number IN (v_phone, '+' || v_phone) AND s.is_active AND s.business_id IS NOT NULL
-        AND s.current_step IN ('save_card_pin','verify_card_pin','replace_card_pin')
+        AND (s.current_step IN ('save_card_pin','verify_card_pin','replace_card_pin')
+          OR s.session_data->'_awaiting_card_pin' = 'true'::jsonb)
         AND s.updated_at >= clock_timestamp() - interval '24 hours'
-        AND COALESCE(NULLIF(s.session_data->>'_inbound_channel_id',''),p_channel_id::text) = p_channel_id::text
+        AND (jsonb_typeof(s.session_data->'_inbound_channel_id') IS DISTINCT FROM 'string'
+          OR NULLIF(s.session_data->>'_inbound_channel_id','') IS NULL
+          OR s.session_data->>'_inbound_channel_id' = p_channel_id::text)
         AND s.session_data->'_pin_set_aside' IS DISTINCT FROM 'true'::jsonb)
     THEN
     RETURN jsonb_build_object('reason', 'pin', 'phone', v_phone, 'session_id', v_session.id, 'session_version', v_session.version);
@@ -362,6 +365,41 @@ END $$;
 REVOKE ALL ON FUNCTION public.check_shared_voice_dispatch(text,uuid,bigint,boolean) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.check_shared_voice_dispatch(text,uuid,bigint,boolean) TO service_role;
 
+-- A shared spoken human-chat request must not use M302 after losing the
+-- selection during localization. Hold the same binding and session fences in
+-- this transaction and invoke the unchanged M302 mutation only after revalidation.
+CREATE FUNCTION public.escalate_shared_voice(
+  p_message_id text, p_claim_token uuid, p_session_id uuid, p_session_version bigint,
+  p_business_id uuid, p_customer_phone text, p_customer_name text, p_session_data jsonb, p_current_step text
+) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE
+  v_attempt public.voice_transcription_attempts%ROWTYPE;
+  v_session public.bot_sessions%ROWTYPE;
+  v_result jsonb;
+BEGIN
+  IF NOT public.check_shared_voice_dispatch(p_message_id,p_claim_token,p_session_version,false) THEN
+    RETURN jsonb_build_object('success',false,'reason','stale_voice');
+  END IF;
+  SELECT * INTO v_attempt FROM public.voice_transcription_attempts WHERE message_id = p_message_id FOR SHARE;
+  IF NOT FOUND OR v_attempt.state <> 'accepted' OR v_attempt.session_id IS DISTINCT FROM p_session_id
+    OR v_attempt.business_id IS DISTINCT FROM p_business_id OR p_session_data->>'_inbound_channel_id' IS DISTINCT FROM v_attempt.channel_id::text THEN
+    RETURN jsonb_build_object('success',false,'reason','stale_voice');
+  END IF;
+  SELECT * INTO v_session FROM public.bot_sessions WHERE id = p_session_id FOR UPDATE;
+  IF NOT FOUND OR v_session.version IS DISTINCT FROM p_session_version
+    OR v_session.current_step IS DISTINCT FROM p_current_step OR v_session.whatsapp_number IS DISTINCT FROM p_customer_phone THEN
+    RETURN jsonb_build_object('success',false,'reason','stale_voice');
+  END IF;
+  v_result := public.atomic_escalate_to_human(p_session_id,p_business_id,p_customer_phone,p_customer_name,p_session_data,p_current_step);
+  IF v_result->>'success' = 'true' THEN
+    RETURN v_result || jsonb_build_object('session_version',(SELECT version FROM public.bot_sessions WHERE id = p_session_id));
+  END IF;
+  RETURN v_result;
+END $$;
+REVOKE ALL ON FUNCTION public.escalate_shared_voice(text,uuid,uuid,bigint,uuid,text,text,jsonb,text)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.escalate_shared_voice(text,uuid,uuid,bigint,uuid,text,text,jsonb,text) TO service_role;
+
 DO $$
 DECLARE f regprocedure;
 BEGIN
@@ -370,7 +408,8 @@ BEGIN
     'public.begin_voice_transcription(text,uuid)'::regprocedure,
     'public.settle_voice_transcription(text,uuid,boolean)'::regprocedure,
     'public.reserve_shared_voice_transcription(text,uuid,uuid,uuid,text,boolean,uuid,bigint,bigint)'::regprocedure,
-    'public.check_shared_voice_dispatch(text,uuid,bigint,boolean)'::regprocedure
+    'public.check_shared_voice_dispatch(text,uuid,bigint,boolean)'::regprocedure,
+    'public.escalate_shared_voice(text,uuid,uuid,bigint,uuid,text,text,jsonb,text)'::regprocedure
   ] LOOP
     IF NOT has_function_privilege('service_role', f,'EXECUTE') OR has_function_privilege('anon',f,'EXECUTE')
       OR has_function_privilege('authenticated',f,'EXECUTE')

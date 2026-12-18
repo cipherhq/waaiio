@@ -67,10 +67,12 @@ function promptLogText(msg: PromptMessage): string {
 export class FlowExecutor {
   private currentBusinessId: string | null = null;
   private sharedVoiceGuard?: (session: { id: string; business_id?: string | null; version: number }) => Promise<boolean>;
+  private sharedVoiceReceipt?: { messageId: string; claimToken: string };
 
   /** One signed shared voice request may execute only its pinned session. */
-  setSharedVoiceGuard(guard: NonNullable<FlowExecutor['sharedVoiceGuard']>): void {
+  setSharedVoiceGuard(guard: NonNullable<FlowExecutor['sharedVoiceGuard']>, receipt: NonNullable<FlowExecutor['sharedVoiceReceipt']>): void {
     this.sharedVoiceGuard = guard;
+    this.sharedVoiceReceipt = receipt;
   }
   /** Waaiio Delivery (PR-2): a pin for the next execute() only; cleared when read. */
   private inboundLocationPin: { lat: number; lng: number } | null = null;
@@ -392,7 +394,7 @@ export class FlowExecutor {
     // Log user input to conversation_log (cap at 100 entries to prevent JSONB bloat).
     // While a saved-card PIN is expected the message is never kept, only a mark.
     if (!session.conversation_log) session.conversation_log = [];
-    const loggedInput = isAwaitingCardPin(session) ? CARD_PIN_LOG_MASK : input;
+    const loggedInput = isAwaitingCardPin(session) ? CARD_PIN_LOG_MASK : verifiedVoiceTranscript ? '[Voice message]' : input;
     session.conversation_log.push({ role: 'user', content: loggedInput, timestamp: new Date().toISOString() });
     if (session.conversation_log.length > 100) {
       session.conversation_log = session.conversation_log.slice(-100);
@@ -695,7 +697,16 @@ export class FlowExecutor {
           currentStep: session.current_step,
           customerName,
           notificationSender: this.sender, // #267: raw sender for owner/staff (excluded from counting)
+          ...(this.sharedVoiceGuard && this.sharedVoiceReceipt ? { sharedVoice: {
+            ...this.sharedVoiceReceipt,
+            sessionVersion: session.version,
+            onCommitted: version => { session.version = version; },
+            recheck: () => this.sharedVoiceGuard!(session),
+          } } : {}),
         });
+        // M302 already persisted the handoff and incremented the version. Do
+        // not overwrite its new chat step and data with our old flow snapshot.
+        if (this.sharedVoiceReceipt && (result.success || result.reason === 'stale_voice')) return;
         if (!result.success) {
           // Escalation failed — send recoverable message, do not leave false state
           const escLang = this.resolveCopyLang(session, entitlement);

@@ -9,6 +9,7 @@ DO $$ BEGIN
     RAISE EXCEPTION 'M643 rollback requires no historical shared voice use';
   END IF;
 END $$;
+DROP FUNCTION public.escalate_shared_voice(text,uuid,uuid,bigint,uuid,text,text,jsonb,text);
 DROP FUNCTION public.check_shared_voice_dispatch(text,uuid,bigint,boolean);
 DROP FUNCTION public.reserve_shared_voice_transcription(text,uuid,uuid,uuid,text,boolean,uuid,bigint,bigint);
 CREATE OR REPLACE FUNCTION public.reserve_voice_transcription(

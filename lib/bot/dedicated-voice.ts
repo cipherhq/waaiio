@@ -9,6 +9,7 @@ import { normalizeInboundCommand, recognizeNavigationCommand } from './inbound-c
 import { hasVoiceProviderKey, MAX_VOICE_BYTES, MAX_VOICE_PROVIDER_MS, transcribeAudio, voiceDurationMs } from './transcription';
 
 export const VOICE_FAILURE_TEXT = "Sorry, I couldn't make out that voice note. Please type it instead.";
+export const VOICE_SELECTION_TEXT = 'Please use the options shown to complete your selection, then send your voice note again.';
 export const VOICE_PROTECTED_TEXT = 'Please type your answer or use the buttons shown.';
 export const VOICE_CHAT_PLACEHOLDER = '[Voice message]';
 const VOICE_WEBHOOK_BUDGET_MS = 30_000;
@@ -34,6 +35,13 @@ const VOICE_ORDINARY_STEPS = new Set([
 function normalizedVoiceCommand(text: string): string {
   return text.trim().toLowerCase().replace(/[.!?]+$/, '').trim();
 }
+
+/** The existing typed restart greeting detector, reused by shared voice admission. */
+export function isRestartGreeting(text: string): boolean {
+  return /^(hello|hi|hey|yo|howdy|hiya|sup|how\s*far|howfar|wetin\s*dey|e\s*kaaro|e\s*kaasan|sannu|kedu|ndewo|maakye)$/i.test(text)
+    || /^good\s+(morning|afternoon|evening)$/i.test(text);
+}
+
 
 /** The Owner explicitly permits a clearly recognized spoken opt-out. */
 export function spokenStop(text: string): boolean {
@@ -105,6 +113,8 @@ export interface SharedVoiceDelivery extends DedicatedVoiceDelivery {
   claimToken: string;
 }
 
+export type SharedVoicePreparation = SharedVoiceDelivery | 'selection_required' | null;
+
 export function isSharedVoiceDelivery(voice: DedicatedVoiceDelivery): voice is SharedVoiceDelivery {
   return 'bindingVersion' in voice;
 }
@@ -145,18 +155,20 @@ interface PrepareArgs {
 }
 
 /** Dedicated only. The signed webhook and the existing BotService gates run first. */
-export function prepareDedicatedVoice(args: PrepareArgs): Promise<DedicatedVoiceDelivery | null> {
-  return prepareVoice(args);
+export async function prepareDedicatedVoice(args: PrepareArgs): Promise<DedicatedVoiceDelivery | null> {
+  const voice = await prepareVoice(args);
+  return voice === 'selection_required' ? null : voice;
 }
 
 /** Shared media is lazy and always names the already selected session and its exact binding revision. */
-export async function prepareSharedVoice(args: Omit<PrepareArgs, 'businessId'>, selection: SharedVoiceSelection): Promise<SharedVoiceDelivery | null> {
+export async function prepareSharedVoice(args: Omit<PrepareArgs, 'businessId'>, selection: SharedVoiceSelection): Promise<SharedVoicePreparation> {
   const voice = await prepareVoice({ ...args, businessId: selection.businessId }, selection);
+  if (voice === 'selection_required') return voice;
   if (!voice || voice.sessionId !== selection.sessionId || voice.sessionVersion !== selection.sessionVersion) return null;
   return { ...voice, ...selection, messageId: args.messageId, claimToken: args.claimToken };
 }
 
-async function prepareVoice(args: PrepareArgs, selection?: SharedVoiceSelection): Promise<DedicatedVoiceDelivery | null> {
+async function prepareVoice(args: PrepareArgs, selection?: SharedVoiceSelection): Promise<DedicatedVoiceDelivery | 'selection_required' | null> {
   const { db, businessId, channelId, messageId, claimToken, from, requestStart } = args;
   const remaining = () => VOICE_WEBHOOK_BUDGET_MS - (Date.now() - requestStart) - BOT_RESPONSE_RESERVE_MS;
   const { data, error } = await db.rpc(selection ? 'reserve_shared_voice_transcription' : 'reserve_voice_transcription', {
@@ -167,6 +179,7 @@ async function prepareVoice(args: PrepareArgs, selection?: SharedVoiceSelection)
       p_binding_version: selection.bindingVersion } : {}),
   });
   const reservation = data as Reservation | null;
+  if (!error && selection && reservation?.reason === 'selection_required') return 'selection_required';
   if (error || !reservation || !['ok', 'free', 'merchant_limit', 'rate_limit', 'budget', 'busy', 'pin', 'unavailable'].includes(reservation.reason)) return null;
 
   const currentStep = reservation.current_step ?? null;
@@ -202,7 +215,8 @@ async function prepareVoice(args: PrepareArgs, selection?: SharedVoiceSelection)
       const begun = await db.rpc('begin_voice_transcription', { p_message_id: messageId, p_claim_token: claimToken });
       if (begun.error || begun.data !== true) return null;
       transcript = await transcribeAudio(media.buffer, media.mimeType, remaining());
-      if (transcript && !allowsChatMedia && voiceRequiresTypedInput(transcript, currentStep)) {
+      if (transcript && !allowsChatMedia && (voiceRequiresTypedInput(transcript, currentStep)
+          || (selection && isRestartGreeting(transcript.trim().replace(/[.!?,]+$/, ''))))) {
         transcript = null;
         guidance = currentStep === 'collect_style_photo' || currentStep === 'collect_package_photo'
           ? 'Please send a photo or use the available options.' : VOICE_PROTECTED_TEXT;

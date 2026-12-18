@@ -112,10 +112,11 @@ import {
   type DirectorySessionData,
 } from './handlers/directory-search';
 import { WD_DROPOFF_STEP } from '@/lib/waaiio-delivery/checkout';
-import { type DedicatedVoiceDelivery, type SharedVoiceSelection, type SharedVoiceDelivery, checkSharedVoiceDispatch, isSharedVoiceDelivery, spokenStop, storeDedicatedVoiceAudio, voiceChatCapabilities, voiceNavigationRequiresTypedInput, voiceRequiresTypedInput, VOICE_CHAT_PLACEHOLDER, VOICE_PROTECTED_TEXT } from './dedicated-voice';
+import { type DedicatedVoiceDelivery, type SharedVoiceSelection, type SharedVoiceDelivery, type SharedVoicePreparation, checkSharedVoiceDispatch, isSharedVoiceDelivery, isRestartGreeting, spokenStop, storeDedicatedVoiceAudio, voiceChatCapabilities, voiceNavigationRequiresTypedInput, voiceRequiresTypedInput, VOICE_CHAT_PLACEHOLDER, VOICE_PROTECTED_TEXT, VOICE_SELECTION_TEXT } from './dedicated-voice';
 
 /** Waaiio's own directory, business pickers, STOP menu and account rows (of any shop): never one shop's, even in a message it sent. */
 const PLATFORM_TAP = /^(dir_|biz_\d+$|stop_(merchant|platform)$|(booking|ticket|reservation|order)_[0-9a-f-]{36}$)/i;
+
 
 const CARD_STEPS = ['save_card_pin', 'verify_card_pin', 'replace_card_pin'];
 
@@ -140,7 +141,8 @@ export class BotService {
   private inboundText: string | undefined;
   private dedicatedVoiceLoader: (() => Promise<DedicatedVoiceDelivery | null>) | undefined;
   private dedicatedVoiceDelivery: DedicatedVoiceDelivery | undefined;
-  private sharedVoiceLoader: ((selection: SharedVoiceSelection) => Promise<SharedVoiceDelivery | null>) | undefined;
+  private sharedVoiceSession: BotSession | undefined;
+  private sharedVoiceLoader: ((selection: SharedVoiceSelection) => Promise<SharedVoicePreparation>) | undefined;
   /** wa_method of a shop this message already read, so a re-entry about a shared shop reads nothing more. */
   private readonly waMethods = new Map<string, string>();
   private readonly ctx: BotContext;
@@ -177,7 +179,7 @@ export class BotService {
   }
 
   /** The verified shared transport supplies a loader, never an inferred merchant. */
-  setSharedVoiceLoader(loader: (selection: SharedVoiceSelection) => Promise<SharedVoiceDelivery | null>): void {
+  setSharedVoiceLoader(loader: (selection: SharedVoiceSelection) => Promise<SharedVoicePreparation>): void {
     this.sharedVoiceLoader = loader;
   }
 
@@ -186,6 +188,10 @@ export class BotService {
     if (!voice || !isSharedVoiceDelivery(voice)) return true;
     return session.id === voice.sessionId && session.business_id === voice.businessId
       && await checkSharedVoiceDispatch(this.supabase, voice, session.version);
+  }
+
+  private async guardSharedVoiceSend(): Promise<boolean> {
+    return !this.sharedVoiceSession || await this.guardSharedVoice(this.sharedVoiceSession);
   }
 
   async handleMessage(
@@ -1151,12 +1157,17 @@ export class BotService {
         }
         const voice = await load({ businessId: session.business_id, sessionId: session.id,
           sessionVersion: session.version, bindingVersion: sharedConversation.version });
+        if (voice === 'selection_required') {
+          await this.sendPlatformLocalizedText(from, VOICE_SELECTION_TEXT, session);
+          return;
+        }
         if (!voice || voice.channelId !== sharedConversation.channelId || voice.bindingVersion !== sharedConversation.version
             || voice.sessionVersion !== session.version || voice.sessionId !== session.id || voice.businessId !== session.business_id) return;
         this.dedicatedVoiceDelivery = voice;
+        this.sharedVoiceSession = session;
         if (!(await this.guardSharedVoice(session))) return;
         this.messageSender.bindBusiness?.(voice.businessId);
-        this.flowExecutor.setSharedVoiceGuard(candidate => this.guardSharedVoice(candidate));
+        this.flowExecutor.setSharedVoiceGuard(candidate => this.guardSharedVoice(candidate), {messageId:voice.messageId,claimToken:voice.claimToken});
         if (voice.text && spokenStop(voice.text)) {
           await this._handleStopRequest(from, undefined, destinationPhone, { voice, session });
           return;
@@ -1165,7 +1176,8 @@ export class BotService {
           await this.handleDedicatedVoiceChat(from, session, voice);
           return;
         }
-        if (!voice.text || voiceRequiresTypedInput(voice.text, voice.currentStep) || session.session_data._restart_pending
+        if (!voice.text || voiceRequiresTypedInput(voice.text, voice.currentStep)
+            || isRestartGreeting(voice.text.trim().replace(/[.!?,]+$/, '')) || session.session_data._restart_pending
             || session.session_data._pending_language || session.session_data._pending_language_switch) {
           await this.sendSessionLocalizedText(from, voice.text ? VOICE_PROTECTED_TEXT : voice.guidance, session);
           return;
@@ -1848,8 +1860,7 @@ export class BotService {
 
     // Detect greetings and booking intent for restart detection (without detectIntent)
     const normalizedForRestart = text.toLowerCase().trim();
-    const isGreetingText = /^(hello|hi|hey|yo|howdy|hiya|sup|how\s*far|howfar|wetin\s*dey|e\s*kaaro|e\s*kaasan|sannu|kedu|ndewo|maakye)$/i.test(normalizedForRestart)
-      || /^good\s+(morning|afternoon|evening)$/i.test(normalizedForRestart);
+    const isGreetingText = isRestartGreeting(normalizedForRestart);
     const isBookingText = /\b(book|reserve|table|reservation|appointment|order|buy|ticket|pay|donate)\b/i.test(normalizedForRestart);
 
     // Also treat bot codes as restarts so users can switch businesses mid-session
@@ -5118,8 +5129,7 @@ export class BotService {
           verifiedVoiceTranscript: Boolean(this.dedicatedVoiceDelivery?.text),
         });
 
-        if (this.dedicatedVoiceDelivery && (resumedCanonical.requestedAction === 'manage_existing' || resumedCanonical.requestedAction === 'read_history'
-          || (sharedVoice && resumedCanonical.requestedAction && !['create_new', 'navigation'].includes(resumedCanonical.requestedAction)))) {
+        if (this.dedicatedVoiceDelivery && (resumedCanonical.requestedAction === 'manage_existing' || resumedCanonical.requestedAction === 'read_history')) {
           await this.sendSessionLocalizedText(from, VOICE_PROTECTED_TEXT, session);
           return;
         }
@@ -5132,7 +5142,7 @@ export class BotService {
 
         // Non-CREATE_NEW action → dispatch ONLY with high confidence
         const resumedConvConfig = await loadResumedConvConfig();
-        if (resumedCanonical.requestedAction && resumedCanonical.requestedAction !== 'create_new' && resumedCanonical.requestedAction !== 'navigation'
+        if (!sharedVoice && resumedCanonical.requestedAction && resumedCanonical.requestedAction !== 'create_new' && resumedCanonical.requestedAction !== 'navigation'
             && resumedCanonical.confidence >= resumedConvConfig.autoRouteThreshold) {
           const { dispatchAction, sendActionRecovery } = await import('./action-dispatcher');
           const actionResult = await dispatchAction({
@@ -5244,6 +5254,7 @@ export class BotService {
           if (understanding.recommendedAction === 'show_clarification') {
             const capability = understanding.activeCapability;
             if (capability) {
+              if (this.sharedVoiceSession && !(await this.guardSharedVoiceSend())) return;
               await this.messageSender.sendButtons({
                 to: from,
                 body: `It looks like you want to ${understanding.intent}. Is that right?`,
@@ -5980,6 +5991,7 @@ export class BotService {
   }
 
   private async sendText(to: string, text: string, opts?: { billingPurpose?: BillingPurpose }): Promise<void> {
+    if (this.sharedVoiceSession && !(await this.guardSharedVoiceSend())) return;
     return sendBotText(this.messageSender, to, text, opts);
   }
 
@@ -6097,6 +6109,7 @@ export class BotService {
   private async sendLocalizedText(to: string, text: string, session: { session_data: Record<string, unknown> } | null, tCtx: TranslationContext): Promise<void> {
     const lang = (session?.session_data?._detected_language as string) || '';
     const translated = lang ? await translateBotResponse(text, lang, tCtx) : text;
+    if (this.sharedVoiceSession && !(await this.guardSharedVoiceSend())) return;
     return sendBotText(this.messageSender, to, translated);
   }
 
@@ -6118,6 +6131,7 @@ export class BotService {
     const purpose = billingPurpose ? { billingPurpose } : undefined;
     const lang = (session.session_data._detected_language as string) || '';
     if (!lang || lang === 'en') {
+      if (this.sharedVoiceSession && !(await this.guardSharedVoiceSend())) return;
       return sendBotText(this.messageSender, to, text, purpose);
     }
     const tier = session.business_id
@@ -6125,6 +6139,7 @@ export class BotService {
       : 'free';
     const tCtx = await this.buildTranslationContext(session.business_id || null, tier);
     const translated = await translateBotResponse(text, lang, tCtx, opts);
+    if (this.sharedVoiceSession && !(await this.guardSharedVoiceSend())) return;
     return sendBotText(this.messageSender, to, translated, purpose);
   }
 

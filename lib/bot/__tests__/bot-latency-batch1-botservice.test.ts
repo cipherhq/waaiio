@@ -83,7 +83,7 @@ type Call = { kind: 'from' | 'rpc'; name: string; filters: string[]; payload?: R
 
 const delay = () => (DELAY_MS > 0 ? new Promise(r => setTimeout(r, DELAY_MS)) : Promise.resolve());
 
-function createDb(session: Record<string, unknown> | null, channelType: 'dedicated' | 'shared' = 'dedicated', options: { businessId?: string; chatOnly?: boolean; languages?: string[]; strictServiceLookup?: boolean; sharedBinding?: boolean; sharedCheck?: () => boolean; commerce?: 'ordering' | 'reservation'; launchSubscriber?: boolean } = {}) {
+function createDb(session: Record<string, unknown> | null, channelType: 'dedicated' | 'shared' = 'dedicated', options: { businessId?: string; chatOnly?: boolean; languages?: string[]; strictServiceLookup?: boolean; sharedBinding?: boolean; sharedCheck?: () => boolean; onSessionCas?: (args:Record<string,unknown>)=>void; commerce?: 'ordering' | 'reservation'; launchSubscriber?: boolean } = {}) {
   const calls: Call[] = [];
   const shop = { ...business, id: options.businessId ?? BIZ,
     category: options.commerce === 'ordering' ? 'restaurant' : options.commerce === 'reservation' ? 'shortlet' : business.category,
@@ -134,9 +134,13 @@ function createDb(session: Record<string, unknown> | null, channelType: 'dedicat
     rpc: vi.fn(async (name: string, args?: Record<string, unknown>) => {
       calls.push({ kind: 'rpc', name, filters: [], args });
       await delay();
-      if (name === 'update_session_cas') return { data: { success: true, version: options.sharedBinding ? Number(args?.p_expected_version ?? 0)+1 : 1 }, error: null };
+      if (name === 'update_session_cas') {
+        options.onSessionCas?.(args ?? {});
+        return { data: { success: true, version: options.sharedBinding ? Number(args?.p_expected_version ?? 0)+1 : 1 }, error: null };
+      }
       if (name === 'get_shared_conversation' && options.sharedBinding) return {data:{version:4,business_id:session?.business_id??null,session,moved:false},error:null};
       if (name === 'check_shared_voice_dispatch') return {data:options.sharedCheck?.() ?? true,error:null};
+      if (name === 'escalate_shared_voice') return {data:{success:true,outcome:'created',conversation_id:'shared-chat',session_version:Number(args?.p_session_version??0)+1},error:null};
       if (name === 'get_bot_context') {
         return { data: session
           ? { has_session: true, ambiguous: false, session, business: shop, capabilities: null, capability_overrides: null }
@@ -445,6 +449,23 @@ describe('shared voice retains the actual selected BotService journey (M643)', (
       expect(replyOf(sender).some(m=>String(JSON.stringify(m)).includes('choose a business'))).toBe(true);
     }
   });
+  it('preserves an earlier bound merchant and pending STOP picker, giving neutral typed-selection guidance',async()=>{
+    const db=createDb(state('select_service'),'shared',{sharedBinding:true});
+    const sender=createCaptureSender();const bot=makeBot(db,sender,false,BIZ,true);
+    const loader=vi.fn(async()=> 'selection_required' as const);bot.setSharedVoiceLoader(loader);
+    await bot.handleMessage(PHONE,'','audio',PNID,undefined,undefined,'voice-fixture');
+    expect(loader).toHaveBeenCalledWith({businessId:BIZ,sessionId:'sess-b1',sessionVersion:0,bindingVersion:4});
+    expect(replyOf(sender)).toMatchObject([{type:'text',text:'Please use the options shown to complete your selection, then send your voice note again.'}]);
+    expect(db.calls.some(c=>c.name==='update_session_cas'||c.name==='select_shared_conversation'||c.name==='messaging_opt_outs')).toBe(false);
+  });
+  it.each(['Hi','Hi.','Good morning'])('spoken greeting %s cannot be stored as a customer name or restart the shared session',async text=>{
+    const db=createDb(state('collect_name'),'shared',{sharedBinding:true});
+    const sender=createCaptureSender();const bot=makeBot(db,sender,false,BIZ,true);
+    bot.setSharedVoiceLoader(loadVoice('collect_name',text));
+    await bot.handleMessage(PHONE,'','audio',PNID,undefined,undefined,'voice-fixture');
+    expect(db.calls.some(c=>c.name==='update_session_cas'||c.name==='deactivate_session_atomic'||c.name==='select_shared_conversation')).toBe(false);
+    expect(replyOf(sender).some(m=>JSON.stringify(m).includes('type your answer'))).toBe(true);
+  });
   it.each([['select_service','I want braids please'],['collect_name','John Doe']])('routes verified audio through actual %s for the exact shared selected merchant',async(step,text)=>{
     const typed=createCaptureSender();
     await makeBot(createDb(state(step)),typed).handleMessage(PHONE,text,'text',PNID,BIZ);
@@ -511,6 +532,74 @@ describe('shared voice retains the actual selected BotService journey (M643)', (
       expect(optout?.payload).toMatchObject({business_id:BIZ,phone:'+'+PHONE});
     }
     expect(db.calls.some(c=>c.name==='get_bot_context'||c.name==='select_shared_conversation')).toBe(false);
+  });
+  it('spoken request to talk to a human enters real BotService/FlowExecutor through the pinned atomic shared handoff',async()=>{
+    const db=createDb(state('select_service'),'shared',{sharedBinding:true});
+    const sender=createCaptureSender();const bot=makeBot(db,sender,false,BIZ,true);
+    bot.setSharedVoiceLoader(loadVoice('select_service','I want to talk to a human'));
+    await bot.handleMessage(PHONE,'','audio',PNID,undefined,undefined,'voice-fixture');
+    const index=db.calls.findIndex(c=>c.name==='escalate_shared_voice');
+    expect(index).toBeGreaterThan(-1);
+    expect(db.calls[index].args).toMatchObject({p_business_id:BIZ,p_session_id:'sess-b1',p_message_id:'voice-fixture',p_claim_token:'test-claim'});
+    expect(db.calls.some(c=>c.name==='atomic_escalate_to_human')).toBe(false);
+    expect(db.calls.slice(index+1).some(c=>c.name==='update_session_cas')).toBe(false);
+    expect(replyOf(sender).some(m=>JSON.stringify(m).includes('Connecting you to a team member'))).toBe(true);
+  });
+  it('suppresses localized shared fallback if merchant selection changes during translation',async()=>{
+    let current=true;
+    const db=createDb(state('select_service',{_detected_language:'fr'}),'shared',{sharedBinding:true,sharedCheck:()=>current,languages:['en','fr']});
+    const sender=createCaptureSender();const bot=makeBot(db,sender,false,BIZ,true);
+    bot.setSharedVoiceLoader(loadVoice('select_service',null));
+    vi.mocked(translateBotResponse).mockImplementationOnce(async text=>{await Promise.resolve();current=false;return text;});
+    await bot.handleMessage(PHONE,'','audio',PNID,undefined,undefined,'voice-fixture');
+    expect(current).toBe(false);expect(replyOf(sender)).toEqual([]);
+  });
+  it('suppresses direct shared clarification if selection changes while understanding is in flight',async()=>{
+    let current=true;
+    const {ConversationOrchestrator}=await import('../conversation-orchestrator');
+    const spy=vi.spyOn(ConversationOrchestrator.prototype,'understand').mockImplementationOnce(async()=>{
+      await Promise.resolve();current=false;
+      return {mode:'business',intent:'booking',confidence:0.6,entities:{},missingFields:[],ambiguities:[],recommendedAction:'show_clarification',activeCapability:'scheduling'};
+    });
+    try{
+      const db=createDb(state('select_service'),'shared',{sharedBinding:true,sharedCheck:()=>current});
+      const sender=createCaptureSender();const bot=makeBot(db,sender,false,BIZ,true);
+      bot.setSharedVoiceLoader(loadVoice('select_service','lavender arrangement please'));
+      await bot.handleMessage(PHONE,'','audio',PNID,undefined,undefined,'voice-fixture');
+      expect(spy).toHaveBeenCalledOnce();expect(current).toBe(false);expect(replyOf(sender)).toEqual([]);
+    }finally{spy.mockRestore();}
+  });
+  it('suppresses confirmation of a valid correction if a merchant switch occurs after its CAS',async()=>{
+    let current=true;
+    const {ConversationOrchestrator}=await import('../conversation-orchestrator');
+    const corrected='2026-11-21';
+    const spy=vi.spyOn(ConversationOrchestrator.prototype,'understand').mockResolvedValueOnce({
+      mode:'business',intent:'modify_existing',confidence:0.9,entities:{},missingFields:[],ambiguities:[],
+      recommendedAction:'apply_correction',activeCapability:'scheduling',
+      corrections:[{field:'date',oldValue:'2026-11-20',newValue:corrected,confidence:0.9}],
+    });
+    try{
+      const db=createDb(state('select_service'),'shared',{sharedBinding:true,sharedCheck:()=>current,
+        onSessionCas:args=>{if((args.p_session_data as Record<string,unknown>)?.selected_date===corrected)current=false;}});
+      const sender=createCaptureSender();const bot=makeBot(db,sender,false,BIZ,true);
+      bot.setSharedVoiceLoader(loadVoice('select_service','lavender arrangement please'));
+      await bot.handleMessage(PHONE,'','audio',PNID,undefined,undefined,'voice-fixture');
+      expect(spy).toHaveBeenCalledOnce();expect(current).toBe(false);expect(replyOf(sender)).toEqual([]);
+    }finally{spy.mockRestore();}
+  });
+  it.each(['shared','dedicated','typed'] as const)('generic %s flow preserves canonical contact fields but masks verified voice log content',async kind=>{
+    const sentinel='Synthetic Sentinel';
+    const db=createDb(state('collect_name',{_inbound_channel_id:kind==='shared'?'ch-shared':'ch-1'}),kind==='shared'?'shared':'dedicated',{sharedBinding:kind==='shared'});
+    const sender=createCaptureSender();const bot=makeBot(db,sender,kind==='dedicated',BIZ,kind==='shared');
+    if(kind==='shared') bot.setSharedVoiceLoader(loadVoice('collect_name',sentinel));
+    if(kind==='dedicated') bot.setDedicatedVoiceLoader(async()=>({businessId:BIZ,channelId:'ch-1',sessionId:'sess-b1',sessionVersion:0,
+      currentStep:'collect_name',chatOnly:false,text:sentinel,guidance:VOICE_FAILURE_TEXT,media:null}));
+    await bot.handleMessage(PHONE,kind==='typed'?sentinel:'',kind==='typed'?'text':'audio',PNID,kind==='shared'?undefined:BIZ,undefined,'voice-fixture');
+    const cas=db.calls.filter(c=>c.name==='update_session_cas');
+    const logs=cas.flatMap(c=>(c.args?.p_conversation_log as Array<{role:string;content:string}>|null)??[]);
+    expect(logs.some(entry=>entry.role==='user'&&entry.content===(kind==='typed'?sentinel:'[Voice message]'))).toBe(true);
+    if(kind!=='typed')expect(logs.some(entry=>entry.role==='user'&&entry.content.includes(sentinel))).toBe(false);
+    expect(cas.some(c=>JSON.stringify(c.args?.p_session_data).includes('Synthetic'))).toBe(true);
   });
   it.each([null,'Please cancel my order'])('stores authorized chat audio only at selected merchant; transcript %s',async text=>{
     const biz='00000000-0000-4000-a000-000000000001';

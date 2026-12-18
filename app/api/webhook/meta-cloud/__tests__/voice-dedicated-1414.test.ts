@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createHmac } from 'node:crypto';
 import { NextRequest } from 'next/server';
 import { voiceRecording } from '@/lib/__tests__/helpers/voice-ogg';
-import type { DedicatedVoiceDelivery, SharedVoiceDelivery, SharedVoiceSelection } from '@/lib/bot/dedicated-voice';
+import type { DedicatedVoiceDelivery, SharedVoicePreparation, SharedVoiceSelection } from '@/lib/bot/dedicated-voice';
 
 const m = vi.hoisted(() => ({
   rpcs: [] as Array<{ name: string; args?: Record<string, unknown> }>, claimed: new Set<string>(),
@@ -54,15 +54,16 @@ vi.mock('@/lib/customer-suspension', () => ({ gateSuspendedCustomer: vi.fn(async
 // BotService's downstream dispatch is a separate mocked boundary here.
 vi.mock('@/lib/bot/bot.service', () => ({ BotService: class {
   private loader?: () => Promise<DedicatedVoiceDelivery | null>;
-  private sharedLoader?: (selection: SharedVoiceSelection) => Promise<SharedVoiceDelivery | null>;
+  private sharedLoader?: (selection: SharedVoiceSelection) => Promise<SharedVoicePreparation>;
   markSuspensionGated() {}
   setInboundLocation() {}
   setDedicatedVoiceLoader(loader: () => Promise<DedicatedVoiceDelivery | null>) { this.loader = loader; }
-  setSharedVoiceLoader(loader: (selection: SharedVoiceSelection) => Promise<SharedVoiceDelivery | null>) { this.sharedLoader=loader; }
+  setSharedVoiceLoader(loader: (selection: SharedVoiceSelection) => Promise<SharedVoicePreparation>) { this.sharedLoader=loader; }
   async handleMessage(...args: unknown[]) {
     if (this.sharedLoader && m.sharedSelection) {
       const delivery=await this.sharedLoader(m.sharedSelection);
-      if(delivery){m.deliveries.push(delivery);m.sent({to:args[0],text:delivery.text??delivery.guidance});}
+      if(delivery==='selection_required') { m.sent({to:args[0],text:'selection_required'}); }
+      else if(delivery){m.deliveries.push(delivery);m.sent({to:args[0],text:delivery.text??delivery.guidance});}
       return;
     }
     if (!this.loader) { m.ordinary(...args); return; }
@@ -190,6 +191,18 @@ describe('shared voice signed webhook (#1414 M643)', () => {
     m.reason='stale';expect((await post()).status).toBe(200);
     expect(m.provider).not.toHaveBeenCalled();expect(m.download).not.toHaveBeenCalled();
     expect(m.legacyDownload).not.toHaveBeenCalled();expect(m.deliveries).toHaveLength(0);
+  });
+  it('a pending STOP picker yields selection-required without provider or media admission',async()=>{
+    m.reason='selection_required';expect((await post()).status).toBe(200);
+    expect(m.provider).not.toHaveBeenCalled();expect(m.download).not.toHaveBeenCalled();expect(m.deliveries).toHaveLength(0);
+    expect(m.sent).toHaveBeenCalledWith({to:'2348012345678',text:'selection_required'});
+    expect(calls()).not.toContain('begin_voice_transcription');expect(calls()).not.toContain('settle_voice_transcription');
+  });
+  it('a spoken restart greeting at collect_name requires typed input and consumes no accepted voice allowance',async()=>{
+    m.step='collect_name';m.provider.mockImplementation(async()=>new Response(JSON.stringify({text:'Hi.'})));
+    expect((await post()).status).toBe(200);
+    expect(m.deliveries[0]).toMatchObject({text:null,guidance:'Please type your answer or use the buttons shown.'});
+    expect(m.rpcs.find(x=>x.name==='settle_voice_transcription')?.args?.p_accepted).toBe(false);
   });
   it('fences the media download if a newer transport selection wins after reserve',async()=>{
     m.sharedCheck=false;

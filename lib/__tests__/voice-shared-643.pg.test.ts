@@ -114,8 +114,9 @@ describe('M643 shared voice admission (real PG17)', () => {
         has_function_privilege($1,'private.voice_shared_authority_643(text,uuid,uuid,uuid,uuid,bigint,bigint)','EXECUTE') auth,
         has_function_privilege($1,'private.reserve_voice_common_643(text,uuid,uuid,uuid,text,boolean,uuid,bigint,bigint)','EXECUTE') common,
         has_function_privilege($1,'public.reserve_shared_voice_transcription(text,uuid,uuid,uuid,text,boolean,uuid,bigint,bigint)','EXECUTE') reserve,
-        has_function_privilege($1,'public.check_shared_voice_dispatch(text,uuid,bigint,boolean)','EXECUTE') dispatch`,[role]);
-      expect(p).toEqual({marker:false,marker_delete:false,auth:false,common:false,reserve:role==='service_role',dispatch:role==='service_role'});
+        has_function_privilege($1,'public.check_shared_voice_dispatch(text,uuid,bigint,boolean)','EXECUTE') dispatch,
+        has_function_privilege($1,'public.escalate_shared_voice(text,uuid,uuid,bigint,uuid,text,text,jsonb,text)','EXECUTE') escalate`,[role]);
+      expect(p).toEqual({marker:false,marker_delete:false,auth:false,common:false,reserve:role==='service_role',dispatch:role==='service_role',escalate:role==='service_role'});
     }
   });
   it('unbound and wrong-tenant/session/channel/claim/sender/version requests make no ledger or marker',async()=>{
@@ -131,6 +132,17 @@ describe('M643 shared voice admission (real PG17)', () => {
     expect((await reserve(n)).reason).toBe('stale');
     expect(await one('SELECT count(*) n FROM voice_transcription_attempts')).toEqual({n:'0'});
     expect(await one('SELECT count(*) n FROM private.voice_shared_643_used')).toEqual({n:'0'});
+  });
+  it('a pending STOP picker with a valid earlier binding yields typed selection without creating any durable use marker',async()=>{
+    const n=await sharedNote();
+    const {id}=await one(`INSERT INTO bot_sessions(whatsapp_number,current_step,session_data,is_active,expires_at)
+      VALUES($1,'select_business_suggestion',$2,true,now()+interval '1 hour') RETURNING id`,
+      [n.sender,JSON.stringify({_pending_stop_choice:{channelId:n.shop.channel}})]);
+    expect((await sharedReserve(n)).reason).toBe('selection_required');
+    expect(await dispatch(n,true)).toBe(false);expect(await begin(n)).toBe(false);
+    expect(await one('SELECT count(*) n FROM voice_transcription_attempts')).toEqual({n:'0'});
+    expect(await one('SELECT count(*) n FROM private.voice_shared_643_used')).toEqual({n:'0'});
+    expect(await one('SELECT is_active FROM bot_sessions WHERE id=$1',[id])).toEqual({is_active:true});
   });
   it('exact bound note reserves, rechecks before media, admits, settles once, and dispatches only its tenant',async()=>{
     const n=await sharedNote();
@@ -156,7 +168,9 @@ describe('M643 shared voice admission (real PG17)', () => {
     const data=kind==='stop-choice'?{_pending_stop_choice:{channelId:n.shop.channel}}:{_conversation_version:n.bindingVersion,_inbound_channel_id:n.shop.channel};
     await rows(`INSERT INTO bot_sessions(whatsapp_number,current_step,session_data,is_active,expires_at)
       VALUES($1,$2,$3,true,now()+interval '1 hour')`,[n.sender,kind==='stop-choice'?'select_business_suggestion':kind,JSON.stringify(data)]);
-    expect((await sharedReserve(n)).reason).toBe('stale');
+    expect((await sharedReserve(n)).reason).toBe(kind==='stop-choice'?'selection_required':'stale');
+    expect(await one('SELECT count(*) n FROM voice_transcription_attempts WHERE message_id=$1',[n.id])).toEqual({n:'0'});
+    expect(await one('SELECT is_active FROM bot_sessions WHERE whatsapp_number=$1 AND business_id IS NULL',[n.sender])).toEqual({is_active:true});
   });
   it('PIN on another merchant, including a legacy unscoped +digits row outside the first ten, has priority',async()=>{
     const n=await sharedNote();
@@ -180,6 +194,35 @@ describe('M643 shared voice admission (real PG17)', () => {
     const old=await session({...n,shop:await otherShop(n)},'verify_card_pin',25);
     expect(await one("SELECT updated_at < now()-interval '24 hours' old FROM bot_sessions WHERE id=$1",[old])).toEqual({old:true});
     expect((await sharedReserve(n)).reason).toBe('ok');expect(pending).toBeTruthy();
+  });
+  it('another active merchant awaiting a saved-card PIN at a payment step denies media and provider admission',async()=>{
+    const n=await sharedNote();
+    const pin=await session({...n,shop:await otherShop(n)},'await_order_payment');
+    await rows("UPDATE bot_sessions SET session_data=session_data||'{\"_awaiting_card_pin\":true}'::jsonb WHERE id=$1",[pin]);
+    expect((await sharedReserve(n)).reason).toBe('pin');expect(await dispatch(n,true)).toBe(false);
+    expect(await begin(n)).toBe(false);expect(await settle(n,false)).toBe('fallback');expect(await usage(n.shop)).toBe(0);
+    await setAside(pin);
+    expect((await sharedReserve(await freshShared(n))).reason).toBe('ok');
+  });
+  it('non-string legacy inbound channel metadata on another PIN blocks reservation and media',async()=>{
+    for(const value of [false,42,{legacy:true},['old-channel']]){
+      const n=await sharedNote();
+      const pin=await session({...n,shop:await otherShop(n)},'verify_card_pin');
+      await rows('UPDATE bot_sessions SET session_data=jsonb_build_object(\'_inbound_channel_id\',$2::jsonb) WHERE id=$1',[pin,JSON.stringify(value)]);
+      expect((await sharedReserve(n)).reason).toBe('pin');expect(await dispatch(n,true)).toBe(false);
+      expect(await begin(n)).toBe(false);expect(await settle(n,false)).toBe('fallback');
+      expect(await usage(n.shop)).toBe(0);
+      expect(await one('SELECT reserved_cost_micro cost,state FROM voice_transcription_attempts WHERE message_id=$1',[n.id])).toEqual({cost:0,state:'fallback'});
+    }
+  });
+  it('a malformed legacy same-channel PIN inserted after reservation prevents download and provider begin',async()=>{
+    const n=await sharedNote();
+    expect((await sharedReserve(n)).reason).toBe('ok');
+    const pin=await session({...n,shop:await otherShop(n)},'verify_card_pin');
+    await rows("UPDATE bot_sessions SET session_data=jsonb_build_object('_inbound_channel_id',false) WHERE id=$1",[pin]);
+    expect(await dispatch(n,true)).toBe(false);expect(await begin(n)).toBe(false);
+    expect(await settle(n,true)).toBe('duplicate');expect(await usage(n.shop)).toBe(0);
+    expect(await one('SELECT state FROM voice_transcription_attempts WHERE message_id=$1',[n.id])).toEqual({state:'failed'});
   });
   it('A→B→A revision defeats the old claimed note at begin and final dispatch',async()=>{
     const n=await sharedNote();const b=await otherShop(n);const bs=await session({...n,shop:b});
@@ -231,6 +274,33 @@ describe('M643 shared voice admission (real PG17)', () => {
     expect((await sharedReserve(trial)).reason).toBe('ok');
     await rows("UPDATE businesses SET feature_trial_ends_at=now()-interval '1 day' WHERE id=$1",[trial.shop.business]);
     expect(await dispatch(trial,true)).toBe(false);expect(await begin(trial)).toBe(false);
+  });
+  it('accepted shared human escalation atomically opens only the selected merchant conversation and returns its new version',async()=>{
+    const n=await sharedNote();
+    expect((await sharedReserve(n)).reason).toBe('ok');expect(await begin(n)).toBe(true);expect(await settle(n,true)).toBe('accepted');
+    const data=(await one('SELECT session_data FROM bot_sessions WHERE id=$1',[n.sessionId])).session_data;
+    const result=await call<{success:boolean;session_version:number;outcome:string}>(
+      'SELECT public.escalate_shared_voice($1,$2,$3,$4,$5,$6,$7,$8,$9) r',
+      [n.id,n.claim,n.sessionId,n.sessionVersion,n.shop.business,n.sender,'Synthetic customer',data,'select_capability']);
+    expect(result).toMatchObject({success:true,outcome:'created',session_version:n.sessionVersion+1});
+    expect(await one('SELECT current_step,handed_off FROM bot_sessions WHERE id=$1',[n.sessionId])).toEqual({current_step:'chat_handoff',handed_off:true});
+    expect(await one('SELECT count(*) n FROM chat_conversations WHERE business_id=$1 AND customer_phone=$2',[n.shop.business,n.sender])).toEqual({n:'1'});
+    expect(await dispatch(n,false,result.session_version)).toBe(true);
+  });
+  it('A→B→A during localization or wrong session/business prevents atomic shared escalation and inbox creation',async()=>{
+    const n=await sharedNote();
+    expect((await sharedReserve(n)).reason).toBe('ok');expect(await begin(n)).toBe(true);expect(await settle(n,true)).toBe('accepted');
+    const b=await otherShop(n);const bs=await session({...n,shop:b});
+    const data=(await one('SELECT session_data FROM bot_sessions WHERE id=$1',[n.sessionId])).session_data;
+    const escalate=(id:string,biz:string,version:number)=>call<{success:boolean;reason:string}>(
+      'SELECT public.escalate_shared_voice($1,$2,$3,$4,$5,$6,$7,$8,$9) r',
+      [n.id,n.claim,id,version,biz,n.sender,null,data,'select_capability']);
+    expect(await escalate(bs,b.business,n.sessionVersion)).toEqual({success:false,reason:'stale_voice'});
+    expect(await escalate(n.sessionId,n.shop.business,n.sessionVersion+1)).toEqual({success:false,reason:'stale_voice'});
+    expect(await select(n,bs,1)).toBe(true);expect(await select(n,n.sessionId,2)).toBe(true);
+    expect(await escalate(n.sessionId,n.shop.business,n.sessionVersion)).toEqual({success:false,reason:'stale_voice'});
+    expect(await one('SELECT current_step FROM bot_sessions WHERE id=$1',[n.sessionId])).toEqual({current_step:'select_capability'});
+    expect(await one('SELECT count(*) n FROM chat_conversations WHERE customer_phone=$1',[n.sender])).toEqual({n:'0'});
   });
   it('M567 pre-connect continuation works for the bound session and ends strictly at 24 hours',async()=>{
     const n=await sharedNote();

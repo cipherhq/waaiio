@@ -100,7 +100,7 @@
      }
     ],
     "arguments": "p_message_id text, p_claim_token uuid, p_channel_id uuid, p_business_id uuid, p_session_id uuid, p_session_version bigint, p_binding_version bigint",
-    "body_sha256": "90702b80bd9d69668a2ba0e0c3b38383c308e0a6bb563e3e999de9c9db462645",
+    "body_sha256": "ecc9ac764fa9dc0dc96ec825cd975c65a9883a2848da563243983b88784a1615",
     "config": [
      "search_path=\"\""
     ],
@@ -114,7 +114,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "3b43c263975de4ee19a4e03a078664e3ef04b4aba2edf418ba6c2e68d2df79e0",
+   "after_sha256": "d40562282ed3b2528904718096c3602f47299e5909065fb6171171836905f30d",
    "identity": "function:private.voice_shared_authority_643(p_message_id text, p_claim_token uuid, p_channel_id uuid, p_business_id uuid, p_session_id uuid, p_session_version bigint, p_binding_version bigint)",
    "operation": "add"
   },
@@ -186,6 +186,41 @@
    },
    "after_sha256": "2c691a55e1d1d7fddcc3aca1b64b2f1ee774411310c18f86c298d7eed7dd429a",
    "identity": "function:public.check_shared_voice_dispatch(p_message_id text, p_claim_token uuid, p_session_version bigint, p_before_download boolean)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_message_id text, p_claim_token uuid, p_session_id uuid, p_session_version bigint, p_business_id uuid, p_customer_phone text, p_customer_name text, p_session_data jsonb, p_current_step text",
+    "body_sha256": "7ce303123c26cb3f0d0da05b495e51040fb5cdf6aaa12d94d86f833cc308ee58",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "9de26ee2cb91a1d44849c4fb4e20024b93f9571ea0588a863492a613e91a2001",
+   "identity": "function:public.escalate_shared_voice(p_message_id text, p_claim_token uuid, p_session_id uuid, p_session_version bigint, p_business_id uuid, p_customer_phone text, p_customer_name text, p_session_data jsonb, p_current_step text)",
    "operation": "add"
   },
   {
@@ -370,7 +405,7 @@
   }
  ],
  "migration": "643_voice_shared_admission.sql",
- "migration_sha256": "75f739fb8d2d701f328cc63d376d7e47e747ba7d8dd761fc5b377279acae9d4c",
+ "migration_sha256": "9fc76b17ac04d1a0331c842ee0c60a74e2384eb93667fb9a559fbfe87c373fb1",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1
