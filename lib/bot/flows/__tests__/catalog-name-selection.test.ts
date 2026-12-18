@@ -41,8 +41,8 @@ function database(tables: Record<string, Row[]>, casSucceeds = true) {
       is: (key: string, value: unknown) => { filters.push(row => row[key] === value); return q; },
       in: (key: string, values: unknown[]) => { filters.push(row => values.includes(row[key])); return q; },
       or: (filter: string) => {
-        if (filter === 'category.is.null,category.eq.Menu') {
-          filters.push(row => row.category === null || row.category === 'Menu');
+        if (filter === 'category.is.null,category.eq.Menu,category.eq.""') {
+          filters.push(row => row.category === null || row.category === 'Menu' || row.category === '');
         } else {
           expect(filter).toBe('is_class.is.null,is_class.eq.false');
           filters.push(row => row.is_class !== true);
@@ -210,12 +210,23 @@ describe.each(['browse_catalog', 'continue_or_checkout'])('%s typed category nam
   it('keeps the real Menu group and declines malformed or empty category taps', async () => {
     const products = categoryProducts(['Menu', 'Diffusers']);
     Object.assign(products[0], { category: null });
+    products[2].category = '';
     const ctx = context(database({ products }), { cart: [...cart], cart_created_at: Date.now() });
     await step.prompt(ctx);
     const typed = await step.validate('Menu', ctx);
     const tapped = await step.validate('cat:Menu', { ...ctx, mediaType: 'list' });
     expect(typed).toEqual(tapped);
     expect(tapped).toMatchObject({ valid: true, data: { _selected_category: 'Menu' } });
+    Object.assign(ctx.session.session_data, tapped.data);
+    const list = (await getStep(orderingFlow, 'browse_category_items').prompt(ctx)).find(message => message.type === 'list');
+    expect(list?.items.map(row => row.postbackText)).toEqual([
+      'back_to_categories', ...products.filter(p => !p.category || p.category === 'Menu').map(p => p.id),
+    ]);
+    // A rendered Menu row may consist entirely of uncategorized empty strings.
+    for (const p of products.filter(p => p.category === null || p.category === 'Menu')) p.is_active = false;
+    expect(await step.validate('cat:Menu', { ...ctx, mediaType: 'list' })).toMatchObject({ valid: true });
+    products[2].is_active = false;
+    expect(await step.validate('cat:Menu', { ...ctx, mediaType: 'list' })).toMatchObject({ valid: false });
     expect(await step.validate('cat:', { ...ctx, mediaType: 'list' })).toMatchObject({ valid: false });
     expect(await step.validate('cat:Unavailable', { ...ctx, mediaType: 'list' })).toMatchObject({ valid: false });
   });
@@ -265,6 +276,24 @@ describe.each(['browse_catalog', 'continue_or_checkout'])('%s typed category nam
       expect(legacy.valid).toBe(false);
     }
   });
+});
+
+it('resolves a product ID before scanning categories and reuses the exact product name result', async () => {
+  const products = categoryProducts(['Aroma Essentials', 'Diffusers']);
+  products[1].name = 'Aroma';
+  const db = database({ products });
+  const ctx = context(db, { _category_menu_shown: true });
+  const step = getStep(orderingFlow, 'browse_catalog');
+  expect(await step.validate(products[1].id, ctx)).toMatchObject({
+    valid: true, data: { current_product_id: products[1].id },
+  });
+  expect(db.from).toHaveBeenCalledTimes(1);
+  db.from.mockClear();
+  // An exact product beats a category that merely contains the typed name.
+  expect(await step.validate('Aroma', ctx)).toMatchObject({
+    valid: true, data: { current_product_id: products[1].id },
+  });
+  expect(db.from).toHaveBeenCalledTimes(3); // ID, category list, exact product name
 });
 
 it('does not offer category typing on the limited Today’s Menu', async () => {

@@ -83,27 +83,10 @@ function productChoiceDescription(ctx: FlowContext, item: { has_variants: boolea
     : formatCurrency(item.price, ctx.business?.country_code || 'NG');
 }
 
-async function validateCatalogProduct(
-  input: string, ctx: FlowContext, unavailable: string, allowTypedName = true,
-): Promise<ValidationResult> {
-  const { data: byId } = await productPickerQuery(ctx).eq('id', input).single();
-  let product = byId;
-  if (product && (!hasSelectableStock(product) || !(await orderableProducts(ctx, [product])).length)) {
-    return {
-      valid: false,
-      errorMessage: !hasSelectableStock(product)
-        ? `Sorry, ${product.name} is out of stock.`
-        : unavailable,
-    };
-  }
-  if (!product && allowTypedName && isTypedCatalogName(input, ctx.mediaType)) {
-    const match = await typedCatalogProductMatch(input, ctx);
-    if (match.choices.length > 0) {
-      return catalogChoicePrompt(match.choices, ctx.copyLang, item => productChoiceDescription(ctx, item));
-    }
-    product = match.selected;
-  }
-  if (!product) return { valid: false, errorMessage: unavailable };
+type CatalogProductMatch = Awaited<ReturnType<typeof typedCatalogProductMatch>>;
+type CatalogProduct = NonNullable<CatalogProductMatch['selected']>;
+
+function selectedCatalogProduct(product: CatalogProduct): ValidationResult {
   return {
     valid: true,
     data: {
@@ -119,13 +102,44 @@ async function validateCatalogProduct(
   };
 }
 
+async function validateCatalogProductId(
+  input: string, ctx: FlowContext, unavailable: string,
+): Promise<ValidationResult | undefined> {
+  const { data: product } = await productPickerQuery(ctx).eq('id', input).single();
+  if (!product) return undefined;
+  if (!hasSelectableStock(product) || !(await orderableProducts(ctx, [product])).length) {
+    return {
+      valid: false,
+      errorMessage: !hasSelectableStock(product)
+        ? `Sorry, ${product.name} is out of stock.`
+        : unavailable,
+    };
+  }
+  return selectedCatalogProduct(product);
+}
+
+async function validateTypedCatalogProduct(
+  input: string, ctx: FlowContext, unavailable: string, existingMatch?: CatalogProductMatch,
+): Promise<ValidationResult> {
+  if (!isTypedCatalogName(input, ctx.mediaType)) return { valid: false, errorMessage: unavailable };
+  const match = existingMatch ?? await typedCatalogProductMatch(input, ctx);
+  if (match.choices.length > 0) {
+    return catalogChoicePrompt(match.choices, ctx.copyLang, item => productChoiceDescription(ctx, item));
+  }
+  return match.selected ? selectedCatalogProduct(match.selected) : { valid: false, errorMessage: unavailable };
+}
+
+async function validateCatalogProduct(input: string, ctx: FlowContext, unavailable: string): Promise<ValidationResult> {
+  return (await validateCatalogProductId(input, ctx, unavailable)) ?? validateTypedCatalogProduct(input, ctx, unavailable);
+}
+
 type CategoryChoice = { id: string; name: string };
 
 async function readCategoryProducts(ctx: FlowContext, category: string) {
   let query = productPickerQuery(ctx);
   // Same grouping as browse_catalog: unassigned products are listed under Menu.
   query = category === 'Menu'
-    ? query.or('category.is.null,category.eq.Menu')
+    ? query.or('category.is.null,category.eq.Menu,category.eq.""')
     : query.eq('category', category);
   const { data } = await query.order('sort_order').limit(100);
   return orderableProducts(ctx, data || []);
@@ -150,7 +164,7 @@ async function readVisibleCategories(ctx: FlowContext, inCart: boolean): Promise
     const groupCount = new Set(products.map(p => p.category || 'Menu')).size;
     if (groupCount < 2 || (!(browseByCategory && !inCart) && products.length <= (inCart ? 9 : 10))) return [];
   }
-  const names = [...new Set<string>(products.filter(p => hasSelectableStock(p) && p.category !== '').map(p => p.category || 'Menu'))];
+  const names = [...new Set<string>(products.filter(hasSelectableStock).map(p => p.category || 'Menu'))];
   return names.map(name => ({ id: `cat:${name}`, name }));
 }
 
@@ -188,7 +202,9 @@ async function validateCatalogCategory(
 
   const productMatch = await typedCatalogProductMatch(input, ctx);
   const exactProducts = exactNameChoices(input, productMatch);
-  if (!exactCategories.length && exactProducts.length && !inCart) return undefined;
+  if (!exactCategories.length && exactProducts.length && !inCart) {
+    return validateTypedCatalogProduct(input, ctx, unavailable, productMatch);
+  }
   if (exactCategories.length === 1 && !exactProducts.length) {
     return categorySelection(exactCategories[0].name, inCart);
   }
@@ -209,6 +225,19 @@ async function validateCatalogCategory(
     return { id: choice.id, name: title, detail: [choice.detail, title !== choice.name ? choice.name : ''].filter(Boolean).join(' · ') };
   });
   return catalogChoicePrompt(choices, ctx.copyLang, choice => choice.detail);
+}
+
+/** Preserve product-ID precedence and stock checks before interpreting text labels. */
+async function validateCatalogMenu(
+  input: string, ctx: FlowContext, inCart: boolean, unavailable: string,
+): Promise<ValidationResult> {
+  if (!input.startsWith('cat:')) {
+    const byId = await validateCatalogProductId(input, ctx, unavailable);
+    if (byId) return inCart && byId.valid ? { ...byId, data: { ...byId.data, _action: 'add_more' } } : byId;
+  }
+  const category = await validateCatalogCategory(input, ctx, inCart, unavailable);
+  if (category) return category;
+  return inCart ? { valid: false, errorMessage: unavailable } : validateTypedCatalogProduct(input, ctx, unavailable);
 }
 
 interface OptionGroup {
@@ -598,9 +627,7 @@ export const orderingFlow: FlowDefinition = {
           return { valid: true, data: { _full_menu: true, _list_page_nav: true } };
         }
 
-        const unavailable = getFlowCopy(ctx.copyLang, 'invalidSelection');
-        const category = await validateCatalogCategory(input, ctx, false, unavailable);
-        return category ?? validateCatalogProduct(input, ctx, unavailable);
+        return validateCatalogMenu(input, ctx, false, getFlowCopy(ctx.copyLang, 'invalidSelection'));
       },
       async next(ctx: FlowContext) {
         const d = ctx.session.session_data;
@@ -1738,14 +1765,7 @@ export const orderingFlow: FlowDefinition = {
         if (isListPageNav(input)) {
           return { valid: true, data: { _action: 'list_page', _cart_page: nextListPage(ctx.session.session_data._cart_page, input) } };
         }
-        const unavailable = getFlowCopy(ctx.copyLang, 'error.pick_option');
-        const category = await validateCatalogCategory(input, ctx, true, unavailable);
-        if (category) return category;
-
-        // The cart list accepts product postbacks, including the product
-        // alternative on a category/product collision; recheck availability.
-        const result = await validateCatalogProduct(input, ctx, unavailable, false);
-        return result.valid ? { ...result, data: { ...result.data, _action: 'add_more' } } : result;
+        return validateCatalogMenu(input, ctx, true, getFlowCopy(ctx.copyLang, 'error.pick_option'));
       },
       async next(ctx: FlowContext) {
         const d = ctx.session.session_data;
