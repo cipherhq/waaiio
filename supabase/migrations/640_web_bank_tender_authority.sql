@@ -63,7 +63,7 @@ CREATE TABLE IF NOT EXISTS public.web_order_bank_offers (
   transfer_id uuid NOT NULL UNIQUE REFERENCES public.pending_transfers(id) ON DELETE RESTRICT,
   reference_code text NOT NULL UNIQUE,
   expected_amount integer NOT NULL CHECK (expected_amount > 0 AND expected_amount % 100 = 0),
-  currency text NOT NULL CHECK (currency IN ('NGN', 'GHS')),
+  currency text NOT NULL CHECK (currency = 'NGN'),
   bank_account_id uuid NOT NULL,
   bank_name text NOT NULL CHECK (btrim(bank_name) <> ''),
   account_number text NOT NULL CHECK (btrim(account_number) <> ''),
@@ -87,7 +87,7 @@ CREATE TABLE IF NOT EXISTS public.web_order_card_attempts (
   business_id uuid NOT NULL,
   order_id uuid NOT NULL,
   revision integer NOT NULL CHECK (revision > 0),
-  gateway text NOT NULL CHECK (gateway IN ('stripe', 'paystack', 'flutterwave', 'square', 'paypal')),
+  gateway text NOT NULL CHECK (gateway IN ('stripe', 'paystack')),
   intent_reference text NOT NULL CHECK (btrim(intent_reference) <> ''),
   amount numeric(20,2) NOT NULL CHECK (amount > 0),
   currency text NOT NULL CHECK (currency ~ '^[A-Z]{3}$'),
@@ -160,6 +160,35 @@ BEGIN
   IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
     RAISE EXCEPTION 'managed web tender requires READ COMMITTED' USING ERRCODE = '25001';
   END IF;
+END;
+$$;
+
+-- The same merchant/country facts used by loadWebCheckoutBusiness and
+-- resolveBusinessGateway. The country table alone selects gateway/currency;
+-- provider credentials and both custody routes are handled by the existing adapter.
+-- For a legacy zero-row business, use its current active category template rather
+-- than inventing a second static market/capability map. App activation must retain
+-- the established public-capability fallback and category compatibility checks.
+CREATE OR REPLACE FUNCTION private.web_tender_market_640(p_business_id uuid)
+RETURNS public.countries LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = ''
+AS $$
+DECLARE v_market public.countries%ROWTYPE;
+BEGIN
+  SELECT c.* INTO v_market
+    FROM public.businesses b JOIN public.countries c ON c.code=b.country_code
+    WHERE b.id=p_business_id AND b.status='active' AND NULLIF(btrim(b.bot_code),'') IS NOT NULL
+      AND b.messaging_suspended IS NOT TRUE
+      AND b.metadata->'web_shop_enabled' IS DISTINCT FROM 'false'::jsonb
+      AND NOT COALESCE(b.metadata->'custom_order_mode' NOT IN ('null'::jsonb,'false'::jsonb,'0'::jsonb,'""'::jsonb),false)
+      AND NOT COALESCE(b.metadata->'logistics_mode' NOT IN ('null'::jsonb,'false'::jsonb,'0'::jsonb,'""'::jsonb),false)
+      AND c.is_active IS TRUE AND c.code<>'GH' AND c.payment_gateway IN ('stripe','paystack')
+      AND c.currency_code ~ '^[A-Z]{3}$'
+      AND CASE WHEN EXISTS(SELECT 1 FROM public.business_capabilities bc WHERE bc.business_id=b.id)
+        THEN EXISTS(SELECT 1 FROM public.business_capabilities bc WHERE bc.business_id=b.id AND bc.capability='ordering' AND bc.is_enabled)
+        ELSE EXISTS(SELECT 1 FROM public.category_templates ct WHERE ct.key=b.category::text AND ct.is_active
+          AND jsonb_typeof(ct.default_capabilities)='array' AND ct.default_capabilities ? 'ordering')
+      END;
+  RETURN v_market;
 END;
 $$;
 
@@ -370,11 +399,16 @@ AS $$
 DECLARE
   v_tender public.web_order_tenders%ROWTYPE; v_order public.orders%ROWTYPE;
   v_business public.businesses%ROWTYPE; v_bank public.business_bank_accounts%ROWTYPE;
+  v_market public.countries%ROWTYPE;
   v_offer public.web_order_bank_offers%ROWTYPE; v_marker public.order_stock_applications%ROWTYPE;
   v_min jsonb; v_now timestamptz; v_reference text; v_transfer_id uuid;
   v_currency text; v_revision integer; v_bank_deadline timestamptz;
 BEGIN
   v_tender := private.web_tender_lock_640(p_business_id, p_order_id, p_revision);
+  v_market:=private.web_tender_market_640(p_business_id);
+  IF v_market.code IS DISTINCT FROM 'NG' OR v_market.currency_code IS DISTINCT FROM 'NGN' THEN
+    RETURN jsonb_build_object('error','bank_not_available');
+  END IF;
   IF v_tender.order_id IS NULL AND p_revision BETWEEN 1 AND 2147483646 THEN
     -- Exact retry of the immediately preceding card -> bank transition only.
     -- A stale revision can read its still-open resulting offer, never open one.
@@ -417,8 +451,8 @@ BEGIN
     RETURN jsonb_build_object('error','competing_payment');
   END IF;
   SELECT * INTO v_business FROM public.businesses WHERE id=p_business_id;
-  SELECT value->v_business.country_code INTO v_min FROM public.platform_settings WHERE key='minimum_bank_transfer';
-  IF v_business.status IS DISTINCT FROM 'active' OR COALESCE(v_business.country_code,'') NOT IN ('NG','GH')
+  SELECT value->v_market.code INTO v_min FROM public.platform_settings WHERE key='minimum_bank_transfer';
+  IF v_business.status IS DISTINCT FROM 'active' OR v_business.country_code IS DISTINCT FROM v_market.code
       OR COALESCE(v_business.subscription_tier::text,'') NOT IN ('growth','business')
       OR v_business.metadata->'bank_transfer_enabled' IS DISTINCT FROM 'true'::jsonb
       OR jsonb_typeof(v_min) IS DISTINCT FROM 'number'
@@ -438,7 +472,7 @@ BEGIN
   v_bank_deadline := COALESCE(v_tender.bank_deadline,v_now+interval '24 hours');
   IF v_bank_deadline <= v_now THEN RETURN jsonb_build_object('error','bank_window_expired'); END IF;
   v_revision := v_tender.revision + CASE WHEN v_tender.method='card' THEN 1 ELSE 0 END;
-  v_currency := CASE v_business.country_code WHEN 'GH' THEN 'GHS' ELSE 'NGN' END;
+  v_currency := v_market.currency_code;
   v_reference := 'WB-' || upper(substr(replace(gen_random_uuid()::text,'-',''),1,16));
   INSERT INTO private.web_tender_write_marks_640 VALUES (txid_current(),p_order_id,'offer');
   INSERT INTO public.pending_transfers (business_id,order_id,customer_phone,customer_name,
@@ -479,6 +513,9 @@ BEGIN
   END IF;
   SELECT * INTO v_token FROM public.web_checkout_tokens WHERE id=p_token_id FOR UPDATE;
   IF NOT FOUND OR v_token.business_id IS DISTINCT FROM p_business_id THEN RETURN jsonb_build_object('error','token_not_found'); END IF;
+  IF (private.web_tender_market_640(p_business_id)).code IS NULL THEN
+    RETURN jsonb_build_object('error','web_checkout_not_available');
+  END IF;
   IF v_token.used_at IS NOT NULL THEN
     SELECT * INTO v_tender FROM public.web_order_tenders WHERE original_token_id=p_token_id
       AND business_id=p_business_id AND customer_user_id=p_user_id;
@@ -493,6 +530,19 @@ BEGIN
   END IF;
   IF v_token.phone_verified IS NOT TRUE THEN RETURN jsonb_build_object('error','not_verified'); END IF;
   IF v_token.expires_at <= clock_timestamp() THEN RETURN jsonb_build_object('error','token_expired'); END IF;
+  -- WS-I9: verified checkout email has precedence; otherwise the verified
+  -- E164 phone. Match the auth user's own confirmed identity, never a mutable
+  -- public profile or an arbitrary supplied user ID. The caller resolves or
+  -- creates the auth guest before this private placement, as in resolveWebGuestUser.
+  IF NOT EXISTS(SELECT 1 FROM auth.users u WHERE u.id=p_user_id AND
+      CASE WHEN v_token.email_verified IS TRUE AND NULLIF(v_token.email,'') IS NOT NULL
+        THEN u.email_confirmed_at IS NOT NULL AND lower(u.email)=v_token.email
+        ELSE u.phone_confirmed_at IS NOT NULL
+          AND NULLIF(regexp_replace(COALESCE(v_token.phone_e164,''),'[^0-9]','','g'),'') IS NOT NULL
+          AND regexp_replace(COALESCE(u.phone,''),'[^0-9]','','g')=regexp_replace(v_token.phone_e164,'[^0-9]','','g')
+      END) THEN
+    RETURN jsonb_build_object('error','identity_mismatch');
+  END IF;
   -- Acquire accounting before any order row exists; later state mutations use
   -- accounting -> order -> tender -> transfer -> marker -> payment.
   PERFORM accounting_private.accounting_business_lock(p_business_id);
@@ -530,17 +580,15 @@ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
 AS $$
 DECLARE v_tender public.web_order_tenders%ROWTYPE; v_order public.orders%ROWTYPE;
   v_marker public.order_stock_applications%ROWTYPE; v_attempt public.web_order_card_attempts%ROWTYPE;
-  v_country text; v_currency text;
+  v_market public.countries%ROWTYPE;
 BEGIN
   v_tender:=private.web_tender_lock_640(p_business_id,p_order_id,p_revision);
   IF v_tender.order_id IS NULL OR v_tender.state<>'open' OR v_tender.method<>'card'
      OR v_tender.card_deadline<=clock_timestamp() THEN RETURN jsonb_build_object('error','not_current_card'); END IF;
   SELECT * INTO v_order FROM public.orders WHERE id=p_order_id;
-  SELECT country_code INTO v_country FROM public.businesses WHERE id=p_business_id;
-  v_currency:=CASE v_country WHEN 'NG' THEN 'NGN' WHEN 'GH' THEN 'GHS' WHEN 'US' THEN 'USD'
-    WHEN 'GB' THEN 'GBP' WHEN 'UK' THEN 'GBP' WHEN 'CA' THEN 'CAD' ELSE NULL END;
-  IF v_order.status<>'pending' OR v_order.payment_id IS NOT NULL OR v_currency IS NULL OR p_currency IS DISTINCT FROM v_currency
-     OR p_gateway IS NULL OR p_gateway NOT IN ('stripe','paystack','flutterwave','square','paypal')
+  v_market:=private.web_tender_market_640(p_business_id);
+  IF v_order.status<>'pending' OR v_order.payment_id IS NOT NULL OR v_market.code IS NULL
+     OR p_currency IS DISTINCT FROM v_market.currency_code OR p_gateway IS DISTINCT FROM v_market.payment_gateway
      OR NULLIF(btrim(p_intent_reference),'') IS NULL OR length(p_intent_reference)>100 THEN
     RETURN jsonb_build_object('error','card_not_available');
   END IF;
@@ -578,16 +626,19 @@ $$;
 CREATE OR REPLACE FUNCTION private.web_tender_permit_card_row_640(p_business_id uuid,p_order_id uuid,p_revision integer,p_attempt_id uuid)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
 AS $$
-DECLARE v_tender public.web_order_tenders%ROWTYPE;
+DECLARE v_tender public.web_order_tenders%ROWTYPE; v_market public.countries%ROWTYPE;
 BEGIN
   v_tender:=private.web_tender_lock_640(p_business_id,p_order_id,p_revision);
   IF v_tender.order_id IS NULL OR v_tender.state<>'open' OR v_tender.method<>'card'
      OR v_tender.card_deadline<=clock_timestamp() THEN RETURN false; END IF;
+  v_market:=private.web_tender_market_640(p_business_id);
+  IF v_market.code IS NULL THEN RETURN false; END IF;
   PERFORM id FROM public.pending_transfers WHERE order_id=p_order_id FOR UPDATE;
   PERFORM id FROM public.order_stock_applications WHERE order_id=p_order_id AND reservation_class='instant'
       AND payment_id IS NULL AND expires_at=v_tender.card_deadline AND expires_at>clock_timestamp() FOR UPDATE;
   IF NOT FOUND OR NOT EXISTS (SELECT 1 FROM public.web_order_card_attempts WHERE id=p_attempt_id AND order_id=p_order_id
-      AND revision=p_revision AND state='pre_dispatch' AND payment_id IS NULL) THEN RETURN false; END IF;
+      AND revision=p_revision AND state='pre_dispatch' AND payment_id IS NULL
+      AND gateway=v_market.payment_gateway AND currency=v_market.currency_code) THEN RETURN false; END IF;
   INSERT INTO private.web_tender_write_marks_640 VALUES(txid_current(),p_order_id,'card_payment');
   RETURN true;
 END;
@@ -599,6 +650,7 @@ RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
 AS $$
 DECLARE v_tender public.web_order_tenders%ROWTYPE; v_attempt public.web_order_card_attempts%ROWTYPE;
   v_payment public.payments%ROWTYPE; v_marker public.order_stock_applications%ROWTYPE;
+  v_market public.countries%ROWTYPE;
 BEGIN
   v_tender:=private.web_tender_lock_640(p_business_id,p_order_id,p_revision);
   IF v_tender.order_id IS NULL OR v_tender.state<>'open' OR v_tender.method<>'card'
@@ -606,6 +658,9 @@ BEGIN
   SELECT * INTO v_attempt FROM public.web_order_card_attempts WHERE id=p_attempt_id AND order_id=p_order_id
     AND revision=p_revision AND state='pre_dispatch' AND payment_id IS NULL FOR UPDATE;
   IF NOT FOUND THEN RETURN false; END IF;
+  v_market:=private.web_tender_market_640(p_business_id);
+  IF v_market.code IS NULL OR v_attempt.gateway IS DISTINCT FROM v_market.payment_gateway
+      OR v_attempt.currency IS DISTINCT FROM v_market.currency_code THEN RETURN false; END IF;
   PERFORM id FROM public.pending_transfers WHERE order_id=p_order_id FOR UPDATE;
   SELECT * INTO v_marker FROM public.order_stock_applications WHERE order_id=p_order_id FOR UPDATE;
   IF NOT FOUND OR v_marker.reservation_class<>'instant' OR v_marker.expires_at IS DISTINCT FROM v_tender.card_deadline THEN RETURN false; END IF;
@@ -631,7 +686,7 @@ CREATE OR REPLACE FUNCTION private.web_tender_dispatch_card_640(p_business_id uu
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
 AS $$
 DECLARE v_tender public.web_order_tenders%ROWTYPE; v_attempt public.web_order_card_attempts%ROWTYPE;
-  v_marker public.order_stock_applications%ROWTYPE;
+  v_marker public.order_stock_applications%ROWTYPE; v_market public.countries%ROWTYPE;
 BEGIN
   v_tender:=private.web_tender_lock_640(p_business_id,p_order_id,p_revision);
   IF v_tender.order_id IS NULL OR v_tender.state<>'open' OR v_tender.method<>'card'
@@ -639,6 +694,9 @@ BEGIN
   SELECT * INTO v_attempt FROM public.web_order_card_attempts WHERE id=p_attempt_id AND order_id=p_order_id
      AND revision=p_revision AND state='pre_dispatch' AND payment_id IS NOT NULL FOR UPDATE;
   IF NOT FOUND THEN RETURN false; END IF;
+  v_market:=private.web_tender_market_640(p_business_id);
+  IF v_market.code IS NULL OR v_attempt.gateway IS DISTINCT FROM v_market.payment_gateway
+      OR v_attempt.currency IS DISTINCT FROM v_market.currency_code THEN RETURN false; END IF;
   PERFORM id FROM public.pending_transfers WHERE order_id=p_order_id FOR UPDATE;
   SELECT * INTO v_marker FROM public.order_stock_applications WHERE order_id=p_order_id FOR UPDATE;
   IF NOT FOUND OR v_marker.reservation_class<>'instant' OR v_marker.expires_at IS DISTINCT FROM v_tender.card_deadline
@@ -659,9 +717,10 @@ BEGIN
 END;
 $$;
 
--- No timeout or missing row is a terminal observation once dispatched. An
--- existing provider-confirmed terminal failure (and released tax allocation, when
--- applicable) is required. Before the private CAS a claim can safely be released.
+-- No timeout, missing row or raw gateway label is terminal evidence after
+-- dispatch. M640 recognizes only the existing canonical taxable release record.
+-- Dispatched untaxed attempts stay fenced until the later immutable verified
+-- provider observation authority is installed. Before CAS a claim can release.
 CREATE OR REPLACE FUNCTION private.web_tender_terminal_card_640(p_business_id uuid,p_order_id uuid,p_revision integer,p_attempt_id uuid)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
 AS $$
@@ -693,10 +752,11 @@ BEGIN
     END IF;
     v_reason:='not_dispatched';
   ELSE
-    IF v_attempt.payment_id IS NULL OR v_payment.status<>'failed'
+    IF v_attempt.payment_id IS NULL OR v_payment.tax_allocation IS NULL OR v_payment.status<>'failed'
        OR v_payment.gateway_status NOT IN ('provider_terminal_failed','provider_terminal_abandoned','provider_terminal_expired')
-       OR (v_payment.tax_allocation IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.merchant_tax_payment_ledger
-              WHERE payment_id=v_payment.id AND released_at IS NOT NULL AND release_reason='provider_declined')) THEN
+       OR NOT EXISTS (SELECT 1 FROM public.merchant_tax_payment_ledger
+           WHERE payment_id=v_payment.id AND business_id=p_business_id AND entity_kind='order' AND entity_id=p_order_id
+             AND intent_reference=v_attempt.intent_reference AND released_at IS NOT NULL AND release_reason='provider_declined') THEN
       RETURN false;
     END IF;
     v_reason:=v_payment.gateway_status;
@@ -1939,6 +1999,8 @@ ALTER FUNCTION private.web_tender_marked_640(uuid,text[]) OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.web_tender_marked_640(uuid,text[]) FROM PUBLIC,anon,authenticated,service_role;
 ALTER FUNCTION private.web_tender_require_rc_640() OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.web_tender_require_rc_640() FROM PUBLIC,anon,authenticated,service_role;
+ALTER FUNCTION private.web_tender_market_640(uuid) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.web_tender_market_640(uuid) FROM PUBLIC,anon,authenticated,service_role;
 ALTER FUNCTION private.web_tender_lock_640(uuid,uuid,integer) OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.web_tender_lock_640(uuid,uuid,integer) FROM PUBLIC,anon,authenticated,service_role;
 ALTER FUNCTION private.web_tender_transfer_guard_640() OWNER TO postgres;

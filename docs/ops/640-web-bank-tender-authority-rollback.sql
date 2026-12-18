@@ -1079,6 +1079,7 @@ DROP FUNCTION private.web_tender_order_guard_640();
 DROP FUNCTION private.web_tender_stock_guard_640();
 DROP FUNCTION private.web_tender_transfer_guard_640();
 DROP FUNCTION private.web_tender_lock_640(uuid,uuid,integer);
+DROP FUNCTION private.web_tender_market_640(uuid);
 DROP FUNCTION private.web_tender_require_rc_640();
 DROP FUNCTION private.web_tender_marked_640(uuid,text[]);
 

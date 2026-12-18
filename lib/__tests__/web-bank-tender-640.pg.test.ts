@@ -28,19 +28,22 @@ async function transaction<T>(fn: (conn: Client) => Promise<T>, conn = db) {
   try { const result = await fn(conn); await conn.query('COMMIT'); return result; }
   catch (err) { await conn.query('ROLLBACK'); throw err; }
 }
-type Shop = { business: string; owner: string; product: string; account: string; phone: string };
-async function shop(opts: { tax?: boolean; price?: number; tier?: string; enabled?: boolean; country?: string; account?: boolean } = {}): Promise<Shop> {
+type Shop = { business: string; owner: string; product: string; account: string; phone: string; email: string };
+async function shop(opts: { tax?: boolean; price?: number; tier?: string; enabled?: boolean; country?: string; account?: boolean; legacyOrdering?: boolean; category?: string } = {}): Promise<Shop> {
   const [business, owner, product, account] = Array.from({ length: 4 }, () => randomUUID());
   const phone = '+234801' + String(Math.floor(Math.random() * 1_000_000)).padStart(6, '0');
-  await rows('INSERT INTO auth.users(id,email) VALUES($1,$2)', [owner, owner+'@example.test']);
-  await rows("INSERT INTO businesses(id,owner_id,name,slug,address,city,phone,country_code,status,category,subscription_tier,metadata) VALUES($1,$2,'Web tender',$1::uuid::text,'Address','City',$3,$4,'active','restaurant',$5,$6)", [business, owner, phone, opts.country ?? 'NG', opts.tier ?? 'growth', JSON.stringify({ bank_transfer_enabled: opts.enabled ?? true })]);
+  const email=owner+'@example.test';
+  await rows('INSERT INTO auth.users(id,email,email_confirmed_at,phone,phone_confirmed_at) VALUES($1,$2,now(),$3,now())',[owner,email,phone.slice(1)]);
+  await rows("INSERT INTO businesses(id,owner_id,name,slug,address,city,phone,country_code,status,category,subscription_tier,metadata,bot_code) VALUES($1,$2,'Web tender',$1::uuid::text,'Address','City',$3,$4,'active',$5,$6,$7,$8)", [business, owner, phone, opts.country ?? 'NG', opts.category ?? 'restaurant', opts.tier ?? 'growth', JSON.stringify({ bank_transfer_enabled: opts.enabled ?? true }), 'T'+business.replace(/-/g,'').slice(0,16).toUpperCase()]);
+  if (opts.legacyOrdering) await rows('DELETE FROM business_capabilities WHERE business_id=$1',[business]);
+  else await rows("INSERT INTO business_capabilities(business_id,capability,is_enabled) VALUES($1,'ordering',true) ON CONFLICT(business_id,capability) DO UPDATE SET is_enabled=true",[business]);
   await rows("INSERT INTO products(id,business_id,name,price,is_active,track_inventory,stock_quantity) VALUES($1,$2,'Meal',$3,true,true,10)", [product,business,opts.price ?? 100]);
   if (opts.account !== false) await rows("INSERT INTO business_bank_accounts(id,business_id,bank_name,account_number,account_name) VALUES($1,$2,'Bank A','1234567890','Merchant A')", [account,business]);
   if (opts.tax) await rows("INSERT INTO merchant_tax_settings(business_id,enabled,label,rate_bps,price_mode) VALUES($1,true,'Tax',750,'exclusive')", [business]);
-  return { business, owner, product, account, phone };
+  return { business, owner, product, account, phone, email };
 }
 async function token(s: Shop, opts: { verified?: boolean; email?: string | null; emailVerified?: boolean; expires?: string } = {}) {
-  return (await one("INSERT INTO web_checkout_tokens(business_id,phone_e164,phone_verified,name_first,name_last,email,email_verified,code_hash,email_code_hash,expires_at) VALUES($1,$2,$3,'Ada','Obi',$4,$5,'phone-hash','email-hash',now()+($6)::interval) RETURNING id", [s.business,s.phone,opts.verified ?? true,opts.email ?? 'checkout@example.test',opts.emailVerified ?? true,opts.expires ?? '10 minutes'])).id as string;
+  return (await one("INSERT INTO web_checkout_tokens(business_id,phone_e164,phone_verified,name_first,name_last,email,email_verified,code_hash,email_code_hash,expires_at) VALUES($1,$2,$3,'Ada','Obi',$4,$5,'phone-hash','email-hash',now()+($6)::interval) RETURNING id", [s.business,s.phone,opts.verified ?? true,opts.email === undefined ? s.email : opts.email,opts.emailVerified ?? true,opts.expires ?? '10 minutes'])).id as string;
 }
 const body = (s: Shop, qty=2, price=100) => ({ total_amount: qty*price, items: [{product_id:s.product,quantity:qty,unit_price:price}] });
 const place = (s: Shop, t: string, method='card', payload: unknown=body(s), conn=db) =>
@@ -128,13 +131,19 @@ describe('M640 inert managed web tender (real PG17)',()=>{
     db=new Client({connectionString:url});await db.connect();
     expect(Number((await one('SHOW server_version_num')).server_version_num)).toBeGreaterThanOrEqual(170000);
     expect(Number((await one('SHOW server_version_num')).server_version_num)).toBeLessThan(180000);
+    // Supabase's auth.users has these identity fields. The disposable oracle's
+    // reduced auth stub omits them; as in the rider authority PG tests, extend
+    // the clone only so the real auth identity branch is exercised.
+    await rows('ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS email_confirmed_at timestamptz');
+    await rows('ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS phone text');
+    await rows('ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS phone_confirmed_at timestamptz');
     await rows("INSERT INTO platform_settings(key,value) VALUES('minimum_bank_transfer','{\"NG\":1,\"GH\":1}'::jsonb) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value");
   });
   afterAll(async()=>{await db?.end();});
 
   it('empty rollback restores exact predecessor and reapply is exact and inert',async()=>{
     const before=await catalog();
-    expect(before.filter(x=>x.id.includes('web_tender_')).length).toBe(19);
+    expect(before.filter(x=>x.id.includes('web_tender_')).length).toBe(20);
     await db.query(rollback);
     expect((await one("SELECT to_regclass('public.web_order_tenders') IS NULL gone")).gone).toBe(true);
     expect((await catalog()).filter(x=>x.id.includes('web_tender_'))).toHaveLength(0);
@@ -146,7 +155,7 @@ describe('M640 inert managed web tender (real PG17)',()=>{
 
   it('no public admissions, owner-only functions and service read-only tables with RLS',async()=>{
     const f=await rows("SELECT p.oid::regprocedure::text id,p.prosecdef,p.proconfig,pg_get_userbyid(p.proowner) owner FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='private' AND p.proname LIKE 'web_tender_%_640'");
-    expect(f).toHaveLength(19);
+    expect(f).toHaveLength(20);
     for(const fn of f){
       expect(fn).toMatchObject({prosecdef:true,proconfig:['search_path=""'],owner:'postgres'});
       for(const r of ['anon','authenticated','service_role']) expect(await val("SELECT has_function_privilege($1,$2,'EXECUTE') r",[r,fn.id])).toBe(false);
@@ -195,7 +204,7 @@ describe('M640 inert managed web tender (real PG17)',()=>{
     const bound=await oldBindings(t);
     expect(bound.used_at).toBeInstanceOf(Date);expect(bound.order_id).toBeNull();
     expect(await tender(p.order_id)).toMatchObject({business_id:s.business,original_token_id:t,customer_user_id:s.owner,
-       verified_phone:s.phone,verified_email:'checkout@example.test',name_first:'Ada',name_last:'Obi',consumed_at:bound.used_at});
+       verified_phone:s.phone,verified_email:s.email,name_first:'Ada',name_last:'Obi',consumed_at:bound.used_at});
     expect(await place(s,t,'bank_transfer')).toMatchObject({replay:true,order_id:p.order_id,revision:1,method:'card'});
     expect(await role('service_role',()=>oldPlace(s,t))).toEqual({error:'token_already_used'});
     expect(await role('service_role',()=>val('SELECT public.svc_web_checkout_verify($1,$2,$3) r',[t,s.phone,'phone-hash']))).toEqual({error:'token_already_used'});
@@ -215,6 +224,114 @@ describe('M640 inert managed web tender (real PG17)',()=>{
     const t=await token(a,{emailVerified:false}),p=await place(a,t);
     expect((await tender(p.order_id)).verified_email).toBeNull();
     expect(await val('SELECT private.web_tender_place_640($1,$2,$3,$4,$5) r',[t,a.business,b.owner,JSON.stringify(body(a)),'card'])).toEqual({error:'token_already_used'});
+  });
+
+  it('fresh managed identity requires the verified auth user, with verified email taking precedence',async()=>{
+    const s=await shop(),wrong=await token(s,{email:'different@example.test',emailVerified:true});
+    expect(await place(s,wrong)).toEqual({error:'identity_mismatch'});
+    expect(await stats(s,wrong)).toEqual({orders:0,stock:10,unused:true,tenders:0});
+    const outsider=randomUUID();
+    await rows('INSERT INTO auth.users(id,email,email_confirmed_at) VALUES($1,$2,NULL)',[outsider,'DIFFERENT@example.test']);
+    expect(await val('SELECT private.web_tender_place_640($1,$2,$3,$4,$5) r',[wrong,s.business,outsider,JSON.stringify(body(s)),'card'])).toEqual({error:'identity_mismatch'});
+    await rows('UPDATE auth.users SET email_confirmed_at=now() WHERE id=$1',[outsider]);
+    const result=await val('SELECT private.web_tender_place_640($1,$2,$3,$4,$5) r',[wrong,s.business,outsider,JSON.stringify(body(s)),'card']);
+    expect(result.created).toBe(true);
+    expect((await tender(result.order_id)).customer_user_id).toBe(outsider);
+    expect((await tender(result.order_id)).verified_email).toBe('different@example.test');
+    const phoneShop=await shop(),t=await token(phoneShop,{email:'unverified@example.test',emailVerified:false});
+    await rows('UPDATE auth.users SET phone_confirmed_at=NULL WHERE id=$1',[phoneShop.owner]);
+    expect(await place(phoneShop,t)).toEqual({error:'identity_mismatch'});
+    expect(await stats(phoneShop,t)).toEqual({orders:0,stock:10,unused:true,tenders:0});
+    await rows('UPDATE auth.users SET phone_confirmed_at=now(),phone=$2 WHERE id=$1',[phoneShop.owner,phoneShop.phone.slice(1)]);
+    const byPhone=await place(phoneShop,t);
+    expect(byPhone.created).toBe(true);expect((await tender(byPhone.order_id)).verified_email).toBeNull();
+  });
+
+  it('managed gate uses current shop settings and explicit ordering or the active legacy category template',async()=>{
+    const legacy=await shop({legacyOrdering:true,category:'shop'}),legacyToken=await token(legacy);
+    expect((await one("SELECT default_capabilities ? 'ordering' ordering FROM category_templates WHERE key='shop' AND is_active")).ordering).toBe(true);
+    expect(await place(legacy,legacyToken)).toMatchObject({created:true});
+    // Historical restaurant template is different from the app's static cache
+    // fallback. Keep new managed activation closed until compatibility is proved.
+    const restaurant=await shop({legacyOrdering:true}),restaurantToken=await token(restaurant);
+    expect((await one("SELECT default_capabilities ? 'ordering' ordering FROM category_templates WHERE key='restaurant' AND is_active")).ordering).toBe(false);
+    expect(await place(restaurant,restaurantToken)).toEqual({error:'web_checkout_not_available'});
+    expect(await stats(restaurant,restaurantToken)).toEqual({orders:0,stock:10,unused:true,tenders:0});
+    const disabled=await shop(),t=await token(disabled);
+    await rows("UPDATE business_capabilities SET is_enabled=false WHERE business_id=$1 AND capability='ordering'",[disabled.business]);
+    expect(await place(disabled,t)).toEqual({error:'web_checkout_not_available'});
+    expect(await stats(disabled,t)).toEqual({orders:0,stock:10,unused:true,tenders:0});
+    for(const update of [
+      "UPDATE businesses SET bot_code=NULL WHERE id=$1",
+      "UPDATE businesses SET metadata=metadata||'{\"web_shop_enabled\":false}'::jsonb WHERE id=$1",
+      "UPDATE businesses SET metadata=metadata||'{\"custom_order_mode\":true}'::jsonb WHERE id=$1",
+      "UPDATE businesses SET metadata=metadata||'{\"logistics_mode\":true}'::jsonb WHERE id=$1",
+    ]){
+      const s=await shop(),tokenId=await token(s);
+      await rows(update,[s.business]);
+      expect(await place(s,tokenId)).toEqual({error:'web_checkout_not_available'});
+      expect(await stats(s,tokenId)).toEqual({orders:0,stock:10,unused:true,tenders:0});
+    }
+  });
+
+  it('Ghana offers neither managed web checkout method even with an active merchant bank account',async()=>{
+    const s=await shop({country:'GH'}),t=await token(s);
+    expect(await place(s,t,'card')).toEqual({error:'web_checkout_not_available'});
+    expect(await place(s,t,'bank_transfer')).toEqual({error:'web_checkout_not_available'});
+    expect(await stats(s,t)).toEqual({orders:0,stock:10,unused:true,tenders:0});
+  });
+
+  it('authoritative active country route admits only exact Stripe or Paystack and current currency',async()=>{
+    const ng=await shop(),ngOrder=await place(ng,await token(ng));
+    for(const [gateway,currency] of [['flutterwave','NGN'],['square','NGN'],['paypal','NGN'],['stripe','NGN'],['paystack','USD']]){
+      expect(await val('SELECT private.web_tender_claim_card_640($1,$2,1,$3,$4,$5) r',[ng.business,ngOrder.order_id,gateway,randomUUID(),currency])).toEqual({error:'card_not_available'});
+    }
+    expect((await one('SELECT count(*)::int n FROM web_order_card_attempts WHERE order_id=$1',[ngOrder.order_id])).n).toBe(0);
+    expect(await claim(ng,ngOrder.order_id)).toMatchObject({state:'pre_dispatch'});
+    const us=await shop({country:'US'}),usOrder=await place(us,await token(us));
+    expect(await val('SELECT private.web_tender_claim_card_640($1,$2,1,$3,$4,$5) r',[us.business,usOrder.order_id,'paystack',randomUUID(),'USD'])).toEqual({error:'card_not_available'});
+    expect(await val('SELECT private.web_tender_claim_card_640($1,$2,1,$3,$4,$5) r',[us.business,usOrder.order_id,'stripe',randomUUID(),'USD'])).toMatchObject({state:'pre_dispatch'});
+  });
+
+  it('inactive and unsupported active country routes fail closed before managed placement',async()=>{
+    const s=await shop({country:'US'}),t=await token(s);
+    await db.query('BEGIN');
+    try{
+      await rows("UPDATE countries SET is_active=false WHERE code='US'");
+      expect(await place(s,t)).toEqual({error:'web_checkout_not_available'});
+      expect(await stats(s,t)).toEqual({orders:0,stock:10,unused:true,tenders:0});
+    }finally{await db.query('ROLLBACK');}
+    await db.query('BEGIN');
+    try{
+      // Same test-only transaction-scoped country/provider config authority used
+      // by the repository's provider-neutral migration tests; no external provider.
+      await rows("SELECT set_config('waaiio.gateway_switch_auth','true',true),set_config('waaiio.provider_ref_auth','true',true)");
+      await rows("UPDATE countries SET payment_gateway='flutterwave',pricing=jsonb_set(jsonb_set(pricing,'{growth,provider_plan_refs}',COALESCE(pricing->'growth'->'provider_plan_refs','{}'::jsonb)||'{\"flutterwave\":\"fixture-growth\"}'::jsonb),'{business,provider_plan_refs}',COALESCE(pricing->'business'->'provider_plan_refs','{}'::jsonb)||'{\"flutterwave\":\"fixture-business\"}'::jsonb) WHERE code='US'");
+      expect(await one("SELECT is_active,payment_gateway FROM countries WHERE code='US'")).toEqual({is_active:true,payment_gateway:'flutterwave'});
+      expect(await place(s,t)).toEqual({error:'web_checkout_not_available'});
+      expect(await stats(s,t)).toEqual({orders:0,stock:10,unused:true,tenders:0});
+    }finally{await db.query('ROLLBACK');}
+  });
+
+  it('market availability is checked again before permit and dispatch; safe pre-dispatch release stays possible',async()=>{
+    const s=await shop(),p=await place(s,await token(s)),a=await claim(s,p.order_id);
+    await db.query('BEGIN');
+    try{
+      await rows("UPDATE countries SET is_active=false WHERE code='NG'");
+      expect(await val('SELECT private.web_tender_permit_card_row_640($1,$2,1,$3) r',[s.business,p.order_id,a.attempt_id])).toBe(false);
+      expect(await openOffer(s,p.order_id)).toEqual({error:'bank_not_available'});
+      expect((await one('SELECT count(*)::int n FROM payments WHERE order_id=$1',[p.order_id])).n).toBe(0);
+    }finally{await db.query('ROLLBACK');}
+    const pay=await payment(s,p.order_id,a.attempt_id);
+    await db.query('BEGIN');
+    try{
+      await rows("UPDATE countries SET is_active=false WHERE code='NG'");
+      expect(await dispatch(s,p.order_id,a.attempt_id)).toBe(false);
+      expect((await one('SELECT provider_init_state FROM payments WHERE id=$1',[pay])).provider_init_state).toBe('pre_dispatch');
+      expect(await terminal(s,p.order_id,a.attempt_id)).toBe(true);
+      expect(await one('SELECT status,gateway_status FROM payments WHERE id=$1',[pay])).toEqual({status:'failed',gateway_status:'not_dispatched'});
+    }finally{await db.query('ROLLBACK');}
+    expect(await dispatch(s,p.order_id,a.attempt_id)).toBe(true);
   });
 
   it('preserves exact M638 repeated-line quote, tax snapshot and inventory reservation',async()=>{
@@ -355,7 +472,7 @@ describe('M640 inert managed web tender (real PG17)',()=>{
     expect(await dispatch(s,p.order_id,a.attempt_id)).toBe(false);
   });
 
-  it('untaxed payment binding and one dispatch CAS fence ambiguous status and allow only proven terminal observation',async()=>{
+  it('untaxed payment binding and one dispatch CAS fence ambiguous and raw terminal labels until verified authority exists',async()=>{
     const s=await shop(),p=await place(s,await token(s)),a=await claim(s,p.order_id),pay=await payment(s,p.order_id,a.attempt_id);
     expect(await dispatch(s,p.order_id,a.attempt_id)).toBe(true);
     expect(await dispatch(s,p.order_id,a.attempt_id)).toBe(false);
@@ -363,10 +480,12 @@ describe('M640 inert managed web tender (real PG17)',()=>{
     await rows("UPDATE payments SET status='failed',gateway_status='transport_unknown' WHERE id=$1",[pay]);
     expect(await terminal(s,p.order_id,a.attempt_id)).toBe(false);
     expect(await openOffer(s,p.order_id)).toEqual({error:'competing_payment'});
-    // Disposable fixture for a verified provider-terminal result, no provider call.
+    // A raw terminal-status string is not a durable provider observation.
     await rows("UPDATE payments SET gateway_status='provider_terminal_failed' WHERE id=$1",[pay]);
-    expect(await terminal(s,p.order_id,a.attempt_id)).toBe(true);
-    expect(await openOffer(s,p.order_id)).toMatchObject({revision:2});
+    expect(await terminal(s,p.order_id,a.attempt_id)).toBe(false);
+    expect(await openOffer(s,p.order_id)).toEqual({error:'competing_payment'});
+    expect(await close(s,p.order_id,1,null,'cancel',null)).toEqual({error:'competing_payment'});
+    expect((await one('SELECT state FROM web_order_card_attempts WHERE id=$1',[a.attempt_id])).state).toBe('dispatched');
   });
 
   it('taxable card attempt retains canonical tax reservation and release proof without a competing bank offer',async()=>{
@@ -376,6 +495,8 @@ describe('M640 inert managed web tender (real PG17)',()=>{
     expect(await terminal(s,placed.order_id,a.attempt_id)).toBe(false);
     expect(await openOffer(s,placed.order_id)).toEqual({error:'competing_payment'});
     const row=await one('SELECT gateway,gateway_reference FROM payments WHERE id=$1',[pay]);
+    await rows("UPDATE payments SET status='failed',gateway_status='provider_terminal_failed' WHERE id=$1",[pay]);
+    expect(await terminal(s,placed.order_id,a.attempt_id)).toBe(false);
     expect(await val("SELECT public.confirm_merchant_tax_payment_failure_980($1,$2,$3,'failed') r",[pay,row.gateway,row.gateway_reference])).toBe(true);
     expect(await terminal(s,placed.order_id,a.attempt_id)).toBe(true);
     expect((await one('SELECT release_reason FROM merchant_tax_payment_ledger WHERE payment_id=$1',[pay])).release_reason).toBe('provider_declined');
