@@ -30,6 +30,7 @@ export async function handleChatHandoff(
   deactivateSession: (sessionId: string) => Promise<void>,
   reenterBot: (from: string, text: string, messageType: string, destinationPhone?: string, businessId?: string) => Promise<void>,
   forwardToBusinessOwner: (businessId: string, customerPhone: string, customerName: string | null, messageText: string) => Promise<void>,
+  guardSharedVoice?: () => Promise<boolean>,
 ): Promise<void> {
   const restartMatch = /^(restart|start\s*over|end\s*chat|exit\s*chat|close\s*chat|stop\s*chat|back|cancel|exit|quit|stop|menu)$/i.test(text);
   if (messageType !== 'audio' && restartMatch) {
@@ -77,7 +78,9 @@ export async function handleChatHandoff(
     .maybeSingle();
 
   // A voice note is stored as a private object path in this business's folder (M634).
+  if (guardSharedVoice && !(await guardSharedVoice())) return;
   const storedMedia = await chatMediaForBusiness(supabase, mediaUrl, session.business_id);
+  if (guardSharedVoice && !(await guardSharedVoice())) return;
   await supabase.from('chat_messages').insert({
     business_id: session.business_id,
     customer_phone: from,
@@ -92,6 +95,7 @@ export async function handleChatHandoff(
 
   // Update last_message_at on conversation
   if (conv?.id) {
+    if (guardSharedVoice && !(await guardSharedVoice())) return;
     await supabase.from('chat_conversations').update({
       last_message_at: new Date().toISOString(),
     }).eq('id', conv.id);
@@ -113,8 +117,10 @@ export async function handleChatHandoff(
       const convCreatedAt = conv.created_at ? new Date(conv.created_at).getTime() : 0;
       const waitingSince = lastReplyAt > 0 ? lastReplyAt : convCreatedAt;
       if (waitingSince > 0 && Date.now() - waitingSince > 10 * 60 * 1000) {
+        if (guardSharedVoice && !(await guardSharedVoice())) return;
         await sendText(from, "The team hasn't responded yet. You can keep waiting or type *end chat* to go back to the menu.");
         session.session_data._inactivity_warned = true;
+        if (guardSharedVoice && !(await guardSharedVoice())) return;
         await supabase.from('bot_sessions').update({
           session_data: session.session_data,
         }).eq('id', session.id);
@@ -135,6 +141,7 @@ export async function handleChatHandoff(
       const ownerEmail = (biz?.profiles as any)?.email;
       if (ownerEmail && biz) {
         const displayName = handoffName || from;
+        if (guardSharedVoice && !(await guardSharedVoice())) return;
         const { sendEmail } = await import('@/lib/email/client');
         sendEmail({
           to: ownerEmail,
@@ -145,6 +152,7 @@ export async function handleChatHandoff(
                  ${getPoweredByHtml(biz.subscription_tier)}`),
         }).catch(err => logger.error('[CHAT-HANDOFF] Failed to send chat notification email:', err));
         session.session_data._last_chat_email_at = now;
+        if (guardSharedVoice && !(await guardSharedVoice())) return;
         await supabase.from('bot_sessions').update({
           session_data: session.session_data,
         }).eq('id', session.id);
@@ -153,6 +161,7 @@ export async function handleChatHandoff(
   } catch (err) { logger.warn('[CHAT-HANDOFF] Chat email notification failed (non-critical):', err); }
 
   // Forward message to business owner's phone
+  if (guardSharedVoice && !(await guardSharedVoice())) return;
   await forwardToBusinessOwner(session.business_id, from, handoffName, text);
 }
 
@@ -171,6 +180,7 @@ export async function handleChatStart(
   deactivateSession: (sessionId: string) => Promise<void>,
   reenterBot: (from: string, text: string, messageType: string, destinationPhone?: string, businessId?: string) => Promise<void>,
   forwardToBusinessOwner: (businessId: string, customerPhone: string, customerName: string | null, messageText: string) => Promise<void>,
+  guardSharedVoice?: () => Promise<boolean>,
 ): Promise<void> {
   // Allow user to exit chat_start mode
   const chatExitMatch = /^(restart|start\s*over|end\s*chat|exit\s*chat|close\s*chat|stop\s*chat|hi|hello|menu)$/i.test(text);
@@ -226,6 +236,7 @@ export async function handleChatStart(
       (Date.now() - new Date(existingConv.last_message_at).getTime()) > 24 * 60 * 60 * 1000;
 
     // Upsert conversation record
+    if (guardSharedVoice && !(await guardSharedVoice())) return;
     await supabase.from('chat_conversations').upsert({
       business_id: session.business_id,
       customer_phone: from,
@@ -242,7 +253,9 @@ export async function handleChatStart(
       .single();
 
     // A voice note is stored as a private object path in this business's folder (M634).
+    if (guardSharedVoice && !(await guardSharedVoice())) return;
     const storedMedia = await chatMediaForBusiness(supabase, mediaUrl, session.business_id);
+    if (guardSharedVoice && !(await guardSharedVoice())) return;
     await supabase.from('chat_messages').insert({
       business_id: session.business_id,
       customer_phone: from,
@@ -256,6 +269,7 @@ export async function handleChatStart(
     });
 
     // Track conversation usage (non-blocking)
+    if (guardSharedVoice && !(await guardSharedVoice())) return;
     Promise.resolve(
       supabase.rpc('increment_message_usage', {
         p_business_id: session.business_id,
@@ -277,6 +291,7 @@ export async function handleChatStart(
         if (biz) {
           const faqAnswer = await tryFaqResponse(supabase, session.business_id, biz, text);
           if (faqAnswer) {
+            if (guardSharedVoice && !(await guardSharedVoice())) return;
             await sendText(from, faqAnswer);
             return;
           }
@@ -297,6 +312,7 @@ export async function handleChatStart(
         const ownerEmailAddr = (bizForEmail?.profiles as any)?.email;
         if (ownerEmailAddr && bizForEmail) {
           const displayName = customerName || from;
+          if (guardSharedVoice && !(await guardSharedVoice())) return;
           const { sendEmail } = await import('@/lib/email/client');
           sendEmail({
             to: ownerEmailAddr,
@@ -307,6 +323,7 @@ export async function handleChatStart(
                    ${getPoweredByHtml(bizForEmail.subscription_tier)}`),
           }).catch(err => logger.error('[CHAT-HANDOFF] Failed to send chat notification email:', err));
           session.session_data._last_chat_email_at = nowMs;
+          if (guardSharedVoice && !(await guardSharedVoice())) return;
           await supabase.from('bot_sessions').update({
             session_data: session.session_data,
           }).eq('id', session.id);
@@ -315,13 +332,16 @@ export async function handleChatStart(
     } catch (err) { logger.warn('[CHAT-HANDOFF] Non-critical chat operation failed:', err); }
 
     // Forward message to business owner's phone
+    if (guardSharedVoice && !(await guardSharedVoice())) return;
     await forwardToBusinessOwner(session.business_id, from, customerName, text);
   }
 
   // Send acknowledgment on the first message in this chat session
   // CAS-007: Only send ack if chat capability is authorized (ack is inside the auth branch)
   if (!session.session_data.chat_ack_sent && caps.includes('chat')) {
+    if (guardSharedVoice && !(await guardSharedVoice())) return;
     await sendText(from, "Thanks for your message! A team member will respond shortly.\n\nType *end chat* anytime to return to the menu.");
+    if (guardSharedVoice && !(await guardSharedVoice())) return;
     await supabase.from('bot_sessions').update({
       session_data: { ...session.session_data, chat_ack_sent: true },
     }).eq('id', session.id);

@@ -4,6 +4,9 @@
 -- a separately approved recovery plan. It cannot be inferred from this file.
 BEGIN;
 DO $$ BEGIN
+  IF to_regclass('private.voice_shared_643_used') IS NOT NULL THEN
+    RAISE EXCEPTION 'Roll back unused M643 before M639';
+  END IF;
   IF EXISTS (SELECT 1 FROM public.voice_transcription_attempts)
      OR EXISTS (SELECT 1 FROM public.voice_audio_cleanup) THEN
     RAISE EXCEPTION 'M639 rollback requires an unused voice ledger and cleanup queue';

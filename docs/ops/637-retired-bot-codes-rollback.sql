@@ -1,3 +1,4 @@
+-- If installed, M641 must be rolled back first.
 -- Rollback M637. Revert the app code that reads retired_bot_codes first.
 -- Run this before any M627 rollback; restore M627 before re-applying M637.
 -- Any authorized bot-code/batch repair must run at READ COMMITTED with normal trigger enforcement.
@@ -7,6 +8,9 @@ SET LOCAL lock_timeout = '5s';
 LOCK TABLE public.businesses, public.genuine_upload_batches IN ACCESS EXCLUSIVE MODE;
 DO $m637_rollback$
 BEGIN
+  IF to_regclass('public.genuine_batch_jobs') IS NOT NULL THEN
+    RAISE EXCEPTION 'M637 rollback refused: roll back M641 first';
+  END IF;
   IF to_regclass('public.retired_bot_codes') IS NOT NULL THEN
     LOCK TABLE public.retired_bot_codes IN ACCESS EXCLUSIVE MODE;
     IF EXISTS (SELECT 1 FROM public.retired_bot_codes) THEN

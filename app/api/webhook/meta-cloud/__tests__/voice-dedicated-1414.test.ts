@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createHmac } from 'node:crypto';
 import { NextRequest } from 'next/server';
 import { voiceRecording } from '@/lib/__tests__/helpers/voice-ogg';
-import type { DedicatedVoiceDelivery } from '@/lib/bot/dedicated-voice';
+import type { DedicatedVoiceDelivery, SharedVoicePreparation, SharedVoiceSelection } from '@/lib/bot/dedicated-voice';
 
 const m = vi.hoisted(() => ({
   rpcs: [] as Array<{ name: string; args?: Record<string, unknown> }>, claimed: new Set<string>(),
@@ -11,6 +11,7 @@ const m = vi.hoisted(() => ({
   overrides: [] as Array<{ capability: string }>,
   hasMetaKey: true, metaExpires: null as string | null, deliveries: [] as DedicatedVoiceDelivery[], ordinary: vi.fn(),
   download: vi.fn(), legacyDownload: vi.fn(), sent: vi.fn(), provider: vi.fn(),
+  sharedSelection: null as SharedVoiceSelection | null, sharedCheck: true,
 }));
 vi.mock('@/lib/supabase/service', () => ({ createServiceClient: () => ({
   from(table: string) {
@@ -30,6 +31,8 @@ vi.mock('@/lib/supabase/service', () => ({ createServiceClient: () => ({
       if (m.claimed.has(id)) return { data: { claimed: false, reason: 'already_completed' }, error: null };
       m.claimed.add(id); return { data: { claimed: true, claim_token: 'fixture-token' }, error: null };
     }
+    if (name === 'check_shared_voice_dispatch') return {data:m.sharedCheck,error:null};
+    if (name === 'reserve_shared_voice_transcription') return {data:{reason:m.reason,current_step:m.step,session_id:m.sharedSelection?.sessionId,session_version:m.sharedSelection?.sessionVersion},error:null};
     if (name === 'reserve_voice_transcription') return { data: { reason: m.reason, current_step: m.step, session_id: m.step ? 'session-fixture' : null, session_version: m.step ? 1 : null }, error: null };
     if (name === 'begin_voice_transcription') return { data: true, error: null };
     if (name === 'settle_voice_transcription') return { data: args?.p_accepted ? 'accepted' : 'fallback', error: null };
@@ -51,10 +54,18 @@ vi.mock('@/lib/customer-suspension', () => ({ gateSuspendedCustomer: vi.fn(async
 // BotService's downstream dispatch is a separate mocked boundary here.
 vi.mock('@/lib/bot/bot.service', () => ({ BotService: class {
   private loader?: () => Promise<DedicatedVoiceDelivery | null>;
+  private sharedLoader?: (selection: SharedVoiceSelection) => Promise<SharedVoicePreparation>;
   markSuspensionGated() {}
   setInboundLocation() {}
   setDedicatedVoiceLoader(loader: () => Promise<DedicatedVoiceDelivery | null>) { this.loader = loader; }
+  setSharedVoiceLoader(loader: (selection: SharedVoiceSelection) => Promise<SharedVoicePreparation>) { this.sharedLoader=loader; }
   async handleMessage(...args: unknown[]) {
+    if (this.sharedLoader && m.sharedSelection) {
+      const delivery=await this.sharedLoader(m.sharedSelection);
+      if(delivery==='selection_required') { m.sent({to:args[0],text:'selection_required'}); }
+      else if(delivery){m.deliveries.push(delivery);m.sent({to:args[0],text:delivery.text??delivery.guidance});}
+      return;
+    }
     if (!this.loader) { m.ordinary(...args); return; }
     const delivery = await this.loader();
     if (delivery) { m.deliveries.push(delivery); m.sent({ to: args[0], text: delivery.text ?? delivery.guidance }); }
@@ -74,7 +85,7 @@ async function post(id='wamid.voice.fixture', valid = true) {
 const calls = () => m.rpcs.map(x=>x.name);
 
 beforeEach(() => {
-  m.rpcs.length=0; m.claimed.clear(); m.deliveries.length=0; m.reason='ok'; m.step=null; m.channelType='dedicated'; m.business='test-biz'; m.hasMetaKey=true; m.metaExpires=null; m.capabilities=null; m.overrides=[];
+  m.rpcs.length=0; m.claimed.clear(); m.deliveries.length=0; m.reason='ok'; m.step=null; m.channelType='dedicated'; m.business='test-biz'; m.hasMetaKey=true; m.metaExpires=null; m.capabilities=null; m.overrides=[];m.sharedSelection=null;m.sharedCheck=true;
   m.ordinary.mockClear(); m.sent.mockReset().mockResolvedValue({success:true});
   m.download.mockReset().mockResolvedValue({ok:true,buffer:voiceRecording(),mimeType:'audio/ogg'});
   m.legacyDownload.mockReset().mockResolvedValue(null);
@@ -157,5 +168,57 @@ describe('dedicated voice signed webhook (#1414)', { timeout: 60_000 }, () => {
     m.channelType='shared';m.business=null;
     expect((await post()).status).toBe(200);expect(calls()).not.toContain('reserve_voice_transcription');expect(m.provider).not.toHaveBeenCalled();
     expect(m.ordinary).toHaveBeenCalledOnce();
+  });
+});
+
+describe('shared voice signed webhook (#1414 M643)', () => {
+  beforeEach(() => {
+    m.channelType='shared';m.business=null;m.step='select_capability';
+    m.sharedSelection={businessId:'selected-merchant',sessionId:'selected-session',sessionVersion:2,bindingVersion:9};
+  });
+  it('passes authenticated shared selection lazily and never invokes the old shared uploader',async()=>{
+    expect((await post()).status).toBe(200);
+    expect(m.rpcs.find(x=>x.name==='reserve_shared_voice_transcription')?.args).toMatchObject({
+      p_business_id:'selected-merchant',p_channel_id:'fixture-channel',p_session_id:'selected-session',
+      p_session_version:2,p_binding_version:9,p_message_id:'wamid.voice.fixture',p_claim_token:'fixture-token',
+    });
+    expect(m.provider).toHaveBeenCalledOnce();expect(m.legacyDownload).not.toHaveBeenCalled();
+    expect(m.deliveries[0]).toMatchObject({text:'Book a table for five',businessId:'selected-merchant',bindingVersion:9,sessionId:'selected-session'});
+    expect(calls()).not.toContain('reserve_voice_transcription');
+    expect(calls()).toEqual(expect.arrayContaining(['reserve_shared_voice_transcription','check_shared_voice_dispatch','begin_voice_transcription','settle_voice_transcription']));
+  });
+  it('a stale/shared unbound decision gives no provider or download',async()=>{
+    m.reason='stale';expect((await post()).status).toBe(200);
+    expect(m.provider).not.toHaveBeenCalled();expect(m.download).not.toHaveBeenCalled();
+    expect(m.legacyDownload).not.toHaveBeenCalled();expect(m.deliveries).toHaveLength(0);
+  });
+  it('a pending STOP picker yields selection-required without provider or media admission',async()=>{
+    m.reason='selection_required';expect((await post()).status).toBe(200);
+    expect(m.provider).not.toHaveBeenCalled();expect(m.download).not.toHaveBeenCalled();expect(m.deliveries).toHaveLength(0);
+    expect(m.sent).toHaveBeenCalledWith({to:'2348012345678',text:'selection_required'});
+    expect(calls()).not.toContain('begin_voice_transcription');expect(calls()).not.toContain('settle_voice_transcription');
+  });
+  it('a spoken restart greeting at collect_name requires typed input and consumes no accepted voice allowance',async()=>{
+    m.step='collect_name';m.provider.mockImplementation(async()=>new Response(JSON.stringify({text:'Hi.'})));
+    expect((await post()).status).toBe(200);
+    expect(m.deliveries[0]).toMatchObject({text:null,guidance:'Please type your answer or use the buttons shown.'});
+    expect(m.rpcs.find(x=>x.name==='settle_voice_transcription')?.args?.p_accepted).toBe(false);
+  });
+  it('fences the media download if a newer transport selection wins after reserve',async()=>{
+    m.sharedCheck=false;
+    expect((await post()).status).toBe(200);
+    expect(m.provider).not.toHaveBeenCalled();expect(m.download).not.toHaveBeenCalled();
+    expect(m.deliveries).toHaveLength(0);
+  });
+  it('a same-channel PIN fallback does not open or send the recording to either tenant',async()=>{
+    m.reason='pin';expect((await post()).status).toBe(200);
+    expect(m.download).not.toHaveBeenCalled();expect(m.provider).not.toHaveBeenCalled();
+    expect(m.deliveries[0]).toMatchObject({text:null,media:null});
+  });
+  it('unsigned or duplicated shared audio does not admit extra media',async()=>{
+    expect((await post('wamid.invalid',false)).status).not.toBe(200);
+    expect(m.download).not.toHaveBeenCalled();
+    expect((await post()).status).toBe(200);expect((await post()).status).toBe(200);
+    expect(m.provider).toHaveBeenCalledOnce();expect(m.download).toHaveBeenCalledOnce();
   });
 });
