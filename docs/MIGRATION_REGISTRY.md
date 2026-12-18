@@ -974,3 +974,102 @@ Reserved 2026-12-18 by Owner approval in #1414, comment 7846796035. Requires M49
 | 644 | web_bank_proof_authority | codex/web-bank-proof-authority-644 | Reserved; not applied |
 
 Reserved by the coordinator on 2026-12-18 (#1201 comment 7847841652). Depends on M640; M641–M643 reservations are independently assigned and ordered integration is required. Inert migration B creates owner-only private verified receipt/recovery, bank proof/upload, audited current-owner proof resolution and explicit post-payment fulfillment decision, late direct-funds disposition and exact provider account/reference/terminal observation authority. A separate private proof bucket sets 10 MiB and JPEG/PNG/WebP/HEIC limits where Storage exposes these configuration columns, with a restrictive browser-denial policy and immutable admitted object guard. Proof acceptance is bounded by the original immutable bank deadline, with exact replay and a single notification intent. Upload reservations and validation leases clamp to the original deadline. Proposed technical limits: three uploads per offer, six per order, six per customer per shop per hour, twenty per sender hash per shop per hour, and two hundred per shop per hour; upload intent up to 15 minutes, validation lease up to 5 minutes. Actual upload/decoder, signed URL and provider adapter acceptance remain separate. No accepted-evidence deletion, automated orphan cleanup, application admission or provider certification. Existing connected provider split and platform-held manual settlement routes remain unchanged; direct bank merchant confirmation is a separately recorded zero-fee direct payment through canonical tax/stock/promo authority. The M376 invoker fee guard retains its existing attributes and all fee invariants, with a narrowly verified, accepted-proof transition for M532 managed web direct tax confirmation; ordinary provider transitions remain unchanged. The existing merchant fulfillment decision uses a bounded managed-only authority, restoring stock/promo once on rejection and preserving the direct payment winner; a taxed merchant refund obligation reserves canonical M532 full line allocation and commits the same non-provider obligation inside the transaction. Ordinary M479 nonmanaged approvals and rejections remain unchanged. The proof storage guard and bucket configuration require explicit verification in the migration gate because the existing catalog scope records Storage policies but does not enumerate these Storage objects. Rollback: `docs/ops/644-web-bank-proof-authority-rollback.sql` (refuses durable managed/proof/provider use or later admission; before M640 rollback). Named real PG17 proof: `lib/__tests__/web-bank-proof-644.pg.test.ts` (40 cases, exact zero-skip receipt enforced in CI). Generated local PG17 catalog delta: `supabase/catalog-deltas/644_web_bank_proof_authority.json` (245 changes; ordered M641–M643 replay and review still required). Historical tests retain assertions on their own exact predecessor clones. No migration application to staging or production, provider operation or release is authorized by this source record.
+
+### M645 — genuine_service_authority
+
+| Migration | Purpose | Branch | Status |
+|---|---|---|---|
+| 645 | genuine_service_authority | codex/verify-service-authority-645 | Reserved; local build; not applied |
+
+Owner approved M645 reservation; coordinator recorded #1383 comment 7848645274 after a fresh collision scan. Depends on M641 and M642, with ordered M643 and M644 reviewed separately. Adds named service-only invoker/definer pairs for scoped merchant inventory access, admission, upload identity, immediate void, historical export and fenced job workers. Replaces the three M627 direct inventory table grants with scoped service authority, with no direct job table privileges or M641 private function grants, no app or feature activation. A durable upload-token validity envelope defers terminal storage cleanup until signed upload replay can no longer create an orphan, and version/digest/size accompany finalized uploads. Historical export requires the current owner and committed link audit plus post-sign recheck. Rollback docs/ops/645-genuine-service-authority-rollback.sql requires empty unused Verify authority and removed app dependencies. The existing M627/M628/M637/M641/M642 historical tests retain exact counts and assertions, with only empty M645 removed from their isolated clones first. New named full-replay PG17 suite lib/__tests__/genuine-service-authority-645.pg.test.ts requires 19 tests passed, zero skips. Catalog delta and ordered replay are subject to exact CI evidence. No prior migration or catalog delta rewritten.
+
+### M646 — genuine_worker_checkpoints
+
+| Migration | Purpose | Branch | Status |
+|---|---|---|---|
+| 646 | genuine_worker_checkpoints | codex/verify-worker-checkpoints-646 | Reserved; local build; not applied |
+
+Owner approved M646 reservation, recorded #1383 comment 7849445352. Depends on M645. Adds bounded validation scan checkpoints, exact rejected-row counts and first 100 ordered slugs, both source digest checkpoints, final promo conflict attribution, immutable resumable export manifest and independent full-object digest checkpoints. New batch admission requires the exact canonical stored bot code, while historical replay remains available. Private export and signed-import cleanup duties persist when the parent is deleted, with lease/grace fencing and actual provider cleanup acknowledgements required. Exposes only named service-only pairs and closes superseded worker authority; leaves other service and historical migrations unchanged. Rollback docs/ops/646-genuine-worker-checkpoints-rollback.sql requires unused inactive authority and removed app dependencies, restores only the superseded grants. Existing M627/M628/M637/M641/M642/M645 named tests run unchanged at their historical boundaries after empty M646 rollback. New named full-replay PG17 suite lib/__tests__/genuine-worker-checkpoints-646.pg.test.ts requires 26 passed, zero skipped. No provider certification, activation or live changes.
+
+
+### 647 — Web bank scoped service facade (#1201)
+
+| Version | Name | Branch | Status |
+|---|---|---|---|
+| 647 | web_bank_service_authority | codex/web-bank-service-authority-647 | Reserved; not applied |
+
+Reserved by the coordinator on 2026-12-18 (#1201 comment 7849448885). Depends on M640 and M644. Installs 28 narrowly named service invoker/private definer pairs and five private tables without browser or raw service table grants. The owner-controlled admission singleton defaults to false. Placement and receipt issuance are atomic; recovery uses an independently scoped fresh OTP, and receipt access and all customer mutations bind the exact merchant and order. Bank proof, current-owner decisions and existing historical receipt recovery remain available independently of new admission. Card preparation binds the canonical payment reservation, fee and immutable typed custody route in one transaction. Dispatch requires the exact current route, and provider responses or independently verified recovered references bind only the dispatched attempt. Uncertainty remains fenced; verified terminal evidence and canonical released-tax authority retain their respective existing requirements. Managed direct-payment generic refund reservation is refused; the original audited merchant obligation and canonical taxable line allocation remain intact. Separate bounded safe-close card and bank candidate selections apply the current order, reservation and competing-payment fences before their limits. The reconciliation lane preserves provider-checked legacy cleanup and exposes only blocked managed identities, with a durable `(deadline, order_id)` cursor across ticks and restart after an empty page. Locked release and close operations always recheck authority. Notification leasing avoids exposing proof content. Actual trusted application integration, provider account verification, provider certification, proof retention classification and activation require separate work and approvals. Rollback: `docs/ops/647-web-bank-service-authority-rollback.sql` (inert, empty managed state only; must precede M644). Named PG17 suite: `lib/__tests__/web-bank-service-647.pg.test.ts` (29 cases, exact zero-skip receipt enforced in CI). Catalog delta: `supabase/catalog-deltas/647_web_bank_service_authority.json`. Ordered M641–M646 integration and independent source reviews remain required before merge.
+
+### M648 — genuine_invalid_record_checkpoint
+
+| Migration | Purpose | Branch | Status |
+|---|---|---|---|
+| 648 | genuine_invalid_record_checkpoint | codex/verify-invalid-record-checkpoint-648 | Reserved; local build; not applied |
+
+Owner approved M648 reservation, recorded #1383 comment 7850747214. Depends on M646. Adds finite, raw-free invalid-CSV discard checkpoints across worker leases, bound to exact source identity, committed record start and partial offset/state. A known record boundary commits exactly one existing validation error ordinal before clearing the checkpoint; an unclosed terminal structure fails distinctly without claiming additional records or a complete boundary. Closes the superseded context, validation and finish service authority while preserving other M646 operations. Rollback docs/ops/648-genuine-invalid-record-checkpoint-rollback.sql requires unused inactive authority and removed application dependencies. Existing M627/M628/M637/M641/M642/M645/M646 named tests run unchanged at their historical boundaries after empty M648 rollback. New named full-replay PG17 suite lib/__tests__/genuine-invalid-record-checkpoint-648.pg.test.ts requires 13 passed, zero skipped. Global rollout control will be separately gated by M649; no activation, provider certification or live changes.
+
+### M649 — genuine_rollout_maintenance
+
+| Migration | Purpose | Branch | Status |
+|---|---|---|---|
+| 649 | genuine_rollout_maintenance | codex/verify-rollout-maintenance-649 | Reserved; local build; not applied |
+
+Owner approved M649 reservation in sequence after M648, recorded #1383 comment 7850747214. Depends on M648. Adds a private global rollout singleton default off, owner-only audited transition, shared transactional fence ahead of Verify producing authorities, and maintenance-only selectors for genuinely expired or ineligible jobs. Valid jobs pause until resume or their existing deadline, with bounded stale lease handling. Already-committed voids, private cleanup and orphan reconciliation continue. New work, publication and signed-link confirmation require enabled state; previously delivered bounded links retain their existing expiry. Separates prepared and dispatched export attempts with immutable dispatch-version and receipt authority; known private provider responses can be recorded while paused without permitting append or publication. Unknown attempts stay non-retryable, and cleanup uses the actual dispatched timestamp. Closes superseded service check, producer and worker authority while preserving historical reads, existing admin notice/ceiling and cleanup operations. Rollback docs/ops/649-genuine-rollout-maintenance-rollback.sql requires pristine inactive unused authority and removed application dependencies. Named real PG17 suite lib/__tests__/genuine-rollout-maintenance-649.pg.test.ts requires 25 passed, zero skipped. Historical M627/M628/M637/M641/M642/M645/M646/M648 tests retain exact boundaries after empty M649 rollback. No activation, app setter grant, provider calls or live changes.
+
+
+### 650 — Web bank temporary proof maintenance and closed-offer history (#1201)
+
+| Version | Name | Branch | Status |
+|---|---|---|---|
+| 650 | web_bank_proof_maintenance | codex/web-bank-proof-maintenance-650 | Reserved; not applied |
+
+Owner-authorized coordinator reservation 2026-12-18, #1201 comment 7851180578. Depends on M647. Adds four scoped service invoker/private definer pairs and a private durable signed-upload envelope/cleanup lease table. Exact new admit replaces the old service admit pair. Current-owner closed-offer history exposes bounded disposition records and received remainder; original custody and mutations unchanged. Temporary object removal only after original intent, provider envelope and grace, and validation lease expiry; exact live claim and service Storage identity required, all updates and linked accepted proof deletion remain denied. Only authenticated provider absence and matching metadata absence allow exact lease completion; actual provider semantics remain separately certified. Accepted proof retained under approved payment-record policy; accepted expiry lifecycle is separate. Pristine rollback restores old service grants and storage guard, refuses durable use or later authority. Named PG17 suite `lib/__tests__/web-bank-proof-maintenance-650.pg.test.ts` expects 13/13, zero skips, exact SHA receipt; catalog `supabase/catalog-deltas/650_web_bank_proof_maintenance.json`. Ordered integration, both independent reviews and Owner gates pending.
+
+
+### 651 — Web bank managed provider credential fence (#1201)
+
+| Version | Name | Branch | Status |
+|---|---|---|---|
+| 651 | web_bank_provider_credential_fence | codex/web-bank-provider-credential-fence-651 | Reserved; not applied |
+
+Owner-authorized coordinator reservation 2026-12-18, #1201 comment 7851180578. Depends on M647/M650. Adds opaque database-generated credential-row revision, private attestation record and three service invoker/private definer pairs. Exact preauthenticated typed custody route and credential revision checked under the existing order/accounting and routing row locks before preparation and dispatch. Prior prepare, dispatch and context pairs retired. Existing preparation and dispatch payment/fee/tax/stock mutations unchanged; historical provider recovery and terminal authority remain bound to original stable account and exact provider evidence. Frozen existing launch fee projected in scoped context. Pristine rollback restores prior service grants and refuses durable card attestation or later authority. Named PG17 suite `lib/__tests__/web-bank-provider-credential-fence-651.pg.test.ts` expects 14/14 zero skips, exact SHA receipt; catalog `supabase/catalog-deltas/651_web_bank_provider_credential_fence.json`. App integration, actual provider certification and Owner approval required separately.
+
+### Reservation — Verify reciprocal VERIFY keyword exclusion (#1383)
+
+| Version | Name | Branch | Status |
+|---|---|---|---|
+| 652 | genuine_verify_keyword_exclusion | codex/verify-keyword-exclusion-652 | Reserved; not applied |
+
+Owner authorized reservation #1383 comment 7851457568 after checking 1,106 unique remote trees and 55 worktrees. Requires disabled M649 rollout. Q23 guards the exact VERIFY keyword across promo, keyword campaigns, custom flows and bot keyword scopes against effective managed Verify, including category changes and direct capability writers. Relevant transactions acquire a shared exclusion discipline with bounded retry, without changing ordinary keyword matching or other capability behavior. Rollback removes only the new guards when Verify is off and ungranted; M652 precedes M649 rollback. Install and rollback lock the disabled M649 singleton before domain locks and hold it through commit. Named full replay PostgreSQL17 suite `lib/__tests__/genuine-verify-keyword-exclusion-652.pg.test.ts` (18 cases, zero skips), generated catalog and ordered CI required. No activation or live operation.
+
+### M653 — genuine_check_billing_purpose
+
+| Migration | Purpose | Branch | Status |
+|---|---|---|---|
+| 653 | genuine_check_billing_purpose | codex/verify-billing-653 | Reserved; local build; not applied |
+
+Owner authorized Q17 B reservation #1383 comment 7852473427 on 2026-12-18, after checking 1,109 unique remote branch trees and 59 worktrees. Requires M649 disabled rollout. Adds one immutable, service-only WhatsApp reply purpose, `genuine_check`, to M598's CHECK and exact M608 exempt classification, matching the typed purpose and daily reply guard. Trusted Verify attempt insertion requires the global rollout ON and a business-scoped service reply, with mandatory successful attempt recording regardless of the ordinary recording switch. Existing merchant payer and service, payment, refund, trial and warning authorities are preserved. Service-only read-only readiness RPC is a routing hint, while each authoritative write remains fenced. No result counters or external invoicing changed. Rollback `docs/ops/653-genuine-check-billing-purpose-rollback.sql` requires disabled rollout and no historical Verify attempts, and precedes M649 rollback. Real PostgreSQL 17 suite `lib/__tests__/genuine-check-billing-653.pg.test.ts` expects 20 passed and zero skips. The immutable per-attempt claim and one-shot transactional dispatch marker require enabled rollout at the final pre-emission transition; the dedicated exact-claim compensation records an abandoned attempt and safely releases an unused reservation without claiming a provider failure. Historical fair-use and Verify tests keep their original assertions and exact counts on isolated clones. No live application, activation, provider operation or release.
+
+### M654 — genuine_report_authority
+
+| Migration | Purpose | Branch | Status |
+|---|---|---|---|
+| 654 | genuine_report_authority | codex/verify-report-authority-654 | Reserved; local build; not applied |
+
+Owner approved #1383 comment 7852654888 following the collision scan of 1,110 unique remote branch trees and 60 worktrees. Depends on M649; M652 and M653 ordered separately. F12/Q4 B/Q5 A: exact tenant/event/phone key eligibility, service-only report status and submission, one report per phone/code with atomic daily counters and no change to billable checks. Revoke direct report table grants; subsequent read/reveal/retention authority is reviewed separately. Requires disabled rollout for installation. Guarded rollback requires disabled state and no report history. Named full-replay PG17 suite `lib/__tests__/genuine-report-authority-654.pg.test.ts` requires all 12 passed, zero skips and exact SHA receipt; generated catalog `supabase/catalog-deltas/654_genuine_report_authority.json`. Historical Verify suites remove the pristine dependent layer first. No activation, public code publication or live change.
+
+### Reservation — Verify dashboard and privacy authority (#1383)
+
+| Version | Name | Branch | Status |
+|---|---|---|---|
+| 655 | genuine_dashboard_authority | codex/verify-dashboard-authority-655 | Reserved; not applied |
+
+Owner authorized reservation #1383 comment 7852654888. Depends on M654 scoped report authority and disabled M649 rollout. Exact tenant/role scoped masked dashboard, audited current-contract contact reveal, flag review/dismiss, audited masked export, admin monthly counts and ceiling, daily 24-month report clearing and age expiry, and owner dashboard flag and daily local-time digest authority. No provider call or activation. Enterprise retention overrides require separately documented contract authority. Named PostgreSQL17 suite (16 tests, zero skips) and exact generated catalog required.
+
+### Reservation — Verify hourly ceiling notifications (#1383)
+
+| Version | Name | Branch | Status |
+|---|---|---|---|
+| 656 | genuine_ceiling_alerts | codex/verify-ceiling-alerts-656 | Reserved; not applied |
+
+Owner authorized reservation #1383 comment 7853620288 after 1,114 unique remote trees and 65 worktrees were checked. Depends on M655 and disabled M649 rollout. Captures only the first canonical M642 ceiling claim per tenant/local-hour, creates one shared protected dashboard alert and two durable owner/platform-inbox email jobs. Exact current owner and notification preferences, active grant and rollout, one-time dispatch and receipt fencing; no replay of uncertain delivery or past hours. Named full replay PostgreSQL17 suite (13 cases, zero skips); no provider send or activation.

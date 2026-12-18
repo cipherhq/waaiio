@@ -21,7 +21,7 @@
  * 13. Dependency validation exists in grant RPC
  * 14. Admin route uses service_role client for RPC
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { NextRequest } from 'next/server';
 
 // ── Drift prevention tests (no mocks needed) ──
@@ -168,7 +168,10 @@ describe('P0-ADMIN: Admin capability route security', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockKeywordLookup.mockReturnValue({data:[],error:null});
+    vi.stubEnv('WAAIIO_VERIFY_ENABLED', 'false');
+    vi.stubEnv('WAAIIO_VERIFY_MAINTENANCE_ENABLED', 'false');
   });
+  afterEach(() => vi.unstubAllEnvs());
 
   it('11. non-admin gets 403', async () => {
     mockRequirePlatformAdmin.mockResolvedValue(null);
@@ -229,6 +232,66 @@ describe('P0-ADMIN: Admin capability route security', () => {
       ['bot_keywords',{scope:'system',keyword:'VERIFY'}],['bot_keywords',{scope:'business',business_id:'biz-1',keyword:'VERIFY'}],['bot_keywords',{scope:'category',category:'restaurant',keyword:'VERIFY'}],
     ]);
     expect(mockRpc).not.toHaveBeenCalled();
+  });
+  it('refuses activation when maintenance is disabled even when the feature flag is on', async () => {
+    vi.stubEnv('WAAIIO_VERIFY_ENABLED', 'true');
+    mockRequirePlatformAdmin.mockResolvedValue({id:'admin-1',aal:'aal2'});
+    const { POST } = await import('@/app/api/admin/businesses/[id]/capabilities/route');
+    const res = await POST(makeAdminRequest('biz-1', verifyGrant), {params:Promise.resolve({id:'biz-1'})});
+    expect(res.status).toBe(409);
+    expect(mockRpc).not.toHaveBeenCalled();
+  });
+  it.each([
+    {data:false,error:null,status:409},
+    {data:null,error:{message:'unavailable'},status:503},
+  ])('refuses activation unless durable bot readiness is confirmed', async ({data,error,status}) => {
+    vi.stubEnv('WAAIIO_VERIFY_ENABLED', 'true');
+    vi.stubEnv('WAAIIO_VERIFY_MAINTENANCE_ENABLED', 'true');
+    mockRequirePlatformAdmin.mockResolvedValue({id:'admin-1',aal:'aal2'});
+    mockRpc.mockResolvedValueOnce({data,error});
+    const { POST } = await import('@/app/api/admin/businesses/[id]/capabilities/route');
+    const res = await POST(makeAdminRequest('biz-1', verifyGrant), {params:Promise.resolve({id:'biz-1'})});
+    expect(res.status).toBe(status);
+    expect(mockRpc.mock.calls).toEqual([['svc_genuine_bot_ready_653']]);
+  });
+  it('grants the confirmed business only after rollout and durable readiness, and returns an atomic keyword conflict', async () => {
+    vi.stubEnv('WAAIIO_VERIFY_ENABLED', 'true');
+    vi.stubEnv('WAAIIO_VERIFY_MAINTENANCE_ENABLED', 'true');
+    mockRequirePlatformAdmin.mockResolvedValue({id:'admin-1',aal:'aal2'});
+    mockRpc.mockResolvedValueOnce({data:true,error:null}).mockResolvedValueOnce({data:{success:true},error:null});
+    const { POST } = await import('@/app/api/admin/businesses/[id]/capabilities/route');
+    const grant = () => POST(makeAdminRequest('biz-1', verifyGrant), {params:Promise.resolve({id:'biz-1'})});
+    expect((await grant()).status).toBe(200);
+    expect(mockRpc.mock.calls).toEqual([
+      ['svc_genuine_bot_ready_653'],
+      ['admin_grant_capability',{p_business_id:'biz-1',p_capability:'genuine_check',p_granted_by:'admin-1',p_reason:'Brand contract checked'}],
+    ]);
+    mockRpc.mockResolvedValueOnce({data:true,error:null}).mockResolvedValueOnce({data:null,error:{code:'23514',message:'verify_keyword_conflict'}});
+    const conflict=await grant();
+    expect(conflict.status).toBe(409);
+    expect(await conflict.json()).toMatchObject({code:'verify_keyword_conflict'});
+  });
+  it('allows a previously admitted contract grant to finish across a global pause without admitting another grant', async () => {
+    vi.stubEnv('WAAIIO_VERIFY_ENABLED', 'true');
+    vi.stubEnv('WAAIIO_VERIFY_MAINTENANCE_ENABLED', 'true');
+    mockRequirePlatformAdmin.mockResolvedValue({id:'admin-1',aal:'aal2'});
+    let admitted=false;
+    mockRpc.mockImplementation(async (name:string) => {
+      if (name==='svc_genuine_bot_ready_653') {
+        if (admitted) return {data:false,error:null};
+        admitted=true;
+        return {data:true,error:null};
+      }
+      if (name==='admin_grant_capability') return {data:{success:true},error:null};
+      throw new Error('Unexpected RPC');
+    });
+    const { POST } = await import('@/app/api/admin/businesses/[id]/capabilities/route');
+    const grant = () => POST(makeAdminRequest('biz-1', verifyGrant), {params:Promise.resolve({id:'biz-1'})});
+    expect((await grant()).status).toBe(200);
+    expect((await grant()).status).toBe(409);
+    expect(mockRpc.mock.calls.map(call=>call[0])).toEqual([
+      'svc_genuine_bot_ready_653','admin_grant_capability','svc_genuine_bot_ready_653',
+    ]);
   });
   it.each([['promo_campaigns',undefined],['keyword_campaigns',undefined],['custom_flows',undefined],['bot_keywords','system'],['bot_keywords','business'],['bot_keywords','category']])('reports existing %s %s VERIFY conflicts without a grant',async (store,scope)=>{
     mockRequirePlatformAdmin.mockResolvedValue({id:'admin-1',aal:'aal2'});

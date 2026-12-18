@@ -63,7 +63,7 @@ describe('persisted admin save truth', () => {
       ?Promise.resolve(response({error:'Waaiio Verify activation is not available yet.',code:'verify_activation_pending'},409)):standard(url,options));
     vi.stubGlobal('confirm',vi.fn().mockReturnValue(true));vi.stubGlobal('prompt',vi.fn().mockReturnValue('Brand rights checked'));
     render(<Businesses/>);await open();await userEvent.click(screen.getByText('Capabilities',{selector:'button'}));
-    const button=await screen.findByRole('button',{name:'Check activation readiness'});await userEvent.click(button);
+    const button=await screen.findByRole('button',{name:'Grant Verify'});await userEvent.click(button);
     expect(await screen.findByText('Waaiio Verify activation is not available yet.')).toBeInTheDocument();
     expect(screen.getByText('Off · Admin contract')).toBeInTheDocument();
     const mutation=f.fetch.mock.calls.find(([url,options])=>url.endsWith('/capabilities')&&options?.method==='POST');
