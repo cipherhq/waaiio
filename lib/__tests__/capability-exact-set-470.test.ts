@@ -20,7 +20,7 @@ vi.mock('@/lib/categoryConfig', () => ({
   getCategoryDefaultCapabilities: vi.fn().mockReturnValue(null),
 }));
 
-import { initCapabilities } from '@/lib/capabilities/service';
+import { initCapabilities, setCapabilities, getEnabledCapabilities, hasCapability } from '@/lib/capabilities/service';
 import { getCategoryDefaultCapabilities } from '@/lib/categoryConfig';
 import type { CapabilityId } from '@/lib/capabilities/types';
 
@@ -94,6 +94,41 @@ describe('#470 initCapabilities — fresh initialization', () => {
     expect(staleCall.eqs['is_enabled']).toBe(true);
     expect(staleCall.notFilter).toContain('ordering');
     expect(staleCall.notFilter).toContain('chat');
+  });
+});
+
+describe('PR5 legacy raw public capability reads', () => {
+  it('keeps the same public fallback before grant, during grant and after revoke', async () => {
+    const mock = (rows: Array<{ capability: string; is_enabled: boolean; sort_order: number }>) => {
+      const result = Promise.resolve({ data: rows, error: null });
+      return { from: vi.fn().mockReturnValue({ select: () => ({ eq: () => ({ order: () => ({ order: () => result }) }) }) }) };
+    };
+    mockGetCategoryCaps.mockReturnValue(['giving', 'chat']);
+    const empty = mock([]);
+    expect(await getEnabledCapabilities(empty as any, 'biz-1', 'church')).toEqual(['giving', 'chat']);
+    for (const is_enabled of [true, false]) {
+      const db = mock([{ capability: 'genuine_check', is_enabled, sort_order: 0 }]);
+      expect(await getEnabledCapabilities(db as any, 'biz-1', 'church')).toEqual(['giving', 'chat']);
+      expect(await hasCapability(db as any, 'biz-1', 'genuine_check')).toBe(false);
+      expect(db.from).toHaveBeenCalledTimes(1);
+    }
+    const disabledPublic = mock([{ capability: 'giving', is_enabled: false, sort_order: 0 }, { capability: 'genuine_check', is_enabled: true, sort_order: 1 }]);
+    expect(await getEnabledCapabilities(disabledPublic as any, 'biz-1', 'church')).toEqual([]);
+  });
+});
+
+describe('PR5 contract capability preservation in generic writes',()=>{
+  it('init and set exclude managed rows from stale-disable filters',async()=>{
+    const sb=createMockSupabase();await initCapabilities(sb as any,'biz-1','shop',['chat']);
+    expect(sb._updateCalls[0].notFilter).toContain('genuine_check');
+    const setter=createMockSupabase();await setCapabilities(setter as any,'biz-1',['chat']);
+    expect(setter._updateCalls[0].notFilter).toBe('capability:(genuine_check)');
+  });
+  it('both generic writers reject a supplied managed ID before any write',async()=>{
+    const sb=createMockSupabase();
+    await expect(initCapabilities(sb as any,'biz-1','shop',['chat','genuine_check'])).rejects.toThrow(/Invalid self-service capability/);
+    await expect(setCapabilities(sb as any,'biz-1',['genuine_check'])).rejects.toThrow(/Invalid self-service capability/);
+    expect(sb._updateCalls).toHaveLength(0);expect(sb._upsertCalls).toHaveLength(0);
   });
 });
 

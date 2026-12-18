@@ -1,3 +1,5 @@
+import { isSelfServiceCapabilityId } from '@/lib/capabilities/types';
+import { getLegacyDefaultCapabilities, withLegacyPublicCapabilities } from '@/lib/capabilities/legacy-defaults';
 import { LEGACY_BUSINESS_FIELDS } from '@/lib/supabase/business-projection';
 import { isMenuSelectionToken } from './flows/capability-selection.flow';
 import { isSharedConversation, repeatSessionData, persistDirectoryEntry, parseViewOptionsPostback, isNextStepsNavigation, viewOptionsPostback, type HistoryKind } from './flows/shared/navigation';
@@ -1351,13 +1353,7 @@ export class BotService {
         }
 
         if (capResultOk) {
-          if (configuredRows.length === 0) {
-            const { getLegacyDefaultCapabilities } = await import('@/lib/capabilities/legacy-defaults');
-            const legacyDefaults = getLegacyDefaultCapabilities(currentBiz.category as string);
-            configuredRows = legacyDefaults.map((cap: string, i: number) => ({
-              capability: cap, is_enabled: true, sort_order: i,
-            }));
-          }
+          configuredRows = withLegacyPublicCapabilities(configuredRows, getLegacyDefaultCapabilities(currentBiz.category as string));
 
           // Feature-trial clock (set at sign-up, M525); independent of the messaging credit
           const featureTrialEndsAt = await resolveFeatureTrialEndsAt(this.supabase, currentBiz.id as string);
@@ -1369,7 +1365,7 @@ export class BotService {
           });
 
           // Refresh the session's capabilities array with CURRENT effective set
-          session.session_data.capabilities = policyResult.effective;
+          session.session_data.capabilities = policyResult.effective.filter(isSelfServiceCapabilityId);
 
           // CAS-007: Check if active_capability is still in the effective set.
           // If revoked, clear transactional state and redirect to capability selection.
@@ -1383,12 +1379,12 @@ export class BotService {
           ]);
           const isManageExisting = !activeCap || MANAGE_EXISTING_STEPS.has(session.current_step);
 
-          if (activeCap && !isManageExisting && !policyResult.effective.includes(activeCap as CapabilityId)) {
+          if (activeCap && (activeCap === 'genuine_check' || (!isManageExisting && !policyResult.effective.includes(activeCap as CapabilityId)))) {
             // Active CREATE_NEW capability revoked — use CAS-005 recovery
             const { clearRejectedTransactionalState, buildCapabilityRecoveryMessage } = await import('./capability-recovery');
             const { getUserFacingCapabilities } = await import('./handlers/flow-routing');
             clearRejectedTransactionalState(session.session_data);
-            session.session_data.capabilities = policyResult.effective;
+            session.session_data.capabilities = policyResult.effective.filter(isSelfServiceCapabilityId);
             session.current_step = 'select_capability';
             const ufCaps = getUserFacingCapabilities(policyResult.effective);
             const recoveryMsg = buildCapabilityRecoveryMessage(activeCap, ufCaps, (currentBiz.category as string) || 'other');
@@ -2319,29 +2315,14 @@ export class BotService {
 
         // Feature-trial clock (set at sign-up, M525); independent of the messaging credit
         const featureTrialEndsAt = await resolveFeatureTrialEndsAt(this.supabase, business.id);
-        if (capResult.rows.length > 0) {
-          const policyResult = resolveEffectiveCaps({
-            configuredCapabilities: capResult.rows,
-            overrides,
-            tier: business.subscription_tier,
-            trialEndsAt: featureTrialEndsAt,
-          });
-          capabilities = policyResult.effective;
-        } else {
-          // Zero-row legacy fallback — route through policy for tier/trial filtering
-          const { CATEGORY_DEFAULT_CAPABILITIES } = await import('@/lib/capabilities/types');
-          const legacyDefaults = CATEGORY_DEFAULT_CAPABILITIES[business.category] || ['scheduling'];
-          const legacyRows = legacyDefaults.map((cap: string) => ({
-            capability: cap, is_enabled: true, sort_order: 0,
-          }));
-          const policyResult = resolveEffectiveCaps({
-            configuredCapabilities: legacyRows,
-            overrides,
-            tier: business.subscription_tier,
-            trialEndsAt: featureTrialEndsAt,
-          });
-          capabilities = policyResult.effective;
-        }
+        const policyResult = resolveEffectiveCaps({
+          configuredCapabilities: withLegacyPublicCapabilities(capResult.rows, getLegacyDefaultCapabilities(business.category)),
+          overrides,
+          tier: business.subscription_tier,
+          trialEndsAt: featureTrialEndsAt,
+        });
+        // Verify application routing is introduced only in the later approved PR.
+        capabilities = policyResult.effective.filter(isSelfServiceCapabilityId);
         waConfig = config;
         tierInfo = tier;
       }

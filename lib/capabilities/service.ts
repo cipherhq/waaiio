@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { type CapabilityId, CATEGORY_DEFAULT_CAPABILITIES } from './types';
+import { type CapabilityId, CATEGORY_DEFAULT_CAPABILITIES, ADMIN_MANAGED_CAPABILITIES, isAdminManagedCapabilityId, isSelfServiceCapabilityId } from './types';
 import { getCategoryDefaultCapabilities } from '@/lib/categoryConfig';
 
 /** Result of reading configured capabilities — distinguishes genuine zero rows from DB errors. */
@@ -50,9 +50,10 @@ export async function getEnabledCapabilities(
   // On DB error, fail closed — return empty rather than exposing defaults
   if (!result.ok) return [];
 
-  if (result.rows.length > 0) {
+  const publicRows = result.rows.filter(row => !isAdminManagedCapabilityId(row.capability));
+  if (publicRows.length > 0) {
     // Return only explicitly enabled capabilities — do NOT auto-merge new defaults.
-    return result.rows
+    return publicRows
       .filter(row => row.is_enabled)
       .map(row => row.capability as CapabilityId);
   }
@@ -60,7 +61,7 @@ export async function getEnabledCapabilities(
   // Zero-row fallback for legacy businesses without explicit configuration.
   if (category) {
     const dbCaps = getCategoryDefaultCapabilities(category);
-    return (dbCaps as CapabilityId[]) || CATEGORY_DEFAULT_CAPABILITIES[category] || ['scheduling'];
+    return ((dbCaps as CapabilityId[]) || CATEGORY_DEFAULT_CAPABILITIES[category] || ['scheduling']).filter(isSelfServiceCapabilityId);
   }
 
   return ['scheduling'];
@@ -79,7 +80,7 @@ export async function getCapabilityCustomLabels(
     .not('custom_label', 'is', null);
   const map: Record<string, string> = {};
   for (const row of data || []) {
-    if (row.custom_label) map[row.capability] = row.custom_label;
+    if (row.custom_label && !isAdminManagedCapabilityId(row.capability)) map[row.capability] = row.custom_label;
   }
   return map;
 }
@@ -90,6 +91,7 @@ export async function hasCapability(
   businessId: string,
   capability: CapabilityId,
 ): Promise<boolean> {
+  if (isAdminManagedCapabilityId(capability)) return false;
   const { data } = await supabase
     .from('business_capabilities')
     .select('id')
@@ -107,11 +109,13 @@ export async function setCapabilities(
   businessId: string,
   capabilities: CapabilityId[],
 ): Promise<void> {
-  // Disable all existing
+  if (capabilities.some(capability => !isSelfServiceCapabilityId(capability))) throw new Error('Invalid self-service capability');
+  // Disable only self-service rows; an admin-managed grant is independent.
   await supabase
     .from('business_capabilities')
     .update({ is_enabled: false })
-    .eq('business_id', businessId);
+    .eq('business_id', businessId)
+    .not('capability', 'in', `(${ADMIN_MANAGED_CAPABILITIES.map(cap => cap.id).join(',')})`);
 
   // Upsert each selected capability
   for (const cap of capabilities) {
@@ -130,6 +134,7 @@ export async function getCapabilityConfig(
   businessId: string,
   capability: CapabilityId,
 ): Promise<Record<string, unknown>> {
+  if (isAdminManagedCapabilityId(capability)) return {};
   const { data } = await supabase
     .from('business_capabilities')
     .select('config')
@@ -163,7 +168,9 @@ export async function initCapabilities(
   overrides?: CapabilityId[],
 ): Promise<void> {
   const dbCaps = getCategoryDefaultCapabilities(category);
-  const capabilities = overrides || (dbCaps as CapabilityId[]) || CATEGORY_DEFAULT_CAPABILITIES[category] || ['scheduling'];
+  if (overrides?.some(capability => !isSelfServiceCapabilityId(capability))) throw new Error('Invalid self-service capability');
+  const capabilities = (overrides || (dbCaps as CapabilityId[]) || CATEGORY_DEFAULT_CAPABILITIES[category] || ['scheduling']).filter(isSelfServiceCapabilityId);
+  const preserve = [...capabilities, ...ADMIN_MANAGED_CAPABILITIES.map(cap => cap.id)];
 
   const rows = capabilities.map(cap => ({
     business_id: businessId,
@@ -189,7 +196,7 @@ export async function initCapabilities(
     .update({ is_enabled: false })
     .eq('business_id', businessId)
     .eq('is_enabled', true)
-    .not('capability', 'in', `(${capabilities.join(',')})`);
+    .not('capability', 'in', `(${preserve.join(',')})`);
 
   if (staleError) {
     throw new Error(`Capability stale cleanup failed (intended set is enabled): ${staleError.message}`);

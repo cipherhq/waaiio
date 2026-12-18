@@ -16,7 +16,7 @@
  * @module server-only (no browser Supabase, no client state)
  */
 
-import { CATEGORY_DEFAULT_CAPABILITIES, type CapabilityId } from '@/lib/capabilities/types';
+import { CATEGORY_DEFAULT_CAPABILITIES, isAdminManagedCapabilityId, isSelfServiceCapabilityId, type CapabilityId } from '@/lib/capabilities/types';
 
 /**
  * Get the default capabilities for a zero-row legacy business.
@@ -24,7 +24,18 @@ import { CATEGORY_DEFAULT_CAPABILITIES, type CapabilityId } from '@/lib/capabili
  */
 export function getLegacyDefaultCapabilities(category: string | null | undefined): CapabilityId[] {
   if (category && CATEGORY_DEFAULT_CAPABILITIES[category]) {
-    return CATEGORY_DEFAULT_CAPABILITIES[category];
+    return CATEGORY_DEFAULT_CAPABILITIES[category].filter(isSelfServiceCapabilityId);
   }
   return ['scheduling'] as CapabilityId[];
+}
+
+/** A managed grant is independent of the merchant's configured public catalog.
+ * Only the existence of public rows (including disabled ones) suppresses legacy defaults. */
+export function withLegacyPublicCapabilities(
+  rows: Array<{ capability: string; is_enabled: boolean; sort_order: number }>,
+  defaults: readonly CapabilityId[],
+): Array<{ capability: string; is_enabled: boolean; sort_order: number }> {
+  if (rows.some(row => !isAdminManagedCapabilityId(row.capability))) return rows;
+  const publicRows = defaults.filter(isSelfServiceCapabilityId).map((capability, sort_order) => ({ capability, is_enabled: true, sort_order }));
+  return [...publicRows, ...rows.filter(row => isAdminManagedCapabilityId(row.capability))];
 }

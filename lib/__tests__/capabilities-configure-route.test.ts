@@ -95,6 +95,23 @@ describe('POST /api/capabilities/configure', () => {
     }));
   });
 
+  it('rejects a merchant-supplied managed capability and preserves existing managed rows in the full snapshot', async () => {
+    const { POST } = await import('@/app/api/capabilities/configure/route');
+    const denied=await POST(makeRequest({businessId:'biz-1',capabilities:['chat','genuine_check']}));
+    expect(denied.status).toBe(400);expect(mockRpc).not.toHaveBeenCalled();
+    const standard=mockFrom.getMockImplementation()!;
+    mockFrom.mockImplementation((table:string)=>table==='business_capabilities' ? {select:()=>({eq:()=>Promise.resolve({data:[{capability:'scheduling',is_enabled:true,sort_order:1},{capability:'genuine_check',is_enabled:true,sort_order:0}],error:null})})}
+      :table==='capability_overrides'?{select:()=>({eq:()=>Promise.resolve({data:[{capability:'genuine_check'}],error:null})})}:standard(table));
+    expect((await POST(makeRequest({businessId:'biz-1',capabilities:['chat']}))).status).toBe(200);
+    expect(mockRpc).toHaveBeenCalledWith('configure_business_capabilities',expect.objectContaining({p_capabilities:['chat','genuine_check'],p_sort_orders:[1,0],p_expected_selected:['genuine_check','scheduling'],p_expected_overrides:['genuine_check']}));
+  });
+  it('an override-only managed capability stays disabled through a public save', async()=>{
+    const {POST}=await import('@/app/api/capabilities/configure/route');const standard=mockFrom.getMockImplementation()!;
+    mockFrom.mockImplementation((table:string)=>table==='business_capabilities'?{select:()=>({eq:()=>Promise.resolve({data:[{capability:'genuine_check',is_enabled:false,sort_order:0}],error:null})})}:table==='capability_overrides'?{select:()=>({eq:()=>Promise.resolve({data:[{capability:'genuine_check'}],error:null})})}:standard(table));
+    await POST(makeRequest({businessId:'biz-1',capabilities:['chat']}));
+    expect(mockRpc).toHaveBeenCalledWith('configure_business_capabilities',expect.objectContaining({p_capabilities:['chat'],p_expected_selected:[],p_expected_overrides:['genuine_check']}));
+  });
+
   it('returns 409 on configuration_conflict from RPC', async () => {
     mockRpc.mockResolvedValue({ data: null, error: { message: 'configuration_conflict: selected capabilities changed' } });
     const { POST } = await import('@/app/api/capabilities/configure/route');

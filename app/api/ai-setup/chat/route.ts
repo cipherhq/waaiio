@@ -4,7 +4,7 @@ import { createServiceClient } from '@/lib/supabase/service';
 import Anthropic from '@anthropic-ai/sdk';
 import { rateLimitResponseAsync } from '@/lib/rate-limit';
 import { logger } from '@/lib/logger';
-import { CAPABILITY_TIER_REQUIREMENTS, type CapabilityId } from '@/lib/capabilities/types';
+import { CAPABILITY_IDS, CAPABILITY_TIER_REQUIREMENTS, type CapabilityId } from '@/lib/capabilities/types';
 import { checkAIFeature, incrementAIUsage } from '@/lib/bot/ai-tier-guard';
 
 let client: Anthropic | null = null;
@@ -201,9 +201,8 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: reason || 'AI setup limit reached. Upgrade your plan for more.' }, { status: 403 });
   }
   const tierRank: Record<string, number> = { free: 0, growth: 1, business: 2 };
-  const allowedCapabilities = Object.entries(CAPABILITY_TIER_REQUIREMENTS)
-    .filter(([, requiredTier]) => tierRank[tier] >= tierRank[requiredTier])
-    .map(([capId]) => capId);
+  const allowedCapabilities: string[] = CAPABILITY_IDS
+    .filter(capId => tierRank[tier] >= tierRank[CAPABILITY_TIER_REQUIREMENTS[capId]]);
 
   try {
     const anthropic = getClient();

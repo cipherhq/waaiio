@@ -25,7 +25,7 @@ import {
   type GetEffectiveCapabilitiesResult,
 } from '@/lib/capabilities/policy';
 import { getConfiguredCapabilities } from '@/lib/capabilities/service';
-import { getLegacyDefaultCapabilities } from '@/lib/capabilities/legacy-defaults';
+import { getLegacyDefaultCapabilities, withLegacyPublicCapabilities } from '@/lib/capabilities/legacy-defaults';
 import { resolveFeatureTrialEndsAt } from '@/lib/trial-status';
 
 // ── Result types ──
@@ -136,15 +136,7 @@ export async function requireCapability(
 
   // 4. Handle zero-row legacy businesses consistently with bot/dashboard.
   // Uses the shared pure deterministic resolver (no DB, no mutable cache).
-  let configuredRows = capResult.rows;
-  if (configuredRows.length === 0) {
-    const defaultCaps = getLegacyDefaultCapabilities(business.category);
-    configuredRows = defaultCaps.map((cap, i) => ({
-      capability: cap,
-      is_enabled: true,
-      sort_order: i,
-    }));
-  }
+  const configuredRows = withLegacyPublicCapabilities(capResult.rows, getLegacyDefaultCapabilities(business.category));
 
   // Feature-trial clock (set at sign-up, M525); independent of the messaging credit
   const featureTrialEndsAt = await resolveFeatureTrialEndsAt(service, business.id);
@@ -255,11 +247,7 @@ export async function requireAnyCapability(
   const overrides = (overrideRows || []).map(r => r.capability as string);
 
   // 3. Zero-row legacy fallback
-  let configuredRows = capResult.rows;
-  if (configuredRows.length === 0) {
-    const defaultCaps = getLegacyDefaultCapabilities(business.category);
-    configuredRows = defaultCaps.map((cap, i) => ({ capability: cap, is_enabled: true, sort_order: i }));
-  }
+  const configuredRows = withLegacyPublicCapabilities(capResult.rows, getLegacyDefaultCapabilities(business.category));
 
   // Feature-trial clock (set at sign-up, M525); independent of the messaging credit
   const featureTrialEndsAt = await resolveFeatureTrialEndsAt(service, business.id);
@@ -389,15 +377,7 @@ export async function requireCapabilityWithRole(
   const overrides = (overrideRows || []).map((r: { capability: string }) => r.capability as string);
 
   // Zero-row legacy fallback
-  let configuredRows = capResult.rows;
-  if (configuredRows.length === 0) {
-    const defaultCaps = getLegacyDefaultCapabilities(business.category);
-    configuredRows = defaultCaps.map((cap, i) => ({
-      capability: cap,
-      is_enabled: true,
-      sort_order: i,
-    }));
-  }
+  const configuredRows = withLegacyPublicCapabilities(capResult.rows, getLegacyDefaultCapabilities(business.category));
 
   // Feature-trial clock (set at sign-up, M525); independent of the messaging credit
   const featureTrialEndsAt = await resolveFeatureTrialEndsAt(service, business.id);

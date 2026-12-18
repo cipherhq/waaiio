@@ -688,3 +688,15 @@ describe('paused-selection preservation regression', () => {
     expect(upgraded.paused).toEqual([]);
   });
 });
+
+
+describe('Waaiio Verify contract entitlement (#1383 PR5)', () => {
+  it.each(['free','growth','business'])('never substitutes a %s plan or feature trial for an admin grant',tier=>{
+    const selected=makeRows(['genuine_check',true]);
+    expect(getEffectiveCapabilities({configuredCapabilities:selected,overrides:[],tier,trialEndsAt:futureDate}).effective).not.toContain('genuine_check');
+    expect(getEffectiveCapabilities({configuredCapabilities:[],overrides:['genuine_check'],tier,trialEndsAt:futureDate}).effective).not.toContain('genuine_check');
+    expect(getEffectiveCapabilities({configuredCapabilities:makeRows(['genuine_check',false]),overrides:['genuine_check'],tier,trialEndsAt:futureDate}).effective).not.toContain('genuine_check');
+    expect(getEffectiveCapabilities({configuredCapabilities:selected,overrides:['genuine_check'],tier,trialEndsAt:pastDate}).effective).toEqual(['genuine_check']);
+    for(const requestedState of [true,false]) expect(canModifyCapability({capabilityId:'genuine_check',requestedState,tier,trialEndsAt:futureDate,overrides:['genuine_check']})).toEqual({allowed:false,reason:'admin_grant_required'});
+  });
+});
