@@ -12,6 +12,14 @@
 -- Restores public.cancel_stale_order_atomic to the exact M479 body and public.confirm_order_transfer_atomic (5 args) to
 -- the exact M532 body (same attributes and grants), and drops the seven M595 functions. The own_number_audit rows 'own_number_transfer_held' stay as history.
 BEGIN;
+-- M640 depends on these legacy function bodies. Roll it back first while inert.
+SET LOCAL lock_timeout = '5s';
+LOCK TABLE public.orders IN SHARE ROW EXCLUSIVE MODE;
+DO $m640_dep$ BEGIN
+  IF to_regclass('public.web_order_tenders') IS NOT NULL THEN
+    RAISE EXCEPTION 'M640 must be rolled back first';
+  END IF;
+END $m640_dep$;
 
 DO $$ BEGIN
   IF md5(pg_catalog.pg_get_functiondef('public.cancel_stale_order_atomic(uuid)'::regprocedure))

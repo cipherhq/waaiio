@@ -337,7 +337,7 @@ describe('M601 S16/S30: applied safely', () => {
       expect(left.rows).toEqual([{ tables_gone: true, functions_left: 0 }]);
       expect((await c.query(`SELECT tgname FROM pg_trigger WHERE tgrelid = 'public.refunds'::regclass AND NOT tgisinternal
         AND (tgtype & 2) = 2 ORDER BY tgname`)).rows.map(r => r.tgname)).toEqual(['guard_merchant_tax_refund_980', 'refund_accepted_at_581',
-        'refunds_waaiio_delivery_goods_cap']); // M609's goods cap is not M601's
+        'refunds_waaiio_delivery_goods_cap', 'web_bank_direct_refund_guard_647']); // Later independent M609 and M647 guards remain.
     } finally { await c.query('ROLLBACK'); c.release(); }
   });
 });
