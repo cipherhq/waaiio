@@ -181,11 +181,11 @@ describe('T-H11 a suspended shop is not counted', () => {
   });
 });
 
-describe('the exempt list matches migration 598', () => {
+describe('the exempt list matches the current migration', () => {
   it('EXEMPT_PURPOSES (used by the over-limit test model) equals the SQL IN-list', () => {
-    const sql = readFileSync(join(process.cwd(), 'supabase/migrations/598_fair_use_replies.sql'), 'utf8');
+    const sql = readFileSync(join(process.cwd(), 'supabase/migrations/653_genuine_check_billing_purpose.sql'), 'utf8');
     const m = /a\.billing_purpose IN \(([^)]*)\) THEN/.exec(sql);
-    expect(m, 'exempt IN-list in 598').not.toBeNull();
+    expect(m, 'exempt IN-list in M653').not.toBeNull();
     const fromSql = [...m![1].matchAll(/'([a-z_]+)'/g)].map(x => x[1]).sort();
     expect(fromSql).toEqual([...EXEMPT_PURPOSES].sort());
   });
@@ -273,6 +273,7 @@ describe('T-H2 / T-H10 source allowlist of purposes', () => {
     ],
     delivery_update: ['lib/rider-dispatch/customer-updates.ts', // rider dispatch slice C: customer delivery updates (X5)
       'lib/waaiio-delivery/jobs/sender.ts'], // M617: Waaiio Delivery customer updates W-D11, W-D20–W-D22 (WD-S13)
+    genuine_check: ['lib/channels/message-sender.ts'], // M653: dedicated admission; routing adds its exact caller separately
     paid_check: ['lib/bot/bot.service.ts'],
     payment_receipt: [
       'app/api/dashboard/pending-transfers/[id]/approve/route.ts', 'lib/bot/flows/shared/post-completion.ts',

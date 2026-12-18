@@ -990,6 +990,14 @@ Owner approved M649 reservation in sequence after M648, recorded #1383 comment 7
 
 Owner authorized reservation #1383 comment 7851457568 after checking 1,106 unique remote trees and 55 worktrees. Requires disabled M649 rollout. Q23 guards the exact VERIFY keyword across promo, keyword campaigns, custom flows and bot keyword scopes against effective managed Verify, including category changes and direct capability writers. Relevant transactions acquire a shared exclusion discipline with bounded retry, without changing ordinary keyword matching or other capability behavior. Rollback removes only the new guards when Verify is off and ungranted; M652 precedes M649 rollback. Install and rollback lock the disabled M649 singleton before domain locks and hold it through commit. Named full replay PostgreSQL17 suite `lib/__tests__/genuine-verify-keyword-exclusion-652.pg.test.ts` (18 cases, zero skips), generated catalog and ordered CI required. No activation or live operation.
 
+### M653 — genuine_check_billing_purpose
+
+| Migration | Purpose | Branch | Status |
+|---|---|---|---|
+| 653 | genuine_check_billing_purpose | codex/verify-billing-653 | Reserved; local build; not applied |
+
+Owner authorized Q17 B reservation #1383 comment 7852473427 on 2026-12-18, after checking 1,109 unique remote branch trees and 59 worktrees. Requires M649 disabled rollout. Adds one immutable, service-only WhatsApp reply purpose, `genuine_check`, to M598's CHECK and exact M608 exempt classification, matching the typed purpose and daily reply guard. Trusted Verify attempt insertion requires the global rollout ON and a business-scoped service reply, with mandatory successful attempt recording regardless of the ordinary recording switch. Existing merchant payer and service, payment, refund, trial and warning authorities are preserved. Service-only read-only readiness RPC is a routing hint, while each authoritative write remains fenced. No result counters or external invoicing changed. Rollback `docs/ops/653-genuine-check-billing-purpose-rollback.sql` requires disabled rollout and no historical Verify attempts, and precedes M649 rollback. Real PostgreSQL 17 suite `lib/__tests__/genuine-check-billing-653.pg.test.ts` expects 20 passed and zero skips. The immutable per-attempt claim and one-shot transactional dispatch marker require enabled rollout at the final pre-emission transition; the dedicated exact-claim compensation records an abandoned attempt and safely releases an unused reservation without claiming a provider failure. Historical fair-use and Verify tests keep their original assertions and exact counts on isolated clones. No live application, activation, provider operation or release.
+
 ### M654 — genuine_report_authority
 
 | Migration | Purpose | Branch | Status |
