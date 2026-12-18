@@ -12,8 +12,9 @@ import { truncTitle } from '../utils/truncate';
 import { getCapabilityCustomLabels } from '@/lib/capabilities/service';
 import { getCapabilityLabel } from '@/lib/capabilities/labels';
 import { getCategoryLabels } from '@/lib/categoryConfig';
-import { getUserFacingCapabilities } from '@/lib/bot/handlers/flow-routing';
 import { getFlowCopy } from './flow-localization';
+import { resolveVerifyMenuCapabilities } from '@/lib/genuine/bot-menu';
+import { runWithTranslationOverrides } from '@/lib/bot/translations';
 import { CHANGE_LANGUAGE_POSTBACK } from '@/lib/bot/language-offer';
 import { updatesOptInRowFor, updatesAccountRowFor, askUpdatesOptIn, UPDATES_ACCOUNT_POSTBACK } from '@/lib/bot/customer-updates-optin';
 
@@ -77,7 +78,7 @@ async function loadCapabilityMenuData(
   businessId: string | undefined,
 ): Promise<{ userFacing: CapabilityId[]; customLabels: Record<string, string>; customFlows: PublishedFlowChoice[] }> {
   // Canonical user-facing filter — single source of truth
-  let userFacing = getUserFacingCapabilities(capabilities);
+  let userFacing = await resolveVerifyMenuCapabilities(ctx.supabase, businessId, capabilities);
 
   // Check backing data — only keep capabilities with actual content
   if (businessId) {
@@ -206,8 +207,9 @@ const selectCapabilityStep: FlowStepConfig = {
     }
 
     const { userFacing, customFlows } = await prepareCapabilityMenu(ctx);
-    const capabilities = (ctx.session.session_data.capabilities as CapabilityId[]) || [];
+    const capabilities = ((ctx.session.session_data.capabilities as CapabilityId[]) || []).filter(cap => cap !== 'genuine_check' || userFacing.includes(cap));
 
+    if (userFacing.includes('genuine_check')) return false; // Verify's own prompt owns ask-code entry.
     // Exactly one renderable capability → auto-select and skip the menu
     if (customFlows.length === 0 && userFacing.length === 1 && !await isSharedConversation(ctx.supabase, ctx.session.session_data) && !ctx.session.session_data._customer_history) {
       // A new booking starts here without a menu selection
@@ -248,6 +250,61 @@ const selectCapabilityStep: FlowStepConfig = {
     // Always prepare capabilities authoritatively — never depend on skipIf() cache
     const { userFacing, customLabels, customFlows } = await prepareCapabilityMenu(ctx);
     const category = ctx.business?.category || 'other';
+
+    // A brand offering only Verify and a live Instant Win campaign has two
+    // fixed choices (plus optional live chat). Merchant custom labels are
+    // used only on the generic mixed menu, never for these fixed actions.
+    const caps = (ctx.session.session_data.capabilities as CapabilityId[]) || [];
+    if (ctx.business && customFlows.length === 0 && userFacing.includes('genuine_check')
+      && userFacing.every(cap => cap === 'genuine_check' || cap === 'chat')) {
+      const { hasActivePromoCampaigns } = await import('@/lib/promotions/entry');
+      let activePromo: boolean | undefined = false;
+      if (caps.includes('promo_verification')) {
+        try { activePromo = await hasActivePromoCampaigns(ctx.business.id); } catch { activePromo = undefined; }
+      }
+      const fixed = (key: string) => runWithTranslationOverrides({ business: new Map(), platform: new Map() }, () => getFlowCopy(ctx.copyLang, key));
+      if (activePromo) {
+        const buttons = [{ id: 'cap_genuine_check', title: fixed('genuine.button_check') },
+          { id: 'cap_promo_verification', title: fixed('genuine.button_promo') }];
+        if (userFacing.includes('chat')) buttons.push({ id: 'cap_chat', title: fixed('genuine.button_talk') });
+        const message = fixed('genuine.verify_promo_menu');
+        const greeting = ctx.session.session_data._greeting as string | undefined;
+        delete ctx.session.session_data._greeting;
+        delete ctx.session.session_data._cap_menu_page;
+        delete ctx.session.session_data._cap_menu_total_pages;
+        rememberFlowMenu(ctx.session, ctx.business.id, buttons.map(button => button.id));
+        ctx.session.session_data._verify_menu_label = buttons[0].title;
+        return [{ type: 'buttons' as const, body: greeting ? `${greeting}\n\n${message}` : message, buttons,
+          _localization: { protectedValues: [message, ...buttons.map(button => button.title)], waaiioOwnedItemTitles: true } }];
+      }
+      if (activePromo === false) {
+        // F15b: enter the Verify ask-code state directly. The executor saves
+        // this trusted prompt's state through its normal CAS before dispatch.
+        const greeting = ctx.session.session_data._greeting as string | undefined;
+        delete ctx.session.session_data._greeting;
+        delete ctx.session.session_data._cap_menu_page;
+        delete ctx.session.session_data._cap_menu_total_pages;
+        delete ctx.session.session_data._custom_flow_menu;
+        delete ctx.session.session_data._verify_menu_label;
+        delete ctx.session.session_data.active_capability;
+        ctx.session.session_data._verify = { mode: 'ask_code' };
+        const { renderVerifyBotReply } = await import('@/lib/genuine/bot-replies');
+        const reply = runWithTranslationOverrides({ business: new Map(), platform: new Map() }, () =>
+          renderVerifyBotReply({ kind: 'ask_code', businessName: ctx.business!.name, language: ctx.copyLang,
+            subscriptionTier: ctx.business!.subscription_tier, isWhitelabel: ctx.business!.is_whitelabel }));
+        if (!reply) return [];
+        // Like the ordinary welcome menu, greet and prompt in a single
+        // message. A separate credit-limited greeting must not suppress
+        // the Verify ask-code reply (Q17).
+        const body = greeting ? `${greeting}\n\n${reply.text}` : reply.text;
+        if (userFacing.includes('chat')) {
+          const buttons = [{ id: 'cap_chat', title: fixed('genuine.button_talk') }];
+          rememberFlowMenu(ctx.session, ctx.business.id, buttons.map(button => button.id));
+          return [{ type: 'buttons' as const, body, buttons, footer: reply.footer, _verifyAskCode: true as const }];
+        }
+        return [{ type: 'text' as const, text: body, _verifyAskCode: true as const }];
+      }
+    }
 
     // Check if returning customer has past bookings/orders — show "My Account" option
     let hasHistory = false;
@@ -299,7 +356,7 @@ const selectCapabilityStep: FlowStepConfig = {
     // Build capability items
     const capItems: Array<{ id: string; title: string; postbackText: string; description?: string }> = userFacing.map(cap => ({
       id: `cap_${cap}`,
-      title: getCapabilityLabel(cap, category, customLabels[cap], ctx.copyLang),
+      title: cap === 'genuine_check' ? truncTitle(getFlowCopy(ctx.copyLang, 'cap.genuine_check')) : getCapabilityLabel(cap, category, customLabels[cap], ctx.copyLang),
       postbackText: `cap_${cap}`,
     }));
 
@@ -339,8 +396,15 @@ const selectCapabilityStep: FlowStepConfig = {
     }
 
     delete ctx.session.session_data._custom_flow_menu;
+    delete ctx.session.session_data._verify_menu_label;
     const rememberPage = (ids: string[]) => {
-      if (customFlows.length && ctx.business) rememberFlowMenu(ctx.session, ctx.business.id, ids);
+      if ((customFlows.length || userFacing.includes('genuine_check')) && ctx.business) rememberFlowMenu(ctx.session, ctx.business.id, ids);
+      if (ids.includes('cap_genuine_check')) {
+        const label = capItems.find(item => item.id === 'cap_genuine_check')?.title;
+        if (label && capItems.filter(item => ids.includes(item.id) && item.title.toLowerCase() === label.toLowerCase()).length === 1) {
+          ctx.session.session_data._verify_menu_label = label;
+        }
+      }
     };
     const bodyText = greeting
       ? `${greeting}\n\n${getFlowCopy(ctx.copyLang, 'menu.what_to_do')}`
@@ -352,7 +416,10 @@ const selectCapabilityStep: FlowStepConfig = {
     // - protectedValues: merchant custom labels + business name survive byte-for-byte
     const merchantProtected: string[] = customFlows.flatMap(flow => [flow.name, truncTitle(flow.name), truncTitle(flow.name, 24)]);
     for (const cap of userFacing) {
-      if (customLabels[cap]) merchantProtected.push(customLabels[cap]);
+      if (cap === 'genuine_check') {
+        const title = capItems.find(item => item.id === 'cap_genuine_check')?.title;
+        if (title) merchantProtected.push(title);
+      } else if (customLabels[cap]) merchantProtected.push(customLabels[cap]);
     }
     const bizName = ctx.business?.name;
     if (bizName) merchantProtected.push(bizName);

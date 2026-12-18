@@ -15,6 +15,7 @@ import React from 'react';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { CAPABILITY_IDS } from '@/shared/capabilities';
+import type { VerifyAccess } from '@/lib/genuine/types';
 
 const nav = vi.hoisted(() => ({ pathname: '/dashboard' }));
 // Rows the Supabase stand-in returns, by table, for the page being rendered.
@@ -133,6 +134,17 @@ beforeAll(() => {
   vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     const path = url.replace(/^https?:\/\/[^/]+/, '').split('?')[0];
+    if (path === '/api/genuine-check') {
+      const op = new URL(url, 'https://fixture.test').searchParams.get('op');
+      const access: VerifyAccess = {
+        active_contract: true, has_history: false, owner: true, can_create_line: true,
+        can_generate: true, can_manage_existing: false, can_export: false,
+      };
+      if (op === 'access' || op === 'lines') {
+        return new Response(JSON.stringify({ data: op === 'access' ? access : [] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      return new Response(JSON.stringify({ error: 'Unexpected Verify operation' }), { status: 400, headers: { 'Content-Type': 'application/json' } });
+    }
     return new Response(JSON.stringify(API_JSON[path] ?? {}), { status: 200, headers: { 'Content-Type': 'application/json' } });
   }));
   vi.stubGlobal('scrollTo', vi.fn());
@@ -203,5 +215,9 @@ describe('every dashboard page has a help banner (PageHelp) or a reasoned exclus
       </DashboardProvider>,
     );
     await waitFor(() => expect(screen.getAllByTestId('page-help').length).toBeGreaterThan(0), { timeout: 8000 });
+    if (route === '/genuine-check') {
+      expect(screen.getByTestId('page-help').getAttribute('data-page-key')).toBe('genuine-check');
+      await waitFor(() => expect(screen.getByText('Create product line')).toBeTruthy());
+    }
   }, 60000);
 });

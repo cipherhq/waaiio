@@ -53,6 +53,14 @@ export async function rateLimit(request: NextRequest): Promise<NextResponse | nu
   return errorResponse(429, 'Too Many Requests', 'Please wait a moment before trying again.');
 }
 
+/** Dedicated Verify limit, separate from merchant navigation. Initial bound is
+ * conservative for carrier NAT; measure it against the Verify load target before activation. */
+export async function rateLimitVerifyLink(request: NextRequest): Promise<NextResponse | null> {
+  const key = getRateLimitKey(request, 'merchant-verify-link');
+  const blocked = await rateLimitResponseAsync(key, 600, 60_000);
+  return blocked ? errorResponse(429, 'Too Many Requests', 'Please wait a moment before trying again.') : null;
+}
+
 /** Reject requests carrying ANY query parameters — permanent links are opaque. */
 export function rejectQueryParams(request: NextRequest): NextResponse | null {
   const url = new URL(request.url);

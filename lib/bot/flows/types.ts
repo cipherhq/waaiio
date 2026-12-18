@@ -65,6 +65,8 @@ export interface LocalizationMeta {
 export type PromptMessage = (PromptText | PromptList | PromptButtons | PromptImage | PromptDocument) & {
   /** Optional localization metadata for the outbound translation boundary */
   _localization?: LocalizationMeta;
+  /** F15b: fixed, prelocalized Verify ask-code prompt built by the admitted menu. */
+  _verifyAskCode?: true;
   /**
    * Runs once, right after this message was handed to WhatsApp. Never runs when the
    * message is not sent (stale session, send failure), so work tied to delivery

@@ -755,11 +755,41 @@ describe('Customer First Visit / Return Visit / After Signup (Owner Q1)', () => 
     expect(shopUsesVisitAutomation(null)).toBe(false);
   });
 
-  it('the bot fires it once per conversation start: only when this request inserted the session (directory picks and connect included), kept alive with after()', () => {
+  it('the bot fires it only for an ordinary new session or a CAS-claimed deferred Verify first contact, both kept alive with after()', () => {
     const src = readFileSync(join(process.cwd(), 'lib/bot/bot.service.ts'), 'utf8');
-    expect(src.match(/fireVisitAutomation\(/g)).toHaveLength(1);
+    expect(src.match(/fireVisitAutomation\(/g)).toHaveLength(2);
     expect(src).toContain('${VISIT_AUTOMATION_EMBED}`)');
     expect(src).toMatch(/if \(businessId && newSession && usesVisitAutomation\) \{[\s\S]{0,300}fireVisitAutomation\(\{[\s\S]{0,300}customerPhone: from,[\s\S]{0,200}after\(visit\)/);
+    // Q25 A: a Verify-created session defers the first visit until the
+    // first ordinary interaction wins the marker CAS; Talk must not fire it.
+    const start = src.indexOf('private async releaseVerifyFirstContact(');
+    const end = src.indexOf('private async tappedMessageIsFrom(', start);
+    expect(start).toBeGreaterThan(0);
+    expect(end).toBeGreaterThan(start);
+    const deferred = src.slice(start, end);
+    expect(deferred.match(/fireVisitAutomation\(/g)).toHaveLength(1);
+    const orderedGuards = [
+      'const deferred = session.session_data._verify_created_by_check === true;',
+      'if (!await stillBound()) return false;',
+      'delete data._verify_created_by_check;',
+      "this.supabase.rpc('update_session_cas'",
+      'p_expected_version: session.version',
+      'if (response.error || !response.data?.success) return false;',
+      'session.version = response.data.version;',
+      'if (!await stillBound()) return false;',
+      'if (!deferred || !session.business_id) return true;',
+      "if (action.kind === 'talk') return true;",
+      'if (shopUsesVisitAutomation(shop.data',
+      'fireVisitAutomation({',
+      'after(visit)',
+    ];
+    let previous = -1;
+    for (const guard of orderedGuards) {
+      const position = deferred.indexOf(guard, previous + 1);
+      expect(position, `deferred visit guard: ${guard}`).toBeGreaterThan(previous);
+      previous = position;
+    }
+    expect(deferred).toMatch(/fireVisitAutomation\(\{[\s\S]{0,300}customerPhone: from,[\s\S]{0,250}after\(visit\)/);
     const visit = readFileSync(join(process.cwd(), 'lib/bot/automation/visit-automation.ts'), 'utf8');
     expect(visit).toContain("supabase.rpc('svc_claim_bot_visit_start'");
     expect(visit).not.toMatch(/from\('bot_sessions'\)/);
