@@ -328,7 +328,6 @@
 /lib/__tests__/business-app-transfer-nonregression-592.test.ts
 /lib/__tests__/business-logo-753.test.tsx
 /lib/__tests__/business-metadata-merge-route.test.ts
-/lib/__tests__/byo-webhook-payment-origin.test.ts
 /lib/__tests__/calculateFee.test.ts
 /lib/__tests__/calendar-date.test.ts
 /lib/__tests__/capability-callers.test.ts
@@ -556,14 +555,11 @@
 /lib/__tests__/pay-link-state-page.test.ts
 /lib/__tests__/payment-country-cache-reproduction.test.ts
 /lib/__tests__/payment-country-resolution.test.ts
-/lib/__tests__/payment-flow-caller-boundary.test.ts
 /lib/__tests__/payment-gateway-settings-render.test.tsx
-/lib/__tests__/payment-integrity.test.ts
 /lib/__tests__/payment-link-unavailable-page.test.tsx
 /lib/__tests__/payment-notifications-gap.test.ts
 /lib/__tests__/payment-observability.test.ts
 /lib/__tests__/payment-return-page.test.tsx
-/lib/__tests__/payment-routing-authority.test.ts
 /lib/__tests__/payment-short-link-hardening-467.test.ts
 /lib/__tests__/payments-received-762.test.tsx
 /lib/__tests__/payout-account-autolink-620.test.ts
@@ -780,7 +776,6 @@
 /lib/qr/__tests__/styled-qr-decode.test.ts
 /lib/utils/__tests__/phone.test.ts
 /lib/verification/documents.test.ts
-/lib/webhooks/public-destination.test.ts
 
 # Follow-up free-plan margin (#1421): explicit presentation tests and TDD-skill test fixtures.
 /.agents/skills/tdd/tests/conftest.py
