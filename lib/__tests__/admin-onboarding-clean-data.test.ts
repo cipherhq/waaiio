@@ -31,10 +31,11 @@ function chain(result: { data?: unknown; error?: unknown }) {
   return q;
 }
 
-function service({ taken = false, fail = false } = {}) {
+function service({ taken = false, fail = false, retired = false, retirementFail = false } = {}) {
   return {
     from: vi.fn((table: string) => {
       if (table === 'countries') return { select: vi.fn(() => chain({ data: { dialing_code: '+234', phone_digits: 10 }, error: null })) };
+      if (table === 'retired_bot_codes') return { select: vi.fn(() => chain(retirementFail ? { data: null, error: { message: 'down' } } : { data: retired ? { bot_code: 'LOLAH' } : null, error: null })) };
       if (table === 'businesses') return { select: vi.fn(() => chain(fail ? { data: null, error: { message: 'down' } } : { data: taken ? { id: 'other' } : null, error: null })) };
       throw new Error(`unexpected table ${table}`);
     }),
@@ -117,6 +118,22 @@ describe('GET /api/admin/onboarding?whatsapp_name= (the form\'s availability che
     m.admin.mockResolvedValue({ userId: 'admin-1' });
     m.service.mockReturnValue(service({ taken: true }));
     expect(await (await get('LOLAH')).json()).toEqual({ whatsapp_name: 'LOLAH', available: false, error: 'Bot code is already taken. Please choose a different one.' });
+  });
+
+  it('reports a retired name as unavailable', async () => {
+    m.admin.mockResolvedValue({ userId: 'admin-1' });
+    m.service.mockReturnValue(service({ retired: true }));
+    const response = await get('LOLAH');
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ whatsapp_name: 'LOLAH', available: false });
+  });
+
+  it('reports a retirement lookup failure as unavailable to check', async () => {
+    m.admin.mockResolvedValue({ userId: 'admin-1' });
+    m.service.mockReturnValue(service({ retirementFail: true }));
+    const response = await get('LOLAH');
+    expect(response.status).toBe(503);
+    expect((await response.json()).available).toBeUndefined();
   });
 
   it('refuses a name shorter than 2 letters or numbers', async () => {

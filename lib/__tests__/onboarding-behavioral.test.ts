@@ -133,10 +133,19 @@ function makeRequest(body: Record<string, unknown>) {
 function setupDefaultServiceMock(overrides?: {
   insertResult?: { data: unknown; error: unknown };
   pendingBizResult?: { data: unknown; error: unknown };
+  retiredBotCode?: string;
+  retirementError?: unknown;
 }) {
   const insertResult = overrides?.insertResult ?? { data: INSERTED_BUSINESS, error: null };
 
   mockServiceFrom.mockImplementation((table: string) => {
+    if (table === 'retired_bot_codes') return {
+      select: () => ({
+        eq: (_column: string, value: string) => ({
+          maybeSingle: async () => ({ data: value === overrides?.retiredBotCode ? { bot_code: value } : null, error: overrides?.retirementError ?? null }),
+        }),
+      }),
+    };
     if (table === 'businesses') {
       return {
         insert: (data: unknown) => {
@@ -263,6 +272,40 @@ describe('Onboarding behavioral coverage (CAS-001)', () => {
       expect(inserted.status).toBe('pending');
       expect(inserted.owner_id).toBe('user-1');
       expect(inserted.category).toBe('salon');
+    });
+
+    it('skips a retired generated bot code and allocates the next suffix', async () => {
+      setupDefaultServiceMock({ retiredBotCode: 'TEST-SALON' });
+      const { POST } = await import('@/app/api/onboarding/register/route');
+      const res = await POST(makeRequest(FRESH_BODY));
+      expect(res.status).toBe(200);
+      expect(businessInserts[0]).toMatchObject({ bot_code: 'TEST-SALON-01' });
+    });
+
+    it('rejects a retired explicit bot code and does not create a business', async () => {
+      setupDefaultServiceMock({ retiredBotCode: 'RETIRED' });
+      const { POST } = await import('@/app/api/onboarding/register/route');
+      const res = await POST(makeRequest({ ...FRESH_BODY, bot_code: 'RETIRED' }));
+      expect(res.status).toBe(409);
+      expect(businessInserts).toHaveLength(0);
+    });
+
+    it('returns the same taken-name error when the database guard rejects an in-flight allocation', async () => {
+      const message = 'Bot code is already taken. Please choose a different one.';
+      setupDefaultServiceMock({ insertResult: { data: null, error: { code: '23514', message } } });
+      const { POST } = await import('@/app/api/onboarding/register/route');
+      const res = await POST(makeRequest(FRESH_BODY));
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ error: message });
+      expect(initCapsCalls).toHaveLength(0);
+    });
+
+    it('aborts registration safely if retirement lookup fails', async () => {
+      setupDefaultServiceMock({ retirementError: { message: 'unavailable' } });
+      const { POST } = await import('@/app/api/onboarding/register/route');
+      const res = await POST(makeRequest(FRESH_BODY));
+      expect(res.status).toBe(500);
+      expect(businessInserts).toHaveLength(0);
     });
 
     it('does NOT set trial_ends_at at registration (deferred to activate_trial_if_eligible RPC)', async () => {

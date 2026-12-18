@@ -39,10 +39,27 @@ async function allocateUnique(service: SupabaseClient, column: 'slug' | 'bot_cod
     const value = suffix === 0 ? initial : `${initial.slice(0, maxLength - 3)}-${String(suffix).padStart(2, '0')}`;
     const { data, error } = await service.from('businesses').select(column).eq(column, value).maybeSingle();
     if (error) throw new OnboardingProvisionError(`Unable to validate ${column}`);
-    if (!data) return value;
+    if (!data) {
+      if (column === 'bot_code') {
+        const { data: retired, error: retiredErr } = await service.from('retired_bot_codes').select('bot_code').eq('bot_code', value.toUpperCase()).maybeSingle();
+        if (retiredErr) throw new OnboardingProvisionError('Unable to validate bot_code');
+        if (retired) {
+          if (rejectCollision) throw new OnboardingProvisionError('Bot code is already taken. Please choose a different one.', 409);
+          continue;
+        }
+      }
+      return value;
+    }
     if (rejectCollision) throw new OnboardingProvisionError('Bot code is already taken. Please choose a different one.', 409);
   }
-  if (!rejectCollision) return `${initial.slice(0, maxLength - 6)}-${Math.random().toString(36).slice(2, 7)}`;
+  if (!rejectCollision) {
+    const fallback = `${initial.slice(0, maxLength - 6)}-${Math.random().toString(36).slice(2, 7)}`;
+    if (column === 'slug') return fallback;
+    const { data: existing, error } = await service.from('businesses').select('bot_code').eq('bot_code', fallback).maybeSingle();
+    const { data: retired, error: retiredError } = await service.from('retired_bot_codes').select('bot_code').eq('bot_code', fallback.toUpperCase()).maybeSingle();
+    if (error || retiredError) throw new OnboardingProvisionError('Unable to validate bot_code');
+    if (!existing && !retired) return fallback;
+  }
   throw new OnboardingProvisionError(`Unable to allocate unique ${column}`, 409);
 }
 
@@ -94,6 +111,9 @@ export async function provisionPendingBusiness(service: SupabaseClient, input: P
     ...(input.metadata ? { metadata: input.metadata } : {}),
   }).select('id, bot_code, slug').single();
   if (error || !business) {
+    if (error?.code === '23514' && error.message === 'Bot code is already taken. Please choose a different one.') {
+      throw new OnboardingProvisionError(error.message, 409);
+    }
     if (error?.code === '23505') throw new OnboardingProvisionError('Business identity is already taken. Please choose another name or bot code.', 409);
     throw new OnboardingProvisionError('Failed to create business. Please try again.');
   }

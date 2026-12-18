@@ -50,15 +50,18 @@ afterEach(() => {
   cleanup();
   fetchCalls.length = 0;
   draftRestored = false;
+  nameCheckFails = false;
 });
 
 // ── Track fetch calls ──
 const fetchCalls: { url: string; init?: RequestInit }[] = [];
+let nameCheckFails = false;
 global.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = typeof input === 'string' ? input : input.toString();
   fetchCalls.push({ url, init });
 
   if (url.includes('/api/onboarding/check-name')) {
+    if (nameCheckFails) return new Response(JSON.stringify({ error: 'Unable to check the WhatsApp Name. Please try again.' }), { status: 503 });
     return new Response(JSON.stringify({
       available: true,
       slug: 'test-biz',
@@ -228,5 +231,29 @@ describe('#456 — resumed-URL details flow sends business_id to check-name', ()
     expect(checkNameCall!.url).toContain(`business_id=${PENDING_BIZ_ID}`);
 
     vi.useRealTimers();
+  });
+
+  it('does not render a taken-name claim when the availability service returns a server error', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    nameCheckFails = true;
+    try {
+      let container: HTMLElement;
+      await act(async () => {
+        container = render(React.createElement(OnboardingWizard)).container;
+      });
+      await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+      const nameInput = container!.querySelector('input[placeholder*="Business" i]')
+        || container!.querySelector('input[placeholder*="Brand" i]')
+        || container!.querySelector('input[placeholder*="Bukka" i]')
+        || container!.querySelector('input[placeholder*="Name" i]');
+      expect(nameInput).toBeTruthy();
+      await act(async () => { fireEvent.change(nameInput!, { target: { value: 'Service Unavailable' } }); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(600); });
+      expect(fetchCalls.some(c => c.url.includes('/api/onboarding/check-name'))).toBe(true);
+      expect(container!.textContent).not.toContain('Name taken, will be adjusted automatically');
+      expect(container!.textContent).not.toContain('Already taken. Try something different');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

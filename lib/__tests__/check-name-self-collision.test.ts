@@ -29,8 +29,9 @@ type QueryChain = {
 let slugChain: QueryChain;
 let codeChain: QueryChain;
 let ownershipChain: QueryChain;
+let retiredChain: QueryChain;
 
-function createChain(result: { data: unknown }): QueryChain {
+function createChain(result: { data: unknown; error?: unknown }): QueryChain {
   const chain: QueryChain = {
     select: vi.fn(),
     eq: vi.fn(),
@@ -82,12 +83,14 @@ describe('check-name self-collision (#456)', () => {
     slugChain = createChain({ data: null });
     codeChain = createChain({ data: null });
     ownershipChain = createChain({ data: null });
+    retiredChain = createChain({ data: null });
 
     // mockServiceFrom returns different chains depending on which call it is.
     // The ownership check is the first .from('businesses') call when business_id is provided,
     // followed by slug check and code check.
     let callCount = 0;
-    mockServiceFrom.mockImplementation(() => {
+    mockServiceFrom.mockImplementation((table: string) => {
+      if (table === "retired_bot_codes") return retiredChain;
       callCount++;
       // When business_id is provided: call 1 = ownership, 2 = slug, 3 = code
       // When no business_id: call 1 = slug, 2 = code
@@ -95,6 +98,20 @@ describe('check-name self-collision (#456)', () => {
       if (callCount === 2) return codeChain;
       return ownershipChain;
     });
+  });
+
+  it('reports a retired code as unavailable even when no live business owns it', async () => {
+    retiredChain = createChain({ data: { bot_code: MOCK_BOT_CODE } });
+    const json = await (await GET(makeRequest({ name: 'Test Biz' }))).json();
+    expect(json).toMatchObject({ available: false, code_available: false, slug_available: true });
+    expect(retiredChain.eq).toHaveBeenCalledWith('bot_code', MOCK_BOT_CODE);
+  });
+
+  it('does not report a code available when retirement lookup fails', async () => {
+    retiredChain = createChain({ data: null, error: { message: 'database unavailable' } });
+    const response = await GET(makeRequest({ name: 'Test Biz' }));
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ error: 'Unable to check the WhatsApp Name. Please try again.' });
   });
 
   it('1. excludes own pending business from collision check', async () => {
@@ -109,7 +126,8 @@ describe('check-name self-collision (#456)', () => {
     const cChain = createChain({ data: null });
 
     let callCount = 0;
-    mockServiceFrom.mockImplementation(() => {
+    mockServiceFrom.mockImplementation((table: string) => {
+      if (table === "retired_bot_codes") return retiredChain;
       callCount++;
       // Call 1: ownership check
       if (callCount === 1) return ownerChain;
@@ -143,7 +161,8 @@ describe('check-name self-collision (#456)', () => {
     const cChain = createChain({ data: { bot_code: MOCK_BOT_CODE } });
 
     let callCount = 0;
-    mockServiceFrom.mockImplementation(() => {
+    mockServiceFrom.mockImplementation((table: string) => {
+      if (table === "retired_bot_codes") return retiredChain;
       callCount++;
       if (callCount === 1) return ownerChain;
       if (callCount === 2) return sChain;
@@ -169,7 +188,8 @@ describe('check-name self-collision (#456)', () => {
     const cChain = createChain({ data: { bot_code: MOCK_BOT_CODE } });
 
     let callCount = 0;
-    mockServiceFrom.mockImplementation(() => {
+    mockServiceFrom.mockImplementation((table: string) => {
+      if (table === "retired_bot_codes") return retiredChain;
       callCount++;
       if (callCount === 1) return ownerChain;
       if (callCount === 2) return sChain;
@@ -199,7 +219,8 @@ describe('check-name self-collision (#456)', () => {
     const cChain = createChain({ data: { bot_code: MOCK_BOT_CODE } });
 
     let callCount = 0;
-    mockServiceFrom.mockImplementation(() => {
+    mockServiceFrom.mockImplementation((table: string) => {
+      if (table === "retired_bot_codes") return retiredChain;
       callCount++;
       if (callCount === 1) return ownerChain;
       if (callCount === 2) return sChain;
@@ -225,7 +246,8 @@ describe('check-name self-collision (#456)', () => {
     codeChain = createChain({ data: { bot_code: MOCK_BOT_CODE } });
 
     let callCount = 0;
-    mockServiceFrom.mockImplementation(() => {
+    mockServiceFrom.mockImplementation((table: string) => {
+      if (table === "retired_bot_codes") return retiredChain;
       callCount++;
       if (callCount === 1) return slugChain;
       return codeChain;
@@ -259,7 +281,8 @@ describe('check-name self-collision (#456)', () => {
     const cChain = createChain({ data: null });
 
     let callCount = 0;
-    mockServiceFrom.mockImplementation(() => {
+    mockServiceFrom.mockImplementation((table: string) => {
+      if (table === "retired_bot_codes") return retiredChain;
       callCount++;
       if (callCount === 1) return ownerChain;
       if (callCount === 2) return sChain;

@@ -34,6 +34,8 @@ if (!['localhost', '127.0.0.1', '[::1]'].includes(new URL(URL_DB).hostname)) thr
 
 const MIGRATION = readFileSync('supabase/migrations/627_genuine_check_tables.sql', 'utf8');
 const ROLLBACK = readFileSync('docs/ops/627-genuine-check-tables-rollback.sql', 'utf8');
+const MIGRATION_637 = readFileSync('supabase/migrations/637_retired_bot_codes.sql', 'utf8');
+const ROLLBACK_637 = readFileSync('docs/ops/637-retired-bot-codes-rollback.sql', 'utf8');
 const TABLES = ['genuine_product_lines', 'genuine_upload_batches', 'genuine_item_codes', 'genuine_checker_records',
   'genuine_check_events', 'genuine_reports', 'genuine_age_confirmations', 'genuine_line_daily_counts',
   'genuine_business_daily_counts'];
@@ -545,13 +547,26 @@ describe('M627 re-run and rollback', () => {
 
   it('the rollback is refused while any table has a row; once empty it drops all nine and the file re-applies', async () => {
     const shape = await catalog();
-    await expect(script(ROLLBACK)).rejects.toThrow(/M627 rollback refused/);
+    await expect(script(ROLLBACK)).rejects.toThrow('M627 rollback refused: roll back M637 first');
+    for (const t of TABLES) expect(await one<string | null>(`SELECT to_regclass($1)::text`, [`public.${t}`]), t).not.toBeNull();
+    // M637 attaches a trigger to M627's upload-batches table. Roll back the later
+    // dependency first, then independently prove the original nonempty-table refusal.
+    expect(await one<number>('SELECT count(*)::int FROM public.retired_bot_codes')).toBe(0);
+    await script(ROLLBACK_637);
+    expect(await one<string | null>("SELECT to_regclass('public.retired_bot_codes')::text")).toBeNull();
+    await expect(script(ROLLBACK)).rejects.toThrow(/M627 rollback refused: public\.\w+ has rows/);
     for (const t of TABLES) expect(await one<string | null>(`SELECT to_regclass($1)::text`, [`public.${t}`]), t).not.toBeNull();
     await q(`DELETE FROM public.businesses WHERE id = ANY($1)`, [created]);
     for (const t of TABLES) expect(await one<number>(`SELECT count(*)::int FROM public.${t}`), t).toBe(0);
+    // Even with empty M627 tables, the dependency guard must refuse a premature rollback.
+    await script(MIGRATION_637);
+    await expect(script(ROLLBACK)).rejects.toThrow('M627 rollback refused: roll back M637 first');
+    await script(ROLLBACK_637);
     await script(ROLLBACK);
     for (const t of TABLES) expect(await one<string | null>(`SELECT to_regclass($1)::text`, [`public.${t}`]), t).toBeNull();
     await script(MIGRATION);
+    await script(MIGRATION_637);
+    expect(await one<boolean>("SELECT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.genuine_upload_batches'::regclass AND tgname = 'trg_retire_bot_code_on_batch' AND NOT tgisinternal)")).toBe(true);
     expect(await catalog()).toBe(shape);
   });
 });

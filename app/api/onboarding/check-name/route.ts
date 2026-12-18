@@ -59,7 +59,7 @@ export async function GET(request: NextRequest) {
     if (excludeBusinessId) {
       slugQuery = slugQuery.neq('id', excludeBusinessId);
     }
-    const { data: slugExists } = await slugQuery.maybeSingle();
+    const { data: slugExists, error: slugError } = await slugQuery.maybeSingle();
 
     // Check bot_code collision
     let codeQuery = service
@@ -69,10 +69,20 @@ export async function GET(request: NextRequest) {
     if (excludeBusinessId) {
       codeQuery = codeQuery.neq('id', excludeBusinessId);
     }
-    const { data: codeExists } = await codeQuery.maybeSingle();
+    const { data: codeExists, error: codeError } = await codeQuery.maybeSingle();
 
+    // S9: also check retired bot codes (genuine-check reserved)
+    const { data: codeRetired, error: retiredError } = await service
+      .from('retired_bot_codes')
+      .select('bot_code')
+      .eq('bot_code', codeToCheck.toUpperCase())
+      .maybeSingle();
+
+    if (slugError || codeError || retiredError) {
+      return NextResponse.json({ error: 'Unable to check the WhatsApp Name. Please try again.' }, { status: 503 });
+    }
     const slugAvailable = !slugExists;
-    const codeAvailable = !codeExists;
+    const codeAvailable = !codeExists && !codeRetired;
     const available = slugAvailable && codeAvailable;
 
     return NextResponse.json({
@@ -84,9 +94,6 @@ export async function GET(request: NextRequest) {
       slug_available: slugAvailable,
     });
   } catch {
-    return NextResponse.json(
-      { available: true, slug: '', bot_code: '', code_available: true },
-      { status: 200 },
-    );
+    return NextResponse.json({ error: 'Unable to check the WhatsApp Name. Please try again.' }, { status: 503 });
   }
 }
