@@ -41,7 +41,7 @@ function sess(id: string, step: string, extra: Record<string, unknown> = {}): Bo
     session_data:{ _inbound_channel_id:CH, business_id:id, capabilities:['scheduling','promo_verification'], biz_resolution:'dedicated_number', ...extra } };
 }
 type RpcCall = { name:string; args:Record<string, unknown> };
-function fixture(initial: BotSession | null, opts: { channel?: 'shared'|'dedicated'; cas?: boolean; granted?: boolean; result?: VerifyCheckResult; blocked?:boolean; off?:boolean; switchAfterCheck?:boolean; reportStatus?:'eligible'|'already'|'unavailable'; menuCaps?:string[]; serviceCount?:number; menuLabel?:string; tappedFrom?:string; autoReply?:boolean; exactCode?:boolean; rejectMenuCas?:boolean; grantReadError?:boolean } = {}) {
+function fixture(initial: BotSession | null, opts: { channel?: 'shared'|'dedicated'; cas?: boolean; granted?: boolean; result?: VerifyCheckResult; blocked?:boolean; off?:boolean; switchAfterCheck?:boolean; reportStatus?:'eligible'|'already'|'unavailable'; menuCaps?:string[]; serviceCount?:number; menuLabel?:string; tappedFrom?:string; autoReply?:boolean; exactCode?:boolean; rejectMenuCas?:boolean; grantReadError?:boolean; cancelOrder?:boolean; tappedRecipient?:string; tappedChannel?:string; switchOnMenuClaim?:boolean; pausedMenu?:boolean } = {}) {
   const channel=opts.channel ?? 'shared';
   const effectiveConfig = opts.menuCaps ? opts.menuCaps.map((capability,sort_order)=>({capability,is_enabled:true,sort_order})) : config;
   // A previously configured Verify-only shop explicitly disabled public
@@ -73,7 +73,9 @@ function fixture(initial: BotSession | null, opts: { channel?: 'shared'|'dedicat
         if(table==='business_capabilities') return opts.granted===false?effectiveConfig.filter(c=>c.capability!=='genuine_check'):effectiveConfig;
         if(table==='capability_overrides') return opts.granted===false?[]:[{capability:'genuine_check'}];
         if(table==='bot_translation_overrides') return opts.menuLabel ? [{lang:'en',key:'cap.genuine_check',value:opts.menuLabel},{lang:'en',key:'genuine.button_check',value:'Should not override'}] : [];
-        if(table==='message_send_attempts' && record.filters.meta_message_id) return record.filters.business_id===opts.tappedFrom?{id:'attempt'}:null;
+        if(table==='message_send_attempts' && record.filters.meta_message_id) return record.filters.business_id===opts.tappedFrom
+          && (!record.filters.recipient_phone || record.filters.recipient_phone===(opts.tappedRecipient??PHONE))
+          && (!record.filters.channel_id || record.filters.channel_id===(opts.tappedChannel??CH))?{id:'attempt'}:null;
         if(table==='bot_sessions' && record.action==='insert'){
           const row=record.payload as Partial<BotSession>;const next={id:`new-${row.business_id}`,version:0,...row} as BotSession; sessions.set(next.business_id!,next);return next;
         }
@@ -101,13 +103,21 @@ function fixture(initial: BotSession | null, opts: { channel?: 'shared'|'dedicat
         if(opts.rejectMenuCas && (nextData?._verify?.mode==='ask_code' || nextData?._force_capability_menu===true)) return response({success:false,reason:'version_conflict'});
         const row=[...sessions.values()].find(s=>s.id===args.p_session_id);
         if(!row || args.p_expected_version!==row.version)return response({success:false,reason:'version_conflict'});
-        const next={...row,version:row.version+1,current_step:String(args.p_current_step),session_data:args.p_session_data as Record<string,unknown>}; sessions.set(next.business_id!,next); return response({success:true,version:next.version});
+        const next={...row,version:row.version+1,current_step:String(args.p_current_step),session_data:args.p_session_data as Record<string,unknown>}; sessions.set(next.business_id!,next);
+        if(opts.switchOnMenuClaim) {selected=B;bindingVersion++;}
+        return response({success:true,version:next.version});
+      }
+      if(name==='cancel_order_immediate' && opts.cancelOrder) return response({cancelled:true});
+      if(name==='deactivate_session_atomic' && opts.cancelOrder) {
+        const row=[...sessions.values()].find(s=>s.id===args.p_session_id);
+        if(row) {row.is_active=false;row.version++;}
+        return response({success:true});
       }
       if(name==='svc_genuine_bot_ready_653')return response(!opts.off);
       if(name==='svc_genuine_report_status_654')return response(reported ? 'already' : opts.reportStatus ?? 'eligible');
       if(name==='svc_genuine_submit_report_654'){ if(reported)return response('already'); reported=true;return response('created'); }
       if(name==='svc_genuine_check_v2_649'){ if(opts.switchAfterCheck)bindingVersion++; return response(result); }
-      if(name==='record_customer_inbound')return response({repeat_count:1});
+      if(name==='record_customer_inbound')return response({repeat_count:1,paused:!!opts.pausedMenu});
       if(name==='svc_claim_bot_visit_start')return response(true);
       return response(null);
     }),
@@ -200,11 +210,76 @@ describe('Verify inbound typed routes through actual BotService',()=>{
   it('unavailable QR during an active target checkout offers scoped Menu without implicit cancellation',async()=>{
     const f=fixture(sess(A,'await_payment',{active_capability:'ordering',order_id:EVENT}),{granted:false,channel:'dedicated'});
     await f.inbound(`BRANDA:verify:${CODE}`);
-    expect(f.sender.sendButtons).toHaveBeenCalledWith(expect.objectContaining({body:"Genuine checks aren't available for Brand A right now. Please contact Brand A.",buttons:[{id:`menu:${A}`,title:'Menu'}],billingPurpose:'genuine_check',noRetry:true}));
+    expect(f.sender.sendButtons).toHaveBeenCalledWith(expect.objectContaining({body:"Genuine checks aren't available for Brand A right now. Please contact Brand A.",buttons:[{id:`verify_unavailable_menu:${A}:session-${A}:4:0`,title:'Menu'}],billingPurpose:'genuine_check',noRetry:true}));
     expect(f.sessions.get(A)?.current_step).toBe('await_payment');
     expect(f.sessions.get(A)?.session_data.order_id).toBe(EVENT);
     expect(f.calls.some(c=>c.name.startsWith('cancel_'))).toBe(false);
     expect(f.check()).toHaveLength(0);
+  });
+  it('stale unavailable Menu tap from A after shared switch to B leaves both pending checkouts untouched',async()=>{
+    const f=fixture(sess(A,'await_payment',{active_capability:'ordering',order_id:EVENT}),{granted:false,tappedFrom:A,cancelOrder:true});
+    await f.inbound(`BRANDA:verify:${CODE}`);
+    const tap=f.sender.getMessages().flatMap(m=>m.buttons??[]).find(b=>b.id.startsWith('verify_unavailable_menu:'))?.id;
+    expect(tap).toBe(`verify_unavailable_menu:${A}:session-${A}:4:7`);
+    f.sessions.set(B,sess(B,'await_payment',{active_capability:'ordering',order_id:B}));
+    await f.client.rpc('select_shared_conversation',{p_phone:PHONE,p_channel_id:CH,p_session_id:`session-${B}`,p_expected_version:7});
+    f.sender.clear();await f.inbound(tap!,'button','wamid.stale-a-menu');
+    expect(f.calls.some(c=>c.name==='cancel_order_immediate')).toBe(false);
+    expect(f.sessions.get(A)?.session_data.order_id).toBe(EVENT);
+    expect(f.sessions.get(B)?.session_data.order_id).toBe(B);
+    expect(f.sessions.get(B)?.current_step).toBe('await_payment');
+    expect(f.sender.getMessages()).toHaveLength(0);expect(rules).not.toHaveBeenCalled();expect(promo).not.toHaveBeenCalled();
+  });
+  it.each(['shared','dedicated'] as const)('same target %s unavailable Menu tap authorizes explicit cleanup once only',async channel=>{
+    const f=fixture(sess(A,'await_payment',{active_capability:'ordering',order_id:EVENT}),{channel,granted:false,tappedFrom:A,cancelOrder:true});
+    await f.inbound(`BRANDA:verify:${CODE}`);
+    const tap=f.sender.getMessages().flatMap(m=>m.buttons??[]).find(b=>b.id.startsWith('verify_unavailable_menu:'))?.id;
+    expect(tap).toBe(`verify_unavailable_menu:${A}:session-${A}:4:${channel==='shared'?7:0}`);
+    expect(f.calls.some(c=>c.name==='cancel_order_immediate')).toBe(false);
+    await f.inbound(tap!,'button','wamid.explicit-menu');
+    expect(f.calls.filter(c=>c.name==='cancel_order_immediate')).toEqual([{name:'cancel_order_immediate',args:{p_order_id:EVENT,p_reason:'customer_cancel'}}]);
+    expect(f.reads.some(r=>r.table==='message_send_attempts'&&r.filters.meta_message_id==='wamid.menu-source'
+      &&r.filters.business_id===A&&r.filters.recipient_phone===PHONE&&r.filters.channel_id===CH&&r.filters.billing_purpose==='genuine_check')).toBe(true);
+    await f.inbound(tap!,'button','wamid.replayed-menu');
+    expect(f.calls.filter(c=>c.name==='cancel_order_immediate')).toHaveLength(1);
+  });
+  it('switch during valid Menu CAS stops before any cleanup of either business',async()=>{
+    const f=fixture(sess(A,'await_payment',{active_capability:'ordering',order_id:EVENT}),{granted:false,tappedFrom:A,cancelOrder:true,switchOnMenuClaim:true});
+    f.sessions.set(B,sess(B,'await_payment',{active_capability:'ordering',order_id:B}));
+    await f.inbound(`verify_unavailable_menu:${A}:session-${A}:4:7`,'button','wamid.race');
+    expect(f.calls.some(c=>c.name==='update_session_cas')).toBe(true);
+    expect(f.calls.some(c=>c.name==='cancel_order_immediate')).toBe(false);
+    expect(f.sessions.get(A)?.session_data.order_id).toBe(EVENT);
+    expect(f.sessions.get(B)?.session_data.order_id).toBe(B);
+    expect(f.sender.getMessages()).toHaveLength(0);expect(rules).not.toHaveBeenCalled();expect(promo).not.toHaveBeenCalled();
+  });
+  it.each([
+    ['blocked recipient',{blocked:true},'await_payment',{}],
+    ['paused recipient',{pausedMenu:true},'await_payment',{}],
+    ['PIN step',{},'verify_card_pin',{}],
+    ['live staff chat',{},'chat_handoff',{}],
+  ] as const)('reserved Menu preserves %s protection',async(_label,options,step,extra)=>{
+    const f=fixture(sess(A,step,{active_capability:'ordering',order_id:EVENT,...extra}),{...options,granted:false,cancelOrder:true,tappedFrom:A});
+    await f.inbound(`verify_unavailable_menu:${A}:session-${A}:4:7`,'button','wamid.protected');
+    expect(f.calls.some(c=>c.name==='cancel_order_immediate')).toBe(false);
+    expect(f.calls.some(c=>c.name==='update_session_cas')).toBe(false);
+    expect(f.sessions.get(A)?.session_data.order_id).toBe(EVENT);
+    expect(f.sender.getMessages()).toHaveLength(0);
+  });
+  it.each([
+    ['typed',`verify_unavailable_menu:${A}:session-${A}:4:7`,'text',A,PHONE,CH],
+    ['malformed',`verify_unavailable_menu:${A}`,'button',A,PHONE,CH],
+    ['foreign message',`verify_unavailable_menu:${A}:session-${A}:4:7`,'button',B,PHONE,CH],
+    ['foreign recipient',`verify_unavailable_menu:${A}:session-${A}:4:7`,'button',A,'2348000000000',CH],
+    ['foreign channel',`verify_unavailable_menu:${A}:session-${A}:4:7`,'button',A,PHONE,'wrong-channel'],
+    ['stale version',`verify_unavailable_menu:${A}:session-${A}:3:7`,'button',A,PHONE,CH],
+    ['stale session',`verify_unavailable_menu:${A}:session-old:4:7`,'button',A,PHONE,CH],
+  ] as const)('reserved unavailable Menu rejects %s without ordinary input or cleanup',async(_label,tap,type,tappedFrom,tappedRecipient,tappedChannel)=>{
+    const f=fixture(sess(A,'await_payment',{active_capability:'ordering',order_id:EVENT}),{granted:false,cancelOrder:true,tappedFrom,tappedRecipient,tappedChannel});
+    await f.inbound(tap,type,'wamid.untrusted');
+    expect(f.calls.some(c=>c.name==='cancel_order_immediate')).toBe(false);
+    expect(f.sessions.get(A)?.session_data.order_id).toBe(EVENT);
+    expect(f.sender.getMessages()).toHaveLength(0);expect(rules).not.toHaveBeenCalled();expect(promo).not.toHaveBeenCalled();
   });
   it('unavailable QR remains silent for blocked or protected recipients',async()=>{
     const blocked=fixture(null,{granted:false,blocked:true});await blocked.inbound(`BRANDA:verify:${CODE}`);
