@@ -1133,12 +1133,19 @@ export const schedulingFlow: FlowDefinition = {
           return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'booking.session_not_found') };
         }
         const sessionId = match[1];
+        // The session must belong to the class chosen in this conversation (whose
+        // service was already verified as this business's); a typed id is untrusted.
+        const serviceId = ctx.session.session_data.service_id as string | undefined;
+        if (!serviceId) {
+          return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'booking.session_unavailable') };
+        }
 
-        // Verify session exists, is scheduled, and has capacity
+        // Verify session exists, is scheduled, belongs to the chosen class, and has capacity
         const { data: session } = await ctx.supabase
           .from('class_sessions')
           .select('id, date, start_time, end_time, capacity, status, staff_id, location_id')
           .eq('id', sessionId)
+          .eq('service_id', serviceId)
           .eq('status', 'scheduled')
           .maybeSingle();
 
@@ -2280,6 +2287,7 @@ export const schedulingFlow: FlowDefinition = {
               .from('class_sessions')
               .select('capacity')
               .eq('id', sessionId)
+              .eq('service_id', ctx.session.session_data.service_id as string)
               .single();
             // SUM(party_size) to match book_slot_atomic authority
             const { data: capacityRows } = await ctx.supabase

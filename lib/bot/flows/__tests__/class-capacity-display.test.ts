@@ -75,7 +75,7 @@ describe('Class capacity display correctness', () => {
         session: {
           id: 's1', user_id: 'u1', business_id: 'b1',
           current_step: 'select_class_session', version: 0,
-          session_data: { _service_is_class: true },
+          session_data: { _service_is_class: true, service_id: 'svc1' },
         },
       });
 
@@ -97,7 +97,7 @@ describe('Class capacity display correctness', () => {
         session: {
           id: 's1', user_id: 'u1', business_id: 'b1',
           current_step: 'select_class_session', version: 0,
-          session_data: { _service_is_class: true },
+          session_data: { _service_is_class: true, service_id: 'svc1' },
         },
       });
 
@@ -122,7 +122,7 @@ describe('Class capacity display correctness', () => {
         session: {
           id: 's1', user_id: 'u1', business_id: 'b1',
           current_step: 'select_class_session', version: 0,
-          session_data: { _service_is_class: true },
+          session_data: { _service_is_class: true, service_id: 'svc1' },
         },
       });
 
@@ -150,6 +150,7 @@ describe('Class capacity display correctness', () => {
           session_data: {
             _service_is_class: true,
             _class_session_id: 'cs1',
+            service_id: 'svc1',
           },
         },
       });
@@ -175,6 +176,7 @@ describe('Class capacity display correctness', () => {
           session_data: {
             _service_is_class: true,
             _class_session_id: 'cs1',
+            service_id: 'svc1',
           },
         },
       });
@@ -210,5 +212,69 @@ describe('Class capacity display correctness', () => {
       expect(skipped).toBe(true);
       expect(ctx.session.session_data.party_size).toBe(1);
     });
+  });
+});
+
+describe('select_class_session — session must belong to the chosen class', () => {
+  const step = getStep(schedulingFlow, 'select_class_session');
+
+  // class_sessions mock that only returns the row when every filter matches it.
+  function filteringSupabase(row: { id: string; service_id: string }) {
+    const eqCalls: Array<[string, unknown]> = [];
+    const supabase = {
+      from: vi.fn((table: string) => {
+        const filters: Record<string, unknown> = {};
+        const chain: Record<string, any> = {};
+        for (const m of ['select', 'neq', 'is', 'order', 'limit']) chain[m] = vi.fn().mockReturnValue(chain);
+        chain.eq = vi.fn((col: string, val: unknown) => { filters[col] = val; eqCalls.push([col, val]); return chain; });
+        if (table === 'class_sessions') {
+          chain.maybeSingle = vi.fn(async () => {
+            // Like the database: a filter that was not applied does not narrow the result.
+            const hit = filters.id === row.id && filters.status === 'scheduled'
+              && (!('service_id' in filters) || filters.service_id === row.service_id);
+            return {
+              data: hit ? { id: row.id, date: '2026-09-01', start_time: '10:00:00', end_time: '11:00:00', capacity: 5, status: 'scheduled', staff_id: null, location_id: null } : null,
+              error: null,
+            };
+          });
+        } else if (table === 'bookings') {
+          chain.in = vi.fn().mockResolvedValue({ data: [], error: null });
+        }
+        return chain;
+      }),
+      rpc: vi.fn().mockResolvedValue({ data: null, error: null }),
+    };
+    return { supabase, eqCalls };
+  }
+
+  function ctxFor(supabase: unknown, serviceId?: string) {
+    return createMockContext({
+      supabase: supabase as any,
+      session: {
+        id: 's1', user_id: 'u1', business_id: 'b1',
+        current_step: 'select_class_session', version: 0,
+        session_data: serviceId ? { _service_is_class: true, service_id: serviceId } : { _service_is_class: true },
+      },
+    });
+  }
+
+  it('accepts a session of the chosen class and filters by its service', async () => {
+    const { supabase, eqCalls } = filteringSupabase({ id: 'cs1', service_id: 'svc1' });
+    const result = await step.validate!('class_session_cs1', ctxFor(supabase, 'svc1'));
+    expect(result.valid).toBe(true);
+    expect(eqCalls).toContainEqual(['service_id', 'svc1']);
+  });
+
+  it('refuses a scheduled session that belongs to a different class', async () => {
+    const { supabase } = filteringSupabase({ id: 'cs-other', service_id: 'svc-other' });
+    const result = await step.validate!('class_session_cs-other', ctxFor(supabase, 'svc1'));
+    expect(result.valid).toBe(false);
+  });
+
+  it('refuses when no class has been chosen in the conversation', async () => {
+    const { supabase } = filteringSupabase({ id: 'cs1', service_id: 'svc1' });
+    const result = await step.validate!('class_session_cs1', ctxFor(supabase));
+    expect(result.valid).toBe(false);
+    expect(supabase.from).not.toHaveBeenCalled();
   });
 });
