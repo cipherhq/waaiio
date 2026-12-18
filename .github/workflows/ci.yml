@@ -6320,7 +6320,7 @@ jobs:
           test -f lib/__tests__/voice-usage-639.pg.test.ts
           createdb --template=waaiio_release_oracle waaiio_voice_usage_639_test
           npx vitest run lib/__tests__/voice-usage-639.pg.test.ts --testTimeout=60000 --reporter=verbose --reporter=json --outputFile.json=voice-usage-639.json
-          node -e "const r=require('./voice-usage-639.json');if(r.numTotalTests!==14||r.numPassedTests!==14||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected M639: 14 passed, 0 skipped');process.exit(1)}console.log('M639 voice usage: 14 passed, 0 skipped, SHA '+process.argv[1])" "$(git rev-parse HEAD)"
+          node -e "const r=require('./voice-usage-639.json');if(r.numTotalTests!==16||r.numPassedTests!==16||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected M639: 16 passed, 0 skipped');process.exit(1)}console.log('M639 voice usage: 16 passed, 0 skipped, SHA '+process.argv[1])" "$(git rev-parse HEAD)"
       - name: "Waaiio Delivery PR-4 database (M605, full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost

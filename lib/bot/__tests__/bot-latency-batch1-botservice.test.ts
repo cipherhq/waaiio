@@ -24,7 +24,6 @@ vi.mock('@/lib/posthog/flags', () => ({
   isFeatureEnabledServer: vi.fn().mockResolvedValue(true),
   FLAGS: { LLM_INTENT_ENABLED: 'llm-intent-enabled', BOT_TRANSLATION_ENABLED: 'bot-translation-enabled' },
 }));
-vi.mock('@/lib/bot/classification-logger', () => ({ logClassification: vi.fn() }));
 vi.mock('@/lib/trial-status', () => ({
   resolveLimitTier: vi.fn(async (_s: unknown, _b: unknown, t?: string | null) => (t === 'growth' || t === 'business' ? t : 'free')),
   resolveTrialCredit: vi.fn().mockResolvedValue(false),
@@ -246,6 +245,66 @@ describe('Batch 1: identical replies through BotService.handleMessage', () => {
 
 
 describe('dedicated voice uses current typed commerce journey (#1414)', () => {
+  it.each([
+    [null, 0.9], [null, 0.2], ['select_service', 0.9], ['select_service', 0.2],
+  ] as const)('AI classification at %s (confidence %s) records typed input but never voice content', async (step, confidence) => {
+    const transcript = 'lavender arrangement please';
+    const entities = { ...NO_RESULT.entities, serviceKeywords: ['lavender arrangement'] };
+    const state = () => step ? sessionAt(step, { active_capability: 'scheduling' }) : null;
+    for (const voice of [false, true]) {
+      llmSpy.mockClear();
+      llmSpy.mockResolvedValue({ ...NO_RESULT, confidence, entities, flow: 'booking', semanticFamily: 'service_time_booking', requestedAction: 'create_new' });
+      const db = createDb(state());
+      const bot = makeBot(db, createCaptureSender(), voice);
+      if (voice) bot.setDedicatedVoiceLoader(async () => ({ businessId: BIZ, channelId: 'ch-1', sessionId: step ? 'sess-b1' : null,
+        sessionVersion: step ? 0 : null, currentStep: step, chatOnly: false, text: transcript, guidance: VOICE_FAILURE_TEXT, media: null }));
+      await bot.handleMessage(PHONE, voice ? '' : transcript, voice ? 'audio' : 'text', PNID, BIZ, undefined, 'voice-fixture');
+      expect(llmSpy).toHaveBeenCalledWith(...(voice ? [transcript, 'salon', true] : [transcript, 'salon']));
+      expect(db.calls.some(c => c.name === 'increment_ai_usage')).toBe(true);
+      const classifications = db.calls.filter(c => c.name === 'llm_classifications');
+      if (voice) expect(classifications).toEqual([]);
+      else expect(classifications.some(c => c.payload?.user_message === transcript && c.payload?.confidence === confidence
+        && JSON.stringify(c.payload.entities) === JSON.stringify(entities))).toBe(true);
+    }
+  });
+
+  it('confident deterministic intent skips the classification log only for verified audio', async () => {
+    const { parseSmartIntentHybrid } = await import('../smart-intent');
+    const transcript = 'book a haircut tomorrow';
+    for (const voice of [false, true]) {
+      llmSpy.mockClear();
+      const db = createDb(null);
+      const result = await parseSmartIntentHybrid(transcript, 'salon', db.client, BIZ, undefined, 'growth', { verifiedVoiceTranscript: voice });
+      expect(result.intent).toBe('booking');
+      expect(result.serviceKeywords.length).toBeGreaterThan(0);
+      expect(llmSpy).not.toHaveBeenCalled();
+      const classifications = db.calls.filter(c => c.name === 'llm_classifications');
+      if (voice) expect(classifications).toEqual([]);
+      else expect(classifications[0]?.payload).toMatchObject({ user_message: transcript, llm_used: false });
+    }
+  });
+
+  it('mixed-capability shop selects human chat, then stores the next audio privately', async () => {
+    const biz = '00000000-0000-4000-a000-000000000001';
+    const initial = sessionAt('select_capability', { business_id: biz });
+    initial.business_id = biz;
+    const selected = createDb(initial, 'dedicated', { businessId: biz });
+    await makeBot(selected, createCaptureSender(), false, biz).handleMessage(PHONE, 'cap_chat', 'button', PNID, biz);
+    const chatWrite = selected.calls.find(c => c.name === 'update_session_cas' && c.args?.p_current_step === 'chat_start');
+    expect(chatWrite?.args).toMatchObject({p_session_id: initial.id, p_current_step: 'chat_start'});
+    const next = { ...initial, current_step: 'chat_start', session_data: chatWrite!.args!.p_session_data as typeof initial.session_data, version: 1 };
+    const db = createDb(next, 'dedicated', { businessId: biz });
+    const bot = makeBot(db, createCaptureSender(), true, biz);
+    const transcript = 'Please cancel my order';
+    bot.setDedicatedVoiceLoader(async () => ({businessId:biz,channelId:'ch-1',sessionId:next.id,sessionVersion:next.version,currentStep:next.current_step,
+      chatOnly:false,text:transcript,guidance:VOICE_FAILURE_TEXT,media:{buffer:Buffer.from([1,2,3]),mimeType:'audio/ogg'}}));
+    await bot.handleMessage(PHONE,'','audio',PNID,biz,undefined,'voice-fixture');
+    const recorded = db.calls.find(c=>c.name==='chat_messages'&&c.payload)?.payload;
+    expect(recorded).toMatchObject({business_id:biz,message_text:transcript,media_type:'audio'});
+    expect(typeof recorded?.media_url === 'string' && recorded.media_url.startsWith(`${biz}/chat-audio/voice-inbound-`)).toBe(true);
+    expect(db.calls.some(c=>c.name==='llm_classifications'||c.name.startsWith('cancel_pending_')||c.name==='deactivate_session_atomic')).toBe(false);
+  });
+
   it.each([
     ['select_service', 'I want braids please'],
     ['collect_name', 'John Doe'],

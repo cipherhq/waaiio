@@ -88,6 +88,30 @@ describe('M639 voice admission and usage (real PG17)', () => {
     expect(await usage(s)).toBe(1);
     expect((await reserve(note)).reason).toBe('duplicate');
   });
+  it.each(['REPEATABLE READ', 'SERIALIZABLE'] as const)('rejects %s across all three admission operations without changing state', async isolation => {
+    const s = await shop('growth');
+    const note = await event(s);
+    await withOther(async conn => {
+      const denied = async (sql: string, params: unknown[]) => {
+        await conn.query(`BEGIN ISOLATION LEVEL ${isolation}`);
+        try {
+          await conn.query('SET LOCAL ROLE service_role');
+          await expect(conn.query(sql, params)).rejects.toMatchObject({ code: '25001' });
+        } finally { await conn.query('ROLLBACK'); }
+      };
+      await denied('SELECT public.reserve_voice_transcription($1,$2,$3,$4,$5,$6)', [note.id,note.claim,s.channel,s.business,note.sender,true]);
+      expect(await one('SELECT state FROM voice_transcription_attempts WHERE message_id=$1',[note.id])).toBeUndefined();
+      expect((await reserve(note)).reason).toBe('ok');
+      await denied('SELECT public.begin_voice_transcription($1,$2)', [note.id,note.claim]);
+      expect((await one('SELECT state FROM voice_transcription_attempts WHERE message_id=$1',[note.id])).state).toBe('reserved');
+      expect(await begin(note)).toBe(true);
+      await denied('SELECT public.settle_voice_transcription($1,$2,$3)', [note.id,note.claim,true]);
+      expect((await one('SELECT state FROM voice_transcription_attempts WHERE message_id=$1',[note.id])).state).toBe('dispatched');
+      expect(await usage(s)).toBe(0);
+      expect(await settle(note,true)).toBe('accepted');
+      expect(await usage(s)).toBe(1);
+    });
+  });
   it('lost claim fencing cannot charge or dispatch again after stale takeover', async () => {
     const s = await shop(); const note = await event(s); await admitted(note);
     await rows("UPDATE processed_webhook_events SET last_attempted_at=now()-interval '2 minutes' WHERE event_id=$1", [`meta-${note.id}`]);

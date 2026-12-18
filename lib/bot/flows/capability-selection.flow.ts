@@ -675,7 +675,7 @@ const selectCapabilityStep: FlowStepConfig = {
           // or menu number carries no request details, so it skips the LLM fallback.
           const { parseSmartIntentHybrid } = await import('@/lib/bot/smart-intent');
           const bizTz = (sd.business_timezone as string) || undefined;
-          parsed = await parseSmartIntentHybrid(input, ctx.business.category || null, ctx.supabase, ctx.business.id || null, bizTz, ctx.business.subscription_tier, { skipLLM: isMenuSelectionToken(input) });
+          parsed = await parseSmartIntentHybrid(input, ctx.business.category || null, ctx.supabase, ctx.business.id || null, bizTz, ctx.business.subscription_tier, { skipLLM: isMenuSelectionToken(input), verifiedVoiceTranscript: ctx.verifiedVoiceTranscript });
         }
 
         if (parsed.understood) {
@@ -760,7 +760,7 @@ const selectCapabilityStep: FlowStepConfig = {
           }
         }
       } catch (err) {
-        logger.warn('[CAPABILITY-SELECTION] Pre-fill failed (non-fatal):', err);
+        logger.warn('[CAPABILITY-SELECTION] Pre-fill failed (non-fatal):', ctx.verifiedVoiceTranscript ? 'Voice pre-fill failed' : err);
       }
     }
 

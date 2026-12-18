@@ -2545,6 +2545,7 @@ export class BotService {
             loadConfiguredLanguages: bizId => this.aiConfig.languages(bizId),
             timezone: (waConfig?.business_hours as BusinessHours | undefined)?.timezone,
             skipLLM: textIsBareBotCode,
+            verifiedVoiceTranscript: Boolean(this.dedicatedVoiceDelivery?.text),
           });
 
           if (this.dedicatedVoiceDelivery && (canonicalResult.requestedAction === 'manage_existing' || canonicalResult.requestedAction === 'read_history')) {
@@ -2622,7 +2623,7 @@ export class BotService {
             // Store for auto-activation — legacy detector will see this and skip confirmation
             canonicalActivatedLanguage = canonicalResult.language;
           }
-        } catch (err) { logger.warn('[BOT] CAS-004 canonical understanding error (non-fatal):', err); }
+        } catch (err) { logger.warn('[BOT] CAS-004 canonical understanding error (non-fatal):', this.dedicatedVoiceDelivery ? 'Voice understanding failed' : err); }
       }
 
       // Deep-link / firstStep determination
@@ -5069,6 +5070,7 @@ export class BotService {
           supabase: this.supabase,
           loadConfiguredLanguages: bizId => this.aiConfig.languages(bizId),
           skipLLM: skipIntentLLM,
+          verifiedVoiceTranscript: Boolean(this.dedicatedVoiceDelivery?.text),
         });
 
         if (this.dedicatedVoiceDelivery && (resumedCanonical.requestedAction === 'manage_existing' || resumedCanonical.requestedAction === 'read_history')) {
@@ -5102,7 +5104,7 @@ export class BotService {
           return;
         }
       } catch (err) {
-        logger.warn('[BOT] CAS-004 action routing error (non-fatal):', err);
+        logger.warn('[BOT] CAS-004 action routing error (non-fatal):', this.dedicatedVoiceDelivery ? 'Voice understanding failed' : err);
       }
     }
 
@@ -5130,7 +5132,7 @@ export class BotService {
             undefined,
             sessionTier,
             resumedCanonical || undefined, // CAS-004: avoid second LLM call
-            { skipLLM: skipIntentLLM },
+            { skipLLM: skipIntentLLM, verifiedVoiceTranscript: Boolean(this.dedicatedVoiceDelivery?.text) },
           );
 
           // Handle temporary questions (mid-flow "what are your hours?" etc.)
@@ -5266,7 +5268,7 @@ export class BotService {
         }
       } catch (err) {
         // Non-fatal: if the AI layer fails, fall through to default behavior
-        logger.error('[BOT] Conversational AI layer error (non-fatal):', err);
+        logger.error('[BOT] Conversational AI layer error (non-fatal):', this.dedicatedVoiceDelivery ? 'Voice understanding failed' : err);
       }
     }
 

@@ -113,6 +113,9 @@ DECLARE
 BEGIN
   -- One short transaction-wide lock arbitrates the low-volume global budget,
   -- then the existing claim/channel/business/session/month row lock order.
+  IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
+    RAISE EXCEPTION 'This operation requires READ COMMITTED isolation' USING ERRCODE = '25001';
+  END IF;
   PERFORM pg_advisory_xact_lock(6391414::bigint);
   v_now := clock_timestamp();
   v_day := (v_now AT TIME ZONE 'UTC')::date;
@@ -185,6 +188,9 @@ DECLARE
   v_used integer;
   v_pending integer;
 BEGIN
+  IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
+    RAISE EXCEPTION 'This operation requires READ COMMITTED isolation' USING ERRCODE = '25001';
+  END IF;
   PERFORM pg_advisory_xact_lock(6391414::bigint);
   SELECT * INTO v_attempt FROM public.voice_transcription_attempts WHERE message_id = p_message_id FOR UPDATE;
   IF NOT FOUND OR v_attempt.claim_token IS DISTINCT FROM p_claim_token OR v_attempt.state <> 'reserved'
@@ -222,6 +228,9 @@ DECLARE
   v_auth jsonb;
   v_used integer;
 BEGIN
+  IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
+    RAISE EXCEPTION 'This operation requires READ COMMITTED isolation' USING ERRCODE = '25001';
+  END IF;
   PERFORM pg_advisory_xact_lock(6391414::bigint);
   SELECT * INTO v_attempt FROM public.voice_transcription_attempts WHERE message_id = p_message_id FOR UPDATE;
   IF NOT FOUND OR v_attempt.claim_token IS DISTINCT FROM p_claim_token OR v_attempt.expires_at <= clock_timestamp()

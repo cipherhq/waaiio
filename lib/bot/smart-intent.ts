@@ -676,14 +676,14 @@ export async function parseSmartIntentHybrid(
   /** CAS-004: Business subscription tier — gates LLM fallback (free = no LLM) */
   subscriptionTier?: string,
   /** skipLLM: the caller knows the text is a selection or a typed answer, not a request — regex only. */
-  options?: { skipLLM?: boolean },
+  options?: { skipLLM?: boolean; verifiedVoiceTranscript?: boolean },
 ): Promise<SmartParseResult & { language?: string | null; llmUsed?: boolean; confidence?: number }> {
   // Step 1: Try regex
   const regexResult = parseSmartIntent(text, timezone);
 
   // Step 2: If regex found a confident intent with service keywords, use it
   if (regexResult.intent && regexResult.serviceKeywords.length > 0) {
-    logClassification(supabase, {
+    if (!options?.verifiedVoiceTranscript) logClassification(supabase, {
       businessId,
       businessCategory,
       userMessage: text,
@@ -718,7 +718,9 @@ export async function parseSmartIntentHybrid(
 
   try {
     const start = Date.now();
-    const llmResult = await classifyWithLLM(text, businessCategory);
+    const llmResult = options?.verifiedVoiceTranscript
+      ? await classifyWithLLM(text, businessCategory, true)
+      : await classifyWithLLM(text, businessCategory);
     const latency = Date.now() - start;
 
     // Track AI usage (non-blocking)
@@ -728,7 +730,7 @@ export async function parseSmartIntentHybrid(
 
     // Only use LLM result if confidence is reasonable
     if (llmResult.confidence < 0.3) {
-      logClassification(supabase, {
+      if (!options?.verifiedVoiceTranscript) logClassification(supabase, {
         businessId,
         businessCategory,
         userMessage: text,
@@ -764,7 +766,7 @@ export async function parseSmartIntentHybrid(
       requestedAction: llmResult.requestedAction || regexResult.requestedAction,
     };
 
-    logClassification(supabase, {
+    if (!options?.verifiedVoiceTranscript) logClassification(supabase, {
       businessId,
       businessCategory,
       userMessage: text,
@@ -782,7 +784,7 @@ export async function parseSmartIntentHybrid(
 
     return { ...merged, language: llmResult.language, llmUsed: true, confidence: llmResult.confidence };
   } catch (err) {
-    logger.warn('[SMART-INTENT] LLM classification failed, using regex result:', err);
+    logger.warn('[SMART-INTENT] LLM classification failed, using regex result:', options?.verifiedVoiceTranscript ? 'Voice classification failed' : err);
     return regexResult;
   }
 }
