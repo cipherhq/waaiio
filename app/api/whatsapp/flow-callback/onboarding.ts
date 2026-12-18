@@ -175,24 +175,37 @@ export async function handleOnboardingComplete(
       .replace(/[^A-Z0-9]/g, '')
       .slice(0, 20);
 
+    let identityAllocated = false;
     for (let i = 0; i < 5; i++) {
       const suffix = i > 0 ? `-${Math.random().toString(36).slice(2, 6)}` : '';
       const trySlug = baseSlug + suffix;
       const tryCode = botCode + (i > 0 ? suffix.replace('-', '').toUpperCase() : '');
 
-      const { data: collision } = await supabase
+      const { data: collision, error: collisionError } = await supabase
         .from('businesses')
         .select('id')
         .or(`slug.eq.${sanitizeFilterValue(trySlug)},bot_code.eq.${sanitizeFilterValue(tryCode)}`)
         .limit(1)
         .maybeSingle();
 
+      if (collisionError) return { success: false, error: 'Failed to validate business identity' };
       if (!collision) {
+        // S9: also check retired bot codes (genuine-check reserved)
+        const { data: retired, error: retiredError } = await supabase
+          .from('retired_bot_codes')
+          .select('bot_code')
+          .eq('bot_code', tryCode.toUpperCase())
+          .maybeSingle();
+        if (retiredError) return { success: false, error: 'Failed to validate business identity' };
+        if (retired) continue;
+
         slug = trySlug;
         botCode = tryCode;
+        identityAllocated = true;
         break;
       }
     }
+    if (!identityAllocated) return { success: false, error: 'Failed to allocate business identity' };
 
     // 4. Determine flow_type from category
     const GIVING_CATEGORIES = ['church', 'mosque', 'school', 'ngo', 'crowdfunding_org'];
@@ -224,6 +237,9 @@ export async function handleOnboardingComplete(
       .single();
 
     if (bizErr || !biz) {
+      if (bizErr?.code === '23514' && bizErr.message === 'Bot code is already taken. Please choose a different one.') {
+        return { success: false, error: bizErr.message };
+      }
       logger.error('[WA-ONBOARD] Business creation error:', bizErr);
       return { success: false, error: 'Failed to create business' };
     }

@@ -12,6 +12,9 @@ const m = vi.hoisted(() => ({
   inserts: [] as Array<{ table: string; row: Record<string, unknown> }>,
   channelReady: true,
   allocated: true,
+  retiredCodes: new Set<string>(),
+  retirementError: false,
+  bizInsertError: null as { code: string; message: string } | null,
 }));
 
 vi.mock('@/lib/channels/operation-admission', () => ({
@@ -35,18 +38,25 @@ vi.mock('@/lib/supabase/service', () => ({
     rpc: m.rpc,
     from: (table: string) => {
       let op: 'select' | 'insert' | 'update' = 'select';
+      let code: string | undefined;
       const q: Record<string, unknown> = {};
       const self = () => q;
       Object.assign(q, {
-        select: self, eq: self, in: self, or: self, limit: self,
+        select: self, eq: (column: string, value: string) => { if (column === 'bot_code') code = value; return q; }, in: self, or: self, limit: self,
         insert: (row: Record<string, unknown>) => { op = 'insert'; m.inserts.push({ table, row }); return q; },
         update: () => { op = 'update'; return q; },
         maybeSingle: async () => {
+          if (table === 'retired_bot_codes') return {
+            data: code && m.retiredCodes.has(code) ? { bot_code: code } : null,
+            error: m.retirementError ? { message: 'unavailable' } : null,
+          };
           if (table === 'whatsapp_channels') return { data: m.channelReady ? { connection_status: 'active' } : null, error: null };
           return { data: null, error: null };
         },
         single: async () => {
-          if (table === 'businesses' && op === 'insert') return { data: { id: 'biz-1', name: 'Fixture Biz', bot_code: 'FIXTUREBIZ' }, error: null };
+          if (table === 'businesses' && op === 'insert') {
+            return m.bizInsertError ? { data: null, error: m.bizInsertError } : { data: { id: 'biz-1', name: 'Fixture Biz', bot_code: 'FIXTUREBIZ' }, error: null };
+          }
           if (table === 'businesses' && op === 'update') return { data: { id: 'biz-1', status: 'active', assigned_channel_id: 'ch-1' }, error: null };
           return { data: null, error: null };
         },
@@ -70,6 +80,9 @@ beforeEach(() => {
   m.inserts = [];
   m.channelReady = true;
   m.allocated = true;
+  m.retiredCodes.clear();
+  m.retirementError = false;
+  m.bizInsertError = null;
   m.createUser.mockResolvedValue({ data: { user: { id: 'owner-1' } }, error: null });
 });
 
@@ -81,6 +94,26 @@ describe('WhatsApp Flow sign-up and the free credit', () => {
     expect(attrs).toMatchObject({ email: 'owner@example.com', email_confirm: true });
     expect(attrs).not.toHaveProperty('phone');
     expect(attrs).not.toHaveProperty('phone_confirm');
+  });
+
+  it('skips an otherwise available retired code and tries another suffix', async () => {
+    m.retiredCodes.add('FIXTUREBIZ');
+    expect((await run()).success).toBe(true);
+    const biz = m.inserts.find(i => i.table === 'businesses')!.row;
+    expect(biz.bot_code).not.toBe('FIXTUREBIZ');
+    expect(biz.bot_code).toMatch(/^FIXTUREBIZ[A-Z0-9]+$/);
+  });
+
+  it('returns the existing taken-name message if the database guard blocks an in-flight allocation', async () => {
+    const message = 'Bot code is already taken. Please choose a different one.';
+    m.bizInsertError = { code: '23514', message };
+    expect(await run()).toMatchObject({ success: false, error: message });
+  });
+
+  it('does not insert a business if the retirement lookup fails', async () => {
+    m.retirementError = true;
+    expect((await run()).success).toBe(false);
+    expect(m.inserts.find(i => i.table === 'businesses')).toBeUndefined();
   });
 
   it('never sets the trial by hand on the new business', async () => {

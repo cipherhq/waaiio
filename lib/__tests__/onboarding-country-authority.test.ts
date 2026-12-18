@@ -68,6 +68,8 @@ const mockServiceFrom = vi.fn<(table: string) => Record<string, unknown>>((table
     };
   }
 
+  if (table === 'retired_bot_codes') return { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) }) };
+
   if (table === 'businesses') {
     return {
       select: (cols: string, opts?: { count?: string; head?: boolean }) => {
@@ -329,6 +331,7 @@ describe('Onboarding country server authority (#342)', () => {
     // Setup mock for retry path
     mockServiceFrom.mockImplementation((table: string) => {
       serviceFromCalls.push(table);
+      if (table === 'retired_bot_codes') return { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) }) };
       if (table === 'businesses') {
         return {
           select: () => ({
