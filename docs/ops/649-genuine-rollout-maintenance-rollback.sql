@@ -4,6 +4,7 @@ SET LOCAL lock_timeout='5s';
 DO $rollback$
 BEGIN
   IF to_regprocedure('private.genuine_billing_admission_653()') IS NOT NULL THEN RAISE EXCEPTION 'M649 rollback requires M653 rollback first'; END IF;
+  IF to_regprocedure('private.genuine_keyword_lock_652()') IS NOT NULL THEN RAISE EXCEPTION 'M649 rollback refused: remove M652 first'; END IF;
   IF NOT private.genuine_rollout_unused_649() THEN RAISE EXCEPTION 'M649 rollback refused: Verify has durable use or rollout transition'; END IF;
 END $rollback$;
 GRANT EXECUTE ON FUNCTION private.genuine_service_create_line_645(uuid, uuid, text, text, date, text, date, text, text, text, integer, boolean),public.svc_genuine_create_line_645(uuid, uuid, text, text, date, text, date, text, text, text, integer, boolean) TO service_role;

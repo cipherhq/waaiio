@@ -344,10 +344,26 @@ describe('M606 catalog', () => {
     const fn = `SELECT p.oid::regprocedure::text AS f, md5(pg_get_functiondef(p.oid)) AS h, p.proacl::text AS acl FROM pg_proc p
       WHERE p.proname IN ('apply_order_stock_once','cancel_stale_order_atomic','cancel_order_immediate','update_order_tracking',
         'orders_pod_status_guard_606','orders_pod_fields_guard_606','pod_allow_status_change_606') ORDER BY 1`;
+    const fullHead = await q(fn);
+    expect(fullHead).toHaveLength(7);
+    // M640 later restates the M606 payment authorities. Prove the historical
+    // idempotence on its own predecessor, then restore today's exact catalog.
+    expect((await q('SELECT NOT EXISTS(SELECT 1 FROM public.web_order_tenders) AS empty'))[0].empty).toBe(true);
+    await q(readFileSync('docs/ops/651-web-bank-provider-credential-fence-rollback.sql', 'utf8'));
+    await q(readFileSync('docs/ops/650-web-bank-proof-maintenance-rollback.sql', 'utf8'));
+    await q(readFileSync('docs/ops/647-web-bank-service-authority-rollback.sql', 'utf8'));
+    await q(readFileSync('docs/ops/644-web-bank-proof-authority-rollback.sql', 'utf8'));
+    await q(readFileSync('docs/ops/640-web-bank-tender-authority-rollback.sql', 'utf8'));
     const before = await q(fn);
     expect(before).toHaveLength(7);
     await q(M606);
     expect(await q(fn)).toEqual(before);
+    await q(readFileSync('supabase/migrations/640_web_bank_tender_authority.sql', 'utf8'));
+    await q(readFileSync('supabase/migrations/644_web_bank_proof_authority.sql', 'utf8'));
+    await q(readFileSync('supabase/migrations/647_web_bank_service_authority.sql', 'utf8'));
+    await q(readFileSync('supabase/migrations/650_web_bank_proof_maintenance.sql', 'utf8'));
+    await q(readFileSync('supabase/migrations/651_web_bank_provider_credential_fence.sql', 'utf8'));
+    expect(await q(fn)).toEqual(fullHead);
     expect((await q(`SELECT tgname FROM pg_trigger WHERE tgrelid = 'public.orders'::regclass AND tgname LIKE '%606' ORDER BY 1`)).map(r => r.tgname))
       .toEqual(['orders_pod_fields_guard_606', 'orders_pod_status_guard_606']);
   });
