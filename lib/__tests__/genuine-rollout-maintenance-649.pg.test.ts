@@ -63,17 +63,34 @@ async function uploaded(b:Brand,l:string){
   const j=await claimBatch(a.batch_id);
   return {id:a.batch_id as string,t:j.lease_token as string,digest,version};
 }
+type ExportJob={id:string;t:string;batch:string;business_id:string};
+type Intent={provider_attempt_started_at:string};
+type Dispatch={provider_dispatched_at:string;dispatch_rollout_revision:string};
+const pathFor=(e:ExportJob)=>`${e.business_id}/${e.id}/codes.csv`;
+async function prepareIntent(e:ExportJob){
+  const page=await v649('worker_export_page',[e.id,e.t,null]);
+  expect(await v649('worker_export_commit_part',[e.id,e.t,null,page.rows[0].item_id,1,hex(),100])).toBe(true);
+  const intent=await v649('worker_prepare_assembly',[e.id,e.t]);
+  expect(intent).toMatchObject({prepared:true,provider_attempt_started_at:expect.any(String)});
+  return intent as Intent;
+}
+const dispatch=(e:ExportJob,intent:Intent,path=pathFor(e),bytes=100)=>
+  v649('worker_dispatch_assembly',[e.id,e.t,intent.provider_attempt_started_at,path,bytes]);
+const receiptArgs=(e:ExportJob,intent:Intent,d:Dispatch,locator='/storage/v1/upload/resumable/fixture',path=pathFor(e),bytes=100)=>
+  [e.id,e.t,intent.provider_attempt_started_at,d.provider_dispatched_at,d.dispatch_rollout_revision,path,bytes,locator];
+const receipt=(e:ExportJob,intent:Intent,d:Dispatch,locator='/storage/v1/upload/resumable/fixture',path=pathFor(e),bytes=100)=>
+  v649('worker_record_assembly_receipt',receiptArgs(e,intent,d,locator,path,bytes));
 async function exported(b:Brand,l:string,prepare=false){
   const batch=await generated(b,l);
   const req=await v649('request_export',[b.id,l,batch.id,b.owner,randomUUID()]);
   const j=await v649('worker_claim_export',[false]);expect(j.id).toBe(req.export_id);
+  const e:ExportJob={id:j.id,t:j.lease_token,batch:batch.id,business_id:b.id};
   if(prepare){
-    const page=await v649('worker_export_page',[j.id,j.lease_token,null]);
-    expect(await v649('worker_export_commit_part',[j.id,j.lease_token,null,page.rows[0].item_id,1,hex(),100])).toBe(true);
-    expect(await v649('worker_prepare_assembly',[j.id,j.lease_token])).toMatchObject({prepared:true});
-    expect(await v649('worker_begin_assembly',[j.id,j.lease_token,'/storage/v1/upload/resumable/fixture',100])).toBe(true);
+    const intent=await prepareIntent(e);
+    const d=await dispatch(e,intent);expect(d).toMatchObject({dispatched:true,provider_dispatched_at:expect.any(String),dispatch_rollout_revision:expect.any(String)});
+    expect(await receipt(e,intent,d)).toBe(true);
   }
-  return {id:j.id as string,t:j.lease_token as string,batch:batch.id};
+  return e;
 }
 const exportContext=(id:string,t:string,maintenance=false)=>v649('worker_export_assembly_context',[id,t,maintenance]);
 async function completeExport(e:Awaited<ReturnType<typeof exported>>){
@@ -116,18 +133,20 @@ describe('M649 atomic rollout and maintenance authority (real PG17)',()=>{
     await script(migration);await script(migration);
     expect(await v649('rollout')).toBe(false);
   });
-  it('exposes exactly 35 service pairs, denies direct singleton/audit and owner setter, and revokes all 33 superseded pairs',async()=>{
+  it('exposes exactly 37 service pairs, denies direct singleton/audit and owner setter, and revokes all 34 superseded pairs',async()=>{
     const fs=await rows("SELECT n.nspname,p.oid::regprocedure::text signature,p.prosecdef,p.proconfig,pg_get_userbyid(p.proowner) owner FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE p.proname LIKE 'svc_genuine_%_649' OR p.proname LIKE 'genuine_service_%_649'");
-    expect(fs).toHaveLength(70);
+    expect(fs).toHaveLength(74);
     for(const f of fs){
       expect(f).toMatchObject({owner:'postgres',prosecdef:f.nspname==='private',proconfig:['search_path=""']});
       expect(await value("SELECT has_function_privilege('service_role',$1,'EXECUTE') r",[f.signature])).toBe(true);
       for(const r of ['anon','authenticated'])expect(await value("SELECT has_function_privilege($1,$2,'EXECUTE') r",[r,f.signature])).toBe(false);
     }
     const old=Array.from(migration.matchAll(/^REVOKE ALL ON FUNCTION (private\.genuine_service_[^\n]+?),public\.svc_genuine_[^\n]+ FROM PUBLIC,anon,authenticated,service_role;$/gm));
-    expect(old).toHaveLength(32);
+    expect(old).toHaveLength(33);
     const revoked=Array.from(migration.matchAll(/^REVOKE ALL ON FUNCTION (private\.genuine_service_[^\n]+?),public\.(svc_genuine_[^\n]+?) FROM PUBLIC,anon,authenticated,service_role;$/gm));
     for(const m of revoked)for(const sig of [m[1],'public.'+m[2]])expect(await value("SELECT has_function_privilege('service_role',$1,'EXECUTE') r",[sig])).toBe(false);
+    expect(await outcome(v646('worker_claim_orphan_assembly'))).toBe('42501');
+    expect(await value("SELECT to_regprocedure('public.svc_genuine_worker_begin_assembly_649(uuid,uuid,text,bigint)') IS NULL r")).toBe(true);
     expect(await value("SELECT has_function_privilege('service_role','public.svc_genuine_check_v2(uuid,text,text,text,text,text,text,text)','EXECUTE') r")).toBe(false);
     expect(await value("SELECT has_function_privilege('service_role','private.genuine_check_v2(uuid,text,text,text,text,text,text,text)','EXECUTE') r")).toBe(false);
     for(const role of ['service_role','authenticated','anon']){
@@ -261,7 +280,7 @@ describe('M649 atomic rollout and maintenance authority (real PG17)',()=>{
     expect(await v649('worker_export_page',[e.id,e.t,null])).toEqual({error:'rollout_off'});
     expect(await v649('worker_export_commit_part',[e.id,e.t,null,randomUUID(),1,hex(),100])).toBe(false);
     expect(await v649('worker_prepare_assembly',[e.id,e.t])).toMatchObject({prepared:false,error:'rollout_off'});
-    expect(await v649('worker_begin_assembly',[e.id,e.t,'/storage/v1/upload/resumable/another',100])).toBe(false);
+    expect(await dispatch(e,{provider_attempt_started_at:new Date().toISOString()})).toEqual({dispatched:false,error:'rollout_off'});
     expect(await v649('worker_advance_assembly',[e.id,e.t,0,100,1,0,2,0])).toBe(false);
     expect(await v649('worker_verify_assembly',[e.id,e.t,'artifact-v1',0,100,1,0,2,0,null,hex()])).toBe(false);
     expect(await v649('worker_export_finish',[e.id,e.t,hex(),100])).toBe(false);
@@ -343,7 +362,7 @@ describe('M649 atomic rollout and maintenance authority (real PG17)',()=>{
     const imp=await v646('worker_claim_orphan_import');expect(imp.batch_id).toBe(a.batch_id);
     expect(await v646('worker_orphan_import_cleanup',[a.batch_id,imp.lease_token,false])).toBe(false);
     expect(await v646('worker_orphan_import_cleanup',[a.batch_id,imp.lease_token,true])).toBe(true);
-    const ex=await v646('worker_claim_orphan_assembly');expect(ex.export_id).toBe(e.id);
+    const ex=await v649('worker_claim_orphan_assembly');expect(ex.export_id).toBe(e.id);
     expect(await v646('worker_orphan_assembly_cleanup',[e.id,ex.lease_token,true,true,false])).toBe(false);
     expect(await v646('worker_orphan_assembly_cleanup',[e.id,ex.lease_token,true,true,true])).toBe(true);
   });
@@ -369,6 +388,111 @@ describe('M649 atomic rollout and maintenance authority (real PG17)',()=>{
       expect(await value('SELECT id r FROM businesses WHERE id=$1 FOR UPDATE NOWAIT',[b.id])).toBe(b.id);
       await db.query('COMMIT');expect((await later).rows[0].r).toEqual({error:'rollout_off'});
       await other.query('COMMIT');
+    }finally{await db.query('ROLLBACK');await other.query('ROLLBACK');await other.end();}
+  });
+  it('prepared but undispatched intent survives OFF and can dispatch once after ON without network duplication',async()=>{
+    await toggle(true);const b=await brand(),e=await exported(b,await line(b)),intent=await prepareIntent(e);
+    expect(await dispatch(e,{provider_attempt_started_at:new Date(Date.parse(intent.provider_attempt_started_at)+1000).toISOString()})).toMatchObject({dispatched:false,error:'stale_worker'});
+    expect(await dispatch(e,intent,'wrong/path',100)).toMatchObject({dispatched:false,error:'stale_worker'});
+    expect(await dispatch(e,intent,pathFor(e),99)).toMatchObject({dispatched:false,error:'stale_worker'});
+    await toggle(false);
+    expect(await dispatch(e,intent)).toEqual({dispatched:false,error:'rollout_off'});
+    expect(await rows('SELECT provider_dispatched_at,dispatch_rollout_revision,provider_locator FROM private.genuine_export_assembly_646 WHERE export_id=$1',[e.id])).toEqual([{provider_dispatched_at:null,dispatch_rollout_revision:null,provider_locator:null}]);
+    expect(await v649('worker_export_fail',[e.id,e.t,false])).toBe(false);
+    await toggle(true);
+    expect(await exportContext(e.id,e.t,false)).toMatchObject({provider_attempt_started_at:intent.provider_attempt_started_at,provider_dispatched_at:null,dispatch_rollout_revision:null});
+    expect(await v649('worker_prepare_assembly',[e.id,e.t])).toMatchObject({prepared:true,replay:true,provider_attempt_started_at:intent.provider_attempt_started_at});
+    const d=await dispatch(e,intent);expect(d).toMatchObject({dispatched:true,provider_dispatched_at:expect.any(String),dispatch_rollout_revision:expect.any(String)});
+    expect(await dispatch(e,intent)).toEqual({dispatched:false,error:'dispatch_already_recorded'});
+    expect(await receipt(e,intent,d)).toBe(true);
+    await completeExport(e);
+  });
+  it('known in-flight POST receipt is accepted exactly once across OFF, no publication, and resumes same locator ON',async()=>{
+    await toggle(true);const b=await brand(),e=await exported(b,await line(b)),intent=await prepareIntent(e),d=await dispatch(e,intent);
+    expect(d).toMatchObject({dispatched:true});
+    await toggle(false);
+    expect(await receipt(e,intent,d,'https://evil.invalid/session')).toBe(false);
+    expect(await receipt(e,intent,d,'/storage/v1/upload/resumable/known','wrong/path')).toBe(false);
+    expect(await receipt(e,intent,d,'/storage/v1/upload/resumable/known',pathFor(e),101)).toBe(false);
+    expect(await receipt(e,intent,{...d,dispatch_rollout_revision:String(Number(d.dispatch_rollout_revision)+1)})).toBe(false);
+    expect(await receipt(e,intent,{...d,provider_dispatched_at:new Date(Date.parse(d.provider_dispatched_at)+1000).toISOString()})).toBe(false);
+    expect(await receipt(e,{provider_attempt_started_at:new Date(Date.parse(intent.provider_attempt_started_at)+1000).toISOString()},d)).toBe(false);
+    expect(await receipt(e,intent,d,'/storage/v1/upload/resumable/known')).toBe(true);
+    expect(await receipt(e,intent,d,'/storage/v1/upload/resumable/known')).toBe(true);
+    expect(await receipt(e,intent,d,'/storage/v1/upload/resumable/changed')).toBe(false);
+    expect(await dispatch(e,intent)).toEqual({dispatched:false,error:'rollout_off'});
+    expect(await v649('worker_advance_assembly',[e.id,e.t,0,100,1,0,2,0])).toBe(false);
+    expect(await v649('worker_verify_assembly',[e.id,e.t,'artifact-v1',0,100,1,0,2,0,null,hex()])).toBe(false);
+    expect(await v649('worker_export_finish',[e.id,e.t,hex(),100])).toBe(false);
+    expect(await v649('export_audit_link',[b.id,e.id,b.owner,new Date(Date.now()+30000)])).toEqual({error:'rollout_off'});
+    expect(await v649('worker_export_fail',[e.id,e.t,false])).toBe(false);
+    expect(await rows('SELECT provider_locator,assembly_offset::int,verification_offset::int,object_version FROM private.genuine_export_assembly_646 WHERE export_id=$1',[e.id])).toEqual([{provider_locator:'/storage/v1/upload/resumable/known',assembly_offset:0,verification_offset:0,object_version:null}]);
+    await toggle(true);
+    expect(await exportContext(e.id,e.t,false)).toMatchObject({provider_locator:'/storage/v1/upload/resumable/known',provider_dispatched_at:d.provider_dispatched_at,dispatch_rollout_revision:d.dispatch_rollout_revision});
+    expect(await dispatch(e,intent)).toEqual({dispatched:false,error:'dispatch_already_recorded'});
+    await completeExport(e);
+  });
+  it('unknown dispatched POST stays durable across pause/resume and never authorizes another dispatch or fake receipt',async()=>{
+    await toggle(true);const b=await brand(),e=await exported(b,await line(b)),intent=await prepareIntent(e),d=await dispatch(e,intent);
+    await toggle(false);
+    expect(await v649('worker_export_fail',[e.id,e.t,false])).toBe(false);
+    await toggle(true);
+    expect(await exportContext(e.id,e.t,false)).toMatchObject({provider_attempt_started_at:intent.provider_attempt_started_at,provider_dispatched_at:d.provider_dispatched_at,dispatch_rollout_revision:d.dispatch_rollout_revision,provider_locator:null});
+    expect(await dispatch(e,intent)).toEqual({dispatched:false,error:'dispatch_already_recorded'});
+    expect(await receipt(e,intent,{...d,provider_dispatched_at:null as unknown as string})).toBe(false);
+    expect(await v649('worker_export_finish',[e.id,e.t,hex(),100])).toBe(false);
+    // Existing fail-closed unknown-attempt policy may fail while resumed;
+    // cleanup still retains actual provider uncertainty until acknowledged.
+    expect(await v649('worker_export_fail',[e.id,e.t,false])).toBe(true);
+    expect(await exportContext(e.id,e.t,false)).toMatchObject({state:'failed',provider_dispatched_at:d.provider_dispatched_at,provider_locator:null});
+  });
+  it('receipt-only authority rejects stale lease, wrong owner and original deadline, even when rollout changes',async()=>{
+    await toggle(true);const b=await brand(),e=await exported(b,await line(b)),intent=await prepareIntent(e),d=await dispatch(e,intent);
+    await rows("UPDATE genuine_export_jobs SET lease_until=clock_timestamp()-interval '1 second' WHERE id=$1",[e.id]);
+    expect(await receipt(e,intent,d)).toBe(false);
+    const fresh=await v649('worker_claim_export',[false]);expect(fresh.id).toBe(e.id);expect(fresh.lease_token).not.toBe(e.t);
+    const current={...e,t:fresh.lease_token};
+    expect(await receipt(current,intent,d)).toBe(true);
+    await completeExport(current);
+    const other=await brand(),lost=await exported(b,await line(b)),lostIntent=await prepareIntent(lost),lostDispatch=await dispatch(lost,lostIntent);
+    const expiryBrand=await brand(),expired=await exported(expiryBrand,await line(expiryBrand)),expiredIntent=await prepareIntent(expired),expiredDispatch=await dispatch(expired,expiredIntent);
+    await rows('UPDATE businesses SET owner_id=$2 WHERE id=$1',[b.id,other.owner]);
+    await toggle(false);
+    expect(await receipt(lost,lostIntent,lostDispatch)).toBe(false);
+    await toggle(true);
+    expect(await receipt(lost,lostIntent,lostDispatch)).toBe(false);
+    await rows("UPDATE genuine_export_jobs SET expires_at=clock_timestamp()-interval '1 second' WHERE id=$1",[expired.id]);
+    expect(await receipt(expired,expiredIntent,expiredDispatch)).toBe(false);
+  });
+  it('orphan claim keeps actual dispatch timestamp distinct from prepared-but-unsent state for verified cleanup',async()=>{
+    await toggle(true);const b=await brand(),sent=await exported(b,await line(b)),sentIntent=await prepareIntent(sent),d=await dispatch(sent,sentIntent);
+    const other=await brand(),unsent=await exported(other,await line(other)),unsentIntent=await prepareIntent(unsent);
+    await toggle(false);
+    await rows('DELETE FROM businesses WHERE id=ANY($1)',[[b.id,other.id]]);
+    await rows("UPDATE private.genuine_export_assembly_646 SET parent_deleted_at=clock_timestamp()-interval '10 minutes',last_worker_lease_until=clock_timestamp()-interval '5 minutes' WHERE export_id=ANY($1)",[[sent.id,unsent.id]]);
+    const x=await v649('worker_claim_orphan_assembly'),y=await v649('worker_claim_orphan_assembly');
+    const duties=new Map([[x.export_id,x],[y.export_id,y]]);
+    expect(duties.get(sent.id)).toMatchObject({provider_attempt_started_at:sentIntent.provider_attempt_started_at,provider_dispatched_at:d.provider_dispatched_at,dispatch_rollout_revision:d.dispatch_rollout_revision,provider_locator:null});
+    expect(duties.get(unsent.id)).toMatchObject({provider_attempt_started_at:unsentIntent.provider_attempt_started_at,provider_dispatched_at:null,dispatch_rollout_revision:null,provider_locator:null});
+    expect(await v646('worker_orphan_assembly_cleanup',[sent.id,duties.get(unsent.id).lease_token,true,true,true])).toBe(false);
+    expect(await v646('worker_orphan_assembly_cleanup',[sent.id,duties.get(sent.id).lease_token,true,true,true])).toBe(true);
+    expect(await v646('worker_orphan_assembly_cleanup',[unsent.id,duties.get(unsent.id).lease_token,true,true,true])).toBe(true);
+  });
+  it('receipt waiting behind exclusive OFF records known locator after commit and cannot authorize append',async()=>{
+    await toggle(true);const b=await brand(),e=await exported(b,await line(b)),intent=await prepareIntent(e),d=await dispatch(e,intent);
+    const other=new Client({connectionString:url});await other.connect();
+    const otherPid=(await other.query('SELECT pg_backend_pid() n')).rows[0].n,mainPid=await value('SELECT pg_backend_pid() r');
+    try{
+      await db.query('BEGIN');expect(await value('SELECT private.genuine_set_rollout_649(false,$1,$2) r',[admin,'receipt lock fixture'])).toMatchObject({enabled:false});
+      await other.query('BEGIN');await other.query('SET LOCAL ROLE service_role');
+      const blocked=other.query('SELECT public.svc_genuine_worker_record_assembly_receipt_649($1,$2,$3,$4,$5,$6,$7,$8) r',receiptArgs(e,intent,d));
+      await waitBlocked(db,otherPid,mainPid);
+      expect(await value('SELECT id r FROM businesses WHERE id=$1 FOR UPDATE NOWAIT',[b.id])).toBe(b.id);
+      await db.query('COMMIT');
+      expect((await blocked).rows[0].r).toBe(true);
+      await other.query('COMMIT');
+      expect(await v649('worker_advance_assembly',[e.id,e.t,0,100,1,0,2,0])).toBe(false);
+      await toggle(true);expect(await exportContext(e.id,e.t,false)).toMatchObject({provider_locator:'/storage/v1/upload/resumable/fixture',provider_dispatched_at:d.provider_dispatched_at});
     }finally{await db.query('ROLLBACK');await other.query('ROLLBACK');await other.end();}
   });
   it('rollback refuses audited transitions and durable work, with active facade grants still consistent',async()=>{

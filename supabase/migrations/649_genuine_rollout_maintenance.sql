@@ -34,6 +34,19 @@ ALTER TABLE private.genuine_rollout_audit_649 ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE private.genuine_rollout_state_649,private.genuine_rollout_audit_649 FROM PUBLIC,anon,authenticated,service_role;
 INSERT INTO private.genuine_rollout_state_649(singleton,enabled) VALUES(true,false) ON CONFLICT(singleton) DO NOTHING;
 
+-- Separate prepared (no POST authorized) from dispatched (a POST may have
+-- reached the provider). A known response can be recorded while paused,
+-- but an ambiguous dispatched attempt can never authorize a second POST.
+ALTER TABLE private.genuine_export_assembly_646 ADD COLUMN IF NOT EXISTS provider_dispatched_at timestamptz,
+  ADD COLUMN IF NOT EXISTS dispatch_rollout_revision bigint;
+ALTER TABLE private.genuine_export_assembly_646 DROP CONSTRAINT IF EXISTS genuine_dispatch_receipt_649;
+ALTER TABLE private.genuine_export_assembly_646 ADD CONSTRAINT genuine_dispatch_receipt_649 CHECK (
+  (provider_dispatched_at IS NULL)=(dispatch_rollout_revision IS NULL)
+  AND (provider_dispatched_at IS NULL OR (provider_attempt_started_at IS NOT NULL
+    AND provider_dispatched_at>=provider_attempt_started_at AND dispatch_rollout_revision>0))
+  AND (provider_locator IS NULL OR provider_dispatched_at IS NOT NULL)
+);
+
 -- All producing facades acquire this shared row lock before any domain lock.
 -- An exclusive toggle waits active SQL transitions; later operations observe
 -- the committed state. No connection retains a lock across provider calls.
@@ -115,6 +128,7 @@ REVOKE ALL ON FUNCTION private.genuine_service_worker_claim_export_645(),public.
 REVOKE ALL ON FUNCTION private.genuine_service_worker_export_assembly_context_646(uuid, uuid),public.svc_genuine_worker_export_assembly_context_646(uuid, uuid) FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION private.genuine_service_worker_export_parts_645(uuid, uuid, integer, integer),public.svc_genuine_worker_export_parts_645(uuid, uuid, integer, integer) FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION private.genuine_service_worker_export_fail_645(uuid, uuid),public.svc_genuine_worker_export_fail_645(uuid, uuid) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION private.genuine_service_worker_claim_orphan_assembly_646(),public.svc_genuine_worker_claim_orphan_assembly_646() FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION private.genuine_check_v2(uuid,text,text,text,text,text,text,text),public.svc_genuine_check_v2(uuid,text,text,text,text,text,text,text) FROM PUBLIC,anon,authenticated,service_role;
 
 CREATE OR REPLACE FUNCTION private.genuine_service_create_line_649(p_business_id uuid, p_actor uuid, p_name text, p_batch text, p_made_on date, p_made_at text, p_best_before date, p_precision text, p_note text, p_placement text, p_threshold integer, p_age boolean)
@@ -453,21 +467,74 @@ ALTER FUNCTION public.svc_genuine_worker_prepare_assembly_649(uuid, uuid) OWNER 
 REVOKE ALL ON FUNCTION private.genuine_service_worker_prepare_assembly_649(uuid, uuid), public.svc_genuine_worker_prepare_assembly_649(uuid, uuid) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION private.genuine_service_worker_prepare_assembly_649(uuid, uuid), public.svc_genuine_worker_prepare_assembly_649(uuid, uuid) TO service_role;
 
-CREATE OR REPLACE FUNCTION private.genuine_service_worker_begin_assembly_649(p_export_id uuid, p_token uuid, p_provider_locator text, p_expected_bytes bigint)
-RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+CREATE OR REPLACE FUNCTION private.genuine_service_worker_dispatch_assembly_649(p_export_id uuid, p_token uuid, p_attempt_started_at timestamptz, p_object_path text, p_expected_bytes bigint)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE j public.genuine_export_jobs%ROWTYPE; a private.genuine_export_assembly_646%ROWTYPE; rev bigint;
 BEGIN
-  IF NOT private.genuine_rollout_locked_649() THEN RETURN false; END IF;
-  RETURN private.genuine_service_worker_begin_assembly_646(p_export_id, p_token, p_provider_locator, p_expected_bytes);
+  -- Last database authorization before the external POST. There is never a
+  -- positive replay: after this commits, an absent receipt is ambiguous.
+  IF NOT private.genuine_rollout_locked_649() THEN RETURN jsonb_build_object('dispatched',false,'error','rollout_off'); END IF;
+  SELECT revision INTO rev FROM private.genuine_rollout_state_649 WHERE singleton;
+  j:=private.genuine_lock_export_641(p_export_id);
+  IF NOT private.genuine_export_lease_646(j,p_token) OR NOT private.genuine_export_ready_646(j)
+    OR p_object_path IS DISTINCT FROM j.business_id::text||'/'||j.id::text||'/codes.csv' THEN
+    RETURN jsonb_build_object('dispatched',false,'error','stale_worker');
+  END IF;
+  SELECT * INTO a FROM private.genuine_export_assembly_646 WHERE export_id=j.id FOR UPDATE;
+  IF NOT FOUND OR a.business_id IS DISTINCT FROM j.business_id OR a.provider_attempt_started_at IS NULL
+    OR a.provider_attempt_started_at IS DISTINCT FROM p_attempt_started_at OR a.expected_bytes IS DISTINCT FROM p_expected_bytes
+    OR p_expected_bytes IS NULL OR a.session_gone_at IS NOT NULL THEN RETURN jsonb_build_object('dispatched',false,'error','stale_worker'); END IF;
+  IF a.provider_dispatched_at IS NOT NULL OR a.provider_locator IS NOT NULL THEN
+    RETURN jsonb_build_object('dispatched',false,'error','dispatch_already_recorded');
+  END IF;
+  IF rev IS NULL OR rev<=0 OR a.assembly_offset<>0 OR a.verification_offset<>0 OR a.object_version IS NOT NULL THEN
+    RETURN jsonb_build_object('dispatched',false,'error','stale_worker');
+  END IF;
+  UPDATE private.genuine_export_assembly_646 SET provider_dispatched_at=clock_timestamp(),dispatch_rollout_revision=rev
+    WHERE export_id=j.id RETURNING * INTO a;
+  RETURN jsonb_build_object('dispatched',true,'provider_dispatched_at',a.provider_dispatched_at,'dispatch_rollout_revision',a.dispatch_rollout_revision::text);
 END;
 $$;
-CREATE OR REPLACE FUNCTION public.svc_genuine_worker_begin_assembly_649(p_export_id uuid, p_token uuid, p_provider_locator text, p_expected_bytes bigint)
-RETURNS boolean LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$
-  SELECT private.genuine_service_worker_begin_assembly_649(p_export_id, p_token, p_provider_locator, p_expected_bytes)
+CREATE OR REPLACE FUNCTION public.svc_genuine_worker_dispatch_assembly_649(p_export_id uuid, p_token uuid, p_attempt_started_at timestamptz, p_object_path text, p_expected_bytes bigint)
+RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$
+  SELECT private.genuine_service_worker_dispatch_assembly_649(p_export_id, p_token, p_attempt_started_at, p_object_path, p_expected_bytes)
 $$;
-ALTER FUNCTION private.genuine_service_worker_begin_assembly_649(uuid, uuid, text, bigint) OWNER TO postgres;
-ALTER FUNCTION public.svc_genuine_worker_begin_assembly_649(uuid, uuid, text, bigint) OWNER TO postgres;
-REVOKE ALL ON FUNCTION private.genuine_service_worker_begin_assembly_649(uuid, uuid, text, bigint), public.svc_genuine_worker_begin_assembly_649(uuid, uuid, text, bigint) FROM PUBLIC,anon,authenticated,service_role;
-GRANT EXECUTE ON FUNCTION private.genuine_service_worker_begin_assembly_649(uuid, uuid, text, bigint), public.svc_genuine_worker_begin_assembly_649(uuid, uuid, text, bigint) TO service_role;
+ALTER FUNCTION private.genuine_service_worker_dispatch_assembly_649(uuid, uuid, timestamptz, text, bigint) OWNER TO postgres;
+ALTER FUNCTION public.svc_genuine_worker_dispatch_assembly_649(uuid, uuid, timestamptz, text, bigint) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.genuine_service_worker_dispatch_assembly_649(uuid, uuid, timestamptz, text, bigint), public.svc_genuine_worker_dispatch_assembly_649(uuid, uuid, timestamptz, text, bigint) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION private.genuine_service_worker_dispatch_assembly_649(uuid, uuid, timestamptz, text, bigint), public.svc_genuine_worker_dispatch_assembly_649(uuid, uuid, timestamptz, text, bigint) TO service_role;
+
+CREATE OR REPLACE FUNCTION private.genuine_service_worker_record_assembly_receipt_649(p_export_id uuid, p_token uuid, p_attempt_started_at timestamptz, p_dispatched_at timestamptz, p_dispatch_rollout_revision bigint, p_object_path text, p_expected_bytes bigint, p_provider_locator text)
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE j public.genuine_export_jobs%ROWTYPE; a private.genuine_export_assembly_646%ROWTYPE;
+BEGIN
+  -- Take the same singleton lock first, but allow recording a known private
+  -- response from one already-authorized POST even after OFF. This grants no
+  -- provider append, verification, artifact publication or delivery authority.
+  PERFORM private.genuine_rollout_locked_649();
+  IF NOT EXISTS(SELECT 1 FROM private.genuine_rollout_state_649 WHERE singleton) THEN RETURN false; END IF;
+  j:=private.genuine_lock_export_641(p_export_id);
+  IF NOT private.genuine_export_lease_646(j,p_token) OR NOT private.genuine_export_ready_646(j)
+    OR p_object_path IS DISTINCT FROM j.business_id::text||'/'||j.id::text||'/codes.csv' THEN RETURN false; END IF;
+  SELECT * INTO a FROM private.genuine_export_assembly_646 WHERE export_id=j.id FOR UPDATE;
+  IF NOT FOUND OR a.business_id IS DISTINCT FROM j.business_id OR a.provider_attempt_started_at IS NULL
+    OR a.provider_attempt_started_at IS DISTINCT FROM p_attempt_started_at OR a.provider_dispatched_at IS NULL
+    OR a.provider_dispatched_at IS DISTINCT FROM p_dispatched_at OR a.dispatch_rollout_revision IS DISTINCT FROM p_dispatch_rollout_revision
+    OR a.expected_bytes IS DISTINCT FROM p_expected_bytes OR p_expected_bytes IS NULL OR a.session_gone_at IS NOT NULL THEN RETURN false; END IF;
+  IF a.provider_locator IS NULL AND (a.assembly_offset<>0 OR a.verification_offset<>0 OR a.object_version IS NOT NULL) THEN RETURN false; END IF;
+  -- Reuse the exact previous immutable locator and manifest checks. If the
+  -- acknowledgement was lost, an exact locator replay remains safe.
+  RETURN private.genuine_service_worker_begin_assembly_646(p_export_id,p_token,p_provider_locator,p_expected_bytes);
+END;
+$$;
+CREATE OR REPLACE FUNCTION public.svc_genuine_worker_record_assembly_receipt_649(p_export_id uuid, p_token uuid, p_attempt_started_at timestamptz, p_dispatched_at timestamptz, p_dispatch_rollout_revision bigint, p_object_path text, p_expected_bytes bigint, p_provider_locator text)
+RETURNS boolean LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$
+  SELECT private.genuine_service_worker_record_assembly_receipt_649(p_export_id, p_token, p_attempt_started_at, p_dispatched_at, p_dispatch_rollout_revision, p_object_path, p_expected_bytes, p_provider_locator)
+$$;
+ALTER FUNCTION private.genuine_service_worker_record_assembly_receipt_649(uuid, uuid, timestamptz, timestamptz, bigint, text, bigint, text) OWNER TO postgres;
+ALTER FUNCTION public.svc_genuine_worker_record_assembly_receipt_649(uuid, uuid, timestamptz, timestamptz, bigint, text, bigint, text) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.genuine_service_worker_record_assembly_receipt_649(uuid, uuid, timestamptz, timestamptz, bigint, text, bigint, text), public.svc_genuine_worker_record_assembly_receipt_649(uuid, uuid, timestamptz, timestamptz, bigint, text, bigint, text) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION private.genuine_service_worker_record_assembly_receipt_649(uuid, uuid, timestamptz, timestamptz, bigint, text, bigint, text), public.svc_genuine_worker_record_assembly_receipt_649(uuid, uuid, timestamptz, timestamptz, bigint, text, bigint, text) TO service_role;
 
 CREATE OR REPLACE FUNCTION private.genuine_service_worker_advance_assembly_649(p_export_id uuid, p_token uuid, p_expected_offset bigint, p_next_offset bigint, p_expected_part integer, p_expected_part_offset bigint, p_next_part integer, p_next_part_offset bigint)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
@@ -679,7 +746,7 @@ GRANT EXECUTE ON FUNCTION private.genuine_service_worker_claim_export_649(boolea
 
 CREATE OR REPLACE FUNCTION private.genuine_service_worker_export_assembly_context_649(p_export_id uuid, p_token uuid, p_maintenance_only boolean)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
-DECLARE j public.genuine_export_jobs%ROWTYPE; context jsonb; maintenance boolean;
+DECLARE j public.genuine_export_jobs%ROWTYPE; a private.genuine_export_assembly_646%ROWTYPE; context jsonb; maintenance boolean;
 BEGIN
   maintenance:=NOT private.genuine_rollout_locked_649();
   maintenance:=maintenance OR COALESCE(p_maintenance_only,true);
@@ -689,7 +756,9 @@ BEGIN
     AND NOT (j.state='queued' AND (j.expires_at<=clock_timestamp() OR NOT private.genuine_export_owner_641(j))) THEN RETURN NULL; END IF;
   context:=private.genuine_service_worker_export_assembly_context_646(p_export_id,p_token);
   IF context IS NULL THEN RETURN NULL; END IF;
-  RETURN context||jsonb_build_object('maintenance_only',maintenance);
+  SELECT * INTO a FROM private.genuine_export_assembly_646 WHERE export_id=j.id;
+  IF NOT FOUND OR a.business_id IS DISTINCT FROM j.business_id THEN RETURN NULL; END IF;
+  RETURN context||jsonb_build_object('maintenance_only',maintenance,'provider_dispatched_at',a.provider_dispatched_at,'dispatch_rollout_revision',a.dispatch_rollout_revision::text);
 END;
 $$;
 CREATE OR REPLACE FUNCTION public.svc_genuine_worker_export_assembly_context_649(p_export_id uuid, p_token uuid, p_maintenance_only boolean)
@@ -759,6 +828,28 @@ ALTER FUNCTION public.svc_genuine_check_v2_649(uuid, text, text, text, text, tex
 REVOKE ALL ON FUNCTION private.genuine_service_check_v2_649(uuid, text, text, text, text, text, text, text), public.svc_genuine_check_v2_649(uuid, text, text, text, text, text, text, text) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION private.genuine_service_check_v2_649(uuid, text, text, text, text, text, text, text), public.svc_genuine_check_v2_649(uuid, text, text, text, text, text, text, text) TO service_role;
 
+CREATE OR REPLACE FUNCTION private.genuine_service_worker_claim_orphan_assembly_649()
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE answer jsonb; a private.genuine_export_assembly_646%ROWTYPE;
+BEGIN
+  -- Existing fenced orphan claim holds only the registry row and performs
+  -- no new provider work. Expose dispatch (not prepare) time for cleanup.
+  answer:=private.genuine_service_worker_claim_orphan_assembly_646();
+  IF answer IS NULL THEN RETURN NULL; END IF;
+  SELECT * INTO a FROM private.genuine_export_assembly_646 WHERE export_id=(answer->>'export_id')::uuid;
+  IF NOT FOUND OR a.orphan_lease_token IS DISTINCT FROM (answer->>'lease_token')::uuid THEN RETURN NULL; END IF;
+  RETURN answer||jsonb_build_object('provider_dispatched_at',a.provider_dispatched_at,'dispatch_rollout_revision',a.dispatch_rollout_revision::text);
+END;
+$$;
+CREATE OR REPLACE FUNCTION public.svc_genuine_worker_claim_orphan_assembly_649()
+RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$
+  SELECT private.genuine_service_worker_claim_orphan_assembly_649()
+$$;
+ALTER FUNCTION private.genuine_service_worker_claim_orphan_assembly_649() OWNER TO postgres;
+ALTER FUNCTION public.svc_genuine_worker_claim_orphan_assembly_649() OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.genuine_service_worker_claim_orphan_assembly_649(), public.svc_genuine_worker_claim_orphan_assembly_649() FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION private.genuine_service_worker_claim_orphan_assembly_649(), public.svc_genuine_worker_claim_orphan_assembly_649() TO service_role;
+
 DO $verify$
 DECLARE f record; n integer:=0; signature text; rel text;
 BEGIN
@@ -774,7 +865,7 @@ BEGIN
       RAISE EXCEPTION 'M649 unexpected facade authority: %',f.oid::regprocedure;
     END IF;
   END LOOP;
-  IF n<>70 THEN RAISE EXCEPTION 'M649 facade inventory differs'; END IF;
+  IF n<>74 THEN RAISE EXCEPTION 'M649 facade inventory differs'; END IF;
   FOREACH signature IN ARRAY ARRAY[
     'private.genuine_service_create_line_645(uuid, uuid, text, text, date, text, date, text, text, text, integer, boolean)',
     'public.svc_genuine_create_line_645(uuid, uuid, text, text, date, text, date, text, text, text, integer, boolean)',
@@ -840,6 +931,8 @@ BEGIN
     'public.svc_genuine_worker_export_parts_645(uuid, uuid, integer, integer)',
     'private.genuine_service_worker_export_fail_645(uuid, uuid)',
     'public.svc_genuine_worker_export_fail_645(uuid, uuid)',
+    'private.genuine_service_worker_claim_orphan_assembly_646()',
+    'public.svc_genuine_worker_claim_orphan_assembly_646()',
     'private.genuine_check_v2(uuid,text,text,text,text,text,text,text)',
     'public.svc_genuine_check_v2(uuid,text,text,text,text,text,text,text)',
     'private.genuine_rollout_locked_649()','private.genuine_set_rollout_649(boolean,uuid,text)','private.genuine_rollout_unused_649()'
