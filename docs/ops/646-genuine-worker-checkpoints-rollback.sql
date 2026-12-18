@@ -11,6 +11,9 @@ GRANT EXECUTE ON FUNCTION private.genuine_service_worker_complete_batch_645(uuid
 GRANT EXECUTE ON FUNCTION private.genuine_service_worker_batch_context_645(uuid,uuid),public.svc_genuine_worker_batch_context_645(uuid,uuid) TO service_role;
 GRANT EXECUTE ON FUNCTION private.genuine_service_worker_export_complete_645(uuid,uuid,text,bigint),public.svc_genuine_worker_export_complete_645(uuid,uuid,text,bigint) TO service_role;
 GRANT EXECUTE ON FUNCTION private.genuine_service_worker_export_cleanup_645(uuid,uuid,integer,boolean),public.svc_genuine_worker_export_cleanup_645(uuid,uuid,integer,boolean) TO service_role;
+GRANT EXECUTE ON FUNCTION private.genuine_service_admit_batch_645(uuid,uuid,uuid,uuid,text,integer),public.svc_genuine_admit_batch_645(uuid,uuid,uuid,uuid,text,integer) TO service_role;
+GRANT EXECUTE ON FUNCTION private.genuine_service_upload_grant_645(uuid,uuid,uuid,uuid),public.svc_genuine_upload_grant_645(uuid,uuid,uuid,uuid) TO service_role;
+GRANT EXECUTE ON FUNCTION private.genuine_service_worker_cleanup_batch_645(uuid,uuid,boolean),public.svc_genuine_worker_cleanup_batch_645(uuid,uuid,boolean) TO service_role;
 DROP FUNCTION public.svc_genuine_worker_batch_context_646(uuid, uuid);
 DROP FUNCTION private.genuine_service_worker_batch_context_646(uuid, uuid);
 DROP FUNCTION public.svc_genuine_worker_validate_chunk_646(uuid, uuid, integer, bigint, bigint, jsonb);
@@ -47,6 +50,16 @@ DROP FUNCTION public.svc_genuine_worker_export_cleanup_manifest_chunk_646(uuid, 
 DROP FUNCTION private.genuine_service_worker_export_cleanup_manifest_chunk_646(uuid, uuid);
 DROP FUNCTION public.svc_genuine_upload_status_646(uuid, uuid, uuid, uuid);
 DROP FUNCTION private.genuine_service_upload_status_646(uuid, uuid, uuid, uuid);
+DROP FUNCTION public.svc_genuine_admit_batch_646(uuid, uuid, uuid, uuid, text, integer);
+DROP FUNCTION private.genuine_service_admit_batch_646(uuid, uuid, uuid, uuid, text, integer);
+DROP FUNCTION public.svc_genuine_upload_grant_646(uuid, uuid, uuid, uuid);
+DROP FUNCTION private.genuine_service_upload_grant_646(uuid, uuid, uuid, uuid);
+DROP FUNCTION public.svc_genuine_worker_cleanup_batch_646(uuid, uuid, boolean);
+DROP FUNCTION private.genuine_service_worker_cleanup_batch_646(uuid, uuid, boolean);
+DROP FUNCTION public.svc_genuine_worker_claim_orphan_import_646();
+DROP FUNCTION private.genuine_service_worker_claim_orphan_import_646();
+DROP FUNCTION public.svc_genuine_worker_orphan_import_cleanup_646(uuid, uuid, boolean);
+DROP FUNCTION private.genuine_service_worker_orphan_import_cleanup_646(uuid, uuid, boolean);
 DROP FUNCTION private.genuine_worker_unused_646();
 DROP FUNCTION private.genuine_export_cursor_646(public.genuine_export_jobs,integer,bigint,integer,bigint,bigint);
 DROP FUNCTION private.genuine_export_manifest_bytes_646(public.genuine_export_jobs);
@@ -59,6 +72,9 @@ DROP TRIGGER genuine_export_duty_insert_646 ON public.genuine_export_jobs;
 DROP TRIGGER genuine_export_duty_delete_646 ON public.genuine_export_jobs;
 DROP FUNCTION private.genuine_export_duty_646();
 DROP TABLE private.genuine_export_assembly_646;
+DROP TRIGGER genuine_import_parent_delete_646 ON public.genuine_batch_jobs;
+DROP FUNCTION private.genuine_import_parent_delete_646();
+DROP TABLE private.genuine_import_cleanup_646;
 ALTER TABLE public.genuine_batch_jobs DROP CONSTRAINT genuine_scan_checkpoint_646,
   DROP COLUMN insert_hash_digest,DROP COLUMN insert_hash_state_hex,DROP COLUMN insert_hash_offset,
   DROP COLUMN scan_hash_digest,DROP COLUMN scan_hash_state_hex,DROP COLUMN scan_hash_offset,

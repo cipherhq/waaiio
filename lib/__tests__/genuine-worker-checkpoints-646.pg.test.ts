@@ -37,13 +37,13 @@ async function brand(grant=true):Promise<Brand>{
   return {id,owner};
 }
 const line=(b:Brand)=>v645('create_line',[b.id,b.owner,'Sample product','Lot A',null,null,'2027-06-30','day',null,'hidden',null,false]);
-const admit=(b:Brand,l:string,n:number,source='generated')=>v645('admit_batch',[b.id,l,b.owner,randomUUID(),source,n]);
+const admit=(b:Brand,l:string,n:number,source='generated')=>v646('admit_batch',[b.id,l,b.owner,randomUUID(),source,n]);
 async function claim(batch:string){
   const a=await v645('worker_claim_batch');expect(a.batch_id).toBe(batch);return a.lease_token as string;
 }
 async function upload(b:Brand,l:string,n:number,bytes=128){
   const a=await admit(b,l,n,'uploaded'),digest=hex(),version='immutable-source-v1';
-  expect(await v645('upload_grant',[b.id,l,a.batch_id,b.owner])).not.toBeNull();
+  expect(await v646('upload_grant',[b.id,l,a.batch_id,b.owner])).not.toBeNull();
   expect(await v645('finalize_upload',[b.id,l,a.batch_id,b.owner,bytes,digest,version])).toBe(true);
   return {id:a.batch_id as string,token:await claim(a.batch_id),digest,version,bytes};
 }
@@ -56,8 +56,8 @@ async function completeGenerated(b:Brand,l:string,n=1){
   const a=await admit(b,l,n),t=await claim(a.batch_id),cs=codes(n);
   for(let i=0;i<n;i+=1000)expect(await v645('worker_insert_chunk',[a.batch_id,t,i,0,0,JSON.stringify(cs.slice(i,i+1000))])).toBe(true);
   expect(await v646('worker_complete_batch',[a.batch_id,t,null])).toMatchObject({state:'completed'});
-  for(let i=0;i<n;i+=1000)expect(await v645('worker_cleanup_batch',[a.batch_id,t,false])).toMatchObject({done:false});
-  expect(await v645('worker_cleanup_batch',[a.batch_id,t,false])).toEqual({done:true});
+  for(let i=0;i<n;i+=1000)expect(await v646('worker_cleanup_batch',[a.batch_id,t,false])).toMatchObject({done:false});
+  expect(await v646('worker_cleanup_batch',[a.batch_id,t,false])).toEqual({done:true});
   return {id:a.batch_id as string,cs};
 }
 async function promo(b:Brand,promoHash:string,status='active',codeStatus='unused'){
@@ -96,47 +96,170 @@ describe('M646 resumable Verify validation and artifact state (real PG17)',()=>{
       const ids=businesses.splice(0);
       await rows('DELETE FROM public.businesses WHERE id=ANY($1)',[ids]);
       await rows('DELETE FROM private.genuine_export_assembly_646 WHERE business_id=ANY($1)',[ids]);
+      await rows('DELETE FROM private.genuine_import_cleanup_646 WHERE business_id=ANY($1)',[ids]);
     }
   });
   afterAll(async()=>{await db?.end();});
 
   it('pristine rollback restores old callable grants and structural dependency prevents M645 rollback first',async()=>{
     const before=await value("SELECT count(*)::integer r FROM pg_proc WHERE proname LIKE '%_646'");
-    expect(before).toBe(45);
+    expect(before).toBe(56);
     await expect(script(readFileSync('docs/ops/645-genuine-service-authority-rollback.sql','utf8'))).rejects.toThrow();
     await script(rollback);
     expect(await value("SELECT has_function_privilege('service_role','public.svc_genuine_worker_complete_batch_645(uuid,uuid,text)','EXECUTE') r")).toBe(true);
     expect(await value("SELECT has_function_privilege('service_role','private.genuine_service_worker_complete_batch_645(uuid,uuid,text)','EXECUTE') r")).toBe(true);
+    for(const [name,sig] of [['admit_batch','uuid,uuid,uuid,uuid,text,integer'],['upload_grant','uuid,uuid,uuid,uuid'],['worker_cleanup_batch','uuid,uuid,boolean']]) for(const prefix of ['public.svc_genuine_','private.genuine_service_']) expect(await value("SELECT has_function_privilege('service_role',$1,'EXECUTE') r",[`${prefix}${name}_645(${sig})`])).toBe(true);
     await script(migration);await script(migration);
     expect(await value("SELECT count(*)::integer r FROM pg_proc WHERE proname LIKE '%_646'")).toBe(before);
   });
-  it('grants only 18 named service pairs, retires all six bypass pairs and denies raw registry access',async()=>{
+  it('grants only 23 named service pairs, retires nine bypass pairs and denies raw registries',async()=>{
     const fs=await rows("SELECT n.nspname,p.oid::regprocedure::text signature,p.prosecdef,p.proconfig,pg_get_userbyid(p.proowner) owner FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE p.proname LIKE 'svc_genuine_%_646' OR p.proname LIKE 'genuine_service_%_646'");
-    expect(fs).toHaveLength(36);
+    expect(fs).toHaveLength(46);
     for(const f of fs){
       expect(f).toMatchObject({owner:'postgres',prosecdef:f.nspname==='private',proconfig:['search_path=""']});
       expect(await value("SELECT has_function_privilege('service_role',$1,'EXECUTE') r",[f.signature])).toBe(true);
       for(const r of ['anon','authenticated'])expect(await value("SELECT has_function_privilege($1,$2,'EXECUTE') r",[r,f.signature])).toBe(false);
     }
-    for(const [name,sig] of [['worker_validate_chunk','uuid,uuid,integer,bigint,bigint,jsonb'],['worker_finish_validation','uuid,uuid,text'],['worker_complete_batch','uuid,uuid,text'],['worker_batch_context','uuid,uuid'],['worker_export_complete','uuid,uuid,text,bigint'],['worker_export_cleanup','uuid,uuid,integer,boolean']]){
+    for(const [name,sig] of [['worker_validate_chunk','uuid,uuid,integer,bigint,bigint,jsonb'],['worker_finish_validation','uuid,uuid,text'],['worker_complete_batch','uuid,uuid,text'],['worker_batch_context','uuid,uuid'],['worker_export_complete','uuid,uuid,text,bigint'],['worker_export_cleanup','uuid,uuid,integer,boolean'],['admit_batch','uuid,uuid,uuid,uuid,text,integer'],['upload_grant','uuid,uuid,uuid,uuid'],['worker_cleanup_batch','uuid,uuid,boolean']]){
       for(const prefix of ['public.svc_genuine_','private.genuine_service_'])expect(await value("SELECT has_function_privilege('service_role',$1,'EXECUTE') r",[`${prefix}${name}_645(${sig})`])).toBe(false);
     }
     const internal=await rows("SELECT p.oid::regprocedure::text signature,pg_get_userbyid(p.proowner) owner FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='private' AND p.proname LIKE 'genuine_%_646' AND p.proname NOT LIKE 'genuine_service_%_646'");
-    expect(internal).toHaveLength(9);
+    expect(internal).toHaveLength(10);
     for(const f of internal){
       expect(f.owner).toBe('postgres');
       for(const r of ['service_role','authenticated','anon'])expect(await value("SELECT has_function_privilege($1,$2,'EXECUTE') r",[r,f.signature])).toBe(false);
     }
     expect(await outcome(asRole('service_role','SELECT public.svc_genuine_worker_complete_batch_645($1,$2,NULL) r',[randomUUID(),randomUUID()]))).toBe('42501');
     expect(await outcome(asRole('service_role','SELECT private.genuine_service_worker_export_complete_645($1,$2,$3,100) r',[randomUUID(),randomUUID(),hex()]))).toBe('42501');
-    for(const r of ['service_role','authenticated','anon'])expect(await outcome(asRole(r,'SELECT count(*) r FROM private.genuine_export_assembly_646'))).toBe('42501');
+    for(const r of ['service_role','authenticated','anon']) for(const table of ['genuine_export_assembly_646','genuine_import_cleanup_646']) expect(await outcome(asRole(r,`SELECT count(*) r FROM private.${table}`))).toBe('42501');
+    expect(await outcome(v645('admit_batch',[randomUUID(),randomUUID(),randomUUID(),randomUUID(),'generated',1]))).toBe('42501');
+    expect(await outcome(v645('upload_grant',[randomUUID(),randomUUID(),randomUUID(),randomUUID()]))).toBe('42501');
+    expect(await outcome(v645('worker_cleanup_batch',[randomUUID(),randomUUID(),true]))).toBe('42501');
+  });
+  it('refuses new batch for null, malformed, dash-only, lowercase and oversize codes without creating capacity or inventory',async()=>{
+    const b=await brand(),l=await line(b);
+    for(const bad of [null,'A B','---','lowercase']){
+      await rows('UPDATE businesses SET bot_code=$2 WHERE id=$1',[b.id,bad]);
+      expect(await admit(b,l,1)).toEqual({error:'bot_code_unavailable'});
+      expect(await value('SELECT count(*)::integer r FROM genuine_upload_batches WHERE business_id=$1',[b.id])).toBe(0);
+      expect(await value('SELECT count(*)::integer r FROM genuine_brand_capacity WHERE business_id=$1',[b.id])).toBe(0);
+    }
+    // Existing varchar(30) rejects oversize stored values before admission.
+    expect(await outcome(rows('UPDATE businesses SET bot_code=$2 WHERE id=$1',[b.id,'A'.repeat(31)]))).toBe('22001');
+    expect(await value('SELECT count(*)::integer r FROM genuine_upload_batches WHERE business_id=$1',[b.id])).toBe(0);
+    expect(await v646('admit_batch',[b.id,l,randomUUID(),randomUUID(),'generated',1])).toEqual({error:'not_authorized'});
+    expect(await v646('admit_batch',[b.id,randomUUID(),b.owner,randomUUID(),'generated',1])).toEqual({error:'line_unavailable'});
+    await rows("UPDATE businesses SET bot_code='CORRECTED-CODE' WHERE id=$1",[b.id]);
+    expect(await admit(b,l,1)).toMatchObject({batch_id:expect.any(String),replay:false});
+    const one=await brand();await rows("UPDATE businesses SET bot_code='Z' WHERE id=$1",[one.id]);
+    expect(await admit(one,await line(one),1)).toMatchObject({batch_id:expect.any(String),replay:false});
+  });
+  it('historical existing null-code batch preserves exact replay/conflict rather than silently creating another batch',async()=>{
+    const b=await brand(),l=await line(b),request=randomUUID();
+    await rows('UPDATE businesses SET bot_code=NULL WHERE id=$1',[b.id]);
+    const legacy=await value("SELECT private.genuine_admit_batch_641($1,$2,$3,$4,'generated',1) r",[b.id,l,b.owner,request]);
+    expect(legacy).toMatchObject({batch_id:expect.any(String),replay:false});
+    expect(await v646('admit_batch',[b.id,l,b.owner,request,'generated',1])).toEqual({batch_id:legacy.batch_id,replay:true});
+    expect(await v646('admit_batch',[b.id,l,b.owner,request,'generated',2])).toEqual({error:'request_conflict'});
+    expect(await admit(b,l,1)).toEqual({error:'bot_code_unavailable'});
+    expect(await value('SELECT count(*)::integer r FROM genuine_upload_batches WHERE business_id=$1',[b.id])).toBe(1);
+  });
+  it('serializes bot-code change and first admission on the same brand row in both orders',async()=>{
+    const b=await brand(),l=await line(b),other=new Client({connectionString:url});
+    await other.connect();
+    const pid=(await other.query('SELECT pg_backend_pid() n')).rows[0].n;
+    const mainPid=await value('SELECT pg_backend_pid() r');
+    const waitBlocked=async(c:Client,waiting:number,blocker:number)=>{
+      for(let i=0;i<200;i++){
+        if((await c.query('SELECT $2::integer=ANY(pg_blocking_pids($1)) waiting',[waiting,blocker])).rows[0].waiting)return;
+        await new Promise(resolve=>setTimeout(resolve,10));
+      }
+      throw new Error('Expected matching brand row lock');
+    };
+    try{
+      await db.query('BEGIN');
+      await rows("UPDATE businesses SET bot_code='---' WHERE id=$1",[b.id]);
+      await other.query('BEGIN');await other.query('SET LOCAL ROLE service_role');
+      const request=[b.id,l,b.owner,randomUUID(),'generated',1];
+      const blockedAdmission=other.query('SELECT public.svc_genuine_admit_batch_646($1,$2,$3,$4,$5,$6) r',request);
+      await waitBlocked(db,pid,mainPid);
+      await db.query('COMMIT');
+      expect((await blockedAdmission).rows[0].r).toEqual({error:'bot_code_unavailable'});
+      await other.query('COMMIT');
+      await rows("UPDATE businesses SET bot_code='GOOD-CODE' WHERE id=$1",[b.id]);
+      await other.query('BEGIN');await other.query('SET LOCAL ROLE service_role');
+      expect((await other.query('SELECT public.svc_genuine_admit_batch_646($1,$2,$3,$4,$5,$6) r',request)).rows[0].r).toMatchObject({batch_id:expect.any(String)});
+      const blockedUpdate=db.query("UPDATE businesses SET bot_code='BAD-CODE' WHERE id=$1",[b.id]).then(()=>({ok:true}),e=>({ok:false,code:e.code}));
+      await waitBlocked(other,mainPid,pid);
+      await other.query('COMMIT');
+      expect(await blockedUpdate).toMatchObject({ok:false,code:'23514'});
+      expect(await value('SELECT bot_code r FROM businesses WHERE id=$1',[b.id])).toBe('GOOD-CODE');
+    }finally{
+      await db.query('ROLLBACK');await other.query('ROLLBACK');await other.end();
+    }
+  });
+  it('records canonical noncascading import duty before each grant, preserving the maximum token envelope and exact actor',async()=>{
+    const b=await brand(),f=await brand(),l=await line(b),a=await admit(b,l,1,'uploaded');
+    expect(await v646('upload_grant',[f.id,l,a.batch_id,f.owner])).toBeNull();
+    expect(await value('SELECT count(*)::integer r FROM private.genuine_import_cleanup_646 WHERE batch_id=$1',[a.batch_id])).toBe(0);
+    const first=await v646('upload_grant',[b.id,l,a.batch_id,b.owner]);
+    const second=await v646('upload_grant',[b.id,l,a.batch_id,b.owner]);
+    expect(first.object_path).toBe(`${b.id}/${a.batch_id}/source.csv`);
+    expect(Date.parse(second.token_valid_until)).toBeGreaterThanOrEqual(Date.parse(first.token_valid_until));
+    expect(await rows("SELECT d.business_id,d.product_line_id,d.source_path,d.upload_token_valid_until=j.upload_token_valid_until same_window,d.object_deleted_at FROM private.genuine_import_cleanup_646 d JOIN public.genuine_batch_jobs j ON j.batch_id=d.batch_id WHERE d.batch_id=$1",[a.batch_id])).toEqual([{business_id:b.id,product_line_id:l,source_path:first.object_path,same_window:true,object_deleted_at:null}]);
+    expect(await v646('worker_claim_orphan_import')).toBeNull();
+  });
+  it('normal uploaded cleanup cannot acknowledge while token live; after expiry and actual deletion receipt it preserves clean history',async()=>{
+    const b=await brand(),l=await line(b),a=await upload(b,l,1);
+    expect(await v645('worker_fail_batch',[a.id,a.token,'fixture_failure',0,null])).toBe(true);
+    expect(await v646('worker_cleanup_batch',[a.id,a.token,true])).toMatchObject({error:'upload_token_live'});
+    expect(await v646('worker_cleanup_batch',[a.id,a.token,false])).toMatchObject({storage_cleanup_pending:true,deferred_until:expect.any(String)});
+    await rows("UPDATE genuine_batch_jobs SET upload_token_valid_until=now()-interval '1 second',cleanup_deferred_until=now()-interval '1 second' WHERE batch_id=$1",[a.id]);
+    await rows('UPDATE private.genuine_import_cleanup_646 d SET upload_token_valid_until=j.upload_token_valid_until FROM genuine_batch_jobs j WHERE j.batch_id=d.batch_id AND j.batch_id=$1',[a.id]);
+    const token=await claim(a.id);
+    expect(await v646('worker_cleanup_batch',[a.id,a.token,true])).toMatchObject({error:'stale_cleanup'});
+    expect(await context({...a,token})).toMatchObject({may_delete_upload:true});
+    expect(await v646('worker_cleanup_batch',[a.id,token,true])).toEqual({done:true});
+    expect(await value('SELECT object_deleted_at IS NOT NULL r FROM private.genuine_import_cleanup_646 WHERE batch_id=$1',[a.id])).toBe(true);
+    expect(await value('SELECT status r FROM genuine_upload_batches WHERE id=$1',[a.id])).toBe('failed');
+    await rows('DELETE FROM businesses WHERE id=$1',[b.id]);
+    expect(await v646('worker_claim_orphan_import')).toBeNull();
+  });
+  it('orphan import duty survives business deletion, waits for both grant and old-lease grace, and fences cross-tenant receipts',async()=>{
+    const b=await brand(),l=await line(b),a=await upload(b,l,1);
+    const other=await brand(),otherLine=await line(other),second=await upload(other,otherLine,1);
+    await rows('DELETE FROM businesses WHERE id=ANY($1)',[[b.id,other.id]]);
+    expect(await value('SELECT count(*)::integer r FROM genuine_batch_jobs WHERE batch_id=ANY($1)',[[a.id,second.id]])).toBe(0);
+    const retained=await rows('SELECT batch_id,source_path,parent_deleted_at,last_worker_lease_until FROM private.genuine_import_cleanup_646 WHERE batch_id=ANY($1)',[[a.id,second.id]]);
+    expect(retained).toHaveLength(2);expect(retained.every(x=>x.parent_deleted_at&&x.last_worker_lease_until)).toBe(true);
+    expect(await v646('worker_claim_orphan_import')).toBeNull();
+    await rows("UPDATE private.genuine_import_cleanup_646 SET parent_deleted_at=clock_timestamp()-interval '10 minutes',last_worker_lease_until=clock_timestamp()-interval '5 minutes' WHERE batch_id=ANY($1)",[[a.id,second.id]]);
+    expect(await v646('worker_claim_orphan_import')).toBeNull();
+    await rows("UPDATE private.genuine_import_cleanup_646 SET upload_token_valid_until=clock_timestamp()-interval '1 minute',last_worker_lease_until=clock_timestamp()+interval '1 minute' WHERE batch_id=ANY($1)",[[a.id,second.id]]);
+    expect(await v646('worker_claim_orphan_import')).toBeNull();
+    await rows("UPDATE private.genuine_import_cleanup_646 SET last_worker_lease_until=clock_timestamp()-interval '5 minutes' WHERE batch_id=ANY($1)",[[a.id,second.id]]);
+    const one=await v646('worker_claim_orphan_import'),two=await v646('worker_claim_orphan_import');
+    expect(new Set([one.batch_id,two.batch_id])).toEqual(new Set([a.id,second.id]));
+    expect(one.source_path).toBe(`${one.business_id}/${one.batch_id}/source.csv`);
+    expect(await v646('worker_orphan_import_cleanup',[two.batch_id,one.lease_token,true])).toBe(false);
+    expect(await v646('worker_orphan_import_cleanup',[one.batch_id,one.lease_token,false])).toBe(false);
+    expect(await v646('worker_orphan_import_cleanup',[one.batch_id,one.lease_token,true])).toBe(true);
+    expect(await v646('worker_orphan_import_cleanup',[two.batch_id,two.lease_token,true])).toBe(true);
+    expect(await v646('worker_claim_orphan_import')).toBeNull();
+    expect(await value('SELECT count(*)::integer r FROM private.genuine_import_cleanup_646 WHERE batch_id=ANY($1) AND object_deleted_at IS NOT NULL',[[a.id,second.id]])).toBe(2);
+  });
+  it('no provider cleanup duty is invented for a never-issued upload or generated batch',async()=>{
+    const b=await brand(),l=await line(b),pending=await admit(b,l,1,'uploaded'),generated=await admit(b,l,1);
+    await rows('DELETE FROM businesses WHERE id=$1',[b.id]);
+    expect(await value('SELECT count(*)::integer r FROM private.genuine_import_cleanup_646 WHERE batch_id=ANY($1)',[[pending.batch_id,generated.batch_id]])).toBe(0);
+    expect(await v646('worker_claim_orphan_import')).toBeNull();
   });
   it('upload status is exact actor, tenant and grant scoped without renewing signed upload envelope',async()=>{
     const b=await brand(),f=await brand(),l=await line(b),a=await admit(b,l,1,'uploaded');
     expect(await v646('upload_status',[b.id,l,a.batch_id,b.owner])).toMatchObject({phase:'awaiting_upload',source_path:`${b.id}/${a.batch_id}/source.csv`});
     expect(await value('SELECT upload_token_valid_until r FROM public.genuine_batch_jobs WHERE batch_id=$1',[a.batch_id])).toBeNull();
     expect(await v646('upload_status',[f.id,l,a.batch_id,f.owner])).toBeNull();
-    await v645('upload_grant',[b.id,l,a.batch_id,b.owner]);const digest=hex();
+    await v646('upload_grant',[b.id,l,a.batch_id,b.owner]);const digest=hex();
     expect(await v645('finalize_upload',[b.id,l,a.batch_id,b.owner,128,digest,'source-v1'])).toBe(true);
     expect(await v646('upload_status',[b.id,l,a.batch_id,b.owner])).toMatchObject({phase:'validating',object_digest:digest,object_version:'source-v1'});
     await value("SELECT public.admin_revoke_capability($1,'genuine_check',$2,'fixture revoke') r",[b.id,b.owner]);

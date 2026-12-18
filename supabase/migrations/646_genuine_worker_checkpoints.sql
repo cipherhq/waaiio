@@ -79,6 +79,36 @@ CREATE TRIGGER genuine_export_duty_insert_646 AFTER INSERT ON public.genuine_exp
 DROP TRIGGER IF EXISTS genuine_export_duty_delete_646 ON public.genuine_export_jobs;
 CREATE TRIGGER genuine_export_duty_delete_646 BEFORE DELETE ON public.genuine_export_jobs FOR EACH ROW EXECUTE FUNCTION private.genuine_export_duty_646();
 
+-- A browser upload capability may outlive a deleted job. Keep only its
+-- canonical object identity and cleanup duty outside cascading tenant rows.
+CREATE TABLE IF NOT EXISTS private.genuine_import_cleanup_646 (
+  batch_id uuid PRIMARY KEY, business_id uuid NOT NULL, product_line_id uuid NOT NULL,
+  source_path text NOT NULL, upload_token_valid_until timestamptz NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  parent_deleted_at timestamptz, last_worker_lease_until timestamptz,
+  object_deleted_at timestamptz, orphan_lease_token uuid, orphan_lease_until timestamptz,
+  CHECK (source_path=business_id::text||'/'||batch_id::text||'/source.csv'),
+  CHECK (isfinite(upload_token_valid_until)),
+  CHECK ((orphan_lease_token IS NULL)=(orphan_lease_until IS NULL))
+);
+ALTER TABLE private.genuine_import_cleanup_646 OWNER TO postgres;
+ALTER TABLE private.genuine_import_cleanup_646 ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE private.genuine_import_cleanup_646 FROM PUBLIC,anon,authenticated,service_role;
+CREATE INDEX IF NOT EXISTS genuine_orphan_import_ready_646 ON private.genuine_import_cleanup_646(upload_token_valid_until,parent_deleted_at,batch_id)
+  WHERE object_deleted_at IS NULL;
+CREATE OR REPLACE FUNCTION private.genuine_import_parent_delete_646()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+BEGIN
+  UPDATE private.genuine_import_cleanup_646 SET parent_deleted_at=clock_timestamp(),last_worker_lease_until=OLD.lease_until
+    WHERE batch_id=OLD.batch_id AND business_id=OLD.business_id AND product_line_id=OLD.product_line_id;
+  RETURN OLD;
+END; $$;
+ALTER FUNCTION private.genuine_import_parent_delete_646() OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.genuine_import_parent_delete_646() FROM PUBLIC,anon,authenticated,service_role;
+DROP TRIGGER IF EXISTS genuine_import_parent_delete_646 ON public.genuine_batch_jobs;
+CREATE TRIGGER genuine_import_parent_delete_646 BEFORE DELETE ON public.genuine_batch_jobs
+  FOR EACH ROW EXECUTE FUNCTION private.genuine_import_parent_delete_646();
+
 -- Only fixed size hash state is persisted at whole SHA-256 input blocks.
 -- The worker verifies actual immutable provider bytes independently.
 CREATE OR REPLACE FUNCTION private.genuine_hash_step_646(p_offset bigint,p_size bigint,p_state text,p_digest text)
@@ -144,6 +174,7 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path=''
 BEGIN ATOMIC
   SELECT private.genuine_facade_unused_645()
     AND NOT EXISTS(SELECT 1 FROM private.genuine_export_assembly_646)
+    AND NOT EXISTS(SELECT 1 FROM private.genuine_import_cleanup_646)
     AND NOT EXISTS(SELECT 1 FROM public.genuine_batch_jobs WHERE scan_cursor<>0 OR scan_hash_offset<>0 OR insert_hash_offset<>0);
 END;
 ALTER FUNCTION private.genuine_hash_step_646(bigint,bigint,text,text) OWNER TO postgres;
@@ -739,6 +770,162 @@ ALTER FUNCTION public.svc_genuine_upload_status_646(uuid, uuid, uuid, uuid) OWNE
 REVOKE ALL ON FUNCTION private.genuine_service_upload_status_646(uuid, uuid, uuid, uuid), public.svc_genuine_upload_status_646(uuid, uuid, uuid, uuid) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION private.genuine_service_upload_status_646(uuid, uuid, uuid, uuid), public.svc_genuine_upload_status_646(uuid, uuid, uuid, uuid) TO service_role;
 
+REVOKE ALL ON FUNCTION private.genuine_service_admit_batch_645(uuid,uuid,uuid,uuid,text,integer),public.svc_genuine_admit_batch_645(uuid,uuid,uuid,uuid,text,integer) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION private.genuine_service_upload_grant_645(uuid,uuid,uuid,uuid),public.svc_genuine_upload_grant_645(uuid,uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION private.genuine_service_worker_cleanup_batch_645(uuid,uuid,boolean),public.svc_genuine_worker_cleanup_batch_645(uuid,uuid,boolean) FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE OR REPLACE FUNCTION private.genuine_service_admit_batch_646(p_business_id uuid, p_line_id uuid, p_actor uuid, p_request_id uuid, p_source text, p_reserved_rows integer)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE b public.businesses%ROWTYPE;
+BEGIN
+  -- The M637 first-batch freeze and M641 admission serialize on this row.
+  -- Only an otherwise eligible NEW admission receives the new refusal;
+  -- existing request replay/conflict and all prior denials stay in M641.
+  b:=private.genuine_lock_brand_641(p_business_id);
+  IF b.id IS NOT NULL AND private.genuine_actor_641(p_business_id,p_actor,false)
+    AND private.genuine_grant_641(p_business_id) IS NOT NULL
+    AND p_source IN ('generated','uploaded') AND p_request_id IS NOT NULL AND p_reserved_rows BETWEEN 1 AND 5000000
+    AND EXISTS(SELECT 1 FROM public.genuine_product_lines WHERE business_id=p_business_id AND id=p_line_id
+      AND contract_admitted_at IS NOT NULL AND status='active')
+    AND NOT EXISTS(SELECT 1 FROM public.genuine_batch_jobs WHERE business_id=p_business_id AND request_id=p_request_id)
+    AND (b.bot_code IS NULL OR b.bot_code COLLATE pg_catalog."C" !~ '^[A-Z0-9-]{1,30}$'
+      OR b.bot_code COLLATE pg_catalog."C" !~ '[A-Z0-9]') THEN
+    RETURN jsonb_build_object('error','bot_code_unavailable');
+  END IF;
+  RETURN private.genuine_admit_batch_641(p_business_id,p_line_id,p_actor,p_request_id,p_source,p_reserved_rows);
+END;
+$$;
+CREATE OR REPLACE FUNCTION public.svc_genuine_admit_batch_646(p_business_id uuid, p_line_id uuid, p_actor uuid, p_request_id uuid, p_source text, p_reserved_rows integer)
+RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$
+  SELECT private.genuine_service_admit_batch_646(p_business_id, p_line_id, p_actor, p_request_id, p_source, p_reserved_rows)
+$$;
+ALTER FUNCTION private.genuine_service_admit_batch_646(uuid, uuid, uuid, uuid, text, integer) OWNER TO postgres;
+ALTER FUNCTION public.svc_genuine_admit_batch_646(uuid, uuid, uuid, uuid, text, integer) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.genuine_service_admit_batch_646(uuid, uuid, uuid, uuid, text, integer), public.svc_genuine_admit_batch_646(uuid, uuid, uuid, uuid, text, integer) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION private.genuine_service_admit_batch_646(uuid, uuid, uuid, uuid, text, integer), public.svc_genuine_admit_batch_646(uuid, uuid, uuid, uuid, text, integer) TO service_role;
+
+CREATE OR REPLACE FUNCTION private.genuine_service_upload_grant_646(p_business_id uuid, p_line_id uuid, p_batch_id uuid, p_actor uuid)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE answer jsonb; j public.genuine_batch_jobs%ROWTYPE; canonical_path text;
+BEGIN
+  -- Reuse exact M645 admission, actor, deadline, and token-envelope authority.
+  -- The provider token may be minted only after this transaction commits.
+  answer:=private.genuine_service_upload_grant_645(p_business_id,p_line_id,p_batch_id,p_actor);
+  IF answer IS NULL THEN RETURN NULL; END IF;
+  SELECT * INTO j FROM public.genuine_batch_jobs WHERE batch_id=p_batch_id;
+  canonical_path:=p_business_id::text||'/'||p_batch_id::text||'/source.csv';
+  IF j.batch_id IS NULL OR j.business_id IS DISTINCT FROM p_business_id OR j.product_line_id IS DISTINCT FROM p_line_id
+    OR j.upload_token_valid_until IS NULL OR answer->>'object_path' IS DISTINCT FROM canonical_path THEN
+    RAISE EXCEPTION 'Verify import grant identity unavailable';
+  END IF;
+  INSERT INTO private.genuine_import_cleanup_646 AS d(batch_id,business_id,product_line_id,source_path,upload_token_valid_until)
+    VALUES(p_batch_id,p_business_id,p_line_id,canonical_path,j.upload_token_valid_until)
+    ON CONFLICT(batch_id) DO UPDATE SET upload_token_valid_until=greatest(d.upload_token_valid_until,EXCLUDED.upload_token_valid_until)
+    WHERE d.business_id=EXCLUDED.business_id AND d.product_line_id=EXCLUDED.product_line_id
+      AND d.source_path=EXCLUDED.source_path AND d.parent_deleted_at IS NULL AND d.object_deleted_at IS NULL;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Verify import cleanup duty unavailable'; END IF;
+  RETURN answer;
+END;
+$$;
+CREATE OR REPLACE FUNCTION public.svc_genuine_upload_grant_646(p_business_id uuid, p_line_id uuid, p_batch_id uuid, p_actor uuid)
+RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$
+  SELECT private.genuine_service_upload_grant_646(p_business_id, p_line_id, p_batch_id, p_actor)
+$$;
+ALTER FUNCTION private.genuine_service_upload_grant_646(uuid, uuid, uuid, uuid) OWNER TO postgres;
+ALTER FUNCTION public.svc_genuine_upload_grant_646(uuid, uuid, uuid, uuid) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.genuine_service_upload_grant_646(uuid, uuid, uuid, uuid), public.svc_genuine_upload_grant_646(uuid, uuid, uuid, uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION private.genuine_service_upload_grant_646(uuid, uuid, uuid, uuid), public.svc_genuine_upload_grant_646(uuid, uuid, uuid, uuid) TO service_role;
+
+CREATE OR REPLACE FUNCTION private.genuine_service_worker_cleanup_batch_646(p_batch_id uuid, p_token uuid, p_object_deleted boolean)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE j public.genuine_batch_jobs%ROWTYPE; duty private.genuine_import_cleanup_646%ROWTYPE; answer jsonb;
+BEGIN
+  j:=private.genuine_lock_batch_641(p_batch_id);
+  IF NOT COALESCE(private.genuine_job_current_641(j,p_token),false) OR j.phase NOT IN ('completed_cleanup','failed_cleanup') THEN
+    RETURN jsonb_build_object('error','stale_cleanup');
+  END IF;
+  IF j.upload_token_valid_until IS NOT NULL THEN
+    SELECT * INTO duty FROM private.genuine_import_cleanup_646 WHERE batch_id=p_batch_id FOR UPDATE;
+    IF NOT FOUND OR duty.business_id IS DISTINCT FROM j.business_id OR duty.product_line_id IS DISTINCT FROM j.product_line_id
+      OR duty.upload_token_valid_until IS DISTINCT FROM j.upload_token_valid_until OR duty.parent_deleted_at IS NOT NULL THEN
+      RETURN jsonb_build_object('error','import_cleanup_duty_missing');
+    END IF;
+    IF p_object_deleted IS TRUE AND duty.upload_token_valid_until>clock_timestamp() THEN
+      RETURN jsonb_build_object('error','upload_token_live');
+    END IF;
+  END IF;
+  -- p_object_deleted is the trusted worker's certified expiry and actual
+  -- provider absence acknowledgement. The migration makes no storage call.
+  answer:=private.genuine_service_worker_cleanup_batch_645(p_batch_id,p_token,p_object_deleted);
+  IF p_object_deleted IS TRUE AND duty.batch_id IS NOT NULL AND NOT (answer ? 'error')
+    AND EXISTS(SELECT 1 FROM public.genuine_batch_jobs WHERE batch_id=p_batch_id AND object_deleted_at IS NOT NULL) THEN
+    UPDATE private.genuine_import_cleanup_646 SET object_deleted_at=COALESCE(object_deleted_at,clock_timestamp()) WHERE batch_id=p_batch_id;
+  END IF;
+  RETURN answer;
+END;
+$$;
+CREATE OR REPLACE FUNCTION public.svc_genuine_worker_cleanup_batch_646(p_batch_id uuid, p_token uuid, p_object_deleted boolean)
+RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$
+  SELECT private.genuine_service_worker_cleanup_batch_646(p_batch_id, p_token, p_object_deleted)
+$$;
+ALTER FUNCTION private.genuine_service_worker_cleanup_batch_646(uuid, uuid, boolean) OWNER TO postgres;
+ALTER FUNCTION public.svc_genuine_worker_cleanup_batch_646(uuid, uuid, boolean) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.genuine_service_worker_cleanup_batch_646(uuid, uuid, boolean), public.svc_genuine_worker_cleanup_batch_646(uuid, uuid, boolean) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION private.genuine_service_worker_cleanup_batch_646(uuid, uuid, boolean), public.svc_genuine_worker_cleanup_batch_646(uuid, uuid, boolean) TO service_role;
+
+CREATE OR REPLACE FUNCTION private.genuine_service_worker_claim_orphan_import_646()
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE d private.genuine_import_cleanup_646%ROWTYPE;
+BEGIN
+  PERFORM private.genuine_rc_641();
+  SELECT x.* INTO d FROM private.genuine_import_cleanup_646 x
+    WHERE x.object_deleted_at IS NULL AND x.upload_token_valid_until<=clock_timestamp()
+      AND x.parent_deleted_at IS NOT NULL AND x.parent_deleted_at+interval '2 minutes'<=clock_timestamp()
+      AND (x.last_worker_lease_until IS NULL OR x.last_worker_lease_until+interval '2 minutes'<=clock_timestamp())
+      AND NOT EXISTS(SELECT 1 FROM public.genuine_batch_jobs j WHERE j.batch_id=x.batch_id)
+      AND (x.orphan_lease_token IS NULL OR x.orphan_lease_until<=clock_timestamp())
+    ORDER BY x.upload_token_valid_until,x.parent_deleted_at,x.batch_id FOR UPDATE OF x SKIP LOCKED LIMIT 1;
+  IF NOT FOUND THEN RETURN NULL; END IF;
+  UPDATE private.genuine_import_cleanup_646 SET orphan_lease_token=private.genuine_lease_nonce_645(),orphan_lease_until=clock_timestamp()+interval '2 minutes'
+    WHERE batch_id=d.batch_id RETURNING * INTO d;
+  RETURN jsonb_build_object('business_id',d.business_id,'batch_id',d.batch_id,'source_path',d.source_path,
+    'upload_token_valid_until',d.upload_token_valid_until,'lease_token',d.orphan_lease_token,'lease_until',d.orphan_lease_until);
+END;
+$$;
+CREATE OR REPLACE FUNCTION public.svc_genuine_worker_claim_orphan_import_646()
+RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$
+  SELECT private.genuine_service_worker_claim_orphan_import_646()
+$$;
+ALTER FUNCTION private.genuine_service_worker_claim_orphan_import_646() OWNER TO postgres;
+ALTER FUNCTION public.svc_genuine_worker_claim_orphan_import_646() OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.genuine_service_worker_claim_orphan_import_646(), public.svc_genuine_worker_claim_orphan_import_646() FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION private.genuine_service_worker_claim_orphan_import_646(), public.svc_genuine_worker_claim_orphan_import_646() TO service_role;
+
+CREATE OR REPLACE FUNCTION private.genuine_service_worker_orphan_import_cleanup_646(p_batch_id uuid, p_token uuid, p_object_deleted boolean)
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE d private.genuine_import_cleanup_646%ROWTYPE;
+BEGIN
+  PERFORM private.genuine_rc_641();
+  SELECT * INTO d FROM private.genuine_import_cleanup_646 WHERE batch_id=p_batch_id FOR UPDATE;
+  IF NOT FOUND OR p_token IS NULL OR d.orphan_lease_token IS DISTINCT FROM p_token OR d.orphan_lease_until<=clock_timestamp()
+    OR d.upload_token_valid_until>clock_timestamp() OR d.parent_deleted_at IS NULL OR d.parent_deleted_at+interval '2 minutes'>clock_timestamp()
+    OR (d.last_worker_lease_until IS NOT NULL AND d.last_worker_lease_until+interval '2 minutes'>clock_timestamp())
+    OR d.object_deleted_at IS NOT NULL OR EXISTS(SELECT 1 FROM public.genuine_batch_jobs j WHERE j.batch_id=p_batch_id)
+    OR p_object_deleted IS NOT TRUE THEN RETURN false; END IF;
+  UPDATE private.genuine_import_cleanup_646 SET object_deleted_at=clock_timestamp(),orphan_lease_token=NULL,orphan_lease_until=NULL
+    WHERE batch_id=p_batch_id;
+  RETURN true;
+END;
+$$;
+CREATE OR REPLACE FUNCTION public.svc_genuine_worker_orphan_import_cleanup_646(p_batch_id uuid, p_token uuid, p_object_deleted boolean)
+RETURNS boolean LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$
+  SELECT private.genuine_service_worker_orphan_import_cleanup_646(p_batch_id, p_token, p_object_deleted)
+$$;
+ALTER FUNCTION private.genuine_service_worker_orphan_import_cleanup_646(uuid, uuid, boolean) OWNER TO postgres;
+ALTER FUNCTION public.svc_genuine_worker_orphan_import_cleanup_646(uuid, uuid, boolean) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.genuine_service_worker_orphan_import_cleanup_646(uuid, uuid, boolean), public.svc_genuine_worker_orphan_import_cleanup_646(uuid, uuid, boolean) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION private.genuine_service_worker_orphan_import_cleanup_646(uuid, uuid, boolean), public.svc_genuine_worker_orphan_import_cleanup_646(uuid, uuid, boolean) TO service_role;
+
 DO $verify$
 DECLARE f record; n integer:=0;
 BEGIN
@@ -754,12 +941,21 @@ BEGIN
       RAISE EXCEPTION 'M646 unexpected facade authority: %',f.oid::regprocedure;
     END IF;
   END LOOP;
-  IF n<>36 THEN RAISE EXCEPTION 'M646 facade inventory differs'; END IF;
+  IF n<>46 THEN RAISE EXCEPTION 'M646 facade inventory differs'; END IF;
   IF EXISTS(SELECT 1 FROM pg_proc p JOIN pg_namespace s ON s.oid=p.pronamespace WHERE
-    ((s.nspname='private' AND p.proname IN ('genuine_service_worker_validate_chunk_645','genuine_service_worker_finish_validation_645','genuine_service_worker_complete_batch_645','genuine_service_worker_batch_context_645','genuine_service_worker_export_complete_645','genuine_service_worker_export_cleanup_645')) OR
-     (s.nspname='public' AND p.proname IN ('svc_genuine_worker_validate_chunk_645','svc_genuine_worker_finish_validation_645','svc_genuine_worker_complete_batch_645','svc_genuine_worker_batch_context_645','svc_genuine_worker_export_complete_645','svc_genuine_worker_export_cleanup_645')))
+    ((s.nspname='private' AND p.proname IN ('genuine_service_worker_validate_chunk_645','genuine_service_worker_finish_validation_645','genuine_service_worker_complete_batch_645','genuine_service_worker_batch_context_645','genuine_service_worker_export_complete_645','genuine_service_worker_export_cleanup_645','genuine_service_admit_batch_645','genuine_service_upload_grant_645','genuine_service_worker_cleanup_batch_645')) OR
+     (s.nspname='public' AND p.proname IN ('svc_genuine_worker_validate_chunk_645','svc_genuine_worker_finish_validation_645','svc_genuine_worker_complete_batch_645','svc_genuine_worker_batch_context_645','svc_genuine_worker_export_complete_645','svc_genuine_worker_export_cleanup_645','svc_genuine_admit_batch_645','svc_genuine_upload_grant_645','svc_genuine_worker_cleanup_batch_645')))
     AND (has_function_privilege('service_role',p.oid,'EXECUTE') OR has_function_privilege('authenticated',p.oid,'EXECUTE') OR has_function_privilege('anon',p.oid,'EXECUTE')))
     THEN RAISE EXCEPTION 'M646 obsolete worker authority callable'; END IF;
+  IF NOT EXISTS(SELECT 1 FROM pg_class WHERE oid='private.genuine_import_cleanup_646'::regclass AND relrowsecurity AND relowner='postgres'::regrole)
+    OR has_table_privilege('service_role','private.genuine_import_cleanup_646','SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+    OR has_table_privilege('authenticated','private.genuine_import_cleanup_646','SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+    OR has_table_privilege('anon','private.genuine_import_cleanup_646','SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+    OR has_function_privilege('service_role','private.genuine_import_parent_delete_646()','EXECUTE')
+    OR has_function_privilege('authenticated','private.genuine_import_parent_delete_646()','EXECUTE')
+    OR has_function_privilege('anon','private.genuine_import_parent_delete_646()','EXECUTE') THEN
+    RAISE EXCEPTION 'M646 unexpected direct import cleanup authority';
+  END IF;
   IF NOT EXISTS(SELECT 1 FROM pg_class WHERE oid='private.genuine_export_assembly_646'::regclass AND relrowsecurity AND relowner='postgres'::regrole)
     OR has_table_privilege('service_role','private.genuine_export_assembly_646','SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
     OR has_table_privilege('authenticated','private.genuine_export_assembly_646','SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
