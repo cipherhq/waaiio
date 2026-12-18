@@ -63,14 +63,19 @@ async function shop(trial = false): Promise<string> {
     [biz, trial ? new Date(Date.now() + 86400000).toISOString() : null]);
   return biz;
 }
+const claims = new Map<string, string>();
 type Attempt = { purpose?: string | null; category?: string; scope?: string; channel?: string; pnid?: string; template?: string };
 async function attempt(biz: string | null, o: Attempt = {}, role: 'service_role' | 'authenticated' | 'anon' = 'service_role') {
+  const purpose = o.purpose === undefined ? 'genuine_check' : o.purpose;
+  const claim = purpose === 'genuine_check' ? randomUUID() : null;
   const [row] = await asRole(role, `INSERT INTO message_send_attempts
-    (business_id,attempt_scope,recipient_phone,recipient_country_code,message_category,channel_id,phone_number_id,billing_purpose,template_name)
-    VALUES($1,$2,$3,'NG',$4,$5,$6,$7,$8) RETURNING id`,
+    (business_id,attempt_scope,recipient_phone,recipient_country_code,message_category,channel_id,phone_number_id,billing_purpose,template_name,genuine_dispatch_claim_653)
+    VALUES($1,$2,$3,'NG',$4,$5,$6,$7,$8,$9) RETURNING id`,
   [biz, o.scope ?? 'business', phone, o.category ?? 'service', o.channel ?? shared, o.pnid ?? sharedPnid,
-    o.purpose === undefined ? 'genuine_check' : o.purpose, o.template ?? null]);
-  return String(row.id);
+    purpose, o.template ?? null, claim]);
+  const id = String(row.id);
+  if (claim) claims.set(id, claim);
+  return id;
 }
 async function authorize(id: string) {
   const [row] = await svc('SELECT public.check_or_authorize_send($1) r', [id]);
@@ -79,6 +84,26 @@ async function authorize(id: string) {
 async function send(biz: string, o: Attempt = {}) {
   const id = await attempt(biz, o);
   return { id, r: await authorize(id) };
+}
+async function dispatch(id: string, biz: string, reserved: boolean, claim = claims.get(id)) {
+  const [row] = await svc('SELECT public.svc_genuine_dispatch_653($1,$2,$3,$4) r', [id,biz,claim,reserved]);
+  return row.r;
+}
+async function cancel(id: string, biz: string, claim = claims.get(id)) {
+  const [row] = await svc('SELECT public.svc_genuine_cancel_dispatch_653($1,$2,$3) r', [id,biz,claim]);
+  return row.r;
+}
+async function dispatchState(id: string) {
+  const [row] = await q('SELECT status,sent_at,financial_disposition,genuine_dispatch_cancelled_at_653 FROM message_send_attempts WHERE id=$1', [id]);
+  return row;
+}
+async function waitForBlocked(pid: number, blocker: number) {
+  for (let i=0;i<100;i++) {
+    const [r]=await q('SELECT $2::int = ANY(pg_blocking_pids($1)) blocked',[pid,blocker]);
+    if (r.blocked) return;
+    await new Promise(resolve=>setTimeout(resolve,20));
+  }
+  throw new Error('Expected the exact competing database session to block');
 }
 async function usage(biz: string) {
   const [row] = await q('SELECT included_count,exempt_count,over_limit_count,grace_count,trial_included_count FROM business_reply_usage WHERE business_id=$1', [biz]);
@@ -224,6 +249,162 @@ describe('M653 Verify-specific purpose and readiness on real PG17', () => {
     const verify = await attempt(biz);
     await expect(svc("UPDATE message_send_attempts SET billing_purpose='genuine_check' WHERE id=$1", [ordinary])).rejects.toMatchObject({ code: '42501' });
     await expect(svc('UPDATE message_send_attempts SET billing_purpose=NULL WHERE id=$1', [verify])).rejects.toMatchObject({ code: '42501' });
+  });
+
+  it('dedicated marker is exact, service-only, one-shot and denies generic status or claim mutation', async () => {
+    const biz = await shop(), other = await shop();
+    const { id } = await send(biz);
+    const claim = claims.get(id);
+    await expect(svc("UPDATE message_send_attempts SET status='sending',sent_at=now() WHERE id=$1",[id])).rejects.toMatchObject({code:'42501'});
+    await expect(svc('UPDATE message_send_attempts SET genuine_dispatch_claim_653=$2 WHERE id=$1',[id,randomUUID()])).rejects.toMatchObject({code:'42501'});
+    for (const role of ['anon','authenticated'] as const) {
+      await expect(asRole(role,'SELECT public.svc_genuine_dispatch_653($1,$2,$3,true)',[id,biz,claim])).rejects.toMatchObject({code:'42501'});
+      await expect(asRole(role,'SELECT public.svc_genuine_cancel_dispatch_653($1,$2,$3)',[id,biz,claim])).rejects.toMatchObject({code:'42501'});
+    }
+    expect(await dispatch(id,other,true)).toBe(false);
+    expect(await dispatch(id,biz,true,randomUUID())).toBe(false);
+    expect(await dispatch(id,biz,false)).toBe(false);
+    expect(await dispatch(id,biz,true)).toBe(true);
+    expect(await dispatch(id,biz,true)).toBe(false);
+    expect(await dispatchState(id)).toMatchObject({status:'sending',sent_at:expect.any(Date),financial_disposition:'reserved'});
+    const ordinary = await attempt(biz,{purpose:null});
+    await svc("UPDATE message_send_attempts SET status='sending',sent_at=now() WHERE id=$1",[ordinary]);
+    expect(await dispatchState(ordinary)).toMatchObject({status:'sending'});
+  });
+
+  it('OFF after reserved shared attempt denies marker, cancels exact unused reservation and never manufactures failed send', async () => {
+    const biz=await shop();
+    const {id}=await send(biz);
+    await toggle(false);
+    try {
+      expect(await dispatch(id,biz,true)).toBe(false);
+      expect(await cancel(id,biz,randomUUID())).toBe(false);
+      expect(await dispatchState(id)).toMatchObject({status:'pending_authorization',sent_at:null,financial_disposition:'reserved'});
+      expect(await cancel(id,biz)).toBe(true);
+      expect(await cancel(id,biz)).toBe(true);
+      expect(await dispatchState(id)).toMatchObject({status:'pending_authorization',sent_at:null,financial_disposition:'released',genuine_dispatch_cancelled_at_653:expect.any(Date)});
+      expect(await usage(biz)).toMatchObject({exempt_count:0});
+    } finally {await toggle(true);}
+    expect(await dispatch(id,biz,true)).toBe(false);
+  });
+
+  it('OFF after admission with financial gate OFF denies marker and cancellation prevents late reservation', async () => {
+    await config(false);
+    const biz=await shop();
+    const {id,r}=await send(biz);
+    expect(r).toMatchObject({enforcement_required:false});
+    await toggle(false);
+    try {
+      expect(await dispatch(id,biz,false)).toBe(false);
+      expect(await cancel(id,biz)).toBe(true);
+      expect(await dispatchState(id)).toMatchObject({status:'pending_authorization',sent_at:null,financial_disposition:'pending_authorization',genuine_dispatch_cancelled_at_653:expect.any(Date)});
+    } finally {await toggle(true);}
+    await config(true);
+    await expect(authorize(id)).rejects.toMatchObject({code:'42501'});
+    expect(await dispatch(id,biz,false)).toBe(false);
+    expect(await usage(biz)).toBeUndefined();
+  });
+
+  it('OFF after authorization of own-number payer also denies final marker and cancels without a platform charge', async () => {
+    const biz=await shop(), channel=randomUUID(), pnid='m653-cutoff-'+channel;
+    await q(`INSERT INTO whatsapp_channels(id,country_code,channel_type,business_id,provider,phone_number,phone_number_id,connection_method,meta_access_token)
+      VALUES($1,'NG','dedicated',$2,'meta_cloud',$3,$4,'embedded_signup','enc:test-own')`,
+    [channel,biz,'2346'+(Date.now()%1e9),pnid]);
+    const {id,r}=await send(biz,{channel,pnid});
+    expect(r).toMatchObject({enforcement_required:false,reason:'merchant_account'});
+    await toggle(false);
+    try {
+      expect(await dispatch(id,biz,false)).toBe(false);
+      expect(await cancel(id,biz)).toBe(true);
+      expect(await dispatchState(id)).toMatchObject({status:'pending_authorization',sent_at:null,financial_disposition:'pending_authorization',genuine_dispatch_cancelled_at_653:expect.any(Date)});
+      expect(await stamp(id)).toMatchObject({payer:'merchant',reply_allowance:null});
+      expect(await usage(biz)).toBeUndefined();
+    } finally {await toggle(true);}
+  });
+
+  it('ambiguous marker ACK reconciles only this exact unused marked claim, including after pause', async () => {
+    const biz=await shop(), other=await shop();
+    const {id}=await send(biz);
+    expect(await dispatch(id,biz,true)).toBe(true); // marker commits; sender never receives positive ACK
+    await toggle(false);
+    try {
+      expect(await cancel(id,other)).toBe(false);
+      expect(await cancel(id,biz,randomUUID())).toBe(false);
+      expect(await dispatchState(id)).toMatchObject({status:'sending',financial_disposition:'reserved'});
+      expect(await cancel(id,biz)).toBe(true);
+      expect(await cancel(id,biz)).toBe(true);
+      expect(await dispatchState(id)).toMatchObject({status:'sending',sent_at:expect.any(Date),financial_disposition:'released',genuine_dispatch_cancelled_at_653:expect.any(Date)});
+      expect(await usage(biz)).toMatchObject({exempt_count:0});
+    } finally {await toggle(true);}
+    expect(await dispatch(id,biz,true)).toBe(false);
+    const {id: accepted}=await send(biz);
+    expect(await dispatch(accepted,biz,true)).toBe(true);
+    await svc("UPDATE message_send_attempts SET status='accepted',meta_message_id=$2,meta_accepted_at=now() WHERE id=$1",[accepted,'wamid.'+randomUUID()]);
+    expect(await cancel(accepted,biz)).toBe(false);
+    expect(await dispatchState(accepted)).toMatchObject({status:'accepted',financial_disposition:'reserved',genuine_dispatch_cancelled_at_653:null});
+  });
+
+  it('marker-first transaction holds rollout lock until commit; next attempts see OFF', async () => {
+    const biz=await shop();
+    const a=await send(biz), b=await send(biz);
+    const marker=await pool.connect(), setter=await pool.connect();
+    let pending:Promise<unknown>|undefined;
+    try {
+      const m=(await marker.query('SELECT pg_backend_pid() pid')).rows[0].pid;
+      const t=(await setter.query('SELECT pg_backend_pid() pid')).rows[0].pid;
+      await marker.query('BEGIN; SET LOCAL ROLE service_role');
+      expect((await marker.query('SELECT public.svc_genuine_dispatch_653($1,$2,$3,true) r',[a.id,biz,claims.get(a.id)])).rows).toEqual([{r:true}]);
+      pending=setter.query('SELECT private.genuine_set_rollout_649(false,$1,$2)',[admin,'marker-first fixture']);
+      await waitForBlocked(t,m);
+      await marker.query('COMMIT');
+      await pending;
+      expect(await dispatch(b.id,biz,true)).toBe(false);
+      expect(await dispatchState(a.id)).toMatchObject({status:'sending'});
+    } finally {
+      await marker.query('ROLLBACK');
+      await pending?.catch(()=>undefined);
+      marker.release();setter.release();
+      await toggle(true);
+    }
+  });
+
+  it('cutoff-first transaction holds marker until committed OFF and denies provider authorization', async () => {
+    const biz=await shop();
+    const {id}=await send(biz);
+    const setter=await pool.connect(), marker=await pool.connect();
+    let pending:Promise<pg.QueryResult>|undefined;
+    try {
+      const s=(await setter.query('SELECT pg_backend_pid() pid')).rows[0].pid;
+      const m=(await marker.query('SELECT pg_backend_pid() pid')).rows[0].pid;
+      await setter.query('BEGIN');
+      await setter.query('SELECT private.genuine_set_rollout_649(false,$1,$2)',[admin,'cutoff-first fixture']);
+      await marker.query('BEGIN; SET LOCAL ROLE service_role');
+      pending=marker.query('SELECT public.svc_genuine_dispatch_653($1,$2,$3,true) r',[id,biz,claims.get(id)]);
+      await waitForBlocked(m,s);
+      await setter.query('COMMIT');
+      expect((await pending).rows).toEqual([{r:false}]);
+      await marker.query('COMMIT');
+      expect(await dispatchState(id)).toMatchObject({status:'pending_authorization',sent_at:null});
+    } finally {
+      await setter.query('ROLLBACK');
+      await pending?.catch(()=>undefined);
+      await marker.query('ROLLBACK');
+      setter.release();marker.release();
+      await toggle(true);
+    }
+  });
+
+  it('rejects smuggled sending insert, missing claim and terminal financial attempt', async () => {
+    const biz=await shop();
+    await expect(svc(`INSERT INTO message_send_attempts(business_id,attempt_scope,recipient_phone,message_category,billing_purpose,status,sent_at,genuine_dispatch_claim_653)
+      VALUES($1,'business',$2,'service','genuine_check','sending',now(),$3)`,[biz,phone,randomUUID()])).rejects.toMatchObject({code:'42501'});
+    await expect(svc(`INSERT INTO message_send_attempts(business_id,attempt_scope,recipient_phone,message_category,billing_purpose)
+      VALUES($1,'business',$2,'service','genuine_check')`,[biz,phone])).rejects.toMatchObject({code:'42501'});
+    const {id}=await send(biz);
+    await svc("SELECT public.settle_message_cost($1,'released')",[id]);
+    expect(await dispatch(id,biz,true)).toBe(false);
+    expect(await dispatch(id,biz,false)).toBe(false);
+    expect(await dispatchState(id)).toMatchObject({status:'pending_authorization',financial_disposition:'released'});
   });
 
   it('rollback requires disabled rollout and preserves any historical purpose evidence', async () => {

@@ -6359,7 +6359,7 @@ jobs:
           const fs = require('node:fs');
           const report = JSON.parse(fs.readFileSync('genuine-check-billing-653.json', 'utf8'));
           const tests = report.testResults.flatMap(suite => suite.assertionResults || []);
-          if (!report.success || tests.length !== 12 || tests.some(test => test.status !== 'passed') || report.numPendingTests || report.numTodoTests || report.numFailedTests) throw new Error('Expected 12 M653 tests passed, zero skipped');
+          if (!report.success || tests.length !== 20 || tests.some(test => test.status !== 'passed') || report.numPendingTests || report.numTodoTests || report.numFailedTests) throw new Error('Expected 20 M653 tests passed, zero skipped');
           const receipt = { sha: process.env.TESTED_COMMIT_SHA, file: 'lib/__tests__/genuine-check-billing-653.pg.test.ts', passed: tests.length, skipped: 0, database: 'full migration-replayed disposable PostgreSQL 17' };
           fs.writeFileSync('genuine-check-billing-653-receipt.json', JSON.stringify(receipt, null, 2));
           console.log(JSON.stringify(receipt));
@@ -6369,6 +6369,7 @@ jobs:
           psql -q -v ON_ERROR_STOP=1 -d m653_again -f docs/ops/653-genuine-check-billing-purpose-rollback.sql
           for q in \
             "SELECT p.oid::regprocedure::text||' '||md5(pg_get_functiondef(p.oid))||' '||coalesce(p.proacl::text,'')||' '||p.proowner FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname IN ('public','private') AND p.prokind='f' ORDER BY 1" \
+            "SELECT table_schema||'.'||table_name||'.'||column_name||' '||data_type||' '||is_nullable||' '||coalesce(column_default,'') FROM information_schema.columns WHERE table_schema IN ('public','private') ORDER BY 1" \
             "SELECT conrelid::regclass||' '||conname||' '||md5(pg_get_constraintdef(oid)) FROM pg_constraint WHERE connamespace IN ('public'::regnamespace,'private'::regnamespace) ORDER BY 1" \
             "SELECT tgrelid::regclass||' '||tgname||' '||md5(pg_get_triggerdef(oid)) FROM pg_trigger WHERE NOT tgisinternal ORDER BY 1"; do
             diff <(psql -Atd m653_before -c "$q") <(psql -Atd m653_again -c "$q")

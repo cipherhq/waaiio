@@ -428,10 +428,12 @@ export class MetaCloudSender implements MessageSender {
     const billingPurpose: BillingPurpose | undefined = !isPlatform
       ? params.billingPurpose ?? (turnFacts?.paying || options?.payingCustomer ? 'payment_step' : undefined)
       : undefined;
+    const verifyDispatchClaim = verifyReply ? globalThis.crypto.randomUUID() : undefined;
     const attemptId = this._supabase
       ? await createAttempt(this._supabase, {
           ...params,
           billingPurpose,
+          ...(verifyDispatchClaim ? { verifyDispatchClaim } : {}),
           flowActive: !isPlatform ? turnFacts?.flowActive === true : undefined,
           recipientCountryCode: recipientCountryCode || undefined,
           messageCategory: messageCategory || undefined,
@@ -564,7 +566,35 @@ export class MetaCloudSender implements MessageSender {
     // When financially reserved, markSending MUST succeed before emission —
     // the cross-state trigger rejects if the reservation was released by expiry,
     // and that rejection must not be swallowed (independent of #257 gate state).
-    if (attemptId && this._supabase) {
+    if (verifyReply && attemptId && verifyDispatchClaim) {
+      const claim = { p_attempt_id: attemptId, p_business_id: this._businessId, p_claim: verifyDispatchClaim };
+      let authorized = false;
+      try {
+        const { data, error } = await createServiceClient().rpc('svc_genuine_dispatch_653', {
+          ...claim, p_reserved: wasReserved,
+        });
+        authorized = !error && data === true;
+      } catch {
+        // Missing acknowledgement is never proof of permission to emit.
+      }
+      if (!authorized) {
+        // This invocation has not called the provider. Exact claim compensation
+        // handles a committed marker whose acknowledgement was lost, without
+        // changing a different attempt or requiring the rollout to be ON.
+        let cancelled = false;
+        for (let retry = 0; retry < 2 && !cancelled; retry++) {
+          try {
+            const { data, error } = await createServiceClient().rpc('svc_genuine_cancel_dispatch_653', claim);
+            cancelled = !error && data === true;
+            if (!error) break;
+          } catch {
+            // Retry the same cancellation token once, never the dispatch.
+          }
+        }
+        if (!cancelled) logger.error(`[SENDER] Verify reply cancellation unconfirmed for attempt ${attemptId}`);
+        throw new GateBlockError('Verify dispatch authorization not granted — zero Meta emission');
+      }
+    } else if (attemptId && this._supabase) {
       await markSending(this._supabase, attemptId, { financiallyReserved: wasReserved });
     }
 

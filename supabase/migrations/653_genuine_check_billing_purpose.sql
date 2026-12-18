@@ -17,6 +17,17 @@ ALTER TABLE public.message_send_attempts ADD CONSTRAINT message_send_attempts_bi
   CHECK (billing_purpose IS NULL OR billing_purpose IN (
     'payment_receipt', 'paid_check', 'payment_step', 'refund', 'security', 'staff_chat', 'delivery_update', 'bill_sent', 'genuine_check'));
 
+ALTER TABLE public.message_send_attempts
+  ADD COLUMN IF NOT EXISTS genuine_dispatch_claim_653 uuid,
+  ADD COLUMN IF NOT EXISTS genuine_dispatch_cancelled_at_653 timestamptz;
+ALTER TABLE public.message_send_attempts DROP CONSTRAINT IF EXISTS message_send_attempts_genuine_dispatch_653;
+ALTER TABLE public.message_send_attempts ADD CONSTRAINT message_send_attempts_genuine_dispatch_653 CHECK (
+  (genuine_dispatch_claim_653 IS NOT NULL) = (billing_purpose IS NOT DISTINCT FROM 'genuine_check')
+  AND (genuine_dispatch_cancelled_at_653 IS NULL OR
+    (genuine_dispatch_claim_653 IS NOT NULL AND status IN ('pending_authorization','sending')
+      AND meta_message_id IS NULL AND meta_accepted_at IS NULL AND financial_disposition IN ('pending_authorization','released')))
+);
+
 -- A purpose is set only by the trusted server, never by a merchant.
 -- For Verify it also requires a known business, a service reply (no template)
 -- and the global rollout ON at attempt admission. Business-specific availability
@@ -26,7 +37,11 @@ CREATE OR REPLACE FUNCTION private.genuine_billing_admission_653() RETURNS trigg
 LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 BEGIN
   IF NEW.attempt_scope IS DISTINCT FROM 'business' OR NEW.business_id IS NULL
-    OR NEW.message_category IS DISTINCT FROM 'service' OR NEW.template_name IS NOT NULL THEN
+    OR NEW.message_category IS DISTINCT FROM 'service' OR NEW.template_name IS NOT NULL
+    OR NEW.status IS DISTINCT FROM 'pending_authorization' OR NEW.sent_at IS NOT NULL
+    OR NEW.meta_message_id IS NOT NULL OR NEW.meta_accepted_at IS NOT NULL
+    OR NEW.financial_disposition IS DISTINCT FROM 'pending_authorization'
+    OR NEW.genuine_dispatch_claim_653 IS NULL OR NEW.genuine_dispatch_cancelled_at_653 IS NOT NULL THEN
     RAISE EXCEPTION 'Verify billing purpose requires a business service reply' USING ERRCODE='42501';
   END IF;
   IF NOT private.genuine_rollout_locked_649() THEN
@@ -40,6 +55,131 @@ DROP TRIGGER IF EXISTS trg_genuine_billing_admission_653 ON public.message_send_
 CREATE TRIGGER trg_genuine_billing_admission_653 BEFORE INSERT ON public.message_send_attempts
   FOR EACH ROW WHEN (NEW.billing_purpose = 'genuine_check')
   EXECUTE FUNCTION private.genuine_billing_admission_653();
+
+-- The ordinary markSending path cannot mark a Verify reply. Keep the
+-- identity, admission token, dispatch marker and exact cancellation immutable
+-- except for the narrowly authorised owner transition.
+CREATE OR REPLACE FUNCTION private.genuine_dispatch_guard_653() RETURNS trigger
+LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
+BEGIN
+  IF NEW.genuine_dispatch_claim_653 IS DISTINCT FROM OLD.genuine_dispatch_claim_653
+    OR NEW.business_id IS DISTINCT FROM OLD.business_id
+    OR NEW.attempt_scope IS DISTINCT FROM OLD.attempt_scope
+    OR NEW.recipient_phone IS DISTINCT FROM OLD.recipient_phone
+    OR NEW.message_category IS DISTINCT FROM OLD.message_category
+    OR NEW.template_name IS DISTINCT FROM OLD.template_name THEN
+    RAISE EXCEPTION 'Verify reply admission identity is immutable' USING ERRCODE='42501';
+  END IF;
+  IF NEW.sent_at IS DISTINCT FROM OLD.sent_at
+    OR (NEW.status='sending' AND OLD.status<>'sending') THEN
+    IF current_user <> 'postgres' OR OLD.status<>'pending_authorization'
+      OR NEW.status<>'sending' OR OLD.sent_at IS NOT NULL OR NEW.sent_at IS NULL
+      OR OLD.genuine_dispatch_cancelled_at_653 IS NOT NULL THEN
+      RAISE EXCEPTION 'Verify reply requires dedicated dispatch authority' USING ERRCODE='42501';
+    END IF;
+  END IF;
+  IF NEW.genuine_dispatch_cancelled_at_653 IS DISTINCT FROM OLD.genuine_dispatch_cancelled_at_653
+    AND (current_user <> 'postgres' OR OLD.genuine_dispatch_cancelled_at_653 IS NOT NULL
+      OR NEW.genuine_dispatch_cancelled_at_653 IS NULL) THEN
+    RAISE EXCEPTION 'Verify reply cancellation is owner-only and immutable' USING ERRCODE='42501';
+  END IF;
+  IF OLD.genuine_dispatch_cancelled_at_653 IS NOT NULL
+    AND (NEW.status IS DISTINCT FROM OLD.status OR NEW.meta_message_id IS DISTINCT FROM OLD.meta_message_id
+      OR NEW.meta_accepted_at IS DISTINCT FROM OLD.meta_accepted_at
+      OR NEW.financial_disposition IS DISTINCT FROM OLD.financial_disposition) THEN
+    RAISE EXCEPTION 'Cancelled Verify reply cannot dispatch or reserve' USING ERRCODE='42501';
+  END IF;
+  RETURN NEW;
+END; $$;
+ALTER FUNCTION private.genuine_dispatch_guard_653() OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.genuine_dispatch_guard_653() FROM PUBLIC,anon,authenticated,service_role;
+DROP TRIGGER IF EXISTS trg_genuine_dispatch_guard_653 ON public.message_send_attempts;
+CREATE TRIGGER trg_genuine_dispatch_guard_653 BEFORE UPDATE ON public.message_send_attempts
+  FOR EACH ROW WHEN (OLD.billing_purpose='genuine_check')
+  EXECUTE FUNCTION private.genuine_dispatch_guard_653();
+
+-- Linearize dispatch against the global rollout BEFORE the attempt row lock.
+-- A committed positive result belongs exclusively to this invocation. It is
+-- never returned on replay, including recovered or cancelled attempts.
+CREATE OR REPLACE FUNCTION private.genuine_dispatch_653(
+  p_attempt_id uuid,p_business_id uuid,p_claim uuid,p_reserved boolean
+) RETURNS boolean
+LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+BEGIN
+  IF p_attempt_id IS NULL OR p_business_id IS NULL OR p_claim IS NULL OR p_reserved IS NULL
+    OR NOT private.genuine_rollout_locked_649() THEN
+    RETURN false;
+  END IF;
+  UPDATE public.message_send_attempts
+    SET status='sending',sent_at=clock_timestamp()
+    WHERE id=p_attempt_id AND business_id=p_business_id AND genuine_dispatch_claim_653=p_claim
+      AND billing_purpose='genuine_check' AND attempt_scope='business' AND message_category='service'
+      AND template_name IS NULL AND status='pending_authorization' AND sent_at IS NULL
+      AND meta_message_id IS NULL AND meta_accepted_at IS NULL AND genuine_dispatch_cancelled_at_653 IS NULL
+      AND NOT needs_reconciliation
+      AND ((p_reserved AND financial_disposition='reserved')
+        OR (NOT p_reserved AND financial_disposition='pending_authorization'));
+  RETURN FOUND;
+END; $$;
+ALTER FUNCTION private.genuine_dispatch_653(uuid,uuid,uuid,boolean) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.genuine_dispatch_653(uuid,uuid,uuid,boolean) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION private.genuine_dispatch_653(uuid,uuid,uuid,boolean) TO service_role;
+CREATE OR REPLACE FUNCTION public.svc_genuine_dispatch_653(
+  p_attempt_id uuid,p_business_id uuid,p_claim uuid,p_reserved boolean
+) RETURNS boolean
+LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$
+  SELECT private.genuine_dispatch_653(p_attempt_id,p_business_id,p_claim,p_reserved)
+$$;
+ALTER FUNCTION public.svc_genuine_dispatch_653(uuid,uuid,uuid,boolean) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.svc_genuine_dispatch_653(uuid,uuid,uuid,boolean) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.svc_genuine_dispatch_653(uuid,uuid,uuid,boolean) TO service_role;
+
+-- Called only when this exact sender did not emit because no positive marker
+-- was received. A lost dispatch ACK can be compensated by the same immutable
+-- claim; other attempts/claims and any provider evidence are refused. Do not
+-- manufacture a failed_send status: no provider request was made. The separate
+-- cancellation stamp also prevents any later dispatch or financial reservation.
+CREATE OR REPLACE FUNCTION private.genuine_cancel_dispatch_653(
+  p_attempt_id uuid,p_business_id uuid,p_claim uuid
+) RETURNS boolean
+LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE a record; settlement jsonb;
+BEGIN
+  PERFORM private.genuine_rollout_locked_649();
+  SELECT * INTO a FROM public.message_send_attempts
+    WHERE id=p_attempt_id AND business_id=p_business_id AND genuine_dispatch_claim_653=p_claim
+      AND billing_purpose='genuine_check' AND attempt_scope='business' AND message_category='service'
+      AND template_name IS NULL FOR UPDATE;
+  IF NOT FOUND OR a.status NOT IN ('pending_authorization','sending')
+    OR a.meta_message_id IS NOT NULL OR a.meta_accepted_at IS NOT NULL
+    OR a.financial_disposition='charged' THEN
+    RETURN false;
+  END IF;
+  IF a.genuine_dispatch_cancelled_at_653 IS NOT NULL THEN
+    RETURN a.financial_disposition IN ('pending_authorization','released');
+  END IF;
+  IF a.financial_disposition='reserved' THEN
+    settlement := public.settle_message_cost(p_attempt_id,'released');
+    IF settlement->>'settled' IS DISTINCT FROM 'true' THEN
+      RAISE EXCEPTION 'Verify reply unused reservation release failed';
+    END IF;
+  END IF;
+  UPDATE public.message_send_attempts SET genuine_dispatch_cancelled_at_653=clock_timestamp()
+    WHERE id=p_attempt_id;
+  RETURN true;
+END; $$;
+ALTER FUNCTION private.genuine_cancel_dispatch_653(uuid,uuid,uuid) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.genuine_cancel_dispatch_653(uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION private.genuine_cancel_dispatch_653(uuid,uuid,uuid) TO service_role;
+CREATE OR REPLACE FUNCTION public.svc_genuine_cancel_dispatch_653(
+  p_attempt_id uuid,p_business_id uuid,p_claim uuid
+) RETURNS boolean
+LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$
+  SELECT private.genuine_cancel_dispatch_653(p_attempt_id,p_business_id,p_claim)
+$$;
+ALTER FUNCTION public.svc_genuine_cancel_dispatch_653(uuid,uuid,uuid) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.svc_genuine_cancel_dispatch_653(uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.svc_genuine_cancel_dispatch_653(uuid,uuid,uuid) TO service_role;
 
 -- A read-only readiness hint for authenticated server routing before any
 -- Verify session change. No business data, and every mutation/send still has

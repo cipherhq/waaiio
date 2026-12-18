@@ -13,6 +13,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const h = vi.hoisted(() => ({
   createAttempt: vi.fn(),
   authorize: vi.fn(),
+  markSending: vi.fn(),
   settings: {} as Record<string, unknown>,
 }));
 
@@ -32,7 +33,7 @@ vi.mock('@/lib/channels/phone-country', () => ({ resolveRecipientCountry: () => 
 vi.mock('@/lib/channels/attempt-recording', () => ({
   createAttempt: (...a: unknown[]) => h.createAttempt(...a),
   updateAttemptContext: vi.fn().mockResolvedValue(undefined),
-  markSending: vi.fn().mockResolvedValue(undefined),
+  markSending: (...a: unknown[]) => h.markSending(...a),
   markAccepted: vi.fn().mockResolvedValue(undefined),
   markFailed: vi.fn().mockResolvedValue(undefined),
   markAmbiguous: vi.fn().mockResolvedValue(undefined),
@@ -126,7 +127,8 @@ function dailyCounter() {
 beforeEach(() => {
   h.settings = {};
   h.createAttempt.mockReset().mockResolvedValue('attempt-1');
-  h.authorize.mockReset().mockResolvedValue({ data: { enforcement_required: false }, error: null });
+  h.authorize.mockReset().mockImplementation(async (name) => ({ data: name==='svc_genuine_dispatch_653' || name==='svc_genuine_cancel_dispatch_653' ? true : { enforcement_required: false }, error: null }));
+  h.markSending.mockReset().mockResolvedValue(undefined);
 });
 
 describe('resolveCustomerDailyReplyLimit', () => {
@@ -359,6 +361,10 @@ describe('MetaCloudSender with the customer reply guard', () => {
       businessId: BIZ, attemptScope: 'business', billingPurpose: 'genuine_check', messageCategory: 'service',
     }));
     expect(h.authorize).toHaveBeenCalledWith('check_or_authorize_send', { p_attempt_id: 'attempt-1' });
+    expect(h.authorize).toHaveBeenCalledWith('svc_genuine_dispatch_653', {
+      p_attempt_id:'attempt-1',p_business_id:BIZ,p_claim:expect.any(String),p_reserved:false,
+    });
+    expect(h.markSending).not.toHaveBeenCalled();
     expect(cloud.sendText).toHaveBeenCalledOnce();
     await expect(s.sendText({ to: CUSTOMER, text: 'ordinary menu', messageCategory: 'service' })).rejects.toBeInstanceOf(CustomerDailyLimitError);
     expect(guard).toHaveBeenCalledOnce();
@@ -384,10 +390,46 @@ describe('MetaCloudSender with the customer reply guard', () => {
     expect(cloud.sendText).not.toHaveBeenCalled();
   });
 
+  it.each([
+    { name:'both ordinary gates OFF', financial:{ enforcement_required:false } },
+    { name:'financial reservation', financial:{ authorized:true } },
+    { name:'own-number payer', financial:{ enforcement_required:false, reason:'merchant_account' } },
+  ])('M653: $name cannot emit after the final rollout marker refuses', async ({financial}) => {
+    const {s,cloud}=sender(vi.fn());
+    h.authorize.mockResolvedValueOnce({data:financial,error:null}).mockResolvedValueOnce({data:false,error:null});
+    await expect(s.sendText({to:CUSTOMER,text:'Verify',messageCategory:'service',billingPurpose:'genuine_check'})).rejects.toThrow('Verify dispatch authorization not granted');
+    const claim=h.createAttempt.mock.calls[0][1].verifyDispatchClaim;
+    expect(h.authorize.mock.calls).toEqual([
+      ['check_or_authorize_send',{p_attempt_id:'attempt-1'}],
+      ['svc_genuine_dispatch_653',{p_attempt_id:'attempt-1',p_business_id:BIZ,p_claim:claim,p_reserved:'authorized' in financial}],
+      ['svc_genuine_cancel_dispatch_653',{p_attempt_id:'attempt-1',p_business_id:BIZ,p_claim:claim}],
+    ]);
+    expect(h.markSending).not.toHaveBeenCalled();
+    expect(cloud.sendText).not.toHaveBeenCalled();
+  });
+
+  it('M653: ambiguous marker acknowledgement retries compensation only, never provider or marker', async () => {
+    const {s,cloud}=sender(vi.fn());
+    h.authorize.mockResolvedValueOnce({data:{authorized:true},error:null})
+      .mockRejectedValueOnce(new Error('lost marker ACK'))
+      .mockRejectedValueOnce(new Error('lost cancel ACK'))
+      .mockResolvedValueOnce({data:true,error:null});
+    await expect(s.sendText({to:CUSTOMER,text:'Verify',messageCategory:'service',billingPurpose:'genuine_check'})).rejects.toThrow('Verify dispatch authorization not granted');
+    const claim=h.createAttempt.mock.calls[0][1].verifyDispatchClaim;
+    const cancels=h.authorize.mock.calls.filter(([name])=>name==='svc_genuine_cancel_dispatch_653');
+    expect(cancels).toEqual([
+      ['svc_genuine_cancel_dispatch_653',{p_attempt_id:'attempt-1',p_business_id:BIZ,p_claim:claim}],
+      ['svc_genuine_cancel_dispatch_653',{p_attempt_id:'attempt-1',p_business_id:BIZ,p_claim:claim}],
+    ]);
+    expect(h.authorize.mock.calls.filter(([name])=>name==='svc_genuine_dispatch_653')).toHaveLength(1);
+    expect(h.markSending).not.toHaveBeenCalled();
+    expect(cloud.sendText).not.toHaveBeenCalled();
+  });
   it('sends normally when the guard allows it', async () => {
     const { s, cloud } = sender(vi.fn().mockResolvedValue(undefined));
     await s.sendText({ to: CUSTOMER, text: 'hi' });
     expect(cloud.sendText).toHaveBeenCalledTimes(1);
+    expect(h.markSending).toHaveBeenCalledOnce();
   });
 
   it('guards platform-style replies the business pays for (business bound on a dedicated number)', async () => {

@@ -14,6 +14,15 @@ BEGIN
     RAISE EXCEPTION 'M653 rollback refused: Verify billing history exists';
   END IF;
 END $guard$;
+DROP FUNCTION IF EXISTS public.svc_genuine_dispatch_653(uuid,uuid,uuid,boolean);
+DROP FUNCTION IF EXISTS private.genuine_dispatch_653(uuid,uuid,uuid,boolean);
+DROP FUNCTION IF EXISTS public.svc_genuine_cancel_dispatch_653(uuid,uuid,uuid);
+DROP FUNCTION IF EXISTS private.genuine_cancel_dispatch_653(uuid,uuid,uuid);
+DROP TRIGGER IF EXISTS trg_genuine_dispatch_guard_653 ON public.message_send_attempts;
+DROP FUNCTION IF EXISTS private.genuine_dispatch_guard_653();
+ALTER TABLE public.message_send_attempts DROP CONSTRAINT IF EXISTS message_send_attempts_genuine_dispatch_653;
+ALTER TABLE public.message_send_attempts DROP COLUMN IF EXISTS genuine_dispatch_cancelled_at_653,
+  DROP COLUMN IF EXISTS genuine_dispatch_claim_653;
 DROP TRIGGER IF EXISTS trg_genuine_billing_admission_653 ON public.message_send_attempts;
 DROP FUNCTION IF EXISTS public.svc_genuine_bot_ready_653();
 DROP FUNCTION IF EXISTS private.genuine_bot_ready_653();
