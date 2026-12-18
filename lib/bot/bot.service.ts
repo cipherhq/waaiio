@@ -46,7 +46,7 @@ import { sanitizeFilterValue } from '@/lib/utils/sanitize';
 import { parseGivingCategoryPrefill, resolveGivingCategoryRef } from '@/lib/giving-category-link';
 import { ensurePlus } from '@/lib/utils/phone';
 import { getPoweredByFooter, getPoweredByHtml, getPoweredByInteractiveFooter } from '@/lib/whitelabel';
-import { loadBotCustomConfig, matchQuickReply, loadUnifiedKeywords, matchUnifiedKeyword } from './keyword-service';
+import { loadBotCustomConfig, matchQuickReply, loadUnifiedKeywords, matchUnifiedKeyword, parseKeywordPayload } from './keyword-service';
 import type { UnifiedKeyword } from './keyword-service';
 import { evaluateRules } from './automation/rules-engine';
 import { isWithinBusinessHours, type BusinessHours } from './business-hours';
@@ -112,10 +112,11 @@ import {
   type DirectorySessionData,
 } from './handlers/directory-search';
 import { WD_DROPOFF_STEP } from '@/lib/waaiio-delivery/checkout';
-import { type DedicatedVoiceDelivery, spokenStop, storeDedicatedVoiceAudio, voiceChatCapabilities, voiceNavigationRequiresTypedInput, voiceRequiresTypedInput, VOICE_CHAT_PLACEHOLDER, VOICE_PROTECTED_TEXT } from './dedicated-voice';
+import { type DedicatedVoiceDelivery, type SharedVoiceSelection, type SharedVoiceDelivery, type SharedVoicePreparation, checkSharedVoiceDispatch, isSharedVoiceDelivery, isRestartGreeting, spokenStop, storeDedicatedVoiceAudio, voiceChatCapabilities, voiceNavigationRequiresTypedInput, voiceRequiresTypedInput, VOICE_CHAT_PLACEHOLDER, VOICE_PROTECTED_TEXT, VOICE_SELECTION_TEXT } from './dedicated-voice';
 
 /** Waaiio's own directory, business pickers, STOP menu and account rows (of any shop): never one shop's, even in a message it sent. */
 const PLATFORM_TAP = /^(dir_|biz_\d+$|stop_(merchant|platform)$|(booking|ticket|reservation|order)_[0-9a-f-]{36}$)/i;
+
 
 const CARD_STEPS = ['save_card_pin', 'verify_card_pin', 'replace_card_pin'];
 
@@ -140,6 +141,8 @@ export class BotService {
   private inboundText: string | undefined;
   private dedicatedVoiceLoader: (() => Promise<DedicatedVoiceDelivery | null>) | undefined;
   private dedicatedVoiceDelivery: DedicatedVoiceDelivery | undefined;
+  private sharedVoiceSession: BotSession | undefined;
+  private sharedVoiceLoader: ((selection: SharedVoiceSelection) => Promise<SharedVoicePreparation>) | undefined;
   /** wa_method of a shop this message already read, so a re-entry about a shared shop reads nothing more. */
   private readonly waMethods = new Map<string, string>();
   private readonly ctx: BotContext;
@@ -175,6 +178,22 @@ export class BotService {
     this.dedicatedVoiceLoader = loader;
   }
 
+  /** The verified shared transport supplies a loader, never an inferred merchant. */
+  setSharedVoiceLoader(loader: (selection: SharedVoiceSelection) => Promise<SharedVoicePreparation>): void {
+    this.sharedVoiceLoader = loader;
+  }
+
+  private async guardSharedVoice(session: { id: string; business_id?: string | null; version: number }): Promise<boolean> {
+    const voice = this.dedicatedVoiceDelivery;
+    if (!voice || !isSharedVoiceDelivery(voice)) return true;
+    return session.id === voice.sessionId && session.business_id === voice.businessId
+      && await checkSharedVoiceDispatch(this.supabase, voice, session.version);
+  }
+
+  private async guardSharedVoiceSend(): Promise<boolean> {
+    return !this.sharedVoiceSession || await this.guardSharedVoice(this.sharedVoiceSession);
+  }
+
   async handleMessage(
     from: string,
     messageText: string,
@@ -203,6 +222,8 @@ export class BotService {
     try {
     // Recursive intent handling cannot leave the authorized merchant while handling a voice note.
     if (this.dedicatedVoiceDelivery) {
+      // A shared voice delivery cannot become an internal restart, picker or typed redispatch.
+      if (isSharedVoiceDelivery(this.dedicatedVoiceDelivery)) return;
       if (preResolvedBusinessId && preResolvedBusinessId !== this.dedicatedVoiceDelivery.businessId) return;
       preResolvedBusinessId = this.dedicatedVoiceDelivery.businessId;
     }
@@ -1123,6 +1144,51 @@ export class BotService {
       // but not while that chat is at a card step: then it goes on as in any open chat.
       if (sharedConversation.moved && session?.business_id && viewOptionsTap && viewOptionsTap.businessId !== session.business_id
         && !CARD_STEPS.includes(session.current_step) && !session.session_data?._awaiting_card_pin) session = null;
+      if (this.sharedVoiceLoader) {
+        const load = this.sharedVoiceLoader;
+        this.sharedVoiceLoader = undefined;
+        if (messageType !== 'audio' || _internalProvenance || _pickerSelection
+          || this.inboundChannel?.channel_type !== 'shared' || this.inboundChannel.id !== sharedConversation.channelId) return;
+        if (!session?.business_id || session.business_id !== sharedConversation.businessId
+            || !Number.isSafeInteger(sharedConversation.version) || sharedConversation.version <= 0
+            || !Number.isSafeInteger(session.version)) {
+          await this.sendPlatformText(from, 'Please choose a business first, then send your voice note again.');
+          return;
+        }
+        const voice = await load({ businessId: session.business_id, sessionId: session.id,
+          sessionVersion: session.version, bindingVersion: sharedConversation.version });
+        if (voice === 'selection_required') {
+          await this.sendPlatformLocalizedText(from, VOICE_SELECTION_TEXT, session);
+          return;
+        }
+        if (!voice || voice.channelId !== sharedConversation.channelId || voice.bindingVersion !== sharedConversation.version
+            || voice.sessionVersion !== session.version || voice.sessionId !== session.id || voice.businessId !== session.business_id) return;
+        this.dedicatedVoiceDelivery = voice;
+        this.sharedVoiceSession = session;
+        if (!(await this.guardSharedVoice(session))) return;
+        this.messageSender.bindBusiness?.(voice.businessId);
+        this.flowExecutor.setSharedVoiceGuard(candidate => this.guardSharedVoice(candidate), {messageId:voice.messageId,claimToken:voice.claimToken});
+        if (voice.text && spokenStop(voice.text)) {
+          await this._handleStopRequest(from, undefined, destinationPhone, { voice, session });
+          return;
+        }
+        if (session.current_step === 'chat_start' || session.current_step === 'chat_handoff') {
+          await this.handleDedicatedVoiceChat(from, session, voice);
+          return;
+        }
+        if (!voice.text || voiceRequiresTypedInput(voice.text, voice.currentStep)
+            || isRestartGreeting(voice.text.trim().replace(/[.!?,]+$/, '')) || session.session_data._restart_pending
+            || session.session_data._pending_language || session.session_data._pending_language_switch) {
+          await this.sendSessionLocalizedText(from, voice.text ? VOICE_PROTECTED_TEXT : voice.guidance, session);
+          return;
+        }
+        text = voice.text;
+        this.inboundText = text;
+      }
+    } else if (this.sharedVoiceLoader) {
+      this.sharedVoiceLoader = undefined;
+      if (messageType === 'audio') await this.sendPlatformText(from, 'Please choose a business first, then send your voice note again.');
+      return;
     } else if (preResolvedBusinessId) {
       // BOT-PERF fast path: tenant-scoped single RPC
       const { data: ctx, error: contextError } = await this.supabase.rpc('get_bot_context', {
@@ -1239,7 +1305,7 @@ export class BotService {
     // ── Saved-card PIN questions on the shared number (Owner 2026-12-01) ──
     // Before anything else reads the message: while a shop's card PIN question is unanswered
     // and its PIN chat is not the open chat, four digits get Waaiio's reply and are not kept.
-    if (sharedConversation && !preResolvedBusinessId && !_internalProvenance && !_pickerSelection) {
+    if (sharedConversation && !preResolvedBusinessId && !_internalProvenance && !_pickerSelection && !this.dedicatedVoiceDelivery) {
       const { handleCardPinChat } = await import('./handlers/card-pin-chat');
       if (await handleCardPinChat({
         db: this.supabase, from, text, messageType,
@@ -1342,6 +1408,10 @@ export class BotService {
       if (!_scPreVerified) return;
     }
 
+    const sharedVoice = this.dedicatedVoiceDelivery && isSharedVoiceDelivery(this.dedicatedVoiceDelivery)
+      ? this.dedicatedVoiceDelivery : undefined;
+    if (sharedVoice && (!session || !(await this.guardSharedVoice(session)))) return;
+
     // ── CAP-001 Point A: Session resume capability revalidation ──
     // When an existing business-associated session is found, refresh capabilities
     // and verify business status using the canonical policy resolver.
@@ -1374,6 +1444,7 @@ export class BotService {
         }
 
         if (!currentBiz || currentBiz.status !== 'active') {
+          if (sharedVoice) return;
           // Business no longer active — deactivate session with recoverable message
           await this.deactivateSession(session.id);
           await this.sendPlatformText(from, 'This business is currently unavailable. Send *Hi* to start over.');
@@ -1447,6 +1518,7 @@ export class BotService {
             const recoveryMsg = buildCapabilityRecoveryMessage(activeCap, ufCaps, (currentBiz.category as string) || 'other');
 
             // Persist via CAS (BLOCKER 4: version-gated write)
+            if (sharedVoice && !(await this.guardSharedVoice(session))) return;
             const { data: casCapResult, error: casCapError } = await this.supabase.rpc('update_session_cas', {
               p_session_id: session.id,
               p_expected_version: session.version ?? 0,
@@ -1466,6 +1538,7 @@ export class BotService {
           }
 
           // BLOCKER 4: Use CAS for capability refresh persistence (not direct update)
+          if (sharedVoice && !(await this.guardSharedVoice(session))) return;
           const { data: refreshCas, error: refreshCasError } = await this.supabase.rpc('update_session_cas', {
             p_session_id: session.id,
             p_expected_version: session.version ?? 0,
@@ -1510,6 +1583,7 @@ export class BotService {
       }
     }
     _bmark('session_revalidated');
+    if (sharedVoice && (!session || !(await this.guardSharedVoice(session)))) return;
 
     // ── Custom Flow (Issue #1013, Phase 1) ──
     // Data-driven flows run in their own engine with their own session
@@ -1523,7 +1597,7 @@ export class BotService {
     // returns early only when the engine handled the message (active
     // session, or the text matches a published flow's entry keyword for
     // this business); everything else falls through untouched.
-    {
+    if (!sharedVoice) {
       const customBusinessId = session?.business_id || preResolvedBusinessId || _cachedBusiness?.id || null;
       // Internal restart re-entries (Issue #1013, 'Hi' fix): when the
       // platform deliberately restarts the customer — waitlist acceptance,
@@ -1767,7 +1841,7 @@ export class BotService {
     // #1072: an explicit search ("search …", "find …", "salons in Lekki") typed on a
     // shared-number business menu goes to the directory, not to menu matching.
     // Dedicated numbers never leave their business; real menu choices are unchanged.
-    if (session?.business_id && session.current_step === 'select_capability' && sharedConversation
+    if (!sharedVoice && session?.business_id && session.current_step === 'select_capability' && sharedConversation
       && !preResolvedBusinessId && !this.directorySearchRedispatched
       && messageType !== 'button' && messageType !== 'list') {
       const directoryText = explicitDirectorySearch(text);
@@ -1786,8 +1860,7 @@ export class BotService {
 
     // Detect greetings and booking intent for restart detection (without detectIntent)
     const normalizedForRestart = text.toLowerCase().trim();
-    const isGreetingText = /^(hello|hi|hey|yo|howdy|hiya|sup|how\s*far|howfar|wetin\s*dey|e\s*kaaro|e\s*kaasan|sannu|kedu|ndewo|maakye)$/i.test(normalizedForRestart)
-      || /^good\s+(morning|afternoon|evening)$/i.test(normalizedForRestart);
+    const isGreetingText = isRestartGreeting(normalizedForRestart);
     const isBookingText = /\b(book|reserve|table|reservation|appointment|order|buy|ticket|pay|donate)\b/i.test(normalizedForRestart);
 
     // Also treat bot codes as restarts so users can switch businesses mid-session
@@ -1824,14 +1897,14 @@ export class BotService {
       || (isAtCapabilitySelect && hasRichIntent);
     // Bare action words ("pay", "order", "book") should NOT restart — they should route to capability selection
     const isBareActionWord = /^(pay|order|buy|book|ticket|donate|give|reserve)$/i.test(text);
-    const isRestart = !isFreeTextStep && (
+    const isRestart = !sharedVoice && (!isFreeTextStep && (
       /^(start|restart)$/i.test(text) ||
       isGreetingText ||
       (!isMidFlow && isBookingText && !isBareActionWord) ||
       isBotCodeRestart
     )
     // Allow greetings to trigger restart even at free-text steps (not chat) — prevents "Hi" being saved as a name
-    || (isFreeTextStep && !isChatStep && (isGreetingText || (!!givingLinkText && isBotCodeRestart)));
+    || (isFreeTextStep && !isChatStep && (isGreetingText || (!!givingLinkText && isBotCodeRestart))));
 
     // Mid-flow greeting: ask for confirmation before resetting
     if (session && isMidFlow && isRestart && isGreetingText && !isBotCodeRestart) {
@@ -1856,7 +1929,7 @@ export class BotService {
     }
 
     // Handle restart confirmation response
-    if (session && session.session_data._restart_pending) {
+    if (!sharedVoice && session && session.session_data._restart_pending) {
       if (text === 'restart_no') {
         delete session.session_data._restart_pending;
         await this.supabase.from('bot_sessions')
@@ -3693,6 +3766,7 @@ export class BotService {
 
     // Check session expiry — clean up and let user start fresh with context
     if (session.expires_at && new Date(session.expires_at) < new Date()) {
+      if (sharedVoice) return;
       await this.deactivateSession(session.id);
       // Personalize the expired message with business name if available
       let expiredMsg = 'Your session has expired.';
@@ -4096,7 +4170,7 @@ export class BotService {
     }
 
     // ── Escape hatches: back/cancel, menu/restart, exit/quit/stop ──
-    const escapeResult = await _handleEscapeHatch(
+    const escapeResult = sharedVoice ? { handled: false } : await _handleEscapeHatch(
       this.ctx,
       from,
       session,
@@ -4436,11 +4510,17 @@ export class BotService {
       const keywords = await loadUnifiedKeywords(this.supabase, session.business_id, businessCategory);
       const kwMatch = matchUnifiedKeyword(text, keywords);
 
-      if (kwMatch) {
+      if (kwMatch && !(sharedVoice && kwMatch.action_type === 'start_capability')) {
+        if (sharedVoice && (kwMatch.action_type === 'start_flow'
+          || (kwMatch.action_type === 'show_menu' && parseKeywordPayload(kwMatch.payload)?.message === 'greeting'))) {
+          await this.sendSessionLocalizedText(from, VOICE_PROTECTED_TEXT, session);
+          return;
+        }
         if (this.dedicatedVoiceDelivery && !['reply', 'acknowledge', 'show_menu', 'start_flow', 'start_capability'].includes(kwMatch.action_type)) {
           await this.sendSessionLocalizedText(from, VOICE_PROTECTED_TEXT, session);
           return;
         }
+        if (sharedVoice && !(await this.guardSharedVoice(session))) return;
         const handled = await this.executeKeywordAction(from, session, kwMatch);
         if (handled) return;
       }
@@ -5067,7 +5147,7 @@ export class BotService {
 
         // Non-CREATE_NEW action → dispatch ONLY with high confidence
         const resumedConvConfig = await loadResumedConvConfig();
-        if (resumedCanonical.requestedAction && resumedCanonical.requestedAction !== 'create_new' && resumedCanonical.requestedAction !== 'navigation'
+        if (!sharedVoice && resumedCanonical.requestedAction && resumedCanonical.requestedAction !== 'create_new' && resumedCanonical.requestedAction !== 'navigation'
             && resumedCanonical.confidence >= resumedConvConfig.autoRouteThreshold) {
           const { dispatchAction, sendActionRecovery } = await import('./action-dispatcher');
           const actionResult = await dispatchAction({
@@ -5150,6 +5230,7 @@ export class BotService {
               session.session_data || {},
               correction,
             );
+            if (sharedVoice && !(await this.guardSharedVoice(session))) return;
             const { data: casCorrResult, error: casCorrError } = await this.supabase.rpc('update_session_cas', {
               p_session_id: session.id,
               p_expected_version: session.version ?? 0,
@@ -5178,6 +5259,7 @@ export class BotService {
           if (understanding.recommendedAction === 'show_clarification') {
             const capability = understanding.activeCapability;
             if (capability) {
+              if (this.sharedVoiceSession && !(await this.guardSharedVoiceSend())) return;
               await this.messageSender.sendButtons({
                 to: from,
                 body: `It looks like you want to ${understanding.intent}. Is that right?`,
@@ -5237,7 +5319,7 @@ export class BotService {
             if (understanding.entities.quantity)
               prePopulate.party_size = understanding.entities.quantity;
 
-            if (Object.keys(prePopulate).length > 0) {
+            if (!sharedVoice && Object.keys(prePopulate).length > 0) {
               const merged = { ...session.session_data, ...prePopulate };
               await this.supabase
                 .from('bot_sessions')
@@ -5281,7 +5363,7 @@ export class BotService {
 
     // ── Fire message_received rule (non-blocking) ──
     // Never with a message typed while a saved-card PIN is expected.
-    if (session.business_id && !awaitingCardPin) {
+    if (!sharedVoice && session.business_id && !awaitingCardPin) {
       const sendMsg = async (to: string, txt: string) => {
         await this.messageSender.sendText({ to, text: txt });
       };
@@ -5325,9 +5407,11 @@ export class BotService {
       );
     }
 
+    if (sharedVoice && !(await this.guardSharedVoice(session))) return;
     _bmark('flow_exec_start');
     const _finalOv = session.business_id ? await getOverrides(session.business_id) : emptyOverrides;
-    await runWithTranslationOverrides(_finalOv, () => {
+    await runWithTranslationOverrides(_finalOv, async () => {
+      if (sharedVoice && !(await this.guardSharedVoice(session))) return;
       if (messageType === 'audio' && text.length > 0 && this.dedicatedVoiceDelivery?.text === text
           && this.dedicatedVoiceDelivery.businessId === session.business_id && business?.id === session.business_id) {
         return this.flowExecutor.execute(from, text, session as unknown as BotSession, business, mediaUrl, messageType, resumedCanonical || undefined, undefined, true);
@@ -5497,6 +5581,9 @@ export class BotService {
     session: BotSession,
     kw: UnifiedKeyword,
   ): Promise<boolean> {
+    if (this.sharedVoiceSession) {
+      return _executeKeywordAction(this.ctx, from, session, kw, this.handleMessage.bind(this), () => this.guardSharedVoiceSend());
+    }
     return _executeKeywordAction(this.ctx, from, session, kw, this.handleMessage.bind(this));
   }
 
@@ -5912,6 +5999,7 @@ export class BotService {
   }
 
   private async sendText(to: string, text: string, opts?: { billingPurpose?: BillingPurpose }): Promise<void> {
+    if (this.sharedVoiceSession && !(await this.guardSharedVoiceSend())) return;
     return sendBotText(this.messageSender, to, text, opts);
   }
 
@@ -6029,6 +6117,7 @@ export class BotService {
   private async sendLocalizedText(to: string, text: string, session: { session_data: Record<string, unknown> } | null, tCtx: TranslationContext): Promise<void> {
     const lang = (session?.session_data?._detected_language as string) || '';
     const translated = lang ? await translateBotResponse(text, lang, tCtx) : text;
+    if (this.sharedVoiceSession && !(await this.guardSharedVoiceSend())) return;
     return sendBotText(this.messageSender, to, translated);
   }
 
@@ -6050,6 +6139,7 @@ export class BotService {
     const purpose = billingPurpose ? { billingPurpose } : undefined;
     const lang = (session.session_data._detected_language as string) || '';
     if (!lang || lang === 'en') {
+      if (this.sharedVoiceSession && !(await this.guardSharedVoiceSend())) return;
       return sendBotText(this.messageSender, to, text, purpose);
     }
     const tier = session.business_id
@@ -6057,6 +6147,7 @@ export class BotService {
       : 'free';
     const tCtx = await this.buildTranslationContext(session.business_id || null, tier);
     const translated = await translateBotResponse(text, lang, tCtx, opts);
+    if (this.sharedVoiceSession && !(await this.guardSharedVoiceSend())) return;
     return sendBotText(this.messageSender, to, translated, purpose);
   }
 
@@ -6098,11 +6189,14 @@ export class BotService {
   private async handleDedicatedVoiceChat(from: string, session: BotSession, voice: DedicatedVoiceDelivery): Promise<void> {
     if (session.business_id !== voice.businessId || session.whatsapp_number !== from
         || (session.session_data._inbound_channel_id && session.session_data._inbound_channel_id !== voice.channelId)) return;
+    if (!(await this.guardSharedVoice(session))) return;
     if (!(await voiceChatCapabilities(this.supabase, voice.businessId))?.includes('chat')) {
       await this.sendSessionLocalizedText(from, voice.guidance, session);
       return;
     }
+    if (!(await this.guardSharedVoice(session))) return;
     const path = await storeDedicatedVoiceAudio(this.supabase, voice);
+    if (!(await this.guardSharedVoice(session))) return;
     if (!voice.text && !path) {
       await this.sendSessionLocalizedText(from, voice.guidance, session);
       return;
@@ -6111,7 +6205,8 @@ export class BotService {
     await handler(this.supabase, this.messageSender, this.sendText.bind(this), from,
       session as { id: string; business_id: string; session_data: Record<string, unknown> },
       voice.text ?? VOICE_CHAT_PLACEHOLDER, 'audio', path, this.deactivateSession.bind(this),
-      async () => {}, this.forwardToBusinessOwner.bind(this));
+      async () => {}, this.forwardToBusinessOwner.bind(this),
+      isSharedVoiceDelivery(voice) ? () => this.guardSharedVoice(session) : undefined);
     // Any re-entry remains request-scoped, and the attachment is only saved once.
     this.dedicatedVoiceDelivery = undefined;
   }
@@ -6133,6 +6228,7 @@ export class BotService {
     from: string,
     preResolvedBusinessId: string | undefined,
     destinationPhone: string | undefined,
+    sharedVoice?: { voice: SharedVoiceDelivery; session: BotSession },
   ): Promise<boolean> {
     // P1 TENANT PROVENANCE: resolve authenticated channelId from destinationPhone
     let resolvedChannelId: string | null = null;
@@ -6153,11 +6249,12 @@ export class BotService {
     let merchantName: string | null = null;
     let candidates: Array<{ id: string; name: string; bot_code: string }> = [];
 
-    if (preResolvedBusinessId) {
-      // Dedicated channel — merchant is known
-      merchantId = preResolvedBusinessId;
+    if (preResolvedBusinessId || sharedVoice) {
+      // Authenticated dedicated number or exact selected voice session.
+      if (sharedVoice && (resolvedChannelId !== sharedVoice.voice.channelId || !(await this.guardSharedVoice(sharedVoice.session)))) return true;
+      merchantId = sharedVoice?.voice.businessId ?? preResolvedBusinessId!;
       const { data: biz, error: bizErr } = await this.supabase
-        .from('businesses').select('name').eq('id', preResolvedBusinessId).single();
+        .from('businesses').select('name').eq('id', merchantId).single();
       if (bizErr) {
         logger.error('[STOP] Business lookup failed — fail closed:', bizErr.message);
         await this.sendPlatformText(from, 'Something went wrong. Please try again.');
@@ -6192,6 +6289,8 @@ export class BotService {
       return true; // P1 DATA: fail closed on read error
     }
     const hasLaunchSub = !!launchSub;
+
+    if (sharedVoice && !(await this.guardSharedVoice(sharedVoice.session))) return true;
 
     // 3. Route to the correct path
     if (merchantId && !hasLaunchSub) {
