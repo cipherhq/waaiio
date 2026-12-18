@@ -99,6 +99,149 @@
     "generated": "",
     "identity": "",
     "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:private.web_bank_fulfillments_644.action",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.web_bank_fulfillments_644.business_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "802a37c53cc07fe448a9c9e6b3bc47b6e15da4242d7db169dbe19c00e7f771a0",
+   "identity": "column:private.web_bank_fulfillments_644.decided_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.web_bank_fulfillments_644.offer_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.web_bank_fulfillments_644.order_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.web_bank_fulfillments_644.owner_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.web_bank_fulfillments_644.payment_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.web_bank_fulfillments_644.proof_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:private.web_bank_fulfillments_644.refund_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:private.web_bank_fulfillments_644.rejection_reason",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.web_bank_fulfillments_644.request_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
     "type": "bigint"
    },
    "after_sha256": "a621f2529bb0af7d43b5591f007b180d353e4f1200b3ef12ab4e01209c85729e",
@@ -1178,6 +1321,116 @@
    "after": {
     "deferrable": false,
     "deferred": false,
+    "definition": "CHECK (action = ANY (ARRAY['approve'::text, 'reject'::text]))",
+    "validated": true
+   },
+   "after_sha256": "3f3cb2f4b2c824e442948d3a18342fad905bc7c1b1b3ec6a3369e813d304f09a",
+   "identity": "constraint:private.web_bank_fulfillments_644.web_bank_fulfillments_644_action_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (business_id, order_id, offer_id, proof_id) REFERENCES private.web_bank_proofs_644(business_id, order_id, offer_id, id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "584a49815520499f8da783304d001ef4fdbcfe43751f7e36dd2e718f03bbbcd7",
+   "identity": "constraint:private.web_bank_fulfillments_644.web_bank_fulfillments_644_business_id_order_id_offer_id_pr_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (action = 'approve'::text AND rejection_reason IS NULL AND refund_id IS NULL OR action = 'reject'::text AND rejection_reason IS NOT NULL AND refund_id IS NOT NULL)",
+    "validated": true
+   },
+   "after_sha256": "b794d81d23d1f6672d7351d105e53535f1d067b13d1923af086bd12fe1d424ba",
+   "identity": "constraint:private.web_bank_fulfillments_644.web_bank_fulfillments_644_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (order_id)",
+    "validated": true
+   },
+   "after_sha256": "9647183abe103507241578961b2815b9c20bc8ad6c73031771f72dd490f6b744",
+   "identity": "constraint:private.web_bank_fulfillments_644.web_bank_fulfillments_644_order_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (payment_id) REFERENCES payments(id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "c890103f07ee60287bc23ef22e578a9b60f6f14c458131a4fd301c54af6f1c1f",
+   "identity": "constraint:private.web_bank_fulfillments_644.web_bank_fulfillments_644_payment_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (payment_id)",
+    "validated": true
+   },
+   "after_sha256": "c7644a99603a99f51b06b2fa415ff77ab6637909c9ef2748f3809ead81f1fe19",
+   "identity": "constraint:private.web_bank_fulfillments_644.web_bank_fulfillments_644_payment_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (proof_id)",
+    "validated": true
+   },
+   "after_sha256": "e306a9461f81a67c6bd9c6479afbbb1646440077c56b2db710472ef94e187f39",
+   "identity": "constraint:private.web_bank_fulfillments_644.web_bank_fulfillments_644_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (proof_id) REFERENCES private.web_bank_resolutions_644(proof_id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "b633b330869ca368b039af5d8f9375ba331ceef51b0135d09d8a8248e7ab737b",
+   "identity": "constraint:private.web_bank_fulfillments_644.web_bank_fulfillments_644_proof_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (refund_id) REFERENCES refunds(id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "ec35d0d2b97a55ddf663fb517e57307f053445e96351bdb908345e53c281ce6a",
+   "identity": "constraint:private.web_bank_fulfillments_644.web_bank_fulfillments_644_refund_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (refund_id)",
+    "validated": true
+   },
+   "after_sha256": "6a09f3a1bbf7fbb8e8ac3a5914dfba3a9b5181d3da2414428b3915d8fb694361",
+   "identity": "constraint:private.web_bank_fulfillments_644.web_bank_fulfillments_644_refund_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
     "definition": "CHECK (amount_minor > 0)",
     "validated": true
    },
@@ -1816,10 +2069,10 @@
    "after": {
     "deferrable": false,
     "deferred": false,
-    "definition": "CHECK (purpose = ANY (ARRAY['offer'::text, 'close'::text, 'card_payment'::text, 'card_winner'::text, 'proof'::text, 'bank_winner'::text, 'merchant_reject'::text]))",
+    "definition": "CHECK (purpose = ANY (ARRAY['offer'::text, 'close'::text, 'card_payment'::text, 'card_winner'::text, 'proof'::text, 'bank_winner'::text, 'merchant_reject'::text, 'bank_approve'::text, 'bank_paid_reject'::text]))",
     "validated": true
    },
-   "after_sha256": "50f25921e4bd378008882d188d8c0e5340e77b62119ed9c632de35232be665a3",
+   "after_sha256": "e7ed686f8763d9ada2a0f96e4871b098ae2f07a8524a2b944803622faf9e7517",
    "identity": "constraint:private.web_tender_write_marks_640.web_tender_write_marks_640_purpose_check",
    "operation": "modify"
   },
@@ -1894,6 +2147,35 @@
    },
    "after_sha256": "64e148c0fa1cdfaa0a6768670bf94ea67c085aab809475797a39e02c710a1ca8",
    "identity": "function:private.web_bank_credential_valid_644(p_business uuid, p_order uuid, p_customer uuid, p_digest text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business uuid, p_order uuid, p_offer uuid, p_proof uuid, p_owner uuid, p_request uuid, p_action text, p_reason text",
+    "body_sha256": "039b7e4eb2039a80bc68ac8a7b25c32f72dc04852855522b041be7074bb4fe99",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "448151bc156121f5f95cc4a1e33693c2e655ee73c07b31e336e87c300dda5939",
+   "identity": "function:private.web_bank_fulfill_644(p_business uuid, p_order uuid, p_offer uuid, p_proof uuid, p_owner uuid, p_request uuid, p_action text, p_reason text)",
    "operation": "add"
   },
   {
@@ -2313,7 +2595,7 @@
      }
     ],
     "arguments": "",
-    "body_sha256": "c6bb75857f9865f945d061eda52018a52555f5a4df38806625b377432df0fa0e",
+    "body_sha256": "863957171dafc7f3094dc3374240f12b73e8e40835c1d6549c9b3a60e6d169cd",
     "config": [
      "search_path=\"\""
     ],
@@ -2327,7 +2609,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "8a7d9ec44b11620e83128a3aaca2eb8dd438e2b7162c60f83916c77a0572b271",
+   "after_sha256": "2a103bfca07eea29a3ce960c818a0e6455e47659f46ea6856148379f7ab056ca",
    "identity": "function:private.web_tender_order_guard_640()",
    "operation": "modify"
   },
@@ -2371,7 +2653,7 @@
      }
     ],
     "arguments": "",
-    "body_sha256": "94ada0889fde1d3bc8c21e6b4b538d0bc0bc9f38d5b7483b8d86a2382773713a",
+    "body_sha256": "767c519f528256ab6476170418ada46375e3c363e2d02f93a42054dd8bea817f",
     "config": [
      "search_path=\"\""
     ],
@@ -2385,7 +2667,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "673d225775962fdb6ddba598251425baecdbd2cc1b7ed266d385439ebcd3bdb8",
+   "after_sha256": "6a5c898fdc809cb85ace8c7dded005994c72e8da457baabad87281bbc950f7c1",
    "identity": "function:private.web_tender_stock_guard_640()",
    "operation": "modify"
   },
@@ -2498,6 +2780,41 @@
       "privilege": "EXECUTE"
      }
     ],
+    "arguments": "p_order_id uuid, p_business_id uuid, p_approved_by uuid",
+    "body_sha256": "9e29af30e4b366e966109ae5fbf82327b8f93f859345af919f1fea8c468f1257",
+    "config": [
+     "search_path=public"
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "b3027084124f5a9c230d24724c204673d6529fec7e57afc824a3bed334896074",
+   "identity": "function:public.approve_paid_order(p_order_id uuid, p_business_id uuid, p_approved_by uuid)",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
     "arguments": "p_transfer_id uuid, p_order_id uuid, p_business_id uuid, p_confirmed_by uuid, p_approve_fulfillment boolean",
     "body_sha256": "76e5d7962b9498843949e07963f71774a01be5ec615e4bd6db96a715d48214ae",
     "config": [
@@ -2587,6 +2904,41 @@
   },
   {
    "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_order_id uuid, p_business_id uuid, p_rejected_by uuid, p_reason text DEFAULT 'merchant_rejected'::text",
+    "body_sha256": "ce7ae159faab36c176ad8a555d3172cbf739fb10dbe17c29526b24626e2d03d5",
+    "config": [
+     "search_path=public"
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "4ae1b4ea74eea876644892738194ff9828cf7d954f59d89de0a8c56acbc1b394",
+   "identity": "function:public.reject_paid_order(p_order_id uuid, p_business_id uuid, p_rejected_by uuid, p_reason text)",
+   "operation": "modify"
+  },
+  {
+   "after": {
     "definition": "CREATE UNIQUE INDEX web_bank_active_credential_644 ON private.web_bank_credentials_644 USING btree (order_id) WHERE (revoked_at IS NULL)",
     "predicate": "(revoked_at IS NULL)",
     "primary": false,
@@ -2622,6 +2974,58 @@
    },
    "after_sha256": "46dd1583df2134e1bcb3e82b223c6faca992b3270da79fc023c89d019cb4a328",
    "identity": "index:private.web_bank_credentials_644.web_bank_credentials_644_token_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX web_bank_fulfillments_644_order_id_key ON private.web_bank_fulfillments_644 USING btree (order_id)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "c8de37a8d66035c9a957944fe132e350191ead185b7aadf2fcd1bb906c5fd249",
+   "identity": "index:private.web_bank_fulfillments_644.web_bank_fulfillments_644_order_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX web_bank_fulfillments_644_payment_id_key ON private.web_bank_fulfillments_644 USING btree (payment_id)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "515c76aed3dab7a5003a7cf3c24dec8d884a021da421589c5fc0597294989918",
+   "identity": "index:private.web_bank_fulfillments_644.web_bank_fulfillments_644_payment_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX web_bank_fulfillments_644_pkey ON private.web_bank_fulfillments_644 USING btree (proof_id)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "a62dc6854ba9f89f7da986fcbb8e53dfd631cf5f3d413b215627f87dbc3780a6",
+   "identity": "index:private.web_bank_fulfillments_644.web_bank_fulfillments_644_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX web_bank_fulfillments_644_refund_id_key ON private.web_bank_fulfillments_644 USING btree (refund_id)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "b16fbb5b73443461b65f9ddcc2d3dacac8dd52f5223a0eaed09a18ff68afd20a",
+   "identity": "index:private.web_bank_fulfillments_644.web_bank_fulfillments_644_refund_id_key",
    "operation": "add"
   },
   {
@@ -3025,6 +3429,68 @@
    },
    "after_sha256": "6c3311e74432f322c967ccbd41eb56c959b738f833e7c83d4d1a31afd9d5ae3c",
    "identity": "table:private.web_bank_credentials_644",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "6c3311e74432f322c967ccbd41eb56c959b738f833e7c83d4d1a31afd9d5ae3c",
+   "identity": "table:private.web_bank_fulfillments_644",
    "operation": "add"
   },
   {
@@ -3587,7 +4053,7 @@
   }
  ],
  "migration": "644_web_bank_proof_authority.sql",
- "migration_sha256": "e0ae29439bec6d67f1b7dd8cdfaed7ca854c1f59fde792209ad07d10c15b4daf",
+ "migration_sha256": "132fd2388227b5a15f2845be5b8cf6998c3c4f573464bef139397dd3eeac1c46",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1

@@ -243,9 +243,9 @@ describe('M644 inert bank proof and durable provider terminal authority (real PG
   });
   it('new private functions and tables deny all browser and service execution or direct writes',async()=>{
     const f=await rows("SELECT p.oid::regprocedure::text id,p.prosecdef,p.proconfig,pg_get_userbyid(p.proowner) owner FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='private' AND (p.proname LIKE 'web_bank_%_644' OR p.proname LIKE 'web_card_%_644')");
-    expect(f).toHaveLength(14);
+    expect(f).toHaveLength(15);
     const tables=await rows("SELECT c.oid::regclass::text id,c.relrowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='private' AND c.relkind='r' AND (c.relname LIKE 'web_bank_%_644' OR c.relname LIKE 'web_card_%_644')");
-    expect(tables).toHaveLength(10);
+    expect(tables).toHaveLength(11);
     for(const r of ['anon','authenticated','service_role']){
       for(const fn of f){
         const searchPath=fn.id.includes('web_bank_upload_admit_644')?'search_path=pg_catalog, extensions':'search_path=""';
@@ -686,6 +686,130 @@ describe('M644 inert bank proof and durable provider terminal authority (real PG
     } finally {await db.query('ROLLBACK');}
     expect(await snapshot(b)).toMatchObject({status:'pending',payments:0,stock:6});
     expect(await resolve(b,p.proof_id,randomUUID())).toMatchObject({resolution:'confirm'});
+  });
+  async function paidBank(tax=false,payoutMode='platform_managed',promo=false) {
+    const s=await shop({tax});
+    await rows('UPDATE businesses SET payout_mode=$2 WHERE id=$1',[s.business,payoutMode]);
+    let b:Bank,promoId:string|null=null;
+    if(tax){
+      const {t,placed}=await webTaxOrder(s),opened=await openOffer(s,placed.order_id);
+      b={s,order:placed.order_id,offer:opened.offer_id,revision:opened.revision,token:t,secret:digest()};
+      expect(await issue(b)).toBe(true);
+    } else if(promo){
+      promoId=randomUUID();
+      await rows("INSERT INTO promo_codes(id,business_id,code,discount_type,discount_value,is_active,valid_from,valid_until,max_uses,current_uses,applicable_flow_types,applicable_services,min_order_amount) VALUES($1,$2,'TEN','percentage',10,true,now()-interval '1 day',now()+interval '1 day',1,0,'{}','{}',0)",[promoId,s.business]);
+      const t=await token(s),placed=await place(s,t,'bank_transfer',{...body(s),total_amount:180,discount_amount:20,promo_code_id:promoId});
+      expect(placed.created).toBe(true);
+      b={s,order:placed.order_id,offer:placed.offer_id,revision:placed.revision,token:t,secret:digest()};
+      expect(await issue(b)).toBe(true);
+    } else b=await bank(s);
+    const proof=await submit(b,randomUUID(),'PAID-PENDING-APPROVAL'),request=randomUUID();
+    const original=await resolve(b,proof.proof_id,request,'confirm',false);
+    expect(original).toMatchObject({resolution:'confirm',approved:false});
+    return {b,proof:proof.proof_id,pay:original.payment_id,promoId,original,request};
+  }
+  const fulfill=(b:Bank,proof:string,request:string,action:string,reason:string|null=null,owner=b.s.owner,conn=db)=>
+    val('SELECT private.web_bank_fulfill_644($1,$2,$3,$4,$5,$6,$7,$8) r',
+      [b.s.business,b.order,b.offer,proof,owner,request,action,reason],conn);
+  it('post-payment explicit approval requires current owner and private marked authority without new money or refund',async()=>{
+    const {b,proof,pay,original,request}=await paidBank(),other=await shop();
+    expect(await role('service_role',()=>val('SELECT public.approve_paid_order($1,$2,$3) r',[b.order,b.s.business,b.s.owner])))
+      .toEqual({approved:false,reason:'managed_web_authority_required'});
+    expect(await role('service_role',()=>val("SELECT public.reject_paid_order($1,$2,$3,'legacy') r",[b.order,b.s.business,b.s.owner])))
+      .toEqual({rejected:false,reason:'managed_web_authority_required'});
+    await expect(rows("UPDATE orders SET status='confirmed' WHERE id=$1",[b.order])).rejects.toThrow('managed_web_fulfillment_requires_authority');
+    expect(await fulfill(b,proof,randomUUID(),'approve',null,other.owner)).toBeNull();
+    const decision=randomUUID();
+    const result=await fulfill(b,proof,decision,'approve');
+    expect(result).toMatchObject({action:'approve',payment_id:pay,refund_id:null});
+    expect(await fulfill(b,proof,decision,'approve')).toEqual(result);
+    expect(await fulfill(b,proof,decision,'reject','different')).toBeNull();
+    expect(await resolve(b,proof,request,'confirm',false)).toEqual(original);
+    expect(await snapshot(b)).toMatchObject({status:'confirmed',state:'bank_paid',winner_payment_id:pay,payments:1,stock:8,fees:0,payouts:0});
+    expect(await val('SELECT count(*)::int r FROM refunds WHERE payment_id=$1',[pay])).toBe(0);
+  });
+  it('untaxed paid rejection records one direct merchant obligation and releases finalized promo and stock once',async()=>{
+    const {b,proof,pay,promoId,original,request}=await paidBank(false,'platform_managed',true),decision=randomUUID();
+    expect(promoId).toBeTruthy();
+    expect(Number((await one('SELECT current_uses FROM promo_codes WHERE id=$1',[promoId])).current_uses)).toBe(1);
+    const result=await fulfill(b,proof,decision,'reject','merchant cannot fulfill');
+    expect(result).toMatchObject({action:'reject',payment_id:pay});
+    expect(result.refund_id).toBeTruthy();
+    expect(await fulfill(b,proof,decision,'reject','merchant cannot fulfill')).toEqual(result);
+    expect(await fulfill(b,proof,randomUUID(),'approve')).toBeNull();
+    expect(await resolve(b,proof,request,'confirm',false)).toEqual(original);
+    expect(await snapshot(b)).toMatchObject({status:'cancelled',state:'bank_paid',winner_payment_id:pay,payments:1,stock:10,fees:0,payouts:0});
+    expect(Number((await one('SELECT current_uses FROM promo_codes WHERE id=$1',[promoId])).current_uses)).toBe(0);
+    expect(await one('SELECT state FROM promo_reservations WHERE order_id=$1',[b.order])).toEqual({state:'released'});
+    expect(await one('SELECT status,gateway,refund_type,is_direct_split,provider_refund_id,dispatched_at,recovery_token FROM refunds WHERE id=$1',[result.refund_id]))
+      .toEqual({status:'merchant_obligation',gateway:'direct',refund_type:'full',is_direct_split:false,provider_refund_id:null,dispatched_at:null,recovery_token:null});
+    expect(await val('SELECT count(*)::int r FROM refunds WHERE payment_id=$1',[pay])).toBe(1);
+    expect(await val('SELECT count(*)::int r FROM order_stock_applications WHERE order_id=$1',[b.order])).toBe(0);
+    expect(await view(b,proof)).toMatchObject({proof_id:proof});
+  });
+  it('taxed post-payment rejection in both payout modes creates one full exact tax ledger obligation and no provider dispatch',async()=>{
+    for(const payoutMode of ['platform_managed','direct_split']){
+      const {b,proof,pay}=await paidBank(true,payoutMode),request=randomUUID();
+      const original=await one('SELECT tax_allocation,tax_fee_basis,amount,status FROM payments WHERE id=$1',[pay]);
+      const result=await fulfill(b,proof,request,'reject','merchant cannot fulfill');
+      expect(result).toMatchObject({action:'reject',payment_id:pay});
+      expect(await fulfill(b,proof,request,'reject','merchant cannot fulfill')).toEqual(result);
+      const refund=await one('SELECT * FROM refunds WHERE id=$1',[result.refund_id]);
+      expect(refund).toMatchObject({gateway:'direct',status:'merchant_obligation',refund_type:'full',is_direct_split:false,
+        provider_refund_id:null,dispatched_at:null,recovery_token:null,provider_connection_id:null,connect_account_id:null});
+      expect(Number(refund.amount)).toBe(Number(original.amount));
+      expect(refund.tax_allocation).toEqual(original.tax_allocation);
+      const ledger=await one('SELECT allocation,selection,request_id FROM merchant_tax_refund_ledger WHERE refund_id=$1',[refund.id]);
+      expect(ledger).toEqual({allocation:refund.tax_allocation,selection:{mode:'full'},request_id:request});
+      const claimResult=await role('service_role',()=>rows('SELECT * FROM public.claim_refund_dispatch($1,NULL,false)',[refund.id]));
+      expect(claimResult.some(r=>r.claimed===true)).toBe(false);
+      expect((await one('SELECT status,dispatched_at FROM refunds WHERE id=$1',[refund.id]))).toEqual({status:'merchant_obligation',dispatched_at:null});
+      expect(await snapshot(b)).toMatchObject({status:'cancelled',state:'bank_paid',winner_payment_id:pay,payments:1,stock:10,fees:0,payouts:0});
+      expect(await one('SELECT tax_allocation,tax_fee_basis,amount,status FROM payments WHERE id=$1',[pay])).toEqual(original);
+    }
+  });
+  it('taxed explicit fulfillment approval preserves M532 collected allocation and creates no refund',async()=>{
+    const {b,proof,pay}=await paidBank(true),before=await one('SELECT allocation,fee_basis FROM merchant_tax_payment_ledger WHERE payment_id=$1',[pay]);
+    const result=await fulfill(b,proof,randomUUID(),'approve');
+    expect(result).toMatchObject({action:'approve',payment_id:pay,refund_id:null});
+    expect(await one('SELECT allocation,fee_basis FROM merchant_tax_payment_ledger WHERE payment_id=$1',[pay])).toEqual(before);
+    expect(await snapshot(b)).toMatchObject({status:'confirmed',state:'bank_paid',stock:6,payments:1,fees:0,payouts:0});
+    expect(await val('SELECT count(*)::int r FROM merchant_tax_refund_ledger WHERE payment_id=$1',[pay])).toBe(0);
+  });
+  it('competing merchant post-payment decisions serialize in both directions on the exact winner',async()=>{
+    for(const firstAction of ['approve','reject']){
+      const {b,proof,pay}=await paidBank(),secondAction=firstAction==='approve'?'reject':'approve';
+      const [first,second]=await concurrent(c=>fulfill(b,proof,randomUUID(),firstAction,firstAction==='reject'?'not fulfilled':null,b.s.owner,c),
+        c=>fulfill(b,proof,randomUUID(),secondAction,secondAction==='reject'?'not fulfilled':null,b.s.owner,c));
+      expect(first.action).toBe(firstAction);expect(second).toBeNull();
+      expect(await count('web_bank_fulfillments_644','proof_id',proof)).toBe(1);
+      expect(await val('SELECT count(*)::int r FROM refunds WHERE payment_id=$1',[pay])).toBe(firstAction==='reject'?1:0);
+      expect(await stock(b.s)).toBe(firstAction==='reject'?10:8);
+    }
+  });
+  it('paid rejection does not adopt an unrelated refund and rolls back tax reservation and stock on later decision failure',async()=>{
+    const {b,proof,pay}=await paidBank(true),decision=randomUUID();
+    // Test control uses the existing canonical reserve with a distinct request.
+    const p=await one('SELECT amount FROM payments WHERE id=$1',[pay]);
+    const separate=await role('service_role',()=>val("SELECT public.reserve_merchant_tax_refund_980($1,$2,$3,'{\"mode\":\"full\"}'::jsonb,$4,'separate request',$5,'business') r",
+      [pay,b.s.business,p.amount,randomUUID(),b.s.owner]));
+    expect(separate.refund_id).toBeTruthy();
+    expect(await fulfill(b,proof,decision,'reject','do not adopt')).toBeNull();
+    expect(await snapshot(b)).toMatchObject({status:'paid_pending_approval',stock:6});
+    // Failed earlier reservation remains history; canonical M532 excludes it from full refund accounting.
+    await rows("UPDATE refunds SET status='failed' WHERE id=$1",[separate.refund_id]);
+    await rows("CREATE FUNCTION private.m644_test_abort() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'm644 fulfillment injected failure'; END $$");
+    try {
+      await rows('CREATE TRIGGER m644_fault BEFORE INSERT ON private.web_bank_fulfillments_644 FOR EACH ROW EXECUTE FUNCTION private.m644_test_abort()');
+      await expect(fulfill(b,proof,decision,'reject','do not adopt')).rejects.toThrow('m644 fulfillment injected failure');
+      expect(await snapshot(b)).toMatchObject({status:'paid_pending_approval',state:'bank_paid',stock:6,payments:1});
+      expect(await val("SELECT count(*)::int r FROM refunds WHERE payment_id=$1 AND status='merchant_obligation'",[pay])).toBe(0);
+      expect(await val('SELECT count(*)::int r FROM merchant_tax_refund_ledger WHERE request_id=$1',[decision])).toBe(0);
+    } finally {
+      await rows('DROP TRIGGER m644_fault ON private.web_bank_fulfillments_644');
+      await rows('DROP FUNCTION private.m644_test_abort()');
+    }
+    expect(await fulfill(b,proof,decision,'reject','do not adopt')).toMatchObject({action:'reject',payment_id:pay});
   });
   it('READ COMMITTED requirement rejects repeatable-read mutations without changing proof state',async()=>{
     const b=await bank();

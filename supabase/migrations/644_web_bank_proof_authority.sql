@@ -7,15 +7,17 @@ DECLARE v record; p pg_catalog.pg_proc%ROWTYPE;
 BEGIN
   FOR v IN SELECT * FROM (VALUES
     ('private.web_tender_transfer_guard_640()',ARRAY['3effa16a1d211c62ebc3c312ae499c204222c6243555ab98d663a80dd9a39106','8688fce9890dbe8ac8d7a49e1308a1f60e5530977a3af93881ecc09c822dfadf']::text[]),
-    ('private.web_tender_stock_guard_640()',ARRAY['9836754048d0b3ea0c0aa520e83a6910fd252fff5b40efdc8cc1e0a524702322','94ada0889fde1d3bc8c21e6b4b538d0bc0bc9f38d5b7483b8d86a2382773713a']::text[]),
-    ('private.web_tender_order_guard_640()',ARRAY['f68e0963a6a6960c2233e850f3d2b328d812388683e05f486b577b61dc95109e','c6bb75857f9865f945d061eda52018a52555f5a4df38806625b377432df0fa0e']::text[]),
+    ('private.web_tender_stock_guard_640()',ARRAY['9836754048d0b3ea0c0aa520e83a6910fd252fff5b40efdc8cc1e0a524702322','767c519f528256ab6476170418ada46375e3c363e2d02f93a42054dd8bea817f']::text[]),
+    ('private.web_tender_order_guard_640()',ARRAY['f68e0963a6a6960c2233e850f3d2b328d812388683e05f486b577b61dc95109e','863957171dafc7f3094dc3374240f12b73e8e40835c1d6549c9b3a60e6d169cd']::text[]),
     ('private.web_tender_payment_guard_640()',ARRAY['9a0e2cd7a88e6cd213a08a945e0beb0ed2a2d0b3610132bae22bd22d408d84ed','5ffba566a715e87ef9ee4213cadf9927ccbe2c644617b4841f9846c086004ce6']::text[]),
     ('private.web_tender_bound_payment_640()',ARRAY['4da2837bf4dc95fbb5a9c91a5a1be2e4ac2af43314d360fa8d6616b40a817c46','15a27377f369ff9381cff2379b80a98d8cd0083b2c3ae92e9e2604c12c7a23c8']::text[]),
     ('private.web_tender_dispatch_card_640(uuid,uuid,integer,uuid)',ARRAY['fa7528cc727d587bf584af7e715a694a04de5bb02bfc212bc2f3fa09b1713b34','a6371fd6ac56c06d4bcc651b17a8cd4df2a5a5bac4136cd9d13e6cdfae5d9c57']::text[]),
     ('private.web_tender_terminal_card_640(uuid,uuid,integer,uuid)',ARRAY['2ecda1cae43af137f8bdeebb74754312a095460e4c112a25113f7b03e1eb579c','9a942dc13de5866d297da233368e12b93991192362bd882ad61608fab4a7e6b2']::text[]),
     ('public.confirm_order_transfer_atomic(uuid,uuid,uuid,uuid,boolean)',ARRAY['cc980d76b4f913be0752cd6a631e2fcbfb2969d48035d26d000831acafb10824','76e5d7962b9498843949e07963f71774a01be5ec615e4bd6db96a715d48214ae']::text[]),
     ('public.reject_order_transfer_atomic(uuid,uuid,uuid,text)',ARRAY['d82aa381938fadce437d7b516c07af5ae3f521380f8cb14b6ebc9d0ebdaa7bef','8d8808cf85488ff66c0b966b92f343d362af6117fd4cab729d984c8a9949ca32']::text[]),
-    ('public.apply_order_stock_once(uuid,uuid,boolean)',ARRAY['53430561fc2bff8cf91d378c9ec651d8608e8f74e6b3ad84f6c7e57d42ba88e5','9e7a0e21e76bd0211f644696db7c0cabef51ad7ce5f852aa23348cae8e60e77d']::text[])
+    ('public.apply_order_stock_once(uuid,uuid,boolean)',ARRAY['53430561fc2bff8cf91d378c9ec651d8608e8f74e6b3ad84f6c7e57d42ba88e5','9e7a0e21e76bd0211f644696db7c0cabef51ad7ce5f852aa23348cae8e60e77d']::text[]),
+    ('public.approve_paid_order(uuid,uuid,uuid)',ARRAY['4618468267dce352427fa6bca3da7671e0b94bb0a5f8edb3335e2797c8b24f4f','9e29af30e4b366e966109ae5fbf82327b8f93f859345af919f1fea8c468f1257']::text[]),
+    ('public.reject_paid_order(uuid,uuid,uuid,text)',ARRAY['b5c9b7f990cd5dc4a520458cd238809ac91686ac71694fc3cbb8757b6a89c79e','ce7ae159faab36c176ad8a555d3172cbf739fb10dbe17c29526b24626e2d03d5']::text[])
   ) AS x(signature,hashes) LOOP
     SELECT * INTO STRICT p FROM pg_catalog.pg_proc WHERE oid=v.signature::regprocedure;
     IF NOT (pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(p.prosrc,'UTF8')),'hex')=ANY(v.hashes))
@@ -44,7 +46,7 @@ END $m644_fee_before$;
 
 ALTER TABLE private.web_tender_write_marks_640 DROP CONSTRAINT IF EXISTS web_tender_write_marks_640_purpose_check;
 ALTER TABLE private.web_tender_write_marks_640 ADD CONSTRAINT web_tender_write_marks_640_purpose_check
-  CHECK (purpose IN ('offer','close','card_payment','card_winner','proof','bank_winner','merchant_reject'));
+  CHECK (purpose IN ('offer','close','card_payment','card_winner','proof','bank_winner','merchant_reject','bank_approve','bank_paid_reject'));
 
 CREATE TABLE IF NOT EXISTS private.web_bank_credentials_644 (
   digest text PRIMARY KEY CHECK (digest ~ '^[0-9a-f]{64}$'),
@@ -133,6 +135,25 @@ CREATE TABLE IF NOT EXISTS private.web_bank_resolutions_644 (
       OR (action='reject' AND approved IS NULL AND rejection_reason IS NOT NULL AND payment_id IS NULL)),
   FOREIGN KEY (business_id,order_id,offer_id,proof_id) REFERENCES private.web_bank_proofs_644(business_id,order_id,offer_id,id) ON DELETE RESTRICT
 );
+-- The original proof resolution is immutable. A separate final decision records
+-- the merchant's explicit fulfillment approval or direct refund obligation.
+CREATE TABLE IF NOT EXISTS private.web_bank_fulfillments_644 (
+  proof_id uuid PRIMARY KEY REFERENCES private.web_bank_resolutions_644(proof_id) ON DELETE RESTRICT,
+  business_id uuid NOT NULL,
+  order_id uuid NOT NULL UNIQUE,
+  offer_id uuid NOT NULL,
+  payment_id uuid NOT NULL UNIQUE REFERENCES public.payments(id) ON DELETE RESTRICT,
+  owner_id uuid NOT NULL,
+  request_id uuid NOT NULL,
+  action text NOT NULL CHECK(action IN ('approve','reject')),
+  rejection_reason text,
+  refund_id uuid UNIQUE REFERENCES public.refunds(id) ON DELETE RESTRICT,
+  decided_at timestamptz NOT NULL,
+  CHECK ((action='approve' AND rejection_reason IS NULL AND refund_id IS NULL)
+      OR (action='reject' AND rejection_reason IS NOT NULL AND refund_id IS NOT NULL)),
+  FOREIGN KEY (business_id,order_id,offer_id,proof_id)
+    REFERENCES private.web_bank_proofs_644(business_id,order_id,offer_id,id) ON DELETE RESTRICT
+);
 CREATE TABLE IF NOT EXISTS private.web_bank_proof_views_644 (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   proof_id uuid NOT NULL REFERENCES private.web_bank_proofs_644(id) ON DELETE RESTRICT,
@@ -198,7 +219,7 @@ DO $tables$
 DECLARE name text;
 BEGIN
   FOREACH name IN ARRAY ARRAY['web_bank_credentials_644','web_bank_uploads_644','web_bank_proofs_644',
-    'web_bank_proof_notifications_644','web_bank_resolutions_644','web_bank_proof_views_644','web_bank_late_funds_644',
+    'web_bank_proof_notifications_644','web_bank_resolutions_644','web_bank_fulfillments_644','web_bank_proof_views_644','web_bank_late_funds_644',
     'web_card_provider_bindings_644','web_card_provider_references_644','web_card_terminal_observations_644']
   LOOP
     EXECUTE format('ALTER TABLE private.%I ENABLE ROW LEVEL SECURITY', name);
@@ -782,6 +803,118 @@ BEGIN
 END;
 $$;
 
+-- Explicit fulfillment follows a payment-only proof resolution. This private
+-- entry point preserves the direct payment winner even if the merchant rejects
+-- fulfillment and must refund the external bank transfer.
+CREATE OR REPLACE FUNCTION private.web_bank_fulfill_644(p_business uuid,p_order uuid,p_offer uuid,p_proof uuid,
+  p_owner uuid,p_request uuid,p_action text,p_reason text)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE v_tender public.web_order_tenders%ROWTYPE; v_offer public.web_order_bank_offers%ROWTYPE;
+  v_order public.orders%ROWTYPE; v_transfer public.pending_transfers%ROWTYPE;
+  v_initial private.web_bank_resolutions_644%ROWTYPE; v_final private.web_bank_fulfillments_644%ROWTYPE;
+  v_marker public.order_stock_applications%ROWTYPE; v_payment public.payments%ROWTYPE;
+  v_refund public.refunds%ROWTYPE; v_result jsonb; v_reserved jsonb; v_refund_id uuid;
+  v_reason text; v_purpose text; v_now timestamptz;
+BEGIN
+  PERFORM private.web_tender_require_rc_640();
+  v_reason:=NULLIF(btrim(p_reason),'');
+  IF p_owner IS NULL OR p_request IS NULL OR p_action IS NULL OR p_action NOT IN ('approve','reject')
+    OR (p_action='approve' AND v_reason IS NOT NULL)
+    OR (p_action='reject' AND (v_reason IS NULL OR char_length(v_reason)>256 OR v_reason ~ '[[:cntrl:]]')) THEN RETURN NULL; END IF;
+  PERFORM accounting_private.accounting_business_lock(p_business);
+  PERFORM id FROM public.businesses WHERE id=p_business AND owner_id=p_owner FOR SHARE;
+  IF NOT FOUND THEN RETURN NULL; END IF;
+  SELECT * INTO v_order FROM public.orders WHERE id=p_order AND business_id=p_business AND channel='web' FOR UPDATE;
+  IF NOT FOUND THEN RETURN NULL; END IF;
+  SELECT * INTO v_tender FROM public.web_order_tenders WHERE order_id=p_order AND business_id=p_business
+    AND state='bank_paid' AND method='bank_transfer' FOR UPDATE;
+  IF NOT FOUND OR v_tender.winner_payment_id IS NULL OR v_order.payment_id IS DISTINCT FROM v_tender.winner_payment_id THEN RETURN NULL; END IF;
+  SELECT * INTO v_offer FROM public.web_order_bank_offers WHERE id=p_offer AND business_id=p_business
+    AND order_id=p_order AND revision=v_tender.revision AND state='confirmed' AND accepted_proof_id=p_proof FOR UPDATE;
+  IF NOT FOUND OR v_offer.expires_at IS DISTINCT FROM v_tender.bank_deadline THEN RETURN NULL; END IF;
+  SELECT * INTO v_transfer FROM public.pending_transfers WHERE id=v_offer.transfer_id AND business_id=p_business
+    AND order_id=p_order AND status='confirmed' FOR UPDATE;
+  IF NOT FOUND OR v_transfer.expires_at IS DISTINCT FROM v_offer.expires_at OR
+    v_transfer.reference_code IS DISTINCT FROM v_offer.reference_code OR v_transfer.expected_amount IS DISTINCT FROM v_offer.expected_amount
+    OR v_transfer.currency IS DISTINCT FROM v_offer.currency OR v_transfer.proof_protected IS NOT TRUE
+    OR NOT EXISTS (SELECT 1 FROM private.web_bank_proofs_644 p WHERE p.id=p_proof AND p.business_id=p_business
+      AND p.order_id=p_order AND p.offer_id=p_offer AND p.accepted_at=v_transfer.proof_submitted_at
+      AND p.accepted_at<v_offer.expires_at) THEN RETURN NULL; END IF;
+  SELECT * INTO v_initial FROM private.web_bank_resolutions_644 WHERE proof_id=p_proof AND business_id=p_business
+    AND order_id=p_order AND offer_id=p_offer AND action='confirm' AND approved IS FALSE AND payment_id=v_tender.winner_payment_id;
+  IF NOT FOUND THEN RETURN NULL; END IF;
+  SELECT * INTO v_final FROM private.web_bank_fulfillments_644 WHERE proof_id=p_proof;
+  IF FOUND THEN
+    IF v_final.owner_id IS DISTINCT FROM p_owner OR v_final.request_id IS DISTINCT FROM p_request
+      OR v_final.action IS DISTINCT FROM p_action OR v_final.rejection_reason IS DISTINCT FROM v_reason THEN RETURN NULL; END IF;
+    RETURN jsonb_build_object('action',v_final.action,'payment_id',v_final.payment_id,'refund_id',v_final.refund_id,
+      'decided_at',v_final.decided_at);
+  END IF;
+  IF v_order.status<>'paid_pending_approval' THEN RETURN NULL; END IF;
+  SELECT * INTO v_marker FROM public.order_stock_applications WHERE order_id=p_order FOR UPDATE;
+  IF NOT FOUND OR v_marker.reservation_class<>'committed' OR v_marker.payment_id IS DISTINCT FROM v_tender.winner_payment_id
+    OR v_marker.expires_at IS NOT NULL THEN RETURN NULL; END IF;
+  SELECT * INTO v_payment FROM public.payments WHERE id=v_tender.winner_payment_id AND business_id=p_business AND order_id=p_order FOR UPDATE;
+  IF NOT FOUND OR v_payment.gateway<>'direct' OR v_payment.payment_method<>'bank_transfer' OR v_payment.status<>'success'
+    OR v_payment.gateway_status IS DISTINCT FROM 'merchant_confirmed' OR v_payment.gateway_fee IS DISTINCT FROM 0
+    OR v_payment.gateway_reference IS DISTINCT FROM 'transfer:'||v_offer.reference_code
+    OR v_payment.amount*100 IS DISTINCT FROM v_offer.expected_amount::numeric OR v_payment.currency IS DISTINCT FROM v_offer.currency
+    OR v_payment.metadata->>'_direct_transfer' IS DISTINCT FROM 'true'
+    OR v_payment.metadata->>'pending_transfer_id' IS DISTINCT FROM v_offer.transfer_id::text
+    OR v_payment.metadata->>'transfer_reference' IS DISTINCT FROM v_offer.reference_code THEN RETURN NULL; END IF;
+  PERFORM id FROM public.refunds WHERE payment_id=v_payment.id ORDER BY id FOR UPDATE;
+  IF EXISTS (SELECT 1 FROM public.refunds WHERE payment_id=v_payment.id AND status<>'failed') THEN RETURN NULL; END IF;
+  v_now:=clock_timestamp();
+  v_purpose:=CASE WHEN p_action='approve' THEN 'bank_approve' ELSE 'bank_paid_reject' END;
+  INSERT INTO private.web_tender_write_marks_640 VALUES(txid_current(),p_order,v_purpose);
+  IF p_action='approve' THEN
+    v_result:=public.approve_paid_order(p_order,p_business,p_owner);
+    IF (v_result->>'approved')::boolean IS DISTINCT FROM TRUE OR (v_result->>'payment_id')::uuid IS DISTINCT FROM v_payment.id THEN
+      RAISE EXCEPTION 'web_bank_canonical_approval_refused';
+    END IF;
+  ELSE
+    IF v_payment.tax_allocation IS NOT NULL THEN
+      -- M532 owns full-line tax allocation and its ledger. Its newly reserved
+      -- direct refund is converted to the existing non-provider obligation in
+      -- this transaction; no pending direct refund is visible to a dispatcher.
+      v_reserved:=public.reserve_merchant_tax_refund_980(v_payment.id,p_business,v_payment.amount,
+        jsonb_build_object('mode','full'),p_request,v_reason,p_owner,'business');
+      IF (v_reserved->>'taxable')::boolean IS DISTINCT FROM TRUE OR (v_reserved->>'zero_value')::boolean IS DISTINCT FROM FALSE
+        OR (v_reserved->>'reused')::boolean IS DISTINCT FROM FALSE OR v_reserved->>'refund_id' IS NULL
+        OR (v_reserved->'allocation'->>'grossAmount')::numeric IS DISTINCT FROM v_payment.amount*100
+        OR (v_reserved->'allocation'->>'taxAmount')::numeric IS DISTINCT FROM (v_payment.tax_allocation->>'taxAmount')::numeric
+        OR (v_reserved->'allocation'->>'netAmount')::numeric IS DISTINCT FROM (v_payment.tax_allocation->>'netAmount')::numeric
+      THEN RAISE EXCEPTION 'web_bank_tax_refund_reservation_refused'; END IF;
+      v_refund_id:=(v_reserved->>'refund_id')::uuid;
+      UPDATE public.refunds SET status='merchant_obligation',is_direct_split=false
+        WHERE id=v_refund_id AND business_id=p_business AND payment_id=v_payment.id AND amount=v_payment.amount
+          AND gateway='direct' AND refund_type='full' AND status='pending' AND initiated_by=p_owner
+          AND initiated_by_role='business' AND provider_refund_id IS NULL AND dispatched_at IS NULL
+          AND recovery_token IS NULL AND recovery_claimed_at IS NULL AND connect_account_id IS NULL AND provider_connection_id IS NULL
+          AND tax_allocation=v_reserved->'allocation';
+      IF NOT FOUND THEN RAISE EXCEPTION 'web_bank_tax_refund_obligation_refused'; END IF;
+    END IF;
+    v_result:=public.reject_paid_order(p_order,p_business,p_owner,v_reason);
+    IF (v_result->>'rejected')::boolean IS DISTINCT FROM TRUE OR (v_result->>'payment_id')::uuid IS DISTINCT FROM v_payment.id
+      OR (v_result->>'refund_obligation')::boolean IS DISTINCT FROM TRUE THEN RAISE EXCEPTION 'web_bank_canonical_paid_rejection_refused'; END IF;
+    SELECT * INTO v_refund FROM public.refunds WHERE payment_id=v_payment.id AND business_id=p_business
+      AND status='merchant_obligation' AND gateway='direct' AND amount=v_payment.amount AND refund_type='full'
+      AND initiated_by=p_owner AND initiated_by_role='business' AND is_direct_split IS FALSE
+      AND provider_refund_id IS NULL AND dispatched_at IS NULL AND recovery_token IS NULL
+      AND recovery_claimed_at IS NULL AND connect_account_id IS NULL AND provider_connection_id IS NULL;
+    IF NOT FOUND OR (v_refund_id IS NOT NULL AND v_refund.id IS DISTINCT FROM v_refund_id) THEN
+      RAISE EXCEPTION 'web_bank_paid_rejection_obligation_missing';
+    END IF;
+    v_refund_id:=v_refund.id;
+  END IF;
+  INSERT INTO private.web_bank_fulfillments_644(proof_id,business_id,order_id,offer_id,payment_id,owner_id,request_id,
+    action,rejection_reason,refund_id,decided_at)
+    VALUES(p_proof,p_business,p_order,p_offer,v_payment.id,p_owner,p_request,p_action,v_reason,v_refund_id,v_now);
+  DELETE FROM private.web_tender_write_marks_640 WHERE txid=txid_current() AND order_id=p_order AND purpose=v_purpose;
+  RETURN jsonb_build_object('action',p_action,'payment_id',v_payment.id,'refund_id',v_refund_id,'decided_at',v_now);
+END;
+$$;
+
 CREATE OR REPLACE FUNCTION private.web_tender_transfer_guard_640()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
 AS $$
@@ -827,10 +960,20 @@ BEGIN
     SELECT order_id INTO v_order FROM public.web_order_tenders WHERE order_id = OLD.order_id;
     IF FOUND THEN
       PERFORM private.web_tender_require_rc_640();
-      IF NOT private.web_tender_marked_640(v_order, ARRAY['offer','close','card_winner','bank_winner','merchant_reject']) THEN
+      IF NOT private.web_tender_marked_640(v_order, ARRAY['offer','close','card_winner','bank_winner','merchant_reject','bank_paid_reject']) THEN
         RAISE EXCEPTION 'managed_web_stock_requires_authority' USING ERRCODE = '42501';
       END IF;
-      IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
+      IF TG_OP='DELETE' THEN
+        IF OLD.reservation_class='committed' AND EXISTS (
+          SELECT 1 FROM public.web_order_tenders t WHERE t.order_id=v_order AND t.state='bank_paid')
+          AND NOT private.web_tender_marked_640(v_order,ARRAY['bank_paid_reject']) THEN
+          RAISE EXCEPTION 'managed_web_paid_stock_requires_authority' USING ERRCODE='42501';
+        END IF;
+        RETURN OLD;
+      END IF;
+      IF private.web_tender_marked_640(v_order,ARRAY['bank_paid_reject']) THEN
+        RAISE EXCEPTION 'managed_web_paid_stock_delete_only' USING ERRCODE='42501';
+      END IF;
       IF NEW.order_id IS DISTINCT FROM OLD.order_id THEN
         RAISE EXCEPTION 'managed_web_stock_identity' USING ERRCODE = '42501';
       END IF;
@@ -865,6 +1008,14 @@ BEGIN
     IF NOT private.web_tender_marked_640(OLD.id, ARRAY['close','card_winner','bank_winner','merchant_reject']) THEN
       RAISE EXCEPTION 'managed_web_order_requires_authority' USING ERRCODE = '42501';
     END IF;
+  END IF;
+  IF v_tender.state='bank_paid' AND NEW.status IS DISTINCT FROM OLD.status AND
+      (OLD.status='paid_pending_approval' OR NEW.status='paid_pending_approval') THEN
+    PERFORM private.web_tender_require_rc_640();
+    IF OLD.status<>'paid_pending_approval' OR NOT (
+      (NEW.status='confirmed' AND private.web_tender_marked_640(OLD.id,ARRAY['bank_approve']))
+      OR (NEW.status='cancelled' AND private.web_tender_marked_640(OLD.id,ARRAY['bank_paid_reject']))
+    ) THEN RAISE EXCEPTION 'managed_web_fulfillment_requires_authority' USING ERRCODE='42501'; END IF;
   END IF;
   IF NEW.payment_id IS DISTINCT FROM OLD.payment_id THEN
     PERFORM private.web_tender_require_rc_640();
@@ -1721,6 +1872,150 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION public.approve_paid_order(
+  p_order_id UUID,
+  p_business_id UUID,
+  p_approved_by UUID
+) RETURNS JSONB
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public
+AS $$
+DECLARE v_order RECORD; v_payment RECORD; v_now TIMESTAMPTZ := NOW();
+BEGIN
+  SELECT id, status, business_id INTO v_order
+  FROM orders WHERE id = p_order_id FOR UPDATE;
+
+  IF NOT FOUND THEN RETURN '{"approved":false,"reason":"not_found"}'::jsonb; END IF;
+  IF v_order.business_id != p_business_id THEN RETURN '{"approved":false,"reason":"business_mismatch"}'::jsonb; END IF;
+  IF v_order.status != 'paid_pending_approval' THEN
+    RETURN jsonb_build_object('approved', false, 'reason', 'status_' || v_order.status);
+  END IF;
+
+  IF EXISTS (SELECT 1 FROM public.web_order_tenders WHERE order_id=p_order_id)
+    AND NOT private.web_tender_marked_640(p_order_id,ARRAY['bank_approve']) THEN
+    RETURN '{"approved":false,"reason":"managed_web_authority_required"}'::jsonb;
+  END IF;
+
+  -- Verify successful direct payment exists
+  SELECT id INTO v_payment FROM payments
+  WHERE order_id = p_order_id AND business_id = p_business_id
+    AND gateway = 'direct' AND status = 'success'
+    AND (metadata->>'_direct_transfer')::boolean = true
+  LIMIT 1;
+  IF NOT FOUND THEN RETURN '{"approved":false,"reason":"no_verified_payment"}'::jsonb; END IF;
+
+  -- Verify committed stock marker with matching payment
+  IF NOT EXISTS (
+    SELECT 1 FROM order_stock_applications
+    WHERE order_id = p_order_id AND reservation_class = 'committed'
+      AND payment_id = v_payment.id
+  ) THEN RETURN '{"approved":false,"reason":"no_committed_stock"}'::jsonb; END IF;
+
+  UPDATE orders SET status = 'confirmed', updated_at = v_now
+  WHERE id = p_order_id AND status = 'paid_pending_approval';
+
+  RETURN jsonb_build_object('approved', true, 'order_id', p_order_id, 'payment_id', v_payment.id);
+END; $$;
+
+CREATE OR REPLACE FUNCTION public.reject_paid_order(
+  p_order_id UUID,
+  p_business_id UUID,
+  p_rejected_by UUID,
+  p_reason TEXT DEFAULT 'merchant_rejected'
+) RETURNS JSONB
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public
+AS $$
+DECLARE
+  v_order RECORD; v_payment RECORD; v_item RECORD;
+  v_count INTEGER := 0; v_now TIMESTAMPTZ := NOW();
+BEGIN
+  SELECT id, status, business_id, promo_code_id INTO v_order
+  FROM orders WHERE id = p_order_id FOR UPDATE;
+
+  IF NOT FOUND THEN RETURN '{"rejected":false,"reason":"not_found"}'::jsonb; END IF;
+  IF v_order.business_id != p_business_id THEN RETURN '{"rejected":false,"reason":"business_mismatch"}'::jsonb; END IF;
+  IF v_order.status != 'paid_pending_approval' THEN
+    RETURN jsonb_build_object('rejected', false, 'reason', 'status_' || v_order.status);
+  END IF;
+
+  IF EXISTS (SELECT 1 FROM public.web_order_tenders WHERE order_id=p_order_id)
+    AND NOT private.web_tender_marked_640(p_order_id,ARRAY['bank_paid_reject']) THEN
+    RETURN '{"rejected":false,"reason":"managed_web_authority_required"}'::jsonb;
+  END IF;
+
+  -- Find the successful direct payment
+  SELECT id, amount, currency INTO v_payment FROM payments
+  WHERE order_id = p_order_id AND business_id = p_business_id
+    AND gateway = 'direct' AND status = 'success'
+    AND (metadata->>'_direct_transfer')::boolean = true
+  LIMIT 1;
+  IF NOT FOUND THEN RETURN '{"rejected":false,"reason":"no_direct_payment"}'::jsonb; END IF;
+
+  -- Cancel order
+  UPDATE orders SET status = 'cancelled', updated_at = v_now
+  WHERE id = p_order_id AND status = 'paid_pending_approval';
+
+  -- Restore inventory (same pattern as cancel_stale_order_atomic)
+  FOR v_item IN
+    SELECT oi.product_id, oi.variant_id, oi.quantity FROM order_items oi
+    WHERE oi.order_id = p_order_id ORDER BY oi.product_id, oi.variant_id NULLS FIRST
+  LOOP
+    IF v_item.variant_id IS NOT NULL THEN
+      UPDATE product_variants SET stock_quantity = COALESCE(stock_quantity, 0) + v_item.quantity
+      WHERE id = v_item.variant_id AND stock_quantity IS NOT NULL;
+    ELSIF v_item.product_id IS NOT NULL THEN
+      UPDATE products SET stock_quantity = COALESCE(stock_quantity, 0) + v_item.quantity
+      WHERE id = v_item.product_id AND track_inventory = true AND stock_quantity IS NOT NULL;
+    END IF;
+    v_count := v_count + 1;
+  END LOOP;
+
+  -- Remove stock marker
+  DELETE FROM order_stock_applications WHERE order_id = p_order_id;
+
+  -- Release promo (undo finalization from confirm step 12)
+  IF v_order.promo_code_id IS NOT NULL THEN
+    UPDATE promo_reservations SET state = 'released'
+    WHERE order_id = p_order_id AND state = 'finalized';
+    IF FOUND THEN
+      UPDATE promo_codes SET current_uses = GREATEST(0, current_uses - 1)
+      WHERE id = v_order.promo_code_id;
+    END IF;
+  END IF;
+
+  -- Record merchant refund obligation (Option X: existing refunds ledger)
+  -- Lifetime unique index prevents duplicates across all obligation states.
+  -- Status 'merchant_obligation' is never claimed by claim_refund_dispatch (only 'pending').
+  IF private.web_tender_marked_640(p_order_id,ARRAY['bank_paid_reject']) AND EXISTS (
+      SELECT 1 FROM public.payments p WHERE p.id=v_payment.id AND p.tax_allocation IS NOT NULL) THEN
+    -- M644 already reserved and converted the exact canonical M532 refund
+    -- inside this locked transaction. Never insert a second raw obligation.
+    IF NOT EXISTS (SELECT 1 FROM public.refunds r JOIN public.merchant_tax_refund_ledger l ON l.refund_id=r.id
+      WHERE r.payment_id=v_payment.id AND r.business_id=p_business_id AND r.amount=v_payment.amount
+        AND r.gateway='direct' AND r.status='merchant_obligation' AND r.refund_type='full'
+        AND r.initiated_by=p_rejected_by AND r.initiated_by_role='business' AND r.reason=p_reason
+        AND r.is_direct_split IS FALSE AND r.provider_refund_id IS NULL AND r.dispatched_at IS NULL
+        AND l.payment_id=r.payment_id AND l.business_id=r.business_id AND l.allocation=r.tax_allocation) THEN
+      RAISE EXCEPTION 'managed_web_tax_obligation_missing';
+    END IF;
+  ELSE
+    INSERT INTO refunds (
+      payment_id, business_id, amount, reason, status, gateway,
+      refund_type, initiated_by, initiated_by_role
+    ) VALUES (
+      v_payment.id, p_business_id,
+      v_payment.amount::numeric,
+      p_reason, 'merchant_obligation', 'direct',
+      'full', p_rejected_by, 'business'
+    );
+  END IF;
+
+  RETURN jsonb_build_object(
+    'rejected', true, 'stock_restored', v_count,
+    'promo_released', (v_order.promo_code_id IS NOT NULL),
+    'refund_obligation', true, 'payment_id', v_payment.id
+  );
+END; $$;
+
 CREATE OR REPLACE FUNCTION public.guard_fee_policy_immutability()
 RETURNS TRIGGER AS $$
 BEGIN
@@ -1839,21 +2134,25 @@ ALTER FUNCTION private.web_card_bind_reference_644(uuid,uuid,integer,uuid,uuid,t
 REVOKE ALL ON FUNCTION private.web_card_bind_reference_644(uuid,uuid,integer,uuid,uuid,text,text,text,text) FROM PUBLIC,anon,authenticated,service_role;
 ALTER FUNCTION private.web_card_terminal_observe_644(uuid,uuid,integer,uuid,uuid,text,text,text,text,numeric,text,uuid,text,timestamptz,text) OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.web_card_terminal_observe_644(uuid,uuid,integer,uuid,uuid,text,text,text,text,numeric,text,uuid,text,timestamptz,text) FROM PUBLIC,anon,authenticated,service_role;
+ALTER FUNCTION private.web_bank_fulfill_644(uuid,uuid,uuid,uuid,uuid,uuid,text,text) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.web_bank_fulfill_644(uuid,uuid,uuid,uuid,uuid,uuid,text,text) FROM PUBLIC,anon,authenticated,service_role;
 
 DO $m644_after$
 DECLARE v record; p pg_catalog.pg_proc%ROWTYPE;
 BEGIN
   FOR v IN SELECT * FROM (VALUES
     ('private.web_tender_transfer_guard_640()',ARRAY['8688fce9890dbe8ac8d7a49e1308a1f60e5530977a3af93881ecc09c822dfadf']::text[]),
-    ('private.web_tender_stock_guard_640()',ARRAY['94ada0889fde1d3bc8c21e6b4b538d0bc0bc9f38d5b7483b8d86a2382773713a']::text[]),
-    ('private.web_tender_order_guard_640()',ARRAY['c6bb75857f9865f945d061eda52018a52555f5a4df38806625b377432df0fa0e']::text[]),
+    ('private.web_tender_stock_guard_640()',ARRAY['767c519f528256ab6476170418ada46375e3c363e2d02f93a42054dd8bea817f']::text[]),
+    ('private.web_tender_order_guard_640()',ARRAY['863957171dafc7f3094dc3374240f12b73e8e40835c1d6549c9b3a60e6d169cd']::text[]),
     ('private.web_tender_payment_guard_640()',ARRAY['5ffba566a715e87ef9ee4213cadf9927ccbe2c644617b4841f9846c086004ce6']::text[]),
     ('private.web_tender_bound_payment_640()',ARRAY['15a27377f369ff9381cff2379b80a98d8cd0083b2c3ae92e9e2604c12c7a23c8']::text[]),
     ('private.web_tender_dispatch_card_640(uuid,uuid,integer,uuid)',ARRAY['a6371fd6ac56c06d4bcc651b17a8cd4df2a5a5bac4136cd9d13e6cdfae5d9c57']::text[]),
     ('private.web_tender_terminal_card_640(uuid,uuid,integer,uuid)',ARRAY['9a942dc13de5866d297da233368e12b93991192362bd882ad61608fab4a7e6b2']::text[]),
     ('public.confirm_order_transfer_atomic(uuid,uuid,uuid,uuid,boolean)',ARRAY['76e5d7962b9498843949e07963f71774a01be5ec615e4bd6db96a715d48214ae']::text[]),
     ('public.reject_order_transfer_atomic(uuid,uuid,uuid,text)',ARRAY['8d8808cf85488ff66c0b966b92f343d362af6117fd4cab729d984c8a9949ca32']::text[]),
-    ('public.apply_order_stock_once(uuid,uuid,boolean)',ARRAY['9e7a0e21e76bd0211f644696db7c0cabef51ad7ce5f852aa23348cae8e60e77d']::text[])
+    ('public.apply_order_stock_once(uuid,uuid,boolean)',ARRAY['9e7a0e21e76bd0211f644696db7c0cabef51ad7ce5f852aa23348cae8e60e77d']::text[]),
+    ('public.approve_paid_order(uuid,uuid,uuid)',ARRAY['9e29af30e4b366e966109ae5fbf82327b8f93f859345af919f1fea8c468f1257']::text[]),
+    ('public.reject_paid_order(uuid,uuid,uuid,text)',ARRAY['ce7ae159faab36c176ad8a555d3172cbf739fb10dbe17c29526b24626e2d03d5']::text[])
   ) AS x(signature,hashes) LOOP
     SELECT * INTO STRICT p FROM pg_catalog.pg_proc WHERE oid=v.signature::regprocedure;
     IF NOT (pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(p.prosrc,'UTF8')),'hex')=ANY(v.hashes))
