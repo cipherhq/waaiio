@@ -1,0 +1,270 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business_id uuid, p_event_id uuid, p_phone_key text",
+    "body_sha256": "defda6b14b7dd23d676653148beffdfcc251fb5c1cc42e11f619e52a62f3c167",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "genuine_check_events",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "2cd620e3b00df9f08f23a4011ef2bf8cb0519bdfc3a88551e117cc0e8174d2c7",
+   "identity": "function:private.genuine_report_event_654(p_business_id uuid, p_event_id uuid, p_phone_key text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_event genuine_check_events",
+    "body_sha256": "9a9b678e46be21b2a05649e7b3e7cb2c35af277ee1f53bbc0aab5c2facada4c6",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "9171a4882bf7a19972923a26d638f514ad0636b51ee590e413010b3c2ab41f01",
+   "identity": "function:private.genuine_report_exists_654(p_event genuine_check_events)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business_id uuid, p_event_id uuid, p_phone_key text",
+    "body_sha256": "ac97516cde4b7c6335bdbcf5a5c879387ca987d0094d14d88b1345ef3bee74c3",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "text",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "935989d87dc2fff6f8c09890328d6679519c32c4a4f7e29cfc8997bb532cb246",
+   "identity": "function:private.genuine_report_status_654(p_business_id uuid, p_event_id uuid, p_phone_key text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business_id uuid, p_event_id uuid, p_phone_key text, p_reporter_phone text, p_shop_text text, p_location_lat numeric, p_location_lng numeric",
+    "body_sha256": "cf2e93c8f8e4bc95716e1b49029660218d3019dda5c36081d862757f773c2c33",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "text",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "733f478448abb3026b2aeeee3f3f6679eb9545d3446cd182a00834b7e48683e4",
+   "identity": "function:private.genuine_submit_report_654(p_business_id uuid, p_event_id uuid, p_phone_key text, p_reporter_phone text, p_shop_text text, p_location_lat numeric, p_location_lng numeric)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business_id uuid, p_event_id uuid, p_phone_key text",
+    "body_sha256": "93b29aa1a08f2f6cc62f0f1902583b2a16bb21b66d37660bed199a18148e68f6",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "text",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "b58984f69ee507d3f00fea7381b92931a2930c849d103efc4c778df7775c1d82",
+   "identity": "function:public.svc_genuine_report_status_654(p_business_id uuid, p_event_id uuid, p_phone_key text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business_id uuid, p_event_id uuid, p_phone_key text, p_reporter_phone text, p_shop_text text, p_location_lat numeric, p_location_lng numeric",
+    "body_sha256": "879e582c226b7b30822ec5337cbb1f5cb17baf3e4c2bd429f845841cd8e7a38b",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "text",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "b2494d2eebf4a183aaa0ef91560ab5e1c13007dc2b3cdb1c742cdc4d130e2591",
+   "identity": "function:public.svc_genuine_submit_report_654(p_business_id uuid, p_event_id uuid, p_phone_key text, p_reporter_phone text, p_shop_text text, p_location_lat numeric, p_location_lng numeric)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "6c3311e74432f322c967ccbd41eb56c959b738f833e7c83d4d1a31afd9d5ae3c",
+   "identity": "table:public.genuine_reports",
+   "operation": "modify"
+  }
+ ],
+ "migration": "654_genuine_report_authority.sql",
+ "migration_sha256": "86def2d12803d1ae7c9b8b65157631883dc10b9527c461d56480ad5c2e797f1a",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}
