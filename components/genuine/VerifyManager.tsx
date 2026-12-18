@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import type { ExportStatus, MaskedItem, ProductLine, VerifyAccess, VerifyBatch } from '@/lib/genuine/types';
 import { validImportSize } from '@/lib/genuine/limits';
 import { hashVerifyFile, uploadVerifyCsv } from '@/lib/genuine/upload';
+import { VerifyDashboard } from './VerifyDashboard';
 
 const panel = 'rounded-xl border border-gray-200 bg-white p-5 dark:border-gray-700 dark:bg-gray-800';
 const input = 'w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-900';
@@ -80,6 +81,7 @@ function ProductForm({ line, busy, onSave, onCancel }: {
 
 export function VerifyManager({ businessId, teamLink = false }: { businessId: string; teamLink?: boolean }) {
   const [access, setAccess] = useState<VerifyAccess | null>(null);
+  const [dashboardOpen,setDashboardOpen]=useState(false);
   const [lines, setLines] = useState<ProductLine[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [batches, setBatches] = useState<VerifyBatch[]>([]);
@@ -424,10 +426,11 @@ export function VerifyManager({ businessId, teamLink = false }: { businessId: st
 
   if (loading) return <p role="status" className="p-4">Loading Waaiio Verify…</p>;
   if (!access) return <section className={panel}><h1 className="text-xl font-semibold">Waaiio Verify</h1><p role="alert" className="mt-2 text-sm">{error || 'Verify is unavailable for this business.'}</p></section>;
+  if(dashboardOpen)return <VerifyDashboard businessId={businessId} access={access} lines={lines} onBack={()=>setDashboardOpen(false)} />;
   return <div className="space-y-5">
     <header className="flex flex-wrap items-start justify-between gap-3">
       <div><h1 className="text-2xl font-bold">Waaiio Verify</h1><p className="text-sm text-gray-600 dark:text-gray-300">Manage product authenticity codes and printing exports.</p>{teamLink && <a href="/verify/manage" className="text-sm underline">Team management link</a>}</div>
-      {access.can_create_line && <button className={primary} onClick={() => setForm('new')}>Create product line</button>}
+      <div className="flex flex-wrap gap-2"><button className={button} onClick={()=>setDashboardOpen(true)}>Check activity and flags</button>{access.can_create_line && <button className={primary} onClick={() => setForm('new')}>Create product line</button>}</div>
     </header>
     {!access.active_contract && <p role="status" className="rounded-lg border border-amber-400 p-3 text-sm">Historical inventory is available. New code generation and imports are paused.</p>}
     {error && <p role="alert" className="rounded-lg border border-red-300 p-3 text-sm text-red-700 dark:text-red-300">{error}</p>}

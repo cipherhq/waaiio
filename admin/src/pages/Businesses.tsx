@@ -25,6 +25,7 @@ import { getCurrencyCode, type CountryCode } from '@/lib/verification';
 import { formatByCurrency, sumByCurrency, type ByCurrency } from '@/lib/moneyByCurrency';
 import { API_ROW_CAP, ofLoadedRows } from '@/lib/loadedRows';
 import { adminApiFetch, adminApiGet } from '@/lib/adminApi';
+import { VerifyAdminPanel } from '@/components/VerifyAdminPanel';
 import { logAudit } from '@/lib/auditLog';
 import { ADMIN_MANAGED_CAPABILITIES, CAPABILITIES, CAPABILITY_TIER_REQUIREMENTS, PLAN_LABELS, tierMeetsRequirement, type SubscriptionTier } from '@shared/capabilities';
 
@@ -1610,6 +1611,7 @@ export default function Businesses() {
                     </div>
                     {!enabled && needsRevoke && <p className="mt-1 text-xs text-amber-700">Incomplete grant state. Revoke to clear it.</p>}
                     {verifyNotice?.businessId === selected.id && <p role="status" className="mt-2 text-xs text-gray-600">{verifyNotice.text}</p>}
+                    {cap.id === 'genuine_check' && isFullAdmin && <VerifyAdminPanel key={selected.id} businessId={selected.id} />}
                   </div>;
                 })}
               </div>

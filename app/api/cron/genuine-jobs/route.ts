@@ -3,6 +3,7 @@ import { verifyCronAuth } from '@/lib/cron-auth';
 import { createServiceClient } from '@/lib/supabase/service';
 import { verifyRolloutEnabled, verifyMaintenanceEnabled, verifyDurableRolloutEnabled } from '@/lib/genuine/service';
 import { createVerifyStorage } from '@/lib/genuine/storage';
+import { runVerifyDigest, runVerifyRetention } from '@/lib/genuine/dashboard-jobs';
 import { runBatchJob, runExportJob, runOrphanExportJob, runOrphanImportJob, runVoidJob } from '@/lib/genuine/worker';
 
 export const runtime = 'nodejs';
@@ -26,6 +27,8 @@ export async function GET(request: NextRequest) {
     runExportJob(service, storage, deadline, maintenanceOnly),
     runOrphanExportJob(service, storage, deadline),
     runOrphanImportJob(service, storage, deadline),
+    runVerifyRetention(service),
+    maintenanceOnly ? Promise.resolve('disabled') : runVerifyDigest(service,deadline),
   ]);
   // No provider exception, code, path, token or link appears in the response
   // or in logs. Only fixed outcome labels are emitted.
