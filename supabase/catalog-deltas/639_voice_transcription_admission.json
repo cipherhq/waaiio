@@ -1,0 +1,713 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.voice_audio_cleanup.business_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.voice_audio_cleanup.path",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "clock_timestamp()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "eafc3f546168b8528335b06c2ae72563b55065f0f898dbb9983b2cf3e7620ef8",
+   "identity": "column:public.voice_audio_cleanup.queued_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.voice_transcription_attempts.admission_reason",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "date"
+   },
+   "after_sha256": "418ba098cfcaddf294a1be9a7dd3359c92ea1a38e2a8045f8bc6a220febb984a",
+   "identity": "column:public.voice_transcription_attempts.budget_day",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.voice_transcription_attempts.business_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.voice_transcription_attempts.channel_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.voice_transcription_attempts.claim_token",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "clock_timestamp()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "eafc3f546168b8528335b06c2ae72563b55065f0f898dbb9983b2cf3e7620ef8",
+   "identity": "column:public.voice_transcription_attempts.created_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "802a37c53cc07fe448a9c9e6b3bc47b6e15da4242d7db169dbe19c00e7f771a0",
+   "identity": "column:public.voice_transcription_attempts.expires_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.voice_transcription_attempts.message_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.voice_transcription_attempts.month_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "integer"
+   },
+   "after_sha256": "f6282d5dfbab4063a71d5ce7f9ac1632a87d79417d7dcacaced8e4a2e9509127",
+   "identity": "column:public.voice_transcription_attempts.reserved_cost_micro",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.voice_transcription_attempts.session_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "bigint"
+   },
+   "after_sha256": "bda29b726c8a3024c39ef4914f25307a75b07d4f0d210da6bd776b618392b46a",
+   "identity": "column:public.voice_transcription_attempts.session_version",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.voice_transcription_attempts.state",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (path)",
+    "validated": true
+   },
+   "after_sha256": "9d5aab419575e4f889d504d9b023b1b844e7d46d0c26a20c1e5c1c789a863f2c",
+   "identity": "constraint:public.voice_audio_cleanup.voice_audio_cleanup_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (admission_reason = ANY (ARRAY['ok'::text, 'pin'::text, 'free'::text, 'rate_limit'::text, 'budget'::text, 'busy'::text, 'merchant_limit'::text, 'unavailable'::text]))",
+    "validated": true
+   },
+   "after_sha256": "e3f5a76702821163520edf144fffa872fa64c9cd161c3cfca35cca26474210fc",
+   "identity": "constraint:public.voice_transcription_attempts.voice_transcription_attempts_admission_reason_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((session_id IS NULL) = (session_version IS NULL))",
+    "validated": true
+   },
+   "after_sha256": "3a9a95ae3fd33c864e0858982174b512c284b21701274bc61d9d97a9f50b674c",
+   "identity": "constraint:public.voice_transcription_attempts.voice_transcription_attempts_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (length(message_id) >= 1 AND length(message_id) <= 512)",
+    "validated": true
+   },
+   "after_sha256": "ecfe2adacc9ae79f6a8116728202fcff702aa24eb339ba4d5aa61fce95f6fe22",
+   "identity": "constraint:public.voice_transcription_attempts.voice_transcription_attempts_message_id_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (message_id)",
+    "validated": true
+   },
+   "after_sha256": "b89e478e083dca173973a52a8436ccf259d78092b2185f7b5998702274eb8337",
+   "identity": "constraint:public.voice_transcription_attempts.voice_transcription_attempts_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (reserved_cost_micro = ANY (ARRAY[0, 4500]))",
+    "validated": true
+   },
+   "after_sha256": "a09bf0e2a91a76fd092e2635eb3b7e05c35c40d77fc8b230ac070cf92fe47687",
+   "identity": "constraint:public.voice_transcription_attempts.voice_transcription_attempts_reserved_cost_micro_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (state = ANY (ARRAY['reserved'::text, 'dispatched'::text, 'accepted'::text, 'fallback'::text, 'failed'::text]))",
+    "validated": true
+   },
+   "after_sha256": "b70e34ca952b458c6890b83b972b3cfd6c101b4856fa63c5c6cebfdefcb4e229",
+   "identity": "constraint:public.voice_transcription_attempts.voice_transcription_attempts_state_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_message_id text, p_claim_token uuid",
+    "body_sha256": "d4bbb592bc3e22ad4f72a8ffa6e8c27bf6a40d93155b6927c4cc21ef126c28d4",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "a6a613d76377434f2846178cab572cf1fc9a62a25ac73a0f20ee5e26deeccc58",
+   "identity": "function:public.begin_voice_transcription(p_message_id text, p_claim_token uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_limit integer DEFAULT 200",
+    "body_sha256": "85d173313bd11ae6873a1bd1b8461cf33526a611992cf066a8b820cdf0dc6bae",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "TABLE(path text, business_id uuid)",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "151abe04afeeda6d8773daed9a983d7452b8c0aa3951bc2bb3397049dce8755d",
+   "identity": "function:public.claim_voice_audio_cleanup(p_limit integer)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_paths text[]",
+    "body_sha256": "760dfda32b102dcde351655368c29e81a2629559bbf8b9664dc7f5d6dc71b8e1",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "integer",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "de6bdf2258928e040f347635a58062f9a3fad492f09383d4dbc83aec60cef45e",
+   "identity": "function:public.complete_voice_audio_cleanup(p_paths text[])",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_message_id text, p_claim_token uuid, p_channel_id uuid, p_business_id uuid, p_phone text, p_provider_available boolean",
+    "body_sha256": "c7b65e60c41de9554f97a2456d19aadd7680d03900f5b2c70afd311e35ecb20a",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "121edb7c43f66003682b2f5d2d03ee7606241dbfd2015b69573063945586ca5b",
+   "identity": "function:public.reserve_voice_transcription(p_message_id text, p_claim_token uuid, p_channel_id uuid, p_business_id uuid, p_phone text, p_provider_available boolean)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_message_id text, p_claim_token uuid, p_accepted boolean",
+    "body_sha256": "e8dd2b940880e89492017b1ea2239c4632f8565875594dcbdd1c6967d5fef80e",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "text",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "f9ac76d8fb556750264ac67bc90035844425745ea7176e2cf774727f9fc02462",
+   "identity": "function:public.settle_voice_transcription(p_message_id text, p_claim_token uuid, p_accepted boolean)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_message_id text, p_claim_token uuid, p_channel_id uuid, p_business_id uuid",
+    "body_sha256": "39f11122d77da2dbc06a4325dac639f762c5bdd84e4becf36f85ea88938d89a3",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "3751bc173c8a14da73435ed5cce3693f116ade57390095314054048205ce18bc",
+   "identity": "function:public.voice_dedicated_authority(p_message_id text, p_claim_token uuid, p_channel_id uuid, p_business_id uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE INDEX chat_messages_voice_media_idx ON public.chat_messages USING btree (media_url) WHERE (((media_type)::text = 'audio'::text) AND (media_url IS NOT NULL))",
+    "predicate": "(((media_type)::text = 'audio'::text) AND (media_url IS NOT NULL))",
+    "primary": false,
+    "ready": true,
+    "unique": false,
+    "valid": true
+   },
+   "after_sha256": "7786518e65a145a363948490a2ad2535677e61cbfa256d69a63863981bfacfa9",
+   "identity": "index:public.chat_messages.chat_messages_voice_media_idx",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX voice_audio_cleanup_pkey ON public.voice_audio_cleanup USING btree (path)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "bba145622b9dc2f9e1618a0436f5b965f25c4d0239a0a021f44bc8e39b627ed9",
+   "identity": "index:public.voice_audio_cleanup.voice_audio_cleanup_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE INDEX voice_transcription_attempts_created_idx ON public.voice_transcription_attempts USING btree (created_at)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": false,
+    "valid": true
+   },
+   "after_sha256": "cf3fbd65a5cfbf2c5e6d45ee764959daf3791847465111fea51f89d7c8bf2338",
+   "identity": "index:public.voice_transcription_attempts.voice_transcription_attempts_created_idx",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE INDEX voice_transcription_attempts_day_idx ON public.voice_transcription_attempts USING btree (budget_day)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": false,
+    "valid": true
+   },
+   "after_sha256": "609e492d8c7c193761bddfeb6fe8d6139af5808d04e44022b13ff1b25e6ab36c",
+   "identity": "index:public.voice_transcription_attempts.voice_transcription_attempts_day_idx",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE INDEX voice_transcription_attempts_month_idx ON public.voice_transcription_attempts USING btree (business_id, month_key)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": false,
+    "valid": true
+   },
+   "after_sha256": "9542614cf914cb92a6a5e4952b2ec1067ebf9d866a511ea014b2a44a0a248a96",
+   "identity": "index:public.voice_transcription_attempts.voice_transcription_attempts_month_idx",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX voice_transcription_attempts_pkey ON public.voice_transcription_attempts USING btree (message_id)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "ff8ea5c4f60c3e66d4c0b5dea4e9426d7b4b61999475272ee5f5738beb84e15a",
+   "identity": "index:public.voice_transcription_attempts.voice_transcription_attempts_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "c8b17fa0421ab69722bac36aa1e25300c6e52364d1ddfefbab62b0c60217afe0",
+   "identity": "table:public.voice_audio_cleanup",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "c8b17fa0421ab69722bac36aa1e25300c6e52364d1ddfefbab62b0c60217afe0",
+   "identity": "table:public.voice_transcription_attempts",
+   "operation": "add"
+  }
+ ],
+ "migration": "639_voice_transcription_admission.sql",
+ "migration_sha256": "24ebf68b6a555b4f2d3741c0e9a8a150962128ff507feb93fc6e5a01481c86c0",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}
