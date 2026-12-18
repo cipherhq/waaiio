@@ -77,6 +77,7 @@ describe('Verify link and prefill helpers', () => {
 describe('GET /m/[businessId]/v/[code]', () => {
   beforeEach(() => {
     vi.stubEnv('WAAIIO_VERIFY_ENABLED', 'true');
+    vi.stubEnv('WAAIIO_VERIFY_MAINTENANCE_ENABLED', 'true');
     mock.from.mockClear(); mock.eq.mockClear(); mock.limit.mockReset().mockResolvedValue(null);
     mock.rpc.mockReset().mockResolvedValue({ data: true, error: null });
     mock.results = { businesses: { data: business(), error: null }, whatsapp_channels: { data: channel('shared'), error: null } };
