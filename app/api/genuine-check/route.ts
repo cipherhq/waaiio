@@ -3,7 +3,9 @@ import { authenticateRequest } from '@/lib/api-auth';
 import { verifyDurableRolloutEnabled, exportPath, importPath, isUuid, MAX_BATCH_ROWS, MAX_IMPORT_BYTES, productLineArgs, VerifyServiceError, VERIFY_EXPORTS, VERIFY_IMPORTS, verifyRolloutEnabled, verifyRpc } from '@/lib/genuine/service';
 import { createVerifyStorage, resumableUploadEndpoint } from '@/lib/genuine/storage';
 import { validImportSize } from '@/lib/genuine/limits';
-import type { ExportStatus, VerifyBatch, VerifyAccess } from '@/lib/genuine/types';
+import type { ExportStatus, ProductLine, VerifyBatch, VerifyAccess } from '@/lib/genuine/types';
+import { parsePrintOptions, renderPrintLabels } from '@/lib/genuine/print-labels';
+import { PrintExportError, readPrintRows } from '@/lib/genuine/print-rows';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -12,6 +14,13 @@ export const maxDuration = 120;
 const response = (data: unknown, status = 200) => NextResponse.json(data, { status, headers: { 'Cache-Control': 'private, no-store' } });
 const denied = () => response({ error: 'Verify access unavailable' }, 403);
 const invalid = () => response({ error: 'Invalid Verify request' }, 400);
+
+function uuidPredecessor(id: string): string | null {
+  const target = BigInt('0x' + id.replace(/-/g, ''));
+  const hex = target === BigInt(0) ? null : (target - BigInt(1)).toString(16).padStart(32, '0');
+  return hex && [hex.slice(0, 8),hex.slice(8, 12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join('-');
+}
+const sameId = (actual: string | null | undefined, expected: string) => actual?.toLowerCase() === expected.toLowerCase();
 
 // Merchant JSON commands contain IDs and short fields only. Files travel
 // through private TUS, never this route's request body.
@@ -72,12 +81,9 @@ async function handle(request: NextRequest) {
           // The existing scoped facade orders UUID keysets by id. Its
           // predecessor lets us read exactly this row without an unbounded
           // page scan or a new direct table authority.
-          const target = BigInt('0x' + batchId.replace(/-/g, ''));
-          const hex = target === BigInt(0) ? null : (target - BigInt(1)).toString(16).padStart(32, '0');
-          const predecessor = hex && [hex.slice(0, 8),hex.slice(8, 12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join('-');
-          const matches = await rpc<VerifyBatch[] | null>('list_batches', { ...line, p_after: predecessor, p_limit: 1 },646);
+          const matches = await rpc<VerifyBatch[] | null>('list_batches', { ...line, p_after: uuidPredecessor(batchId), p_limit: 1 },646);
           const status = matches?.[0];
-          return status?.id.toLowerCase() === batchId.toLowerCase() ? result(status) : denied();
+          return sameId(status?.id, batchId) ? result(status) : denied();
         }
         case 'items': return lineId && batchId ? result(await rpc('list_items', { ...batch, ...page })) : invalid();
         case 'export_status': return access.can_export && lineId && exportId
@@ -154,6 +160,86 @@ async function handle(request: NextRequest) {
       case 'request_export':
         return access.can_export && lineId && isUuid(body.requestId)
           ? result(await rpc('request_export', { ...line, p_batch_id: batchId ?? null, p_request_id: body.requestId },649)) : denied();
+      case 'print_export': {
+        if (!access.owner || !access.can_export || !isUuid(lineId) || !isUuid(batchId) || !isUuid(exportId)) return denied();
+        const options = parsePrintOptions(body);
+        if (!options || (body.cursor != null && (typeof body.cursor !== 'string' || body.cursor.length > 300))) return invalid();
+        const cursor = typeof body.cursor === 'string' ? body.cursor : null;
+        const authorizedStatus = () => rpc<ExportStatus | null>('export_status', { ...line, p_export_id: exportId });
+        const statusIsPrintable = (status: ExportStatus | null): status is ExportStatus =>
+          !!status && status.state === 'complete' && status.link_available && sameId(status.id, exportId) &&
+          sameId(status.line_id, lineId) && sameId(status.batch_id, batchId) && Number.isSafeInteger(status.expected_rows) &&
+          status.expected_rows > 0 && status.expected_rows <= MAX_BATCH_ROWS && status.exported_rows === status.expected_rows &&
+          Number.isFinite(Date.parse(status.expires_at)) && Date.parse(status.expires_at) > Date.now();
+        const status = await authorizedStatus();
+        if (!statusIsPrintable(status)) return denied();
+        const artifactExpiry = Date.parse(status.expires_at);
+        const auditExpiry = Math.min(Date.now() + 3600_000, artifactExpiry);
+        if (auditExpiry <= Date.now() + 60_000) return denied();
+
+        const readLine = async () => {
+          const rows = await rpc<ProductLine[] | null>('list_lines', { ...scope, p_after: uuidPredecessor(lineId), p_limit: 1 });
+          const row = rows?.[0];
+          return row && sameId(row.id, lineId) && (row.code_placement === 'hidden' || row.code_placement === 'visible') ? row : null;
+        };
+        const readBotCode = async () => {
+          // M637 freezes the business bot code when the first Verify batch is
+          // admitted. This lookup reads only its public routing identifier,
+          // after the exact batch export has been owner-authorized.
+          const { data, error } = await service.from('businesses').select('bot_code').eq('id', businessId).maybeSingle();
+          return !error && typeof data?.bot_code === 'string' ? data.bot_code : null;
+        };
+        const [sourceLine, sourceBatches, botCode] = await Promise.all([
+          readLine(),
+          rpc<VerifyBatch[] | null>('list_batches', { ...line, p_after: uuidPredecessor(batchId), p_limit: 1 },646),
+          readBotCode(),
+        ]);
+        if (!sourceLine || !botCode || !sameId(sourceBatches?.[0]?.id, batchId) || sourceBatches?.[0]?.status !== 'completed') return denied();
+
+        const audit = await rpc<{ audit_id?: string; object_path?: string }>('export_audit_link', {
+          ...scope, p_export_id: exportId, p_expires_at: new Date(auditExpiry).toISOString(),
+        },649);
+        if (!audit?.audit_id || audit.object_path !== exportPath(businessId, exportId) || !verifyRolloutEnabled()) return denied();
+        try {
+          const storage = createVerifyStorage(service);
+          const identity = await storage.identity(VERIFY_EXPORTS, audit.object_path);
+          const print = await readPrintRows(storage, audit.object_path, identity, {
+            actor: user.id, businessId, lineId, batchId, exportId, expectedRows: status.expected_rows, expiresAt: artifactExpiry,
+          }, botCode, options.count, cursor);
+          const bytes = await renderPrintLabels(print.rows, options, sourceLine.code_placement);
+
+          // The owner, rollout, expiry, exact export and immutable storage
+          // identity must still agree at delivery. Historical owners retain
+          // their existing audited export rights, even after contract expiry.
+          if (!verifyRolloutEnabled() || Date.now() >= auditExpiry || Date.now() >= print.cursorExpiresAt ||
+              !await verifyDurableRolloutEnabled(service)) return denied();
+          const [currentStatus, currentLine, currentBotCode, currentIdentity] = await Promise.all([
+            authorizedStatus(), readLine(), readBotCode(), storage.identity(VERIFY_EXPORTS, audit.object_path),
+          ]);
+          if (!statusIsPrintable(currentStatus) || currentStatus.expected_rows !== status.expected_rows ||
+              Date.parse(currentStatus.expires_at) !== artifactExpiry || currentLine?.code_placement !== sourceLine.code_placement ||
+              currentBotCode !== botCode || currentIdentity.version !== identity.version || currentIdentity.bytes !== identity.bytes) return denied();
+          const confirmed = await rpc<boolean>('export_confirm_link', { ...scope, p_export_id: exportId, p_audit_id: audit.audit_id },649);
+          if (confirmed !== true || !verifyRolloutEnabled() || Date.now() >= auditExpiry || Date.now() >= print.cursorExpiresAt) return denied();
+          const headers: Record<string, string> = {
+            'Content-Type': options.format === 'pdf' ? 'application/pdf' : 'image/png',
+            'Content-Disposition': options.format === 'pdf' ? 'attachment; filename="verify-labels.pdf"' : 'attachment; filename="verify-code-qr.png"',
+            'Cache-Control': 'private, no-store',
+            'X-Content-Type-Options': 'nosniff',
+            'X-Verify-Printed-Rows': String(print.rows.length),
+            'X-Verify-Printed-Through': String(print.through),
+          };
+          if (print.nextCursor) headers['X-Verify-Next-Cursor'] = print.nextCursor;
+          return new NextResponse(new Uint8Array(bytes), { status: 200, headers });
+        } catch (error) {
+          if (error instanceof PrintExportError) {
+            if (error.kind === 'invalid') return response({ error: 'Invalid print request. Restart printing from the beginning.' },400);
+            if (error.kind === 'fit') return response({ error: 'Labels do not fit. Choose a larger label or fewer labels per file.' },422);
+          }
+          // Do not expose CSV rows, URLs, signed information or raw errors.
+          return response({ error: 'Printer labels unavailable. Create a fresh batch printer export and try again.' },503);
+        }
+      }
       case 'download_export': {
         if (!access.can_export || !lineId || !isUuid(exportId)) return denied();
         const status = await rpc<ExportStatus | null>('export_status', { ...line, p_export_id: exportId });
