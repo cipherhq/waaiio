@@ -52,6 +52,7 @@ export interface MaskedItem {
 
 export interface ExportStatus {
   id: string;
+  line_id?: string;
   batch_id: string | null;
   state: 'queued' | 'complete' | 'failed' | 'cleaned';
   expected_rows: number;

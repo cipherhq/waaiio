@@ -5,6 +5,7 @@ import type { ExportStatus, MaskedItem, ProductLine, VerifyAccess, VerifyBatch }
 import { validImportSize } from '@/lib/genuine/limits';
 import { hashVerifyFile, uploadVerifyCsv } from '@/lib/genuine/upload';
 import { VerifyDashboard } from './VerifyDashboard';
+import { PrintBatchLabels } from './PrintBatchLabels';
 
 const panel = 'rounded-xl border border-gray-200 bg-white p-5 dark:border-gray-700 dark:bg-gray-800';
 const input = 'w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-900';
@@ -569,6 +570,7 @@ export function VerifyManager({ businessId, teamLink = false }: { businessId: st
         <button className={button} disabled={busy} onClick={stopPendingUpload}>Stop local upload attempt</button>
       </div>}
       <h3 className="border-t pt-4 font-semibold">Code batches</h3>
+      {access.can_export && batches.some(item => item.status === 'completed') && <p className="text-sm">Choose Printer export on a completed batch to prepare its CSV and printable QR labels.</p>}
       {batches.length === 0 && <p className="text-sm">No batches yet.</p>}
       <ul className="space-y-3">{batches.map(item => <li key={item.id} className="space-y-2 rounded-lg border p-3 text-sm dark:border-gray-700">
         <div className="flex flex-wrap justify-between gap-2"><span className="font-medium capitalize">{item.source} · {number(item.total_rows)} codes</span><span>{item.logical_void ? 'Voided' : label(item.status)}</span></div>
@@ -592,6 +594,10 @@ export function VerifyManager({ businessId, teamLink = false }: { businessId: st
         <progress className="w-full" aria-label="Export progress" value={exportJob.exported_rows} max={Math.max(1,exportJob.expected_rows)} />
         <p>Expires {new Date(exportJob.expires_at).toLocaleString()}</p>
         {exportJob.link_available && <button className={primary} disabled={busy} onClick={download}>Download printer CSV</button>}
+        {exportJob.link_available && exportJob.state === 'complete' && exportJob.batch_id && selected && exportJob.line_id === selected && access.owner && <PrintBatchLabels
+          key={businessId + ':' + selected + ':' + exportJob.batch_id + ':' + exportJob.id + ':' + line.code_placement}
+          businessId={businessId} lineId={selected} batchId={exportJob.batch_id} exportId={exportJob.id}
+          expectedRows={exportJob.expected_rows} placement={line.code_placement} disabled={busy} />}
       </div>}
     </section>}
   </div>;
