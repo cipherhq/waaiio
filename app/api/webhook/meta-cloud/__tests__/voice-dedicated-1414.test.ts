@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createHmac } from 'node:crypto';
 import { NextRequest } from 'next/server';
 import { voiceRecording } from '@/lib/__tests__/helpers/voice-ogg';
+import { logger } from '@/lib/logger';
+import { STAGING_APP_PROJECT_ID, STAGING_SUPABASE_URL } from '@/lib/staging-test-mode';
 import type { DedicatedVoiceDelivery, SharedVoicePreparation, SharedVoiceSelection } from '@/lib/bot/dedicated-voice';
 
 const m = vi.hoisted(() => ({
@@ -12,6 +14,7 @@ const m = vi.hoisted(() => ({
   hasMetaKey: true, metaExpires: null as string | null, deliveries: [] as DedicatedVoiceDelivery[], ordinary: vi.fn(),
   download: vi.fn(), legacyDownload: vi.fn(), sent: vi.fn(), provider: vi.fn(),
   sharedSelection: null as SharedVoiceSelection | null, sharedCheck: true,
+  beginAllowed: true, settlementResult: null as string | null,
 }));
 vi.mock('@/lib/supabase/service', () => ({ createServiceClient: () => ({
   from(table: string) {
@@ -34,8 +37,8 @@ vi.mock('@/lib/supabase/service', () => ({ createServiceClient: () => ({
     if (name === 'check_shared_voice_dispatch') return {data:m.sharedCheck,error:null};
     if (name === 'reserve_shared_voice_transcription') return {data:{reason:m.reason,current_step:m.step,session_id:m.sharedSelection?.sessionId,session_version:m.sharedSelection?.sessionVersion},error:null};
     if (name === 'reserve_voice_transcription') return { data: { reason: m.reason, current_step: m.step, session_id: m.step ? 'session-fixture' : null, session_version: m.step ? 1 : null }, error: null };
-    if (name === 'begin_voice_transcription') return { data: true, error: null };
-    if (name === 'settle_voice_transcription') return { data: args?.p_accepted ? 'accepted' : 'fallback', error: null };
+    if (name === 'begin_voice_transcription') return { data: m.beginAllowed, error: null };
+    if (name === 'settle_voice_transcription') return { data: m.settlementResult ?? (args?.p_accepted ? 'accepted' : 'fallback'), error: null };
     return { data: null, error: null };
   },
 }) }));
@@ -85,14 +88,14 @@ async function post(id='wamid.voice.fixture', valid = true) {
 const calls = () => m.rpcs.map(x=>x.name);
 
 beforeEach(() => {
-  m.rpcs.length=0; m.claimed.clear(); m.deliveries.length=0; m.reason='ok'; m.step=null; m.channelType='dedicated'; m.business='test-biz'; m.hasMetaKey=true; m.metaExpires=null; m.capabilities=null; m.overrides=[];m.sharedSelection=null;m.sharedCheck=true;
+  m.rpcs.length=0; m.claimed.clear(); m.deliveries.length=0; m.reason='ok'; m.step=null; m.channelType='dedicated'; m.business='test-biz'; m.hasMetaKey=true; m.metaExpires=null; m.capabilities=null; m.overrides=[];m.sharedSelection=null;m.sharedCheck=true;m.beginAllowed=true;m.settlementResult=null;
   m.ordinary.mockClear(); m.sent.mockReset().mockResolvedValue({success:true});
   m.download.mockReset().mockResolvedValue({ok:true,buffer:voiceRecording(),mimeType:'audio/ogg'});
   m.legacyDownload.mockReset().mockResolvedValue(null);
   m.provider.mockReset().mockImplementation(async()=>new Response(JSON.stringify({text:'Book a table for five'})));
   vi.stubGlobal('fetch',m.provider);vi.stubEnv('META_APP_SECRET',secret);vi.stubEnv('OPENAI_API_KEY','test-only-key');
 });
-afterEach(() => { vi.unstubAllGlobals();vi.unstubAllEnvs(); });
+afterEach(() => { vi.unstubAllGlobals();vi.unstubAllEnvs();vi.restoreAllMocks(); });
 
 describe('dedicated voice signed webhook (#1414)', { timeout: 60_000 }, () => {
   it('verifies the signed delivery, one admitted provider call and merchant-pinned acceptance', async () => {
@@ -175,6 +178,77 @@ describe('shared voice signed webhook (#1414 M643)', () => {
   beforeEach(() => {
     m.channelType='shared';m.business=null;m.step='select_capability';
     m.sharedSelection={businessId:'selected-merchant',sessionId:'selected-session',sessionVersion:2,bindingVersion:9};
+  });
+  function stagingDiagnosticEvents() {
+    vi.stubEnv('WAAIIO_ENVIRONMENT', 'staging');
+    vi.stubEnv('VERCEL_PROJECT_ID', STAGING_APP_PROJECT_ID);
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', STAGING_SUPABASE_URL);
+    const info = vi.spyOn(logger, 'info').mockImplementation(() => {});
+    return () => info.mock.calls.filter(args => args[0] === '[VOICE-DIAGNOSTIC]');
+  }
+  it.each([
+    [{ ok: false, reason: 'unavailable' }, 'download_unavailable'],
+    [{ ok: false, reason: 'too_large' }, 'download_too_large'],
+    [{ ok: true, buffer: Buffer.from('private-audio'), mimeType: 'private-mime' }, 'media_invalid'],
+  ])('logs the precise pre-provider media outcome and settles fallback', async (downloaded, reason) => {
+    const events = stagingDiagnosticEvents();
+    m.download.mockResolvedValueOnce(downloaded);
+    expect((await post()).status).toBe(200);
+    expect(m.provider).not.toHaveBeenCalled();
+    expect(calls()).not.toContain('begin_voice_transcription');
+    expect(m.deliveries[0]).toMatchObject({text: null});
+    expect(events()).toEqual([
+      ['[VOICE-DIAGNOSTIC]', 'reservation_ok'],
+      ...(reason === 'media_invalid' ? [['[VOICE-DIAGNOSTIC]', 'download_ok']] : []),
+      ['[VOICE-DIAGNOSTIC]', reason],
+      ['[VOICE-DIAGNOSTIC]', 'settlement_fallback'],
+    ]);
+  });
+  it.each([
+    ['Book a table for five', 'settlement_accepted'],
+    ['START', 'settlement_fallback'],
+  ])('logs provider and settlement stages without the transcript or claim', async (transcript, settlement) => {
+    const events = stagingDiagnosticEvents();
+    m.provider.mockResolvedValueOnce(new Response(JSON.stringify({text: transcript})));
+    expect((await post()).status).toBe(200);
+    expect(m.provider).toHaveBeenCalledOnce();
+    expect(events()).toEqual([
+      ...['reservation_ok', 'download_ok', 'provider_begin_ok', 'provider_started', 'provider_text_received']
+        .map(event => ['[VOICE-DIAGNOSTIC]', event]),
+      ...(settlement === 'settlement_fallback' ? [['[VOICE-DIAGNOSTIC]', 'protected_input']] : []),
+      ['[VOICE-DIAGNOSTIC]', settlement],
+    ]);
+    expect(m.deliveries[0]).toMatchObject({ text: settlement === 'settlement_accepted' ? transcript : null });
+  });
+  it('logs rejected authority stages with fixed events and never dispatches unauthorized audio', async () => {
+    const events = stagingDiagnosticEvents();
+    m.reason = 'private-reservation-response';
+    expect((await post('wamid.fixture.invalid')).status).toBe(200);
+    expect(events()).toEqual([['[VOICE-DIAGNOSTIC]', 'reservation_invalid']]);
+    m.reason = 'ok'; m.sharedCheck = false;
+    expect((await post('wamid.fixture.stale')).status).toBe(200);
+    expect(events().slice(-2)).toEqual([
+      ['[VOICE-DIAGNOSTIC]', 'reservation_ok'], ['[VOICE-DIAGNOSTIC]', 'shared_dispatch_denied'],
+    ]);
+    expect(m.download).not.toHaveBeenCalled();
+    m.sharedCheck = true; m.beginAllowed = false;
+    expect((await post('wamid.fixture.begin')).status).toBe(200);
+    expect(events().slice(-3)).toEqual([
+      ['[VOICE-DIAGNOSTIC]', 'reservation_ok'], ['[VOICE-DIAGNOSTIC]', 'download_ok'],
+      ['[VOICE-DIAGNOSTIC]', 'provider_begin_denied'],
+    ]);
+    expect(m.provider).not.toHaveBeenCalled();
+  });
+  it('logs failed settlement without revealing its response or delivering transcription', async () => {
+    const events = stagingDiagnosticEvents();
+    m.settlementResult = 'private-settlement-response';
+    expect((await post()).status).toBe(200);
+    expect(m.provider).toHaveBeenCalledOnce();
+    expect(m.deliveries).toHaveLength(0);
+    expect(events()).toEqual([
+      ...['reservation_ok', 'download_ok', 'provider_begin_ok', 'provider_started', 'provider_text_received', 'settlement_failed']
+        .map(event => ['[VOICE-DIAGNOSTIC]', event]),
+    ]);
   });
   it('passes authenticated shared selection lazily and never invokes the old shared uploader',async()=>{
     expect((await post()).status).toBe(200);

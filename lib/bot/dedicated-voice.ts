@@ -7,6 +7,7 @@ import { chatAudioType, newObjectName, PRIVATE_UPLOADS_BUCKET, PRIVATE_UPLOADS_M
 import { getVoiceNotSupportedMessage } from './ai-tier-guard';
 import { normalizeInboundCommand, recognizeNavigationCommand } from './inbound-command-normalization';
 import { hasVoiceProviderKey, MAX_VOICE_BYTES, MAX_VOICE_PROVIDER_MS, transcribeAudio, voiceDurationMs } from './transcription';
+import { logVoiceDiagnostic } from './voice-diagnostics';
 
 export const VOICE_FAILURE_TEXT = "Sorry, I couldn't make out that voice note. Please type it instead.";
 export const VOICE_SELECTION_TEXT = 'Please use the options shown to complete your selection, then send your voice note again.';
@@ -171,27 +172,45 @@ export async function prepareSharedVoice(args: Omit<PrepareArgs, 'businessId'>, 
 async function prepareVoice(args: PrepareArgs, selection?: SharedVoiceSelection): Promise<DedicatedVoiceDelivery | 'selection_required' | null> {
   const { db, businessId, channelId, messageId, claimToken, from, requestStart } = args;
   const remaining = () => VOICE_WEBHOOK_BUDGET_MS - (Date.now() - requestStart) - BOT_RESPONSE_RESERVE_MS;
+  const providerKeyAvailable = hasVoiceProviderKey();
+  const providerAvailable = providerKeyAvailable && remaining() > MAX_VOICE_PROVIDER_MS;
+  if (!providerAvailable) logVoiceDiagnostic(providerKeyAvailable ? 'budget_exhausted' : 'provider_key_unavailable');
   const { data, error } = await db.rpc(selection ? 'reserve_shared_voice_transcription' : 'reserve_voice_transcription', {
     p_message_id: messageId, p_claim_token: claimToken, p_channel_id: channelId,
     p_business_id: businessId, p_phone: from,
-    p_provider_available: hasVoiceProviderKey() && remaining() > MAX_VOICE_PROVIDER_MS,
+    p_provider_available: providerAvailable,
     ...(selection ? { p_session_id: selection.sessionId, p_session_version: selection.sessionVersion,
       p_binding_version: selection.bindingVersion } : {}),
   });
   const reservation = data as Reservation | null;
-  if (!error && selection && reservation?.reason === 'selection_required') return 'selection_required';
-  if (error || !reservation || !['ok', 'free', 'merchant_limit', 'rate_limit', 'budget', 'busy', 'pin', 'unavailable'].includes(reservation.reason)) return null;
+  if (!error && selection && reservation?.reason === 'selection_required') {
+    logVoiceDiagnostic('selection_required');
+    return 'selection_required';
+  }
+  if (error || !reservation || !['ok', 'free', 'merchant_limit', 'rate_limit', 'budget', 'busy', 'pin', 'unavailable'].includes(reservation.reason)) {
+    logVoiceDiagnostic('reservation_invalid');
+    return null;
+  }
+  logVoiceDiagnostic(reservation.reason === 'ok' ? 'reservation_ok' : 'reservation_denied');
 
   const currentStep = reservation.current_step ?? null;
   const sessionId = reservation.session_id ?? null;
   const sessionVersion = reservation.session_version == null ? null : Number(reservation.session_version);
-  if (selection && (selection.sessionId !== sessionId || selection.sessionVersion !== sessionVersion)) return null;
+  if (selection && (selection.sessionId !== sessionId || selection.sessionVersion !== sessionVersion)) {
+    logVoiceDiagnostic('selection_stale');
+    return null;
+  }
   const activeChat = currentStep !== null && CHAT_STEPS.has(currentStep);
   const caps = sessionId === null || activeChat ? await voiceChatCapabilities(db, businessId) : [];
   const chatOnly = sessionId === null && caps?.length === 1 && caps[0] === 'chat';
   const allowsChatMedia = (activeChat && caps?.includes('chat')) || chatOnly;
   const canTryProvider = reservation.reason === 'ok' && caps !== null && (!activeChat || allowsChatMedia)
     && hasVoiceProviderKey() && remaining() > MAX_VOICE_PROVIDER_MS;
+  if (reservation.reason === 'ok' && !canTryProvider) {
+    const providerUnavailable = !hasVoiceProviderKey();
+    logVoiceDiagnostic(providerUnavailable ? 'provider_key_unavailable'
+      : remaining() <= MAX_VOICE_PROVIDER_MS ? 'budget_exhausted' : 'provider_ineligible');
+  }
   let media: DedicatedVoiceDelivery['media'] = null;
   let transcript: string | null = null;
   let guidance = reservation.reason === 'free' ? getVoiceNotSupportedMessage()
@@ -207,27 +226,46 @@ async function prepareVoice(args: PrepareArgs, selection?: SharedVoiceSelection)
   if (reservation.reason !== 'pin' && (canTryProvider || allowsChatMedia) && remaining() > 0) {
     const downloadBudget = canTryProvider ? remaining() - MAX_VOICE_PROVIDER_MS : remaining();
     if (downloadBudget > 0) {
-      if (selection && !(await checkSharedVoiceDispatch(db, { messageId, claimToken }, selection.sessionVersion, true))) return null;
+      if (selection && !(await checkSharedVoiceDispatch(db, { messageId, claimToken }, selection.sessionVersion, true))) {
+        logVoiceDiagnostic('shared_dispatch_denied');
+        return null;
+      }
       const downloaded = await args.download(allowsChatMedia ? PRIVATE_UPLOADS_MAX_BYTES : MAX_VOICE_BYTES, downloadBudget);
-      if (downloaded.ok) media = downloaded;
-    }
-    if (canTryProvider && media && remaining() > 0 && voiceDurationMs(media.buffer, media.mimeType) !== null) {
-      const begun = await db.rpc('begin_voice_transcription', { p_message_id: messageId, p_claim_token: claimToken });
-      if (begun.error || begun.data !== true) return null;
-      transcript = await transcribeAudio(media.buffer, media.mimeType, remaining());
-      if (transcript && !allowsChatMedia && (voiceRequiresTypedInput(transcript, currentStep)
-          || (selection && isRestartGreeting(transcript.trim().replace(/[.!?,]+$/, ''))))) {
-        transcript = null;
-        guidance = currentStep === 'collect_style_photo' || currentStep === 'collect_package_photo'
-          ? 'Please send a photo or use the available options.' : VOICE_PROTECTED_TEXT;
+      if (downloaded.ok) {
+        media = downloaded;
+        logVoiceDiagnostic('download_ok');
+      } else logVoiceDiagnostic(downloaded.reason === 'too_large' ? 'download_too_large' : 'download_unavailable');
+    } else logVoiceDiagnostic('budget_exhausted');
+    if (canTryProvider && media) {
+      if (remaining() <= 0) logVoiceDiagnostic('budget_exhausted');
+      else if (voiceDurationMs(media.buffer, media.mimeType) === null) logVoiceDiagnostic('media_invalid');
+      else {
+        const begun = await db.rpc('begin_voice_transcription', { p_message_id: messageId, p_claim_token: claimToken });
+        if (begun.error || begun.data !== true) {
+          logVoiceDiagnostic('provider_begin_denied');
+          return null;
+        }
+        logVoiceDiagnostic('provider_begin_ok');
+        transcript = await transcribeAudio(media.buffer, media.mimeType, remaining());
+        if (transcript && !allowsChatMedia && (voiceRequiresTypedInput(transcript, currentStep)
+            || (selection && isRestartGreeting(transcript.trim().replace(/[.!?,]+$/, ''))))) {
+          transcript = null;
+          logVoiceDiagnostic('protected_input');
+          guidance = currentStep === 'collect_style_photo' || currentStep === 'collect_package_photo'
+            ? 'Please send a photo or use the available options.' : VOICE_PROTECTED_TEXT;
+        }
       }
     }
-  }
+  } else if (reservation.reason !== 'pin' && (canTryProvider || allowsChatMedia)) logVoiceDiagnostic('budget_exhausted');
 
   const settled = await db.rpc('settle_voice_transcription', {
     p_message_id: messageId, p_claim_token: claimToken, p_accepted: transcript !== null,
   });
-  if (settled.error || (settled.data !== 'accepted' && settled.data !== 'fallback')) return null;
+  if (settled.error || (settled.data !== 'accepted' && settled.data !== 'fallback')) {
+    logVoiceDiagnostic('settlement_failed');
+    return null;
+  }
+  logVoiceDiagnostic(settled.data === 'accepted' ? 'settlement_accepted' : 'settlement_fallback');
   if (settled.data !== 'accepted') transcript = null;
 
   // Pure bot audio is held only in memory. A later authorized chat handler can

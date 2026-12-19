@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MAX_VOICE_BYTES, transcribeAudio, voiceDurationMs } from '../transcription';
+import { logVoiceDiagnostic } from '../voice-diagnostics';
+import { logger } from '@/lib/logger';
+import { STAGING_APP_PROJECT_ID, STAGING_SUPABASE_URL } from '@/lib/staging-test-mode';
 
 import { voiceRecording as recording } from '@/lib/__tests__/helpers/voice-ogg';
 
@@ -71,5 +74,85 @@ describe('dedicated voice provider (#1414)', () => {
     expect(await transcribeAudio(recording(), 'audio/ogg', 1)).toBeNull();
     expect(fetch).toHaveBeenCalledOnce();
     expect(log).not.toHaveBeenCalled();
+  });
+});
+
+
+describe('voice diagnostics are limited to trusted staging', () => {
+  it.each([
+    ['production', STAGING_APP_PROJECT_ID, STAGING_SUPABASE_URL],
+    [undefined, STAGING_APP_PROJECT_ID, STAGING_SUPABASE_URL],
+    ['staging', 'other-project', STAGING_SUPABASE_URL],
+    ['staging', STAGING_APP_PROJECT_ID, 'https://other.supabase.co'],
+    ['staging', undefined, undefined],
+  ])('does not emit diagnostics for environment %s, project %s, database %s', async (environment, project, database) => {
+    vi.stubEnv('WAAIIO_ENVIRONMENT', environment);
+    vi.stubEnv('NEXT_PUBLIC_WAAIIO_ENVIRONMENT', 'staging');
+    vi.stubEnv('VERCEL_PROJECT_ID', project);
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', database);
+    const info = vi.spyOn(logger, 'info').mockImplementation(() => {});
+    const fetch = mockProvider({ text: 'private speech' }, 401);
+    expect(await transcribeAudio(recording(), 'audio/ogg', 1000)).toBeNull();
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(info).not.toHaveBeenCalled();
+  });
+
+  it('accepts only fixed events and valid numerical HTTP statuses on trusted staging', () => {
+    vi.stubEnv('WAAIIO_ENVIRONMENT', 'staging');
+    vi.stubEnv('VERCEL_PROJECT_ID', STAGING_APP_PROJECT_ID);
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', STAGING_SUPABASE_URL);
+    const info = vi.spyOn(logger, 'info').mockImplementation(() => {});
+    logVoiceDiagnostic('provider_http_error', 401);
+    for (const invalid of ['private-token', 999, -1, 401.5, NaN, Infinity, { secret: 'private-token' }]) {
+      logVoiceDiagnostic('provider_http_error', invalid as number);
+    }
+    logVoiceDiagnostic('private-transcript' as Parameters<typeof logVoiceDiagnostic>[0], 401);
+    logVoiceDiagnostic('provider_started', 401);
+    expect(info.mock.calls).toEqual([
+      ['[VOICE-DIAGNOSTIC]', 'provider_http_error', 401],
+      ...Array.from({ length: 7 }, () => ['[VOICE-DIAGNOSTIC]', 'provider_http_error']),
+      ['[VOICE-DIAGNOSTIC]', 'provider_started'],
+    ]);
+  });
+
+  it.each([
+    [() => new Response('private-token', { status: 401 }), 'provider_http_error', 401],
+    [() => new Response('private-token'), 'provider_invalid_response', undefined],
+    [() => new Response(JSON.stringify({ text: '' })), 'provider_invalid_response', undefined],
+    [() => { throw new DOMException('private-token', 'TimeoutError'); }, 'provider_timeout', undefined],
+    [() => { throw new Error('private-token'); }, 'provider_transport_error', undefined],
+  ])('classifies provider failures without persisting any provider error or response', async (response, event, status) => {
+    vi.stubEnv('WAAIIO_ENVIRONMENT', 'staging');
+    vi.stubEnv('VERCEL_PROJECT_ID', STAGING_APP_PROJECT_ID);
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', STAGING_SUPABASE_URL);
+    vi.stubEnv('OPENAI_API_KEY', 'private-token');
+    const info = vi.spyOn(logger, 'info').mockImplementation(() => {});
+    const fetch = vi.fn(async () => response());
+    vi.stubGlobal('fetch', fetch);
+    expect(await transcribeAudio(recording(), 'audio/ogg', 1000)).toBeNull();
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(info.mock.calls).toEqual([
+      ['[VOICE-DIAGNOSTIC]', 'provider_started'],
+      status === undefined ? ['[VOICE-DIAGNOSTIC]', event] : ['[VOICE-DIAGNOSTIC]', event, status],
+    ]);
+  });
+
+  it('reports key, budget and format rejection without contacting the provider', async () => {
+    vi.stubEnv('WAAIIO_ENVIRONMENT', 'staging');
+    vi.stubEnv('VERCEL_PROJECT_ID', STAGING_APP_PROJECT_ID);
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', STAGING_SUPABASE_URL);
+    const info = vi.spyOn(logger, 'info').mockImplementation(() => {});
+    const fetch = mockProvider({ text: 'private-transcript' });
+    vi.stubEnv('OPENAI_API_KEY', '');
+    expect(await transcribeAudio(recording(), 'audio/ogg', 1000)).toBeNull();
+    vi.stubEnv('OPENAI_API_KEY', 'private-key');
+    expect(await transcribeAudio(recording(), 'audio/ogg', 0)).toBeNull();
+    expect(await transcribeAudio(Buffer.from('private-audio'), 'private-mime', 1000)).toBeNull();
+    expect(fetch).not.toHaveBeenCalled();
+    expect(info.mock.calls).toEqual([
+      ['[VOICE-DIAGNOSTIC]', 'provider_key_unavailable'],
+      ['[VOICE-DIAGNOSTIC]', 'budget_exhausted'],
+      ['[VOICE-DIAGNOSTIC]', 'media_invalid'],
+    ]);
   });
 });
