@@ -92,6 +92,8 @@ async function isCanonicalBusinessGateway(
   }
 }
 
+type PaymentCredentialSnapshot = { id: string; gateway?: string | null; secret_key?: string | null; platform_subaccount_code?: string | null; connect_account_id?: string | null; web_bank_revision_651?: string | null };
+
 /**
  * Classify a business's payment credential state using the SAME logic
  * as the canonical payment pipeline (lib/bot/flows/shared/payment.ts:298-390).
@@ -102,14 +104,17 @@ async function isCanonicalBusinessGateway(
 export async function classifyBusinessPaymentCredential(
   supabase: SupabaseClient,
   businessId: string,
+  includeManagedRevision = false,
 ): Promise<{
   classification: 'platform' | 'platform_subaccount' | 'byo' | 'connect' | 'ambiguous' | 'error';
-  credential?: { id: string; gateway?: string | null; secret_key?: string | null; platform_subaccount_code?: string | null; connect_account_id?: string | null };
+  credential?: PaymentCredentialSnapshot;
 }> {
   try {
-    const { data: creds, error } = await supabase
+    const { data, error } = await supabase
       .from('business_payment_credentials')
-      .select('id, gateway, secret_key, platform_subaccount_code, connect_account_id, connection_type')
+      .select(includeManagedRevision
+        ? 'id, gateway, secret_key, platform_subaccount_code, connect_account_id, connection_type, web_bank_revision_651'
+        : 'id, gateway, secret_key, platform_subaccount_code, connect_account_id, connection_type')
       .eq('business_id', businessId)
       .eq('is_active', true)
       .not('verified_at', 'is', null)
@@ -120,6 +125,8 @@ export async function classifyBusinessPaymentCredential(
       return { classification: 'error' };
     }
 
+    // Both explicit SELECT projections describe the same credential snapshot.
+    const creds = data as unknown as PaymentCredentialSnapshot | null;
     if (!creds) return { classification: 'platform' };
 
     // Match the EXACT payment.ts routing logic:

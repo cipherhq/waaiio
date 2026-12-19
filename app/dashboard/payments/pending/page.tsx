@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, useCallback, useRef } from 'react';
+import { ManagedLateFunds } from './late-funds';
 import { useBusiness } from '@/components/dashboard/DashboardProvider';
 import { PageHelp } from '@/components/dashboard/PageHelp';
 import { ResponsiveTable } from '@/components/dashboard/ResponsiveTable';
@@ -32,9 +33,10 @@ interface PendingTransfer {
   created_at: string;
   /** Own-number 7-day hold (M595): when this transfer goes away; null when not held. */
   held_until: string | null;
+  managedBank?: { offerId: string; revision: number; proofId: string | null; state: string };
 }
 
-type TabKey = 'pending' | 'confirmed' | 'rejected' | 'expired';
+type TabKey = 'pending' | 'confirmed' | 'rejected' | 'expired' | 'cancelled';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -45,6 +47,7 @@ const TABS: { key: TabKey; label: string }[] = [
   { key: 'confirmed', label: 'Confirmed' },
   { key: 'rejected', label: 'Rejected' },
   { key: 'expired', label: 'Expired' },
+  { key: 'cancelled', label: 'Cancelled' },
 ];
 
 const STATUS_STYLES: Record<string, { bg: string; text: string; label: string }> = {
@@ -123,6 +126,24 @@ export default function PendingTransfersPage() {
   // Proof viewer
   const [proofImageUrl, setProofImageUrl] = useState<string | null>(null);
   const [proofText, setProofText] = useState<string | null>(null);
+  const [lateTarget,setLateTarget] = useState<PendingTransfer|null>(null);
+  const managedRequests = useRef(new Map<string, string>());
+  function managedDecision(t: PendingTransfer, action: string, details: string) {
+    if (!t.managedBank) return {};
+    const key = JSON.stringify([t.id, t.managedBank.offerId, t.managedBank.proofId, action, details]);
+    if (!managedRequests.current.has(key)) managedRequests.current.set(key, crypto.randomUUID());
+    return { ...t.managedBank, requestId: managedRequests.current.get(key) };
+  }
+  async function viewManagedProof(t: PendingTransfer) {
+    try {
+      const response = await fetch(`/api/dashboard/pending-transfers/${t.id}/managed-proof?business_id=${encodeURIComponent(business.id)}`, { cache: 'no-store' });
+      const data = await response.json();
+      if (!response.ok) throw new Error();
+      if (data.url) setProofImageUrl(data.url);
+      else if (data.reference) setProofText(data.reference);
+    } catch { alert('Proof unavailable. Please try again.'); }
+  }
+
 
   // Countdown ticker
   const [, setTick] = useState(0);
@@ -179,7 +200,7 @@ export default function PendingTransfersPage() {
       const res = await fetch(`/api/dashboard/pending-transfers/${confirmTarget.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'confirm', business_id: business.id, approve_fulfillment: approveFulfillment }),
+        body: JSON.stringify({ action: 'confirm', business_id: business.id, approve_fulfillment: approveFulfillment, ...managedDecision(confirmTarget, 'confirm', String(approveFulfillment)) }),
       });
       if (res.ok) {
         setConfirmTarget(null);
@@ -204,7 +225,8 @@ export default function PendingTransfersPage() {
         body: JSON.stringify({
           action: 'reject',
           business_id: business.id,
-          reason: rejectReason.trim() || undefined,
+          reason: rejectReason.trim() || (rejectTarget.managedBank ? 'merchant_rejected' : undefined),
+          ...managedDecision(rejectTarget, 'reject', rejectReason.trim() || 'merchant_rejected'),
         }),
       });
       if (res.ok) {
@@ -418,7 +440,9 @@ export default function PendingTransfersPage() {
 
                       {/* Proof */}
                       <td className="hidden sm:table-cell px-4 py-2.5 text-center whitespace-nowrap">
-                        {t.proof_type === 'screenshot' && t.proof_image_url ? (
+                        {t.managedBank?.proofId ? (
+                          <button type="button" className="text-purple-700 underline dark:text-purple-300" onClick={() => viewManagedProof(t)}>View proof</button>
+                        ) : t.proof_type === 'screenshot' && t.proof_image_url ? (
                           <button
                             onClick={() => setProofImageUrl(t.proof_image_url)}
                             className="text-lg hover:opacity-70 transition-opacity"
@@ -479,6 +503,8 @@ export default function PendingTransfersPage() {
                         <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${style.bg} ${style.text}`}>
                           {style.label}
                         </span>
+                        {t.managedBank && ['switched','cancelled','expired','rejected'].includes(t.managedBank.state) && <button type="button" className="ml-2 text-xs text-purple-700 underline dark:text-purple-300" onClick={() => setLateTarget(t)}>Late funds</button>}
+
                       </td>
 
                       {/* Actions: pending tab = confirm/reject; confirmed tab = approve/reject for payment-only */}
@@ -487,12 +513,14 @@ export default function PendingTransfersPage() {
                           <div className="flex items-center justify-center gap-2">
                             <button
                               onClick={() => setConfirmTarget(t)}
+                              disabled={!!t.managedBank && !t.managedBank.proofId}
                               className="rounded-lg bg-green-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-green-700 transition-colors"
                             >
                               Confirm
                             </button>
                             <button
                               onClick={() => setRejectTarget(t)}
+                              disabled={!!t.managedBank && !t.managedBank.proofId}
                               className="rounded-lg bg-red-50 dark:bg-red-900/20 px-3 py-1.5 text-xs font-semibold text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-900/40 transition-colors"
                             >
                               Reject
@@ -517,7 +545,7 @@ export default function PendingTransfersPage() {
                                   const res = await fetch(`/api/dashboard/pending-transfers/${t.id}/approve`, {
                                     method: 'POST',
                                     headers: { 'Content-Type': 'application/json' },
-                                    body: JSON.stringify({ action, business_id: business.id }),
+                                    body: JSON.stringify({ action, business_id: business.id, ...managedDecision(t, action, '') }),
                                   });
                                   const d = await res.json().catch(() => ({}));
                                   if (res.ok) { fetchTransfers(); }
@@ -541,7 +569,7 @@ export default function PendingTransfersPage() {
                                     const res = await fetch(`/api/dashboard/pending-transfers/${t.id}/approve`, {
                                       method: 'POST',
                                       headers: { 'Content-Type': 'application/json' },
-                                      body: JSON.stringify({ action: 'reject_order', business_id: business.id, reason: reason || 'merchant_rejected' }),
+                                      body: JSON.stringify({ action: 'reject_order', business_id: business.id, reason: reason || 'merchant_rejected', ...managedDecision(t, 'reject_order', reason || 'merchant_rejected') }),
                                     });
                                     const d = await res.json().catch(() => ({}));
                                     if (res.ok) { fetchTransfers(); }
@@ -718,6 +746,7 @@ export default function PendingTransfersPage() {
       )}
 
       {/* ---- Proof Image Modal ---- */}
+      {lateTarget && <ManagedLateFunds transferId={lateTarget.id} businessId={business.id} onClose={() => setLateTarget(null)} />}
       {proofImageUrl && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" onClick={() => setProofImageUrl(null)}>
           <div className="relative max-h-[90vh] max-w-3xl" onClick={(e) => e.stopPropagation()}>

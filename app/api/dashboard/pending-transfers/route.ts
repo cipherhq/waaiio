@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/service';
+import { managedOffers } from '@/lib/shop/web-bank-merchant';
 import { logger } from '@/lib/logger';
 
 /**
@@ -67,7 +68,11 @@ export async function GET(request: NextRequest) {
       heldUntil = new Map(((held ?? []) as { transfer_id: string; held_until: string }[]).map((h) => [h.transfer_id, h.held_until]));
     }
 
-    return NextResponse.json({ transfers: rows.map((t) => ({ ...t, held_until: heldUntil.get(t.id as string) ?? null })) });
+    const offers = await managedOffers(service, businessId, rows.filter(t => t.order_id).map(t => t.id as string));
+    const byTransfer = new Map(offers.map(o => [o.transfer_id, { offerId: o.id, revision: o.revision, proofId: o.accepted_proof_id, state: o.state }]));
+    return NextResponse.json({ transfers: rows.map((t) => ({ ...t, held_until: heldUntil.get(t.id as string) ?? null,
+      ...(byTransfer.has(t.id as string) ? { managedBank: byTransfer.get(t.id as string) } : {}),
+    })) }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (err) {
     logger.error('[PENDING_TRANSFERS] GET error:', err);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });

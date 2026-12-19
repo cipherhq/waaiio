@@ -4,6 +4,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import type { WebCartItem, WebOrderSummary } from '@/lib/shop/web-shop-types';
 import { getOrderStatusLabel } from '@/lib/shop/web-shop-types';
+import type { ManagedReceipt, ManagedStatus } from '@/lib/shop/web-bank-service';
+import { ManagedPayment, ReceiptRecovery } from './managed-payment';
 import { useWebCart } from '@/lib/shop/use-web-cart';
 
 /** What GET /api/web-shop/order/[id] returns on top of the shared summary. */
@@ -14,6 +16,8 @@ interface OrderView extends Omit<WebOrderSummary, 'businessPhone'> {
   receiptAvailable: boolean;
   canCancel: boolean;
   payUrl?: string;
+  managedPayment?: ManagedStatus;
+  bankInstructions?: ManagedReceipt;
   late?: { state: 'late' | 'payment_review' | 'settled'; heading: string; body: string };
 }
 
@@ -137,7 +141,8 @@ export default function WebOrderPage() {
   if (error || !order) return (
     <div className="flex min-h-screen flex-col items-center justify-center bg-white px-4 dark:bg-gray-950">
       <h1 className="text-xl font-semibold text-gray-900 dark:text-white">Order not found</h1>
-      <p className="mt-2 text-sm text-gray-600 dark:text-gray-300">This order does not exist or has been removed.</p>
+      <p className="mt-2 text-sm text-gray-600 dark:text-gray-300">This order may be unavailable.</p>
+      <ReceiptRecovery id={id} onVerified={load} />
     </div>
   );
 
@@ -230,12 +235,13 @@ export default function WebOrderPage() {
 
         {/* Actions */}
         <div className="mt-6 space-y-3">
-          {order.canCancel && order.payUrl && (
+          {order.managedPayment && <ManagedPayment key={order.managedPayment.revision} id={id} status={order.managedPayment} receipt={order.bankInstructions} onChange={load} />}
+          {!order.managedPayment && order.canCancel && order.payUrl && (
             <a href={order.payUrl} className="flex w-full items-center justify-center rounded-full bg-purple-600 px-6 py-3 text-sm font-medium text-white transition hover:bg-purple-700">
               Pay now
             </a>
           )}
-          {order.canCancel && (
+          {!order.managedPayment && order.canCancel && (
             <button
               type="button"
               onClick={cancel}
