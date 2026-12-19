@@ -13,7 +13,7 @@ vi.mock('@/lib/url', () => ({ canonicalPublicOrigin: () => 'https://waaiio.com' 
 
 const { loadWebOrderReceiptEmail, sendWebOrderReceiptEmail } = await import('@/lib/shop/web-order-receipt-email');
 
-function db(rows: { payments?: unknown; web_checkout_tokens?: unknown }) {
+function db(rows: { payments?: unknown; web_checkout_tokens?: unknown; web_order_tenders?: unknown }) {
   const reads: Array<{ table: string; eq: Array<[string, unknown]> }> = [];
   return {
     reads,
@@ -38,9 +38,22 @@ describe('who gets the emailed receipt', () => {
   it('a web payment with a code-confirmed email', async () => {
     const d = db({ payments: webPay, web_checkout_tokens: { email: ' ada@example.test ', email_verified: true } });
     expect(await loadWebOrderReceiptEmail(d.client, 'pay-1', 'ord-1')).toBe('ada@example.test');
-    expect(d.reads[1]).toEqual({ table: 'web_checkout_tokens', eq: [['order_id', 'ord-1']] });
+    expect(d.reads[1]).toEqual({ table: 'web_order_tenders', eq: [['order_id', 'ord-1']] });
+    expect(d.reads[2]).toEqual({ table: 'web_checkout_tokens', eq: [['order_id', 'ord-1']] });
   });
 
+  it('managed receipt contact is limited to the exact recorded payment winner', async () => {
+    const order = '11111111-1111-4111-8111-111111111111';
+    const biz = '22222222-2222-4222-8222-222222222222';
+    const customer = '33333333-3333-4333-8333-333333333333';
+    const d = db({ payments: webPay, web_order_tenders: { order_id: order, business_id: biz, customer_user_id: customer, winner_payment_id:'winner', verified_phone:'+2348011111111' }, web_checkout_tokens: { email:'wrong@example.test',email_verified:true } });
+    const rpc=vi.fn(async()=>({data:{verified_email:'verified@example.test'},error:null}));
+    const client={ ...(d.client as any), rpc };
+    expect(await loadWebOrderReceiptEmail(client, 'loser', order)).toBeNull();expect(rpc).not.toHaveBeenCalled();
+    expect(await loadWebOrderReceiptEmail(client, 'winner', order)).toBe('verified@example.test');
+    expect(rpc).toHaveBeenCalledWith('svc_web_bank_receipt_contact_647',{p_business:biz,p_order:order,p_payment:'winner'});
+    expect(d.reads.some(r=>r.table==='web_checkout_tokens')).toBe(false);
+  });
   it('no one when the email was typed but never confirmed', async () => {
     const d = db({ payments: webPay, web_checkout_tokens: { email: 'ada@example.test', email_verified: false } });
     expect(await loadWebOrderReceiptEmail(d.client, 'pay-1', 'ord-1')).toBeNull();

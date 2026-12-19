@@ -343,7 +343,7 @@ export async function middleware(request: NextRequest) {
 
   // Protect dashboard routes
   // /handover: the rider hand-over page for owners and allowed team members (F98), protected like /dashboard.
-  const protectedPaths = ['/dashboard', '/handover'];
+  const protectedPaths = ['/dashboard', '/handover', '/verify/manage'];
   const isProtected = protectedPaths.some((p) =>
     request.nextUrl.pathname.startsWith(p)
   );

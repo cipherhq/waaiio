@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { managedAccess, bankRpc, managedScope, type ManagedReceipt } from '@/lib/shop/web-bank-service';
 import { createServiceClient } from '@/lib/supabase/service';
 import { logger } from '@/lib/logger';
 import { getRateLimitKey, rateLimitResponseAsync } from '@/lib/rate-limit';
@@ -30,6 +31,9 @@ export async function GET(
     if (limited) return limited;
 
     const supabase = createServiceClient();
+    const access = await managedAccess(supabase, request, id);
+    if (access.kind === 'denied') return NextResponse.json({ error: 'Order not found' }, { status: 404, headers: { 'Cache-Control': 'private, no-store' } });
+
 
     const { data: order, error } = await supabase
       .from('orders')
@@ -79,9 +83,10 @@ export async function GET(
 
     const currency = (countryRes.data as { currency_code?: string } | null)?.currency_code || 'NGN';
     const zone = zoneRes.data as { name: string; is_pickup: boolean } | null;
-    const payments = (paymentsRes.data || []) as Array<{
+    const paymentRows = (paymentsRes.data || []) as Array<{
       id: string; status: string; paid_at: string | null; metadata: Record<string, unknown> | null;
     }>;
+    const payments = access.kind === 'managed' ? paymentRows.filter(p => p.id === access.tender.winner_payment_id) : paymentRows;
     const successPayment = payments.find(p => p.status === 'success' || p.status === 'refunded');
 
     // WS-OP6: "Refunded" comes from the payment, never an order status. A completed part refund
@@ -120,7 +125,7 @@ export async function GET(
     const waiting = order.status === 'pending' && !successPayment && !late;
     let payUrl: string | undefined;
     if (waiting) {
-      const url = payments.find(p => p.status === 'pending')?.metadata?.checkout_url;
+      const url = access.kind === 'managed' ? access.status.checkout_url : payments.find(p => p.status === 'pending')?.metadata?.checkout_url;
       if (typeof url === 'string' && PAY_URL_RE.test(url)) payUrl = url;
     }
 
@@ -134,6 +139,16 @@ export async function GET(
 
     const paid = !!successPayment && isPaidOrderStatus(order.status);
 
+    const managedPayment = access.kind === 'managed' ? access.status : undefined;
+    let bankInstructions: ManagedReceipt | undefined;
+    if (access.kind === 'managed' && access.status.method === 'bank_transfer' && access.status.state === 'open'
+      && access.status.offer_state === 'open' && access.status.offer_id && !access.status.accepted_proof_id
+      && access.status.bank_deadline && Date.parse(access.status.bank_deadline) > Date.now()) {
+      const details = await bankRpc<ManagedReceipt | null>(supabase, 'receipt', {
+        ...managedScope(access.tender, access.digest), p_offer: access.status.offer_id,
+      });
+      if (details?.state === 'open' && !details.accepted_proof_id && Date.parse(details.expires_at) > Date.now()) bankInstructions = details;
+    }
     return NextResponse.json({
       id: order.id,
       referenceCode: order.reference_code,
@@ -167,10 +182,11 @@ export async function GET(
       refunded,
       partlyRefunded,
       receiptAvailable: paid && !refunded,
-      canCancel: waiting,
+      canCancel: waiting && (!managedPayment || (managedPayment.state === 'open' && !managedPayment.accepted_proof_id)),
+      managedPayment, bankInstructions,
       payUrl,
       late,
-    });
+    }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (err) {
     logger.error('[WEB-SHOP] order/[id] error:', (err as Error).message);
     return NextResponse.json({ error: 'Internal error' }, { status: 500 });

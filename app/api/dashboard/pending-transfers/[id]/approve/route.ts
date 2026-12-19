@@ -1,5 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
+import { bankRpc, managedRequestAllowed, uuidPattern } from '@/lib/shop/web-bank-service';
+import { classifyManagedTransfer, resumeManagedFulfillment } from '@/lib/shop/web-bank-merchant';
 import { createServiceClient } from '@/lib/supabase/service';
 import { formatCurrency, type CountryCode } from '@/lib/constants';
 import { logger } from '@/lib/logger';
@@ -65,6 +67,28 @@ export async function POST(
 
     if (!transfer) {
       return NextResponse.json({ error: 'Confirmed transfer not found' }, { status: 404 });
+    }
+
+    const managed = await classifyManagedTransfer(service, business_id, transfer);
+    if (managed.kind !== 'legacy') {
+      if (!managedRequestAllowed(request) || managed.kind !== 'managed' || !managed.offer.accepted_proof_id || !uuidPattern.test(body.requestId ?? '')
+        || body.offerId !== managed.offer.id || body.proofId !== managed.offer.accepted_proof_id || body.revision !== managed.offer.revision
+        || !['approve_order', 'reject_order'].includes(action)) {
+        return NextResponse.json({ error: 'Review the accepted proof before making a decision' }, { status: 409 });
+      }
+      const result = await bankRpc<{ action: string; payment_id?: string; refund_id?: string } | null>(service, 'fulfill', {
+        p_business: business_id, p_order: managed.offer.order_id, p_offer: managed.offer.id,
+        p_proof: managed.offer.accepted_proof_id, p_owner: user.id, p_request: body.requestId,
+        p_action: action === 'approve_order' ? 'approve' : 'reject',
+        p_reason: action === 'reject_order' ? (typeof reason === 'string' ? reason.trim() : '') : null,
+      });
+      if (!result) return NextResponse.json({ error: 'This order cannot be resolved. Reload and try again.' }, { status: 409 });
+      let finalizationStatus = 'deferred';
+      if (action === 'approve_order' && result.payment_id) {
+        try { finalizationStatus = (await resumeManagedFulfillment(service, result.payment_id)).status; }
+        catch { finalizationStatus = 'error'; }
+      }
+      return NextResponse.json({ success: true, action: result.action, refundId: result.refund_id, finalizationStatus });
     }
 
     // ── Approve booking/reservation ──

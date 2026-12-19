@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { managedAccess } from '@/lib/shop/web-bank-service';
 import { createServiceClient } from '@/lib/supabase/service';
 import { logger } from '@/lib/logger';
 import { getRateLimitKey, rateLimitResponseAsync } from '@/lib/rate-limit';
@@ -25,6 +26,9 @@ export async function GET(
 
   try {
     const service = createServiceClient();
+    const access = await managedAccess(service, request, id);
+    if (access.kind === 'denied') return NextResponse.json({ error: 'Order not found' }, { status: 404, headers: { 'Cache-Control': 'private, no-store' } });
+
     const { data: order, error } = await service
       .from('orders')
       .select('id, business_id, order_items(product_id, variant_id, quantity, addons, products(name))')

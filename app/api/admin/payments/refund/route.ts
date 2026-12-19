@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { randomUUID } from 'node:crypto';
 import { createClient as createSupabaseClient } from '@supabase/supabase-js';
 import { parseTaxRefundSelection, parseTaxRefundRequestId } from '@/lib/tax/refund-selection';
+import { managedDirectRefund } from '@/lib/shop/web-bank-service';
 import { processRefund } from '@/lib/payments/refund-handler';
 import { requirePlatformAdmin } from '@/lib/admin-auth';
 import { consumeStepUp, StepUpError } from '@/lib/admin-step-up';
@@ -78,6 +79,10 @@ export async function POST(request: NextRequest) {
     }
     if (amount === 0 && taxSelection?.mode !== 'items') {
       return NextResponse.json({ error: 'Zero-value returns require item quantities' }, { status: 400 });
+    }
+
+    if (await managedDirectRefund(createServiceClient(), businessId, paymentId)) {
+      return NextResponse.json({ error: 'This bank payment must be resolved with the business directly.', code: 'managed_direct_refund' }, { status: 409 });
     }
 
     // SEC-005 Layer 4: Consume operation-bound step-up authorization

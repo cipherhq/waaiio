@@ -86,6 +86,20 @@ afterEach(cleanup);
 
 /* ─── tests ─── */
 describe('Sidebar capability gating (#762)', () => {
+  it('shows managed Waaiio Verify only from the scoped server projection, beside Instant Win', () => {
+    setCaps('promo_verification', 'genuine_check');
+    const view = render(<Sidebar />);
+    expect(screen.queryByRole('link', { name: 'Waaiio Verify' })).toBeNull();
+    view.rerender(<Sidebar verifyAccess />);
+    const businessSection = within(screen.getByText('Your Business').parentElement!);
+    const features = businessSection.getAllByRole('link').map(link => link.textContent?.trim());
+    const instantWin = features.indexOf('Instant Win');
+    expect(features[instantWin + 1]).toBe('Waaiio Verify');
+    expect(businessSection.getByRole('link', { name:'Waaiio Verify' }).getAttribute('href')).toBe('/dashboard/genuine-check');
+    view.rerender(<Sidebar verifyAccess={false} />);
+    expect(screen.queryByRole('link', { name:'Waaiio Verify' })).toBeNull();
+  });
+
   describe('Owner-approved capability grouping (#1044)', () => {
     it('places capability operating pages in Your Business while retaining growth and money utilities', () => {
       setCaps(...CAPABILITIES.map(cap => cap.id));

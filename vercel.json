@@ -150,6 +150,10 @@
       "schedule": "30 3 * * *"
     },
     {
+      "path": "/api/cron/web-bank-maintenance",
+      "schedule": "*/5 * * * *"
+    },
+    {
       "path": "/api/cron/expire-transfers",
       "schedule": "3,18,33,48 * * * *"
     },
@@ -199,6 +203,10 @@
     },
     {
       "path": "/api/cron/rider-dispatch",
+      "schedule": "* * * * *"
+    },
+    {
+      "path": "/api/cron/genuine-jobs",
       "schedule": "* * * * *"
     },
     {
