@@ -54,13 +54,13 @@ describe('live references and actual-engine isolated preview',()=>{
     if(reason==='variant')rows.products[0].has_variants=true;
     if(reason==='cross-tenant')rows.products[0].business_id=b;
     const messages=await previewDraft(db,a,definition(),['ITEM']);
-    expect(messages.some(m=>m.text===NO_MATCH)).toBe(true);expect(JSON.stringify(messages)).not.toContain('Fictional item $');
+    expect(messages.some(m=>m.text.startsWith(NO_MATCH))).toBe(true);expect(JSON.stringify(messages)).not.toContain('Fictional item $');
   });
   it('hides incomplete or hidden rows even after a previously ready publication',async()=>{
     expect((await guidedReadiness(db,a,definition())).sections).toEqual([]);
     rows.custom_flow_table_rows[0].hidden=true;
     expect((await guidedReadiness(db,a,definition())).sections).toEqual(['lookup']);
-    expect((await previewDraft(db,a,definition(),['ITEM'])).some(m=>m.text===NO_MATCH)).toBe(true);
+    expect((await previewDraft(db,a,definition(),['ITEM'])).some(m=>m.text.startsWith(NO_MATCH))).toBe(true);
   });
   it('does not use variable-service prices as fixed prices',async()=>{
     rows.services=[{...rows.products[0],price_is_variable:true,service_type:'service'}];
@@ -83,13 +83,13 @@ describe('live references and actual-engine isolated preview',()=>{
     expect(JSON.stringify(messages)).not.toMatch(/sunday|saturday/);
     rows.businesses[0].operating_hours.monday.closed=true;
     expect((await businessData(db,a,['operating_hours'])).vars['business.operating_hours']).toBe('');
-    expect((await previewDraft(db,a,{...def,business_bindings:['operating_hours']},[])).some(m=>m.text===NO_MATCH)).toBe(true);
+    expect((await previewDraft(db,a,{...def,business_bindings:['operating_hours']},[])).some(m=>m.text.startsWith(NO_MATCH))).toBe(true);
   });
   it('missing business fields remain missing and cannot be supplied from row text',async()=>{
     rows.businesses[0].name=null;
     rows.custom_flow_table_rows[0].data['business.name']='Fake';
     const messages=await previewDraft(db,a,definition(),['ITEM']);
-    expect(JSON.stringify(messages)).not.toContain('Fake');expect(messages.some(m=>m.text===NO_MATCH)).toBe(true);
+    expect(JSON.stringify(messages)).not.toContain('Fake');expect(messages.some(m=>m.text.startsWith(NO_MATCH))).toBe(true);
     expect((await guidedReadiness(db,a,definition())).missingBusiness).toBe(true);
     expect(Object.keys((await businessData(db,a,['address'])).vars)).toEqual(['business.address']);
   });

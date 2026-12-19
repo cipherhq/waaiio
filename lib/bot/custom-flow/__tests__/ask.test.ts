@@ -177,7 +177,7 @@ describe('ask step — answers saved for this business only', () => {
     expect(db.custom_flow_answers[0]).toMatchObject({ business_id: BIZ, flow_id: 'flow-1', node_id: 'q', question: 'Need a room?', answer_type: 'yes_no',
       value_text: 'No', value_date: null, customer_number: PHONE, file_path: null, flow_version: 1 });
     expect(db.custom_flow_answers[0].response_id).toBe(db.custom_flow_answers[0].session_id);
-    expect(sender.texts.at(-1)).toBe('Thank you!');
+    expect(sender.buttons.at(-1)).toMatchObject({ body: 'Thank you!', buttons: [{ id: `menu:${BIZ}`, title: '🏠 Main menu' }] });
   });
 
   it('typed yes/no works; anything else is re-asked and never saved, with the way out after two misses', async () => {
@@ -226,7 +226,8 @@ describe('ask step — answers saved for this business only', () => {
     expect(list.items).toHaveLength(9);
     await say('cf:q:date:2026-11-21');
     expect(db.custom_flow_answers[0]).toMatchObject({ answer_type: 'date', value_date: '2026-11-21', value_text: null });
-    expect(sender.texts.slice(-2)).toEqual(['✅ Saturday, 21 November 2026', 'Thank you!']);
+    expect(sender.texts.at(-1)).toBe('✅ Saturday, 21 November 2026');
+    expect(sender.buttons.at(-1)).toMatchObject({ body: 'Thank you!', buttons: [{ id: `menu:${BIZ}`, title: '🏠 Main menu' }] });
   });
 
   it('date: Another date asks them to type; typed dates are read; past dates need allow_past', async () => {
@@ -304,7 +305,7 @@ describe('ask step — photo or PDF', () => {
     expect(upload).toMatchObject({ bucket: 'custom-flow-uploads', contentType: 'image/jpeg', size: JPEG.length });
     expect(upload.path).toMatch(new RegExp(`^${BIZ}/flow-1/[^/]+/q-[0-9a-f-]+\\.jpg$`));
     expect(db.custom_flow_answers[0]).toMatchObject({ answer_type: 'file', file_path: upload.path, file_mime: 'image/jpeg', file_size: JPEG.length, value_text: null });
-    expect(sender.texts.at(-1)).toBe('Thank you!');
+    expect(sender.buttons.at(-1)).toMatchObject({ body: 'Thank you!', buttons: [{ id: `menu:${BIZ}`, title: '🏠 Main menu' }] });
   });
 
   it('a PDF is read from its bytes, whatever the declared type says inside the allowed set', async () => {
@@ -436,7 +437,7 @@ describe('review fixes (#1085)', () => {
     expect(storage.objects.has(saved)).toBe(true);
     // A's upload was removed by A itself; nothing else is left.
     expect([...storage.objects.keys()]).toEqual([saved]);
-    expect(sender.texts.filter(t => t === 'Thank you!')).toHaveLength(1);
+    expect(sender.buttons.filter(b => b.body === 'Thank you!')).toHaveLength(1);
   });
 
   it('a file after the chat timed out gets the continue-or-start-again question', async () => {

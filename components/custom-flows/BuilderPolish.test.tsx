@@ -131,7 +131,7 @@ describe('Live WhatsApp preview', () => {
     await openFlow();
     expect(within(live()).getByText('Welcome to the fest')).toBeTruthy();
     expect(within(live()).getByText('What would you like?')).toBeTruthy();
-    expect(within(within(live()).getByRole('list', { name: 'Buttons' })).getAllByRole('listitem').map(item => item.textContent)).toEqual(['Artists', 'Say goodbye']);
+    expect(within(within(live()).getByRole('list', { name: 'Buttons' })).getAllByRole('listitem').map(item => item.textContent)).toEqual(['Artists', 'Say goodbye', '🏠 Main menu']);
     const preview = screen.getByRole('complementary');
     expect(within(preview).getByText('Preview: step 1')).toBeTruthy();
     // Options are shown, not tappable: Try it is the interactive chat.
@@ -149,7 +149,7 @@ describe('Live WhatsApp preview', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Pick a date/ }));
     expect(within(preview).getByText('Preview: step 4')).toBeTruthy();
     expect(within(live()).getByText(/Choose a date/)).toBeTruthy();
-    expect(within(within(live()).getByRole('list', { name: 'List choices' })).getAllByRole('listitem').at(-1)!.textContent).toBe('Another date');
+    expect(within(within(live()).getByRole('list', { name: 'List choices' })).getAllByRole('listitem').map(item => item.textContent).slice(-2)).toEqual(['Another date', '🏠 Main menu']);
     const dateEditor = document.getElementById(screen.getByRole('button', { name: 'Edit 4. Pick a date' }).getAttribute('aria-controls')!)!;
     fireEvent.change(within(dateEditor).getByLabelText('Question'), { target: { value: 'Which day will you arrive?' } });
     expect(within(live()).getByText('Which day will you arrive?')).toBeTruthy();

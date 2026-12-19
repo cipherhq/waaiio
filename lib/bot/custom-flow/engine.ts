@@ -32,7 +32,7 @@ import { hasValue, variablesIn } from './data';
 import { checkHandoffRecord, type CapabilityHandoff } from './handoff';
 import { HANDOFF_UNAVAILABLE_TEXT } from './handoff-copy';
 import {
-  CUSTOM_FLOW_UPLOADS_BUCKET, DEFAULT_RETRY, ESCAPE_HINT, MAX_UPLOAD_BYTES, REASON_TEXT, SAVE_FAILED_TEXT, TYPE_A_DATE_TEXT,
+  CUSTOM_FLOW_UPLOADS_BUCKET, DEFAULT_RETRY, ESCAPE_HINT, MAIN_MENU_HINT, MAIN_MENU_TITLE, MAX_UPLOAD_BYTES, REASON_TEXT, SAVE_FAILED_TEXT, TYPE_A_DATE_TEXT,
   type RetryReason,
   UPLOAD_EXTENSION, YES_NO_LABELS, askPostback, isAllowedUploadMime, readAnswer, sniffUploadMime,
 } from './answers';
@@ -64,12 +64,11 @@ const RESUME_RESTART_POSTBACK = 'cf-resume:restart';
 // Main menu button) leave the flow for the business's main menu (Owner 2026-12-19).
 const GLOBAL_MENU_WORDS = new Set(['start over', 'back']);
 const MAIN_MENU_WORDS = new Set(['menu', 'main menu']);
-/** Shown where WhatsApp has no room left for a Main menu button or row. */
-export const MAIN_MENU_HINT = 'Type *MENU* for the main menu.';
-const MAIN_MENU_TITLE = '🏠 Main menu';
+export { MAIN_MENU_HINT };
 const MAX_BUTTONS = 3;
 const MAX_LIST_ROWS = 10;
 const MAX_INTERACTIVE_BODY = 1024;
+const MAX_TEXT_BODY = 4096;
 const GLOBAL_HELP_WORDS = new Set(['help']);
 const GLOBAL_EXIT_WORDS = new Set(['cancel', 'exit', 'quit', 'goodbye', 'bye']);
 const GLOBAL_HUMAN_WORDS = new Set(['human', 'agent', 'talk to a human', 'talk to someone', 'support']);
@@ -222,6 +221,11 @@ export class CustomFlowEngine {
     const { supabase } = this.deps;
 
     if (isSessionExpired(session)) {
+      // Main menu wins over the welcome-back offer: close and let the normal bot show the menu.
+      if (MAIN_MENU_WORDS.has(text.trim().toLowerCase())) {
+        await closeSession(supabase, session.id, session.business_id);
+        return { handled: false };
+      }
       return this.handleExpiredSession(session, text);
     }
 
@@ -517,11 +521,12 @@ export class CustomFlowEngine {
     const matches = node.mode === 'browse' ? [] : this.findRows(rows, node.search_fields, query);
 
     if (matches.length === 0) {
-      await this.sendText(session, this.renderText(node.no_match, flow, { query }));
       if (node.mode === 'browse' || node.mode === 'both') {
-        await this.renderBrowse(session, flow, node, rows);
+        await this.sendText(session, this.renderText(node.no_match, flow, { query }));
+        await this.renderBrowse(session, flow, node, rows); // the list ends with the Main menu line
         return { handled: true };
       }
+      await this.sendText(session, this.withMainMenuHint(this.renderText(node.no_match, flow, { query }), MAX_TEXT_BODY));
       // Stay on the lookup node so the customer can try another search.
       return { handled: true };
     }
@@ -545,7 +550,7 @@ export class CustomFlowEngine {
       fields: { ...session.fields, _lookup_candidates: candidates, _lookup_node: node.id },
     });
     if (!saved) return { handled: true }; // stale writer won; stay quiet
-    await this.sendText(session, `I found a few matches:\n${list}\nReply with the number or code.`);
+    await this.sendText(session, this.withMainMenuHint(`I found a few matches:\n${list}\nReply with the number or code.`, MAX_TEXT_BODY));
     return { handled: true };
   }
 
@@ -605,7 +610,7 @@ export class CustomFlowEngine {
     const prompt = node.prompt ? this.renderText(node.prompt, flow, session.fields) : '';
     if (rows.length === 0) {
       // Nothing to list: say so like a search would, and wait for a word.
-      await this.sendText(session, this.withMainMenuHint(prompt || this.renderText(node.no_match, flow, { query: '' })));
+      await this.sendText(session, this.withMainMenuHint(prompt || this.renderText(node.no_match, flow, { query: '' }), MAX_TEXT_BODY));
       return;
     }
     const shown = rows.slice(0, BROWSE_LIMIT);
@@ -616,7 +621,7 @@ export class CustomFlowEngine {
     if (!saved) return; // stale writer won; stay quiet
     const list = candidates.map((c, i) => `${i + 1}. ${c.label}`).join('\n');
     const more = rows.length > shown.length ? `\n…and ${rows.length - shown.length} more.` : '';
-    await this.sendText(session, this.withMainMenuHint(`${prompt ? `${prompt}\n\n` : ''}${list}${more}`));
+    await this.sendText(session, this.withMainMenuHint(`${prompt ? `${prompt}\n\n` : ''}${list}${more}`, MAX_TEXT_BODY));
   }
 
   /** A browse entry's name: the first search field with a value, else its code. */
@@ -677,7 +682,7 @@ export class CustomFlowEngine {
       // Typed answers (text, file): the customer still types or sends; the button only leaves.
       const home = this.mainMenuChoice(session, 0, MAX_BUTTONS, question);
       if (home) await this.deps.sender.sendButtons({ to, body: question, buttons: [{ id: home.id, title: home.title }] });
-      else { body = this.withMainMenuHint(question); await this.deps.sender.sendText({ to, text: body }); }
+      else { body = this.withMainMenuHint(question, MAX_TEXT_BODY); await this.deps.sender.sendText({ to, text: body }); }
     }
     await this.log(session, node.id, 'out', null, body);
   }
@@ -901,7 +906,13 @@ export class CustomFlowEngine {
     switch (node.type) {
       case 'message': {
         const text = this.renderText(node.text, flow, session.fields);
-        if (node.image) {
+        if (!node.next) {
+          // The flow ends here: always leave a way back to the business main menu (Owner 2026-12-19).
+          const home = node.image ? null : this.mainMenuChoice(session, 0, MAX_BUTTONS, text);
+          if (node.image) await this.sendImage(session, node.image, this.withMainMenuHint(text));
+          else if (home) await this.sendText(session, text, [home]);
+          else await this.sendText(session, this.withMainMenuHint(text, MAX_TEXT_BODY));
+        } else if (node.image) {
           await this.sendImage(session, node.image, text);
         } else {
           await this.sendText(session, text);
@@ -926,7 +937,7 @@ export class CustomFlowEngine {
         // prompt when the definition has one; otherwise stay silent — the
         // menu option that led here already said what to do.
         if (node.prompt) {
-          await this.sendText(session, this.withMainMenuHint(this.renderText(node.prompt, flow, session.fields)));
+          await this.sendText(session, this.withMainMenuHint(this.renderText(node.prompt, flow, session.fields), MAX_TEXT_BODY));
         }
         return;
       }
@@ -1170,8 +1181,12 @@ export class CustomFlowEngine {
     return { id: viewOptionsPostback('menu', session.business_id), title: MAIN_MENU_TITLE };
   }
 
-  private withMainMenuHint(text: string): string {
-    return text ? `${text}\n\n${MAIN_MENU_HINT}` : MAIN_MENU_HINT;
+  /** Adds the Main menu line, shortening the text first so the sender's length cut never drops it. */
+  private withMainMenuHint(text: string, limit = MAX_INTERACTIVE_BODY): string {
+    if (!text) return MAIN_MENU_HINT;
+    const room = limit - MAIN_MENU_HINT.length - 2;
+    const kept = text.length > room ? `${text.slice(0, room - 1)}…` : text;
+    return `${kept}\n\n${MAIN_MENU_HINT}`;
   }
 
   private async sendText(

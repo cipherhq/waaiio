@@ -7,6 +7,7 @@
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { CustomFlowEngine, tryHandleCustomFlow, substitute, MAIN_MENU_HINT } from '../engine';
+import { parseViewOptionsPostback } from '../../flows/shared/navigation';
 
 const withHint = (text: string) => `${text}\n\n${MAIN_MENU_HINT}`;
 // The festival menu has three buttons, so WhatsApp has no room for a Main menu button: a line says how.
@@ -371,7 +372,8 @@ describe('custom flow engine', () => {
     await start();
     const result = await engine.handleMessage({ businessId: BUSINESS_A, from: PHONE, text: 'cf:main_menu:0' });
     expect(result.handled).toBe(true);
-    expect(sender.texts.at(-1)?.text).toBe('Day 1: Tems at 8pm on the Main Stage.');
+    expect(sender.buttons.at(-1)?.body).toBe('Day 1: Tems at 8pm on the Main Stage.');
+    expect(sender.buttons.at(-1)?.buttons).toEqual([{ id: `menu:${BUSINESS_A}`, title: '🏠 Main menu' }]);
     // Flow ended: the next message is not handled by the engine.
     const after = await engine.handleMessage({ businessId: BUSINESS_A, from: PHONE, text: 'hi' });
     expect(after.handled).toBe(false);
@@ -408,7 +410,10 @@ describe('custom flow engine', () => {
     await e.handleMessage({ businessId: BUSINESS_A, from: PHONE, text: 'cancel' });
     await e.handleMessage({ businessId: BUSINESS_A, from: PHONE, text: 'WORDY' });
     expect(sender.buttons.at(-1)?.buttons.map((b) => b.title)).toEqual(['One']);
-    expect(sender.buttons.at(-1)?.body).toBe(withHint(longText));
+    // The text is shortened so WhatsApp's 1024-letter cut never drops the Main menu line.
+    const sent = sender.buttons.at(-1)!.body;
+    expect(sent.length).toBeLessThanOrEqual(1024);
+    expect(sent.endsWith(`…\n\n${MAIN_MENU_HINT}`)).toBe(true);
   });
 
   it('renders menus with more than 3 options as a list', async () => {
@@ -453,7 +458,7 @@ describe('custom flow engine', () => {
     await start();
     await engine.handleMessage({ businessId: BUSINESS_A, from: PHONE, text: 'cf:main_menu:1' });
     await engine.handleMessage({ businessId: BUSINESS_A, from: PHONE, text: 'pizza' });
-    expect(sender.texts.at(-1)?.text).toBe('No vendor matches "pizza". Try another name.');
+    expect(sender.texts.at(-1)?.text).toBe(withHint('No vendor matches "pizza". Try another name.'));
     // Still on the lookup: a good query now works.
     await engine.handleMessage({ businessId: BUSINESS_A, from: PHONE, text: 'suya' });
     expect(sender.texts.at(-1)?.text).toBe('Suya Spot — Food. Find them at Food Court B.');
@@ -618,6 +623,36 @@ describe('custom flow engine', () => {
     expect(seeded.db.custom_flow_sessions[0].is_active).toBe(false);
   });
 
+  it('the Main menu button a real shop gets is read back by the bot as "menu" for that shop', async () => {
+    const shopId = '5ae69db2-9410-4bfe-ab1c-7a26331515dd';
+    const def = { ...LONG_MENU_DEF, id: 'flow-uuid', entry_keyword: 'UUIDMENU' } as CustomFlowDefinition;
+    const seed = seedFor([def]);
+    for (const table of Object.values(seed)) for (const row of table) if (row.business_id === BUSINESS_A) row.business_id = shopId;
+    for (const row of seed.businesses ?? []) if (row.id === BUSINESS_A) row.id = shopId;
+    const { supabase: db } = createFakeSupabase(seed);
+    const e = new CustomFlowEngine({ supabase: db, sender });
+    await e.handleMessage({ businessId: shopId, from: PHONE, text: 'UUIDMENU' });
+    const home = sender.lists.at(-1)!.items.at(-1)!;
+    expect(home.title).toBe('🏠 Main menu');
+    expect(parseViewOptionsPostback(home.postbackText)).toEqual({ id: 'menu', businessId: shopId });
+  });
+
+  it('Main menu on an expired session goes straight to the main menu, without the welcome-back offer', async () => {
+    const seeded = createFakeSupabase({
+      ...seedFor(),
+      custom_flow_sessions: [{
+        id: 'sess-expired', business_id: BUSINESS_A, whatsapp_number: PHONE, flow_id: 'flow-1', flow_version: 1,
+        current_node_id: 'main_menu', fields: {}, version: 0, is_active: true,
+        expires_at: new Date(Date.now() - 60_000).toISOString(),
+      }],
+    });
+    const expiredEngine = new CustomFlowEngine({ supabase: seeded.supabase, sender });
+    const result = await expiredEngine.handleMessage({ businessId: BUSINESS_A, from: PHONE, text: 'Menu' });
+    expect(result.handled).toBe(false);
+    expect(seeded.db.custom_flow_sessions[0].is_active).toBe(false);
+    expect(sender.buttons.some((b) => b.buttons.some((x) => x.title === 'Continue'))).toBe(false);
+  });
+
   it('closes an expired session on gibberish instead of trapping the customer', async () => {
     const seeded = createFakeSupabase({
       ...seedFor(),
@@ -706,7 +741,8 @@ describe('custom flow engine', () => {
     db.custom_flows[0].published_definition = v2;
     const result = await engine.handleMessage({ businessId: BUSINESS_A, from: PHONE, text: 'cf:main_menu:0' });
     expect(result.handled).toBe(true);
-    expect(sender.texts.at(-1)?.text).toBe('Day 1: Tems at 8pm on the Main Stage.');
+    expect(sender.buttons.at(-1)?.body).toBe('Day 1: Tems at 8pm on the Main Stage.');
+    expect(sender.buttons.at(-1)?.buttons).toEqual([{ id: `menu:${BUSINESS_A}`, title: '🏠 Main menu' }]);
     expect(db.custom_flow_sessions[0].flow_version).toBe(2);
   });
 
@@ -722,7 +758,9 @@ describe('custom flow engine', () => {
     const result = await engine.handleMessage({ businessId: BUSINESS_A, from: PHONE, text: 'cf:main_menu:0' });
     expect(result.handled).toBe(true);
     expect(sender.texts.some((t) => t.text.includes('has been updated'))).toBe(true);
-    expect(sender.texts.at(-1)?.text).toBe('Gates open at 2pm. See you there!');
+    // The flow ends here, so the last message offers the way back (Owner 2026-12-19).
+    expect(sender.buttons.at(-1)?.body).toBe('Gates open at 2pm. See you there!');
+    expect(sender.buttons.at(-1)?.buttons).toEqual([{ id: `menu:${BUSINESS_A}`, title: '🏠 Main menu' }]);
   });
 
   it('does not substring-match on a one-letter query', async () => {
@@ -829,7 +867,8 @@ describe('custom flow routing (tryHandleCustomFlow)', () => {
       supabase, sender, businessId: BUSINESS_A, from: PHONE, text: 'cf:main_menu:0', messageType: 'button',
     });
     expect(handled).toBe(true);
-    expect(sender.texts.at(-1)?.text).toBe('Day 1: Tems at 8pm on the Main Stage.');
+    expect(sender.buttons.at(-1)?.body).toBe('Day 1: Tems at 8pm on the Main Stage.');
+    expect(sender.buttons.at(-1)?.buttons).toEqual([{ id: `menu:${BUSINESS_A}`, title: '🏠 Main menu' }]);
   });
 
   it('passes through business codes even when they match an entry keyword', async () => {

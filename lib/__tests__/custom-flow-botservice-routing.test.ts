@@ -669,7 +669,8 @@ describe('custom-flow business menu: actual BotService and executor', () => {
     const f = await menuFixture();
     await f.bot.handleMessage(PHONE, `cf-start:${flowId}`, 'button', 'pnid-1');
     await f.bot.handleMessage(PHONE, '1', 'text', 'pnid-1');
-    expect(sentTexts(f.cloud)).toContain('Day 1: Tems at 8pm on the Main Stage.');
+    // The flow's last message carries the Main menu button (Owner 2026-12-19).
+    expect(f.cloud.sendButtons.mock.calls.some((c: any) => c[0].bodyText === 'Day 1: Tems at 8pm on the Main Stage.')).toBe(true);
     expect(f.cloud.sendButtons.mock.calls.some((c: any) => c[0].bodyText.includes('When would you like to book?'))).toBe(false);
   });
   it.each(['button', 'text'])('Main menu by %s inside a flow closes it and shows the business main menu (Owner 2026-12-19)', async type => {

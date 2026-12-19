@@ -27,7 +27,12 @@ export const REASON_TEXT = {
   file_unavailable: 'We couldn’t get that file. Please send it again.',
 } as const;
 export type RetryReason = keyof typeof REASON_TEXT;
-export const ESCAPE_HINT = 'Reply *menu* to start again, or *human* to talk to a person.';
+/** The way back to the business main menu on every custom-flow screen (Owner 2026-12-19). Shared with the builder preview. */
+export const MAIN_MENU_TITLE = '🏠 Main menu';
+/** Shown where WhatsApp has no room left for a Main menu button or row. */
+export const MAIN_MENU_HINT = 'Type *MENU* for the main menu.';
+// MENU leaves the flow for the business main menu; BACK returns to its first step (Owner 2026-12-19).
+export const ESCAPE_HINT = 'Reply *back* to start again, *menu* for the main menu, or *human* to talk to a person.';
 export const SAVE_FAILED_TEXT = 'Sorry, we couldn’t save that. Please try again.';
 export const YES_NO_LABELS = ['Yes', 'No'] as const;
 
