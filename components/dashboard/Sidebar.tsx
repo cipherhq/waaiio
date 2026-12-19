@@ -30,6 +30,7 @@ interface NavItem {
   hideForCategories?: string[];
   /** Rider dispatch: hidden while the platform switch rider_dispatch_enabled is off (coordinator decision 2026-12-08). */
   riderDispatch?: boolean;
+  managedVerify?: boolean;
 }
 
 // Categories where scheduling/commerce nav items aren't relevant
@@ -386,6 +387,13 @@ const navItems: NavItem[] = [
     section: 'engage',
   },
   {
+    href: '/dashboard/genuine-check',
+    label: 'Waaiio Verify',
+    icon: 'M9 12l2 2 4-4m4-4v6c0 5-7 9-7 9s-7-4-7-9V6l7-3 7 3z',
+    managedVerify: true,
+    section: 'manage',
+  },
+  {
     href: '/dashboard/parties',
     label: 'Parties',
     icon: 'M21 15.546c-.523 0-1.046.151-1.5.454a2.704 2.704 0 01-3 0 2.704 2.704 0 00-3 0 2.704 2.704 0 01-3 0 2.704 2.704 0 00-3 0 2.704 2.704 0 01-3 0A1.75 1.75 0 003 15.546V12a9 9 0 0118 0v3.546zM12 3v2m6.364 1.636l-1.414 1.414M21 12h-2M5 12H3m3.05-4.95L4.636 5.636',
@@ -546,7 +554,7 @@ const sectionLabels: Record<string, string> = {
   settings: 'Settings',
 };
 
-export function Sidebar() {
+export function Sidebar({ verifyAccess = false }: { verifyAccess?: boolean } = {}) {
   const pathname = usePathname();
   const router = useRouter();
   const { business, allBusinesses, switchingBusiness, switchBusiness } = useDashboard();
@@ -641,6 +649,7 @@ export function Sidebar() {
     if (item.hideForCategories?.includes(business.category)) continue;
     // Rider dispatch pages stay hidden while the platform switch is off.
     if (item.riderDispatch && !riderDispatchOn) continue;
+    if (item.managedVerify && !verifyAccess) continue;
 
     // Reseller section: only show if user is a reseller
     if (item.section === 'reseller') {

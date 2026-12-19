@@ -1,6 +1,7 @@
 /** Route behaviour for POST /api/web-shop/checkout (#1201 step 2). Supabase is a table fake;
  * the SQL authority itself (token use, caps, order) is proven in web-checkout-636.pg.test.ts. */
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createHash } from 'node:crypto';
 import { NextRequest } from 'next/server';
 import { calculateTaxQuote } from '@/lib/tax/calculation';
 
@@ -21,7 +22,7 @@ function chain(table: string) {
   const filters: Array<[string, unknown]> = [];
   const rows = () => (tables[table] || []).filter(r => filters.every(([k, v]) => (r as Record<string, unknown>)[k] === v));
   const c: Record<string, unknown> = {};
-  for (const m of ['select', 'in', 'is', 'gte', 'neq', 'order', 'limit']) c[m] = () => c;
+  for (const m of ['select', 'in', 'is', 'gte', 'neq', 'order', 'limit', 'not']) c[m] = () => c;
   c.eq = (k: string, v: unknown) => { filters.push([k, v]); return c; };
   c.maybeSingle = async () => ({ data: rows()[0] ?? null, error: null });
   c.single = c.maybeSingle;
@@ -40,13 +41,14 @@ vi.mock('@/lib/products/availability-today', () => ({ availabilityTimezone: () =
 
 const { POST } = await import('@/app/api/web-shop/checkout/route');
 
-const call = (body: Record<string, unknown>) => POST(new NextRequest('http://x/api/web-shop/checkout', { method: 'POST', body: JSON.stringify(body) }));
+const call = (body: Record<string, unknown>) => POST(new NextRequest('http://x/api/web-shop/checkout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }));
 const cartBody = (over: Record<string, unknown> = {}) => ({
   tokenId: TOKEN, businessId: BIZ, zoneId: null, fulfilment: 'pickup', notes: '',
   items: [{ product_id: P1, variant_id: V1, quantity: 2, unit_price: 1500, addons: [{ id: A1, quantity: 1 }], variant_label: 'FREE', name: 'x' }],
   ...over,
 });
 
+afterEach(() => vi.unstubAllEnvs());
 beforeEach(() => {
   rpc.mockReset(); quote.mockReset(); pay.mockReset(); gate.mockReset();
   gate.mockResolvedValue({ id: BIZ, name: 'Mama Put', country_code: 'NG', bot_code: 'MAMA', timezone: null, gateway: 'paystack', currency: 'NGN' });
@@ -196,5 +198,37 @@ describe('POST /api/web-shop/checkout', () => {
     const res = await call(cartBody());
     expect(res.status).toBe(502);
     expect(await res.json()).toMatchObject({ code: 'PAYMENT_INIT_FAILED', orderId: ORDER });
+  });
+});
+
+
+describe('managed Bank checkout admission', () => {
+  function eligible() {
+    vi.stubEnv('WAAIIO_WEB_BANK_ENABLED','true');
+    vi.stubEnv('WAAIIO_BANK_VERIFIED_PROVIDER_ACCOUNTS',JSON.stringify({paystack:{platform:{id:'123',live:false}}}));
+    tables.businesses=[{id:BIZ,subscription_tier:'growth',metadata:{bank_transfer_enabled:true},payout_mode:'platform_managed'}];
+    tables.business_bank_accounts=[{business_id:BIZ,is_default:true,is_active:true,bank_name:'Bank',account_number:'123',account_name:'Merchant'}];
+    tables.platform_settings=[{key:'minimum_bank_transfer',value:{NG:100}}];
+  }
+  it('managed placement commits only a digest and returns a scoped Secure HttpOnly receipt cookie, never invokes legacy initialization',async()=>{
+    eligible();
+    const response=await call(cartBody({paymentMethod:'bank_transfer',expectedTotal:3300}));expect(response.status).toBe(200);
+    const result=await response.json();expect(result).toMatchObject({orderId:ORDER,paymentUrl:null});
+    const header=response.headers.get('set-cookie')!;expect(header).toMatch(/HttpOnly/i);expect(header).toMatch(/Secure/i);expect(header).toMatch(/SameSite=lax/i);
+    const raw=header.split(';')[0].split('=')[1];expect(JSON.stringify(result)).not.toContain(raw);
+    expect(rpc).toHaveBeenCalledWith('svc_web_bank_place_647',expect.objectContaining({p_method:'bank_transfer',p_digest:createHash('sha256').update(raw).digest('hex'),p_order:expect.objectContaining({total_amount:3300})}));
+    expect(pay).not.toHaveBeenCalled();
+  });
+  it('unconfigured provider cohort retains legacy card, and explicit bank selection fails without placement',async()=>{
+    eligible();vi.stubEnv('WAAIIO_BANK_VERIFIED_PROVIDER_ACCOUNTS','{}');
+    const bank=await call(cartBody({paymentMethod:'bank_transfer'}));expect(bank.status).toBe(409);expect(rpc).not.toHaveBeenCalled();
+    const card=await call(cartBody());expect(card.status).toBe(200);expect(rpc.mock.calls[0][0]).toBe('svc_web_checkout_place_order');expect(pay).toHaveBeenCalledOnce();
+  });
+  it('ambiguous managed placement never falls back; a used managed token without receipt asks for recovery even when disabled',async()=>{
+    eligible();rpc.mockResolvedValueOnce({error:{message:'ambiguous transport'},data:null});
+    const first=await call(cartBody({paymentMethod:'bank_transfer'}));expect(first.status).toBeGreaterThanOrEqual(400);expect(rpc).toHaveBeenCalledTimes(1);expect(pay).not.toHaveBeenCalled();
+    vi.stubEnv('WAAIIO_WEB_BANK_ENABLED','false');tables.web_checkout_tokens=[{...(tables.web_checkout_tokens[0] as object),used_at:new Date().toISOString(),order_id:ORDER}];
+    tables.web_order_tenders=[{order_id:ORDER,business_id:BIZ,customer_user_id:'88888888-8888-4888-8888-888888888888',verified_phone:'+2348011111111',winner_payment_id:null}];
+    const repeat=await call(cartBody());expect(repeat.status).toBe(401);expect(await repeat.json()).toMatchObject({code:'RECEIPT_REQUIRED'});expect(pay).not.toHaveBeenCalled();expect(rpc).toHaveBeenCalledTimes(1);
   });
 });

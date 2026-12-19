@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createHmac, timingSafeEqual } from 'crypto';
 import * as Sentry from '@sentry/nextjs';
+import { managedAttempt } from '@/lib/shop/web-bank-card';
 import { createServiceClient } from '@/lib/supabase/service';
 import { processPaystackChargeSuccess, processPaystackChargeFailed, type SuccessOutcome } from '@/lib/payments/webhook-handler';
 import { decryptToken } from '@/lib/encryption';
@@ -179,6 +180,17 @@ export async function POST(
 
     if (existingEvent) {
       return NextResponse.json({ received: true, duplicate: true });
+    }
+
+    const managed = await managedAttempt(supabase, payment.id);
+    if (managed) {
+      // BYO signature proves the event origin. The managed adapter additionally
+      // verifies its exact frozen account, reference, amount and currency.
+      const { reconcilePayment } = await import('@/lib/payments/reconcile');
+      const result = await reconcilePayment(supabase, payment.id, 'webhook');
+      if (!result.acknowledgeSuccess) return NextResponse.json({ error: 'Provider verification temporarily unavailable' }, { status: 503 });
+      await supabase.from('processed_webhook_events').upsert({ event_id: eventId, gateway: 'byo', event_type: `byo_${event}`, processed_at: new Date().toISOString() }, { onConflict: 'event_id', ignoreDuplicates: true });
+      return NextResponse.json({ received: true });
     }
 
     const verifyResult = await verifyWithProviderServerSide(

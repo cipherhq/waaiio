@@ -74,6 +74,7 @@ const NOT_CUSTOMERS = [
   'lib/merchant-notifications/delivery.ts',
   'lib/merchant-notifications/enrollment.ts',
   'lib/merchant-notifications/alert-notices.ts',
+  'lib/genuine/dashboard-jobs.ts', // Verify hourly alerts and daily digest go to the current owner or Waaiio admin inbox.
   'lib/messaging/low-balance-alerts.ts',
   'lib/messaging/spend-cap-alerts.ts',
   'app/api/admin/onboarding/[id]/route.ts',

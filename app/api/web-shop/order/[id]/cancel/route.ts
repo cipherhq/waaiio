@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { prepareManagedCardClosure } from '@/lib/shop/web-bank-card';
+import { managedAccess, managedRequestAllowed, bankRpc, managedScope } from '@/lib/shop/web-bank-service';
 import { createServiceClient } from '@/lib/supabase/service';
 import { logger } from '@/lib/logger';
 import { getRateLimitKey, rateLimitResponseAsync } from '@/lib/rate-limit';
@@ -60,6 +62,29 @@ export async function POST(
 
   try {
     const supabase = createServiceClient();
+    const access = await managedAccess(supabase, request, id);
+    if (access.kind !== 'legacy') {
+      // Legacy cron must never close a managed hold; managed expiry has independent authority.
+      if (automatic || access.kind === 'denied' || !managedRequestAllowed(request)) return reply({ cancelled: false, reason: 'not_found' }, 404);
+      const body = await request.json().catch(() => ({}));
+      if (body.revision !== access.status.revision || (access.status.method === 'bank_transfer' && body.noFundsSent !== true)) {
+        return reply({ cancelled: false, reason: 'confirmation_required' }, 409);
+      }
+      if (!(await prepareManagedCardClosure(supabase, access))) return reply({ cancelled: false, reason: 'payment_in_progress' }, 409);
+      const result = await bankRpc<{ cancelled?: boolean; error?: string } | null>(supabase, 'customer_decision', {
+        ...managedScope(access.tender, access.digest), p_revision: body.revision,
+        p_offer: access.status.method === 'bank_transfer' ? access.status.offer_id : null,
+        p_action: 'cancel', p_no_funds_sent: access.status.method === 'bank_transfer' ? true : null,
+      });
+      if (!result?.cancelled) return reply({ cancelled: false, reason: 'not_pending' }, 409);
+      const { data: biz } = await supabase.from('businesses').select('name').eq('id', access.tender.business_id).maybeSingle();
+      const { fireCustomerOrderCancelled } = await import('@/lib/bot/automation/order-status-automation');
+      const { proactiveRuleSender } = await import('@/lib/bot/automation/proactive-sender');
+      await fireCustomerOrderCancelled(supabase, access.tender.business_id, biz?.name || '', id, result,
+        proactiveRuleSender(supabase, access.tender.business_id));
+      return reply({ cancelled: true, reason: 'customer_cancel' });
+    }
+
     const { data: order, error } = await supabase
       .from('orders')
       .select('id, status, channel, business_id, created_at')

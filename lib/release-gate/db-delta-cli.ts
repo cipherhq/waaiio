@@ -6,7 +6,7 @@
  * 1. Detects candidate migrations (added in PR) via NUL-safe git diff
  * 2. Applies base SHA's exact migration blobs to a clean delta DB
  * 3. Captures base baseline
- * 4. Applies candidate-only migrations from HEAD checkout
+ * 4. Applies candidate-only migrations or replays the approved correction on a separate clean DB
  * 5. Captures candidate baseline
  * 6. Computes Phase 1 state diff
  * 7. Writes artifacts + human summary
@@ -16,7 +16,7 @@
  *
  * Usage:
  *   npx tsx lib/release-gate/db-delta-cli.ts \
- *     --base-sha <sha> --head-sha <sha> --db-url <url>
+ *     --base-sha <sha> --head-sha <sha> --db-url <url> [--candidate-db-url <url>]
  *
  * @see RELEASE_GATE_V2.md §8.4
  */
@@ -26,6 +26,7 @@ import { writeFileSync, readFileSync } from 'fs';
 import { resolve, basename } from 'path';
 import { captureBaseline, runSQL } from './baseline-capture';
 import { computeStateDiff } from './diff-engine';
+import { M644_CORRECTION_FILE, separateApprovedM644Correction } from './m644-approved-correction';
 import type { BaselineSnapshot, StateDiffResult } from './types';
 
 // ═══════════════════════════════════════════════════════════════════
@@ -36,6 +37,7 @@ interface CliArgs {
   baseSha: string;
   headSha: string;
   dbUrl: string;
+  candidateDbUrl?: string;
 }
 
 function parseArgs(): CliArgs {
@@ -43,11 +45,13 @@ function parseArgs(): CliArgs {
   let baseSha = '';
   let headSha = '';
   let dbUrl = '';
+  let candidateDbUrl: string | undefined;
 
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '--base-sha' && args[i + 1]) baseSha = args[++i];
     else if (args[i] === '--head-sha' && args[i + 1]) headSha = args[++i];
     else if (args[i] === '--db-url' && args[i + 1]) dbUrl = args[++i];
+    else if (args[i] === '--candidate-db-url' && args[i + 1]) candidateDbUrl = args[++i];
   }
 
   if (!baseSha || !headSha || !dbUrl) {
@@ -55,7 +59,7 @@ function parseArgs(): CliArgs {
     process.exit(1);
   }
 
-  return { baseSha, headSha, dbUrl };
+  return { baseSha, headSha, dbUrl, candidateDbUrl };
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -67,6 +71,7 @@ interface MigrationDelta {
   modified: string[];    // filenames of modified existing migrations (error)
   deleted: string[];     // filenames of deleted migrations (error)
   renamed: string[];     // filenames of renamed/copied migrations (error)
+  approvedCorrection?: string; // exact M644 transition, independently replayed
 }
 
 /** Parse raw NUL-delimited git diff --name-status output into a MigrationDelta.
@@ -122,7 +127,10 @@ export function detectMigrationChanges(baseSha: string, headSha: string): Migrat
     throw new Error(`Failed to detect migration changes between ${baseSha} and ${headSha}`);
   }
 
-  return detectMigrationChangesRaw(raw);
+  const correction = separateApprovedM644Correction(raw, baseSha, headSha);
+  const delta = detectMigrationChangesRaw(correction.remainingRaw);
+  if (correction.corrected) delta.approvedCorrection = M644_CORRECTION_FILE;
+  return delta;
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -265,6 +273,7 @@ function printSummary(artifact: DeltaArtifact): void {
   console.log(`  Base SHA:      ${artifact.baseSha}`);
   console.log(`  Head SHA:      ${artifact.headSha}`);
   console.log(`  Migrations:    +${artifact.migrationDelta.added.length} added`);
+  if (artifact.migrationDelta.approvedCorrection) console.log(`  Corrected:     ${artifact.migrationDelta.approvedCorrection} (independent replay)`);
 
   if (artifact.noOp) {
     console.log('  Result:        No migration changes — no delta to analyze');
@@ -312,11 +321,14 @@ function printSummary(artifact: DeltaArtifact): void {
 // ═══════════════════════════════════════════════════════════════════
 
 export async function runDbDelta(args: CliArgs & { _overrideDelta?: MigrationDelta }): Promise<DeltaArtifact> {
-  const { baseSha, headSha, dbUrl, _overrideDelta } = args;
+  const { baseSha, headSha, dbUrl, candidateDbUrl, _overrideDelta } = args;
 
   // Step 1: Detect migration changes (or use test override)
   console.log(`Detecting migration changes: ${baseSha.substring(0, 8)}..${headSha.substring(0, 8)}`);
   const delta = _overrideDelta ?? detectMigrationChanges(baseSha, headSha);
+
+  // A test override must never authorize an exception.
+  if (_overrideDelta?.approvedCorrection) throw new Error('Approved correction requires exact Git verification');
 
   // Reject modified/deleted/renamed existing migrations — fail closed
   if (delta.modified.length > 0) {
@@ -335,8 +347,17 @@ export async function runDbDelta(args: CliArgs & { _overrideDelta?: MigrationDel
     );
   }
 
-  // No-op: no candidate migration additions
-  if (delta.added.length === 0) {
+  if (delta.approvedCorrection) {
+    if (!candidateDbUrl || decodeURIComponent(new URL(candidateDbUrl).pathname) === decodeURIComponent(new URL(dbUrl).pathname)) {
+      throw new Error('Approved M644 correction requires a separate clean candidate database');
+    }
+    if (runSQL(dbUrl, 'SELECT current_database()') === runSQL(candidateDbUrl, 'SELECT current_database()')) {
+      throw new Error('Approved M644 correction requires independently named databases');
+    }
+  }
+
+  // No-op: no candidate migration additions or approved correction
+  if (delta.added.length === 0 && !delta.approvedCorrection) {
     console.log('No migration additions detected — no delta to analyze.');
     const noOpArtifact: DeltaArtifact = {
       baseSha, headSha, migrationDelta: delta,
@@ -357,6 +378,7 @@ export async function runDbDelta(args: CliArgs & { _overrideDelta?: MigrationDel
   }
 
   console.log(`Found ${delta.added.length} candidate migration(s): ${delta.added.join(', ')}`);
+  if (delta.approvedCorrection) console.log(`Approved exact source correction: ${delta.approvedCorrection}`);
 
   // Step 2: Bootstrap delta database
   console.log('Bootstrapping delta database...');
@@ -376,16 +398,30 @@ export async function runDbDelta(args: CliArgs & { _overrideDelta?: MigrationDel
     label: `Base at ${baseSha.substring(0, 8)} (${baseApplied} migrations)`,
   });
 
-  // Step 5: Apply candidate-only migrations from HEAD checkout
-  console.log(`Applying ${delta.added.length} candidate migration(s)...`);
-  const candApplied = applyCandidateMigrations(dbUrl, headSha, delta.added);
+  // Step 5: The approved correction replaces a historical source blob, so its
+  // proof requires a fresh candidate database and a complete ordered replay of
+  // the exact head. The base replay remains the exact original history.
+  const candidateDatabase = delta.approvedCorrection ? candidateDbUrl! : dbUrl;
+  let candApplied: number;
+  let candidateLabel: string;
+  if (delta.approvedCorrection) {
+    const candidateMigrations = enumerateBaseMigrations(headSha);
+    console.log(`Bootstrapping separate candidate database and replaying ${candidateMigrations.length} head migrations...`);
+    bootstrapDeltaDb(candidateDatabase);
+    candApplied = applyBaseMigrations(candidateDatabase, headSha, candidateMigrations);
+    candidateLabel = `${candApplied} replayed migrations`;
+  } else {
+    console.log(`Applying ${delta.added.length} candidate migration(s)...`);
+    candApplied = applyCandidateMigrations(candidateDatabase, headSha, delta.added);
+    candidateLabel = `+${candApplied} migrations`;
+  }
   console.log(`Applied ${candApplied} candidate migration(s).`);
 
   // Step 6: Capture candidate baseline
   console.log('Capturing candidate baseline...');
   const candidateBaseline = captureBaseline({
-    dbUrl, gitSha: headSha, phase: 'candidate',
-    label: `Candidate at ${headSha.substring(0, 8)} (+${candApplied} migrations)`,
+    dbUrl: candidateDatabase, gitSha: headSha, phase: 'candidate',
+    label: `Candidate at ${headSha.substring(0, 8)} (${candidateLabel})`,
   });
 
   // Step 7: Compute diff

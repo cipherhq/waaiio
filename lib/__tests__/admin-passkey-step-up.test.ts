@@ -141,6 +141,11 @@ vi.mock('@/lib/supabase/service', () => ({
         const res = Promise.resolve({ data: state.figures, error: null });
         return Object.assign(res, { maybeSingle: () => res, single: () => res });
       }
+      if (name === 'svc_web_bank_refund_mode_647') {
+        // Read-only classification of these existing non-managed refund fixtures.
+        const res = Promise.resolve({ data: false, error: null });
+        return Object.assign(res, { maybeSingle: () => res, single: () => res });
+      }
       state.rpcCalls.push(name);
       const res = Promise.resolve({ data: null, error: { message: 'rpc not stubbed' } });
       return Object.assign(res, { maybeSingle: () => res, single: () => res });

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { managedAccess, bankRpc } from '@/lib/shop/web-bank-service';
 import { createServiceClient } from '@/lib/supabase/service';
 import { logger } from '@/lib/logger';
 import { getRateLimitKey, rateLimitResponseAsync } from '@/lib/rate-limit';
@@ -30,6 +31,9 @@ export async function GET(
 
   try {
     const supabase = createServiceClient();
+    const access = await managedAccess(supabase, request, id);
+    if (access.kind === 'denied') return NextResponse.json({ error: 'Order not found' }, { status: 404, headers: { 'Cache-Control': 'private, no-store' } });
+
     const { data: order, error } = await supabase
       .from('orders')
       .select(`id, business_id, tax_snapshot, reference_code, status, total_amount, created_at, delivery_phone,
@@ -40,12 +44,15 @@ export async function GET(
     if (error) return NextResponse.json({ error: 'Try again' }, { status: 503 });
     if (!order) return NextResponse.json({ error: 'Order not found' }, { status: 404 });
 
-    const { data: paid } = await supabase
+    if (access.kind === 'managed' && !access.tender.winner_payment_id) return NextResponse.json({ error: 'The receipt is ready once the order is paid' }, { status: 409 });
+    let paidQuery = supabase
       .from('payments')
       .select('id, currency, paid_at')
       .eq('order_id', id)
       .eq('business_id', order.business_id)
-      .eq('status', 'success')
+      .eq('status', 'success');
+    if (access.kind === 'managed') paidQuery = paidQuery.eq('id', access.tender.winner_payment_id);
+    const { data: paid } = await paidQuery
       .order('paid_at', { ascending: false })
       .limit(1)
       .maybeSingle();
@@ -58,12 +65,13 @@ export async function GET(
     };
 
     // The buyer's name from the code-verified checkout (web_checkout_tokens.order_id, M636).
-    const { data: token } = await supabase
-      .from('web_checkout_tokens')
-      .select('name_first, name_last')
-      .eq('order_id', id)
-      .eq('business_id', order.business_id)
-      .maybeSingle();
+    const token = access.kind === 'managed'
+      ? await bankRpc<{ name_first: string; name_last: string } | null>(supabase, 'receipt_contact', {
+        p_business: access.tender.business_id, p_order: id, p_payment: paid.id,
+      })
+      : (await supabase.from('web_checkout_tokens').select('name_first, name_last').eq('order_id', id)
+        .eq('business_id', order.business_id).maybeSingle()).data;
+    if (access.kind === 'managed' && !token) return NextResponse.json({ error: 'The receipt is ready once the order is paid' }, { status: 409 });
     const customerName = [token?.name_first, token?.name_last].filter(Boolean).join(' ') || 'Customer';
 
     let amount = Number(order.total_amount || 0);

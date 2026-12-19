@@ -148,6 +148,27 @@ beforeAll(async () => {
       entity_type varchar(50), entity_id uuid, details jsonb DEFAULT '{}', created_at timestamptz NOT NULL DEFAULT now())`);
   await q(migration('591_refund_request_follow_refund.sql'));
   await q(migration('591_refund_request_follow_refund.sql'));
+
+  // The current refund route classifies a managed direct bank payment before
+  // continuing to M588/M591. Install the exact read-only M647 classifier in
+  // this minimal historical fixture. The two legacy payments have no web tender.
+  await q(`CREATE TABLE public.payments (
+    id uuid PRIMARY KEY, order_id uuid, business_id uuid NOT NULL, gateway text NOT NULL);
+    CREATE TABLE public.web_order_tenders (
+    order_id uuid PRIMARY KEY, winner_payment_id uuid, business_id uuid NOT NULL, state text NOT NULL)`);
+  await q(`INSERT INTO public.payments(id,business_id,gateway) VALUES
+    ($1,$2,'stripe'),($3,$4,'paystack')`, [PAY,BIZ,OTHER_PAY,OTHER_BIZ]);
+  const m647 = migration('647_web_bank_service_authority.sql');
+  const classifierStart = m647.indexOf('CREATE OR REPLACE FUNCTION private.web_bank_service_refund_mode_647(');
+  const classifierEnd = m647.indexOf('CREATE OR REPLACE FUNCTION private.web_bank_service_receipt_contact_647(');
+  const grantsStart = m647.indexOf('ALTER FUNCTION private.web_bank_service_refund_mode_647(');
+  const grantsEnd = m647.indexOf('ALTER FUNCTION private.web_bank_service_receipt_contact_647(');
+  if (classifierStart < 0 || classifierEnd <= classifierStart || grantsStart < 0 || grantsEnd <= grantsStart) {
+    throw new Error('Canonical M647 classifier section markers changed');
+  }
+  await q(m647.slice(classifierStart, classifierEnd));
+  await q(m647.slice(grantsStart, grantsEnd));
+  await q('GRANT USAGE ON SCHEMA private TO service_role');
   // Production gives service_role table access through Supabase default privileges.
   await q('GRANT SELECT, INSERT, UPDATE ON public.refund_requests TO service_role');
   s.service = createPgSupabase(pool);

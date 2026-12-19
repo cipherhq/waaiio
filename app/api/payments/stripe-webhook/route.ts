@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import * as Sentry from '@sentry/nextjs';
 import { createHmac, timingSafeEqual } from 'crypto';
+import { managedAttempt, managedStripeIntent, verifyManagedCard } from '@/lib/shop/web-bank-card';
 import { createServiceClient } from '@/lib/supabase/service';
 import { logger } from '@/lib/logger';
 import { reportFailure } from '@/lib/observability/report-failure';
@@ -78,6 +79,29 @@ export async function POST(request: NextRequest) {
 
       if (existingEvent) {
         return NextResponse.json({ received: true, duplicate: true });
+      }
+    }
+
+    if ((event === 'checkout.session.completed' || event === 'checkout.session.expired') && typeof data.id === 'string') {
+      const metadata = data.metadata as Record<string,string> | undefined;
+      let attempt = metadata?.reference_code ? await managedStripeIntent(supabase, metadata.reference_code) : null;
+      if (!attempt) {
+        const known = await supabase.from('payments').select('id,order_id').eq('gateway_reference', data.id).eq('gateway', 'stripe').maybeSingle();
+        if (known.error) return event === 'checkout.session.expired'
+          ? NextResponse.json({ error: 'Expired checkout lookup failed' }, { status: 500 })
+          : NextResponse.json({ error: 'Payment lookup temporarily unavailable' }, { status: 503 });
+        if (known.data?.order_id) attempt = await managedAttempt(supabase, known.data.id);
+      }
+      if (attempt) {
+        const evidence = await verifyManagedCard(supabase, attempt, data.id);
+        if (evidence.status === 'retryable_error' || evidence.status === 'config_error') return NextResponse.json({ error: 'Provider verification temporarily unavailable' }, { status: 503 });
+        if (evidence.status === 'verified') {
+          const { reconcilePayment } = await import('@/lib/payments/reconcile');
+          const result = await reconcilePayment(supabase, attempt.payment_id, 'webhook');
+          if (!result.acknowledgeSuccess) return NextResponse.json({ error: 'Finalization incomplete' }, { status: 503 });
+        }
+        if (eventId) await supabase.from('processed_webhook_events').upsert({ event_id: `stripe-${eventId}`, gateway: 'stripe', event_type: event, processed_at: new Date().toISOString() }, { onConflict: 'event_id', ignoreDuplicates: true });
+        return NextResponse.json({ received: true });
       }
     }
 

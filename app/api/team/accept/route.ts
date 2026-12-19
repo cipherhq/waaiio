@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/service';
+import { getVerifyAccess } from '@/lib/genuine/service';
 
 // GET /api/team/accept?token=xxx — get invite details
 export async function GET(request: NextRequest) {
@@ -88,8 +89,10 @@ export async function POST(request: NextRequest) {
 
   const { data: biz } = await service.from('businesses').select('name').eq('id', member.business_id).single();
 
+  const verifyAccess = await getVerifyAccess(service, member.business_id, user.id).catch(() => null);
   return NextResponse.json({
     success: true,
+    ...(verifyAccess ? { verify_available: true } : {}),
     business_name: biz?.name,
     role: member.role,
   });

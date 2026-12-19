@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { requirePlatformAdmin } from '@/lib/admin-auth';
 import { ALL_CAPABILITY_IDS } from '@/lib/capabilities/types';
+import { verifyRolloutEnabled } from '@/lib/genuine/service';
 
 const VALID_CAP_IDS = new Set<string>(ALL_CAPABILITY_IDS);
 
@@ -105,9 +106,21 @@ export async function POST(
     const conflicts = [...new Set(checks.filter(check => check.data?.length).map(check => check.store))];
     if (conflicts.length) return NextResponse.json({ error: 'An existing VERIFY keyword must be resolved before activation.', code: 'verify_keyword_conflict', stores: conflicts }, { status: 409 });
 
-    // Temporary fail-closed PR5 boundary. PR7 must install the atomic Q23
-    // writer safeguards and actual customer routing before removing this refusal.
-    return NextResponse.json({ error: 'Waaiio Verify activation is not available yet.', code: 'verify_activation_pending' }, { status: 409 });
+    // The release-controlled environment and database authority must both be
+    // enabled when admitting a new grant. Owner decision 2026-12-18: an admitted
+    // contract grant may finish across a global pause, remaining inactive until
+    // rollout resumes. M649/M653 independently fence feature usage and M652
+    // enforces keyword exclusion transactionally on the grant.
+    if (!verifyRolloutEnabled()) {
+      return NextResponse.json({ error: 'Waaiio Verify activation is not available yet.', code: 'verify_activation_pending' }, { status: 409 });
+    }
+    const { data: ready, error: readinessError } = await supabase.rpc('svc_genuine_bot_ready_653');
+    if (readinessError) {
+      return NextResponse.json({ error: 'Could not check Waaiio Verify activation readiness. Please retry.' }, { status: 503 });
+    }
+    if (ready !== true) {
+      return NextResponse.json({ error: 'Waaiio Verify activation is not available yet.', code: 'verify_activation_pending' }, { status: 409 });
+    }
   }
 
   // Execute atomic RPC via service client
@@ -121,6 +134,9 @@ export async function POST(
   });
 
   if (rpcError) {
+    if (capability === 'genuine_check' && action === 'grant' && rpcError.code === '23514' && rpcError.message === 'verify_keyword_conflict') {
+      return NextResponse.json({ error: 'An existing VERIFY keyword must be resolved before activation.', code: 'verify_keyword_conflict' }, { status: 409 });
+    }
     return NextResponse.json(
       { error: 'Operation failed. Please try again.' },
       { status: 500 },
