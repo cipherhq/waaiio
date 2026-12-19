@@ -56,6 +56,11 @@ describe('live references and actual-engine isolated preview',()=>{
     const messages=await previewDraft(db,a,definition(),['ITEM']);
     expect(messages.some(m=>m.text.startsWith(NO_MATCH))).toBe(true);expect(JSON.stringify(messages)).not.toContain('Fictional item $');
   });
+  it('Try it: tapping Main menu leaves the flow, like the real bot (Owner 2026-12-19)',async()=>{
+    const messages=await previewDraft(db,a,definition(),[`menu:${a}`,'ITEM']);
+    expect(messages.at(-1)).toEqual({text:'Leaves this flow and shows your main menu.',note:true});
+    expect(messages.some(m=>m.text.includes('Fictional item $'))).toBe(false);
+  });
   it('hides incomplete or hidden rows even after a previously ready publication',async()=>{
     expect((await guidedReadiness(db,a,definition())).sections).toEqual([]);
     rows.custom_flow_table_rows[0].hidden=true;

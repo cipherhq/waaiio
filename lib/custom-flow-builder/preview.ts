@@ -4,6 +4,7 @@ import { CustomFlowEngine } from '@/lib/bot/custom-flow/engine';
 import type { EditableFlow } from './order';
 import { handoffPreviewNote } from '@/lib/bot/custom-flow/handoff-copy';
 import type { CapabilityHandoffRequest } from '@/lib/bot/custom-flow/handoff';
+import { parseViewOptionsPostback } from '@/lib/bot/flows/shared/navigation';
 
 export interface PreviewMessage {
   text: string;
@@ -95,7 +96,14 @@ export async function previewDraft(readonlyDb: SupabaseClient, businessId: strin
   for (const text of inputs) {
     const label = [...messages].reverse().flatMap(message => message.options ?? []).find(option => option.value === text)?.label;
     messages.push({ text: label ?? text, input: true });
-    await engine.handleMessage({ businessId, from, text });
+    // The Main menu button carries "menu:<business>"; the real bot reads it as "menu" first.
+    const engineText = parseViewOptionsPostback(text)?.id ?? text;
+    const result = await engine.handleMessage({ businessId, from, text: engineText });
+    if (!result.handled) {
+      // The flow was left (Main menu, cancel): the real chat continues in the normal bot menu.
+      messages.push({ text: 'Leaves this flow and shows your main menu.', note: true });
+      break;
+    }
   }
   return messages;
 }
