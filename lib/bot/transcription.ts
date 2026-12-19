@@ -1,3 +1,5 @@
+import { logVoiceDiagnostic } from './voice-diagnostics';
+
 /** Supported recorder format and Owner-approved input limits (#1414). */
 export const MAX_VOICE_BYTES = 2 * 1024 * 1024;
 export const MAX_VOICE_SECONDS = 60;
@@ -178,13 +180,25 @@ export function hasVoiceProviderKey(): boolean {
 export async function transcribeAudio(audio: Buffer, mimeType: string, remainingMs: number): Promise<string | null> {
   const apiKey = process.env.OPENAI_API_KEY?.trim();
   const timeoutMs = Math.min(MAX_VOICE_PROVIDER_MS, Math.floor(remainingMs));
-  if (!apiKey || timeoutMs <= 0 || !Number.isFinite(timeoutMs) || voiceDurationMs(audio, mimeType) === null) return null;
+  if (!apiKey) {
+    logVoiceDiagnostic('provider_key_unavailable');
+    return null;
+  }
+  if (timeoutMs <= 0 || !Number.isFinite(timeoutMs)) {
+    logVoiceDiagnostic('budget_exhausted');
+    return null;
+  }
+  if (voiceDurationMs(audio, mimeType) === null) {
+    logVoiceDiagnostic('media_invalid');
+    return null;
+  }
 
   try {
     const body = new FormData();
     body.set('model', 'gpt-transcribe');
     body.set('response_format', 'json');
     body.set('file', new Blob([Uint8Array.from(audio)], { type: 'audio/ogg' }), 'voice.ogg');
+    logVoiceDiagnostic('provider_started');
     const response = await fetch('https://api.openai.com/v1/audio/transcriptions', {
       method: 'POST',
       headers: { Authorization: `Bearer ${apiKey}` },
@@ -192,9 +206,16 @@ export async function transcribeAudio(audio: Buffer, mimeType: string, remaining
       signal: AbortSignal.timeout(timeoutMs),
       redirect: 'error',
     });
-    return await readTranscript(response);
-  } catch {
-    // Provider errors and bodies can contain customer content or credentials.
+    if (!response.ok) logVoiceDiagnostic('provider_http_error', response.status);
+    const transcript = await readTranscript(response);
+    if (response.ok) logVoiceDiagnostic(transcript ? 'provider_text_received' : 'provider_invalid_response');
+    return transcript;
+  } catch (error) {
+    // Classify only; provider errors and bodies may contain customer content or credentials.
+    if (error instanceof SyntaxError) logVoiceDiagnostic('provider_invalid_response');
+    else if (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')) {
+      logVoiceDiagnostic('provider_timeout');
+    } else logVoiceDiagnostic('provider_transport_error');
     return null;
   }
 }
