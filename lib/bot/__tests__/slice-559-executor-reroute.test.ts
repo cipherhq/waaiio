@@ -35,9 +35,9 @@ vi.mock('@/lib/bot/translate', () => ({
 }));
 vi.mock('@/lib/bot/language-policy', () => ({
   getEffectiveLanguages: vi.fn(() => ({
-    allowedLanguages: ['en', 'pcm'], llmAllowed: true, translationAllowed: true,
+    allowedLanguages: ['en', 'pcm', 'yo'], llmAllowed: true, translationAllowed: true,
   })),
-  loadBusinessLanguages: vi.fn(async () => ['en', 'pcm']),
+  loadBusinessLanguages: vi.fn(async () => ['en', 'pcm', 'yo']),
 }));
 vi.mock('@/lib/bot/conversation-guard', () => ({
   checkConversationLimit: vi.fn(async () => ({ allowed: true })),
@@ -211,7 +211,15 @@ describe('#559 — Executable executor reroute tests', () => {
 
   // ─── 3. YES path ───
 
-  it('3. YES accepts reroute, revalidates capability, transitions', async () => {
+  it.each([
+    ['pcm', 'REROUTE_YES'],
+    ['en', 'YES'],
+    ['pcm', 'confam'],
+    ['en', 'Yes, switch'],
+    ['pcm', 'Yes, switch'],
+    ['yo', 'Bẹ́ẹ̀ni, yí padà'],
+    ['en', '  YES, SWITCH  '],
+  ])('3. %s YES reply %s accepts reroute, revalidates capability, transitions', async (language, reply) => {
     const casCalls: CasCall[] = [];
     const sb = buildSb(casCalls);
     const step = browseCatalogStep();
@@ -226,11 +234,12 @@ describe('#559 — Executable executor reroute tests', () => {
 
     // Session already has pending reroute
     const session = makeSession({
-      session_data: { active_capability: 'ordering', _detected_language: 'pcm', _pending_reroute: { capability: 'scheduling' } },
+      session_data: { active_capability: 'ordering', _detected_language: language, _pending_reroute: { capability: 'scheduling' } },
     });
 
-    await executor.execute('+234', 'REROUTE_YES', session, makeBusiness(), undefined, undefined, undefined, true);
+    await executor.execute('+234', reply, session, makeBusiness(), undefined, undefined, undefined, true);
 
+    expect(mockGetEnabledCapabilities).toHaveBeenCalledWith(sb, 'biz-559');
     // CAS called to advance to new step
     expect(casCalls.length).toBeGreaterThan(0);
     const advanceCas = casCalls.find(c => c.p_current_step === 'select_service');
@@ -243,7 +252,7 @@ describe('#559 — Executable executor reroute tests', () => {
 
   // ─── 4. YES with capability removed ───
 
-  it('4. YES but capability removed → no transition, re-prompts current step', async () => {
+  it.each(['REROUTE_YES', 'Yes, switch'])('4. YES reply %s but capability removed → no transition, re-prompts current step', async (reply) => {
     const casCalls: CasCall[] = [];
     const sb = buildSb(casCalls);
     const step = browseCatalogStep();
@@ -260,8 +269,9 @@ describe('#559 — Executable executor reroute tests', () => {
       session_data: { active_capability: 'ordering', _detected_language: 'pcm', _pending_reroute: { capability: 'scheduling' } },
     });
 
-    await executor.execute('+234', 'REROUTE_YES', session, makeBusiness(), undefined, undefined, undefined, true);
+    await executor.execute('+234', reply, session, makeBusiness(), undefined, undefined, undefined, true);
 
+    expect(mockGetEnabledCapabilities).toHaveBeenCalledWith(sb, 'biz-559');
     // No advance to select_service — capability gone
     expect(casCalls.every(c => c.p_current_step === 'browse_catalog')).toBe(true);
     // Pending cleared
@@ -273,7 +283,13 @@ describe('#559 — Executable executor reroute tests', () => {
 
   // ─── 5. NO path ───
 
-  it('5. NO clears pending, re-prompts current step', async () => {
+  it.each([
+    ['pcm', 'REROUTE_NO'],
+    ['en', 'NO'],
+    ['en', 'No, continue here'],
+    ['pcm', 'No, continue here'],
+    ['yo', 'Rárá, tẹ̀síwájú'],
+  ])('5. %s NO reply %s clears pending, re-prompts current step', async (language, reply) => {
     const casCalls: CasCall[] = [];
     const sb = buildSb(casCalls);
     const step = browseCatalogStep();
@@ -285,11 +301,12 @@ describe('#559 — Executable executor reroute tests', () => {
     (executor as any).sendMessages = vi.fn(async (_to: string, msgs: any[]) => { sentMessages.push(...msgs); });
 
     const session = makeSession({
-      session_data: { active_capability: 'ordering', _detected_language: 'pcm', _pending_reroute: { capability: 'scheduling' } },
+      session_data: { active_capability: 'ordering', _detected_language: language, _pending_reroute: { capability: 'scheduling' } },
     });
 
-    await executor.execute('+234', 'REROUTE_NO', session, makeBusiness(), undefined, undefined, undefined, true);
+    await executor.execute('+234', reply, session, makeBusiness(), undefined, undefined, undefined, true);
 
+    expect(mockGetEnabledCapabilities).not.toHaveBeenCalled();
     // Pending cleared via CAS
     const lastCas = casCalls[casCalls.length - 1];
     expect(lastCas.p_session_data._pending_reroute).toBeUndefined();
@@ -324,7 +341,12 @@ describe('#559 — Executable executor reroute tests', () => {
 
   // ─── 7. Forged input ───
 
-  it('7. forged/unrelated text with pending reroute → clears pending, re-prompts', async () => {
+  it.each([
+    'ticketing',
+    'Yes, switch to ticketing',
+    'Yes switch',
+    'Bẹ́ẹ̀ni, yí padà',
+  ])('7. forged/unrelated text %s with pending reroute → clears pending, re-prompts', async (reply) => {
     const casCalls: CasCall[] = [];
     const sb = buildSb(casCalls);
     const step = browseCatalogStep();
@@ -340,7 +362,7 @@ describe('#559 — Executable executor reroute tests', () => {
     });
 
     // Send text that tries to name a capability — it cannot override server-side state
-    await executor.execute('+234', 'ticketing', session, makeBusiness(), undefined, undefined, undefined, true);
+    await executor.execute('+234', reply, session, makeBusiness(), undefined, undefined, undefined, true);
 
     // Pending cleared (non-YES input)
     const lastCas = casCalls[casCalls.length - 1];
