@@ -50,7 +50,7 @@ interface LabelPlan {
   codeSize: number;
   lineHeight: number;
   qr: ReturnType<typeof QRCode.create>;
-  module: number;
+  moduleSize: number;
   qrSize: number;
   bodyBottom: number;
   bodyTop: number;
@@ -86,9 +86,9 @@ function planLabel(row: PrintRow, width: number, height: number, placement: Prin
   const qr = QRCode.create(row.url, { errorCorrectionLevel: 'M' });
   const modules = qr.modules.size + QUIET_MODULES * 2;
   const qrSize = Math.min(availableWidth, bodyTop - bodyBottom - codeLines.length * lineHeight - points(3));
-  const module = qrSize / modules;
-  if (!Number.isFinite(module) || module < points(MIN_MODULE_MM)) throw new PrintExportError('fit');
-  return { heading, headingSize, codeLines, codeSize, lineHeight, qr, module, qrSize, bodyBottom, bodyTop };
+  const moduleSize = qrSize / modules;
+  if (!Number.isFinite(moduleSize) || moduleSize < points(MIN_MODULE_MM)) throw new PrintExportError('fit');
+  return { heading, headingSize, codeLines, codeSize, lineHeight, qr, moduleSize, qrSize, bodyBottom, bodyTop };
 }
 
 function centerText(page: PDFPage, text: string, x: number, width: number, y: number, font: PDFFont, size: number) {
@@ -127,7 +127,7 @@ function drawLabel(page: PDFPage, plan: LabelPlan, x: number, y: number, width: 
     }
   }
   page.drawRectangle({ x: qrX, y: qrY, width: plan.qrSize, height: plan.qrSize, color: WHITE });
-  page.drawSvgPath(darkRuns.join(' '), { x: qrX, y: qrY + plan.qrSize, scale: plan.module, color: BLACK });
+  page.drawSvgPath(darkRuns.join(' '), { x: qrX, y: qrY + plan.qrSize, scale: plan.moduleSize, color: BLACK });
   const firstCodeBaseline = qrY - points(1) - plan.codeSize;
   plan.codeLines.forEach((code, index) => centerText(page, code, x, width,
     firstCodeBaseline - index * plan.lineHeight, font, plan.codeSize));
