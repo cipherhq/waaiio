@@ -803,8 +803,15 @@ export class FlowExecutor {
     // ── #559: Handle pending reroute confirmation ──
     const pendingReroute = session.session_data._pending_reroute as { capability: string } | undefined;
     if (pendingReroute) {
-      const isYes = input === 'REROUTE_YES' || /^(yes|yeah|yep|yea|y|confam|confirm|ok|okay|sure)\s*$/i.test(input.trim());
-      // Any non-YES response (including REROUTE_NO) clears the pending state and re-prompts
+      const effectiveLang = session.session_data._detected_language as string | undefined;
+      const copyLang = effectiveLang && entitlement.allowedLanguages.includes(effectiveLang)
+        ? effectiveLang : 'en';
+      const typedReply = input.trim();
+      const isYes = input === 'REROUTE_YES'
+        || typedReply.toLowerCase() === getFlowCopy(copyLang, 'yes').toLowerCase()
+        || /^(yes|yeah|yep|yea|y|confam|confirm|ok|okay|sure)\s*$/i.test(typedReply);
+      // Any non-YES response (including REROUTE_NO and the displayed stayHere label)
+      // clears the pending state and re-prompts
       delete session.session_data._pending_reroute;
       if (isYes) {
         // Revalidate: target capability must still be enabled for this business
