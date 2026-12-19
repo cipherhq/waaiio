@@ -171,7 +171,7 @@ describe('ask step — validation', () => {
 describe('ask step — answers saved for this business only', () => {
   it('yes/no: shows Yes and No buttons, saves a tap, and moves on', async () => {
     const { db, sender, say } = await start(flow({ answer_type: 'yes_no', question: 'Need a room?' }));
-    expect(sender.buttons.at(-1)).toEqual({ to: PHONE, body: 'Need a room?', buttons: [{ id: 'cf:q:0', title: 'Yes' }, { id: 'cf:q:1', title: 'No' }] });
+    expect(sender.buttons.at(-1)).toEqual({ to: PHONE, body: 'Need a room?', buttons: [{ id: 'cf:q:0', title: 'Yes' }, { id: 'cf:q:1', title: 'No' }, { id: `menu:${BIZ}`, title: '🏠 Main menu' }] });
     await say('cf:q:1');
     expect(db.custom_flow_answers).toHaveLength(1);
     expect(db.custom_flow_answers[0]).toMatchObject({ business_id: BIZ, flow_id: 'flow-1', node_id: 'q', question: 'Need a room?', answer_type: 'yes_no',
@@ -196,12 +196,12 @@ describe('ask step — answers saved for this business only', () => {
 
   it('pick one: buttons for up to 3, a list for more; tap, number or exact words', async () => {
     const few = await start(flow({ answer_type: 'choice', question: 'Meal?', options: ['Rice', 'Beans'] }));
-    expect(few.sender.buttons.at(-1)!.buttons).toEqual([{ id: 'cf:q:0', title: 'Rice' }, { id: 'cf:q:1', title: 'Beans' }]);
+    expect(few.sender.buttons.at(-1)!.buttons).toEqual([{ id: 'cf:q:0', title: 'Rice' }, { id: 'cf:q:1', title: 'Beans' }, { id: `menu:${BIZ}`, title: '🏠 Main menu' }]);
     await few.say('2');
     expect(few.db.custom_flow_answers[0].value_text).toBe('Beans');
 
     const many = await start(flow({ answer_type: 'choice', question: 'Meal?', options: ['Rice', 'Beans', 'Yam', 'Plantain'] }));
-    expect(many.sender.lists.at(-1)!.items.map(i => i.postbackText)).toEqual(['cf:q:0', 'cf:q:1', 'cf:q:2', 'cf:q:3']);
+    expect(many.sender.lists.at(-1)!.items.map(i => i.postbackText)).toEqual(['cf:q:0', 'cf:q:1', 'cf:q:2', 'cf:q:3', `menu:${BIZ}`]);
     await many.say('cf:q:3');
     expect(many.db.custom_flow_answers[0].value_text).toBe('Plantain');
 
@@ -221,8 +221,9 @@ describe('ask step — answers saved for this business only', () => {
     const list = sender.lists.at(-1)!;
     expect(list.body).toBe('Which day will you arrive?');
     expect(list.items.slice(0, 2)).toEqual([{ title: 'Mon 16 Nov', postbackText: 'cf:q:date:2026-11-16' }, { title: 'Tue 17 Nov', postbackText: 'cf:q:date:2026-11-17' }]);
-    expect(list.items.at(-1)).toEqual({ title: 'Another date', postbackText: 'cf:q:date:other' });
-    expect(list.items).toHaveLength(8);
+    expect(list.items.at(-2)).toEqual({ title: 'Another date', postbackText: 'cf:q:date:other' });
+    expect(list.items.at(-1)).toEqual({ title: '🏠 Main menu', postbackText: `menu:${BIZ}` });
+    expect(list.items).toHaveLength(9);
     await say('cf:q:date:2026-11-21');
     expect(db.custom_flow_answers[0]).toMatchObject({ answer_type: 'date', value_date: '2026-11-21', value_text: null });
     expect(sender.texts.slice(-2)).toEqual(['✅ Saturday, 21 November 2026', 'Thank you!']);
@@ -282,7 +283,7 @@ describe('ask step — answers saved for this business only', () => {
 
   it('a file question answered with text asks for a photo or PDF', async () => {
     const { db, sender, say } = await start(flow({ answer_type: 'file', question: 'Send your ID' }));
-    expect(sender.texts.at(-1)).toBe('Send your ID');
+    expect(sender.buttons.at(-1)).toEqual({ to: PHONE, body: 'Send your ID', buttons: [{ id: `menu:${BIZ}`, title: '🏠 Main menu' }] });
     await say('here it is');
     expect(sender.texts.at(-1)).toBe(DEFAULT_RETRY.file);
     expect(db.custom_flow_answers).toEqual([]);

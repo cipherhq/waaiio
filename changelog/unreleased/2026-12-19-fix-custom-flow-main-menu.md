@@ -1,0 +1,6 @@
+## 2026-12-19 — Custom flows and WhatsApp forms offer a way back to the main menu
+
+- What changed: every custom-flow menu and question now offers "🏠 Main menu" (a button or list row where WhatsApp has room, otherwise the line "Type *MENU* for the main menu."). Browse lists and lookup prompts end with that line. Typing MENU / MAIN MENU, or tapping the button, closes the custom flow and the normal bot shows the business's main menu; BACK and START OVER still return to the top of the flow. A WhatsApp form that is not tied to an event now ends with a Main menu button instead of plain "Thank you". Owner decision 2026-12-19 (JHDC demo found no way back from "I'm New Here").
+- Files: `lib/bot/custom-flow/engine.ts`, `lib/whatsapp-forms/webhook.ts`, and their tests.
+- Affects: every published custom flow (menus with 1–2 or 4–9 options gain a Main menu entry; 3-option and 10-option menus and 3-option questions get the text line), and the receipt for event-less native forms. Event registration forms are unchanged ("Continue registration").
+- What could break: "menu" typed inside a custom flow used to return to the flow's first menu and now leaves the flow; merchants who relied on that now use BACK. The button id reuses the existing next-steps "menu:<business>" postback, so it behaves like View Options elsewhere.

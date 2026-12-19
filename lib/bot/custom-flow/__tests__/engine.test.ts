@@ -6,7 +6,11 @@
  * recording MessageSender. Zero targeted skips.
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { CustomFlowEngine, tryHandleCustomFlow, substitute } from '../engine';
+import { CustomFlowEngine, tryHandleCustomFlow, substitute, MAIN_MENU_HINT } from '../engine';
+
+const withHint = (text: string) => `${text}\n\n${MAIN_MENU_HINT}`;
+// The festival menu has three buttons, so WhatsApp has no room for a Main menu button: a line says how.
+const FESTIVAL_MENU_BODY = withHint('Welcome to AfroPlus Fest! What do you need?');
 import { validateDefinition } from '../definition';
 import { updateSessionCas } from '../session';
 import type { CustomFlowDefinition } from '../types';
@@ -354,7 +358,7 @@ describe('custom flow engine', () => {
     // Greeting doubles as the menu text: one send, as buttons.
     expect(sender.texts).toEqual([]);
     expect(sender.buttons).toHaveLength(1);
-    expect(sender.buttons[0].body).toBe('Welcome to AfroPlus Fest! What do you need?');
+    expect(sender.buttons[0].body).toBe(FESTIVAL_MENU_BODY);
     expect(sender.buttons[0].buttons.map((b) => b.title)).toEqual(['Schedule', 'Vendors', 'Latest News']);
   });
 
@@ -394,14 +398,16 @@ describe('custom flow engine', () => {
     const result = await longEngine.handleMessage({ businessId: BUSINESS_A, from: PHONE, text: 'LONGMENU' });
     expect(result.handled).toBe(true);
     expect(sender.lists).toHaveLength(1);
-    expect(sender.lists[0].items).toHaveLength(5);
+    expect(sender.lists[0].items).toHaveLength(6);
+    expect(sender.lists[0].items.at(-1)).toEqual({ title: '🏠 Main menu', postbackText: `menu:${BUSINESS_A}` });
+    expect(sender.lists[0].body).toBe('Pick one:');
     expect(sender.buttons).toHaveLength(0);
   });
 
   it('looks up a vendor by name and substitutes row columns', async () => {
     await start();
     await engine.handleMessage({ businessId: BUSINESS_A, from: PHONE, text: 'cf:main_menu:1' });
-    expect(sender.texts.at(-1)?.text).toBe('Type a food or vendor name.');
+    expect(sender.texts.at(-1)?.text).toBe(withHint('Type a food or vendor name.'));
     await engine.handleMessage({ businessId: BUSINESS_A, from: PHONE, text: 'jollof' });
     expect(sender.texts.at(-1)?.text).toBe('Jollof House — Food. Find them at Food Court A.');
     // After a lookup answer the customer is back at the main menu.
@@ -434,16 +440,24 @@ describe('custom flow engine', () => {
     expect(sender.texts.at(-1)?.text).toBe('Suya Spot — Food. Find them at Food Court B.');
   });
 
-  it('goes to the main menu on "menu" and ends on "cancel"', async () => {
+  it('leaves for the business main menu on "menu", returns to the flow top on "back", and ends on "cancel"', async () => {
     await start();
     await engine.handleMessage({ businessId: BUSINESS_A, from: PHONE, text: 'cf:main_menu:1' });
-    await engine.handleMessage({ businessId: BUSINESS_A, from: PHONE, text: 'menu' });
-    expect(sender.buttons).toHaveLength(2);
-    await engine.handleMessage({ businessId: BUSINESS_A, from: PHONE, text: 'cf:main_menu:1' });
+    // "menu" (typed, or the Main menu button after the bot reads its id) closes the
+    // flow and is passed on, so the normal bot shows the business's main menu.
+    for (const word of ['menu', 'Main Menu']) {
+      const left = await engine.handleMessage({ businessId: BUSINESS_A, from: PHONE, text: word });
+      expect(left.handled).toBe(false);
+      expect(sender.buttons).toHaveLength(1); // the engine sent nothing
+      expect((await engine.handleMessage({ businessId: BUSINESS_A, from: PHONE, text: 'hi' })).handled).toBe(false);
+      await start();
+      await engine.handleMessage({ businessId: BUSINESS_A, from: PHONE, text: 'cf:main_menu:1' });
+      sender.buttons.length = 1;
+    }
     await engine.handleMessage({ businessId: BUSINESS_A, from: PHONE, text: 'back' });
-    expect(sender.buttons).toHaveLength(3); // back returns to the main menu
+    expect(sender.buttons).toHaveLength(2); // back returns to the flow's first menu
     await engine.handleMessage({ businessId: BUSINESS_A, from: PHONE, text: 'start over' });
-    expect(sender.buttons).toHaveLength(4); // start over returns to the start node
+    expect(sender.buttons).toHaveLength(3); // start over returns to the start node
     await engine.handleMessage({ businessId: BUSINESS_A, from: PHONE, text: 'cancel' });
     expect(sender.texts.at(-1)?.text).toContain('Thanks for chatting');
     const after = await engine.handleMessage({ businessId: BUSINESS_A, from: PHONE, text: 'hi' });
@@ -485,7 +499,7 @@ describe('custom flow engine', () => {
     expect(sender.buttons.at(-1)?.buttons.map((b) => b.title)).toEqual(['Continue', 'Start again']);
     // Answering "Continue" re-renders the current node.
     await expiredEngine.handleMessage({ businessId: BUSINESS_A, from: PHONE, text: 'cf-resume:continue' });
-    expect(sender.buttons.at(-1)?.body).toBe('Welcome to AfroPlus Fest! What do you need?');
+    expect(sender.buttons.at(-1)?.body).toBe(FESTIVAL_MENU_BODY);
   });
 
   it('handles a typed "restart" while the resume prompt is pending (engine restarts the flow)', async () => {
@@ -517,7 +531,7 @@ describe('custom flow engine', () => {
     // passthrough, so the word never reaches the yield.
     const restarted = await expiredEngine.handleMessage({ businessId: BUSINESS_A, from: PHONE, text: 'restart' });
     expect(restarted.handled).toBe(true);
-    expect(sender.buttons.at(-1)?.body).toBe('Welcome to AfroPlus Fest! What do you need?');
+    expect(sender.buttons.at(-1)?.body).toBe(FESTIVAL_MENU_BODY);
     // Old session closed, fresh session active at the start node.
     const sessions = seeded.db.custom_flow_sessions;
     expect(sessions).toHaveLength(2);
@@ -891,7 +905,7 @@ describe('published business-menu entry', () => {
     expect(f.session.session_data).toEqual({ keep: 'preserved' });
     expect(f.session.version).toBe(1);
     expect(f.db.custom_flow_sessions).toHaveLength(1);
-    expect(f.sender.buttons[0].body).toBe(def.greeting);
+    expect(f.sender.buttons[0].body).toBe(withHint(def.greeting));
     expect(f.sender.bindBusiness).toHaveBeenCalledWith(BUSINESS_A);
     expect(await f.handleCustomFlowMenu(f.args)).toEqual({ kind: 'unavailable' });
     expect(f.db.custom_flow_sessions).toHaveLength(1);
@@ -1005,7 +1019,7 @@ describe('lookup browse mode and saved festival flows (#1107)', () => {
   it('browse lists the visible rows by number, and a number answers', async () => {
     const { sender, say } = setup(browseDef('browse'));
     await say('AFROFEST'); await say('cf:main_menu:1');
-    expect(sender.texts.at(-1)?.text).toBe('Reply with a number.\n\n1. Jollof House\n2. Suya Spot');
+    expect(sender.texts.at(-1)?.text).toBe(withHint('Reply with a number.\n\n1. Jollof House\n2. Suya Spot'));
     const before = sender.buttons.length;
     await say('2');
     expect(sender.texts.at(-1)?.text).toBe('Suya Spot — Food. Find them at Food Court B.');
@@ -1033,7 +1047,7 @@ describe('lookup browse mode and saved festival flows (#1107)', () => {
   it('no mode sends only the prompt, exactly as before', async () => {
     const { sender, say } = setup(browseDef(undefined));
     await say('AFROFEST'); await say('cf:main_menu:1');
-    expect(sender.texts.at(-1)?.text).toBe('Reply with a number.');
+    expect(sender.texts.at(-1)?.text).toBe(withHint('Reply with a number.'));
   });
 
   it('rejects an unknown mode', () => {
@@ -1065,9 +1079,9 @@ describe('lookup browse mode and saved festival flows (#1107)', () => {
     const engine = new CustomFlowEngine({ supabase, sender });
     const say = (text: string) => engine.handleMessage({ businessId: BUSINESS_A, from: PHONE, text });
     expect((await say('AFROPLUS')).handled).toBe(true);
-    expect(sender.lists.at(-1)?.items.map(item => item.title)).toEqual(['Artists', 'Vendors', 'Ticket Types', 'News', 'FAQs']);
+    expect(sender.lists.at(-1)?.items.map(item => item.title)).toEqual(['Artists', 'Vendors', 'Ticket Types', 'News', 'FAQs', '🏠 Main menu']);
     await say('cf:main_menu:0');
-    expect(sender.texts.at(-1)?.text).toBe('Type an artist’s name or day.');
+    expect(sender.texts.at(-1)?.text).toBe(withHint('Type an artist’s name or day.'));
     await say('wizkid');
     expect(sender.texts.at(-1)?.text).toBe('Wizkid — Saturday — Main stage — 9pm');
     expect(sender.lists).toHaveLength(2); // back at the main menu

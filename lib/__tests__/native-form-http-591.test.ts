@@ -147,7 +147,11 @@ describe('#591 actual signature-verified Meta HTTP entry', () => {
     const reply = { type:'interactive', interactive:{type:'nfm_reply',nfm_reply:{response_json:JSON.stringify({flow_token:token,name:'Ada'})}} };
     expect((await webhook(inbound(reply))).status).toBe(200); expect((await webhook(inbound(reply))).status).toBe(200);
     expect(m.rpc).toHaveBeenCalledWith('save_native_form_response_591', expect.objectContaining({p_phone:phone,p_answers:{name:'Ada'}}));
-    expect(m.sendText).toHaveBeenCalledTimes(1);
+    // One receipt for the two deliveries, ending with the Main menu button (Owner 2026-12-19).
+    const receipts = m.sendButtons.mock.calls.filter((c: any) => c[0].body === 'Your information has been received. Thank you.');
+    expect(receipts).toHaveLength(1);
+    expect(receipts[0][0].buttons).toEqual([{ id: `menu:${biz}`, title: '🏠 Main menu' }]);
+    expect(m.sendText).not.toHaveBeenCalled();
   });
 });
 
