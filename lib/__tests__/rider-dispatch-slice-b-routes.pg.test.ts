@@ -81,6 +81,10 @@ const get = (path: string) => new NextRequest(`${BASE}${path}`);
 const send = (method: string, path: string, body: Row) =>
   new NextRequest(`${BASE}${path}`, { method, body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } });
 const json = async (res: Response) => ({ status: res.status, body: await res.json() as Row });
+function containsFixturePaymentAmount(value: unknown): boolean {
+  if (value === 1000 || value === '1000') return true;
+  return value !== null && typeof value === 'object' && Object.values(value).some(containsFixturePaymentAmount);
+}
 const ctx = (orderId: string) => ({ params: Promise.resolve({ orderId }) });
 
 const setSwitch = (on: boolean) => q(`UPDATE public.platform_settings SET value = $1::jsonb WHERE key = 'rider_dispatch_enabled'`, [on ? 'true' : 'false']);
@@ -454,10 +458,21 @@ describe('hand-over (F90–F98, S27, S28)', () => {
     const shops = await json(await handoverGet(get('/api/handover')));
     expect(shops.body.shops).toEqual([{ id: s.id, name: 'Slice B shop', role: 'staff' }]);
     const list = await json(await handoverGet(get(`/api/handover?businessId=${s.id}`)));
-    expect(list.body.allowed).toBe(true);
-    expect(list.body.jobs).toEqual([{ jobId: g.jobId, ref: `OR-${g.orderId.slice(0, 8)}`, riderStaffId: rider.staffId, riderName: 'Ade',
-      itemCount: 0, readyAt: expect.anything(), version: g.version, pickupLocked: false, triesLeft: 5 }]);
-    expect(JSON.stringify(list.body)).not.toMatch(/12 Road|\+2348000000000|1000/);
+    expect(list.body).toEqual({
+      enabled: true, allowed: true, shops: [{ id: s.id, name: 'Slice B shop', role: 'staff' }],
+      jobs: [{ jobId: g.jobId, ref: `OR-${g.orderId.slice(0, 8)}`, riderStaffId: rider.staffId, riderName: 'Ade',
+        itemCount: 0, readyAt: expect.anything(), version: g.version, pickupLocked: false, triesLeft: 5 }],
+    });
+    expect(JSON.stringify(list.body)).not.toMatch(/12 Road|\+2348000000000/);
+    expect(containsFixturePaymentAmount(list.body)).toBe(false);
+
+    // CI previously failed because a permitted opaque UUID contained "1000".
+    // The structural check must still reject that exact amount in nested data.
+    const opaqueId = { ...list.body, jobs: [{ ...list.body.jobs[0], riderStaffId: '30c10000-0000-4000-8000-000000000001' }] };
+    expect(JSON.stringify(opaqueId)).toContain('1000');
+    expect(containsFixturePaymentAmount(opaqueId)).toBe(false);
+    expect(containsFixturePaymentAmount({ ...opaqueId, jobs: [{ payment: { amount: 1000 } }] })).toBe(true);
+    expect(containsFixturePaymentAmount({ ...opaqueId, jobs: [{ payment: { amount: '1000' } }] })).toBe(true);
     const done = await json(await handoverPost(send('POST', '/api/handover', { businessId: s.id, jobId: g.jobId, riderStaffId: rider.staffId, version: g.version, code: g.pickupCode })));
     expect(done.body.ok).toBe(true);
     const [ev] = await q(`SELECT actor_role, actor_label FROM public.delivery_job_events WHERE job_id = $1 AND kind = 'handover_ok'`, [g.jobId]);
