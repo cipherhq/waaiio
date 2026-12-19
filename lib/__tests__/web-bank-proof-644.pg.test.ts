@@ -241,6 +241,53 @@ describe('M644 inert bank proof and durable provider terminal authority (real PG
     await db.query(migration);
     expect(await rows(catalogSql)).toEqual(before);
   });
+  it('accepts null and explicit default-equivalent fee ACLs but rejects additional, missing or grantable authority',async()=>{
+    const signature='public.guard_fee_policy_immutability()';
+    const aclSql=`SELECT p.proacl IS NULL AS implicit,
+      (SELECT jsonb_agg(to_jsonb(a) ORDER BY a.grantor,a.grantee,a.privilege_type,a.is_grantable)
+       FROM aclexplode(COALESCE(p.proacl,acldefault('f',p.proowner))) a) AS grants
+      FROM pg_proc p WHERE p.oid=$1::regprocedure`;
+    const acl=()=>one(aclSql,[signature]);
+    const implicit=await acl();
+    expect(implicit.implicit).toBe(true);
+    const installed=await rows(catalogSql);
+    await db.query(rollback);
+    expect(await acl()).toEqual(implicit);
+    const preceding=await rows(catalogSql);
+    await db.query(`GRANT EXECUTE ON FUNCTION ${signature} TO PUBLIC`);
+    expect(await acl()).toEqual({implicit:false,grants:implicit.grants});
+    expect(await rows(catalogSql)).toEqual(preceding);
+    await db.query(migration);
+    expect(await rows(catalogSql)).toEqual(installed);
+    const changes=[
+      [`GRANT EXECUTE ON FUNCTION ${signature} TO authenticated`,`REVOKE EXECUTE ON FUNCTION ${signature} FROM authenticated`],
+      [`REVOKE EXECUTE ON FUNCTION ${signature} FROM PUBLIC`,`GRANT EXECUTE ON FUNCTION ${signature} TO PUBLIC`],
+      [`GRANT EXECUTE ON FUNCTION ${signature} TO postgres WITH GRANT OPTION`,`REVOKE GRANT OPTION FOR EXECUTE ON FUNCTION ${signature} FROM postgres`],
+    ];
+    for(const [change,restore] of changes){
+      await db.query(change);
+      expect((await acl()).grants).not.toEqual(implicit.grants);
+      await expect(db.query(rollback)).rejects.toThrow('M644 fee policy invoker drift');
+      await db.query('ROLLBACK');
+      expect(await val("SELECT to_regclass('private.web_bank_proofs_644') IS NOT NULL r")).toBe(true);
+      await db.query(restore);
+      expect(await acl()).toEqual({implicit:false,grants:implicit.grants});
+    }
+    await db.query(rollback);
+    expect(await rows(catalogSql)).toEqual(preceding);
+    for(const [change,restore] of changes){
+      await db.query(change);
+      expect((await acl()).grants).not.toEqual(implicit.grants);
+      await expect(db.query(migration)).rejects.toThrow('M644 fee policy invoker drift');
+      await db.query('ROLLBACK');
+      expect(await val("SELECT to_regclass('private.web_bank_proofs_644') IS NULL r")).toBe(true);
+      await db.query(restore);
+      expect(await acl()).toEqual({implicit:false,grants:implicit.grants});
+    }
+    await db.query(migration);
+    await db.query(migration);
+    expect(await rows(catalogSql)).toEqual(installed);
+  });
   it('new private functions and tables deny all browser and service execution or direct writes',async()=>{
     const f=await rows("SELECT p.oid::regprocedure::text id,p.prosecdef,p.proconfig,pg_get_userbyid(p.proowner) owner FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='private' AND (p.proname LIKE 'web_bank_%_644' OR p.proname LIKE 'web_card_%_644')");
     expect(f).toHaveLength(15);
