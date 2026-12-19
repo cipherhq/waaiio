@@ -1,11 +1,16 @@
 import { isImportablePromoCode, normalizePromoCode } from '@/lib/promotions/normalize';
+import { isStagingTestMode } from '@/lib/staging-test-mode';
 
 /** Canonical frozen merchant bot code and exact normalized item code in a QR URL. */
 export function buildVerifyUrl(botCode: string, normalizedCode: string): string {
   const canonicalBotCode = botCode.toUpperCase();
   if (!/^(?=.*[A-Z0-9])[A-Z0-9-]{1,30}$/.test(canonicalBotCode) || normalizedCode !== normalizePromoCode(normalizedCode) ||
       !isImportablePromoCode(normalizedCode)) throw new Error('Verify link unavailable');
-  return 'https://waaiio.com/m/' + encodeURIComponent(canonicalBotCode) + '/v/' + encodeURIComponent(normalizedCode);
+  // Printed production links are permanent. Only the explicitly identified
+  // staging deployment may generate QR links pointing at staging.
+  const origin = process.env.WAAIIO_ENVIRONMENT === 'staging' && isStagingTestMode()
+    ? 'https://staging.waaiio.com' : 'https://waaiio.com';
+  return origin + '/m/' + encodeURIComponent(canonicalBotCode) + '/v/' + encodeURIComponent(normalizedCode);
 }
 
 /** The public link accepts presentation separators without changing the item-code domain. */

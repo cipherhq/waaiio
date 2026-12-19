@@ -1,6 +1,7 @@
 import { createHash } from 'crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { STAGING_APP_PROJECT_ID, STAGING_SUPABASE_URL } from '@/lib/staging-test-mode';
 vi.hoisted(() => {
   process.env.TOKEN_ENCRYPTION_KEY = 'ab'.repeat(32);
   process.env.PROMO_HMAC_KEY = 'promo-key-mock-only-0000000000000';
@@ -327,7 +328,19 @@ function exportFixture() {
 }
 
 describe('fenced export assembly and cleanup', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('exports the same canonical printer rows on staging with the staging QR origin', () => {
+    vi.stubEnv('WAAIIO_ENVIRONMENT', 'staging');
+    vi.stubEnv('VERCEL_PROJECT_ID', STAGING_APP_PROJECT_ID);
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', STAGING_SUPABASE_URL);
+    vi.stubEnv('NEXT_PUBLIC_APP_URL', 'https://untrusted.example');
+    const row = { item_id: batch, ...encryptedRow('ABC234567890', 1) };
+    expect(printerCsvPart([row], 'TESTBIZ', true).toString()).toBe('code,qr_url\r\n"ABC234567890","https://staging.waaiio.com/m/TESTBIZ/v/ABC234567890"\r\n');
+  });
+
   it('decrypts only worker rows and produces canonical printer format with checked hash/suffix', () => {
+    vi.stubEnv('WAAIIO_ENVIRONMENT', 'production');
     const row = { item_id: batch, ...encryptedRow('ABC234567890', 1) };
     expect(printerCsvPart([row], 'TESTBIZ', true).toString()).toBe('code,qr_url\r\n"ABC234567890","https://waaiio.com/m/TESTBIZ/v/ABC234567890"\r\n');
     expect(() => printerCsvPart([{ ...row, item_hash: '0'.repeat(64) }], 'TESTBIZ', true)).toThrow();
