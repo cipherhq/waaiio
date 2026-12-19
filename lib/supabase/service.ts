@@ -2,6 +2,8 @@ import { createClient as createSupabaseClient } from '@supabase/supabase-js';
 
 interface ServiceClientOptions {
   noStore?: boolean;
+  /** Bound individual requests for fenced background work when supplied. */
+  requestTimeoutMs?: number;
 }
 
 /**
@@ -23,7 +25,13 @@ export function createServiceClient(_options: ServiceClientOptions = {}) {
   return createSupabaseClient(url, serviceKey, {
     auth: { autoRefreshToken: false, persistSession: false },
     global: {
-      fetch: (input, init) => fetch(input, { ...init, cache: 'no-store' }),
+      fetch: (input, init) => {
+        if (!_options.requestTimeoutMs) return fetch(input, { ...init, cache: 'no-store' });
+        const inherited = init?.signal ?? (input instanceof Request ? input.signal : undefined);
+        const timeout = AbortSignal.timeout(_options.requestTimeoutMs);
+        const signal = inherited ? AbortSignal.any([inherited, timeout]) : timeout;
+        return fetch(input, { ...init, cache: 'no-store', signal });
+      },
     },
   });
 }

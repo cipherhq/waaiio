@@ -38,10 +38,12 @@ const PROTECTED_FUNCTION_NAMES = [
   'finalize_payment_confirmation',
 ];
 
-/** Extension functions that require 'extensions' in search_path */
+/** Extension functions that require 'extensions' in search_path.
+ * gen_random_uuid() is native to pg_catalog on supported PostgreSQL 15+ and
+ * is available even with an intentionally empty search_path.
+ */
 const EXTENSION_FUNCTIONS = [
   'digest(',
-  'gen_random_uuid(',
   'encode(digest(',
   'crypt(',
   'gen_salt(',
@@ -126,7 +128,7 @@ function analyzeFunction(
         file,
         line: startLine,
         rule: 'EXTENSION_SEARCH_PATH',
-        message: `Function "${name}" calls extension function (digest/crypt/gen_random_uuid) but has no SET search_path clause. Must include 'extensions' schema.`,
+        message: `Function "${name}" calls extension function (digest/crypt/gen_salt) but has no SET search_path clause. Must include 'extensions' schema.`,
         severity: 'error',
       });
     } else if (!searchPathMatch[1].includes('extensions')) {

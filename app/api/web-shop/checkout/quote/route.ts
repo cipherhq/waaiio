@@ -3,6 +3,7 @@ import { createServiceClient } from '@/lib/supabase/service';
 import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
 import { quoteOrderTax } from '@/lib/tax/server-quote';
 import { taxMinorToMajor } from '@/lib/tax/money';
+import { bankEligible } from '@/lib/shop/web-bank-service';
 import { loadWebCheckoutBusiness } from '@/lib/shop/web-checkout-gate';
 import { buildOrderLines, parseCartLines } from '@/lib/shop/web-checkout-lines';
 import { availabilityTimezone, localDayIn } from '@/lib/products/availability-today';
@@ -90,6 +91,7 @@ export async function POST(request: NextRequest) {
       total: quote.server_total,
       promoApplied: !!promoCodeId,
       promoError,
+      ...(await bankEligible(supabase, biz, quote.server_total) ? { bankAvailable: true } : {}),
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : '';

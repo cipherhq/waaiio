@@ -3,6 +3,7 @@ import * as Sentry from '@sentry/nextjs';
 import { getServerPostHog } from '@/lib/posthog/server';
 import { createAlert } from '@/lib/alerts/create-alert';
 import { logger } from '@/lib/logger';
+import { managedAttempt } from '@/lib/shop/web-bank-card';
 import { reconcilePayment } from './reconcile';
 import { normalizePaystackGatewayFee } from './provider-adapters';
 import { normalizePaystackCardAuthorization, persistPaystackCardAuthorization } from './paystack-card-authorization';
@@ -60,6 +61,15 @@ export async function processPaystackChargeSuccess(
     existingPayment = p;
   }
 
+  const managed = existingPayment.order_id ? await managedAttempt(supabase, existingPayment.id as string) : null;
+  if (managed) {
+    const result = await reconcilePayment(supabase, managed.payment_id, 'webhook');
+    if (result.lifecycle?.status === 'late_payment') return 'late_recorded';
+    if (!result.acknowledgeSuccess) return 'retryable';
+    if (result.lifecycle?.stages.businessFinalized) return 'finalized';
+    if (result.providerOutcome === 'skipped') return 'already_finalized';
+    return 'incomplete';
+  }
   const authorization = data.authorization as Record<string, unknown> | undefined;
   const customer = data.customer as Record<string, unknown> | undefined;
   const cardAuthorization = normalizePaystackCardAuthorization(authorization, customer);
@@ -192,7 +202,7 @@ export async function processPaystackChargeFailed(
   if (scope) {
     const { data: p, error } = await supabase
       .from('payments')
-      .select('id, status, amount, business_id')
+      .select('id, status, amount, business_id, order_id')
       .eq('id', scope.paymentId)
       .eq('business_id', scope.businessId)
       .single();
@@ -201,13 +211,18 @@ export async function processPaystackChargeFailed(
   } else {
     const { data: p } = await supabase
       .from('payments')
-      .select('id, status, amount, business_id')
+      .select('id, status, amount, business_id, order_id')
       .eq('gateway_reference', reference)
       .single();
     if (!p) return;
     existingPayment = p;
   }
 
+  if (existingPayment.order_id && await managedAttempt(supabase, existingPayment.id as string)) {
+    const result = await reconcilePayment(supabase, existingPayment.id as string, 'webhook');
+    if (!result.acknowledgeSuccess) throw new ScopedUpdateError('Managed provider observation unavailable');
+    return;
+  }
   const TERMINAL_STATES = new Set(['success', 'failed', 'refunded']);
   if (TERMINAL_STATES.has(existingPayment.status as string)) return;
 

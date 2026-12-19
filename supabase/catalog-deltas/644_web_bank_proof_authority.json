@@ -4053,7 +4053,7 @@
   }
  ],
  "migration": "644_web_bank_proof_authority.sql",
- "migration_sha256": "132fd2388227b5a15f2845be5b8cf6998c3c4f573464bef139397dd3eeac1c46",
+ "migration_sha256": "8adac18a31f462af25b0da6ccd556a2908e34d961ef3d5a43bfdc1d15efbc1c6",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1

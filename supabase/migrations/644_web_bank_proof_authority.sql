@@ -38,7 +38,11 @@ DECLARE p pg_catalog.pg_proc%ROWTYPE;
 BEGIN
   SELECT * INTO STRICT p FROM pg_catalog.pg_proc WHERE oid='public.guard_fee_policy_immutability()'::regprocedure;
   IF pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(p.prosrc,'UTF8')),'hex') NOT IN ('597dbfa325184436066cb423465971a3b4d4aecfb402480c588d536b9f6ef15d','bbb6c80b4a34c1cce46d7d8b79704de5b5e67813e51d3790fa004d72270e5489')
-    OR p.prosecdef OR p.proowner<>'postgres'::regrole OR p.proconfig IS NOT NULL OR p.proacl IS NOT NULL
+    OR p.prosecdef OR p.proowner<>'postgres'::regrole OR p.proconfig IS NOT NULL
+    OR (SELECT pg_catalog.jsonb_agg(pg_catalog.to_jsonb(a) ORDER BY a.grantor,a.grantee,a.privilege_type,a.is_grantable)
+        FROM pg_catalog.aclexplode(COALESCE(p.proacl,pg_catalog.acldefault('f',p.proowner))) a)
+       IS DISTINCT FROM (SELECT pg_catalog.jsonb_agg(pg_catalog.to_jsonb(a) ORDER BY a.grantor,a.grantee,a.privilege_type,a.is_grantable)
+        FROM pg_catalog.aclexplode(pg_catalog.acldefault('f',p.proowner)) a)
     OR p.provolatile<>'v' OR p.proparallel<>'u' OR p.proisstrict OR p.proleakproof
   THEN RAISE EXCEPTION 'M644 fee policy invoker drift'; END IF;
 END $m644_fee_before$;
@@ -2172,7 +2176,11 @@ DECLARE p pg_catalog.pg_proc%ROWTYPE;
 BEGIN
   SELECT * INTO STRICT p FROM pg_catalog.pg_proc WHERE oid='public.guard_fee_policy_immutability()'::regprocedure;
   IF pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(p.prosrc,'UTF8')),'hex') NOT IN ('bbb6c80b4a34c1cce46d7d8b79704de5b5e67813e51d3790fa004d72270e5489')
-    OR p.prosecdef OR p.proowner<>'postgres'::regrole OR p.proconfig IS NOT NULL OR p.proacl IS NOT NULL
+    OR p.prosecdef OR p.proowner<>'postgres'::regrole OR p.proconfig IS NOT NULL
+    OR (SELECT pg_catalog.jsonb_agg(pg_catalog.to_jsonb(a) ORDER BY a.grantor,a.grantee,a.privilege_type,a.is_grantable)
+        FROM pg_catalog.aclexplode(COALESCE(p.proacl,pg_catalog.acldefault('f',p.proowner))) a)
+       IS DISTINCT FROM (SELECT pg_catalog.jsonb_agg(pg_catalog.to_jsonb(a) ORDER BY a.grantor,a.grantee,a.privilege_type,a.is_grantable)
+        FROM pg_catalog.aclexplode(pg_catalog.acldefault('f',p.proowner)) a)
     OR p.provolatile<>'v' OR p.proparallel<>'u' OR p.proisstrict OR p.proleakproof
   THEN RAISE EXCEPTION 'M644 fee policy invoker drift'; END IF;
 END $m644_fee_after$;

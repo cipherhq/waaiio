@@ -10,6 +10,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
+import { managedAttempt, verifyManagedCard } from '@/lib/shop/web-bank-card';
 import { verifyWithProvider, type ProviderVerificationOutcome } from './provider-adapters';
 import { authorizeAndFinalize, type PaymentLifecycleResult, type FinalizationResult } from './authority';
 import { processSuccessfulPayment } from './process-success';
@@ -117,7 +118,13 @@ export async function reconcilePayment(
 
   // 2. Provider verification (or use override from webhook)
   let providerResult: ProviderVerificationOutcome;
-  if (providerOverride) {
+  let attempt;
+  try { attempt = (payment.order_id || payment.metadata?.order_id) ? await managedAttempt(supabase, payment.id) : null; }
+  catch { return { providerOutcome: 'retryable_error', lifecycle: null, acknowledgeSuccess: false }; }
+  if (attempt) {
+    // Existing authenticated webhook metadata is not sufficient for managed provider authority.
+    providerResult = await verifyManagedCard(supabase, attempt);
+  } else if (providerOverride) {
     providerResult = providerOverride;
   } else {
     const meta = (payment.metadata || {}) as Record<string, unknown>;

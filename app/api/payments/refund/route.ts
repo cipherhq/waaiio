@@ -3,6 +3,7 @@ import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { requireCapability } from '@/lib/capabilities/api-guard';
 import { parseTaxRefundSelection, parseTaxRefundRequestId } from '@/lib/tax/refund-selection';
+import { managedDirectRefund } from '@/lib/shop/web-bank-service';
 import { processRefund } from '@/lib/payments/refund-handler';
 import { sendRefundWaitingAlert } from '@/lib/payments/refund-approval-notify';
 import type { RefundState } from '@/lib/payments/refund-handler';
@@ -73,6 +74,10 @@ export async function POST(request: NextRequest) {
 
     if (!payment) {
       return NextResponse.json({ error: 'Payment not found for this business' }, { status: 404 });
+    }
+
+    if (await managedDirectRefund(service, businessId, paymentId)) {
+      return NextResponse.json({ error: 'This bank payment must be resolved with the business directly.', code: 'managed_direct_refund' }, { status: 409 });
     }
 
     const result = await processRefund({

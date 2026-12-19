@@ -8,7 +8,7 @@
  *
  * Usage (NUL-safe pipe — no shell variable intermediary):
  *   git diff --name-status -z $BASE_SHA -- 'supabase/migrations/*.sql' \
- *     | npx tsx lib/release-gate/migration-diff-cli.ts [migrations-dir]
+ *     | npx tsx lib/release-gate/migration-diff-cli.ts [migrations-dir] --base-sha $BASE_SHA --head-sha $HEAD_SHA
  *
  * Exit codes:
  *   0 = pass (no violations)
@@ -17,12 +17,16 @@
  */
 
 import { readFileSync } from 'fs';
-import { resolve } from 'path';
+import { join, resolve } from 'path';
+import { M644_CORRECTION_FILE, isCorrectedM644Content, separateApprovedM644Correction } from './m644-approved-correction';
 import { parseMigrationDiffNul } from './migration-diff-parser';
 import { lintMigrationDirectory } from './migration-lint';
 
 async function main(): Promise<void> {
-  const migrationsDir = process.argv[2] || resolve(process.cwd(), 'supabase/migrations');
+  const args = process.argv.slice(2);
+  const migrationsDir = args[0] && !args[0].startsWith('--') ? args.shift()! : resolve(process.cwd(), 'supabase/migrations');
+  const baseSha = args[0] === '--base-sha' ? args[1] : '';
+  const headSha = args[2] === '--head-sha' ? args[3] : '';
 
   // Read stdin as a Buffer to preserve NUL bytes
   let rawBuffer: Buffer;
@@ -54,20 +58,31 @@ async function main(): Promise<void> {
     console.log(`  ${label}: ${c.filename}${c.originalPath ? ` (from ${c.originalPath})` : ''}`);
   }
 
-  if (result.hasImmutabilityViolation) {
-    for (const r of result.blockReasons) {
+  const correction = separateApprovedM644Correction(raw, baseSha || '', headSha || '');
+  const remaining = parseMigrationDiffNul(correction.remainingRaw);
+  const candidates = [...remaining.newMigrations];
+  if (correction.corrected) {
+    if (!isCorrectedM644Content(readFileSync(join(migrationsDir, M644_CORRECTION_FILE)))) {
+      throw new Error('M644 corrected checkout bytes do not match the approved blob');
+    }
+    console.log('M644 exact approved source correction verified; corrected SQL remains subject to lint.');
+    candidates.push(M644_CORRECTION_FILE);
+  }
+
+  if (remaining.hasImmutabilityViolation) {
+    for (const r of remaining.blockReasons) {
       console.log(`❌ BLOCKED: ${r}`);
     }
     process.exit(1);
   }
 
-  if (result.newMigrations.length === 0) {
+  if (candidates.length === 0) {
     console.log('No new migrations to lint.');
     process.exit(0);
   }
 
-  console.log(`Linting new migrations: ${result.newMigrations.join(', ')}`);
-  const violations = lintMigrationDirectory(migrationsDir, result.newMigrations);
+  console.log(`Linting new migrations: ${candidates.join(', ')}`);
+  const violations = lintMigrationDirectory(migrationsDir, candidates);
   const errors = violations.filter(v => v.severity === 'error');
 
   for (const v of violations) {

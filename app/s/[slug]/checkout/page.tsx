@@ -13,7 +13,7 @@ const pendingOrderKey = (businessId: string) => `waaiio-web-pending-order:${busi
 
 interface Zone { id: string; name: string; price: number; estimatedTime: string | null; isPickup: boolean }
 interface Shop { id: string; name: string; currency: string | null; countryCode: string; orderUrl: string }
-interface Quote { subtotal: number; addonsTotal: number; shipping: number; discount: number; volumeDiscount: number; tax: number; total: number; promoApplied: boolean; promoError: string | null }
+interface Quote { subtotal: number; addonsTotal: number; shipping: number; discount: number; volumeDiscount: number; tax: number; total: number; promoApplied: boolean; promoError: string | null; bankAvailable?: boolean }
 
 const NOTES_MAX = 500;
 const DIAL_CODES = [...new Set(Object.values(COUNTRIES).map(c => c.dialingCode))];
@@ -60,6 +60,7 @@ export default function CheckoutPage() {
   const [busy, setBusy] = useState(false);
   const [verifyError, setVerifyError] = useState('');
 
+  const [paymentMethod, setPaymentMethod] = useState<'card' | 'bank_transfer'>('card');
   const [error, setError] = useState('');
   // WS-C5 / WS-O1(a): cart lines that cannot be ordered as they are, named, each with Remove.
   const [problemLines, setProblemLines] = useState<Array<{ key: string; productId: string; variantId?: string; text: string }>>([]);
@@ -235,6 +236,7 @@ export default function CheckoutPage() {
           tokenId: token, businessId: shop.id, items: cartPayload(),
           zoneId: zoneId || null, fulfilment: zones.length > 0 ? null : fulfilment, address: needsAddress ? address.trim() : '', notes: notes.trim(),
           promoCode: appliedPromo || null, expectedTotal: quote.total,
+          ...(quote.bankAvailable || paymentMethod === 'bank_transfer' ? { paymentMethod } : {}),
         }),
       });
       const data = await res.json();
@@ -292,7 +294,7 @@ export default function CheckoutPage() {
       setStep('details');
       setError('Network error. Please check your connection.');
     }
-  }, [shop, quote, cartPayload, zoneId, fulfilment, zones.length, needsAddress, address, notes, appliedPromo, cart, router, showStockProblems]);
+  }, [shop, quote, cartPayload, zoneId, fulfilment, zones.length, needsAddress, address, notes, appliedPromo, cart, router, showStockProblems, paymentMethod]);
 
   const handleVerify = useCallback(async () => {
     if (code.length !== 6) { setVerifyError('Enter the 6-digit code.'); return; }
@@ -514,6 +516,15 @@ export default function CheckoutPage() {
                 {appliedPromo && quote ? (quote.promoError || (quote.promoApplied ? 'Promo applied' : '')) : ''}
               </span>
             </label>
+
+            {(quote?.bankAvailable || paymentMethod === 'bank_transfer') && (
+              <fieldset className="space-y-2">
+                <legend className="text-sm font-medium">Payment method</legend>
+                <label className="flex items-center gap-2 text-sm"><input type="radio" name="paymentMethod" checked={paymentMethod === 'card'} onChange={() => setPaymentMethod('card')} />Card</label>
+                <label className="flex items-center gap-2 text-sm"><input type="radio" name="paymentMethod" checked={paymentMethod === 'bank_transfer'} disabled={!quote?.bankAvailable} onChange={() => setPaymentMethod('bank_transfer')} />Bank transfer</label>
+                {!quote?.bankAvailable && <p className="text-sm">Bank transfer is no longer available for this total. Choose card to continue.</p>}
+              </fieldset>
+            )}
 
             {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
             {problemLines.length > 0 && (

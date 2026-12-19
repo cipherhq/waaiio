@@ -1,3 +1,4 @@
+import { managedTender } from '@/lib/shop/web-bank-service';
 import { ReturnToWhatsApp } from '@/components/ReturnToWhatsApp';
 import { createServiceClient } from '@/lib/supabase/service';
 import { isStagingWhatsAppRouting, loadStagingDesignatedChannel } from '@/lib/channels/staging-whatsapp-routing';
@@ -71,7 +72,12 @@ export async function generateMetadata({ searchParams }: { searchParams: Promise
   // F17: the tab title matches a late / under-review return page when there is one.
   let title = 'Payment Successful — Waaiio';
   if (params.ref) {
-    const tab = await lateReturnTab(createServiceClient(), params.ref);
+    const service = createServiceClient();
+    try {
+      const { payment } = await resolvePaymentFromRef(service, params.ref);
+      if (payment?.order_id && await managedTender(service, payment.order_id)) return { title: 'Open your order — Waaiio', robots: 'noindex' };
+    } catch { return { title: 'Open your order — Waaiio', robots: 'noindex' }; }
+    const tab = await lateReturnTab(service, params.ref);
     if (tab) title = tab;
   }
   return { title, robots: 'noindex' };
@@ -111,6 +117,11 @@ export default async function PaymentSuccessPage({
       const payment = resolvedPayment;
 
       if (payment) {
+        const managed = payment.order_id ? await managedTender(supabase, payment.order_id) : null;
+        if (managed) {
+          // No line, merchant, amount or status disclosure from a bare provider reference.
+          return <main className="flex min-h-screen flex-col items-center justify-center p-4 text-center"><h1 className="text-xl font-semibold">Open your order</h1><WebOrderReturn orderId={managed.order_id} confirmed={false} /></main>;
+        }
         const biz = payment.businesses as unknown as { phone: string; name: string; country_code?: string; subscription_tier?: string } | null;
         if (biz?.subscription_tier) subscriptionTier = biz.subscription_tier;
 

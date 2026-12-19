@@ -297,3 +297,26 @@ describe('Non-protected functions', () => {
     expect(lintMigration('simple.sql', sql)).toHaveLength(0);
   });
 });
+
+
+describe('native UUID generation does not require pgcrypto search_path', () => {
+  it('accepts native gen_random_uuid in an intentionally empty path', () => {
+    const sql = `CREATE FUNCTION private.make_uuid() RETURNS uuid
+      LANGUAGE sql SECURITY DEFINER SET search_path='' AS $$
+      SELECT gen_random_uuid();
+      $$;`;
+    expect(lintMigration('native-uuid.sql', sql)).toEqual([]);
+  });
+
+  it.each(["digest('x', 'sha256')", "crypt('x', 'y')", "gen_salt('bf')"])(
+    'still rejects extension call %s when extensions is absent', (call) => {
+      const sql = `CREATE FUNCTION private.needs_extension() RETURNS text
+        LANGUAGE sql SECURITY DEFINER SET search_path='' AS $$
+        SELECT gen_random_uuid(); SELECT ${call};
+        $$;`;
+      expect(lintMigration('needs-extension.sql', sql)).toEqual([
+        expect.objectContaining({ rule: 'EXTENSION_SEARCH_PATH', severity: 'error' }),
+      ]);
+    },
+  );
+});

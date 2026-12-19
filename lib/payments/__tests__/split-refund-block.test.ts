@@ -48,6 +48,7 @@ function client() {
     return q;
   };
   const rpc = async (name: string, args: Row) => {
+    if (name === 'svc_web_bank_refund_mode_647') return { data: false, error: null };
     s.rpcs.push(name);
     if (name === 'claim_refund_dispatch') {
       const r = s.refunds.find(x => x.id === args.p_refund_id);
