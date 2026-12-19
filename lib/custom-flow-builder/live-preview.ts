@@ -68,7 +68,8 @@ const HOME_VALUE = 'main-menu';
 function hinted(text: string, limit = MAX_INTERACTIVE_BODY): string {
   if (!text) return MAIN_MENU_HINT;
   const room = limit - MAIN_MENU_HINT.length - 2;
-  return `${text.length > room ? `${text.slice(0, room - 1)}…` : text}\n\n${MAIN_MENU_HINT}`;
+  const kept = text.length > room ? `${Array.from(text.slice(0, room)).slice(0, -1).join('').replace(/[\uD800-\uDBFF]$/, '')}…` : text;
+  return `${kept}\n\n${MAIN_MENU_HINT}`;
 }
 
 /** Engine Main menu rule: a button or list row where WhatsApp has room, otherwise the line. */

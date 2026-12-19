@@ -1185,7 +1185,8 @@ export class CustomFlowEngine {
   private withMainMenuHint(text: string, limit = MAX_INTERACTIVE_BODY): string {
     if (!text) return MAIN_MENU_HINT;
     const room = limit - MAIN_MENU_HINT.length - 2;
-    const kept = text.length > room ? `${text.slice(0, room - 1)}…` : text;
+    // Cut on a whole character, never through an emoji's two halves.
+    const kept = text.length > room ? `${Array.from(text.slice(0, room)).slice(0, -1).join('').replace(/[\uD800-\uDBFF]$/, '')}…` : text;
     return `${kept}\n\n${MAIN_MENU_HINT}`;
   }
 

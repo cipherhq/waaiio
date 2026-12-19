@@ -398,7 +398,7 @@ describe('custom flow engine', () => {
     const ten: CustomFlowDefinition = { ...LONG_MENU_DEF, id: 'flow-ten', entry_keyword: 'TENMENU', nodes: [
       { id: 'main_menu', type: 'menu', text: 'Pick one:', options: Array.from({ length: 10 }, (_, i) => ({ label: `Option ${i + 1}`, next: 'end_msg' })) },
       LONG_MENU_DEF.nodes[1]] };
-    const longText = 'x'.repeat(1030);
+    const longText = '😀'.repeat(515); // 1030 UTF-16 units; any odd cut would split an emoji
     const wordy: CustomFlowDefinition = { ...LONG_MENU_DEF, id: 'flow-wordy', entry_keyword: 'WORDY', nodes: [
       { id: 'main_menu', type: 'menu', text: longText, options: [{ label: 'One', next: 'end_msg' }] }, LONG_MENU_DEF.nodes[1]] };
     const { supabase: db } = createFakeSupabase(seedFor([ten, wordy]));
@@ -414,6 +414,8 @@ describe('custom flow engine', () => {
     const sent = sender.buttons.at(-1)!.body;
     expect(sent.length).toBeLessThanOrEqual(1024);
     expect(sent.endsWith(`…\n\n${MAIN_MENU_HINT}`)).toBe(true);
+    // Never half an emoji before the "…".
+    expect(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(sent)).toBe(false);
   });
 
   it('renders menus with more than 3 options as a list', async () => {
