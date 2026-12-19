@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
+import { STAGING_APP_PROJECT_ID, STAGING_SUPABASE_URL } from '@/lib/staging-test-mode';
+import { STAGING_SHARED_WHATSAPP_CHANNEL } from '@/lib/channels/staging-whatsapp-routing';
 import { buildVerifyPrefill, buildVerifyUrl, parseVerifyLinkCode, parseVerifyPrefill } from '@/lib/genuine/links';
 
 const BUSINESS_ID = '550e8400-e29b-41d4-a716-446655440000';
@@ -54,6 +56,31 @@ function call(businessId = BUSINESS_ID, code = CODE, query = '') {
 }
 
 describe('Verify link and prefill helpers', () => {
+  beforeEach(() => {
+    vi.stubEnv('WAAIIO_ENVIRONMENT', undefined);
+    vi.stubEnv('VERCEL_PROJECT_ID', undefined);
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', undefined);
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it.each([
+    ['staging', STAGING_APP_PROJECT_ID, STAGING_SUPABASE_URL, 'staging.waaiio.com'],
+    ['production', STAGING_APP_PROJECT_ID, STAGING_SUPABASE_URL, 'waaiio.com'],
+    [undefined, STAGING_APP_PROJECT_ID, STAGING_SUPABASE_URL, 'waaiio.com'],
+    ['staging', 'other-project', STAGING_SUPABASE_URL, 'waaiio.com'],
+    ['staging', STAGING_APP_PROJECT_ID, 'https://other.supabase.co', 'waaiio.com'],
+    ['staging', undefined, undefined, 'waaiio.com'],
+  ])('uses only the trusted QR origin for environment %s, project %s and database %s', (environment, project, database, host) => {
+    vi.stubEnv('WAAIIO_ENVIRONMENT', environment);
+    vi.stubEnv('VERCEL_PROJECT_ID', project);
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', database);
+    vi.stubEnv('NEXT_PUBLIC_WAAIIO_ENVIRONMENT', 'staging');
+    vi.stubEnv('NEXT_PUBLIC_APP_URL', 'https://untrusted.example');
+    vi.stubEnv('VERCEL_URL', 'untrusted.example');
+    expect(buildVerifyUrl('current-brand', CODE)).toBe(`https://${host}/m/CURRENT-BRAND/v/${CODE}`);
+    expect(() => buildVerifyUrl('https://untrusted.example', CODE)).toThrow('Verify link unavailable');
+  });
+
   it('uses the same canonical QR and item-code domain as the printer', () => {
     expect(buildVerifyUrl('current-brand', CODE)).toBe(`https://waaiio.com/m/CURRENT-BRAND/v/${CODE}`);
     expect(buildVerifyPrefill('CURRENT-BRAND', 'k7pm-4xq9 n2wf')).toBe(`CURRENT-BRAND:verify:${CODE}`);
@@ -93,6 +120,23 @@ describe('GET /m/[businessId]/v/[code]', () => {
     expect(mock.eq).toHaveBeenCalledWith('businesses', 'id', BUSINESS_ID);
     expect(mock.eq).toHaveBeenCalledWith('whatsapp_channels', 'id', 'ch-1');
     expect(mock.limit).toHaveBeenCalledWith('merchant-verify-link:test', 600, 60_000);
+  });
+
+  it('routes the exported staging QR to its assigned staging channel independently of forwarded host headers', async () => {
+    vi.stubEnv('WAAIIO_ENVIRONMENT', 'staging');
+    vi.stubEnv('VERCEL_PROJECT_ID', STAGING_APP_PROJECT_ID);
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', STAGING_SUPABASE_URL);
+    const staging = STAGING_SHARED_WHATSAPP_CHANNEL;
+    mock.results.businesses.data = business({ assigned_channel_id: staging.id });
+    mock.results.whatsapp_channels.data = channel('shared', { id: staging.id, phone_number: staging.phoneDigits });
+    const url = buildVerifyUrl('CURRENT-BRAND', CODE);
+    expect(url).toBe(`https://staging.waaiio.com/m/CURRENT-BRAND/v/${CODE}`);
+    const response = await GET(new NextRequest(url, {
+      headers: { host: 'untrusted.example', 'x-forwarded-host': 'untrusted.example' },
+    }), { params: Promise.resolve({ businessId: 'CURRENT-BRAND', code: CODE }) });
+    expect(response.status).toBe(302);
+    expect(response.headers.get('location')).toBe(`https://wa.me/${staging.phoneDigits}?text=${encodeURIComponent(`CURRENT-BRAND:verify:${CODE}`)}`);
+    expect(mock.eq).toHaveBeenCalledWith('whatsapp_channels', 'id', staging.id);
   });
 
   it('does not query or reveal inventory existence for any well-formed item identifier', async () => {
