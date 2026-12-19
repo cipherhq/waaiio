@@ -1,3 +1,4 @@
+import { isTitanDvaPayment } from '@/lib/payments/titan-dva/payment-marker';
 import { confirmTaxPaymentFailure } from '@/lib/payments/tax-authority';
 import { NextResponse, type NextRequest } from 'next/server';
 import * as Sentry from '@sentry/nextjs';
@@ -30,6 +31,7 @@ async function sweepLatePaymentNotices(supabase: ReturnType<typeof createService
     const { data, error } = await supabase
       .from('late_payments')
       .select('id')
+      .eq('customer_notice_route', 'l4')
       .in('kind', ['late', 'payment_review'])
       .in('state', ['open', 'refund_started'])
       // L4 (F16, S11): also a customer notice still due (a case younger than 24 hours),
@@ -93,6 +95,7 @@ export async function GET(request: NextRequest) {
     // Late payment part 2 (S15d): a payment with a late, payment-review or internal-review
     // record is never reprocessed, so it never takes one of the 50 places.
     .is('late_payments', null)
+    .or('metadata->>dva.is.null,metadata->>dva.neq.true')
     .lt('created_at', twoHoursAgo.toISOString())
     .limit(50);
 
@@ -116,6 +119,7 @@ export async function GET(request: NextRequest) {
     .select('id, gateway, gateway_reference, metadata, provider_init_state, fee_policy_version, created_at, amount, currency, tax_allocation')
     .or('fee_policy_version.eq.1,tax_allocation.not.is.null,campaign_id.not.is.null')
     .eq('provider_init_state', 'dispatched')
+    .or('metadata->>dva.is.null,metadata->>dva.neq.true')
     .eq('status', 'pending')
     .neq('gateway_status', 'dispatched_quarantine')
     .lt('created_at', twoHoursAgo.toISOString())
@@ -128,6 +132,7 @@ export async function GET(request: NextRequest) {
     for (const dp of dispatchedPayments) {
       try {
         const meta = (dp.metadata || {}) as Record<string, unknown>;
+        if (isTitanDvaPayment(meta)) continue;
         const clientRef = (meta.reference_code as string) || dp.gateway_reference;
         const paymentAge = Date.now() - new Date(dp.created_at as string).getTime();
 
@@ -332,6 +337,7 @@ export async function GET(request: NextRequest) {
     // #264: Skip v1 dispatched rows — the dedicated dispatched-recovery block owns them.
     // They must not enter ordinary reconciliation until the exact checked transition succeeds.
     const sp = payment as Record<string, unknown>;
+    if (isTitanDvaPayment(sp.metadata)) continue;
     if ((sp.fee_policy_version === 1 || sp.tax_allocation || sp.campaign_id) && sp.provider_init_state === 'dispatched') {
       continue;
     }

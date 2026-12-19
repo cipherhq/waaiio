@@ -22,6 +22,7 @@ const VALID_ACTIONS: StepUpAction[] = [
   'delivery_tariff_create', 'delivery_setting_change', 'delivery_rider_bank_approve', 'delivery_rider_adjust', 'delivery_rider_approve',
   'delivery_refund', 'delivery_desk_action',
   'late_payment_hand_close', 'late_payment_reclassify', 'late_payment_custody_correct',
+  'titan_dva_test_configure', 'titan_dva_shop_enrollment', 'titan_dva_test_rollout', 'titan_dva_refund_reserve',
 ];
 
 export async function OPTIONS(request: NextRequest) {

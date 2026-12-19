@@ -1,0 +1,1627 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "smallint"
+   },
+   "after_sha256": "a875aabd6567916d87cb08ba65981cf298f167863bdbdc86cc4c91b597bf0786",
+   "identity": "column:private.dva_refund_attempts_662.attempt_no",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "clock_timestamp()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "eafc3f546168b8528335b06c2ae72563b55065f0f898dbb9983b2cf3e7620ef8",
+   "identity": "column:private.dva_refund_attempts_662.attempted_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.dva_refund_attempts_662.ledger_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:private.dva_refund_attempts_662.ledger_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.dva_refund_attempts_662.token",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "false",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "boolean"
+   },
+   "after_sha256": "8297533d5dfe9297714c79d7fce4b1991c9dba7a34f9ee58a3f8eada63fad6ea",
+   "identity": "column:private.dva_refund_config_662.provider_certified",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:private.dva_refund_config_662.provider_domain",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "bigint"
+   },
+   "after_sha256": "bda29b726c8a3024c39ef4914f25307a75b07d4f0d210da6bd776b618392b46a",
+   "identity": "column:private.dva_refund_config_662.provider_integration_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "true",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "boolean"
+   },
+   "after_sha256": "489fd649ed31db7c41d00ca75bea95bff10cee2d9e55ccce79a3d8bfad16b07b",
+   "identity": "column:private.dva_refund_config_662.singleton",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "bigint"
+   },
+   "after_sha256": "a621f2529bb0af7d43b5591f007b180d353e4f1200b3ef12ab4e01209c85729e",
+   "identity": "column:public.virtual_account_refunds.amount_kobo",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.virtual_account_refunds.business_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.virtual_account_refunds.charge_bearer",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "bigint"
+   },
+   "after_sha256": "a621f2529bb0af7d43b5591f007b180d353e4f1200b3ef12ab4e01209c85729e",
+   "identity": "column:public.virtual_account_refunds.charge_kobo",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "clock_timestamp()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "eafc3f546168b8528335b06c2ae72563b55065f0f898dbb9983b2cf3e7620ef8",
+   "identity": "column:public.virtual_account_refunds.created_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "gen_random_uuid()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "efcf5c768bde6718ea5310aefd42725602962afe5bc7b36464b82d114617028f",
+   "identity": "column:public.virtual_account_refunds.id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.virtual_account_refunds.initiated_by",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.virtual_account_refunds.initiated_by_role",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:public.virtual_account_refunds.last_checked_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:public.virtual_account_refunds.lease_expires_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.virtual_account_refunds.lease_token",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "false",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "boolean"
+   },
+   "after_sha256": "8297533d5dfe9297714c79d7fce4b1991c9dba7a34f9ee58a3f8eada63fad6ea",
+   "identity": "column:public.virtual_account_refunds.needs_attention",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:public.virtual_account_refunds.paystack_refund_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.virtual_account_refunds.provider_domain",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "bigint"
+   },
+   "after_sha256": "a621f2529bb0af7d43b5591f007b180d353e4f1200b3ef12ab4e01209c85729e",
+   "identity": "column:public.virtual_account_refunds.provider_integration_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:public.virtual_account_refunds.provider_refund_hint",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:public.virtual_account_refunds.provider_status",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.virtual_account_refunds.purpose",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.virtual_account_refunds.reason",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.virtual_account_refunds.refund_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.virtual_account_refunds.request_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:public.virtual_account_refunds.returned_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "1",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "smallint"
+   },
+   "after_sha256": "fd5550a0b20184bd879164ee38b2250a4523711a66629b5e5c3a6454bd784939",
+   "identity": "column:public.virtual_account_refunds.sequence",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "'reserved'::text",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "0bcb6cf24a3ff58b77299c78a01c6e09c9fb3407c94c3a808495980154aa843e",
+   "identity": "column:public.virtual_account_refunds.state",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.virtual_account_refunds.transfer_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (attempt_no = 1)",
+    "validated": true
+   },
+   "after_sha256": "cff9deb4715f594d6eb6b6119bf9a84902b8388ab61c534d0ea28e67192732d9",
+   "identity": "constraint:private.dva_refund_attempts_662.dva_refund_attempts_662_attempt_no_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (ledger_id) REFERENCES virtual_account_refunds(id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "cab02d57e3ab6a339a8c3bf85c998e1863a504397f33f40f52a281e3b57da7d6",
+   "identity": "constraint:private.dva_refund_attempts_662.dva_refund_attempts_662_ledger_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (ledger_id, attempt_no)",
+    "validated": true
+   },
+   "after_sha256": "dae9beac3848ccc1f99ccdda1d0b7c8542bcfabeb2d9faf54c4c86f7dc2d7d59",
+   "identity": "constraint:private.dva_refund_attempts_662.dva_refund_attempts_662_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (token)",
+    "validated": true
+   },
+   "after_sha256": "f4f726efef5b77457d066827ae954a6966cb65929017d5fe5302858de52ec936",
+   "identity": "constraint:private.dva_refund_attempts_662.dva_refund_attempts_662_token_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (NOT provider_certified OR provider_domain IS NOT NULL AND provider_integration_id IS NOT NULL)",
+    "validated": true
+   },
+   "after_sha256": "97f37e48c24ffbe0e9a6688448f5dc089fc6d66e77f042d9f6f7f660537a5418",
+   "identity": "constraint:private.dva_refund_config_662.dva_refund_config_662_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (singleton)",
+    "validated": true
+   },
+   "after_sha256": "d0e3168bf7b49c4d29e42698bafc440b8abc861b901143d9e7768878f4e4b65a",
+   "identity": "constraint:private.dva_refund_config_662.dva_refund_config_662_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (provider_domain = ANY (ARRAY['test'::text, 'live'::text]))",
+    "validated": true
+   },
+   "after_sha256": "9e7ce3fd591eb27cdceff6c03721891ab79b260fee1ae806220f8bac43456d25",
+   "identity": "constraint:private.dva_refund_config_662.dva_refund_config_662_provider_domain_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (provider_integration_id > 0)",
+    "validated": true
+   },
+   "after_sha256": "96ebcdc46d71a6b024e7ff803febe7656bd1284d07e9efeb28775a0367a6f0c4",
+   "identity": "constraint:private.dva_refund_config_662.dva_refund_config_662_provider_integration_id_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (singleton)",
+    "validated": true
+   },
+   "after_sha256": "22b7e980bd326d40936ee07e385887c584feea06d44cada22e124619c40f2f77",
+   "identity": "constraint:private.dva_refund_config_662.dva_refund_config_662_singleton_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (amount_kobo > 0 AND amount_kobo <= '9007199254740991'::bigint)",
+    "validated": true
+   },
+   "after_sha256": "5730efdea94e6236f048d87755f13822c2528af11ec78d4c88cb487ece013e89",
+   "identity": "constraint:public.virtual_account_refunds.virtual_account_refunds_amount_kobo_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (business_id) REFERENCES businesses(id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "ab19c7f7a16c3250e5e6f7358f71ba405d734b216fbaa496a7d484c6f25a7d43",
+   "identity": "constraint:public.virtual_account_refunds.virtual_account_refunds_business_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (charge_bearer = ANY (ARRAY['shop'::text, 'customer'::text, 'waaiio'::text]))",
+    "validated": true
+   },
+   "after_sha256": "0fef254dee90584f2bb656c9fed5ff888f0e9053f495b75c766342afa0eb158d",
+   "identity": "constraint:public.virtual_account_refunds.virtual_account_refunds_charge_bearer_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (charge_kobo >= 0)",
+    "validated": true
+   },
+   "after_sha256": "eb5f9a8213a8c8a3bd46f2d7b3a519b1df432bcd9049371457547d239bf14f77",
+   "identity": "constraint:public.virtual_account_refunds.virtual_account_refunds_charge_kobo_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((lease_token IS NULL) = (lease_expires_at IS NULL))",
+    "validated": true
+   },
+   "after_sha256": "197c8410da3e88a35d459edf98ce24fc2578c1962bbc1921e427232bb6f7b305",
+   "identity": "constraint:public.virtual_account_refunds.virtual_account_refunds_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((state = 'returned'::text) = (returned_at IS NOT NULL))",
+    "validated": true
+   },
+   "after_sha256": "c787f6be3c2f27b1a4faa1ff01722b295949d1647ba6af12031033fbbc1d4647",
+   "identity": "constraint:public.virtual_account_refunds.virtual_account_refunds_check1",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((state <> ALL (ARRAY['verified_processed'::text, 'returned'::text])) OR provider_status = 'processed'::text AND paystack_refund_id IS NOT NULL)",
+    "validated": true
+   },
+   "after_sha256": "623965cfd55994673f201ef86edd06bd2c08a496539d5be3e2ba83bf0e6441b3",
+   "identity": "constraint:public.virtual_account_refunds.virtual_account_refunds_check2",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((purpose = ANY (ARRAY['sale'::text, 'late'::text])) OR refund_id IS NULL)",
+    "validated": true
+   },
+   "after_sha256": "8900d212ce335c061b294e3a96370f2a5c68e453121a9c6fe5a33cbe0a77dbc8",
+   "identity": "constraint:public.virtual_account_refunds.virtual_account_refunds_check3",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (initiated_by) REFERENCES profiles(id)",
+    "validated": true
+   },
+   "after_sha256": "db94b044b56a612ed32e7d0dac94eeb4c217c04ff48037dc44f266d4eb6ce759",
+   "identity": "constraint:public.virtual_account_refunds.virtual_account_refunds_initiated_by_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (initiated_by_role = ANY (ARRAY['admin'::text, 'business'::text]))",
+    "validated": true
+   },
+   "after_sha256": "5db4ea84432866873cbf7c007df6eac7071132ebf76b6a8b37d0f38a0d7dec72",
+   "identity": "constraint:public.virtual_account_refunds.virtual_account_refunds_initiated_by_role_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (paystack_refund_id ~ '^[1-9][0-9]{0,15}$'::text)",
+    "validated": true
+   },
+   "after_sha256": "d96b479c7cb1024c42c6a3d8987cd54533bda13ca2f2fb67112fe61ef61ee200",
+   "identity": "constraint:public.virtual_account_refunds.virtual_account_refunds_paystack_refund_id_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (id)",
+    "validated": true
+   },
+   "after_sha256": "ceeed3e1b6b0f71197286468986349d099d90ea1af0bc7dc10eec8147ca0bd38",
+   "identity": "constraint:public.virtual_account_refunds.virtual_account_refunds_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (provider_domain = ANY (ARRAY['test'::text, 'live'::text]))",
+    "validated": true
+   },
+   "after_sha256": "9e7ce3fd591eb27cdceff6c03721891ab79b260fee1ae806220f8bac43456d25",
+   "identity": "constraint:public.virtual_account_refunds.virtual_account_refunds_provider_domain_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (provider_domain, provider_integration_id, paystack_refund_id)",
+    "validated": true
+   },
+   "after_sha256": "788ccf04a20faa7ad7652c492b5e9cd45f86a57fcadcef64da8a85554e5ea5f1",
+   "identity": "constraint:public.virtual_account_refunds.virtual_account_refunds_provider_domain_provider_integratio_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (provider_integration_id > 0)",
+    "validated": true
+   },
+   "after_sha256": "96ebcdc46d71a6b024e7ff803febe7656bd1284d07e9efeb28775a0367a6f0c4",
+   "identity": "constraint:public.virtual_account_refunds.virtual_account_refunds_provider_integration_id_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (provider_refund_hint ~ '^[1-9][0-9]{0,15}$'::text)",
+    "validated": true
+   },
+   "after_sha256": "88b605b8773719a47ee7769194c3802e234982ab99ecdf10ebad694c55c73e9d",
+   "identity": "constraint:public.virtual_account_refunds.virtual_account_refunds_provider_refund_hint_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (provider_status = ANY (ARRAY['pending'::text, 'processing'::text, 'processed'::text, 'failed'::text, 'needs-attention'::text]))",
+    "validated": true
+   },
+   "after_sha256": "51fa0ede0a63e18b318e591ddf3685d6880211d459adc6358aded6c527c37f95",
+   "identity": "constraint:public.virtual_account_refunds.virtual_account_refunds_provider_status_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (purpose = ANY (ARRAY['held_unmatched'::text, 'held_part'::text, 'held_excess'::text, 'held_order_type'::text, 'late'::text, 'sale'::text]))",
+    "validated": true
+   },
+   "after_sha256": "04846695c3e19fab04792c3f55543d8768365876838518da43cb56326f96b518",
+   "identity": "constraint:public.virtual_account_refunds.virtual_account_refunds_purpose_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (length(btrim(reason)) >= 1 AND length(btrim(reason)) <= 500 AND reason !~ '[[:cntrl:]]'::text)",
+    "validated": true
+   },
+   "after_sha256": "6a9f4d764d5d2e3baef59c7f87cb05869e15e9b38eb0df4371e0aa649169ae2d",
+   "identity": "constraint:public.virtual_account_refunds.virtual_account_refunds_reason_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (refund_id) REFERENCES refunds(id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "ec35d0d2b97a55ddf663fb517e57307f053445e96351bdb908345e53c281ce6a",
+   "identity": "constraint:public.virtual_account_refunds.virtual_account_refunds_refund_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (refund_id)",
+    "validated": true
+   },
+   "after_sha256": "6a09f3a1bbf7fbb8e8ac3a5914dfba3a9b5181d3da2414428b3915d8fb694361",
+   "identity": "constraint:public.virtual_account_refunds.virtual_account_refunds_refund_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (sequence > 0)",
+    "validated": true
+   },
+   "after_sha256": "c5f659dbef6ffed2bca02108e457abbe08d2902557e28c4144a0b1783c2f7396",
+   "identity": "constraint:public.virtual_account_refunds.virtual_account_refunds_sequence_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (state = ANY (ARRAY['reserved'::text, 'returning'::text, 'provider_unclear'::text, 'verified_processed'::text, 'returned'::text, 'refund_failed'::text, 'review'::text, 'declined'::text]))",
+    "validated": true
+   },
+   "after_sha256": "7e5e272a46f643f3a29fbbcfd84550d4fa531dba4cd09b5fd94fe3e56b776aa1",
+   "identity": "constraint:public.virtual_account_refunds.virtual_account_refunds_state_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (transfer_id) REFERENCES virtual_account_transfers(id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "443be47f6985f219f203d8ca73b81d2a0151da5ff7440336b1707b0654f12f43",
+   "identity": "constraint:public.virtual_account_refunds.virtual_account_refunds_transfer_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (transfer_id, request_id, sequence)",
+    "validated": true
+   },
+   "after_sha256": "4c8b878b694c4374abf260c0717cb0f7b8354895e6519e47a17656754b75b2f4",
+   "identity": "constraint:public.virtual_account_refunds.virtual_account_refunds_transfer_id_request_id_sequence_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (state = ANY (ARRAY['received'::text, 'internal_review'::text, 'applied'::text, 'late'::text, 'held_unmatched'::text, 'held_mismatch'::text, 'held_order_type'::text, 'review'::text, 'returning'::text, 'returned'::text, 'refund_failed'::text]))",
+    "validated": true
+   },
+   "after_sha256": "458d474fc27245aea801b6f65a8b37b75a02da26ac219c49fbbdb3f06dd21cc8",
+   "identity": "constraint:public.virtual_account_transfers.virtual_account_transfers_state_check",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "75e02bf823b1314309c8c975a6249111ec015e978af28357c8a50598915903c0",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "trigger",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "0464a4bbb85dbb388a12902051fa55ff31868c78812932244bb4d73e4cf4176f",
+   "identity": "function:private.dva_receipt_guard_659()",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "14c83658e517919a5ad467027c1c67901fc64b990883917d1e98590c67fe41f4",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "trigger",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "d3557b5df64711f7e4833686c3938888118a5179d443cb35c903e417e7947088",
+   "identity": "function:private.dva_refund_attempt_guard_662()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "7e626e87d743f3e80fdc69a47b25a99349aa5b7c37068c04d212b549609ce26d",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "trigger",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "220bc524639149d2be591c0d2cd7b48b737bf0491a97fffd3f042da2f0a8eb40",
+   "identity": "function:private.dva_refund_history_guard_662()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_transfer_id uuid, p_business_id uuid, p_request_id uuid, p_amount_kobo bigint, p_initiated_by uuid, p_role text, p_reason text, p_tax_selection jsonb DEFAULT NULL::jsonb",
+    "body_sha256": "ccf30dc03e2c4b3be43d113925d7f2483ecfeaea1e98ec4d4ca528b511fa0354",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "654ab8a2827c36b3e08f978976ccc243fa884539a9eb3c2b7a0b97c4aa22ec25",
+   "identity": "function:private.dva_reserve_refund_662(p_transfer_id uuid, p_business_id uuid, p_request_id uuid, p_amount_kobo bigint, p_initiated_by uuid, p_role text, p_reason text, p_tax_selection jsonb)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "806226ce2e4d80ac9866ed7d1f47d5639dcc6e3a04c72f05be6606a625c18ac1",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "trigger",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "aa009f153b8e8950107a9eb7251ecd9e2ade645db29f99ee54cbd1ac9f58e3ba",
+   "identity": "function:private.dva_standard_refund_guard_662()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_ledger_id uuid, p_domain text, p_integration_id bigint",
+    "body_sha256": "cce0ee972e942ee2a5e46209ca4e74845547b4cd66eb543944f35c85df1e7ab0",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "80a019b680e13dfc4f696885aef7c16764a7c88b6ad133bb8058282e13263fcb",
+   "identity": "function:public.svc_dva_claim_refund_dispatch(p_ledger_id uuid, p_domain text, p_integration_id bigint)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_ledger_id uuid, p_domain text, p_integration_id bigint",
+    "body_sha256": "b3ea5c722f5ec7f29279251891b7e79e49c71a0d7a2dd3356d87b440c3500e18",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "3ad74d1f72f7dd6f36a75ba286730a259958b8c64fdb80f1a35c49958882e69f",
+   "identity": "function:public.svc_dva_expire_refund_lease(p_ledger_id uuid, p_domain text, p_integration_id bigint)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_ledger_id uuid",
+    "body_sha256": "63a63333b85797985bacae6f040d0e909a539b062976345af77ed101155c6f2f",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "263883fa5756ca39cd96ddcfa71cd5a0d004ba5ec434d3594d20c3fdf2cfc1ef",
+   "identity": "function:public.svc_dva_finalize_verified_refund(p_ledger_id uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_domain text, p_integration_id bigint, p_limit integer DEFAULT 10",
+    "body_sha256": "477e513c71a7ab77c68643d6772497c911c153c6797e1e1644c75b71457456e1",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "s"
+   },
+   "after_sha256": "33c0f0e5cfd804ece9ae16fafffc7a930a9307af42c32d6dcfd0721130a9143b",
+   "identity": "function:public.svc_dva_list_refund_recovery(p_domain text, p_integration_id bigint, p_limit integer)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_ledger_id uuid, p_domain text, p_integration_id bigint, p_refund_id text, p_transaction_id bigint, p_reference text, p_amount_kobo bigint, p_status text, p_ledger_note text",
+    "body_sha256": "ca2fb225d0910182f4283caf68833e7fecb3b3923f7aa8c94efd01ce3e432376",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "36c264041077e9f8be5b4e116796add21307240d218a69e18526d9e6b663a6d0",
+   "identity": "function:public.svc_dva_observe_refund(p_ledger_id uuid, p_domain text, p_integration_id bigint, p_refund_id text, p_transaction_id bigint, p_reference text, p_amount_kobo bigint, p_status text, p_ledger_note text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_ledger_id uuid, p_domain text, p_integration_id bigint",
+    "body_sha256": "3d6a4def74ddbf8c0aa4053dda15346c37ed6a3b6585f682a48655515c19954c",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "e2076b1d833e2fc2f90c9e6dfb8a9e5c30dbdc84caf38037be85c198e3d7a9ce",
+   "identity": "function:public.svc_dva_read_refund_work(p_ledger_id uuid, p_domain text, p_integration_id bigint)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_ledger_id uuid, p_token uuid, p_refund_hint text",
+    "body_sha256": "134b988420534c69ebd1f59b6ef690d030111e160b1a10924461722a6b98513b",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "fab9651689aadd0ae503eb2e531140514738133adff522b0049d9b96ebbb4ce6",
+   "identity": "function:public.svc_dva_record_refund_dispatch(p_ledger_id uuid, p_token uuid, p_refund_hint text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_ledger_id uuid, p_domain text, p_integration_id bigint",
+    "body_sha256": "f9de73057e2d4186550d2d05687a71caac90615a5148c95f2c297f973289f3f8",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "829ddf9ec9cf2da92f1523b66eb71d1d3188d1c3ab008a380951f77dcc347bb2",
+   "identity": "function:public.svc_dva_record_refund_lookup(p_ledger_id uuid, p_domain text, p_integration_id bigint)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_ledger_id uuid, p_token uuid, p_domain text, p_integration_id bigint",
+    "body_sha256": "3820fd25c4734a958ddeeabde7de32fa87adb10b80a17ee0f9e5bd2dbe2370cb",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "4ee35a3f6b9fae730a6f734b5ade5b11294ef0a50b2a0f3eb91a13dcd0d53982",
+   "identity": "function:public.svc_dva_validate_refund_dispatch(p_ledger_id uuid, p_token uuid, p_domain text, p_integration_id bigint)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX dva_refund_attempts_662_pkey ON private.dva_refund_attempts_662 USING btree (ledger_id, attempt_no)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "cabec422b5c20b1f67c6b15ebb8aa6b628439fcfc4e7b07b8e4266d3f1199d7e",
+   "identity": "index:private.dva_refund_attempts_662.dva_refund_attempts_662_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX dva_refund_attempts_662_token_key ON private.dva_refund_attempts_662 USING btree (token)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "bf20b0c85f2cb648e808cebcf178b6b3bd3de2927a8cd253ba2a780025af7f1b",
+   "identity": "index:private.dva_refund_attempts_662.dva_refund_attempts_662_token_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX dva_refund_config_662_pkey ON private.dva_refund_config_662 USING btree (singleton)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "8cbe4d137cc907929484b2dbe1e414883bf29bf476fff9d639cca064659a6f1c",
+   "identity": "index:private.dva_refund_config_662.dva_refund_config_662_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX dva_refund_active_part_662 ON public.virtual_account_refunds USING btree (transfer_id) WHERE (state = ANY (ARRAY['reserved'::text, 'returning'::text, 'provider_unclear'::text, 'verified_processed'::text, 'review'::text]))",
+    "predicate": "(state = ANY (ARRAY['reserved'::text, 'returning'::text, 'provider_unclear'::text, 'verified_processed'::text, 'review'::text]))",
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "195030821679bd3bc0ad72d5c5414517cc2753a8e8ee8bb35e0433b4fbe27e49",
+   "identity": "index:public.virtual_account_refunds.dva_refund_active_part_662",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE INDEX dva_refund_recovery_662 ON public.virtual_account_refunds USING btree (provider_domain, provider_integration_id, state, created_at)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": false,
+    "valid": true
+   },
+   "after_sha256": "60e90476695fde05024ab34e669a58b4b863251ccfad9e1c19443f52044ae611",
+   "identity": "index:public.virtual_account_refunds.dva_refund_recovery_662",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX virtual_account_refunds_pkey ON public.virtual_account_refunds USING btree (id)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "411c2e80792acbee73209676a74d913a87fc60febbb64fc6c502d7ee19acc67e",
+   "identity": "index:public.virtual_account_refunds.virtual_account_refunds_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX virtual_account_refunds_provider_domain_provider_integratio_key ON public.virtual_account_refunds USING btree (provider_domain, provider_integration_id, paystack_refund_id)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "657d4997f77276e960465ff06409009ce44a42873963b4307d7036ae4e9bdeba",
+   "identity": "index:public.virtual_account_refunds.virtual_account_refunds_provider_domain_provider_integratio_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX virtual_account_refunds_refund_id_key ON public.virtual_account_refunds USING btree (refund_id)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "d1d2137ef749b3d4a90ba4adc750dad08268b7504beeac1eb2dcc9b3f2d731fe",
+   "identity": "index:public.virtual_account_refunds.virtual_account_refunds_refund_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX virtual_account_refunds_transfer_id_request_id_sequence_key ON public.virtual_account_refunds USING btree (transfer_id, request_id, sequence)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "d756765c1b0b5e4dbf602ac3da1939a50410c07a2f175209ca2b06ec22dfe779",
+   "identity": "index:public.virtual_account_refunds.virtual_account_refunds_transfer_id_request_id_sequence_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "6c3311e74432f322c967ccbd41eb56c959b738f833e7c83d4d1a31afd9d5ae3c",
+   "identity": "table:private.dva_refund_attempts_662",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "6c3311e74432f322c967ccbd41eb56c959b738f833e7c83d4d1a31afd9d5ae3c",
+   "identity": "table:private.dva_refund_config_662",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "6c3311e74432f322c967ccbd41eb56c959b738f833e7c83d4d1a31afd9d5ae3c",
+   "identity": "table:public.virtual_account_refunds",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE TRIGGER dva_refund_attempt_guard_662 BEFORE DELETE OR UPDATE ON private.dva_refund_attempts_662 FOR EACH ROW EXECUTE FUNCTION private.dva_refund_attempt_guard_662()",
+    "enabled": "O"
+   },
+   "after_sha256": "9e07b240d387fb8f7f42cd6fada4fdfd895b6b82f2136a4944036076fea4b1f8",
+   "identity": "trigger:private.dva_refund_attempts_662.dva_refund_attempt_guard_662",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE TRIGGER dva_standard_refund_guard_662 BEFORE INSERT ON refunds FOR EACH ROW EXECUTE FUNCTION private.dva_standard_refund_guard_662()",
+    "enabled": "O"
+   },
+   "after_sha256": "59723269956d7ed42d5886dfb9122558e317366d43ac3e58fc4beaaec6501c40",
+   "identity": "trigger:public.refunds.dva_standard_refund_guard_662",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE TRIGGER dva_refund_history_guard_662 BEFORE DELETE OR UPDATE ON virtual_account_refunds FOR EACH ROW EXECUTE FUNCTION private.dva_refund_history_guard_662()",
+    "enabled": "O"
+   },
+   "after_sha256": "c6489fe20abf903fcc8fc22bbef33187db28dfdc87bb8a9c56e591c774957ca3",
+   "identity": "trigger:public.virtual_account_refunds.dva_refund_history_guard_662",
+   "operation": "add"
+  }
+ ],
+ "migration": "662_titan_dva_refund_ledger.sql",
+ "migration_sha256": "1a0f24f8a0dc7a0119a2f565efbf207339de429906d0797cece10f3f39edcaeb",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}

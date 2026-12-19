@@ -39,7 +39,7 @@ const LIMIT = 999;
 const LIST_FIELDS =
   'id, payment_id, business_id, order_id, kind, reason, custody, provider, provider_fee, ' +
   'waaiio_share_taken, amount, currency, state, close_result, closed_at, created_at, ' +
-  'shop_notice_sent_at, customer_notice_sent_at, admin_email_sent_at';
+  'shop_notice_sent_at, customer_notice_sent_at, admin_email_sent_at, customer_notice_route';
 
 type LateRow = {
   id: string;
@@ -61,7 +61,40 @@ type LateRow = {
   shop_notice_sent_at: string | null;
   customer_notice_sent_at: string | null;
   admin_email_sent_at: string | null;
+  customer_notice_route?: 'l4' | 'dva' | 'none_stranger';
 };
+
+type DvaNoticeRow = {
+  late_payment_id: string;
+  w11a_due_at: string | null;
+  w11a_sent_at: string | null;
+  w11a_outcome: string | null;
+  w11b_due_at: string | null;
+  w11b_sent_at: string | null;
+  w11b_outcome: string | null;
+  w22b_due_at: string | null;
+  w22b_sent_at: string | null;
+  w30_created_at: string | null;
+};
+
+function customerDelivery(due: string | null, sent: string | null, outcome: string | null): string {
+  if (sent) return 'Told (email)';
+  if (!due || outcome === 'not_due') return 'N/A';
+  if (outcome === 'resolved_first') return 'Not confirmed (resolved before a send was confirmed)';
+  if (outcome === 'expired' || outcome === 'not_told') return 'Not told';
+  return 'In progress';
+}
+
+function dvaDelivery(row: LateRow, notice?: DvaNoticeRow) {
+  if (!notice) return { customer: 'Not told', customer_return: 'N/A', shop: 'Not told', admin: 'Not told' };
+  return {
+    customer: customerDelivery(notice.w11a_due_at, notice.w11a_sent_at, notice.w11a_outcome),
+    customer_return: customerDelivery(notice.w11b_due_at, notice.w11b_sent_at, notice.w11b_outcome),
+    shop: notice.w22b_sent_at ? 'Told (dashboard)' : !notice.w22b_due_at ? 'N/A'
+      : row.state === 'open' || row.state === 'refund_started' ? 'In progress' : 'Not confirmed (resolved first)',
+    admin: notice.w30_created_at ? 'Told (admin list)' : 'Not told',
+  };
+}
 
 const headers = (request: NextRequest) => ({
   ...adminCorsHeaders(request.headers.get('origin'), 'GET, OPTIONS'),
@@ -108,6 +141,16 @@ export async function GET(request: NextRequest) {
     const all = page.data as unknown as LateRow[];
     const truncated = all.length > LIMIT;
     const rows = truncated ? all.slice(0, LIMIT) : all;
+
+    const dvaIds = rows.filter(r => r.customer_notice_route && r.customer_notice_route !== 'l4').map(r => r.id);
+    const dvaNotices = new Map<string,DvaNoticeRow>();
+    if (dvaIds.length) {
+      const notice = await db.from('dva_late_notices')
+        .select('late_payment_id,w11a_due_at,w11a_sent_at,w11a_outcome,w11b_due_at,w11b_sent_at,w11b_outcome,w22b_due_at,w22b_sent_at,w30_created_at')
+        .in('late_payment_id', dvaIds);
+      if (notice.error) throw new Error('DVA notice lookup failed');
+      for (const n of (notice.data || []) as DvaNoticeRow[]) dvaNotices.set(n.late_payment_id,n);
+    }
 
     // Shop names and order references for the page (bounded fan-in reads).
     const bizIds = Array.from(new Set(rows.map((r) => r.business_id)));
@@ -173,11 +216,17 @@ export async function GET(request: NextRequest) {
       closed_at: r.closed_at,
       created_at: r.created_at,
       due_date: lateDueDate(r.created_at), // B13
-      told: {
+      told: r.customer_notice_route && r.customer_notice_route !== 'l4' ? {
+        shop: !!dvaNotices.get(r.id)?.w22b_sent_at,
+        customer: !!dvaNotices.get(r.id)?.w11a_sent_at,
+        admin: !!dvaNotices.get(r.id)?.w30_created_at,
+      } : {
         shop: !!r.shop_notice_sent_at,
         customer: !!r.customer_notice_sent_at,
         admin: !!r.admin_email_sent_at,
       },
+      ...(r.customer_notice_route && r.customer_notice_route !== 'l4'
+        ? { notice_route: 'account_number', notice_delivery: dvaDelivery(r, dvaNotices.get(r.id)) } : {}),
       // F22: late / payment_review are `failed` and never a sale; an
       // internal_review keeps its real `success` payment, so the row says so.
       counts_as_sale: r.kind === 'internal_review',

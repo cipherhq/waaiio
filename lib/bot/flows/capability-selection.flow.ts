@@ -1,3 +1,4 @@
+import { titanDvaEntryEnabled } from '@/lib/payments/titan-dva/config';
 import { bookingHistoryStatus, bookingHistoryPages, mergeBookingHistory } from '../booking-history-status';
 import { AVAILABILITY_COLUMNS, type ProductAvailability } from '@/lib/products/availability';
 import { filterAvailableToday } from '@/lib/products/availability-today';
@@ -965,6 +966,14 @@ const myAccountMenuStep: FlowStepConfig = {
     const items = allItems
       .filter(i => i.show)
       .map(({ title, description, postbackText }) => ({ title, description, postbackText }));
+
+    // Stage 1 Titan is hidden unless the canonical account authority says
+    // this customer has paid an order at this eligible enrolled shop.
+    if (titanDvaEntryEnabled() && ctx.business && ctx.copyLang === 'en' && items.length + 2 <= MY_ACCOUNT_MAX_ROWS) {
+      const { dvaAccountMenuRow } = await import('@/lib/bot/titan-dva/account-entry');
+      const dvaRow = await dvaAccountMenuRow(ctx.supabase, ctx.business.id, ctx.session.user_id, ctx.session.id, ctx.from);
+      if (dvaRow) items.push(dvaRow);
+    }
 
     // Owner decision 2026-11-06 (#591 Q6): "Get updates" last, before Back, for
     // customers who have not agreed yet and never unsubscribed. WhatsApp shows

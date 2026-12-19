@@ -34,10 +34,11 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Missing or invalid fields: paymentId, businessId, amount (must be positive number)' }, { status: 400 });
     }
 
-    let taxSelection; let requestId;
+    let taxSelection; let requestId; let dvaRequestId;
     try {
       taxSelection = parseTaxRefundSelection(body.taxSelection);
       requestId = parseTaxRefundRequestId(body.requestId, taxSelection);
+      dvaRequestId = parseTaxRefundRequestId(body.dvaRequestId);
     } catch {
       return NextResponse.json({ error: 'Invalid refund selection or request ID' }, { status: 400 });
     }
@@ -88,6 +89,7 @@ export async function POST(request: NextRequest) {
       reason,
       taxSelection,
       requestId,
+      ...(dvaRequestId ? { dvaRequestId } : {}),
       initiatedBy: user.id,
       initiatedByRole: 'business',
     });

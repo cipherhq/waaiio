@@ -1,0 +1,6 @@
+## 2026-12-19 — Titan dedicated account-number payment certification foundation
+
+- M657–M664 (`supabase/migrations/` and matching catalog/rollback files) add inactive dedicated-account eligibility, consent and identity, verified transfer receipts, exact order matching, canonical payment finalization, payable exclusion, DVA refund attempts, private notices and isolated staging administration.
+- `lib/payments/titan-dva/`, `lib/bot/titan-dva/`, the bot executor and payment handlers route scoped account setup, checkout, payment recovery and refund work. Ordinary card, bank-transfer and connected merchant payment routes retain their existing authority. Dashboard and receipt queries exclude unfinished DVA sales.
+- The isolated webhook and recovery routes are staging-test-only and default disabled. No live Titan activation, provider credential fallback or automatic uncertain-refund resend is included. Actual late-refund authority, provider certification and unapproved notice channels remain release prerequisites.
+- Risks to verify include merchant eligibility, exact provider identity, one-time receipt/refund claims, payment and stock finalization, payable timing, historical grants and rollback ordering, and normal payment/refund behavior. Dedicated disposable PostgreSQL tests and targeted application regressions cover these boundaries.

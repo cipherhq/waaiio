@@ -6,6 +6,22 @@ import { loadTaxRefundLines, refundLineSelection, zeroValueReturnSelection, type
 import { formatCurrency, type CountryCode } from '@/lib/constants';
 import { refundPreviewSentences, type RefundPreview } from '@/lib/payments/refund-preview-words';
 
+// Retain only a small, in-memory set of exact request identities across modal
+// unmount/reopen. Unknown outcomes must reuse the same DVA request ID; an
+// explicit later refund after a known terminal outcome gets a fresh identity.
+const pendingDvaRefundRequests = new Map<string, string>();
+function stableDvaRequestId(key: string): string {
+  const existing = pendingDvaRefundRequests.get(key);
+  if (existing) return existing;
+  const id = crypto.randomUUID();
+  pendingDvaRefundRequests.set(key, id);
+  if (pendingDvaRefundRequests.size > 64) {
+    const oldest = pendingDvaRefundRequests.keys().next().value;
+    if (oldest !== undefined) pendingDvaRefundRequests.delete(oldest);
+  }
+  return id;
+}
+
 interface RefundModalProps {
   open: boolean;
   onClose: () => void;
@@ -121,6 +137,10 @@ export function RefundModal({
       return;
     }
 
+    // An unconfirmed DVA request keeps its identity if the owner closes and reopens this modal.
+    const requestKey = JSON.stringify([businessId, paymentId, taxSelection ?? null, refundAmount, reason.trim()]);
+    const dvaRequestId = stableDvaRequestId(requestKey);
+
     setLoading(true);
     setError('');
     setResultState(null);
@@ -135,10 +155,14 @@ export function RefundModal({
           amount: refundAmount,
           reason: reason.trim() || undefined,
           ...(taxSelection?{taxSelection,requestId}:{}),
+          dvaRequestId,
         }),
       });
 
       const data = await res.json();
+      if (data.state === 'success' || data.state === 'failed' || data.state === 'declined') {
+        pendingDvaRefundRequests.delete(requestKey);
+      }
 
       // Waiting for Waaiio's approval (refund fix PR 5): the request worked but
       // nothing was sent yet, so it is not shown as a finished refund.

@@ -120,6 +120,8 @@ const PLATFORM_TAP = /^(dir_|biz_\d+$|stop_(merchant|platform)$|(booking|ticket|
 import { randomUUID } from 'node:crypto';
 import { parseVerifyPrefill } from '@/lib/genuine/links';
 import { resolveVerifyPrefill } from '@/lib/genuine/prefill-routing';
+import { hasDvaEntryDraft, isDvaEntryPostback } from './titan-dva/account-entry';
+import { titanDvaEntryEnabled } from '@/lib/payments/titan-dva/config';
 import { classifyVerifyInbound, isVerifyReportDraft, readVerifyState, verifyProtectedStep, type VerifySessionState } from '@/lib/genuine/bot-routing';
 import { prepareVerifyCheck, runVerifyCheck } from '@/lib/genuine/check';
 import { recognizeNavigationCommand } from './inbound-command-normalization';
@@ -374,7 +376,7 @@ export class BotService {
     let cachedVerifyContext: { channelId: string; kind: 'shared' | 'dedicated'; data: Awaited<ReturnType<SupabaseClient['rpc']>>['data'] } | null = null;
     const reportChannel = this.inboundChannel;
     if (reportChannel && messageId && !_internalProvenance && !_internalRestart && !_pickerSelection
-      && !['audio','voice'].includes(messageType)) {
+      && (!['audio','voice'].includes(messageType) || titanDvaEntryEnabled())) {
       const reportRead = reportChannel.channel_type === 'shared' && !preResolvedBusinessId
         ? await this.supabase.rpc('get_shared_conversation', { p_phone: from, p_channel_id: reportChannel.id })
         : reportChannel.channel_type === 'dedicated' && !!preResolvedBusinessId && reportChannel.business_id === preResolvedBusinessId
@@ -383,6 +385,56 @@ export class BotService {
         // A context-read failure, even while Verify is off, cannot authorize forwarding
         // a potentially private report response to an unrelated command path.
         await this.sendPlatformText(from, 'Business selection is temporarily unavailable. Please try again shortly.');
+        return;
+      }
+      const dvaSession = reportRead?.data?.session as BotSession | undefined;
+      if (!_preResolvedPendingStop && !dvaSession?.session_data._pending_stop
+        && !dvaSession?.session_data._pending_stop_choice && (isDvaEntryPostback(text) || hasDvaEntryDraft(dvaSession))) {
+        // The private flow owns its replies before the general inbound
+        // transcript/AI/keyword pipeline. A machine ID without its verified
+        // channel/session is consumed, never interpreted as merchant input.
+        if (!reportRead || !dvaSession || !dvaSession.business_id || !dvaSession.user_id || !dvaSession.is_active
+          || dvaSession.whatsapp_number !== from || isVerifyReportDraft(readVerifyState(dvaSession))
+          || verifyProtectedStep(dvaSession)
+          || (reportChannel.channel_type === 'shared'
+            ? reportRead?.data?.business_id !== dvaSession.business_id || !Number.isSafeInteger(reportRead.data?.version)
+            : reportChannel.business_id !== dvaSession.business_id || preResolvedBusinessId !== dvaSession.business_id)) return;
+        const businessId = dvaSession.business_id;
+        const shopRead = await this.supabase.from('businesses')
+          .select('id,name,slug,category,flow_type,subscription_tier,trial_ends_at,metadata,operating_hours,country_code,payment_gateway,status,messaging_suspended')
+          .eq('id', businessId).maybeSingle();
+        const shop = shopRead.data;
+        if (shopRead.error || !shop || shop.status !== 'active' || shop.messaging_suspended
+          || await this.isBlockedByShop(from, shop)) return;
+        if (!this.inboundRecorded) {
+          this.inboundRecorded = true;
+          const inbound = await recordCustomerInbound(this.supabase, from, '__titan_dva_private__', messageType);
+          if (inbound.ignore) {
+            if (inbound.pausedNoticeDue) await this.sendPlatformText(from, pausedNotice(inbound.pausedMinutes));
+            return;
+          }
+        }
+        const timeout = this.intelligence.isTimedOut(from);
+        if (timeout.timedOut) {
+          await this.sendPlatformText(from, pausedNotice(timeout.remaining));
+          return;
+        }
+        const { handleDvaAccountEntry } = await import('./titan-dva/account-entry');
+        await handleDvaAccountEntry({
+          db: this.supabase, sender: this.messageSender, session: dvaSession, from,
+          text, messageType, messageId, tappedMessageId: this.tappedMessageId, channelId: reportChannel.id,
+          sharedVersion: reportChannel.channel_type === 'shared' ? reportRead.data.version : null,
+          shopName: shop.name,
+          allowed: async () => {
+            const live = await this.supabase.from('businesses').select('id,status,metadata,messaging_suspended')
+              .eq('id', businessId).maybeSingle();
+            return !live.error && live.data?.status === 'active' && !live.data.messaging_suspended
+              && !await this.isBlockedByShop(from, live.data);
+          },
+          resumeMenu: async admitted => {
+            await this.flowExecutor.execute(from, '', admitted, shop as BusinessRecord);
+          },
+        });
         return;
       }
       if (reportRead && reportRead.data?.session && isVerifyReportDraft(readVerifyState(reportRead.data.session))) {
@@ -403,6 +455,10 @@ export class BotService {
         }
       }
     }
+
+    // A reserved DVA postback without a verified inbound channel never
+    // reaches ordinary routing, including internal redispatches.
+    if (isDvaEntryPostback(text)) return;
 
     // Launch opt-in (#395) — isolated from commerce/payment flows
     const launchHandled = await handleLaunchOptIn(
