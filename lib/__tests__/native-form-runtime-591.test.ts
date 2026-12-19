@@ -57,7 +57,7 @@ beforeEach(() => {
   };
   db = fakeDb();
   resolved = { channel: { id: channelId, phone_number_id: phoneNumberId, waba_id: publication.waba_id, channel_type: 'shared' },
-    sender: { bindBusiness: vi.fn(), sendFlow: vi.fn().mockResolvedValue({ success: true, messageId: 'wamid.flow' }), sendText: vi.fn().mockResolvedValue({ success: true, messageId: 'wamid.ack' }) },
+    sender: { bindBusiness: vi.fn(), sendFlow: vi.fn().mockResolvedValue({ success: true, messageId: 'wamid.flow' }), sendText: vi.fn().mockResolvedValue({ success: true, messageId: 'wamid.ack' }), sendButtons: vi.fn().mockResolvedValue({ success: true, messageId: 'wamid.ack' }) },
     cloud: { nativeFlowAssets: () => ({ status: vi.fn().mockResolvedValue({ status: 'PUBLISHED', wabaId: publication.waba_id }) }) } };
   mocks.resolve.mockResolvedValue(resolved);
 });
@@ -148,7 +148,7 @@ describe('Native send and webhook lifecycle', () => {
     if (reason === 'block lookup failure') outcomes.blocked_phones.error = { message: 'Unavailable' };
     expect((await sendNativeForm({ db, businessId, formId, phone, resolved, verifiedCustomerRequest: true })).sent).toBe(false);
     expect(await handleNativeFormWebhook({ db, message: message(), phone, channelId, phoneNumberId, guardSender: s => s })).toEqual({ retry: false });
-    expect(resolved.sender.sendFlow).not.toHaveBeenCalled(); expect(resolved.sender.sendText).not.toHaveBeenCalled();
+    expect(resolved.sender.sendFlow).not.toHaveBeenCalled(); expect(resolved.sender.sendButtons).not.toHaveBeenCalled();
   });
   it('retries failed block and channel reads before any acknowledgement', async () => {
     outcomes.blocked_phones.error = { message: 'Unavailable' };
@@ -156,7 +156,7 @@ describe('Native send and webhook lifecycle', () => {
     outcomes.blocked_phones.error = null;
     mocks.resolve.mockRejectedValue(new Error('Unavailable'));
     expect(await handleNativeFormWebhook({ db, message: message(), phone, channelId, phoneNumberId, guardSender: s => s })).toEqual({ retry: true });
-    expect(resolved.sender.sendText).not.toHaveBeenCalled();
+    expect(resolved.sender.sendButtons).not.toHaveBeenCalled();
   });
   it.each(['inactive form', 'missing asset', 'changed revision'])('does not send %s', async reason => {
     if (reason === 'inactive form') outcomes.forms.data.is_active = false;
@@ -174,17 +174,17 @@ describe('Native send and webhook lifecycle', () => {
   it('requests webhook retry for DB failure before acknowledgement', async () => {
     rpc.mockResolvedValue({ data: null, error: { code: 'connection_failure' } });
     expect(await handleNativeFormWebhook({ db, message: message(), phone, channelId, phoneNumberId, guardSender: s => s })).toEqual({ retry: true });
-    expect(resolved.sender.sendText).not.toHaveBeenCalled();
+    expect(resolved.sender.sendButtons).not.toHaveBeenCalled();
   });
   it('does not replay an already claimed acknowledgement', async () => {
     outcomes.form_responses.data = null;
     expect(await handleNativeFormWebhook({ db, message: message(), phone, channelId, phoneNumberId, guardSender: s => s })).toEqual({ retry: false });
-    expect(resolved.sender.sendText).not.toHaveBeenCalled();
+    expect(resolved.sender.sendButtons).not.toHaveBeenCalled();
   });
   it('does not retry after an ambiguous acknowledgement attempt', async () => {
-    resolved.sender.sendText.mockRejectedValue(new Error('timeout'));
+    resolved.sender.sendButtons.mockRejectedValue(new Error('timeout'));
     expect(await handleNativeFormWebhook({ db, message: message(), phone, channelId, phoneNumberId, guardSender: s => s })).toEqual({ retry: false });
-    expect(resolved.sender.sendText).toHaveBeenCalledTimes(1);
+    expect(resolved.sender.sendButtons).toHaveBeenCalledTimes(1);
   });
   it('records only numeric Meta rejection codes without retrying or exposing the request', async () => {
     const sensitive = `private-token private-answer ${phone}`;
@@ -200,7 +200,7 @@ describe('Native send and webhook lifecycle', () => {
   });
   it('does not log arbitrary error names or messages on an ambiguous acknowledgement', async () => {
     const error = new Error('private response payload'); error.name = 'private error name';
-    resolved.sender.sendText.mockRejectedValue(error);
+    resolved.sender.sendButtons.mockRejectedValue(error);
     expect(await handleNativeFormWebhook({ db, message: message(), phone, channelId, phoneNumberId, guardSender: s => s })).toEqual({ retry: false });
     expect(mocks.warn).toHaveBeenCalledWith('[NATIVE-FORM] Webhook failure', { error_type: 'other', emission_started: true });
     expect(JSON.stringify(mocks.warn.mock.calls)).not.toContain('private');

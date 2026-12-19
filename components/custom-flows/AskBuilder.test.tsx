@@ -121,7 +121,7 @@ describe('Try it preview runs the real engine (#1085)', () => {
   it('shows the friendly date list, then the full date, and saves nothing for real', async () => {
     const messages = await previewDraft(readonly, 'business', draft, ['cf:q:date:2026-11-21']);
     const question = messages.find(m => m.text === 'Which day will you arrive?')!;
-    expect(question.options!.map(o => o.label)).toEqual(['Mon 16 Nov', 'Tue 17 Nov', 'Wed 18 Nov', 'Thu 19 Nov', 'Fri 20 Nov', 'Sat 21 Nov', 'Sun 22 Nov', 'Another date']);
+    expect(question.options!.map(o => o.label)).toEqual(['Mon 16 Nov', 'Tue 17 Nov', 'Wed 18 Nov', 'Thu 19 Nov', 'Fri 20 Nov', 'Sat 21 Nov', 'Sun 22 Nov', 'Another date', '🏠 Main menu']);
     expect(messages.map(m => m.text).slice(-3)).toEqual(['Sat 21 Nov', '✅ Saturday, 21 November 2026', 'See you']);
   });
 });

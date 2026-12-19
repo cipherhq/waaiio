@@ -37,6 +37,7 @@ import {
   UPLOAD_EXTENSION, YES_NO_LABELS, askPostback, isAllowedUploadMime, readAnswer, sniffUploadMime,
 } from './answers';
 import { formatFullDate, upcomingDateOptions } from './dates';
+import { viewOptionsPostback } from '../flows/shared/navigation';
 import {
   loadActiveSession,
   createSession,
@@ -59,7 +60,16 @@ export const MENU_POSTBACK_PREFIX = 'cf:';
 const RESUME_CONTINUE_POSTBACK = 'cf-resume:continue';
 const RESUME_RESTART_POSTBACK = 'cf-resume:restart';
 
-const GLOBAL_MENU_WORDS = new Set(['menu', 'main menu', 'start over', 'back']);
+// "back" / "start over" return to the top of this flow. "menu" / "main menu" (and the
+// Main menu button) leave the flow for the business's main menu (Owner 2026-12-19).
+const GLOBAL_MENU_WORDS = new Set(['start over', 'back']);
+const MAIN_MENU_WORDS = new Set(['menu', 'main menu']);
+/** Shown where WhatsApp has no room left for a Main menu button or row. */
+export const MAIN_MENU_HINT = 'Type *MENU* for the main menu.';
+const MAIN_MENU_TITLE = '🏠 Main menu';
+const MAX_BUTTONS = 3;
+const MAX_LIST_ROWS = 10;
+const MAX_INTERACTIVE_BODY = 1024;
 const GLOBAL_HELP_WORDS = new Set(['help']);
 const GLOBAL_EXIT_WORDS = new Set(['cancel', 'exit', 'quit', 'goodbye', 'bye']);
 const GLOBAL_HUMAN_WORDS = new Set(['human', 'agent', 'talk to a human', 'talk to someone', 'support']);
@@ -384,6 +394,11 @@ export class CustomFlowEngine {
     const normalized = text.trim().toLowerCase();
 
     // Global words work from any node.
+    if (MAIN_MENU_WORDS.has(normalized)) {
+      // Leave the flow; the normal bot then shows the business's main menu for the same text.
+      await closeSession(this.deps.supabase, session.id, session.business_id);
+      return { handled: false };
+    }
     if (GLOBAL_MENU_WORDS.has(normalized)) {
       await this.goToNode(session, flow, flow.definition.start_node ?? flow.definition.nodes[0].id);
       return { handled: true };
@@ -590,7 +605,7 @@ export class CustomFlowEngine {
     const prompt = node.prompt ? this.renderText(node.prompt, flow, session.fields) : '';
     if (rows.length === 0) {
       // Nothing to list: say so like a search would, and wait for a word.
-      await this.sendText(session, prompt || this.renderText(node.no_match, flow, { query: '' }));
+      await this.sendText(session, this.withMainMenuHint(prompt || this.renderText(node.no_match, flow, { query: '' })));
       return;
     }
     const shown = rows.slice(0, BROWSE_LIMIT);
@@ -601,7 +616,7 @@ export class CustomFlowEngine {
     if (!saved) return; // stale writer won; stay quiet
     const list = candidates.map((c, i) => `${i + 1}. ${c.label}`).join('\n');
     const more = rows.length > shown.length ? `\n…and ${rows.length - shown.length} more.` : '';
-    await this.sendText(session, `${prompt ? `${prompt}\n\n` : ''}${list}${more}`);
+    await this.sendText(session, this.withMainMenuHint(`${prompt ? `${prompt}\n\n` : ''}${list}${more}`));
   }
 
   /** A browse entry's name: the first search field with a value, else its code. */
@@ -628,23 +643,41 @@ export class CustomFlowEngine {
 
   private async renderAsk(session: CustomFlowSessionRow, flow: LoadedFlow, node: CustomFlowAskNode): Promise<void> {
     const to = session.whatsapp_number;
-    const body = this.renderText(node.question, flow, session.fields);
+    const question = this.renderText(node.question, flow, session.fields);
+    // Every question offers the way back to the business's main menu (Owner 2026-12-19):
+    // a button or list row where WhatsApp has room, otherwise a line of text.
+    let body = question;
     if (node.answer_type === 'yes_no') {
-      await this.deps.sender.sendButtons({ to, body, buttons: YES_NO_LABELS.map((title, index) => ({ id: askPostback(node.id, index), title })) });
+      const home = this.mainMenuChoice(session, YES_NO_LABELS.length, MAX_BUTTONS, question);
+      body = home ? question : this.withMainMenuHint(question);
+      await this.deps.sender.sendButtons({ to, body, buttons: [...YES_NO_LABELS.map((title, index) => ({ id: askPostback(node.id, index), title })),
+        ...(home ? [{ id: home.id, title: home.title }] : [])] });
     } else if (node.answer_type === 'choice') {
       const options = node.options ?? [];
-      if (options.length <= 3) {
-        await this.deps.sender.sendButtons({ to, body, buttons: options.map((option, index) => ({ id: askPostback(node.id, index), title: option.slice(0, 20) })) });
+      if (options.length <= MAX_BUTTONS) {
+        const home = this.mainMenuChoice(session, options.length, MAX_BUTTONS, question);
+        body = home ? question : this.withMainMenuHint(question);
+        await this.deps.sender.sendButtons({ to, body, buttons: [...options.map((option, index) => ({ id: askPostback(node.id, index), title: option.slice(0, 20) })),
+          ...(home ? [{ id: home.id, title: home.title }] : [])] });
       } else {
+        const home = this.mainMenuChoice(session, options.length, MAX_LIST_ROWS, question);
+        body = home ? question : this.withMainMenuHint(question);
         await this.deps.sender.sendList({ to, title: flow.name, body, buttonLabel: 'Choose',
-          items: options.map((option, index) => ({ title: option.slice(0, 24), postbackText: askPostback(node.id, index) })) });
+          items: [...options.map((option, index) => ({ title: option.slice(0, 24), postbackText: askPostback(node.id, index) })),
+            ...(home ? [{ title: home.title, postbackText: home.id }] : [])] });
       }
     } else if (node.answer_type === 'date') {
       const rows = upcomingDateOptions(await this.dateContext(session, flow));
+      const home = this.mainMenuChoice(session, rows.length, MAX_LIST_ROWS, question);
+      body = home ? question : this.withMainMenuHint(question);
       await this.deps.sender.sendList({ to, title: flow.name, body, buttonLabel: 'Choose a date',
-        items: rows.map(row => ({ title: row.title, postbackText: askPostback(node.id, row.id) })) });
+        items: [...rows.map(row => ({ title: row.title, postbackText: askPostback(node.id, row.id) })),
+          ...(home ? [{ title: home.title, postbackText: home.id }] : [])] });
     } else {
-      await this.deps.sender.sendText({ to, text: body });
+      // Typed answers (text, file): the customer still types or sends; the button only leaves.
+      const home = this.mainMenuChoice(session, 0, MAX_BUTTONS, question);
+      if (home) await this.deps.sender.sendButtons({ to, body: question, buttons: [{ id: home.id, title: home.title }] });
+      else { body = this.withMainMenuHint(question); await this.deps.sender.sendText({ to, text: body }); }
     }
     await this.log(session, node.id, 'out', null, body);
   }
@@ -893,7 +926,7 @@ export class CustomFlowEngine {
         // prompt when the definition has one; otherwise stay silent — the
         // menu option that led here already said what to do.
         if (node.prompt) {
-          await this.sendText(session, this.renderText(node.prompt, flow, session.fields));
+          await this.sendText(session, this.withMainMenuHint(this.renderText(node.prompt, flow, session.fields)));
         }
         return;
       }
@@ -971,15 +1004,18 @@ export class CustomFlowEngine {
     flow: LoadedFlow,
     node: Extract<CustomFlowNode, { type: 'menu' }>,
   ): Promise<void> {
-    const body = this.renderText(node.text, flow, session.fields);
-    if (node.options.length <= 3) {
+    const text = this.renderText(node.text, flow, session.fields);
+    const asButtons = node.options.length <= MAX_BUTTONS;
+    const home = this.mainMenuChoice(session, node.options.length, asButtons ? MAX_BUTTONS : MAX_LIST_ROWS, text);
+    const body = home ? text : this.withMainMenuHint(text);
+    if (asButtons) {
       await this.deps.sender.sendButtons({
         to: session.whatsapp_number,
         body,
-        buttons: node.options.map((option, index) => ({
+        buttons: [...node.options.map((option, index) => ({
           id: `cf:${node.id}:${index}`,
           title: option.label.slice(0, 20),
-        })),
+        })), ...(home ? [{ id: home.id, title: home.title }] : [])],
       });
       await this.log(session, node.id, 'out', null, body);
       return;
@@ -989,10 +1025,10 @@ export class CustomFlowEngine {
       title: flow.name,
       body,
       buttonLabel: 'Choose',
-      items: node.options.map((option, index) => ({
+      items: [...node.options.map((option, index) => ({
         title: option.label.slice(0, 24),
         postbackText: `cf:${node.id}:${index}`,
-      })),
+      })), ...(home ? [{ title: home.title, postbackText: home.id }] : [])],
     });
     await this.log(session, node.id, 'out', null, body);
   }
@@ -1128,6 +1164,16 @@ export class CustomFlowEngine {
 
   // ── Sending + logging ─────────────────────────────────────────────
 
+  /** The Main menu button/row for this business, or null when WhatsApp has no room for it. */
+  private mainMenuChoice(session: CustomFlowSessionRow, used: number, max: number, body: string): { id: string; title: string } | null {
+    if (used >= max || body.length > MAX_INTERACTIVE_BODY) return null;
+    return { id: viewOptionsPostback('menu', session.business_id), title: MAIN_MENU_TITLE };
+  }
+
+  private withMainMenuHint(text: string): string {
+    return text ? `${text}\n\n${MAIN_MENU_HINT}` : MAIN_MENU_HINT;
+  }
+
   private async sendText(
     session: CustomFlowSessionRow,
     text: string,
@@ -1232,8 +1278,10 @@ export async function tryHandleCustomFlow(args: {
   // Anything else — images, location, voice, and other features' buttons
   // ("I've Paid", reminder confirm/cancel, order/ticket postbacks) — passes
   // through to the normal bot.
+  // The Main menu button ("menu:<business>", read as "menu" by BotService) is let in
+  // so the engine closes the flow before the normal bot shows the main menu.
   if (args.messageType && args.messageType !== 'text') {
-    if (!text.startsWith(MENU_POSTBACK_PREFIX) && !text.startsWith('cf-resume:')) return false;
+    if (!text.startsWith(MENU_POSTBACK_PREFIX) && !text.startsWith('cf-resume:') && !MAIN_MENU_WORDS.has(text.toLowerCase())) return false;
   }
   const engine = new CustomFlowEngine({ supabase: args.supabase, sender: args.sender, handOff: args.handOff });
   const result = await engine.handleMessage({
