@@ -1,3 +1,4 @@
+import { bookingListRows, bookingPageSelection, stayOnBookingPage } from './shared/booking-list-pages';
 import type { FlowDefinition, FlowContext, PromptMessage, ValidationResult } from './types';
 import { getFlowCopy } from './flow-localization';
 import { formatCurrency, getCurrencyCode, type CountryCode } from '@/lib/constants';
@@ -59,7 +60,7 @@ export const paymentFlow: FlowDefinition = {
           title,
           body,
           buttonLabel: getFlowCopy(ctx.copyLang, 'nav.choose'),
-          items: services.map(s => {
+          items: bookingListRows(ctx, '_payment_category_list_page', services.map(s => {
             if (s.billing_type === 'recurring' && s.recurring_interval && s.price > 0) {
               const suffix = s.recurring_interval === 'weekly' ? '/week' : '/month';
               return buildListItem({
@@ -69,10 +70,12 @@ export const paymentFlow: FlowDefinition = {
               });
             }
             return buildListItem({ name: s.name, postbackText: s.id });
-          }),
+          })),
         }];
       },
       async validate(input: string, ctx: FlowContext): Promise<ValidationResult> {
+        const page = bookingPageSelection(input, ctx, '_payment_category_list_page');
+        if (page) return page;
         const exactRepeat = ctx.session.session_data._repeat_selection_id === input;
         delete ctx.session.session_data._repeat_selection_id;
         // First try exact ID match (list postback)
@@ -150,7 +153,9 @@ export const paymentFlow: FlowDefinition = {
 
         return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'invalidSelection') };
       },
-      async next() { return 'enter_amount'; },
+      async next(ctx: FlowContext) {
+        return stayOnBookingPage(ctx, '_payment_category_list_page') ? 'select_category' : 'enter_amount';
+      },
     },
 
     // ── Enter Amount ──

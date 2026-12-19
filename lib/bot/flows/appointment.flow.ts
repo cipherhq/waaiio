@@ -1,5 +1,7 @@
+import { bookingListRows, bookingPageSelection, stayOnBookingPage } from './shared/booking-list-pages';
 import type { FlowDefinition, FlowStepConfig, FlowContext, PromptMessage, ValidationResult } from './types';
 import { formatCurrency, getLocale, type CountryCode } from '@/lib/constants';
+import { fillFlowCopy } from './flow-localization';
 
 /**
  * Appointment flow: calendar-based bookings with date, time, and staff.
@@ -46,20 +48,25 @@ const selectAppointmentStep: FlowStepConfig = {
       title: 'Book Appointment',
       body: `What would you like to book at ${ctx.business.name}?`,
       buttonLabel: 'View Options',
-      items: appointments.map(a => {
-        const priceLabel = a.price > 0 ? formatCurrency(a.price, cc) : 'Free';
+      items: bookingListRows(ctx, '_appointment_list_page', appointments.map(a => {
+        const priceLabel = a.price > 0
+          ? a.price_is_variable ? fillFlowCopy(ctx.copyLang, 'booking.price_from', { price: formatCurrency(a.price, cc) }) : formatCurrency(a.price, cc)
+          : 'Free';
         const durationLabel = a.duration_minutes ? `${a.duration_minutes}min` : '';
         // If name fits in 24 chars, use as-is. Otherwise shorten title and put full name in description.
         const name = a.name || 'Appointment';
         if (name.length <= 24) {
           return { title: name, description: [priceLabel, durationLabel].filter(Boolean).join(' · '), postbackText: a.id };
         }
-        return { title: name.slice(0, 23) + '…', description: [name, priceLabel, durationLabel].filter(Boolean).join(' · ').slice(0, 72), postbackText: a.id };
-      }),
+        const details = a.price_is_variable && a.price > 0 ? [priceLabel, durationLabel, name] : [name, priceLabel, durationLabel];
+        return { title: name.slice(0, 23) + '…', description: details.filter(Boolean).join(' · ').slice(0, 72), postbackText: a.id };
+      })),
     }];
   },
 
   async validate(input: string, ctx: FlowContext): Promise<ValidationResult> {
+    const page = bookingPageSelection(input, ctx, '_appointment_list_page');
+    if (page) return page;
     // Recovery buttons from no-appointments prompt
     if (input === 'recovery_other_options') {
       return { valid: true, data: { _recovery_action: 'other_options' } };
@@ -144,6 +151,7 @@ const selectAppointmentStep: FlowStepConfig = {
   },
 
   async next(ctx: FlowContext) {
+    if (stayOnBookingPage(ctx, '_appointment_list_page')) return 'select_appointment';
     if (ctx.session.session_data._recovery_action === 'other_options') {
       delete ctx.session.session_data._recovery_action;
       return 'select_capability';
