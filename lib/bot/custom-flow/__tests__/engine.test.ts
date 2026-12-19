@@ -392,6 +392,25 @@ describe('custom flow engine', () => {
     expect(sender.buttons).toHaveLength(2); // menu re-rendered
   });
 
+  it('a full 10-row menu and a long menu text get the Main menu line instead of a row', async () => {
+    const ten: CustomFlowDefinition = { ...LONG_MENU_DEF, id: 'flow-ten', entry_keyword: 'TENMENU', nodes: [
+      { id: 'main_menu', type: 'menu', text: 'Pick one:', options: Array.from({ length: 10 }, (_, i) => ({ label: `Option ${i + 1}`, next: 'end_msg' })) },
+      LONG_MENU_DEF.nodes[1]] };
+    const longText = 'x'.repeat(1030);
+    const wordy: CustomFlowDefinition = { ...LONG_MENU_DEF, id: 'flow-wordy', entry_keyword: 'WORDY', nodes: [
+      { id: 'main_menu', type: 'menu', text: longText, options: [{ label: 'One', next: 'end_msg' }] }, LONG_MENU_DEF.nodes[1]] };
+    const { supabase: db } = createFakeSupabase(seedFor([ten, wordy]));
+    const e = new CustomFlowEngine({ supabase: db, sender });
+    await e.handleMessage({ businessId: BUSINESS_A, from: PHONE, text: 'TENMENU' });
+    expect(sender.lists[0].items).toHaveLength(10);
+    expect(sender.lists[0].items.some((i) => i.title === '🏠 Main menu')).toBe(false);
+    expect(sender.lists[0].body).toBe(withHint('Pick one:'));
+    await e.handleMessage({ businessId: BUSINESS_A, from: PHONE, text: 'cancel' });
+    await e.handleMessage({ businessId: BUSINESS_A, from: PHONE, text: 'WORDY' });
+    expect(sender.buttons.at(-1)?.buttons.map((b) => b.title)).toEqual(['One']);
+    expect(sender.buttons.at(-1)?.body).toBe(withHint(longText));
+  });
+
   it('renders menus with more than 3 options as a list', async () => {
     const { supabase: supabaseLong } = createFakeSupabase(seedFor([LONG_MENU_DEF]));
     const longEngine = new CustomFlowEngine({ supabase: supabaseLong, sender });
