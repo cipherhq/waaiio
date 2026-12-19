@@ -20,6 +20,12 @@ describe('livePreview', () => {
     expect(preview.messages[1].options?.map(option => option.label)).toEqual(['🏠 Main menu']);
   });
 
+  it('a long last message is shown whole with the Main menu line, as the engine sends it as plain text', () => {
+    const long = 'y'.repeat(2000);
+    const last = livePreview(flow([{ id: 'a', type: 'message', text: long, next: null }]), {}).messages[1];
+    expect(last).toEqual({ text: `${long}\n\nType *MENU* for the main menu.` });
+  });
+
   it('skips the greeting when the start menu repeats it, like the engine', () => {
     const preview = livePreview(flow([{ id: 'm', type: 'menu', text: 'Hi', options: [{ label: 'One', next: 'm' }] }]), {});
     expect(texts(preview)).toEqual(['Hi']);

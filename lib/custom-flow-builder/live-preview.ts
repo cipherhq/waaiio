@@ -127,7 +127,8 @@ export function livePreview(draft: EditableFlow, options: {
         const image = completeImageUrl(node.image);
         const text = render(node.text);
         // A flow's last message always offers the way back to the main menu.
-        if (!node.next) return [image ? { text: hinted(text), image } : node.image ? { text: hinted(text) } : withHome(text, [])];
+        if (!node.next) return [image ? { text: hinted(text), image } : node.image ? { text: hinted(text) }
+          : text.length <= MAX_INTERACTIVE_BODY ? withHome(text, []) : { text: hinted(text, MAX_TEXT_BODY) }];
         return [{ text, ...(image ? { image } : {}) }];
       }
       case 'menu':

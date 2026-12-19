@@ -413,7 +413,7 @@ export class CustomFlowEngine {
       return { handled: true };
     }
     if (GLOBAL_EXIT_WORDS.has(normalized)) {
-      await this.sendText(session, DEFAULT_CLOSE_TEXT);
+      await this.sendClose(session);
       await closeSession(this.deps.supabase, session.id, session.business_id);
       return { handled: true };
     }
@@ -778,7 +778,7 @@ export class CustomFlowEngine {
     if (node.next) {
       await this.goToNode(current, flow, node.next);
     } else {
-      await this.sendText(current, DEFAULT_CLOSE_TEXT);
+      await this.sendClose(current);
       await closeSession(supabase, current.id, current.business_id);
     }
     return true;
@@ -1006,7 +1006,7 @@ export class CustomFlowEngine {
       await this.goToNode(session, flow, start.id, depth + 1);
       return;
     }
-    await this.sendText(session, DEFAULT_CLOSE_TEXT);
+    await this.sendClose(session);
     await closeSession(supabase, session.id, session.business_id);
   }
 
@@ -1179,6 +1179,11 @@ export class CustomFlowEngine {
   private mainMenuChoice(session: CustomFlowSessionRow, used: number, max: number, body: string): { id: string; title: string } | null {
     if (used >= max || body.length > MAX_INTERACTIVE_BODY) return null;
     return { id: viewOptionsPostback('menu', session.business_id), title: MAIN_MENU_TITLE };
+  }
+
+  /** The goodbye when a flow closes, with the Main menu button (Owner 2026-12-19: every section ends with a way back). */
+  private async sendClose(session: CustomFlowSessionRow): Promise<void> {
+    await this.sendText(session, DEFAULT_CLOSE_TEXT, [this.mainMenuChoice(session, 0, MAX_BUTTONS, DEFAULT_CLOSE_TEXT)!]);
   }
 
   /** Adds the Main menu line, shortening the text first so the sender's length cut never drops it. */

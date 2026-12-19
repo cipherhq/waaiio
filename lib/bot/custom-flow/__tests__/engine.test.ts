@@ -485,7 +485,8 @@ describe('custom flow engine', () => {
     await engine.handleMessage({ businessId: BUSINESS_A, from: PHONE, text: 'start over' });
     expect(sender.buttons).toHaveLength(3); // start over returns to the start node
     await engine.handleMessage({ businessId: BUSINESS_A, from: PHONE, text: 'cancel' });
-    expect(sender.texts.at(-1)?.text).toContain('Thanks for chatting');
+    expect(sender.buttons.at(-1)?.body).toContain('Thanks for chatting');
+    expect(sender.buttons.at(-1)?.buttons).toEqual([{ id: `menu:${BUSINESS_A}`, title: '🏠 Main menu' }]);
     const after = await engine.handleMessage({ businessId: BUSINESS_A, from: PHONE, text: 'hi' });
     expect(after.handled).toBe(false);
     // "restart" belongs to the platform bot, not the engine — and it now

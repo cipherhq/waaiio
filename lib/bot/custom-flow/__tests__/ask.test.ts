@@ -260,7 +260,7 @@ describe('ask step — answers saved for this business only', () => {
   it('global words still work from a question and save nothing', async () => {
     const { db, sender, say } = await start(flow({ answer_type: 'text', question: 'Your name?' }));
     await say('cancel');
-    expect(sender.texts.at(-1)).toBe(DEFAULT_CLOSE_TEXT);
+    expect(sender.buttons.at(-1)).toMatchObject({ body: DEFAULT_CLOSE_TEXT, buttons: [{ id: `menu:${BIZ}`, title: '🏠 Main menu' }] });
     expect(db.custom_flow_answers).toEqual([]);
     expect(db.custom_flow_sessions.every(s => !s.is_active)).toBe(true);
   });
@@ -269,7 +269,7 @@ describe('ask step — answers saved for this business only', () => {
     const { db, sender, say } = await start(flow({ answer_type: 'text', question: 'Anything else?', next: null }));
     await say('No thanks');
     expect(db.custom_flow_answers).toHaveLength(1);
-    expect(sender.texts.at(-1)).toBe(DEFAULT_CLOSE_TEXT);
+    expect(sender.buttons.at(-1)).toMatchObject({ body: DEFAULT_CLOSE_TEXT, buttons: [{ id: `menu:${BIZ}`, title: '🏠 Main menu' }] });
     expect(db.custom_flow_sessions.every(s => !s.is_active)).toBe(true);
   });
 
