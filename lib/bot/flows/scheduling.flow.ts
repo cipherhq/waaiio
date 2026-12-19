@@ -1,4 +1,4 @@
-import { bookingListRows, bookingPageSelection, stayOnBookingPage } from './shared/booking-list-pages';
+import { bookingListRows, bookingPageSelection } from './shared/booking-list-pages';
 import { loadSeatingHolds, seatsAvailableDuring } from '@/lib/seating/holds';
 import { persistStoreCustomerEmail, reuseStoreCustomerEmail } from './shared/customer-email';
 import { quoteBookingTax, isTaxTermsChanged, isSafePurchaseAmount } from '@/lib/tax/server-quote';
@@ -950,7 +950,7 @@ export const schedulingFlow: FlowDefinition = {
         }];
       },
       async validate(input: string, ctx: FlowContext): Promise<ValidationResult> {
-        const page = bookingPageSelection(input, ctx, '_service_list_page');
+        const page = await bookingPageSelection(input, ctx, '_service_list_page', this.prompt);
         if (page) return page;
         const exactRepeat = ctx.session.session_data._repeat_selection_id === input;
         delete ctx.session.session_data._repeat_selection_id;
@@ -966,7 +966,7 @@ export const schedulingFlow: FlowDefinition = {
               ? item.price_is_variable
                 ? fillFlowCopy(ctx.copyLang, 'booking.price_from', { price: formatCurrency(item.price, ctx.business?.country_code || 'NG') })
                 : formatCurrency(item.price, ctx.business?.country_code || 'NG')
-              : '');
+              : '', item => item.price_is_variable === true);
           }
           const norm = input.trim();
           matched = selected ?? (/^\d+$/.test(norm) ? services[Number(norm) - 1] ?? null : null);
@@ -1001,7 +1001,7 @@ export const schedulingFlow: FlowDefinition = {
         };
       },
       async next(ctx: FlowContext) {
-        if (stayOnBookingPage(ctx, '_service_list_page')) return 'select_service';
+        delete ctx.session.session_data._service_list_page;
         // Class services route to session selection instead of date/time
         if (ctx.session.session_data._service_is_class) return 'select_class_session';
         return 'select_date';
@@ -1356,7 +1356,7 @@ export const schedulingFlow: FlowDefinition = {
         }];
       },
       async validate(input: string, ctx: FlowContext): Promise<ValidationResult> {
-        const page = bookingPageSelection(input, ctx, '_staff_list_page');
+        const page = await bookingPageSelection(input, ctx, '_staff_list_page', this.prompt);
         if (page) return page;
         // Handle staff-unavailable recovery actions
         if (input === 'pick_another_date_staff') {
@@ -1402,7 +1402,7 @@ export const schedulingFlow: FlowDefinition = {
       },
       async next(ctx: FlowContext) {
         const d = ctx.session.session_data;
-        if (stayOnBookingPage(ctx, '_staff_list_page')) return 'select_staff';
+        delete ctx.session.session_data._staff_list_page;
         if (d._staff_action === 'change_date') {
           delete d.date;
           delete d._staff_action;
@@ -2043,7 +2043,7 @@ export const schedulingFlow: FlowDefinition = {
       async validate(input: string, ctx: FlowContext): Promise<ValidationResult> {
         // Reached for a table only via a 'require' override after "back": move on, never loop.
         if (ctx.session.session_data._is_table_reservation === true) return { valid: true };
-        const page = bookingPageSelection(input, ctx, '_addon_list_page');
+        const page = await bookingPageSelection(input, ctx, '_addon_list_page', this.prompt);
         if (page) return page;
         if (input === 'skip_addons') return { valid: true };
         const addons = ctx.session.session_data._available_addons as Array<{ id: string; name: string; price: number }>;
@@ -2056,7 +2056,8 @@ export const schedulingFlow: FlowDefinition = {
         return { valid: true };
       },
       async next(ctx: FlowContext) {
-        return stayOnBookingPage(ctx, '_addon_list_page') ? 'select_addons' : 'apply_promo';
+        delete ctx.session.session_data._addon_list_page;
+        return 'apply_promo';
       },
     },
 

@@ -1,4 +1,4 @@
-import type { FlowContext, PromptList, ValidationResult } from '../types';
+import type { FlowContext, PromptList, PromptMessage, ValidationResult } from '../types';
 import { getFlowCopy } from '../flow-localization';
 import { isListPageNav, LIST_PAGE_MORE, LIST_PAGE_PREV, nextListPage, pageListRows } from './list-pages';
 
@@ -15,18 +15,27 @@ export function bookingListRows(ctx: FlowContext, pageKey: string, rows: ListRow
   return page.rows;
 }
 
-export function bookingPageSelection(input: string, ctx: FlowContext, pageKey: string): ValidationResult | undefined {
+/**
+ * Navigation is a same-step redisplay, not a successful selection.
+ * The executor's choicePrompt path persists the page and sends it without
+ * evaluating merchant-defined branches or counting an invalid reply.
+ */
+export async function bookingPageSelection(
+  input: string,
+  ctx: FlowContext,
+  pageKey: string,
+  prompt: (ctx: FlowContext) => Promise<PromptMessage[]>,
+): Promise<ValidationResult | undefined> {
   if (!isListPageNav(input)) return undefined;
-  return { valid: true, data: { [pageKey]: nextListPage(ctx.session.session_data[pageKey], input), _booking_page_nav: pageKey } };
-}
+  ctx.session.session_data[pageKey] = nextListPage(ctx.session.session_data[pageKey], input);
+  const messages = await prompt(ctx);
+  const list = messages.find(message => message.type === 'list');
+  if (list) return { valid: false, choicePrompt: list };
 
-/** Consume navigation before any service selection or checkout transition. */
-export function stayOnBookingPage(ctx: FlowContext, pageKey: string): boolean {
-  const data = ctx.session.session_data;
-  if (data._booking_page_nav === pageKey) {
-    delete data._booking_page_nav;
-    return true;
-  }
-  delete data[pageKey];
-  return false;
+  // A stale page tap can arrive after the catalog has changed or emptied.
+  // The existing validation retry path will re-show recovery buttons, or send
+  // the current text notice when there is no longer an interactive picker.
+  const notice = messages.find(message => message.type === 'text');
+  delete ctx.session.session_data[pageKey];
+  return { valid: false, errorMessage: notice?.text, persistSessionDataOnFailure: true };
 }

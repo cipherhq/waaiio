@@ -494,6 +494,12 @@ describe('long service-based lists', () => {
 
   async function tap(step: FlowStepConfig, ctx: FlowContext, input: string) {
     const result = await step.validate(input, { ...ctx, mediaType: 'list' });
+    if (input === LIST_PAGE_MORE || input === LIST_PAGE_PREV) {
+      expect(result.valid).toBe(false);
+      expect(result.choicePrompt!.items.length).toBeLessThanOrEqual(10);
+      expect(result.data).toBeUndefined();
+      return step.id;
+    }
     expect(result.valid).toBe(true);
     Object.assign(ctx.session.session_data, result.data);
     return step.next(ctx);
@@ -580,6 +586,73 @@ describe('long service-based lists', () => {
       expect(ctx.sender.sendList).toHaveBeenLastCalledWith(expect.objectContaining({
         items: expect.arrayContaining([expect.objectContaining({ postbackText: services[expectedStart].id })]),
       }));
+    }
+  });
+
+  it('does not send the next page when the real executor loses its session CAS', async () => {
+    const ctx = context(database({ services }, false), { capabilities: ['scheduling'], active_capability: 'scheduling' });
+    const session = { ...ctx.session, current_step: 'select_service', conversation_log: [] };
+    const executor = new FlowExecutor(ctx.supabase, ctx.sender, ctx.standalone, ctx.intelligence);
+    await executor.execute(ctx.from, LIST_PAGE_MORE, session, ctx.business, undefined, 'list');
+    expect(ctx.sender.sendList).not.toHaveBeenCalled();
+    expect(session.current_step).toBe('select_service');
+    expect(session.session_data.service_id).toBeUndefined();
+  });
+
+  it('recovers from a stale page tap after the payment category list is emptied', async () => {
+    const ctx = context(database({ services: [] }), { active_capability: 'payment', _payment_category_list_page: 2 });
+    const step = getStep(paymentFlow, 'select_category');
+    const result = await step.validate(LIST_PAGE_MORE, { ...ctx, mediaType: 'list' });
+    expect(result).toMatchObject({
+      valid: false,
+      errorMessage: expect.stringContaining('No payment categories'),
+      persistSessionDataOnFailure: true,
+    });
+    expect(result.choicePrompt).toBeUndefined();
+    expect(ctx.session.session_data._payment_category_list_page).toBeUndefined();
+    expect(ctx.session.session_data.amount).toBeUndefined();
+  });
+
+  it('does not dispatch merchant branches on page navigation; real selection still branches', async () => {
+    const businessId = 'test-booking-page-branch';
+    const scopedServices = services.map(s => ({ ...s, business_id: businessId }));
+    const db = database({
+      services: scopedServices,
+      bot_step_overrides: [{
+        business_id: businessId, flow_type: 'scheduling', step_id: 'select_service',
+        action: 'custom', custom_prompt: '', custom_options: null,
+        branch_conditions: [{ field: 'active_capability', operator: 'eq', value: 'scheduling', targetStepId: 'collect_other_name' }],
+      }],
+    });
+    const ctx = context(db, { capabilities: ['scheduling'], active_capability: 'scheduling', book_for_other: true });
+    ctx.business = { ...ctx.business!, id: businessId };
+    const session = { ...ctx.session, business_id: businessId, current_step: 'select_service', conversation_log: [] };
+    const executor = new FlowExecutor(ctx.supabase, ctx.sender, ctx.standalone, ctx.intelligence);
+    for (let i = 0; i < 4; i++) {
+      await executor.execute(ctx.from, LIST_PAGE_MORE, session, ctx.business, undefined, 'list');
+      expect(session.current_step).toBe('select_service');
+      expect(session.session_data.service_id).toBeUndefined();
+    }
+    expect(ctx.sender.sendList).toHaveBeenLastCalledWith(expect.objectContaining({
+      items: expect.arrayContaining([expect.objectContaining({ postbackText: scopedServices[28].id })]),
+    }));
+    await executor.execute(ctx.from, scopedServices[28].id, session, ctx.business, undefined, 'list');
+    expect(session.current_step).toBe('collect_other_name');
+    expect(session.session_data.service_id).toBe(scopedServices[28].id);
+  });
+
+  it('keeps the starting price visible in long ambiguous typed service choices', async () => {
+    const name = 'A very long service name '.repeat(4);
+    const ctx = context(database({ services: [
+      service(1, name, { price: 25000, price_is_variable: true }),
+      service(2, name, { price: 25000, price_is_variable: true }),
+    ] }));
+    const step = getStep(schedulingFlow, 'select_service');
+    const result = await step.validate(name, ctx);
+    expect(result.choicePrompt?.items).toHaveLength(2);
+    for (const row of result.choicePrompt!.items) {
+      expect(row.description).toContain(`From ${formatCurrency(25000, 'NG')}`);
+      expect(row.description!.length).toBeLessThanOrEqual(72);
     }
   });
 

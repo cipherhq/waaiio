@@ -1,4 +1,4 @@
-import { bookingListRows, bookingPageSelection, stayOnBookingPage } from './shared/booking-list-pages';
+import { bookingListRows, bookingPageSelection } from './shared/booking-list-pages';
 import { persistStoreCustomerEmail, reuseStoreCustomerEmail } from './shared/customer-email';
 import { prepareFreeCompletion } from './shared/free-completion';
 import type { FlowDefinition, FlowContext, PromptMessage, ValidationResult } from './types';
@@ -149,7 +149,7 @@ export const reservationFlow: FlowDefinition = {
         }];
       },
       async validate(input: string, ctx: FlowContext): Promise<ValidationResult> {
-        const page = bookingPageSelection(input, ctx, '_property_list_page');
+        const page = await bookingPageSelection(input, ctx, '_property_list_page', this.prompt);
         if (page) return page;
         // Recovery buttons from empty-listings prompt
         if (input === 'recovery_other_options') {
@@ -234,7 +234,7 @@ export const reservationFlow: FlowDefinition = {
         };
       },
       async next(ctx: FlowContext) {
-        if (stayOnBookingPage(ctx, '_property_list_page')) return 'select_apartment';
+        delete ctx.session.session_data._property_list_page;
         if (ctx.session.session_data._recovery_action === 'other_options') {
           delete ctx.session.session_data._recovery_action;
           return 'select_capability';

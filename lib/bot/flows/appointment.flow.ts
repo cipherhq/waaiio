@@ -1,4 +1,4 @@
-import { bookingListRows, bookingPageSelection, stayOnBookingPage } from './shared/booking-list-pages';
+import { bookingListRows, bookingPageSelection } from './shared/booking-list-pages';
 import type { FlowDefinition, FlowStepConfig, FlowContext, PromptMessage, ValidationResult } from './types';
 import { formatCurrency, getLocale, type CountryCode } from '@/lib/constants';
 import { fillFlowCopy } from './flow-localization';
@@ -65,7 +65,7 @@ const selectAppointmentStep: FlowStepConfig = {
   },
 
   async validate(input: string, ctx: FlowContext): Promise<ValidationResult> {
-    const page = bookingPageSelection(input, ctx, '_appointment_list_page');
+    const page = await bookingPageSelection(input, ctx, '_appointment_list_page', this.prompt);
     if (page) return page;
     // Recovery buttons from no-appointments prompt
     if (input === 'recovery_other_options') {
@@ -151,7 +151,7 @@ const selectAppointmentStep: FlowStepConfig = {
   },
 
   async next(ctx: FlowContext) {
-    if (stayOnBookingPage(ctx, '_appointment_list_page')) return 'select_appointment';
+    delete ctx.session.session_data._appointment_list_page;
     if (ctx.session.session_data._recovery_action === 'other_options') {
       delete ctx.session.session_data._recovery_action;
       return 'select_capability';

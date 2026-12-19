@@ -1,4 +1,4 @@
-import { bookingListRows, bookingPageSelection, stayOnBookingPage } from './shared/booking-list-pages';
+import { bookingListRows, bookingPageSelection } from './shared/booking-list-pages';
 import type { FlowDefinition, FlowContext, PromptMessage, ValidationResult } from './types';
 import { getFlowCopy } from './flow-localization';
 import { formatCurrency, getCurrencyCode, type CountryCode } from '@/lib/constants';
@@ -74,7 +74,7 @@ export const paymentFlow: FlowDefinition = {
         }];
       },
       async validate(input: string, ctx: FlowContext): Promise<ValidationResult> {
-        const page = bookingPageSelection(input, ctx, '_payment_category_list_page');
+        const page = await bookingPageSelection(input, ctx, '_payment_category_list_page', this.prompt);
         if (page) return page;
         const exactRepeat = ctx.session.session_data._repeat_selection_id === input;
         delete ctx.session.session_data._repeat_selection_id;
@@ -154,7 +154,8 @@ export const paymentFlow: FlowDefinition = {
         return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'invalidSelection') };
       },
       async next(ctx: FlowContext) {
-        return stayOnBookingPage(ctx, '_payment_category_list_page') ? 'select_category' : 'enter_amount';
+        delete ctx.session.session_data._payment_category_list_page;
+        return 'enter_amount';
       },
     },
 
