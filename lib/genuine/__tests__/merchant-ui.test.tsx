@@ -39,13 +39,16 @@ let uploadFailed:boolean;
 let batchStatus:VerifyBatch;
 let delayedBatch: {businessId:string; lineId?:string; promise:Promise<VerifyBatch[]>} | null;
 let delayedMutation: Promise<boolean> | null;
+let delayedAdmission: Promise<{ batch_id: string }> | null;
+let delayedStatus: { batchId: string; promise: Promise<VerifyBatch> } | null;
+let admittedBatchId: string;
 let batchesByLine: Map<string,VerifyBatch[]> | null;
 
 
 beforeEach(() => {
   access = { ...owner }; lines = [line]; batches = [completed,failed,validating]; captured = [];
   answerExport = 'queued'; rejectBotCode = false;
-  delayedBatch=null;delayedMutation=null;batchesByLine=null;uploadFailed=true;batchStatus={...completed,id:'new-batch',source:'uploaded',status:'pending',phase:'awaiting_upload'};
+  delayedBatch=null;delayedMutation=null;delayedAdmission=null;delayedStatus=null;admittedBatchId='new-batch';batchesByLine=null;uploadFailed=true;batchStatus={...completed,id:'new-batch',source:'uploaded',status:'pending',phase:'awaiting_upload'};
   uploads.hash.mockReset().mockResolvedValue('a'.repeat(64));
   uploads.upload.mockReset().mockImplementation(async(_file,_grant,_progress,state)=>{
     state.startAttempted=true;
@@ -72,6 +75,8 @@ beforeEach(() => {
         const offset=params.after?list.findIndex(row=>row.id===params.after)+1:0;data=list.slice(offset,offset+50);break;
       }
       case 'batch_status': {
+        const delayed=delayedStatus;
+        if(delayed && delayed.batchId===params.batchId){delayedStatus=null;data=await delayed.promise;break;}
         data=params.batchId===batchStatus.id ? batchStatus : batches.find(row=>row.id===params.batchId);
         if(!data)return {ok:false,status:403,json:async()=>({error:'denied'})};
         break;
@@ -81,9 +86,17 @@ beforeEach(() => {
       case 'items': data = [item]; break;
       case 'create_line': data = 'new-line'; break;
       case 'edit_line': data = true; break;
-      case 'admit_batch':
+      case 'admit_batch': {
         if(rejectBotCode) return {ok:false,status:409,json:async()=>({error:'Contact Waaiio Support to set a valid WhatsApp name before adding Verify codes.',code:'bot_code_unavailable'})};
-        data = { batch_id: 'new-batch' }; break;
+        // Match the generated admission's authoritative queued status, while
+        // preserving the existing uploaded fixture and explicit batch states.
+        if(params.source==='generated' && batchStatus.source==='uploaded') {
+          batchStatus={...completed,id:admittedBatchId,status:'pending',phase:'inserting',
+            total_rows:Number(params.rows),inserted_rows:0,insertion_cursor:0};
+        }
+        const delayed=delayedAdmission;delayedAdmission=null;
+        data=delayed?await delayed:{batch_id:admittedBatchId};break;
+      }
       case 'void_item': data = true; break;
       case 'void_batch': {
         const mutation=delayedMutation;delayedMutation=null;data=mutation?await mutation:true;break;
@@ -113,11 +126,16 @@ const windowRows=(count:number)=>Array.from({length:count},(_,i)=>({
   ...completed,id:'A'+String(i+1).padStart(3,'0'),total_rows:i+100,
 }));
 const pendingRow=(row:VerifyBatch,progress:number):VerifyBatch=>({...row,status:'validating',phase:'validating',scan_cursor:progress});
+async function readyGenerateButton() {
+  const generate=await screen.findByRole('button',{name:'Generate codes'});
+  await waitFor(()=>expect(generate).toHaveProperty('disabled',false));
+  return generate;
+}
 
 describe('rendered Verify merchant journeys', () => {
   it('renders real product form, month precision, threshold and explicit age', async () => {
     render(<VerifyManager businessId={business} />);
-    await screen.findByRole('button', { name: 'Edit' });
+    await screen.findByText('Row 1 · duplicate code');
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
     expect((screen.getByLabelText('Product name') as HTMLInputElement).value).toBe('Sample product');
     expect((screen.getByLabelText('Best-before precision') as HTMLSelectElement).value).toBe('month');
@@ -140,7 +158,7 @@ describe('rendered Verify merchant journeys', () => {
   it('shows actionable support guidance if merchant routing code cannot be frozen, and permits a safe later attempt', async () => {
     rejectBotCode = true;
     render(<VerifyManager businessId={business} />);
-    const generate=await screen.findByRole('button',{name:'Generate codes'});
+    const generate=await readyGenerateButton();
     fireEvent.click(generate);
     await screen.findByText('Contact Waaiio Support to set a valid WhatsApp name before adding Verify codes.');
     rejectBotCode=false;
@@ -149,6 +167,141 @@ describe('rendered Verify merchant journeys', () => {
     const admissions=captured.filter(call=>call.op==='admit_batch');
     expect(admissions).toHaveLength(2);
     expect(admissions[1].requestId).not.toBe(admissions[0].requestId);
+  });
+  it('announces generation immediately, follows its exact admitted batch and reports the authoritative completed count', async () => {
+    batches=windowRows(50);
+    batchStatus={...completed,id:'new-batch',status:'pending',phase:'inserting',total_rows:8,inserted_rows:0,insertion_cursor:0};
+    const poll=manualPoll();
+    try {
+      render(<VerifyManager businessId={business}/>);
+      const generate=await readyGenerateButton();
+      await screen.findByRole('button',{name:'Load more batches'});
+      let finishAdmission!:(result:{batch_id:string})=>void;
+      delayedAdmission=new Promise(resolve=>{finishAdmission=resolve;});
+      fireEvent.click(generate);
+      const status=document.getElementById(generate.getAttribute('aria-describedby')!);
+      expect(status?.getAttribute('role')).toBe('status');
+      expect(status?.getAttribute('aria-live')).toBe('polite');
+      expect(status?.textContent).toBe('Starting code generation…');
+      expect(generate).toHaveProperty('disabled',true);
+      await act(async()=>{finishAdmission({batch_id:'new-batch'});await Promise.resolve();});
+      await screen.findByText('Batch queued for processing.');
+      await waitFor(()=>expect(generate).toHaveProperty('disabled',false));
+      expect(captured.some(c=>c.op==='batch_status'&&c.batchId==='new-batch'&&c.businessId===business&&c.lineId===line.id)).toBe(true);
+      expect(screen.getByRole('button',{name:'Load more batches'})).toBeTruthy();
+
+      // The exact batch is visible on the refreshed page: no extra status call.
+      batchStatus={...batchStatus,status:'inserting',inserted_rows:3,insertion_cursor:3};
+      batches=[batchStatus,...batches];captured.length=0;await poll.tick();
+      await screen.findByText('Generating codes: 3 of 8 processed.');
+      expect(screen.getByRole('progressbar',{name:'Generation progress'}).getAttribute('value')).toBe('3');
+      expect(screen.getByRole('progressbar',{name:'Generation progress'}).getAttribute('max')).toBe('8');
+      expect(captured.some(c=>c.op==='batch_status'&&c.batchId==='new-batch')).toBe(false);
+      // Displace it beyond the loaded page; only its exact scoped status is used.
+      batches=batches.filter(row=>row.id!=='new-batch');
+      batchStatus={...batchStatus,status:'completed',phase:'completed',inserted_rows:8,insertion_cursor:8};
+      captured.length=0;await poll.tick();
+      await screen.findByText('8 codes generated.');
+      expect(screen.queryByRole('progressbar',{name:'Generation progress'})).toBeNull();
+      expect(captured.some(c=>c.op==='batch_status'&&c.batchId==='new-batch')).toBe(true);
+      expect(captured.filter(c=>c.op==='batches').map(c=>c.after)).toEqual([undefined]);
+      expect(screen.getByRole('button',{name:'Load more batches'})).toBeTruthy();
+      expect(generate).toHaveProperty('disabled',false);
+    } finally { poll.restore(); }
+  });
+  it('keeps an uncertain generation admission idempotent on retry', async () => {
+    batches=[];
+    let rejectAdmission!:(reason:Error)=>void;
+    delayedAdmission=new Promise((_resolve,reject)=>{rejectAdmission=reject;});
+    render(<VerifyManager businessId={business}/>);
+    const generate=await readyGenerateButton();
+    fireEvent.click(generate);
+    await screen.findByText('Starting code generation…');
+    await act(async()=>{rejectAdmission(new Error('Network interrupted'));await Promise.resolve();});
+    await screen.findByText('Could not confirm code generation. Please retry.');
+    expect(generate).toHaveProperty('disabled',false);
+    fireEvent.click(generate);
+    await screen.findByText('Batch queued for processing.');
+    const requests=captured.filter(c=>c.op==='admit_batch');
+    expect(requests).toHaveLength(2);
+    expect(requests[1].requestId).toBe(requests[0].requestId);
+  });
+  it('does not show another batch or poll an exact status after it is denied', async () => {
+    batches=[];
+    batchStatus={...completed,id:'some-other-batch',inserted_rows:99};
+    const poll=manualPoll();
+    try {
+      render(<VerifyManager businessId={business}/>);
+      fireEvent.click(await readyGenerateButton());
+      await screen.findByText('Generation status is unavailable.');
+      expect(screen.queryByText('99 codes generated.')).toBeNull();
+      expect(captured.filter(c=>c.op==='batch_status'&&c.batchId==='new-batch')).toHaveLength(1);
+      // No displayed pending row and denied exact tracking: do not read it again.
+      captured.length=0;await poll.tick();
+      expect(captured.some(c=>c.op==='batch_status'&&c.batchId==='new-batch')).toBe(false);
+    } finally { poll.restore(); }
+  });
+  it('shows an authoritative generation failure near the button', async () => {
+    batches=[];
+    batchStatus={...failed,id:'new-batch',source:'generated',failure_reason:'generation_failed',inserted_rows:0};
+    render(<VerifyManager businessId={business}/>);
+    const generate=await readyGenerateButton();
+    fireEvent.click(generate);
+    await screen.findByText('Generation failed: generation failed.');
+    expect(generate).toHaveProperty('disabled',false);
+    expect(screen.queryByRole('progressbar',{name:'Generation progress'})).toBeNull();
+  });
+  it('lets a second generation start while the earlier exact progress request is pending', async () => {
+    batches=[];
+    batchStatus={...completed,id:'new-batch',status:'pending',phase:'inserting',total_rows:2,inserted_rows:0,insertion_cursor:0};
+    let releaseStatus!:(value:VerifyBatch)=>void;
+    delayedStatus={batchId:'new-batch',promise:new Promise(resolve=>{releaseStatus=resolve;})};
+    render(<VerifyManager businessId={business}/>);
+    const generate=await readyGenerateButton();
+    fireEvent.click(generate);
+    await screen.findByText('Batch admitted. Checking generation status…');
+    await waitFor(()=>expect(captured.some(c=>c.op==='batch_status'&&c.batchId==='new-batch')).toBe(true));
+    await waitFor(()=>expect(generate).toHaveProperty('disabled',false));
+    admittedBatchId='second-batch';
+    batchStatus={...completed,id:'second-batch',status:'completed',phase:'completed',total_rows:7,inserted_rows:7,insertion_cursor:7};
+    fireEvent.click(generate);
+    await waitFor(()=>expect(captured.filter(c=>c.op==='admit_batch')).toHaveLength(2));
+    await act(async()=>{releaseStatus({...completed,id:'new-batch',total_rows:2,inserted_rows:2});await Promise.resolve();});
+    await screen.findByText('7 codes generated.');
+    expect(screen.queryByText('2 codes generated.')).toBeNull();
+    const admits=captured.filter(c=>c.op==='admit_batch');
+    expect(admits[1].requestId).not.toBe(admits[0].requestId);
+  });
+  it('discards a late generation admission after changing the product line', async () => {
+    const other={...line,id:'line-2',product_name:'Other product'};
+    lines=[line,other];batches=[];
+    let release!:(result:{batch_id:string})=>void;
+    delayedAdmission=new Promise(resolve=>{release=resolve;});
+    render(<VerifyManager businessId={business}/>);
+    fireEvent.click(await readyGenerateButton());
+    await screen.findByText('Starting code generation…');
+    fireEvent.click(screen.getByRole('button',{name:/Other product/}));
+    await screen.findByRole('heading',{name:'Other product'});
+    await act(async()=>{release({batch_id:'new-batch'});await Promise.resolve();});
+    await waitFor(()=>expect(screen.getByRole('button',{name:'Generate codes'})).toHaveProperty('disabled',false));
+    expect(screen.queryByText('Batch admitted. Checking generation status…')).toBeNull();
+    expect(screen.queryByText('Batch queued for processing.')).toBeNull();
+    expect(captured.some(c=>c.op==='batch_status'&&c.batchId==='new-batch'&&c.lineId===line.id)).toBe(false);
+  });
+  it('discards an in-flight exact generation status after switching businesses', async () => {
+    batches=[];
+    batchStatus={...completed,id:'new-batch',status:'pending',phase:'inserting',total_rows:2,inserted_rows:0,insertion_cursor:0};
+    let releaseStatus!:(value:VerifyBatch)=>void;
+    delayedStatus={batchId:'new-batch',promise:new Promise(resolve=>{releaseStatus=resolve;})};
+    render(<TeamVerifyManager shops={[{id:'tenant-a',name:'Business A'},{id:'tenant-b',name:'Business B'}]}/>);
+    fireEvent.click(await readyGenerateButton());
+    await waitFor(()=>expect(captured.some(c=>c.op==='batch_status'&&c.businessId==='tenant-a')).toBe(true));
+    fireEvent.change(screen.getByLabelText('Business'),{target:{value:'tenant-b'}});
+    await readyGenerateButton();
+    await act(async()=>{releaseStatus({...completed,id:'new-batch',total_rows:2,inserted_rows:2});await Promise.resolve();});
+    expect(screen.queryByText('2 codes generated.')).toBeNull();
+    expect(screen.queryByText('Batch admitted. Checking generation status…')).toBeNull();
+    expect(captured.some(c=>c.op==='batch_status'&&c.businessId==='tenant-b')).toBe(false);
   });
   it('rejects zero and oversized CSV before hash, admission, or provider requests',async()=>{
     render(<VerifyManager businessId={business}/>);
