@@ -16,6 +16,31 @@ const number = (value: number) => value.toLocaleString();
 const label = (value: string) => value.replace(/_/g, ' ');
 
 const pendingBatchPhase = (batch: VerifyBatch) => !['completed', 'failed'].includes(batch.phase);
+const generationPending = (batch: VerifyBatch) => batch.status !== 'completed' && batch.status !== 'failed';
+interface GenerationTracker {
+  batchId: string | null;
+  pending: boolean;
+}
+type GenerationFeedback =
+  | { scope: string; stage: 'starting' | 'checking' | 'request_failed' | 'unavailable' }
+  | { scope: string; stage: 'batch'; batch: VerifyBatch };
+
+function generationMessage(feedback: GenerationFeedback | null): string {
+  if (!feedback) return '';
+  if (feedback.stage !== 'batch') {
+    switch (feedback.stage) {
+      case 'starting': return 'Starting code generation…';
+      case 'checking': return 'Batch admitted. Checking generation status…';
+      case 'request_failed': return 'Could not confirm code generation. Please retry.';
+      case 'unavailable': return 'Generation status is unavailable.';
+    }
+  }
+  const batch = feedback.batch;
+  if (batch.status === 'completed') return `${number(batch.inserted_rows)} ${batch.inserted_rows === 1 ? 'code' : 'codes'} generated.`;
+  if (batch.status === 'failed') return `Generation failed: ${label(batch.failure_reason || 'unknown error')}.`;
+  if (batch.status === 'pending') return 'Batch queued for processing.';
+  return `Generating codes: ${number(batch.insertion_cursor)} of ${number(batch.total_rows)} processed.`;
+}
 interface BatchWindow {
   scope: string;
   loadedPages: number;
@@ -24,9 +49,10 @@ interface BatchWindow {
   epoch: number;
   refreshRequested: boolean;
   running: Promise<void> | null;
+  generation: GenerationTracker | null;
 }
 const newBatchWindow = (scope: string): BatchWindow => ({
-  scope, loadedPages: 0, requestedPages: 1, rows: [], epoch: 0, refreshRequested: false, running: null,
+  scope, loadedPages: 0, requestedPages: 1, rows: [], epoch: 0, refreshRequested: false, running: null, generation: null,
 });
 
 class VerifyUiError extends Error {}
@@ -94,6 +120,7 @@ export function VerifyManager({ businessId, teamLink = false }: { businessId: st
   const [notice, setNotice] = useState('');
   const [form, setForm] = useState<'new' | 'edit' | null>(null);
   const [rows, setRows] = useState('100');
+  const [generationFeedback, setGenerationFeedback] = useState<GenerationFeedback | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [uploadProgress, setUploadProgress] = useState(0);
   const pendingBatch = useRef<{ requestId: string; lineId: string; source: 'generated' | 'uploaded'; rows: number; file: File | null; batchId?: string; digest?: string; admissionUncertain?: boolean; upload: { locator?: string; startAttempted?: boolean } } | null>(null);
@@ -110,6 +137,10 @@ export function VerifyManager({ businessId, teamLink = false }: { businessId: st
   const [moreItems, setMoreItems] = useState(false);
   const line = lines.find(item => item.id === selected);
   const batch = batches.find(item => item.id === batchId);
+  const scopeReady = batchPages.current.scope === businessId + ':' + selected;
+  const displayedGeneration = generationFeedback?.scope === businessId + ':' + selected ? generationFeedback : null;
+  const awaitingGeneration = !!access?.can_generate && !!displayedGeneration &&
+    (displayedGeneration.stage === 'checking' || (displayedGeneration.stage === 'batch' && generationPending(displayedGeneration.batch)));
 
   const loadLines = useCallback(async (after?: string) => {
     const list = await request<ProductLine[]>(businessId, 'lines', { after });
@@ -167,33 +198,56 @@ export function VerifyManager({ businessId, teamLink = false }: { businessId: st
         // at most four concurrent requests, and do not advance the page cursor.
         const retained = Array.from(previous.values()).filter(row => pendingBatchPhase(row) && !fresh.has(row.id));
         const attemptedStatuses = new Set<string>();
-        async function retain(row: VerifyBatch) {
-          if (attemptedStatuses.has(row.id)) return;
-          attemptedStatuses.add(row.id);
+        const deniedStatuses = new Set<string>();
+        async function retain(id: string, row?: VerifyBatch) {
+          if (attemptedStatuses.has(id)) return;
+          attemptedStatuses.add(id);
           try {
-            const verified = await request<VerifyBatch>(businessId, 'batch_status', {lineId:selected,batchId:row.id});
-            if (current() && verified.id === row.id) fresh.set(row.id,verified);
+            const verified = await request<VerifyBatch>(businessId, 'batch_status', {lineId:selected,batchId:id});
+            if (current() && verified.id === id) fresh.set(id,verified);
           } catch (error) {
             if (!current()) return;
-            if (!(error instanceof VerifyRequestError && (error.status === 403 || error.status === 404))) {
+            if (error instanceof VerifyRequestError && (error.status === 403 || error.status === 404)) {
+              deniedStatuses.add(id);
+            } else {
               // Keep the last known masked row on a transient status failure
               // so a pending job remains eligible for the next poll.
-              fresh.set(row.id,row);
+              if (row) fresh.set(id,row);
               setError('Could not refresh progress.');
             }
           }
         }
         for (let index=0; index<retained.length; index+=4) {
-          await Promise.all(retained.slice(index,index+4).map(retain));
+          await Promise.all(retained.slice(index,index+4).map(row => retain(row.id,row)));
           if (!current()) return;
         }
 
         const active = currentSelection.current.batch;
         const selectedRow = active ? previous.get(active) : undefined;
         if (selectedRow && !fresh.has(selectedRow.id)) {
-          await retain(selectedRow);
+          await retain(selectedRow.id,selectedRow);
           if (!current()) return;
         }
+        // Track only the most recent locally admitted generated batch. Its
+        // row may be outside the loaded page window, or not visible on the
+        // first refresh yet. Reuse the same exact authorized read and cursor.
+        const generation = cache.generation;
+        if (generation?.batchId && generation.pending) {
+          const id = generation.batchId;
+          if (!fresh.has(id)) await retain(id,previous.get(id));
+          if (!current()) return;
+          if (cache.generation === generation) {
+            const row = fresh.get(id);
+            if (row?.source === 'generated') {
+              generation.pending = generationPending(row);
+              setGenerationFeedback({ scope, stage: 'batch', batch: row });
+            } else if (deniedStatuses.has(id) || row) {
+              generation.pending = false;
+              setGenerationFeedback({ scope, stage: 'unavailable' });
+            }
+          }
+        }
+
         // The user may select another visible row while exact status calls
         // are underway. Rebuild once more rather than losing that selection.
         const latestSelection = currentSelection.current.batch;
@@ -245,7 +299,7 @@ export function VerifyManager({ businessId, teamLink = false }: { businessId: st
     const window = newBatchWindow(businessId+':'+selected);
     batchPages.current = window;
     nextBatchCursor.current=undefined;
-    setBatches([]); setBatchId(null); setItems([]); setExportJob(null); setForm(null);
+    setBatches([]); setBatchId(null); setItems([]); setExportJob(null); setForm(null); setGenerationFeedback(null);
     loadBatches().catch(() => { if(batchPages.current===window)setError('Could not load batches.'); });
     return () => { if(batchPages.current===window)batchPages.current=newBatchWindow(''); };
   }, [loadBatches,businessId,selected]);
@@ -257,10 +311,13 @@ export function VerifyManager({ businessId, teamLink = false }: { businessId: st
   // Rebuild the loaded window while any displayed job is pending. A fresh
   // API authorization is required on each poll and mutation.
   useEffect(() => {
-    if (!batches.some(pendingBatchPhase)) return;
-    const interval = setInterval(() => { loadBatches(undefined,true).catch(() => setError('Could not refresh progress.')); }, 5000);
+    if (!batches.some(pendingBatchPhase) && !awaitingGeneration) return;
+    const window = batchPages.current;
+    const interval = setInterval(() => { loadBatches(undefined,true).catch(() => {
+      if (batchPages.current === window) setError('Could not refresh progress.');
+    }); }, 5000);
     return () => clearInterval(interval);
-  }, [batches, loadBatches]);
+  }, [batches, loadBatches, awaitingGeneration]);
   // Recheck live roles even if all displayed jobs are terminal.
   useEffect(() => {
     const interval = setInterval(() => {
@@ -292,9 +349,9 @@ export function VerifyManager({ businessId, teamLink = false }: { businessId: st
     return () => clearInterval(interval);
   }, [businessId, selected, exportId, exportJob?.state]);
 
-  async function action(work: () => Promise<void>) {
+  async function action(work: () => Promise<void>, onError: (message: string) => void = setError) {
     setBusy(true); setError(''); setNotice('');
-    try { await work(); } catch (err) { setError(err instanceof VerifyRequestError || err instanceof VerifyUiError ? err.message : 'Verify operation temporarily unavailable. Please retry.'); }
+    try { await work(); } catch (err) { onError(err instanceof VerifyRequestError || err instanceof VerifyUiError ? err.message : 'Verify operation temporarily unavailable. Please retry.'); }
     finally { setBusy(false); }
   }
 
@@ -332,6 +389,16 @@ export function VerifyManager({ businessId, teamLink = false }: { businessId: st
   }
 
   async function submitBatch(source: 'generated' | 'uploaded') {
+    const window = batchPages.current;
+    const scope = businessId + ':' + selected;
+    const generation: GenerationTracker | null = source === 'generated' && selected && window.scope === scope
+      ? { batchId: null, pending: true } : null;
+    const currentGeneration = () => !!generation && batchPages.current === window &&
+      window.generation === generation && currentSelection.current.business === businessId && currentSelection.current.line === selected;
+    if (generation) {
+      window.generation = generation;
+      setGenerationFeedback({ scope, stage: 'starting' });
+    }
     await action(async () => {
       if (!selected || !Number.isInteger(Number(rows)) || Number(rows) < 1 || Number(rows) > 5_000_000) throw new VerifyUiError('Enter a code count from 1 to 5,000,000.');
       if (source === 'uploaded' && !file) throw new VerifyUiError('Choose your CSV file.');
@@ -368,6 +435,11 @@ export function VerifyManager({ businessId, teamLink = false }: { businessId: st
           throw err;
         }
       }
+      if (generation && currentGeneration()) {
+        generation.batchId = pending.batchId ?? null;
+        generation.pending = !!generation.batchId;
+        setGenerationFeedback({ scope, stage: generation.pending ? 'checking' : 'unavailable' });
+      }
       if (source === 'uploaded' && file) {
         if (!pending.digest) pending.digest = await hashVerifyFile(file);
         const finalize = () => request(businessId, 'finalize_upload', {
@@ -390,8 +462,22 @@ export function VerifyManager({ businessId, teamLink = false }: { businessId: st
         setFile(null);
       }
       pendingBatch.current = null;
-      setNotice('Batch queued for processing.'); await loadBatches();
-    });
+      if (source === 'generated') {
+        // Admission is complete; polling the admitted batch must not block
+        // the next independent generation request.
+        void loadBatches().catch(() => { if (currentGeneration()) setError('Could not refresh progress.'); });
+        return;
+      }
+      setNotice('Batch queued for processing.');
+      await loadBatches();
+    }, generation ? message => {
+      if (!currentGeneration()) return;
+      if (!generation.batchId) {
+        generation.pending = false;
+        setGenerationFeedback({ scope, stage: 'request_failed' });
+      }
+      setError(message);
+    } : undefined);
   }
 
   async function voidResource(op: string, params: Record<string, unknown>, prompt: string) {
@@ -467,7 +553,12 @@ export function VerifyManager({ businessId, teamLink = false }: { businessId: st
       {access.can_generate && line.status === 'active' && <div className="space-y-3 border-t pt-4">
         <h3 className="font-semibold">Add codes</h3>
         <label className="block max-w-xs text-sm">Number of codes (maximum 5,000,000)<input className={input} type="number" min={1} max={5_000_000} value={rows} onChange={e => setRows(e.target.value)} /></label>
-        <button className={primary} disabled={busy} onClick={() => submitBatch('generated')}>Generate codes</button>
+        <div className="space-y-2">
+          <button className={primary} disabled={busy || !scopeReady} aria-describedby="verify-generation-status" onClick={() => submitBatch('generated')}>Generate codes</button>
+          <p id="verify-generation-status" role="status" aria-live="polite" aria-atomic="true" className="text-sm">{generationMessage(displayedGeneration)}</p>
+          {displayedGeneration?.stage === 'batch' && displayedGeneration.batch.status === 'inserting' &&
+            <progress className="w-full" aria-label="Generation progress" max={Math.max(1,displayedGeneration.batch.total_rows)} value={displayedGeneration.batch.insertion_cursor} />}
+        </div>
         <div className="space-y-2">
           <label className="block text-sm">Import CSV (first row must be code)<input className={input} type="file" accept=".csv,text/csv" onChange={e => { setFile(e.target.files?.[0] || null); setUploadProgress(0); }} /></label>
           {file && uploadProgress > 0 && <progress className="w-full" aria-label="Upload progress" max={file.size} value={uploadProgress} />}
