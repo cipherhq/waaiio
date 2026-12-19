@@ -220,12 +220,14 @@ export class CustomFlowEngine {
   ): Promise<CustomFlowHandleResult> {
     const { supabase } = this.deps;
 
+    // Main menu always leaves first: before the welcome-back offer, an unpublished
+    // flow or a republish restart, so the normal bot shows the business menu.
+    if (MAIN_MENU_WORDS.has(text.trim().toLowerCase())) {
+      await closeSession(supabase, session.id, session.business_id);
+      return { handled: false };
+    }
+
     if (isSessionExpired(session)) {
-      // Main menu wins over the welcome-back offer: close and let the normal bot show the menu.
-      if (MAIN_MENU_WORDS.has(text.trim().toLowerCase())) {
-        await closeSession(supabase, session.id, session.business_id);
-        return { handled: false };
-      }
       return this.handleExpiredSession(session, text);
     }
 

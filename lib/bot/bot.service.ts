@@ -6586,7 +6586,8 @@ export class BotService {
       return this.handleMessage(from, 'home', messageType, destinationPhone);
     }
     if (namedBusinessId) {
-      const owner = (await this.findReturningCustomerBusinesses(from, userId, null)).find(b => b.id === namedBusinessId);
+      const owner = (await this.findReturningCustomerBusinesses(from, userId, null)).find(b => b.id === namedBusinessId)
+        ?? await this.recentNativeFormBusiness(from, namedBusinessId);
       // An open directory session is closed with the selection, as a directory pick does.
       if (owner && directorySession && sharedConversation) {
         if (this.messageSender.enterPlatformDiscovery) this.messageSender.enterPlatformDiscovery();
@@ -6603,6 +6604,24 @@ export class BotService {
     }
     if (directorySession) await this.deactivateSession(directorySession.id);
     return this.handleMessage(from, 'home', messageType, destinationPhone);
+  }
+
+  /**
+   * A WhatsApp form answered from this number in the last 24 hours makes its business a
+   * place this customer has been, like a past chat or booking: the form receipt's Main menu
+   * button then opens that business, not the directory (Owner 2026-12-19). Native form
+   * answers save this number's digits; only an active business qualifies.
+   */
+  private async recentNativeFormBusiness(phone: string, businessId: string): Promise<{ id: string; name: string; bot_code: string; wa_method?: string | null } | undefined> {
+    const digits = phone.replace(/\D/g, '');
+    const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    const { data: answered } = await this.supabase.from('form_responses').select('id')
+      .eq('business_id', businessId).eq('customer_phone', digits).eq('submission_source', 'native')
+      .gte('submitted_at', since).limit(1);
+    if (!answered?.length) return undefined;
+    const { data: business } = await this.supabase.from('businesses').select('id, name, bot_code, wa_method')
+      .eq('id', businessId).eq('status', 'active').maybeSingle();
+    return business?.bot_code ? business : undefined;
   }
 
   private async createDirectorySession(

@@ -766,6 +766,17 @@ describe('custom flow engine', () => {
     expect(sender.buttons.at(-1)?.buttons).toEqual([{ id: `menu:${BUSINESS_A}`, title: '🏠 Main menu' }]);
   });
 
+  it('Main menu after a republish removed the current step leaves the flow instead of restarting it', async () => {
+    await start();
+    db.custom_flows[0].published_version = 2;
+    db.custom_flows[0].published_definition = { ...FESTIVAL_DEF, start_node: 'news_msg',
+      nodes: [{ id: 'news_msg', type: 'message', text: 'Gates open at 2pm. See you there!', next: null }] };
+    const result = await engine.handleMessage({ businessId: BUSINESS_A, from: PHONE, text: 'menu' });
+    expect(result.handled).toBe(false);
+    expect(db.custom_flow_sessions.every((row) => !row.is_active)).toBe(true);
+    expect(sender.texts.some((t) => t.text.includes('has been updated'))).toBe(false);
+  });
+
   it('does not substring-match on a one-letter query', async () => {
     await start();
     await engine.handleMessage({ businessId: BUSINESS_A, from: PHONE, text: 'cf:main_menu:1' });
