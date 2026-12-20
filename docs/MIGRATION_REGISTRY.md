@@ -1079,13 +1079,13 @@ Owner authorized reservation #1383 comment 7853620288 after 1,114 unique remote 
 
 | Version | Name | Branch | Status |
 |---|---|---|---|
-| 657 | titan_dva_foundation | codex/titan-dva-stage1 | Reserved; not applied |
-| 658 | titan_dva_verified_receipts | codex/titan-dva-stage1 | Reserved; not applied |
-| 659 | titan_dva_apply_authority | codex/titan-dva-stage1 | Reserved; not applied |
-| 660 | titan_dva_finalization_claim | codex/titan-dva-stage1 | Reserved; not applied |
-| 661 | titan_dva_payable_exclusion | codex/titan-dva-stage1 | Reserved; not applied |
-| 662 | titan_dva_refund_ledger | codex/titan-dva-stage1 | Reserved; not applied |
-| 663 | titan_dva_notice_authority | codex/titan-dva-stage1 | Reserved; not applied |
-| 664 | titan_dva_staging_administration | codex/titan-dva-stage1 | Reserved; not applied |
+| 658 | titan_dva_foundation | codex/titan-dva-stage1 | Proposed replacement; local only; not applied |
+| 659 | titan_dva_verified_receipts | codex/titan-dva-stage1 | Proposed replacement; local only; not applied |
+| 660 | titan_dva_apply_authority | codex/titan-dva-stage1 | Proposed replacement; local only; not applied |
+| 661 | titan_dva_finalization_claim | codex/titan-dva-stage1 | Proposed replacement; local only; not applied |
+| 662 | titan_dva_payable_exclusion | codex/titan-dva-stage1 | Proposed replacement; local only; not applied |
+| 663 | titan_dva_refund_ledger | codex/titan-dva-stage1 | Proposed replacement; local only; not applied |
+| 664 | titan_dva_notice_authority | codex/titan-dva-stage1 | Proposed replacement; local only; not applied |
+| 665 | titan_dva_staging_administration | codex/titan-dva-stage1 | Proposed replacement; local only; not applied |
 
-Owner-authorized reservations in #1465, including comment 7875699675 for M658–M660 and comment 7875986920 for M661–M664. The eight migrations install the default-disabled account, verified receipt, order matching, finalization, payable filtering, refund ledger, notices, and staging administration in order. The test-mode activation path is isolated from live provider authority; outstanding late-refund accounting and provider certification remain rollout prerequisites. Existing payment routes remain supported. Rollback is limited to inactive unused authority. Disposable PostgreSQL 17 tests, exact catalog deltas, independent reviews, and later environment approvals are required.
+Owner-authorized reservations in #1465, including comment 7875699675 for M658–M660 and comment 7875986920 for M661–M664. M657 was subsequently allocated to service categories. The proposed replacement range M658–M665 is pending Owner reservation confirmation; the previous reservation remains historical. SQL identifiers and predecessor-fingerprint-bearing bodies retain their original versioned names. The eight migrations install the default-disabled account, verified receipt, order matching, finalization, payable filtering, refund ledger, notices, and staging administration in order. The test-mode activation path is isolated from live provider authority; outstanding late-refund accounting and provider certification remain rollout prerequisites. Existing payment routes remain supported. Rollback is limited to inactive unused authority. Disposable PostgreSQL 17 tests, exact catalog deltas, independent reviews, and later environment approvals are required.

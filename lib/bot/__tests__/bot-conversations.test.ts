@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { createCaptureSender, createMockDb, FIXTURES } from './bot-harness';
 import { schedulingFlow } from '../flows/scheduling.flow';
+import { getFlowCopy } from '../flows/flow-localization';
 import { ticketingFlow } from '../flows/ticketing.flow';
 import { appointmentFlow } from '../flows/appointment.flow';
 import { crowdfundingFlow } from '../flows/crowdfunding.flow';
@@ -111,15 +112,19 @@ describe('Capability Selection Flow', () => {
 // ═══════════════════════════════════════════════════════════
 
 describe('Scheduling Flow — Step Chain', () => {
-  it('select_service shows empty message when no services', async () => {
+  it('select_service shows the no-services notice and business-menu recovery when the picker cannot be populated', async () => {
     const { ctx } = buildCtx();
 
     const step = getStep(schedulingFlow, 'select_service');
     const messages = await step.prompt(ctx);
 
-    // With mock DB returning null, should show "no services" message
-    expect(messages.length).toBeGreaterThan(0);
-    expect(messages[0].type).toBe('text');
+    // Direct prompt recovery includes the existing no-services message and a safe menu choice.
+    expect(messages).toEqual([expect.objectContaining({
+      type: 'list',
+      body: getFlowCopy('en', 'booking.no_services'),
+      items: [expect.objectContaining({ postbackText: 'menu', title: getFlowCopy('en', 'nav.back_to_menu') })],
+    })]);
+    expect(ctx.session.session_data.service_name).toBeUndefined();
   });
 
   it('confirmation step returns confirm/cancel buttons', async () => {

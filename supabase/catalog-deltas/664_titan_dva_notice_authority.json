@@ -640,7 +640,7 @@
    "operation": "add"
   }
  ],
- "migration": "663_titan_dva_notice_authority.sql",
+ "migration": "664_titan_dva_notice_authority.sql",
  "migration_sha256": "e16231d023f04139e5ff8135cfb52d9d01fb9fcb81151a901ade2ce4d75dd773",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",

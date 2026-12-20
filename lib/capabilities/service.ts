@@ -71,13 +71,15 @@ export async function getEnabledCapabilities(
 export async function getCapabilityCustomLabels(
   supabase: SupabaseClient,
   businessId: string,
+  strictReads = false,
 ): Promise<Record<string, string>> {
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from('business_capabilities')
     .select('capability, custom_label')
     .eq('business_id', businessId)
     .eq('is_enabled', true)
     .not('custom_label', 'is', null);
+  if (strictReads && error) throw error;
   const map: Record<string, string> = {};
   for (const row of data || []) {
     if (row.custom_label && !isAdminManagedCapabilityId(row.capability)) map[row.capability] = row.custom_label;

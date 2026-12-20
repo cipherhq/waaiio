@@ -28,6 +28,7 @@ import { invalidInputPauseNotice, isPayingSession, recordInvalidInput } from '@/
 import type { FlowContext, PromptMessage } from './types';
 import type { FlowType, BusinessCategoryKey, CountryCode } from '@/lib/constants';
 import { getFlowCopy, fillFlowCopy } from './flow-localization';
+import { clearServiceCatalogState } from './shared/service-categories';
 import { getFlowDefinition, getFlowStep, getFlowStepAcrossFlows, getExtendedFlowDefinition } from './registry';
 import type { CapabilityId } from '@/lib/capabilities/types';
 import { checkConversationLimit, trackOutboundMessage, getConversationLimitMessage, checkSpendThresholds } from '@/lib/bot/conversation-guard';
@@ -316,6 +317,15 @@ export class FlowExecutor {
       supabase: this.supabase,
       sender: scopedSender,
       deferredTransitionMessages: [],
+      hasServicePickerInput: stepId === 'select_service' && !!input.trim(),
+      persistServiceCatalogSnapshot: async data => {
+        if (session.current_step !== 'select_service') return false;
+        const saved = await this.casUpdateSession(session, {
+          current_step: session.current_step, session_data: data,
+        });
+        if (saved) session.session_data = data;
+        return saved;
+      },
       standalone: this.standalone,
       intelligence: this.intelligence,
       from,
@@ -490,6 +500,7 @@ export class FlowExecutor {
         }
 
         const retryMsgs = await step.prompt(ctx);
+        if ((stepId === 'select_service' || stepId === 'enter_promo_code') && !await this.persistConversationLog(session, session.conversation_log)) return;
         await this.sendMessages(from, retryMsgs, session, translationCtx, scopedSender);
         return;
       }
@@ -506,6 +517,7 @@ export class FlowExecutor {
         history.pop();
         const prevStep = history[history.length - 1];
         session.session_data._step_history = history;
+        if (stepId === 'select_service') clearServiceCatalogState(session.session_data, true);
         session.current_step = prevStep;
         const backSaved = await this.casUpdateSession(session, {
           current_step: prevStep,
@@ -592,8 +604,13 @@ export class FlowExecutor {
     let preValidation: Awaited<ReturnType<typeof step.validate>> | undefined;
     if (languagePreferenceIntent?.isBare && step) {
       if (this.sharedVoiceGuard && !(await this.sharedVoiceGuard(session))) return;
+      const beforeProbe = stepId === 'select_service' ? { ...session.session_data } : undefined;
       preValidation = await step.validate(input, ctx);
-      if (preValidation.valid) skipBareSwitch = true;
+      if (preValidation.valid || (stepId === 'select_service' && preValidation.recognizedServiceCatalogInput)) {
+        skipBareSwitch = true;
+      } else if (beforeProbe) {
+        session.session_data = beforeProbe;
+      }
     }
     if (languagePreferenceIntent && !skipBareSwitch) {
       const targetLang = languagePreferenceIntent.language;
@@ -619,6 +636,7 @@ export class FlowExecutor {
         // L4: Non-persistent "already selected" — acknowledge and re-prompt step.
         await this.sendText(from, getFlowCopy(currentLang, 'lang.already_selected'), scopedSender);
         const retryMsgs = await step.prompt(ctx);
+        if ((stepId === 'select_service' || stepId === 'enter_promo_code') && !await this.persistConversationLog(session, session.conversation_log)) return;
         await this.sendMessages(from, retryMsgs, session, translationCtx, scopedSender);
         return;
       }
@@ -631,6 +649,7 @@ export class FlowExecutor {
           businessName: business?.name || '', offered: ctx.offeredLanguages || ['en'],
         }), scopedSender);
         const retryMsgs = await step.prompt(ctx);
+        if ((stepId === 'select_service' || stepId === 'enter_promo_code') && !await this.persistConversationLog(session, session.conversation_log)) return;
         await this.sendMessages(from, retryMsgs, session, translationCtx, scopedSender);
         return;
       }
@@ -1098,6 +1117,8 @@ export class FlowExecutor {
     sender?: MessageSender,
     progress?: CheckoutProgress,
   ): Promise<void> {
+    const leavingServicePicker = session.current_step === 'select_service' && nextStepId !== 'select_service';
+    if (leavingServicePicker) clearServiceCatalogState(session.session_data, true);
     session.current_step = nextStepId;
     const advanceSaved = await this.casUpdateSession(session, {
       current_step: nextStepId,
@@ -1353,9 +1374,12 @@ export class FlowExecutor {
       case 'text':
         await s.sendText({ to, text: msg.text, ...verifyPurpose });
         break;
-      case 'list':
-        await s.sendList({ to, title: msg.title, body: msg.body, buttonLabel: msg.buttonLabel, items: msg.items, sections: msg.sections, footer: msg.footer });
+      case 'list': {
+        const result = await s.sendList({ to, title: msg.title, body: msg.body, buttonLabel: msg.buttonLabel, items: msg.items, sections: msg.sections, footer: msg.footer });
+        // A guarded sender can refuse explicitly without throwing. Do not run delivery-triggered work.
+        if (msg._afterSend && result?.success === false) throw new Error('List send was not accepted');
         break;
+      }
       case 'buttons':
         await s.sendButtons({ to, body: msg.body, buttons: msg.buttons, footer: msg.footer, ...verifyPurpose });
         break;

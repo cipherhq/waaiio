@@ -1205,6 +1205,7 @@ function OnboardingWizard() {
             {step === 'success' && (
               <StepSuccess
                 loading={loading}
+                countryCode={selectedCountry}
                 successData={successData}
                 waMethod={waMethod}
                 ownNumberOpen={ownNumberOpen}
@@ -1221,7 +1222,7 @@ function OnboardingWizard() {
 
             {/* ── Optional alerts step (#1193 F23, W6) ── */}
             {step === 'alerts' && successData && (
-              <StepAlerts businessId={successData.business_id} businessName={name} onDone={() => setStep('success')} />
+              <StepAlerts businessId={successData.business_id} businessName={name} countryCode={selectedCountry} onDone={() => setStep('success')} />
             )}
           </div>
         </div>

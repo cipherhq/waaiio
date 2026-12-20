@@ -102,51 +102,36 @@ describe('Capabilities page: save and rollback', () => {
 });
 
 describe('WhatsApp page: metadata caller rollback', () => {
-  const src = readSource('app/dashboard/whatsapp/page.tsx');
+  const page = readSource('app/dashboard/whatsapp/page.tsx');
+  const src = readSource('components/dashboard/BotMenuOrder.tsx');
+  const moveSection = src.slice(src.indexOf('async function moveItem'), src.indexOf('async function saveLabel'));
+  const labelSection = src.slice(src.indexOf('async function saveLabel'), src.indexOf('function clearDrag'));
 
-  it('captures previous order before optimistic mutation', () => {
-    // In handleDrop, must capture before splice
-    const dropSection = src.slice(
-      src.indexOf('const handleDrop'),
-      src.indexOf('const handleDrop') + 2000,
-    );
-    expect(dropSection).toContain('const previousOrder = [...orderedCaps]');
+  it('uses the dedicated menu-order editor scoped to the current business', () => {
+    expect(page).toContain('<BotMenuOrder key={business.id} businessId={business.id} />');
   });
 
-  it('restores previous order on failure (not stale closure)', () => {
-    const dropSection = src.slice(
-      src.indexOf('const handleDrop'),
-      src.indexOf('const handleDrop') + 2000,
-    );
-    expect(dropSection).toContain('setOrderedCaps(previousOrder)');
-    // Must NOT reference orderedCaps in the revert (stale closure)
-    expect(dropSection).not.toContain('setOrderedCaps([...orderedCaps])');
+  it('copies previous items before optimistic mutation', () => {
+    expect(moveSection).toContain('const items = [...menu.items]');
+    expect(moveSection.indexOf('const items = [...menu.items]')).toBeLessThan(moveSection.indexOf('items.splice'));
+  });
+
+  it('restores the original menu on failure', () => {
+    expect(moveSection).toContain('} catch {\n      if (signal?.aborted) return;\n      setMenu(menu);');
   });
 
   it('clears saving state in finally', () => {
-    const dropSection = src.slice(
-      src.indexOf('const handleDrop'),
-      src.indexOf('const handleDrop') + 2000,
-    );
-    expect(dropSection).toContain('} finally {');
-    expect(dropSection).toContain('setSavingOrder(false)');
+    expect(moveSection).toMatch(/} finally \{[\s\S]*?pending.current = false;[\s\S]*?setBusy\(false\)/);
   });
 
-  it('shows error on failure', () => {
-    const dropSection = src.slice(
-      src.indexOf('const handleDrop'),
-      src.indexOf('const handleDrop') + 2000,
-    );
-    expect(dropSection).toContain('setSaveError(');
+  it('shows error and requires reload on failure', () => {
+    expect(moveSection).toContain('setError(');
+    expect(moveSection).toContain('setNeedsReload(true)');
   });
 
   it('handles network exceptions in label save', () => {
-    const labelSection = src.slice(
-      src.indexOf('handleSaveCustomLabel'),
-      src.indexOf('handleSaveCustomLabel') + 1500,
-    );
     expect(labelSection).toContain('} catch {');
-    expect(labelSection).toContain('} finally {');
-    expect(labelSection).toContain('setSavingLabel(null)');
+    expect(labelSection).toContain('setNeedsReload(true)');
+    expect(labelSection).toMatch(/} finally \{[\s\S]*?pending.current = false;[\s\S]*?setBusy\(false\)/);
   });
 });

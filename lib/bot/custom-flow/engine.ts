@@ -115,6 +115,8 @@ export class CustomFlowEngine {
     text: string;
     /** Exact business-code detector (injected by BotService). When omitted, no code check runs. */
     isBusinessCode?: (text: string) => Promise<boolean>;
+    /** An existing checkout owns this reply; an active custom session still takes priority. */
+    allowEntryKeyword?: boolean;
   }): Promise<CustomFlowHandleResult> {
     const { businessId, from } = args;
     const text = (args.text || '').trim();
@@ -153,6 +155,7 @@ export class CustomFlowEngine {
     // No active session: only an entry keyword can start a flow. The
     // whole message must be the keyword (reviewer B, non-blocking):
     // first-word matching let "AFROFEST hello" start a flow by accident.
+    if (args.allowEntryKeyword === false) return { handled: false };
     const keyword = text.toUpperCase();
     if (!keyword) return { handled: false };
     const flow = await this.loadPublishedFlowByKeyword(businessId, keyword);
@@ -1220,6 +1223,7 @@ export async function tryHandleCustomFlow(args: {
   isPinStep?: boolean;
   /** Exact business-code detector (injected by BotService). */
   isBusinessCode?: (text: string) => Promise<boolean>;
+  allowEntryKeyword?: boolean;
   /** Starts an existing capability flow for a handoff step (injected by BotService). */
   handOff?: CapabilityHandoff;
 }): Promise<boolean> {
@@ -1241,6 +1245,7 @@ export async function tryHandleCustomFlow(args: {
     from: args.from,
     text: args.text,
     isBusinessCode: args.isBusinessCode,
+    allowEntryKeyword: args.allowEntryKeyword,
   });
   return result.handled;
 }

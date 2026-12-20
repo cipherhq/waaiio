@@ -5,10 +5,10 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { hashOperationParams } from '@/lib/admin-step-up';
 
-const url=process.env.TITAN_DVA_664_TEST_DATABASE_URL;
-if (!url || !['127.0.0.1','localhost'].includes(new URL(url).hostname) || new URL(url).pathname!=='/waaiio_titan_dva_664_test') throw Error('Dedicated disposable M664 PG17 required');
-const migration=readFileSync('supabase/migrations/664_titan_dva_staging_administration.sql','utf8');
-const rollback=readFileSync('docs/ops/664-titan-dva-staging-administration-rollback.sql','utf8');
+const url=process.env.TITAN_DVA_665_TEST_DATABASE_URL;
+if (!url || !['127.0.0.1','localhost'].includes(new URL(url).hostname) || new URL(url).pathname!=='/waaiio_titan_dva_665_test') throw Error('Dedicated disposable M664 PG17 required');
+const migration=readFileSync('supabase/migrations/665_titan_dva_staging_administration.sql','utf8');
+const rollback=readFileSync('docs/ops/665-titan-dva-staging-administration-rollback.sql','utf8');
 const integration=66401, evidence='a'.repeat(64), acceptance='b'.repeat(64), reason='Synthetic staging acceptance';
 let db: Client, serial=664200;
 const rows=async(sql:string,args:unknown[]=[]) => (await db.query(sql,args)).rows;

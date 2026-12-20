@@ -8,7 +8,7 @@
  * the shop has, and the tour skips stops whose link is missing.
  */
 import React from 'react';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CapabilityId } from '@/lib/capabilities/types';
 
@@ -42,7 +42,7 @@ import { OnboardingChecklist } from '@/components/dashboard/OnboardingChecklist'
 import HelpPage from '@/app/dashboard/help/page';
 import { OWNER_EDITABLE_METADATA_KEYS } from '@/lib/business-metadata/merge';
 import {
-  TOUR_AUTO_START_FROM, TOUR_METADATA_KEY, buildTourStops, placeTourCard, recordTourShown, shouldAutoStartTour, tourSeenStorageKey,
+  TOUR_AUTO_START_FROM, TOUR_METADATA_KEY, buildTourStops, placeTourCard, recordTourShown, shouldAutoStartTour, tourSeenStorageKey, visibleTourTarget,
 } from '@/lib/dashboard-tour';
 
 const NEW_SHOP = '2026-12-20T10:00:00Z';
@@ -288,6 +288,84 @@ describe('first-login dashboard tour', () => {
     const labels = Array.from(document.querySelectorAll('[data-tour="menu-item"]')).map(a => a.textContent!.trim());
     expect(labels).toEqual(['Users', 'Products', 'Orders']);
     expect(body).toContain('Users, Products and Orders are where');
+  });
+
+  it('keeps the menu and payout tour stops when their desktop sections are collapsed', async () => {
+    const preferences = JSON.stringify({ compact: false, collapsedSections: ['manage', 'money'] });
+    localStorage.setItem('waaiio-dashboard-sidebar', preferences);
+    placeAt('button[aria-controls="sidebar-desktop-manage"]', { top: 180, left: 12, width: 230, height: 30 });
+    placeAt('button[aria-controls="sidebar-desktop-money"]', { top: 250, left: 12, width: 230, height: 30 });
+    placeAt('a[href="/dashboard/products"]', { top: 215, left: 12, width: 230, height: 40 });
+    render(<Dashboard biz={business()} />);
+    await screen.findByText('Step 1 of 6');
+    const manage = screen.getByRole('button', { name: 'Your Business' });
+    const money = screen.getByRole('button', { name: 'Money' });
+    expect(manage.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByRole('link', { name: 'Products' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Payouts' })).toBeNull();
+    expect(localStorage.getItem('waaiio-dashboard-sidebar')).toBe(preferences);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(screen.getByRole('dialog').textContent).toContain('Users, Products and Orders are where');
+    expect(screen.getByRole('dialog').textContent).toContain('Expand collapsed sections');
+    expect(screen.getByTestId('tour-highlight').style.top).toBe('174px');
+    const menuStop = buildTourStops(document).find(s => s.id === 'menu')!;
+    expect(visibleTourTarget(menuStop.target)).toBe(manage);
+
+    // Toggling a section while the tour is open moves the highlight to the real link.
+    fireEvent.click(manage);
+    await waitFor(() => expect(screen.getByTestId('tour-highlight').style.top).toBe('209px'));
+    fireEvent.click(manage);
+    await waitFor(() => expect(screen.getByTestId('tour-highlight').style.top).toBe('174px'));
+
+    for (let i = 0; i < 3; i++) fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(screen.getByRole('heading', { name: 'Get paid' })).toBeTruthy();
+    expect(screen.getByRole('dialog').textContent).toContain('Find Payouts in Money');
+    expect(screen.getByTestId('tour-highlight').style.top).toBe('244px');
+    expect(visibleTourTarget(buildTourStops(document).find(s => s.id === 'get-paid')!.target)).toBe(money);
+    const saved = localStorage.getItem('waaiio-dashboard-sidebar');
+    expect(JSON.parse(saved!).collapsedSections.sort()).toEqual(['manage', 'money']);
+    fireEvent.click(screen.getByRole('button', { name: 'Skip tour' }));
+    expect(localStorage.getItem('waaiio-dashboard-sidebar')).toBe(saved);
+    expect(money.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('restarts the full tour in compact rail mode without changing the saved section visibility', async () => {
+    const preferences = JSON.stringify({ compact: true, collapsedSections: ['manage', 'money'] });
+    localStorage.setItem('waaiio-dashboard-sidebar', preferences);
+    localStorage.setItem(tourSeenStorageKey('biz-1'), 'seen');
+    window.history.replaceState(null, '', '/dashboard?tour=1');
+    render(<Dashboard biz={business()} />);
+    await screen.findByText('Step 1 of 6');
+    expect(screen.getByRole('button', { name: 'Expand sidebar' })).toBeTruthy();
+    const stops = buildTourStops(document);
+    const menuStop = stops.find(s => s.id === 'menu')!;
+    const payoutStop = stops.find(s => s.id === 'get-paid')!;
+    expect(visibleTourTarget(menuStop.target)).toBe(menuStop.target);
+    expect(visibleTourTarget(payoutStop.target)).toBe(screen.getByRole('link', { name: 'Payouts' }));
+    expect(await stepTitles()).toEqual(['Your setup checklist', 'Your menu', 'Get your shop link', 'Test your bot', 'Get paid', 'Help is here']);
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(localStorage.getItem('waaiio-dashboard-sidebar')).toBe(preferences);
+  });
+
+  it.each([false, true])('uses the mobile menu proxy with collapsed groups (saved rail: %s)', async compact => {
+    setViewport(375, 812);
+    const preferences = JSON.stringify({ compact, collapsedSections: ['manage', 'money'] });
+    localStorage.setItem('waaiio-dashboard-sidebar', preferences);
+    render(<Dashboard biz={business()} />);
+    await screen.findByText('Step 1 of 6');
+    const stops = buildTourStops(document, { phone: true });
+    const menu = screen.getByRole('button', { name: 'Open menu' });
+    expect(stops.find(s => s.id === 'menu')!.target).toBe(menu);
+    expect(stops.find(s => s.id === 'get-paid')!.target).toBe(menu);
+    expect(stops.find(s => s.id === 'get-paid')!.body).toContain('Expand Money if needed');
+    fireEvent.click(screen.getByRole('button', { name: 'Skip tour' }));
+    expect(localStorage.getItem('waaiio-dashboard-sidebar')).toBe(preferences);
+    fireEvent.click(menu);
+    const drawer = within(screen.getByRole('dialog', { name: 'Navigation menu' }));
+    expect(drawer.queryByRole('link', { name: 'Payouts' })).toBeNull();
+    fireEvent.click(drawer.getByRole('button', { name: 'Money' }));
+    expect(drawer.getByRole('link', { name: 'Payouts' })).toBeTruthy();
   });
 
   it('never opens during admin impersonation, even from the Help link', async () => {

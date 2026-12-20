@@ -723,7 +723,7 @@
    "operation": "add"
   }
  ],
- "migration": "658_titan_dva_verified_receipts.sql",
+ "migration": "659_titan_dva_verified_receipts.sql",
  "migration_sha256": "97d23c614e2d94b880f016659694fa1c92507757def6508b65d3635518655db5",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",

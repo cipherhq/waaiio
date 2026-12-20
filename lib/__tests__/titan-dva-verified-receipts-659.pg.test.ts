@@ -4,9 +4,9 @@ import { Client } from 'pg';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
-const url = process.env.TITAN_DVA_658_TEST_DATABASE_URL;
+const url = process.env.TITAN_DVA_659_TEST_DATABASE_URL;
 if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname) ||
-    new URL(url).pathname !== '/waaiio_titan_dva_658_test') {
+    new URL(url).pathname !== '/waaiio_titan_dva_659_test') {
   throw new Error('Dedicated disposable PostgreSQL 17 required for M658');
 }
 
@@ -211,7 +211,7 @@ describe('M658 verified DVA receipt authority', () => {
   it('refuses rollback after receipt evidence exists',async () => {
     const id=nextTx();
     await receive(id,(await claim(id)).claim_token);
-    const rollback=readFileSync('docs/ops/658-titan-dva-verified-receipts-rollback.sql','utf8')
+    const rollback=readFileSync('docs/ops/659-titan-dva-verified-receipts-rollback.sql','utf8')
       .replace(/^BEGIN;$/m,'').replace(/^COMMIT;$/m,'');
     await db.query('SAVEPOINT rollback_test');
     await expect(db.query(rollback)).rejects.toThrow('M658 rollback requires inactive unused receipt foundation');

@@ -1004,7 +1004,7 @@
    "operation": "add"
   }
  ],
- "migration": "660_titan_dva_finalization_claim.sql",
+ "migration": "661_titan_dva_finalization_claim.sql",
  "migration_sha256": "09a8faa87019c79fc835048ce5a60e69d86c0e6f701c9c5d955ce5a1ec1271c7",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",

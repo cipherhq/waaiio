@@ -1111,7 +1111,7 @@
    "operation": "add"
   }
  ],
- "migration": "659_titan_dva_apply_authority.sql",
+ "migration": "660_titan_dva_apply_authority.sql",
  "migration_sha256": "8b895d85caed9ae40a1bdd666c2c13b02c03964eecc4eeb7edd8d751c6855c15",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",

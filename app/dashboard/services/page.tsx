@@ -12,7 +12,8 @@ import { captureProductEvent } from '@/lib/observability/product-events';
 import EmptyState from '@/components/dashboard/EmptyState';
 import { PageHelp } from '@/components/dashboard/PageHelp';
 import { sanitizeFilterValue } from '@/lib/utils/sanitize';
-import { buildServicePayload } from '@/lib/services/payload-builders';
+import { buildServicePayload, SERVICE_CATEGORY_MAX_LENGTH } from '@/lib/services/payload-builders';
+import CategoryField, { findMatchingCategory } from '@/app/dashboard/products/components/CategoryField';
 import { getDepositConfigurationError } from '@/lib/payments/deposit-amount-authority';
 import { getLimitTier } from '@/lib/capabilities/policy';
 import { ServiceIntakeSettings } from '@/components/dashboard/ServiceIntakeSettings';
@@ -25,6 +26,7 @@ interface Service extends ItemTaxFieldsValue {
   onboarding_catalog_import_id?: string | null;
   name: string;
   description: string | null;
+  category: string | null;
   price: number;
   price_is_variable: boolean;
   duration_minutes: number | null;
@@ -102,6 +104,7 @@ export default function ServicesPage() {
   const intakeEntitled = getLimitTier(business.subscription_tier, business.feature_trial_ends_at) !== 'free';
 
   const [services, setServices] = useState<Service[]>([]);
+  const categories = services.map(service => service.category);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [statusPending, setStatusPending] = useState<Set<string>>(new Set());
@@ -117,6 +120,7 @@ export default function ServicesPage() {
     id: '',
     name: '',
     description: null,
+    category: null,
     price: 0,
     price_is_variable: false,
     duration_minutes: isScheduling ? 30 : null,
@@ -347,7 +351,10 @@ export default function ServicesPage() {
   }
 
   async function handleSave() {
-    if (!form.name.trim()) return;
+    if (!form.name.trim() || (form.category?.trim().length ?? 0) > SERVICE_CATEGORY_MAX_LENGTH) return;
+    const category = form.category && !categories.includes(form.category)
+      ? findMatchingCategory(form.category, categories) ?? form.category
+      : form.category;
     let tax: ReturnType<typeof parseItemTax> | undefined;
     try { tax = form.tax_treatment === undefined ? undefined : parseItemTax(form); }
     catch (error) { alert(error instanceof Error ? error.message : 'Invalid tax settings'); return; }
@@ -365,7 +372,7 @@ export default function ServicesPage() {
 
     const payload = buildServicePayload({
       tax,
-      businessId: business.id, name: form.name, description: form.description,
+      businessId: business.id, name: form.name, description: form.description, category: category ?? null,
       price: form.price, price_is_variable: form.price_is_variable,
       duration_minutes: form.duration_minutes || 0, buffer_minutes: form.buffer_minutes,
       deposit_amount: form.deposit_amount, status: form.status, sort_order: form.sort_order,
@@ -536,6 +543,15 @@ export default function ServicesPage() {
                 className="w-full rounded-lg border border-gray-200 px-3 py-3 text-sm outline-none focus:border-brand dark:bg-gray-800 dark:border-gray-600 dark:text-gray-100"
               />
             </div>
+
+            <CategoryField
+              id="service-category"
+              value={form.category}
+              categories={categories}
+              onChange={category => setForm(previous => ({ ...previous, category }))}
+              placeholder="New category name, e.g. Hair, Lashes, Facials"
+              maxLength={SERVICE_CATEGORY_MAX_LENGTH}
+            />
 
             {/* Toggles for categories that don't require pricing (churches, mosques, etc.) */}
             {!labels.defaultHasPrice && (
@@ -1182,6 +1198,9 @@ export default function ServicesPage() {
                       )}
                       {service.status === 'archived' && <StatusBadge status={service.status} />}
                     </div>
+                    {service.category?.trim() && (
+                      <span className="mt-0.5 inline-block max-w-full break-words rounded bg-gray-100 px-1.5 py-0.5 text-xs text-gray-500 dark:bg-gray-700 dark:text-gray-400">{service.category}</span>
+                    )}
                     {service.onboarding_catalog_import_id && !service.is_active && <p className="mt-1 text-xs text-amber-700">Set duration and availability before activating this imported service.</p>}
                     {service.description && (
                       <p className="mt-0.5 text-xs text-gray-500 line-clamp-1">{service.description}</p>

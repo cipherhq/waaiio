@@ -51,3 +51,30 @@ describe('selected phone display', () => {
     expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe('');
   });
 });
+
+describe('international notification recipient input', () => {
+  it('uses flag and calling code, accepts different national lengths, and emits valid E.164', () => {
+    const change = vi.fn();
+    render(<PhoneInput countryCode="US" value="" onChange={change} inputId="alert-phone" international />);
+    const selector = screen.getByRole('combobox') as HTMLSelectElement;
+    expect(selector.value).toBe('US');
+    expect(screen.getByRole('option', { name: '🇺🇸 +1' })).toBeTruthy();
+    fireEvent.change(selector, { target: { value: 'DE' } });
+    expect(screen.getByRole('option', { name: '🇩🇪 +49' })).toBeTruthy();
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: '030 123456' } });
+    expect(change).toHaveBeenLastCalledWith('+4930123456');
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: '+44 7400 123456' } });
+    expect(selector.value).toBe('GB');
+    expect(change).toHaveBeenLastCalledWith('+447400123456');
+    expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe('7400123456');
+  });
+
+  it('selects the actual country of a saved foreign number and clears consent-compatible value on invalid input', () => {
+    const change = vi.fn();
+    render(<PhoneInput value="+14165550123" countryCode="NG" onChange={change} international />);
+    expect((screen.getByRole('combobox') as HTMLSelectElement).value).toBe('CA');
+    expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe('4165550123');
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: '416' } });
+    expect(change).toHaveBeenLastCalledWith('');
+  });
+});

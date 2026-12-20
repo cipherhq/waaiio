@@ -4,16 +4,16 @@ import { Client } from 'pg';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
-const url=process.env.TITAN_DVA_657_TEST_DATABASE_URL;
-if (!url || !['localhost','127.0.0.1'].includes(new URL(url).hostname) || new URL(url).pathname !== '/waaiio_titan_dva_657_test') throw Error('Dedicated disposable PostgreSQL17 required');
+const url=process.env.TITAN_DVA_658_TEST_DATABASE_URL;
+if (!url || !['localhost','127.0.0.1'].includes(new URL(url).hostname) || new URL(url).pathname !== '/waaiio_titan_dva_658_test') throw Error('Dedicated disposable PostgreSQL17 required');
 let db:Client;
 const digest=()=>randomBytes(32).toString('hex');
 const rows=async(sql:string,args:unknown[]=[],c=db)=>(await c.query(sql,args)).rows;
 const val=async(sql:string,args:unknown[]=[],c=db)=>(await rows(sql,args,c))[0]?.r;
 async function role(roleName:string,sql:string,args:unknown[]=[],c=db){await c.query(`SET ROLE ${roleName}`);try{return await val(sql,args,c);}finally{await c.query('RESET ROLE');}}
 const api=async(name:string,args:unknown[],c=db)=>role('service_role',`SELECT public.svc_dva_${name}(${args.map((_,i)=>'$'+(i+1)).join(',')}) r`,args,c);
-const migration=readFileSync('supabase/migrations/657_titan_dva_foundation.sql','utf8');
-const rollback=readFileSync('docs/ops/657-titan-dva-foundation-rollback.sql','utf8');
+const migration=readFileSync('supabase/migrations/658_titan_dva_foundation.sql','utf8');
+const rollback=readFileSync('docs/ops/658-titan-dva-foundation-rollback.sql','utf8');
 let phoneSerial=100000;
 async function user(){
   const id=randomUUID(),phone='+234801'+String(phoneSerial++).padStart(7,'0');

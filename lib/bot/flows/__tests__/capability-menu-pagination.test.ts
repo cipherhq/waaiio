@@ -12,6 +12,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { getStep } from './helpers';
 import { capabilitySelectionFlow } from '../capability-selection.flow';
+import { loadCapabilityMenuData } from '../../capability-menu-data';
 import { MetaCloudService } from '@/lib/channels/meta-cloud';
 import type { FlowContext, PromptList } from '../types';
 
@@ -1006,4 +1007,51 @@ describe('sender-boundary: real MetaCloudSender → MetaCloudService pipeline', 
       vi.resetModules();
     }
   });
+});
+
+it('fails the owner editor read on backing-data errors while the existing customer fallback is preserved', async () => {
+  const ctx = buildCtx({ capabilities: ['ordering', 'chat'] });
+  const from = ctx.supabase.from.bind(ctx.supabase);
+  ctx.supabase.from = ((table: string) => {
+    const chain = from(table);
+    if (table === 'products') {
+      const failed = {
+        eq: () => failed, is: () => failed,
+        limit: async () => ({ data: null, count: null, error: new Error('read failed') }),
+      };
+      return { select: () => failed } as unknown as typeof chain;
+    }
+    return chain;
+  }) as typeof ctx.supabase.from;
+  await expect(loadCapabilityMenuData(ctx.supabase, ['ordering', 'chat'], ctx.business!.id, undefined, true)).rejects.toThrow('read failed');
+  await expect(loadCapabilityMenuData(ctx.supabase, ['ordering', 'chat'], ctx.business!.id)).resolves.toMatchObject({ userFacing: ['chat'] });
+});
+
+it.each([
+  { services: 2, classes: 0, expected: ['scheduling'] },
+  { services: 0, classes: 2, expected: ['class_booking'] },
+  { services: 2, classes: 2, expected: ['scheduling', 'class_booking'] },
+])('uses separate backing counts for scheduling and class booking ($services services, $classes classes)', async ({ services, classes, expected }) => {
+  const ctx = buildCtx({ capabilities: ['scheduling', 'class_booking'] });
+  const from = ctx.supabase.from.bind(ctx.supabase);
+  ctx.supabase.from = ((table: string) => {
+    if (table !== 'services') return from(table);
+    let count = 0;
+    const chain = {
+      select: () => chain,
+      eq: (column: string, value: unknown) => {
+        if (column === 'is_class' && value === true) count = classes;
+        return chain;
+      },
+      neq: () => chain,
+      is: () => chain,
+      or: (predicate: string) => {
+        if (predicate === 'is_class.is.null,is_class.eq.false') count = services;
+        return chain;
+      },
+      then: (resolve: (result: unknown) => unknown) => resolve({ count, data: [], error: null }),
+    };
+    return chain;
+  }) as typeof ctx.supabase.from;
+  await expect(loadCapabilityMenuData(ctx.supabase, ['scheduling', 'class_booking'], ctx.business!.id)).resolves.toMatchObject({ userFacing: expected });
 });

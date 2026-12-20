@@ -7,14 +7,14 @@ vi.mock('@sentry/nextjs',()=>({captureException:vi.fn(),captureMessage:vi.fn()})
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
-const url=process.env.TITAN_DVA_661_TEST_DATABASE_URL;
+const url=process.env.TITAN_DVA_662_TEST_DATABASE_URL;
 if (!url || !['localhost','127.0.0.1'].includes(new URL(url).hostname) ||
-    new URL(url).pathname !== '/waaiio_titan_dva_661_test') throw Error('Dedicated disposable PostgreSQL 17 required for M661');
+    new URL(url).pathname !== '/waaiio_titan_dva_662_test') throw Error('Dedicated disposable PostgreSQL 17 required for M661');
 let db:Client;
 let serial=661100;
 const integration=66101;
-const migration=readFileSync('supabase/migrations/661_titan_dva_payable_exclusion.sql','utf8');
-const rollback=readFileSync('docs/ops/661-titan-dva-payable-exclusion-rollback.sql','utf8');
+const migration=readFileSync('supabase/migrations/662_titan_dva_payable_exclusion.sql','utf8');
+const rollback=readFileSync('docs/ops/662-titan-dva-payable-exclusion-rollback.sql','utf8');
 const rows=async(query:string,args:unknown[]=[],c=db)=>(await c.query(query,args)).rows;
 const one=async(query:string,args:unknown[]=[],c=db)=>(await rows(query,args,c))[0];
 const scalar=async(query:string,args:unknown[]=[],c=db)=>(await one(query,args,c))?.r;

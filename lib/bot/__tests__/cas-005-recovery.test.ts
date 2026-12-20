@@ -76,6 +76,8 @@ describe('CAS-005 state cleanup', () => {
       ticket_quantity: 2, amount: 500, cart: [{ id: 'p1' }],
       _auto_added_to_cart: true, _skip_browse: true, _matched_product_ids: ['p1'],
       _quick_rebook_service_id: 'svc-1', _deep_link_capability: 'reservation',
+      _service_catalog_visited: 'biz-1', _service_catalog_group: 'category', _service_catalog_snapshot: { accepted: true },
+      _service_category_page: 1, _service_list_page: 2, _service_catalog_validated: true,
     };
 
     clearRejectedTransactionalState(sd);
@@ -90,6 +92,10 @@ describe('CAS-005 state cleanup', () => {
     expect(sd.cart).toBeUndefined();
     expect(sd._quick_rebook_service_id).toBeUndefined();
     expect(sd._deep_link_capability).toBeUndefined();
+    for (const key of ['_service_catalog_visited', '_service_catalog_group', '_service_catalog_snapshot',
+      '_service_category_page', '_service_list_page', '_service_catalog_validated']) {
+      expect(sd[key]).toBeUndefined();
+    }
 
     // Preserved
     expect(sd.business_id).toBe('biz-1');

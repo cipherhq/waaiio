@@ -4,14 +4,14 @@ import { Client } from 'pg';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
-const url = process.env.TITAN_DVA_663_TEST_DATABASE_URL;
+const url = process.env.TITAN_DVA_664_TEST_DATABASE_URL;
 if (!url || !['localhost','127.0.0.1'].includes(new URL(url).hostname)
-  || new URL(url).pathname !== '/waaiio_titan_dva_663_test') throw Error('Dedicated disposable PostgreSQL 17 required for M663');
+  || new URL(url).pathname !== '/waaiio_titan_dva_664_test') throw Error('Dedicated disposable PostgreSQL 17 required for M663');
 let db: Client;
 let serial = 663100;
 const integration = 66301;
-const migration = readFileSync('supabase/migrations/663_titan_dva_notice_authority.sql','utf8');
-const rollback = readFileSync('docs/ops/663-titan-dva-notice-authority-rollback.sql','utf8');
+const migration = readFileSync('supabase/migrations/664_titan_dva_notice_authority.sql','utf8');
+const rollback = readFileSync('docs/ops/664-titan-dva-notice-authority-rollback.sql','utf8');
 const rows = async (q: string, args: unknown[] = [], c = db) => (await c.query(q,args)).rows;
 const one = async (q: string, args: unknown[] = [], c = db) => (await rows(q,args,c))[0];
 const scalar = async (q: string,args: unknown[] = [],c = db) => (await one(q,args,c))?.r;

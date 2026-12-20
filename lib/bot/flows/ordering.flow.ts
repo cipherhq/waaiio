@@ -11,6 +11,7 @@ import { checkDvaPaymentForOrder, lateIvePaidForOrder, lateIvePaidForPayment, la
 import { lateDueDate, noSecondChargeChatText } from '@/lib/payments/late-payment-words';
 import { paystackPayLinkTransferNote } from './shared/paystack-transfer-note';
 import { validatePromoForCheckout } from '@/lib/promotions/checkout-eligibility';
+import { clearOrderPromo, findCheckoutPromo, isPromoDeclineCode, isPromoEntryPostback, isPromoTap, promoEntryPrompt, resolvePromoEntryPostback } from './shared/checkout-promo-navigation';
 import { truncTitle } from '../utils/truncate';
 import { getOrderConfirmationMessage } from './shared/templates';
 import { handlePostCompletion } from './shared/post-completion';
@@ -1091,6 +1092,7 @@ export const orderingFlow: FlowDefinition = {
           ctx.session.session_data.current_variant_id = matched.id;
           ctx.session.session_data.current_variant_label = matched.label;
           ctx.session.session_data.current_product_price = matched.price;
+          ctx.session.session_data.current_stock_quantity = matched.stock_quantity;
           return true;
         }
 
@@ -1341,20 +1343,17 @@ export const orderingFlow: FlowDefinition = {
 
         const messages: PromptMessage[] = [];
 
-        // Send variant image or product image
-        const imageUrl = (d.current_variant_image_url as string) || (d.current_product_image_url as string);
-        // Photo once per item: a retry after a mistyped quantity re-sends this
-        // prompt (it has buttons), and must not send the photo again.
-        const imageKey = `${productId}:${variantId || ''}`;
-        if (imageUrl && d._qty_image_shown !== imageKey) {
-          messages.push({
-            type: 'image',
-            imageUrl,
-            caption: `${productName}${variantInfo}`,
-          });
+        // The product picker already showed the gallery for a variant product.
+        if (!variantId) {
+          const imageUrl = d.current_product_image_url as string;
+          // Photo once per item, including retries after a mistyped quantity.
+          const imageKey = `${productId}:`;
+          if (imageUrl && d._qty_image_shown !== imageKey) {
+            messages.push({ type: 'image', imageUrl, caption: productName });
+          }
+          d._qty_image_shown = imageKey;
+          messages.push(...await productGalleryMessages(ctx, imageUrl));
         }
-        d._qty_image_shown = imageKey;
-        messages.push(...await productGalleryMessages(ctx, imageUrl));
 
         const minQty = (d.current_min_order_qty as number) || 1;
         let promptText = `*${productName}*${variantInfo} — ${formatCurrency(d.current_product_price as number, cc)}`;
@@ -1885,23 +1884,24 @@ export const orderingFlow: FlowDefinition = {
         }];
       },
       async validate(input: string, ctx: FlowContext): Promise<ValidationResult> {
-        if (input.toLowerCase() === 'skip_promo' || input.toLowerCase() === 'no') {
-          return { valid: true, data: { _promo_action: 'skip' } };
+        if (input.toLowerCase() === 'skip_promo') {
+          clearOrderPromo(ctx.session.session_data);
+          return { valid: true };
         }
-        if (input.toLowerCase() === 'enter_promo' || input.toLowerCase() === 'yes') {
+        if (input.toLowerCase() === 'enter_promo' || (!isPromoTap(ctx) && input.toLowerCase() === 'yes')) {
+          clearOrderPromo(ctx.session.session_data);
           return { valid: true, data: { _promo_action: 'enter' } };
         }
+        if (isPromoTap(ctx)) return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'invalidSelection') };
         // Direct code entry
         const code = input.trim().toUpperCase();
-        if (code.length >= 3) {
-          const { data: promo } = await ctx.supabase
-            .from('promo_codes')
-            .select('*')
-            .eq('business_id', ctx.business!.id)
-            .eq('code', code)
-            .eq('is_active', true)
-            .maybeSingle();
+        if (code.length >= 3 || isPromoDeclineCode(code)) {
+          const { data: promo, error } = await findCheckoutPromo(ctx, code);
 
+          if (!promo && !error && isPromoDeclineCode(code)) {
+            clearOrderPromo(ctx.session.session_data);
+            return { valid: true };
+          }
           if (!promo) return { valid: false, errorMessage: 'Invalid promo code. Try again or tap *No, continue*.' };
           const promoCart = (ctx.session.session_data.cart as CartItem[]) || [];
           const eligibility = validatePromoForCheckout(promo, {
@@ -1960,19 +1960,22 @@ export const orderingFlow: FlowDefinition = {
     // ── Enter Promo Code ──
     {
       id: 'enter_promo_code',
-      async prompt(): Promise<PromptMessage[]> {
-        return [{ type: 'text', text: 'Type your promo code:' }];
+      async prompt(ctx: FlowContext): Promise<PromptMessage[]> {
+        return promoEntryPrompt(ctx);
       },
       async validate(input: string, ctx: FlowContext): Promise<ValidationResult> {
+        if (resolvePromoEntryPostback(ctx.session, input, ctx.mediaType) === 'continue') {
+          clearOrderPromo(ctx.session.session_data);
+          return { valid: true };
+        }
+        if (isPromoTap(ctx) || isPromoEntryPostback(input)) return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'invalidSelection') };
         const code = input.trim().toUpperCase();
-        const { data: promo } = await ctx.supabase
-          .from('promo_codes')
-          .select('*')
-          .eq('business_id', ctx.business!.id)
-          .eq('code', code)
-          .eq('is_active', true)
-          .maybeSingle();
+        const { data: promo, error } = await findCheckoutPromo(ctx, code);
 
+        if (!promo && !error && isPromoDeclineCode(code)) {
+          clearOrderPromo(ctx.session.session_data);
+          return { valid: true };
+        }
         if (!promo) return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'ordering.invalid_promo') };
         const promoCart = (ctx.session.session_data.cart as CartItem[]) || [];
         const eligibility = validatePromoForCheckout(promo, {
@@ -2006,7 +2009,8 @@ export const orderingFlow: FlowDefinition = {
 
         const discount = eligibility.discount;
 
-        return { valid: true, data: { promo_code_id: promo.id, discount_amount: discount, promo_code: code } };
+        delete ctx.session.session_data._checkout_promo_entry;
+        return { valid: true, data: { promo_code_id: promo.id, discount_amount: discount, promo_code: code, _promo_action: 'applied' } };
       },
       async next(ctx: FlowContext) {
         // Confirm promo applied

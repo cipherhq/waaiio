@@ -68,7 +68,7 @@ Use these in order, and record in the doc's "Tools used" line which ones you use
 
 **Never skip verification because a tool is down.** Fall through to the next tool. If no tool can confirm something, mark it `UNVERIFIED` and say which tools failed.
 
-For the code-impact part (callers, shared types, two-function traps, enum values), run the checks in the **`preflight-check`** skill and summarise its report under S. Don't repeat its checklist here.
+For the code-impact part (existing reusable implementations, callers, shared types, two-function traps, enum values), run the checks in the **`preflight-check`** skill and summarise its report under S. Before specifying a solution, search comparable capabilities and channels for existing UI, APIs, data models, flow helpers, integration patterns and tests. Cite the candidates and chosen reuse or concrete incompatibility justifying new code. For updates, define the smallest affected path and preserve existing authorities, callers, UI and behavior. Justify any necessary wider change and keep additional product scope subject to Owner approval. Don't repeat its checklist here.
 
 ## Document sections
 
@@ -105,7 +105,7 @@ Each with evidence:
 - **Payment custody.** If money moves, state the route for each custody model in `docs/MERCHANT_PAYMENT_CUSTODY_POLICY.md` (merchant-connected and Waaiio-owned), the fee per tier, who pays gateway fees, the trial rule, and the §1.2 invariants touched. Any change to these rules is an open question for the Owner, never a requirement.
 - **Provider limits.** E.g. WhatsApp lists max 10 rows (`lib/bot/flows/shared/list-pages.ts` `LIST_MAX_ROWS`, `lib/channels/meta-cloud.ts`), button and title lengths, template approval, Stripe/Paystack constraints. Cite the code or provider docs.
 - **Capability and bot routing**, checked against `docs/contracts/736-capability-e2e-contract.md`: entry type, payment eligibility, post-payment fulfillment authority, dependencies. Name the flow files, step IDs, `session_data` keys and handlers (`bot.service.ts` versus `executor.ts`) involved.
-- **Code impact.** The `preflight-check` summary: files, callers, shared types, blast radius.
+- **Code impact and reuse.** The `preflight-check` summary: existing implementation paths inspected, proposed reuse or reason new implementation is required, files, callers, shared types, blast radius, and affected regression tests.
 - **Overlap check.** Open PRs and recent merges touching the same files or types. On 2026-11-26 two PRs each added `metadata` to the same type and broke main (fixed by `6bf62d202`, #1156); this check exists to catch that.
   ```bash
   gh pr list --state open --limit 100 --json number,title,headRefName
