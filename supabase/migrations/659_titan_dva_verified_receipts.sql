@@ -73,7 +73,7 @@ CREATE FUNCTION public.svc_dva_record_verified_transfer(
   p_amount_kobo bigint,
   p_fee_kobo bigint,
   p_paid_at timestamptz
-) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = extensions AS $$
+) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions AS $$
 DECLARE
   claim public.processed_webhook_events%ROWTYPE;
   rollout private.dva_rollout_657%ROWTYPE;
@@ -178,5 +178,15 @@ ALTER FUNCTION public.svc_dva_record_verified_transfer(text,uuid,text,bigint,big
 REVOKE ALL ON FUNCTION public.svc_dva_record_verified_transfer(text,uuid,text,bigint,bigint,text,text,text,bigint,bigint,timestamptz)
  FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.svc_dva_record_verified_transfer(text,uuid,text,bigint,bigint,text,text,text,bigint,bigint,timestamptz) TO service_role;
+
+-- DB-001: the fingerprint uses pgcrypto; retain the required exact search path.
+DO $receipt_config_verify$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_proc
+    WHERE oid = 'public.svc_dva_record_verified_transfer(text,uuid,text,bigint,bigint,text,text,text,bigint,bigint,timestamptz)'::regprocedure
+      AND prosecdef AND proconfig = ARRAY['search_path=public, extensions']) THEN
+    RAISE EXCEPTION 'M659 verified receipt search_path drift';
+  END IF;
+END $receipt_config_verify$;
 
 COMMIT;

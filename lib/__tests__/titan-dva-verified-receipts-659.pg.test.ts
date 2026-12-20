@@ -105,6 +105,8 @@ afterEach(async () => { await db.query('ROLLBACK'); });
 describe('M658 verified DVA receipt authority', () => {
   it('is default-deny: no direct browser or service-role table access and only the service RPC', async () => {
     const signature = 'public.svc_dva_record_verified_transfer(text,uuid,text,bigint,bigint,text,text,text,bigint,bigint,timestamptz)';
+    expect(await scalar(`SELECT prosecdef AND proconfig = ARRAY['search_path=public, extensions'] r
+      FROM pg_proc WHERE oid = $1::regprocedure`, [signature])).toBe(true);
     for (const role of ['anon','authenticated','service_role']) {
       for (const privilege of ['SELECT','INSERT','UPDATE','DELETE']) {
         expect(await scalar('SELECT has_table_privilege($1,$2,$3) r', [

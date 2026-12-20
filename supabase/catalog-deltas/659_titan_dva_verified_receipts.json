@@ -566,7 +566,7 @@
     "arguments": "p_event_id text, p_claim_token uuid, p_provider_domain text, p_provider_integration_id bigint, p_transaction_id bigint, p_reference text, p_customer_code text, p_receiver_number text, p_amount_kobo bigint, p_fee_kobo bigint, p_paid_at timestamp with time zone",
     "body_sha256": "2e92cff1fd36ebe2fdb7b4dc7daadd262ee49081d002f3016d9a634c58777f9f",
     "config": [
-     "search_path=extensions"
+     "search_path=public, extensions"
     ],
     "definer": true,
     "kind": "f",
@@ -578,7 +578,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "fb6a729567fc8a0d0c4f32e3b2927eff264ec62379fb686f59158f087760670b",
+   "after_sha256": "6a441ad500f47a4dc4697b0c57ae23d6e170a3378849850f90695982a7acf64d",
    "identity": "function:public.svc_dva_record_verified_transfer(p_event_id text, p_claim_token uuid, p_provider_domain text, p_provider_integration_id bigint, p_transaction_id bigint, p_reference text, p_customer_code text, p_receiver_number text, p_amount_kobo bigint, p_fee_kobo bigint, p_paid_at timestamp with time zone)",
    "operation": "add"
   },
@@ -724,7 +724,7 @@
   }
  ],
  "migration": "659_titan_dva_verified_receipts.sql",
- "migration_sha256": "97d23c614e2d94b880f016659694fa1c92507757def6508b65d3635518655db5",
+ "migration_sha256": "1b72a6cec881c56e9cb38e31e206d5368d17cc0b0e9af14cbd367577cfe9023c",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1
