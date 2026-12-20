@@ -4,8 +4,9 @@ import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { loadLock, loadLockMap, ledgerSnapshot, verifyLedger, verifyCatalog, verifyM430Absent, loadM430, postBootstrapMigrations, admitDatabase } from '../release-v3/admission.mjs';
+import { loadLock, loadLockMap, ledgerSnapshot, verifyLedger, verifyCatalog, verifyM430Absent, loadM430, postBootstrapMigrations, migrationInventory, environmentMigrations, admitDatabase } from '../release-v3/admission.mjs';
 import { catalogMap, catalogAggregate, applyDeltas, validateDelta, compareCatalogs, diffCatalog, CATALOG_QUERY_SHA256, ORACLE } from '../release-v3/catalog-oracle.mjs';
+import { M662, M662_VARIANT_SQL, M662_VARIANT_DELTA, HELD_IDENTITY, deriveM662Production } from '../release-v3/m662-production-variant.mjs';
 import { canonicalJson } from '../release-v3/common.mjs';
 import { GUARD_BODY_SHA256 } from '../release-v3/db-observe.mjs';
 const GUARD = { enabled: 'A', event: 'login', body_sha256: GUARD_BODY_SHA256, owner: 'postgres', language: 'plpgsql', definer: false, config: ['search_path=pg_catalog'] };
@@ -311,6 +312,61 @@ describe('post-bootstrap migrations read from the target commit', { timeout: 60_
     const stale = repo({ ...base, 'supabase/migrations/509_add_b.sql': `${m509file}\n-- edited`, 'supabase/catalog-deltas/509_add_b.json': canonicalJson(m509.delta) });
     expect(() => postBootstrapMigrations(stale.dir, stale.target, lock, [])).toThrow('stale');
     for (const r of [withDelta, noDelta, stale]) rmSync(r.dir, { recursive: true, force: true });
+  });
+  it('requires the exact M662 production statement and delta and rejects other variant files', () => {
+    const canonicalSql = readFileSync(`supabase/migrations/${M662}.sql`, 'utf8');
+    const canonicalDelta = readFileSync(`supabase/catalog-deltas/${M662}.json`, 'utf8');
+    const variantSql = readFileSync(M662_VARIANT_SQL, 'utf8');
+    const variantDelta = readFileSync(M662_VARIANT_DELTA, 'utf8');
+    expect(deriveM662Production(Buffer.from(canonicalSql)).toString()).toBe(variantSql);
+    const fixture = { ...base, [`supabase/migrations/${M662}.sql`]: canonicalSql, [`supabase/catalog-deltas/${M662}.json`]: canonicalDelta,
+      [M662_VARIANT_SQL]: variantSql, [M662_VARIANT_DELTA]: variantDelta };
+    const valid = repo(fixture);
+    try {
+      const migrations = postBootstrapMigrations(valid.dir, valid.target, lock, []);
+      const [m] = migrations;
+      expect(migrationInventory(migrations)).toEqual([{ name: M662, sha256: sha(canonicalSql), delta_changes: m.delta.changes.length,
+        production_variant: { sha256: sha(variantSql), delta_sha256: sha(variantDelta), delta_changes: m.delta.changes.length - 1 } }]);
+      const [prod] = environmentMigrations(migrations, 'production');
+      const [stage] = environmentMigrations(migrations, 'staging');
+      expect(prod.sha256).toBe(sha(variantSql));
+      expect(stage.sha256).toBe(sha(canonicalSql));
+      expect(prod.delta.changes).toEqual(stage.delta.changes.filter((c: {identity: string}) => c.identity !== HELD_IDENTITY));
+      expect(() => environmentMigrations([{ ...m, production_variant: null }], 'production')).toThrow('variant is missing');
+      expect(() => environmentMigrations([{ ...m, name: '509_other' }], 'production')).toThrow('Unexpected production migration variant');
+      const precedingCatalog = new Map<string, string>(prod.delta.changes.filter((c: {operation: string}) => c.operation !== 'add').map((c: { identity: string }) => [c.identity, h(4)]));
+      const stageMap = new Map(precedingCatalog).set(HELD_IDENTITY, h(5));
+      const productionAfter = applyDeltas(precedingCatalog, [prod.delta]);
+      const stagingAfter = applyDeltas(stageMap, [stage.delta]);
+      const environments = { production: lockEnv(baseRows, precedingCatalog), staging: { ...lockEnv(baseRows, stageMap), project_ref: 'tqjvrzopvtczxfxiwmnz' } };
+      const observe = (environment: 'production' | 'staging', statement: string, catalog: Map<string,string>) => ({
+        observation: { environment, project_ref: environments[environment].project_ref, ...REPLICA,
+          ledger: [...baseRows, row('20261220', M662, statement)], catalog },
+        lock: { environments }, migrations, lockMap: environment === 'production' ? precedingCatalog : stageMap, m430: { added_identities: [] },
+      });
+      expect(admitDatabase(observe('production', variantSql, productionAfter)).catalog.count).toBe(productionAfter.size);
+      expect(admitDatabase(observe('staging', canonicalSql, stagingAfter)).catalog.count).toBe(stagingAfter.size);
+      expect(() => admitDatabase(observe('production', canonicalSql, productionAfter))).toThrow('not the exact reviewed file');
+      expect(() => admitDatabase(observe('staging', variantSql, stagingAfter))).toThrow('not the exact reviewed file');
+      expect(() => admitDatabase(observe('production', variantSql, stagingAfter))).toThrow('held function is present');
+      const duplicate = observe('production', variantSql, productionAfter);
+      duplicate.observation.ledger.push(row('20261221', M662, variantSql));
+      expect(() => admitDatabase(duplicate)).toThrow('not the exact reviewed file');
+      const drift = new Map(productionAfter).set('table:public.unexpected', h(6));
+      expect(() => admitDatabase(observe('production', variantSql, drift))).toThrow('differs from lock + reviewed deltas');
+    } finally { rmSync(valid.dir, { recursive: true, force: true }); }
+    const wrongDelta = JSON.parse(variantDelta);
+    wrongDelta.changes.pop();
+    for (const [files, error] of [
+      [{ ...fixture, [M662_VARIANT_SQL]: variantSql + '-- different' }, 'differs from the reviewed derivation'],
+      [{ ...fixture, [M662_VARIANT_DELTA]: canonicalJson(wrongDelta) }, 'catalog delta differs'],
+      [{ ...fixture, 'supabase/production-variants/509_other.sql': 'SELECT 1' }, 'inventory is missing or unexpected'],
+      [Object.fromEntries(Object.entries(fixture).filter(([key]) => key !== M662_VARIANT_DELTA)), 'inventory is missing or unexpected'],
+    ] as const) {
+      const r = repo(files);
+      try { expect(() => postBootstrapMigrations(r.dir, r.target, lock, [])).toThrow(error); }
+      finally { rmSync(r.dir, { recursive: true, force: true }); }
+    }
   });
   it('never admits migration 430 (by number or name), and rejects edits to migrations inside the lock', () => {
     const r = repo(base);

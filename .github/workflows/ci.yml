@@ -6941,6 +6941,7 @@ jobs:
           fs.writeFileSync('titan-dva-payable-662.receipt.json', JSON.stringify(receipt, null, 2));
           console.log(JSON.stringify(receipt));
           NODE
+          bash scripts/ci-m662-production-variant.sh
       - name: Upload Titan M662 PostgreSQL receipts
         if: always()
         uses: actions/upload-artifact@v4
