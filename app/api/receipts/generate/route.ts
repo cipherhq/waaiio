@@ -95,7 +95,7 @@ async function handleReceipt(
     .from('payments')
     .select('id, business_id, tax_allocation, currency, gateway_reference, amount, status, created_at, booking_id, order_id, invoice_id, businesses:business_id(name, country_code, subscription_tier)')
     .eq('user_id', userId)
-    .eq('status', 'success')
+    .eq('status', 'success').eq('dva_sale_visible', true)
     .order('created_at', { ascending: false })
     .limit(1)
     .maybeSingle();
@@ -309,7 +309,7 @@ async function handleHistory(
     .from('payments')
     .select('gateway_reference, amount, status, created_at, booking_id, businesses:business_id(name, country_code)')
     .eq('user_id', userId)
-    .eq('status', 'success')
+    .eq('status', 'success').eq('dva_sale_visible', true)
     .order('created_at', { ascending: false })
     .limit(50);
 
@@ -476,7 +476,7 @@ async function handleAnnual(
     .from('payments')
     .select('gateway_reference, amount, status, created_at, booking_id, businesses:business_id(name, country_code)')
     .eq('user_id', userId)
-    .eq('status', 'success')
+    .eq('status', 'success').eq('dva_sale_visible', true)
     .gte('created_at', `${startDate}T00:00:00`)
     .lte('created_at', `${endDate}T23:59:59`)
     .order('created_at', { ascending: true })

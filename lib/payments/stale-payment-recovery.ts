@@ -14,7 +14,7 @@
  * This module NEVER calls sendProactiveConfirmation or replays
  * post-completion/loyalty/fee/ticket/owner effects.
  */
-import { lateIvePaidForPayment, lateIvePaidForOrder, LATE_IVE_PAID_RETRY } from './late-payment-ive-paid';
+import { lateIvePaidForPayment, lateIvePaidForOrder, checkDvaPaymentForOrder, LATE_IVE_PAID_RETRY } from './late-payment-ive-paid';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { logger } from '@/lib/logger';
 import { formatCurrency, type CountryCode } from '@/lib/constants';
@@ -76,10 +76,10 @@ function purposeTips(purpose: PaymentPurpose): string {
 async function resolvePaymentPurpose(
   supabase: SupabaseClient,
   payment: { id: string; order_id?: string | null; booking_id?: string | null; invoice_id?: string | null; campaign_id?: string | null; reservation_id?: string | null },
-): Promise<{ purpose: PaymentPurpose; referenceCode: string; phone: string | null }> {
+): Promise<{ purpose: PaymentPurpose; referenceCode: string; phone: string | null; orderCustomerId?: string | null }> {
   if (payment.order_id) {
-    const { data: order } = await supabase.from('orders').select('reference_code, delivery_phone').eq('id', payment.order_id).maybeSingle();
-    return { purpose: 'order', referenceCode: order?.reference_code || '', phone: order?.delivery_phone || null };
+    const { data: order } = await supabase.from('orders').select('reference_code, delivery_phone, user_id').eq('id', payment.order_id).maybeSingle();
+    return { purpose: 'order', referenceCode: order?.reference_code || '', phone: order?.delivery_phone || null, ...(order ? { orderCustomerId: order.user_id || null } : {}) };
   }
   if (payment.booking_id) {
     const { data: booking } = await supabase.from('bookings').select('reference_code, flow_type, guest_phone, services(service_type)').eq('id', payment.booking_id).maybeSingle();
@@ -116,6 +116,12 @@ async function resolvePaymentPurpose(
  * Full tenant + identity authorization required.
  * Converges through canonical Payment Authority for pending payments.
  */
+function dvaRecoveryOutcome(answer: Awaited<ReturnType<typeof checkDvaPaymentForOrder>>, countryCode: CountryCode): StaleRecoveryOutcome | null {
+  if (!answer) return null;
+  if ('text' in answer && answer.confirmed) return {type:'confirmed',referenceCode:answer.confirmed.referenceCode,amount:answer.confirmed.amount,countryCode,message:answer.text};
+  return 'text' in answer ? {type:'not_found',message:answer.text} : {type:'error',message:LATE_IVE_PAID_RETRY};
+}
+
 export async function recoverByPaymentReference(
   ctx: RecoveryContext,
   gatewayReference: string,
@@ -141,6 +147,7 @@ export async function recoverByPaymentReference(
   }
 
   // Identity authorization
+  let dvaCustomerId = payment.user_id ? userId : null;
   if (payment.user_id) {
     if (!userId || payment.user_id !== userId) {
       logger.warn(`${logPrefix} Identity mismatch for payment ${payment.id}`);
@@ -149,6 +156,9 @@ export async function recoverByPaymentReference(
   } else {
     // No durable identity on payment — try phone match via entity
     const resolved = await resolvePaymentPurpose(supabase, payment);
+    // Phone-only legacy orders cannot have a Titan allocation, but a
+    // legacy payment attached to a durably owned order is eligible to read.
+    if (resolved.orderCustomerId && resolved.orderCustomerId === userId) dvaCustomerId = userId;
     if (resolved.phone) {
       const authResult = authorizeByPhone(resolved.phone, phone);
       if (!authResult) {
@@ -178,8 +188,17 @@ export async function recoverByPaymentReference(
   const recordedLate = await lateAnswer();
   if (recordedLate) return recordedLate;
 
-  // Resolve purpose for copy
-  const { purpose, referenceCode } = await resolvePaymentPurpose(supabase, payment);
+  // An ordinary pay-link reference can point to an order already paid via
+  // its account number. Check order-wide DVA authority before any status
+  // confirmation or provider reconciliation, even with an old pay link.
+  const orderId = payment.order_id || metaOrderId;
+  const { purpose, referenceCode, orderCustomerId } = await resolvePaymentPurpose(supabase, payment);
+  // A proven legacy order with no durable owner cannot contain a DVA
+  // allocation. A failed order read still runs the scoped authority.
+  if (orderCustomerId === null) dvaCustomerId = null;
+  const dva = await checkDvaPaymentForOrder(supabase, { orderId, businessId, customerId: dvaCustomerId });
+  if (dva) return dvaRecoveryOutcome(dva,countryCode)!;
+
   const amount = payment.amount || 0;
   const ref = referenceCode || gatewayReference.slice(-8);
 
@@ -218,6 +237,12 @@ export async function recoverByPaymentReference(
         return { type: 'reconciling', referenceCode: ref, message: `✅ Payment received! Your ${purposeLabel(purpose)} is being processed.\n\nYou'll get a confirmation shortly.` };
       }
       if (result.providerOutcome === 'not_paid') {
+        const latest = await checkDvaPaymentForOrder(supabase, { orderId, businessId, customerId: dvaCustomerId });
+        if (latest) {
+          const late = await lateAnswer();
+          if (late) return late;
+          return dvaRecoveryOutcome(latest,countryCode)!;
+        }
         return { type: 'not_found', message: `Payment for *${ref}* has not been received yet.` };
       }
       // provider_error, config_error, retryable — no fresh-charge encouragement
@@ -403,7 +428,7 @@ export async function recoverByOrderReference(
   }
 
   // Step 3: Inspect all payment attempts for this order
-  return inspectOrderPayments(ctx, order.id, order.reference_code);
+  return inspectOrderPayments(ctx, order.id, order.reference_code, order.user_id);
 }
 
 /**
@@ -414,6 +439,7 @@ async function inspectOrderPayments(
   ctx: RecoveryContext,
   orderId: string,
   referenceCode: string,
+  orderCustomerId: string | null,
 ): Promise<StaleRecoveryOutcome> {
   const { supabase, businessId, userId, countryCode } = ctx;
   const logPrefix = '[STALE-RECOVERY inspect]';
@@ -453,13 +479,19 @@ async function inspectOrderPayments(
 
   const successful = payments.filter(p => p.status === 'success');
   const pending = payments.filter(p => p.status === 'pending');
+  if (successful.length > 1) {
+    logger.error(`${logPrefix} INTEGRITY: ${successful.length} successful payments for order ${orderId}`, {
+      paymentIds: successful.map(p => p.id), alert: 'duplicate_success',
+    });
+  }
+
+  // The normal query's 24-hour window is appropriate for card attempts.
+  // DVA review receipts can remain unresolved for days; the durable RPC
+  // is scoped to the original order and deliberately has no such window.
+  const dva = await checkDvaPaymentForOrder(supabase, { orderId, businessId, customerId: orderCustomerId });
+  if (dva) return dvaRecoveryOutcome(dva,countryCode)!;
 
   if (successful.length > 0) {
-    if (successful.length > 1) {
-      logger.error(`${logPrefix} INTEGRITY: ${successful.length} successful payments for order ${orderId}`, {
-        paymentIds: successful.map(p => p.id), alert: 'duplicate_success',
-      });
-    }
     const amount = successful[0].amount || 0;
     return {
       type: 'confirmed',
@@ -487,6 +519,12 @@ async function inspectOrderPayments(
       return { type: 'reconciling', referenceCode, message: '✅ Payment received! Your order is being processed.\n\nYou\'ll get a confirmation shortly. If not, tap *I\'ve Paid* again.' };
     }
     if (result.providerOutcome === 'not_paid') {
+      const latest = await checkDvaPaymentForOrder(supabase, { orderId, businessId, customerId: orderCustomerId });
+      if (latest) {
+        const recorded = await lateIvePaidForOrder(supabase, orderId);
+        const held = recorded || latest;
+        return dvaRecoveryOutcome(held,countryCode)!;
+      }
       return { type: 'not_found', message: `Payment for order *${referenceCode}* has not been received yet.\n\nIf you haven't paid, type *order* to get a new payment link.` };
     }
     return { type: 'error', message: 'We\'re having trouble verifying your payment. Please try again in a moment.' };

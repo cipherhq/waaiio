@@ -1,3 +1,4 @@
+import { titanDvaEntryEnabled } from '@/lib/payments/titan-dva/config';
 import { checkoutProgress, forwardCheckoutProgress, withCheckoutReply, type CheckoutProgress } from '@/lib/messaging/checkout-reply-progress';
 import { isSharedConversation, DIRECTORY_ACTION, transactionNextSteps, viewOptionsPostback, historyPostback, type HistoryKind } from './shared/navigation';
 import { redactPrivateLinkPath } from '@/lib/sentry-redact';
@@ -432,6 +433,7 @@ export class FlowExecutor {
         if (!promptSaved) return; // stale — another worker already advanced
         _fmark('cas_persist');
         await this.sendMessages(from, messages, session, translationCtx, scopedSender);
+        if (stepId==='process_order') await this.maybeSendDvaCheckoutHint(session,ctx,from);
         _fmark('meta_send');
       }
       logger.info('[EXECUTOR-PERF] timings_ms', _ftimings);
@@ -1242,8 +1244,31 @@ export class FlowExecutor {
         }
         if (!await this.persistConversationLog(session, session.conversation_log || [])) return;
         await this.sendMessages(from, messages, undefined, tCtx, sender);
+        if (nextStepId==='process_order') await this.maybeSendDvaCheckoutHint(session,ctx,from);
       }
     });
+  }
+
+  /** Private account-number hint only after the ordinary checkout prompt's CAS and send. */
+  private async maybeSendDvaCheckoutHint(session: FlowContext['session'], ctx: FlowContext, from: string): Promise<void> {
+    if (!titanDvaEntryEnabled() || session.current_step!=='await_order_payment' || !ctx.business || !session.user_id) return;
+    const orderId=session.session_data.order_id;
+    if (typeof orderId!=='string' || session.session_data._titan_dva_checkout_order===orderId) return;
+    const language=session.session_data._detected_language;
+    if (language!=null && language!=='en') return;
+    try {
+      const {dvaCheckoutHint}=await import('@/lib/bot/titan-dva/account-entry');
+      const args={businessId:ctx.business.id,shopName:ctx.business.name,customerId:session.user_id,phone:from,sessionId:session.id,orderId};
+      if (!await dvaCheckoutHint(this.supabase,args)) return;
+      const sessionData={...session.session_data,_titan_dva_checkout_order:orderId};
+      if (!await this.casUpdateSession(session,{current_step:session.current_step,session_data:sessionData})) return;
+      session.session_data=sessionData;
+      if (this.sharedVoiceGuard && !await this.sharedVoiceGuard(session)) return;
+      const fresh=await dvaCheckoutHint(this.supabase,args);
+      if (!fresh) return;
+      if (fresh.kind==='active') await ctx.sender.sendText({to:from,text:fresh.body,noRetry:true});
+      else await ctx.sender.sendButtons({to:from,body:fresh.body,buttons:[fresh.button],noRetry:true});
+    } catch { /* Ordinary payment methods already sent; never log private account numbers. */ }
   }
 
   /** Track which steps the user has actually seen (not auto-skipped) for "back" navigation */
@@ -1574,10 +1599,21 @@ export class FlowExecutor {
 
     const bodyText = getFlowCopy(cl, 'menu.what_next');
 
+    // Offer an account only after this exact paid and finalized order.
+    // The private handler rechecks the same order after a signed tap.
+    let dvaOffer: Awaited<ReturnType<typeof import('@/lib/bot/titan-dva/account-entry').dvaPaidOrderOffer>> = null;
+    if (titanDvaEntryEnabled() && cap === 'ordering' && ctx.business && ctx.copyLang === 'en'
+      && session.session_data._titan_dva_offer_order_id !== session.session_data.order_id) {
+      const { dvaPaidOrderOffer } = await import('@/lib/bot/titan-dva/account-entry');
+      dvaOffer = await dvaPaidOrderOffer(this.supabase, { businessId: ctx.business.id, shopName: ctx.business.name,
+        customerId: ctx.session.user_id, phone: from, sessionId: session.id, orderId: session.session_data.order_id });
+    }
+
     // Keep session alive on post_completion step so buttons work
     const saved = await this.casUpdateSession(session, {
       current_step: 'post_completion',
-      session_data: { ...session.session_data, _post_completion_cap: cap },
+      session_data: { ...session.session_data, _post_completion_cap: cap,
+        ...(dvaOffer ? { _titan_dva_offer_order_id: dvaOffer.orderId } : {}) },
     });
     if (!saved) return; // stale — another worker owns this session
 
@@ -1605,6 +1641,10 @@ export class FlowExecutor {
     // localization so "Waaiio.com" is never translated; hidden for white-label plans.
     const footer = getPoweredByInteractiveFooter(ctx.business?.subscription_tier, ctx.business?.is_whitelabel);
     const s = sender || this.sender;
+    if (dvaOffer) {
+      try { await s.sendButtons({ to: from, body: dvaOffer.body, buttons: dvaOffer.buttons, footer, noRetry: true }); }
+      catch { /* Optional offer cannot suppress the customer's existing next-steps menu. */ }
+    }
     if (localizedMsg.type === 'buttons') {
       await s.sendButtons({ to: from, body: localizedMsg.body, buttons: localizedMsg.buttons, footer });
     } else if (localizedMsg.type === 'list') {

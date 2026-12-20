@@ -7,6 +7,7 @@ import { getFlowCopy, fillFlowCopy } from './flow-localization';
 import { createWhatsAppUser, findUserByPhone, isReservedEmailDomain } from './shared/user';
 import { initializePayment } from './shared/payment';
 import { findOrderLateBlock } from '@/lib/payments/late-payment-guard';
+import { checkDvaPaymentForOrder, lateIvePaidForOrder, lateIvePaidForPayment, lateIvePaidMessage, LATE_IVE_PAID_RETRY } from '@/lib/payments/late-payment-ive-paid';
 import { lateDueDate, noSecondChargeChatText } from '@/lib/payments/late-payment-words';
 import { paystackPayLinkTransferNote } from './shared/paystack-transfer-note';
 import { validatePromoForCheckout } from '@/lib/promotions/checkout-eligibility';
@@ -480,6 +481,38 @@ async function wdRoute(ctx: FlowContext): Promise<string> {
   // Refused (W-D6 / W-D7): the customer chooses another option; the row is not offered again in this checkout.
   await wdDrop(ctx, true);
   return 'select_delivery_zone';
+}
+
+/**
+ * The current payment link may be unrelated to the DVA receipt that funds
+ * this exact order. A DVA hold stops another payment attempt; an existing
+ * F18 late/payment-review record retains its prior messaging authority.
+ */
+type DvaOrderReply = {message:string;confirmed:boolean};
+async function currentDvaPaymentMessage(ctx: FlowContext, paymentId?: string): Promise<DvaOrderReply | null> {
+  const orderId = ctx.session.session_data.order_id;
+  const answer = await checkDvaPaymentForOrder(ctx.supabase, {
+    orderId, businessId: ctx.session.business_id, customerId: ctx.session.user_id,
+  });
+  if (!answer || typeof orderId !== 'string') return null;
+  const paymentLate = paymentId ? await lateIvePaidForPayment(ctx.supabase, paymentId) : null;
+  const orderLate = paymentLate || await lateIvePaidForOrder(ctx.supabase, orderId);
+  return {message:lateIvePaidMessage(orderLate || answer),confirmed:!orderLate && 'text' in answer && Boolean(answer.confirmed)};
+}
+
+async function blockDvaRetry(ctx: FlowContext, reply: DvaOrderReply): Promise<ValidationResult> {
+  if (reply.confirmed) {
+    await ctx.sender.sendText({to:ctx.from,text:await ctx.t(reply.message)});
+    return {valid:true,data:{_action:'payment_confirmed'}};
+  }
+  const message=reply.message;
+  // A temporarily failed read refuses this action without permanently
+  // stranding an otherwise payable ordinary order after the read recovers.
+  if (message !== LATE_IVE_PAID_RETRY) {
+    ctx.session.session_data._payment_retry_blocked = true;
+    ctx.session.session_data._late_payment_recorded = true;
+  }
+  return { valid: false, persistSessionDataOnFailure: true, errorMessage: message };
 }
 
 export const orderingFlow: FlowDefinition = {
@@ -3204,6 +3237,13 @@ export const orderingFlow: FlowDefinition = {
           }
         }
 
+        // An old retry can reach this prompt after a DVA receipt enters
+        // review. Keep the already-open order and do not initialize another link.
+        if (d.order_id) {
+          const dvaMessage = await currentDvaPaymentMessage(ctx);
+          if (dvaMessage) return [{ type: 'text', text: dvaMessage.message }];
+        }
+
         const cart = (d.cart as CartItem[]) || [];
         const discount = (d.discount_amount as number) || 0;
 
@@ -4011,6 +4051,8 @@ export const orderingFlow: FlowDefinition = {
       acceptsMedia: true,
       async prompt(ctx: FlowContext): Promise<PromptMessage[]> {
         const d = ctx.session.session_data;
+        const dvaMessage = await currentDvaPaymentMessage(ctx);
+        if (dvaMessage) return [{ type: 'text', text: dvaMessage.message }];
         if (d.bank_transfer_offered) {
           return [await bankTransferPaymentPrompt(d, ctx.copyLang, ctx.t)];
         }
@@ -4028,6 +4070,13 @@ export const orderingFlow: FlowDefinition = {
       async validate(input: string, ctx: FlowContext): Promise<ValidationResult> {
         const text = input.toLowerCase();
         const d = ctx.session.session_data;
+
+        // Even an older already-rendered Get New Link button cannot create
+        // a fresh payment while account-number money is in review.
+        if (text === 'retry_payment') {
+          const dvaMessage = await currentDvaPaymentMessage(ctx, d._saved_card_payment_id as string | undefined);
+          if (dvaMessage) return blockDvaRetry(ctx, dvaMessage);
+        }
 
         if (text === 'retry_payment' && d._late_payment_recorded) {
           return { valid: false, persistSessionDataOnFailure: true, errorMessage: "We're still verifying your previous payment. Tap *I've Paid* to check again." };
@@ -4165,6 +4214,13 @@ export const orderingFlow: FlowDefinition = {
             return { valid: false };
           }
 
+          // Older transfer-only/no-link sessions can still have a DVA
+          // receipt attached to their order; its authority wins before proof.
+          if (!ref) {
+            const dvaMessage = await currentDvaPaymentMessage(ctx);
+            if (dvaMessage) return blockDvaRetry(ctx, dvaMessage);
+          }
+
           // Transfer-only payment: nothing online to verify, so ask for the receipt.
           if (!ref && d.bank_transfer_reference) return awaitTransferProof(d);
           if (!ref) return { valid: true, data: { _action: 'cancel' } };
@@ -4173,6 +4229,8 @@ export const orderingFlow: FlowDefinition = {
           // (gateway_reference lookup fails for sc_pending_ references).
           const scPaymentId = ctx.session.session_data._saved_card_payment_id as string | undefined;
           if (scPaymentId) {
+            const dvaMessage = await currentDvaPaymentMessage(ctx, scPaymentId);
+            if (dvaMessage) return blockDvaRetry(ctx, dvaMessage);
             const { recoverSavedCardPaymentForFlow, mapSavedCardRecoveryToValidation } = await import('@/lib/payments/bot-recovery');
             const scResult = await recoverSavedCardPaymentForFlow(ctx.supabase, scPaymentId);
             const mapped = mapSavedCardRecoveryToValidation(scResult, ctx.session.session_data);
@@ -4193,6 +4251,8 @@ export const orderingFlow: FlowDefinition = {
             .maybeSingle();
 
           if (!paymentRow) {
+            const dvaMessage = await currentDvaPaymentMessage(ctx);
+            if (dvaMessage) return blockDvaRetry(ctx, dvaMessage);
             return { valid: false, errorMessage: "Payment not found. Tap *Get New Link* for a fresh payment link." };
           }
 
@@ -4232,7 +4292,6 @@ export const orderingFlow: FlowDefinition = {
             sd._late_payment_recorded = true;
             // Late payment part 4 (F18): late → LW5, payment review → LW18; internal
             // review keeps today's neutral answer; a failed lookup says "try again".
-            const { lateIvePaidForPayment, lateIvePaidMessage } = await import('@/lib/payments/late-payment-ive-paid');
             const lateAnswer = await lateIvePaidForPayment(ctx.supabase, paymentRow.id);
             if (lateAnswer) {
               return { valid: false, persistSessionDataOnFailure: true, errorMessage: lateIvePaidMessage(lateAnswer) };
@@ -4240,6 +4299,13 @@ export const orderingFlow: FlowDefinition = {
             return { valid: false, persistSessionDataOnFailure: true, errorMessage: "We're still verifying your previous payment. Tap *I've Paid* to check again." };
           }
 
+          // Card reconciliation may legitimately return not_paid even
+          // though the customer transferred to their assigned account.
+          const dvaMessage = await currentDvaPaymentMessage(ctx, paymentRow.id);
+          if (dvaMessage) return blockDvaRetry(ctx, dvaMessage);
+          if (ctx.session.session_data._late_payment_recorded) {
+            return { valid: false, persistSessionDataOnFailure: true, errorMessage: "We're still verifying your previous payment. Tap *I've Paid* to check again." };
+          }
           return { valid: false, errorMessage: "Payment not yet received. The link may have expired — tap *Get New Link* for a fresh one." };
         }
 
