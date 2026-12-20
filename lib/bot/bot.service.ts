@@ -3675,7 +3675,7 @@ export class BotService {
             profileNamePromise,
           ]);
 
-          if (custHistory.isReturning && !directCanonicalCap && !givingLinkApplies && !directFriendlyAction && !unavailableExplicitAction) {
+          if (custHistory.isReturning && !directCanonicalCap && !givingLinkApplies && !directFriendlyAction && !hasExactDeepLink) {
             session.session_data._customer_history = {
               totalVisits: custHistory.totalVisits,
               ltvTier: custHistory.ltvTier,
@@ -3811,7 +3811,7 @@ export class BotService {
           const nonUF = new Set(['reminders', 'feedback', 'loyalty', 'referral', 'reports', 'staff', 'whatsapp_sign', 'survey', 'poll', 'broadcast', 'recurring', 'auto_reply', 'membership', 'delivery']);
           if (capabilities.includes('scheduling')) { nonUF.add('payment'); nonUF.add('invoice'); }
           const ufCount = capabilities.filter(c => !nonUF.has(c)).length;
-          if (waConfig.welcome_buttons.length > 0 && ufCount <= 1 && !givingLinkApplies && !directFriendlyAction && !unavailableExplicitAction && !capabilities.includes('genuine_check')) {
+          if (waConfig.welcome_buttons.length > 0 && ufCount <= 1 && !givingLinkApplies && !directFriendlyAction && !hasExactDeepLink && !capabilities.includes('genuine_check')) {
             const buttons = waConfig.welcome_buttons.slice(0, 3).map((btn, i) => ({
               id: `wb_${i}`,
               title: truncTitle(btn.label),

@@ -389,14 +389,16 @@ describe('friendly action dispatch through the existing flow executor', () => {
     }
   });
   it.each([
-    'GRACE:ordering',
-    "Hi! I'd like to place an order with Grace Chapel. Tap Send to continue. (Ref: GRACE:ordering)",
-  ])('opens the actual ordering catalog for %s despite misleading canonical inference', async entry => {
+    ['GRACE:ordering', false],
+    ["Hi! I'd like to place an order with Grace Chapel. Tap Send to continue. (Ref: GRACE:ordering)", false],
+    ['GRACE:ordering', true],
+    ["Hi! I'd like to place an order with Grace Chapel. Tap Send to continue. (Ref: GRACE:ordering)", true],
+  ] as const)('opens the actual ordering catalog for %s (returning: %s) despite misleading canonical inference', async (entry, returning) => {
     vi.mocked(getConfiguredCapabilities).mockResolvedValueOnce({ ok: true, rows: [
       { capability: 'ordering', is_enabled: true, sort_order: 0 },
       { capability: 'table_reservation', is_enabled: true, sort_order: 1 },
     ] } as never);
-    vi.mocked(getCustomerHistory).mockResolvedValueOnce({ isReturning: false, totalVisits: 0, ltvTier: 'new' } as never);
+    if (!returning) vi.mocked(getCustomerHistory).mockResolvedValueOnce({ isReturning: false, totalVisits: 0, ltvTier: 'new' } as never);
     const f = setup({ friendly: 'shared' });
     Object.assign(f.db.businesses[0], { category: 'restaurant', flow_type: 'table_reservation' });
     f.db.products = [{ id: 'food-1', business_id: 'biz-grace', name: 'Jollof rice', price: 2500, is_active: true, deleted_at: null, track_inventory: false, has_variants: false, stock_quantity: null }];
@@ -410,6 +412,7 @@ describe('friendly action dispatch through the existing flow executor', () => {
       await f.bot.handleMessage(PHONE, entry, 'text', 'pnid-shared', undefined, undefined, 'wamid.explicit-order');
       expect(f.activeSession()).toMatchObject({ business_id: 'biz-grace', current_step: 'browse_catalog', session_data: { active_capability: 'ordering' } });
       expect(f.lists().some(l => JSON.stringify(l).includes('Jollof rice'))).toBe(true);
+      expect(f.activeSession()?.session_data._quick_rebook_sent).toBeUndefined();
       expect(misleading).not.toHaveBeenCalled();
     } finally {
       misleading.mockRestore();
