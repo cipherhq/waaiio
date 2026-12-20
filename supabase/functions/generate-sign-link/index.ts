@@ -24,6 +24,7 @@ const whatsappPhoneId = Deno.env.get('WHATSAPP_PHONE_NUMBER_ID') || '';
 import { withEdgeAttemptRecording } from '../_shared/attempt-recording.ts';
 import { resolveRecipientCountry } from '../_shared/phone-country.ts';
 import { edgeAllowedOrigins, resolveEdgeOrigin } from '../_shared/cors-origins.ts';
+import { hasInternalBearerToken } from './internal-auth.ts';
 
 function generateToken(length = 24): string {
   const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
@@ -100,15 +101,7 @@ Deno.serve(async (req) => {
     return new Response(JSON.stringify({ error: 'Method not allowed' }), { status: 405 });
   }
 
-  // Auth: require Bearer token (INTERNAL_API_TOKEN or SUPABASE_SERVICE_ROLE_KEY)
-  const authHeader = req.headers.get('authorization') || '';
-  const bearerToken = authHeader.replace(/^Bearer\s+/i, '');
-  const validTokens = [
-    Deno.env.get('INTERNAL_API_TOKEN'),
-    Deno.env.get('SUPABASE_SERVICE_ROLE_KEY'),
-  ].filter(Boolean);
-
-  if (!bearerToken || !validTokens.includes(bearerToken)) {
+  if (!hasInternalBearerToken(req.headers.get('authorization'), Deno.env.get('INTERNAL_API_TOKEN'))) {
     return new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401 });
   }
 

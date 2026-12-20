@@ -1365,9 +1365,8 @@ describe('supplemental: source structure verification — finalize idempotency',
       path.join(__dirname, '..', '..', 'app', 'api', 'promotions', 'notifications', 'recover', 'route.ts'),
       'utf-8',
     );
-    // Uses service-role guard
-    expect(recoverSrc).toContain('x-service-secret');
-    expect(recoverSrc).toContain('SUPABASE_SERVICE_ROLE_KEY');
+    // Uses the existing internal Bearer guard; authorization behavior is tested through POST.
+    expect(recoverSrc).toContain('hasBearerSecret(request, process.env.INTERNAL_API_TOKEN)');
     // Calls find_recoverable_notification_intents
     expect(recoverSrc).toContain('find_recoverable_notification_intents');
     // Dispatches via dispatchFulfillmentNotification
