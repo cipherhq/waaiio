@@ -2027,7 +2027,7 @@ const FLOW_COPY: Record<string, Record<string, string>> = {
     'booking.no_services': 'Ilé-iṣẹ́ yìí kò tíì fi iṣẹ́ kankan kún un. Jọ̀wọ́ padà wá nígbà míì tàbí tẹ *cancel* láti padà.',
     'booking.service_title': "Yan Iṣẹ́",
     'booking.category_title': "Yan ẹ̀ka kan",
-    'booking.category_body': "Irú iṣẹ́ wo ni o fẹ́?",
+    'booking.category_body': "Irú iṣẹ́ wo ni ẹ fẹ́?",
     'booking.other_services': "Àwọn iṣẹ́ mìíràn",
     'booking.category_one_service': "Iṣẹ́ {count}",
     'booking.category_many_services': "Iṣẹ́ {count}",
