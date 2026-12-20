@@ -20,10 +20,11 @@ const m = vi.hoisted(() => ({
   refresh: vi.fn(),
   signInWithPassword: vi.fn(),
   capture: vi.fn(),
+  params: new URLSearchParams(),
 }));
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: m.push, refresh: m.refresh, replace: vi.fn() }),
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => m.params,
 }));
 vi.mock('next/link', () => ({ default: ({ children, ...p }: any) => React.createElement('a', p, children) }));
 vi.mock('@/components/auth/PhoneInput', () => ({ PhoneInput: () => null }));
@@ -52,6 +53,7 @@ const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
 beforeEach(() => {
   vi.clearAllMocks();
   widgets = [];
+  m.params = new URLSearchParams();
   routeReady = true;
   forwardCaptcha = false;
   postReply = { status: 200, body: { ok: true, user: { id: 'u1' } } };
@@ -95,6 +97,21 @@ describe('before route mode (today’s direct sign-in)', () => {
     fireEvent.click(signInButton());
     await waitFor(() => expect(m.signInWithPassword).toHaveBeenCalled());
     expect(turnstile.render).not.toHaveBeenCalled();
+  });
+});
+
+describe('redirect after sign-in', () => {
+  it.each([
+    ['/\\example.invalid', '/dashboard'],
+    ['/%2fexample.invalid', '/dashboard'],
+    ['/dashboard/orders?return=%2Fdashboard#items', '/dashboard/orders?return=%2Fdashboard#items'],
+  ])('navigates to the safe destination (%s)', async (redirect, destination) => {
+    m.params = new URLSearchParams({ redirect });
+    vi.stubEnv('NEXT_PUBLIC_SIGNIN_TURNSTILE_SITE_KEY', '');
+    await renderLogin();
+    fill();
+    fireEvent.click(signInButton());
+    await waitFor(() => expect(m.push).toHaveBeenCalledWith(destination));
   });
 });
 
