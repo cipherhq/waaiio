@@ -12,6 +12,7 @@ import { useSigninRouteMode } from '@/components/auth/useSigninRouteMode';
 import { useBotPasses } from '@/components/auth/BotPasses';
 import { NEW_PAUSE_RESET_BUTTON, NEW_PAUSE_WHATSAPP_BUTTON } from '@/lib/auth/two-step-messages';
 import { RESET_EMAIL_HANDOFF_KEY } from '@/lib/auth/reset-email-handoff';
+import { safeRedirect } from '@/lib/auth/safe-redirect';
 import { handoverLanding } from '@/lib/rider-dispatch/landing';
 
 type Step = 'phone' | 'otp';
@@ -22,8 +23,7 @@ const INVALID_LOGIN_MESSAGE = 'Invalid email or password. If you signed up recen
 function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const rawRedirect = searchParams.get('redirect') || '/dashboard';
-  const redirect = rawRedirect.startsWith('/') && !rawRedirect.startsWith('//') ? rawRedirect : '/dashboard';
+  const redirect = safeRedirect(searchParams.get('redirect'), '/dashboard');
 
   const [authMode, setAuthMode] = useState<AuthMode>('email');
   const [step, setStep] = useState<Step>('phone');

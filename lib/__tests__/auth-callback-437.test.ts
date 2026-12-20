@@ -17,6 +17,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
+import { safeRedirect } from '@/lib/auth/safe-redirect';
 import * as fs from 'fs';
 import * as path from 'path';
 
@@ -75,13 +76,8 @@ describe('Auth callback route correctness (#437)', () => {
     expect(loginRedirects).toBeGreaterThanOrEqual(3);
   });
 
-  it('preserves open-redirect protection — rejects absolute URLs', () => {
-    expect(callbackSrc).toContain("rawNext.startsWith('/')");
-    expect(callbackSrc).toContain("!rawNext.startsWith('//')");
-  });
-
-  it('falls back to /get-started for unsafe next values', () => {
-    expect(callbackSrc).toContain("? rawNext : '/get-started'");
+  it('uses the shared redirect validator with the onboarding fallback', () => {
+    expect(callbackSrc).toContain("safeRedirect(searchParams.get('next'), '/get-started')");
   });
 
   it('does not leak raw Supabase errors to users', () => {
@@ -92,10 +88,8 @@ describe('Auth callback route correctness (#437)', () => {
 });
 
 describe('Open redirect protection (#437)', () => {
-  // Simulate the open-redirect guard from the callback route
-  function sanitizeNext(rawNext: string): string {
-    return (rawNext.startsWith('/') && !rawNext.startsWith('//')) ? rawNext : '/get-started';
-  }
+  // Exercise the actual validator shared by callback, login and two-step.
+  const sanitizeNext = (rawNext: string | null) => safeRedirect(rawNext, '/get-started');
 
   it('allows safe relative path /get-started', () => {
     expect(sanitizeNext('/get-started')).toBe('/get-started');
@@ -129,9 +123,35 @@ describe('Open redirect protection (#437)', () => {
     expect(sanitizeNext('data:text/html,<h1>evil</h1>')).toBe('/get-started');
   });
 
-  it('rejects empty string — falls back', () => {
-    // The route uses || '/get-started' for empty/null, but if somehow empty gets through:
-    expect(sanitizeNext('')).toBe('/get-started');
+  it.each([
+    null,
+    '',
+    '/\\example.invalid',
+    '/\t/example.invalid',
+    '/%5cexample.invalid',
+    '/%2fexample.invalid',
+    '/%252fexample.invalid',
+    '/%09/example.invalid',
+    '/a/..//example.invalid',
+    '/a/%2e%2e//example.invalid',
+  ])('uses the onboarding fallback for an unsafe path (%s)', (raw) => {
+    expect(sanitizeNext(raw)).toBe('/get-started');
+  });
+
+  it.each([
+    '/',
+    '/dashboard/orders?sort=recent#items',
+    '/activate?return=%2Fdashboard&note=%5C%20%0A#details',
+    '/get-started/caf%C3%A9',
+    '/café',
+    '/one/../dashboard',
+  ])('preserves a valid same-origin path (%s)', (raw) => {
+    expect(sanitizeNext(raw)).toBe(raw);
+  });
+
+  it('uses the caller’s dashboard fallback when no destination is valid', () => {
+    expect(safeRedirect(null, '/dashboard')).toBe('/dashboard');
+    expect(safeRedirect('https://example.invalid', '/dashboard')).toBe('/dashboard');
   });
 });
 
@@ -204,8 +224,9 @@ describe('Login page displays callback error (#437)', () => {
     expect(loginSrc).toContain("searchParams.get('error')");
   });
 
-  it('login preserves open-redirect protection on redirect param', () => {
-    expect(loginSrc).toContain("rawRedirect.startsWith('/')");
-    expect(loginSrc).toContain("!rawRedirect.startsWith('//')");
+  it('login and two-step use the shared redirect validator with the dashboard fallback', () => {
+    const twoStepSrc = readFile('app/(auth)/login/two-step/page.tsx');
+    expect(loginSrc).toContain("safeRedirect(searchParams.get('redirect'), '/dashboard')");
+    expect(twoStepSrc).toContain("safeRedirect(searchParams.get('redirect'), '/dashboard')");
   });
 });

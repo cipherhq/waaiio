@@ -4,6 +4,7 @@ import { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
+import { safeRedirect } from '@/lib/auth/safe-redirect';
 import {
   CODE_STEP_WRONG, NEW_CODE_STEP_BUTTON, NEW_CODE_STEP_LABEL, NEW_CODE_STEP_TITLE, SIGN_OUT,
   W10_CODE_STEP, W10_LOST_PHONE,
@@ -16,14 +17,10 @@ import {
  * (or the page they asked for) opens. "Lost your phone?" leads to F17.
  */
 
-function safeRedirect(raw: string | null): string {
-  return raw && raw.startsWith('/') && !raw.startsWith('//') ? raw : '/dashboard';
-}
-
 function CodeStep() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const redirect = safeRedirect(searchParams.get('redirect'));
+  const redirect = safeRedirect(searchParams.get('redirect'), '/dashboard');
   const [factorId, setFactorId] = useState<string | null>(null);
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
