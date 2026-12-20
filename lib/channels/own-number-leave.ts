@@ -12,6 +12,7 @@ import { escapeHtml, PLACEHOLDER_EMAIL_DOMAIN } from '@/lib/auth/signin-pause-no
 import { ownChannel, ownNumberDbCode, type OwnNumberCode } from '@/lib/channels/own-number-connect';
 import { noticeEmailAccepted, within } from '@/lib/channels/own-number-notice';
 import { reportFailure } from '@/lib/observability/report-failure';
+import { eligibleRankedSharedChannel, SHARED_ROUTING_COLUMNS } from '@/lib/channels/shared-routing-priority';
 
 type Db = ReturnType<typeof createServiceClient>;
 interface Who { ownerId: string; sessionId: string; businessId: string }
@@ -45,10 +46,10 @@ export async function leaveSummary(db: Db, businessId: string): Promise<LeaveSum
     : Math.max((b.phones?.length ?? 0) - (b.sent_count ?? 0) - (b.failed_count ?? 0), 0)), 0);
   // The sign-up rule the leave uses (M507; GH falls back to NG). The database checks again under lock.
   const countries = shop.data.country_code === 'GH' ? ['GH', 'NG'] : [shop.data.country_code];
-  const shared = await db.from('whatsapp_channels').select('id').eq('channel_type', 'shared').eq('is_active', true)
-    .eq('connection_status', 'active').is('business_id', null).in('country_code', countries).limit(1);
+  const shared = await db.from('whatsapp_channels').select(SHARED_ROUTING_COLUMNS).eq('channel_type', 'shared').eq('is_active', true)
+    .eq('connection_status', 'active').is('business_id', null).in('country_code', countries);
   if (shared.error) throw new Error('leave summary could not be read');
-  return { channel_id: channel.id, number: plus(channel.phone_number), recipients, shared_available: shared.data.length > 0 };
+  return { channel_id: channel.id, number: plus(channel.phone_number), recipients, shared_available: shared.data.some(eligibleRankedSharedChannel) };
 }
 
 export type LeaveResult = { ok: true; transfers: number; recipients: number } | { refused: OwnNumberCode };

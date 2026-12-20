@@ -296,7 +296,7 @@ export class ChannelResolver {
         console.warn('[ChannelResolver] Ignoring non-designated shared channel in staging', { businessId, channelId });
       } else if (assignedRecord) {
         if (this.cannotSend(assignedRecord) || (assignedRecord.channel_type === 'shared'
-          && assignedRecord.shared_routing_priority < LEGACY_SHARED_ROUTING_PRIORITY
+          && (assignedRecord.shared_routing_priority ?? LEGACY_SHARED_ROUTING_PRIORITY) !== LEGACY_SHARED_ROUTING_PRIORITY
           && !eligibleRankedSharedChannel(assignedRecord))) return null;
         this.cacheSet(cacheKey, assignedRecord);
         const resolved = this.buildResolved(assignedRecord);

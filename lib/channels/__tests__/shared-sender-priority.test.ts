@@ -93,6 +93,13 @@ describe('merchant-bound and legacy sender continuity',()=>{
     expect((await f.resolver.resolveByBusinessId(BIZ))?.channel.id).toBe(assigned);
     expect(bound).toContain(BIZ);
   });
+  it('an already assigned alternate stays exact after preference rollback and refuses unready transport', async () => {
+    const business = shop({ assigned_channel_id: PRIMARY, wa_method: 'shared' });
+    const ranked = primary({ shared_routing_priority: 101 });
+    expect((await fixture([old(), ranked], [business]).resolver.resolveByBusinessId(BIZ))?.channel.id).toBe(PRIMARY);
+    const unready = primary({ shared_routing_priority: 101, connection_status: 'disconnected' });
+    expect(await fixture([old(), unready], [business]).resolver.resolveByBusinessId(BIZ)).toBeNull();
+  });
   it('keeps a shop-owned dedicated number independent of NG priority',async()=>{
     const f=fixture([dedicated(),primary(),old()],[shop({assigned_channel_id:DED,wa_method:'transfer'})]);
     expect((await f.resolver.resolveByBusinessId(BIZ))?.channel.id).toBe(DED);
@@ -139,6 +146,19 @@ describe('merchant-bound and legacy sender continuity',()=>{
   });
 });
 
+
+describe('own-number leave summary', () => {
+  it('requires at least one candidate that the ranked database selector can use', async () => {
+    const { leaveSummary } = await import('@/lib/channels/own-number-leave');
+    const own = dedicated({ connection_method: 'embedded_signup' });
+    const invalid = primary({ waba_id: 'invalid' });
+    const business = shop({ assigned_channel_id: DED, wa_method: 'transfer' });
+    const db = createMemoryDb({ whatsapp_channels: [own, invalid], businesses: [business], business_broadcasts: [] });
+    expect(await leaveSummary(db as never, BIZ)).toMatchObject({ shared_available: false });
+    db.tables.whatsapp_channels.push(old());
+    expect(await leaveSummary(db as never, BIZ)).toMatchObject({ shared_available: true });
+  });
+});
 
 describe('existing rider web sign-in completion', () => {
   it('sends the actual outbox notice only on the existing NG sender', async () => {

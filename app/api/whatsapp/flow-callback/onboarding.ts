@@ -4,6 +4,8 @@ import { createServiceClient } from '@/lib/supabase/service';
 import { initCapabilities } from '@/lib/capabilities/service';
 import { logger } from '@/lib/logger';
 import { ChannelResolver } from '@/lib/channels/channel-resolver';
+import { eligibleRankedSharedChannel } from '@/lib/channels/shared-routing-priority';
+import { isStagingWhatsAppRouting, stagingDesignatedChannelProblem } from '@/lib/channels/staging-whatsapp-routing';
 import type { CapabilityId } from '@/lib/capabilities/types';
 import { formatCurrency, type CountryCode } from '@/lib/constants';
 import { sanitizeFilterValue } from '@/lib/utils/sanitize';
@@ -356,15 +358,26 @@ export async function handleOnboardingComplete(
     // 10. Send WhatsApp confirmation (non-blocking) — use fallback-aware routing
     try {
       const resolver = new ChannelResolver(supabase);
-      // An NG allocation (including the approved GH -> NG fallback) may
-      // already be bound to the old number. A later primary readiness change
-      // must not move this confirmation to a different chat.
-      const useAssigned = !!verifiedAssignedChannelId
-        && (country === 'NG' || allocation?.channel_country === 'NG');
-      let resolved = useAssigned
-        ? await resolver.resolveByChannelId(verifiedAssignedChannelId!)
-        : await resolver.getSharedChannelForCountry(country);
-      if (!resolved && !useAssigned) {
+      // An NG or GH allocation may already be bound to a particular sender.
+      // A failed verification or unknown allocation result must not move the
+      // confirmation to another chat. Only a definite unallocated result may
+      // use the country default for the pending registration notice.
+      const rankedSignup = country === 'NG' || country === 'GH';
+      const requireAssigned = rankedSignup && (allocation?.allocated || !!allocError || !allocation);
+      let resolved: Awaited<ReturnType<ChannelResolver['resolveByChannelId']>> = null;
+      if (requireAssigned) {
+        if (verifiedAssignedChannelId) {
+          const assigned = await resolver.resolveByChannelId(verifiedAssignedChannelId);
+          if (assigned?.channel.id === verifiedAssignedChannelId
+              && eligibleRankedSharedChannel(assigned.channel)
+              && (!isStagingWhatsAppRouting() || !stagingDesignatedChannelProblem(assigned.channel))) {
+            resolved = assigned;
+          }
+        }
+      } else {
+        resolved = await resolver.getSharedChannelForCountry(country);
+      }
+      if (!resolved && !requireAssigned) {
         const fallbacks = SHARED_CHANNEL_FALLBACK_COUNTRIES[country];
         if (fallbacks) {
           for (const fb of fallbacks) {
