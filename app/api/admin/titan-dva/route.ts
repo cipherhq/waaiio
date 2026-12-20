@@ -3,7 +3,7 @@ import { requirePlatformAdmin } from '@/lib/admin-auth';
 import { adminCorsHeaders } from '@/lib/admin-cors';
 import { btrimSpaces, stepUpDbError, stepUpPresent } from '@/lib/admin-step-up-db';
 import { isStagingTestMode } from '@/lib/staging-test-mode';
-import { titanDvaStagingConfig } from '@/lib/payments/titan-dva/config';
+import { titanDvaStagingConfig, titanDvaWebhookSigningSecret } from '@/lib/payments/titan-dva/config';
 import { parseTaxRefundSelection } from '@/lib/tax/refund-selection';
 import { createServiceClient } from '@/lib/supabase/service';
 
@@ -65,21 +65,22 @@ export async function POST(request: NextRequest) {
   const reason = typeof body.reason === 'string' ? btrimSpaces(body.reason) : '';
   if (reason.length < 3 || reason.length > 500 || /[\u0000-\u001f\u007f]/.test(reason)) return json(request, { error: 'Valid reason required' }, 400);
   const config = titanDvaStagingConfig();
+  const webhookConfigured = titanDvaWebhookSigningSecret() !== null;
   const businessId = testBusiness();
   const service = createServiceClient();
   const common = { p_admin_id: admin.userId, p_session_id: admin.sessionId, p_step_up_id: body.stepUpId, p_reason: reason };
   let call: PromiseLike<{ data: unknown; error: { message?: string } | null }>;
   switch (body.action) {
     case 'configure_test':
-      if (!config || !businessId || body.businessId !== businessId || body.integrationId !== config.provider.integrationId || !hash(body.evidenceSha256)) return json(request, { error: 'Exact staging test configuration and evidence required' }, 409);
+      if (!config || !webhookConfigured || !businessId || body.businessId !== businessId || body.integrationId !== config.provider.integrationId || !hash(body.evidenceSha256)) return json(request, { error: 'Exact staging test configuration and evidence required' }, 409);
       call = service.rpc('svc_dva_admin_configure_test', { ...common, p_test_business_id: businessId, p_integration_id: config.provider.integrationId, p_evidence_sha256: body.evidenceSha256 });
       break;
     case 'set_shop':
-      if (!businessId || body.businessId !== businessId || typeof body.enabled !== 'boolean' || body.enabled && !config) return json(request, { error: 'Exact staging test shop required' }, 409);
+      if (!businessId || body.businessId !== businessId || typeof body.enabled !== 'boolean' || body.enabled && (!config || !webhookConfigured)) return json(request, { error: 'Exact staging test shop required' }, 409);
       call = service.rpc('svc_dva_admin_set_shop', { ...common, p_business_id: businessId, p_enabled: body.enabled });
       break;
     case 'set_rollout': {
-      if (typeof body.enabled !== 'boolean' || body.enabled && (!config || !businessId || !hash(body.acceptanceSha256))
+      if (typeof body.enabled !== 'boolean' || body.enabled && (!config || !webhookConfigured || !businessId || !hash(body.acceptanceSha256))
         || !body.enabled && body.acceptanceSha256 != null && !hash(body.acceptanceSha256)) return json(request, { error: 'Test certification acceptance required' }, 409);
       const integrationId = config?.provider.integrationId ?? null;
       if ((body.integrationId ?? null) !== integrationId) return json(request, { error: 'Test integration changed' }, 409);

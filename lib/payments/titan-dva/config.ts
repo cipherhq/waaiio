@@ -18,7 +18,15 @@ export function titanDvaStagingConfig(): TitanDvaStagingConfig | null {
   return { provider: { domain: 'test', integrationId: Number(integration), secretKey }, emailHmacSecret };
 }
 
+/** Paystack restricted API keys cannot authenticate the webhook. The test signing secret is separate. */
+export function titanDvaWebhookSigningSecret(): string | null {
+  if (process.env.WAAIIO_ENVIRONMENT !== 'staging' || !isStagingTestMode()) return null;
+  const secret = process.env.PAYSTACK_DVA_TEST_WEBHOOK_SIGNING_SECRET;
+  return secret && /^whsec_\S+$/.test(secret) ? secret : null;
+}
+
 /** Creation/display kill switch; receipt reconciliation can use the separate configuration reader. */
 export function titanDvaEntryEnabled(): boolean {
-  return process.env.TITAN_DVA_ENABLED === 'true' && titanDvaStagingConfig() !== null;
+  return process.env.TITAN_DVA_ENABLED === 'true' && titanDvaStagingConfig() !== null
+    && titanDvaWebhookSigningSecret() !== null;
 }

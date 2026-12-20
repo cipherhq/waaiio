@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/service';
-import { titanDvaStagingConfig } from '@/lib/payments/titan-dva/config';
+import { titanDvaStagingConfig, titanDvaWebhookSigningSecret } from '@/lib/payments/titan-dva/config';
 import { TitanDvaPaystack } from '@/lib/payments/titan-dva/paystack';
 import { captureAuthenticatedTitanDvaCharge } from '@/lib/payments/titan-dva/receipt-service';
 import { applyTitanDvaReceipt } from '@/lib/payments/titan-dva/apply-service';
@@ -30,18 +30,35 @@ async function readBody(request: Request): Promise<Buffer | null> {
   } finally { reader.releaseLock(); }
 }
 
+/** Paystack signs the exact raw bytes prefixed by its Unix timestamp. A rotated
+ * signing key can produce several v1 signatures; any valid match is sufficient. */
+function validSignature(raw: Buffer, header: string, secret: string): boolean {
+  const fields = header.split(',').map(field => field.trim());
+  const timestamps = fields.filter(field => field.startsWith('t='));
+  if (timestamps.length !== 1) return false;
+  const timestamp = timestamps[0].slice(2);
+  if (!/^\d+$/.test(timestamp)) return false;
+  const seconds = Number(timestamp);
+  if (!Number.isSafeInteger(seconds) || Math.abs(Math.floor(Date.now() / 1000) - seconds) > 300) return false;
+  const expected = createHmac('sha512', secret).update(timestamp).update('.').update(raw).digest();
+  return fields.some(field => {
+    const match = /^v1=whk_[A-Za-z0-9_-]+:([0-9a-f]{128})$/.exec(field);
+    return match !== null && timingSafeEqual(expected, Buffer.from(match[1], 'hex'));
+  });
+}
+
 /** Receives only the isolated Rackparty-style test integration. */
 export async function POST(request: Request) {
   const config = titanDvaStagingConfig();
-  if (!config) return NextResponse.json({ error: 'unavailable' }, { status: 404 });
-  const signature = request.headers.get('x-paystack-signature');
-  if (!signature || !/^[0-9a-f]{128}$/i.test(signature)) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+  const secret = titanDvaWebhookSigningSecret();
+  if (!config || !secret) return NextResponse.json({ error: 'unavailable' }, { status: 404 });
+  const signature = request.headers.get('paystack-signature');
+  if (!signature) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
   if (Number(request.headers.get('content-length') ?? 0) > MAX_BODY_BYTES) return NextResponse.json({ error: 'too_large' }, { status: 413 });
   try {
     const raw = await readBody(request);
     if (!raw) return NextResponse.json({ error: 'too_large' }, { status: 413 });
-    const hmac = createHmac('sha512', config.provider.secretKey).update(raw).digest();
-    if (!timingSafeEqual(hmac, Buffer.from(signature, 'hex'))) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+    if (!validSignature(raw, signature, secret)) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
     let payload;
     try { payload = JSON.parse(raw.toString('utf8')); }
     catch { return NextResponse.json({ error: 'invalid_event' }, { status: 400 }); }
