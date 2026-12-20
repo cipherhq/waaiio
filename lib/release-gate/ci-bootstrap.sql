@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS auth.users (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   email TEXT,
   phone TEXT,
+  phone_confirmed_at TIMESTAMPTZ, -- Supabase Auth verified-phone timestamp
   raw_app_meta_data JSONB DEFAULT '{}'
 );
 

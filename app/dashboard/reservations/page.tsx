@@ -8,6 +8,7 @@ import { createClient } from '@/lib/supabase/client';
 import { formatCurrency, getLocale, type CountryCode } from '@/lib/constants';
 import { useCategoryConfig } from '@/hooks/useCategoryConfig';
 import { BookingCancelConfirmation, type CancellationBooking } from '@/components/dashboard/BookingCancelConfirmation';
+import { isTitanDvaPayment } from '@/lib/payments/titan-dva/payment-marker';
 import { RefundModal } from '@/components/dashboard/RefundModal';
 import { RefundApprovalStatus } from '@/components/dashboard/RefundApprovalStatus';
 import { BookingIntakePanel } from '@/components/dashboard/BookingIntakePanel';
@@ -149,7 +150,7 @@ export default function BookingsPage() {
   const [cancellation, setCancellation] = useState<Array<CancellationBooking & { booking: Booking; businessId: string }> | null>(null);
 
   const [refundModalOpen, setRefundModalOpen] = useState(false);
-  const [refundPayment, setRefundPayment] = useState<{ id: string; amount: number; refund_amount: number; currency: string } | null>(null);
+  const [refundPayment, setRefundPayment] = useState<{ id: string; amount: number; refund_amount: number; currency: string; isDvaPayment: boolean } | null>(null);
   const [staffList, setStaffList] = useState<Array<{id: string; name: string}>>([]);
 
   // Reschedule state
@@ -402,7 +403,7 @@ export default function BookingsPage() {
     const supabase = createClient();
     const { data: payment } = await supabase
       .from('payments')
-      .select('id, amount, refund_amount, currency')
+      .select('id, amount, refund_amount, currency, dva:metadata->dva')
       .eq('id', booking.payment_id)
       .single();
     if (payment) {
@@ -411,6 +412,7 @@ export default function BookingsPage() {
         amount: Number(payment.amount),
         refund_amount: Number(payment.refund_amount || 0),
         currency: payment.currency || 'NGN',
+        isDvaPayment: isTitanDvaPayment({ dva: payment.dva }),
       });
       setRefundModalOpen(true);
     }
@@ -1065,6 +1067,7 @@ export default function BookingsPage() {
           paymentAmount={refundPayment.amount}
           existingRefundAmount={refundPayment.refund_amount}
           currency={refundPayment.currency}
+          isDvaPayment={refundPayment.isDvaPayment}
           businessId={business.id}
           isDirectSplit={business.payout_mode === 'direct_split'}
           countryCode={(business.country_code || 'NG') as CountryCode}

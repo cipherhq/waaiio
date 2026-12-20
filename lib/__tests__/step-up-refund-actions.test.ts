@@ -1,11 +1,11 @@
 /**
- * AT-32 (M572): the eight refund and payout fix step-up actions.
+ * AT-32 (M572): refund and payout fix step-up actions, plus M665 Titan actions.
  *
  *  - none is passkey-waivable: even a trusted, fresh passkey session must
  *    present a step-up (the real consumeStepUpOrPasskeyWaiver, with the
  *    passkey window forced open);
  *  - the prepare route accepts each of them (the real route handler) and the
- *    TypeScript list matches the database action list of M572 exactly;
+ *    TypeScript list matches the current database action list exactly;
  *  - a stale, consumed, mismatched or other-action step-up is refused inside
  *    the database functions: proven on real PostgreSQL in
  *    payout-create-settle.pg.test.ts and outside-refunds.pg.test.ts.
@@ -34,18 +34,20 @@ import { PASSKEY_WAIVABLE_ACTIONS } from '@/lib/admin-passkey';
 
 const NEW_ACTIONS = ['payout_record_sent', 'payout_cancel_unsent', 'refund_record_outside', 'refund_outside_close',
   'refund_debt_approve', 'payout_release_withheld', 'debt_writeoff_prepare', 'debt_writeoff_approve'] as const;
+const DVA_ACTIONS = ['titan_dva_test_configure', 'titan_dva_shop_enrollment', 'titan_dva_test_rollout', 'titan_dva_refund_reserve'] as const;
+const CHECKED_ACTIONS = [...NEW_ACTIONS, ...DVA_ACTIONS];
 const admin = { id: 'a1', userId: 'u1', role: 'admin', aal: 'aal2', sessionId: 's1' } as never;
 
 beforeEach(() => { state.prepared = []; state.audits = []; });
 
 describe('AT-32 refund and payout fix step-up actions', () => {
-  it('none of the eight is passkey-waivable', () => {
-    for (const a of NEW_ACTIONS) expect({ a, waivable: PASSKEY_WAIVABLE_ACTIONS.has(a as never) }).toEqual({ a, waivable: false });
+  it('none of the refund, payout or Titan actions is passkey-waivable', () => {
+    for (const a of CHECKED_ACTIONS) expect({ a, waivable: PASSKEY_WAIVABLE_ACTIONS.has(a as never) }).toEqual({ a, waivable: false });
   });
 
   it('a trusted, fresh passkey session still needs a step-up for each of them; no waiver is recorded', async () => {
     const { consumeStepUpOrPasskeyWaiver, StepUpError } = await vi.importActual<typeof import('@/lib/admin-step-up')>('@/lib/admin-step-up');
-    for (const a of NEW_ACTIONS) {
+    for (const a of CHECKED_ACTIONS) {
       await expect(consumeStepUpOrPasskeyWaiver(admin, undefined, a, 'target', {})).rejects.toBeInstanceOf(StepUpError);
     }
     expect(state.audits.filter(e => e.action === 'step_up_waived_passkey')).toEqual([]);
@@ -55,22 +57,27 @@ describe('AT-32 refund and payout fix step-up actions', () => {
 
   it('the prepare route accepts each of them', async () => {
     const { POST } = await import('@/app/api/admin/step-up/prepare/route');
-    for (const a of NEW_ACTIONS) {
+    for (const a of CHECKED_ACTIONS) {
       const res = await POST(new NextRequest('http://localhost/api/admin/step-up/prepare', { method: 'POST',
         body: JSON.stringify({ actionType: a, targetId: 'target', params: { reason: 'x' } }) }));
       expect({ a, status: res.status }).toEqual({ a, status: 200 });
     }
-    expect(state.prepared.map(p => p[1])).toEqual([...NEW_ACTIONS]);
+    expect(state.prepared.map(p => p[1])).toEqual(CHECKED_ACTIONS);
   });
 
-  it('the TypeScript action list matches the database action list (its last definition, M622) exactly', () => {
-    const sql = readFileSync('supabase/migrations/622_late_payment_tell_and_close.sql', 'utf8');
-    const check = sql.slice(sql.indexOf('ADD CONSTRAINT admin_step_up_authorizations_action_type_check'));
-    const dbActions = [...check.slice(0, check.indexOf('));')).matchAll(/'([a-z_]+)'/g)].map(m => m[1]).sort();
+  it('the TypeScript action list matches M665 exactly and retains every M622 action', () => {
+    const actionsIn = (migration: string) => {
+      const sql = readFileSync(`supabase/migrations/${migration}`, 'utf8');
+      const check = sql.slice(sql.indexOf('ADD CONSTRAINT admin_step_up_authorizations_action_type_check'));
+      return [...check.slice(0, check.indexOf('));')).matchAll(/'([a-z_]+)'/g)].map(m => m[1]).sort();
+    };
+    const priorActions = actionsIn('622_late_payment_tell_and_close.sql');
+    const dbActions = actionsIn('665_titan_dva_staging_administration.sql');
+    expect(dbActions).toEqual([...priorActions, ...DVA_ACTIONS].sort());
     const route = readFileSync('app/api/admin/step-up/prepare/route.ts', 'utf8');
     const list = route.slice(route.indexOf('const VALID_ACTIONS'), route.indexOf('];', route.indexOf('const VALID_ACTIONS')));
     const tsActions = [...list.matchAll(/'([a-z_]+)'/g)].map(m => m[1]).sort();
     expect(tsActions).toEqual(dbActions);
-    for (const a of NEW_ACTIONS) expect(dbActions).toContain(a);
+    for (const a of CHECKED_ACTIONS) expect(dbActions).toContain(a);
   });
 });

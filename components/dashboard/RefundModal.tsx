@@ -33,6 +33,7 @@ interface RefundModalProps {
   currency: string;
   businessId: string;
   isDirectSplit: boolean;
+  isDvaPayment?: boolean;
   countryCode: CountryCode;
   onSuccess: () => void;
 }
@@ -47,6 +48,7 @@ export function RefundModal({
   currency,
   businessId,
   isDirectSplit,
+  isDvaPayment = false,
   countryCode,
   onSuccess,
 }: RefundModalProps) {
@@ -139,7 +141,7 @@ export function RefundModal({
 
     // An unconfirmed DVA request keeps its identity if the owner closes and reopens this modal.
     const requestKey = JSON.stringify([businessId, paymentId, taxSelection ?? null, refundAmount, reason.trim()]);
-    const dvaRequestId = stableDvaRequestId(requestKey);
+    const dvaRequestId = isDvaPayment ? stableDvaRequestId(requestKey) : undefined;
 
     setLoading(true);
     setError('');
@@ -155,12 +157,12 @@ export function RefundModal({
           amount: refundAmount,
           reason: reason.trim() || undefined,
           ...(taxSelection?{taxSelection,requestId}:{}),
-          dvaRequestId,
+          ...(dvaRequestId ? { dvaRequestId } : {}),
         }),
       });
 
       const data = await res.json();
-      if (data.state === 'success' || data.state === 'failed' || data.state === 'declined') {
+      if (dvaRequestId && (data.state === 'success' || data.state === 'failed' || data.state === 'declined')) {
         pendingDvaRefundRequests.delete(requestKey);
       }
 

@@ -18,7 +18,7 @@ describe('DVA refund request identity', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
     const open = () => render(<RefundModal open onClose={() => {}} paymentId="dva-fixture-pay" paymentAmount={1000}
-      existingRefundAmount={0} currency="NGN" businessId="dva-fixture-business" isDirectSplit={false}
+      existingRefundAmount={0} currency="NGN" businessId="dva-fixture-business" isDirectSplit={false} isDvaPayment
       countryCode="NG" onSuccess={() => {}} />);
     const submit = async (count: number) => {
       const confirm = screen.getByRole('button', { name: 'Confirm Refund' }) as HTMLButtonElement;
