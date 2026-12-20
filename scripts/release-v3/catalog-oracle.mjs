@@ -16,6 +16,9 @@ import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { fail, sha256, canonicalJson, byteCompare, exactKeys, HASH } from './common.mjs';
 
+import { M662, M662_VARIANT_DIR, M662_VARIANT_SQL, M662_VARIANT_DELTA, M662_PRODUCTION_ORACLE, HELD_SIGNATURE, HELD_IDENTITY,
+  deriveM662Production, verifyM662ProductionBytes, verifyM662ProductionDelta } from './m662-production-variant.mjs';
+
 const here = file => new URL(file, import.meta.url);
 export const CATALOG_QUERY = readFileSync(here('./catalog-v3.sql'), 'utf8');
 export const CATALOG_QUERY_SHA256 = sha256(readFileSync(here('./catalog-v3.sql')));
@@ -200,7 +203,7 @@ export async function generate({ serverUrl, repoRoot, allowMajor = ORACLE.postgr
   const dbUrl = url.toString();
   execFileSync('bash', [join(repoRoot, 'scripts/ci-bootstrap-test-db.sh'), dbUrl], { cwd: repoRoot, stdio: ['ignore', 'ignore', 'inherit'],
     env: { ...process.env, CI_BOOTSTRAP_PREREQUISITES_ONLY: '1' } });
-  const client = await connect(dbUrl);
+  let client = await connect(dbUrl), variantClient = null, productionVariant = null;
   try {
     const deltas = [];
     let m430 = null, defaults = false, accounting = false;
@@ -226,22 +229,68 @@ export async function generate({ serverUrl, repoRoot, allowMajor = ORACLE.postgr
       if (!defaults) { await client.query(readFileSync(here('./oracle-supabase-defaults.sql'), 'utf8')); defaults = true; }
       // Production applies each new migration as one whole-file statement.
       const before = await readCatalog(client);
+      let downstreamVariantChanges = null;
+      if (migration.name === `${M662}.sql`) {
+        // Clone the exact predecessor in disposable PG17. The held function is
+        // present only in canonical staging history, so remove it from this
+        // production-shaped fixture before taking its catalog baseline.
+        await client.end();
+        const cloneAdmin = await connect(serverUrl);
+        try {
+          await cloneAdmin.query(`DROP DATABASE IF EXISTS ${M662_PRODUCTION_ORACLE}`);
+          await cloneAdmin.query(`CREATE DATABASE ${M662_PRODUCTION_ORACLE} TEMPLATE ${database}`);
+        } finally { await cloneAdmin.end(); }
+        client = await connect(dbUrl);
+        const variantUrl = new URL(serverUrl); variantUrl.pathname = `/${M662_PRODUCTION_ORACLE}`;
+        variantClient = await connect(variantUrl.toString());
+        await variantClient.query(`DROP FUNCTION ${HELD_SIGNATURE}`);
+        const variantBefore = await readCatalog(variantClient);
+        const variantBytes = deriveM662Production(bytes);
+        if (existsSync(join(repoRoot, M662_VARIANT_SQL))) verifyM662ProductionBytes(bytes, readFileSync(join(repoRoot, M662_VARIANT_SQL)));
+        // Neither statement may run against the other environment's predecessor.
+        for (const [testClient, statement, expected] of [
+          [client, variantBytes, 'M662 production requires held function absent'],
+          [variantClient, bytes, 'M661 payout authority drift: ' + HELD_SIGNATURE],
+        ]) {
+          let rejected = false;
+          try { await testClient.query(statement.toString('utf8')); }
+          catch (error) { rejected = error.message.includes(expected); }
+          finally { await testClient.query('ROLLBACK'); }
+          if (!rejected) fail('M662 accepted the wrong environment predecessor');
+        }
+        await variantClient.query(variantBytes.toString('utf8'));
+        const variantAfter = await readCatalog(variantClient);
+        productionVariant = { bytes: variantBytes, delta: deltaDocument(migration, variantBytes, diffCatalog(variantBefore, variantAfter)) };
+      } else if (variantClient && migration.version <= 665) {
+        const variantBefore = await readCatalog(variantClient);
+        await variantClient.query(bytes.toString('utf8'));
+        const variantAfter = await readCatalog(variantClient);
+        if (catalogMap(variantAfter).has(HELD_IDENTITY)) fail('M662 production fixture gained the held function');
+        downstreamVariantChanges = diffCatalog(variantBefore, variantAfter);
+      }
       await client.query(bytes.toString('utf8'));
-      deltas.push(deltaDocument(migration, bytes, diffCatalog(before, await readCatalog(client))));
+      const canonicalDelta = deltaDocument(migration, bytes, diffCatalog(before, await readCatalog(client)));
+      deltas.push(canonicalDelta);
+      if (migration.name === `${M662}.sql`) verifyM662ProductionDelta(canonicalDelta, productionVariant.delta);
+      if (downstreamVariantChanges && canonicalJson(downstreamVariantChanges) !== canonicalJson(canonicalDelta.changes)) fail(`M662 production downstream catalog delta differs for ${migration.name}`);
     }
     if (!m430) fail('M430 file not found');
     if (!accounting) fail('M501 file not found');
     const added = m430.filter(c => c.operation === 'add').map(c => c.identity);
     if (!added.length) fail('M430 added no objects; the oracle replay is wrong');
-    return { deltas, m430: { schema_version: 1, source: ORACLE.m430_file,
+    return { deltas, productionVariant, m430: { schema_version: 1, source: ORACLE.m430_file,
       source_sha256: sha256(readFileSync(join(repoRoot, 'supabase/migrations', ORACLE.m430_file))),
       query_sha256: CATALOG_QUERY_SHA256, added_identities: added } };
-  } finally { await client.end(); }
+  } finally { await client.end(); if (variantClient) await variantClient.end(); }
 }
 
 export function expectedFiles(result) {
   const files = { [ORACLE.m430_list]: canonicalJson(result.m430) };
   for (const delta of result.deltas) files[`${ORACLE.delta_dir}/${delta.migration.replace(/\.sql$/, '.json')}`] = canonicalJson(delta);
+  if (result.productionVariant) {
+    files[M662_VARIANT_SQL] = result.productionVariant.bytes.toString('utf8');
+    files[M662_VARIANT_DELTA] = canonicalJson(result.productionVariant.delta);
+  }
   return files;
 }
 // Byte-compares generated files with the repository. Also rejects committed
@@ -253,9 +302,11 @@ export function checkFiles(repoRoot, files) {
     if (!existsSync(full)) problems.push(`missing ${path}`);
     else if (readFileSync(full, 'utf8') !== text) problems.push(`differs ${path}`);
   }
-  const dir = join(repoRoot, ORACLE.delta_dir);
-  if (existsSync(dir)) for (const name of readdirSync(dir)) {
-    if (!files[`${ORACLE.delta_dir}/${name}`]) problems.push(`unexpected ${ORACLE.delta_dir}/${name}`);
+  for (const relativeDir of [ORACLE.delta_dir, M662_VARIANT_DIR]) {
+    const dir = join(repoRoot, relativeDir);
+    if (existsSync(dir)) for (const name of readdirSync(dir)) {
+      if (!files[`${relativeDir}/${name}`]) problems.push(`unexpected ${relativeDir}/${name}`);
+    }
   }
   return problems;
 }

@@ -390,8 +390,9 @@ describe('deploy (end to end, faked platforms)', { timeout: 60_000 }, () => {
   beforeAll(() => { repo = buildRepo({ 'components/ui/A.tsx': 'export const A = 9;\n' }); sources = { merchant: clone(repo, repo.T), admin: clone(repo, repo.T) }; });
   afterAll(() => { for (const d of [repo.dir, sources.merchant, sources.admin]) rmSync(d, { recursive: true, force: true }); });
 
-  async function approved(w: ReturnType<typeof world>, r: Repo = repo) {
+  async function approved(w: ReturnType<typeof world>, r: Repo = repo, alter?: (packet: Json) => void) {
     const packet = await prepare({ env: baseEnv(r), control: r.dir, now: NOW, fetchImpl: w.fetchImpl as never, observe: observeWith() as never });
+    alter?.(packet);
     const dir = mkdtempSync(join(tmpdir(), 'v3-zip-'));
     writeFileSync(join(dir, 'packet.json'), packetBytes(packet));
     execFileSync('zip', ['-q', '-X', 'a.zip', 'packet.json'], { cwd: dir });
@@ -440,6 +441,18 @@ describe('deploy (end to end, faked platforms)', { timeout: 60_000 }, () => {
     await deploy({ env: deployEnv(digest), control: repo.dir, sources, now: NOW + 3600_000, fetchImpl: w.fetchImpl as never, observe: observeWith() as never, run: w.run as never, pause: async () => {} });
     expect(w.state.admin.target).toBe('dpl_adminNew');
     expect(w.state.aliasPosts).toBe(1);
+  });
+  it('recomputes the complete migration inventory before creating any deployment', async () => {
+    const w = world(repo);
+    const { digest } = await approved(w, repo, packet => {
+      packet.migrations.push({ name: '662_titan_dva_payable_exclusion', sha256: sha('canonical'), delta_changes: 8,
+        production_variant: { sha256: sha('other'), delta_sha256: sha('delta'), delta_changes: 7 } });
+    });
+    let deploys = 0;
+    const run = (...a: unknown[]) => { deploys++; return (w.run as never as (...x: unknown[]) => string)(...a); };
+    await expect(deploy({ env: deployEnv(digest), control: repo.dir, sources, now: NOW + 3600_000, fetchImpl: w.fetchImpl as never,
+      observe: observeWith() as never, run: run as never, pause: async () => {} })).rejects.toThrow('Migration inventory differs from the approved packet');
+    expect(deploys).toBe(0);
   });
   it('stops before any deployment when production changed after approval', async () => {
     const w = world(repo);
