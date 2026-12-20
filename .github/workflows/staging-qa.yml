@@ -162,60 +162,19 @@ jobs:
 
       - name: Guard — verify deployment identity
         run: |
-          # Parse hostname to check if target is remote
-          HOSTNAME=$(python3 -c "import sys; from urllib.parse import urlparse; print(urlparse(sys.argv[1]).hostname or '')" "$E2E_STAGING_URL")
-
-          if [ "$HOSTNAME" = "localhost" ] || [ "$HOSTNAME" = "127.0.0.1" ]; then
-            echo "Skipping identity verification for localhost target"
-            exit 0
-          fi
-
-          IDENTITY_URL="${E2E_STAGING_URL%/}/api/release-identity"
-          echo "Checking deployment identity at: $IDENTITY_URL"
-
-          RESPONSE=$(curl -sf --max-time 15 -H "Accept: application/json" "$IDENTITY_URL" 2>&1) || {
-            echo "::error::FAIL-CLOSED: Cannot reach $IDENTITY_URL — deployment identity unverifiable."
-            exit 1
+          # Use the same tested identity guard as the Playwright fixtures.
+          node --input-type=module <<'JS'
+          import { assertStagingTarget, verifyStagingIdentity } from './e2e/fixtures/staging-guard.ts';
+          const target = process.env.E2E_STAGING_URL;
+          assertStagingTarget(target);
+          const { hostname } = new URL(target);
+          if (hostname === 'localhost' || hostname === '127.0.0.1') {
+            console.log('Skipping identity verification for localhost target');
+          } else {
+            const identity = await verifyStagingIdentity(target, process.env.E2E_DEPLOYMENT_SHA || '');
+            console.log('Deployment identity verified:', JSON.stringify(identity));
           }
-
-          PROJECT_ID=$(echo "$RESPONSE" | python3 -c "import sys,json; print(json.load(sys.stdin).get('projectId',''))")
-          VERCEL_ENV=$(echo "$RESPONSE" | python3 -c "import sys,json; print(json.load(sys.stdin).get('vercelEnv',''))")
-          DEPLOY_SHA=$(echo "$RESPONSE" | python3 -c "import sys,json; print(json.load(sys.stdin).get('sha',''))")
-          SUPABASE_REF=$(echo "$RESPONSE" | python3 -c "import sys,json; print(json.load(sys.stdin).get('supabaseProjectRef',''))")
-
-          EXPECTED_PROJECT="prj_h7YmC4fvpxhn429znCy34OjLZ6se"
-          if [ "$PROJECT_ID" != "$EXPECTED_PROJECT" ]; then
-            echo "::error::FAIL-CLOSED: projectId '$PROJECT_ID' does not match expected '$EXPECTED_PROJECT'."
-            exit 1
-          fi
-
-          if [ "$VERCEL_ENV" = "production" ]; then
-            echo "::error::FAIL-CLOSED: vercelEnv is 'production'. Staging QA must not target production."
-            exit 1
-          fi
-
-          # Verify Supabase database identity (B1)
-          EXPECTED_SUPABASE_REF="tqjvrzopvtczxfxiwmnz"
-          if [ "$SUPABASE_REF" != "$EXPECTED_SUPABASE_REF" ]; then
-            echo "::error::FAIL-CLOSED: supabaseProjectRef '$SUPABASE_REF' does not match expected staging ref '$EXPECTED_SUPABASE_REF'."
-            exit 1
-          fi
-
-          if [ -z "$E2E_DEPLOYMENT_SHA" ]; then
-            echo "::error::FAIL-CLOSED: deployment_sha is required for remote targets."
-            exit 1
-          fi
-
-          if [ "$DEPLOY_SHA" != "$E2E_DEPLOYMENT_SHA" ]; then
-            echo "::error::FAIL-CLOSED: Deployed SHA '$DEPLOY_SHA' does not match expected '$E2E_DEPLOYMENT_SHA'."
-            exit 1
-          fi
-
-          echo "Deployment identity verified:"
-          echo "  projectId: $PROJECT_ID"
-          echo "  vercelEnv: $VERCEL_ENV"
-          echo "  sha: $DEPLOY_SHA"
-          echo "  supabaseProjectRef: $SUPABASE_REF"
+          JS
 
       # ── Test execution ──
 
