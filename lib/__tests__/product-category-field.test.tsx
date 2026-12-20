@@ -96,4 +96,28 @@ describe('CategoryField', () => {
     expect(select().value).toBe('Old Range');
     expect(optionLabels()).toContain('Old Range');
   });
+
+  it('restores the previous product category even when the typed text matches another category', () => {
+    render(<Harness initial="Body Butter" categories={['Body Butter', 'Signature Oils']} />);
+    fireEvent.change(select(), { target: { value: '__add_new_category__' } });
+    const input = screen.getByLabelText('Category');
+    fireEvent.change(input, { target: { value: 'signature oils' } });
+    const cancel = screen.getByRole('button', { name: 'Choose an existing category instead' });
+    fireEvent.blur(input, { relatedTarget: cancel });
+    fireEvent.click(cancel);
+    expect(select().value).toBe('Body Butter');
+  });
+
+  it('keeps the product category input ID and examples and allows a name resembling the add action', () => {
+    render(<Harness initial="" categories={['__add_new_category__']} />);
+    expect(select().id).toBe('product-category');
+    fireEvent.change(select(), { target: { value: '__add_new_category__' } });
+    expect(latest).toBe('__add_new_category__');
+    const addOption = screen.getByRole('option', { name: '+ Add new category' }) as HTMLOptionElement;
+    fireEvent.change(select(), { target: { value: addOption.value } });
+    const input = screen.getByLabelText('Category') as HTMLInputElement;
+    expect(input.tagName).toBe('INPUT');
+    expect(input.placeholder).toContain('Food, Drinks, Accessories');
+    expect(input.getAttribute('maxlength')).toBeNull();
+  });
 });

@@ -1,3 +1,4 @@
+import { clearServiceCatalogState } from './flows/shared/service-categories';
 /**
  * Correction Parser — deterministic mid-flow edits without LLM calls.
  *
@@ -302,7 +303,9 @@ export function prepareCorrectionReentry(
       ]);
       break;
     case 'service':
+      clearServiceCatalogState(updated);
       clearKeys(updated, [
+        'skip_service',
         'service_id', 'selected_service_id', 'service_name', '_service_name', '_service_metadata',
         '_service_is_class', 'staff_id', 'selected_staff_id', 'staff_name', 'date', 'selected_date',
         'time', 'selected_time', 'party_size', 'guest_list', 'addons', 'selected_addons',

@@ -5,6 +5,7 @@
  * an unavailable capability. Never substitutes capabilities.
  */
 
+import { clearServiceCatalogState } from './flows/shared/service-categories';
 import type { CapabilityId } from '@/lib/capabilities/types';
 import { getCapabilityLabel } from '@/lib/capabilities/labels';
 import type { SemanticFamily } from './semantic-types';
@@ -39,6 +40,7 @@ const REJECTED_TRANSACTIONAL_FIELDS = [
 export function clearRejectedTransactionalState(
   sessionData: Record<string, unknown>,
 ): void {
+  clearServiceCatalogState(sessionData);
   for (const field of REJECTED_TRANSACTIONAL_FIELDS) {
     delete sessionData[field];
   }

@@ -15,7 +15,10 @@ const ROOT = resolve(__dirname, '../../..');
 
 vi.mock('@/lib/countries', () => ({ loadCountries: vi.fn().mockResolvedValue([]), getCountry: vi.fn(), getCountryList: vi.fn().mockReturnValue([]), isValidCountryCode: vi.fn().mockReturnValue(true), getDialingCodeMap: vi.fn().mockReturnValue({}) }));
 vi.mock('@/lib/rate-limit', () => ({ checkRateLimitAsync: vi.fn().mockResolvedValue({ allowed: true, remaining: 10 }) }));
-vi.mock('@/lib/platformSettings', () => ({ loadPlatformSettings: vi.fn().mockResolvedValue({ bot_rate_limit_per_minute: 30 }) }));
+vi.mock('@/lib/platformSettings', () => ({
+  loadPlatformSettings: vi.fn().mockResolvedValue({ bot_rate_limit_per_minute: 30, conversation_limits: { free: 200, growth: 10000, business: 10000 } }),
+  getPlatformSettingsSync: vi.fn(() => ({ customer_repeat_message_limit: 3, abuse_cooldown_soft_minutes: 5 })),
+}));
 vi.mock('@sentry/nextjs', () => ({ captureException: vi.fn(), captureMessage: vi.fn() }));
 vi.mock('@/lib/bot/translate', () => ({
   translateBotResponse: vi.fn(async (t: string) => t),
@@ -363,17 +366,37 @@ describe('Dynamic ownership — campaign title beats colliding keyword (real Bot
 // ═══════════════════════════════════════════════════════════════
 
 describe('Blocker 4 — FlowExecutor entity carry-forward (real execution)', () => {
-  function buildExecutorSupabase(serviceData?: Record<string, unknown> | null) {
-    const chain = (): Record<string, any> => {
+  const service = {
+    id: 'svc-1', name: 'Haircut', business_id: BIZ_ID, is_active: true, deleted_at: null,
+    service_type: 'booking', category: null, sort_order: 0,
+    price: 3000, duration_minutes: 30, buffer_minutes: 0, max_capacity: 1, deposit_amount: 0,
+    billing_type: 'one_time', recurring_interval: null, available_days: [], available_from: null,
+    available_to: null, requires_staff: false, staff_ids: [], allow_staff_selection: false,
+    metadata: {}, is_class: false, class_schedule: [], price_is_variable: false, auto_approve: true,
+  };
+
+  function buildExecutorSupabase() {
+    const chain = (table: string): Record<string, any> => {
       const c: Record<string, any> = {};
-      for (const m of ['select','insert','update','delete','eq','neq','or','in','is','not','ilike','like','gte','lte','gt','lt','order','limit','range','filter','match','contains','containedBy'])
+      const rows: Record<string, unknown>[] = table === 'services' ? [service] : [];
+      const filters: Array<(row: Record<string, unknown>) => boolean> = [];
+      const read = () => rows.filter(row => filters.every(filter => filter(row)));
+      for (const m of ['select','insert','update','delete','in','not','ilike','like','gte','lte','gt','lt','order','limit','range','filter','match','contains','containedBy'])
         c[m] = vi.fn().mockReturnValue(c);
-      c.single = vi.fn().mockResolvedValue({ data: serviceData || null, error: serviceData ? null : { message: 'not found' } });
-      c.maybeSingle = vi.fn().mockResolvedValue({ data: serviceData || null, error: null });
+      c.eq = vi.fn((key, value) => { filters.push(row => row[key] === value); return c; });
+      c.neq = vi.fn((key, value) => { filters.push(row => row[key] !== value); return c; });
+      c.is = c.eq;
+      c.or = vi.fn((value) => {
+        if (table === 'services' && value === 'is_class.is.null,is_class.eq.false') filters.push(row => row.is_class !== true);
+        return c;
+      });
+      c.single = c.maybeSingle = vi.fn(async () => ({ data: read()[0] ?? null, error: null }));
+      c.then = (resolve: (result: { data: Record<string, unknown>[]; error: null }) => unknown) =>
+        resolve({ data: read(), error: null });
       return c;
     };
     return {
-      from: vi.fn(() => chain()),
+      from: vi.fn((table: string) => chain(table)),
       rpc: vi.fn().mockImplementation(async (name: string) => {
         if (name === 'update_session_cas') return { data: { success: true, version: 2 }, error: null };
         if (name === 'deactivate_session_atomic') return { data: null, error: null };
@@ -393,8 +416,10 @@ describe('Blocker 4 — FlowExecutor entity carry-forward (real execution)', () 
   }
 
   it('existing date/time/party_size are NOT overwritten by entity extraction', async () => {
-    const service = { id: 'svc-1', name: 'Haircut', price: 3000, duration_minutes: 30, buffer_minutes: 0, max_capacity: 1, deposit_amount: 0, billing_type: 'one_time', recurring_interval: null, available_days: [], available_from: null, available_to: null, requires_staff: false, staff_ids: [], allow_staff_selection: false, metadata: {}, is_class: false, class_schedule: [], price_is_variable: false, auto_approve: true };
-    const sb = buildExecutorSupabase(service);
+    const sb = buildExecutorSupabase();
+    const futureDate = new Date();
+    futureDate.setDate(futureDate.getDate() + 7);
+    const preservedDate = futureDate.toISOString().split('T')[0];
     const sender = buildSender();
     const executor = new FlowExecutor(sb as any, sender as any, {} as any, {} as any);
 
@@ -405,7 +430,7 @@ describe('Blocker 4 — FlowExecutor entity carry-forward (real execution)', () 
         capabilities: ['scheduling'], active_capability: 'scheduling',
         business_category: 'salon',
         // Pre-existing values that must NOT be overwritten
-        date: '2026-12-25', time: '10:00', party_size: 5,
+        date: preservedDate, time: '10:00', party_size: 5,
       },
       conversation_log: [],
     };
@@ -416,14 +441,16 @@ describe('Blocker 4 — FlowExecutor entity carry-forward (real execution)', () 
     // But date/time/party_size are already set — they must NOT be overwritten
     await executor.execute(PHONE, 'Haircut tomorrow at 2pm for 3 people', session as any, business as any);
 
-    // Existing values preserved (not overwritten by extracted entities)
-    expect(session.session_data.date).toBe('2026-12-25');
+    // Prove actual service validation succeeded before asserting preserved entities.
+    expect(session.session_data).toMatchObject({ service_id: service.id, service_name: service.name, service_price: service.price });
+    expect(session.current_step).not.toBe('select_service');
+    expect(session.session_data.date).toBe(preservedDate);
     expect(session.session_data.time).toBe('10:00');
     expect(session.session_data.party_size).toBe(5);
   });
 
   it('pending entities only merge after validation succeeds — failed validation does not merge', async () => {
-    const sb = buildExecutorSupabase(null); // No service found → validation fails
+    const sb = buildExecutorSupabase(); // An eligible service exists, but the requested service does not match it.
     const sender = buildSender();
     const executor = new FlowExecutor(sb as any, sender as any, {} as any, {} as any);
 
@@ -442,8 +469,11 @@ describe('Blocker 4 — FlowExecutor entity carry-forward (real execution)', () 
     // Input has future entities, but service name won't match → validation fails
     await executor.execute(PHONE, 'nonexistent-service tomorrow at 2pm for 3', session as any, business as any);
 
-    // Validation failed → pending entities must NOT have been merged
-    // (date/time/party_size should not be in session_data)
+    // Validation failed and stayed on the picker; pending entities must not be merged.
+    expect(session.current_step).toBe('select_service');
+    expect(session.session_data.service_id).toBeUndefined();
+    expect(session.session_data.service_name).toBeUndefined();
+    expect(sb.rpc).toHaveBeenCalledWith('record_customer_invalid_input', expect.objectContaining({ p_step_key: 'sess-fail:select_service' }));
     expect(session.session_data.date).toBeUndefined();
     expect(session.session_data.time).toBeUndefined();
     expect(session.session_data.party_size).toBeUndefined();
