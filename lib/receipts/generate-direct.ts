@@ -111,7 +111,7 @@ async function buildReceipt(
       .order('created_at', { ascending: false }).limit(1).maybeSingle(),
     supabase.from('payments')
       .select('id, business_id, tax_allocation, gateway_reference, amount, currency, status, created_at, booking_id, order_id, invoice_id, businesses:business_id(name, country_code, subscription_tier, logo_url)')
-      .eq('user_id', userId).eq('status', 'success')
+      .eq('user_id', userId).eq('status', 'success').eq('dva_sale_visible', true)
       .order('created_at', { ascending: false }).limit(1).maybeSingle(),
     supabase.from('orders')
       .select(`id, business_id, tax_snapshot, reference_code, status, total_amount, created_at, businesses:business_id(name, country_code, subscription_tier, logo_url), ${ORDER_ITEMS_SELECT}`)
@@ -281,7 +281,7 @@ async function buildHistory(
       .order('created_at', { ascending: false }).limit(50),
     supabase.from('payments')
       .select('gateway_reference, amount, status, created_at, booking_id, businesses:business_id(name, country_code)')
-      .eq('user_id', userId).eq('status', 'success')
+      .eq('user_id', userId).eq('status', 'success').eq('dva_sale_visible', true)
       .order('created_at', { ascending: false }).limit(50),
     supabase.from('invoices')
       .select('invoice_number, total_amount, status, paid_at, created_at, businesses:business_id(name, country_code)')
@@ -372,7 +372,7 @@ async function buildAnnual(
       .order('created_at', { ascending: true }).limit(200),
     supabase.from('payments')
       .select('gateway_reference, amount, status, created_at, booking_id, businesses:business_id(name, country_code)')
-      .eq('user_id', userId).eq('status', 'success')
+      .eq('user_id', userId).eq('status', 'success').eq('dva_sale_visible', true)
       .gte('created_at', `${startDate}T00:00:00`).lte('created_at', `${endDate}T23:59:59`)
       .order('created_at', { ascending: true }).limit(200),
     supabase.from('invoices')

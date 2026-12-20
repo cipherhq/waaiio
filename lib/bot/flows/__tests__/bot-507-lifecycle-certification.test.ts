@@ -886,7 +886,26 @@ describe('§19 My Account Lifecycle', () => {
     expect(messages).toHaveLength(1);
     expect(messages[0].type).toBe('list');
     if (messages[0].type === 'list') {
-      const postbacks = messages[0].items!.map(i => i.postbackText);
+      const first = messages[0].items!.map(i => i.postbackText);
+      expect(first.length).toBeLessThanOrEqual(10);
+      expect(first).toContain('list_page_more');
+      expect(first).toContain('acct_back');
+      const postbacks = [...first];
+      let page = first;
+      while (page.includes('list_page_more')) {
+        const next = await myAccountStep.validate('list_page_more', ctx);
+        expect(next.valid).toBe(false);
+        expect(next.choicePrompt).toBeDefined();
+        page = next.choicePrompt!.items.map(i => i.postbackText);
+        expect(page.length).toBeLessThanOrEqual(10);
+        expect(page).toContain('list_page_prev');
+        expect(page).toContain('acct_back');
+        expect(page.some(item => !postbacks.includes(item))).toBe(true);
+        postbacks.push(...page);
+      }
+      const backPage = await myAccountStep.validate('list_page_prev', ctx);
+      expect(backPage.valid).toBe(false);
+      expect(backPage.choicePrompt?.items.map(i => i.postbackText)).toEqual(first);
       // My Bookings — always shown
       expect(postbacks).toContain('acct_bookings');
       // My Orders — ordering enabled

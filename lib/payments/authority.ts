@@ -21,6 +21,7 @@ import { logger } from '@/lib/logger';
 import { reportFailure } from '@/lib/observability/report-failure';
 import { safeLogErrorContext } from '@/lib/errors';
 import type { ConfirmationResult } from './send-confirmation';
+import { isTitanDvaPayment } from './titan-dva/payment-marker';
 import { decideLateCustody } from './late-payment-custody';
 import { sendLatePaymentNoticesNow } from './late-payment-notices';
 import {
@@ -204,6 +205,8 @@ export async function authorizeAndFinalize(
   if (!payment) {
     return reject('Payment not found for reference: ' + verified.waaiioReference, 'payment_not_found');
   }
+
+  if (isTitanDvaPayment(payment.metadata)) return reject('DVA payment requires transfer authority', 'dva_managed');
 
   // Legacy fence: reject pre-authority ALREADY-SUCCESSFUL payments (unknown finalization state)
   if (payment.payment_authority_version == null && payment.status === 'success') {
@@ -421,6 +424,76 @@ export async function resumeSuccessfulPaymentFinalization(
   return executeStage2Through3(supabase, payment, processPayment, sendConfirmation, logPrefix, stagesPaid);
 }
 
+/**
+ * DVA-only entry. The database validates the current token and sealed receipt
+ * in a fresh transaction. An ordinary provider payment cannot use this entry.
+ */
+export async function resumeTitanDvaFinalization(
+  supabase: SupabaseClient,
+  paymentId: string,
+  claimToken: string,
+  processPayment: ProcessPaymentCallback,
+  sendConfirmation: SendConfirmationCallback,
+): Promise<PaymentLifecycleResult> {
+  const stages = { providerPaid: true, businessFinalized: false, customerConfirmed: false };
+  const { data, error } = await supabase.rpc('svc_dva_validate_finalization_claim', {
+    p_payment_id: paymentId, p_claim_token: claimToken,
+  });
+  if (error || !data?.allowed || data.claim_token !== claimToken) {
+    return retryable('dva_claim_not_held', stages);
+  }
+  const payment = data.payment;
+  if (!payment || payment.id !== paymentId || !isTitanDvaPayment(payment.metadata) ||
+      payment.status !== 'success' || payment.gateway !== 'paystack' || payment.currency !== 'NGN' ||
+      !payment.order_id || payment.finalization_completed_at != null ||
+      !Number.isFinite(Number(payment.gateway_fee)) || Number(payment.gateway_fee) < 0 ||
+      typeof data.provider_transaction_id !== 'string' || !data.provider_transaction_id) {
+    return retryable('dva_claim_evidence_invalid', stages);
+  }
+  if (!data.custody_evidence || typeof data.custody_evidence !== 'object') return retryable('dva_custody_evidence_invalid', stages);
+  const lateContext: LateRecordContext = {
+    custody: { custody: 'waaiio_held', evidence: data.custody_evidence },
+    providerTransactionId: data.provider_transaction_id,
+    providerFee: Number(payment.gateway_fee),
+    detectedVia: 'reconciliation',
+  };
+  return executeStage2Through3(supabase, payment, processPayment, sendConfirmation,
+    '[PAY-AUTHORITY dva]', stages, undefined, lateContext, {
+      claimed: true, claim_token: claimToken, order_id: payment.order_id, gateway_fee: Number(payment.gateway_fee),
+    });
+}
+
+/** Recover only session and confirmation for an already-finalized DVA payment. */
+export async function resumeTitanDvaConfirmation(
+  supabase: SupabaseClient,
+  paymentId: string,
+  processPayment: ProcessPaymentCallback,
+  sendConfirmation: SendConfirmationCallback,
+): Promise<PaymentLifecycleResult> {
+  const stages = { providerPaid: true, businessFinalized: true, customerConfirmed: false };
+  const { data, error } = await supabase.rpc('svc_dva_read_finalized_confirmation', { p_payment_id: paymentId });
+  const payment = data?.payment;
+  if (error || !data?.allowed || !payment?.finalization_completed_at || payment.id !== paymentId ||
+      !isTitanDvaPayment(payment.metadata) || payment.status !== 'success' || payment.gateway !== 'paystack') {
+    return retryable('dva_confirmation_not_admitted', stages);
+  }
+  return executeStage2Through3(supabase, payment, processPayment, sendConfirmation,
+    '[PAY-AUTHORITY dva-confirmation]', stages);
+}
+
+type FinalizationClaim = {
+  claimed?: boolean;
+  already_completed?: boolean;
+  reason?: string;
+  claim_token?: string;
+  gateway_fee?: number;
+  booking_id?: string;
+  invoice_id?: string;
+  campaign_id?: string;
+  reservation_id?: string;
+  order_id?: string;
+};
+
 // ────────────────────────────────────────────────────────────────────────────
 // Common Stage 2→2.5→3 Executor (private)
 // ────────────────────────────────────────────────────────────────────────────
@@ -445,6 +518,7 @@ async function executeStage2Through3(
   stagesPaid: PaymentLifecycleResult['stages'],
   verified?: VerifiedPaymentResult,
   lateContext?: LateRecordContext,
+  heldClaim?: FinalizationClaim,
 ): Promise<PaymentLifecycleResult> {
 
   // ── Stage 2: Business finalization ──
@@ -489,9 +563,9 @@ async function executeStage2Through3(
 
   // Claim finalization
   const observation = verified?.verifiedGatewayFee;
-  let claim: { claimed?: boolean; already_completed?: boolean; reason?: string; claim_token?: string; gateway_fee?: number; booking_id?: string; invoice_id?: string; campaign_id?: string; reservation_id?: string; order_id?: string } | null = null;
+  let claim: FinalizationClaim | null = heldClaim ?? null;
   let claimError: unknown = null;
-  try {
+  if (!heldClaim) try {
     const claimWithFee = (provider: VerifiedPaymentResult, fee: number | null) =>
       supabase.rpc('claim_payment_finalization_with_verified_fee', {
         p_payment_id: payment.id,

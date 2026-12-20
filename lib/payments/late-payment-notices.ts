@@ -48,6 +48,7 @@ type LateNoticeRow = {
   currency: string;
   created_at: string;
   shop_notice_sent_at: string | null;
+  customer_notice_route?: 'l4' | 'dva' | 'none_stranger';
 };
 
 /** Only a late or payment-review case is notified; internal review is admin-list-only (r6.1 §4). */
@@ -84,12 +85,17 @@ export async function sendLatePaymentNotices(
   try {
     const { data, error } = await service
       .from('late_payments')
-      .select('id, payment_id, business_id, order_id, kind, reason, custody, amount, currency, created_at, shop_notice_sent_at')
+      .select('id, payment_id, business_id, order_id, kind, reason, custody, amount, currency, created_at, shop_notice_sent_at, customer_notice_route')
       .eq('id', recordId)
       .maybeSingle();
     if (error) throw new Error(`late_record_unreadable: ${error.message}`);
     if (!data) throw new Error('late_record_not_found');
     row = data as LateNoticeRow;
+    if (row.customer_notice_route && row.customer_notice_route !== 'l4') {
+      const { processTitanDvaNotice } = await import('./titan-dva/notice-service');
+      const notice = await processTitanDvaNotice(service, row.id);
+      return { shop: notice.shop, admin: notice.admin, customer: notice.customer };
+    }
 
     const [{ data: shop, error: shopErr }, order] = await Promise.all([
       service.from('businesses').select('name, owner_id').eq('id', row.business_id).maybeSingle(),

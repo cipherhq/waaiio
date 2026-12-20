@@ -1,3 +1,4 @@
+import { isTitanDvaPayment } from './titan-dva/payment-marker';
 /**
  * Provider verification adapters — READ-ONLY.
  *
@@ -235,6 +236,8 @@ export async function verifyWithProvider(
   },
 ): Promise<ProviderVerificationOutcome> {
   const { provider, gatewayReference, expectedAmount, expectedCurrency, paymentMetadata, businessId, isNewAuthority } = opts;
+
+  if (isTitanDvaPayment(paymentMetadata)) return { status: 'config_error', reason: 'dva_managed' };
 
   // Mock mode (non-production without credentials)
   if (gatewayReference.startsWith('mock_')) {

@@ -27,6 +27,8 @@ import { parseTaxRefundSelection, parseTaxRefundRequestId, type TaxRefundSelecti
 import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
 import { decryptToken } from '@/lib/encryption';
+import { isTitanDvaPayment } from './titan-dva/payment-marker';
+import { dispatchTitanDvaRefund, recoverTitanDvaRefund } from './titan-dva/refund-service';
 import { isPaystackProviderSplit } from './provider-split';
 import { rebuildStoppedPayouts } from '@/lib/payouts/rebuild';
 import { onRefundAccepted } from '@/lib/payouts/refund-emails';
@@ -55,6 +57,7 @@ interface ProcessRefundOpts {
   reason?: string;
   taxSelection?: TaxRefundSelection;
   requestId?: string;
+  dvaRequestId?: string;
   initiatedBy: string;
   initiatedByRole: 'business' | 'admin';
 }
@@ -137,6 +140,9 @@ export async function processRefund(opts: ProcessRefundOpts): Promise<ProcessRef
   if (paymentErr || !payment) return { success: false, errorMessage: 'Payment not found', state: 'failed' };
   if (payment.status !== 'success' && payment.status !== 'refunded')
     return { success: false, errorMessage: `Payment status "${payment.status}" is not refundable`, state: 'failed' };
+
+  // The DVA owner reservation uses the source transfer, not the synthetic payment reference.
+  if (isTitanDvaPayment(payment.metadata)) return processDvaOwnerRefund(service, opts, payment);
 
   // Owner decision 2026-11-30: no new refund of a payment Paystack split to the merchant may
   // leave Waaiio's account. Amount 0 (a return with no money) and bad amounts fall through.
@@ -222,6 +228,92 @@ export async function processRefund(opts: ProcessRefundOpts): Promise<ProcessRef
   return dispatchAndFinalize(service, refundRecord.id, null, payment, isDirectSplit);
 }
 
+const DVA_UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+/** Preserve the exact ordinary refund state and sale side effects after DVA authority. */
+async function dvaRefundResult(service: ReturnType<typeof createServiceClient>, refundId: string): Promise<ProcessRefundResult> {
+  const state = await readDurableRefundState(service, refundId);
+  if (state === 'success' || state === 'failed') {
+    try { await rebuildStoppedPayouts(service, { refundId }); } catch { /* Durable state remains authoritative. */ }
+  }
+  if (PROVIDER_ACCEPTED.has(state)) {
+    try { await onRefundAccepted(service, refundId); } catch { /* Email marks permit recovery. */ }
+  }
+  if (state === 'declined') return { success: false, refundId, isDirectSplit: false, state: 'declined', errorMessage: REFUND_NOT_APPROVED };
+  const success = state === 'success' || state === 'awaiting_approval';
+  return { success, refundId, isDirectSplit: false, state: state, ...(success ? {} : {
+    errorMessage: state === 'failed' ? 'Refund failed' : 'Account-number refund is awaiting confirmation',
+  }) };
+}
+
+async function runDvaLedger(
+  service: ReturnType<typeof createServiceClient>, ledgerId: string, refundId: string, mode: 'dispatch' | 'recover' | 'read',
+): Promise<ProcessRefundResult> {
+  if (mode === 'dispatch') await dispatchTitanDvaRefund(service, ledgerId);
+  else if (mode === 'recover') await recoverTitanDvaRefund(service, ledgerId);
+  return dvaRefundResult(service, refundId);
+}
+
+/** Existing standard DVA rows enter only the scoped source-ledger authority. */
+async function runExistingDvaRefund(
+  service: ReturnType<typeof createServiceClient>, refundId: string, mode: 'dispatch' | 'recover',
+): Promise<ProcessRefundResult> {
+  try {
+    const { data, error } = await service.rpc('svc_dva_lookup_standard_refund', { p_refund_id: refundId });
+    if (!error && data?.status === 'found' && data.refund_id === refundId && typeof data.ledger_id === 'string'
+      && DVA_UUID.test(data.ledger_id)) {
+      const nextMode = data.state === 'reserved' ? (mode === 'dispatch' ? 'dispatch' : 'read')
+        : ['returned', 'refund_failed', 'declined'].includes(data.state) ? 'read' : 'recover';
+      return runDvaLedger(service, data.ledger_id, refundId, nextMode);
+    }
+  } catch { /* Do not fall through to a generic refund or provider reference. */ }
+  return { success: false, refundId, errorMessage: 'Account-number refund could not be checked', state: await readDurableRefundState(service, refundId) };
+}
+
+/** M664 repeats owner, tenant, custody, exact receipt, and amount checks under lock. */
+async function processDvaOwnerRefund(
+  service: ReturnType<typeof createServiceClient>, opts: ProcessRefundOpts, payment: Record<string, unknown>,
+): Promise<ProcessRefundResult> {
+  const metadata = payment.metadata as Record<string, unknown> | null;
+  const transferId = metadata?.dva_transfer_id;
+  const amountKobo = Math.round(opts.amount * 100);
+  if (opts.initiatedByRole !== 'business' || payment.business_id !== opts.businessId || payment.gateway !== 'paystack'
+    || payment.currency !== 'NGN' || metadata?.payment_origin !== 'platform' || typeof transferId !== 'string'
+    || !DVA_UUID.test(transferId) || !Number.isSafeInteger(amountKobo) || amountKobo <= 0 || amountKobo / 100 !== opts.amount
+    || (opts.reason != null && typeof opts.reason !== 'string')) {
+    return { success: false, state: 'failed', errorMessage: 'Account-number refund authority required' };
+  }
+  let selection: TaxRefundSelection | undefined;
+  let requestId: string | undefined;
+  try {
+    selection = parseTaxRefundSelection(opts.taxSelection);
+    requestId = parseTaxRefundRequestId(opts.dvaRequestId ?? opts.requestId, selection);
+  } catch {
+    return { success: false, state: 'failed', errorMessage: 'Invalid refund selection or request ID' };
+  }
+  if (!requestId || (selection && !payment.tax_allocation)) return { success: false, state: 'failed', errorMessage: 'Valid refund request ID and selection required' };
+  try {
+    const { data, error } = await service.rpc('svc_dva_reserve_owner_refund', {
+      p_transfer_id: transferId, p_business_id: opts.businessId, p_request_id: requestId,
+      p_amount_kobo: amountKobo, p_owner_id: opts.initiatedBy,
+      p_reason: opts.reason?.trim() || 'Merchant requested refund', p_tax_selection: selection ?? null,
+    });
+    if (error || !data) return { success: false, state: 'provider_ambiguous', errorMessage: 'Refund request could not be checked; retry this request' };
+    if (data.status === 'active_refund') return { success: false, state: 'provider_ambiguous', errorMessage: 'A refund for this payment is already being processed' };
+    if (typeof data.ledger_id !== 'string' || !DVA_UUID.test(data.ledger_id)
+      || typeof data.refund_id !== 'string' || !DVA_UUID.test(data.refund_id)) {
+      return { success: false, state: 'failed', errorMessage: 'Refund could not be reserved. Check the remaining payment amount and selected items.' };
+    }
+    if (data.status === 'reserved') return runDvaLedger(service, data.ledger_id, data.refund_id, 'dispatch');
+    if (['returning', 'provider_unclear', 'verified_processed', 'review'].includes(data.status)) {
+      return runDvaLedger(service, data.ledger_id, data.refund_id, 'recover');
+    }
+    return runDvaLedger(service, data.ledger_id, data.refund_id, 'read');
+  } catch {
+    return { success: false, state: 'provider_ambiguous', errorMessage: 'Refund request could not be checked; retry this request' };
+  }
+}
+
 function splitRefundMessage(role: unknown): string {
   return role === 'admin'
     ? 'Refund blocked: Paystack split this payment to the merchant. The merchant must refund the customer directly.'
@@ -273,6 +365,7 @@ async function resumeExistingRefund(
     .limit(1).maybeSingle();
 
   if (!existing) return { success: false, errorMessage: 'A refund for this payment is already being processed', state: 'failed' };
+  if (isTitanDvaPayment(payment.metadata)) return runExistingDvaRefund(service, existing.id, existing.status === 'pending' && !existing.dispatched_at ? 'dispatch' : 'recover');
   // Waiting for an admin's approval (read from the row, never from a claim flag): nothing is sent.
   if (existing.status === 'awaiting_approval') {
     return { success: true, refundId: existing.id, isDirectSplit, state: 'awaiting_approval' };
@@ -350,6 +443,7 @@ async function reconcileAndFinalize(
   existing: Record<string, unknown>, payment: Record<string, unknown>, isDirectSplit: boolean,
 ): Promise<ProcessRefundResult> {
   const refundId = existing.id as string;
+  if (isTitanDvaPayment(payment.metadata)) return runExistingDvaRefund(service, refundId, 'recover');
   // Any path that changes nothing reports the refund's own unchanged state.
   const ambiguous = existing.status === 'provider_ambiguous';
   const unchangedState: RefundState = ambiguous ? 'provider_ambiguous' : 'provider_pending';
@@ -428,6 +522,7 @@ async function dispatchAndFinalize(
   refundId: string, recoveryToken: string | null,
   payment: Record<string, unknown>, isDirectSplit: boolean,
 ): Promise<ProcessRefundResult> {
+  if (isTitanDvaPayment(payment.metadata)) return runExistingDvaRefund(service, refundId, recoveryToken ? 'recover' : 'dispatch');
   const result = await sendAndFinalize(service, refundId, recoveryToken, payment, isDirectSplit);
   if (result.refundId && PROVIDER_ACCEPTED.has(result.state)) await onRefundAccepted(service, result.refundId);
   return result;
@@ -439,6 +534,8 @@ async function sendAndFinalize(
   refundId: string, recoveryToken: string | null,
   payment: Record<string, unknown>, isDirectSplit: boolean,
 ): Promise<ProcessRefundResult> {
+  if (isTitanDvaPayment(payment.metadata)) return { success: false, refundId, errorMessage: 'Account-number refund authority required', state: await readDurableRefundState(service, refundId) };
+
   // #736: Direct bank transfers cannot be provider-refunded — platform never held funds.
   // merchant_obligation refunds should never reach dispatch, but guard here as defense-in-depth.
   if (payment.gateway === 'direct') {
@@ -645,6 +742,7 @@ export async function dispatchApprovedRefund(refundId: string): Promise<ProcessR
     .select('id, amount, currency, refund_amount, status, gateway, gateway_reference, booking_id, invoice_id, campaign_id, order_id, reservation_id, business_id, metadata, tax_allocation')
     .eq('id', row.payment_id).single();
   if (payErr || !payment) return { success: false, refundId, errorMessage: 'Payment not found', state: 'pending' };
+  if (isTitanDvaPayment(payment.metadata)) return runExistingDvaRefund(service, refundId, 'dispatch');
   const { data: business } = await service.from('businesses').select('payout_mode').eq('id', row.business_id).single();
   return dispatchAndFinalize(service, refundId, null, payment, business?.payout_mode === 'direct_split');
 }
@@ -665,6 +763,7 @@ export async function finishUnfinishedRefund(refundId: string): Promise<ProcessR
     .select('id, amount, currency, refund_amount, status, gateway, gateway_reference, booking_id, invoice_id, campaign_id, order_id, reservation_id, business_id, metadata, tax_allocation')
     .eq('id', existing.payment_id).single();
   if (!payment) return { success: false, refundId, errorMessage: 'Payment not found', state: existing.status as RefundState };
+  if (isTitanDvaPayment(payment.metadata)) return runExistingDvaRefund(service, refundId, 'recover');
   const { data: business } = await service.from('businesses').select('payout_mode').eq('id', existing.business_id).single();
   const isDirectSplit = business?.payout_mode === 'direct_split';
   if (existing.status === 'provider_success_unfinalized') return finalizeOnly(service, refundId, isDirectSplit);
@@ -702,6 +801,15 @@ export async function settleCutOffApprovedRefund(refundId: string): Promise<Proc
   if (error || !row) return { success: false, refundId, errorMessage: 'Refund not found', state: 'pending' };
   if (row.status !== 'pending' || !row.approved_at || !row.dispatched_at) {
     return { success: false, refundId, errorMessage: 'Not a cut-off approved refund', state: row.status as RefundState };
+  }
+  // Paystack DVA interrupted sends belong to the receipt ledger, not the generic Tier-2 writer.
+  if (row.gateway === 'paystack') {
+    const { data: payment, error: paymentError } = await service.from('payments')
+      .select('id,business_id,metadata').eq('id', row.payment_id).single();
+    if (paymentError || !payment || payment.business_id !== row.business_id) {
+      return { success: false, refundId, errorMessage: 'Payment could not be checked', state: await readDurableRefundState(service, refundId) };
+    }
+    if (isTitanDvaPayment(payment.metadata)) return runExistingDvaRefund(service, refundId, 'recover');
   }
   // Outcome unknown, kept with whatever the provider already answered (merged, never replaced).
   const markUnknown = async (reason: string): Promise<ProcessRefundResult> => {

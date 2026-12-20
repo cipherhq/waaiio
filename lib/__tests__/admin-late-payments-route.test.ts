@@ -73,6 +73,31 @@ describe('GET /api/admin/late-payments — access', () => {
 });
 
 describe('GET /api/admin/late-payments — rows', () => {
+  it('shows only durable DVA route markers and delivery states for a marked case', async () => {
+    const r = m.db.tables.late_payments.find(row => row.id === 'r1')!;
+    r.customer_notice_route='dva';
+    r.customer_notice_sent_at='historical mark must not be used';
+    m.db.tables.dva_late_notices=[{
+      late_payment_id:'r1',w11a_due_at:'2026-12-10T00:00:00Z',w11a_sent_at:null,w11a_outcome:'resolved_first',
+      w11b_due_at:'2026-12-11T00:00:00Z',w11b_sent_at:'2026-12-11T01:00:00Z',w11b_outcome:'sent',
+      w22b_due_at:'2026-12-10T00:00:00Z',w22b_sent_at:'2026-12-10T01:00:00Z',
+      w30_created_at:'2026-12-10T00:00:00Z',private_contact:'do-not-expose',
+    }];
+    const response=await GET(req());
+    expect(response.status).toBe(200);
+    const body=await response.json();
+    const dva=body.data.find((row: {id:string})=> row.id==='r1');
+    expect(dva.told).toEqual({shop:true,customer:false,admin:true});
+    expect(dva.notice_route).toBe('account_number');
+    expect(dva.notice_delivery).toEqual({
+      customer:'Not confirmed (resolved before a send was confirmed)',customer_return:'Told (email)',
+      shop:'Told (dashboard)',admin:'Told (admin list)',
+    });
+    expect(JSON.stringify(body)).not.toContain('do-not-expose');
+    const legacy=body.data.find((row:{id:string})=>row.id==='r2');
+    expect(legacy).not.toHaveProperty('notice_route');
+  });
+
   it('renders custody (LU2) and kind (LU5) labels on the server, no raw custody', async () => {
     const json = await (await GET(req())).json();
     const r1 = json.data.find((r: { id: string }) => r.id === 'r1');

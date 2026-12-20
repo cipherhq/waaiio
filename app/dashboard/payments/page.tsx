@@ -148,6 +148,7 @@ export default function PaymentsReceivedPage() {
         .select(selectCols, { count: 'exact' })
         .eq('business_id', business.id)
         .eq('status', 'success')
+        .eq('dva_sale_visible', true)
         .is('deleted_at', null);
 
       // Server-side source filter — all filtering happens at database level
@@ -402,7 +403,7 @@ export default function PaymentsReceivedPage() {
               <div className="flex justify-between"><span className="text-gray-500">Amount</span><span className="font-semibold text-gray-900">{formatCurrency(selectedPayment.amount, country)}</span></div>
               <div className="flex justify-between items-center"><span className="text-gray-500">Source</span>{(() => { const src = getPaymentSource(selectedPayment); return <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${src.color}`}>{src.label}</span>; })()}</div>
               <div className="flex justify-between"><span className="text-gray-500">Provider</span><span className="capitalize text-gray-700">{selectedPayment.gateway || '-'}</span></div>
-              {selectedPayment.payment_method && <div className="flex justify-between"><span className="text-gray-500">Method</span><span className="capitalize text-gray-700">{selectedPayment.payment_method.replace(/_/g, ' ')}</span></div>}
+              {selectedPayment.payment_method && <div className="flex justify-between"><span className="text-gray-500">Method</span><span className="capitalize text-gray-700">{selectedPayment.payment_method === 'dedicated_nuban' ? 'Account number' : selectedPayment.payment_method.replace(/_/g, ' ')}</span></div>}
               {selectedPayment.bookings?.reference_code && <div className="flex justify-between"><span className="text-gray-500">Reference</span><span className="font-mono text-xs text-gray-700">{selectedPayment.bookings.reference_code}</span></div>}
               {selectedPayment.gateway_reference && <div className="flex justify-between"><span className="text-gray-500">Gateway Ref</span><span className="font-mono text-xs text-gray-700">{selectedPayment.gateway_reference}</span></div>}
               <div className="flex justify-between"><span className="text-gray-500">Paid</span><span className="text-green-700">{new Date(selectedPayment.paid_at || selectedPayment.created_at).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</span></div>
