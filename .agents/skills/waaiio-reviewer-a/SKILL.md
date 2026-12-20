@@ -13,6 +13,8 @@ Work independently of the implementer and the other reviewer. Inspect current re
 
 For Phase A, provide evidence-backed AGREE or PUSHBACK on the assigned design. For requirement revisions, use the requirement-review record format from the requirements skill. For a completed PR, confirm every required CI job on the exact head; for relevant tests use their actual job, step, file, count and zero targeted skips. Distinguish mocked, rendered, disposable database and deployed evidence.
 
+Verify the mandatory existing-implementation and reuse check in `AGENTS.md` and the Operating Order. Independently verify candidate paths, suitability of the chosen reuse, any justification for new implementation, affected caller contracts and regression tests. Raise a supported finding when suitable existing functionality was bypassed without a reason or reuse breaks authority or behavior.
+
 Apply the mandatory independent Evidence Verification checkpoint before declaring a confirmed P0/P1. A finding needs the actual path, concrete impact, evidence, classification and exact revision. State unavailable evidence and keep any sensitive detail in private coordinator notes. Recheck changed heads rather than carrying an old approval forward.
 
 ## Functional scope

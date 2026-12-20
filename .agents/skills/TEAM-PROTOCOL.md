@@ -2,6 +2,8 @@
 
 **This document governs ALL team skills. Every skill MUST read and follow this before acting.**
 
+The mandatory existing-implementation and reuse check in `AGENTS.md` and `WAAIIO_ENGINEERING_OPERATING_ORDER.md` applies to every requested change. PM, Architect, Designer, Backend, Developer and Bot Expert must use the current codebase evidence before proposing or building new functionality; Tester and reviewers verify the reused paths and regression evidence.
+
 ## Chain of Command
 
 ```

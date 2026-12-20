@@ -59,6 +59,8 @@ The CTO is accountable for the final severity declaration. The verifier gate str
 Apply this inside the **existing** Phase A/implementation/CTO workflow; do not create additional approval rounds or replace required security and release evidence.
 
 1. **Before implementation:** State the requested outcome, authoritative current behavior, impact boundary, unchanged behavior, and executable definition of done in the relevant GitHub issue/PR. Alleged bugs need a confirmed current failure or decisive code/schema trace under the Evidence Verification Agent gate; otherwise investigate read-only and do not start speculative remediation. New features follow Owner-approved requirements without requiring an artificial pre-existing failure.
+   - **Owner reuse rule (2026-12-19):** Before designing or coding any feature, update or fix, search the current codebase for existing equivalent or adjacent implementations across capabilities and channels, including UI components, data models, APIs, bot-flow helpers, integrations and tests. Identify the applicable paths and reuse or extend the existing implementation wherever its contract can safely satisfy the request. For example, reuse the existing Products category pattern for Services where it fits. Record the candidates, the chosen reuse or the concrete incompatibility and reason a new implementation is necessary in the existing requirements, implementation contract or Phase A evidence. Verify affected existing callers and regressions. This is part of the existing review process and creates no additional approval round or unrelated refactor.
+
 2. **During implementation:** Use the smallest reviewable diff that proves the agreed acceptance criteria. For each touched file, identify its necessity and relevant dependencies. Preserve already-working behavior; split unrelated cleanup, optional features, or premature abstractions into separately authorized work. This limits scope, **not** necessary security controls or regression testing.
 3. **After implementation:** Verify acceptance and affected regressions with executable evidence and exact-SHA CI, then stop at the existing CTO review/Owner merge gate. Do not prolong implementation or reopen cleared work without a new evidenced defect, changed dependency, or Owner-approved requirement. Report genuine unresolved risks without presenting uncertainty as failure.
 
@@ -66,7 +68,7 @@ Apply this inside the **existing** Phase A/implementation/CTO workflow; do not c
 
 For security, payments, financial state, migrations, authorization, concurrency, state transitions, cross-tenant behavior, privileged RPCs, and other high-blast-radius work:
 
-1. The implementation agent performs **Phase A audit + blast-radius mapping** first.
+1. The implementation agent performs **Phase A audit + blast-radius mapping** first, including the mandatory existing-implementation and reuse check in the Lean Change Contract.
 2. The implementation agent posts all substantive evidence to the GitHub issue, not chat.
 3. The implementation agent ends Phase A with explicit **AGREE** or **PUSHBACK** on the proposed architecture.
 4. The CTO reviewers independently read GitHub and verify repository/database/runtime evidence within their responsibilities before recording the architecture decision.
