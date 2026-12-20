@@ -126,7 +126,7 @@ function giving(id: string, businessId: string, name: string, extra: Row = {}): 
     billing_type: 'one_time', recurring_interval: null, sort_order: 0, ...extra };
 }
 
-function setup(opts: { session?: Row | null; friendly?: 'shared' | 'dedicated'; rejectBinding?: boolean; noCode?: boolean; whatsAppConfig?: Row } = {}) {
+function setup(opts: { session?: Row | null; boundBusinessId?: string; friendly?: 'shared' | 'dedicated'; rejectBinding?: boolean; noCode?: boolean; whatsAppConfig?: Row } = {}) {
   const db: Record<string, Row[]> = {
     businesses: [
       biz('biz-grace', 'Grace Chapel', 'GRACE', { discovery_enabled: false }), // hidden from the directory (#1083)
@@ -160,7 +160,7 @@ function setup(opts: { session?: Row | null; friendly?: 'shared' | 'dedicated'; 
     Object.assign(db.businesses[0], { wa_method: opts.friendly, assigned_channel_id: opts.friendly === 'shared' ? 'chan-shared' : 'chan-ded' });
     Object.assign(db.businesses[1], { wa_method: 'shared', assigned_channel_id: 'chan-shared' });
   }
-  let bindingVersion = opts.session ? 1 : 0;
+  let bindingVersion = opts.session || opts.boundBusinessId ? 1 : 0;
   let boundId: string | null = opts.session?.id ?? null;
   const sessionsById = () => Object.fromEntries(db.bot_sessions.map(s => [s.id, s]));
   const supabase = {
@@ -175,7 +175,7 @@ function setup(opts: { session?: Row | null; friendly?: 'shared' | 'dedicated'; 
       if (fn === 'get_shared_conversation') {
         const s = db.bot_sessions.find(r => r.is_active && r.whatsapp_number === PHONE) ?? null;
         const bound = opts.friendly ? db.bot_sessions.find(r => r.id === boundId) : s;
-        return { data: { version: opts.friendly ? bindingVersion : 0, business_id: bound?.business_id ?? null, session: bound ? structuredClone(bound) : null }, error: null };
+        return { data: { version: opts.friendly ? bindingVersion : 0, business_id: bound?.business_id ?? opts.boundBusinessId ?? null, session: bound ? structuredClone(bound) : null }, error: null };
       }
       if (fn === 'get_bot_context' && opts.friendly) {
         const s = db.bot_sessions.find(r => r.is_active && r.whatsapp_number === PHONE && r.business_id === args.p_business_id);
@@ -416,6 +416,19 @@ describe('friendly explicit session selection', () => {
     await f.bot.handleMessage(PHONE, entry, 'text', 'pnid-shared', undefined, undefined, 'wamid.menu');
     expect(f.db.bot_sessions.find(s => s.business_id === 'biz-grace')?.current_step).toBe('enter_amount');
     expect(f.texts().some(t => t.includes(amountPrompt('Tithe')))).toBe(true);
+  });
+  it('preserves the bound shop\'s active custom flow when the ordinary session has expired', async () => {
+    const f = setup({ friendly: 'shared', boundBusinessId: 'biz-other' });
+    const custom = { id: 'custom-active', business_id: 'biz-other', whatsapp_number: PHONE, is_active: true, current_node_id: 'collect_answer' };
+    f.db.custom_flow_sessions = [{ ...custom }];
+    const executed = vi.spyOn((f.bot as any).flowExecutor, 'execute');
+    await f.bot.handleMessage(PHONE, entry, 'text', 'pnid-shared', undefined, undefined, 'wamid.boundcustom');
+    expect(f.db.bot_sessions).toEqual([]);
+    expect(f.db.custom_flow_sessions).toEqual([custom]);
+    expect(f.supabase.rpc).not.toHaveBeenCalledWith('select_shared_conversation', expect.anything());
+    expect(f.supabase.rpc).not.toHaveBeenCalledWith('update_session_cas', expect.anything());
+    expect(executed).not.toHaveBeenCalled();
+    expect(f.texts()).toEqual([expect.stringContaining('Please finish your current conversation')]);
   });
   it('accepts the reserved UUID only for the identical admitted dedicated shop', async () => {
     const id = '550e8400-e29b-41d4-a716-446655440000';

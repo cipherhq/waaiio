@@ -709,7 +709,7 @@ export class BotService {
     // Friendly "Hi! I'd like to RSVP to … (Ref: token)" link text, or the old "RSVP <token>".
     const rsvpToken = partyButtonToken ?? parseRsvpPrefill(text);
     const rsvpTokenMatch = rsvpToken ? ['', rsvpToken] : null;
-    let newRsvpContext: { channelId: string; sharedVersion: number | null; session: BotSession | null } | null = null;
+    let newRsvpContext: { channelId: string; sharedVersion: number | null; businessId: string | null; session: BotSession | null } | null = null;
     if (friendlyEntry?.kind === 'rsvp' && !discardFriendly) {
       const channel = this.inboundChannel!;
       const context = channel.channel_type === 'shared' && !preResolvedBusinessId
@@ -722,7 +722,12 @@ export class BotService {
         await this.sendPlatformText(from, 'Please finish your current conversation or return to the business menu, then reopen the invitation.');
         return;
       }
-      newRsvpContext = { channelId: channel.id, sharedVersion: channel.channel_type === 'shared' ? context.data.version ?? 0 : null, session: current };
+      newRsvpContext = {
+        channelId: channel.id,
+        sharedVersion: channel.channel_type === 'shared' ? context.data.version ?? 0 : null,
+        businessId: typeof context.data.business_id === 'string' ? context.data.business_id : null,
+        session: current,
+      };
     }
     if (isRsvpKeyword || rsvpTokenMatch) {
       const phoneP2 = from.startsWith('+') ? from : `+${from}`;
@@ -800,10 +805,15 @@ export class BotService {
             await this.sendPlatformText(from, 'Please finish your current conversation, then reopen the invitation.');
             return;
           }
-          for (const id of new Set([newRsvpContext.session?.business_id, shop.id].filter(Boolean))) {
+          // The persisted shared binding can outlive its ordinary bot session.
+          for (const id of new Set([newRsvpContext.businessId, newRsvpContext.session?.business_id, shop.id].filter(Boolean))) {
             const { data: active, error: flowError } = await this.supabase.from('custom_flow_sessions').select('id')
               .eq('business_id', id).eq('whatsapp_number', from).eq('is_active', true).maybeSingle();
-            if (flowError || active) return;
+            if (flowError) return;
+            if (active) {
+              await this.sendPlatformText(from, 'Please finish your current conversation, then reopen the invitation.');
+              return;
+            }
           }
           this.messageSender.bindBusiness?.(shop.id);
         } else {
@@ -1495,8 +1505,9 @@ export class BotService {
         candidate = ctx.has_session ? ctx.session as BotSession : null;
       }
       if (candidate && (candidate.business_id !== shop.id || candidate.whatsapp_number !== from || (shared && candidate.session_data?._inbound_channel_id !== channel.id) || !friendlyEntrySessionIdle(candidate))) { await finishCurrent(); return; }
-      // A link is not consent to discard a custom flow; inspect both the open and target shop.
-      for (const id of new Set([session?.business_id, shop.id].filter(Boolean))) {
+      // A link is not consent to discard a custom flow. The shared binding
+      // can outlive its ordinary bot session, so check it as well as the target.
+      for (const id of new Set([sharedConversation?.businessId, session?.business_id, shop.id].filter(Boolean))) {
         const { data: active, error: flowError } = await this.supabase.from('custom_flow_sessions').select('id')
           .eq('business_id', id).eq('whatsapp_number', from).eq('is_active', true).maybeSingle();
         if (flowError) return;
