@@ -1,0 +1,731 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.virtual_account_transfers.account_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "bigint"
+   },
+   "after_sha256": "a621f2529bb0af7d43b5591f007b180d353e4f1200b3ef12ab4e01209c85729e",
+   "identity": "column:public.virtual_account_transfers.amount_kobo",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.virtual_account_transfers.business_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "'NGN'::text",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "c3cee147df069a39487bc3057b6f44ed0b15f50623b2162b8e9c8e54eeeb2627",
+   "identity": "column:public.virtual_account_transfers.currency",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "'platform'::text",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "2f1482b29acf98a81d003616e6e4aedb256e5fdf2270352df2f5f24a74c08e91",
+   "identity": "column:public.virtual_account_transfers.custody_route",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.virtual_account_transfers.customer_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "bigint"
+   },
+   "after_sha256": "a621f2529bb0af7d43b5591f007b180d353e4f1200b3ef12ab4e01209c85729e",
+   "identity": "column:public.virtual_account_transfers.gateway_fee_kobo",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "gen_random_uuid()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "efcf5c768bde6718ea5310aefd42725602962afe5bc7b36464b82d114617028f",
+   "identity": "column:public.virtual_account_transfers.id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "802a37c53cc07fe448a9c9e6b3bc47b6e15da4242d7db169dbe19c00e7f771a0",
+   "identity": "column:public.virtual_account_transfers.paid_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.virtual_account_transfers.paystack_customer_code",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "bigint"
+   },
+   "after_sha256": "a621f2529bb0af7d43b5591f007b180d353e4f1200b3ef12ab4e01209c85729e",
+   "identity": "column:public.virtual_account_transfers.paystack_transaction_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.virtual_account_transfers.provider_domain",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "bigint"
+   },
+   "after_sha256": "a621f2529bb0af7d43b5591f007b180d353e4f1200b3ef12ab4e01209c85729e",
+   "identity": "column:public.virtual_account_transfers.provider_integration_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.virtual_account_transfers.provider_reference",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "clock_timestamp()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "eafc3f546168b8528335b06c2ae72563b55065f0f898dbb9983b2cf3e7620ef8",
+   "identity": "column:public.virtual_account_transfers.received_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.virtual_account_transfers.receiver_fingerprint",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.virtual_account_transfers.receiver_last4",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:public.virtual_account_transfers.review_reason",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.virtual_account_transfers.state",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.virtual_account_transfers.webhook_event_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (account_id) REFERENCES customer_virtual_accounts(id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "0e543de1f491f9d625d63257a372deb8b69b113b02e383475a88e48ca206111e",
+   "identity": "constraint:public.virtual_account_transfers.virtual_account_transfers_account_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (amount_kobo > 0 AND amount_kobo <= '9007199254740991'::bigint)",
+    "validated": true
+   },
+   "after_sha256": "5730efdea94e6236f048d87755f13822c2528af11ec78d4c88cb487ece013e89",
+   "identity": "constraint:public.virtual_account_transfers.virtual_account_transfers_amount_kobo_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (business_id) REFERENCES businesses(id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "ab19c7f7a16c3250e5e6f7358f71ba405d734b216fbaa496a7d484c6f25a7d43",
+   "identity": "constraint:public.virtual_account_transfers.virtual_account_transfers_business_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (gateway_fee_kobo >= 0 AND gateway_fee_kobo <= amount_kobo)",
+    "validated": true
+   },
+   "after_sha256": "92c9e7800121538db3cd53c108347d0f68b016fc2f647c15c0015a538c0b891e",
+   "identity": "constraint:public.virtual_account_transfers.virtual_account_transfers_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((account_id IS NULL) = (business_id IS NULL))",
+    "validated": true
+   },
+   "after_sha256": "65f8589db13e4155e4d0783577455860dd32726826e53245faae3076fb2c6dc0",
+   "identity": "constraint:public.virtual_account_transfers.virtual_account_transfers_check1",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((account_id IS NULL) = (customer_id IS NULL))",
+    "validated": true
+   },
+   "after_sha256": "f2530486a1f6fc53d2cd937297d05590efbabaa94656e27be95b421e80bb8761",
+   "identity": "constraint:public.virtual_account_transfers.virtual_account_transfers_check2",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((state = 'internal_review'::text) = (review_reason IS NOT NULL))",
+    "validated": true
+   },
+   "after_sha256": "c0ecba221d9492ba50b8ab1013cd7f27415ef95ecb01150eba2d576e978ac9c1",
+   "identity": "constraint:public.virtual_account_transfers.virtual_account_transfers_check3",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (state <> 'received'::text OR account_id IS NOT NULL)",
+    "validated": true
+   },
+   "after_sha256": "b28def906fc16abb858f8d8f9cee04b822d06058f03f83d7dca51196f602ea02",
+   "identity": "constraint:public.virtual_account_transfers.virtual_account_transfers_check4",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((NOT review_reason IS DISTINCT FROM 'unknown_number'::text) = (account_id IS NULL))",
+    "validated": true
+   },
+   "after_sha256": "b7577551f034a1ebf99159304800f3ecc00218eece6c9be0e4a4134fc948da85",
+   "identity": "constraint:public.virtual_account_transfers.virtual_account_transfers_check5",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (currency = 'NGN'::text)",
+    "validated": true
+   },
+   "after_sha256": "89848e895fd7aaa4879869667c85831463801d8b97ecaffc573da6163a3c7525",
+   "identity": "constraint:public.virtual_account_transfers.virtual_account_transfers_currency_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (custody_route = 'platform'::text)",
+    "validated": true
+   },
+   "after_sha256": "03063a911d5f68b5bd35dae06bec3248932e9cd0cfe4336e84fb3a987b999c38",
+   "identity": "constraint:public.virtual_account_transfers.virtual_account_transfers_custody_route_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (customer_id) REFERENCES profiles(id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "d51ae0db6e2f54e4717cc2bf906d2420f5556db68376bc06eb1491550c3f4684",
+   "identity": "constraint:public.virtual_account_transfers.virtual_account_transfers_customer_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (isfinite(paid_at))",
+    "validated": true
+   },
+   "after_sha256": "4e2cf07c1390b5273fa4bfa387c7b3eb3116161a71df2a3df8c3c8299fdedf9e",
+   "identity": "constraint:public.virtual_account_transfers.virtual_account_transfers_paid_at_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (length(paystack_customer_code) >= 5 AND length(paystack_customer_code) <= 80 AND paystack_customer_code ~ '^CUS_[a-zA-Z0-9]+$'::text)",
+    "validated": true
+   },
+   "after_sha256": "5484cfb2d196012bece08cb2706f9dd339f3f0c9250f1c30cea73e98df90529e",
+   "identity": "constraint:public.virtual_account_transfers.virtual_account_transfers_paystack_customer_code_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (paystack_transaction_id > 0)",
+    "validated": true
+   },
+   "after_sha256": "7efafb88db383906f9978d7e1d3f5d29835ec0453bb6bc96c3a063544e3cac3a",
+   "identity": "constraint:public.virtual_account_transfers.virtual_account_transfers_paystack_transaction_id_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (id)",
+    "validated": true
+   },
+   "after_sha256": "ceeed3e1b6b0f71197286468986349d099d90ea1af0bc7dc10eec8147ca0bd38",
+   "identity": "constraint:public.virtual_account_transfers.virtual_account_transfers_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (provider_domain = ANY (ARRAY['test'::text, 'live'::text]))",
+    "validated": true
+   },
+   "after_sha256": "9e7ce3fd591eb27cdceff6c03721891ab79b260fee1ae806220f8bac43456d25",
+   "identity": "constraint:public.virtual_account_transfers.virtual_account_transfers_provider_domain_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (provider_domain, provider_integration_id, provider_reference)",
+    "validated": true
+   },
+   "after_sha256": "02fbfad675a0973cc2115032ce77d0eea4d1b46695478f6244a6d2a8ab334106",
+   "identity": "constraint:public.virtual_account_transfers.virtual_account_transfers_provider_domain_provider_integra_key1",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (provider_domain, provider_integration_id, paystack_transaction_id)",
+    "validated": true
+   },
+   "after_sha256": "8ebbba509ba4b02514a4666c8f174c47b3f4f6e2c6e72d493a41c055f17adc7a",
+   "identity": "constraint:public.virtual_account_transfers.virtual_account_transfers_provider_domain_provider_integrat_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (provider_integration_id > 0)",
+    "validated": true
+   },
+   "after_sha256": "96ebcdc46d71a6b024e7ff803febe7656bd1284d07e9efeb28775a0367a6f0c4",
+   "identity": "constraint:public.virtual_account_transfers.virtual_account_transfers_provider_integration_id_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (length(provider_reference) >= 1 AND length(provider_reference) <= 256 AND provider_reference = btrim(provider_reference) AND provider_reference !~ '[[:cntrl:]]'::text)",
+    "validated": true
+   },
+   "after_sha256": "584b79dc74c2ee8df25522765f8a00179426ae535ea08a856be189ded3e07a88",
+   "identity": "constraint:public.virtual_account_transfers.virtual_account_transfers_provider_reference_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (receiver_fingerprint ~ '^[a-f0-9]{64}$'::text)",
+    "validated": true
+   },
+   "after_sha256": "ec78a85b9642459bcb6a5ebb389776b58574069056848bdec9c67ffe2e0cf64d",
+   "identity": "constraint:public.virtual_account_transfers.virtual_account_transfers_receiver_fingerprint_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (receiver_last4 ~ '^[0-9]{4}$'::text)",
+    "validated": true
+   },
+   "after_sha256": "f26b593f783a1d27072b61407ac6a37e9340538313f12ffd5e07ef8dfb97123b",
+   "identity": "constraint:public.virtual_account_transfers.virtual_account_transfers_receiver_last4_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (review_reason = ANY (ARRAY['unknown_number'::text, 'customer_mismatch'::text, 'inactive_number'::text, 'rollout_off'::text, 'shop_ineligible'::text]))",
+    "validated": true
+   },
+   "after_sha256": "302fc913d952392be4c4e97500cfa98e0a93a9fea8ea3ceeec3272e17a057784",
+   "identity": "constraint:public.virtual_account_transfers.virtual_account_transfers_review_reason_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (state = ANY (ARRAY['received'::text, 'internal_review'::text]))",
+    "validated": true
+   },
+   "after_sha256": "b7ddc2c84982ea4191bff0dc75824683acb60f1c2bfd970ef3c2e68908527d63",
+   "identity": "constraint:public.virtual_account_transfers.virtual_account_transfers_state_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (webhook_event_id)",
+    "validated": true
+   },
+   "after_sha256": "0415e883c64f15081849a555b9145cfcaaa01a74342978da04227279f7afa78b",
+   "identity": "constraint:public.virtual_account_transfers.virtual_account_transfers_webhook_event_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_event_id text, p_claim_token uuid, p_provider_domain text, p_provider_integration_id bigint, p_transaction_id bigint, p_reference text, p_customer_code text, p_receiver_number text, p_amount_kobo bigint, p_fee_kobo bigint, p_paid_at timestamp with time zone",
+    "body_sha256": "2e92cff1fd36ebe2fdb7b4dc7daadd262ee49081d002f3016d9a634c58777f9f",
+    "config": [
+     "search_path=public, extensions"
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "6a441ad500f47a4dc4697b0c57ae23d6e170a3378849850f90695982a7acf64d",
+   "identity": "function:public.svc_dva_record_verified_transfer(p_event_id text, p_claim_token uuid, p_provider_domain text, p_provider_integration_id bigint, p_transaction_id bigint, p_reference text, p_customer_code text, p_receiver_number text, p_amount_kobo bigint, p_fee_kobo bigint, p_paid_at timestamp with time zone)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE INDEX dva_receipts_business_658 ON public.virtual_account_transfers USING btree (business_id, received_at, id)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": false,
+    "valid": true
+   },
+   "after_sha256": "736275594d3e9eeb276391f464fe5fb3726bf66ee7a215fff3a575816fc5f4d9",
+   "identity": "index:public.virtual_account_transfers.dva_receipts_business_658",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE INDEX dva_receipts_pending_658 ON public.virtual_account_transfers USING btree (received_at, id) WHERE (state = 'received'::text)",
+    "predicate": "(state = 'received'::text)",
+    "primary": false,
+    "ready": true,
+    "unique": false,
+    "valid": true
+   },
+   "after_sha256": "5357d234bdd1f75c9e8eba0ea74b6435cd08d7b67d7bd1dab34b6196732f4200",
+   "identity": "index:public.virtual_account_transfers.dva_receipts_pending_658",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX virtual_account_transfers_pkey ON public.virtual_account_transfers USING btree (id)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "e726e5d345f72c74018dcedeb99eb94989bec1a5dba46cc9af4bc3d95eb20f90",
+   "identity": "index:public.virtual_account_transfers.virtual_account_transfers_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX virtual_account_transfers_provider_domain_provider_integra_key1 ON public.virtual_account_transfers USING btree (provider_domain, provider_integration_id, provider_reference)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "c040f921a494ca27273a6b5c04417fe975cd9e74d9462e9eeff9fcc49e3640f7",
+   "identity": "index:public.virtual_account_transfers.virtual_account_transfers_provider_domain_provider_integra_key1",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX virtual_account_transfers_provider_domain_provider_integrat_key ON public.virtual_account_transfers USING btree (provider_domain, provider_integration_id, paystack_transaction_id)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "660eb162ccf800f0e625d87b797a51a39a7a383bb12de46cc07014c3ecb47c57",
+   "identity": "index:public.virtual_account_transfers.virtual_account_transfers_provider_domain_provider_integrat_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX virtual_account_transfers_webhook_event_id_key ON public.virtual_account_transfers USING btree (webhook_event_id)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "cf08d881cb3ab72d41286656ad48a4040aca987dd7f862fe4e6ef08ea9beb265",
+   "identity": "index:public.virtual_account_transfers.virtual_account_transfers_webhook_event_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "6c3311e74432f322c967ccbd41eb56c959b738f833e7c83d4d1a31afd9d5ae3c",
+   "identity": "table:public.virtual_account_transfers",
+   "operation": "add"
+  }
+ ],
+ "migration": "659_titan_dva_verified_receipts.sql",
+ "migration_sha256": "1b72a6cec881c56e9cb38e31e206d5368d17cc0b0e9af14cbd367577cfe9023c",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}

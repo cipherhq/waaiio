@@ -1,6 +1,7 @@
 import { createServiceClient } from '@/lib/supabase/service';
 import { MetaCloudService } from '@/lib/channels/meta-cloud';
 import { isStagingWhatsAppRouting, loadStagingDesignatedChannel } from '@/lib/channels/staging-whatsapp-routing';
+import { LEGACY_SHARED_ROUTING_PRIORITY } from '@/lib/channels/shared-routing-priority';
 import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
 
@@ -33,7 +34,7 @@ export async function sendWhatsAppCode(supabase: ReturnType<typeof createService
         ? await loadStagingDesignatedChannel(sb, { credentials: true })
           .then(row => ({ data: row?.provider === 'meta_cloud' ? row : null }))
         : await sb.from('whatsapp_channels').select('phone_number_id, meta_access_token')
-          .eq('provider', 'meta_cloud').eq('is_active', true).eq('channel_type', 'shared').limit(1).maybeSingle();
+          .eq('provider', 'meta_cloud').eq('is_active', true).eq('channel_type', 'shared').eq('shared_routing_priority', LEGACY_SHARED_ROUTING_PRIORITY).limit(1).maybeSingle();
       if (!channel?.phone_number_id || !channel?.meta_access_token) return { ok: false };
       return send(sb, new MetaCloudService({ phoneNumberId: channel.phone_number_id, accessToken: channel.meta_access_token }), 'web-checkout-otp');
     },

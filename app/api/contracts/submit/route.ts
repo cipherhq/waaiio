@@ -26,7 +26,7 @@ async function sendWhatsApp(
   const resolver = new ChannelResolver(supabase);
   const resolved =
     (await resolver.resolveByBusinessId(businessId)) ||
-    (await resolver.getSharedChannelForCountry(countryCode || 'NG'));
+    (await resolver.getSharedChannelForUnassignedBusiness(businessId, countryCode || 'NG'));
 
   if (resolved) {
     try {

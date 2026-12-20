@@ -138,7 +138,7 @@ export async function POST(request: NextRequest) {
         const resolver = new ChannelResolver(supabase);
         const resolved =
           (await resolver.resolveByBusinessId(template.business_id)) ||
-          (await resolver.getSharedChannelForCountry(biz?.country_code || 'NG'));
+          (await resolver.getSharedChannelForUnassignedBusiness(template.business_id, biz?.country_code || 'NG'));
 
         if (resolved) {
           const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://www.waaiio.com';
@@ -196,7 +196,7 @@ export async function POST(request: NextRequest) {
         const resolver = new ChannelResolver(supabase);
         const resolved =
           (await resolver.resolveByBusinessId(template.business_id)) ||
-          (await resolver.getSharedChannelForCountry(biz.country_code || 'NG'));
+          (await resolver.getSharedChannelForUnassignedBusiness(template.business_id, biz.country_code || 'NG'));
 
         if (resolved) {
           const ownerMsg = `📋 New waiver signed: *${customerName}* signed "${template.title}".`;

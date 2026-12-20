@@ -15,11 +15,12 @@
  * chat text for F19 (Q10b words; translations pending the coordinator's answer).
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { formatCurrency } from '@/lib/constants';
 import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
-import { ivePaidText, lateDueDate, resolvedChatText, isResolvedLateState, type LateCustody, type LateReason } from './late-payment-words';
+import { ivePaidText, lateDueDate, lw18, resolvedChatText, isResolvedLateState, type LateCustody, type LateReason } from './late-payment-words';
 
-export type LateIvePaidAnswer = { text: string } | { error: true } | null;
+export type LateIvePaidAnswer = { text: string; confirmed?: { amount: number; referenceCode: string } } | { error: true } | null;
 
 /** The plain "try again" answer for a failed lookup (no new link, no new order). */
 export const LATE_IVE_PAID_RETRY = 'Something went wrong. Please try again.';
@@ -77,6 +78,64 @@ export async function lateIvePaidForOrder(supabase: SupabaseClient, orderId: str
   }
   const rows = (data || []) as Row[];
   return rows[0] ? answerFor(supabase, rows[0]) : null;
+}
+
+const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+
+/**
+ * DVA review/return authority for a durably identified customer and order.
+ * The service-only RPC owns linked-transfer state, W30 timestamp selection
+ * and tenant authorization. Its lookup has no 24-hour cutoff and stays
+ * available after the account-number feature is switched off.
+ */
+export async function checkDvaPaymentForOrder(
+  supabase: SupabaseClient,
+  scope: { orderId?: unknown; businessId?: string | null; customerId?: string | null },
+): Promise<LateIvePaidAnswer> {
+  const { orderId, businessId, customerId } = scope;
+  // Titan allocates only to durable order/customer UUIDs. Legacy phone-only
+  // order flows cannot contain a Titan allocation.
+  if (typeof orderId !== 'string' || !UUID.test(orderId) || !businessId || !UUID.test(businessId)
+    || !customerId || !UUID.test(customerId)) return null;
+
+  try {
+    const result = await supabase.rpc('svc_dva_ive_paid', {
+      p_order_id: orderId, p_business_id: businessId, p_customer_id: customerId,
+    });
+    if (result.error) {
+      logger.withContext({ op: 'titan-dva.ive-paid', ...safeLogErrorContext(result.error) })
+        .error('[TITAN-DVA] Review lookup failed');
+      return { error: true };
+    }
+    const status = result.data?.status;
+    if (status === 'none') return null;
+    if (status === 'finalized') {
+      const amount=Number(result.data?.amount), referenceCode=result.data?.reference_code;
+      if (!Number.isFinite(amount) || amount<=0 || typeof referenceCode!=='string' || !referenceCode.trim()) return {error:true};
+      return {text:`✅ *Payment Confirmed!*\n\nYour order *${referenceCode}* for ${formatCurrency(amount,'NG')} is confirmed.\n\n💡 Type *my orders* to track, *receipt* for your receipt, or *Hi* to order again.`,confirmed:{amount,referenceCode}};
+    }
+    const reviewing = status === 'review' || status === 'returning';
+    const settled = status === 'returned' || status === 'reversed';
+    const createdAt = result.data?.created_at;
+    if ((!reviewing && !settled) || typeof createdAt !== 'string' || !Number.isFinite(Date.parse(createdAt))) {
+      logger.withContext({ op: 'titan-dva.ive-paid' }).error('[TITAN-DVA] Missing or invalid review authority');
+      return { error: true };
+    }
+
+    const [biz, order] = await Promise.all([
+      supabase.from('businesses').select('name').eq('id', businessId).maybeSingle(),
+      supabase.from('orders').select('reference_code').eq('id', orderId)
+        .eq('business_id', businessId).eq('user_id', customerId).maybeSingle(),
+    ]);
+    const name = biz.data?.name;
+    const ref = order.data?.reference_code;
+    if (biz.error || order.error || typeof name !== 'string' || !name.trim()
+      || typeof ref !== 'string' || !ref.trim()) return { error: true };
+    return { text: settled ? resolvedChatText(name) : lw18({ ref, biz: name, date: lateDueDate(createdAt) }) };
+  } catch {
+    logger.withContext({ op: 'titan-dva.ive-paid' }).error('[TITAN-DVA] Review lookup unavailable');
+    return { error: true };
+  }
 }
 
 /** Text for an answer: the LW5/LW18 text, or the retry text for a failed lookup. */

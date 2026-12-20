@@ -86,6 +86,7 @@ export function WhatsAppPreview({
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 {message.image && <img src={message.image} alt="" className="mb-2 max-h-64 w-full rounded-md object-contain" />}
                 <p className="whitespace-pre-wrap break-words">{message.text}</p>
+                {message.footer && <p className="mt-1 text-xs text-gray-600 dark:text-gray-300">{message.footer}</p>}
               </div>
               {message.options && message.options.length > 0 && <div className="mt-1 space-y-1">
                 {message.options.map(option => <button key={option.value} type="button" disabled={busy || history}
@@ -133,6 +134,7 @@ function LiveBubble({ message }: { message: LiveMessage }) {
         {message.text.trim()
           ? <p className="whitespace-pre-wrap break-words">{message.text}</p>
           : <p className="italic text-gray-600 dark:text-gray-300">No text yet</p>}
+        {message.footer && <p className="mt-1 text-xs text-gray-600 dark:text-gray-300">{message.footer}</p>}
       </div>
       {message.listButton && <p className={`mt-1 ${chipClass}`}><span aria-hidden="true">☰ </span>{message.listButton}</p>}
       {options.length > 0 && <ul aria-label={message.listButton ? 'List choices' : 'Buttons'} className={`mt-1 space-y-1 ${message.listButton ? 'rounded-lg bg-white/60 p-1 dark:bg-black/20' : ''}`}>

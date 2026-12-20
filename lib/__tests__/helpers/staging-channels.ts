@@ -16,7 +16,7 @@ export const designated = (over: Row = {}): Row => ({
   id: DESIGNATED_ID, country_code: 'US', phone_number: '12404712139', phone_number_id: 'pnid-staging',
   channel_type: 'shared', business_id: null, is_active: true, connection_status: 'active',
   provider: 'meta_cloud', waba_id: 'waba-staging', meta_access_token: 'tok-staging',
-  meta_token_expires_at: null, created_at: '2026-09-25T16:18:12Z', ...over,
+  meta_token_expires_at: null, shared_routing_priority: 100, created_at: '2026-09-25T16:18:12Z', ...over,
 });
 /** Another active US shared number: staging must never choose it. Older than the designated row. */
 export const otherUs = (): Row => designated({

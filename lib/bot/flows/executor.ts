@@ -1,3 +1,4 @@
+import { titanDvaEntryEnabled } from '@/lib/payments/titan-dva/config';
 import { checkoutProgress, forwardCheckoutProgress, withCheckoutReply, type CheckoutProgress } from '@/lib/messaging/checkout-reply-progress';
 import { isSharedConversation, DIRECTORY_ACTION, transactionNextSteps, viewOptionsPostback, historyPostback, type HistoryKind } from './shared/navigation';
 import { redactPrivateLinkPath } from '@/lib/sentry-redact';
@@ -47,6 +48,42 @@ import { CARD_PIN_LOG_MASK, isAwaitingCardPin } from '@/lib/bot/card-pin-guard';
 // Steps where users type arbitrary text (names, addresses, codes, PINs).
 // Navigation words like "back" should NOT be intercepted on these steps.
 const FREE_TEXT_STEPS = ['collect_name', 'collect_other_name', 'collect_email', 'special_requests', 'review_text', 'enter_amount', 'collect_address', 'queue_collect_name', 'select_business_suggestion', 'enter_referral_code', 'collect_pickup_address', 'collect_dropoff_address', 'collect_package_description', 'collect_venue', 'enter_promo_code', 'save_card_pin', 'verify_card_pin', 'chat_handoff', 'chat_start'];
+
+// Pre-transaction text questions whose Back/Menu/Exit commands already have
+// working handlers. Keep the flow as well as the step in this allowlist:
+// collect_name, for example, also exists in the payment flow.
+const TEXT_NAVIGATION_STEPS: Readonly<Record<string, readonly string[]>> = {
+  scheduling: ['collect_name', 'collect_other_name', 'collect_email', 'special_requests', 'pre_booking_questions', 'collect_venue'],
+  reservation: ['collect_name', 'collect_email', 'special_requests', 'airport_pickup_time'],
+  ordering: ['collect_name', 'collect_email', 'collect_address', 'collect_pickup_address', 'collect_dropoff_address', 'collect_package_description'],
+  ticketing: ['collect_name'],
+  queue: ['queue_collect_name'],
+};
+const TEXT_NAVIGATION_CAPABILITIES = new Set(['scheduling', 'appointment', 'class_booking', 'table_reservation', 'reservation', 'ordering', 'ticketing', 'queue']);
+const textNavigationFor = new WeakMap<PromptMessage, { body: string; footer: string }>();
+
+function withTextPromptNavigation(messages: PromptMessage[], stepId: string, flowType: string, ctx: FlowContext): PromptMessage[] {
+  const data = ctx.session.session_data;
+  const activeCapability = data.active_capability as string | undefined;
+  if (!TEXT_NAVIGATION_STEPS[flowType]?.includes(stepId)
+    || (activeCapability && !TEXT_NAVIGATION_CAPABILITIES.has(activeCapability))
+    || isPayingSession(stepId, data)
+    || (Array.isArray(data._step_history) && data._step_history.some(previous => isPayingSession(previous, data)))
+    || messages.some(message => message.type !== 'text' || message._verifyAskCode)) return messages;
+
+  const prompt = messages[messages.length - 1];
+  if (!prompt || prompt.type !== 'text' || !prompt.text.trim()) return messages;
+  const footer = getFlowCopy(ctx.copyLang, 'nav.footer');
+  const text = `${prompt.text}\n\n${footer}`;
+  // Never shorten merchant-authored questions or add an extra paid reply to
+  // fit a footer. Meta limits a plain text message to 4096 characters.
+  if (prompt.text.includes(footer) || text.length > 4096) return messages;
+  // Translate the original question alone so known phrase-book copy still
+  // takes the no-LLM path and command words cannot be translated by the model.
+  textNavigationFor.set(prompt, { body: prompt.text, footer });
+  prompt.text = text;
+  return messages;
+}
 
 type ConversationLogEntry = { role: 'bot' | 'user'; content: string; timestamp: string };
 
@@ -364,13 +401,15 @@ export class FlowExecutor {
       if (!session.conversation_log) session.conversation_log = [];
       if (override?.action === 'custom' && override.customPrompt) {
         this.trackStepHistory(session, stepId);
-        session.conversation_log.push({ role: 'bot', content: override.customPrompt, timestamp: new Date().toISOString() });
+        const prompt = withTextPromptNavigation([{ type: 'text', text: override.customPrompt }], stepId, resolvedFlowType, ctx)[0];
+        const customText = prompt.type === 'text' ? prompt.text : override.customPrompt;
+        session.conversation_log.push({ role: 'bot', content: customText, timestamp: new Date().toISOString() });
         if (!await this.persistConversationLog(session, session.conversation_log)) return;
         _fmark('cas_persist');
-        await this.sendText(from, override.customPrompt, scopedSender);
+        await this.sendText(from, customText, scopedSender);
         _fmark('meta_send');
       } else {
-        const messages = await step.prompt(ctx);
+        const messages = withTextPromptNavigation(await step.prompt(ctx), stepId, resolvedFlowType, ctx);
         _fmark('step_prompt');
         if (messages.length > 0) {
           this.trackStepHistory(session, stepId);
@@ -394,6 +433,7 @@ export class FlowExecutor {
         if (!promptSaved) return; // stale — another worker already advanced
         _fmark('cas_persist');
         await this.sendMessages(from, messages, session, translationCtx, scopedSender);
+        if (stepId==='process_order') await this.maybeSendDvaCheckoutHint(session,ctx,from);
         _fmark('meta_send');
       }
       logger.info('[EXECUTOR-PERF] timings_ms', _ftimings);
@@ -497,7 +537,7 @@ export class FlowExecutor {
           await this.sendText(from, getFlowCopy(currentLang, 'lang.switch_cancelled'), scopedSender);
         }
 
-        const retryMsgs = await step.prompt(ctx);
+        const retryMsgs = withTextPromptNavigation(await step.prompt(ctx), stepId, resolvedFlowType, ctx);
         if ((stepId === 'select_service' || stepId === 'enter_promo_code') && !await this.persistConversationLog(session, session.conversation_log)) return;
         await this.sendMessages(from, retryMsgs, session, translationCtx, scopedSender);
         return;
@@ -524,10 +564,11 @@ export class FlowExecutor {
         });
         if (!backSaved) return; // stale — another worker already advanced
         // Re-prompt the previous step
-        const prevStepDef = getFlowStep(resolvedFlowType as FlowType, prevStep)
-          || getFlowStepAcrossFlows(prevStep)?.step || null;
+        const ownPrevStep = getFlowStep(resolvedFlowType as FlowType, prevStep);
+        const crossPrevStep = ownPrevStep ? null : getFlowStepAcrossFlows(prevStep);
+        const prevStepDef = ownPrevStep || crossPrevStep?.step;
         if (prevStepDef) {
-          const prevMessages = await prevStepDef.prompt(ctx);
+          const prevMessages = withTextPromptNavigation(await prevStepDef.prompt(ctx), prevStep, crossPrevStep?.flowType ?? resolvedFlowType, ctx);
           this.logPromptMessages(session, prevMessages);
           if (!await this.persistConversationLog(session, session.conversation_log)) return;
           await this.sendMessages(from, prevMessages, session, translationCtx, scopedSender);
@@ -633,7 +674,7 @@ export class FlowExecutor {
         }
         // L4: Non-persistent "already selected" — acknowledge and re-prompt step.
         await this.sendText(from, getFlowCopy(currentLang, 'lang.already_selected'), scopedSender);
-        const retryMsgs = await step.prompt(ctx);
+        const retryMsgs = withTextPromptNavigation(await step.prompt(ctx), stepId, resolvedFlowType, ctx);
         if ((stepId === 'select_service' || stepId === 'enter_promo_code') && !await this.persistConversationLog(session, session.conversation_log)) return;
         await this.sendMessages(from, retryMsgs, session, translationCtx, scopedSender);
         return;
@@ -646,7 +687,7 @@ export class FlowExecutor {
           copyLang: currentLang, requested: targetLang,
           businessName: business?.name || '', offered: ctx.offeredLanguages || ['en'],
         }), scopedSender);
-        const retryMsgs = await step.prompt(ctx);
+        const retryMsgs = withTextPromptNavigation(await step.prompt(ctx), stepId, resolvedFlowType, ctx);
         if ((stepId === 'select_service' || stepId === 'enter_promo_code') && !await this.persistConversationLog(session, session.conversation_log)) return;
         await this.sendMessages(from, retryMsgs, session, translationCtx, scopedSender);
         return;
@@ -855,7 +896,7 @@ export class FlowExecutor {
         // Capability no longer valid — fail closed, re-prompt current step
       }
       // Clear pending state via CAS, then re-prompt current step
-      const retryMessages = await step.prompt(ctx);
+      const retryMessages = withTextPromptNavigation(await step.prompt(ctx), stepId, resolvedFlowType, ctx);
       if (retryMessages.some(m => m.type === 'buttons' || m.type === 'list')) {
         this.logPromptMessages(session, retryMessages);
       }
@@ -1132,10 +1173,12 @@ export class FlowExecutor {
       : (ctx.business?.flow_type || 'scheduling');
     const flow = getFlowDefinition(primaryFlowType as FlowType);
     let nextStep = flow?.steps.find(s => s.id === nextStepId) || null;
+    let nextFlowType: string = primaryFlowType;
 
     if (!nextStep) {
       const crossResult = getFlowStepAcrossFlows(nextStepId);
       nextStep = crossResult?.step || null;
+      if (crossResult) nextFlowType = crossResult.flowType;
     }
 
     if (!nextStep) {
@@ -1179,13 +1222,15 @@ export class FlowExecutor {
         if (!session.conversation_log) session.conversation_log = [];
         this.trackStepHistory(session, nextStepId);
         const translatedCustom = await this.maybeTranslate(nextOverride.customPrompt, session, tCtx);
+        const prompt = withTextPromptNavigation([{ type: 'text', text: translatedCustom }], nextStepId, nextFlowType, ctx)[0];
+        const customText = prompt.type === 'text' ? prompt.text : translatedCustom;
         this.logPromptMessages(session, deferred);
-        session.conversation_log.push({ role: 'bot', content: translatedCustom, timestamp: new Date().toISOString() });
+        session.conversation_log.push({ role: 'bot', content: customText, timestamp: new Date().toISOString() });
         if (!await this.persistConversationLog(session, session.conversation_log)) return;
         if (deferred.length) await this.sendMessages(from, deferred, undefined, tCtx, sender);
-        await this.sendText(from, translatedCustom, sender);
+        await this.sendText(from, customText, sender);
       } else {
-        const messages = [...deferred, ...await nextStep.prompt(ctx)];
+        const messages = [...deferred, ...withTextPromptNavigation(await nextStep.prompt(ctx), nextStepId, nextFlowType, ctx)];
         if (messages.length > 0) {
           this.trackStepHistory(session, nextStepId);
         }
@@ -1199,8 +1244,31 @@ export class FlowExecutor {
         }
         if (!await this.persistConversationLog(session, session.conversation_log || [])) return;
         await this.sendMessages(from, messages, undefined, tCtx, sender);
+        if (nextStepId==='process_order') await this.maybeSendDvaCheckoutHint(session,ctx,from);
       }
     });
+  }
+
+  /** Private account-number hint only after the ordinary checkout prompt's CAS and send. */
+  private async maybeSendDvaCheckoutHint(session: FlowContext['session'], ctx: FlowContext, from: string): Promise<void> {
+    if (!titanDvaEntryEnabled() || session.current_step!=='await_order_payment' || !ctx.business || !session.user_id) return;
+    const orderId=session.session_data.order_id;
+    if (typeof orderId!=='string' || session.session_data._titan_dva_checkout_order===orderId) return;
+    const language=session.session_data._detected_language;
+    if (language!=null && language!=='en') return;
+    try {
+      const {dvaCheckoutHint}=await import('@/lib/bot/titan-dva/account-entry');
+      const args={businessId:ctx.business.id,shopName:ctx.business.name,customerId:session.user_id,phone:from,sessionId:session.id,orderId};
+      if (!await dvaCheckoutHint(this.supabase,args)) return;
+      const sessionData={...session.session_data,_titan_dva_checkout_order:orderId};
+      if (!await this.casUpdateSession(session,{current_step:session.current_step,session_data:sessionData})) return;
+      session.session_data=sessionData;
+      if (this.sharedVoiceGuard && !await this.sharedVoiceGuard(session)) return;
+      const fresh=await dvaCheckoutHint(this.supabase,args);
+      if (!fresh) return;
+      if (fresh.kind==='active') await ctx.sender.sendText({to:from,text:fresh.body,noRetry:true});
+      else await ctx.sender.sendButtons({to:from,body:fresh.body,buttons:[fresh.button],noRetry:true});
+    } catch { /* Ordinary payment methods already sent; never log private account numbers. */ }
   }
 
   /** Track which steps the user has actually seen (not auto-skipped) for "back" navigation */
@@ -1336,6 +1404,16 @@ export class FlowExecutor {
     // stay untranslated. Individual flows that build Waaiio-owned menus
     // (capability-selection, navigation) should pass waaiioOwnedItemTitles: true
     // via the new localizeMessage API when needed.
+    const navigation = textNavigationFor.get(msg);
+    if (navigation && msg.type === 'text') {
+      const localized = await localizeMessage({ ...msg, text: navigation.body }, lang, tCtx);
+      if (localized.type === 'text') {
+        const text = `${localized.text}\n\n${navigation.footer}`;
+        // Preserve the localized question if its translation fills the text limit.
+        return text.length <= 4096 ? { ...localized, text } : localized;
+      }
+      return localized;
+    }
     return localizeMessage(msg, lang, tCtx);
   }
 
@@ -1521,10 +1599,21 @@ export class FlowExecutor {
 
     const bodyText = getFlowCopy(cl, 'menu.what_next');
 
+    // Offer an account only after this exact paid and finalized order.
+    // The private handler rechecks the same order after a signed tap.
+    let dvaOffer: Awaited<ReturnType<typeof import('@/lib/bot/titan-dva/account-entry').dvaPaidOrderOffer>> = null;
+    if (titanDvaEntryEnabled() && cap === 'ordering' && ctx.business && ctx.copyLang === 'en'
+      && session.session_data._titan_dva_offer_order_id !== session.session_data.order_id) {
+      const { dvaPaidOrderOffer } = await import('@/lib/bot/titan-dva/account-entry');
+      dvaOffer = await dvaPaidOrderOffer(this.supabase, { businessId: ctx.business.id, shopName: ctx.business.name,
+        customerId: ctx.session.user_id, phone: from, sessionId: session.id, orderId: session.session_data.order_id });
+    }
+
     // Keep session alive on post_completion step so buttons work
     const saved = await this.casUpdateSession(session, {
       current_step: 'post_completion',
-      session_data: { ...session.session_data, _post_completion_cap: cap },
+      session_data: { ...session.session_data, _post_completion_cap: cap,
+        ...(dvaOffer ? { _titan_dva_offer_order_id: dvaOffer.orderId } : {}) },
     });
     if (!saved) return; // stale — another worker owns this session
 
@@ -1552,6 +1641,10 @@ export class FlowExecutor {
     // localization so "Waaiio.com" is never translated; hidden for white-label plans.
     const footer = getPoweredByInteractiveFooter(ctx.business?.subscription_tier, ctx.business?.is_whitelabel);
     const s = sender || this.sender;
+    if (dvaOffer) {
+      try { await s.sendButtons({ to: from, body: dvaOffer.body, buttons: dvaOffer.buttons, footer, noRetry: true }); }
+      catch { /* Optional offer cannot suppress the customer's existing next-steps menu. */ }
+    }
     if (localizedMsg.type === 'buttons') {
       await s.sendButtons({ to: from, body: localizedMsg.body, buttons: localizedMsg.buttons, footer });
     } else if (localizedMsg.type === 'list') {

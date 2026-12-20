@@ -267,7 +267,9 @@ describe('handoff step — cross-business and unavailable records never hand off
   it('an unavailable first step closes the flow instead of looping', async () => {
     const { requests, active, sender } = await reachHandoff(handoffFlow('ticketing', EVENT_B, true));
     expect(requests).toHaveLength(0);
-    expect(sender.texts).toEqual(expect.arrayContaining([HANDOFF_UNAVAILABLE_TEXT.ticketing, DEFAULT_CLOSE_TEXT]));
+    expect(sender.texts).toContain(HANDOFF_UNAVAILABLE_TEXT.ticketing);
+    expect(sender.buttons.at(-1)?.body).toBe(DEFAULT_CLOSE_TEXT);
+    expect(sender.buttons.at(-1)?.buttons.map(b => b.title)).toEqual(['🏠 Main menu']);
     expect(active).toHaveLength(0);
   });
 

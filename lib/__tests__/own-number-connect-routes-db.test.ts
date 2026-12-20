@@ -253,8 +253,8 @@ describe.each(['production', 'staging'] as const)('own-number routes on a %s-lik
 
   beforeAll(async () => {
     if (env === 'staging') await q(readFileSync('lib/__tests__/fixtures/staging-promote-channel-candidate.sql', 'utf8'));
-    SHARED = await one(`INSERT INTO whatsapp_channels (country_code, channel_type, provider, phone_number, phone_number_id, waba_id, connection_method)
-      VALUES ('NG','shared','meta_cloud',$1,$2,'w','shared') RETURNING id`, [newDigits(), metaId()]);
+    SHARED = await one(`INSERT INTO whatsapp_channels (country_code, channel_type, provider, phone_number, phone_number_id, waba_id, connection_method, connection_status, is_active, shared_routing_priority)
+      VALUES ('NG','shared','meta_cloud',$1,$2,$3,'shared','active',true,100) RETURNING id`, [newDigits(), metaId(), metaId()]);
   });
   beforeEach(async () => {
     Object.assign(m, { user: null, mail: [], mailOk: () => true, events: [], logs: [], reports: [], templates: [], after: [], catalogs: [], templatesFail: false, onRpc: null, service, owner, session: 'session' });
@@ -772,8 +772,8 @@ describe.each(['production', 'staging'] as const)('own-number routes on a %s-lik
     it('promote refuses (the shop changed meanwhile): everything is as it was', async () => {
       const shop = await makeShop();
       stubMeta(shop.n);
-      const another = await one(`INSERT INTO whatsapp_channels (country_code, channel_type, provider, phone_number, phone_number_id, waba_id, connection_method)
-        VALUES ('NG','shared','meta_cloud',$1,$2,'w','shared') RETURNING id`, [newDigits(), metaId()]);
+      const another = await one(`INSERT INTO whatsapp_channels (country_code, channel_type, provider, phone_number, phone_number_id, waba_id, connection_method, connection_status, is_active, shared_routing_priority)
+        VALUES ('NG','shared','meta_cloud',$1,$2,$3,'shared','active',true,200) RETURNING id`, [newDigits(), metaId(), metaId()]);
       meta.register = async () => { await q('UPDATE businesses SET assigned_channel_id = $2 WHERE id = $1', [shop.id, another]); return Response.json({ success: true }); };
       const out = await connect(shop);
       expect([out.status, out.body.code]).toEqual([409, 'promote_refused']);

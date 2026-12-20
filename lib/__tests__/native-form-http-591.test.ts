@@ -157,6 +157,16 @@ describe('#591 actual signature-verified Meta HTTP entry', () => {
     expect(m.sendFlow).not.toHaveBeenCalled();
   });
   const newFormEntry = {text:{body:"Hi! I'd like to fill in Church signup. Tap Send to continue. (Ref: abcdefgh)"}};
+  it('does not send a friendly form while an account-number draft owns an otherwise idle menu', async () => {
+    seedPublication();
+    const original = m.rpc.getMockImplementation()!;
+    m.rpc.mockImplementation(async (...args) => args[0] === 'get_shared_conversation'
+      ? {data:{version:1,business_id:biz,session:{business_id:biz,current_step:'select_capability',session_data:{_titan_dva:'opaque-draft'}}},error:null} : original(...args));
+    expect((await webhook(inbound(newFormEntry))).status).toBe(200);
+    expect(m.sendFlow).not.toHaveBeenCalled();
+    expect(m.sendPlatformText).toHaveBeenCalledWith(expect.objectContaining({text:expect.stringContaining('finish your current conversation')}));
+  });
+
   const otherMerchant = '66666666-6666-4666-8666-666666666666';
   it.each([biz, otherMerchant])('does not emit a native form when an active custom flow owns the chat for %s', async activeMerchant => {
     seedPublication();
@@ -202,7 +212,11 @@ describe('#591 actual signature-verified Meta HTTP entry', () => {
     const reply = { type:'interactive', interactive:{type:'nfm_reply',nfm_reply:{response_json:JSON.stringify({flow_token:token,name:'Ada'})}} };
     expect((await webhook(inbound(reply))).status).toBe(200); expect((await webhook(inbound(reply))).status).toBe(200);
     expect(m.rpc).toHaveBeenCalledWith('save_native_form_response_591', expect.objectContaining({p_phone:phone,p_answers:{name:'Ada'}}));
-    expect(m.sendText).toHaveBeenCalledTimes(1);
+    // One receipt for the two deliveries, ending with the Main menu button (Owner 2026-12-19).
+    const receipts = m.sendButtons.mock.calls.filter((c: any) => c[0].body === 'Your information has been received. Thank you.');
+    expect(receipts).toHaveLength(1);
+    expect(receipts[0][0].buttons).toEqual([{ id: `menu:${biz}`, title: '🏠 Main menu' }]);
+    expect(m.sendText).not.toHaveBeenCalled();
   });
 });
 

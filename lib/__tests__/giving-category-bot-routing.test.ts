@@ -397,6 +397,16 @@ describe('friendly action dispatch through the existing flow executor', () => {
     expect(executed).toHaveBeenCalledWith(PHONE, '', expect.objectContaining({ current_step: 'select_capability', business_id: 'biz-grace' }), expect.objectContaining({ id: 'biz-grace' }), undefined, undefined, undefined);
     expect(f.activeSession()?.session_data.active_capability).toBeUndefined();
   });
+  it('preserves a private account-number draft even on an otherwise idle menu', async () => {
+    const session = { id: 'active-dva', business_id: 'biz-grace', whatsapp_number: PHONE, is_active: true, expires_at: FUTURE, version: 1,
+      current_step: 'select_capability', session_data: { _inbound_channel_id: 'chan-shared', _titan_dva: 'opaque-draft' } };
+    const f = setup({ friendly: 'shared', session });
+    const executed = vi.spyOn((f.bot as any).flowExecutor, 'execute');
+    await f.bot.handleMessage(PHONE, "Hi! I'd like to place an order with Grace Chapel. Tap Send to continue. (Ref: GRACE:ordering)", 'text', 'pnid-shared', undefined, undefined, 'wamid.active-dva');
+    expect(executed).not.toHaveBeenCalled();
+    expect(f.activeSession()).toEqual(session);
+    expect(f.texts().some(t => t.includes('finish your current conversation'))).toBe(true);
+  });
   it.each(['chat_handoff', 'enter_amount', 'collect_name'])('preserves an active %s step', async step => {
     const session = { id: 'active', business_id: 'biz-grace', whatsapp_number: PHONE, is_active: true, expires_at: FUTURE, version: 1,
       current_step: step, session_data: { _inbound_channel_id: 'chan-shared', active_capability: 'giving', kept: true } };

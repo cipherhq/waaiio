@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { createMockContext, getStep } from './helpers';
 import { capabilitySelectionFlow } from '../capability-selection.flow';
+import * as titanConfig from '@/lib/payments/titan-dva/config';
+import * as titanEntry from '@/lib/bot/titan-dva/account-entry';
 
 describe('My Account Menu', () => {
   describe('select_capability step', () => {
@@ -52,10 +54,33 @@ describe('My Account Menu', () => {
       expect(messages).toHaveLength(1);
       expect(messages[0].type).toBe('list');
       if (messages[0].type === 'list') {
-        expect(messages[0].items).toHaveLength(11);
+        expect(messages[0].items.length).toBeLessThanOrEqual(10);
+        const first=messages[0].items.map(item=>item.postbackText);
+        expect(first).toContain('list_page_more');
+        const nextPage=await step.validate('list_page_more',ctx);
+        expect(nextPage.valid).toBe(false);
+        expect(nextPage.choicePrompt?.items.length).toBeLessThanOrEqual(10);
+        const second=nextPage.choicePrompt?.items.map(item=>item.postbackText)??[];
+        expect(second).toContain('list_page_prev');
+        const all=new Set([...first,...second].filter(key=>key!=='list_page_more'&&key!=='list_page_prev'));
+        expect(all).toEqual(new Set(['acct_bookings','acct_orders','acct_giving','acct_invoices','acct_contracts','acct_quotes','acct_loyalty','acct_subscriptions','acct_receipt','acct_switch','acct_back']));
       }
     });
 
+    it('pages the Titan account row without dropping any existing options, including after language changes',async()=>{
+      const enabled=vi.spyOn(titanConfig,'titanDvaEntryEnabled').mockReturnValue(true);
+      const row=vi.spyOn(titanEntry,'dvaAccountMenuRow').mockResolvedValue({title:'My account number',description:'Manage your payment number',postbackText:'dva:open:test'});
+      try {
+        const ctx=createMockContext({copyLang:'fr',session:{id:'s1',user_id:'u1',business_id:'b1',current_step:'my_account_menu',version:0,session_data:{capabilities:['scheduling','ordering','giving','invoice','whatsapp_sign','loyalty','recurring','estimates']}}});
+        const menu=(await step.prompt(ctx))[0];expect(menu.type).toBe('list');
+        if(menu.type!=='list')throw Error('Expected account list');
+        const next=await step.validate('list_page_more',ctx);
+        const later=next.choicePrompt?.items??[];
+        expect([...menu.items,...later].some(item=>item.postbackText==='dva:open:test')).toBe(true);
+        expect(menu.items.length).toBeLessThanOrEqual(10);expect(later.length).toBeLessThanOrEqual(10);
+        expect(row).toHaveBeenCalledWith(ctx.supabase,ctx.business?.id,ctx.session.user_id,ctx.session.id,ctx.from,false);
+      } finally { row.mockRestore();enabled.mockRestore(); }
+    });
     it('shows only relevant items when capabilities are limited', async () => {
       const ctx = createMockContext({
         session: {

@@ -47,6 +47,8 @@ interface LatePaymentRow {
   created_at: string;
   due_date: string;
   told: { shop: boolean; customer: boolean; admin: boolean };
+  notice_route?: 'account_number';
+  notice_delivery?: { customer: string; customer_return: string; shop: string; admin: string };
   counts_as_sale: boolean;
   history: LatePaymentEvent[];
 }
@@ -194,7 +196,17 @@ export default function LatePayments() {
                       <td className="px-4 py-3 text-gray-900">{fmtMoney(r.amount, r.currency)}</td>
                       <td className="px-4 py-3 text-gray-600">{r.custody_label || '—'}</td>
                       <td className="px-4 py-3 text-gray-600">{STATE_LABEL[r.state] || r.state}</td>
-                      <td className="px-4 py-3 text-gray-600">{toldSummary(r.told)}</td>
+                      <td className="px-4 py-3 text-gray-600">
+                        {r.notice_route === 'account_number' && r.notice_delivery ? (
+                          <div className="space-y-1">
+                            <div className="font-medium">Handled by account-number route</div>
+                            <div>Customer: {r.notice_delivery.customer}</div>
+                            <div>Return: {r.notice_delivery.customer_return}</div>
+                            <div>Shop: {r.notice_delivery.shop}</div>
+                            <div>Waaiio: {r.notice_delivery.admin}</div>
+                          </div>
+                        ) : toldSummary(r.told)}
+                      </td>
                       <td className="px-4 py-3 text-gray-600">{r.due_date}</td>
                       <td className="px-4 py-3 text-right">
                         <button

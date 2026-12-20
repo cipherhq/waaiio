@@ -93,6 +93,45 @@ describe('Payment Authority — Phase 1 Core', () => {
 
   // ── Input validation ──
 
+  it('rejects DVA-created rows before ordinary payment authority writes or effects', async () => {
+    const { authorizeAndFinalize } = await import('../authority');
+    const supabase = buildSupabase({ paymentRow: { ...PAYMENT_ROW, metadata: { dva: true } } });
+    const r = await authorizeAndFinalize(supabase, makeVerified(), successProcess, completedConfirm);
+    expect(r.status).toBe('rejected');
+    expect(r.reason).toContain('dva_managed');
+    expect(supabase.rpc).not.toHaveBeenCalled();
+    expect(successProcess).not.toHaveBeenCalled();
+    expect(completedConfirm).not.toHaveBeenCalled();
+  });
+
+  it('uses only the validated DVA token for the existing finalizer, with no generic second claim', async () => {
+    const { resumeTitanDvaFinalization } = await import('../authority');
+    const supabase = buildSupabase({ completeResult: { completed: true } });
+    supabase.rpc.mockImplementation((name: string) => Promise.resolve({ data: name === 'svc_dva_validate_finalization_claim' ? {
+      allowed: true, claim_token: 'tok', provider_transaction_id: '12345',
+      custody_evidence: { rule: 'dva_platform_account', gateway: 'paystack', transfer_id: 't-1' },
+      payment: { ...PAYMENT_ROW, booking_id: null, order_id: 'order-1', status: 'success',
+        metadata: { dva: true, payment_origin: 'platform' }, gateway_fee: 1.37 },
+    } : name === 'complete_payment_finalization' ? { completed: true } : null, error: null }));
+    await resumeTitanDvaFinalization(supabase,'pay-1','tok',successProcess,completedConfirm);
+    expect(successProcess).toHaveBeenCalledWith(supabase,expect.objectContaining({
+      id:'pay-1',claim_token:'tok',gateway_fee:1.37,order_id:'order-1',
+      late_context:expect.objectContaining({providerTransactionId:'12345'}),
+    }));
+    expect(supabase.rpc).not.toHaveBeenCalledWith('claim_payment_finalization',expect.anything());
+    expect(supabase.rpc).not.toHaveBeenCalledWith('claim_payment_finalization_with_verified_fee',expect.anything());
+  });
+
+  it('does not run any DVA finalization effects when the locked token is refused or non-DVA', async () => {
+    const { resumeTitanDvaFinalization } = await import('../authority');
+    const supabase=buildSupabase();
+    supabase.rpc.mockResolvedValueOnce({data:{allowed:false,reason:'claim_not_held'},error:null});
+    expect((await resumeTitanDvaFinalization(supabase,'pay-1','tok',successProcess,completedConfirm)).status).toBe('retryable_failed');
+    supabase.rpc.mockResolvedValueOnce({data:{allowed:true,claim_token:'tok',payment:{...PAYMENT_ROW,status:'success',order_id:'order-1'}},error:null});
+    expect((await resumeTitanDvaFinalization(supabase,'pay-1','tok',successProcess,completedConfirm)).status).toBe('retryable_failed');
+    expect(successProcess).not.toHaveBeenCalled();expect(completedConfirm).not.toHaveBeenCalled();
+  });
+
   it('1. provider mismatch → rejected', async () => {
     const { authorizeAndFinalize } = await import('../authority');
     const supabase = buildSupabase({ paymentRow: { ...PAYMENT_ROW, gateway: 'stripe' } });

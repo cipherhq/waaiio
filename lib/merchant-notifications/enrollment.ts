@@ -3,6 +3,7 @@ import { parsePhoneNumberFromString } from 'libphonenumber-js';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { isStagingWhatsAppRouting, loadStagingDesignatedChannel } from '@/lib/channels/staging-whatsapp-routing';
+import { loadPreferredSharedChannel } from '@/lib/channels/shared-routing-priority';
 import { sendEmail } from '@/lib/email/client';
 import { MERCHANT_NOTIFICATION_EVENTS, isMerchantNotificationsEnabled } from './types';
 import { ALERT_CODE_ALPHABET, ALERT_CODE_LENGTH, alertConfirmationText } from '@/lib/whatsapp/prefill-messages';
@@ -84,6 +85,11 @@ export async function sharedChannel(db: Database, businessId: string) {
     return designated.provider === 'meta_cloud' && designated.phone_number_id && designated.phone_number
       ? { id: designated.id, phone_number: designated.phone_number, phone_number_id: designated.phone_number_id }
       : null;
+  }
+  if (!assignedSharedId && business.country_code === 'NG') {
+    const result = await loadPreferredSharedChannel(db, business.country_code);
+    const channel = result.data;
+    return channel ? { id: channel.id, phone_number: channel.phone_number!, phone_number_id: channel.phone_number_id! } : null;
   }
   let query = db.from('whatsapp_channels').select('id,phone_number,phone_number_id').eq('country_code', business.country_code).eq('channel_type', 'shared').eq('provider','meta_cloud').eq('is_active',true);
   if (assignedSharedId) query = query.eq('id', assignedSharedId);

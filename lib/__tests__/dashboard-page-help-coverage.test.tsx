@@ -99,6 +99,7 @@ const BUSINESS: Business = {
 
 /** JSON the stubbed fetch returns, by path. Anything else gets an empty object. */
 const API_JSON: Record<string, unknown> = {
+  '/api/capabilities/menu-order': { items: [], unavailable: [], revision: '74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b' },
   '/api/custom-flows': { flows: [] },
   '/api/custom-flows/responses': { flows: [], responses: null, canDelete: false },
   '/api/promotions/detail': {
@@ -215,6 +216,9 @@ describe('every dashboard page has a help banner (PageHelp) or a reasoned exclus
       </DashboardProvider>,
     );
     await waitFor(() => expect(screen.getAllByTestId('page-help').length).toBeGreaterThan(0), { timeout: 8000 });
+    if (route === '/whatsapp') {
+      await screen.findByText('No menu options available yet.');
+    }
     if (route === '/genuine-check') {
       expect(screen.getByTestId('page-help').getAttribute('data-page-key')).toBe('genuine-check');
       await waitFor(() => expect(screen.getByText('Create product line')).toBeTruthy());

@@ -247,7 +247,7 @@ describe('Live preview follows the entries (#1107)', () => {
     const form = within(artists()).getByRole('group', { name: 'Add artist' });
     fireEvent.change(within(form).getByLabelText(/^Name/), { target: { value: 'Wizkid' } });
     fireEvent.change(within(form).getByLabelText(/^Day/), { target: { value: 'Saturday' } });
-    expect(within(preview()).getByText('Type an artist’s name or day.')).toBeTruthy();
+    expect(within(preview()).getByText((_, element) => element?.tagName === 'P' && element.textContent === 'Type an artist’s name or day.\n\nType *MENU* for the main menu. Type CANCEL to exit or BACK to start again.')).toBeTruthy();
     expect(within(preview()).getByText('Wizkid')).toBeTruthy();
     expect(within(preview()).getByText('Wizkid — Saturday — [stage] — [start_time]')).toBeTruthy();
     fireEvent.change(within(form).getByLabelText(/^Stage/), { target: { value: 'Main stage' } });
@@ -265,7 +265,7 @@ describe('Live preview follows the entries (#1107)', () => {
     expect(within(preview()).getByText('Wizkid — Saturday — Main stage — 9pm')).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Test a word'), { target: { value: 'pizza' } });
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
-    expect(within(preview()).getByText('No matching information is available. Try another name, code or keyword.')).toBeTruthy();
+    expect(within(preview()).getByText((_, element) => element?.tagName === 'P' && element.textContent === 'No matching information is available. Try another name, code or keyword.\n\nType *MENU* for the main menu. Type CANCEL to exit or BACK to start again.')).toBeTruthy();
     // Starting a new entry replaces the test word with the entry being typed.
     fireEvent.click(within(artists()).getByRole('button', { name: '+ Add artist' }));
     fireEvent.change(within(artists()).getByLabelText(/^Name/), { target: { value: 'Asake' } });
@@ -282,7 +282,7 @@ describe('Live preview follows the entries (#1107)', () => {
     await within(card('2. Search Artists')).findByText('Wizkid');
     fireEvent.click(screen.getByRole('button', { name: 'Edit 2. Search Artists' }));
     const preview = screen.getByTestId('live-preview');
-    expect(within(preview).getAllByText((_, element) => element?.tagName === 'P' && element.textContent === 'Reply with a number.\n\n1. Tems\n2. Wizkid')).toHaveLength(1);
+    expect(within(preview).getAllByText((_, element) => element?.tagName === 'P' && element.textContent === 'Reply with a number.\n\n1. Tems\n2. Wizkid\n\nType *MENU* for the main menu. Type CANCEL to exit or BACK to start again.')).toHaveLength(1);
     fireEvent.change(screen.getByLabelText('Test a word'), { target: { value: '2' } });
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
     expect(within(screen.getByTestId('live-preview')).getByText('Wizkid — Saturday — Main stage — 9pm')).toBeTruthy();

@@ -55,6 +55,14 @@ function buildSupabase(paymentRow = PAYMENT, lateRecord: Record<string, unknown>
 describe('reconcilePayment', () => {
   beforeEach(() => { vi.clearAllMocks(); });
 
+  it('does not verify or finalize DVA-created payments through ordinary reconciliation', async () => {
+    const { reconcilePayment } = await import('../reconcile');
+    const r = await reconcilePayment(buildSupabase({ ...PAYMENT, metadata: { payment_origin: 'platform', dva: true } } as typeof PAYMENT), 'pay-1', 'cron');
+    expect(r).toEqual({ providerOutcome: 'skipped', lifecycle: null, acknowledgeSuccess: false, providerReason: 'dva_managed' });
+    expect(mockVerify).not.toHaveBeenCalled();
+    expect(mockAuthorize).not.toHaveBeenCalled();
+  });
+
   it('S15d: a payment with a late record is never reprocessed (no provider read, no authority)', async () => {
     const { reconcilePayment } = await import('../reconcile');
     const r = await reconcilePayment(buildSupabase(PAYMENT, { id: 'rec-1', kind: 'late', reason: 'order_closed' }), 'pay-1', 'cron');

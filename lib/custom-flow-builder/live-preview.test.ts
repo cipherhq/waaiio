@@ -16,43 +16,54 @@ describe('livePreview', () => {
     const preview = livePreview(flow([{ id: 'a', type: 'message', text: 'First', next: null }]), {});
     expect(preview.label).toBe('Preview: start');
     expect(texts(preview)).toEqual(['Hi', 'First']);
+    // The flow ends on this message, so it carries the Main menu button (Owner 2026-12-19).
+    expect(preview.messages[1].options?.map(option => option.label)).toEqual(['🏠 Main menu']);
+  });
+
+  it('a long last message is shown whole with the Main menu line, as the engine sends it as plain text', () => {
+    const long = 'y'.repeat(2000);
+    const last = livePreview(flow([{ id: 'a', type: 'message', text: long, next: null }]), {}).messages[1];
+    expect(last).toEqual({ text: `${long}\n\nType *MENU* for the main menu.` });
   });
 
   it('skips the greeting when the start menu repeats it, like the engine', () => {
     const preview = livePreview(flow([{ id: 'm', type: 'menu', text: 'Hi', options: [{ label: 'One', next: 'm' }] }]), {});
     expect(texts(preview)).toEqual(['Hi']);
-    expect(preview.messages[0].options?.map(option => option.label)).toEqual(['One']);
+    expect(preview.messages[0].options?.map(option => option.label)).toEqual(['One', '🏠 Main menu']);
   });
 
   it('shows up to 3 choices as buttons (20 letters) and more as a list (24 letters)', () => {
     const long = 'Twenty-five letters long!';
     const buttons = livePreview(flow([{ id: 'm', type: 'menu', text: 'Pick', options: [{ label: long, next: 'm' }, { label: 'B', next: 'm' }] }]), {}).messages[1];
     expect(buttons.listButton).toBeUndefined();
-    expect(buttons.options!.map(option => option.label)).toEqual([long.slice(0, 20), 'B']);
+    expect(buttons.options!.map(option => option.label)).toEqual([long.slice(0, 20), 'B', '🏠 Main menu']);
     expect(buttons.shortenedTo).toBe(20);
     const list = livePreview(flow([{ id: 'm', type: 'menu', text: 'Pick', options: ['A', 'B', 'C', long].map(label => ({ label, next: 'm' })) }]), {}).messages[1];
     expect(list.listButton).toBe('Choose');
-    expect(list.options!.map(option => option.label)).toEqual(['A', 'B', 'C', long.slice(0, 24)]);
+    expect(list.options!.map(option => option.label)).toEqual(['A', 'B', 'C', long.slice(0, 24), '🏠 Main menu']);
     expect(list.shortenedTo).toBe(24);
   });
 
   it('shows Yes/No buttons, a choice list and the date list for questions', () => {
     const yesNo = livePreview(flow([{ id: 'q', type: 'ask', answer_type: 'yes_no', question: 'Staying?', next: null }]), {}).messages[1];
-    expect(yesNo.options!.map(option => option.label)).toEqual(['Yes', 'No']);
+    expect(yesNo.options!.map(option => option.label)).toEqual(['Yes', 'No', '🏠 Main menu']);
+    expect(yesNo.footer).toBe('Type CANCEL to exit or BACK to start again.');
     const choice = livePreview(flow([{ id: 'q', type: 'ask', answer_type: 'choice', question: 'Meal?', options: ['A', 'B', 'C', 'D'], next: null }]), {}).messages[1];
     expect(choice.listButton).toBe('Choose');
     const date = livePreview(flow([{ id: 'q', type: 'ask', answer_type: 'date', question: 'Which day?', next: null }], { timezone: 'Africa/Lagos' }), { country: 'NG' }).messages[1];
     expect(date.text).toBe('Which day?');
     expect(date.listButton).toBe('Choose a date');
-    expect(date.options).toHaveLength(8);
-    expect(date.options!.at(-1)!.label).toBe('Another date');
+    expect(date.options).toHaveLength(9);
+    expect(date.options!.at(-2)!.label).toBe('Another date');
+    expect(date.options!.at(-1)!.label).toBe('🏠 Main menu');
     const text = livePreview(flow([{ id: 'q', type: 'ask', answer_type: 'text', question: 'Name?', next: null }]), {}).messages[1];
-    expect(text).toEqual({ text: 'Name?' });
+    expect(text.text).toBe('Name?');
+    expect(text.options!.map(option => option.label)).toEqual(['🏠 Main menu']);
   });
 
   it('shows a search prompt, or a note when the search has no prompt', () => {
     const lookup: Extract<CustomFlowNode, { type: 'lookup' }> = { id: 'l', type: 'lookup', table: 'faqs', search_fields: ['q'], reply: '{{answer}}', no_match: 'None' };
-    expect(texts(livePreview(flow([{ ...lookup, prompt: 'Type a word.' }]), {}))).toEqual(['Hi', 'Type a word.']);
+    expect(texts(livePreview(flow([{ ...lookup, prompt: 'Type a word.' }]), {}))).toEqual(['Hi', 'Type a word.\n\nType *MENU* for the main menu. Type CANCEL to exit or BACK to start again.']);
     const silent = livePreview(flow([lookup]), {}).messages[1];
     expect(silent.note).toBe(true);
     expect(silent.text).toBe('Waits for people to type a word to search.');

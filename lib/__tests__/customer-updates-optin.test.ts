@@ -48,7 +48,7 @@ function seed(extra: Record<string, Array<Record<string, unknown>>> = {}): Memor
     customer_profiles: [],
     // Waaiio's shared Nigerian number (launch delivery only sends from shared numbers).
     whatsapp_channels: [
-      { id: 'ch-ng', phone_number_id: 'pnid-shared-ng', channel_type: 'shared', is_active: true, country_code: 'NG', created_at: '2026-01-01T00:00:00Z' },
+      { id: 'ch-ng', phone_number_id: '1111111', waba_id: '2222222', phone_number: '2348000000001', channel_type: 'shared', business_id: null, is_active: true, connection_status: 'active', provider: 'meta_cloud', country_code: 'NG', shared_routing_priority: 100, created_at: '2026-01-01T00:00:00Z' },
       { id: 'ch-a', phone_number_id: 'pnid-dedicated-a', channel_type: 'dedicated', is_active: true, country_code: 'NG', created_at: '2026-01-01T00:00:00Z' },
     ],
     customer_consents: [],
@@ -65,7 +65,7 @@ function tap(db: MemoryDb, businessId: string, opts: { source?: 'menu' | 'welcom
     text: updatesOptInPostback(opts.source ?? 'menu', businessId),
     messageType: opts.messageType ?? 'list',
     preResolvedBusinessId: opts.preResolvedBusinessId,
-    destinationPhone: opts.destinationPhone ?? 'pnid-shared-ng',
+    destinationPhone: opts.destinationPhone ?? '1111111',
     sendReply: async (_to, text) => { replies.push(text); },
   });
   return handled.then(h => ({ handled: h, replies }));
@@ -177,7 +177,7 @@ describe('shown once, recorded, not shown again', () => {
     expect(db.tables.launch_subscribers).toHaveLength(1);
     expect(db.tables.launch_subscribers[0]).toMatchObject({
       wa_number: PHONE, // exactly as Meta sends it: the STOP handler looks it up this way
-      market: 'NG', receiving_number: 'pnid-shared-ng', signup_source: 'bot_next_steps_menu', opt_in_status: 'active',
+      market: 'NG', receiving_number: '1111111', signup_source: 'bot_next_steps_menu', opt_in_status: 'active',
     });
 
     expect(replies).toEqual([
@@ -338,7 +338,7 @@ describe('reviewer follow-ups', () => {
   it("tap on the business's own number → Waaiio list uses Waaiio's shared number for that country, so Waaiio can deliver", async () => {
     const db = seed();
     await tap(db, BIZ_A, { preResolvedBusinessId: BIZ_A, destinationPhone: 'pnid-dedicated-a' });
-    expect(db.tables.launch_subscribers[0].receiving_number).toBe('pnid-shared-ng');
+    expect(db.tables.launch_subscribers[0].receiving_number).toBe('1111111');
   });
 
   it('no shared Waaiio number for the market → business consent only, and the reply says so', async () => {
@@ -407,7 +407,7 @@ describe('marketing + utility (Owner decision 2026-11-06)', () => {
 
   it('the exported recordUpdatesOptIn reports the outcome without sending anything', async () => {
     const db = seed();
-    expect(await recordUpdatesOptIn(db as any, { phone: PHONE, businessId: BIZ_A, source: 'menu', destinationPhone: 'pnid-shared-ng' }))
+    expect(await recordUpdatesOptIn(db as any, { phone: PHONE, businessId: BIZ_A, source: 'menu', destinationPhone: '1111111' }))
       .toEqual({ status: 'granted', businessName: 'Mama Put Kitchen', waaiioSubscribed: true });
     expect(await recordUpdatesOptIn(db as any, { phone: PHONE, businessId: BIZ_A, source: 'menu' }))
       .toEqual({ status: 'already', businessName: 'Mama Put Kitchen' });

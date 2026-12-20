@@ -1,6 +1,6 @@
 import type { CustomFlowNode } from '@/lib/bot/custom-flow/types';
 import { businessValue, completeRow, hasValue, variablesIn, type BusinessField, type DataColumn } from '@/lib/bot/custom-flow/data';
-import { YES_NO_LABELS } from '@/lib/bot/custom-flow/answers';
+import { ACTIVE_FORM_HINT, FORM_EXIT_HINT, MAIN_MENU_HINT, MAIN_MENU_TITLE, YES_NO_LABELS } from '@/lib/bot/custom-flow/answers';
 import { upcomingDateOptions } from '@/lib/bot/custom-flow/dates';
 import { handoffPreviewNote } from '@/lib/bot/custom-flow/handoff-copy';
 import type { EditableFlow } from './order';
@@ -49,14 +49,34 @@ export function completeImageUrl(url: string | null | undefined): string | null 
   return /^https:\/\/[^\s/]+\.[^\s/]+\/\S+\.(jpe?g|png|webp|gif)(\?\S*)?$/i.test(value) ? value : null;
 }
 
-function choices(labels: string[]): Pick<LiveMessage, 'options' | 'listButton' | 'shortenedTo'> {
-  const asList = labels.length > 3;
+function choices(labels: string[], asList = labels.length > 3): Pick<LiveMessage, 'options' | 'listButton' | 'shortenedTo'> {
   const max = asList ? LIST_ROW_MAX : BUTTON_MAX;
   return {
     options: labels.map((label, index) => ({ label: label.slice(0, max), value: String(index) })),
     ...(asList ? { listButton: 'Choose' } : {}),
     ...(labels.some(label => label.length > max) ? { shortenedTo: max } : {}),
   };
+}
+
+const MAX_BUTTONS = 3;
+const MAX_LIST_ROWS = 10;
+const MAX_INTERACTIVE_BODY = 1024;
+const MAX_TEXT_BODY = 4096;
+const HOME_VALUE = 'main-menu';
+
+/** Engine withMainMenuHint: the line, after shortening the text so it is never cut off. */
+function hinted(text: string, limit = MAX_INTERACTIVE_BODY, hint = MAIN_MENU_HINT): string {
+  if (!text) return hint;
+  const room = limit - hint.length - 2;
+  const kept = text.length > room ? `${Array.from(text.slice(0, room)).slice(0, -1).join('').replace(/[\uD800-\uDBFF]$/, '')}…` : text;
+  return `${kept}\n\n${hint}`;
+}
+
+/** Engine Main menu rule: a button or list row where WhatsApp has room, otherwise the line. */
+function withHome(text: string, labels: string[], asList = labels.length > 3): Pick<LiveMessage, 'text' | 'options' | 'listButton' | 'shortenedTo'> {
+  const base = choices(labels, asList);
+  const room = labels.length < (asList ? MAX_LIST_ROWS : MAX_BUTTONS) && text.length <= MAX_INTERACTIVE_BODY;
+  return room ? { text, ...base, options: [...(base.options ?? []), { label: MAIN_MENU_TITLE, value: HOME_VALUE }] } : { text: hinted(text), ...base };
 }
 
 /** A list's saved entries, as the builder loaded them (#1107). */
@@ -105,10 +125,14 @@ export function livePreview(draft: EditableFlow, options: {
       case 'message':
       {
         const image = completeImageUrl(node.image);
-        return [{ text: render(node.text), ...(image ? { image } : {}) }];
+        const text = render(node.text);
+        // A flow's last message always offers the way back to the main menu.
+        if (!node.next) return [image ? { text: hinted(text), image } : node.image ? { text: hinted(text) }
+          : text.length <= MAX_INTERACTIVE_BODY ? withHome(text, []) : { text: hinted(text, MAX_TEXT_BODY) }];
+        return [{ text, ...(image ? { image } : {}) }];
       }
       case 'menu':
-        return [{ text: render(node.text), ...choices(node.options.map(option => option.label)) }];
+        return [{ ...withHome(render(node.text), node.options.map(option => option.label)), footer: FORM_EXIT_HINT }];
       case 'lookup': {
         const rows = visibleRows(node);
         if ((node.mode === 'browse' || node.mode === 'both') && rows.length) {
@@ -116,20 +140,25 @@ export function livePreview(draft: EditableFlow, options: {
           const shown = rows.slice(0, BROWSE_LIMIT);
           const list = shown.map((row, index) => `${index + 1}. ${browseLabel(row, node.search_fields)}`).join('\n');
           const more = rows.length > shown.length ? `\n…and ${rows.length - shown.length} more.` : '';
-          return [{ text: `${prompt ? `${prompt}\n\n` : ''}${list}${more}` }];
+          return [{ text: hinted(`${prompt ? `${prompt}\n\n` : ''}${list}${more}`, MAX_TEXT_BODY, ACTIVE_FORM_HINT) }];
         }
         // The engine stays silent without a prompt and waits for a search word.
-        return node.prompt ? [{ text: render(node.prompt) }] : [{ text: 'Waits for people to type a word to search.', note: true }];
+        return node.prompt ? [{ text: hinted(render(node.prompt), MAX_TEXT_BODY, ACTIVE_FORM_HINT) }] : [{ text: 'Waits for people to type a word to search.', note: true }];
       }
       case 'handoff':
         return [{ text: handoffPreviewNote({ capability: node.capability, recordName: null }), note: true }];
       case 'ask': {
         const body = render(node.question);
-        if (node.answer_type === 'yes_no') return [{ text: body, ...choices([...YES_NO_LABELS]) }];
-        if (node.answer_type === 'choice') return [{ text: body, ...choices(node.options ?? []) }];
-        if (node.answer_type === 'date') return [{ text: body, listButton: 'Choose a date',
-          options: upcomingDateOptions(dateContext).map(row => ({ label: row.title, value: row.id })) }];
-        return [{ text: body }];
+        if (node.answer_type === 'yes_no') return [{ ...withHome(body, [...YES_NO_LABELS]), footer: FORM_EXIT_HINT }];
+        if (node.answer_type === 'choice') return [{ ...withHome(body, node.options ?? []), footer: FORM_EXIT_HINT }];
+        if (node.answer_type === 'date') {
+          const days = upcomingDateOptions(dateContext);
+          const room = days.length < MAX_LIST_ROWS && body.length <= MAX_INTERACTIVE_BODY;
+          return [{ text: room ? body : hinted(body), footer: FORM_EXIT_HINT, listButton: 'Choose a date',
+            options: [...days.map(row => ({ label: row.title, value: row.id })), ...(room ? [{ label: MAIN_MENU_TITLE, value: HOME_VALUE }] : [])] }];
+        }
+        // Typed answers: the question carries one Main menu button.
+        return body.length <= MAX_INTERACTIVE_BODY ? [{ ...withHome(body, [], false), footer: FORM_EXIT_HINT }] : [{ text: hinted(body, MAX_TEXT_BODY, ACTIVE_FORM_HINT) }];
       }
       default:
         return [];
@@ -168,13 +197,17 @@ export function livePreview(draft: EditableFlow, options: {
       return [{ text: substitute(node.reply, { ...vars, ...rows[number - 1].data }) }];
     }
     const matches = node.mode === 'browse' ? [] : matchRows(rows, node.search_fields, query);
-    if (!matches.length) return [{ text: substitute(node.no_match, { ...vars, query: query.trim() }) }];
+    if (!matches.length) {
+      const noMatch = substitute(node.no_match, { ...vars, query: query.trim() });
+      // Search-only answers carry the line; browse shows the list again, which ends with it.
+      return [{ text: browsing ? noMatch : hinted(noMatch, MAX_TEXT_BODY, ACTIVE_FORM_HINT) }];
+    }
     if (matches.length === 1) return [{ text: substitute(node.reply, { ...vars, ...matches[0].data }) }];
     const list = matches.map((row, index) => {
       const first = node.search_fields.map(field => row.data[field]).find(value => value !== undefined && value !== null && String(value).trim() !== '');
       return `${index + 1}. ${first === undefined ? row.row_code : `${row.row_code} — ${String(first)}`}`;
     }).join('\n');
-    return [{ text: `I found a few matches:\n${list}\nReply with the number or code.` }];
+    return [{ text: hinted(`I found a few matches:\n${list}\nReply with the number or code.`, MAX_TEXT_BODY, ACTIVE_FORM_HINT) }];
   }
 
   const startId = draft.start_node ?? draft.nodes[0]?.id;

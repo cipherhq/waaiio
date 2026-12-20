@@ -137,7 +137,8 @@ describe('native form entry send (#536 protections)', () => {
 describe('native form submission receipt (#536 protections)', () => {
   it('counts the receipt toward the daily limit', async () => {
     expect(await run(submission(), db)).toEqual({ retry: false });
-    expect(sender.sendText).toHaveBeenCalledWith(expect.objectContaining({ text: 'Your information has been received. Thank you.' }));
+    expect(sender.sendButtons).toHaveBeenCalledWith(expect.objectContaining({ body: 'Your information has been received. Thank you.',
+      buttons: [{ id: `menu:${businessId}`, title: '🏠 Main menu' }] }));
     expect(rpc).toHaveBeenCalledWith('record_customer_daily_reply', expect.objectContaining({ p_business_id: businessId }));
     expect(sender.customerReplyGuard).toBeUndefined();
   });
@@ -153,7 +154,7 @@ describe('native form submission receipt (#536 protections)', () => {
   it('over the daily limit the receipt is refused and today\'s notice is sent', async () => {
     rpcResults.record_customer_daily_reply = { data: { over_limit: true }, error: null };
     expect(await run(submission(), db)).toEqual({ retry: false });
-    await expect(sender.sendText.mock.results[0].value).rejects.toThrow(/Financial authorization denied/);
+    await expect(sender.sendButtons.mock.results[0].value).rejects.toThrow(/Financial authorization denied/);
     expect(sender.sendPlatformText).toHaveBeenCalledWith({ to: phone, text: CUSTOMER_DAILY_LIMIT_MESSAGE });
   });
 });

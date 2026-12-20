@@ -66,7 +66,7 @@ export async function POST(request: NextRequest) {
         const resolver = new ChannelResolver(service);
         const resolved =
           (await resolver.resolveByBusinessId(contract.business_id)) ||
-          (await resolver.getSharedChannelForCountry(biz.country_code || 'NG'));
+          (await resolver.getSharedChannelForUnassignedBusiness(contract.business_id, biz.country_code || 'NG'));
 
         let sent = false;
         if (resolved) {

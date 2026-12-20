@@ -5,12 +5,12 @@
  * Renders the real server page on an in-memory database. Staging: the
  * designated number for a business in any country, never a competing shared
  * number; a broken designated row falls back to the business phone exactly as
- * when no channel exists. Production: the same country query and result.
+ * when no channel exists. Production: the country query preserves the legacy shared number.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryDb } from './helpers/memory-db';
 import {
-  BROKEN_DESIGNATED, DESIGNATED_ID, allShared, channelChains, record, saveEnv, setStaging, type Recorded,
+  BROKEN_DESIGNATED, DESIGNATED_ID, allShared, channelChains, localNg, record, saveEnv, setStaging, type Recorded,
 } from './helpers/staging-channels';
 
 const H = vi.hoisted(() => ({ db: null as unknown, country: 'NG' as string | undefined }));
@@ -72,13 +72,14 @@ describe('payment-success Return to WhatsApp (web payment, no assigned or dedica
     setStaging(true);
     expect((await returnPhone(rows)).phone).toBe(OWNER_PHONE);
   });
-  it('production: NG business → the NG shared number via the same country query as before', async () => {
+  it('production: NG business → the legacy NG shared number even with a preferred new number', async () => {
     setStaging(false);
-    const { phone, rec } = await returnPhone(allShared());
+    const preferredNg = { ...localNg(), id: 'new-ng', phone_number: '2348000000001', phone_number_id: '1111111', waba_id: '2222222', shared_routing_priority: 0 };
+    const { phone, rec } = await returnPhone([preferredNg, ...allShared()]);
     expect(phone).toBe('2348000000000');
     expect(channelChains(rec)).toContainEqual([
       ['select', 'phone_number'], ['eq', 'channel_type', 'shared'], ['eq', 'country_code', 'NG'],
-      ['eq', 'is_active', true], ['limit', 1], ['maybeSingle'],
+      ['eq', 'is_active', true], ['eq', 'shared_routing_priority', 100], ['limit', 1], ['maybeSingle'],
     ]);
     expect(channelChains(rec).some(c => c.some(x => x[0] === 'eq' && x[1] === 'id' && x[2] === DESIGNATED_ID))).toBe(false);
   });
