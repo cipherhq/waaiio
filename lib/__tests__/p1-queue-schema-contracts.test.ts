@@ -58,15 +58,11 @@ function buildMockContext(overrides: {
   insertResult?: { error: unknown };
   alreadyJoined?: boolean;
 }) {
-  const updateMock = vi.fn().mockReturnValue({
-    eq: vi.fn().mockReturnValue({
-      eq: vi.fn().mockReturnValue({
-        eq: vi.fn().mockReturnValue({
-          in: vi.fn().mockResolvedValue(overrides.updateResult ?? { error: null }),
-        }),
-      }),
-    }),
-  });
+  const updateStatus = vi.fn().mockResolvedValue(overrides.updateResult ?? { error: null });
+  const updateDate = vi.fn().mockReturnValue({ in: updateStatus });
+  const updatePhone = vi.fn().mockReturnValue({ eq: updateDate });
+  const updateBusiness = vi.fn().mockReturnValue({ eq: updatePhone });
+  const updateMock = vi.fn().mockReturnValue({ eq: updateBusiness });
 
   const insertMock = vi.fn().mockResolvedValue(overrides.insertResult ?? { error: null });
 
@@ -78,6 +74,7 @@ function buildMockContext(overrides: {
             eq: vi.fn().mockReturnValue({
               eq: vi.fn().mockReturnValue({
                 eq: vi.fn().mockReturnValue({
+                  lt: vi.fn().mockResolvedValue({ count: 0, error: null }),
                   in: vi.fn().mockReturnValue({
                     order: vi.fn().mockReturnValue({
                       limit: vi.fn().mockReturnValue({
@@ -146,12 +143,53 @@ function buildMockContext(overrides: {
     t: vi.fn().mockImplementation((s: string) => Promise.resolve(s)),
   };
 
-  return { ctx, updateMock, insertMock, sendTextMock, supabase };
+  return { ctx, updateMock, updateBusiness, updatePhone, updateDate, updateStatus, insertMock, sendTextMock, supabase };
 }
 
 describe('P1-QUEUE-1: Leave Queue (status=cancelled)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it.each(['queue_start', 'queue_check_status'])('%s advertises typed Leave Queue and retains the button', async stepId => {
+    const { queueCheckinFlow } = await import('@/lib/bot/flows/queue-checkin.flow');
+    const step = queueCheckinFlow.steps.find(candidate => candidate.id === stepId)!;
+    const { ctx } = buildMockContext({ existingEntry: { queue_number: 3, status: 'waiting' } });
+    const [prompt] = await step.prompt(ctx as any);
+    expect(prompt).toMatchObject({
+      type: 'buttons',
+      body: expect.stringContaining('type *leave queue*'),
+      buttons: expect.arrayContaining([{ id: 'leave_queue', title: 'Leave Queue' }]),
+    });
+  });
+
+  it.each(['queue_start', 'queue_check_status'])('%s accepts typed Leave Queue with the same waiting-only and tenant/customer/date scope as the button', async stepId => {
+    const { queueCheckinFlow } = await import('@/lib/bot/flows/queue-checkin.flow');
+    const step = queueCheckinFlow.steps.find(candidate => candidate.id === stepId)!;
+    for (const input of ['leave_queue', 'Leave Queue']) {
+      const { ctx, updateMock, updateBusiness, updatePhone, updateDate, updateStatus, sendTextMock } = buildMockContext({
+        existingEntry: { queue_number: 3, status: 'waiting' },
+        alreadyJoined: true,
+      });
+      const result = await step.validate!(input, ctx as any);
+      expect(result.valid).toBe(true);
+      expect(updateMock).toHaveBeenCalledExactlyOnceWith({ status: 'cancelled' });
+      expect(updateBusiness).toHaveBeenCalledExactlyOnceWith('business_id', BIZ_ID);
+      expect(updatePhone).toHaveBeenCalledExactlyOnceWith('customer_phone', PHONE);
+      expect(updateDate).toHaveBeenCalledExactlyOnceWith('queue_date', TODAY);
+      expect(updateStatus).toHaveBeenCalledExactlyOnceWith('status', ['waiting']);
+      expect(sendTextMock).toHaveBeenCalledWith(expect.objectContaining({ text: expect.stringContaining('removed from the queue') }));
+    }
+  });
+
+  it('queue status retry guidance distinguishes leaving the queue from exiting chat', async () => {
+    const { queueCheckinFlow } = await import('@/lib/bot/flows/queue-checkin.flow');
+    const status = queueCheckinFlow.steps.find(step => step.id === 'queue_check_status')!;
+    const { ctx, updateMock } = buildMockContext({ existingEntry: { queue_number: 3, status: 'waiting' } });
+    expect(await status.validate!('unknown answer', ctx as any)).toMatchObject({
+      valid: false, errorMessage: expect.stringContaining('*leave queue*'),
+    });
+    expect(updateMock).not.toHaveBeenCalled();
   });
 
   it('1. updates waiting entry to cancelled when user taps Leave Queue from start step', async () => {

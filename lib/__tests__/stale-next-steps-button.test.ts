@@ -252,6 +252,41 @@ describe('Next-steps button tapped after the chat expired', () => {
     expect(sent[0].ids).toEqual([`dir_biz_${TESTBIZ_ID}`, `dir_biz_${BALASHOP.id}`, 'dir_find']);
   });
 
+  it.each([[true, 'goes back to that business'], [false, 'is not trusted: past-business picker']] as const)(
+    '2b. first-time customer whose WhatsApp form was answered in the last day (%s): "menu:<business>" %s (Owner 2026-12-19)',
+    async (answered: boolean, _outcome: string) => {
+      mockReturningBusinesses = [];
+      const supabase = createSupabase(null, testBizRecord);
+      const base = supabase.from;
+      const formChains: Array<Record<string, any>> = [];
+      supabase.from = vi.fn().mockImplementation((table: string) => {
+        if (table !== 'form_responses') return base(table);
+        const c = makeChain(answered ? [{ id: 'resp-1' }] : []);
+        formChains.push(c);
+        return c;
+      });
+      const { bot, cloud, sender } = makeBot(supabase);
+      const spy = vi.spyOn(bot, 'handleMessage');
+
+      await bot.handleMessage(PHONE, `menu:${TESTBIZ_ID}`, 'button');
+
+      neverSearched(cloud);
+      // Only this number's own native answers to the named business count.
+      expect(formChains[0].eq).toHaveBeenCalledWith('business_id', TESTBIZ_ID);
+      expect(formChains[0].eq).toHaveBeenCalledWith('customer_phone', '234800');
+      expect(formChains[0].eq).toHaveBeenCalledWith('submission_source', 'native');
+      expect(formChains[0].gte).toHaveBeenCalledWith('submitted_at', expect.any(String));
+      const reentry = spy.mock.calls.find(c => c[1] === 'TESTBIZ');
+      if (answered) {
+        expect((sender as any).boundBusinessId).toBe(TESTBIZ_ID);
+        expect(reentry?.[7]).toBe('returning_customer');
+      } else {
+        expect(reentry).toBeUndefined();
+        expect((sender as any).boundBusinessId).not.toBe(TESTBIZ_ID);
+      }
+    },
+  );
+
   it.each(['menu', 'pc_options', 'pc_done', 'pc_again', 'pc_history'])(
     '3. an old menu message (bare "%s", the Owner\'s 2:40pm message) goes straight to the past-business picker',
     async (id) => {

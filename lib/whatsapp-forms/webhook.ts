@@ -10,6 +10,7 @@ import { logger } from '@/lib/logger';
 import { parseNativeFormEntry } from '@/lib/whatsapp/prefill-messages';
 import { installCustomerReplyGuard, pausedNotice, recordCustomerInbound } from '@/lib/messaging/customer-message-guard';
 import { installReplyTurn } from '@/lib/messaging/reply-turn';
+import { viewOptionsPostback } from '@/lib/bot/flows/shared/navigation';
 
 /** Form token from a customer's form-entry text: the friendly "Hi! I'd like to fill in … (Ref: token)"
  * link text, or the old "waaiio_form:token" links that were already shared. */
@@ -109,7 +110,9 @@ export async function handleNativeFormWebhook(input: {
         await sender.sendButtons({ to: phone, body: 'Your information has been received. Continue to choose tickets and complete registration. A booking is confirmed separately.',
           buttons: [{ id: `native_register:${captured.registrationId}`, title: 'Continue registration' }], noRetry: true, messageCategory: 'service' });
       } else {
-        await sender.sendText({ to: phone, text: 'Your information has been received. Thank you.', noRetry: true, messageCategory: 'service' });
+        // Every finished form ends with a way back to the business's options (Owner 2026-12-19).
+        await sender.sendButtons({ to: phone, body: 'Your information has been received. Thank you.',
+          buttons: [{ id: viewOptionsPostback('menu', captured.businessId), title: '🏠 Main menu' }], noRetry: true, messageCategory: 'service' });
       }
       await requestNativeWhatsAppConsent(db, captured, sender);
     } finally {
