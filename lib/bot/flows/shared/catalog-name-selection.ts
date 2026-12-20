@@ -55,6 +55,7 @@ export function catalogChoicePrompt<T extends NamedItem>(
   choices: T[],
   lang: string,
   describe: (item: T) => string,
+  prioritizeDetail?: (item: T) => boolean,
 ): ValidationResult {
   const body = getFlowCopy(lang, 'directory.did_you_mean_title');
   return {
@@ -66,7 +67,10 @@ export function catalogChoicePrompt<T extends NamedItem>(
       buttonLabel: getFlowCopy(lang, 'nav.view_options'),
       items: choices.map(item => {
         const title = truncTitle(item.name, 24);
-        const description = [title === item.name ? '' : item.name, describe(item)].filter(Boolean).join(' · ');
+        const nameDetail = title === item.name ? '' : item.name;
+        const detail = describe(item);
+        const parts = prioritizeDetail?.(item) ? [detail, nameDetail] : [nameDetail, detail];
+        const description = parts.filter(Boolean).join(' · ');
         return { title, description: truncTitle(description, 72), postbackText: item.id };
       }),
     },

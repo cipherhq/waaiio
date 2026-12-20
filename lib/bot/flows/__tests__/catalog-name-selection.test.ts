@@ -2,6 +2,12 @@ import { describe, expect, it, vi } from 'vitest';
 import { FlowExecutor } from '../executor';
 import { orderingFlow } from '../ordering.flow';
 import { schedulingFlow } from '../scheduling.flow';
+import { appointmentFlow } from '../appointment.flow';
+import { paymentFlow } from '../payment.flow';
+import { reservationFlow } from '../reservation.flow';
+import { LIST_PAGE_MORE, LIST_PAGE_PREV } from '../shared/list-pages';
+import { formatCurrency } from '@/lib/constants';
+import type { FlowStepConfig, PromptList } from '../types';
 import { createMockContext, getStep } from './helpers';
 import type { FlowContext } from '../types';
 
@@ -469,4 +475,227 @@ it.each([true, false])('sends only the choice list when the current-step CAS suc
       items: [expect.objectContaining({ title: 'Blue Wig', postbackText: id(1) })],
     }));
   }
+});
+
+
+describe('long service-based lists', () => {
+  const services = Array.from({ length: 29 }, (_, i) => service(i + 1, `Service ${i + 1}`, {
+    price: 25000, price_is_variable: i === 16,
+  }));
+
+  async function show(step: FlowStepConfig, ctx: FlowContext): Promise<PromptList['items']> {
+    const list = (await step.prompt(ctx)).find(msg => msg.type === 'list');
+    expect(list).toBeDefined();
+    const rows = list!.items;
+    expect(rows.length).toBeLessThanOrEqual(10);
+    expect(new Set(rows.map(row => row.postbackText)).size).toBe(rows.length);
+    return rows;
+  }
+
+  async function tap(step: FlowStepConfig, ctx: FlowContext, input: string) {
+    const result = await step.validate(input, { ...ctx, mediaType: 'list' });
+    if (input === LIST_PAGE_MORE || input === LIST_PAGE_PREV) {
+      expect(result.valid).toBe(false);
+      expect(result.choicePrompt!.items.length).toBeLessThanOrEqual(10);
+      expect(result.data).toBeUndefined();
+      return step.id;
+    }
+    expect(result.valid).toBe(true);
+    Object.assign(ctx.session.session_data, result.data);
+    return step.next(ctx);
+  }
+
+  async function walk(step: FlowStepConfig, ctx: FlowContext) {
+    const seen: string[] = [];
+    for (let i = 0; i < 20; i++) {
+      const rows = await show(step, ctx);
+      const more = rows.some(row => row.postbackText === LIST_PAGE_MORE);
+      expect(rows.some(row => row.postbackText === LIST_PAGE_PREV)).toBe(i > 0);
+      seen.push(...rows.map(row => row.postbackText).filter(id => id !== LIST_PAGE_MORE && id !== LIST_PAGE_PREV));
+      if (!more) return seen;
+      expect(await tap(step, ctx, LIST_PAGE_MORE)).toBe(step.id);
+    }
+    throw new Error('The last page was never reached');
+  }
+
+  it('reaches all 29 in merchant order, allows Previous, and selects the service on page three', async () => {
+    const ctx = context(database({ services: [
+      ...services.slice().reverse(),
+      service(30, 'Another shop', { business_id: OTHER }),
+      service(31, 'Inactive service', { is_active: false }),
+      service(32, 'Deleted service', { deleted_at: '2026-01-01' }),
+      service(33, 'Giving', { service_type: 'giving' }),
+      service(34, 'Class', { is_class: true }),
+    ] }), { active_capability: 'scheduling' });
+    const step = getStep(schedulingFlow, 'select_service');
+    expect(await step.skipIf!(ctx)).toBe(false);
+    expect(await walk(step, ctx)).toEqual(services.map(s => s.id));
+    expect(await tap(step, ctx, LIST_PAGE_PREV)).toBe(step.id);
+    const rows = await show(step, ctx);
+    expect(rows.find(row => row.postbackText === services[16].id)?.description).toBeUndefined();
+    const selected = services[17];
+    expect(rows.map(row => row.postbackText)).toContain(selected.id);
+    expect(await tap(step, ctx, selected.id)).toBe('select_date');
+    expect(ctx.session.session_data).toMatchObject({ service_id: selected.id, service_name: selected.name, service_price: 25000, service_deposit: 5 });
+    expect(ctx.session.session_data._service_list_page).toBeUndefined();
+  });
+
+  it.each([1, 9, 10])('retains all %s services without navigation rows', async count => {
+    const ctx = context(database({ services: services.slice(0, count) }));
+    expect(await walk(getStep(schedulingFlow, 'select_service'), ctx)).toEqual(services.slice(0, count).map(s => s.id));
+  });
+
+  it('shows a variable price with From, while keeping fixed prices and typed matching', async () => {
+    const ctx = context(database({ services }));
+    const step = getStep(schedulingFlow, 'select_service');
+    await show(step, ctx);
+    await tap(step, ctx, LIST_PAGE_MORE);
+    const rows = await show(step, ctx);
+    expect(rows.find(row => row.postbackText === services[16].id)?.description).toContain(`From ${formatCurrency(25000, 'NG')}`);
+    expect(rows.find(row => row.postbackText === services[15].id)?.description).not.toContain('From');
+    expect(await step.validate(services[28].name, ctx)).toMatchObject({ valid: true, data: { service_id: services[28].id } });
+  });
+
+  it.each([['services', schedulingFlow, 'select_service'], ['appointments', appointmentFlow, 'select_appointment']] as const)(
+    'keeps the starting price visible for long %s names',
+    async (table, flow, stepId) => {
+      const item = service(1, 'A very long service name '.repeat(5), { price: 25000, price_is_variable: true });
+      const ctx = context(database({ [table]: [item] }));
+      const rows = await show(getStep(flow, stepId), ctx);
+      expect(rows[0].description).toContain(`From ${formatCurrency(25000, 'NG')}`);
+      expect(rows[0].description!.length).toBeLessThanOrEqual(72);
+    },
+  );
+
+  it('honors narrow smart-intent results and the class-only path', async () => {
+    const classes = services.map(s => ({ ...s, is_class: true }));
+    const ctx = context(database({ services: classes }), { active_capability: 'class_booking', _matched_service_ids: classes.slice(7, 22).map(s => s.id) });
+    const step = getStep(schedulingFlow, 'select_service');
+    expect(await walk(step, ctx)).toEqual(classes.slice(7, 22).map(s => s.id));
+    expect(await tap(step, ctx, classes[21].id)).toBe('select_class_session');
+  });
+
+  it('processes consecutive More and Previous postbacks through the real executor', async () => {
+    const ctx = context(database({ services }), { capabilities: ['scheduling'], active_capability: 'scheduling' });
+    const session = { ...ctx.session, current_step: 'select_service', conversation_log: [] };
+    const executor = new FlowExecutor(ctx.supabase, ctx.sender, ctx.standalone, ctx.intelligence);
+    for (const [input, expectedStart] of [[LIST_PAGE_MORE, 9], [LIST_PAGE_MORE, 17], [LIST_PAGE_PREV, 9]] as const) {
+      await executor.execute(ctx.from, input, session, ctx.business, undefined, 'list');
+      expect(session.current_step).toBe('select_service');
+      expect(session.session_data.service_id).toBeUndefined();
+      expect(ctx.sender.sendList).toHaveBeenLastCalledWith(expect.objectContaining({
+        items: expect.arrayContaining([expect.objectContaining({ postbackText: services[expectedStart].id })]),
+      }));
+    }
+  });
+
+  it('does not send the next page when the real executor loses its session CAS', async () => {
+    const ctx = context(database({ services }, false), { capabilities: ['scheduling'], active_capability: 'scheduling' });
+    const session = { ...ctx.session, current_step: 'select_service', conversation_log: [] };
+    const executor = new FlowExecutor(ctx.supabase, ctx.sender, ctx.standalone, ctx.intelligence);
+    await executor.execute(ctx.from, LIST_PAGE_MORE, session, ctx.business, undefined, 'list');
+    expect(ctx.sender.sendList).not.toHaveBeenCalled();
+    expect(session.current_step).toBe('select_service');
+    expect(session.session_data.service_id).toBeUndefined();
+  });
+
+  it('recovers from a stale page tap after the payment category list is emptied', async () => {
+    const ctx = context(database({ services: [] }), { active_capability: 'payment', _payment_category_list_page: 2 });
+    const step = getStep(paymentFlow, 'select_category');
+    const result = await step.validate(LIST_PAGE_MORE, { ...ctx, mediaType: 'list' });
+    expect(result).toMatchObject({
+      valid: false,
+      errorMessage: expect.stringContaining('No payment categories'),
+      persistSessionDataOnFailure: true,
+    });
+    expect(result.choicePrompt).toBeUndefined();
+    expect(ctx.session.session_data._payment_category_list_page).toBeUndefined();
+    expect(ctx.session.session_data.amount).toBeUndefined();
+  });
+
+  it('does not dispatch merchant branches on page navigation; real selection still branches', async () => {
+    const businessId = 'test-booking-page-branch';
+    const scopedServices = services.map(s => ({ ...s, business_id: businessId }));
+    const db = database({
+      services: scopedServices,
+      bot_step_overrides: [{
+        business_id: businessId, flow_type: 'scheduling', step_id: 'select_service',
+        action: 'custom', custom_prompt: '', custom_options: null,
+        branch_conditions: [{ field: 'active_capability', operator: 'eq', value: 'scheduling', targetStepId: 'collect_other_name' }],
+      }],
+    });
+    const ctx = context(db, { capabilities: ['scheduling'], active_capability: 'scheduling', book_for_other: true });
+    ctx.business = { ...ctx.business!, id: businessId };
+    const session = { ...ctx.session, business_id: businessId, current_step: 'select_service', conversation_log: [] };
+    const executor = new FlowExecutor(ctx.supabase, ctx.sender, ctx.standalone, ctx.intelligence);
+    for (let i = 0; i < 4; i++) {
+      await executor.execute(ctx.from, LIST_PAGE_MORE, session, ctx.business, undefined, 'list');
+      expect(session.current_step).toBe('select_service');
+      expect(session.session_data.service_id).toBeUndefined();
+    }
+    expect(ctx.sender.sendList).toHaveBeenLastCalledWith(expect.objectContaining({
+      items: expect.arrayContaining([expect.objectContaining({ postbackText: scopedServices[28].id })]),
+    }));
+    await executor.execute(ctx.from, scopedServices[28].id, session, ctx.business, undefined, 'list');
+    expect(session.current_step).toBe('collect_other_name');
+    expect(session.session_data.service_id).toBe(scopedServices[28].id);
+  });
+
+  it('keeps the starting price visible in long ambiguous typed service choices', async () => {
+    const name = 'A very long service name '.repeat(4);
+    const ctx = context(database({ services: [
+      service(1, name, { price: 25000, price_is_variable: true }),
+      service(2, name, { price: 25000, price_is_variable: true }),
+    ] }));
+    const step = getStep(schedulingFlow, 'select_service');
+    const result = await step.validate(name, ctx);
+    expect(result.choicePrompt?.items).toHaveLength(2);
+    for (const row of result.choicePrompt!.items) {
+      expect(row.description).toContain(`From ${formatCurrency(25000, 'NG')}`);
+      expect(row.description!.length).toBeLessThanOrEqual(72);
+    }
+  });
+
+  it('pages appointment rows and validates the last appointment', async () => {
+    const ctx = context(database({ appointments: services }));
+    const step = getStep(appointmentFlow, 'select_appointment');
+    expect(await walk(step, ctx)).toEqual(services.map(s => s.id));
+    expect(await tap(step, ctx, services[28].id)).toBe('select_date');
+    expect(ctx.session.session_data.service_id).toBe(services[28].id);
+  });
+
+  it('pages service payment categories without selecting any amount while navigating', async () => {
+    const ctx = context(database({ services }), { active_capability: 'payment' });
+    const step = getStep(paymentFlow, 'select_category');
+    expect(await walk(step, ctx)).toEqual(services.map(s => s.id));
+    expect(ctx.session.session_data.service_id).toBeUndefined();
+    expect(ctx.session.session_data.amount).toBeUndefined();
+    expect(await tap(step, ctx, services[28].id)).toBe('enter_amount');
+    expect(ctx.session.session_data.service_id).toBe(services[28].id);
+  });
+
+  it.each(['properties', 'services'])('pages property picker from %s', async table => {
+    const ctx = context(database({ [table]: services }));
+    const step = getStep(reservationFlow, 'select_apartment');
+    expect(await walk(step, ctx)).toEqual(services.map(s => s.id));
+    expect(await tap(step, ctx, services[28].id)).toBe('select_checkin');
+    expect(ctx.session.session_data.property_id).toBe(services[28].id);
+  });
+
+  it('pages staff and preserves the Any available option', async () => {
+    const staff = services.map(s => ({ id: s.id, name: s.name }));
+    const ctx = context(database({}), { _available_staff: staff });
+    const step = getStep(schedulingFlow, 'select_staff');
+    expect(await walk(step, ctx)).toEqual([...staff.map(s => 'staff_' + s.id), 'staff_any']);
+    expect(await tap(step, ctx, 'staff_any')).toBe('select_time');
+    expect(ctx.session.session_data._staff_any).toBe(true);
+  });
+
+  it('pages service add-ons and preserves the skip option', async () => {
+    const ctx = context(database({}), { _available_addons: services.map(s => ({ ...s, is_required: false })) });
+    const step = getStep(schedulingFlow, 'select_addons');
+    expect(await walk(step, ctx)).toEqual([...services.map(s => s.id), 'skip_addons']);
+    expect(await tap(step, ctx, services[28].id)).toBe('apply_promo');
+    expect(ctx.session.session_data._selected_addons).toEqual([{ id: services[28].id, name: services[28].name, price: 25000 }]);
+  });
 });

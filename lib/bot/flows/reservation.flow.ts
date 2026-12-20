@@ -1,3 +1,4 @@
+import { bookingListRows, bookingPageSelection } from './shared/booking-list-pages';
 import { persistStoreCustomerEmail, reuseStoreCustomerEmail } from './shared/customer-email';
 import { prepareFreeCompletion } from './shared/free-completion';
 import type { FlowDefinition, FlowContext, PromptMessage, ValidationResult } from './types';
@@ -140,14 +141,16 @@ export const reservationFlow: FlowDefinition = {
           title: 'Select Option',
           body: 'What would you like to book?',
           buttonLabel: 'Choose',
-          items: listings.map(p => ({
+          items: bookingListRows(ctx, '_property_list_page', listings.map(p => ({
             title: truncTitle(p.name, 24),
             description: p.price > 0 ? `${formatCurrency(p.price, cc)}/night${p.max_guests ? ` • up to ${p.max_guests} guests` : ''}` : '',
             postbackText: p.id,
-          })),
+          }))),
         }];
       },
       async validate(input: string, ctx: FlowContext): Promise<ValidationResult> {
+        const page = await bookingPageSelection(input, ctx, '_property_list_page', this.prompt);
+        if (page) return page;
         // Recovery buttons from empty-listings prompt
         if (input === 'recovery_other_options') {
           return { valid: true, data: { _recovery_action: 'other_options' } };
@@ -231,6 +234,7 @@ export const reservationFlow: FlowDefinition = {
         };
       },
       async next(ctx: FlowContext) {
+        delete ctx.session.session_data._property_list_page;
         if (ctx.session.session_data._recovery_action === 'other_options') {
           delete ctx.session.session_data._recovery_action;
           return 'select_capability';
