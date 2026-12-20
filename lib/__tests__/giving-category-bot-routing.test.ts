@@ -388,6 +388,39 @@ describe('friendly action dispatch through the existing flow executor', () => {
       expect(f.db.payments ?? []).toHaveLength(0);
     }
   });
+  it.each([
+    'GRACE:ordering',
+    "Hi! I'd like to place an order with Grace Chapel. Tap Send to continue. (Ref: GRACE:ordering)",
+  ])('opens the actual ordering catalog for %s despite misleading canonical inference', async entry => {
+    vi.mocked(getConfiguredCapabilities).mockResolvedValueOnce({ ok: true, rows: [
+      { capability: 'ordering', is_enabled: true, sort_order: 0 },
+      { capability: 'table_reservation', is_enabled: true, sort_order: 1 },
+    ] } as never);
+    vi.mocked(getCustomerHistory).mockResolvedValueOnce({ isReturning: false, totalVisits: 0, ltvTier: 'new' } as never);
+    const f = setup({ friendly: 'shared' });
+    Object.assign(f.db.businesses[0], { category: 'restaurant', flow_type: 'table_reservation' });
+    f.db.products = [{ id: 'food-1', business_id: 'biz-grace', name: 'Jollof rice', price: 2500, is_active: true, deleted_at: null, track_inventory: false, has_variants: false, stock_quantity: null }];
+    const canonical = await import('@/lib/bot/canonical-understanding');
+    const misleading = vi.spyOn(canonical, 'understandCanonicalMessage').mockResolvedValue({
+      broadIntent: 'booking', semanticFamily: 'table_reservation', requestedAction: 'create_new', confidence: 1,
+      language: 'en', entities: { serviceKeywords: [], date: null, specificTime: null, timePreference: null, quantity: null, amount: null, variantKeywords: [] },
+      source: 'regex', languageEntitlement: { allowedLanguages: ['en'], llmAllowed: false, translationAllowed: false }, languageBlocked: false,
+    });
+    try {
+      await f.bot.handleMessage(PHONE, entry, 'text', 'pnid-shared', undefined, undefined, 'wamid.explicit-order');
+      expect(f.activeSession()).toMatchObject({ business_id: 'biz-grace', current_step: 'browse_catalog', session_data: { active_capability: 'ordering' } });
+      expect(f.lists().some(l => JSON.stringify(l).includes('Jollof rice'))).toBe(true);
+      expect(misleading).not.toHaveBeenCalled();
+    } finally {
+      misleading.mockRestore();
+    }
+  });
+  it('does not bind a business from an inexact legacy action link', async () => {
+    const f = setup({ friendly: 'shared' });
+    await f.bot.handleMessage(PHONE, 'GRAC:ordering', 'text', 'pnid-shared', undefined, undefined, 'wamid.inexact-order');
+    expect(f.db.bot_sessions.filter(s => s.business_id != null)).toHaveLength(0);
+    expect(f.activeSession()?.session_data.active_capability).toBeUndefined();
+  });
   it('routes a disabled action to the known merchant menu', async () => {
     vi.mocked(getConfiguredCapabilities).mockResolvedValueOnce({ ok: true, rows: [{ capability: 'giving' as CapabilityId, is_enabled: true, sort_order: 0 }] } as never);
     const f = setup({ friendly: 'shared' });

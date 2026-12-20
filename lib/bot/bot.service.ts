@@ -2897,7 +2897,9 @@ export class BotService {
       let directCanonicalCap: string | null = null; // High-confidence direct routing target
       let canonicalActivatedLanguage: string | null = null; // Seamlessly activated language
       let forceCapabilityMenu = false; // CAS-004: confidence/semantic forces menu
-      if (!merchantEntry && business && text && text.length > 2 && !isRestart && !promoHandledFirstMessage && !givingLinkApplies) {
+      // Exact legacy action links already carry a validated capability; semantic inference must not override it.
+      const hasExactDeepLink = detection?.authority === 'exact' && detection.businessId === business?.id && !!detection.deepLinkCapability;
+      if (!merchantEntry && !hasExactDeepLink && business && text && text.length > 2 && !isRestart && !promoHandledFirstMessage && !givingLinkApplies) {
         try {
           const { understandCanonicalMessage } = await import('./canonical-understanding');
           canonicalResult = await understandCanonicalMessage({
