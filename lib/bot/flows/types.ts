@@ -101,6 +101,8 @@ export interface FlowContext {
   sender: MessageSender;
   /** Ephemeral next() confirmations, emitted only after destination CAS. */
   deferredTransitionMessages?: PromptMessage[];
+  /** This execution started on select_service with an incoming customer message. */
+  hasServicePickerInput?: boolean;
   /** Promote the provisional service-picker ordinal map after transport acceptance. */
   persistServiceCatalogSnapshot?: (data: Record<string, unknown>) => Promise<boolean>;
   standalone: StandaloneService;

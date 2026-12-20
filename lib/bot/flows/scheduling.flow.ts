@@ -1100,8 +1100,8 @@ export const schedulingFlow: FlowDefinition = {
               prompt.body = [prompt.body, ...choices.map((item, index) =>
                 `${index + 1}. ${getFlowCopy(ctx.copyLang, item.kind === 'category' ? 'ordering.category_label' : 'booking.service_label')} · ${item.name}${item.kind === 'service' && item.category ? ' · ' + item.category : ''}`)].join('\n').slice(0, 1024);
               result.choicePrompt = stageServiceCatalogSnapshot(ctx, prompt, 'choices', choices.map(item => item.id));
-              // The bare probe recognizes exact category names or service/category collisions only.
-              result.recognizedServiceCatalogInput = exact.some(item => item.kind === 'category');
+              // Keep exact catalog ambiguities, including duplicate service names, ahead of bare language aliases.
+              result.recognizedServiceCatalogInput = exact.length > 1;
               return result;
             }
             if (selected?.kind === 'category') return openGroup(selected.id, exact.length === 1);
@@ -1174,7 +1174,16 @@ export const schedulingFlow: FlowDefinition = {
       },
       async skipIf(ctx: FlowContext) {
         const d = ctx.session.session_data;
-        if (d._service_catalog_visited && d._service_catalog_visited !== ctx.business?.id) clearServiceCatalogState(d);
+        if (d._service_catalog_visited && d._service_catalog_visited !== ctx.business?.id) {
+          clearServiceCatalogState(d);
+        } else if (!d._service_catalog_visited && !d._repeat_selection_id && !d.skip_service &&
+          ctx.hasServicePickerInput && ctx.business && ctx.session.business_id === ctx.business.id &&
+          ctx.session.current_step === 'select_service' && Array.isArray(d._step_history) &&
+          d._step_history[d._step_history.length - 1] === 'select_service') {
+          // Legacy pickers record the last displayed step in history. A new handoff can seed that history
+          // before its first prompt, so require an incoming picker reply as well.
+          visitServiceCatalog(ctx);
+        }
         if (d._repeat_selection_id || d._service_catalog_visited) return false;
         if (d.skip_service) return true;
         if (!ctx.business) return true;

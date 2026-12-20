@@ -7,6 +7,8 @@ import { paymentFlow } from '../payment.flow';
 import { reservationFlow } from '../reservation.flow';
 import { LIST_PAGE_MORE, LIST_PAGE_PREV } from '../shared/list-pages';
 import { SERVICE_CATEGORY_BACK, SERVICE_CATEGORY_PREFIX } from '../shared/service-categories';
+import { clearStaleCapabilityState } from '../shared/capability-transition';
+import { MetaCloudService } from '@/lib/channels/meta-cloud';
 import { getFlowCopy } from '../flow-localization';
 import { formatCurrency } from '@/lib/constants';
 import type { FlowStepConfig, PromptList } from '../types';
@@ -47,6 +49,8 @@ function database(tables: Record<string, Row[]>, casSucceeds = true) {
       eq: (key: string, value: unknown) => { filters.push(row => row[key] === value); return q; },
       neq: (key: string, value: unknown) => { filters.push(row => row[key] !== value); return q; },
       is: (key: string, value: unknown) => { filters.push(row => row[key] === value); return q; },
+      gte: (key: string, value: string) => { filters.push(row => String(row[key]) >= value); return q; },
+      lte: (key: string, value: string) => { filters.push(row => String(row[key]) <= value); return q; },
       in: (key: string, values: unknown[]) => { filters.push(row => values.includes(row[key])); return q; },
       or: (filter: string) => {
         if (filter === 'category.is.null,category.eq.Menu,category.eq.""') {
@@ -889,7 +893,7 @@ describe('service categories', () => {
     expect(session.session_data._service_catalog_snapshot).toBeUndefined();
   });
 
-  it.each(['transport', 'promotion', 'provisional'])('does not authorize numbers after %s failure in the real executor', async failure => {
+  it.each(['transport', 'explicit refusal', 'promotion', 'provisional'])('does not authorize numbers after %s failure in the real executor', async failure => {
     const rows = [service(1, 'One', { category: 'Hair' }), service(2, 'Two', { category: 'Nails' })];
     const db = database({ services: rows }, failure !== 'provisional');
     if (failure === 'promotion') db.rpc.mockImplementation(async (name: string, args?: Row) => {
@@ -899,6 +903,7 @@ describe('service categories', () => {
     const ctx = context(db, { capabilities: ['scheduling'], active_capability: 'scheduling' });
     const session = { ...ctx.session, current_step: 'select_service', conversation_log: [] };
     if (failure === 'transport') vi.mocked(ctx.sender.sendList).mockRejectedValueOnce(new Error('transport refused'));
+    if (failure === 'explicit refusal') vi.mocked(ctx.sender.sendList).mockResolvedValueOnce({ success: false, messageId: '' });
     const executor = new FlowExecutor(ctx.supabase, ctx.sender, ctx.standalone, ctx.intelligence);
     await executor.execute(ctx.from, '', session, ctx.business);
     expect(session.session_data._service_catalog_snapshot).toMatchObject({ accepted: false });
@@ -967,4 +972,182 @@ it('does not create General after a failed first catalog read or a failed read a
   expect(await step.skipIf!(ctx)).toBe(false);
   expect((await step.prompt(ctx))[0]).toMatchObject({ type: 'list', body: getFlowCopy('en', 'booking.no_services') });
   expect(ctx.session.session_data.service_name).toBeUndefined();
+});
+
+
+it.each([false, true])('real executor recognizes duplicate service names matching a bare language alias (inside group: %s)', async insideGroup => {
+  const rows = [service(1, 'English', { category: 'Lessons' }), service(2, 'english', { category: 'Tutoring' })];
+  const ctx = context(database({ services: rows }), { capabilities: ['scheduling'], active_capability: 'scheduling' });
+  const session = { ...ctx.session, current_step: 'select_service', conversation_log: [] };
+  const executor = new FlowExecutor(ctx.supabase, ctx.sender, ctx.standalone, ctx.intelligence);
+  await executor.execute(ctx.from, '', session, ctx.business);
+  if (insideGroup) await executor.execute(ctx.from, 'Lessons', session, ctx.business, undefined, 'text');
+  await executor.execute(ctx.from, 'English', session, ctx.business, undefined, 'text');
+  expect(session.current_step).toBe('select_service');
+  expect(session.session_data._pending_language_switch).toBeUndefined();
+  expect(session.session_data._service_catalog_snapshot).toMatchObject({
+    kind: 'choices', accepted: true, ids: [id(1), id(2)],
+  });
+  expect(ctx.sender.sendList).toHaveBeenLastCalledWith(expect.objectContaining({
+    items: [expect.objectContaining({ postbackText: id(1) }), expect.objectContaining({ postbackText: id(2) })],
+  }));
+  expect(ctx.sender.sendText).not.toHaveBeenCalled();
+});
+
+it('real executor recovers a pre-category in-flight service picker after its last service is removed', async () => {
+  const ctx = context(database({ services: [] }), {
+    capabilities: ['scheduling'], active_capability: 'scheduling',
+    _step_history: ['select_capability', 'select_service'],
+  });
+  const session = { ...ctx.session, current_step: 'select_service', conversation_log: [] };
+  const executor = new FlowExecutor(ctx.supabase, ctx.sender, ctx.standalone, ctx.intelligence);
+  await executor.execute(ctx.from, id(1), session, ctx.business, undefined, 'list');
+  expect(session.current_step).toBe('select_service');
+  expect(session.session_data._service_catalog_visited).toBe(ctx.business!.id);
+  expect(session.session_data.service_id).toBeUndefined();
+  expect(session.session_data.service_name).toBeUndefined();
+  expect(session.session_data.skip_service).toBeUndefined();
+  expect(ctx.sender.sendList).toHaveBeenLastCalledWith(expect.objectContaining({
+    body: getFlowCopy('en', 'booking.no_services'),
+    items: [expect.objectContaining({ postbackText: 'menu' })],
+  }));
+});
+
+
+it.each([false, true])('real executor retains General for an initial empty catalog (handoff-seeded history: %s)', async seeded => {
+  const ctx = context(database({ services: [] }), {
+    capabilities: ['scheduling'], active_capability: 'scheduling',
+    ...(seeded ? { _step_history: ['select_capability', 'select_service'] } : {}),
+  });
+  const session = { ...ctx.session, current_step: 'select_service', conversation_log: [] };
+  const executor = new FlowExecutor(ctx.supabase, ctx.sender, ctx.standalone, ctx.intelligence);
+  await executor.execute(ctx.from, '', session, ctx.business);
+  expect(session.current_step).not.toBe('select_service');
+  expect(session.session_data.service_name).toBe('General');
+  expect(session.session_data.skip_service).toBe(true);
+  expect(session.session_data._service_catalog_visited).toBeUndefined();
+});
+
+
+it('real executor rejects stale grouped IDs after a business switch and starts a fresh class picker on capability re-entry', async () => {
+  const rows = [
+    service(1, 'Cut', { category: 'Hair' }), service(2, 'Polish', { category: 'Nails' }),
+    service(3, 'Other cut', { business_id: OTHER, category: 'Hair' }), service(4, 'Other polish', { business_id: OTHER, category: 'Nails' }),
+    service(5, 'Dance', { business_id: OTHER, category: 'Fitness', is_class: true }), service(6, 'Pottery', { business_id: OTHER, category: 'Craft', is_class: true }),
+  ];
+  const ctx = context(database({ services: rows }), { capabilities: ['scheduling', 'class_booking'], active_capability: 'scheduling' });
+  const session = { ...ctx.session, current_step: 'select_service', conversation_log: [] };
+  const executor = new FlowExecutor(ctx.supabase, ctx.sender, ctx.standalone, ctx.intelligence);
+  await executor.execute(ctx.from, '', session, ctx.business);
+  const oldGroup = (session.session_data._service_catalog_snapshot as { ids: string[] }).ids[0];
+  await executor.execute(ctx.from, oldGroup, session, ctx.business, undefined, 'list');
+  expect(session.session_data._service_catalog_snapshot).toMatchObject({ kind: 'services', ids: [id(1)], accepted: true });
+  const otherBusiness = { ...ctx.business!, id: OTHER };
+  session.business_id = OTHER;
+  await executor.execute(ctx.from, oldGroup, session, otherBusiness, undefined, 'list');
+  expect(session.session_data._service_catalog_visited).toBe(OTHER);
+  expect(session.session_data._service_catalog_snapshot).toMatchObject({ kind: 'categories', accepted: true });
+  expect((session.session_data._service_catalog_snapshot as { ids: string[] }).ids).not.toContain(oldGroup);
+  await executor.execute(ctx.from, id(1), session, otherBusiness, undefined, 'list');
+  expect(session.session_data.service_id).toBeUndefined();
+  await executor.execute(ctx.from, 'Hair', session, otherBusiness, undefined, 'text');
+  expect(session.session_data._service_catalog_snapshot).toMatchObject({ kind: 'services', ids: [id(3)], accepted: true });
+  clearStaleCapabilityState(session.session_data, 'scheduling', 'class_booking');
+  session.session_data.active_capability = 'class_booking';
+  await executor.execute(ctx.from, '', session, otherBusiness);
+  expect(session.session_data._service_catalog_group).toBeUndefined();
+  expect(session.session_data._service_catalog_snapshot).toMatchObject({ kind: 'categories', accepted: true });
+  expect(ctx.sender.sendList).toHaveBeenLastCalledWith(expect.objectContaining({
+    items: [expect.objectContaining({ postbackText: 'menu' }), expect.objectContaining({ title: 'Fitness' }), expect.objectContaining({ title: 'Craft' })],
+  }));
+});
+
+it('uses verified audio transcripts for grouped category and global service names and rejects raw audio input', async () => {
+  const rows = [service(1, 'Cut', { category: 'Hair' }), service(2, 'Polish', { category: 'Nails' })];
+  const ctx = context(database({ services: rows }), { capabilities: ['scheduling'], active_capability: 'scheduling' });
+  const step = getStep(schedulingFlow, 'select_service');
+  ctx.session.current_step = 'select_service';
+  await step.prompt(ctx);
+  const voice = { ...ctx, mediaType: 'audio', verifiedVoiceTranscript: true };
+  const raw = { ...ctx, mediaType: 'audio', verifiedVoiceTranscript: false };
+  expect((await step.validate('Hair', raw)).valid).toBe(false);
+  expect(ctx.session.session_data._service_catalog_group).toBeUndefined();
+  const category = await step.validate('Hair', voice);
+  expect(category.choicePrompt?.items.map(row => row.postbackText)).toEqual([SERVICE_CATEGORY_BACK, id(1)]);
+  expect(ctx.session.session_data._service_catalog_group).toBeDefined();
+  expect((await step.validate('Polish', raw)).valid).toBe(false);
+  expect((await step.validate('Polish', voice)).data?.service_id).toBe(id(2));
+});
+
+it('preserves grouped row IDs, count, limits, and numeric snapshots across the real Meta sender pipeline', async () => {
+  // Same outbound authority fixture as capability-menu-pagination, with the real executor and Meta payload builder.
+  vi.resetModules();
+  vi.doMock('@/lib/channels/send-guard', () => ({ assertMessagingAllowed: async () => {} }));
+  vi.doMock('@/lib/circuit-breaker', () => ({
+    isCircuitOpen: () => false, recordSuccess: () => {}, recordFailure: () => {},
+    CircuitBreakerOpenError: class extends Error {},
+  }));
+  vi.doMock('@/lib/supabase/service', () => ({
+    createServiceClient: () => { throw new Error('test: no live DB allowed'); },
+  }));
+  const { MetaCloudSender } = await import('@/lib/channels/message-sender');
+  const { setSendAttemptGate, isSendAttemptGateOn } = await import('@/lib/channels/attempt-recording');
+  const { createTestSupabase } = await import('@/lib/__tests__/helpers/mock-supabase');
+  const priorGate = isSendAttemptGateOn();
+  setSendAttemptGate(false);
+  try {
+    const cloud = new MetaCloudService({ accessToken: 'test-token', phoneNumberId: 'test-phone', wabaId: 'test-waba' });
+    const payloads: Array<Record<string, unknown>> = [];
+    vi.spyOn(cloud as unknown as { callApi(endpoint: string, body: Record<string, unknown>): Promise<{ messages: { id: string }[] }> }, 'callApi')
+      .mockImplementation(async (_endpoint, body) => {
+        payloads.push(body);
+        return { messages: [{ id: 'wamid.test-service-category-pagination' }] };
+      });
+    const sender = new MetaCloudSender(cloud, createTestSupabase());
+    const rows = [...Array.from({ length: 23 }, (_, i) => service(i + 1, `Very long service name ${i + 1} with full context`, { category: 'Long services category with context' })),
+      ...Array.from({ length: 12 }, (_, i) => service(i + 24, `Small ${i + 1}`, { category: `Another long service category ${i + 1}` }))];
+    const ctx = context(database({ services: rows }), { capabilities: ['scheduling'], active_capability: 'scheduling' });
+    sender.bindBusiness(ctx.business!.id);
+    const session = { ...ctx.session, current_step: 'select_service', conversation_log: [] };
+    const executor = new FlowExecutor(ctx.supabase, sender, ctx.standalone, ctx.intelligence);
+    const show = async (input: string) => {
+      await executor.execute(ctx.from, input, session, ctx.business, undefined, 'list');
+      const payload = payloads[payloads.length - 1];
+      expect(payload.type).toBe('interactive');
+      const interactive = payload.interactive as {
+        header?: { text: string }; body: { text: string }; footer?: { text: string };
+        action: { button: string; sections: { title: string; rows: { id: string; title: string; description?: string }[] }[] };
+      };
+      const emitted = interactive.action.sections.flatMap(section => section.rows);
+      expect(emitted.length).toBeLessThanOrEqual(10);
+      expect(new Set(emitted.map(row => row.id)).size).toBe(emitted.length);
+      expect(emitted.every(row => row.title.length <= 24 && (row.description?.length ?? 0) <= 72)).toBe(true);
+      expect(interactive.body.text.length).toBeLessThanOrEqual(1024);
+      expect(interactive.action.button.length).toBeLessThanOrEqual(20);
+      expect(interactive.footer?.text.length ?? 0).toBeLessThanOrEqual(60);
+      const ids = emitted.map(row => row.id).filter(id => !['menu', SERVICE_CATEGORY_BACK, LIST_PAGE_MORE, LIST_PAGE_PREV].includes(id));
+      expect(session.session_data._service_catalog_snapshot).toMatchObject({ ids, accepted: true });
+      return { emitted, ids };
+    };
+    const first = await show('');
+    const second = await show(LIST_PAGE_MORE);
+    expect(new Set([...first.ids, ...second.ids]).size).toBe(13);
+    expect((await show(LIST_PAGE_PREV)).ids).toEqual(first.ids);
+    const serviceIds = new Set<string>();
+    let page = await show(first.ids[0]);
+    for (;;) {
+      page.ids.forEach(id => serviceIds.add(id));
+      if (!page.emitted.some(row => row.id === LIST_PAGE_MORE)) break;
+      page = await show(LIST_PAGE_MORE);
+    }
+    expect([...serviceIds]).toEqual(rows.slice(0, 23).map(row => row.id));
+    expect((await show(SERVICE_CATEGORY_BACK)).ids).toEqual(first.ids);
+  } finally {
+    setSendAttemptGate(priorGate);
+    vi.doUnmock('@/lib/channels/send-guard');
+    vi.doUnmock('@/lib/circuit-breaker');
+    vi.doUnmock('@/lib/supabase/service');
+    vi.restoreAllMocks();
+    vi.resetModules();
+  }
 });

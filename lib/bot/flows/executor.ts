@@ -316,6 +316,7 @@ export class FlowExecutor {
       supabase: this.supabase,
       sender: scopedSender,
       deferredTransitionMessages: [],
+      hasServicePickerInput: stepId === 'select_service' && !!input.trim(),
       persistServiceCatalogSnapshot: async data => {
         if (session.current_step !== 'select_service') return false;
         const saved = await this.casUpdateSession(session, {
@@ -1348,9 +1349,12 @@ export class FlowExecutor {
       case 'text':
         await s.sendText({ to, text: msg.text, ...verifyPurpose });
         break;
-      case 'list':
-        await s.sendList({ to, title: msg.title, body: msg.body, buttonLabel: msg.buttonLabel, items: msg.items, sections: msg.sections, footer: msg.footer });
+      case 'list': {
+        const result = await s.sendList({ to, title: msg.title, body: msg.body, buttonLabel: msg.buttonLabel, items: msg.items, sections: msg.sections, footer: msg.footer });
+        // A guarded sender can refuse explicitly without throwing. Do not run delivery-triggered work.
+        if (msg._afterSend && result?.success === false) throw new Error('List send was not accepted');
         break;
+      }
       case 'buttons':
         await s.sendButtons({ to, body: msg.body, buttons: msg.buttons, footer: msg.footer, ...verifyPurpose });
         break;
