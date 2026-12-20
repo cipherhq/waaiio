@@ -11,6 +11,7 @@ import {
   shouldAutoStartTour,
   TOUR_PHONE_MAX_WIDTH,
   tourSeenStorageKey,
+  visibleTourTarget,
   type TourStop,
 } from '@/lib/dashboard-tour';
 
@@ -110,18 +111,18 @@ export function DashboardTour({ startWaitMs = TOUR_START_WAIT_MS }: { startWaitM
     if (!stop) return;
     const measure = () => {
       setWide(window.innerWidth >= TOUR_PHONE_MAX_WIDTH);
-      const next = visibleRect(stop.target);
+      const next = visibleRect(visibleTourTarget(stop.target));
       setRect(prev => (sameRect(prev, next) ? prev : next));
       const h = dialogRef.current?.getBoundingClientRect().height ?? 0;
       setCardHeight(prev => (prev === h ? prev : h));
     };
-    const el = stop.target as HTMLElement;
+    const el = visibleTourTarget(stop.target) as HTMLElement;
     if (typeof el.scrollIntoView === 'function' && visibleRect(el)) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
     measure();
     window.addEventListener('resize', measure);
     window.addEventListener('scroll', measure, true);
-    // Only added/removed nodes are watched, never attributes, so the highlight's own
-    // style changes cannot set off another measurement.
+    // Watch added/removed nodes and whether a sidebar section becomes hidden.
+    // The highlight's own style changes cannot set off another measurement.
     // Page changes can come in bursts; measure at most once per frame for them.
     let frame = 0;
     const measureSoon = () => {
@@ -129,9 +130,10 @@ export function DashboardTour({ startWaitMs = TOUR_START_WAIT_MS }: { startWaitM
       frame = requestAnimationFrame(() => { frame = 0; measure(); });
     };
     const mutations = typeof MutationObserver !== 'undefined' ? new MutationObserver(measureSoon) : null;
-    mutations?.observe(document.body, { childList: true, subtree: true });
+    mutations?.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });
     const resizes = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
     resizes?.observe(el);
+    if (el !== stop.target) resizes?.observe(stop.target);
     resizes?.observe(document.body);
     if (dialogRef.current) resizes?.observe(dialogRef.current);
     return () => {

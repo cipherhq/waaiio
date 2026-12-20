@@ -1,39 +1,16 @@
 'use client';
 
 import { PageHelp } from '@/components/dashboard/PageHelp';
-import { useEffect, useState, useCallback, useMemo } from 'react';
-import { useBusiness, useCapabilities } from '@/components/dashboard/DashboardProvider';
+import { useEffect, useState } from 'react';
+import { useBusiness } from '@/components/dashboard/DashboardProvider';
+import { BotMenuOrder } from '@/components/dashboard/BotMenuOrder';
 import { createClient } from '@/lib/supabase/client';
 import { APP_NAME } from '@/lib/constants';
-import { CAPABILITIES, isSelfServiceCapabilityId, type CapabilityId } from '@/lib/capabilities/types';
-import { getCapabilityLabel } from '@/lib/capabilities/labels';
 import { buildShortMerchantLink } from '@/lib/url';
 import { YourWhatsAppNumberCard } from '@/components/whatsapp/YourWhatsAppNumberCard';
 import { useOwnNumberOpen } from '@/hooks/useOwnNumberOpen';
 import { useOwnNumberInUse } from '@/hooks/useOwnNumberInUse';
 import { botCodeWords } from '@/lib/own-number-setup-words';
-
-const CAP_MAP = new Map<string, (typeof CAPABILITIES)[number]>(CAPABILITIES.map(c => [c.id, c]));
-
-// Non-user-facing capabilities — these NEVER appear in the bot menu.
-// Must match the nonUserFacing set in capability-selection.flow.ts skipIf().
-const NON_USER_FACING: Set<CapabilityId> = new Set([
-  'reminders', 'feedback', 'loyalty', 'referral', 'reports', 'staff',
-  'whatsapp_sign', 'survey', 'poll', 'broadcast', 'recurring', 'auto_reply',
-  'membership', 'estimates', 'packages', 'class_booking', 'multi_location',
-]);
-
-// Warning messages for capabilities that need backing data before appearing in the bot
-const DATA_REQUIREMENT_LABELS: Partial<Record<CapabilityId, string>> = {
-  scheduling: 'No services set up',
-  appointment: 'No appointments set up',
-  ordering: 'No products set up',
-  ticketing: 'No published events',
-  reservation: 'No properties set up',
-  table_reservation: 'No services set up',
-  giving: 'No giving categories set up',
-  crowdfunding: 'No active campaigns',
-};
 
 interface QuickReply {
   trigger: string;
@@ -65,190 +42,12 @@ interface WhatsAppConfig {
 
 export default function WhatsAppPage() {
   const business = useBusiness();
-  const { capabilities: allCapabilities } = useCapabilities();
-  const capabilities = useMemo(() => allCapabilities.filter(isSelfServiceCapabilityId), [allCapabilities]);
   // C9: approved words while connecting is open to everyone.
   const codeWords = botCodeWords(useOwnNumberOpen(business.id));
   const ownNumber = useOwnNumberInUse(business.id);
   const [config, setConfig] = useState<WhatsAppConfig | null>(null);
   const [loading, setLoading] = useState(true);
 
-  // Bot Menu Order state
-  const [orderedCaps, setOrderedCaps] = useState<CapabilityId[]>(capabilities);
-  const [dragIndex, setDragIndex] = useState<number | null>(null);
-  const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
-  const [savingOrder, setSavingOrder] = useState(false);
-  // Custom labels: capabilityId -> custom label text (empty string = use default)
-  const [customLabels, setCustomLabels] = useState<Record<string, string>>({});
-  const [savingLabel, setSavingLabel] = useState<string | null>(null);
-  // Backing-data map: which capabilities have actual data behind them
-  const [backingData, setBackingData] = useState<Record<string, boolean>>({});
-  const [backingDataLoaded, setBackingDataLoaded] = useState(false);
-
-  useEffect(() => { setOrderedCaps(capabilities); }, [capabilities]);
-
-  // Load custom labels from DB
-  useEffect(() => {
-    async function loadCustomLabels() {
-      const supabase = createClient();
-      const { data } = await supabase
-        .from('business_capabilities')
-        .select('capability, custom_label')
-        .eq('business_id', business.id)
-        .eq('is_enabled', true);
-      if (data) {
-        const labels: Record<string, string> = {};
-        for (const row of data) {
-          if (row.custom_label && isSelfServiceCapabilityId(row.capability)) labels[row.capability] = row.custom_label;
-        }
-        setCustomLabels(labels);
-      }
-    }
-    loadCustomLabels();
-  }, [business.id]);
-
-  // Load backing data counts — mirrors the checks in capability-selection.flow.ts skipIf()
-  useEffect(() => {
-    async function loadBackingData() {
-      const supabase = createClient();
-      const bid = business.id;
-      const [
-        { count: servicesCount },
-        { count: givingServicesCount },
-        { count: appointmentsCount },
-        { count: productsCount },
-        { count: eventsCount },
-        { count: propertiesCount },
-        { count: campaignsCount },
-      ] = await Promise.all([
-        // scheduling + table_reservation: non-giving services
-        supabase.from('services').select('id', { count: 'exact', head: true })
-          .eq('business_id', bid).eq('is_active', true).neq('service_type', 'giving').is('deleted_at', null),
-        // giving: services with service_type='giving'
-        supabase.from('services').select('id', { count: 'exact', head: true })
-          .eq('business_id', bid).eq('is_active', true).eq('service_type', 'giving').is('deleted_at', null),
-        // appointment
-        supabase.from('appointments').select('id', { count: 'exact', head: true })
-          .eq('business_id', bid).eq('is_active', true),
-        // ordering
-        supabase.from('products').select('id', { count: 'exact', head: true })
-          .eq('business_id', bid).eq('is_active', true).is('deleted_at', null),
-        // ticketing: published events
-        supabase.from('events').select('id', { count: 'exact', head: true })
-          .eq('business_id', bid).eq('status', 'published'),
-        // reservation
-        supabase.from('properties').select('id', { count: 'exact', head: true })
-          .eq('business_id', bid).eq('is_active', true),
-        // crowdfunding: active campaigns
-        supabase.from('campaigns').select('id', { count: 'exact', head: true })
-          .eq('business_id', bid).eq('status', 'active'),
-      ]);
-
-      setBackingData({
-        scheduling: (servicesCount || 0) > 0,
-        table_reservation: (servicesCount || 0) > 0,
-        giving: (givingServicesCount || 0) > 0,
-        appointment: (appointmentsCount || 0) > 0,
-        ordering: (productsCount || 0) > 0,
-        ticketing: (eventsCount || 0) > 0,
-        reservation: (propertiesCount || 0) > 0,
-        crowdfunding: (campaignsCount || 0) > 0,
-        // These are always shown when enabled (no backing data needed)
-        chat: true,
-        queue: true,
-        payment: true,
-      });
-      setBackingDataLoaded(true);
-    }
-    loadBackingData();
-  }, [business.id]);
-
-  // Save a custom label on blur
-  const handleSaveCustomLabel = useCallback(async (capId: CapabilityId, value: string) => {
-    const defaultLabel = getCapabilityLabel(capId, business.category || 'other');
-    const trimmed = value.trim();
-    // If empty or same as default, clear custom label
-    const newCustomLabel = (!trimmed || trimmed === defaultLabel) ? null : trimmed;
-
-    setSavingLabel(capId);
-    try {
-      const res = await fetch('/api/capabilities/toggle', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ businessId: business.id, capability: capId, custom_label: newCustomLabel }),
-      });
-      if (!res.ok) {
-        setSaveError('Failed to save label. Please try again.');
-        return;
-      }
-
-      setCustomLabels(prev => {
-        const next = { ...prev };
-        if (newCustomLabel) {
-          next[capId] = newCustomLabel;
-        } else {
-          delete next[capId];
-        }
-        return next;
-      });
-    } catch {
-      setSaveError('Network error saving label. Please try again.');
-    } finally {
-      setSavingLabel(null);
-    }
-  }, [business.id, business.category]);
-
-  const handleDragStart = useCallback((e: React.DragEvent, index: number) => {
-    setDragIndex(index);
-    e.dataTransfer.effectAllowed = 'move';
-    e.dataTransfer.setData('text/plain', String(index));
-  }, []);
-
-  const handleDragOver = useCallback((e: React.DragEvent, index: number) => {
-    e.preventDefault();
-    e.dataTransfer.dropEffect = 'move';
-    setDragOverIndex(index);
-  }, []);
-
-  const handleDrop = useCallback(async (e: React.DragEvent, dropIndex: number) => {
-    e.preventDefault();
-    const fromIndex = dragIndex;
-    setDragIndex(null);
-    setDragOverIndex(null);
-    if (fromIndex === null || fromIndex === dropIndex) return;
-
-    // Capture previous order BEFORE mutation for reliable rollback
-    const previousOrder = [...orderedCaps];
-
-    const newOrder = [...orderedCaps];
-    const [moved] = newOrder.splice(fromIndex, 1);
-    newOrder.splice(dropIndex, 0, moved);
-    setOrderedCaps(newOrder);
-
-    setSavingOrder(true);
-    try {
-      const results = await Promise.all(
-        newOrder.map((cap, i) =>
-          fetch('/api/capabilities/toggle', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ businessId: business.id, capability: cap, sort_order: i }),
-          }),
-        ),
-      );
-      if (results.some(r => !r.ok)) {
-        // Revert to captured previous order (not stale closure)
-        setOrderedCaps(previousOrder);
-        setSaveError('Failed to save order. Please try again.');
-      }
-    } catch {
-      // Network failure — rollback to captured previous order
-      setOrderedCaps(previousOrder);
-      setSaveError('Network error saving order. Please try again.');
-    } finally {
-      setSavingOrder(false);
-    }
-  }, [dragIndex, orderedCaps, business.id]);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [buttonsError, setButtonsError] = useState<string | null>(null);
@@ -684,95 +483,7 @@ export default function WhatsAppPage() {
         </div>
       </div>
 
-      {/* Bot Menu Order */}
-      {(() => {
-        // Replicate the bot's user-facing filter from capability-selection.flow.ts
-        const nonUF = new Set(NON_USER_FACING);
-        // Bot hides payment + invoice when scheduling is enabled (scheduling subsumes them)
-        if (capabilities.includes('scheduling')) { nonUF.add('payment'); nonUF.add('invoice'); }
-        const botMenuCaps = orderedCaps.filter(c => !nonUF.has(c));
-        if (botMenuCaps.length <= 1) return null;
-        return (
-        <div className="mt-8">
-          <div className="rounded-xl border border-gray-100 bg-white p-6">
-            <h2 className="text-lg font-bold text-gray-900">Bot Menu Order</h2>
-            <p className="mt-0.5 text-sm text-gray-500">
-              Drag to reorder and rename how features appear in your WhatsApp bot menu.
-              {savingOrder && <span className="ml-2 text-brand font-medium">Saving...</span>}
-            </p>
-            <div className="mt-4 space-y-1">
-              {botMenuCaps.map((capId, index) => {
-                const cap = CAP_MAP.get(capId);
-                if (!cap) return null;
-                const defaultLabel = getCapabilityLabel(capId, business.category || 'other');
-                const hasCustom = !!customLabels[capId];
-                const hasData = backingData[capId] !== false; // true or undefined (not yet loaded) = no warning
-                const dataWarning = backingDataLoaded && !hasData ? DATA_REQUIREMENT_LABELS[capId] : null;
-                return (
-                  <div
-                    key={capId}
-                    draggable
-                    onDragStart={e => handleDragStart(e, index)}
-                    onDragOver={e => handleDragOver(e, index)}
-                    onDragLeave={() => setDragOverIndex(null)}
-                    onDrop={e => handleDrop(e, index)}
-                    onDragEnd={() => { setDragIndex(null); setDragOverIndex(null); }}
-                    className={`flex items-center gap-3 rounded-lg border px-4 py-3 cursor-grab active:cursor-grabbing select-none transition-all ${
-                      dragIndex === index
-                        ? 'opacity-40 border-brand bg-brand-50/50'
-                        : dragOverIndex === index
-                          ? 'border-brand border-2 bg-brand-50/30'
-                          : dataWarning
-                            ? 'border-amber-200 bg-amber-50/50 hover:border-amber-300'
-                            : 'border-gray-200 bg-gray-50 hover:border-gray-300'
-                    }`}
-                  >
-                    <span className="text-gray-400 text-lg font-bold">&#x2261;</span>
-                    <span className="text-xs font-bold text-gray-400 w-5 text-center">{index + 1}.</span>
-                    <div className="flex-1 min-w-0">
-                      <input
-                        type="text"
-                        defaultValue={customLabels[capId] || defaultLabel}
-                        onBlur={(e) => handleSaveCustomLabel(capId, e.target.value)}
-                        onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
-                        onClick={(e) => e.stopPropagation()}
-                        onDragStart={(e) => e.stopPropagation()}
-                        draggable={false}
-                        maxLength={24}
-                        className="w-full rounded border border-transparent bg-transparent px-2 py-0.5 text-sm font-medium text-gray-900 outline-none hover:border-gray-300 focus:border-brand focus:bg-white"
-                      />
-                      {hasCustom && (
-                        <p className="mt-0.5 pl-2 text-[10px] text-gray-400">Default: {defaultLabel}</p>
-                      )}
-                      {dataWarning && (
-                        <p className="mt-0.5 pl-2 text-[10px] font-medium text-amber-600">
-                          <span className="inline-block mr-0.5">&#x26A0;</span> {dataWarning} &mdash; hidden from bot until added
-                        </p>
-                      )}
-                    </div>
-                    <span className="text-lg">{cap.icon}</span>
-                    {savingLabel === capId && (
-                      <span className="text-xs text-brand">Saving...</span>
-                    )}
-                  </div>
-                );
-              })}
-
-              {/* My Account — auto-added by the bot for returning customers */}
-              <div className="flex items-center gap-3 rounded-lg border border-dashed border-gray-200 bg-gray-50/50 px-4 py-3 select-none">
-                <span className="text-gray-300 text-lg font-bold">&#x2261;</span>
-                <span className="text-xs font-bold text-gray-300 w-5 text-center">&bull;</span>
-                <div className="flex-1 min-w-0">
-                  <p className="px-2 py-0.5 text-sm font-medium text-gray-500">My Account</p>
-                  <p className="mt-0.5 pl-2 text-[10px] text-gray-400">Auto-added for returning customers with past bookings or orders</p>
-                </div>
-                <span className="text-lg">&#x1F464;</span>
-              </div>
-            </div>
-          </div>
-        </div>
-        );
-      })()}
+      <BotMenuOrder key={business.id} businessId={business.id} />
 
       {/* Message Templates Section */}
       <div className="mt-8">

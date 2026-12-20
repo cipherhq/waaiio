@@ -9,6 +9,11 @@ const state = vi.hoisted(() => ({
   capabilities: [] as CapabilityId[],
   category: 'salon',
   tier: 'business',
+  pathname: '/dashboard',
+  multipleBusinesses: false,
+  chatUnreadCount: 0,
+  alertUnreadCount: 0,
+  switchBusiness: vi.fn(),
   tierRequirements: {} as Partial<Record<CapabilityId, 'growth' | 'business'>>,
 }));
 
@@ -33,8 +38,11 @@ vi.mock('@/components/dashboard/DashboardProvider', () => ({
       subscription_tier: state.tier, capabilities: state.capabilities,
       logo_url: null, bot_code: 'TEST', metadata: {},
     },
-    allBusinesses: [{ id: 'biz-1', name: 'Test Biz', slug: 'test-biz', logo_url: null }],
-    switchingBusiness: false, switchBusiness: vi.fn(),
+    allBusinesses: [
+      { id: 'biz-1', name: 'Test Biz', slug: 'test-biz', category: 'salon', logo_url: null },
+      ...(state.multipleBusinesses ? [{ id: 'biz-2', name: 'Other Biz', slug: 'other-biz', category: 'salon', logo_url: null }] : []),
+    ],
+    switchingBusiness: false, switchBusiness: state.switchBusiness,
   }),
   useCapabilities: () => ({
     capabilities: state.capabilities,
@@ -55,17 +63,16 @@ vi.mock('next/link', () => ({
 }));
 vi.mock('next/image', () => ({ default: (props: Record<string, unknown>) => <img {...props} /> }));
 vi.mock('next/navigation', () => ({
-  usePathname: () => '/dashboard',
+  usePathname: () => state.pathname,
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
 }));
 vi.mock('@/lib/supabase/client', () => ({
   createClient: () => ({ auth: { signOut: vi.fn().mockResolvedValue({}) } }),
 }));
-vi.mock('@/hooks/useChatUnreadCount', () => ({ useChatUnreadCount: () => 0 }));
-vi.mock('@/hooks/useAlertUnreadCount', () => ({ useAlertUnreadCount: () => 0 }));
+vi.mock('@/hooks/useChatUnreadCount', () => ({ useChatUnreadCount: () => state.chatUnreadCount }));
+vi.mock('@/hooks/useAlertUnreadCount', () => ({ useAlertUnreadCount: () => state.alertUnreadCount }));
 vi.mock('@/hooks/useCategoryConfig', () => ({ useCategoryConfig: () => ({ labels: null }) }));
 vi.mock('@/lib/tooltips', () => ({ PAGE_TOOLTIPS: {} }));
-vi.mock('@/components/dashboard/ThemeToggle', () => ({ ThemeToggle: () => <div data-testid="theme-toggle" /> }));
 
 import { Sidebar } from '@/components/dashboard/Sidebar';
 import { CAPABILITIES } from '@/lib/capabilities/types';
@@ -81,8 +88,22 @@ function expandAddFeatures() {
   return section;
 }
 
-beforeEach(() => { state.capabilities = []; state.category = 'salon'; state.tier = 'business'; state.tierRequirements = {}; });
-afterEach(cleanup);
+beforeEach(() => {
+  state.capabilities = [];
+  state.category = 'salon';
+  state.tier = 'business';
+  state.tierRequirements = {};
+  state.pathname = '/dashboard';
+  state.multipleBusinesses = false;
+  state.chatUnreadCount = 0;
+  state.alertUnreadCount = 0;
+  state.switchBusiness.mockClear();
+  localStorage.clear();
+});
+afterEach(() => {
+  cleanup();
+  document.documentElement.classList.remove('dark');
+});
 
 /* ─── tests ─── */
 describe('Sidebar capability gating (#762)', () => {
@@ -273,5 +294,88 @@ describe('Sidebar capability gating (#762)', () => {
       render(<Sidebar />);
       expect(screen.getByText('Bookings')).toBeTruthy();
     });
+  });
+});
+
+
+describe('Collapsible dashboard navigation (#1469)', () => {
+  it('collapses each section independently and reopens the active section on navigation', () => {
+    setCaps('ordering');
+    const view = render(<Sidebar />);
+    const main = screen.getByRole('button', { name: 'Main' });
+    const business = screen.getByRole('button', { name: 'Your Business' });
+    const settings = screen.getByRole('button', { name: 'Settings' });
+    fireEvent.click(main);
+    fireEvent.click(business);
+    fireEvent.click(settings);
+    expect(main.getAttribute('aria-expanded')).toBe('false');
+    expect(business.getAttribute('aria-expanded')).toBe('false');
+    expect(settings.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByRole('link', { name: 'Overview' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Products' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Help' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Growth' })).toBeTruthy();
+
+    state.pathname = '/dashboard/products';
+    view.rerender(<Sidebar />);
+    expect(business.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByRole('link', { name: 'Products' }).getAttribute('aria-current')).toBe('page');
+    expect(settings.getAttribute('aria-expanded')).toBe('false');
+
+    fireEvent.click(settings);
+    expect(screen.getByRole('link', { name: 'Help' })).toBeTruthy();
+  });
+
+  it('keeps labeled accessible controls, badges, and all enabled destinations in the rail', () => {
+    setCaps('chat', 'ordering');
+    state.multipleBusinesses = true;
+    state.chatUnreadCount = 2;
+    state.alertUnreadCount = 14;
+    render(<Sidebar />);
+    fireEvent.click(screen.getByRole('button', { name: 'Your Business' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse sidebar' }));
+    const desktop = within(screen.getByRole('complementary'));
+    expect(screen.getByRole('complementary').className).toContain('md:w-16');
+    expect(desktop.getByRole('link', { name: 'Overview' }).getAttribute('aria-current')).toBe('page');
+    expect(desktop.getByRole('link', { name: 'Chat, 2 unread' }).textContent).toContain('2');
+    expect(desktop.getByRole('link', { name: 'Alerts, 14 unread' }).textContent).toContain('14');
+    expect(desktop.getByRole('link', { name: 'Products' }).getAttribute('title')).toBe('Products');
+    expect(desktop.getByRole('link', { name: 'Back to Website' })).toBeTruthy();
+    expect(desktop.getByRole('button', { name: 'Sign Out' })).toBeTruthy();
+    fireEvent.click(desktop.getByRole('button', { name: 'Dark Mode' }));
+    expect(desktop.getByRole('button', { name: 'Light Mode' })).toBeTruthy();
+    expect(document.documentElement.classList.contains('dark')).toBe(true);
+
+    fireEvent.click(desktop.getByRole('button', { name: 'Switch business, Test Biz' }));
+    fireEvent.click(desktop.getByRole('option', { name: /Other Biz/ }));
+    expect(state.switchBusiness).toHaveBeenCalledWith('biz-2');
+    expect(desktop.queryByRole('listbox')).toBeNull();
+
+    fireEvent.click(desktop.getByRole('button', { name: 'Add Features' }));
+    expect(desktop.getByText('Available to Add')).toBeTruthy();
+    fireEvent.click(desktop.getByRole('button', { name: 'Expand sidebar' }));
+    expect(screen.getByRole('complementary').className).toContain('md:w-64');
+    expect(desktop.getByRole('button', { name: 'Your Business' }).getAttribute('aria-expanded')).toBe('false');
+    expect(desktop.queryByRole('link', { name: 'Products' })).toBeNull();
+  });
+
+  it('restores desktop and section preferences while keeping the mobile drawer labeled', () => {
+    const view = render(<Sidebar />);
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse sidebar' }));
+    view.unmount();
+    render(<Sidebar />);
+    expect(screen.getByRole('button', { name: 'Expand sidebar' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open menu' }));
+    const mobile = within(screen.getByRole('dialog', { name: 'Navigation menu' }));
+    expect(mobile.getByRole('link', { name: 'Overview' }).querySelector('[data-tour-label]')?.className).toBe('flex-1');
+    expect(mobile.queryByRole('button', { name: 'Expand sidebar' })).toBeNull();
+    expect(mobile.getByRole('button', { name: 'Settings' }).getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(mobile.getByRole('button', { name: 'Settings' }));
+    expect(mobile.getByRole('link', { name: 'Help' })).toBeTruthy();
+    fireEvent.click(mobile.getByRole('button', { name: 'Close menu' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Expand sidebar' })).toBeTruthy();
   });
 });

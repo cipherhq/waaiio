@@ -15,11 +15,13 @@ type LimitTier = 'free' | 'growth' | 'business';
 
 /**
  * Reads the feature-trial clock (businesses.feature_trial_ends_at).
- * Fails closed: returns null (no trial) on any DB/query error.
+ * Fails closed by default: returns null (no trial) on DB/query errors.
+ * Strict editor reads can distinguish an unavailable clock from an expired trial.
  */
 export async function resolveFeatureTrialEndsAt(
   supabase: SupabaseClient,
   businessId: string,
+  strictRead = false,
 ): Promise<string | null> {
   try {
     const { data, error } = await supabase
@@ -27,9 +29,13 @@ export async function resolveFeatureTrialEndsAt(
       .select('feature_trial_ends_at')
       .eq('id', businessId)
       .maybeSingle();
-    if (error || !data) return null;
+    if (error || !data) {
+      if (strictRead) throw error ?? new Error('Feature trial unavailable.');
+      return null;
+    }
     return (data as { feature_trial_ends_at?: string | null }).feature_trial_ends_at ?? null;
-  } catch {
+  } catch (error) {
+    if (strictRead) throw error;
     return null;
   }
 }

@@ -150,6 +150,7 @@ describe('feature trial from sign-up, independent of the messaging credit', () =
     const endsAt = future();
     expect(await resolveFeatureTrialEndsAt(stubSupabase({ business: { feature_trial_ends_at: endsAt, trial_ends_at: null } }), 'b1')).toBe(endsAt);
     expect(await resolveFeatureTrialEndsAt(stubSupabase({ businessError: true }), 'b1')).toBeNull();
+    await expect(resolveFeatureTrialEndsAt(stubSupabase({ businessError: true }), 'b1', true)).rejects.toMatchObject({ message: 'boom' });
     // The messaging-credit clock is ignored.
     expect(await resolveFeatureTrialEndsAt(stubSupabase({ business: { feature_trial_ends_at: null, trial_ends_at: future() } }), 'b1')).toBeNull();
   });

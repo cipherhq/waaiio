@@ -120,6 +120,24 @@ describe('#879 ordering flow sends product gallery photos', () => {
     }), client);
     const second = await step.prompt(ctx2);
     expect(images(second)).toEqual([]);
+
+    // A typed second-axis selection retains the matched variant and proceeds to quantity.
+    const matchingVariant = {
+      id: 'v1', label: 'S / Red', price: 17000, stock_quantity: 3, is_active: true,
+      image_url: G3, options: { Size: 'S', Colour: 'Red' },
+    };
+    const typed = makeCtx(singleAxisProduct({
+      current_product_variant_options: variantOptions,
+      current_option_axis_index: 1, current_selected_options: { Size: 'S' },
+    }), makeSupabase({ product_variants: { data: [matchingVariant] }, products: galleryRow([G1]) }).client);
+    const result = await step.validate('red', typed);
+    expect(result.valid).toBe(true);
+    Object.assign(typed.session.session_data, result.data);
+    expect(await step.next(typed)).toBe('select_quantity');
+    expect(typed.session.session_data).toMatchObject({ current_variant_id: 'v1', current_product_price: 17000, current_stock_quantity: 3 });
+    const quantity = await getStep(orderingFlow, 'select_quantity').prompt(typed);
+    expect(images(quantity)).toEqual([]);
+    expect(quantity[0]).toMatchObject({ type: 'buttons', body: expect.stringContaining('S / Red') });
   });
 
   it('AC3 select_quantity (simple product, quick-add off): main image, gallery, then the question', async () => {
@@ -141,7 +159,7 @@ describe('#879 ordering flow sends product gallery photos', () => {
   });
 
   it('AC4 once per product: select_quantity after select_variant, and going back, do not repeat the gallery', async () => {
-    const { client, calls } = makeSupabase({ products: galleryRow([G1, G2]), product_variants: oneVariant });
+    const { client, calls } = makeSupabase({ products: galleryRow([G1, G2]), product_variants: eqs => eqs.some(([key]) => key === 'id') ? { data: { id: 'v1', label: 'Small', price: 15900, stock_quantity: 2, image_url: null } } : oneVariant });
     const data = singleAxisProduct();
     const ctx = makeCtx(data, client);
 
@@ -149,9 +167,15 @@ describe('#879 ordering flow sends product gallery photos', () => {
     expect(images(first)).toEqual([MAIN, G1, G2]);
 
     // Customer picks a variant, then sees the quantity step.
-    Object.assign(data, { current_variant_id: 'v1', current_variant_label: 'Small', current_stock_quantity: null });
+    const variantStep = getStep(orderingFlow, 'select_variant');
+    const selected = await variantStep.validate('v1', ctx);
+    expect(selected).toMatchObject({ valid: true, data: { current_variant_id: 'v1', current_product_price: 15900, current_stock_quantity: 2 } });
+    Object.assign(data, selected.data);
+    expect(await variantStep.next(ctx)).toBe('select_quantity');
     const qty = await getStep(orderingFlow, 'select_quantity').prompt(ctx);
-    expect(images(qty)).toEqual([MAIN]);
+    expect(images(qty)).toEqual([]);
+    expect(qty).toHaveLength(1);
+    expect(qty[0]).toMatchObject({ type: 'buttons', body: expect.stringContaining('Small') });
 
     // Customer taps Back to the variant list.
     const back = await getStep(orderingFlow, 'select_variant').prompt(ctx);
@@ -160,6 +184,20 @@ describe('#879 ordering flow sends product gallery photos', () => {
     // Gallery was looked up only once.
     const galleryLookups = calls.filter(c => c.table === 'products');
     expect(galleryLookups).toHaveLength(1);
+  });
+
+  it('a variant chosen from typed hints goes to quantity with its stock and price, without images', async () => {
+    const { client, calls } = makeSupabase({
+      product_variants: { data: [{ id: 'v1', label: 'XXL', price: 16000, stock_quantity: 2 }] },
+      products: galleryRow([G1]),
+    });
+    const ctx = makeCtx(singleAxisProduct({ _variant_hints: ['xxl'], current_stock_quantity: 100 }), client);
+    const step = getStep(orderingFlow, 'select_variant');
+    expect(await step.skipIf!(ctx)).toBe(true);
+    expect(await step.next(ctx)).toBe('select_quantity');
+    expect(ctx.session.session_data).toMatchObject({ current_variant_id: 'v1', current_product_price: 16000, current_stock_quantity: 2 });
+    expect(images(await getStep(orderingFlow, 'select_quantity').prompt(ctx))).toEqual([]);
+    expect(calls.some(c => c.table === 'products')).toBe(false);
   });
 
   it('AC5 a different product in the same conversation still gets its gallery', async () => {
@@ -188,7 +226,7 @@ describe('#879 ordering flow sends product gallery photos', () => {
     expect(images(await step.prompt(ctx))).toEqual([MAIN]);
   });
 
-  it('AC6 skips the main image, the shown variant image and duplicates; never more than 3', async () => {
+  it('AC6 selected variant quantity never sends a distinct variant photo or gallery', async () => {
     const VARIANT_IMG = 'https://cdn.example/p1-small.jpg';
     const G4 = 'https://cdn.example/p1-g4.jpg';
     const { client } = makeSupabase({ products: galleryRow([MAIN, G1, G1, VARIANT_IMG, '', G2, G3, G4]) });
@@ -201,7 +239,9 @@ describe('#879 ordering flow sends product gallery photos', () => {
 
     const msgs = await getStep(orderingFlow, 'select_quantity').prompt(ctx);
 
-    expect(images(msgs)).toEqual([VARIANT_IMG, G1, G2, G3]);
+    expect(images(msgs)).toEqual([]);
+    expect(msgs).toHaveLength(1);
+    expect(msgs[0]).toMatchObject({ type: 'buttons', body: expect.stringContaining('Small') });
   });
 
   it('AC7 empty gallery: output is unchanged (main image + list only)', async () => {

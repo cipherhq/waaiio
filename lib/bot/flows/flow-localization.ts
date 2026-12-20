@@ -7165,7 +7165,7 @@ export const BUTTON_TITLE_KEYS: readonly string[] = [
   'ordering.add_items', 'ordering.add_more_items_btn',
   'ordering.delivery', 'ordering.pickup', 'ordering.address_correct',
   'ordering.change_address', 'ordering.cancel_order', 'ordering.track_order',
-  'ordering.promo_no_continue',
+  'ordering.promo_no_continue', 'ordering.continue_without',
   'ordering.browse', 'ordering.todays_menu_button',
   'savedcard.pay_with_last4', 'savedcard.use_different',
   'savedcard.btn_main_menu', 'savedcard.btn_done',

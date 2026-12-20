@@ -58,6 +58,8 @@ export async function requireCurrentCapability(
     businessId: string;
     capability: CapabilityId;
     action: CapabilityAction;
+    /** Owner editor needs to distinguish a failed trial read from an expired trial. */
+    strictTrialRead?: boolean;
     /** CAS-005: Session context for recovery on denial */
     session?: { id: string; version: number; session_data: Record<string, unknown> };
   },
@@ -129,7 +131,7 @@ export async function requireCurrentCapability(
   const configuredRows = withLegacyPublicCapabilities(capResult.rows, getLegacyDefaultCapabilities(business.category));
 
   // Feature-trial clock (set at sign-up, M525); independent of the messaging credit
-  const featureTrialEndsAt = await resolveFeatureTrialEndsAt(supabase, business.id);
+  const featureTrialEndsAt = await resolveFeatureTrialEndsAt(supabase, business.id, params.strictTrialRead);
 
   // 7. Resolve effective capabilities using canonical policy
   const resolution = getEffectiveCapabilities({

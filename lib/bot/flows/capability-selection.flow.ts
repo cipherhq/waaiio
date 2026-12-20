@@ -1,7 +1,7 @@
+import { loadCapabilityMenuData } from '../capability-menu-data';
+import { applyMenuOrder, readMenuOrder, isEditableMenuId } from '../capability-menu-order';
 import { bookingHistoryStatus, bookingHistoryPages, mergeBookingHistory } from '../booking-history-status';
-import { AVAILABILITY_COLUMNS, type ProductAvailability } from '@/lib/products/availability';
-import { filterAvailableToday } from '@/lib/products/availability-today';
-import { FLOW_START_PREFIX, publishedFlowChoices, rememberFlowMenu, resolveFlowMenuSelection, type PublishedFlowChoice } from '../custom-flow/menu';
+import { FLOW_START_PREFIX, rememberFlowMenu, resolveFlowMenuSelection, type PublishedFlowChoice } from '../custom-flow/menu';
 import { isSharedConversation, DIRECTORY_ACTION } from './shared/navigation';
 import type { FlowDefinition, FlowStepConfig, FlowContext, PromptMessage, ValidationResult } from './types';
 import { isAdminManagedCapabilityId, type CapabilityId } from '@/lib/capabilities/types';
@@ -9,11 +9,9 @@ import { formatCurrency, type CountryCode } from '@/lib/constants';
 import { logger } from '@/lib/logger';
 import { sanitizeFilterValue } from '@/lib/utils/sanitize';
 import { truncTitle } from '../utils/truncate';
-import { getCapabilityCustomLabels } from '@/lib/capabilities/service';
 import { getCapabilityLabel } from '@/lib/capabilities/labels';
 import { getCategoryLabels } from '@/lib/categoryConfig';
 import { getFlowCopy } from './flow-localization';
-import { resolveVerifyMenuCapabilities } from '@/lib/genuine/bot-menu';
 import { runWithTranslationOverrides } from '@/lib/bot/translations';
 import { CHANGE_LANGUAGE_POSTBACK } from '@/lib/bot/language-offer';
 import { updatesOptInRowFor, updatesAccountRowFor, askUpdatesOptIn, UPDATES_ACCOUNT_POSTBACK } from '@/lib/bot/customer-updates-optin';
@@ -54,7 +52,7 @@ async function prepareCapabilityMenu(ctx: FlowContext): Promise<{
   if (cached && cached.key === cacheKey) {
     menuData = cached.data;
   } else {
-    menuData = loadCapabilityMenuData(ctx, capabilities, businessId);
+    menuData = loadCapabilityMenuData(ctx.supabase, capabilities, businessId, ctx.business?.country_code);
     menuDataByContext.set(ctx, { key: cacheKey, data: menuData });
     menuData.catch(() => menuDataByContext.delete(ctx));
   }
@@ -71,98 +69,6 @@ const menuDataByContext = new WeakMap<FlowContext, {
   key: string;
   data: Promise<{ userFacing: CapabilityId[]; customLabels: Record<string, string>; customFlows: PublishedFlowChoice[] }>;
 }>();
-
-async function loadCapabilityMenuData(
-  ctx: FlowContext,
-  capabilities: CapabilityId[],
-  businessId: string | undefined,
-): Promise<{ userFacing: CapabilityId[]; customLabels: Record<string, string>; customFlows: PublishedFlowChoice[] }> {
-  // Canonical user-facing filter — single source of truth
-  let userFacing = await resolveVerifyMenuCapabilities(ctx.supabase, businessId, capabilities);
-
-  // Check backing data — only keep capabilities with actual content
-  if (businessId) {
-    const checks = await Promise.all(userFacing.map(async (cap): Promise<[CapabilityId, boolean]> => {
-      switch (cap) {
-        case 'ordering': {
-          // M555: ordering shows only when something is on sale today.
-          const { data, count } = await ctx.supabase.from('products').select(AVAILABILITY_COLUMNS, { count: 'exact' })
-            .eq('business_id', businessId).eq('is_active', true).is('deleted_at', null).limit(500);
-          if (Array.isArray(data) && data.length > 0) {
-            const onSale = await filterAvailableToday(ctx.supabase, businessId, data as ProductAvailability[], ctx.business?.country_code);
-            return [cap, onSale.length > 0];
-          }
-          return [cap, (count || 0) > 0];
-        }
-        case 'giving': {
-          const { count } = await ctx.supabase.from('services').select('id', { count: 'exact', head: true })
-            .eq('business_id', businessId).eq('is_active', true).eq('service_type', 'giving').is('deleted_at', null);
-          return [cap, (count || 0) > 0];
-        }
-        case 'appointment': {
-          const { count } = await ctx.supabase.from('appointments').select('id', { count: 'exact', head: true })
-            .eq('business_id', businessId).eq('is_active', true);
-          return [cap, (count || 0) > 0];
-        }
-        case 'scheduling': {
-          const { count } = await ctx.supabase.from('services').select('id', { count: 'exact', head: true })
-            .eq('business_id', businessId).eq('is_active', true).neq('service_type', 'giving').is('deleted_at', null)
-            .or('is_class.is.null,is_class.eq.false');
-          return [cap, (count || 0) > 0];
-        }
-        case 'class_booking': {
-          const { count } = await ctx.supabase.from('services').select('id', { count: 'exact', head: true })
-            .eq('business_id', businessId).eq('is_active', true).eq('is_class', true).is('deleted_at', null);
-          return [cap, (count || 0) > 0];
-        }
-        case 'ticketing': {
-          const { count } = await ctx.supabase.from('events').select('id', { count: 'exact', head: true })
-            .eq('business_id', businessId).eq('status', 'published');
-          return [cap, (count || 0) > 0];
-        }
-        case 'crowdfunding': {
-          const { count } = await ctx.supabase.from('campaigns').select('id', { count: 'exact', head: true })
-            .eq('business_id', businessId).eq('status', 'active');
-          return [cap, (count || 0) > 0];
-        }
-        case 'reservation': {
-          const { count } = await ctx.supabase.from('properties').select('id', { count: 'exact', head: true })
-            .eq('business_id', businessId).eq('is_active', true);
-          return [cap, (count || 0) > 0];
-        }
-        case 'table_reservation': {
-          const { count } = await ctx.supabase.from('seating_resources').select('id', { count: 'exact', head: true })
-            .eq('business_id', businessId).eq('is_active', true);
-          return [cap, (count || 0) > 0];
-        }
-        case 'waiver': {
-          const { count } = await ctx.supabase.from('waiver_templates').select('id', { count: 'exact', head: true })
-            .eq('business_id', businessId).eq('is_active', true);
-          return [cap, (count || 0) > 0];
-        }
-        case 'promo_verification': {
-          const { hasActivePromoCampaigns } = await import('@/lib/promotions/entry');
-          const hasPromo = await hasActivePromoCampaigns(businessId);
-          return [cap, hasPromo];
-        }
-        case 'waitlist':
-          return [cap, false]; // waitlist is never shown as a menu option — triggered automatically when no slots
-        default:
-          return [cap, true]; // chat, queue, payment — always available
-      }
-    }));
-    userFacing = checks.filter(([, hasData]) => hasData).map(([cap]) => cap);
-  }
-
-  // Load custom labels
-  const customLabels = businessId
-    ? await getCapabilityCustomLabels(ctx.supabase, businessId)
-    : {};
-
-  const customFlows = businessId && capabilities.includes('custom_flow')
-    ? await publishedFlowChoices(ctx.supabase, businessId) : [];
-  return { userFacing, customLabels, customFlows };
-}
 
 /** A capability postback id or a bare menu number — a selection, not a request with details. */
 export function isMenuSelectionToken(input: string): boolean {
@@ -395,10 +301,19 @@ const selectCapabilityStep: FlowStepConfig = {
       capItems.push({ id: CHANGE_LANGUAGE_POSTBACK, title: getFlowCopy(ctx.copyLang, 'lang.change_row'), postbackText: CHANGE_LANGUAGE_POSTBACK });
     }
 
+    const savedOrder = readMenuOrder(ctx.business?.metadata?.bot_menu_order);
+    if (savedOrder) {
+      const ordered = applyMenuOrder(capItems.filter(item => isEditableMenuId(item.id)), savedOrder);
+      let index = 0;
+      for (let i = 0; i < capItems.length; i++) {
+        if (isEditableMenuId(capItems[i].id)) capItems[i] = ordered[index++];
+      }
+    }
+
     delete ctx.session.session_data._custom_flow_menu;
     delete ctx.session.session_data._verify_menu_label;
     const rememberPage = (ids: string[]) => {
-      if ((customFlows.length || userFacing.includes('genuine_check')) && ctx.business) rememberFlowMenu(ctx.session, ctx.business.id, ids);
+      if ((savedOrder || customFlows.length || userFacing.includes('genuine_check')) && ctx.business) rememberFlowMenu(ctx.session, ctx.business.id, ids, Boolean(savedOrder));
       if (ids.includes('cap_genuine_check')) {
         const label = capItems.find(item => item.id === 'cap_genuine_check')?.title;
         if (label && capItems.filter(item => ids.includes(item.id) && item.title.toLowerCase() === label.toLowerCase()).length === 1) {
@@ -557,6 +472,16 @@ const selectCapabilityStep: FlowStepConfig = {
   },
 
   async validate(input: string, ctx: FlowContext) {
+    // A legacy native-only menu had no page snapshot. When the merchant first
+    // saves an order, refresh that customer instead of interpreting an old
+    // number or native postback against a newly ordered menu.
+    if (readMenuOrder(ctx.business?.metadata?.bot_menu_order) && isMenuSelectionToken(input)) {
+      const snapshot = ctx.session.session_data._custom_flow_menu as { businessId?: string; sessionId?: string; postbacks?: string[] } | undefined;
+      if (!snapshot || snapshot.businessId !== ctx.business?.id || snapshot.sessionId !== ctx.session.id ||
+          !Array.isArray(snapshot.postbacks) || (input.startsWith('cap_') && !snapshot.postbacks.includes(input))) {
+        return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'error.stale_navigation'), persistSessionDataOnFailure: true };
+      }
+    }
     const selection = resolveFlowMenuSelection(ctx.session, ctx.business?.id ?? '', input);
     if (selection.kind === 'unavailable' || (selection.kind === 'selection' && selection.flowId)) {
       // Custom starts belong to the BotService adapter, never executor completion.
@@ -618,7 +543,8 @@ const selectCapabilityStep: FlowStepConfig = {
       capId = input.replace('cap_', '') as CapabilityId;
       // Verify capability is still in the business's session capabilities
       // (guards against stale postback from a removed/changed capability)
-      if (isAdminManagedCapabilityId(capId) || !capabilities.includes(capId)) {
+      if (isAdminManagedCapabilityId(capId) || !capabilities.includes(capId) ||
+          (readMenuOrder(ctx.business?.metadata?.bot_menu_order) && !(await prepareCapabilityMenu(ctx)).userFacing.includes(capId))) {
         return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'error.capability_unavailable'), persistSessionDataOnFailure: true };
       }
     } else {

@@ -498,7 +498,7 @@ export class FlowExecutor {
         }
 
         const retryMsgs = await step.prompt(ctx);
-        if (stepId === 'select_service' && !await this.persistConversationLog(session, session.conversation_log)) return;
+        if ((stepId === 'select_service' || stepId === 'enter_promo_code') && !await this.persistConversationLog(session, session.conversation_log)) return;
         await this.sendMessages(from, retryMsgs, session, translationCtx, scopedSender);
         return;
       }
@@ -634,7 +634,7 @@ export class FlowExecutor {
         // L4: Non-persistent "already selected" — acknowledge and re-prompt step.
         await this.sendText(from, getFlowCopy(currentLang, 'lang.already_selected'), scopedSender);
         const retryMsgs = await step.prompt(ctx);
-        if (stepId === 'select_service' && !await this.persistConversationLog(session, session.conversation_log)) return;
+        if ((stepId === 'select_service' || stepId === 'enter_promo_code') && !await this.persistConversationLog(session, session.conversation_log)) return;
         await this.sendMessages(from, retryMsgs, session, translationCtx, scopedSender);
         return;
       }
@@ -647,7 +647,7 @@ export class FlowExecutor {
           businessName: business?.name || '', offered: ctx.offeredLanguages || ['en'],
         }), scopedSender);
         const retryMsgs = await step.prompt(ctx);
-        if (stepId === 'select_service' && !await this.persistConversationLog(session, session.conversation_log)) return;
+        if ((stepId === 'select_service' || stepId === 'enter_promo_code') && !await this.persistConversationLog(session, session.conversation_log)) return;
         await this.sendMessages(from, retryMsgs, session, translationCtx, scopedSender);
         return;
       }

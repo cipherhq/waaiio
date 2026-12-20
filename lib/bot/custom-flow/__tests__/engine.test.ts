@@ -799,6 +799,18 @@ describe('custom flow routing (tryHandleCustomFlow)', () => {
     expect(sender.texts.at(-1)?.text).toBe('Day 1: Tems at 8pm on the Main Stage.');
   });
 
+  it('checkout ownership blocks a new matching keyword but allows a current active custom session', async () => {
+    expect(await tryHandleCustomFlow({
+      supabase, sender, businessId: BUSINESS_A, from: PHONE, text: 'AFROFEST', allowEntryKeyword: false,
+    })).toBe(false);
+    expect(db.custom_flow_sessions).toHaveLength(0);
+    await startSession();
+    expect(await tryHandleCustomFlow({
+      supabase, sender, businessId: BUSINESS_A, from: PHONE, text: 'Schedule', messageType: 'text', allowEntryKeyword: false,
+    })).toBe(true);
+    expect(sender.texts.at(-1)?.text).toBe('Day 1: Tems at 8pm on the Main Stage.');
+  });
+
   it('passes through business codes even when they match an entry keyword', async () => {
     const handled = await tryHandleCustomFlow({
       supabase, sender, businessId: BUSINESS_A, from: PHONE, text: 'AFROFEST',
@@ -821,6 +833,7 @@ describe('custom flow routing (tryHandleCustomFlow)', () => {
     const handled = await tryHandleCustomFlow({
       supabase, sender, businessId: BUSINESS_A, from: PHONE, text: 'OTHERBIZ',
       isBusinessCode: async (text) => text === 'OTHERBIZ',
+      allowEntryKeyword: false,
     });
     expect(handled).toBe(false);
     // Reviewer B P1: the session must be closed, or the customer's next

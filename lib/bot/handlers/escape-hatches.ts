@@ -7,6 +7,7 @@ import {
 } from '../inbound-command-normalization';
 import { handleCorrectionReentry } from './correction-reentry';
 import { getFlowCopy, fillFlowCopy } from '../flows/flow-localization';
+import { clearBookingPromo, clearOrderPromo, isPromoEntryPostback, resolvePromoEntryPostback } from '../flows/shared/checkout-promo-navigation';
 import { logger } from '@/lib/logger';
 import { deriveReentryProvenance } from '../reentry-context';
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -186,7 +187,14 @@ export async function handleEscapeHatch(
   const isBookingMgmt = step === 'my_bookings' || step === 'modify_booking' || step === 'my_orders' || step === 'order_detail' || step === 'list_subscriptions' || step === 'loyalty_menu' || step === 'invoice_list';
   const trimmedText = text.trim();
   const normalizedText = normalizeInboundCommand(trimmedText);
-  const navigationCommand = recognizeNavigationCommand(trimmedText);
+  const promoEntryTap = isPromoEntryPostback(trimmedText, messageType);
+  const promoEntryAction = promoEntryTap ? resolvePromoEntryPostback(session, trimmedText, messageType) : null;
+  if (promoEntryTap && promoEntryAction !== 'back') {
+    // Continue is validated by the checkout. Stale or typed machine IDs must not
+    // fall through to another step or be treated as a customer-supplied code.
+    return { handled: promoEntryAction !== 'continue' };
+  }
+  const navigationCommand = promoEntryAction === 'back' ? 'back' : recognizeNavigationCommand(trimmedText);
 
   // English "help" is owned by BotService immediately before this handler.
   // Canonicalize multilingual aliases back into that same owner rather than
@@ -308,6 +316,10 @@ export async function handleEscapeHatch(
           history.pop();
           const prevStep = history[history.length - 1];
           const newData: Record<string, unknown> = { ...session.session_data, _step_history: history };
+          if (step === 'enter_promo_code') {
+            clearOrderPromo(newData);
+            clearBookingPromo(newData);
+          }
           // Clear any pending language confirmation so it doesn't trap the next input
           // after navigation completes (the executor receives '' and skips the pending handler).
           delete newData._pending_language_switch;

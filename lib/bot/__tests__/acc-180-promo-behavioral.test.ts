@@ -4,6 +4,8 @@
  * All tests execute actual bot.handleMessage() calls.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { promoEntryPrompt } from '../flows/shared/checkout-promo-navigation';
+import { createMockContext } from '../flows/__tests__/helpers';
 
 // ── Tracking state ──
 let promoHandlerCalls: Array<{ businessId: string; messageId?: string; text: string; caps?: string[] }> = [];
@@ -128,6 +130,8 @@ function buildSupabase(opts: {
   dedicatedNumber?: boolean;
   sessionInsertFail?: boolean;
   hasExistingSession?: boolean;
+  existingStep?: string;
+  checkoutKeyword?: string;
   existingSessionData?: Record<string, unknown>;
 } = {}) {
   const bizId = opts.businessId || 'biz-promo';
@@ -194,6 +198,12 @@ function buildSupabase(opts: {
           return origSel(...a);
         });
       }
+      if (table === 'bot_keywords' && opts.checkoutKeyword) {
+        c.then = (resolve: (result: unknown) => unknown) => {
+          const businessScope = c.eq.mock.calls.some((call: unknown[]) => call[0] === 'scope' && call[1] === 'business');
+          return resolve({ data: businessScope ? [{ id: 'merchant-keyword', keyword: opts.checkoutKeyword, match_type: 'exact', action_type: 'reply', payload: JSON.stringify({ message: 'Matching merchant keyword' }), priority: 100, scope: 'business', business_id: bizId }] : [], error: null });
+        };
+      }
       if (table === 'bot_sessions') {
         // Session insert → .insert().select().single()
         const sessResult = opts.sessionInsertFail
@@ -216,7 +226,7 @@ function buildSupabase(opts: {
               has_session: true,
               session: {
                 id: 'sess-existing', whatsapp_number: params?.p_phone, business_id: bizId,
-                current_step: 'greeting', session_data: opts.existingSessionData || { capabilities: caps },
+                current_step: opts.existingStep || 'greeting', session_data: opts.existingSessionData || { capabilities: caps },
                 is_active: true, version: 1,
               },
               business: biz,
@@ -488,6 +498,78 @@ describe('ACC-180 Runtime: message ID threading', () => {
 // ══════════════════════════════════════════════════════════
 
 describe('ACC-180 Runtime: eligibility continuation', () => {
+  it.each([
+    ['apply_promo', 'NO'], ['apply_promo', 'SKIP'], ['enter_promo_code', 'NO'], ['enter_promo_code', 'SKIP'],
+  ])('%s retains typed %s despite promo verification, custom entry and merchant keywords', async (existingStep, alias) => {
+    // If the global campaign handler ran here, it would consume this checkout code.
+    promoHandledBehavior = 'force_true';
+    const businessId = `biz-checkout-${existingStep}-${alias}`;
+    const sb = buildSupabase({
+      businessId, hasExistingSession: true, existingStep, checkoutKeyword: alias,
+      existingSessionData: { capabilities: ['ordering', 'promo_verification'], active_capability: 'ordering', biz_resolution: 'pre_resolved' },
+    });
+    const bot = new BotService(sb as any, mockSender() as any, mockStandalone() as any, mockIntelligence() as any);
+    await bot.handleMessage('+2341234567890', alias, 'text', 'phone-id', businessId, undefined, 'wamid.CHECKOUT');
+    expect(promoHandlerCalls).toHaveLength(0);
+    expect(flowExecutorExecuteCalls).toBe(1);
+    expect(canonicalUnderstandingCalls).toBe(0);
+    // Current custom sessions still get checked, but no new flow entry or merchant reply can swallow the code.
+    expect(sb.from).toHaveBeenCalledWith('custom_flow_sessions');
+    const keywordEntryLookups = sb.from.mock.results.flatMap(({ value }) => value?.eq?.mock.calls ?? []).filter((args: unknown[]) => args[0] === 'entry_keyword');
+    expect(keywordEntryLookups).toHaveLength(0);
+    expect(sb.from).not.toHaveBeenCalledWith('bot_keywords');
+  });
+
+  it('the configured merchant keyword continues to work outside promo entry', async () => {
+    promoHandledBehavior = 'force_false';
+    const businessId = 'biz-ordinary-merchant-keyword';
+    const sb = buildSupabase({ businessId, hasExistingSession: true, existingStep: 'select_quantity', checkoutKeyword: 'SKIP' });
+    const sender = mockSender();
+    const bot = new BotService(sb as any, sender as any, mockStandalone() as any, mockIntelligence() as any);
+    await bot.handleMessage('+2341234567890', 'SKIP', 'text', 'phone-id', businessId, undefined, 'wamid.MERCHANT');
+    expect(sb.from).toHaveBeenCalledWith('bot_keywords');
+    expect(sender.sendText).toHaveBeenCalledWith(expect.objectContaining({ text: 'Matching merchant keyword' }));
+    expect(flowExecutorExecuteCalls).toBe(0);
+  });
+
+  function issuedPromoEntry() {
+    const ctx = createMockContext();
+    const [prompt] = promoEntryPrompt(ctx);
+    if (prompt.type !== 'buttons') throw new Error('Expected checkout actions');
+    return { token: ctx.session.session_data._checkout_promo_entry, back: prompt.buttons[0].id, proceed: prompt.buttons[1].id };
+  }
+
+  it.each([
+    ['back', 'later-step'], ['continue', 'later-step'], ['back', 'new-entry'], ['continue', 'new-entry'],
+    ['back', 'typed'], ['continue', 'typed'], ['back', 'no-session'], ['continue', 'no-session'],
+  ])('rejects stale/forged %s at %s before routing', async (action, state) => {
+    const previous = issuedPromoEntry();
+    const fresh = issuedPromoEntry();
+    const id = action === 'back' ? previous.back : previous.proceed;
+    const businessId = `biz-stale-${action}-${state}`;
+    const sb = buildSupabase({
+      businessId, hasExistingSession: state !== 'no-session', existingStep: state === 'later-step' ? 'select_quantity' : 'enter_promo_code',
+      existingSessionData: { capabilities: ['ordering', 'promo_verification'], active_capability: 'ordering', biz_resolution: 'pre_resolved', _checkout_promo_entry: state === 'new-entry' ? fresh.token : previous.token },
+    });
+    const sender = mockSender();
+    const bot = new BotService(sb as any, sender as any, mockStandalone() as any, mockIntelligence() as any);
+    await bot.handleMessage('+2341234567890', id, state === 'typed' ? 'text' : 'button', 'phone-id', businessId, undefined, 'wamid.STALE');
+    expect(flowExecutorExecuteCalls).toBe(0);
+    expect(promoHandlerCalls).toHaveLength(0);
+    expect(sb.from).not.toHaveBeenCalledWith('custom_flow_sessions');
+    expect(sessionInsertCalls).toHaveLength(0);
+  });
+
+  it('a current genuine Continue tap reaches checkout validation', async () => {
+    const current = issuedPromoEntry();
+    const sb = buildSupabase({ businessId: 'biz-current-promo', hasExistingSession: true, existingStep: 'enter_promo_code',
+      existingSessionData: { capabilities: ['ordering', 'promo_verification'], active_capability: 'ordering', biz_resolution: 'pre_resolved', _checkout_promo_entry: current.token } });
+    const bot = new BotService(sb as any, mockSender() as any, mockStandalone() as any, mockIntelligence() as any);
+    await bot.handleMessage('+2341234567890', current.proceed, 'button', 'phone-id', 'biz-current-promo', undefined, 'wamid.CURRENT');
+    expect(flowExecutorExecuteCalls).toBe(1);
+    expect(promoHandlerCalls).toHaveLength(0);
+  });
+
   it('message 1 creates canonical session with business context + promo_verification for continuation', async () => {
     // ── Message 1: first-message promo → eligibility required → session created ──
     promoHandledBehavior = 'eligibility_required';
