@@ -7072,6 +7072,34 @@ jobs:
           path: shared-sender-priority-667*.json
           if-no-files-found: error
           retention-days: 7
+      - name: Verify M668 support message policies (PostgreSQL 17)
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          SUPPORT_MESSAGE_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_support_message_668_test
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/support-message-policy-668.pg.test.ts
+          export TESTED_COMMIT_SHA=$(git rev-parse HEAD)
+          createdb --template=waaiio_release_oracle waaiio_support_message_668_test
+          npx vitest run lib/__tests__/support-message-policy-668.pg.test.ts --testTimeout=60000 --reporter=verbose --reporter=json --outputFile.json=support-message-668.json
+          node - <<'NODE'
+          const fs = require('node:fs');
+          const report = JSON.parse(fs.readFileSync('support-message-668.json', 'utf8'));
+          const tests = report.testResults.flatMap(suite => suite.assertionResults || []);
+          if (!report.success || tests.length !== 14 || tests.some(test => test.status !== 'passed') || report.numPendingTests || report.numTodoTests || report.numFailedTests) throw new Error('Expected 14 M668 tests to pass without skips');
+          fs.writeFileSync('support-message-668.receipt.json', JSON.stringify({ sha: process.env.TESTED_COMMIT_SHA, file: 'lib/__tests__/support-message-policy-668.pg.test.ts', passed: tests.length, skipped: 0, database: 'full migration-replayed disposable PostgreSQL17' }, null, 2));
+          NODE
+      - name: Upload M668 PostgreSQL receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: support-message-668-pg17-receipts
+          path: support-message-668*.json
+          if-no-files-found: error
+          retention-days: 7
       - name: "Verify PR6 merchant HTTP handlers and worker (real PostgreSQL 17)"
         env:
           PGHOST: localhost
