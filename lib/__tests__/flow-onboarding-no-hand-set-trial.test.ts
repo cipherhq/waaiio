@@ -8,10 +8,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const m = vi.hoisted(() => ({
   createUser: vi.fn(),
+  resolveByChannelId: vi.fn(),
+  resolveByCountry: vi.fn(),
   rpc: vi.fn(),
   inserts: [] as Array<{ table: string; row: Record<string, unknown> }>,
   channelReady: true,
   allocated: true,
+  allocationError: false,
+  activationError: false,
   retiredCodes: new Set<string>(),
   retirementError: false,
   bizInsertError: null as { code: string; message: string } | null,
@@ -25,11 +29,13 @@ vi.mock('@/lib/signup-gate', () => ({ isSignupOpen: async () => true }));
 vi.mock('@/lib/capabilities/service', () => ({ initCapabilities: async () => undefined }));
 vi.mock('@/lib/platformSettings', () => ({ loadPlatformSettings: async () => ({ max_businesses_per_user: 5 }) }));
 vi.mock('@/lib/channels/channel-resolver', () => ({
-  ChannelResolver: class { async getSharedChannelForCountry() { return null; } },
+  ChannelResolver: class { resolveByChannelId = m.resolveByChannelId; getSharedChannelForCountry = m.resolveByCountry; },
 }));
 vi.mock('@/lib/email/client', () => ({ sendEmail: async () => undefined }));
 vi.mock('@/lib/onboarding/whatsapp-readiness', () => ({
-  allocateSharedChannelForNewBusiness: async () => ({ data: { allocated: m.allocated }, error: null }),
+  allocateSharedChannelForNewBusiness: async () => m.allocationError
+    ? { data: null, error: { message: 'allocation unavailable' } }
+    : { data: { allocated: m.allocated }, error: null },
   SHARED_CHANNEL_FALLBACK_COUNTRIES: {},
 }));
 vi.mock('@/lib/supabase/service', () => ({
@@ -57,7 +63,9 @@ vi.mock('@/lib/supabase/service', () => ({
           if (table === 'businesses' && op === 'insert') {
             return m.bizInsertError ? { data: null, error: m.bizInsertError } : { data: { id: 'biz-1', name: 'Fixture Biz', bot_code: 'FIXTUREBIZ' }, error: null };
           }
-          if (table === 'businesses' && op === 'update') return { data: { id: 'biz-1', status: 'active', assigned_channel_id: 'ch-1' }, error: null };
+          if (table === 'businesses' && op === 'update') return m.activationError
+            ? { data: null, error: { message: 'activation unavailable' } }
+            : { data: { id: 'biz-1', status: 'active', assigned_channel_id: 'ch-1' }, error: null };
           return { data: null, error: null };
         },
         then: (resolve: (v: unknown) => unknown) => resolve({ data: null, count: 0, error: null }),
@@ -80,6 +88,10 @@ beforeEach(() => {
   m.inserts = [];
   m.channelReady = true;
   m.allocated = true;
+  m.allocationError = false;
+  m.activationError = false;
+  m.resolveByChannelId.mockReset();
+  m.resolveByCountry.mockReset();
   m.retiredCodes.clear();
   m.retirementError = false;
   m.bizInsertError = null;
@@ -94,6 +106,69 @@ describe('WhatsApp Flow sign-up and the free credit', () => {
     expect(attrs).toMatchObject({ email: 'owner@example.com', email_confirm: true });
     expect(attrs).not.toHaveProperty('phone');
     expect(attrs).not.toHaveProperty('phone_confirm');
+  });
+
+  it('uses the verified assigned NG channel for the successful signup notice, without country fallback on failure', async () => {
+    m.resolveByChannelId.mockResolvedValue(null);
+    expect((await run()).success).toBe(true);
+    expect(m.resolveByChannelId).toHaveBeenCalledExactlyOnceWith('ch-1');
+    expect(m.resolveByCountry).not.toHaveBeenCalled();
+  });
+  it('sends a verified signup confirmation through the exact assigned sender', async () => {
+    vi.useFakeTimers();
+    try {
+      const sendText = vi.fn();
+      m.resolveByChannelId.mockResolvedValue({
+        channel: { id: 'ch-1', country_code: 'NG', provider: 'meta_cloud', channel_type: 'shared', business_id: null,
+          is_active: true, connection_status: 'active', phone_number: '2348000000001', phone_number_id: '10001', waba_id: '20001', shared_routing_priority: 100 },
+        sender: { sendText },
+      });
+      expect((await run()).success).toBe(true);
+      expect(sendText).toHaveBeenCalledExactlyOnceWith({ to: '2348012345678', text: expect.stringContaining('is live on Waaiio') });
+      expect(m.resolveByCountry).not.toHaveBeenCalled();
+    } finally {
+      vi.clearAllTimers();
+      vi.useRealTimers();
+    }
+  });
+
+  it.each(['readiness', 'activation', 'allocation'] as const)('does not reroute a pending NG signup when %s is unverified', async failure => {
+    if (failure === 'readiness') m.channelReady = false;
+    if (failure === 'activation') m.activationError = true;
+    if (failure === 'allocation') m.allocationError = true;
+    const sendText = vi.fn();
+    m.resolveByCountry.mockResolvedValue({ sender: { sendText } });
+    expect(await run()).toMatchObject({ success: false, error: expect.stringContaining('allocation pending') });
+    expect(m.resolveByCountry).not.toHaveBeenCalled();
+    expect(m.resolveByChannelId).not.toHaveBeenCalled();
+    expect(sendText).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { id: 'ch-2', connection_status: 'active', business_id: null },
+    { id: 'ch-1', connection_status: 'disconnected', business_id: null },
+    { id: 'ch-1', connection_status: 'active', business_id: 'another-business' },
+  ])('does not send from a changed or unready assigned transport', async changes => {
+    const sendText = vi.fn();
+    m.resolveByChannelId.mockResolvedValue({
+      channel: { country_code: 'NG', provider: 'meta_cloud', channel_type: 'shared', is_active: true,
+        phone_number: '2348000000001', phone_number_id: '10001', waba_id: '20001', shared_routing_priority: 100, ...changes },
+      sender: { sendText },
+    });
+    expect((await run()).success).toBe(true);
+    expect(m.resolveByChannelId).toHaveBeenCalledExactlyOnceWith('ch-1');
+    expect(m.resolveByCountry).not.toHaveBeenCalled();
+    expect(sendText).not.toHaveBeenCalled();
+  });
+
+  it('uses the country default for a genuinely unassigned signup notice', async () => {
+    m.allocated = false;
+    const sendText = vi.fn();
+    m.resolveByCountry.mockResolvedValue({ sender: { sendText } });
+    expect(await run()).toMatchObject({ success:false, error:expect.stringContaining('allocation pending') });
+    expect(m.resolveByChannelId).not.toHaveBeenCalled();
+    expect(m.resolveByCountry).toHaveBeenCalledExactlyOnceWith('NG');
+    expect(sendText).toHaveBeenCalledExactlyOnceWith({ to: '2348012345678', text: expect.stringContaining('registration received') });
   });
 
   it('skips an otherwise available retired code and tries another suffix', async () => {

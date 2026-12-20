@@ -140,7 +140,7 @@ beforeAll(async () => {
       END IF;
     END LOOP; END $$`);
   SHARED = await one<string>(`INSERT INTO whatsapp_channels (country_code, channel_type, provider, phone_number, phone_number_id, waba_id, connection_method, connection_status, is_active)
-    VALUES ('NG','shared','meta_cloud',$1,$2,'waba-shared','shared','active',true) RETURNING id`, [newDigits(), `pid-shared-${randomUUID()}`]);
+    VALUES ('NG','shared','meta_cloud',$1,$2,'667001','shared','active',true) RETURNING id`, [newDigits(), `667${newDigits()}`]);
 });
 beforeEach(async () => {
   await q(`SELECT private.own_number_set_mode('everyone','test','test')`);

@@ -239,7 +239,7 @@ async function sendWebSignedIn(resolver: ChannelResolver, row: OutboxRow): Promi
   // Loaded here, not at the top: the resolver builds its country index when it loads (cas-003 mocks constants).
   const { phoneCountryFromDialingCode } = await import('@/lib/marketplace/location-resolver');
   const country = phoneCountryFromDialingCode(phone);
-  const resolved = country ? await resolver.getSharedChannelForCountry(country) : null;
+  const resolved = country ? await resolver.getSharedChannelForCountry(country, false, true) : null;
   if (!resolved?.sender?.sendPlatformButtons) return row.attempts >= 5 ? { done: true, note: 'no_shared_number' } : retry('no_shared_number');
   try {
     resolved.sender.enterPlatformDiscovery?.();

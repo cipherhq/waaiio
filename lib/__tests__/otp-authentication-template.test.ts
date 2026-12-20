@@ -170,25 +170,16 @@ describe('OTP send route — authentication template delivery', () => {
     vi.doMock('@/lib/otp-phone-token', () => ({
       generatePhoneOtp: vi.fn().mockResolvedValue({ code: '654321', challengeId: 'a'.repeat(64) }),
     }));
+    const channelQuery = {
+      eq: vi.fn(),
+      limit: vi.fn().mockReturnValue({ maybeSingle: vi.fn().mockResolvedValue({
+        data: channelHasToken ? { phone_number_id: 'db-pnid', meta_access_token: 'db-token' } : null,
+      }) }),
+    };
+    channelQuery.eq.mockReturnValue(channelQuery);
     vi.doMock('@/lib/supabase/service', () => ({
       createServiceClient: vi.fn().mockReturnValue({
-        from: vi.fn().mockReturnValue({
-          select: vi.fn().mockReturnValue({
-            eq: vi.fn().mockReturnValue({
-              eq: vi.fn().mockReturnValue({
-                eq: vi.fn().mockReturnValue({
-                  limit: vi.fn().mockReturnValue({
-                    maybeSingle: vi.fn().mockResolvedValue({
-                      data: channelHasToken
-                        ? { phone_number_id: 'db-pnid', meta_access_token: 'db-token' }
-                        : null,
-                    }),
-                  }),
-                }),
-              }),
-            }),
-          }),
-        }),
+        from: vi.fn().mockReturnValue({ select: vi.fn().mockReturnValue(channelQuery) }),
         rpc: vi.fn().mockResolvedValue({ error: null }),
       }),
     }));

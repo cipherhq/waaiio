@@ -18,9 +18,9 @@ const ID = STAGING_SHARED_WHATSAPP_CHANNEL.id;
 const channel = (over: Row = {}): Row => ({
   id: ID, country_code: 'US', phone_number: '12404712139', channel_type: 'shared', business_id: null,
   is_active: true, connection_status: 'active', provider: 'meta_cloud', waba_id: 'waba', phone_number_id: 'pnid-staging',
-  meta_access_token: null, meta_token_expires_at: null, ...over,
+  meta_access_token: null, meta_token_expires_at: null, shared_routing_priority: 100, ...over,
 });
-const LOCAL_NG = () => channel({ id: 'local-ng', country_code: 'NG', phone_number: '2348000000000', phone_number_id: 'pnid-ng' });
+const LOCAL_NG = () => channel({ id: 'local-ng', country_code: 'NG', phone_number: '2348000000000', phone_number_id: '1111111', waba_id: '2222222' });
 const OTHER_US = () => channel({ id: 'other-us', phone_number: '12025550100', phone_number_id: 'pnid-us2' });
 
 function fakeSupabase(state: { businesses: Row[]; whatsapp_channels: Row[] }) {
@@ -31,10 +31,13 @@ function fakeSupabase(state: { businesses: Row[]; whatsapp_channels: Row[] }) {
       from: (table: 'businesses' | 'whatsapp_channels') => {
         const filters: Array<[string, unknown]> = [];
         queries.push({ table, filters });
-        const first = () => state[table].find(r => filters.every(([k, v]) => r[k] === v)) ?? null;
+        const matches = () => state[table].filter(r => filters.every(([k, v]) => r[k] === v));
+        const first = () => matches()[0] ?? null;
         const b: Record<string, unknown> = {};
         for (const m of ['select', 'order', 'limit']) b[m] = () => b;
         b.eq = (k: string, v: unknown) => { filters.push([k, v]); return b; };
+        b.is = b.eq;
+        b.then = (resolve: (v: unknown) => unknown) => Promise.resolve({ data: matches(), error: null }).then(resolve);
         b.maybeSingle = async () => ({ data: first(), error: null });
         b.single = b.maybeSingle;
         return b;

@@ -12,6 +12,7 @@ const m = vi.hoisted(() => ({
   inserts: [] as Array<{ table: string; row: Record<string, unknown> }>,
   sent: [] as Array<{ phoneNumberId: string; to: string }>,
   channels: [] as Array<Record<string, unknown>>,
+  assignedChannelId: '',
 }));
 
 vi.mock('@/lib/channels/operation-admission', () => ({
@@ -58,7 +59,7 @@ vi.mock('@/lib/supabase/service', () => ({
         },
         single: async () => {
           if (table === 'businesses' && op === 'insert') return { data: { id: 'biz-1', name: 'Fixture Biz', bot_code: 'FIXTUREBIZ' }, error: null };
-          if (table === 'businesses' && op === 'update') return { data: { id: 'biz-1', status: 'active', assigned_channel_id: STAGING_SHARED_WHATSAPP_CHANNEL.id }, error: null };
+          if (table === 'businesses' && op === 'update') return { data: { id: 'biz-1', status: 'active', assigned_channel_id: m.assignedChannelId }, error: null };
           return { data: null, error: null };
         },
         then: (resolve: (v: unknown) => unknown) => resolve({ data: null, count: 0, error: null }),
@@ -72,17 +73,17 @@ import { handleOnboardingComplete } from '@/app/api/whatsapp/flow-callback/onboa
 
 const designated = {
   id: STAGING_SHARED_WHATSAPP_CHANNEL.id, country_code: 'US', phone_number: '12404712139', channel_type: 'shared',
-  business_id: null, is_active: true, connection_status: 'active', provider: 'meta_cloud', phone_number_id: 'pnid-staging',
-  waba_id: 'waba', meta_access_token: null, meta_token_expires_at: null,
+  business_id: null, is_active: true, connection_status: 'active', provider: 'meta_cloud', phone_number_id: '10001',
+  waba_id: '20001', shared_routing_priority: 100, meta_access_token: null, meta_token_expires_at: null,
 };
-const localNg = { ...designated, id: 'local-ng', country_code: 'NG', phone_number: '2348000000000', phone_number_id: 'pnid-ng' };
+const localNg = { ...designated, id: 'local-ng', country_code: 'NG', phone_number: '2348000000000', phone_number_id: '10002' };
 
 const ENV = ['WAAIIO_ENVIRONMENT', 'VERCEL_PROJECT_ID', 'NEXT_PUBLIC_SUPABASE_URL'] as const;
 const saved: Record<string, string | undefined> = {};
 beforeEach(() => {
   vi.useFakeTimers();
   for (const k of ENV) saved[k] = process.env[k];
-  m.inserts = []; m.sent = [];
+  m.inserts = []; m.sent = []; m.assignedChannelId = STAGING_SHARED_WHATSAPP_CHANNEL.id;
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -99,7 +100,7 @@ describe('Flow sign-up confirmation number', () => {
     process.env.NEXT_PUBLIC_SUPABASE_URL = STAGING_SUPABASE_URL;
     m.channels = [localNg, designated];
     expect((await submit(cc)).success).toBe(true);
-    expect(m.sent).toEqual([{ phoneNumberId: 'pnid-staging', to: '2348012345678' }]);
+    expect(m.sent).toEqual([{ phoneNumberId: '10001', to: '2348012345678' }]);
     expect(m.inserts.find(i => i.table === 'businesses')!.row.country_code).toBe(cc);
   });
 
@@ -117,7 +118,8 @@ describe('Flow sign-up confirmation number', () => {
     process.env.VERCEL_PROJECT_ID = 'prj_PRODUCTION';
     process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://cxcmiqotkowhxinjbytg.supabase.co';
     m.channels = [designated, localNg];
+    m.assignedChannelId = localNg.id;
     await submit('NG');
-    expect(m.sent).toEqual([{ phoneNumberId: 'pnid-ng', to: '2348012345678' }]);
+    expect(m.sent).toEqual([{ phoneNumberId: '10002', to: '2348012345678' }]);
   });
 });

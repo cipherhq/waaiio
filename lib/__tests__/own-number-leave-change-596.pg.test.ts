@@ -67,11 +67,13 @@ const insert = async (table: string, row: Row) =>
     Object.values(row).map(v => (v && typeof v === 'object' && !(v instanceof Date) && !Array.isArray(v) ? JSON.stringify(v) : v))))[0];
 const sharedChannel = async (country: string) =>
   (await insert('whatsapp_channels', { country_code: country, channel_type: 'shared', provider: 'meta_cloud', phone_number: newDigits(),
-    phone_number_id: `pid-${randomUUID()}`, waba_id: 'waba-shared', connection_method: 'shared', connection_status: 'active', is_active: true })).id as string;
+    phone_number_id: `667${newDigits()}`, waba_id: '667001', connection_method: 'shared', connection_status: 'active', is_active: true })).id as string;
 
 /** The shared number sign-up gives a shop of this country (M507 rule), read independently of M596. */
 const signUpPick = (country: string) => one(`SELECT id FROM whatsapp_channels WHERE channel_type = 'shared' AND is_active
-  AND connection_status = 'active' AND business_id IS NULL AND country_code::text = $1 ORDER BY id LIMIT 1`, [country]);
+  AND connection_status = 'active' AND business_id IS NULL AND country_code::text = $1 AND provider='meta_cloud'
+  AND phone_number_id ~ '^[1-9][0-9]*$' AND waba_id ~ '^[1-9][0-9]*$'
+  ORDER BY shared_routing_priority, id LIMIT 1`, [country]);
 
 async function makeShop(country = 'NG'): Promise<Shop> {
   const owner = randomUUID(), email = `${owner}@test.example`, id = randomUUID(), digits = newDigits();

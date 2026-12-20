@@ -53,6 +53,10 @@ vi.mock('@/lib/channels/otp-send-orchestrator', () => ({
 type Row = Record<string, unknown>;
 const BIZ = '11111111-1111-4111-8111-111111111111';
 const OWNER_PHONE = '2348099999999';
+const rankedNgOld = () => ({ ...localNg(), phone_number_id: '1111111', waba_id: '2222222', shared_routing_priority: 100 });
+const rankedNgPrimary = (over: Row = {}) => ({ ...rankedNgOld(), id: 'ranked-ng-primary', phone_number: '2348111111111',
+  phone_number_id: '3333333', shared_routing_priority: 0, created_at: '2026-12-20T00:00:00Z', ...over });
+
 
 let restoreEnv: () => void;
 beforeEach(() => { restoreEnv = saveEnv(); H.cloudConfigs.length = 0; });
@@ -212,6 +216,14 @@ describe('merchant notifications: sharedChannel', () => {
       ['select', 'id,phone_number,phone_number_id'], ['eq', 'country_code', 'NG'], ['eq', 'channel_type', 'shared'],
       ['eq', 'provider', 'meta_cloud'], ['eq', 'is_active', true], ['eq', 'id', 'local-ng'], ['maybeSingle'],
     ]);
+    const newRows = [rankedNgPrimary(), rankedNgOld(), otherUs(), designated()];
+    const assignedOld = await pick({ country_code:'NG', assigned_channel_id:'local-ng' }, newRows);
+    expect(assignedOld.result?.id).toBe('local-ng');
+    const unassigned = await pick({ country_code:'NG' }, newRows);
+    expect(unassigned.result?.id).toBe('ranked-ng-primary');
+    const dedicated = designated({id:'ded-a',channel_type:'dedicated',business_id:BIZ});
+    expect((await pick({country_code:'NG',assigned_channel_id:'ded-a'},[...newRows,dedicated])).result?.id).toBe('ranked-ng-primary');
+    expect((await pick({country_code:'NG'},[rankedNgPrimary({connection_status:'disconnected'}),rankedNgOld()])).result?.id).toBe('local-ng');
     // A NG business pointed at the US number gets nothing in production (country must match).
     expect((await pick({ country_code: 'NG', assigned_channel_id: DESIGNATED_ID }, allShared())).result).toBeNull();
   });
@@ -256,17 +268,20 @@ describe('customer updates opt-in: Waaiio sender number', () => {
     expect(await tap(db, 'pnid-ded-a', BIZ)).toHaveLength(0);
     expect(db.tables.customer_consents.length).toBeGreaterThan(0);
   });
-  it('production: unchanged (tap number if shared, else oldest shared number for the country)', async () => {
+  it('production: exact shared tap number is preserved; a dedicated tap uses the ranked NG sender', async () => {
     setStaging(false);
-    expect((await tap(seed(allShared()), 'pnid-ded-a', BIZ))[0]).toMatchObject({ receiving_number: 'pnid-ng' });
-    expect((await tap(seed(allShared()), 'pnid-us2'))[0]).toMatchObject({ receiving_number: 'pnid-us2' });
+    const channels = [rankedNgOld(), rankedNgPrimary(), otherUs(), designated()];
+    expect((await tap(seed(channels), 'pnid-ded-a', BIZ))[0]).toMatchObject({ receiving_number: '3333333' });
+    expect((await tap(seed(channels), '1111111'))[0]).toMatchObject({ receiving_number: '1111111' });
+    expect((await tap(seed(channels), 'pnid-us2'))[0]).toMatchObject({ receiving_number: 'pnid-us2' });
+    expect((await tap(seed([rankedNgPrimary({ connection_status: 'disconnected' }), rankedNgOld()]), 'pnid-ded-a', BIZ))[0]).toMatchObject({ receiving_number: '1111111' });
   });
 });
 
 // ── Public link routes: form, invoice, check-in ─────────────────────
 
 const ORIGINAL_SHARED_LINK_CHAIN = [
-  ['select', 'phone_number'], ['eq', 'channel_type', 'shared'], ['eq', 'is_active', true], ['limit', 1], ['maybeSingle'],
+  ['select', 'phone_number'], ['eq', 'channel_type', 'shared'], ['eq', 'is_active', true], ['eq', 'shared_routing_priority', 100], ['limit', 1], ['maybeSingle'],
 ];
 const linkBusiness = (over: Row = {}): Row => ({
   id: BIZ, name: 'TestBiz', phone: OWNER_PHONE, logo_url: null, subscription_tier: 'free', status: 'active',
@@ -322,8 +337,8 @@ describe.each(routes)('$name link', ({ call }) => {
   });
   it('production: same query chain and same pick as before', async () => {
     setStaging(false);
-    const { phone, rec } = await call(allShared());
-    expect(phone).toBe('2348000000000'); // first active shared row, exactly as before
+    const { phone, rec } = await call([rankedNgPrimary(), ...allShared()]);
+    expect(phone).toBe('2348000000000'); // original first active legacy shared row
     expect(channelChains(rec)).toContainEqual(ORIGINAL_SHARED_LINK_CHAIN);
     expect(channelChains(rec).some(c => c.some(x => x[0] === 'eq' && x[1] === 'id' && x[2] === DESIGNATED_ID))).toBe(false);
   });
@@ -350,16 +365,20 @@ describe('GET /api/launch/regions', () => {
     setStaging(true);
     expect((await regions(rows)).body.regions).toEqual([]);
   });
-  it('production: unchanged (first active shared number per country)', async () => {
+  it('production: ranked NG regional link, unrelated country selection unchanged', async () => {
     setStaging(false);
-    const { body, rec } = await regions(allShared());
+    const { body, rec } = await regions([rankedNgOld(), rankedNgPrimary(), otherUs(), designated()]);
     expect(body.regions).toEqual([
-      { phone: '2348000000000', code: 'NG', name: 'Nigeria', flag: '🇳🇬' },
+      { phone: '2348111111111', code: 'NG', name: 'Nigeria', flag: '🇳🇬' },
       { phone: '12025550100', code: 'US', name: 'United States', flag: '🇺🇸' },
     ]);
     expect(channelChains(rec)).toEqual([[
-      ['select', 'phone_number, country_code'], ['eq', 'channel_type', 'shared'], ['eq', 'is_active', true], ['order', 'country_code'],
+      ['select', 'id,country_code,phone_number,phone_number_id,waba_id,channel_type,business_id,is_active,connection_status,provider,shared_routing_priority'], ['eq', 'channel_type', 'shared'], ['eq', 'is_active', true], ['order', 'country_code'],
     ]]);
+    const fallback = await regions([rankedNgPrimary({ connection_status:'disconnected' }), rankedNgOld(), otherUs()]);
+    expect(fallback.body.regions[0]).toMatchObject({code:'NG',phone:'2348000000000'});
+    const bothUnavailable = await regions([rankedNgPrimary({ is_active:false }), {...rankedNgOld(),connection_status:'disconnected'}, otherUs()]);
+    expect(bothUnavailable.body.regions.some((r:Row)=>r.code==='NG')).toBe(false);
   });
 });
 
@@ -390,12 +409,61 @@ describe('POST /api/auth/otp/send primary channel', () => {
   });
   it('production: same query chain and same pick as before', async () => {
     setStaging(false);
-    const { status, rec } = await send(allShared());
+    const { status, rec } = await send([rankedNgPrimary(), ...allShared()]);
     expect(status).toBe(200);
     expect(H.cloudConfigs).toEqual([{ phoneNumberId: 'pnid-ng', accessToken: 'tok-ng' }]);
     expect(channelChains(rec)).toEqual([[
       ['select', 'phone_number_id, meta_access_token'], ['eq', 'provider', 'meta_cloud'], ['eq', 'is_active', true],
-      ['eq', 'channel_type', 'shared'], ['limit', 1], ['maybeSingle'],
+      ['eq', 'channel_type', 'shared'], ['eq', 'shared_routing_priority', 100], ['limit', 1], ['maybeSingle'],
     ]]);
+  });
+});
+
+
+describe('merchant permanent links with two active NG senders', () => {
+  it('old and new merchants keep their own assigned sender for base and action links', async () => {
+    setStaging(false);
+    const NEW_BIZ='22222222-2222-4222-8222-222222222222';
+    seedDb({businesses:[
+      linkBusiness({assigned_channel_id:'local-ng'}),
+      linkBusiness({id:NEW_BIZ,bot_code:'NEWBIZ',assigned_channel_id:'ranked-ng-primary'}),
+    ],whatsapp_channels:[rankedNgPrimary(),rankedNgOld(),otherUs()]});
+    const {GET:base}=await import('@/app/m/[businessId]/route');
+    const {GET:action}=await import('@/app/m/[businessId]/[action]/route');
+    for(const [businessId,phone,code] of [[BIZ,'2348000000000','TESTBIZ'],[NEW_BIZ,'2348111111111','NEWBIZ']]){
+      const normal=await base(req(`/m/${businessId}`),{params:Promise.resolve({businessId})});
+      expect(normal.status).toBe(302);
+      expect(normal.headers.get('location')).toBe(`https://wa.me/${phone}?text=${code}`);
+      const order=await action(req(`/m/${businessId}/order`),{params:Promise.resolve({businessId,action:'order'})});
+      expect(order.status).toBe(302);
+      expect(order.headers.get('location')).toBe(`https://wa.me/${phone}?text=${encodeURIComponent(code+':ordering')}`);
+    }
+  });
+});
+
+
+describe('legacy platform sender continuity with a newly ranked NG row', () => {
+  it('rider sign-in link continues to open prior NG sender', async () => {
+    setStaging(false);
+    const {GET}=await import('@/app/m/rider.login/[country]/[code]/route');
+    const path='/m/rider.login/NG/123456';
+    seedDb({platform_settings:[{key:'rider_dispatch_enabled',value:true}],whatsapp_channels:[rankedNgPrimary(),rankedNgOld()]});
+    const response=await GET(req(path),{params:Promise.resolve({country:'NG',code:'123456'})});
+    expect(response.status).toBe(302);
+    expect(response.headers.get('location')).toBe(`https://wa.me/2348000000000?text=${encodeURIComponent('RIDER LOGIN 123456')}`);
+    seedDb({platform_settings:[{key:'rider_dispatch_enabled',value:true}],whatsapp_channels:[rankedNgPrimary(),{...rankedNgOld(),is_active:false}]});
+    expect((await GET(req(path),{params:Promise.resolve({country:'NG',code:'123456'})})).status).toBe(503);
+  });
+  it('platform authentication and web shop OTP use their historical no-country sender cohort', async () => {
+    setStaging(false);
+    const rows=[rankedNgPrimary(),localNg(),otherUs(),designated()];
+    const {sendPlatformAuthCode}=await import('@/lib/auth/platform-whatsapp');
+    const {sendWhatsAppCode}=await import('@/lib/shop/web-checkout-otp-send');
+    const rec=seedDb({whatsapp_channels:rows});
+    expect(await sendPlatformAuthCode('+2348012345678','123456')).toBe(true);
+    expect(await sendWhatsAppCode(rec.client as never,'+2348012345678','123456')).toBe(true);
+    expect(H.cloudConfigs).toEqual([
+      {phoneNumberId:'pnid-ng',accessToken:'tok-ng'},{phoneNumberId:'pnid-ng',accessToken:'tok-ng'}
+    ]);
   });
 });

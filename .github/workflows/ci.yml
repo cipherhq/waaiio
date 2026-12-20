@@ -7042,6 +7042,36 @@ jobs:
           path: titan-dva-staging-admin-665*.json
           if-no-files-found: warn
           retention-days: 7
+      - name: "Verify M667 shared sender priority and exact assignment authority (real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          SHARED_PRIORITY_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_shared_priority_667_test
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/shared-sender-priority-667.pg.test.ts
+          export TESTED_COMMIT_SHA=$(git rev-parse HEAD)
+          createdb --template=waaiio_release_oracle waaiio_shared_priority_667_test
+          npx vitest run lib/__tests__/shared-sender-priority-667.pg.test.ts --testTimeout=60000 --reporter=verbose --reporter=json --outputFile.json=shared-sender-priority-667.json
+          node - <<'NODE'
+          const fs = require('node:fs');
+          const report = JSON.parse(fs.readFileSync('shared-sender-priority-667.json', 'utf8'));
+          const tests = report.testResults.flatMap(suite => suite.assertionResults || []);
+          if (!report.success || tests.length !== 16 || tests.some(test => test.status !== 'passed') || report.numPendingTests || report.numTodoTests || report.numFailedTests) throw new Error('Expected all 16 M667 PostgreSQL tests to pass without skips');
+          const receipt = { sha: process.env.TESTED_COMMIT_SHA, file: 'lib/__tests__/shared-sender-priority-667.pg.test.ts', passed: tests.length, skipped: 0, database: 'full migration-replayed disposable PostgreSQL17' };
+          fs.writeFileSync('shared-sender-priority-667.receipt.json', JSON.stringify(receipt, null, 2));
+          console.log(JSON.stringify(receipt));
+          NODE
+      - name: Upload M667 shared sender priority PostgreSQL receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shared-sender-priority-667-pg17-receipts
+          path: shared-sender-priority-667*.json
+          if-no-files-found: error
+          retention-days: 7
       - name: "Verify PR6 merchant HTTP handlers and worker (real PostgreSQL 17)"
         env:
           PGHOST: localhost

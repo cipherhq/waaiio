@@ -92,7 +92,7 @@ export async function POST(request: NextRequest) {
       const resolver = new ChannelResolver(supabase);
       const resolved =
         (await resolver.resolveByBusinessId(activeContract.business_id)) ||
-        (await resolver.getSharedChannelForCountry('NG'));
+        (await resolver.getSharedChannelForUnassignedBusiness(activeContract.business_id, 'NG', true));
 
       if (resolved) {
         try {

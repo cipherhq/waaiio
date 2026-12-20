@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { RETURN_LINK_COLUMNS, shopReturnLink } from '@/lib/merchants/return-link';
 import { createServiceClient } from '@/lib/supabase/service';
 import { isStagingWhatsAppRouting, loadStagingDesignatedChannel } from '@/lib/channels/staging-whatsapp-routing';
+import { LEGACY_SHARED_ROUTING_PRIORITY } from '@/lib/channels/shared-routing-priority';
 import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
 
 export async function GET(
@@ -52,7 +53,7 @@ export async function GET(
     const { data: shared } = isStagingWhatsAppRouting()
       ? { data: await loadStagingDesignatedChannel(supabase) }
       : await supabase.from('whatsapp_channels').select('phone_number')
-        .eq('channel_type', 'shared').eq('is_active', true).limit(1).maybeSingle();
+        .eq('channel_type', 'shared').eq('is_active', true).eq('shared_routing_priority', LEGACY_SHARED_ROUTING_PRIORITY).limit(1).maybeSingle();
     if (shared?.phone_number) whatsappPhone = shared.phone_number;
   }
 
