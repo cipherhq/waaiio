@@ -45,7 +45,7 @@ const channel = (over: Row = {}): Row => ({
 const own = (over: Row = {}) => channel(over);
 const hosted = (over: Row = {}) => channel({ connection_method: 'waaiio_hosted', ...over });
 const legacy = (over: Row = {}) => channel({ connection_method: null, ...over });
-const shared = (over: Row = {}) => channel({ id: 'shared', channel_type: 'shared', connection_method: 'shared', business_id: null, meta_access_token: null, phone_number_id: 'shared-pn', ...over });
+const shared = (over: Row = {}) => channel({ id: 'shared', channel_type: 'shared', connection_method: 'shared', business_id: null, meta_access_token: null, phone_number_id: '10001', waba_id: '20001', connection_status: 'active', shared_routing_priority: 100, ...over });
 
 /** A fake of the app's client: rows filtered by the equalities it was given. */
 function client() {

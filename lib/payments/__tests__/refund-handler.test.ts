@@ -158,6 +158,14 @@ describe('processRefund', () => {
 
   // ── Validation tests ──
 
+  it('requires DVA refund authority before reserving or dispatching a generic refund', async () => {
+    const { supabase } = setupMocks({ payment: { id:'p', amount:5000, status:'success', gateway:'paystack', gateway_reference:'dva_synthetic', metadata:{dva:true,payment_origin:'platform'}, business_id:'biz-1' } });
+    const r=await processRefund({supabase:supabase as any,paymentId:'p',businessId:'biz-1',amount:1000,initiatedBy:'u',initiatedByRole:'admin'});
+    expect(r).toEqual({success:false,errorMessage:'Account-number refund authority required',state:'failed'});
+    expect(providerCallCount).toBe(0);
+    expect(mockGetGateway).not.toHaveBeenCalled();
+  });
+
   it('returns error when payment not found', async () => {
     const { supabase } = setupMocks({ payment: null as any });
     const r = await processRefund({ supabase: supabase as any, paymentId: 'p', businessId: 'biz-1', amount: 1000, initiatedBy: 'u', initiatedByRole: 'admin' });

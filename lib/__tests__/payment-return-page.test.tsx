@@ -28,9 +28,10 @@ function seed(gateway: string, gatewayReference: string, channel = 'web', metada
     bookings: [{ id: 'b1', reference_code: 'WA-TK-1234', channel, flow_type: 'ticketing', guest_phone: '2348011111111' }],
     event_tickets: [{ booking_id: 'b1', ticket_code: 'TK-ABCDEF123' }],
     businesses: [{ id: BIZ, assigned_channel_id: null, whatsapp_channel_id: null }],
-    whatsapp_channels: [{
-      id: 'c1', phone_number: '2348000000000', channel_type: 'shared', country_code: 'NG', is_active: true, business_id: null,
-    }],
+    whatsapp_channels: [
+      { id: 'c2', phone_number: '2348000000001', channel_type: 'shared', country_code: 'NG', is_active: true, business_id: null, shared_routing_priority: 0 },
+      { id: 'c1', phone_number: '2348000000000', channel_type: 'shared', country_code: 'NG', is_active: true, business_id: null, shared_routing_priority: 100 },
+    ],
   });
   H.db = db;
   return db;

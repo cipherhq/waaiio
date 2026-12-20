@@ -28,7 +28,7 @@ async function sendWhatsAppMessage(
   const resolver = new ChannelResolver(service);
   const resolved =
     (await resolver.resolveByBusinessId(businessId)) ||
-    (await resolver.getSharedChannelForCountry(countryCode || 'NG'));
+    (await resolver.getSharedChannelForUnassignedBusiness(businessId, countryCode || 'NG'));
 
   let sent = false;
   let messageId: string | null = null;

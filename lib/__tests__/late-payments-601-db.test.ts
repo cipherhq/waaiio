@@ -21,6 +21,15 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { as, marker, order, payment, paymentStatus, pool, q, record, settle, shop, stage1, STAGE1, user } from './fixtures/late-payment-world';
 
 const M601 = readFileSync('supabase/migrations/601_late_payment_records.sql', 'utf8');
+// The ordinary M601 cases still exercise the fully replayed current catalog.
+// Only the historical rerun/self-check/rollback proofs temporarily undo the
+// later DVA authorities via their exact reviewed, unused-authority rollbacks.
+const TITAN_ROLLBACKS = [
+  '665-titan-dva-staging-administration', '664-titan-dva-notice-authority',
+  '663-titan-dva-refund-ledger', '662-titan-dva-payable-exclusion',
+  '661-titan-dva-finalization-claim', '660-titan-dva-apply-authority',
+  '659-titan-dva-verified-receipts', '658-titan-dva-foundation',
+].map(name => readFileSync(`docs/ops/${name}-rollback.sql`, 'utf8').replace(/^BEGIN;$/m, '').replace(/^COMMIT;$/m, ''));
 
 let owner = '', biz = '';
 beforeAll(async () => { owner = await user(); biz = await shop(owner); });
@@ -307,16 +316,17 @@ describe('M601 S16/S30: applied safely', () => {
     const c = await pool.connect();
     try {
       await c.query('BEGIN');
+      for (const titanRollback of TITAN_ROLLBACKS) await c.query(titanRollback);
       await c.query(M601);
       expect((await c.query(`SELECT count(*) AS n FROM public.late_payments`)).rows).toEqual(before);
-      await c.query('ROLLBACK');
-    } finally { c.release(); }
+    } finally { await c.query('ROLLBACK'); c.release(); }
   });
 
   it('the self-check fails closed if service_role could write a late table', async () => {
     const c = await pool.connect();
     try {
       await c.query('BEGIN');
+      for (const titanRollback of TITAN_ROLLBACKS) await c.query(titanRollback);
       await c.query('GRANT UPDATE ON public.late_payments TO service_role');
       const verify = M601.slice(M601.indexOf('DO $m601_verify$'));
       await expect(c.query(verify)).rejects.toThrow(/M601 verify: service_role has UPDATE/);
@@ -329,6 +339,7 @@ describe('M601 S16/S30: applied safely', () => {
     const c = await pool.connect();
     try {
       await c.query('BEGIN');
+      for (const titanRollback of TITAN_ROLLBACKS) await c.query(titanRollback);
       await c.query(rollback);
       const left = await c.query(`SELECT
           to_regclass('public.late_payments') IS NULL AND to_regclass('public.late_payment_events') IS NULL AS tables_gone,

@@ -36,7 +36,7 @@ async function sendWhatsAppMessage(
   const resolver = new ChannelResolver(service);
   const resolved =
     (await resolver.resolveByBusinessId(businessId)) ||
-    (await resolver.getSharedChannelForCountry(countryCode || 'NG'));
+    (await resolver.getSharedChannelForUnassignedBusiness(businessId, countryCode || 'NG'));
 
   const cleanPhone = phone.replace(/\D/g, '');
   let sent = false;

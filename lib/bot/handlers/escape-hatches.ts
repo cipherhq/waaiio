@@ -309,7 +309,7 @@ export async function handleEscapeHatch(
     if (isBack) {
       // For free-text steps (enter_amount, collect_name, etc.), the executor
       // won't intercept back/cancel. Handle it here instead.
-      const FREE_TEXT_STEPS = ['collect_name', 'collect_other_name', 'collect_email', 'special_requests', 'review_text', 'enter_amount', 'collect_address', 'collect_pickup_address', 'collect_dropoff_address', 'collect_package_description', 'collect_venue', 'enter_promo_code'];
+      const FREE_TEXT_STEPS = ['collect_name', 'collect_other_name', 'collect_email', 'special_requests', 'review_text', 'enter_amount', 'collect_address', 'queue_collect_name', 'collect_pickup_address', 'collect_dropoff_address', 'collect_package_description', 'collect_venue', 'enter_promo_code'];
       if (FREE_TEXT_STEPS.includes(step)) {
         const history = (session.session_data._step_history as string[]) || [];
         if (history.length >= 2) {

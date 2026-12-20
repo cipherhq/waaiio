@@ -406,10 +406,10 @@ export interface DeploymentIdentity {
  *
  * Checks:
  *   - projectId matches expected staging Vercel project
- *   - vercelEnv is NOT 'production'
+ *   - vercelEnv is 'preview', or 'production' only for the canonical staging origin
  *   - supabaseProjectRef matches expected staging Supabase ref
  *   - Deployed SHA matches expectedSha (required for remote targets)
- *   - Response shape is valid (40-hex SHA, prj_ prefix, dpl_ prefix)
+ *   - Response shape is valid (40-hex SHA, project ID, deployment ID)
  *
  * NOTE: supabaseProjectRef is a configuration-identity check — it verifies
  * the server's NEXT_PUBLIC_SUPABASE_URL matches the staging project. This
@@ -430,13 +430,19 @@ export async function verifyStagingIdentity(
     );
   }
 
-  const url = `${baseUrl.replace(/\/$/, '')}/api/release-identity`;
+  assertStagingTarget(baseUrl);
+  const target = new URL(baseUrl);
+  if (target.username || target.password || target.pathname !== '/' || target.search || target.hash) {
+    throw new Error('FAIL-CLOSED: Deployment identity requires a bare staging origin.');
+  }
+  const url = `${target.origin}/api/release-identity`;
 
   let response: Response;
   try {
     response = await fetch(url, {
       headers: { 'Accept': 'application/json' },
       redirect: 'error',
+      signal: AbortSignal.timeout(15_000),
     });
   } catch (err) {
     throw new Error(
@@ -461,6 +467,9 @@ export async function verifyStagingIdentity(
     );
   }
 
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+    throw new Error('FAIL-CLOSED: Deployment identity response must be a JSON object.');
+  }
   const data = body as Record<string, unknown>;
 
   // Verify projectId matches expected staging project
@@ -471,11 +480,13 @@ export async function verifyStagingIdentity(
     );
   }
 
-  // Reject production environment
-  if (data.vercelEnv === 'production') {
+  // Vercel labels the dedicated staging project's canonical target as production.
+  // Only its exact origin can use this label; preview deployments must report preview.
+  if (data.vercelEnv !== 'preview' &&
+      !(data.vercelEnv === 'production' && target.origin === 'https://staging.waaiio.com')) {
     throw new Error(
-      'FAIL-CLOSED: Deployment reports vercelEnv="production". ' +
-      'Staging QA must not run against a production deployment.'
+      'FAIL-CLOSED: Deployment must report vercelEnv="preview" or use ' +
+      'vercelEnv="production" on the exact canonical staging origin.'
     );
   }
 
@@ -509,8 +520,8 @@ export async function verifyStagingIdentity(
   if (!projectId.startsWith('prj_')) {
     throw new Error(`FAIL-CLOSED: Deployment projectId "${projectId}" missing prj_ prefix.`);
   }
-  if (!deploymentId.startsWith('dpl_')) {
-    throw new Error(`FAIL-CLOSED: Deployment deploymentId "${deploymentId}" missing dpl_ prefix.`);
+  if (typeof data.deploymentId !== 'string' || !/^dpl_[A-Za-z0-9]+$/.test(deploymentId)) {
+    throw new Error(`FAIL-CLOSED: Deployment deploymentId "${deploymentId}" is malformed (expected dpl_ followed by alphanumeric characters).`);
   }
   if (!/^[a-z]{20}$/.test(supabaseProjectRef)) {
     throw new Error(`FAIL-CLOSED: supabaseProjectRef "${supabaseProjectRef}" is malformed (expected 20 lowercase letters).`);

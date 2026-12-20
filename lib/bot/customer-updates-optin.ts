@@ -32,6 +32,7 @@ import { fillFlowCopy, getFlowCopy } from '@/lib/bot/flows/flow-localization';
 import { sanitizeFilterValue } from '@/lib/utils/sanitize';
 import { getPoweredByInteractiveFooter } from '@/lib/whitelabel';
 import { logger } from '@/lib/logger';
+import { loadPreferredSharedChannel } from '@/lib/channels/shared-routing-priority';
 import { isStagingWhatsAppRouting, loadStagingDesignatedChannel } from '@/lib/channels/staging-whatsapp-routing';
 
 /**
@@ -286,6 +287,7 @@ async function waaiioSenderFor(supabase: SupabaseClient, destinationPhone: strin
     if (data && data.length > 0) return destinationPhone;
   }
   if (!countryCode) return null;
+  if (countryCode === 'NG') return (await loadPreferredSharedChannel(supabase, countryCode)).data?.phone_number_id || null;
   const { data, error } = await supabase.from('whatsapp_channels').select('phone_number_id')
     .eq('country_code', countryCode).eq('channel_type', 'shared').eq('is_active', true)
     .order('created_at', { ascending: true }).limit(1);

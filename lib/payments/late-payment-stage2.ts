@@ -15,7 +15,8 @@ import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
 import { reportFailure } from '@/lib/observability/report-failure';
 import type { FinalizationResult } from './authority';
-import { callLateStep, latePaymentInfo, type LateRecordContext } from './late-payment-record';
+import { isTitanDvaPayment } from './titan-dva/payment-marker';
+import { callLateStep, rpcWithLockRetry, latePaymentInfo, type LateRecordContext } from './late-payment-record';
 
 const CLOSED_ORDER_REASONS = new Set(['order_cancelled', 'payment_conflict', 'payment_link_conflict']);
 const REVIEW_REASONS = new Set(['order_not_found', 'payment_order_mismatch', 'payment_not_successful', 'committed_no_winner']);
@@ -31,6 +32,7 @@ export interface StockFirstPayment {
   amount: number;
   claim_token?: string;
   late_context?: LateRecordContext;
+  metadata?: Record<string, unknown> | null;
 }
 
 function stop(errors: string[], extra: Partial<FinalizationResult> = {}): StockFirstResult {
@@ -85,7 +87,12 @@ export async function applyOrderStockFirst(
   }
 
   const ctx = payment.late_context;
-  const step = await callLateStep(supabase, 'svc_record_order_payment_stage2', {
+  const dva = isTitanDvaPayment(payment.metadata);
+  const step = dva
+    ? await rpcWithLockRetry(supabase, 'svc_dva_record_stage2_late', {
+      p_payment_id: payment.id, p_claim_token: payment.claim_token, p_stock_reason: reason,
+    })
+    : await callLateStep(supabase, 'svc_record_order_payment_stage2', {
     p_payment_id: payment.id,
     p_claim_token: payment.claim_token,
     p_stock_reason: reason,
@@ -95,6 +102,11 @@ export async function applyOrderStockFirst(
     p_provider_fee: ctx.providerFee,
   });
   if (step.error || !step.data) {
+    if (dva) {
+      await rpcWithLockRetry(supabase, 'svc_dva_review_stage2_failure', {
+        p_payment_id: payment.id, p_claim_token: payment.claim_token,
+      });
+    }
     reportFailure(new Error('late payment stage 2 record failed'), {
       area: 'payment_success', op: 'late_payment_stage2', paymentId: payment.id, errorCode: step.error?.code,
     });

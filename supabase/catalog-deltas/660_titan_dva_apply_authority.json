@@ -1,0 +1,1119 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [],
+    "default": "'system'::text",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "95cc3f725e0a72161668383ec09f4682fa2db0b8ce82e6efb0c9d0d9a4a3def8",
+   "identity": "column:private.dva_apply_events_659.actor",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "clock_timestamp()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "eafc3f546168b8528335b06c2ae72563b55065f0f898dbb9983b2cf3e7620ef8",
+   "identity": "column:private.dva_apply_events_659.created_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:private.dva_apply_events_659.order_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:private.dva_apply_events_659.payment_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:private.dva_apply_events_659.reason",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:private.dva_apply_events_659.state",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.dva_apply_events_659.transfer_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "clock_timestamp()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "eafc3f546168b8528335b06c2ae72563b55065f0f898dbb9983b2cf3e7620ef8",
+   "identity": "column:private.dva_charge_link_uses_659.created_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.dva_charge_link_uses_659.order_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.dva_charge_link_uses_659.transfer_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "clock_timestamp()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "eafc3f546168b8528335b06c2ae72563b55065f0f898dbb9983b2cf3e7620ef8",
+   "identity": "column:private.dva_w30_659.created_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:private.dva_w30_659.reason",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.dva_w30_659.transfer_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "0",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "bigint"
+   },
+   "after_sha256": "e2bb5f0151bd2325b8a43f08f56d69152aeda5a25e801372b6cc6b6cbcd9e27f",
+   "identity": "column:public.virtual_account_transfers.applied_amount_kobo",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "0",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "bigint"
+   },
+   "after_sha256": "e2bb5f0151bd2325b8a43f08f56d69152aeda5a25e801372b6cc6b6cbcd9e27f",
+   "identity": "column:public.virtual_account_transfers.applied_fee_kobo",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.virtual_account_transfers.applied_payment_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "0",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "smallint"
+   },
+   "after_sha256": "3dce7ef1d9dd5e7f68caa167ddd1993e4ff2704eb0200e6b54d23ad08dab1080",
+   "identity": "column:public.virtual_account_transfers.apply_attempts",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:public.virtual_account_transfers.charge_bearer",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:public.virtual_account_transfers.decision_reason",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "(amount_kobo - applied_amount_kobo)",
+    "generated": "s",
+    "identity": "",
+    "notnull": false,
+    "type": "bigint"
+   },
+   "after_sha256": "8e8721258b385dcc47352eb4fd7b620a5aa06070b7572dd5634631091c7b1925",
+   "identity": "column:public.virtual_account_transfers.held_amount_kobo",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "(gateway_fee_kobo - applied_fee_kobo)",
+    "generated": "s",
+    "identity": "",
+    "notnull": false,
+    "type": "bigint"
+   },
+   "after_sha256": "9230b4d1a74ec0c2a5326555de3f4bf2e4f4ff28afd7d01e6923189e878fb0d8",
+   "identity": "column:public.virtual_account_transfers.held_fee_kobo",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.virtual_account_transfers.late_payment_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.virtual_account_transfers.matched_order_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (actor = 'system'::text)",
+    "validated": true
+   },
+   "after_sha256": "d3377af8203b14a80611b3d77e6152c926003ea0c6f5fd981168bb17a426f93b",
+   "identity": "constraint:private.dva_apply_events_659.dva_apply_events_659_actor_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "4e194d45fca539270d5996754173a2f7c8727761833449112f1b48f8bd489b24",
+   "identity": "constraint:private.dva_apply_events_659.dva_apply_events_659_order_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (payment_id) REFERENCES payments(id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "c890103f07ee60287bc23ef22e578a9b60f6f14c458131a4fd301c54af6f1c1f",
+   "identity": "constraint:private.dva_apply_events_659.dva_apply_events_659_payment_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (transfer_id, reason)",
+    "validated": true
+   },
+   "after_sha256": "5512198f67594235bd9b050afa6c3cb1789385ac3817335ad3ea9db711c9dd06",
+   "identity": "constraint:private.dva_apply_events_659.dva_apply_events_659_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (transfer_id) REFERENCES virtual_account_transfers(id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "443be47f6985f219f203d8ca73b81d2a0151da5ff7440336b1707b0654f12f43",
+   "identity": "constraint:private.dva_apply_events_659.dva_apply_events_659_transfer_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "4e194d45fca539270d5996754173a2f7c8727761833449112f1b48f8bd489b24",
+   "identity": "constraint:private.dva_charge_link_uses_659.dva_charge_link_uses_659_order_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (order_id)",
+    "validated": true
+   },
+   "after_sha256": "a6dbf2b023de0c92f99522af88b1d7258608fead6cdfa7b73ea6300ab5edcf16",
+   "identity": "constraint:private.dva_charge_link_uses_659.dva_charge_link_uses_659_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (transfer_id) REFERENCES virtual_account_transfers(id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "443be47f6985f219f203d8ca73b81d2a0151da5ff7440336b1707b0654f12f43",
+   "identity": "constraint:private.dva_charge_link_uses_659.dva_charge_link_uses_659_transfer_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (transfer_id)",
+    "validated": true
+   },
+   "after_sha256": "3c67df138d23ef684950a69bacad8de4ca95400e8cb005879c93690e406a0957",
+   "identity": "constraint:private.dva_charge_link_uses_659.dva_charge_link_uses_659_transfer_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (transfer_id, reason)",
+    "validated": true
+   },
+   "after_sha256": "5512198f67594235bd9b050afa6c3cb1789385ac3817335ad3ea9db711c9dd06",
+   "identity": "constraint:private.dva_w30_659.dva_w30_659_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (reason = ANY (ARRAY['unknown_number'::text, 'customer_mismatch'::text, 'inactive_number'::text, 'rollout_off'::text, 'shop_ineligible'::text, 'custody_unproven'::text, 'committed_marker'::text, 'balance_order'::text, 'managed_web_order'::text, 'tax_unresolved'::text, 'fee_authority_unavailable'::text, 'could_not_apply'::text, 'stage1_unexpected'::text, 'stage2_refused'::text, 'ambiguous_closed'::text, 'waaiio_delivery'::text, 'pay_on_delivery'::text]))",
+    "validated": true
+   },
+   "after_sha256": "02499f4a72d7a9f3420c638008e006b646fa52af59aad7494d0b91da333cdd70",
+   "identity": "constraint:private.dva_w30_659.dva_w30_659_reason_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (transfer_id) REFERENCES virtual_account_transfers(id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "443be47f6985f219f203d8ca73b81d2a0151da5ff7440336b1707b0654f12f43",
+   "identity": "constraint:private.dva_w30_659.dva_w30_659_transfer_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (applied_amount_kobo >= 0 AND applied_amount_kobo <= amount_kobo AND applied_fee_kobo >= 0 AND applied_fee_kobo <= gateway_fee_kobo)",
+    "validated": true
+   },
+   "after_sha256": "20931828a5c338fec844f348129a9ca0da7ec3573e15411519f5a2163ab57c8c",
+   "identity": "constraint:public.virtual_account_transfers.dva_allocation_conservation_659",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (state <> 'applied'::text OR applied_payment_id IS NOT NULL AND applied_amount_kobo = amount_kobo AND applied_fee_kobo = gateway_fee_kobo AND late_payment_id IS NULL)",
+    "validated": true
+   },
+   "after_sha256": "f8bce1f80cae80dd9d1267769800e600b15196adb8aaa68da6f99217ea8fc23c",
+   "identity": "constraint:public.virtual_account_transfers.dva_applied_exact_659",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((state = ANY (ARRAY['received'::text, 'internal_review'::text])) OR decision_reason IS NOT NULL)",
+    "validated": true
+   },
+   "after_sha256": "c600fe476c00155683a6e7384838ee77a2d6d25e92a9cbfe25e695ae4b1d99ee",
+   "identity": "constraint:public.virtual_account_transfers.dva_decision_659",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((state <> ALL (ARRAY['received'::text, 'internal_review'::text, 'held_unmatched'::text, 'held_mismatch'::text, 'held_order_type'::text])) OR applied_payment_id IS NULL OR state = 'received'::text)",
+    "validated": true
+   },
+   "after_sha256": "2629732c8de47dd8aada2ce945c26b301403c9f1563d4da7e4f475060c650500",
+   "identity": "constraint:public.virtual_account_transfers.dva_held_without_payment_659",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (state <> 'late'::text OR applied_payment_id IS NOT NULL AND late_payment_id IS NOT NULL AND applied_amount_kobo = 0 AND applied_fee_kobo = 0)",
+    "validated": true
+   },
+   "after_sha256": "8c68db78ce6267c8e73af8aa51b51d2e2210aa10bb62dd1a7314610de2059879",
+   "identity": "constraint:public.virtual_account_transfers.dva_late_link_659",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((applied_payment_id IS NOT NULL OR applied_amount_kobo = 0 AND applied_fee_kobo = 0 AND late_payment_id IS NULL) AND (applied_payment_id IS NULL OR matched_order_id IS NOT NULL))",
+    "validated": true
+   },
+   "after_sha256": "befc32f0d21088810b08e1df371fd989e371c9f422fbb4c09e1ea6658c7370bb",
+   "identity": "constraint:public.virtual_account_transfers.dva_payment_link_659",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (applied_payment_id) REFERENCES payments(id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "127c4061c75865bb785aded40acc4d8b93c559238d2739783d6f4a46a7e9f9ce",
+   "identity": "constraint:public.virtual_account_transfers.virtual_account_transfers_applied_payment_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (apply_attempts >= 0 AND apply_attempts <= 3)",
+    "validated": true
+   },
+   "after_sha256": "c61a4bddd85431dcaba7b53e619160c60e532e258af2a5e3c53bc833628fb24f",
+   "identity": "constraint:public.virtual_account_transfers.virtual_account_transfers_apply_attempts_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (charge_bearer = ANY (ARRAY['shop'::text, 'customer'::text, 'waaiio'::text]))",
+    "validated": true
+   },
+   "after_sha256": "0fef254dee90584f2bb656c9fed5ff888f0e9053f495b75c766342afa0eb158d",
+   "identity": "constraint:public.virtual_account_transfers.virtual_account_transfers_charge_bearer_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((state = ANY (ARRAY['internal_review'::text, 'review'::text])) = (review_reason IS NOT NULL))",
+    "validated": true
+   },
+   "after_sha256": "bab136ee6659e8cc2ca08ab35df99a2733e5da32954799f58cc90af683bf3807",
+   "identity": "constraint:public.virtual_account_transfers.virtual_account_transfers_check3",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (late_payment_id) REFERENCES late_payments(id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "8b2098dadcfa086e09997cb2d0f71101c6bbd8337c56ca26aa3fcf13a638e25f",
+   "identity": "constraint:public.virtual_account_transfers.virtual_account_transfers_late_payment_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (matched_order_id) REFERENCES orders(id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "fca214e042e6ec5abdaf72911e20a7e303350326cc799a1ed123e029a2f2090c",
+   "identity": "constraint:public.virtual_account_transfers.virtual_account_transfers_matched_order_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (review_reason = ANY (ARRAY['unknown_number'::text, 'customer_mismatch'::text, 'inactive_number'::text, 'rollout_off'::text, 'shop_ineligible'::text, 'custody_unproven'::text, 'committed_marker'::text, 'balance_order'::text, 'managed_web_order'::text, 'tax_unresolved'::text, 'fee_authority_unavailable'::text, 'could_not_apply'::text, 'stage1_unexpected'::text, 'stage2_refused'::text, 'ambiguous_closed'::text]))",
+    "validated": true
+   },
+   "after_sha256": "723f5a277d26272483092410c995beb41b077b09eb795b365077b3a352271ecb",
+   "identity": "constraint:public.virtual_account_transfers.virtual_account_transfers_review_reason_check",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (state = ANY (ARRAY['received'::text, 'internal_review'::text, 'applied'::text, 'late'::text, 'held_unmatched'::text, 'held_mismatch'::text, 'held_order_type'::text, 'review'::text]))",
+    "validated": true
+   },
+   "after_sha256": "f41447162f9fe2b6f3bc62315ebf02be867e67a7e943a31fcfe4f558bd58fbe1",
+   "identity": "constraint:public.virtual_account_transfers.virtual_account_transfers_state_check",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "ee8c859fb16a193784a7ab9a00fe8a1eb87ba67f967ae119fccdc6a230bc6ce5",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "trigger",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "8dd7cac0fdeed140014ae73fe7e86d6b96f5d3a7c25ed94b2a785b7b00cac15c",
+   "identity": "function:private.dva_decision_history_guard_659()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_transfer uuid, p_state text, p_reason text, p_order uuid, p_late_shadow boolean DEFAULT false",
+    "body_sha256": "db08f1edbf4566ecfcc01d8dd4527400e1603b8365a6388994a247e1d2da0261",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "32108f1fef3bbcd8d2ab5bf0d4776c0a1e6c7e9d225f575adb5e4d811797befd",
+   "identity": "function:private.dva_hold_659(p_transfer uuid, p_state text, p_reason text, p_order uuid, p_late_shadow boolean)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "b070221ab57f09c2f24280321096fee3b30416931f8ff2bdad81428d51e8687c",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "trigger",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "03c788e12766924dd6166dd38bd1d00c265f2cf387574cb7198be5392d000e50",
+   "identity": "function:private.dva_payment_identity_659()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "9c41be559db2f2a99eab85b0b06417502f16ee573954c75029fb42ca63609782",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "trigger",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "53456607aa6326f4da8510e068d5d1010be9f928e260c81645cbd129d658671d",
+   "identity": "function:private.dva_receipt_guard_659()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "t virtual_account_transfers",
+    "body_sha256": "a4a2f39e5b9febab259789e61669502d2b920abff4771c8e67343a2caeb1db04",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "s"
+   },
+   "after_sha256": "f2d99fadce6d454b7b34f2fabf37a5f86b9b35a331da522a3b54332d205b55cf",
+   "identity": "function:private.dva_result_659(t virtual_account_transfers)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_transfer_id uuid",
+    "body_sha256": "c398d29f216c56f3c8c11828fb85532db5ddca8b7daa92cf71681df700bf5949",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "527553aef2da1191b60089f83c4c2a2f728d7c05f5b8dbe8cb4ed1c590102d9d",
+   "identity": "function:public.svc_dva_apply_verified_transfer(p_transfer_id uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_transfer_id uuid, p_reason text, p_sweep boolean",
+    "body_sha256": "e6ab035151fa2ebf851b5db654883045301cc322b4113ab365ed891fddc5b2ef",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "526ad5d58807f4a7f854deab9331df9c11943cc48e1b7f86efcd197a08f3eac8",
+   "identity": "function:public.svc_dva_review_failed_apply(p_transfer_id uuid, p_reason text, p_sweep boolean)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX dva_apply_events_659_pkey ON private.dva_apply_events_659 USING btree (transfer_id, reason)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "5d0efcbfb15ca777a5b397d7bf9b1de6f2e269a8ce1a904ff0a772e84834851b",
+   "identity": "index:private.dva_apply_events_659.dva_apply_events_659_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX dva_charge_link_uses_659_pkey ON private.dva_charge_link_uses_659 USING btree (order_id)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "0a57c44ec7c50adb169c993c2c057cb4219d83f137e380a0c647937041fe1712",
+   "identity": "index:private.dva_charge_link_uses_659.dva_charge_link_uses_659_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX dva_charge_link_uses_659_transfer_id_key ON private.dva_charge_link_uses_659 USING btree (transfer_id)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "4f62eb0d4036205a7193d9000dc87418f615b4e0b5c1a51452073e102e648159",
+   "identity": "index:private.dva_charge_link_uses_659.dva_charge_link_uses_659_transfer_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX dva_w30_659_pkey ON private.dva_w30_659 USING btree (transfer_id, reason)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "96afc9bbdd95f40c8f4c83cfd59647a3bda0c341d90ab9435b880ed3bb76f2ea",
+   "identity": "index:private.dva_w30_659.dva_w30_659_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE INDEX dva_transfer_order_659 ON public.virtual_account_transfers USING btree (matched_order_id) WHERE (matched_order_id IS NOT NULL)",
+    "predicate": "(matched_order_id IS NOT NULL)",
+    "primary": false,
+    "ready": true,
+    "unique": false,
+    "valid": true
+   },
+   "after_sha256": "6fdb6a50046cb634ab3bcd56246eb473cbb00d1d784b59334053591d0842bb81",
+   "identity": "index:public.virtual_account_transfers.dva_transfer_order_659",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE INDEX dva_transfer_payment_659 ON public.virtual_account_transfers USING btree (applied_payment_id) WHERE (applied_payment_id IS NOT NULL)",
+    "predicate": "(applied_payment_id IS NOT NULL)",
+    "primary": false,
+    "ready": true,
+    "unique": false,
+    "valid": true
+   },
+   "after_sha256": "21974c3b4f96d9a922380e67f5e3faeb4e10a1bed393d3e1633f5ff766e245b1",
+   "identity": "index:public.virtual_account_transfers.dva_transfer_payment_659",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "6c3311e74432f322c967ccbd41eb56c959b738f833e7c83d4d1a31afd9d5ae3c",
+   "identity": "table:private.dva_apply_events_659",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "6c3311e74432f322c967ccbd41eb56c959b738f833e7c83d4d1a31afd9d5ae3c",
+   "identity": "table:private.dva_charge_link_uses_659",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "6c3311e74432f322c967ccbd41eb56c959b738f833e7c83d4d1a31afd9d5ae3c",
+   "identity": "table:private.dva_w30_659",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE TRIGGER dva_apply_events_guard_659 BEFORE DELETE OR UPDATE ON private.dva_apply_events_659 FOR EACH ROW EXECUTE FUNCTION private.dva_decision_history_guard_659()",
+    "enabled": "O"
+   },
+   "after_sha256": "ed57fa1c9cf37fc0e8099b4d75390c824240c74795b186476bf6d8b75dff8581",
+   "identity": "trigger:private.dva_apply_events_659.dva_apply_events_guard_659",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE TRIGGER dva_charge_link_guard_659 BEFORE DELETE OR UPDATE ON private.dva_charge_link_uses_659 FOR EACH ROW EXECUTE FUNCTION private.dva_decision_history_guard_659()",
+    "enabled": "O"
+   },
+   "after_sha256": "e6582282a1fdc2b9ee437808439e9fb2c4c91d783fab08641844ad3327b82a4f",
+   "identity": "trigger:private.dva_charge_link_uses_659.dva_charge_link_guard_659",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE TRIGGER dva_w30_guard_659 BEFORE DELETE OR UPDATE ON private.dva_w30_659 FOR EACH ROW EXECUTE FUNCTION private.dva_decision_history_guard_659()",
+    "enabled": "O"
+   },
+   "after_sha256": "b7021d86cbda917baeb203c5c200671e27de823c2058200f2df2b288189ce6c0",
+   "identity": "trigger:private.dva_w30_659.dva_w30_guard_659",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE TRIGGER dva_payment_identity_659 BEFORE INSERT OR DELETE OR UPDATE ON payments FOR EACH ROW EXECUTE FUNCTION private.dva_payment_identity_659()",
+    "enabled": "O"
+   },
+   "after_sha256": "171f04791d757330f1cc10d1810a9df0395232ca2c84be3c1e2548abcf9e7e3c",
+   "identity": "trigger:public.payments.dva_payment_identity_659",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE TRIGGER dva_receipt_guard_659 BEFORE DELETE OR UPDATE ON virtual_account_transfers FOR EACH ROW EXECUTE FUNCTION private.dva_receipt_guard_659()",
+    "enabled": "O"
+   },
+   "after_sha256": "a6c241d96cf364c64c6c35454abbc9125865abe52355b589d60fccff1a52ec2d",
+   "identity": "trigger:public.virtual_account_transfers.dva_receipt_guard_659",
+   "operation": "add"
+  }
+ ],
+ "migration": "660_titan_dva_apply_authority.sql",
+ "migration_sha256": "8b895d85caed9ae40a1bdd666c2c13b02c03964eecc4eeb7edd8d751c6855c15",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}

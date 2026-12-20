@@ -13,6 +13,7 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { FlowExecutor } from '@/lib/bot/flows/executor';
+import { getFlowCopy } from '@/lib/bot/flows/flow-localization';
 
 vi.mock('@sentry/nextjs', () => ({
   captureMessage: vi.fn(),
@@ -65,7 +66,7 @@ function buildSender() {
 }
 
 let bizCounter = 0;
-function setup(branchConditions: unknown) {
+function setup(branchConditions: unknown, customPrompt?: string) {
   // Distinct business id per test: loadOverrides caches per business and flow type.
   const businessId = `biz-branch-${++bizCounter}`;
   const business = {
@@ -75,7 +76,7 @@ function setup(branchConditions: unknown) {
     metadata: {}, country_code: 'NG',
   };
   const overrides = [{
-    step_id: 'collect_name', action: 'default', custom_prompt: null, custom_options: null,
+    step_id: 'collect_name', action: customPrompt ? 'custom' : 'default', custom_prompt: customPrompt ?? null, custom_options: null,
     branch_conditions: branchConditions,
   }];
   const session = {
@@ -174,5 +175,89 @@ describe('flow-editor branch rules (real executor, rules loaded through loadOver
 
     expect(steps()).toContain('select_date');
     expect(steps()).not.toContain('ask_referral_code');
+  });
+});
+
+
+describe('active text-prompt navigation (real executor)', () => {
+  const phone = '+2348000000001';
+  const footer = getFlowCopy('en', 'nav.footer');
+
+  it('adds the existing localized navigation guidance to a booking name prompt and its log, once', async () => {
+    const { executor, business, session } = setup([]);
+    await executor.execute(phone, '', session as any, business as any);
+    const text = `${getFlowCopy('en', 'booking.collect_name')}\n\n${footer}`;
+    expect(sent).toEqual([{ kind: 'text', payload: expect.objectContaining({ text }) }]);
+    expect(session.conversation_log).toContainEqual(expect.objectContaining({ role: 'bot', content: text }));
+  });
+
+  it('keeps certified non-English prompt and command copy', async () => {
+    const { executor, business, session } = setup([]);
+    business.subscription_tier = 'business';
+    session.session_data._detected_language = 'pcm';
+    await executor.execute(phone, '', session as any, business as any);
+    expect(sent).toEqual([{ kind: 'text', payload: expect.objectContaining({ text: `${getFlowCopy('pcm', 'booking.collect_name')}\n\n${getFlowCopy('pcm', 'nav.footer')}` }) }]);
+  });
+
+  it('preserves a customized prompt and the full-length body without another send', async () => {
+    const short = setup([], 'Merchant question?');
+    await short.executor.execute(phone, '', short.session as any, short.business as any);
+    expect(sent).toEqual([{ kind: 'text', payload: expect.objectContaining({ text: `Merchant question?\n\n${footer}` }) }]);
+    sent = [];
+    const body = 'a'.repeat(4096);
+    const long = setup([], body);
+    await long.executor.execute(phone, '', long.session as any, long.business as any);
+    expect(sent).toEqual([{ kind: 'text', payload: expect.objectContaining({ text: body }) }]);
+  });
+
+  it('leaves the overlapping payment collect_name step and payment-in-progress navigation unchanged', async () => {
+    const payment = setup([]);
+    payment.business.flow_type = 'payment';
+    payment.session.session_data.active_capability = 'payment';
+    payment.session.session_data.capabilities = ['payment'];
+    await payment.executor.execute(phone, '', payment.session as any, payment.business as any);
+    expect(sent).toEqual([{ kind: 'text', payload: expect.objectContaining({ text: getFlowCopy('en', 'payment.enter_name') }) }]);
+    sent = [];
+    const pending = setup([]);
+    pending.session.session_data.payment_reference = 'fixture-payment';
+    await pending.executor.execute(phone, '', pending.session as any, pending.business as any);
+    expect(sent).toEqual([{ kind: 'text', payload: expect.objectContaining({ text: getFlowCopy('en', 'booking.collect_name') }) }]);
+  });
+
+  it('adds the same guidance when advancing to an actual text question', async () => {
+    const actual = setup([{ field: 'first_name', operator: 'eq', value: 'Ada', targetStepId: 'collect_other_name' }]);
+    await actual.executor.execute(phone, 'Ada Lovelace', actual.session as any, actual.business as any);
+    const text = `What's the guest's name?\n\n${footer}`;
+    expect(actual.session.current_step).toBe('collect_other_name');
+    expect(sent).toEqual([{ kind: 'text', payload: expect.objectContaining({ text }) }]);
+    expect(actual.session.conversation_log).toContainEqual(expect.objectContaining({ role: 'bot', content: text }));
+  });
+
+  it.each([
+    ['queue', 'queue_collect_name', 'What name should we use for your queue entry?'],
+    ['reservation', 'airport_pickup_time', '✈️ *Airport Pickup*\n\nWhat time does your flight arrive?\n\ne.g. *2:30 PM* or *14:30*'],
+    ['ordering', 'collect_name', getFlowCopy('en', 'ordering.collect_name')],
+    ['ticketing', 'collect_name', getFlowCopy('en', 'payment.enter_name')],
+  ])('shows the same navigation on %s %s', async (flow, step, prompt) => {
+    const { executor, business, session } = setup([]);
+    business.flow_type = flow;
+    session.current_step = step;
+    session.session_data.active_capability = flow;
+    session.session_data.capabilities = [flow];
+    session.session_data._step_history = ['select_capability', step];
+    await executor.execute(phone, '', session as any, business as any);
+    expect(sent).toEqual([{ kind: 'text', payload: expect.objectContaining({ text: `${prompt}\n\n${footer}` }) }]);
+  });
+
+  it('retains the interactive navigation footer and choice IDs without adding another reply', async () => {
+    const { executor, business, session } = setup([]);
+    session.current_step = 'special_requests';
+    session.session_data._is_table_reservation = true;
+    business.metadata = { require_special_requests: true };
+    await executor.execute(phone, '', session as any, business as any);
+    expect(sent).toEqual([{ kind: 'buttons', payload: expect.objectContaining({
+      body: getFlowCopy('en', 'booking.special_requests_long'),
+      buttons: [{ id: 'req_none', title: getFlowCopy('en', 'booking.no_requests') }], footer,
+    }) }]);
   });
 });

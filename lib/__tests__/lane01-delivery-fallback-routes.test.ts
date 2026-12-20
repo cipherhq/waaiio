@@ -68,11 +68,12 @@ function makeContractService() {
   return { service, signerUpdates, contractUpdates };
 }
 
-async function loadContractRoute() {
+async function loadContractRoute(unavailable = false) {
   vi.resetModules();
 
   const sendOrEmail = vi.fn().mockResolvedValue({ whatsapp: 'failed', email: 'sent' });
   const findCustomerEmail = vi.fn().mockResolvedValue('customer@example.com');
+  const emailOnly = vi.fn().mockResolvedValue({success:true});
   const sender = {
     sendTemplate: vi.fn().mockResolvedValue({ success: false }),
   };
@@ -89,20 +90,22 @@ async function loadContractRoute() {
   vi.doMock('@/lib/capabilities/api-guard', () => ({
     requireCapability: vi.fn(async () => ({ allowed: true })),
   }));
+  const authorizedSecondary = vi.fn().mockResolvedValue(null);
+  const unrestrictedSecondary = vi.fn().mockResolvedValue(null);
   class MockChannelResolver {
     async resolveByBusinessId() {
-      return { sender };
+      return unavailable ? null : { sender };
     }
 
-    async getSharedChannelForCountry() {
-      return null;
-    }
+    getSharedChannelForUnassignedBusiness = authorizedSecondary;
+    getSharedChannelForCountry = unrestrictedSecondary;
   }
 
   vi.doMock('@/lib/channels/channel-resolver', () => ({
     ChannelResolver: MockChannelResolver,
   }));
   vi.doMock('@/lib/channels/send-or-email', () => ({ sendOrEmail, findCustomerEmail }));
+  vi.doMock('@/lib/email/client', () => ({ sendEmail: emailOnly }));
   vi.doMock('@/lib/bot/conversation-guard', () => ({
     checkConversationLimit: vi.fn(async () => ({ allowed: true, used: 0, limit: 100 })),
   }));
@@ -117,7 +120,7 @@ async function loadContractRoute() {
   }));
 
   const { POST } = await import('@/app/api/contracts/send/route');
-  return { POST, sendOrEmail, sender, signerUpdates, contractUpdates };
+  return { POST, sendOrEmail, sender, signerUpdates, contractUpdates, authorizedSecondary, unrestrictedSecondary, emailOnly };
 }
 
 describe('contracts/send route email fallback delivery status', () => {
@@ -138,6 +141,24 @@ describe('contracts/send route email fallback delivery status', () => {
     expect(sendOrEmail).toHaveBeenCalledOnce();
     expect(signerUpdates).not.toHaveBeenCalled();
     expect(contractUpdates).not.toHaveBeenCalled();
+  });
+
+  it('authorizes the secondary lookup for the specific business when its existing transport is unavailable', async () => {
+    const { POST, sendOrEmail, sender, authorizedSecondary, unrestrictedSecondary, emailOnly } = await loadContractRoute(true);
+    const response = await POST(makePost('/api/contracts/send', {
+      business_id: 'business-1',
+      title: 'Agreement',
+      signer_phone: '+2348000000001',
+      signer_name: 'Ava',
+      signer_email: 'customer@example.com',
+    }));
+    expect(response.status).toBe(200);
+    expect(authorizedSecondary).toHaveBeenCalledWith('business-1','NG');
+    expect(unrestrictedSecondary).not.toHaveBeenCalled();
+    expect(sender.sendTemplate).not.toHaveBeenCalled();
+    expect(sendOrEmail).not.toHaveBeenCalled();
+    expect(emailOnly).toHaveBeenCalledOnce();
+    expect(await response.json()).toMatchObject({ message_delivered:true });
   });
 
   it('counts accepted email fallbacks for multi-signer contracts without a WhatsApp ID', async () => {

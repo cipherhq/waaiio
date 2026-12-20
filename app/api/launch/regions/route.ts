@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/service';
+import { LEGACY_SHARED_ROUTING_PRIORITY, preferredSharedChannel, SHARED_ROUTING_COLUMNS, type SharedRoutingCandidate } from '@/lib/channels/shared-routing-priority';
 import { isStagingWhatsAppRouting, loadStagingDesignatedChannel } from '@/lib/channels/staging-whatsapp-routing';
 
 /**
@@ -16,13 +17,14 @@ export async function GET() {
   try {
     const supabase = createServiceClient();
 
+    const staging = isStagingWhatsAppRouting();
     const [{ data: channels }, { data: countries }] = await Promise.all([
       // Staging: only the designated shared number (its own country, US).
-      isStagingWhatsAppRouting()
+      staging
         ? loadStagingDesignatedChannel(supabase).then(row => ({ data: row ? [row] : [] }))
         : supabase
           .from('whatsapp_channels')
-          .select('phone_number, country_code')
+          .select(SHARED_ROUTING_COLUMNS)
           .eq('channel_type', 'shared')
           .eq('is_active', true)
           .order('country_code'),
@@ -41,7 +43,12 @@ export async function GET() {
 
     // Group by country, pick one number per country (first active shared)
     const seen = new Map<string, { phone: string; code: string; name: string; flag: string }>();
+    const preferredNg = staging ? null : preferredSharedChannel(channels as unknown as SharedRoutingCandidate[], 'NG');
     for (const ch of channels) {
+      if (!staging) {
+        if (ch.country_code === 'NG' && ch.id !== preferredNg?.id) continue;
+        if (ch.country_code !== 'NG' && (ch as SharedRoutingCandidate).shared_routing_priority !== LEGACY_SHARED_ROUTING_PRIORITY) continue;
+      }
       if (!seen.has(ch.country_code)) {
         const country = countryMap.get(ch.country_code);
         seen.set(ch.country_code, {

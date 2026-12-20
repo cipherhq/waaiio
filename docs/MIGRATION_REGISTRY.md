@@ -1073,3 +1073,19 @@ Owner authorized reservation #1383 comment 7852654888. Depends on M654 scoped re
 | 656 | genuine_ceiling_alerts | codex/verify-ceiling-alerts-656 | Reserved; not applied |
 
 Owner authorized reservation #1383 comment 7853620288 after 1,114 unique remote trees and 65 worktrees were checked. Depends on M655 and disabled M649 rollout. Captures only the first canonical M642 ceiling claim per tenant/local-hour, creates one shared protected dashboard alert and two durable owner/platform-inbox email jobs. Exact current owner and notification preferences, active grant and rollout, one-time dispatch and receipt fencing; no replay of uncertain delivery or past hours. Named full replay PostgreSQL17 suite (13 cases, zero skips); no provider send or activation.
+
+
+### Reservation — Titan dedicated virtual accounts, Stage 1 (#1465)
+
+| Version | Name | Branch | Status |
+|---|---|---|---|
+| 658 | titan_dva_foundation | codex/titan-dva-stage1 | Proposed replacement; local only; not applied |
+| 659 | titan_dva_verified_receipts | codex/titan-dva-stage1 | Proposed replacement; local only; not applied |
+| 660 | titan_dva_apply_authority | codex/titan-dva-stage1 | Proposed replacement; local only; not applied |
+| 661 | titan_dva_finalization_claim | codex/titan-dva-stage1 | Proposed replacement; local only; not applied |
+| 662 | titan_dva_payable_exclusion | codex/titan-dva-stage1 | Proposed replacement; local only; not applied |
+| 663 | titan_dva_refund_ledger | codex/titan-dva-stage1 | Proposed replacement; local only; not applied |
+| 664 | titan_dva_notice_authority | codex/titan-dva-stage1 | Proposed replacement; local only; not applied |
+| 665 | titan_dva_staging_administration | codex/titan-dva-stage1 | Proposed replacement; local only; not applied |
+
+Owner-authorized reservations in #1465, including comment 7875699675 for M658–M660 and comment 7875986920 for M661–M664. M657 was subsequently allocated to service categories. The proposed replacement range M658–M665 is pending Owner reservation confirmation; the previous reservation remains historical. SQL identifiers and predecessor-fingerprint-bearing bodies retain their original versioned names. The eight migrations install the default-disabled account, verified receipt, order matching, finalization, payable filtering, refund ledger, notices, and staging administration in order. The test-mode activation path is isolated from live provider authority; outstanding late-refund accounting and provider certification remain rollout prerequisites. Existing payment routes remain supported. Rollback is limited to inactive unused authority. Disposable PostgreSQL 17 tests, exact catalog deltas, independent reviews, and later environment approvals are required.

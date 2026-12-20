@@ -12,7 +12,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { MessageSender } from '@/lib/channels/message-sender';
 import { CustomFlowEngine, DEFAULT_CLOSE_TEXT } from '../engine';
 import { validateDefinition } from '../definition';
-import { DEFAULT_RETRY, ESCAPE_HINT, REASON_TEXT, SAVE_FAILED_TEXT, TYPE_A_DATE_TEXT, readAnswer, sniffUploadMime } from '../answers';
+import { ACTIVE_FORM_HINT, FORM_EXIT_HINT, DEFAULT_RETRY, ESCAPE_HINT, REASON_TEXT, SAVE_FAILED_TEXT, TYPE_A_DATE_TEXT, readAnswer, sniffUploadMime } from '../answers';
 import { handleCustomFlowFile, inboundMedia } from '../file-intake';
 import type { CustomFlowAskNode, CustomFlowDefinition } from '../types';
 
@@ -97,8 +97,8 @@ function fakeSupabase(seed: Record<string, Row[]>, opts: { failAnswerWrites?: bo
 function recordingSender() {
   const sender = {
     texts: [] as string[],
-    buttons: [] as Array<{ body: string; buttons: Array<{ id: string; title: string }> }>,
-    lists: [] as Array<{ body: string; items: Array<{ title: string; postbackText: string }> }>,
+    buttons: [] as Array<{ body: string; footer?: string; buttons: Array<{ id: string; title: string }> }>,
+    lists: [] as Array<{ body: string; footer?: string; items: Array<{ title: string; postbackText: string }> }>,
     bindBusiness: vi.fn(),
     sendText: vi.fn(async (m: { text: string }) => { sender.texts.push(m.text); return { success: true }; }),
     sendButtons: vi.fn(async (m: { body: string; buttons: Array<{ id: string; title: string }> }) => { sender.buttons.push(m); return { success: true }; }),
@@ -171,13 +171,13 @@ describe('ask step — validation', () => {
 describe('ask step — answers saved for this business only', () => {
   it('yes/no: shows Yes and No buttons, saves a tap, and moves on', async () => {
     const { db, sender, say } = await start(flow({ answer_type: 'yes_no', question: 'Need a room?' }));
-    expect(sender.buttons.at(-1)).toEqual({ to: PHONE, body: 'Need a room?', buttons: [{ id: 'cf:q:0', title: 'Yes' }, { id: 'cf:q:1', title: 'No' }] });
+    expect(sender.buttons.at(-1)).toEqual({ to: PHONE, body: 'Need a room?', footer: FORM_EXIT_HINT, buttons: [{ id: 'cf:q:0', title: 'Yes' }, { id: 'cf:q:1', title: 'No' }, { id: `menu:${BIZ}`, title: '🏠 Main menu' }] });
     await say('cf:q:1');
     expect(db.custom_flow_answers).toHaveLength(1);
     expect(db.custom_flow_answers[0]).toMatchObject({ business_id: BIZ, flow_id: 'flow-1', node_id: 'q', question: 'Need a room?', answer_type: 'yes_no',
       value_text: 'No', value_date: null, customer_number: PHONE, file_path: null, flow_version: 1 });
     expect(db.custom_flow_answers[0].response_id).toBe(db.custom_flow_answers[0].session_id);
-    expect(sender.texts.at(-1)).toBe('Thank you!');
+    expect(sender.buttons.at(-1)).toMatchObject({ body: 'Thank you!', buttons: [{ id: `menu:${BIZ}`, title: '🏠 Main menu' }] });
   });
 
   it('typed yes/no works; anything else is re-asked and never saved, with the way out after two misses', async () => {
@@ -196,12 +196,13 @@ describe('ask step — answers saved for this business only', () => {
 
   it('pick one: buttons for up to 3, a list for more; tap, number or exact words', async () => {
     const few = await start(flow({ answer_type: 'choice', question: 'Meal?', options: ['Rice', 'Beans'] }));
-    expect(few.sender.buttons.at(-1)!.buttons).toEqual([{ id: 'cf:q:0', title: 'Rice' }, { id: 'cf:q:1', title: 'Beans' }]);
+    expect(few.sender.buttons.at(-1)!.buttons).toEqual([{ id: 'cf:q:0', title: 'Rice' }, { id: 'cf:q:1', title: 'Beans' }, { id: `menu:${BIZ}`, title: '🏠 Main menu' }]);
     await few.say('2');
     expect(few.db.custom_flow_answers[0].value_text).toBe('Beans');
 
     const many = await start(flow({ answer_type: 'choice', question: 'Meal?', options: ['Rice', 'Beans', 'Yam', 'Plantain'] }));
-    expect(many.sender.lists.at(-1)!.items.map(i => i.postbackText)).toEqual(['cf:q:0', 'cf:q:1', 'cf:q:2', 'cf:q:3']);
+    expect(many.sender.lists.at(-1)!.footer).toBe(FORM_EXIT_HINT);
+    expect(many.sender.lists.at(-1)!.items.map(i => i.postbackText)).toEqual(['cf:q:0', 'cf:q:1', 'cf:q:2', 'cf:q:3', `menu:${BIZ}`]);
     await many.say('cf:q:3');
     expect(many.db.custom_flow_answers[0].value_text).toBe('Plantain');
 
@@ -220,18 +221,21 @@ describe('ask step — answers saved for this business only', () => {
     const { db, sender, say } = await start(flow({ answer_type: 'date', question: 'Which day will you arrive?' }));
     const list = sender.lists.at(-1)!;
     expect(list.body).toBe('Which day will you arrive?');
+    expect(list.footer).toBe(FORM_EXIT_HINT);
     expect(list.items.slice(0, 2)).toEqual([{ title: 'Mon 16 Nov', postbackText: 'cf:q:date:2026-11-16' }, { title: 'Tue 17 Nov', postbackText: 'cf:q:date:2026-11-17' }]);
-    expect(list.items.at(-1)).toEqual({ title: 'Another date', postbackText: 'cf:q:date:other' });
-    expect(list.items).toHaveLength(8);
+    expect(list.items.at(-2)).toEqual({ title: 'Another date', postbackText: 'cf:q:date:other' });
+    expect(list.items.at(-1)).toEqual({ title: '🏠 Main menu', postbackText: `menu:${BIZ}` });
+    expect(list.items).toHaveLength(9);
     await say('cf:q:date:2026-11-21');
     expect(db.custom_flow_answers[0]).toMatchObject({ answer_type: 'date', value_date: '2026-11-21', value_text: null });
-    expect(sender.texts.slice(-2)).toEqual(['✅ Saturday, 21 November 2026', 'Thank you!']);
+    expect(sender.texts.at(-1)).toBe('✅ Saturday, 21 November 2026');
+    expect(sender.buttons.at(-1)).toMatchObject({ body: 'Thank you!', buttons: [{ id: `menu:${BIZ}`, title: '🏠 Main menu' }] });
   });
 
   it('date: Another date asks them to type; typed dates are read; past dates need allow_past', async () => {
     const { db, sender, say } = await start(flow({ answer_type: 'date', question: 'Arrival?' }));
     await say('cf:q:date:other');
-    expect(sender.texts.at(-1)).toBe(TYPE_A_DATE_TEXT);
+    expect(sender.texts.at(-1)).toBe(`${TYPE_A_DATE_TEXT}\n\n${ACTIVE_FORM_HINT}`);
     expect(db.custom_flow_answers).toEqual([]);
     await say('1 Nov 2026');
     expect(db.custom_flow_answers).toEqual([]);
@@ -250,7 +254,7 @@ describe('ask step — answers saved for this business only', () => {
   it('short answer: saves trimmed text up to 500 characters; empty or too long is re-asked', async () => {
     const { db, sender, say } = await start(flow({ answer_type: 'text', question: 'Your name?', retry_message: 'Please type your name.' }));
     await say('x'.repeat(501));
-    expect(sender.texts.at(-1)).toBe('Please type your name.');
+    expect(sender.texts.at(-1)).toBe(`Please type your name.\n\n${ACTIVE_FORM_HINT}`);
     await say('  Ada Obi  ');
     expect(db.custom_flow_answers[0].value_text).toBe('Ada Obi');
   });
@@ -258,16 +262,31 @@ describe('ask step — answers saved for this business only', () => {
   it('global words still work from a question and save nothing', async () => {
     const { db, sender, say } = await start(flow({ answer_type: 'text', question: 'Your name?' }));
     await say('cancel');
-    expect(sender.texts.at(-1)).toBe(DEFAULT_CLOSE_TEXT);
+    expect(sender.buttons.at(-1)).toMatchObject({ body: DEFAULT_CLOSE_TEXT, buttons: [{ id: `menu:${BIZ}`, title: '🏠 Main menu' }] });
     expect(db.custom_flow_answers).toEqual([]);
     expect(db.custom_flow_sessions.every(s => !s.is_active)).toBe(true);
+  });
+
+  it('keeps every option on full button and list questions while exposing exit and back guidance', async () => {
+    const three = await start(flow({ answer_type: 'choice', question: 'Pick?', options: ['One', 'Two', 'Three'] }));
+    expect(three.sender.buttons.at(-1)).toMatchObject({ footer: FORM_EXIT_HINT, buttons: [
+      { id: 'cf:q:0', title: 'One' }, { id: 'cf:q:1', title: 'Two' }, { id: 'cf:q:2', title: 'Three' },
+    ] });
+    const options = Array.from({ length: 10 }, (_, index) => `Choice ${index + 1}`);
+    const full = await start(flow({ answer_type: 'choice', question: 'Pick?', options }));
+    expect(full.sender.lists.at(-1)).toMatchObject({ footer: FORM_EXIT_HINT, items: options.map((title, index) => ({ title, postbackText: `cf:q:${index}` })) });
+    await full.say('cf:q:9');
+    expect(full.db.custom_flow_answers[0].value_text).toBe('Choice 10');
+    await three.say('CANCEL');
+    expect(three.db.custom_flow_answers).toEqual([]);
+    expect(three.db.custom_flow_sessions.every(session => !session.is_active)).toBe(true);
   });
 
   it('a question with no next step ends the chat politely after saving', async () => {
     const { db, sender, say } = await start(flow({ answer_type: 'text', question: 'Anything else?', next: null }));
     await say('No thanks');
     expect(db.custom_flow_answers).toHaveLength(1);
-    expect(sender.texts.at(-1)).toBe(DEFAULT_CLOSE_TEXT);
+    expect(sender.buttons.at(-1)).toMatchObject({ body: DEFAULT_CLOSE_TEXT, buttons: [{ id: `menu:${BIZ}`, title: '🏠 Main menu' }] });
     expect(db.custom_flow_sessions.every(s => !s.is_active)).toBe(true);
   });
 
@@ -282,9 +301,9 @@ describe('ask step — answers saved for this business only', () => {
 
   it('a file question answered with text asks for a photo or PDF', async () => {
     const { db, sender, say } = await start(flow({ answer_type: 'file', question: 'Send your ID' }));
-    expect(sender.texts.at(-1)).toBe('Send your ID');
+    expect(sender.buttons.at(-1)).toEqual({ to: PHONE, body: 'Send your ID', footer: FORM_EXIT_HINT, buttons: [{ id: `menu:${BIZ}`, title: '🏠 Main menu' }] });
     await say('here it is');
-    expect(sender.texts.at(-1)).toBe(DEFAULT_RETRY.file);
+    expect(sender.texts.at(-1)).toBe(`${DEFAULT_RETRY.file}\n\n${ACTIVE_FORM_HINT}`);
     expect(db.custom_flow_answers).toEqual([]);
   });
 });
@@ -303,7 +322,7 @@ describe('ask step — photo or PDF', () => {
     expect(upload).toMatchObject({ bucket: 'custom-flow-uploads', contentType: 'image/jpeg', size: JPEG.length });
     expect(upload.path).toMatch(new RegExp(`^${BIZ}/flow-1/[^/]+/q-[0-9a-f-]+\\.jpg$`));
     expect(db.custom_flow_answers[0]).toMatchObject({ answer_type: 'file', file_path: upload.path, file_mime: 'image/jpeg', file_size: JPEG.length, value_text: null });
-    expect(sender.texts.at(-1)).toBe('Thank you!');
+    expect(sender.buttons.at(-1)).toMatchObject({ body: 'Thank you!', buttons: [{ id: `menu:${BIZ}`, title: '🏠 Main menu' }] });
   });
 
   it('a PDF is read from its bytes, whatever the declared type says inside the allowed set', async () => {
@@ -320,7 +339,7 @@ describe('ask step — photo or PDF', () => {
     expect(fetchMedia).not.toHaveBeenCalled();
     expect(storage.uploaded).toEqual([]);
     expect(db.custom_flow_answers).toEqual([]);
-    expect(sender.texts.at(-1)).toBe(DEFAULT_RETRY.file);
+    expect(sender.texts.at(-1)).toBe(`${DEFAULT_RETRY.file}\n\n${ACTIVE_FORM_HINT}`);
   });
 
   it('too large, or bytes that are not really a photo or PDF, are refused and nothing is stored', async () => {
@@ -328,7 +347,7 @@ describe('ask step — photo or PDF', () => {
     const tooLarge = vi.fn(async () => ({ ok: false as const, reason: 'too_large' }));
     await handleCustomFlowFile({ supabase: big.supabase, sender: big.sender, from: PHONE, businessId: null, media: { id: 'm1', mimeType: 'image/jpeg' }, download: tooLarge });
     expect(big.storage.uploaded).toEqual([]);
-    expect(big.sender.texts.at(-1)).toBe(DEFAULT_RETRY.file);
+    expect(big.sender.texts.at(-1)).toBe(`${DEFAULT_RETRY.file}\n\n${ACTIVE_FORM_HINT}`);
 
     const fake = await start(fileFlow());
     await handleCustomFlowFile({ supabase: fake.supabase, sender: fake.sender, from: PHONE, businessId: null, media: { id: 'm1', mimeType: 'application/pdf' },
@@ -435,7 +454,7 @@ describe('review fixes (#1085)', () => {
     expect(storage.objects.has(saved)).toBe(true);
     // A's upload was removed by A itself; nothing else is left.
     expect([...storage.objects.keys()]).toEqual([saved]);
-    expect(sender.texts.filter(t => t === 'Thank you!')).toHaveLength(1);
+    expect(sender.buttons.filter(b => b.body === 'Thank you!')).toHaveLength(1);
   });
 
   it('a file after the chat timed out gets the continue-or-start-again question', async () => {
@@ -449,7 +468,7 @@ describe('review fixes (#1085)', () => {
   it('a file that could not be fetched says so plainly', async () => {
     const { supabase, sender } = await start(fileFlow());
     await handleCustomFlowFile({ supabase, sender, from: PHONE, businessId: null, media, download: vi.fn(async () => ({ ok: false as const, reason: 'unavailable' })) });
-    expect(sender.texts.at(-1)).toBe(REASON_TEXT.file_unavailable);
+    expect(sender.texts.at(-1)).toBe(`${REASON_TEXT.file_unavailable}\n\n${ACTIVE_FORM_HINT}`);
   });
 
   it('the sender is bound to the business only when that business will reply', async () => {

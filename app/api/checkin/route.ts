@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { isStagingWhatsAppRouting, loadStagingDesignatedChannel } from '@/lib/channels/staging-whatsapp-routing';
+import { LEGACY_SHARED_ROUTING_PRIORITY } from '@/lib/channels/shared-routing-priority';
 import { createClient } from '@/lib/supabase/server';
 import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
 import { logger } from '@/lib/logger';
@@ -209,7 +210,7 @@ async function resolveWaLink(
       isStagingWhatsAppRouting()
         ? loadStagingDesignatedChannel(supabase).then(row => ({ data: row }))
         : supabase.from('whatsapp_channels').select('phone_number')
-          .eq('channel_type', 'shared').eq('is_active', true).limit(1).maybeSingle(),
+          .eq('channel_type', 'shared').eq('is_active', true).eq('shared_routing_priority', LEGACY_SHARED_ROUTING_PRIORITY).limit(1).maybeSingle(),
     ]);
 
     // An own-number row reached any other way still gets the shop link.

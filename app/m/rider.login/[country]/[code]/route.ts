@@ -28,7 +28,7 @@ export async function GET(request: NextRequest, context: RouteContext): Promise<
   // Nothing about rider dispatch works while the platform switch is off.
   if (!(await riderDispatchOn(db))) return errorResponse(404, 'Invalid Link', 'This link is not valid.');
 
-  const shared = await new ChannelResolver(db).getSharedChannelForCountry(country);
+  const shared = await new ChannelResolver(db).getSharedChannelForCountry(country, false, true);
   const digits = String(shared?.channel?.phone_number || '').replace(/\D/g, '');
   if (!shared || shared.channel.channel_type !== 'shared' || !/^[1-9]\d{6,14}$/.test(digits)) {
     return errorResponse(503, 'WhatsApp Unavailable', 'Rider sign-in is not available for this country yet.');

@@ -84,7 +84,12 @@ export type StepUpAction =
   // Late payment part 4 (M622): consumed inside their database functions; never passkey-waivable
   | 'late_payment_hand_close'
   | 'late_payment_reclassify'
-  | 'late_payment_custody_correct';
+  | 'late_payment_custody_correct'
+  // Titan DVA staging certification: consumed in M664, never passkey-waivable.
+  | 'titan_dva_test_configure'
+  | 'titan_dva_shop_enrollment'
+  | 'titan_dva_test_rollout'
+  | 'titan_dva_refund_reserve';
 
 const STEP_UP_MAX_AGE_SECONDS = 300; // 5 minutes
 

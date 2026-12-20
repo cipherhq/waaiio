@@ -11,6 +11,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
 import { managedAttempt, verifyManagedCard } from '@/lib/shop/web-bank-card';
+import { isTitanDvaPayment } from './titan-dva/payment-marker';
 import { verifyWithProvider, type ProviderVerificationOutcome } from './provider-adapters';
 import { authorizeAndFinalize, type PaymentLifecycleResult, type FinalizationResult } from './authority';
 import { processSuccessfulPayment } from './process-success';
@@ -114,6 +115,11 @@ export async function reconcilePayment(
   if (recorded.lifecycle) {
     logger.info(`${logPrefix} Payment ${paymentId} already recorded (${recorded.lifecycle.reason})`);
     return { providerOutcome: 'skipped', lifecycle: recorded.lifecycle, acknowledgeSuccess: true };
+  }
+
+  // The DVA receipt/claim worker owns these payments, including recovery.
+  if (isTitanDvaPayment(payment.metadata)) {
+    return { providerOutcome: 'skipped', lifecycle: null, acknowledgeSuccess: false, providerReason: 'dva_managed' };
   }
 
   // 2. Provider verification (or use override from webhook)

@@ -10,6 +10,7 @@ import { createServiceClient } from '@/lib/supabase/service';
 import { MetaCloudService } from '@/lib/channels/meta-cloud';
 import { withDirectRouteAttempt } from '@/lib/channels/direct-route-attempt';
 import { isStagingWhatsAppRouting, loadStagingDesignatedChannel } from '@/lib/channels/staging-whatsapp-routing';
+import { LEGACY_SHARED_ROUTING_PRIORITY } from '@/lib/channels/shared-routing-priority';
 
 async function platformCloud() {
   const supabase = createServiceClient();
@@ -22,6 +23,7 @@ async function platformCloud() {
       .eq('provider', 'meta_cloud')
       .eq('is_active', true)
       .eq('channel_type', 'shared')
+      .eq('shared_routing_priority', LEGACY_SHARED_ROUTING_PRIORITY)
       .limit(1)
       .maybeSingle();
   const useChannel = !!(channel?.phone_number_id && channel?.meta_access_token);
