@@ -48,6 +48,42 @@ import { CARD_PIN_LOG_MASK, isAwaitingCardPin } from '@/lib/bot/card-pin-guard';
 // Navigation words like "back" should NOT be intercepted on these steps.
 const FREE_TEXT_STEPS = ['collect_name', 'collect_other_name', 'collect_email', 'special_requests', 'review_text', 'enter_amount', 'collect_address', 'queue_collect_name', 'select_business_suggestion', 'enter_referral_code', 'collect_pickup_address', 'collect_dropoff_address', 'collect_package_description', 'collect_venue', 'enter_promo_code', 'save_card_pin', 'verify_card_pin', 'chat_handoff', 'chat_start'];
 
+// Pre-transaction text questions whose Back/Menu/Exit commands already have
+// working handlers. Keep the flow as well as the step in this allowlist:
+// collect_name, for example, also exists in the payment flow.
+const TEXT_NAVIGATION_STEPS: Readonly<Record<string, readonly string[]>> = {
+  scheduling: ['collect_name', 'collect_other_name', 'collect_email', 'special_requests', 'pre_booking_questions', 'collect_venue'],
+  reservation: ['collect_name', 'collect_email', 'special_requests', 'airport_pickup_time'],
+  ordering: ['collect_name', 'collect_email', 'collect_address', 'collect_pickup_address', 'collect_dropoff_address', 'collect_package_description'],
+  ticketing: ['collect_name'],
+  queue: ['queue_collect_name'],
+};
+const TEXT_NAVIGATION_CAPABILITIES = new Set(['scheduling', 'appointment', 'class_booking', 'table_reservation', 'reservation', 'ordering', 'ticketing', 'queue']);
+const textNavigationFor = new WeakMap<PromptMessage, { body: string; footer: string }>();
+
+function withTextPromptNavigation(messages: PromptMessage[], stepId: string, flowType: string, ctx: FlowContext): PromptMessage[] {
+  const data = ctx.session.session_data;
+  const activeCapability = data.active_capability as string | undefined;
+  if (!TEXT_NAVIGATION_STEPS[flowType]?.includes(stepId)
+    || (activeCapability && !TEXT_NAVIGATION_CAPABILITIES.has(activeCapability))
+    || isPayingSession(stepId, data)
+    || (Array.isArray(data._step_history) && data._step_history.some(previous => isPayingSession(previous, data)))
+    || messages.some(message => message.type !== 'text' || message._verifyAskCode)) return messages;
+
+  const prompt = messages[messages.length - 1];
+  if (!prompt || prompt.type !== 'text' || !prompt.text.trim()) return messages;
+  const footer = getFlowCopy(ctx.copyLang, 'nav.footer');
+  const text = `${prompt.text}\n\n${footer}`;
+  // Never shorten merchant-authored questions or add an extra paid reply to
+  // fit a footer. Meta limits a plain text message to 4096 characters.
+  if (prompt.text.includes(footer) || text.length > 4096) return messages;
+  // Translate the original question alone so known phrase-book copy still
+  // takes the no-LLM path and command words cannot be translated by the model.
+  textNavigationFor.set(prompt, { body: prompt.text, footer });
+  prompt.text = text;
+  return messages;
+}
+
 type ConversationLogEntry = { role: 'bot' | 'user'; content: string; timestamp: string };
 
 /** #976: prompt message → the conversation_log entry written for it (for refused-reply cleanup). */
@@ -364,13 +400,15 @@ export class FlowExecutor {
       if (!session.conversation_log) session.conversation_log = [];
       if (override?.action === 'custom' && override.customPrompt) {
         this.trackStepHistory(session, stepId);
-        session.conversation_log.push({ role: 'bot', content: override.customPrompt, timestamp: new Date().toISOString() });
+        const prompt = withTextPromptNavigation([{ type: 'text', text: override.customPrompt }], stepId, resolvedFlowType, ctx)[0];
+        const customText = prompt.type === 'text' ? prompt.text : override.customPrompt;
+        session.conversation_log.push({ role: 'bot', content: customText, timestamp: new Date().toISOString() });
         if (!await this.persistConversationLog(session, session.conversation_log)) return;
         _fmark('cas_persist');
-        await this.sendText(from, override.customPrompt, scopedSender);
+        await this.sendText(from, customText, scopedSender);
         _fmark('meta_send');
       } else {
-        const messages = await step.prompt(ctx);
+        const messages = withTextPromptNavigation(await step.prompt(ctx), stepId, resolvedFlowType, ctx);
         _fmark('step_prompt');
         if (messages.length > 0) {
           this.trackStepHistory(session, stepId);
@@ -497,7 +535,7 @@ export class FlowExecutor {
           await this.sendText(from, getFlowCopy(currentLang, 'lang.switch_cancelled'), scopedSender);
         }
 
-        const retryMsgs = await step.prompt(ctx);
+        const retryMsgs = withTextPromptNavigation(await step.prompt(ctx), stepId, resolvedFlowType, ctx);
         if ((stepId === 'select_service' || stepId === 'enter_promo_code') && !await this.persistConversationLog(session, session.conversation_log)) return;
         await this.sendMessages(from, retryMsgs, session, translationCtx, scopedSender);
         return;
@@ -524,10 +562,11 @@ export class FlowExecutor {
         });
         if (!backSaved) return; // stale — another worker already advanced
         // Re-prompt the previous step
-        const prevStepDef = getFlowStep(resolvedFlowType as FlowType, prevStep)
-          || getFlowStepAcrossFlows(prevStep)?.step || null;
+        const ownPrevStep = getFlowStep(resolvedFlowType as FlowType, prevStep);
+        const crossPrevStep = ownPrevStep ? null : getFlowStepAcrossFlows(prevStep);
+        const prevStepDef = ownPrevStep || crossPrevStep?.step;
         if (prevStepDef) {
-          const prevMessages = await prevStepDef.prompt(ctx);
+          const prevMessages = withTextPromptNavigation(await prevStepDef.prompt(ctx), prevStep, crossPrevStep?.flowType ?? resolvedFlowType, ctx);
           this.logPromptMessages(session, prevMessages);
           if (!await this.persistConversationLog(session, session.conversation_log)) return;
           await this.sendMessages(from, prevMessages, session, translationCtx, scopedSender);
@@ -633,7 +672,7 @@ export class FlowExecutor {
         }
         // L4: Non-persistent "already selected" — acknowledge and re-prompt step.
         await this.sendText(from, getFlowCopy(currentLang, 'lang.already_selected'), scopedSender);
-        const retryMsgs = await step.prompt(ctx);
+        const retryMsgs = withTextPromptNavigation(await step.prompt(ctx), stepId, resolvedFlowType, ctx);
         if ((stepId === 'select_service' || stepId === 'enter_promo_code') && !await this.persistConversationLog(session, session.conversation_log)) return;
         await this.sendMessages(from, retryMsgs, session, translationCtx, scopedSender);
         return;
@@ -646,7 +685,7 @@ export class FlowExecutor {
           copyLang: currentLang, requested: targetLang,
           businessName: business?.name || '', offered: ctx.offeredLanguages || ['en'],
         }), scopedSender);
-        const retryMsgs = await step.prompt(ctx);
+        const retryMsgs = withTextPromptNavigation(await step.prompt(ctx), stepId, resolvedFlowType, ctx);
         if ((stepId === 'select_service' || stepId === 'enter_promo_code') && !await this.persistConversationLog(session, session.conversation_log)) return;
         await this.sendMessages(from, retryMsgs, session, translationCtx, scopedSender);
         return;
@@ -855,7 +894,7 @@ export class FlowExecutor {
         // Capability no longer valid — fail closed, re-prompt current step
       }
       // Clear pending state via CAS, then re-prompt current step
-      const retryMessages = await step.prompt(ctx);
+      const retryMessages = withTextPromptNavigation(await step.prompt(ctx), stepId, resolvedFlowType, ctx);
       if (retryMessages.some(m => m.type === 'buttons' || m.type === 'list')) {
         this.logPromptMessages(session, retryMessages);
       }
@@ -1132,10 +1171,12 @@ export class FlowExecutor {
       : (ctx.business?.flow_type || 'scheduling');
     const flow = getFlowDefinition(primaryFlowType as FlowType);
     let nextStep = flow?.steps.find(s => s.id === nextStepId) || null;
+    let nextFlowType: string = primaryFlowType;
 
     if (!nextStep) {
       const crossResult = getFlowStepAcrossFlows(nextStepId);
       nextStep = crossResult?.step || null;
+      if (crossResult) nextFlowType = crossResult.flowType;
     }
 
     if (!nextStep) {
@@ -1179,13 +1220,15 @@ export class FlowExecutor {
         if (!session.conversation_log) session.conversation_log = [];
         this.trackStepHistory(session, nextStepId);
         const translatedCustom = await this.maybeTranslate(nextOverride.customPrompt, session, tCtx);
+        const prompt = withTextPromptNavigation([{ type: 'text', text: translatedCustom }], nextStepId, nextFlowType, ctx)[0];
+        const customText = prompt.type === 'text' ? prompt.text : translatedCustom;
         this.logPromptMessages(session, deferred);
-        session.conversation_log.push({ role: 'bot', content: translatedCustom, timestamp: new Date().toISOString() });
+        session.conversation_log.push({ role: 'bot', content: customText, timestamp: new Date().toISOString() });
         if (!await this.persistConversationLog(session, session.conversation_log)) return;
         if (deferred.length) await this.sendMessages(from, deferred, undefined, tCtx, sender);
-        await this.sendText(from, translatedCustom, sender);
+        await this.sendText(from, customText, sender);
       } else {
-        const messages = [...deferred, ...await nextStep.prompt(ctx)];
+        const messages = [...deferred, ...withTextPromptNavigation(await nextStep.prompt(ctx), nextStepId, nextFlowType, ctx)];
         if (messages.length > 0) {
           this.trackStepHistory(session, nextStepId);
         }
@@ -1336,6 +1379,16 @@ export class FlowExecutor {
     // stay untranslated. Individual flows that build Waaiio-owned menus
     // (capability-selection, navigation) should pass waaiioOwnedItemTitles: true
     // via the new localizeMessage API when needed.
+    const navigation = textNavigationFor.get(msg);
+    if (navigation && msg.type === 'text') {
+      const localized = await localizeMessage({ ...msg, text: navigation.body }, lang, tCtx);
+      if (localized.type === 'text') {
+        const text = `${localized.text}\n\n${navigation.footer}`;
+        // Preserve the localized question if its translation fills the text limit.
+        return text.length <= 4096 ? { ...localized, text } : localized;
+      }
+      return localized;
+    }
     return localizeMessage(msg, lang, tCtx);
   }
 

@@ -183,6 +183,38 @@ describe('Blocker 1 — BotService guided action executes, not just keyword skip
     // (session.current_step is mutated during execution, proving the step owned the input)
   });
 
+  it.each(['queue_start', 'queue_check_status'])('%s owns explicit Leave Queue even when a merchant keyword matches', async step => {
+    const sender = createCaptureSender();
+    const collidingKw = { id: 'kw-queue-leave', keyword: 'leave queue', match_type: 'exact', action_type: 'reply', payload: '{"message":"keyword reply"}', priority: 10, scope: 'business', category: null, business_id: BIZ_ID, campaign_id: null, description: null };
+    mockLoadUnifiedKeywords.mockResolvedValue([collidingKw]);
+    mockMatchUnifiedKeyword.mockImplementation((text: string) => text.toLowerCase().trim() === 'leave queue' ? collidingKw : null);
+    const supabase = createTableMock({
+      activeSession: {
+        id: 'sess-queue', whatsapp_number: PHONE, business_id: BIZ_ID, user_id: 'user-1',
+        current_step: step, is_active: true, version: 1,
+        session_data: { capabilities: ['queue'], active_capability: 'queue', business_category: 'clinic', _queue_already_joined: true },
+        conversation_log: [], expires_at: new Date(Date.now() + 86400000).toISOString(),
+      },
+      business: { ...BIZ, category: 'clinic', subscription_tier: 'business' }, capabilities: [{ capability: 'queue', is_enabled: true, sort_order: 0 }], enabledLanguages: ['en'],
+    });
+    const queueUpdate = vi.fn();
+    const originalFrom = supabase.from;
+    supabase.from = vi.fn((table: string) => {
+      const chain = originalFrom(table);
+      if (table === 'queue_entries') chain.update = queueUpdate.mockReturnValue(chain);
+      if (table === 'flow_dropoffs') chain.insert = vi.fn().mockResolvedValue({ error: null });
+      return chain;
+    });
+    const bot = new BotService(supabase, sender, createMockStandalone(), createMockIntelligence());
+    const executeSpy = vi.spyOn(bot['flowExecutor'], 'execute');
+    await bot.handleMessage(PHONE, 'leave queue', 'text', undefined, BIZ_ID);
+    expect(mockExecuteKeywordAction).not.toHaveBeenCalled();
+    expect(executeSpy.mock.calls[0]?.slice(0, 2)).toEqual([PHONE, 'leave queue']);
+    expect(queueUpdate).toHaveBeenCalledExactlyOnceWith({ status: 'cancelled' });
+    expect(sender.hasMessageContaining('removed from the queue')).toBe(true);
+    expect(sender.hasMessageContaining('something went wrong')).toBe(false);
+  });
+
   it('post_completion + colliding "my bookings" keyword → pc_history path executes', async () => {
     const sender = createCaptureSender();
     const collidingKw = { id: 'kw-2', keyword: 'my bookings', match_type: 'exact', action_type: 'navigate_step', payload: '{"action":"show_status"}', priority: 10, scope: 'system', category: null, business_id: null, campaign_id: null, description: null };

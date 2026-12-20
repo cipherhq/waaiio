@@ -4545,8 +4545,8 @@ export class BotService {
       'loyalty_redeem': new Set(['confirm_redeem', 'skip_redeem', 'go_back']),
       'select_action': new Set(['cancel subscription', 'cancel recurring payment', 'pause', 'details', 'history', 'cancel_sub', 'pause_sub', 'resume_sub', 'view_details', 'payment_history']),
       'subscription_details': new Set(['history', 'payments', 'back', 'payment_history', 'back_subs']),
-      'queue_start': new Set(['join', 'join queue', 'status', 'my position', 'queue_checkin', 'queue_status', 'check in']),
-      'queue_check_status': new Set(['join', 'join queue', 'leave', 'queue_checkin', 'leave_queue']),
+      'queue_start': new Set(['join', 'join queue', 'status', 'my position', 'queue_checkin', 'queue_status', 'check in', 'leave queue', 'leave_queue']),
+      'queue_check_status': new Set(['join', 'join queue', 'leave queue', 'queue_checkin', 'leave_queue']),
       'book_for_other': new Set(['myself', 'me', 'someone else', 'other', 'for_myself', 'for_other']),
       'addon_continue': new Set(['more', 'add more', 'done', 'continue', 'more_addons', 'done_addons']),
       'list_subscriptions': new Set(['back_to_account']),
@@ -6599,7 +6599,8 @@ export class BotService {
       return this.handleMessage(from, 'home', messageType, destinationPhone);
     }
     if (namedBusinessId) {
-      const owner = (await this.findReturningCustomerBusinesses(from, userId, null)).find(b => b.id === namedBusinessId);
+      const owner = (await this.findReturningCustomerBusinesses(from, userId, null)).find(b => b.id === namedBusinessId)
+        ?? await this.recentNativeFormBusiness(from, namedBusinessId);
       // An open directory session is closed with the selection, as a directory pick does.
       if (owner && directorySession && sharedConversation) {
         if (this.messageSender.enterPlatformDiscovery) this.messageSender.enterPlatformDiscovery();
@@ -6616,6 +6617,24 @@ export class BotService {
     }
     if (directorySession) await this.deactivateSession(directorySession.id);
     return this.handleMessage(from, 'home', messageType, destinationPhone);
+  }
+
+  /**
+   * A WhatsApp form answered from this number in the last 24 hours makes its business a
+   * place this customer has been, like a past chat or booking: the form receipt's Main menu
+   * button then opens that business, not the directory (Owner 2026-12-19). Native form
+   * answers save this number's digits; only an active business qualifies.
+   */
+  private async recentNativeFormBusiness(phone: string, businessId: string): Promise<{ id: string; name: string; bot_code: string; wa_method?: string | null } | undefined> {
+    const digits = phone.replace(/\D/g, '');
+    const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    const { data: answered } = await this.supabase.from('form_responses').select('id')
+      .eq('business_id', businessId).eq('customer_phone', digits).eq('submission_source', 'native')
+      .gte('submitted_at', since).limit(1);
+    if (!answered?.length) return undefined;
+    const { data: business } = await this.supabase.from('businesses').select('id, name, bot_code, wa_method')
+      .eq('id', businessId).eq('status', 'active').maybeSingle();
+    return business?.bot_code ? business : undefined;
   }
 
   private async createDirectorySession(

@@ -79,7 +79,7 @@ const queueStartStep: FlowStepConfig = {
 
       return [{
         type: 'buttons',
-        body: await ctx.t(`You're already in the queue! You're *#${existingEntry.queue_number}*.\n\n${ahead} ${ahead === 1 ? 'person' : 'people'} ahead of you. ${waitText}\n\nWe'll message you when it's your turn!`),
+        body: await ctx.t(`You're already in the queue! You're *#${existingEntry.queue_number}*.\n\n${ahead} ${ahead === 1 ? 'person' : 'people'} ahead of you. ${waitText}\n\nWe'll message you when it's your turn!\n\nTap Leave Queue or type *leave queue* to leave the queue.`),
         buttons: [
           { id: 'leave_queue', title: 'Leave Queue' },
         ],
@@ -100,7 +100,7 @@ const queueStartStep: FlowStepConfig = {
     // If user is already in the queue, handle leave or accept any input
     if (ctx.session.session_data._queue_already_joined) {
       const lower = input.toLowerCase().trim();
-      if (lower === 'leave_queue' || lower === 'leave') {
+      if (lower === 'leave_queue' || lower === 'leave queue') {
         if (ctx.business) {
           const phoneP = ctx.from.startsWith('+') ? ctx.from : `+${ctx.from}`;
           const today = new Date().toISOString().split('T')[0];
@@ -416,7 +416,7 @@ const queueCheckStatusStep: FlowStepConfig = {
 
     return [{
       type: 'buttons',
-      body: await ctx.t(`You're *#${entry.queue_number}* in the queue.\n\n${ahead} ${ahead === 1 ? 'person' : 'people'} ahead of you. Estimated wait: ~${estimatedWait} minutes.`),
+      body: await ctx.t(`You're *#${entry.queue_number}* in the queue.\n\n${ahead} ${ahead === 1 ? 'person' : 'people'} ahead of you. Estimated wait: ~${estimatedWait} minutes.\n\nTap Leave Queue or type *leave queue* to leave the queue.`),
       buttons: [
         { id: 'leave_queue', title: 'Leave Queue' },
       ],
@@ -431,7 +431,7 @@ const queueCheckStatusStep: FlowStepConfig = {
     }
 
     // Leave Queue escape hatch
-    if (lower === 'leave_queue' || lower === 'leave') {
+    if (lower === 'leave_queue' || lower === 'leave queue') {
       if (ctx.business) {
         const phoneP = ctx.from.startsWith('+') ? ctx.from : `+${ctx.from}`;
         const today = new Date().toISOString().split('T')[0];
@@ -451,7 +451,7 @@ const queueCheckStatusStep: FlowStepConfig = {
       return { valid: true, data: { _queue_left: true } };
     }
 
-    return { valid: false, errorMessage: 'Type *join* to join the queue, or *leave* to leave.' };
+    return { valid: false, errorMessage: 'Type *join* to join the queue, or *leave queue* to leave the queue.' };
   },
 
   async next(ctx: FlowContext) {

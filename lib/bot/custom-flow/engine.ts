@@ -32,11 +32,12 @@ import { hasValue, variablesIn } from './data';
 import { checkHandoffRecord, type CapabilityHandoff } from './handoff';
 import { HANDOFF_UNAVAILABLE_TEXT } from './handoff-copy';
 import {
-  CUSTOM_FLOW_UPLOADS_BUCKET, DEFAULT_RETRY, ESCAPE_HINT, MAX_UPLOAD_BYTES, REASON_TEXT, SAVE_FAILED_TEXT, TYPE_A_DATE_TEXT,
+  ACTIVE_FORM_HINT, CUSTOM_FLOW_UPLOADS_BUCKET, DEFAULT_RETRY, ESCAPE_HINT, FORM_EXIT_HINT, MAIN_MENU_HINT, MAIN_MENU_TITLE, MAX_UPLOAD_BYTES, REASON_TEXT, SAVE_FAILED_TEXT, TYPE_A_DATE_TEXT,
   type RetryReason,
   UPLOAD_EXTENSION, YES_NO_LABELS, askPostback, isAllowedUploadMime, readAnswer, sniffUploadMime,
 } from './answers';
 import { formatFullDate, upcomingDateOptions } from './dates';
+import { viewOptionsPostback } from '../flows/shared/navigation';
 import {
   loadActiveSession,
   createSession,
@@ -59,7 +60,15 @@ export const MENU_POSTBACK_PREFIX = 'cf:';
 const RESUME_CONTINUE_POSTBACK = 'cf-resume:continue';
 const RESUME_RESTART_POSTBACK = 'cf-resume:restart';
 
-const GLOBAL_MENU_WORDS = new Set(['menu', 'main menu', 'start over', 'back']);
+// "back" / "start over" return to the top of this flow. "menu" / "main menu" (and the
+// Main menu button) leave the flow for the business's main menu (Owner 2026-12-19).
+const GLOBAL_MENU_WORDS = new Set(['start over', 'back']);
+const MAIN_MENU_WORDS = new Set(['menu', 'main menu']);
+export { MAIN_MENU_HINT };
+const MAX_BUTTONS = 3;
+const MAX_LIST_ROWS = 10;
+const MAX_INTERACTIVE_BODY = 1024;
+const MAX_TEXT_BODY = 4096;
 const GLOBAL_HELP_WORDS = new Set(['help']);
 const GLOBAL_EXIT_WORDS = new Set(['cancel', 'exit', 'quit', 'goodbye', 'bye']);
 const GLOBAL_HUMAN_WORDS = new Set(['human', 'agent', 'talk to a human', 'talk to someone', 'support']);
@@ -213,6 +222,13 @@ export class CustomFlowEngine {
     text: string,
   ): Promise<CustomFlowHandleResult> {
     const { supabase } = this.deps;
+
+    // Main menu always leaves first: before the welcome-back offer, an unpublished
+    // flow or a republish restart, so the normal bot shows the business menu.
+    if (MAIN_MENU_WORDS.has(text.trim().toLowerCase())) {
+      await closeSession(supabase, session.id, session.business_id);
+      return { handled: false };
+    }
 
     if (isSessionExpired(session)) {
       return this.handleExpiredSession(session, text);
@@ -387,6 +403,11 @@ export class CustomFlowEngine {
     const normalized = text.trim().toLowerCase();
 
     // Global words work from any node.
+    if (MAIN_MENU_WORDS.has(normalized)) {
+      // Leave the flow; the normal bot then shows the business's main menu for the same text.
+      await closeSession(this.deps.supabase, session.id, session.business_id);
+      return { handled: false };
+    }
     if (GLOBAL_MENU_WORDS.has(normalized)) {
       await this.goToNode(session, flow, flow.definition.start_node ?? flow.definition.nodes[0].id);
       return { handled: true };
@@ -397,7 +418,7 @@ export class CustomFlowEngine {
       return { handled: true };
     }
     if (GLOBAL_EXIT_WORDS.has(normalized)) {
-      await this.sendText(session, DEFAULT_CLOSE_TEXT);
+      await this.sendClose(session);
       await closeSession(this.deps.supabase, session.id, session.business_id);
       return { handled: true };
     }
@@ -505,11 +526,12 @@ export class CustomFlowEngine {
     const matches = node.mode === 'browse' ? [] : this.findRows(rows, node.search_fields, query);
 
     if (matches.length === 0) {
-      await this.sendText(session, this.renderText(node.no_match, flow, { query }));
       if (node.mode === 'browse' || node.mode === 'both') {
-        await this.renderBrowse(session, flow, node, rows);
+        await this.sendText(session, this.renderText(node.no_match, flow, { query }));
+        await this.renderBrowse(session, flow, node, rows); // the list ends with the Main menu line
         return { handled: true };
       }
+      await this.sendText(session, this.withMainMenuHint(this.renderText(node.no_match, flow, { query }), MAX_TEXT_BODY, ACTIVE_FORM_HINT));
       // Stay on the lookup node so the customer can try another search.
       return { handled: true };
     }
@@ -533,7 +555,7 @@ export class CustomFlowEngine {
       fields: { ...session.fields, _lookup_candidates: candidates, _lookup_node: node.id },
     });
     if (!saved) return { handled: true }; // stale writer won; stay quiet
-    await this.sendText(session, `I found a few matches:\n${list}\nReply with the number or code.`);
+    await this.sendText(session, this.withMainMenuHint(`I found a few matches:\n${list}\nReply with the number or code.`, MAX_TEXT_BODY, ACTIVE_FORM_HINT));
     return { handled: true };
   }
 
@@ -593,7 +615,7 @@ export class CustomFlowEngine {
     const prompt = node.prompt ? this.renderText(node.prompt, flow, session.fields) : '';
     if (rows.length === 0) {
       // Nothing to list: say so like a search would, and wait for a word.
-      await this.sendText(session, prompt || this.renderText(node.no_match, flow, { query: '' }));
+      await this.sendText(session, this.withMainMenuHint(prompt || this.renderText(node.no_match, flow, { query: '' }), MAX_TEXT_BODY, ACTIVE_FORM_HINT));
       return;
     }
     const shown = rows.slice(0, BROWSE_LIMIT);
@@ -604,7 +626,7 @@ export class CustomFlowEngine {
     if (!saved) return; // stale writer won; stay quiet
     const list = candidates.map((c, i) => `${i + 1}. ${c.label}`).join('\n');
     const more = rows.length > shown.length ? `\n…and ${rows.length - shown.length} more.` : '';
-    await this.sendText(session, `${prompt ? `${prompt}\n\n` : ''}${list}${more}`);
+    await this.sendText(session, this.withMainMenuHint(`${prompt ? `${prompt}\n\n` : ''}${list}${more}`, MAX_TEXT_BODY, ACTIVE_FORM_HINT));
   }
 
   /** A browse entry's name: the first search field with a value, else its code. */
@@ -631,25 +653,43 @@ export class CustomFlowEngine {
 
   private async renderAsk(session: CustomFlowSessionRow, flow: LoadedFlow, node: CustomFlowAskNode): Promise<void> {
     const to = session.whatsapp_number;
-    const body = this.renderText(node.question, flow, session.fields);
+    const question = this.renderText(node.question, flow, session.fields);
+    // Every question offers the way back to the business's main menu (Owner 2026-12-19):
+    // a button or list row where WhatsApp has room, otherwise a line of text.
+    let body = question;
     if (node.answer_type === 'yes_no') {
-      await this.deps.sender.sendButtons({ to, body, buttons: YES_NO_LABELS.map((title, index) => ({ id: askPostback(node.id, index), title })) });
+      const home = this.mainMenuChoice(session, YES_NO_LABELS.length, MAX_BUTTONS, question);
+      body = home ? question : this.withMainMenuHint(question);
+      await this.deps.sender.sendButtons({ to, body, footer: FORM_EXIT_HINT, buttons: [...YES_NO_LABELS.map((title, index) => ({ id: askPostback(node.id, index), title })),
+        ...(home ? [{ id: home.id, title: home.title }] : [])] });
     } else if (node.answer_type === 'choice') {
       const options = node.options ?? [];
-      if (options.length <= 3) {
-        await this.deps.sender.sendButtons({ to, body, buttons: options.map((option, index) => ({ id: askPostback(node.id, index), title: option.slice(0, 20) })) });
+      if (options.length <= MAX_BUTTONS) {
+        const home = this.mainMenuChoice(session, options.length, MAX_BUTTONS, question);
+        body = home ? question : this.withMainMenuHint(question);
+        await this.deps.sender.sendButtons({ to, body, footer: FORM_EXIT_HINT, buttons: [...options.map((option, index) => ({ id: askPostback(node.id, index), title: option.slice(0, 20) })),
+          ...(home ? [{ id: home.id, title: home.title }] : [])] });
       } else {
-        await this.deps.sender.sendList({ to, title: flow.name, body, buttonLabel: 'Choose',
-          items: options.map((option, index) => ({ title: option.slice(0, 24), postbackText: askPostback(node.id, index) })) });
+        const home = this.mainMenuChoice(session, options.length, MAX_LIST_ROWS, question);
+        body = home ? question : this.withMainMenuHint(question);
+        await this.deps.sender.sendList({ to, title: flow.name, body, footer: FORM_EXIT_HINT, buttonLabel: 'Choose',
+          items: [...options.map((option, index) => ({ title: option.slice(0, 24), postbackText: askPostback(node.id, index) })),
+            ...(home ? [{ title: home.title, postbackText: home.id }] : [])] });
       }
     } else if (node.answer_type === 'date') {
       const rows = upcomingDateOptions(await this.dateContext(session, flow));
-      await this.deps.sender.sendList({ to, title: flow.name, body, buttonLabel: 'Choose a date',
-        items: rows.map(row => ({ title: row.title, postbackText: askPostback(node.id, row.id) })) });
+      const home = this.mainMenuChoice(session, rows.length, MAX_LIST_ROWS, question);
+      body = home ? question : this.withMainMenuHint(question);
+      await this.deps.sender.sendList({ to, title: flow.name, body, footer: FORM_EXIT_HINT, buttonLabel: 'Choose a date',
+        items: [...rows.map(row => ({ title: row.title, postbackText: askPostback(node.id, row.id) })),
+          ...(home ? [{ title: home.title, postbackText: home.id }] : [])] });
     } else {
-      await this.deps.sender.sendText({ to, text: body });
+      // Typed answers (text, file): the customer still types or sends; the button only leaves.
+      const home = this.mainMenuChoice(session, 0, MAX_BUTTONS, question);
+      if (home) await this.deps.sender.sendButtons({ to, body: question, footer: FORM_EXIT_HINT, buttons: [{ id: home.id, title: home.title }] });
+      else { body = this.withMainMenuHint(question, MAX_TEXT_BODY, ACTIVE_FORM_HINT); await this.deps.sender.sendText({ to, text: body }); }
     }
-    await this.log(session, node.id, 'out', null, body);
+    await this.log(session, node.id, 'out', null, body.endsWith(FORM_EXIT_HINT) ? body : `${body}\n\n${FORM_EXIT_HINT}`);
   }
 
   private async handleAskInput(
@@ -660,7 +700,7 @@ export class CustomFlowEngine {
   ): Promise<CustomFlowHandleResult> {
     const result = readAnswer(node, text, await this.dateContext(session, flow));
     if (result.kind === 'another_date') {
-      await this.sendText(session, TYPE_A_DATE_TEXT);
+      await this.sendText(session, this.withMainMenuHint(TYPE_A_DATE_TEXT, MAX_TEXT_BODY, ACTIVE_FORM_HINT));
       return { handled: true };
     }
     if (result.kind === 'invalid') {
@@ -679,9 +719,10 @@ export class CustomFlowEngine {
     const fresh = { ...session, version: session.version + 1, fields: { ...session.fields, _ask_node: node.id, _ask_failures: failures } };
     // A known reason (date passed, file not received) is said plainly; otherwise the merchant's retry message.
     const retry = reason ? REASON_TEXT[reason] : this.renderText(node.retry_message?.trim() || DEFAULT_RETRY[node.answer_type], flow, session.fields);
-    await this.sendText(fresh, failures >= 2 ? `${retry}\n\n${ESCAPE_HINT}` : retry);
-    // Tap-to-answer questions are shown again so the customer can tap.
-    if (node.answer_type === 'yes_no' || node.answer_type === 'choice' || node.answer_type === 'date') await this.renderAsk(fresh, flow, node);
+    const tapToAnswer = node.answer_type === 'yes_no' || node.answer_type === 'choice' || node.answer_type === 'date';
+    const retryText = failures >= 2 ? `${retry}\n\n${ESCAPE_HINT}` : retry;
+    await this.sendText(fresh, !tapToAnswer && failures < 2 ? this.withMainMenuHint(retryText, MAX_TEXT_BODY, ACTIVE_FORM_HINT) : retryText);
+    if (tapToAnswer) await this.renderAsk(fresh, flow, node);
   }
 
   /**
@@ -743,7 +784,7 @@ export class CustomFlowEngine {
     if (node.next) {
       await this.goToNode(current, flow, node.next);
     } else {
-      await this.sendText(current, DEFAULT_CLOSE_TEXT);
+      await this.sendClose(current);
       await closeSession(supabase, current.id, current.business_id);
     }
     return true;
@@ -871,7 +912,13 @@ export class CustomFlowEngine {
     switch (node.type) {
       case 'message': {
         const text = this.renderText(node.text, flow, session.fields);
-        if (node.image) {
+        if (!node.next) {
+          // The flow ends here: always leave a way back to the business main menu (Owner 2026-12-19).
+          const home = node.image ? null : this.mainMenuChoice(session, 0, MAX_BUTTONS, text);
+          if (node.image) await this.sendImage(session, node.image, this.withMainMenuHint(text));
+          else if (home) await this.sendText(session, text, [home]);
+          else await this.sendText(session, this.withMainMenuHint(text, MAX_TEXT_BODY));
+        } else if (node.image) {
           await this.sendImage(session, node.image, text);
         } else {
           await this.sendText(session, text);
@@ -896,7 +943,7 @@ export class CustomFlowEngine {
         // prompt when the definition has one; otherwise stay silent — the
         // menu option that led here already said what to do.
         if (node.prompt) {
-          await this.sendText(session, this.renderText(node.prompt, flow, session.fields));
+          await this.sendText(session, this.withMainMenuHint(this.renderText(node.prompt, flow, session.fields), MAX_TEXT_BODY, ACTIVE_FORM_HINT));
         }
         return;
       }
@@ -965,7 +1012,7 @@ export class CustomFlowEngine {
       await this.goToNode(session, flow, start.id, depth + 1);
       return;
     }
-    await this.sendText(session, DEFAULT_CLOSE_TEXT);
+    await this.sendClose(session);
     await closeSession(supabase, session.id, session.business_id);
   }
 
@@ -974,30 +1021,35 @@ export class CustomFlowEngine {
     flow: LoadedFlow,
     node: Extract<CustomFlowNode, { type: 'menu' }>,
   ): Promise<void> {
-    const body = this.renderText(node.text, flow, session.fields);
-    if (node.options.length <= 3) {
+    const text = this.renderText(node.text, flow, session.fields);
+    const asButtons = node.options.length <= MAX_BUTTONS;
+    const home = this.mainMenuChoice(session, node.options.length, asButtons ? MAX_BUTTONS : MAX_LIST_ROWS, text);
+    const body = home ? text : this.withMainMenuHint(text);
+    if (asButtons) {
       await this.deps.sender.sendButtons({
         to: session.whatsapp_number,
         body,
-        buttons: node.options.map((option, index) => ({
+        footer: FORM_EXIT_HINT,
+        buttons: [...node.options.map((option, index) => ({
           id: `cf:${node.id}:${index}`,
           title: option.label.slice(0, 20),
-        })),
+        })), ...(home ? [{ id: home.id, title: home.title }] : [])],
       });
-      await this.log(session, node.id, 'out', null, body);
+      await this.log(session, node.id, 'out', null, `${body}\n\n${FORM_EXIT_HINT}`);
       return;
     }
     await this.deps.sender.sendList({
       to: session.whatsapp_number,
       title: flow.name,
       body,
+      footer: FORM_EXIT_HINT,
       buttonLabel: 'Choose',
-      items: node.options.map((option, index) => ({
+      items: [...node.options.map((option, index) => ({
         title: option.label.slice(0, 24),
         postbackText: `cf:${node.id}:${index}`,
-      })),
+      })), ...(home ? [{ title: home.title, postbackText: home.id }] : [])],
     });
-    await this.log(session, node.id, 'out', null, body);
+    await this.log(session, node.id, 'out', null, `${body}\n\n${FORM_EXIT_HINT}`);
   }
 
   /** Move the session to a node and render it. `depth` is the message -> message hop count; past the limit the chain is treated as a loop and the session is closed. */
@@ -1131,6 +1183,26 @@ export class CustomFlowEngine {
 
   // ── Sending + logging ─────────────────────────────────────────────
 
+  /** The Main menu button/row for this business, or null when WhatsApp has no room for it. */
+  private mainMenuChoice(session: CustomFlowSessionRow, used: number, max: number, body: string): { id: string; title: string } | null {
+    if (used >= max || body.length > MAX_INTERACTIVE_BODY) return null;
+    return { id: viewOptionsPostback('menu', session.business_id), title: MAIN_MENU_TITLE };
+  }
+
+  /** The goodbye when a flow closes, with the Main menu button (Owner 2026-12-19: every section ends with a way back). */
+  private async sendClose(session: CustomFlowSessionRow): Promise<void> {
+    await this.sendText(session, DEFAULT_CLOSE_TEXT, [this.mainMenuChoice(session, 0, MAX_BUTTONS, DEFAULT_CLOSE_TEXT)!]);
+  }
+
+  /** Adds the Main menu line, shortening the text first so the sender's length cut never drops it. */
+  private withMainMenuHint(text: string, limit = MAX_INTERACTIVE_BODY, hint = MAIN_MENU_HINT): string {
+    if (!text) return hint;
+    const room = limit - hint.length - 2;
+    // Cut on a whole character, never through an emoji's two halves.
+    const kept = text.length > room ? `${Array.from(text.slice(0, room)).slice(0, -1).join('').replace(/[\uD800-\uDBFF]$/, '')}…` : text;
+    return `${kept}\n\n${hint}`;
+  }
+
   private async sendText(
     session: CustomFlowSessionRow,
     text: string,
@@ -1236,8 +1308,10 @@ export async function tryHandleCustomFlow(args: {
   // Anything else — images, location, voice, and other features' buttons
   // ("I've Paid", reminder confirm/cancel, order/ticket postbacks) — passes
   // through to the normal bot.
+  // The Main menu button ("menu:<business>", read as "menu" by BotService) is let in
+  // so the engine closes the flow before the normal bot shows the main menu.
   if (args.messageType && args.messageType !== 'text') {
-    if (!text.startsWith(MENU_POSTBACK_PREFIX) && !text.startsWith('cf-resume:')) return false;
+    if (!text.startsWith(MENU_POSTBACK_PREFIX) && !text.startsWith('cf-resume:') && !MAIN_MENU_WORDS.has(text.toLowerCase())) return false;
   }
   const engine = new CustomFlowEngine({ supabase: args.supabase, sender: args.sender, handOff: args.handOff });
   const result = await engine.handleMessage({
