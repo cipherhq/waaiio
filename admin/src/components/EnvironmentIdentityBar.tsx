@@ -14,7 +14,7 @@ const LABELS: Record<LogicalAdminEnvironment, string> = {
 };
 
 const STYLES: Record<LogicalAdminEnvironment, string> = {
-  production: 'border-red-300 bg-red-50 text-red-900',
+  production: 'border-violet-300 bg-violet-50 text-violet-900',
   staging: 'border-amber-300 bg-amber-50 text-amber-900',
   development: 'border-slate-300 bg-slate-50 text-slate-700',
   unverified: 'border-red-400 bg-red-100 text-red-950',

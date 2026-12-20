@@ -21,6 +21,7 @@ describe('#424 persistent Admin environment identity UI', () => {
     render(<EnvironmentIdentityBar identity={identity()} />);
 
     expect(screen.getByText('STAGING')).toBeInTheDocument();
+    expect(screen.getByTestId('admin-environment-identity')).toHaveClass('border-amber-300', 'bg-amber-50', 'text-amber-900');
     expect(screen.getByText(/Admin SHA:/i)).toBeInTheDocument();
     expect(screen.getByText('abcdef1234')).toBeInTheDocument();
     expect(screen.getByText('https://staging.waaiio.example')).toBeInTheDocument();
@@ -35,6 +36,9 @@ describe('#424 persistent Admin environment identity UI', () => {
     })} />);
 
     expect(screen.getByText('PRODUCTION')).toBeInTheDocument();
+    const banner = screen.getByTestId('admin-environment-identity');
+    expect(banner).toHaveClass('border-violet-300', 'bg-violet-50', 'text-violet-900');
+    expect(banner).not.toHaveClass('border-red-300', 'bg-red-50', 'text-red-900');
     expect(screen.getByText('https://www.waaiio.com')).toBeInTheDocument();
   });
 
@@ -47,6 +51,7 @@ describe('#424 persistent Admin environment identity UI', () => {
     })} />);
 
     expect(screen.getByText('UNVERIFIED')).toBeInTheDocument();
+    expect(screen.getByTestId('admin-environment-identity')).toHaveClass('border-red-400', 'bg-red-100', 'text-red-950');
     expect(screen.getByText(/Logical environment is not configured/i)).toBeInTheDocument();
     expect(screen.getByText('unknown')).toBeInTheDocument();
   });
