@@ -252,7 +252,7 @@ export default async function DashboardLayout({
       <div data-dashboard className="flex h-screen overflow-hidden bg-gray-50 dark:bg-gray-900">
               <a href="#main-content" className="skip-link">Skip to content</a>
         <Sidebar verifyAccess={!!verifyAccess} showSupport />
-        <div className="fixed right-4 top-0 z-40 flex h-14 items-center gap-2 md:static md:h-0">
+        <div className="fixed right-4 top-0 z-40 flex h-14 items-center gap-2 md:static md:h-0 md:z-auto">
           <FloatingHelp />
           <Copilot />
         </div>
