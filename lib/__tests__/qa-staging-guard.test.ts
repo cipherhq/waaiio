@@ -90,7 +90,6 @@ describe('verifyStagingIdentity', () => {
     deploymentId: 'dpl_abc123def456',
     vercelEnv: 'preview',
     supabaseProjectRef: STAGING_SUPABASE_REF,
-    timestamp: new Date().toISOString(),
   };
 
   beforeEach(() => {
@@ -108,6 +107,31 @@ describe('verifyStagingIdentity', () => {
       expect(result.vercelEnv).toBe('preview');
       expect(result.sha).toBe(VALID_SHA);
       expect(result.supabaseProjectRef).toBe(STAGING_SUPABASE_REF);
+    });
+
+    it.each(['https://staging.waaiio.com', 'https://staging.waaiio.com/'])(
+      'accepts the exact canonical staging origin with Vercel production target %s',
+      async (url) => {
+        const identity = { ...validIdentity, vercelEnv: 'production' };
+        const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+          new Response(JSON.stringify(identity), { status: 200 })
+        );
+
+        await expect(verifyStagingIdentity(url, VALID_SHA)).resolves.toMatchObject(identity);
+        expect(fetchSpy).toHaveBeenCalledWith(
+          'https://staging.waaiio.com/api/release-identity',
+          expect.objectContaining({ redirect: 'error' }),
+        );
+      }
+    );
+
+    it('accepts an allowlisted preview when it reports preview', async () => {
+      vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+        new Response(JSON.stringify(validIdentity), { status: 200 })
+      );
+      await expect(
+        verifyStagingIdentity('https://waaiiostaging-abc123.vercel.app', VALID_SHA)
+      ).resolves.toMatchObject(validIdentity);
     });
 
     it('strips trailing slash from base URL', async () => {
@@ -157,7 +181,7 @@ describe('verifyStagingIdentity', () => {
       ).rejects.toThrow('does not match');
     });
 
-    it('rejects production vercelEnv', async () => {
+    it('rejects production vercelEnv on an allowed preview alias', async () => {
       vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
         new Response(
           JSON.stringify({ ...validIdentity, vercelEnv: 'production' }),
@@ -166,8 +190,58 @@ describe('verifyStagingIdentity', () => {
       );
 
       await expect(
-        verifyStagingIdentity('https://staging.waaiio.com', VALID_SHA)
+        verifyStagingIdentity('https://waaiiostaging-abc123.vercel.app', VALID_SHA)
       ).rejects.toThrow('production');
+    });
+
+    it.each([
+      'https://waaiio.com',
+      'https://www.waaiio.com',
+      'https://app.waaiio.com',
+      'https://evil.example.com',
+      'http://staging.waaiio.com',
+      'https://staging.waaiio.com/unexpected',
+      'https://staging.waaiio.com?unexpected=1',
+      'https://user:password@staging.waaiio.com',
+      'https://staging.waaiio.com/#unexpected',
+    ])('rejects unapproved identity target before requesting %s', async (url) => {
+      const fetchSpy = vi.spyOn(globalThis, 'fetch');
+      await expect(verifyStagingIdentity(url, VALID_SHA)).rejects.toThrow('FAIL-CLOSED');
+      expect(fetchSpy).not.toHaveBeenCalled();
+    });
+
+    it.each(['', undefined, 'development', 'unknown', null])(
+      'rejects missing or unrecognized Vercel environment %s',
+      async (vercelEnv) => {
+        vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+          new Response(JSON.stringify({ ...validIdentity, vercelEnv }), { status: 200 })
+        );
+        await expect(verifyStagingIdentity('https://staging.waaiio.com', VALID_SHA))
+          .rejects.toThrow('FAIL-CLOSED');
+      },
+    );
+
+    it('rejects a production label on the staging hostname with a different port', async () => {
+      vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+        new Response(JSON.stringify({ ...validIdentity, vercelEnv: 'production' }), { status: 200 })
+      );
+      await expect(verifyStagingIdentity('https://staging.waaiio.com:8443', VALID_SHA))
+        .rejects.toThrow('production');
+    });
+
+    it.each([
+      { projectId: 'prj_wrong' },
+      { supabaseProjectRef: PRODUCTION_SUPABASE_REF },
+      { sha: 'b'.repeat(40) },
+      { deploymentId: undefined },
+      { deploymentId: 'dpl_' },
+      { deploymentId: 'dpl_wrong/path' },
+    ])('rejects canonical production target with incorrect identity %j', async (override) => {
+      vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+        new Response(JSON.stringify({ ...validIdentity, vercelEnv: 'production', ...override }), { status: 200 })
+      );
+      await expect(verifyStagingIdentity('https://staging.waaiio.com', VALID_SHA))
+        .rejects.toThrow('FAIL-CLOSED');
     });
 
     it('rejects SHA mismatch', async () => {
@@ -234,6 +308,17 @@ describe('verifyStagingIdentity', () => {
       await expect(
         verifyStagingIdentity('https://staging.waaiio.com', VALID_SHA)
       ).rejects.toThrow('Cannot reach');
+    });
+
+    it('refuses identity redirects without following them', async () => {
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(new Error('unexpected redirect'));
+      await expect(verifyStagingIdentity('https://staging.waaiio.com', VALID_SHA))
+        .rejects.toThrow('Cannot reach');
+      expect(fetchSpy).toHaveBeenCalledWith(
+        'https://staging.waaiio.com/api/release-identity',
+        expect.objectContaining({ redirect: 'error' }),
+      );
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
     });
 
     it('throws on HTTP 500', async () => {
@@ -707,6 +792,14 @@ describe('staging-qa.yml structural integrity', () => {
     expect(parsed).toBeDefined();
     expect(parsed).toHaveProperty('name');
     expect(parsed).toHaveProperty('jobs');
+  });
+
+  it('uses the tested browser identity guard for the remote workflow preflight', () => {
+    const steps = (parsed as any).jobs['staging-qa'].steps as Array<Record<string, unknown>>;
+    const identityStep = steps.find((step) => step.name === 'Guard — verify deployment identity');
+    expect(identityStep).toBeDefined();
+    expect(identityStep!.run).toContain("from './e2e/fixtures/staging-guard.ts'");
+    expect(identityStep!.run).toContain('verifyStagingIdentity(target, process.env.E2E_DEPLOYMENT_SHA');
   });
 
   it('evidence generation step has E2E_REQUIRE_AUTH_TESTS env var', () => {
