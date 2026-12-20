@@ -111,13 +111,12 @@ export default function QRCodePage() {
   const routingCode = isSharedNumber ? (business.bot_code || '') : '';
   const isWhitelabel = PRICING_TIERS[(business.subscription_tier || 'free') as SubscriptionTier]?.whitelabel === true;
   const [copied, setCopied] = useState(false);
-  // Deep-link suffix derived reactively from current template + routing context
-  // (not stored in state — recalculates when routingCode changes after async channel load)
+  // The template selects the action on both shared and dedicated numbers.
   const deepLinkSuffix = useMemo(() => {
     const tmpl = TEMPLATES.find(t => t.id === selectedTemplate);
     const cap = tmpl?.capabilities?.[0];
-    return cap && routingCode ? cap : '';
-  }, [selectedTemplate, routingCode]);
+    return cap || '';
+  }, [selectedTemplate]);
   const posterRef = useRef<HTMLDivElement>(null);
   const qrOnlyRef = useRef<HTMLDivElement>(null);
 
@@ -577,14 +576,16 @@ export default function QRCodePage() {
                 </p>
                 {deepLinkSuffix && (
                   <p className="mt-1 text-xs text-green-600">
-                    Smart QR: Customers who scan will go straight to the {deepLinkSuffix} flow — no menu needed.
+                    Smart QR: Customers who scan and tap Send will open the {deepLinkSuffix} flow when available.
                   </p>
                 )}
               </div>
             ) : (
               <div className="mt-3">
                 <p className="mt-1 text-xs text-gray-400">
-                  Customers who scan this QR will open a WhatsApp chat with your business.
+                  {deepLinkSuffix
+                    ? `Customers who scan and tap Send will open the ${deepLinkSuffix} flow when available.`
+                    : 'Customers who scan this QR will open a WhatsApp chat with your business. They tap Send to continue.'}
                 </p>
               </div>
             )}
@@ -592,10 +593,7 @@ export default function QRCodePage() {
             {isQueueTemplate && queueReady && (
               <div data-testid="queue-join-guidance" className="mt-3 rounded-lg border border-cyan-100 bg-cyan-50 px-3 py-2 text-xs text-cyan-800">
                 <strong>How customers join:</strong> Scanning opens WhatsApp with a pre-filled message.{' '}
-                {routingCode
-                  ? 'The customer sends the message to join your queue directly — no menu needed.'
-                  : 'The customer sends the message, then selects "Join Queue" from your menu to join.'
-                }
+                The customer taps Send in WhatsApp to open the queue entry. They can then join the queue.
                 {' '}Scanning alone does not add them to the queue.
               </div>
             )}

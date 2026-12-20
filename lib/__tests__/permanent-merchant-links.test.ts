@@ -78,6 +78,9 @@ const { GET: campaignGET } = await import('@/app/m/[businessId]/campaign/[campai
 
 function req(path: string) { return new NextRequest(new URL(path, 'https://www.waaiio.com')); }
 function ctx<T>(p: T) { return { params: Promise.resolve(p) }; }
+function friendly(phone: string, phrase = 'connect with', ref = 'TESTBOT') {
+  return `https://wa.me/${phone}?text=${encodeURIComponent(`Hi! I'd like to ${phrase} this business. Tap Send to continue. (Ref: ${ref})`).replaceAll("'", "%27")}`;
+}
 function assertNoStore(r: Response) { expect(r.headers.get('cache-control')).toContain('no-store'); }
 function eqsFor(table: string) { return eqCalls.filter(c => c.table === table); }
 
@@ -118,18 +121,18 @@ describe('URL helpers', () => {
 // ══════════════════════════════════════════════════════════════
 
 describe('GET /m/[businessId]', () => {
-  it('dedicated: redirects to plain wa.me (no ?text)', async () => {
+  it('dedicated: redirects with friendly generic entry', async () => {
     mockResults = { businesses: { data: mkBusiness(CH_DED), error: null }, whatsapp_channels: { data: dedCh(), error: null } };
     const res = await baseGET(req(`/m/${BIZ_ID}`), ctx({ businessId: BIZ_ID }));
     expect(res.status).toBe(302); assertNoStore(res);
-    expect(res.headers.get('location')).toBe('https://wa.me/12025551234');
+    expect(res.headers.get('location')).toBe(friendly('12025551234'));
   });
 
-  it('shared: redirects with ?text=bot_code', async () => {
+  it('shared: redirects with friendly generic entry', async () => {
     mockResults = { businesses: { data: mkBusiness(CH_SHARED), error: null }, whatsapp_channels: { data: sharedCh(), error: null } };
     const res = await baseGET(req(`/m/${BIZ_ID}`), ctx({ businessId: BIZ_ID }));
     expect(res.status).toBe(302); assertNoStore(res);
-    expect(res.headers.get('location')).toBe('https://wa.me/12025551234?text=TESTBOT');
+    expect(res.headers.get('location')).toBe(friendly('12025551234'));
   });
 
   it('same permanent URL redirects to current channel phone (dynamic destination)', async () => {
@@ -148,11 +151,11 @@ describe('GET /m/[businessId]', () => {
   it('same permanent URL redirects to current dedicated channel (re-assignment)', async () => {
     mockResults = { businesses: { data: mkBusiness(CH_DED), error: null }, whatsapp_channels: { data: dedCh(PHONE), error: null } };
     const res1 = await baseGET(req(`/m/${BIZ_ID}`), ctx({ businessId: BIZ_ID }));
-    expect(res1.headers.get('location')).toBe('https://wa.me/12025551234');
+    expect(res1.headers.get('location')).toBe(friendly('12025551234'));
 
     mockResults = { businesses: { data: mkBusiness(CH_DED), error: null }, whatsapp_channels: { data: dedCh(PHONE2), error: null } };
     const res2 = await baseGET(req(`/m/${BIZ_ID}`), ctx({ businessId: BIZ_ID }));
-    expect(res2.headers.get('location')).toBe('https://wa.me/447911999888');
+    expect(res2.headers.get('location')).toBe(friendly('447911999888'));
     assertNoStore(res2);
   });
 
@@ -185,7 +188,7 @@ describe('GET /m/[businessId]', () => {
     mockResults.whatsapp_channels = { data: sharedCh(), error: null };
     const res = await baseGET(req('/m/testbot'), ctx({ businessId: 'testbot' }));
     expect(res.status).toBe(302);
-    expect(res.headers.get('location')).toBe('https://wa.me/12025551234?text=TESTBOT');
+    expect(res.headers.get('location')).toBe(friendly('12025551234'));
     expect(eqsFor('businesses')).toEqual([{ table: 'businesses', col: 'bot_code', val: 'TESTBOT' }]);
   });
 
@@ -315,32 +318,53 @@ describe('GET /m/[businessId]/[action]', () => {
     mockResults = { businesses: { data: mkBusiness(CH_SHARED), error: null }, whatsapp_channels: { data: sharedCh(), error: null } };
     const res = await actionGET(req(`/m/${BIZ_ID}/order`), ctx({ businessId: BIZ_ID, action: 'order' }));
     expect(res.status).toBe(302); assertNoStore(res);
-    expect(res.headers.get('location')).toBe('https://wa.me/12025551234?text=TESTBOT%3Aordering');
+    expect(res.headers.get('location')).toBe(friendly('12025551234', 'place an order with', 'TESTBOT:ordering'));
   });
 
   it('shared + queue → bot_code:queue suffix', async () => {
     mockResults = { businesses: { data: mkBusiness(CH_SHARED), error: null }, whatsapp_channels: { data: sharedCh(), error: null } };
     const res = await actionGET(req(`/m/${BIZ_ID}/queue`), ctx({ businessId: BIZ_ID, action: 'queue' }));
-    expect(res.headers.get('location')).toBe('https://wa.me/12025551234?text=TESTBOT%3Aqueue');
+    expect(res.headers.get('location')).toBe(friendly('12025551234', 'join the queue at', 'TESTBOT:queue'));
   });
 
   it('shared + generic → bot_code only (no suffix)', async () => {
     mockResults = { businesses: { data: mkBusiness(CH_SHARED), error: null }, whatsapp_channels: { data: sharedCh(), error: null } };
     const res = await actionGET(req(`/m/${BIZ_ID}/generic`), ctx({ businessId: BIZ_ID, action: 'generic' }));
-    expect(res.headers.get('location')).toBe('https://wa.me/12025551234?text=TESTBOT');
+    expect(res.headers.get('location')).toBe(friendly('12025551234'));
   });
 
-  it('dedicated + book → ?text=Hi', async () => {
+  it('dedicated + book → direct booking entry', async () => {
     mockResults = { businesses: { data: mkBusiness(CH_DED), error: null }, whatsapp_channels: { data: dedCh(), error: null } };
     const res = await actionGET(req(`/m/${BIZ_ID}/book`), ctx({ businessId: BIZ_ID, action: 'book' }));
     expect(res.status).toBe(302);
-    expect(res.headers.get('location')).toBe('https://wa.me/12025551234?text=Hi');
+    expect(res.headers.get('location')).toBe(friendly('12025551234', 'book a service with', 'TESTBOT:scheduling'));
   });
 
-  it('dedicated + generic → plain wa.me (verifiedLink)', async () => {
+  it('dedicated + generic → friendly generic entry', async () => {
     mockResults = { businesses: { data: mkBusiness(CH_DED), error: null }, whatsapp_channels: { data: dedCh(), error: null } };
     const res = await actionGET(req(`/m/${BIZ_ID}/generic`), ctx({ businessId: BIZ_ID, action: 'generic' }));
-    expect(res.headers.get('location')).toBe('https://wa.me/12025551234');
+    expect(res.headers.get('location')).toBe(friendly('12025551234'));
+  });
+
+  it.each([
+    ['book', 'scheduling', 'book a service with'], ['order', 'ordering', 'place an order with'],
+    ['pay', 'payment', 'make a payment to'], ['ticket', 'ticketing', 'buy tickets from'],
+    ['donate', 'crowdfunding', 'support a fundraiser at'], ['queue', 'queue', 'join the queue at'],
+    ['waitlist', 'waitlist', 'join the waitlist at'], ['give', 'giving', 'give to'], ['chat', 'chat', 'chat with'],
+  ])('includes action %s and recovery instructions on either verified number', async (action, capability, phrase) => {
+    for (const [channelId, channel] of [[CH_SHARED, sharedCh()], [CH_DED, dedCh()]] as const) {
+      mockResults = { businesses: { data: mkBusiness(channelId), error: null }, whatsapp_channels: { data: channel, error: null } };
+      const result = await actionGET(req(`/m/${BIZ_ID}/${action}`), ctx({ businessId: BIZ_ID, action }));
+      expect(result.status).toBe(302);
+      expect(result.headers.get('location')).toBe(friendly('12025551234', phrase, `TESTBOT:${capability}`));
+    }
+  });
+  it('uses the public UUID marker for dedicated generic and action links without a code', async () => {
+    mockResults = { businesses: { data: mkBusiness(CH_DED, { bot_code: null }), error: null }, whatsapp_channels: { data: dedCh(), error: null } };
+    const base = await baseGET(req(`/m/${BIZ_ID}`), ctx({ businessId: BIZ_ID }));
+    expect(base.headers.get('location')).toBe(friendly('12025551234', 'connect with', `@dedicated:${BIZ_ID}:menu`));
+    const action = await actionGET(req(`/m/${BIZ_ID}/order`), ctx({ businessId: BIZ_ID, action: 'order' }));
+    expect(action.headers.get('location')).toBe(friendly('12025551234', 'place an order with', `@dedicated:${BIZ_ID}:ordering`));
   });
 
   it('attendance → /checkin/{uuid} (not wa.me)', async () => {
@@ -355,7 +379,7 @@ describe('GET /m/[businessId]/[action]', () => {
     mockResults.whatsapp_channels = { data: sharedCh(), error: null };
     const res = await actionGET(req('/m/TESTBOT/order'), ctx({ businessId: 'TESTBOT', action: 'order' }));
     expect(res.status).toBe(302);
-    expect(res.headers.get('location')).toContain('text=TESTBOT%3Aordering');
+    expect(res.headers.get('location')).toBe(friendly('12025551234', 'place an order with', 'TESTBOT:ordering'));
   });
 
   it('attendance stays UUID-only (short code rejected)', async () => {

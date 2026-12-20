@@ -192,7 +192,7 @@ describe('QR Code page — queue template pre-selection', () => {
     });
   });
 
-  it('dedicated bot → greeting path with menu guidance', async () => {
+  it('dedicated bot → direct queue entry with Send guidance', async () => {
     state.searchParams = new URLSearchParams('template=queue');
     state.business = { ...state.business, wa_method: 'dedicated', bot_code: '' };
     state.channelType = 'dedicated';
@@ -208,7 +208,7 @@ describe('QR Code page — queue template pre-selection', () => {
 
     // Guidance explains menu selection path
     const guidance = screen.getByTestId('queue-join-guidance');
-    expect(guidance.textContent).toContain('selects "Join Queue" from your menu');
+    expect(guidance.textContent).toContain('taps Send in WhatsApp to open the queue entry');
   });
 });
 
@@ -356,7 +356,7 @@ describe('QR Code page — queue artifact guards', () => {
     });
 
     const guidance = screen.getByTestId('queue-join-guidance');
-    expect(guidance.textContent).toContain('selects "Join Queue" from your menu');
+    expect(guidance.textContent).toContain('taps Send in WhatsApp to open the queue entry');
   });
 
   it('assigned dedicated channel + no bot code → queue permanent link', async () => {

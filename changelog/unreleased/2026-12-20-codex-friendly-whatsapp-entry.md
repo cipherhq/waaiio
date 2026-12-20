@@ -1,0 +1,1 @@
+Merchant WhatsApp links and printed QR codes now compose a clear action with instructions to tap Send. Eligible dedicated-number action links navigate directly to the same capability as shared-number links. Existing links and campaign keywords retain their established routing.

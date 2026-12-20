@@ -72,6 +72,7 @@ beforeEach(() => {
     sender: { bindBusiness: vi.fn(), sendFlow: m.sendFlow, sendText: m.sendText, sendButtons: m.sendButtons },
     cloud: { nativeFlowAssets: () => ({ create: m.create, upload: m.upload, publish: m.publish, status: m.status }) } };
   m.rpc.mockImplementation(async (name: string) => {
+    if (name === 'get_shared_conversation') return { data: { version: 0, session: null }, error: null };
     if (name === 'claim_webhook_event') return { data: { claimed: true, claim_token: 'claim' }, error: null };
     if (name === 'complete_native_form_publication_591') return { data: true, error: null };
     if (name === 'save_native_form_response_591') { m.db.tables.form_responses ||= [{ id: response, business_id: biz }]; return { data: { response_id: response }, error: null }; }
@@ -104,7 +105,7 @@ describe('#591 real owner/public HTTP routes with external egress mocked', () =>
     const redirect = await link(new Request('https://example.test'), { params: Promise.resolve({ token: 'abcdefgh' }) });
     expect(redirect.status).toBe(302); const location = new URL(redirect.headers.get('location')!);
     expect(location.origin + location.pathname).toBe('https://wa.me/12404712139');
-    expect(location.searchParams.get('text')).toBe("Hi! I'd like to fill in Church signup. (Ref: abcdefgh)");
+    expect(location.searchParams.get('text')).toBe("Hi! I'd like to fill in Church signup. Tap Send to continue. (Ref: abcdefgh)");
     m.db.tables.forms[0].title = 'Edited';
     expect((await link(new Request('https://example.test'), { params: Promise.resolve({ token: 'abcdefgh' }) })).status).toBe(404);
   });
@@ -140,6 +141,19 @@ describe('#591 actual signature-verified Meta HTTP entry', () => {
     seedPublication();
     await webhook(inbound({text:{body:"Hi! I'd like to fill in Church signup. (Ref: abcdefgh)"}}));
     expect(m.sendFlow).toHaveBeenCalledTimes(1);
+  });
+  it('opens the new Tap Send envelope through the signed webhook', async () => {
+    seedPublication();
+    await webhook(inbound({text:{body:"Hi! I'd like to fill in Church signup. Tap Send to continue. (Ref: abcdefgh)"}}));
+    expect(m.sendFlow).toHaveBeenCalledTimes(1);
+  });
+  it('does not send a new form while the customer is in a protected chat', async () => {
+    seedPublication();
+    const original = m.rpc.getMockImplementation()!;
+    m.rpc.mockImplementation(async (...args) => args[0] === 'get_shared_conversation'
+      ? {data:{version:1,session:{current_step:'chat_handoff',session_data:{}}},error:null} : original(...args));
+    await webhook(inbound({text:{body:"Hi! I'd like to fill in Church signup. Tap Send to continue. (Ref: abcdefgh)"}}));
+    expect(m.sendFlow).not.toHaveBeenCalled();
   });
   it('captures a signed nfm_reply before acknowledgement and does not acknowledge its duplicate', async () => {
     seedPublication();

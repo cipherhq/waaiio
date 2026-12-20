@@ -38,8 +38,8 @@ export type MerchantLinkAction = keyof typeof ACTION_CAPABILITY_MAP;
 /**
  * Build a permanent Waaiio link for a merchant's WhatsApp.
  *
- * /m/{uuid}          — base link (shared: bot_code, dedicated: plain wa.me)
- * /m/{uuid}/{action}  — action link (shared: bot_code:capability, dedicated: ?text=Hi)
+ * /m/{uuid}          — friendly business entry
+ * /m/{uuid}/{action}  — friendly action entry on either verified channel
  * attendance          — NOT built here; use /checkin/{uuid} directly
  */
 export function buildMerchantLink(businessId: string, action?: MerchantLinkAction): string {

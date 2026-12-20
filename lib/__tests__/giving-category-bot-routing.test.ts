@@ -15,6 +15,9 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { createTestSupabase } from './helpers/mock-supabase';
+import { getConfiguredCapabilities } from '@/lib/capabilities/service';
+import type { CapabilityId } from '@/lib/capabilities/types';
+import { parseSmartIntentHybrid } from '@/lib/bot/smart-intent';
 
 vi.mock('@/lib/countries', () => ({ loadCountries: vi.fn().mockResolvedValue([]), getCountry: vi.fn(), getCountryList: vi.fn().mockReturnValue([]), isValidCountryCode: vi.fn().mockReturnValue(true), getDialingCodeMap: vi.fn().mockReturnValue({}) }));
 vi.mock('@/lib/rate-limit', () => ({ checkRateLimitAsync: vi.fn().mockResolvedValue({ allowed: true, remaining: 10 }) }));
@@ -122,7 +125,7 @@ function giving(id: string, businessId: string, name: string, extra: Row = {}): 
     billing_type: 'one_time', recurring_interval: null, sort_order: 0, ...extra };
 }
 
-function setup(opts: { session?: Row | null } = {}) {
+function setup(opts: { session?: Row | null; friendly?: 'shared' | 'dedicated'; rejectBinding?: boolean; noCode?: boolean } = {}) {
   const db: Record<string, Row[]> = {
     businesses: [
       biz('biz-grace', 'Grace Chapel', 'GRACE', { discovery_enabled: false }), // hidden from the directory (#1083)
@@ -146,6 +149,18 @@ function setup(opts: { session?: Row | null } = {}) {
     ],
     bot_sessions: opts.session ? [opts.session] : [],
   };
+  const targetBusinessId = opts.noCode ? '550e8400-e29b-41d4-a716-446655440000' : 'biz-grace';
+  if (opts.noCode) {
+    Object.assign(db.businesses[0], { id: targetBusinessId, bot_code: null });
+    db.whatsapp_channels.find(r => r.id === 'chan-ded')!.business_id = targetBusinessId;
+    for (const row of [...db.customer_profiles, ...db.services]) if (row.business_id === 'biz-grace') row.business_id = targetBusinessId;
+  }
+  if (opts.friendly) {
+    Object.assign(db.businesses[0], { wa_method: opts.friendly, assigned_channel_id: opts.friendly === 'shared' ? 'chan-shared' : 'chan-ded' });
+    Object.assign(db.businesses[1], { wa_method: 'shared', assigned_channel_id: 'chan-shared' });
+  }
+  let bindingVersion = opts.session ? 1 : 0;
+  let boundId: string | null = opts.session?.id ?? null;
   const sessionsById = () => Object.fromEntries(db.bot_sessions.map(s => [s.id, s]));
   const supabase = {
     from: (t: string) => ({
@@ -158,9 +173,20 @@ function setup(opts: { session?: Row | null } = {}) {
     rpc: vi.fn(async (fn: string, args: any) => {
       if (fn === 'get_shared_conversation') {
         const s = db.bot_sessions.find(r => r.is_active && r.whatsapp_number === PHONE) ?? null;
-        return { data: { version: 0, business_id: s?.business_id ?? null, session: s ? structuredClone(s) : null }, error: null };
+        const bound = opts.friendly ? db.bot_sessions.find(r => r.id === boundId) : s;
+        return { data: { version: opts.friendly ? bindingVersion : 0, business_id: bound?.business_id ?? null, session: bound ? structuredClone(bound) : null }, error: null };
       }
-      if (fn === 'select_shared_conversation') return { data: { ok: true }, error: null };
+      if (fn === 'get_bot_context' && opts.friendly) {
+        const s = db.bot_sessions.find(r => r.is_active && r.whatsapp_number === PHONE && r.business_id === args.p_business_id);
+        return { data: { has_session: !!s, session: s ? structuredClone(s) : null, business: db.businesses.find(r => r.id === args.p_business_id), capabilities: [], capability_overrides: [] }, error: null };
+      }
+      if (fn === 'select_shared_conversation') {
+        if (!opts.friendly) return { data: { ok: true }, error: null };
+        if (opts.rejectBinding || args.p_expected_version !== bindingVersion) return { data: false, error: null };
+        boundId = args.p_session_id;
+        bindingVersion += 1;
+        return { data: true, error: null };
+      }
       if (fn === 'deactivate_session_atomic') {
         const s = sessionsById()[args.p_session_id];
         if (s) s.is_active = false;
@@ -168,6 +194,7 @@ function setup(opts: { session?: Row | null } = {}) {
       }
       if (fn === 'update_session_cas') {
         const s = sessionsById()[args.p_session_id];
+        if (opts.friendly && s?.version !== args.p_expected_version) return { data: { success: false }, error: null };
         if (s) Object.assign(s, { current_step: args.p_current_step, session_data: structuredClone(args.p_session_data), version: (s.version ?? 0) + 1 });
         return { data: { success: true, version: (s?.version ?? 1) }, error: null };
       }
@@ -195,12 +222,12 @@ function setup(opts: { session?: Row | null } = {}) {
     recordProfanity: vi.fn().mockReturnValue({ timeout: false, warn: false }), recordGibberish: vi.fn().mockReturnValue({ timeout: false, warn: false }),
     detectBookingIntent: vi.fn().mockReturnValue(null), getPersonaGreeting: vi.fn().mockReturnValue(null),
   };
-  const bot = new BotService(supabase as any, sender, standalone as any, intelligence as any);
+  const bot = new BotService(supabase as any, sender, standalone as any, intelligence as any, undefined, opts.friendly ? { id: opts.friendly === 'shared' ? 'chan-shared' : 'chan-ded', channel_type: opts.friendly, business_id: opts.friendly === 'dedicated' ? targetBusinessId : null } : null);
   const texts = () => cloud.sendText.mock.calls.map((c: any[]) => String(c[0]?.text ?? ''));
   const lists = () => cloud.sendList.mock.calls.map((c: any[]) => c[0]);
   const buttons = () => cloud.sendButtons.mock.calls.map((c: any[]) => String(c[0]?.body ?? c[0]?.bodyText ?? ''));
   const activeSession = () => db.bot_sessions.find(s => s.is_active && s.whatsapp_number === PHONE);
-  return { bot, db, sender, texts, lists, buttons, activeSession };
+  return { bot, db, sender, texts, lists, buttons, activeSession, supabase };
 }
 
 const amountPrompt = (name: string) => `How much would you like to give towards *${name}*?`;
@@ -293,5 +320,104 @@ describe('Giving-category link routing (BotService)', () => {
     expect(f.texts().some(t => t.includes(amountPrompt('Building Fund')))).toBe(true);
     expect(f.texts().some(t => t.toLowerCase().includes('valid amount'))).toBe(false);
     expect(f.activeSession()!.session_data.service_id).toBe(BUILDING);
+  });
+});
+
+describe('authenticated friendly giving entry', () => {
+  const message = "Hi! I'd like to give to Grace Chapel. Tap Send to continue. (Ref: GRACE:giving:3f2a9c1d)";
+  it.each(['shared', 'dedicated'] as const)('opens the requested category on %s', async friendly => {
+    const f = setup({ friendly });
+    await f.bot.handleMessage(PHONE, message, 'text', friendly === 'shared' ? 'pnid-shared' : 'pnid-ded', friendly === 'dedicated' ? 'biz-grace' : undefined, undefined, 'wamid.friendly');
+    expect(f.activeSession()?.business_id).toBe('biz-grace');
+    expect(f.activeSession()?.session_data.service_id).toBe(TITHE);
+    expect(f.activeSession()?.current_step).toBe('enter_amount');
+    expect(f.texts().some(t => t.includes(amountPrompt('Tithe')))).toBe(true);
+  });
+  it('refuses a wrong dedicated tenant', async () => {
+    const f = setup({ friendly: 'dedicated' });
+    await f.bot.handleMessage(PHONE, message.replace('GRACE:', 'OTHER:'), 'text', 'pnid-ded', 'biz-grace', undefined, 'wamid.wrong');
+    expect(f.activeSession()).toBeUndefined();
+  });
+  it('does not create amount-entry state on invalid, unknown or non-text entry', async () => {
+    for (const [input, type] of [[message + ' thanks', 'text'], [message.replace('3f2a9c1d', 'deadbeef'), 'text'], [message, 'button']]) {
+      const f = setup({ friendly: 'shared' });
+      await f.bot.handleMessage(PHONE, input, type, 'pnid-shared', undefined, undefined, 'wamid.invalid');
+      expect(f.activeSession()).toBeUndefined();
+      expect(f.texts().some(t => t.includes('How much would you like to give'))).toBe(false);
+    }
+  });
+  it('does not progress the amount flow when the shared binding claim loses', async () => {
+    const f = setup({ friendly: 'shared', rejectBinding: true });
+    await f.bot.handleMessage(PHONE, message, 'text', 'pnid-shared', undefined, undefined, 'wamid.race');
+    expect(f.texts().some(t => t.includes('How much would you like to give'))).toBe(false);
+    expect(f.activeSession()?.session_data?.service_id).toBeUndefined();
+    expect(f.activeSession()?.current_step).toBe('select_capability');
+  });
+});
+
+describe('friendly action dispatch through the existing flow executor', () => {
+  const actions = [
+    ['scheduling', 'book a service with', 'select_service'], ['ordering', 'place an order with', 'browse_catalog'],
+    ['payment', 'make a payment to', 'select_category'], ['ticketing', 'buy tickets from', 'select_event'],
+    ['crowdfunding', 'support a fundraiser at', 'select_campaign'], ['queue', 'join the queue at', 'queue_start'],
+    ['waitlist', 'join the waitlist at', 'waitlist_join'], ['giving', 'give to', 'select_category'], ['chat', 'chat with', 'chat_start'],
+  ] as const;
+  it.each(actions)('dispatches %s directly on shared and dedicated numbers', async (capability, phrase, step) => {
+    for (const friendly of ['shared', 'dedicated'] as const) {
+      vi.clearAllMocks();
+      vi.mocked(getConfiguredCapabilities).mockResolvedValueOnce({ ok: true, rows: [{ capability, is_enabled: true, sort_order: 0 }, { capability: 'ordering', is_enabled: true, sort_order: 1 }] } as never);
+      const f = setup({ friendly });
+      const entry = `Hi! I'd like to ${phrase} Grace Chapel. Tap Send to continue. (Ref: GRACE:${capability})`;
+      const executed = vi.spyOn((f.bot as any).flowExecutor, 'execute').mockResolvedValue(undefined);
+      await f.bot.handleMessage(PHONE, entry, 'text', friendly === 'shared' ? 'pnid-shared' : 'pnid-ded', friendly === 'dedicated' ? 'biz-grace' : undefined, undefined, 'wamid.action');
+      expect(executed).toHaveBeenCalledWith(PHONE, '', expect.objectContaining({ current_step: step, business_id: 'biz-grace', session_data: expect.objectContaining({ active_capability: capability, biz_resolution: 'fuzzy' }) }), expect.objectContaining({ id: 'biz-grace' }), undefined, undefined, undefined);
+      expect(parseSmartIntentHybrid).not.toHaveBeenCalled();
+      expect(f.activeSession()?.current_step).toBe(step);
+      expect(f.db.orders ?? []).toHaveLength(0);
+      expect(f.db.payments ?? []).toHaveLength(0);
+    }
+  });
+  it('routes a disabled action to the known merchant menu', async () => {
+    vi.mocked(getConfiguredCapabilities).mockResolvedValueOnce({ ok: true, rows: [{ capability: 'giving' as CapabilityId, is_enabled: true, sort_order: 0 }] } as never);
+    const f = setup({ friendly: 'shared' });
+    const entry = "Hi! I'd like to place an order with Grace Chapel. Tap Send to continue. (Ref: GRACE:ordering)";
+    const executed = vi.spyOn((f.bot as any).flowExecutor, 'execute').mockResolvedValue(undefined);
+    await f.bot.handleMessage(PHONE, entry, 'text', 'pnid-shared', undefined, undefined, 'wamid.disabled');
+    expect(executed).toHaveBeenCalledWith(PHONE, '', expect.objectContaining({ current_step: 'select_capability', business_id: 'biz-grace' }), expect.objectContaining({ id: 'biz-grace' }), undefined, undefined, undefined);
+    expect(f.activeSession()?.session_data.active_capability).toBeUndefined();
+  });
+  it.each(['chat_handoff', 'enter_amount', 'collect_name'])('preserves an active %s step', async step => {
+    const session = { id: 'active', business_id: 'biz-grace', whatsapp_number: PHONE, is_active: true, expires_at: FUTURE, version: 1,
+      current_step: step, session_data: { _inbound_channel_id: 'chan-shared', active_capability: 'giving', kept: true } };
+    const f = setup({ friendly: 'shared', session });
+    const executed = vi.spyOn((f.bot as any).flowExecutor, 'execute');
+    await f.bot.handleMessage(PHONE, "Hi! I'd like to place an order with Grace Chapel. Tap Send to continue. (Ref: GRACE:ordering)", 'text', 'pnid-shared', undefined, undefined, 'wamid.active');
+    expect(executed).not.toHaveBeenCalled();
+    expect(f.activeSession()).toEqual(session);
+  });
+});
+
+describe('friendly explicit session selection', () => {
+  const entry = "Hi! I'd like to give to Grace Chapel. Tap Send to continue. (Ref: GRACE:giving:3f2a9c1d)";
+  it.each(['biz-grace', 'biz-other'])('opens the exact target from an idle %s menu', async business => {
+    const session = { id: 'existing-menu', business_id: business, whatsapp_number: PHONE, is_active: true, expires_at: FUTURE, version: 1, current_step: 'select_capability', session_data: { _inbound_channel_id: 'chan-shared' } };
+    const f = setup({ friendly: 'shared', session });
+    await f.bot.handleMessage(PHONE, entry, 'text', 'pnid-shared', undefined, undefined, 'wamid.menu');
+    expect(f.db.bot_sessions.find(s => s.business_id === 'biz-grace')?.current_step).toBe('enter_amount');
+    expect(f.texts().some(t => t.includes(amountPrompt('Tithe')))).toBe(true);
+  });
+  it('accepts the reserved UUID only for the identical admitted dedicated shop', async () => {
+    const id = '550e8400-e29b-41d4-a716-446655440000';
+    const message = `Hi! I'd like to give to Grace Chapel. Tap Send to continue. (Ref: @dedicated:${id}:giving)`;
+    const accepted = setup({ friendly: 'dedicated', noCode: true });
+    await accepted.bot.handleMessage(PHONE, message, 'text', 'pnid-ded', id, undefined, 'wamid.uuid');
+    expect(accepted.activeSession()?.business_id).toBe(id);
+    expect(accepted.activeSession()?.session_data.active_capability).toBe('giving');
+    const wrong = setup({ friendly: 'dedicated', noCode: true });
+    await wrong.bot.handleMessage(PHONE, message.replace(id, '770e8400-e29b-41d4-a716-446655440099'), 'text', 'pnid-ded', id, undefined, 'wamid.wronguuid');
+    expect(wrong.activeSession()).toBeUndefined();
+    const shared = setup({ friendly: 'shared', noCode: true });
+    await shared.bot.handleMessage(PHONE, message, 'text', 'pnid-shared', undefined, undefined, 'wamid.shareduuid');
+    expect(shared.activeSession()).toBeUndefined();
   });
 });
