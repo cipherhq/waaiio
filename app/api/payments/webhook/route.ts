@@ -653,7 +653,7 @@ export async function POST(request: NextRequest) {
 
     // ── Capture authorization code + activate pending Paystack subscriptions ──
     // When the initial setup payment succeeds, capture the card auth and activate the subscription.
-    // Uses exact reference correlation first (metadata.payment_reference), then broad phone/email fallback.
+    // Use exact setup payment reference correlation (metadata.payment_reference).
     if (event === 'charge.success') {
       const chargeAuth = data.authorization as Record<string, string> | undefined;
       const chargeCustomer = data.customer as Record<string, string> | undefined;
@@ -667,7 +667,7 @@ export async function POST(request: NextRequest) {
           gateway_customer_code: chargeCustomer?.customer_code || null,
         };
 
-        // 1. Exact reference activation: find and activate the pending subscription matching the setup reference
+        // Activate the pending subscription matching the setup reference.
         if (chargeReference && chargeAuth.reusable) {
           const { activatePaystackSubscription } = await import('@/lib/recurring/activate-subscription');
           const activation = await activatePaystackSubscription(supabase, chargeReference, authUpdate);
@@ -679,28 +679,6 @@ export async function POST(request: NextRequest) {
             return NextResponse.json({ error: 'Ambiguous pending subscriptions' }, { status: 500 });
           }
           // 'activated', 'idempotent', 'skipped' — all safe to continue
-        }
-
-        // 2. Legacy broad match: capture auth for any remaining subscriptions missing it
-        // This does NOT activate — it only enriches auth data for already-active subs
-        const custPhone = chargeCustomer?.phone || '';
-        const custEmail = chargeCustomer?.email || '';
-        const phoneVariants = custPhone ? [custPhone, custPhone.startsWith('+') ? custPhone.slice(1) : `+${custPhone}`] : [];
-        let subQuery = supabase
-          .from('customer_subscriptions')
-          .update(authUpdate)
-          .is('authorization_code', null)
-          .eq('status', 'active'); // Only active — pending activation is handled above via exact reference
-
-        if (phoneVariants.length > 0) {
-          subQuery = subQuery.or(phoneVariants.map(p => `customer_phone.eq.${sanitizeFilterValue(p)}`).join(','));
-        } else if (custEmail) {
-          subQuery = subQuery.eq('customer_email', custEmail);
-        }
-
-        const { data: updated } = await subQuery.select('id');
-        if (updated && updated.length > 0) {
-          logger.info(`[PAYSTACK WEBHOOK] Captured auth code for ${updated.length} active subscription(s)`);
         }
       }
     }
