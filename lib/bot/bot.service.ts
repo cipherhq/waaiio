@@ -244,6 +244,7 @@ export class BotService {
     const friendlyEntry = classifyFriendlyEntry(messageText);
     const typedFriendly = !!messageId && messageType === 'text' && !this.dedicatedVoiceDelivery && !_internalProvenance && !_internalRestart && !_pickerSelection && !!this.inboundChannel;
     const merchantEntry = friendlyEntry?.kind === 'merchant' && typedFriendly ? friendlyEntry : null;
+    const directFriendlyAction = merchantEntry?.capability != null;
     let friendlyTarget: string | null = null;
     let friendlyIdle: BotSession | null = null;
     const discardFriendly = !!friendlyEntry && (!typedFriendly || friendlyEntry.kind === 'invalid' || friendlyEntry.kind === 'form');
@@ -2787,7 +2788,9 @@ export class BotService {
       // Auto-reply: away message (outside hours) and instant reply (during hours)
       // Both gated on effective auto_reply capability entitlement (canonical resolver)
       // Both only fire on first contact (no active session) to avoid spam
-      if (!merchantEntry && business && capabilities.includes('auto_reply') && waConfig?.auto_reply_enabled && waConfig.business_hours) {
+      let friendlyAutoReply: string | null = null;
+      if (!directFriendlyAction && business && capabilities.includes('auto_reply') && waConfig?.auto_reply_enabled && waConfig.business_hours
+          && (!merchantEntry || !friendlyIdle)) {
         const isOpen = isWithinBusinessHours(
           waConfig.business_hours as BusinessHours,
           (waConfig.business_hours as BusinessHours).timezone,
@@ -2797,10 +2800,12 @@ export class BotService {
           const _awayOv = business ? await getOverrides(business.id) : emptyOverrides;
           const { getFlowCopy: getFlowCopyAway } = await import('@/lib/bot/flows/flow-localization');
           const awayText = waConfig.away_message || runWithTranslationOverrides(_awayOv, () => getFlowCopyAway('en', 'greeting.away'));
-          await this.sendText(from, awayText);
+          if (merchantEntry) friendlyAutoReply = awayText;
+          else await this.sendText(from, awayText);
         } else if (isOpen && !session && waConfig.instant_reply_enabled && waConfig.instant_reply_message) {
           // P1-AUTO-1: During business hours, send instant acknowledgment on first contact
-          await this.sendText(from, waConfig.instant_reply_message);
+          if (merchantEntry) friendlyAutoReply = waConfig.instant_reply_message;
+          else await this.sendText(from, waConfig.instant_reply_message);
         }
       }
 
@@ -2905,7 +2910,7 @@ export class BotService {
 
       // Deep-link / firstStep determination
       let firstStep: string;
-      if (merchantEntry && (!deepLinkCapability || !capabilities.includes(deepLinkCapability as CapabilityId))) {
+      if (directFriendlyAction && (!deepLinkCapability || !capabilities.includes(deepLinkCapability as CapabilityId))) {
         firstStep = 'select_capability';
         forceCapabilityMenu = true;
       } else if (forceCapabilityMenu) {
@@ -3352,6 +3357,9 @@ export class BotService {
           : await this.supabase.rpc('get_bot_context', { p_phone: from, p_business_id: businessId });
         if (check.error || check.data?.session?.id !== session.id || check.data?.session?.version !== session.version
           || (sharedConversation && (check.data?.version !== (friendlyBoundVersion ?? sharedConversation.version + 1) || check.data.business_id !== businessId))) return;
+        // For generic entry, acknowledge business hours only after the authenticated
+        // conversation and session claim is won. Direct actions use their first step.
+        if (friendlyAutoReply) await this.sendText(from, friendlyAutoReply);
         if (merchantEntry.givingRef && givingLinkApplies && !givingLinkCategory) {
           await this.sendSessionLocalizedText(from, 'That giving category is unavailable. Please choose another category.', session);
         }
@@ -3585,7 +3593,7 @@ export class BotService {
             profileNamePromise,
           ]);
 
-          if (custHistory.isReturning && !directCanonicalCap && !givingLinkApplies && !merchantEntry) {
+          if (custHistory.isReturning && !directCanonicalCap && !givingLinkApplies && !directFriendlyAction) {
             session.session_data._customer_history = {
               totalVisits: custHistory.totalVisits,
               ltvTier: custHistory.ltvTier,
@@ -3721,7 +3729,7 @@ export class BotService {
           const nonUF = new Set(['reminders', 'feedback', 'loyalty', 'referral', 'reports', 'staff', 'whatsapp_sign', 'survey', 'poll', 'broadcast', 'recurring', 'auto_reply', 'membership', 'delivery']);
           if (capabilities.includes('scheduling')) { nonUF.add('payment'); nonUF.add('invoice'); }
           const ufCount = capabilities.filter(c => !nonUF.has(c)).length;
-          if (waConfig.welcome_buttons.length > 0 && ufCount <= 1 && !givingLinkApplies && !merchantEntry && !capabilities.includes('genuine_check')) {
+          if (waConfig.welcome_buttons.length > 0 && ufCount <= 1 && !givingLinkApplies && !directFriendlyAction && !capabilities.includes('genuine_check')) {
             const buttons = waConfig.welcome_buttons.slice(0, 3).map((btn, i) => ({
               id: `wb_${i}`,
               title: truncTitle(btn.label),

@@ -79,6 +79,9 @@ describe('party / event RSVP', () => {
   });
   it('accepts a curly apostrophe', () => {
     expect(parseRsvpPrefill(`Hi! I’d like to RSVP to Gala. (Ref: ${hex})`)).toBe(hex);
+    expect(parseRsvpPrefill(`Hi! I'd like to RSVP for Gala Night. (Ref: ${hex})`)).toBe(hex);
+    expect(classifyFriendlyEntry(`Hi! I'd like to RSVP for Gala Night. (Ref: ${hex})`)).toBeNull();
+    expect(classifyFriendlyEntry(`Hi! I'd like to RSVP for Gala Night. Tap Send to continue. (Ref: ${hex})`)).toEqual({ kind: 'invalid' });
   });
   it('an event name holding a fake ref cannot replace the real final ref', () => {
     const text = rsvpPrefillText(`Party (Ref: ${'f'.repeat(24)})\nRSVP ${'e'.repeat(24)}`, hex);

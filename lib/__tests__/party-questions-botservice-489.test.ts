@@ -39,6 +39,7 @@ describe('real BotService Party RSVP entry',()=>{
  it.each([
   ['friendly link text',`Hi! I'd like to RSVP to Party. (Ref: ${'a'.repeat(24)})`],
   ['old link text',`RSVP ${'a'.repeat(24)}`],
+  ['old friendly RSVP for wording',`Hi! I'd like to RSVP for Party. (Ref: ${'a'.repeat(24)})`],
  ])('%s starts the RSVP flow for exactly that invite token and the sender phone',async(_label,text)=>{
    const h=harness(); await h.bot.handleMessage('15551234567',text,'text');
    expect(h.eqs).toContainEqual(['event_invites','invite_token','a'.repeat(24)]);

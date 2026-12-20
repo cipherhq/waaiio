@@ -91,7 +91,7 @@ export function classifyFriendlyEntry(value: string): FriendlyEntry | null {
   const starts = /^hi!?\s+i['’]?d like to\b/i.test(text);
   if (!starts && /hi!?\s+i['’]?d like to\b/i.test(text) && (/tap\s+send/i.test(text) || /\(ref\s*:/i.test(text))) return { kind: 'invalid' };
   if (!starts || (!/tap\s+send/i.test(text) && !/\(ref\s*:/i.test(text))) return null;
-  if (!/tap\s+send/i.test(text) && /^hi!?\s+i['’]?d like to (?:rsvp to|fill in)\b/i.test(text)) {
+  if (!/tap\s+send/i.test(text) && /^hi!?\s+i['’]?d like to (?:rsvp|fill in)\b/i.test(text)) {
     const legacyRsvp = RSVP_FRIENDLY.exec(text);
     const legacyForm = FORM_FRIENDLY.exec(text);
     return (legacyRsvp && RSVP_TOKEN.test(legacyRsvp[1])) || (legacyForm && FORM_TOKEN.test(legacyForm[1])) ? null : { kind: 'invalid' };

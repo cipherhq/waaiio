@@ -18,6 +18,7 @@ import { createTestSupabase } from './helpers/mock-supabase';
 import { getConfiguredCapabilities } from '@/lib/capabilities/service';
 import type { CapabilityId } from '@/lib/capabilities/types';
 import { parseSmartIntentHybrid } from '@/lib/bot/smart-intent';
+import { getCustomerHistory } from '@/lib/bot/customer-intelligence';
 
 vi.mock('@/lib/countries', () => ({ loadCountries: vi.fn().mockResolvedValue([]), getCountry: vi.fn(), getCountryList: vi.fn().mockReturnValue([]), isValidCountryCode: vi.fn().mockReturnValue(true), getDialingCodeMap: vi.fn().mockReturnValue({}) }));
 vi.mock('@/lib/rate-limit', () => ({ checkRateLimitAsync: vi.fn().mockResolvedValue({ allowed: true, remaining: 10 }) }));
@@ -125,7 +126,7 @@ function giving(id: string, businessId: string, name: string, extra: Row = {}): 
     billing_type: 'one_time', recurring_interval: null, sort_order: 0, ...extra };
 }
 
-function setup(opts: { session?: Row | null; friendly?: 'shared' | 'dedicated'; rejectBinding?: boolean; noCode?: boolean } = {}) {
+function setup(opts: { session?: Row | null; friendly?: 'shared' | 'dedicated'; rejectBinding?: boolean; noCode?: boolean; whatsAppConfig?: Row } = {}) {
   const db: Record<string, Row[]> = {
     businesses: [
       biz('biz-grace', 'Grace Chapel', 'GRACE', { discovery_enabled: false }), // hidden from the directory (#1083)
@@ -212,7 +213,7 @@ function setup(opts: { session?: Row | null; friendly?: 'shared' | 'dedicated'; 
   const standalone = {
     parseNaturalBooking: vi.fn().mockResolvedValue(null), detectLanguage: vi.fn().mockResolvedValue(null),
     loadWhatsAppConfigBundle: vi.fn().mockResolvedValue({ templates: { greeting: 'Welcome! How can I help you today?', confirmation: '', reminder: '', orderConfirmation: '', paymentReceipt: '', orderStatus: '' },
-      alias: null, welcome_buttons: [], quick_replies: [], default_reply: null, auto_reply_enabled: false, business_hours: null, away_message: null, instant_reply_enabled: false, instant_reply_message: null }),
+      alias: null, welcome_buttons: [], quick_replies: [], default_reply: null, auto_reply_enabled: false, business_hours: null, away_message: null, instant_reply_enabled: false, instant_reply_message: null, ...opts.whatsAppConfig }),
     checkTierLimitsFromBusiness: vi.fn().mockResolvedValue({ allowed: true, plan: 'business', monthlyBookings: 0, monthlyLimit: 999, isWhitelabel: false }),
     fillTemplate: vi.fn((t: string) => t),
     checkTierLimits: vi.fn().mockResolvedValue({ allowed: true, plan: 'business', monthlyBookings: 0, monthlyLimit: 999, isWhitelabel: false }),
@@ -429,5 +430,64 @@ describe('friendly explicit session selection', () => {
     const shared = setup({ friendly: 'shared', noCode: true });
     await shared.bot.handleMessage(PHONE, message, 'text', 'pnid-shared', undefined, undefined, 'wamid.shareduuid');
     expect(shared.activeSession()).toBeUndefined();
+  });
+});
+
+describe('friendly generic entry preserves existing merchant greeting behavior', () => {
+  beforeEach(()=>vi.clearAllMocks());
+  const generic = "Hi! I'd like to connect with Grace Chapel. Tap Send to continue. (Ref: GRACE)";
+  const direct = "Hi! I'd like to give to Grace Chapel. Tap Send to continue. (Ref: GRACE:giving)";
+  const allDays = Object.fromEntries(['sunday','monday','tuesday','wednesday','thursday','friday','saturday'].map(day => [day,{open:'00:00',close:'24:00',enabled:true}]));
+  const openConfig = { auto_reply_enabled: true, business_hours: { ...allDays, timezone:'UTC' }, instant_reply_enabled: true, instant_reply_message: 'Instant acknowledgment', away_message: 'Away acknowledgment' };
+  const closedConfig = { ...openConfig, business_hours: { timezone:'UTC' } };
+  const configCapabilities = () => vi.mocked(getConfiguredCapabilities).mockResolvedValueOnce({ok:true,rows:[{capability:'giving',is_enabled:true,sort_order:0},{capability:'auto_reply',is_enabled:true,sort_order:1}]} as never);
+  const newCustomer = () => vi.mocked(getCustomerHistory).mockResolvedValueOnce({isReturning:false,totalVisits:0} as never);
+  it.each([['instant',openConfig,'Instant acknowledgment'],['away',closedConfig,'Away acknowledgment']] as const)('sends %s reply once for a new authenticated generic link', async (_label,whatsAppConfig,notice) => {
+    configCapabilities();
+    newCustomer();
+    const f = setup({friendly:'shared',whatsAppConfig});
+    await f.bot.handleMessage(PHONE,generic,'text','pnid-shared',undefined,undefined,'wamid.generic');
+    expect(f.texts().filter(t=>t===notice)).toHaveLength(1);
+    expect(f.activeSession()?.business_id).toBe('biz-grace');
+    expect(parseSmartIntentHybrid).not.toHaveBeenCalled();
+    // A second generic link while the customer stays at the idle menu does not
+    // send the first-contact acknowledgement again.
+    configCapabilities();
+    newCustomer();
+    await f.bot.handleMessage(PHONE,generic,'text','pnid-shared',undefined,undefined,'wamid.generic.repeat');
+    expect(f.texts().filter(t=>t===notice)).toHaveLength(1);
+  });
+  it('does not send auto reply if the new shared binding loses', async () => {
+    configCapabilities();
+    const f=setup({friendly:'shared',whatsAppConfig:openConfig,rejectBinding:true});
+    await f.bot.handleMessage(PHONE,generic,'text','pnid-shared',undefined,undefined,'wamid.lost');
+    expect(f.texts()).not.toContain('Instant acknowledgment');
+  });
+  it('restores the returning customer suggestion for a generic link', async () => {
+    vi.mocked(getCustomerHistory).mockResolvedValueOnce({isReturning:true,totalVisits:3,ltvTier:'regular',lastServiceId:TITHE,lastServiceName:'Tithe',lastFlowType:'payment'} as never);
+    const f=setup({friendly:'shared'});
+    await f.bot.handleMessage(PHONE,generic,'text','pnid-shared',undefined,undefined,'wamid.returning');
+    expect(f.buttons().some(body=>body.includes('Give again?') && body.includes('Tithe'))).toBe(true);
+    expect(f.activeSession()?.session_data._quick_rebook_service_id).toBe(TITHE);
+  });
+  it('shows configured welcome buttons for a generic dedicated entry', async () => {
+    configCapabilities();
+    newCustomer();
+    const f=setup({friendly:'dedicated',whatsAppConfig:{welcome_buttons:[{label:'Ask us',action:'chat'}]}});
+    await f.bot.handleMessage(PHONE,generic,'text','pnid-ded','biz-grace',undefined,'wamid.welcome');
+    expect(f.buttons()).toContain('How can I help you today?');
+    expect(f.activeSession()?.business_id).toBe('biz-grace');
+    expect(f.activeSession()?.current_step).toBe('select_category');
+  });
+  it('keeps direct-action navigation independent of generic greeting replies and repeat/welcome prompts', async () => {
+    configCapabilities();
+    vi.mocked(getCustomerHistory).mockResolvedValueOnce({isReturning:true,totalVisits:3,ltvTier:'regular',lastServiceId:TITHE,lastServiceName:'Tithe',lastFlowType:'payment'} as never);
+    const f=setup({friendly:'shared',whatsAppConfig:{...openConfig,welcome_buttons:[{label:'Ask us',action:'chat'}]}});
+    await f.bot.handleMessage(PHONE,direct,'text','pnid-shared',undefined,undefined,'wamid.direct');
+    expect(f.texts()).not.toContain('Instant acknowledgment');
+    expect(f.buttons().some(body=>body.includes('Give again?'))).toBe(false);
+    expect(f.buttons()).not.toContain('How can I help you today?');
+    expect(f.activeSession()?.current_step).toBe('select_category');
+    expect(givingMenuShown(f)).toBe(true);
   });
 });
