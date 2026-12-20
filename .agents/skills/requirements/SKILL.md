@@ -68,7 +68,7 @@ Use these in order, and record in the doc's "Tools used" line which ones you use
 
 **Never skip verification because a tool is down.** Fall through to the next tool. If no tool can confirm something, mark it `UNVERIFIED` and say which tools failed.
 
-For the code-impact part (existing reusable implementations, callers, shared types, two-function traps, enum values), run the checks in the **`preflight-check`** skill and summarise its report under S. Before specifying a solution, search comparable capabilities and channels for existing UI, APIs, data models, flow helpers, integration patterns and tests. Cite the candidates and chosen reuse or concrete incompatibility justifying new code. Preserve existing authority, callers and behavior. Don't repeat its checklist here.
+For the code-impact part (existing reusable implementations, callers, shared types, two-function traps, enum values), run the checks in the **`preflight-check`** skill and summarise its report under S. Before specifying a solution, search comparable capabilities and channels for existing UI, APIs, data models, flow helpers, integration patterns and tests. Cite the candidates and chosen reuse or concrete incompatibility justifying new code. For updates, define the smallest affected path and preserve existing authorities, callers, UI and behavior. Justify any necessary wider change and keep additional product scope subject to Owner approval. Don't repeat its checklist here.
 
 ## Document sections
 

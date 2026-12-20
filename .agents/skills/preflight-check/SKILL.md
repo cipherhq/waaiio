@@ -15,7 +15,7 @@ You are a dependency tracer and impact analyzer. Before ANY code change is made,
 ### 0. SEARCH the codebase for existing reusable functionality
 - Start from the requested behavior and search equivalent and adjacent capabilities across the repository, including existing components, APIs, data models, bot flow helpers, integration patterns and tests.
 - Inspect applicable implementations and their contracts and callers. Reuse or extend a suitable implementation; if none fits, identify the concrete incompatibility and justify the new implementation. The Products-to-Services categories reuse is one example.
-- Record candidate paths, the selected reuse, affected callers and relevant regression tests in the existing change contract or preflight report. Preserve authority and working behavior and keep unrelated refactors separate.
+- Record candidate paths, the selected reuse, affected callers and relevant regression tests in the existing change contract or preflight report. For an update or fix, identify the smallest affected entry point and justify every additional file or behavior change. Preserve authority and working behavior and keep unrelated refactors separate.
 
 ### 1. READ the file you're about to change
 - Read the ENTIRE function/block being modified, not just the target line
@@ -96,6 +96,7 @@ Before making any change, output this report:
 **Existing implementations checked:** [paths and behaviors]
 **Reuse decision:** [selected existing code, or concrete incompatibility and justification for new code]
 **Reuse regressions:** [affected callers and tests]
+**Surgical scope:** [smallest affected path, preserved behavior, justification for any necessary wider change]
 
 **Callers found:** N
 - file1.ts:123 — uses it for X
