@@ -2697,10 +2697,6 @@ export class BotService {
         givingLinkApplies = true;
         if (!deepLinkCapability) deepLinkCapability = 'giving';
         givingLinkCategory = await resolveGivingCategoryRef(this.supabase, business.id, givingLinkText.ref);
-        if (merchantEntry && !givingLinkCategory) {
-          await this.sendPlatformText(from, 'This link is unavailable. Please reopen the original link or contact the business.');
-          return;
-        }
       }
 
       // #524: A customer-wide response preference is presentation state only.
@@ -3356,6 +3352,9 @@ export class BotService {
           : await this.supabase.rpc('get_bot_context', { p_phone: from, p_business_id: businessId });
         if (check.error || check.data?.session?.id !== session.id || check.data?.session?.version !== session.version
           || (sharedConversation && (check.data?.version !== (friendlyBoundVersion ?? sharedConversation.version + 1) || check.data.business_id !== businessId))) return;
+        if (merchantEntry.givingRef && givingLinkApplies && !givingLinkCategory) {
+          await this.sendSessionLocalizedText(from, 'That giving category is unavailable. Please choose another category.', session);
+        }
       }
 
       if (processingDedicatedVoice && this.dedicatedVoiceDelivery && session.business_id === this.dedicatedVoiceDelivery.businessId

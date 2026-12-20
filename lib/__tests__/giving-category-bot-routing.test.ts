@@ -338,13 +338,23 @@ describe('authenticated friendly giving entry', () => {
     await f.bot.handleMessage(PHONE, message.replace('GRACE:', 'OTHER:'), 'text', 'pnid-ded', 'biz-grace', undefined, 'wamid.wrong');
     expect(f.activeSession()).toBeUndefined();
   });
-  it('does not create amount-entry state on invalid, unknown or non-text entry', async () => {
-    for (const [input, type] of [[message + ' thanks', 'text'], [message.replace('3f2a9c1d', 'deadbeef'), 'text'], [message, 'button']]) {
+  it('does not create a session on invalid or non-text entry', async () => {
+    for (const [input, type] of [[message + ' thanks', 'text'], [message, 'button']]) {
       const f = setup({ friendly: 'shared' });
       await f.bot.handleMessage(PHONE, input, type, 'pnid-shared', undefined, undefined, 'wamid.invalid');
       expect(f.activeSession()).toBeUndefined();
       expect(f.texts().some(t => t.includes('How much would you like to give'))).toBe(false);
     }
+  });
+  it.each(['aa11bb22', 'cc33dd44', 'deadbeef'])('opens the giving menu safely when the referenced category is unavailable (%s)', async ref => {
+    const f = setup({ friendly: 'shared' });
+    await f.bot.handleMessage(PHONE, message.replace('3f2a9c1d', ref), 'text', 'pnid-shared', undefined, undefined, 'wamid.stale');
+    expect(f.activeSession()?.business_id).toBe('biz-grace');
+    expect(f.activeSession()?.current_step).toBe('select_category');
+    expect(f.activeSession()?.session_data.service_id).toBeUndefined();
+    expect(f.texts().some(t => t.includes('That giving category is unavailable'))).toBe(true);
+    expect(givingMenuShown(f)).toBe(true);
+    expect(f.texts().some(t => t.includes('How much would you like to give'))).toBe(false);
   });
   it('does not progress the amount flow when the shared binding claim loses', async () => {
     const f = setup({ friendly: 'shared', rejectBinding: true });
