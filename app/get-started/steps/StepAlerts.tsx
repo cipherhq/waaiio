@@ -10,7 +10,7 @@ import { formatAlertPrice } from '@/lib/merchant-notifications/types';
  * "Email only" records the choice on the server (checklist item done); "Skip for now" leaves the
  * checklist item open. Nothing here blocks sign-up.
  */
-export function StepAlerts({ businessId, businessName, onDone }: { businessId: string; businessName: string; onDone: () => void }) {
+export function StepAlerts({ businessId, businessName, countryCode, onDone }: { businessId: string; businessName: string; countryCode?: string; onDone: () => void }) {
   const [price, setPrice] = useState<string | null>(null);
   const [available, setAvailable] = useState<boolean | null>(null);
   const [showWhatsApp, setShowWhatsApp] = useState(false);
@@ -65,7 +65,7 @@ export function StepAlerts({ businessId, businessName, onDone }: { businessId: s
 
       {showWhatsApp ? (
         <div className="mt-4 space-y-4">
-          <WhatsAppAlertsCard businessId={businessId} businessName={businessName} />
+          <WhatsAppAlertsCard businessId={businessId} businessName={businessName} countryCode={countryCode} />
           <button ref={continueRef} type="button" onClick={onDone} className="w-full rounded-xl bg-brand py-3.5 text-sm font-bold text-white hover:bg-brand-600">Continue</button>
         </div>
       ) : (

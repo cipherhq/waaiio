@@ -148,6 +148,7 @@ export interface StepDetailsProps {
 
 export interface StepSuccessProps {
   loading: boolean;
+  countryCode?: CountryCode;
   successData: { bot_code: string; business_id: string } | null;
   waMethod: WhatsAppMethod;
   ownNumberOpen: boolean;

@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { type CountryCode } from '@/lib/constants';
 import { getCountry, loadCountries, type CountryRow } from '@/lib/countries';
+import { getCountries, getCountryCallingCode, parsePhoneNumberFromString, type CountryCode as PhoneCountryCode } from 'libphonenumber-js';
 
 interface PhoneInputProps {
   value: string;
@@ -17,19 +18,29 @@ interface PhoneInputProps {
    * (08031234567) instead of cutting it to the first national digits. Anything still too long sends ''.
    */
   acceptFullNumber?: boolean;
+  /** Notification recipients may be in any valid international phone country. */
+  international?: boolean;
 }
 
-export function PhoneInput({ value, onChange, disabled, countryCode = 'NG', onCountryChange, inputId, acceptFullNumber }: PhoneInputProps) {
-  const [cc, setCc] = useState<CountryCode>(countryCode);
-  const [countryOptions, setCountryOptions] = useState<CountryRow[]>([]);
+const internationalCountries = getCountries().map(code => ({
+  code,
+  dialing_code: `+${getCountryCallingCode(code)}`,
+  flag: String.fromCodePoint(...[...code].map(letter => 0x1f1e6 + letter.charCodeAt(0) - 65)),
+}));
+
+type CountryOption = Pick<CountryRow, 'code' | 'dialing_code' | 'flag'>;
+
+export function PhoneInput({ value, onChange, disabled, countryCode = 'NG', onCountryChange, inputId, acceptFullNumber, international = false }: PhoneInputProps) {
+  const [cc, setCc] = useState<CountryCode>(international && !internationalCountries.some(option => option.code === countryCode) ? 'NG' : countryCode);
+  const [countryOptions, setCountryOptions] = useState<CountryOption[]>(international ? internationalCountries : []);
   const country = getCountry(cc);
-  const dialingCode = country?.dialing_code ?? '+234';
+  const dialingCode = (international ? internationalCountries.find(option => option.code === cc)?.dialing_code : country?.dialing_code) ?? '+234';
   const phoneDigits = country?.phone_digits ?? 10;
-  const phonePlaceholder = country?.phone_placeholder ?? '';
+  const phonePlaceholder = country?.phone_placeholder ?? (international ? 'Phone number' : '');
 
   useEffect(() => {
-    loadCountries().then(list => setCountryOptions(list));
-  }, []);
+    if (!international) loadCountries().then(list => setCountryOptions(list));
+  }, [international]);
 
   const [raw, setRaw] = useState(() => {
     if (!value) return '';
@@ -45,6 +56,19 @@ export function PhoneInput({ value, onChange, disabled, countryCode = 'NG', onCo
   useEffect(() => {
     if (value === lastEmitted.current) return;
     lastEmitted.current = undefined;
+    if (international && value.startsWith('+')) {
+      const parsed = parsePhoneNumberFromString(value);
+      if (parsed?.country) {
+        setCc(parsed.country);
+        setRaw(parsed.nationalNumber);
+        return;
+      }
+      // Non-geographic international numbers do not have a country flag.
+      if (parsed?.isValid()) {
+        setRaw(parsed.number);
+        return;
+      }
+    }
     if (value.startsWith('+') && countryOptions.length === 0) return;
     const matches = countryOptions.filter(option => value.startsWith(option.dialing_code));
     const selected = matches.find(option => option.code === cc)
@@ -56,7 +80,7 @@ export function PhoneInput({ value, onChange, disabled, countryCode = 'NG', onCo
     } else {
       setRaw(value.replace(/^\+/, ''));
     }
-  }, [value, countryOptions, countryCode]);
+  }, [value, countryOptions, countryCode, international]);
 
   function handleCountryChange(newCode: CountryCode) {
     setCc(newCode);
@@ -67,6 +91,21 @@ export function PhoneInput({ value, onChange, disabled, countryCode = 'NG', onCo
   }
 
   function handleChange(e: React.ChangeEvent<HTMLInputElement>) {
+    if (international) {
+      const typed = e.target.value;
+      const parsed = parsePhoneNumberFromString(typed.trim(), { defaultCountry: cc as PhoneCountryCode, extract: false });
+      const full = parsed?.isValid() ? parsed.number : '';
+      if (full && typed.trim().startsWith('+') && parsed?.country) {
+        setCc(parsed.country);
+        setRaw(parsed.nationalNumber);
+        onCountryChange?.(parsed.country);
+      } else {
+        setRaw(typed);
+      }
+      lastEmitted.current = full;
+      onChange(full);
+      return;
+    }
     if (acceptFullNumber) {
       const typed = e.target.value.replace(/\D/g, '').slice(0, 15);
       const dial = dialingCode.replace(/\D/g, '');
@@ -109,7 +148,7 @@ export function PhoneInput({ value, onChange, disabled, countryCode = 'NG', onCo
         disabled={disabled}
         className="w-full rounded-r-lg px-3 py-3 text-sm outline-none disabled:bg-gray-100"
         // Full-number mode: no character limit, so a pasted "+234 803 123 4567" arrives whole; digits are capped in handleChange.
-        maxLength={acceptFullNumber ? undefined : phoneDigits}
+        maxLength={international ? 50 : acceptFullNumber ? undefined : phoneDigits}
         autoComplete="tel-national"
       />
     </div>

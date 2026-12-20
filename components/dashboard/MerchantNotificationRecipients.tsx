@@ -1,9 +1,9 @@
 'use client';
 
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { StyledQRCode } from '@/components/ui/StyledQRCode';
+import { PhoneInput } from '@/components/auth/PhoneInput';
+import { AlertConfirmationLink, safeAlertConfirmationLink } from './AlertConfirmationLink';
 import { formatAlertPrice } from '@/lib/merchant-notifications/types';
-import { parseAlertConfirmation } from '@/lib/whatsapp/prefill-messages';
 
 type Channel = 'whatsapp' | 'email';
 type Event = 'sale' | 'payment' | 'appointment' | 'booking';
@@ -30,17 +30,6 @@ const endpoint = '/api/settings/merchant-notifications';
 const inputClass = 'mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100';
 const buttonClass = 'rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800';
 
-function safeWhatsAppLink(value: unknown): string | null {
-  if (typeof value !== 'string') return null;
-  try {
-    const url = new URL(value);
-    if (url.protocol !== 'https:' || url.hostname !== 'wa.me' || url.username || url.password || url.port || url.hash) return null;
-    if (!/^\/\d{7,15}$/.test(url.pathname)) return null;
-    if (!parseAlertConfirmation(url.searchParams.get('text') || '')) return null;
-    return value;
-  } catch { return null; }
-}
-
 async function request(path: string, method = 'GET', body?: unknown) {
   const response = await fetch(path, {
     method, credentials: 'same-origin', cache: 'no-store',
@@ -51,12 +40,12 @@ async function request(path: string, method = 'GET', body?: unknown) {
   return data;
 }
 
-export function MerchantNotificationRecipients({ businessId }: { businessId: string }) {
+export function MerchantNotificationRecipients({ businessId, countryCode }: { businessId: string; countryCode?: string }) {
   // Remount on tenant change so old addresses/invitations never render for another business.
-  return <RecipientManager key={businessId} businessId={businessId} />;
+  return <RecipientManager key={businessId} businessId={businessId} countryCode={countryCode} />;
 }
 
-function RecipientManager({ businessId }: { businessId: string }) {
+function RecipientManager({ businessId, countryCode }: { businessId: string; countryCode?: string }) {
   const prefix = useId();
   const alive = useRef(true);
   const loadSequence = useRef(0);
@@ -123,6 +112,7 @@ function RecipientManager({ businessId }: { businessId: string }) {
   }
 
   async function addRecipient() {
+    if (!label.trim() || !address.trim() || !events.length || (channel === 'whatsapp' && (!price || !agreed))) return;
     await act(async () => {
       await request(endpoint, 'POST', { business_id: businessId, label: label.trim(), channel, address: address.trim(), events,
         ...(channel === 'whatsapp' && price ? { agreed, price_minor: price.cost_minor, currency: price.currency } : {}) });
@@ -157,7 +147,7 @@ function RecipientManager({ businessId }: { businessId: string }) {
       const data = await request(`${endpoint}/enrollment`, 'POST', { business_id: businessId, id: recipient.id });
       const expires = typeof data.expires_at === 'string' && Number.isFinite(Date.parse(data.expires_at)) ? data.expires_at : null;
       if (!expires) throw new Error('The confirmation invitation could not be created. Please try again.');
-      const url = recipient.channel === 'whatsapp' ? safeWhatsAppLink(data.url) : null;
+      const url = recipient.channel === 'whatsapp' ? safeAlertConfirmationLink(data.url) : null;
       if (recipient.channel === 'whatsapp' && !url || recipient.channel === 'email' && data.sent !== true) {
         throw new Error('The confirmation invitation could not be created. Please try again.');
       }
@@ -211,13 +201,9 @@ function RecipientManager({ businessId }: { businessId: string }) {
                     <button type="button" disabled={busy || (!enabled && !recipient.enabled)} className={buttonClass} onClick={() => void updateRecipient(recipient, { enabled: !recipient.enabled })}>{recipient.enabled ? 'Disable' : 'Enable'}</button>
                     <button type="button" disabled={busy} className={buttonClass} onClick={() => void act(async () => { await request(endpoint, 'DELETE', { business_id: businessId, id: recipient.id }); if (alive.current) { setInvitations(current => { const next = { ...current }; delete next[recipient.id]; return next; }); await load(); } })}>Remove</button>
                   </div>
-                  {invitation?.url && !recipient.verified_at && recipient.enabled && <div className="mt-4 rounded-lg bg-gray-50 p-4 dark:bg-gray-800">
-                    <p className="text-sm text-gray-700 dark:text-gray-200">The recipient can open this link on their phone or scan the QR code, then press <strong>Send</strong> in WhatsApp to agree to these business alerts. Either option works; they do not need both.</p>
-                    <a href={invitation.url} target="_blank" rel="noopener noreferrer" className="mt-3 inline-block rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white">Open WhatsApp to confirm</a>
-                    <button type="button" className={`${buttonClass} ml-2`} onClick={() => void act(async () => { await navigator.clipboard.writeText(invitation.url!); if (alive.current) setNotice('Confirmation link copied. Share it privately with this recipient.'); })}>Copy confirmation link</button>
-                    <details className="mt-3"><summary className="cursor-pointer text-sm font-medium text-gray-700 dark:text-gray-200">Show QR code</summary><div className="mt-3 inline-block rounded-lg bg-white p-3"><StyledQRCode value={invitation.url} size={168} title={`Confirm alerts for ${recipient.label}`} /></div></details>
-                    <p className="mt-2 text-xs text-gray-500">Expires {new Date(invitation.expires_at).toLocaleString()}. Scanning or opening alone does not activate alerts.</p>
-                  </div>}
+                  {invitation?.url && !recipient.verified_at && recipient.enabled && (
+                    <AlertConfirmationLink url={invitation.url} expiresAt={invitation.expires_at} label={recipient.label} onCopy={() => void act(async () => { await navigator.clipboard.writeText(invitation.url!); if (alive.current) setNotice('Confirmation link copied. Share it privately with this recipient.'); })} />
+                  )}
                 </>}
               </article>
             );
@@ -229,7 +215,15 @@ function RecipientManager({ businessId }: { businessId: string }) {
         <fieldset disabled={busy || loading || !enabled} className="mt-3 space-y-3">
           <div><label htmlFor={`${prefix}-label`} className="text-sm text-gray-700 dark:text-gray-300">Name or team</label><input id={`${prefix}-label`} required maxLength={80} value={label} onChange={event => setLabel(event.target.value)} placeholder="e.g. Store manager" className={inputClass} /></div>
           <div><label htmlFor={`${prefix}-channel`} className="text-sm text-gray-700 dark:text-gray-300">Send alerts by</label><select id={`${prefix}-channel`} value={channel} onChange={event => { setChannel(event.target.value as Channel); setAddress(''); }} className={inputClass}><option value="whatsapp">WhatsApp</option><option value="email">Email</option></select></div>
-          <div><label htmlFor={`${prefix}-address`} className="text-sm text-gray-700 dark:text-gray-300">{channel === 'whatsapp' ? 'Personal WhatsApp number' : 'Email address'}</label><input id={`${prefix}-address`} type={channel === 'email' ? 'email' : 'tel'} required maxLength={254} value={address} onChange={event => { setAddress(event.target.value); setAgreed(false); }} placeholder={channel === 'whatsapp' ? '+2348012345678' : 'manager@example.com'} className={inputClass} /><p className="mt-1 text-xs text-gray-500">{channel === 'whatsapp' ? 'Include the country code. Use the recipient’s phone, not your bot number.' : 'The recipient will confirm from their own inbox.'}</p></div>
+          <div>
+            <label htmlFor={`${prefix}-address`} className="text-sm text-gray-700 dark:text-gray-300">{channel === 'whatsapp' ? 'Personal WhatsApp number' : 'Email address'}</label>
+            {channel === 'whatsapp' ? (
+              <div className="mt-1"><PhoneInput inputId={`${prefix}-address`} value={address} onChange={value => { setAddress(value); setAgreed(false); }} countryCode={countryCode} disabled={busy || loading || !enabled} international /></div>
+            ) : (
+              <input id={`${prefix}-address`} type="email" required maxLength={254} value={address} onChange={event => { setAddress(event.target.value); setAgreed(false); }} placeholder="manager@example.com" className={inputClass} />
+            )}
+            <p className="mt-1 text-xs text-gray-500">{channel === 'whatsapp' ? 'Select the country code and enter the recipient’s personal number. Use their phone, not your bot number.' : 'The recipient will confirm from their own inbox.'}</p>
+          </div>
           {channel === 'whatsapp' && (price ? (
             <label className="flex items-start gap-2 text-sm text-gray-700 dark:text-gray-300">
               <input type="checkbox" checked={agreed} onChange={event => setAgreed(event.target.checked)} className="mt-1" />

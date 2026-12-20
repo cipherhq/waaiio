@@ -13,8 +13,9 @@ import { NotificationsTab } from '@/app/dashboard/settings/tabs/NotificationsTab
 import type { SettingsTabProps } from '@/app/dashboard/settings/tabs/types';
 
 vi.mock('@/lib/supabase/client', () => ({ createClient: () => ({ from: () => ({ update: () => ({ eq: async () => ({ error: null }) }) }) }) }));
-vi.mock('@/components/ui/StyledQRCode', () => ({ StyledQRCode: () => null }));
+vi.mock('@/components/ui/StyledQRCode', () => ({ StyledQRCode: ({ value }: { value: string }) => <svg data-testid="alert-qr" data-value={value} /> }));
 
+const ownerLink = 'https://wa.me/2340000000000?text=WAAIIO%20ALERTS%20' + 'x'.repeat(43);
 const fetcher = vi.fn();
 const json = (data: unknown, ok = true) => Promise.resolve({ ok, json: async () => data });
 const base = {
@@ -146,18 +147,56 @@ describe('#1193 WhatsApp alerts card', () => {
     card();
     expect(await screen.findByText('WhatsApp alerts now cost ₦13.00 each from your messaging balance. Confirm to keep getting them on +2348033333333. Until you confirm, we\'ll only send alerts by email.')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Confirm WhatsApp alerts' }));
-    expect((screen.getByLabelText('Your personal WhatsApp number') as HTMLInputElement).value).toBe('+2348033333333');
+    expect((screen.getByLabelText('Your personal WhatsApp number') as HTMLInputElement).value).toBe('8033333333');
   });
 
   it('F7: an unconfirmed owner number can get a new confirmation link after leaving Settings', async () => {
     fetcher.mockImplementation((url: string, init?: RequestInit) => {
-      if (init?.method === 'POST') return json({ url: 'https://wa.me/2340000000000?text=WAAIIO%20ALERTS%20y', expires_at: '2099-01-01T00:00:00Z' });
+      if (init?.method === 'POST') return json({ url: ownerLink, expires_at: '2099-01-01T00:00:00Z' });
       return json({ ...base, owner: { id: 'owner-r', address: '+2348087654321', confirmed: false, stopped: false }, agreement: { price_minor: 1300, currency: 'NGN' } });
     });
     card();
     fireEvent.click(await screen.findByRole('button', { name: 'Get a new confirmation link' }));
-    expect((await screen.findByRole('link', { name: 'Open WhatsApp to confirm' })).getAttribute('href')).toBe('https://wa.me/2340000000000?text=WAAIIO%20ALERTS%20y');
+    expect((await screen.findByRole('link', { name: 'Open WhatsApp to confirm' })).getAttribute('href')).toBe(ownerLink);
+    expect(screen.getByTestId('alert-qr').getAttribute('data-value')).toBe(ownerLink);
+    expect(screen.getByText('Show QR code')).toBeTruthy();
+    expect(screen.getByText(/Scanning or opening alone does not activate alerts/)).toBeTruthy();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    const previousClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Copy confirmation link' }));
+      await waitFor(() => expect(writeText).toHaveBeenCalledWith(ownerLink));
+      expect(await screen.findByText(/Confirmation link copied/)).toBeTruthy();
+    } finally {
+      if (previousClipboard) Object.defineProperty(navigator, 'clipboard', previousClipboard);
+      else Reflect.deleteProperty(navigator, 'clipboard');
+    }
     expect(posts()).toEqual([{ url: '/api/settings/merchant-notifications/enrollment', body: { business_id: 'biz', id: 'owner-r' } }]);
+  });
+
+  it('does not expose a malformed owner confirmation link or QR code', async () => {
+    fetcher.mockImplementation((_url: string, init?: RequestInit) => init?.method === 'POST'
+      ? json({ url: 'https://wa.me/2340000000000?text=unexpected' })
+      : json({ ...base, owner: { id: 'owner-r', address: '+2348087654321', confirmed: false, stopped: false }, agreement: { price_minor: 1300, currency: 'NGN' } }));
+    card();
+    fireEvent.click(await screen.findByRole('button', { name: 'Get a new confirmation link' }));
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Open WhatsApp to confirm' })).toBeNull();
+    expect(screen.queryByTestId('alert-qr')).toBeNull();
+  });
+
+  it('defaults new personal alerts to the merchant country and clears consent on country change', async () => {
+    serve({ default_number: null });
+    render(<WhatsAppAlertsCard businessId="biz" businessName="Church" countryCode="US" />);
+    const country = await screen.findByRole('combobox', { name: 'Country code' }) as HTMLSelectElement;
+    expect(country.value).toBe('US');
+    fireEvent.change(screen.getByLabelText('Your personal WhatsApp number'), { target: { value: '2025550123' } });
+    fireEvent.click(screen.getByRole('checkbox'));
+    expect((screen.getByRole('button', { name: 'Turn on WhatsApp alerts' }) as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.change(country, { target: { value: 'GB' } });
+    expect((screen.getByRole('checkbox') as HTMLInputElement).checked).toBe(false);
+    expect((screen.getByRole('button', { name: 'Turn on WhatsApp alerts' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('W10: a number that replied STOP shows as stopped', async () => {
@@ -172,7 +211,7 @@ describe('#1193 WhatsApp alerts card', () => {
   it('a typed number gets the WhatsApp confirmation link (F7); editing the number clears the tick', async () => {
     let switchedOn = false;
     fetcher.mockImplementation((url: string, init?: RequestInit) => {
-      if (init?.method === 'POST') { switchedOn = true; return json({ on: true, confirmed: false, invitation: { url: 'https://wa.me/2340000000000?text=WAAIIO%20ALERTS%20x' } }); }
+      if (init?.method === 'POST') { switchedOn = true; return json({ on: true, confirmed: false, invitation: { url: ownerLink } }); }
       return json({ ...base, default_number: null, ...(switchedOn ? { owner: { address: '+2348087654321', confirmed: false, stopped: false }, agreement: { price_minor: 1300, currency: 'NGN' } } : {}) });
     });
     card();
@@ -183,7 +222,7 @@ describe('#1193 WhatsApp alerts card', () => {
     expect((screen.getByRole('checkbox') as HTMLInputElement).checked).toBe(false);
     fireEvent.click(screen.getByRole('checkbox'));
     fireEvent.click(screen.getByRole('button', { name: 'Turn on WhatsApp alerts' }));
-    expect((await screen.findByRole('link', { name: 'Open WhatsApp to confirm' })).getAttribute('href')).toBe('https://wa.me/2340000000000?text=WAAIIO%20ALERTS%20x');
+    expect((await screen.findByRole('link', { name: 'Open WhatsApp to confirm' })).getAttribute('href')).toBe(ownerLink);
     expect(posts()[0].body).toMatchObject({ number: '+2348087654321' });
     expect(screen.getByText('Confirm +2348087654321 on WhatsApp to start your alerts.')).toBeTruthy();
   });

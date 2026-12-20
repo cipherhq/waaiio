@@ -1,6 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { PhoneInput } from '@/components/auth/PhoneInput';
+import { AlertConfirmationLink, safeAlertConfirmationLink } from './AlertConfirmationLink';
 import { formatAlertPrice } from '@/lib/merchant-notifications/types';
 
 /**
@@ -21,15 +23,6 @@ type Status = {
 const endpoint = '/api/settings/whatsapp-alerts';
 const buttonClass = 'rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800';
 
-function safeWhatsAppLink(value: unknown): string | null {
-  if (typeof value !== 'string') return null;
-  try {
-    const url = new URL(value);
-    if (url.protocol !== 'https:' || url.hostname !== 'wa.me' || url.username || url.password || url.port || url.hash) return null;
-    return /^\/\d{7,15}$/.test(url.pathname) ? value : null;
-  } catch { return null; }
-}
-
 async function call(path: string, method = 'GET', body?: unknown) {
   const response = await fetch(path, {
     method, credentials: 'same-origin', cache: 'no-store',
@@ -40,7 +33,11 @@ async function call(path: string, method = 'GET', body?: unknown) {
   return data;
 }
 
-export function WhatsAppAlertsCard({ businessId, businessName }: { businessId: string; businessName: string }) {
+export function WhatsAppAlertsCard(props: { businessId: string; businessName: string; countryCode?: string }) {
+  return <OwnerAlertsCard key={props.businessId} {...props} />;
+}
+
+function OwnerAlertsCard({ businessId, businessName, countryCode }: { businessId: string; businessName: string; countryCode?: string }) {
   const prefix = useId();
   const alive = useRef(true);
   const busyRef = useRef(false);
@@ -52,7 +49,8 @@ export function WhatsAppAlertsCard({ businessId, businessName }: { businessId: s
   // The tick is stored with the price shown when it was ticked (S9) and only counts while it is live.
   const [agreedAt, setAgreedAt] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
-  const [link, setLink] = useState<string | null>(null);
+  const [link, setLink] = useState<{ url: string; address: string; expiresAt?: string } | null>(null);
+  const [copied, setCopied] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -82,11 +80,12 @@ export function WhatsAppAlertsCard({ businessId, businessName }: { businessId: s
   }
 
   const switchOn = () => act(async () => {
-    if (!status?.price) return;
+    if (!status?.price || !agreed || !number.trim()) return;
     const data = await call(endpoint, 'POST', { business_id: businessId, action: 'on', number: number.trim(), agreed,
       price_minor: status.price.cost_minor, currency: status.price.currency });
     if (!alive.current) return;
-    setLink(safeWhatsAppLink(data.invitation?.url)); setAgreed(false); setEditing(false);
+    const url = safeAlertConfirmationLink(data.invitation?.url);
+    setLink(url ? { url, address: number.trim(), expiresAt: data.invitation?.expires_at } : null); setCopied(false); setAgreed(false); setEditing(false);
     await load();
   });
   const resume = () => act(async () => {
@@ -97,9 +96,9 @@ export function WhatsAppAlertsCard({ businessId, businessName }: { businessId: s
   const newLink = () => act(async () => {
     if (!status?.owner?.id) return;
     const data = await call('/api/settings/merchant-notifications/enrollment', 'POST', { business_id: businessId, id: status.owner.id });
-    const url = safeWhatsAppLink(data.url);
+    const url = safeAlertConfirmationLink(data.url);
     if (!url) throw new Error('The confirmation link could not be created. Please try again.');
-    if (alive.current) setLink(url);
+    if (alive.current) { setLink({ url, address: status.owner.address, expiresAt: data.expires_at }); setCopied(false); }
   });
   const switchOff = () => act(async () => {
     await call(endpoint, 'POST', { business_id: businessId, action: 'off' });
@@ -112,6 +111,7 @@ export function WhatsAppAlertsCard({ businessId, businessName }: { businessId: s
   const priceUp = status?.price_change?.direction === 'up';
   const on = !!status?.owner && !!status.agreement && !status.paused && !priceUp;
   const showForm = !unavailable && (!on || editing);
+  const currentLink = link?.address === status?.owner?.address ? link : null;
 
   return (
     <section aria-label="WhatsApp alerts" className="rounded-xl border border-gray-200 bg-gray-50 p-4 dark:border-gray-700 dark:bg-gray-700/30">
@@ -147,12 +147,16 @@ export function WhatsAppAlertsCard({ businessId, businessName }: { businessId: s
           ) : (
             <p className="text-xs text-gray-700 dark:text-gray-300">Confirm {status.owner.address} on WhatsApp to start your alerts.</p>
           )}
-          {link && !status.owner.confirmed && (
-            <a href={link} target="_blank" rel="noopener noreferrer" className="inline-block rounded-lg bg-whatsapp px-3 py-2 text-xs font-semibold text-white">Open WhatsApp to confirm</a>
+          {currentLink && !status.owner.confirmed && !status.owner.stopped && (
+            <AlertConfirmationLink url={currentLink.url} expiresAt={currentLink.expiresAt} label={status.owner.address} onCopy={() => void act(async () => {
+              await navigator.clipboard.writeText(currentLink.url);
+              if (alive.current) setCopied(true);
+            })} />
           )}
+          {copied && currentLink && !status.owner.confirmed && !status.owner.stopped && <p role="status" className="text-xs text-green-700">Confirmation link copied. Share it privately with the recipient.</p>}
           {/* A STOPped number is disabled until it is re-ticked ("Change number"), so no link here. */}
-          {!link && !status.owner.confirmed && !status.owner.stopped && status.owner.id && (
-            <button type="button" className={buttonClass} disabled={busy} onClick={() => void newLink()}>Get a new confirmation link</button>
+          {!status.owner.confirmed && !status.owner.stopped && status.owner.id && (
+            <button type="button" className={buttonClass} disabled={busy} onClick={() => void newLink()}>{currentLink ? 'Renew confirmation link' : 'Get a new confirmation link'}</button>
           )}
           <div className="flex flex-wrap gap-2">
             <button type="button" className={buttonClass} disabled={busy} onClick={() => { setNumber(status.owner!.address); setEditing(true); }}>Change number</button>
@@ -182,9 +186,8 @@ export function WhatsAppAlertsCard({ businessId, businessName }: { businessId: s
           {status?.paused && <p className="text-xs text-gray-600 dark:text-gray-400">WhatsApp alerts are off for everyone on your team. Turn them back on below; your team&apos;s numbers stay in the list.</p>}
           <div>
             <label htmlFor={`${prefix}-number`} className="text-xs font-medium text-gray-700 dark:text-gray-300">Your personal WhatsApp number</label>
-            <input id={`${prefix}-number`} type="tel" required maxLength={20} value={number} onChange={event => { setNumber(event.target.value); setAgreed(false); }} placeholder="+2348012345678"
-              className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100" />
-            <p className="mt-1 text-[11px] text-gray-400">Use your own phone, not your bot number. Include the country code.</p>
+            <div className="mt-1"><PhoneInput inputId={`${prefix}-number`} value={number} onChange={value => { setNumber(value); setAgreed(false); }} countryCode={countryCode} disabled={busy} international /></div>
+            <p className="mt-1 text-[11px] text-gray-400">Select the country code and enter your personal number. Use your own phone, not your bot number.</p>
           </div>
           <p className="text-xs text-gray-700 dark:text-gray-300">Each WhatsApp alert costs {price} and comes from your messaging balance. Alerts come from the Waaiio WhatsApp number. Keep your balance topped up so alerts keep coming. Email alerts stay free.</p>
           {status?.price && !status.price.gate_on && <p className="text-xs text-gray-500">Not charged yet — charging starts when messaging billing is switched on.</p>}
