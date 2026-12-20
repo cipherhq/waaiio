@@ -76,18 +76,23 @@ export async function mergeBusinessMetadata(
   db: SupabaseClient,
   businessId: string,
   patch: MetadataPatch | ((current: Record<string, unknown>) => MetadataPatch),
+  /** Recheck a caller's direct ownership and non-suspended status on each CAS attempt. */
+  ownerScope?: { ownerId: string },
 ): Promise<Record<string, unknown> | null> {
   for (let attempt = 0; attempt < MERGE_ATTEMPTS; attempt++) {
-    const { data: business, error } = await db.from('businesses').select('metadata, updated_at').eq('id', businessId).maybeSingle();
+    let read = db.from('businesses').select('metadata, updated_at').eq('id', businessId);
+    if (ownerScope) read = read.eq('owner_id', ownerScope.ownerId).neq('status', 'suspended');
+    const { data: business, error } = await read.maybeSingle();
     if (error) throw error;
     if (!business) return null;
     const current = asObject(business.metadata);
     const { set = {}, unset = [] } = typeof patch === 'function' ? patch(current) : patch;
     const next = { ...current, ...set };
     for (const key of unset) delete next[key];
-    const { data: updated, error: updateError } = await db.from('businesses')
-      .update({ metadata: next })
-      .eq('id', businessId).eq('updated_at', business.updated_at).select('id');
+    let write = db.from('businesses').update({ metadata: next })
+      .eq('id', businessId).eq('updated_at', business.updated_at);
+    if (ownerScope) write = write.eq('owner_id', ownerScope.ownerId).neq('status', 'suspended');
+    const { data: updated, error: updateError } = await write.select('id');
     if (updateError) throw updateError;
     if (Array.isArray(updated) && updated.length > 0) return next;
   }

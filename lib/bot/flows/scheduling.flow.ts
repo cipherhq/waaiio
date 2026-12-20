@@ -17,7 +17,7 @@ import { safeLogErrorContext } from '@/lib/errors';
 import { createWhatsAppUser, findUserByPhone, isReservedEmailDomain } from './shared/user';
 import { initializePayment } from './shared/payment';
 import { validatePromoForCheckout } from '@/lib/promotions/checkout-eligibility';
-import { clearBookingPromo, findCheckoutPromo, isPromoDeclineCode, isPromoTap, promoEntryPrompt } from './shared/checkout-promo-navigation';
+import { clearBookingPromo, findCheckoutPromo, isPromoDeclineCode, isPromoEntryPostback, isPromoTap, promoEntryPrompt, resolvePromoEntryPostback } from './shared/checkout-promo-navigation';
 import { buildListItem, truncTitle } from '../utils/truncate';
 import { savedPaymentAdapter } from '@/lib/payments/saved-payment-adapter';
 import { resolveRuntimeDeposit } from '@/lib/payments/deposit-amount-authority';
@@ -2348,15 +2348,15 @@ export const schedulingFlow: FlowDefinition = {
         if (clearTablePromoState(ctx)) {
           return schedulingFlow.steps.find(step => step.id === 'select_quantity')!.prompt(ctx);
         }
-        return promoEntryPrompt(ctx, 'promo_no');
+        return promoEntryPrompt(ctx);
       },
       async validate(input: string, ctx: FlowContext): Promise<ValidationResult> {
         if (clearTablePromoState(ctx)) return { valid: true };
-        if (input === 'promo_no') {
+        if (resolvePromoEntryPostback(ctx.session, input, ctx.mediaType) === 'continue') {
           clearBookingPromo(ctx.session.session_data);
           return { valid: true };
         }
-        if (isPromoTap(ctx)) return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'invalidSelection') };
+        if (isPromoTap(ctx) || isPromoEntryPostback(input)) return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'invalidSelection') };
         const code = input.toUpperCase().trim();
         if (code.length < 3 && !isPromoDeclineCode(code)) return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'booking.promo_short') };
 
@@ -2397,6 +2397,7 @@ export const schedulingFlow: FlowDefinition = {
         const discount = eligibility.discount;
 
         delete ctx.session.session_data._promo_entering;
+        delete ctx.session.session_data._checkout_promo_entry;
         return { valid: true, data: { _promo_code: code, _promo_id: promo.id, _promo_discount: discount } };
       },
       async next(ctx: FlowContext) {

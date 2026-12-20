@@ -1,13 +1,34 @@
+import { randomUUID } from 'node:crypto';
 import type { FlowContext, PromptMessage } from '../types';
 import { getFlowCopy } from '../flow-localization';
 
-export function promoEntryPrompt(ctx: FlowContext, continueId: string): PromptMessage[] {
+type PromoEntrySession = Pick<FlowContext['session'], 'current_step' | 'session_data'>;
+
+const PROMO_ENTRY_PREFIX = 'promo_entry:';
+const PROMO_ENTRY_TOKEN = /^promo_entry:(back|continue):([0-9a-f-]{36})$/;
+
+export function isPromoEntryPostback(input: string): boolean {
+  return input.startsWith(PROMO_ENTRY_PREFIX);
+}
+
+/** Only a real tap from the current promo entry may navigate this checkout. */
+export function resolvePromoEntryPostback(session: PromoEntrySession | null | undefined, input: string, messageType: string | undefined): 'back' | 'continue' | null {
+  const match = PROMO_ENTRY_TOKEN.exec(input);
+  if (messageType !== 'button' || session?.current_step !== 'enter_promo_code' ||
+      !match || session.session_data._checkout_promo_entry !== match[2]) return null;
+  return match[1] as 'back' | 'continue';
+}
+
+export function promoEntryPrompt(ctx: FlowContext): PromptMessage[] {
+  const data = ctx.session.session_data;
+  const token = typeof data._checkout_promo_entry === 'string' ? data._checkout_promo_entry : randomUUID();
+  data._checkout_promo_entry = token;
   return [{
     type: 'buttons',
     body: getFlowCopy(ctx.copyLang, 'booking.promo_enter'),
     buttons: [
-      { id: 'back', title: getFlowCopy(ctx.copyLang, 'nav.back') },
-      { id: continueId, title: getFlowCopy(ctx.copyLang, 'ordering.continue_without') },
+      { id: `promo_entry:back:${token}`, title: getFlowCopy(ctx.copyLang, 'nav.back') },
+      { id: `promo_entry:continue:${token}`, title: getFlowCopy(ctx.copyLang, 'ordering.continue_without') },
     ],
   }];
 }
@@ -28,6 +49,7 @@ export async function findCheckoutPromo(ctx: FlowContext, code: string) {
 }
 
 export function clearOrderPromo(data: Record<string, unknown>): void {
+  delete data._checkout_promo_entry;
   delete data.promo_code_id;
   delete data.promo_code;
   delete data.discount_amount;
@@ -35,6 +57,7 @@ export function clearOrderPromo(data: Record<string, unknown>): void {
 }
 
 export function clearBookingPromo(data: Record<string, unknown>): void {
+  delete data._checkout_promo_entry;
   delete data._promo_entering;
   delete data._promo_code;
   delete data._promo_id;

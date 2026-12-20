@@ -36,9 +36,10 @@ function makeService() {
       if (table === 'capability_overrides') return { select: () => ({ eq: async () => ({ data: [], error: null }) }) };
       if (table !== 'businesses') throw new Error(`unexpected table ${table}`);
       const filters: Record<string, unknown> = {};
+      const exclusions: Record<string, unknown> = {};
       let selected = '';
       let patch: Record<string, unknown> | null = null;
-      const matches = () => state.rows.filter(r => Object.entries(filters).every(([k, v]) => (r as Record<string, unknown>)[k] === v));
+      const matches = () => state.rows.filter(r => Object.entries(filters).every(([k, v]) => (r as Record<string, unknown>)[k] === v) && Object.entries(exclusions).every(([k, v]) => (r as Record<string, unknown>)[k] !== v));
       const chain: any = {
         select(cols: string) {
           selected = cols;
@@ -51,6 +52,7 @@ function makeService() {
         },
         update(values: Record<string, unknown>) { patch = values; return chain; },
         eq(col: string, val: unknown) { filters[col] = val; return chain; },
+        neq(col: string, val: unknown) { exclusions[col] = val; return chain; },
         maybeSingle() {
           const row = matches()[0];
           const data = row ? structuredClone(row) : null;
@@ -94,6 +96,7 @@ vi.mock('@/lib/bot/capability-menu-data', () => ({
 
 import { POST } from '@/app/api/business/metadata/route';
 import { GET as getMenuOrder, POST as saveMenuOrder } from '@/app/api/capabilities/menu-order/route';
+import { loadCapabilityMenuData } from '@/lib/bot/capability-menu-data';
 import { POST as togglePause } from '@/app/api/queue/toggle-pause/route';
 
 function req(body: unknown, headers: Record<string, string> = {}) {
@@ -286,6 +289,15 @@ describe('owner menu-order endpoint with real metadata CAS and authentication', 
     expect(state.updates).toBe(0);
   });
 
+  it('does not present or save a partial menu after an eligibility read fails', async () => {
+    const { revision } = await current();
+    vi.mocked(loadCapabilityMenuData).mockRejectedValueOnce(new Error('read failed'));
+    expect((await get()).status).toBe(503);
+    vi.mocked(loadCapabilityMenuData).mockRejectedValueOnce(new Error('read failed'));
+    expect((await save(order, revision)).status).toBe(503);
+    expect(state.updates).toBe(0);
+  });
+
   it('rejects duplicate, malformed, omitted and foreign choices', async () => {
     const { revision } = await current();
     expect((await save([flowId, flowId], revision)).status).toBe(400);
@@ -304,6 +316,18 @@ describe('owner menu-order endpoint with real metadata CAS and authentication', 
     expect((await save(order, revision)).status).toBe(409);
     expect(stored().bot_menu_order).toEqual(['cap_chat', flowId]);
     expect((await save(order, revision)).status).toBe(409);
+    expect(state.updates).toBe(0);
+  });
+
+  it.each(['owner', 'status'])('rejects a concurrent %s authority change during CAS', async change => {
+    const { revision } = await current();
+    state.afterRead = row => {
+      if (change === 'owner') row.owner_id = OTHER;
+      else row.status = 'suspended';
+      row.updated_at = tick();
+    };
+    expect((await save(order, revision)).status).toBe(409);
+    expect(stored()).not.toHaveProperty('bot_menu_order');
     expect(state.updates).toBe(0);
   });
 

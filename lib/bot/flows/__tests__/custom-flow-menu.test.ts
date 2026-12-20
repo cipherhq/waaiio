@@ -110,6 +110,17 @@ describe('merchant menu order', () => {
     expect(ids((await step.prompt!(c))[0])).toEqual(['cap_chat', ...choices.map(flow => `cf-start:${flow.id}`)]);
   });
 
+  it('requires a refreshed displayed page for a previously unbound native menu after its first save', async () => {
+    const c = ctx(['chat', 'queue']);
+    await step.prompt!(c);
+    expect(c.session.session_data._custom_flow_menu).toBeUndefined();
+    c.business!.metadata.bot_menu_order = ['cap_queue', 'cap_chat'];
+    expect(await step.validate!('1', c)).toMatchObject({ valid: false });
+    expect(await step.validate!('cap_chat', c)).toMatchObject({ valid: false });
+    expect(ids((await step.prompt!(c))[0])).toEqual(['cap_queue', 'cap_chat']);
+    expect(await step.validate!('1', c)).toMatchObject({ valid: true, data: { active_capability: 'queue' } });
+  });
+
   it('remembers exact page and maps numeric choices for a native-only override', async () => {
     const c = ctx(['chat', 'queue']);
     c.business!.metadata.bot_menu_order = ['cap_queue', 'cap_chat'];

@@ -5,6 +5,8 @@ import { schedulingFlow } from '../scheduling.flow';
 import { FlowExecutor } from '../executor';
 import { handleEscapeHatch } from '../../handlers/escape-hatches';
 import type { BotContext, BotSession } from '../../bot-types';
+import type { FlowContext } from '../types';
+import { resolvePromoEntryPostback } from '../shared/checkout-promo-navigation';
 
 const variants = [
   { flow: 'ordering', definition: orderingFlow, enter: 'enter_promo', decline: 'skip_promo', next: 'select_delivery_zone', codeKey: 'promo_code', discountKey: 'discount_amount', abandoned: { _promo_action: 'enter', promo_code_id: 'old', promo_code: 'OLD', discount_amount: 20 }, selections: { cart: [{ product_id: 'item', name: 'Hoodie', price: 1000, quantity: 2 }], delivery_phone: '+1234' } },
@@ -25,7 +27,7 @@ function setup(v: Variant, codes: string[] = [], error: unknown = null, active =
     let code: string | undefined;
     let activeOnly = false;
     const q = {
-      select: () => q, update: () => q, limit: () => q, not: () => q, lte: () => q,
+      select: () => q, update: () => q, limit: () => q, not: () => q, lte: () => q, order: () => q,
       eq: (key: string, value: unknown) => { if (key === 'code') code = String(value); if (key === 'is_active') activeOnly = value === true; return q; },
       single: async () => ({ data: table === 'businesses' ? ctx.business : null, error: null }),
       maybeSingle: async () => {
@@ -46,7 +48,21 @@ function setup(v: Variant, codes: string[] = [], error: unknown = null, active =
 
 function expectCleared(v: Variant, data: Record<string, unknown>) {
   for (const key of Object.keys(v.abandoned)) expect(data[key]).toBeUndefined();
+  expect(data._checkout_promo_entry).toBeUndefined();
   expect(data).toMatchObject(v.selections);
+}
+
+async function entryControls(v: Variant, ctx: FlowContext) {
+  ctx.session.current_step = 'enter_promo_code';
+  const [message] = await getStep(v.definition, 'enter_promo_code').prompt(ctx);
+  if (message.type !== 'buttons') throw new Error('Expected promo-entry buttons');
+  const [back, proceed] = message.buttons;
+  expect(back.id).toMatch(/^promo_entry:back:[0-9a-f-]{36}$/);
+  expect(proceed.id).toMatch(/^promo_entry:continue:[0-9a-f-]{36}$/);
+  expect(back.title).toContain('Back');
+  expect(proceed.title).toBe('Continue without');
+  expect(message.body).toContain('promo code');
+  return { back: back.id, proceed: proceed.id };
 }
 
 describe.each(variants)('$flow promo navigation', v => {
@@ -59,17 +75,18 @@ describe.each(variants)('$flow promo navigation', v => {
     const answer = await offer.validate(v.enter, ctx);
     Object.assign(ctx.session.session_data, answer.data);
     expect(await offer.next(ctx)).toBe('enter_promo_code');
-    expect(await entry.prompt(ctx)).toEqual([{
-      type: 'buttons', body: expect.stringContaining('promo code'),
-      buttons: [{ id: 'back', title: expect.stringContaining('Back') }, { id: v.decline, title: 'Continue without' }],
-    }]);
+    const first = await entryControls(v, ctx);
+    expect(await entryControls(v, ctx)).toEqual(first);
+    expect(resolvePromoEntryPostback(ctx.session, first.back, 'button')).toBe('back');
+    expect(resolvePromoEntryPostback(ctx.session, first.proceed, 'button')).toBe('continue');
   });
 
   it('Continue tap preserves selections, clears promo fields and never looks up a candidate code', async () => {
     const { ctx, promoLookups } = setup(v, ['NO', 'SKIP']);
     Object.assign(ctx.session.session_data, v.abandoned);
     ctx.mediaType = 'button';
-    expect((await entry.validate(v.decline, ctx)).valid).toBe(true);
+    const { proceed } = await entryControls(v, ctx);
+    expect((await entry.validate(proceed, ctx)).valid).toBe(true);
     expectCleared(v, ctx.session.session_data);
     expect(await entry.next(ctx)).toBe(v.next);
     expect(promoLookups).toEqual([]);
@@ -116,24 +133,61 @@ describe.each(variants)('$flow promo navigation', v => {
   });
 
   it('invalid code retry through executor sends both choices again', async () => {
-    const { ctx } = setup(v);
+    const { ctx, rpc } = setup(v);
     const session = { ...ctx.session, current_step: 'enter_promo_code', conversation_log: [] };
     const executor = new FlowExecutor(ctx.supabase, ctx.sender, ctx.standalone, ctx.intelligence);
     await executor.execute(ctx.from, 'INVALID', session, ctx.business, undefined, 'text');
     expect(session.current_step).toBe('enter_promo_code');
     expect(ctx.sender.sendButtons).toHaveBeenCalledWith(expect.objectContaining({
-      buttons: expect.arrayContaining([expect.objectContaining({ id: 'back' }), expect.objectContaining({ id: v.decline })]),
+      buttons: expect.arrayContaining([expect.objectContaining({ id: `promo_entry:back:${session.session_data._checkout_promo_entry}` }), expect.objectContaining({ id: `promo_entry:continue:${session.session_data._checkout_promo_entry}` })]),
     }));
+    expect(rpc).toHaveBeenCalledWith('update_session_cas', expect.objectContaining({ p_session_data: expect.objectContaining({ _checkout_promo_entry: expect.any(String) }) }));
+  });
+
+  it('rejects copied, typed, or expired promo entries without performing a promo lookup or Back navigation', async () => {
+    const { ctx, promoLookups, rpc } = setup(v);
+    const original = await entryControls(v, ctx);
+    const other = setup(v).ctx;
+    const current = await entryControls(v, other);
+    expect(current).not.toEqual(original);
+    const { session } = other;
+    const botSession: BotSession = { ...session, whatsapp_number: ctx.from, is_active: true, expires_at: '2099-01-01T00:00:00Z', session_data: { ...session.session_data, _step_history: ['apply_promo', 'enter_promo_code'] } };
+    const execute = vi.fn();
+    const botCtx = { ...ctx, messageSender: ctx.sender, intelligence: { resetAbuse: vi.fn() }, flowExecutor: { execute } } as unknown as BotContext;
+    for (const [input, type] of [[original.back, 'button'], [original.proceed, 'button'], [current.back, 'text'], [current.proceed, 'text']]) {
+      const before = structuredClone(botSession.session_data);
+      expect(await handleEscapeHatch(botCtx, ctx.from, botSession, input, type, undefined, botSession.current_step, vi.fn(), vi.fn(), vi.fn())).toEqual({ handled: true });
+      expect(botSession.session_data).toEqual(before);
+      expect(botSession.current_step).toBe('enter_promo_code');
+      expect(resolvePromoEntryPostback(botSession, input, type)).toBeNull();
+    }
+    expect(execute).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalled();
+
+    // Finish the original checkout entry and then start a fresh entry in the same session.
+    ctx.mediaType = 'button';
+    expect((await entry.validate(original.proceed, ctx)).valid).toBe(true);
+    ctx.session.current_step = v.next;
+    expect(resolvePromoEntryPostback(ctx.session, original.proceed, 'button')).toBeNull();
+    expect(resolvePromoEntryPostback(ctx.session, original.back, 'button')).toBeNull();
+    const reentered = await entryControls(v, ctx);
+    expect(reentered).not.toEqual(original);
+    expect((await entry.validate(original.proceed, ctx)).valid).toBe(false);
+    ctx.mediaType = 'text';
+    expect((await entry.validate(reentered.proceed, ctx)).valid).toBe(false);
+    expect(promoLookups).toEqual([]);
+    expect(ctx.session.session_data._checkout_promo_entry).toBe(reentered.proceed.split(':')[2]);
   });
 
   it('the actual Back handler rewinds to the offer, and declining there does not loop', async () => {
     const { ctx, rpc, promoLookups } = setup(v);
+    const { back } = await entryControls(v, ctx);
     const session: BotSession = { ...ctx.session, whatsapp_number: ctx.from, is_active: true, expires_at: '2099-01-01T00:00:00Z', current_step: 'enter_promo_code', conversation_log: [], session_data: {
       ...ctx.session.session_data, ...v.abandoned, _step_history: ['apply_promo', 'enter_promo_code'],
     } };
     const execute = vi.fn();
     const botCtx = { ...ctx, messageSender: ctx.sender, intelligence: { resetAbuse: vi.fn() }, flowExecutor: { execute } } as unknown as BotContext;
-    expect(await handleEscapeHatch(botCtx, ctx.from, session, 'back', 'button', undefined, session.current_step, vi.fn(), vi.fn(), vi.fn())).toEqual({ handled: true });
+    expect(await handleEscapeHatch(botCtx, ctx.from, session, back, 'button', undefined, session.current_step, vi.fn(), vi.fn(), vi.fn())).toEqual({ handled: true });
     expect(session.current_step).toBe('apply_promo');
     expectCleared(v, session.session_data);
     expect(rpc).toHaveBeenCalledWith('update_session_cas', expect.objectContaining({ p_current_step: 'apply_promo' }));
@@ -150,7 +204,9 @@ it('logistics checkout decline uses its existing pickup route', async () => {
   const { ctx } = setup(variants[0]);
   ctx.business!.metadata = { logistics_mode: true };
   const step = getStep(orderingFlow, 'enter_promo_code');
-  expect((await step.validate('skip_promo', ctx)).valid).toBe(true);
+  const { proceed } = await entryControls(variants[0], ctx);
+  ctx.mediaType = 'button';
+  expect((await step.validate(proceed, ctx)).valid).toBe(true);
   expect(await step.next(ctx)).toBe('collect_pickup_address');
 });
 
@@ -160,7 +216,8 @@ it('returning to booking promo entry with an applied code still permits Continue
   const step = getStep(schedulingFlow, 'enter_promo_code');
   expect(await step.skipIf!(ctx)).toBe(false);
   ctx.mediaType = 'button';
-  expect((await step.validate('promo_no', ctx)).valid).toBe(true);
+  const { proceed } = await entryControls(variants[1], ctx);
+  expect((await step.validate(proceed, ctx)).valid).toBe(true);
   expectCleared(variants[1], ctx.session.session_data);
   expect(await step.next(ctx)).toBe('select_quantity');
 });

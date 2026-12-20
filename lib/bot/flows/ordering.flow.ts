@@ -10,7 +10,7 @@ import { findOrderLateBlock } from '@/lib/payments/late-payment-guard';
 import { lateDueDate, noSecondChargeChatText } from '@/lib/payments/late-payment-words';
 import { paystackPayLinkTransferNote } from './shared/paystack-transfer-note';
 import { validatePromoForCheckout } from '@/lib/promotions/checkout-eligibility';
-import { clearOrderPromo, findCheckoutPromo, isPromoDeclineCode, isPromoTap, promoEntryPrompt } from './shared/checkout-promo-navigation';
+import { clearOrderPromo, findCheckoutPromo, isPromoDeclineCode, isPromoEntryPostback, isPromoTap, promoEntryPrompt, resolvePromoEntryPostback } from './shared/checkout-promo-navigation';
 import { truncTitle } from '../utils/truncate';
 import { getOrderConfirmationMessage } from './shared/templates';
 import { handlePostCompletion } from './shared/post-completion';
@@ -1928,14 +1928,14 @@ export const orderingFlow: FlowDefinition = {
     {
       id: 'enter_promo_code',
       async prompt(ctx: FlowContext): Promise<PromptMessage[]> {
-        return promoEntryPrompt(ctx, 'skip_promo');
+        return promoEntryPrompt(ctx);
       },
       async validate(input: string, ctx: FlowContext): Promise<ValidationResult> {
-        if (input === 'skip_promo') {
+        if (resolvePromoEntryPostback(ctx.session, input, ctx.mediaType) === 'continue') {
           clearOrderPromo(ctx.session.session_data);
           return { valid: true };
         }
-        if (isPromoTap(ctx)) return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'invalidSelection') };
+        if (isPromoTap(ctx) || isPromoEntryPostback(input)) return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'invalidSelection') };
         const code = input.trim().toUpperCase();
         const { data: promo, error } = await findCheckoutPromo(ctx, code);
 
@@ -1976,6 +1976,7 @@ export const orderingFlow: FlowDefinition = {
 
         const discount = eligibility.discount;
 
+        delete ctx.session.session_data._checkout_promo_entry;
         return { valid: true, data: { promo_code_id: promo.id, discount_amount: discount, promo_code: code, _promo_action: 'applied' } };
       },
       async next(ctx: FlowContext) {

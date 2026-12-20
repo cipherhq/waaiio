@@ -993,8 +993,13 @@ export function Sidebar({ verifyAccess = false }: { verifyAccess?: boolean } = {
                 </svg>
               </button>
             )}
-            <div id={`${navId}-${section}`} className={`${rail && idx > 0 ? 'mt-3 border-t border-gray-200 pt-3 dark:border-gray-700 ' : ''}space-y-0.5`}>
-              {(rail || !collapsedSections.includes(section)) && items.map((item) => {
+            <div
+              id={`${navId}-${section}`}
+              data-tour-section={section === 'manage' && isEventsCategory ? 'Your Events' : (sectionLabels[section] || section)}
+              hidden={!rail && collapsedSections.includes(section)}
+              className={`${rail && idx > 0 ? 'mt-3 border-t border-gray-200 pt-3 dark:border-gray-700 ' : ''}space-y-0.5`}
+            >
+              {items.map((item) => {
                 const active = isActive(item.href);
                 const unread = item.label === 'Chat' ? chatUnreadCount : item.label === 'Alerts' ? alertUnreadCount : 0;
                 const badge = unread > 99 ? '99+' : unread;

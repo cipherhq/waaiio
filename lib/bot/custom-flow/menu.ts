@@ -14,9 +14,12 @@ interface MenuSession {
 interface MenuSnapshot { businessId: string; sessionId: string; postbacks: string[]; strictNative?: boolean }
 
 /** Display eligibility is rechecked independently by the engine on selection. */
-export async function publishedFlowChoices(supabase: SupabaseClient, businessId: string): Promise<PublishedFlowChoice[]> {
+export async function publishedFlowChoices(supabase: SupabaseClient, businessId: string, strictReads = false): Promise<PublishedFlowChoice[]> {
   const entitlement = await requireCurrentCapability(supabase, { businessId, capability: 'custom_flow', action: 'create_new' });
-  if (!entitlement.allowed) return [];
+  if (!entitlement.allowed) {
+    if (strictReads && entitlement.reason.endsWith('_read_error')) throw new Error('Custom flow entitlement unavailable.');
+    return [];
+  }
   const { data, error } = await supabase.from('custom_flows')
     .select('id, published_definition').eq('business_id', businessId).eq('status', 'published').order('id', { ascending: true });
   if (error) throw error;

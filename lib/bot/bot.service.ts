@@ -1,5 +1,6 @@
 import { getLegacyDefaultCapabilities, withLegacyPublicCapabilities } from '@/lib/capabilities/legacy-defaults';
 import { LEGACY_BUSINESS_FIELDS } from '@/lib/supabase/business-projection';
+import { isPromoDeclineCode, isPromoEntryPostback, resolvePromoEntryPostback } from './flows/shared/checkout-promo-navigation';
 import { isMenuSelectionToken } from './flows/capability-selection.flow';
 import { isSharedConversation, repeatSessionData, persistDirectoryEntry, parseViewOptionsPostback, isNextStepsNavigation, viewOptionsPostback, type HistoryKind } from './flows/shared/navigation';
 import { matchBookForAnswer } from './flows/shared/book-for-answer';
@@ -1361,6 +1362,13 @@ export class BotService {
       && this.waMethods.get(preResolvedBusinessId) !== 'shared'
       && await this.answerIfShopMoved(from, preResolvedBusinessId)) return;
 
+    // Checkout promo actions are bound to a single displayed entry, so a
+    // replay cannot navigate a later checkout or start a new session/business.
+    if (isPromoEntryPostback(text) && !resolvePromoEntryPostback(session, text, messageType)) {
+      if (session) await this.sendSessionLocalizedText(from, 'That option is not available. Tap one of the choices above.', session);
+      return;
+    }
+
     const verifyRoute = this.dedicatedVoiceDelivery ? false : await this.tryVerifyInbound({
       from, text: reservedVerifyPrefill ?? maskedVerifyReport ?? text, messageType, messageId,
       internal: !!_internalProvenance || !!_internalRestart || !!_pickerSelection,
@@ -1750,6 +1758,8 @@ export class BotService {
           messageType,
           isPinStep,
           isBusinessCode,
+          allowEntryKeyword: !(session?.current_step === 'enter_promo_code' ||
+            (session?.current_step === 'apply_promo' && isPromoDeclineCode(text.trim().toUpperCase()))),
           handOff,
         });
         if (customHandled) return;
@@ -4527,6 +4537,7 @@ export class BotService {
     // aliases and the input matches one, skip keyword routing so the step validator
     // owns it. Unrelated keywords still fire normally on these steps.
     const STEP_OWNED_INPUTS: Record<string, Set<string>> = {
+      'apply_promo': new Set(['skip', 'no', 'yes', 'skip_promo', 'enter_promo', 'promo_no', 'promo_yes']),
       'post_completion': new Set(['view options', 'options', 'book again', 'order again', 'give again', 'buy more tickets', 'my bookings', 'my orders', 'my tickets', 'my giving']),
       'campaign_view': new Set(['donate', 'yes', 'back', 'donate_yes', 'donate_back']),
       'invoice_detail': new Set(['pay', 'pay now', 'back', 'back to list', 'go back']),
@@ -5176,10 +5187,11 @@ export class BotService {
     // Exclude free-text input steps where text should go to the flow validator.
     const casFreeTextSteps = ['collect_name', 'collect_other_name', 'collect_email', 'special_requests', 'review_text', 'enter_amount', 'collect_address', 'queue_collect_name', 'enter_referral_code', 'collect_pickup_address', 'collect_dropoff_address', 'collect_package_description', 'collect_venue', 'enter_promo_code', 'save_card_pin', 'verify_card_pin', 'replace_card_pin'];
     const awaitingCardPin = isAwaitingCardPin(session);
-    const isCasExcluded = isChatMode || casFreeTextSteps.includes(step) || awaitingCardPin;
+    const isCheckoutPromoAlias = (step === 'apply_promo' || step === 'enter_promo_code') && isPromoDeclineCode(text.trim().toUpperCase());
+    const isCasExcluded = isChatMode || casFreeTextSteps.includes(step) || awaitingCardPin || isCheckoutPromoAlias;
     // Typed answers (names, emails, addresses, amounts, notes) go to the step's own validator.
     // The LLM intent fallback (~1 s) cannot add anything there, so those steps use regex only.
-    const skipIntentLLM = awaitingCardPin || casFreeTextSteps.includes(step) || ['edit_name', 'edit_address', 'enter_donor_name', 'waitlist_collect_name', 'collect_guest_names', 'enter_donation_amount', 'collect_design_notes', 'collect_measurements', 'feedback_comment', 'rsvp_dietary', 'airport_pickup_flight'].includes(step);
+    const skipIntentLLM = awaitingCardPin || isCheckoutPromoAlias || casFreeTextSteps.includes(step) || ['edit_name', 'edit_address', 'enter_donor_name', 'waitlist_collect_name', 'collect_guest_names', 'enter_donation_amount', 'collect_design_notes', 'collect_measurements', 'feedback_comment', 'rsvp_dietary', 'airport_pickup_flight'].includes(step);
     // Skip AI classification for deterministic postback IDs — these are button/list taps
     // that will be handled by the flow executor's step-specific validate() function
     const isDeterministicPostback = /^(cap_|class_session_|wb_\d|pc_|restart_|rsvp_|accept_quote_|reject_quote_|TK-|go_back_biz|switch_biz|browse_menu|dir_result_\d+|dir_sug_\d+|dir_biz_[0-9a-f-]{36}|dir_cat_[a-z0-9_]{1,40}|dir_categories|dir_find|\d{1,2})$/.test(text)
@@ -5247,7 +5259,7 @@ export class BotService {
     // Runs AFTER specialized handlers / keywords / escape hatches, BEFORE the
     // fallback flow executor path.  Only fires when the business has AI enabled
     // in its conversation config.
-    if (session.business_id && text && !isDeterministicPostback && !awaitingCardPin) {
+    if (session.business_id && text && !isDeterministicPostback && !awaitingCardPin && !isCheckoutPromoAlias) {
       try {
         const convConfig = await loadResumedConvConfig();
         if (convConfig.aiEnabled) {

@@ -472,6 +472,16 @@ const selectCapabilityStep: FlowStepConfig = {
   },
 
   async validate(input: string, ctx: FlowContext) {
+    // A legacy native-only menu had no page snapshot. When the merchant first
+    // saves an order, refresh that customer instead of interpreting an old
+    // number or native postback against a newly ordered menu.
+    if (readMenuOrder(ctx.business?.metadata?.bot_menu_order) && isMenuSelectionToken(input)) {
+      const snapshot = ctx.session.session_data._custom_flow_menu as { businessId?: string; sessionId?: string; postbacks?: string[] } | undefined;
+      if (!snapshot || snapshot.businessId !== ctx.business?.id || snapshot.sessionId !== ctx.session.id ||
+          !Array.isArray(snapshot.postbacks) || (input.startsWith('cap_') && !snapshot.postbacks.includes(input))) {
+        return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'error.stale_navigation'), persistSessionDataOnFailure: true };
+      }
+    }
     const selection = resolveFlowMenuSelection(ctx.session, ctx.business?.id ?? '', input);
     if (selection.kind === 'unavailable' || (selection.kind === 'selection' && selection.flowId)) {
       // Custom starts belong to the BotService adapter, never executor completion.

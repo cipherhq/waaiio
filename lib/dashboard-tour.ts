@@ -99,6 +99,13 @@ function listWords(words: string[]): string {
   return `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`;
 }
 
+/** Highlight a collapsed sidebar section's toggle until its destination is visible. */
+export function visibleTourTarget(target: Element): Element {
+  const section = target.closest('[data-tour-section][hidden]');
+  const toggle = section?.previousElementSibling;
+  return toggle && toggle.getAttribute('aria-controls') === section?.id ? toggle : target;
+}
+
 /** The stops this shop has, in order, read from what is on the page now. */
 export function buildTourStops(root: ParentNode = document, opts: { phone?: boolean } = {}): TourStop[] {
   const stops: TourStop[] = [];
@@ -116,16 +123,17 @@ export function buildTourStops(root: ParentNode = document, opts: { phone?: bool
   }
 
   const menuItems = Array.from(root.querySelectorAll('[data-tour="menu-item"]'));
+  const collapsedMenuItem = menuItems.find(item => visibleTourTarget(item) !== item);
   if (menuItems.length > 0 && menuButton) {
     stops.push({
       id: 'menu', target: menuButton, title: 'Your menu',
-      body: 'Tap ☰ to open the menu. Everything for your shop is there.',
+      body: 'Tap ☰ to open the menu. Everything for your shop is there. Expand collapsed sections to see their links.',
     });
   } else if (menuItems.length > 0) {
     const names = Array.from(new Set(menuItems.map(labelOf).filter(Boolean)));
     stops.push({
-      id: 'menu', target: menuItems[0], title: 'Your menu',
-      body: `Use the menu to manage your shop. ${names.length ? `${listWords(names)} ${names.length === 1 ? 'is' : 'are'} where you'll spend most of your time.` : ''}`.trim(),
+      id: 'menu', target: collapsedMenuItem ?? menuItems[0], title: 'Your menu',
+      body: `Use the menu to manage your shop. ${names.length ? `${listWords(names)} ${names.length === 1 ? 'is' : 'are'} where you'll spend most of your time.` : ''}${collapsedMenuItem ? ' Expand collapsed sections to see their links.' : ''}`.trim(),
     });
   }
 
@@ -146,15 +154,17 @@ export function buildTourStops(root: ParentNode = document, opts: { phone?: bool
   }
 
   const getPaid = one('get-paid');
+  const payoutSection = getPaid?.closest('[data-tour-section]')?.getAttribute('data-tour-section');
+  const payoutSectionHint = payoutSection ? ` Expand ${payoutSection} if needed.` : '';
   if (getPaid && menuButton) {
     stops.push({
       id: 'get-paid', target: menuButton, title: 'Get paid',
-      body: `Open the menu ☰, then ${labelOf(getPaid) || 'Payouts'}, to set up your payout details.`,
+      body: `Open the menu ☰, then ${labelOf(getPaid) || 'Payouts'}, to set up your payout details.${payoutSectionHint}`,
     });
   } else if (getPaid) {
     stops.push({
       id: 'get-paid', target: getPaid, title: 'Get paid',
-      body: 'Set up your payout details here so you receive the money customers pay you.',
+      body: `${visibleTourTarget(getPaid) !== getPaid && payoutSection ? `Find ${labelOf(getPaid) || 'Payouts'} in ${payoutSection}.${payoutSectionHint} ` : ''}Set up your payout details here so you receive the money customers pay you.`,
     });
   }
 

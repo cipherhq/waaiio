@@ -52,7 +52,7 @@ async function handle(request: NextRequest, write: boolean) {
       trialEndsAt,
     });
     const capabilities = await resolveCustomerBotCapabilities(service, effective);
-    const { userFacing, customLabels, customFlows, unavailable } = await loadCapabilityMenuData(service, capabilities, businessId, business.country_code);
+    const { userFacing, customLabels, customFlows, unavailable } = await loadCapabilityMenuData(service, capabilities, businessId, business.country_code, true);
     const nativeItems = userFacing.filter(isSelfServiceCapabilityId).map(capability => ({
       id: `cap_${capability}`,
       kind: 'capability' as const,
@@ -79,8 +79,8 @@ async function handle(request: NextRequest, write: boolean) {
     const saved = await mergeBusinessMetadata(service, businessId, current => {
       if (revision(current[KEY]) !== currentRevision) throw new BusinessMetadataConflictError();
       return { set: { [KEY]: order } };
-    });
-    if (!saved) throw new EnrollmentError('Business not found.', 404);
+    }, { ownerId: user.id });
+    if (!saved) throw new BusinessMetadataConflictError();
     return NextResponse.json({ items: applyMenuOrder(items, order), unavailable: unavailableItems, revision: revision(saved[KEY]) });
   } catch (error) {
     if (error instanceof EnrollmentError) return NextResponse.json({ error: error.message }, { status: error.status });

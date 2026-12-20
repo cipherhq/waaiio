@@ -12,6 +12,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { getStep } from './helpers';
 import { capabilitySelectionFlow } from '../capability-selection.flow';
+import { loadCapabilityMenuData } from '../../capability-menu-data';
 import { MetaCloudService } from '@/lib/channels/meta-cloud';
 import type { FlowContext, PromptList } from '../types';
 
@@ -1006,4 +1007,22 @@ describe('sender-boundary: real MetaCloudSender → MetaCloudService pipeline', 
       vi.resetModules();
     }
   });
+});
+
+it('fails the owner editor read on backing-data errors while the existing customer fallback is preserved', async () => {
+  const ctx = buildCtx({ capabilities: ['ordering', 'chat'] });
+  const from = ctx.supabase.from.bind(ctx.supabase);
+  ctx.supabase.from = ((table: string) => {
+    const chain = from(table);
+    if (table === 'products') {
+      const failed = {
+        eq: () => failed, is: () => failed,
+        limit: async () => ({ data: null, count: null, error: new Error('read failed') }),
+      };
+      return { select: () => failed } as unknown as typeof chain;
+    }
+    return chain;
+  }) as typeof ctx.supabase.from;
+  await expect(loadCapabilityMenuData(ctx.supabase, ['ordering', 'chat'], ctx.business!.id, undefined, true)).rejects.toThrow('read failed');
+  await expect(loadCapabilityMenuData(ctx.supabase, ['ordering', 'chat'], ctx.business!.id)).resolves.toMatchObject({ userFacing: ['chat'] });
 });
