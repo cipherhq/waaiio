@@ -15,6 +15,16 @@ import { NotificationsTab } from './tabs/NotificationsTab';
 import { AccountTab } from './tabs/AccountTab';
 import { PageHelp } from '@/components/dashboard/PageHelp';
 
+const defaultTabSections = {
+  business: ['profile'],
+  payments: ['gateway'],
+  features: ['queue'],
+  integrations: [],
+  notifications: ['notification_preferences'],
+  account: ['plan'],
+};
+type SettingsTab = keyof typeof defaultTabSections;
+
 export default function SettingsPage() {
   const business = useBusiness();
   const [taxSettingsAvailable, setTaxSettingsAvailable] = useState(false);
@@ -39,7 +49,7 @@ export default function SettingsPage() {
     if (tab === 'account' || tab === 'payments' || tab === 'features' || tab === 'integrations' || tab === 'notifications' || tab === 'business') return tab;
     return 'business' as const;
   })();
-  const [activeTab, setActiveTab] = useState<'business' | 'payments' | 'features' | 'integrations' | 'notifications' | 'account'>(initialTab);
+  const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
   const [openSections, setOpenSections] = useState<string[]>(() => {
     const section = searchParams.get('section');
     if (initialTab === 'payments') return [section === 'recurring' ? 'recurring' : 'gateway'];
@@ -47,6 +57,10 @@ export default function SettingsPage() {
     if (initialTab === 'features' && section === 'notifications') return ['notifications']; // #1193 "Set up your alerts"
     return [initialTab === 'account' ? 'plan' : initialTab === 'features' ? 'queue' : 'profile'];
   });
+  function selectTab(tab: SettingsTab) {
+    setActiveTab(tab);
+    setOpenSections(defaultTabSections[tab]);
+  }
   const toggleSection = (section: string) => {
     setOpenSections((prev) =>
       prev.includes(section) ? prev.filter((s) => s !== section) : [...prev, section]
@@ -78,9 +92,24 @@ export default function SettingsPage() {
 
       {/* Tabs */}
       <div className="relative mt-4">
-        <div className="flex gap-1 overflow-x-auto scrollbar-hide rounded-lg bg-gray-100 p-1">
+        <label className="block md:hidden">
+          <span className="sr-only">Settings section</span>
+          <select
+            value={activeTab}
+            onChange={event => selectTab(event.target.value as SettingsTab)}
+            className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-base font-medium text-gray-900"
+          >
+            <option value="business">Business</option>
+            <option value="payments">Payments &amp; Delivery</option>
+            <option value="features">Features</option>
+            <option value="integrations">Integrations</option>
+            <option value="notifications">Notifications</option>
+            <option value="account">Account</option>
+          </select>
+        </label>
+        <div className="hidden gap-1 overflow-x-auto scrollbar-hide rounded-lg bg-gray-100 p-1 md:flex">
           <button
-            onClick={() => { setActiveTab('business'); setOpenSections(['profile']); }}
+            onClick={() => selectTab('business')}
             className={`flex shrink-0 items-center gap-2 rounded-md px-4 py-2.5 text-sm font-medium transition ${
               activeTab === 'business' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'
             }`}
@@ -89,7 +118,7 @@ export default function SettingsPage() {
             Business
           </button>
           <button
-            onClick={() => { setActiveTab('payments'); setOpenSections(['gateway']); }}
+            onClick={() => selectTab('payments')}
             className={`flex shrink-0 items-center gap-2 rounded-md px-4 py-2.5 text-sm font-medium transition ${
               activeTab === 'payments' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'
             }`}
@@ -98,7 +127,7 @@ export default function SettingsPage() {
             Payments & Delivery
           </button>
           <button
-            onClick={() => { setActiveTab('features'); setOpenSections(['queue']); }}
+            onClick={() => selectTab('features')}
             className={`flex shrink-0 items-center gap-2 rounded-md px-4 py-2.5 text-sm font-medium transition ${
               activeTab === 'features' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'
             }`}
@@ -107,7 +136,7 @@ export default function SettingsPage() {
             Features
           </button>
           <button
-            onClick={() => { setActiveTab('integrations'); setOpenSections([]); }}
+            onClick={() => selectTab('integrations')}
             className={`flex shrink-0 items-center gap-2 rounded-md px-4 py-2.5 text-sm font-medium transition ${
               activeTab === 'integrations' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'
             }`}
@@ -116,7 +145,7 @@ export default function SettingsPage() {
             Integrations
           </button>
           <button
-            onClick={() => { setActiveTab('notifications'); setOpenSections(['notification_preferences']); }}
+            onClick={() => selectTab('notifications')}
             className={`flex shrink-0 items-center gap-2 rounded-md px-4 py-2.5 text-sm font-medium transition ${
               activeTab === 'notifications' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'
             }`}
@@ -125,10 +154,7 @@ export default function SettingsPage() {
             Notifications
           </button>
           <button
-            onClick={() => {
-              setActiveTab('account');
-              setOpenSections(['plan']);
-            }}
+            onClick={() => selectTab('account')}
             className={`flex shrink-0 items-center gap-2 rounded-md px-4 py-2.5 text-sm font-medium transition ${
               activeTab === 'account' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'
             }`}

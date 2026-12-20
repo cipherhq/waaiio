@@ -761,18 +761,18 @@ export default function OrdersPage() {
       />
 
       {/* Quick Stats */}
-      <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
+      <div className="dashboard-summary-grid mt-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
         <div className="rounded-xl border border-gray-100 bg-white p-4">
           <p className="text-xs font-medium text-gray-500">Total Orders</p>
-          <p className="mt-1 text-xl font-bold text-gray-900">{totalOrders}</p>
+          <p className="dashboard-summary-value mt-1 text-xl font-bold text-gray-900">{totalOrders}</p>
         </div>
         <div className="rounded-xl border border-gray-100 bg-white p-4">
           <p className="text-xs font-medium text-gray-500">Pending</p>
-          <p className="mt-1 text-xl font-bold text-amber-600">{pendingOrders}</p>
+          <p className="dashboard-summary-value mt-1 text-xl font-bold text-amber-600">{pendingOrders}</p>
         </div>
-        <div className="rounded-xl border border-gray-100 bg-white p-4">
+        <div className="dashboard-summary-wide rounded-xl border border-gray-100 bg-white p-4">
           <p className="text-xs font-medium text-gray-500">Today&apos;s Revenue</p>
-          <p className="mt-1 text-xl font-bold text-green-600">{formatCurrency(todayRevenue, country)}</p>
+          <p className="dashboard-summary-value mt-1 text-xl font-bold text-green-600">{formatCurrency(todayRevenue, country)}</p>
         </div>
       </div>
 
@@ -856,15 +856,15 @@ export default function OrdersPage() {
               </div>
               <button
                 onClick={() => { setSelectedOrder(order); setRefundDisabledReason(null); setEditingTracking(false); setNotifyCustomer(true); setTrackingError(null); }}
-                className="flex flex-1 items-center justify-between p-4 pl-0 text-left"
+                className="flex min-w-0 flex-1 flex-col items-stretch justify-between gap-2 p-4 pl-0 text-left sm:flex-row sm:items-center sm:gap-0"
               >
               <div className="flex items-center gap-4 min-w-0">
                 <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-gray-50">
                   <span className="text-sm font-bold text-gray-400">#</span>
                 </div>
                 <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <p className="font-mono text-sm font-semibold text-gray-900">{order.reference_code}</p>
+                  <div className="flex min-w-0 flex-wrap items-center gap-2 sm:flex-nowrap">
+                    <p className="min-w-0 break-all sm:break-normal font-mono text-sm font-semibold text-gray-900">{order.reference_code}</p>
                     <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${statusColors[order.status] || 'bg-gray-100 text-gray-600'}`}>
                       {order.status}
                     </span>
@@ -886,8 +886,8 @@ export default function OrdersPage() {
                 </div>
               </div>
 
-              <div className="flex items-center gap-3 shrink-0 pl-4">
-                <span className="text-sm font-bold text-gray-900">
+              <div className="flex min-w-0 items-center justify-end gap-3 sm:shrink-0 sm:pl-4">
+                <span className="min-w-0 break-all text-sm font-bold text-gray-900 sm:break-normal">
                   {formatCurrency(order.total_amount, country)}
                 </span>
                 <svg aria-hidden="true" className="h-4 w-4 text-gray-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">

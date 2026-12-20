@@ -25,22 +25,22 @@ export default function SalesAnalytics({ orderStats, products, country }: SalesA
   return (
     <div className="mt-5">
       {/* Summary cards */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="dashboard-summary-grid grid grid-cols-2 gap-3 lg:grid-cols-4">
         <div className="rounded-xl border border-blue-100 dark:border-blue-800 bg-blue-50 dark:bg-blue-900/30 p-4">
           <p className="text-xs font-medium text-blue-600">Total Orders</p>
-          <p className="mt-1 text-2xl font-bold text-blue-900">{orderStats.totalOrders}</p>
+          <p className="dashboard-summary-value mt-1 text-2xl font-bold text-blue-900">{orderStats.totalOrders}</p>
         </div>
         <div className="rounded-xl border border-green-100 dark:border-green-800 bg-green-50 dark:bg-green-900/30 p-4">
           <p className="text-xs font-medium text-green-600">Product Revenue</p>
-          <p className="mt-1 text-2xl font-bold text-green-900">{formatCurrency(orderStats.totalRevenue, country)}</p>
+          <p className="dashboard-summary-value mt-1 text-2xl font-bold text-green-900">{formatCurrency(orderStats.totalRevenue, country)}</p>
         </div>
         <div className="rounded-xl border border-orange-100 dark:border-orange-800 bg-orange-50 dark:bg-orange-900/30 p-4">
           <p className="text-xs font-medium text-orange-600">Avg Order Value</p>
-          <p className="mt-1 text-2xl font-bold text-orange-900">{formatCurrency(Math.round(orderStats.avgOrderValue), country)}</p>
+          <p className="dashboard-summary-value mt-1 text-2xl font-bold text-orange-900">{formatCurrency(Math.round(orderStats.avgOrderValue), country)}</p>
         </div>
         <div className="rounded-xl border border-gray-100 dark:border-gray-700 bg-white dark:bg-gray-800 p-4">
           <p className="text-xs font-medium text-gray-500 dark:text-gray-400">Top Product</p>
-          <p className="mt-1 text-lg font-bold text-gray-900 dark:text-gray-100 truncate">{topProductName}</p>
+          <p className="dashboard-summary-value mt-1 text-lg font-bold text-gray-900 dark:text-gray-100 truncate">{topProductName}</p>
         </div>
       </div>
 

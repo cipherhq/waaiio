@@ -557,7 +557,7 @@ const sectionLabels: Record<string, string> = {
 
 const SIDEBAR_PREFERENCES_KEY = 'waaiio-dashboard-sidebar';
 
-export function Sidebar({ verifyAccess = false }: { verifyAccess?: boolean } = {}) {
+export function Sidebar({ verifyAccess = false, showSupport = false }: { verifyAccess?: boolean; showSupport?: boolean } = {}) {
   const pathname = usePathname();
   const router = useRouter();
   const { business, allBusinesses, switchingBusiness, switchBusiness } = useDashboard();
@@ -618,10 +618,15 @@ export function Sidebar({ verifyAccess = false }: { verifyAccess?: boolean } = {
     setMobileOpen(false);
   }, [pathname]);
 
+  function closeMobileMenu() {
+    setMobileOpen(false);
+    hamburgerRef.current?.focus();
+  }
+
   // Close mobile sidebar on Escape
   useEffect(() => {
     function handleEscape(e: KeyboardEvent) {
-      if (e.key === 'Escape' && mobileOpen) setMobileOpen(false);
+      if (e.key === 'Escape' && mobileOpen) closeMobileMenu();
     }
     document.addEventListener('keydown', handleEscape);
     return () => document.removeEventListener('keydown', handleEscape);
@@ -765,7 +770,9 @@ export function Sidebar({ verifyAccess = false }: { verifyAccess?: boolean } = {
     '/dashboard/payments/pending',
   ]);
   const sections = new Map<string, typeof navItems>();
+  const catalogItem = essentialItems.find(item => item.href === '/dashboard/capabilities');
   for (const item of essentialItems) {
+    if (item === catalogItem) continue;
     const section = item.capabilities?.length && !moneyUtilities.has(item.href)
       ? 'manage' : item.section || 'main';
     if (!sections.has(section)) sections.set(section, []);
@@ -846,6 +853,45 @@ export function Sidebar({ verifyAccess = false }: { verifyAccess?: boolean } = {
     const linkLabel = rail ? 'sr-only' : 'flex-1';
     const badgeLayout = rail ? 'absolute right-0 top-0' : '';
     const businessSwitcherExpanded = switcherOpen && mobile === mobileOpen;
+    const renderNavLink = (item: NavItem) => {
+      const active = isActive(item.href);
+      const unread = item.label === 'Chat' ? chatUnreadCount : item.label === 'Alerts' ? alertUnreadCount : 0;
+      const badge = unread > 99 ? '99+' : unread;
+      return <Link
+        key={item.href}
+        href={item.href}
+        onClick={() => { if (mobile) closeMobileMenu(); }}
+        title={rail ? getLabel(item) : PAGE_TOOLTIPS[item.href.split('/dashboard/')[1] || 'overview'] || ''}
+        data-tour={sidebarTourTarget(item.href)}
+        aria-current={active ? 'page' : undefined}
+        aria-label={rail && unread > 0 && !active ? `${getLabel(item)}, ${badge} unread` : undefined}
+        className={`flex items-center ${linkLayout} rounded-lg py-3 text-sm font-medium transition ${
+          active
+            ? 'bg-brand text-white'
+            : 'text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-gray-100'
+        }`}
+      >
+        <svg
+          className="h-5 w-5 flex-shrink-0"
+          fill="none"
+          stroke="currentColor"
+          viewBox="0 0 24 24"
+        >
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeWidth={1.5}
+            d={item.icon}
+          />
+        </svg>
+        <span className={linkLabel} data-tour-label>{getLabel(item)}</span>
+        {unread > 0 && !active && (
+          <span className={`${badgeLayout} flex h-5 min-w-[20px] items-center justify-center rounded-full bg-red-500 px-1.5 text-[10px] font-bold text-white`}>
+            {badge}
+          </span>
+        )}
+      </Link>;
+    };
     return <>
       {/* Logo */}
       <div className={`flex shrink-0 items-center gap-2 py-5 ${rail ? 'flex-col px-2' : 'justify-between px-4'}`}>
@@ -925,7 +971,7 @@ export function Sidebar({ verifyAccess = false }: { verifyAccess?: boolean } = {
                   onClick={() => {
                     switchBusiness(biz.id);
                     setSwitcherOpen(false);
-                    setMobileOpen(false);
+                    if (mobile) closeMobileMenu();
                   }}
                   className={`flex w-full items-center gap-3 px-3 py-2.5 text-left text-sm transition ${
                     isSelected
@@ -961,7 +1007,7 @@ export function Sidebar({ verifyAccess = false }: { verifyAccess?: boolean } = {
             {/* Add new business link */}
             <Link
               href="/get-started"
-              onClick={() => { setSwitcherOpen(false); setMobileOpen(false); }}
+              onClick={() => { setSwitcherOpen(false); if (mobile) closeMobileMenu(); }}
               className="flex items-center gap-3 border-t border-gray-100 dark:border-gray-700 px-3 py-2.5 text-sm text-gray-500 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-700 hover:text-gray-700 dark:hover:text-gray-200 transition"
             >
               <span className="flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full border border-dashed border-gray-300 dark:border-gray-600 text-gray-400">
@@ -977,6 +1023,7 @@ export function Sidebar({ verifyAccess = false }: { verifyAccess?: boolean } = {
 
       {/* Nav links grouped by section */}
       <nav id={navId} className={`min-h-0 flex-1 overflow-y-auto ${rail ? 'px-2' : 'px-3'}`}>
+        {catalogItem && <div className="mb-3">{renderNavLink(catalogItem)}</div>}
         {Array.from(sections.entries()).map(([section, items], idx) => (
           <div key={section}>
             {!rail && (
@@ -999,45 +1046,7 @@ export function Sidebar({ verifyAccess = false }: { verifyAccess?: boolean } = {
               hidden={!rail && collapsedSections.includes(section)}
               className={`${rail && idx > 0 ? 'mt-3 border-t border-gray-200 pt-3 dark:border-gray-700 ' : ''}space-y-0.5`}
             >
-              {items.map((item) => {
-                const active = isActive(item.href);
-                const unread = item.label === 'Chat' ? chatUnreadCount : item.label === 'Alerts' ? alertUnreadCount : 0;
-                const badge = unread > 99 ? '99+' : unread;
-                return <Link
-                  key={item.href}
-                  href={item.href}
-                  onClick={() => setMobileOpen(false)}
-                  title={rail ? getLabel(item) : PAGE_TOOLTIPS[item.href.split('/dashboard/')[1] || 'overview'] || ''}
-                  data-tour={sidebarTourTarget(item.href)}
-                  aria-current={active ? 'page' : undefined}
-                  aria-label={rail && unread > 0 && !active ? `${getLabel(item)}, ${badge} unread` : undefined}
-                  className={`flex items-center ${linkLayout} rounded-lg py-3 text-sm font-medium transition ${
-                    active
-                      ? 'bg-brand text-white'
-                      : 'text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-gray-100'
-                  }`}
-                >
-                  <svg
-                    className="h-5 w-5 flex-shrink-0"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth={1.5}
-                      d={item.icon}
-                    />
-                  </svg>
-                  <span className={linkLabel} data-tour-label>{getLabel(item)}</span>
-                  {unread > 0 && !active && (
-                    <span className={`${badgeLayout} flex h-5 min-w-[20px] items-center justify-center rounded-full bg-red-500 px-1.5 text-[10px] font-bold text-white`}>
-                      {badge}
-                    </span>
-                  )}
-                </Link>;
-              })}
+              {items.map(renderNavLink)}
             </div>
           </div>
         ))}
@@ -1050,10 +1059,10 @@ export function Sidebar({ verifyAccess = false }: { verifyAccess?: boolean } = {
               onClick={() => setShowMore(!showMore)}
               aria-expanded={showMore}
               aria-controls={`${navId}-add-features`}
-              title={rail ? 'Add Features' : undefined}
+              title={rail ? 'Available features' : undefined}
               className={`flex w-full items-center rounded px-3 py-2 text-[11px] font-semibold uppercase tracking-wider text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 ${rail ? 'justify-center' : 'justify-between'}`}
             >
-              <span className={rail ? 'sr-only' : undefined}>Add Features</span>
+              <span className={rail ? 'sr-only' : undefined}>Available features</span>
               <svg
                 aria-hidden="true"
                 className={`h-4 w-4 ${!rail && showMore ? 'rotate-180' : ''}`}
@@ -1073,7 +1082,7 @@ export function Sidebar({ verifyAccess = false }: { verifyAccess?: boolean } = {
                   <Link
                     key={item.href}
                     href={item.href}
-                    onClick={() => setMobileOpen(false)}
+                    onClick={() => { if (mobile) closeMobileMenu(); }}
                     title={rail ? getLabel(item) : PAGE_TOOLTIPS[item.href.split('/dashboard/')[1] || 'overview'] || ''}
                     className={`flex items-center ${linkLayout} rounded-lg py-3 text-sm font-medium transition ${
                       isActive(item.href)
@@ -1104,7 +1113,7 @@ export function Sidebar({ verifyAccess = false }: { verifyAccess?: boolean } = {
                       <Link
                         key={item.href}
                         href="/dashboard/billing"
-                        onClick={() => setMobileOpen(false)}
+                        onClick={() => { if (mobile) closeMobileMenu(); }}
                         title={`Upgrade to unlock ${item.label}`}
                         className={`flex items-center ${linkLayout} rounded-lg py-3 text-sm font-medium text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 transition`}
                       >
@@ -1159,13 +1168,14 @@ export function Sidebar({ verifyAccess = false }: { verifyAccess?: boolean } = {
           onClick={() => setMobileOpen(true)}
           className="rounded-lg p-2 text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800"
           aria-label="Open menu"
+          aria-expanded={mobileOpen}
           data-tour="menu-button"
         >
           <svg aria-hidden="true" className="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
           </svg>
         </button>
-        <span className="ml-2 truncate text-sm font-semibold text-gray-900 dark:text-gray-100">
+        <span className={`ml-2 min-w-0 flex-1 truncate text-sm font-semibold text-gray-900 dark:text-gray-100 ${showSupport ? 'pr-24' : ''}`}>
           {business.name}
         </span>
       </div>
@@ -1173,11 +1183,11 @@ export function Sidebar({ verifyAccess = false }: { verifyAccess?: boolean } = {
       {/* Mobile overlay */}
       {mobileOpen && (
         <div className="fixed inset-0 z-50 md:hidden" role="dialog" aria-modal="true" aria-label="Navigation menu">
-          <div className="absolute inset-0 bg-black/50" aria-hidden="true" onClick={() => setMobileOpen(false)} />
+          <div className="absolute inset-0 bg-black/50" aria-hidden="true" onClick={closeMobileMenu} />
           <div className="absolute left-0 top-0 bottom-0 w-72 bg-white dark:bg-gray-900 shadow-xl flex flex-col">
             <button
               ref={closeButtonRef}
-              onClick={() => { setMobileOpen(false); hamburgerRef.current?.focus(); }}
+              onClick={closeMobileMenu}
               className="absolute right-3 top-3 rounded-lg p-1.5 text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-600"
               aria-label="Close menu"
             >

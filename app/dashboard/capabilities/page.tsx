@@ -279,7 +279,7 @@ export default function CapabilitiesPage() {
   })();
 
   return (
-    <div className="pb-10">
+    <div className={hasChanges ? 'pb-36 md:pb-10' : 'pb-10'}>
       {/* Header */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div>
@@ -454,7 +454,7 @@ export default function CapabilitiesPage() {
       {/* Sticky save bar */}
       {hasChanges && (
         <div className="fixed bottom-0 left-0 right-0 z-40 border-t border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 px-4 py-3 shadow-lg md:left-64">
-          <div className="mx-auto flex max-w-4xl items-center justify-between">
+          <div className="mx-auto flex max-w-4xl flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <p className="text-sm text-gray-600 dark:text-gray-400">
               You have unsaved changes
             </p>
@@ -464,7 +464,7 @@ export default function CapabilitiesPage() {
                   setEnabled([...serverSelected]);
                   setOrderedCaps([...serverOrder]);
                 }}
-                className="rounded-lg border border-gray-300 dark:border-gray-600 px-4 py-2 text-sm font-medium text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800"
+                className="flex-1 rounded-lg border border-gray-300 dark:border-gray-600 px-4 py-2 text-sm font-medium sm:flex-none text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800"
               >
                 Discard
               </button>
@@ -472,7 +472,7 @@ export default function CapabilitiesPage() {
                 id="cap-save-btn"
                 onClick={handleSave}
                 disabled={saving}
-                className="rounded-lg bg-brand px-6 py-2 text-sm font-semibold text-white hover:bg-brand-600 disabled:opacity-50"
+                className="flex-1 rounded-lg bg-brand px-6 py-2 text-sm font-semibold text-white hover:bg-brand-600 disabled:opacity-50 sm:flex-none"
               >
                 {saving ? 'Saving...' : 'Save Changes'}
               </button>
