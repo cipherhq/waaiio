@@ -18,7 +18,7 @@
      }
     ],
     "arguments": "p jsonb",
-    "body_sha256": "401da78e1cdedc16bd4acc42b2fe355be8f3871b3e6a8b8e6ebcd9c372772429",
+    "body_sha256": "d60c34a9c80638852333d2741cad8565ee2921c853a9a566daf8d4b6cc419017",
     "config": [
      "search_path=\"\""
     ],
@@ -32,7 +32,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "d4e83ba02e759a5ad2cbef2959f1e3bb9c692ea78589e4b3d0a3ee7dcd70e4c7",
+   "after_sha256": "02aac7674f28ae3ce9d5e7be96331c32bf9137b5af6819522b4c5aff12242283",
    "identity": "function:private.create_payout(p jsonb)",
    "operation": "modify"
   },
@@ -265,7 +265,7 @@
   }
  ],
  "migration": "662_titan_dva_payable_exclusion.sql",
- "migration_sha256": "1890b2ed079420c33dc6390ba6841f68f45b1dd09057f4eb09115c06cfd95886",
+ "migration_sha256": "c9810feec296b2919217f35bb6c271827a9879a4747ab9c7abe3885bd84a52ca",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1

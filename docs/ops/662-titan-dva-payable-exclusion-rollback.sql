@@ -16,7 +16,7 @@ DECLARE v record; found_fn record;
 BEGIN
   FOR v IN SELECT * FROM (VALUES
     ('private.payout_figures(uuid,text,uuid)','e000065595fab2c6850004715caff72ece132356056d384dc54dee7f918815e9','2a78776dc02253b7e01e28fafee09bbf','{postgres=X/postgres,service_role=X/postgres}','postgres','{"search_path=\"\""}',true,'v'),
-    ('private.create_payout(jsonb)','401da78e1cdedc16bd4acc42b2fe355be8f3871b3e6a8b8e6ebcd9c372772429','f5b573d588198639f31c1553cb89108f','{postgres=X/postgres,service_role=X/postgres}','postgres','{"search_path=\"\""}',true,'v'),
+    ('private.create_payout(jsonb)','d60c34a9c80638852333d2741cad8565ee2921c853a9a566daf8d4b6cc419017','da8a351757002ae6ca3b80b234caa729','{postgres=X/postgres,service_role=X/postgres}','postgres','{"search_path=\"\""}',true,'v'),
     ('private.sale_paid_out(uuid)','9bec5dddce7d559d90961d60712f453df741eda36704896f3b1fafb86e35ddd6','3b7900c7a459ab8be9e5ad9977b66f8c','{postgres=X/postgres}','postgres','{"search_path=\"\""}',true,'s'),
     ('public.confirm_manual_settlement(uuid,text,boolean,uuid)','7a81d5cdbde8d423d145a0fc3aa293e1d48755892d763184682c4138230609a0','325d62d0e9b8276fef403478f03e10e4','{postgres=X/postgres,service_role=X/postgres}','postgres','{"search_path=public, extensions"}',true,'v'),
     ('public.force_settle_executed_transfer(uuid,text,text,boolean,uuid)','261618f9fa296b94264cbdf51f65c8c503bf19a95905392ca7d693c45b94ce29','d59e3257cb9aa02f66be7ce405dcecf2','{postgres=X/postgres,service_role=X/postgres}','postgres','{"search_path=public, extensions"}',true,'v'),
