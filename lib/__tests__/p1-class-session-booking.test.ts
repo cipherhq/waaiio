@@ -1944,6 +1944,7 @@ describe('P1-CLASS-MGMT: class management source verification', () => {
 
 describe('P1-CLASS-UX: class vs service separation', () => {
   const capSelection = readFileSync('lib/bot/flows/capability-selection.flow.ts', 'utf-8');
+  const menuData = readFileSync('lib/bot/capability-menu-data.ts', 'utf-8');
   const flowRouting = readFileSync('lib/bot/handlers/flow-routing.ts', 'utf-8');
   const labels = readFileSync('lib/capabilities/labels.ts', 'utf-8');
   const schedulingFlow = readFileSync('lib/bot/flows/scheduling.flow.ts', 'utf-8');
@@ -1978,19 +1979,21 @@ describe('P1-CLASS-UX: class vs service separation', () => {
   });
 
   it('UX-4: class_booking has backing data check for is_class=true services', () => {
-    expect(capSelection).toContain("case 'class_booking':");
-    expect(capSelection).toContain(".eq('is_class', true)");
+    expect(capSelection).toContain('loadCapabilityMenuData(ctx.supabase');
+    const classCheck = menuData.match(/case 'class_booking': \{([\s\S]*?)\n        \}/)?.[1];
+    expect(classCheck).toContain(".eq('is_class', true)");
   });
 
   it('UX-5: scheduling backing data check excludes is_class=true', () => {
     // The scheduling backing data check should filter out is_class services
-    expect(capSelection).toContain("is_class.is.null,is_class.eq.false");
+    const schedulingCheck = menuData.match(/case 'scheduling': \{([\s\S]*?)\n        \}/)?.[1];
+    expect(schedulingCheck).toContain("is_class.is.null,is_class.eq.false");
   });
 
   it('UX-6: class_booking is hidden without active classes', () => {
     // Backing data check returns false when no is_class=true services exist
-    expect(capSelection).toContain("case 'class_booking':");
-    expect(capSelection).toContain("(count || 0) > 0");
+    const classCheck = menuData.match(/case 'class_booking': \{([\s\S]*?)\n        \}/)?.[1];
+    expect(classCheck).toContain("(count || 0) > 0");
   });
 
   // ── WhatsApp: service filtering ──
@@ -2206,7 +2209,8 @@ describe('P1-CLASS-COPY: party size copy + deterministic routing', () => {
     // The AI layer also stays off while a saved-card PIN is awaited; the deterministic skip is unchanged.
     const aiLayerIf = botService.match(/if \(([^)]*)\) \{\n      try \{\n        const convConfig = await loadResumedConvConfig/);
     expect(aiLayerIf?.[1]).toContain('!isDeterministicPostback');
-    expect(botService).toContain("&& !isDeterministicPostback && !awaitingCardPin) {\n      try {\n        const convConfig");
+    expect(aiLayerIf?.[1]).toContain("!awaitingCardPin");
+    expect(aiLayerIf?.[1]).toContain("!isCheckoutPromoAlias");
   });
 
   it('ROUTE-5: natural language text still goes through CAS-004', () => {
