@@ -1,0 +1,23 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "character varying(100)"
+   },
+   "after_sha256": "3560a0b736e270eba342873517d40ac7345831efa47b38bb8a9ff65e492eec84",
+   "identity": "column:public.services.category",
+   "operation": "add"
+  }
+ ],
+ "migration": "657_service_categories.sql",
+ "migration_sha256": "9f14fea03f790ac7070a79a6fe7bfae84dbe380d25c7749294106f5fe7943c48",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}

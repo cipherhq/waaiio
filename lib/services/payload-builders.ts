@@ -44,12 +44,16 @@ export function buildGivingServicePayload(input: GivingServiceInput) {
 
 // ── Services page payload ──
 
+export const SERVICE_CATEGORY_MAX_LENGTH = 100;
+
 export interface ServiceFormInput {
   /** Omitted by non-tax writers so existing item tax is preserved. */
   tax?: Parameters<typeof parseItemTax>[0];
   businessId: string;
   name: string;
   description?: string | null;
+  /** Omitted by legacy writers; null or blank clears the existing category. */
+  category?: string | null;
   price: number;
   price_is_variable: boolean;
   duration_minutes: number;
@@ -89,6 +93,11 @@ export interface ServiceFormInput {
 }
 
 export function buildServicePayload(input: ServiceFormInput) {
+  const category = input.category?.trim() || null;
+  if (category && category.length > SERVICE_CATEGORY_MAX_LENGTH) {
+    throw new RangeError(`Category must be ${SERVICE_CATEGORY_MAX_LENGTH} characters or fewer.`);
+  }
+
   assertValidDepositConfiguration({
     price: input.price,
     deposit: input.deposit_amount,
@@ -97,6 +106,7 @@ export function buildServicePayload(input: ServiceFormInput) {
 
   return {
     ...(input.tax === undefined ? {} : parseItemTax(input.tax)),
+    ...(input.category === undefined ? {} : { category }),
     business_id: input.businessId,
     name: input.name.trim(),
     description: input.description?.trim() || null,

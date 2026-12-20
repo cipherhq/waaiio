@@ -5,8 +5,9 @@ import { isListPageNav, LIST_PAGE_MORE, LIST_PAGE_PREV, nextListPage, pageListRo
 type ListRow = PromptList['items'][number];
 
 /** Keep paging state local to the picker. Existing sessions start on page one. */
-export function bookingListRows(ctx: FlowContext, pageKey: string, rows: ListRow[]): ListRow[] {
+export function bookingListRows(ctx: FlowContext, pageKey: string, rows: ListRow[], fixed?: ListRow[]): ListRow[] {
   const page = pageListRows(rows, ctx.session.session_data[pageKey], {
+    fixed,
     prev: { title: getFlowCopy(ctx.copyLang, 'nav.previous_page'), description: getFlowCopy(ctx.copyLang, 'nav.previous_desc'), postbackText: LIST_PAGE_PREV },
     more: { title: getFlowCopy(ctx.copyLang, 'nav.more_options'), description: getFlowCopy(ctx.copyLang, 'nav.more_desc'), postbackText: LIST_PAGE_MORE },
   });

@@ -1,3 +1,5 @@
+import { clearServiceCatalogState } from './service-categories';
+
 /**
  * Shared capability-transition state cleanup.
  *
@@ -103,6 +105,7 @@ export function clearStaleCapabilityState(
 ): void {
   // Every caller starts a new interaction, even for the same capability.
   clearPreBookingQuestionState(sessionData);
+  clearServiceCatalogState(sessionData);
 
   if (fromCapability === toCapability) return;
 

@@ -81,7 +81,9 @@ export interface ValidationResult {
   valid: boolean;
   errorMessage?: string;
   /** Offer a selection without advancing or counting the input as an invalid attempt. */
-  choicePrompt?: PromptList;
+  choicePrompt?: PromptList & Pick<PromptMessage, '_afterSend' | '_localization'>;
+  /** Exact, non-advancing service/category match for the bare-language probe. */
+  recognizedServiceCatalogInput?: boolean;
   /** Merge into session_data */
   data?: Record<string, unknown>;
   /** CAS-005: When true, FlowExecutor persists session_data on validation failure.
@@ -99,6 +101,8 @@ export interface FlowContext {
   sender: MessageSender;
   /** Ephemeral next() confirmations, emitted only after destination CAS. */
   deferredTransitionMessages?: PromptMessage[];
+  /** Promote the provisional service-picker ordinal map after transport acceptance. */
+  persistServiceCatalogSnapshot?: (data: Record<string, unknown>) => Promise<boolean>;
   standalone: StandaloneService;
   intelligence: BotIntelligenceService;
   from: string;

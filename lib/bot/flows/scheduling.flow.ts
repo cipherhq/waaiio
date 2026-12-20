@@ -1,4 +1,9 @@
 import { bookingListRows, bookingPageSelection } from './shared/booking-list-pages';
+import { isListPageNav, nextListPage } from './shared/list-pages';
+import {
+  categoryMenu, clearServiceCatalogState, normalizeServiceCategory, serviceCatalogSnapshot, serviceGroups,
+  stageServiceCatalogSnapshot, visitServiceCatalog, SERVICE_CATEGORY_BACK, SERVICE_CATEGORY_PREFIX,
+} from './shared/service-categories';
 import { loadSeatingHolds, seatsAvailableDuring } from '@/lib/seating/holds';
 import { persistStoreCustomerEmail, reuseStoreCustomerEmail } from './shared/customer-email';
 import { quoteBookingTax, isTaxTermsChanged, isSafePurchaseAmount } from '@/lib/tax/server-quote';
@@ -269,7 +274,7 @@ interface OpenTimesInputs {
 function selectableServiceQuery(ctx: FlowContext, activeCap: string | undefined, exactRepeat = false) {
   const query = ctx.supabase
     .from('services')
-    .select('id, name, price, price_is_variable, duration_minutes, buffer_minutes, max_capacity, deposit_amount, auto_approve, billing_type, recurring_interval, available_days, available_from, available_to, requires_staff, staff_ids, allow_staff_selection, metadata, is_class, class_schedule')
+    .select('id, name, category, sort_order, price, price_is_variable, duration_minutes, buffer_minutes, max_capacity, deposit_amount, auto_approve, billing_type, recurring_interval, available_days, available_from, available_to, requires_staff, staff_ids, allow_staff_selection, metadata, is_class, class_schedule')
     .eq('business_id', ctx.business!.id)
     .eq('is_active', true)
     .neq('service_type', 'giving')
@@ -291,8 +296,12 @@ async function readSelectableServices(ctx: FlowContext, activeCap: string | unde
     query = query.in('id', matchedIds);
   }
 
-  const { data } = await query;
-  return data;
+  const { data, error } = await query;
+  // Tie-break within the configured service ordering without changing its primary sort.
+  return error || !data ? null : data.sort((a, b) => {
+    const order = (a.sort_order ?? Infinity) - (b.sort_order ?? Infinity);
+    return order || String(a.id).localeCompare(String(b.id));
+  });
 }
 
 /**
@@ -855,15 +864,36 @@ export const schedulingFlow: FlowDefinition = {
         // Bot latency 2026-11-19: skipIf just read this business's services for the
         // same message; reuse that list (same filters and order) instead of reading again.
         const activeCap = ctx.session.session_data.active_capability as string | undefined;
+        visitServiceCatalog(ctx);
+        const d = ctx.session.session_data;
         const matchedIds = ctx.session.session_data._matched_service_ids as string[] | undefined;
         const skipRead = servicesReadBySkipIf.get(ctx);
         servicesReadBySkipIf.delete(ctx);
-        const services = skipRead && skipRead.classPath === (activeCap === 'class_booking')
+        let services = skipRead && skipRead.classPath === (activeCap === 'class_booking')
           ? (matchedIds && matchedIds.length > 0 ? skipRead.services.filter(s => matchedIds.includes(s.id)) : skipRead.services)
           : await readSelectableServices(ctx, activeCap, matchedIds);
 
         if (!services || services.length === 0) {
-          return [{ type: 'text' as const, text: getFlowCopy(ctx.copyLang, 'booking.no_services') }];
+          // The picker has been visited. An empty or failed read must never become a General booking.
+          clearServiceCatalogState(d, true);
+          return [stageServiceCatalogSnapshot(ctx, {
+            type: 'list', title: getFlowCopy(ctx.copyLang, 'booking.service_title'),
+            body: getFlowCopy(ctx.copyLang, 'booking.no_services'),
+            buttonLabel: getFlowCopy(ctx.copyLang, 'nav.choose'),
+            items: [{ title: getFlowCopy(ctx.copyLang, 'nav.back_to_menu'), postbackText: 'menu' }],
+          }, 'choices', [])];
+        }
+
+        const groups = serviceGroups(services, ctx.copyLang, ctx.business.id);
+        const group = groups.length > 1 ? groups.find(item => item.id === d._service_catalog_group) : undefined;
+        const wasGrouped = !!d._service_catalog_group || !!serviceCatalogSnapshot(ctx) || !!d._service_catalog_validated;
+        delete d._service_catalog_validated;
+        if (!group) {
+          delete d._service_catalog_group;
+          if (groups.length > 1) return [categoryMenu(ctx, groups)];
+          delete d._service_category_page;
+        } else {
+          services = group.services;
         }
 
         // Pre-fetch upcoming booking counts for class services to show spots left
@@ -890,10 +920,16 @@ export const schedulingFlow: FlowDefinition = {
         }
 
         const labels = getCategoryLabels(ctx.business.category);
-        return [{
-          type: 'list',
-          title: getFlowCopy(ctx.copyLang, 'booking.service_title'),
-          body: `What would you like to ${labels.actionVerb.toLowerCase()}?`,
+        const title = group ? truncTitle(group.name, 24) : getFlowCopy(ctx.copyLang, 'booking.service_title');
+        const question = group && ctx.copyLang !== 'en'
+          ? labels.actionVerb === 'Book'
+            ? getFlowCopy(ctx.copyLang, 'reservation.what_to_book')
+            : await ctx.t(`What would you like to ${labels.actionVerb.toLowerCase()}?`)
+          : `What would you like to ${labels.actionVerb.toLowerCase()}?`;
+        const list = {
+          type: 'list' as const,
+          title,
+          body: group && group.name !== title ? `${group.name}\n\n${question}` : question,
           buttonLabel: getFlowCopy(ctx.copyLang, 'nav.choose'),
           items: bookingListRows(ctx, '_service_list_page', services.map(s => {
             const cc = (ctx.business?.country_code || 'NG') as CountryCode;
@@ -946,33 +982,162 @@ export const schedulingFlow: FlowDefinition = {
             const detailParts = s.price_is_variable && s.price > 0 ? [desc, s.name] : [s.name, desc];
             const sDesc = s.name.length > 24 ? detailParts.filter(Boolean).join(' · ').slice(0, 72) : desc;
             return { title: sTitle, description: sDesc, postbackText: s.id };
-          })),
-        }];
+          }), group ? [{
+            title: truncTitle(getFlowCopy(ctx.copyLang, 'ordering.back_to_categories'), 24),
+            description: getFlowCopy(ctx.copyLang, 'ordering.browse_other'), postbackText: SERVICE_CATEGORY_BACK,
+          }] : undefined),
+          _localization: group ? { protectedValues: [group.name, title, ...services.map(service => service.name)] } : undefined,
+        };
+        if (group || wasGrouped) {
+          const visibleIds = new Set(services.map(service => service.id));
+          return [stageServiceCatalogSnapshot(ctx, list, group ? 'services' : 'flat',
+            list.items.filter(item => visibleIds.has(item.postbackText)).map(item => item.postbackText))];
+        }
+        return [list];
       },
       async validate(input: string, ctx: FlowContext): Promise<ValidationResult> {
-        const page = await bookingPageSelection(input, ctx, '_service_list_page', this.prompt);
-        if (page) return page;
-        const exactRepeat = ctx.session.session_data._repeat_selection_id === input;
-        delete ctx.session.session_data._repeat_selection_id;
-        const activeCap = ctx.session.session_data.active_capability as string | undefined;
-        const { data: service } = await selectableServiceQuery(ctx, activeCap, exactRepeat).eq('id', input).maybeSingle();
-
-        let matched = service;
-        if (!matched && !exactRepeat && isTypedCatalogName(input, ctx.mediaType, ctx.verifiedVoiceTranscript)) {
-          const services = await readSelectableServices(ctx, activeCap, undefined) || [];
-          const { selected, choices } = matchCatalogName(input, services, true);
-          if (choices.length > 0) {
-            return catalogChoicePrompt(choices, ctx.copyLang, item => item.price > 0
-              ? item.price_is_variable
-                ? fillFlowCopy(ctx.copyLang, 'booking.price_from', { price: formatCurrency(item.price, ctx.business?.country_code || 'NG') })
-                : formatCurrency(item.price, ctx.business?.country_code || 'NG')
-              : '', item => item.price_is_variable === true);
+        const d = ctx.session.session_data;
+        if (d._service_catalog_visited && d._service_catalog_visited !== ctx.business?.id) clearServiceCatalogState(d);
+        const exactRepeat = d._repeat_selection_id === input;
+        delete d._repeat_selection_id;
+        const activeCap = d.active_capability as string | undefined;
+        const typed = isTypedCatalogName(input, ctx.mediaType, ctx.verifiedVoiceTranscript);
+        const snapshot = serviceCatalogSnapshot(ctx);
+        const groupId = d._service_catalog_group;
+        const matchedIds = d._matched_service_ids as string[] | undefined;
+        const cached = servicesReadBySkipIf.get(ctx);
+        const globalServices = !exactRepeat && (typed || snapshot || groupId || isListPageNav(input) || input.startsWith(SERVICE_CATEGORY_PREFIX))
+          ? cached?.services ?? await readSelectableServices(ctx, activeCap, undefined)
+          : null;
+        const displayServices = globalServices?.filter(service => !matchedIds?.length || matchedIds.includes(service.id)) || [];
+        const groups = serviceGroups(displayServices, ctx.copyLang, ctx.business?.id || '');
+        const grouped = groups.length > 1;
+        const group = groups.find(item => item.id === groupId);
+        const refresh = async (stale = false, recognized = false): Promise<ValidationResult> => {
+          if (stale) {
+            clearServiceCatalogState(d, true);
+            // Keep old ordinal replies invalid until a refreshed picker is accepted.
+            d._service_catalog_snapshot = { kind: 'choices', ids: [], accepted: false };
           }
-          const norm = input.trim();
-          matched = selected ?? (/^\d+$/.test(norm) ? services[Number(norm) - 1] ?? null : null);
+          const [choicePrompt] = await this.prompt(ctx);
+          if (choicePrompt?.type !== 'list') {
+            return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'booking.service_not_found'), persistSessionDataOnFailure: true };
+          }
+          if (stale && groups.length > 0) {
+            choicePrompt.body = `${getFlowCopy(ctx.copyLang, 'booking.category_unavailable')}\n\n${choicePrompt.body}`.slice(0, 1024);
+          }
+          return { valid: false, choicePrompt, recognizedServiceCatalogInput: recognized };
+        };
+        const openGroup = async (id: string, recognized = false): Promise<ValidationResult> => {
+          if (!grouped || !groups.some(item => item.id === id)) return refresh(true);
+          visitServiceCatalog(ctx);
+          d._service_catalog_group = id;
+          delete d._service_list_page;
+          return refresh(false, recognized);
+        };
+
+        if (isListPageNav(input)) {
+          if (groupId && !group) return refresh(true);
+          if (grouped || snapshot) {
+            const key = groupId || !grouped ? '_service_list_page' : '_service_category_page';
+            d[key] = nextListPage(d[key], input);
+            return refresh();
+          }
+          const page = await bookingPageSelection(input, ctx, '_service_list_page', this.prompt);
+          if (page) return page;
+        }
+        if (input === SERVICE_CATEGORY_BACK) {
+          delete d._service_catalog_group;
+          delete d._service_list_page;
+          return refresh();
+        }
+        if (input.startsWith(SERVICE_CATEGORY_PREFIX)) return openGroup(input);
+
+        const number = typed && /^\d+$/.test(input.trim());
+        let selectedId = input;
+        if (number && (snapshot || grouped || d._service_catalog_validated)) {
+          if (!snapshot?.accepted) return refresh();
+          if (snapshot.kind !== 'flat') {
+            selectedId = snapshot.ids[Number(input.trim()) - 1] || '';
+            if (!selectedId) return refresh();
+            if (selectedId.startsWith(SERVICE_CATEGORY_PREFIX)) return openGroup(selectedId);
+          }
         }
 
-        if (!matched) return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'booking.service_not_found') };
+        // A typed name may select any eligible service, even outside the displayed group/subset.
+        // On the category screen, exact names and suggestions are resolved across both kinds.
+        const categoryScreen = grouped && !groupId;
+        if (typed && (!number || (!snapshot && !grouped)) && !exactRepeat) {
+          if (categoryScreen || groupId || snapshot?.kind === 'choices') {
+            const serviceChoices = (globalServices || []).map(service => ({ ...service, kind: 'service' as const }));
+            const groupChoices = categoryScreen ? groups.map(item => ({ ...item, kind: 'category' as const })) : [];
+            const candidates = [...groupChoices, ...serviceChoices];
+            const norm = normalizeServiceCategory(input);
+            // Include the canonical English alias for the shared localized Other services group.
+            const exact = candidates.filter(item => normalizeServiceCategory(item.name) === norm ||
+              (item.kind === 'category' && item.other && norm === 'other services'));
+            const shortened = exact.length ? [] : candidates.filter(item =>
+              truncTitle(item.name, 24) === input.trim() || (item.name.slice(0, 23) + '…') === input.trim());
+            const { selected, choices } = exact.length === 1 ? { selected: exact[0], choices: [] }
+              : exact.length > 1 ? { selected: null, choices: exact.slice(0, 3) }
+              : shortened.length ? { selected: null, choices: shortened.slice(0, 3) }
+              : matchCatalogName(input, candidates, true);
+            if (choices.length) {
+              visitServiceCatalog(ctx);
+              const result = catalogChoicePrompt(choices, ctx.copyLang, item => item.kind === 'category'
+                ? getFlowCopy(ctx.copyLang, 'ordering.category_label')
+                : [getFlowCopy(ctx.copyLang, 'booking.service_label'), item.price > 0
+                  ? item.price_is_variable
+                    ? fillFlowCopy(ctx.copyLang, 'booking.price_from', { price: formatCurrency(item.price, ctx.business?.country_code || 'NG') })
+                    : formatCurrency(item.price, ctx.business?.country_code || 'NG') : '', item.category].filter(Boolean).join(' · '), () => true);
+              const prompt = result.choicePrompt!;
+              for (const [index, item] of choices.entries()) {
+                const title = prompt.items[index].title;
+                if (choices.filter(choice => truncTitle(choice.name, 24) === title).length > 1) {
+                  prompt.items[index].title = truncTitle(`${index + 1}. ${item.name}`, 24);
+                }
+              }
+              prompt.body = [prompt.body, ...choices.map((item, index) =>
+                `${index + 1}. ${getFlowCopy(ctx.copyLang, item.kind === 'category' ? 'ordering.category_label' : 'booking.service_label')} · ${item.name}${item.kind === 'service' && item.category ? ' · ' + item.category : ''}`)].join('\n').slice(0, 1024);
+              result.choicePrompt = stageServiceCatalogSnapshot(ctx, prompt, 'choices', choices.map(item => item.id));
+              // The bare probe recognizes exact category names or service/category collisions only.
+              result.recognizedServiceCatalogInput = exact.some(item => item.kind === 'category');
+              return result;
+            }
+            if (selected?.kind === 'category') return openGroup(selected.id, exact.length === 1);
+            if (selected?.kind === 'service') selectedId = selected.id;
+          } else {
+            const { selected, choices } = matchCatalogName(input, globalServices || [], true);
+            if (choices.length) {
+              return catalogChoicePrompt(choices, ctx.copyLang, item => item.price > 0
+                ? item.price_is_variable
+                  ? fillFlowCopy(ctx.copyLang, 'booking.price_from', { price: formatCurrency(item.price, ctx.business?.country_code || 'NG') })
+                  : formatCurrency(item.price, ctx.business?.country_code || 'NG')
+                : '', item => item.price_is_variable === true);
+            }
+            if (selected) selectedId = selected.id;
+          }
+        }
+        if (number && selectedId === input && (!snapshot || snapshot.kind === 'flat') && !grouped) {
+          // Legacy flat pickers retain the full-catalog ordinal.
+          selectedId = globalServices?.[Number(input.trim()) - 1]?.id || '';
+        }
+        // Reject stale group/service taps and numbered rows that moved out of the shown group.
+        if (!exactRepeat && groupId && !group && (!typed || number)) return refresh(true);
+        if (!exactRepeat && group && (!typed || number) && snapshot?.kind !== 'choices' &&
+            !group.services.some(service => service.id === selectedId)) return refresh(true);
+        const { data: matched } = selectedId
+          ? await selectableServiceQuery(ctx, activeCap, exactRepeat).eq('id', selectedId).maybeSingle()
+          : { data: null };
+
+        if (!matched) {
+          if (snapshot || groupId || grouped) return refresh(!typed || !!number);
+          return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'booking.service_not_found') };
+        }
+        // Clear picker state before merchant branch evaluation. Keep visited recovery through an interrupted CAS.
+        visitServiceCatalog(ctx);
+        clearServiceCatalogState(d, true);
+        d._service_catalog_validated = true;
 
         return {
           valid: true,
@@ -1002,35 +1167,25 @@ export const schedulingFlow: FlowDefinition = {
       },
       async next(ctx: FlowContext) {
         delete ctx.session.session_data._service_list_page;
+        delete ctx.session.session_data._service_catalog_validated;
         // Class services route to session selection instead of date/time
         if (ctx.session.session_data._service_is_class) return 'select_class_session';
         return 'select_date';
       },
       async skipIf(ctx: FlowContext) {
-        if (ctx.session.session_data._repeat_selection_id) return false;
-        if (ctx.session.session_data.skip_service) return true;
+        const d = ctx.session.session_data;
+        if (d._service_catalog_visited && d._service_catalog_visited !== ctx.business?.id) clearServiceCatalogState(d);
+        if (d._repeat_selection_id || d._service_catalog_visited) return false;
+        if (d.skip_service) return true;
         if (!ctx.business) return true;
 
-        let skipQuery = ctx.supabase
-          .from('services')
-          .select('id, name, price, price_is_variable, duration_minutes, buffer_minutes, max_capacity, auto_approve, deposit_amount, billing_type, recurring_interval, available_days, available_from, available_to, requires_staff, staff_ids, allow_staff_selection, metadata, is_class, class_schedule')
-          .eq('business_id', ctx.business.id)
-          .eq('is_active', true)
-          .neq('service_type', 'giving')
-          .is('deleted_at', null)
-          .order('sort_order');
-
-        // Separate class vs normal service paths
-        const skipActiveCap = ctx.session.session_data.active_capability as string | undefined;
-        if (skipActiveCap === 'class_booking') {
-          skipQuery = skipQuery.eq('is_class', true);
-        } else {
-          skipQuery = skipQuery.or('is_class.is.null,is_class.eq.false');
+        const skipActiveCap = d.active_capability as string | undefined;
+        const services = await readSelectableServices(ctx, skipActiveCap, undefined);
+        if (!services) {
+          visitServiceCatalog(ctx);
+          return false;
         }
-
-        const { data: services } = await skipQuery;
-
-        if (!services || services.length === 0) {
+        if (services.length === 0) {
           // Set default values so downstream steps don't crash on null service data
           ctx.session.session_data.service_id = null;
           ctx.session.session_data.service_name = 'General';

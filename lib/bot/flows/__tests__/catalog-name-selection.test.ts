@@ -6,6 +6,8 @@ import { appointmentFlow } from '../appointment.flow';
 import { paymentFlow } from '../payment.flow';
 import { reservationFlow } from '../reservation.flow';
 import { LIST_PAGE_MORE, LIST_PAGE_PREV } from '../shared/list-pages';
+import { SERVICE_CATEGORY_BACK, SERVICE_CATEGORY_PREFIX } from '../shared/service-categories';
+import { getFlowCopy } from '../flow-localization';
 import { formatCurrency } from '@/lib/constants';
 import type { FlowStepConfig, PromptList } from '../types';
 import { createMockContext, getStep } from './helpers';
@@ -22,7 +24,7 @@ const product = (n: number, name: string, fields: Row = {}) => ({
 });
 const service = (n: number, name: string, fields: Row = {}) => ({
   id: id(n), name, business_id: SHOP, is_active: true, deleted_at: null, sort_order: n,
-  price: 20, deposit_amount: 5, duration_minutes: 30, is_class: false, service_type: 'booking', ...fields,
+  price: 20, deposit_amount: 5, duration_minutes: 30, is_class: false, service_type: 'booking', category: null as string | null, ...fields,
 });
 
 /** Apply the actual picker filters to fixture rows, including rows from another business. */
@@ -68,7 +70,7 @@ function database(tables: Record<string, Row[]>, casSucceeds = true) {
     };
     return q;
   });
-  const rpc = vi.fn(async (name: string) => ({
+  const rpc = vi.fn(async (name: string, _args?: Row) => ({
     data: name === 'update_session_cas'
       ? { success: casSucceeds, version: 2, reason: casSucceeds ? undefined : 'version_conflict' }
       : null,
@@ -698,4 +700,271 @@ describe('long service-based lists', () => {
     expect(await tap(step, ctx, services[28].id)).toBe('apply_promo');
     expect(ctx.session.session_data._selected_addons).toEqual([{ id: services[28].id, name: services[28].name, price: 25000 }]);
   });
+});
+
+describe('service categories', () => {
+  const step = getStep(schedulingFlow, 'select_service');
+  const make = (rows: Row[], data: Row = {}) => {
+    const ctx = context(database({ services: rows }), { active_capability: 'scheduling', ...data });
+    ctx.session.current_step = 'select_service';
+    ctx.persistServiceCatalogSnapshot = async next => { ctx.session.session_data = next; return true; };
+    return ctx;
+  };
+  const prompt = async (ctx: FlowContext) => {
+    const [message] = await step.prompt(ctx);
+    if (message.type !== 'list') throw new Error('Expected picker');
+    await message._afterSend?.();
+    return message;
+  };
+  const choose = async (ctx: FlowContext, input: string, mediaType = 'list') => {
+    const result = await step.validate(input, { ...ctx, mediaType });
+    expect(result.valid).toBe(false);
+    expect(result.choicePrompt).toBeDefined();
+    await result.choicePrompt?._afterSend?.();
+    return result.choicePrompt!;
+  };
+  const ids = (list: PromptList) => list.items.map(row => row.postbackText)
+    .filter(id => ![LIST_PAGE_MORE, LIST_PAGE_PREV, SERVICE_CATEGORY_BACK, 'menu'].includes(id));
+
+  it('reaches all 29 services across seven merchant groups in stable order and merges Other services', async () => {
+    const rows = Array.from({ length: 29 }, (_, i) => service(i + 1, `Service ${i + 1}`, {
+      category: i % 7 === 6 ? (i === 6 ? null : ' OTHER  services ') : `Category ${i % 7 + 1}`,
+    }));
+    const ctx = make(rows);
+    const categories = await prompt(ctx);
+    expect(ids(categories)).toHaveLength(7);
+    expect(categories.items.find(row => row.title === 'Other services')?.description).toBe('4 services');
+    const all: string[] = [];
+    for (const category of ids(categories)) {
+      const group = await choose(ctx, category);
+      expect(group.items[0].postbackText).toBe(SERVICE_CATEGORY_BACK);
+      all.push(...ids(group));
+      const back = await choose(ctx, SERVICE_CATEGORY_BACK);
+      expect(ids(back)).toEqual(ids(categories));
+    }
+    expect(all.sort()).toEqual(rows.map(row => row.id).sort());
+  });
+
+  it('pages both category and service menus with distinct controls and accepted current-page numbers', async () => {
+    const rows = [...Array.from({ length: 24 }, (_, i) => service(i + 1, `Big ${i + 1}`, { category: 'Big' })),
+      ...Array.from({ length: 12 }, (_, i) => service(i + 25, `Small ${i + 1}`, { category: `Group ${i + 1}` }))];
+    const ctx = make(rows);
+    const first = await prompt(ctx);
+    expect(first.items).toHaveLength(10);
+    const second = await choose(ctx, LIST_PAGE_MORE);
+    expect(second.items.some(item => item.postbackText === LIST_PAGE_PREV)).toBe(true);
+    expect(new Set([...ids(first), ...ids(second)]).size).toBe(13);
+    const secondFirstId = ids(second)[0];
+    expect(ids(await choose(ctx, '1', 'text'))).toEqual([rows.find(row => row.category === second.items.find(item => item.postbackText === secondFirstId)?.title)!.id]);
+    expect(ids(await choose(ctx, SERVICE_CATEGORY_BACK))).toEqual(ids(second));
+    await choose(ctx, LIST_PAGE_PREV);
+    const bigFirst = await choose(ctx, '1', 'text');
+    const bigSecond = await choose(ctx, LIST_PAGE_MORE);
+    const bigThird = await choose(ctx, LIST_PAGE_MORE);
+    const bigFourth = await choose(ctx, LIST_PAGE_MORE);
+    expect([...ids(bigFirst), ...ids(bigSecond), ...ids(bigThird), ...ids(bigFourth)]).toEqual(rows.slice(0, 24).map(row => row.id));
+    expect(ids(await choose(ctx, LIST_PAGE_PREV))).toEqual(ids(bigThird));
+    const selected = await step.validate('2', ctx);
+    expect(selected).toMatchObject({ valid: true, data: { service_id: ids(bigThird)[1], service_price: 20, service_deposit: 5 } });
+    expect(ctx.session.session_data._service_catalog_group).toBeUndefined();
+    expect(ctx.session.session_data._service_catalog_snapshot).toBeUndefined();
+  });
+
+  it('skips grouping for no and one assigned category, including a singleton', async () => {
+    for (const rows of [[service(1, 'One')], [service(1, 'One', { category: 'Only' }), service(2, 'Two', { category: ' only ' })], [service(1, 'One', { category: 'Other services' }), service(2, 'Two', { category: null })]]) {
+      const ctx = make(rows);
+      expect(ids(await prompt(ctx))).toEqual(rows.map(row => row.id));
+      expect(await step.validate('1', ctx)).toMatchObject({ valid: true, data: { service_id: rows[0].id } });
+    }
+  });
+
+  it('limits displayed groups to matched services but keeps global typed lookup, class filtering and rebook', async () => {
+    const rows = [
+      service(1, 'Cut', { category: 'Hair' }), service(2, 'Polish', { category: 'Nails' }),
+      service(3, 'Facial', { category: 'Skin' }), service(4, 'Dance', { is_class: true, category: 'Fitness' }),
+      service(5, 'Foreign', { business_id: OTHER, category: 'Foreign' }),
+    ];
+    const ctx = make(rows, { _matched_service_ids: [id(1), id(2)] });
+    expect((await prompt(ctx)).items.filter(row => row.postbackText !== 'menu').map(row => row.title)).toEqual(['Hair', 'Nails']);
+    await choose(ctx, 'Hair', 'text');
+    expect(await step.validate('Facial', ctx)).toMatchObject({ valid: true, data: { service_id: id(3) } });
+    expect((await step.validate('Foreign', ctx)).valid).toBe(false);
+    const classes = make(rows, { active_capability: 'class_booking' });
+    expect(ids(await prompt(classes))).toEqual([id(4)]);
+    const rebook = make(rows, { _repeat_selection_id: id(4) });
+    expect(await step.validate(id(4), rebook)).toMatchObject({ valid: true, data: { _service_is_class: true, service_id: id(4) } });
+  });
+
+  it('disambiguates normalized/shortened names and keeps variable price and category labels visible', async () => {
+    const shared = 'A very long common category and service name that exceeds row limits';
+    const ctx = make([
+      service(1, shared, { category: shared, price_is_variable: true, price: 25000 }),
+      service(2, 'Another', { category: shared + ' Two' }),
+      service(3, 'Third', { category: 'OTHER SERVICES' }),
+    ]);
+    const list = await prompt(ctx);
+    const categoryTitles = list.items.filter(row => row.postbackText.startsWith(SERVICE_CATEGORY_PREFIX)).map(row => row.title);
+    expect(new Set(categoryTitles).size).toBe(3);
+    expect(list.body).toContain(shared);
+    expect(list.body).toContain(shared + ' Two');
+    const collision = await choose(ctx, shared.toUpperCase(), 'text');
+    expect(collision.items).toHaveLength(2);
+    expect(collision.items[0].description).toContain('Category');
+    expect(collision.items[1].description).toContain('Service');
+    expect(collision.items[1].description).toContain(`From ${formatCurrency(25000, 'NG')}`);
+    expect((await step.validate('2', ctx)).data?.service_id).toBe(id(1));
+  });
+
+  it('only consumes typed category/service ordinals after successful prompt promotion', async () => {
+    const ctx = make([service(1, 'One', { category: 'Hair' }), service(2, 'Two', { category: 'Nails' })]);
+    const [pending] = await step.prompt(ctx);
+    expect(pending.type).toBe('list');
+    const result = await step.validate('1', ctx);
+    expect(result.valid).toBe(false);
+    expect(ids(result.choicePrompt!)[0]).toMatch(/^service_category:/);
+    expect(ctx.session.session_data._service_catalog_group).toBeUndefined();
+    await result.choicePrompt?._afterSend?.();
+    const group = await choose(ctx, '1', 'text');
+    expect(ids(group)).toEqual([id(1)]);
+    expect((await step.validate('1', ctx)).data?.service_id).toBe(id(1));
+  });
+
+  it('refreshes renamed/ineligible rows, and recovers from an emptied visited catalog without General', async () => {
+    const rows = [service(1, 'One', { category: 'Hair' }), service(2, 'Two', { category: 'Nails' })];
+    const ctx = make(rows);
+    const categories = await prompt(ctx);
+    const oldGroup = ids(categories)[0];
+    rows[0].category = 'Skin';
+    expect(ids(await choose(ctx, oldGroup))).not.toContain(oldGroup);
+    await choose(ctx, 'Skin', 'text');
+    rows[0].is_active = false;
+    expect(ids(await choose(ctx, id(1)))).toEqual([id(2)]);
+    rows[1].is_active = false;
+    const empty = await choose(ctx, id(2));
+    expect(empty.body).toBe(getFlowCopy('en', 'booking.no_services'));
+    expect(await step.skipIf!(ctx)).toBe(false);
+    expect(ctx.session.session_data.service_name).toBeUndefined();
+    const first = make([]);
+    expect(await step.skipIf!(first)).toBe(true);
+    expect(first.session.session_data.service_name).toBe('General');
+  });
+
+  it.each(['en', 'pcm', 'yo', 'ig', 'ha', 'tw', 'fr', 'es'])('provides category row copy and sender-safe limits for %s', async lang => {
+    const ctx = make([service(1, 'One', { category: 'Hair' }), service(2, 'Two', { category: null })]);
+    ctx.copyLang = lang;
+    const list = await prompt(ctx);
+    expect(list.title.length).toBeLessThanOrEqual(24);
+    expect(list.buttonLabel.length).toBeLessThanOrEqual(20);
+    expect(list.body.length).toBeLessThanOrEqual(1024);
+    expect(list.footer).toBe(getFlowCopy(lang, 'nav.footer'));
+    expect(list.footer!.length).toBeLessThanOrEqual(60);
+    expect(list.items.every(row => row.title.length <= 24 && (row.description?.length ?? 0) <= 72)).toBe(true);
+    expect(list.items.find(item => item.title === getFlowCopy(lang, 'booking.other_services'))).toBeDefined();
+  });
+
+  it('real executor promotes after transport, routes category navigation around merchant branches, and clears state on selection', async () => {
+    const businessId = 'service-category-branch-test';
+    const rows = [service(1, 'One', { category: 'Hair', business_id: businessId }), service(2, 'Two', { category: 'Nails', business_id: businessId })];
+    const db = database({ services: rows, bot_step_overrides: [{
+      business_id: businessId, flow_type: 'scheduling', step_id: 'select_service',
+      action: 'custom', custom_prompt: '', custom_options: null,
+      branch_conditions: [{ field: 'active_capability', operator: 'eq', value: 'scheduling', targetStepId: 'collect_other_name' }],
+    }] });
+    const ctx = context(db, { capabilities: ['scheduling'], active_capability: 'scheduling', book_for_other: true });
+    ctx.business = { ...ctx.business!, id: businessId };
+    const session = { ...ctx.session, business_id: businessId, current_step: 'select_service', conversation_log: [] };
+    const executor = new FlowExecutor(ctx.supabase, ctx.sender, ctx.standalone, ctx.intelligence);
+    await executor.execute(ctx.from, '', session, ctx.business);
+    expect(session.session_data._service_catalog_snapshot).toMatchObject({ kind: 'categories', accepted: true });
+    await executor.execute(ctx.from, '1', session, ctx.business, undefined, 'text');
+    expect(session.current_step).toBe('select_service');
+    expect(session.session_data._service_catalog_snapshot).toMatchObject({ kind: 'services', accepted: true, ids: [id(1)] });
+    await executor.execute(ctx.from, SERVICE_CATEGORY_BACK, session, ctx.business, undefined, 'list');
+    expect(session.current_step).toBe('select_service');
+    await executor.execute(ctx.from, '1', session, ctx.business, undefined, 'text');
+    await executor.execute(ctx.from, '1', session, ctx.business, undefined, 'text');
+    expect(session.current_step).toBe('collect_other_name');
+    expect(session.session_data.service_id).toBe(id(1));
+    expect(session.session_data._service_catalog_group).toBeUndefined();
+    expect(session.session_data._service_catalog_snapshot).toBeUndefined();
+  });
+
+  it.each(['transport', 'promotion', 'provisional'])('does not authorize numbers after %s failure in the real executor', async failure => {
+    const rows = [service(1, 'One', { category: 'Hair' }), service(2, 'Two', { category: 'Nails' })];
+    const db = database({ services: rows }, failure !== 'provisional');
+    if (failure === 'promotion') db.rpc.mockImplementation(async (name: string, args?: Row) => {
+      const snapshot = (args?.p_session_data as Row | undefined)?._service_catalog_snapshot as Row | undefined;
+      return { data: name === 'update_session_cas' ? { success: !snapshot?.accepted, version: 2, reason: snapshot?.accepted ? 'version_conflict' : undefined } : null, error: null };
+    });
+    const ctx = context(db, { capabilities: ['scheduling'], active_capability: 'scheduling' });
+    const session = { ...ctx.session, current_step: 'select_service', conversation_log: [] };
+    if (failure === 'transport') vi.mocked(ctx.sender.sendList).mockRejectedValueOnce(new Error('transport refused'));
+    const executor = new FlowExecutor(ctx.supabase, ctx.sender, ctx.standalone, ctx.intelligence);
+    await executor.execute(ctx.from, '', session, ctx.business);
+    expect(session.session_data._service_catalog_snapshot).toMatchObject({ accepted: false });
+    if (failure === 'provisional') expect(ctx.sender.sendList).not.toHaveBeenCalled();
+    await executor.execute(ctx.from, '1', session, ctx.business, undefined, 'text');
+    expect(session.current_step).toBe('select_service');
+    expect(session.session_data._service_catalog_group).toBeUndefined();
+    expect(session.session_data.service_id).toBeUndefined();
+  });
+
+  it('real executor recognizes exact bare language category; language reprompt persists changed rows before numeric selection', async () => {
+    const rows = [service(1, 'One', { category: 'English' }), service(2, 'Two', { category: 'Nails' })];
+    const ctx = context(database({ services: rows }), { capabilities: ['scheduling'], active_capability: 'scheduling' });
+    const session = { ...ctx.session, current_step: 'select_service', conversation_log: [] };
+    const executor = new FlowExecutor(ctx.supabase, ctx.sender, ctx.standalone, ctx.intelligence);
+    await executor.execute(ctx.from, '', session, ctx.business);
+    await executor.execute(ctx.from, 'English', session, ctx.business, undefined, 'text');
+    expect(session.session_data._service_catalog_snapshot).toMatchObject({ kind: 'services', ids: [id(1)], accepted: true });
+    expect(session.session_data._pending_language_switch).toBeUndefined();
+    await executor.execute(ctx.from, SERVICE_CATEGORY_BACK, session, ctx.business, undefined, 'list');
+    rows[0].sort_order = 10;
+    await executor.execute(ctx.from, 'switch to English', session, ctx.business, undefined, 'text');
+    expect(session.session_data._service_catalog_snapshot).toMatchObject({ kind: 'categories', accepted: true });
+    await executor.execute(ctx.from, '1', session, ctx.business, undefined, 'text');
+    expect(session.session_data._service_catalog_snapshot).toMatchObject({ kind: 'services', ids: [id(2)], accepted: true });
+  });
+});
+
+it('real executor recognizes bare English collision between category and service without overriding explicit language intent', async () => {
+  const rows = [service(1, 'English', { category: 'English' }), service(2, 'Two', { category: 'Nails' })];
+  const ctx = context(database({ services: rows }), { capabilities: ['scheduling'], active_capability: 'scheduling' });
+  const session = { ...ctx.session, current_step: 'select_service', conversation_log: [] };
+  const executor = new FlowExecutor(ctx.supabase, ctx.sender, ctx.standalone, ctx.intelligence);
+  await executor.execute(ctx.from, '', session, ctx.business);
+  await executor.execute(ctx.from, 'English', session, ctx.business, undefined, 'text');
+  expect(session.session_data._service_catalog_snapshot).toMatchObject({
+    kind: 'choices', accepted: true, ids: [expect.stringMatching(/^service_category:/), id(1)],
+  });
+  expect(session.session_data._pending_language_switch).toBeUndefined();
+  await executor.execute(ctx.from, 'switch to English', session, ctx.business, undefined, 'text');
+  expect(session.session_data._service_catalog_snapshot).toMatchObject({ kind: 'categories', accepted: true });
+  expect(ctx.sender.sendText).toHaveBeenCalledWith(expect.objectContaining({ text: getFlowCopy('en', 'lang.already_selected') }));
+  expect(session.session_data.service_id).toBeUndefined();
+});
+
+it('does not create General after a failed first catalog read or a failed read after catalog display', async () => {
+  const rows = [service(1, 'Cut', { category: 'Hair' }), service(2, 'Polish', { category: 'Nails' })];
+  const db = database({ services: rows });
+  const ctx = context(db, { active_capability: 'scheduling' });
+  const step = getStep(schedulingFlow, 'select_service');
+  const original = db.from.getMockImplementation()!;
+  let fail = true;
+  db.from.mockImplementation(table => {
+    const chain = original(table);
+    if (table === 'services' && fail) {
+      chain.then = resolve => resolve({ data: [], error: { message: 'query failed' } } as never);
+    }
+    return chain;
+  });
+  expect(await step.skipIf!(ctx)).toBe(false);
+  expect(ctx.session.session_data.service_name).toBeUndefined();
+  fail = false;
+  const list = (await step.prompt(ctx))[0];
+  expect(list.type).toBe('list');
+  fail = true;
+  expect(await step.skipIf!(ctx)).toBe(false);
+  expect((await step.prompt(ctx))[0]).toMatchObject({ type: 'list', body: getFlowCopy('en', 'booking.no_services') });
+  expect(ctx.session.session_data.service_name).toBeUndefined();
 });
