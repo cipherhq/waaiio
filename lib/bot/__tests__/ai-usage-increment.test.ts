@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/lib/logger', () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
 
-import { incrementAIUsage } from '@/lib/bot/ai-tier-guard';
+import { consumeAceSetupRequest, incrementAIUsage } from '@/lib/bot/ai-tier-guard';
 import { logger } from '@/lib/logger';
 
 function client(rpc: (...args: unknown[]) => unknown) {
@@ -37,5 +37,25 @@ describe('incrementAIUsage', () => {
   it('returns false when the call throws', async () => {
     const c = client(async () => { throw new Error('network'); });
     await expect(incrementAIUsage(c, 'biz-1', 'voice_transcription')).resolves.toBe(false);
+  });
+});
+
+describe('consumeAceSetupRequest', () => {
+  it.each([['free',3],['growth',20],['business',-1],['unknown',3]])('uses server tier %s limit %i via one atomic RPC', async (tier, limit) => {
+    const c = client(async () => ({ data: 1, error: null }));
+    await expect(consumeAceSetupRequest(c, 'biz-1', tier)).resolves.toEqual({ status: 'admitted' });
+    expect(c.rpc).toHaveBeenCalledExactlyOnceWith('consume_ace_setup_request', { p_business_id: 'biz-1', p_monthly_limit: limit });
+    expect(c.from).not.toHaveBeenCalled();
+  });
+  it('distinguishes cap exhaustion from DB and response failures', async () => {
+    const capped = client(async () => ({ data: null, error: null }));
+    await expect(consumeAceSetupRequest(capped, 'biz-1', 'free')).resolves.toMatchObject({ status: 'limit' });
+    await expect(consumeAceSetupRequest(capped, 'biz-1', 'business')).resolves.toMatchObject({ status: 'unavailable' });
+    const failed = client(async () => ({ data: null, error: { message: 'down' } }));
+    await expect(consumeAceSetupRequest(failed, 'biz-1', 'free')).resolves.toMatchObject({ status: 'unavailable' });
+    const thrown = client(async () => { throw new Error('down'); });
+    await expect(consumeAceSetupRequest(thrown, 'biz-1', 'free')).resolves.toMatchObject({ status: 'unavailable' });
+    const malformed = client(async () => ({ data: 4, error: null }));
+    await expect(consumeAceSetupRequest(malformed, 'biz-1', 'free')).resolves.toMatchObject({ status: 'unavailable' });
   });
 });

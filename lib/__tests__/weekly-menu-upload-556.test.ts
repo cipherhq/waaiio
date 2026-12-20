@@ -15,8 +15,7 @@ const h = vi.hoisted(() => ({
   user: { id: 'user-1' } as { id: string } | null,
   biz: null as Record<string, unknown> | null,
   rateLimit: vi.fn(),
-  checkAIFeature: vi.fn(),
-  incrementAIUsage: vi.fn(),
+  consumeAceSetupRequest: vi.fn(),
   create: vi.fn(),
   rpc: vi.fn(),
   readCount: null as number | null,
@@ -58,8 +57,7 @@ vi.mock('@/lib/supabase/service', () => ({
 
 vi.mock('@/lib/rate-limit', () => ({ rateLimitResponseAsync: (...args: unknown[]) => h.rateLimit(...args) }));
 vi.mock('@/lib/bot/ai-tier-guard', () => ({
-  checkAIFeature: (...args: unknown[]) => h.checkAIFeature(...args),
-  incrementAIUsage: (...args: unknown[]) => h.incrementAIUsage(...args),
+  consumeAceSetupRequest: (...args: unknown[]) => h.consumeAceSetupRequest(...args),
 }));
 vi.mock('@anthropic-ai/sdk', () => ({
   default: class { messages = { create: (...args: unknown[]) => h.create(...args) }; },
@@ -105,8 +103,7 @@ beforeEach(async () => {
   h.user = { id: 'user-1' };
   h.biz = { id: 'biz-1', country_code: 'NG', subscription_tier: 'growth', feature_trial_ends_at: null, timezone: 'Africa/Lagos' };
   h.rateLimit.mockReset().mockResolvedValue(null);
-  h.checkAIFeature.mockReset().mockResolvedValue({ allowed: true });
-  h.incrementAIUsage.mockReset().mockResolvedValue(true);
+  h.consumeAceSetupRequest.mockReset().mockResolvedValue({ status: 'admitted' });
   h.create.mockReset().mockResolvedValue(reply({ items: [
     { name: 'Rice platter', price: 4000, days: ['Monday'] },
     { name: 'Salmon', price: 5000, days: ['tue', 'thu'] },
@@ -135,8 +132,7 @@ describe('Ace reading (mode weekly_menu)', () => {
         { kind: 'product', name: 'Zobo', price: null, description: '', category: '', days: null },
       ],
     });
-    expect(h.checkAIFeature).not.toHaveBeenCalled();
-    expect(h.incrementAIUsage).not.toHaveBeenCalled();
+    expect(h.consumeAceSetupRequest).not.toHaveBeenCalled();
     expect(h.rpc).toHaveBeenCalledWith('consume_menu_photo_read', { p_business_id: 'biz-1', p_read_date: '2026-11-23', p_daily_limit: 5 });
     expect(h.rateLimit).toHaveBeenCalledWith('ai-parse:biz-1:user-1', 10, 3600_000);
     expect(h.create.mock.calls[0][0].model).toBe('claude-sonnet-4-5-20250929');
@@ -186,8 +182,7 @@ describe('Ace reading (mode weekly_menu)', () => {
   it('the Setup Guide menu mode still uses the Ace setup allowance (unchanged)', async () => {
     const res = await parseImage(imageRequest('menu'));
     expect(res.status).toBe(200);
-    expect(h.checkAIFeature).toHaveBeenCalledWith(expect.anything(), 'biz-1', 'growth', 'ace_setup');
-    expect(h.incrementAIUsage).toHaveBeenCalledTimes(1);
+    expect(h.consumeAceSetupRequest).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'biz-1', 'growth');
     expect(h.rpc).not.toHaveBeenCalled();
     const body = await res.json();
     expect(body.reads_left).toBeUndefined();
