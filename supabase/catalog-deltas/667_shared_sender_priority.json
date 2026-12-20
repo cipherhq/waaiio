@@ -1,0 +1,98 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [],
+    "default": "100",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "smallint"
+   },
+   "after_sha256": "d3ca178da02c356d52ec2baa504b85f74a209ec52a98b7031eb6592c93c20fda",
+   "identity": "column:public.whatsapp_channels.shared_routing_priority",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (shared_routing_priority >= 0)",
+    "validated": true
+   },
+   "after_sha256": "659f3aa6e1b1cb54340768cfbec234220efd9973174e650dfc129cf6f122ead8",
+   "identity": "constraint:public.whatsapp_channels.whatsapp_channels_shared_routing_priority_nonnegative_667",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_country text",
+    "body_sha256": "f8b5a24da851690a680ca603fd964fb7249ab52bc03db75c555f0a7b8d0ccfe6",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "uuid",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "fbac506e9393585694b7ef301bb75b55b52c4d750be46372748c9beee72772f1",
+   "identity": "function:private.own_number_shared_target(p_country text)",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business_id uuid",
+    "body_sha256": "7e2c07cc4a6b2146d73a43a3e635e1ad725064c4f2243da647bbcb11c0b75f13",
+    "config": [
+     "search_path=public, pg_temp"
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "30e23e069a12fbecf5f87656320db755ee137af6012dcc2e299f9a5266b2e06f",
+   "identity": "function:public.assign_first_shared_channel(p_business_id uuid)",
+   "operation": "modify"
+  }
+ ],
+ "migration": "667_shared_sender_priority.sql",
+ "migration_sha256": "78afe40914a8412b9b082fe2af2dc99edc734d98ac4f8fe2e52307febf032d00",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}
