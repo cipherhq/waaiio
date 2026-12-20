@@ -85,7 +85,8 @@ import { parseDirectoryQuery } from '@/lib/marketplace/query-parser';
 import { loadBusinessOverrides, loadPlatformOverrides, runWithTranslationOverrides, createOverridesLoader } from '@/lib/bot/translations';
 import { gateSuspendedCustomer } from '@/lib/customer-suspension';
 import { movedShopReply, takeMovedShopReply, type MovedShop } from '@/lib/channels/own-number-moved';
-import { parseRsvpPrefill } from '@/lib/whatsapp/prefill-messages';
+import { friendlyEntrySessionIdle } from './friendly-entry-session';
+import { classifyFriendlyEntry, parseRsvpPrefill } from '@/lib/whatsapp/prefill-messages';
 import { esc } from '@/lib/email/templates';
 import {
   sendDirectoryGreeting,
@@ -242,9 +243,16 @@ export class BotService {
       if (preResolvedBusinessId && preResolvedBusinessId !== this.dedicatedVoiceDelivery.businessId) return;
       preResolvedBusinessId = this.dedicatedVoiceDelivery.businessId;
     }
-    const reservedVerifyPrefill = messageType === 'text' && !_internalProvenance && !_internalRestart && !_pickerSelection
+    const friendlyEntry = classifyFriendlyEntry(messageText);
+    const typedFriendly = !!messageId && messageType === 'text' && !this.dedicatedVoiceDelivery && !_internalProvenance && !_internalRestart && !_pickerSelection && !!this.inboundChannel;
+    const merchantEntry = friendlyEntry?.kind === 'merchant' && typedFriendly ? friendlyEntry : null;
+    const directFriendlyAction = merchantEntry?.capability != null;
+    let friendlyTarget: string | null = null;
+    let friendlyIdle: BotSession | null = null;
+    const discardFriendly = !!friendlyEntry && (!typedFriendly || friendlyEntry.kind === 'invalid' || friendlyEntry.kind === 'form');
+    const reservedVerifyPrefill = !discardFriendly && messageType === 'text' && !_internalProvenance && !_internalRestart && !_pickerSelection
       && parseVerifyPrefill(messageText) ? messageText.trim() : null;
-    let text = reservedVerifyPrefill ? '__verify_prefill__' : messageText.trim();
+    let text = reservedVerifyPrefill ? '__verify_prefill__' : merchantEntry || discardFriendly ? '__merchant_entry__' : messageText.trim();
     // Q22's unavailable-menu button is a separate, session-scoped authority.
     // Its namespace is consumed even for malformed/typed or internal inputs.
     const unavailableMenu = /^verify_unavailable_menu(?::|$)/i.test(text);
@@ -268,7 +276,7 @@ export class BotService {
     const emptyOverrides = _overridesLoader.empty;
 
     // Pre-check: Input length cap (prevents regex timeout, LLM token burn, DoS)
-    if ((reservedVerifyPrefill ?? text).length > 5000) {
+    if (messageText.length > 5000) {
       logger.warn(`[BOT] Message too long from ${from}: ${(reservedVerifyPrefill ?? text).length} chars`);
       return; // Silently drop — excessively long messages are never legitimate
     }
@@ -376,7 +384,7 @@ export class BotService {
     let maskedVerifyReport: string | null = null;
     let cachedVerifyContext: { channelId: string; kind: 'shared' | 'dedicated'; data: Awaited<ReturnType<SupabaseClient['rpc']>>['data'] } | null = null;
     const reportChannel = this.inboundChannel;
-    if (reportChannel && messageId && !_internalProvenance && !_internalRestart && !_pickerSelection
+    if (!merchantEntry && !discardFriendly && reportChannel && messageId && !_internalProvenance && !_internalRestart && !_pickerSelection
       && (!['audio','voice'].includes(messageType) || titanDvaEntryEnabled())) {
       const reportRead = reportChannel.channel_type === 'shared' && !preResolvedBusinessId
         ? await this.supabase.rpc('get_shared_conversation', { p_phone: from, p_channel_id: reportChannel.id })
@@ -520,7 +528,7 @@ export class BotService {
     // Once per inbound message: handleMessage re-dispatches to itself.
     if (!_preResolvedPendingStop && !this.inboundRecorded) {
       this.inboundRecorded = true;
-      const inbound = await recordCustomerInbound(this.supabase, from, reservedVerifyPrefill || maskedVerifyReport || text, messageType);
+      const inbound = await recordCustomerInbound(this.supabase, from, reservedVerifyPrefill || maskedVerifyReport || (friendlyEntry ? messageText : text), messageType);
       if (inbound.ignore) {
         if (inbound.pausedNoticeDue) await this.sendPlatformText(from, pausedNotice(inbound.pausedMinutes));
         return;
@@ -530,6 +538,11 @@ export class BotService {
     const timeoutCheck = this.intelligence.isTimedOut(from);
     if (timeoutCheck.timedOut && !_preResolvedPendingStop) {
       await this.sendPlatformText(from, pausedNotice(timeoutCheck.remaining));
+      return;
+    }
+
+    if (discardFriendly) {
+      if (typedFriendly) await this.sendPlatformText(from, 'This link is unavailable. Please reopen the original link and tap Send.');
       return;
     }
 
@@ -764,6 +777,26 @@ export class BotService {
     // Friendly "Hi! I'd like to RSVP to … (Ref: token)" link text, or the old "RSVP <token>".
     const rsvpToken = partyButtonToken ?? parseRsvpPrefill(text);
     const rsvpTokenMatch = rsvpToken ? ['', rsvpToken] : null;
+    let newRsvpContext: { channelId: string; sharedVersion: number | null; businessId: string | null; session: BotSession | null } | null = null;
+    if (friendlyEntry?.kind === 'rsvp' && !discardFriendly) {
+      const channel = this.inboundChannel!;
+      const context = channel.channel_type === 'shared' && !preResolvedBusinessId
+        ? await this.supabase.rpc('get_shared_conversation', { p_phone: from, p_channel_id: channel.id })
+        : channel.channel_type === 'dedicated' && channel.business_id === preResolvedBusinessId
+          ? await this.supabase.rpc('get_bot_context', { p_phone: from, p_business_id: preResolvedBusinessId }) : null;
+      if (!context || context.error || !context.data || typeof context.data !== 'object') return;
+      const current = context.data.session as BotSession | null;
+      if (!friendlyEntrySessionIdle(current)) {
+        await this.sendPlatformText(from, 'Please finish your current conversation or return to the business menu, then reopen the invitation.');
+        return;
+      }
+      newRsvpContext = {
+        channelId: channel.id,
+        sharedVersion: channel.channel_type === 'shared' ? context.data.version ?? 0 : null,
+        businessId: typeof context.data.business_id === 'string' ? context.data.business_id : null,
+        session: current,
+      };
+    }
     if (isRsvpKeyword || rsvpTokenMatch) {
       const phoneP2 = from.startsWith('+') ? from : `+${from}`;
       const phoneN2 = from.startsWith('+') ? from.slice(1) : from;
@@ -817,13 +850,45 @@ export class BotService {
       }
 
       if (pendingInvite) {
-        // Deactivate any existing session
-        const existingSession2 = await this.getActiveSession(from);
-        if (existingSession2) await this.deactivateSession(existingSession2.id);
-
         const sourceData = inviteSource === 'event' ? pendingInvite.events : pendingInvite.parties;
         const ev = (Array.isArray(sourceData) ? (sourceData as unknown[])[0] : sourceData) as unknown as Record<string, unknown>;
         const biz = (Array.isArray(ev.businesses) ? (ev.businesses as unknown[])[0] : ev.businesses) as Record<string, unknown>;
+
+        let rsvpCandidate: BotSession | null = null;
+        if (newRsvpContext) {
+          const channel = this.inboundChannel!;
+          const { data: shop, error } = await this.supabase.from('businesses')
+            .select('id,status,messaging_suspended,wa_method,assigned_channel_id,whatsapp_channel_id,metadata')
+            .eq('id', biz.id).maybeSingle();
+          if (error || !shop || shop.status !== 'active' || shop.messaging_suspended
+              || (channel.channel_type === 'dedicated' && channel.business_id !== shop.id)
+              || (channel.channel_type === 'shared' && (shop.wa_method !== 'shared' || shop.assigned_channel_id !== channel.id))
+              || (shop.assigned_channel_id || shop.whatsapp_channel_id) !== channel.id
+              || await this.isBlockedByShop(from, shop) || await cardPinChatRefused(this.supabase, from, shop.id)) return;
+          const targetContext = await this.supabase.rpc('get_bot_context', { p_phone: from, p_business_id: shop.id });
+          if (targetContext.error || !targetContext.data || typeof targetContext.data !== 'object') return;
+          rsvpCandidate = targetContext.data.session as BotSession | null;
+          if (rsvpCandidate && (rsvpCandidate.business_id !== shop.id || rsvpCandidate.whatsapp_number !== from
+            || rsvpCandidate.session_data._inbound_channel_id !== channel.id || !friendlyEntrySessionIdle(rsvpCandidate))) {
+            await this.sendPlatformText(from, 'Please finish your current conversation, then reopen the invitation.');
+            return;
+          }
+          // The persisted shared binding can outlive its ordinary bot session.
+          for (const id of new Set([newRsvpContext.businessId, newRsvpContext.session?.business_id, shop.id].filter(Boolean))) {
+            const { data: active, error: flowError } = await this.supabase.from('custom_flow_sessions').select('id')
+              .eq('business_id', id).eq('whatsapp_number', from).eq('is_active', true).maybeSingle();
+            if (flowError) return;
+            if (active) {
+              await this.sendPlatformText(from, 'Please finish your current conversation, then reopen the invitation.');
+              return;
+            }
+          }
+          this.messageSender.bindBusiness?.(shop.id);
+        } else {
+          // Preserve the earlier invitation path for old links and direct RSVP buttons.
+          const existingSession2 = await this.getActiveSession(from);
+          if (existingSession2) await this.deactivateSession(existingSession2.id);
+        }
 
         // Build session data — use party_ prefix for party invites, event_ prefix for event invites
         const sessionData: Record<string, unknown> = {
@@ -855,16 +920,42 @@ export class BotService {
           sessionData.rsvp_event_venue = ev.venue;
         }
 
-        // Create a new session with the rsvp flow
-        const { data: newSession } = await this.supabase.from('bot_sessions').insert({
+        // Reuse the normal session CAS and shared binding for a new friendly invitation.
+        const rsvpStep = partyButtonToken ? 'rsvp_plus_ones' : 'rsvp_welcome';
+        if (newRsvpContext) sessionData._inbound_channel_id = newRsvpContext.channelId;
+        const bindShared = newRsvpContext?.sharedVersion != null;
+        const inserted = rsvpCandidate ? { data: rsvpCandidate, error: null } : await this.supabase.from('bot_sessions').insert({
           whatsapp_number: from,
           user_id: null,
           business_id: biz.id as string,
-          current_step: partyButtonToken ? 'rsvp_plus_ones' : 'rsvp_welcome',
-          session_data: sessionData,
+          current_step: bindShared ? 'select_capability' : rsvpStep,
+          session_data: bindShared ? { _inbound_channel_id: newRsvpContext!.channelId } : sessionData,
           is_active: true,
           expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
         }).select().single();
+        let newSession = inserted.data;
+        if (newRsvpContext && inserted.error) return;
+        if (newRsvpContext && newSession) {
+          if (bindShared) {
+            const selected = await this.supabase.rpc('select_shared_conversation', {
+              p_phone: from, p_channel_id: newRsvpContext.channelId, p_session_id: newSession.id,
+              p_expected_version: newRsvpContext.sharedVersion, p_picker_id: null, p_picker_version: null,
+            });
+            if (selected.error || selected.data !== true) return;
+          }
+          if (bindShared || rsvpCandidate) {
+            const changed = await this.supabase.rpc('update_session_cas', {
+              p_session_id: newSession.id, p_expected_version: newSession.version, p_current_step: rsvpStep, p_session_data: sessionData,
+            });
+            if (changed.error || !changed.data?.success) return;
+            newSession = { ...newSession, current_step: rsvpStep, session_data: sessionData, version: changed.data.version };
+          }
+          const live = bindShared
+            ? await this.supabase.rpc('get_shared_conversation', { p_phone: from, p_channel_id: newRsvpContext.channelId })
+            : await this.supabase.rpc('get_bot_context', { p_phone: from, p_business_id: biz.id });
+          if (live.error || live.data?.session?.id !== newSession.id || live.data?.session?.version !== newSession.version
+            || (bindShared && (live.data?.version !== newRsvpContext.sharedVersion! + 1 || live.data?.business_id !== biz.id))) return;
+        }
 
         if (newSession) {
           // Build the business context and execute the rsvp flow prompt
@@ -897,6 +988,11 @@ export class BotService {
           return;
         }
       }
+    }
+
+    if (friendlyEntry?.kind === 'rsvp' && !discardFriendly) {
+      await this.sendPlatformText(from, 'This invitation is unavailable. Please reopen the original link or contact the organizer.');
+      return;
     }
 
     // Handle waitlist notification responses (yes/no after "a spot has opened up")
@@ -1231,6 +1327,10 @@ export class BotService {
       }
       // A first note to a chat-only merchant is human chat content. Keep the
       // original in the voice envelope, and initialize chat without interpreting it.
+      if (voice.text && classifyFriendlyEntry(voice.text)) {
+        await this.sendPlatformText(from, 'Please reopen the original link and tap Send in WhatsApp.');
+        return;
+      }
       text = voice.chatOnly ? '' : voice.text ?? '';
       this.inboundText = text;
     }
@@ -1301,6 +1401,10 @@ export class BotService {
           await this._handleStopRequest(from, undefined, destinationPhone, { voice, session });
           return;
         }
+        if (voice.text && classifyFriendlyEntry(voice.text)) {
+          await this.sendPlatformText(from, 'Please reopen the original link and tap Send in WhatsApp.');
+          return;
+        }
         if (session.current_step === 'chat_start' || session.current_step === 'chat_handoff') {
           await this.handleDedicatedVoiceChat(from, session, voice);
           return;
@@ -1323,7 +1427,7 @@ export class BotService {
       const { data: ctx, error: contextError } = cachedVerifyContext?.kind === 'dedicated' && cachedVerifyContext.channelId === this.inboundChannel?.id
         ? { data: cachedVerifyContext.data, error: null }
         : await this.supabase.rpc('get_bot_context', { p_phone: from, p_business_id: preResolvedBusinessId });
-      if (processingDedicatedVoice && (contextError || !ctx)) return;
+      if ((merchantEntry || processingDedicatedVoice) && (contextError || !ctx)) return;
       _bmark('rpc_get_bot_context');
 
       if (ctx?.has_session && ctx.session) {
@@ -1394,7 +1498,7 @@ export class BotService {
       // There is one session per customer and shop, so end it; this message starts a new one here.
       const own = this.inboundChannel;
       const startedOn = session?.session_data._inbound_channel_id;
-      if (!reservedVerifyPrefill && session && own?.channel_type === 'dedicated' && own.business_id === preResolvedBusinessId
+      if (!merchantEntry && !reservedVerifyPrefill && session && own?.channel_type === 'dedicated' && own.business_id === preResolvedBusinessId
         && typeof startedOn === 'string' && startedOn && startedOn !== own.id) {
         await this.deactivateSession(session.id);
         session = null; _cachedBusiness = null; _rpcCapabilities = null; _rpcOverrides = null;
@@ -1437,7 +1541,53 @@ export class BotService {
       return;
     }
 
-    const verifyRoute = this.dedicatedVoiceDelivery ? false : await this.tryVerifyInbound({
+    if (merchantEntry) {
+      const channel = this.inboundChannel!;
+      const dedicated = channel.channel_type === 'dedicated' && !!preResolvedBusinessId && channel.business_id === preResolvedBusinessId;
+      const shared = channel.channel_type === 'shared' && sharedConversation?.channelId === channel.id && !preResolvedBusinessId;
+      if (!dedicated && !shared) return;
+      const notice = () => this.sendPlatformText(from, 'This link is unavailable in this chat. Please reopen the original link and tap Send.');
+      const finishCurrent = () => this.sendPlatformText(from, 'Please finish your current conversation or return to your business menu, then reopen the link and tap Send.');
+      if (!friendlyEntrySessionIdle(session)) {
+        if (session?.business_id && await cardPinChatRefused(this.supabase, from, session.business_id)) return;
+        await finishCurrent();
+        return;
+      }
+      if (dedicated && await cardPinChatRefused(this.supabase, from, preResolvedBusinessId!)) return;
+      if (shared && merchantEntry.dedicatedBusinessId) { await notice(); return; }
+      const query = this.supabase.from('businesses').select('id, bot_code, status, messaging_suspended, wa_method, assigned_channel_id, whatsapp_channel_id, metadata');
+      const { data: shop, error } = await (dedicated ? query.eq('id', preResolvedBusinessId!) : query.ilike('bot_code', merchantEntry.botCode!)).maybeSingle();
+      if (error || !shop || shop.status !== 'active') { await notice(); return; }
+      if (await this.isBlockedByShop(from, shop)) return;
+      if (shop.messaging_suspended) { if (shared) await notice(); return; }
+      if (dedicated && (merchantEntry.dedicatedBusinessId ? merchantEntry.dedicatedBusinessId !== shop.id.toLowerCase()
+        : shop.bot_code?.toUpperCase() !== merchantEntry.botCode)) { await notice(); return; }
+      if (shared && await this.answerMovedShop(from, shop as unknown as MovedShop)) return;
+      if (shared && (shop.wa_method !== 'shared' || shop.assigned_channel_id !== channel.id)) { await notice(); return; }
+      if (dedicated && (shop.assigned_channel_id || shop.whatsapp_channel_id) !== channel.id) { await notice(); return; }
+      const target = session?.business_id === shop.id ? session : null;
+      let candidate = target;
+      if (!candidate) {
+        const { data: ctx, error: ctxError } = await this.supabase.rpc('get_bot_context', { p_phone: from, p_business_id: shop.id });
+        if (ctxError || !ctx) return;
+        candidate = ctx.has_session ? ctx.session as BotSession : null;
+      }
+      if (candidate && (candidate.business_id !== shop.id || candidate.whatsapp_number !== from || (shared && candidate.session_data?._inbound_channel_id !== channel.id) || !friendlyEntrySessionIdle(candidate))) { await finishCurrent(); return; }
+      // A link is not consent to discard a custom flow. The shared binding
+      // can outlive its ordinary bot session, so check it as well as the target.
+      for (const id of new Set([sharedConversation?.businessId, session?.business_id, shop.id].filter(Boolean))) {
+        const { data: active, error: flowError } = await this.supabase.from('custom_flow_sessions').select('id')
+          .eq('business_id', id).eq('whatsapp_number', from).eq('is_active', true).maybeSingle();
+        if (flowError) return;
+        if (active) { await finishCurrent(); return; }
+      }
+      friendlyTarget = shop.id;
+      friendlyIdle = candidate;
+      session = null;
+      _cachedBusiness = null;
+    }
+
+    const verifyRoute = merchantEntry || this.dedicatedVoiceDelivery ? false : await this.tryVerifyInbound({
       from, text: reservedVerifyPrefill ?? maskedVerifyReport ?? text, messageType, messageId,
       internal: !!_internalProvenance || !!_internalRestart || !!_pickerSelection,
       session, shared: sharedConversation, dedicatedBusinessId: preResolvedBusinessId, getProfile,
@@ -1745,7 +1895,7 @@ export class BotService {
     // returns early only when the engine handled the message (active
     // session, or the text matches a published flow's entry keyword for
     // this business); everything else falls through untouched.
-    if (!sharedVoice) {
+    if (!sharedVoice && !merchantEntry) {
       const customBusinessId = session?.business_id || preResolvedBusinessId || _cachedBusiness?.id || null;
       // Internal restart re-entries (Issue #1013, 'Hi' fix): when the
       // platform deliberately restarts the customer — waitlist acceptance,
@@ -1851,7 +2001,7 @@ export class BotService {
       : undefined;
 
     // ── Global "my X" query handlers (location, orders, bookings, receipts, etc.) ──
-    const globalResult = this.dedicatedVoiceDelivery ? { handled: false, session } : await handleGlobalQuery({
+    const globalResult = merchantEntry || this.dedicatedVoiceDelivery ? { handled: false, session } : await handleGlobalQuery({
       supabase: this.supabase,
       messageSender: this.messageSender,
       flowExecutor: this.flowExecutor,
@@ -2018,7 +2168,7 @@ export class BotService {
     let explicitRestartBusinessId: string | null = null;
     // A scanned giving-category link ("CODE:giving:ref") restarts like its bot code,
     // also from a free-text step such as the amount prompt (not from live chat).
-    const givingLinkText = this.dedicatedVoiceDelivery ? null : parseGivingCategoryPrefill(text);
+    const givingLinkText = merchantEntry?.givingRef && merchantEntry.botCode ? { botCode: merchantEntry.botCode, ref: merchantEntry.givingRef } : this.dedicatedVoiceDelivery ? null : parseGivingCategoryPrefill(text);
     const restartCodeText = givingLinkText ? givingLinkText.botCode : text.trim();
     if (!this.dedicatedVoiceDelivery && (!isFreeTextStep || (givingLinkText && !isChatStep)) && session && !isAwaitingCardPin(session) && /^[a-z0-9-]{2,30}$/i.test(restartCodeText)) {
       const potentialCode = restartCodeText.toLowerCase();
@@ -2341,7 +2491,7 @@ export class BotService {
 
       _bmark('session_resolved');
       // Determine standalone business
-      let businessId: string | null = preResolvedBusinessId || restartBusinessId || null;
+      let businessId: string | null = friendlyTarget || preResolvedBusinessId || restartBusinessId || null;
       // ACC-180: Track HOW business was resolved — trusted sources only authorize first-message promo
       type BizResolution = 'pre_resolved' | 'dedicated_number' | 'bot_code' | 'fuzzy' | 'returning_customer' | null;
       // ACC-204 Blocker 1 R4: Provenance derivation — three sources in priority order:
@@ -2351,7 +2501,7 @@ export class BotService {
       const restartProvenance = restartBusinessId
         ? deriveReentryProvenance(session?.session_data?.biz_resolution as string | undefined) || null
         : null;
-      let bizResolution: BizResolution = _internalProvenance
+      let bizResolution: BizResolution = merchantEntry ? 'fuzzy' : _internalProvenance
         ? _internalProvenance as BizResolution  // Carry forward from recursive call — prevents laundering
         : preResolvedBusinessId ? 'pre_resolved'  // Webhook-supplied = authoritative
         : (restartProvenance as BizResolution) || null;
@@ -2439,7 +2589,7 @@ export class BotService {
 
       const [detection, profile] = await Promise.all([detectionPromise, profilePromise]);
 
-      let deepLinkCapability: string | undefined;
+      let deepLinkCapability: string | undefined = merchantEntry?.capability ?? undefined;
       // The whole message is the business code ("TESTBIZ"): a selection, nothing for the AI to read.
       let textIsBareBotCode = false;
       if (detection) {
@@ -2545,6 +2695,9 @@ export class BotService {
           .eq('id', businessId)
           .single();
         usesVisitAutomation = shopUsesVisitAutomation(biz as Parameters<typeof shopUsesVisitAutomation>[0]);
+        if (merchantEntry && (!biz || this.inboundChannel?.id !== inboundChannelId
+          || (onSharedNumber ? biz.wa_method !== 'shared' || biz.assigned_channel_id !== inboundChannelId
+            : this.inboundChannel?.business_id !== biz.id || (biz.assigned_channel_id || biz.whatsapp_channel_id) !== inboundChannelId))) return;
         // Reject suspended/deactivated businesses
         if (biz && (biz as Record<string, unknown>).status !== 'active') {
           await this.sendPlatformText(from, 'This business is currently unavailable. Please try again later.');
@@ -2587,7 +2740,7 @@ export class BotService {
           this.standaloneService.checkTierLimitsFromBusiness(business.id, business.subscription_tier, business.is_whitelabel),
         ]);
 
-        if (!capResult.ok) {
+        if (!capResult.ok || (merchantEntry && overrideRows.error)) {
           // DB read error — fail closed, do not expose any capabilities
           await this.sendText(from, 'We\'re experiencing a temporary issue. Please try again shortly.');
           return;
@@ -2694,7 +2847,7 @@ export class BotService {
       // ACC-204 Blocker 1: 'restart' removed — restart now carries original provenance.
       const PROMO_TRUSTED_SOURCES: ReadonlySet<string> = new Set(['pre_resolved', 'dedicated_number']);
       let promoHandledFirstMessage = false;
-      if (!this.dedicatedVoiceDelivery && business && tierInfo?.allowed && bizResolution && PROMO_TRUSTED_SOURCES.has(bizResolution)
+      if (!merchantEntry && !this.dedicatedVoiceDelivery && business && tierInfo?.allowed && bizResolution && PROMO_TRUSTED_SOURCES.has(bizResolution)
           && capabilities.includes('promo_verification' as CapabilityId) && text.length >= 4) {
         const promoResult = await _handlePromoVerification(
           this.supabase, this.sendText.bind(this), from, text,
@@ -2714,7 +2867,9 @@ export class BotService {
       // Auto-reply: away message (outside hours) and instant reply (during hours)
       // Both gated on effective auto_reply capability entitlement (canonical resolver)
       // Both only fire on first contact (no active session) to avoid spam
-      if (business && capabilities.includes('auto_reply') && waConfig?.auto_reply_enabled && waConfig.business_hours) {
+      let friendlyAutoReply: string | null = null;
+      if (!directFriendlyAction && business && capabilities.includes('auto_reply') && waConfig?.auto_reply_enabled && waConfig.business_hours
+          && (!merchantEntry || !friendlyIdle)) {
         const isOpen = isWithinBusinessHours(
           waConfig.business_hours as BusinessHours,
           (waConfig.business_hours as BusinessHours).timezone,
@@ -2724,10 +2879,12 @@ export class BotService {
           const _awayOv = business ? await getOverrides(business.id) : emptyOverrides;
           const { getFlowCopy: getFlowCopyAway } = await import('@/lib/bot/flows/flow-localization');
           const awayText = waConfig.away_message || runWithTranslationOverrides(_awayOv, () => getFlowCopyAway('en', 'greeting.away'));
-          await this.sendText(from, awayText);
+          if (merchantEntry) friendlyAutoReply = awayText;
+          else await this.sendText(from, awayText);
         } else if (isOpen && !session && waConfig.instant_reply_enabled && waConfig.instant_reply_message) {
           // P1-AUTO-1: During business hours, send instant acknowledgment on first contact
-          await this.sendText(from, waConfig.instant_reply_message);
+          if (merchantEntry) friendlyAutoReply = waConfig.instant_reply_message;
+          else await this.sendText(from, waConfig.instant_reply_message);
         }
       }
 
@@ -2740,7 +2897,9 @@ export class BotService {
       let directCanonicalCap: string | null = null; // High-confidence direct routing target
       let canonicalActivatedLanguage: string | null = null; // Seamlessly activated language
       let forceCapabilityMenu = false; // CAS-004: confidence/semantic forces menu
-      if (business && text && text.length > 2 && !isRestart && !promoHandledFirstMessage && !givingLinkApplies) {
+      // Exact legacy action links already carry a validated capability; semantic inference must not override it.
+      const hasExactDeepLink = detection?.authority === 'exact' && detection.businessId === business?.id && !!detection.deepLinkCapability;
+      if (!merchantEntry && !hasExactDeepLink && business && text && text.length > 2 && !isRestart && !promoHandledFirstMessage && !givingLinkApplies) {
         try {
           const { understandCanonicalMessage } = await import('./canonical-understanding');
           canonicalResult = await understandCanonicalMessage({
@@ -2832,7 +2991,11 @@ export class BotService {
 
       // Deep-link / firstStep determination
       let firstStep: string;
-      if (forceCapabilityMenu) {
+      const unavailableExplicitAction = (directFriendlyAction || hasExactDeepLink) && (!deepLinkCapability || !capabilities.includes(deepLinkCapability as CapabilityId));
+      if (unavailableExplicitAction) {
+        firstStep = 'select_capability';
+        forceCapabilityMenu = true;
+      } else if (forceCapabilityMenu) {
         // CAS-004: Confidence/semantic forced menu — override all auto-selection
         firstStep = business ? 'select_capability' : 'greeting';
       } else if (business && deepLinkCapability && capabilities.includes(deepLinkCapability as CapabilityId)) {
@@ -2926,7 +3089,7 @@ export class BotService {
       // their deactivation path (handled elsewhere) is correct.
       // CTO-review: read candidate first, then version+expiration+state conditional
       // DELETE to prevent deleting a concurrently renewed session.
-      if (businessId) {
+      if (businessId && !friendlyIdle) {
         const nowIso = new Date().toISOString();
         const { data: staleCandidate, error: staleFetchError } = await this.supabase.from('bot_sessions')
           .select('id, version, is_active, expires_at')
@@ -2956,30 +3119,46 @@ export class BotService {
       }
 
       // Remove old inactive sessions for this phone+business to avoid unique constraint violation
-      const cleanupQuery = this.supabase.from('bot_sessions')
-        .delete()
-        .eq('whatsapp_number', from)
-        .eq('is_active', false);
-      if (businessId) {
-        const { error: inactiveCleanupError } = await cleanupQuery.eq('business_id', businessId);
-        if (inactiveCleanupError) {
-          logger.error('[BOT] #BIZ-SESSION: Inactive session cleanup failed:', inactiveCleanupError.message);
-        }
-      } else {
-        const { error: inactiveCleanupError } = await cleanupQuery.is('business_id', null);
-        if (inactiveCleanupError) {
-          logger.error('[BOT] #BIZ-SESSION: Inactive session cleanup failed:', inactiveCleanupError.message);
+      if (!friendlyIdle) {
+        const cleanupQuery = this.supabase.from('bot_sessions')
+          .delete()
+          .eq('whatsapp_number', from)
+          .eq('is_active', false);
+        if (businessId) {
+          const { error: inactiveCleanupError } = await cleanupQuery.eq('business_id', businessId);
+          if (inactiveCleanupError) {
+            logger.error('[BOT] #BIZ-SESSION: Inactive session cleanup failed:', inactiveCleanupError.message);
+          }
+        } else {
+          const { error: inactiveCleanupError } = await cleanupQuery.is('business_id', null);
+          if (inactiveCleanupError) {
+            logger.error('[BOT] #BIZ-SESSION: Inactive session cleanup failed:', inactiveCleanupError.message);
+          }
         }
       }
 
-      const { data: newSession, error: sessionError } = await this.supabase
+      let friendlyBoundVersion: number | null = null;
+      if (friendlyIdle && sharedConversation) {
+        const { data: selected, error } = await this.supabase.rpc('select_shared_conversation', {
+          p_phone: from, p_channel_id: sharedConversation.channelId, p_session_id: friendlyIdle.id,
+          p_expected_version: sharedConversation.version, p_picker_id: null, p_picker_version: null,
+        });
+        if (error || selected !== true) return;
+        friendlyBoundVersion = sharedConversation.version + 1;
+      }
+      if (friendlyIdle) {
+        const { data: changed, error } = await this.supabase.rpc('update_session_cas', { p_session_id: friendlyIdle.id, p_expected_version: friendlyIdle.version, p_current_step: firstStep, p_session_data: sessionData });
+        if (error || !changed?.success) return;
+        session = { ...friendlyIdle, current_step: firstStep, version: changed.version, session_data: sessionData };
+      }
+      const { data: newSession, error: sessionError } = friendlyIdle ? { data: session, error: null } : await this.supabase
         .from('bot_sessions')
         .insert({
           whatsapp_number: from,
           user_id: profile?.id || null,
           business_id: businessId,
-          current_step: firstStep,
-          session_data: sessionData,
+          current_step: merchantEntry && sharedConversation ? 'select_capability' : firstStep,
+          session_data: merchantEntry && sharedConversation ? { _inbound_channel_id: inboundChannelId } : sessionData,
           is_active: true,
           expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
         })
@@ -2987,6 +3166,7 @@ export class BotService {
         .single();
 
       if (sessionError || !newSession) {
+        if (merchantEntry) return; // Never resume a concurrently created flow using link text.
         // #266 R4: 23505 NULL-session collision — provenance-safe recovery
         if (sessionError?.code === '23505' && !businessId) {
           // Unique constraint on null-biz session. Try to resume the existing disambiguation session.
@@ -3225,7 +3405,7 @@ export class BotService {
         return;
       }
 
-      if (sharedConversation && businessId && (detection?.authority === 'exact'
+      if (sharedConversation && businessId && friendlyBoundVersion === null && (merchantEntry || detection?.authority === 'exact'
         || (restartBusinessId === businessId && sharedConversation.session?.business_id === businessId)
         || (!!_internalProvenance && preResolvedBusinessId === businessId && sharedConversation.businessId === businessId))) {
         if (_pickerSelection && _pickerSelection.businessId !== businessId) return;
@@ -3235,6 +3415,7 @@ export class BotService {
           p_picker_id: _pickerSelection?.id ?? null, p_picker_version: _pickerSelection?.version ?? null,
         });
         if (error || !selected) {
+          if (merchantEntry) return;
           // The shop connected its own number while this message was being handled.
           if (await this.answerIfShopMoved(from, businessId)) {
             if (newSession) await this.deactivateSession(newSession.id);
@@ -3242,6 +3423,27 @@ export class BotService {
           }
           await this.sendPlatformText(from, 'Your business selection changed. Please send the business code again.');
           return;
+        }
+      }
+
+      if (merchantEntry && sharedConversation && !friendlyIdle) {
+        const { data: changed, error } = await this.supabase.rpc('update_session_cas', {
+          p_session_id: session.id, p_expected_version: session.version, p_current_step: firstStep, p_session_data: sessionData,
+        });
+        if (error || !changed?.success) return;
+        session = { ...session, current_step: firstStep, session_data: sessionData, version: changed.version };
+      }
+      if (merchantEntry) {
+        const check = sharedConversation
+          ? await this.supabase.rpc('get_shared_conversation', { p_phone: from, p_channel_id: sharedConversation.channelId })
+          : await this.supabase.rpc('get_bot_context', { p_phone: from, p_business_id: businessId });
+        if (check.error || check.data?.session?.id !== session.id || check.data?.session?.version !== session.version
+          || (sharedConversation && (check.data?.version !== (friendlyBoundVersion ?? sharedConversation.version + 1) || check.data.business_id !== businessId))) return;
+        // For generic entry, acknowledge business hours only after the authenticated
+        // conversation and session claim is won. Direct actions use their first step.
+        if (friendlyAutoReply) await this.sendText(from, friendlyAutoReply);
+        if (merchantEntry.givingRef && givingLinkApplies && !givingLinkCategory) {
+          await this.sendSessionLocalizedText(from, 'That giving category is unavailable. Please choose another category.', session);
         }
       }
 
@@ -3323,7 +3525,7 @@ export class BotService {
       //  - only for a shop that uses one of these triggers, so other shops pay no extra read.
       // Not awaited (the reply is not delayed); kept alive after the webhook responds via
       // after(). Never throws.
-      if (businessId && newSession && usesVisitAutomation) {
+      if (businessId && newSession && !friendlyIdle && usesVisitAutomation) {
         const visitSender = this.messageSender;
         const visit = fireVisitAutomation({
           supabase: this.supabase, businessId, businessName: business?.name || '', customerPhone: from,
@@ -3401,7 +3603,7 @@ export class BotService {
           );
           if (pickerAllowed.length > 1) {
             // Store the original message for processing after picker selection (CAS)
-            session.session_data._pending_first_message = text;
+            session.session_data._pending_first_message = merchantEntry ? 'Hi' : text;
             const pickerCas = await this.supabase.rpc('update_session_cas', {
               p_session_id: session.id,
               p_expected_version: session.version,
@@ -3409,6 +3611,7 @@ export class BotService {
               p_session_data: session.session_data,
             });
             if (!pickerCas.data?.success) {
+              if (merchantEntry) return;
               // CAS conflict — session changed concurrently. Reload and continue
               // with normal handling (don't show the picker, don't lose the message).
               logger.warn('[BOT] CAS conflict storing _pending_first_message — skipping picker');
@@ -3472,7 +3675,7 @@ export class BotService {
             profileNamePromise,
           ]);
 
-          if (custHistory.isReturning && !directCanonicalCap && !givingLinkApplies) {
+          if (custHistory.isReturning && !directCanonicalCap && !givingLinkApplies && !directFriendlyAction && !hasExactDeepLink) {
             session.session_data._customer_history = {
               totalVisits: custHistory.totalVisits,
               ltvTier: custHistory.ltvTier,
@@ -3608,7 +3811,7 @@ export class BotService {
           const nonUF = new Set(['reminders', 'feedback', 'loyalty', 'referral', 'reports', 'staff', 'whatsapp_sign', 'survey', 'poll', 'broadcast', 'recurring', 'auto_reply', 'membership', 'delivery']);
           if (capabilities.includes('scheduling')) { nonUF.add('payment'); nonUF.add('invoice'); }
           const ufCount = capabilities.filter(c => !nonUF.has(c)).length;
-          if (waConfig.welcome_buttons.length > 0 && ufCount <= 1 && !givingLinkApplies && !capabilities.includes('genuine_check')) {
+          if (waConfig.welcome_buttons.length > 0 && ufCount <= 1 && !givingLinkApplies && !directFriendlyAction && !hasExactDeepLink && !capabilities.includes('genuine_check')) {
             const buttons = waConfig.welcome_buttons.slice(0, 3).map((btn, i) => ({
               id: `wb_${i}`,
               title: truncTitle(btn.label),
@@ -3745,7 +3948,7 @@ export class BotService {
         // this business does not offer gets the not-offered notice once, then
         // the usual first step. (The executor's own check only sees later
         // messages: it is called here with the step's input, not the text.)
-        if (business && session && text && !session.session_data._lang_not_offered_notice) {
+        if (!merchantEntry && business && session && text && !session.session_data._lang_not_offered_notice) {
           const openingLang = clearlyWrittenIn(text);
           if (openingLang && openingLang !== 'en') {
             const openingOffered = offeredLanguages(getEffectiveLanguages(
@@ -4146,7 +4349,7 @@ export class BotService {
               if (config && tier?.allowed) session.session_data._greeting = this.buildBusinessGreeting(pickBiz, config, tier, langCode, _pickOv);
             }
             await runWithTranslationOverrides(_pickOv, () =>
-              this.flowExecutor.execute(from, '', session!, pickBiz)
+              this.flowExecutor.execute(from, session!.session_data._deep_link_capability === 'giving' ? String(session!.session_data._repeat_selection_id || '') : '', session!, pickBiz)
             );
           }
         }

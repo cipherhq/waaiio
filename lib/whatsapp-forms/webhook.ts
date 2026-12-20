@@ -7,15 +7,21 @@ import type { NfmReplyMessage } from './submission-handler';
 import { nativeFormsEnabled } from './release-gate';
 import { MetaApiError } from '@/lib/channels/meta-api-error';
 import { logger } from '@/lib/logger';
-import { parseNativeFormEntry } from '@/lib/whatsapp/prefill-messages';
+import { classifyFriendlyEntry, parseNativeFormEntry } from '@/lib/whatsapp/prefill-messages';
 import { installCustomerReplyGuard, pausedNotice, recordCustomerInbound } from '@/lib/messaging/customer-message-guard';
 import { installReplyTurn } from '@/lib/messaging/reply-turn';
+import { friendlyEntrySessionIdle } from '@/lib/bot/friendly-entry-session';
+import { loadActiveSession } from '@/lib/bot/custom-flow/session';
 import { viewOptionsPostback } from '@/lib/bot/flows/shared/navigation';
 
 /** Form token from a customer's form-entry text: the friendly "Hi! I'd like to fill in … (Ref: token)"
  * link text, or the old "waaiio_form:token" links that were already shared. */
-export const nativeFormEntryToken = (message: NativeInbound) => parseNativeFormEntry(message.text?.body || '');
-export type NativeInbound = NfmReplyMessage & { text?: { body?: string }; timestamp?: string };
+export const nativeFormEntryToken = (message: NativeInbound) => {
+  const text = message.text?.body || '';
+  if (classifyFriendlyEntry(text)?.kind === 'form' && message.type !== 'text') return null;
+  return parseNativeFormEntry(text);
+};
+export type NativeInbound = NfmReplyMessage & { type?: string; text?: { body?: string }; timestamp?: string };
 /** #536 pause and repeat check for a native inbound message (Owner decision 2026-11-12:
  * native form messages get the same per-customer protections as bot replies). A paused
  * customer is told once, for free; the message is otherwise ignored. */
@@ -60,6 +66,40 @@ export async function handleNativeFormWebhook(input: {
         .eq('channel_id', channelId).eq('message_id', message.id || '').eq('sender_phone', phone.replace(/^\+/, '')).maybeSingle();
       if (receiptError || !receipt) throw new NativePersistenceError('Inbound receipt unavailable.');
       if (!await customerInboundAllowed(db, resolved.sender, phone, message)) return { retry: false };
+      if (classifyFriendlyEntry(message.text?.body || '')?.kind === 'form') {
+        const context = resolved.channel.channel_type === 'shared'
+          ? await db.rpc('get_shared_conversation', { p_phone: phone, p_channel_id: channelId })
+          : await db.rpc('get_bot_context', { p_phone: phone, p_business_id: form.business_id });
+        if (context.error || !context.data || typeof context.data !== 'object') throw new NativePersistenceError('Conversation lookup unavailable.');
+        const session = context.data?.session;
+        let idle = friendlyEntrySessionIdle(session);
+        if (idle) {
+          // Custom flows own a separate session table and can be active even
+          // when the ordinary bot session is absent. The current shared binding
+          // and the form's merchant are both authoritative for this guard.
+          const businessIds = new Set<string>([form.business_id, context.data.business_id, session?.business_id]
+            .filter((id): id is string => typeof id === 'string' && id.length > 0));
+          try {
+            for (const businessId of businessIds) {
+              if (await loadActiveSession(db, businessId, phone, true)) {
+                idle = false;
+                break;
+              }
+            }
+          } catch {
+            throw new NativePersistenceError('Custom flow lookup unavailable.');
+          }
+        }
+        if (!idle) {
+          resolved.sender.enterPlatformDiscovery?.();
+          const sender = guardSender(resolved.sender);
+          if (sender.sendPlatformText) {
+            emissionStarted = true;
+            await sender.sendPlatformText({ to: phone, text: 'Please finish your current conversation or return to the business menu, then reopen the form link.' });
+          }
+          return { retry: false };
+        }
+      }
       // The form send counts toward the customer's daily reply limit (#536).
       const replyGuard = installCustomerReplyGuard(resolved.sender, db, phone, { text: message.text?.body ?? null });
       const replyTurn = installReplyTurn(resolved.sender, db, phone);

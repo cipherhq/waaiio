@@ -759,7 +759,7 @@ describe('Customer First Visit / Return Visit / After Signup (Owner Q1)', () => 
     const src = readFileSync(join(process.cwd(), 'lib/bot/bot.service.ts'), 'utf8');
     expect(src.match(/fireVisitAutomation\(/g)).toHaveLength(2);
     expect(src).toContain('${VISIT_AUTOMATION_EMBED}`)');
-    expect(src).toMatch(/if \(businessId && newSession && usesVisitAutomation\) \{[\s\S]{0,300}fireVisitAutomation\(\{[\s\S]{0,300}customerPhone: from,[\s\S]{0,200}after\(visit\)/);
+    expect(src).toMatch(/if \(businessId && newSession && !friendlyIdle && usesVisitAutomation\) \{[\s\S]{0,300}fireVisitAutomation\(\{[\s\S]{0,300}customerPhone: from,[\s\S]{0,200}after\(visit\)/);
     // Q25 A: a Verify-created session defers the first visit until the
     // first ordinary interaction wins the marker CAS; Talk must not fire it.
     const start = src.indexOf('private async releaseVerifyFirstContact(');

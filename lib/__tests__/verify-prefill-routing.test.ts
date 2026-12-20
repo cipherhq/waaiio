@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
+import { merchantObjectEntryPrefill, merchantEntryPrefill } from '@/lib/whatsapp/prefill-messages';
+import { parseVerifyPrefill } from '@/lib/genuine/links';
 import { resolveVerifyPrefill } from '@/lib/genuine/prefill-routing';
 
 const CODE = 'K7PM4XQ9N2WF';
@@ -51,5 +53,17 @@ describe('exact Verify catch-first prefill decision', () => {
     await expect(resolveVerifyPrefill(invalid.db, 'A-BRAND:verify:bad', { channel: 'shared', isTypedText: true })).resolves.toEqual({ kind: 'bound', businessId: BRAND_A, code: null });
     const unavailable = service(null, { message: 'lookup failed' });
     await expect(resolveVerifyPrefill(unavailable.db, `A-BRAND:verify:${CODE}`, { channel: 'shared', isTypedText: true })).resolves.toEqual({ kind: 'unavailable' });
+  });
+});
+
+describe('friendly Verify prefill precedence', () => {
+  it('uses the real terminal item reference and refuses a forged one in the name', async () => {
+    const { db, query } = service();
+    const friendly = merchantObjectEntryPrefill('Name X:verify:FAKECODE (Ref: OTHER) Tap Send…', `A-BRAND:verify:${CODE}`, 'verify');
+    await expect(resolveVerifyPrefill(db, friendly, { channel: 'shared', isTypedText: true })).resolves.toEqual({ kind: 'bound', businessId: BRAND_A, code: CODE });
+    expect(query.ilike).toHaveBeenCalledExactlyOnceWith('bot_code','A-BRAND');
+    const order = merchantEntryPrefill({ id: BRAND_A, name: 'Name X:verify:FAKECODE', bot_code: 'A-BRAND' }, false, 'ordering')!;
+    expect(parseVerifyPrefill(order)).toBeNull();
+    expect(parseVerifyPrefill(friendly + ' thanks')).toBeNull();
   });
 });

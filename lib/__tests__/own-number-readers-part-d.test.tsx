@@ -181,11 +181,11 @@ async function openLink(key = 'AYO') {
 }
 
 describe('/m/CODE for an own-number shop', () => {
-  it('own number: opens the own number', async () => {
+  it('own number: opens the own number with the friendly entry', async () => {
     seed({ businesses: [shop()], whatsapp_channels: [sharedRow(), ownRow()] });
     const res = await openLink();
     expect(res.status).toBe(302);
-    expect(res.headers.get('location')).toBe(`https://wa.me/${OWN_DIGITS}`);
+    expect(decodeURIComponent(res.headers.get('location') ?? '')).toBe(`https://wa.me/${OWN_DIGITS}?text=Hi! I'd like to connect with Ayo. Tap Send to continue. (Ref: AYO)`);
   });
 
   it('own number blocked: the "not working" page, no number', async () => {
@@ -209,9 +209,10 @@ describe('/m/CODE for an own-number shop', () => {
     expect(await res.text()).not.toContain(SHARED_DIGITS);
   });
 
-  it('shared shop: unchanged, the shared number with the shop code', async () => {
+  it('shared shop: opens the shared number with the friendly entry and routing code', async () => {
     seed({ businesses: [sharedShop()], whatsapp_channels: [sharedRow()] });
     const res = await openLink();
-    expect(res.headers.get('location')).toBe(`https://wa.me/${SHARED_DIGITS}?text=AYO`);
+    expect(res.status).toBe(302);
+    expect(decodeURIComponent(res.headers.get('location') ?? '')).toBe(`https://wa.me/${SHARED_DIGITS}?text=Hi! I'd like to connect with Ayo. Tap Send to continue. (Ref: AYO)`);
   });
 });

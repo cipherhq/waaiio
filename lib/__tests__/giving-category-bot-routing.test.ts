@@ -15,6 +15,10 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { createTestSupabase } from './helpers/mock-supabase';
+import { getConfiguredCapabilities } from '@/lib/capabilities/service';
+import type { CapabilityId } from '@/lib/capabilities/types';
+import { parseSmartIntentHybrid } from '@/lib/bot/smart-intent';
+import { getCustomerHistory } from '@/lib/bot/customer-intelligence';
 
 vi.mock('@/lib/countries', () => ({ loadCountries: vi.fn().mockResolvedValue([]), getCountry: vi.fn(), getCountryList: vi.fn().mockReturnValue([]), isValidCountryCode: vi.fn().mockReturnValue(true), getDialingCodeMap: vi.fn().mockReturnValue({}) }));
 vi.mock('@/lib/rate-limit', () => ({ checkRateLimitAsync: vi.fn().mockResolvedValue({ allowed: true, remaining: 10 }) }));
@@ -122,7 +126,7 @@ function giving(id: string, businessId: string, name: string, extra: Row = {}): 
     billing_type: 'one_time', recurring_interval: null, sort_order: 0, ...extra };
 }
 
-function setup(opts: { session?: Row | null } = {}) {
+function setup(opts: { session?: Row | null; boundBusinessId?: string; friendly?: 'shared' | 'dedicated'; rejectBinding?: boolean; noCode?: boolean; whatsAppConfig?: Row } = {}) {
   const db: Record<string, Row[]> = {
     businesses: [
       biz('biz-grace', 'Grace Chapel', 'GRACE', { discovery_enabled: false }), // hidden from the directory (#1083)
@@ -146,6 +150,18 @@ function setup(opts: { session?: Row | null } = {}) {
     ],
     bot_sessions: opts.session ? [opts.session] : [],
   };
+  const targetBusinessId = opts.noCode ? '550e8400-e29b-41d4-a716-446655440000' : 'biz-grace';
+  if (opts.noCode) {
+    Object.assign(db.businesses[0], { id: targetBusinessId, bot_code: null });
+    db.whatsapp_channels.find(r => r.id === 'chan-ded')!.business_id = targetBusinessId;
+    for (const row of [...db.customer_profiles, ...db.services]) if (row.business_id === 'biz-grace') row.business_id = targetBusinessId;
+  }
+  if (opts.friendly) {
+    Object.assign(db.businesses[0], { wa_method: opts.friendly, assigned_channel_id: opts.friendly === 'shared' ? 'chan-shared' : 'chan-ded' });
+    Object.assign(db.businesses[1], { wa_method: 'shared', assigned_channel_id: 'chan-shared' });
+  }
+  let bindingVersion = opts.session || opts.boundBusinessId ? 1 : 0;
+  let boundId: string | null = opts.session?.id ?? null;
   const sessionsById = () => Object.fromEntries(db.bot_sessions.map(s => [s.id, s]));
   const supabase = {
     from: (t: string) => ({
@@ -158,9 +174,20 @@ function setup(opts: { session?: Row | null } = {}) {
     rpc: vi.fn(async (fn: string, args: any) => {
       if (fn === 'get_shared_conversation') {
         const s = db.bot_sessions.find(r => r.is_active && r.whatsapp_number === PHONE) ?? null;
-        return { data: { version: 0, business_id: s?.business_id ?? null, session: s ? structuredClone(s) : null }, error: null };
+        const bound = opts.friendly ? db.bot_sessions.find(r => r.id === boundId) : s;
+        return { data: { version: opts.friendly ? bindingVersion : 0, business_id: bound?.business_id ?? opts.boundBusinessId ?? null, session: bound ? structuredClone(bound) : null }, error: null };
       }
-      if (fn === 'select_shared_conversation') return { data: { ok: true }, error: null };
+      if (fn === 'get_bot_context' && opts.friendly) {
+        const s = db.bot_sessions.find(r => r.is_active && r.whatsapp_number === PHONE && r.business_id === args.p_business_id);
+        return { data: { has_session: !!s, session: s ? structuredClone(s) : null, business: db.businesses.find(r => r.id === args.p_business_id), capabilities: [], capability_overrides: [] }, error: null };
+      }
+      if (fn === 'select_shared_conversation') {
+        if (!opts.friendly) return { data: { ok: true }, error: null };
+        if (opts.rejectBinding || args.p_expected_version !== bindingVersion) return { data: false, error: null };
+        boundId = args.p_session_id;
+        bindingVersion += 1;
+        return { data: true, error: null };
+      }
       if (fn === 'deactivate_session_atomic') {
         const s = sessionsById()[args.p_session_id];
         if (s) s.is_active = false;
@@ -168,6 +195,7 @@ function setup(opts: { session?: Row | null } = {}) {
       }
       if (fn === 'update_session_cas') {
         const s = sessionsById()[args.p_session_id];
+        if (opts.friendly && s?.version !== args.p_expected_version) return { data: { success: false }, error: null };
         if (s) Object.assign(s, { current_step: args.p_current_step, session_data: structuredClone(args.p_session_data), version: (s.version ?? 0) + 1 });
         return { data: { success: true, version: (s?.version ?? 1) }, error: null };
       }
@@ -185,7 +213,7 @@ function setup(opts: { session?: Row | null } = {}) {
   const standalone = {
     parseNaturalBooking: vi.fn().mockResolvedValue(null), detectLanguage: vi.fn().mockResolvedValue(null),
     loadWhatsAppConfigBundle: vi.fn().mockResolvedValue({ templates: { greeting: 'Welcome! How can I help you today?', confirmation: '', reminder: '', orderConfirmation: '', paymentReceipt: '', orderStatus: '' },
-      alias: null, welcome_buttons: [], quick_replies: [], default_reply: null, auto_reply_enabled: false, business_hours: null, away_message: null, instant_reply_enabled: false, instant_reply_message: null }),
+      alias: null, welcome_buttons: [], quick_replies: [], default_reply: null, auto_reply_enabled: false, business_hours: null, away_message: null, instant_reply_enabled: false, instant_reply_message: null, ...opts.whatsAppConfig }),
     checkTierLimitsFromBusiness: vi.fn().mockResolvedValue({ allowed: true, plan: 'business', monthlyBookings: 0, monthlyLimit: 999, isWhitelabel: false }),
     fillTemplate: vi.fn((t: string) => t),
     checkTierLimits: vi.fn().mockResolvedValue({ allowed: true, plan: 'business', monthlyBookings: 0, monthlyLimit: 999, isWhitelabel: false }),
@@ -195,12 +223,12 @@ function setup(opts: { session?: Row | null } = {}) {
     recordProfanity: vi.fn().mockReturnValue({ timeout: false, warn: false }), recordGibberish: vi.fn().mockReturnValue({ timeout: false, warn: false }),
     detectBookingIntent: vi.fn().mockReturnValue(null), getPersonaGreeting: vi.fn().mockReturnValue(null),
   };
-  const bot = new BotService(supabase as any, sender, standalone as any, intelligence as any);
+  const bot = new BotService(supabase as any, sender, standalone as any, intelligence as any, undefined, opts.friendly ? { id: opts.friendly === 'shared' ? 'chan-shared' : 'chan-ded', channel_type: opts.friendly, business_id: opts.friendly === 'dedicated' ? targetBusinessId : null } : null);
   const texts = () => cloud.sendText.mock.calls.map((c: any[]) => String(c[0]?.text ?? ''));
   const lists = () => cloud.sendList.mock.calls.map((c: any[]) => c[0]);
   const buttons = () => cloud.sendButtons.mock.calls.map((c: any[]) => String(c[0]?.body ?? c[0]?.bodyText ?? ''));
   const activeSession = () => db.bot_sessions.find(s => s.is_active && s.whatsapp_number === PHONE);
-  return { bot, db, sender, texts, lists, buttons, activeSession };
+  return { bot, db, sender, texts, lists, buttons, activeSession, supabase };
 }
 
 const amountPrompt = (name: string) => `How much would you like to give towards *${name}*?`;
@@ -293,5 +321,236 @@ describe('Giving-category link routing (BotService)', () => {
     expect(f.texts().some(t => t.includes(amountPrompt('Building Fund')))).toBe(true);
     expect(f.texts().some(t => t.toLowerCase().includes('valid amount'))).toBe(false);
     expect(f.activeSession()!.session_data.service_id).toBe(BUILDING);
+  });
+});
+
+describe('authenticated friendly giving entry', () => {
+  const message = "Hi! I'd like to give to Grace Chapel. Tap Send to continue. (Ref: GRACE:giving:3f2a9c1d)";
+  it.each(['shared', 'dedicated'] as const)('opens the requested category on %s', async friendly => {
+    const f = setup({ friendly });
+    await f.bot.handleMessage(PHONE, message, 'text', friendly === 'shared' ? 'pnid-shared' : 'pnid-ded', friendly === 'dedicated' ? 'biz-grace' : undefined, undefined, 'wamid.friendly');
+    expect(f.activeSession()?.business_id).toBe('biz-grace');
+    expect(f.activeSession()?.session_data.service_id).toBe(TITHE);
+    expect(f.activeSession()?.current_step).toBe('enter_amount');
+    expect(f.texts().some(t => t.includes(amountPrompt('Tithe')))).toBe(true);
+  });
+  it('refuses a wrong dedicated tenant', async () => {
+    const f = setup({ friendly: 'dedicated' });
+    await f.bot.handleMessage(PHONE, message.replace('GRACE:', 'OTHER:'), 'text', 'pnid-ded', 'biz-grace', undefined, 'wamid.wrong');
+    expect(f.activeSession()).toBeUndefined();
+  });
+  it('does not create a session on invalid or non-text entry', async () => {
+    for (const [input, type] of [[message + ' thanks', 'text'], [message, 'button']]) {
+      const f = setup({ friendly: 'shared' });
+      await f.bot.handleMessage(PHONE, input, type, 'pnid-shared', undefined, undefined, 'wamid.invalid');
+      expect(f.activeSession()).toBeUndefined();
+      expect(f.texts().some(t => t.includes('How much would you like to give'))).toBe(false);
+    }
+  });
+  it.each(['aa11bb22', 'cc33dd44', 'deadbeef'])('opens the giving menu safely when the referenced category is unavailable (%s)', async ref => {
+    const f = setup({ friendly: 'shared' });
+    await f.bot.handleMessage(PHONE, message.replace('3f2a9c1d', ref), 'text', 'pnid-shared', undefined, undefined, 'wamid.stale');
+    expect(f.activeSession()?.business_id).toBe('biz-grace');
+    expect(f.activeSession()?.current_step).toBe('select_category');
+    expect(f.activeSession()?.session_data.service_id).toBeUndefined();
+    expect(f.texts().some(t => t.includes('That giving category is unavailable'))).toBe(true);
+    expect(givingMenuShown(f)).toBe(true);
+    expect(f.texts().some(t => t.includes('How much would you like to give'))).toBe(false);
+  });
+  it('does not progress the amount flow when the shared binding claim loses', async () => {
+    const f = setup({ friendly: 'shared', rejectBinding: true });
+    await f.bot.handleMessage(PHONE, message, 'text', 'pnid-shared', undefined, undefined, 'wamid.race');
+    expect(f.texts().some(t => t.includes('How much would you like to give'))).toBe(false);
+    expect(f.activeSession()?.session_data?.service_id).toBeUndefined();
+    expect(f.activeSession()?.current_step).toBe('select_capability');
+  });
+});
+
+describe('friendly action dispatch through the existing flow executor', () => {
+  const actions = [
+    ['scheduling', 'book a service with', 'select_service'], ['ordering', 'place an order with', 'browse_catalog'],
+    ['payment', 'make a payment to', 'select_category'], ['ticketing', 'buy tickets from', 'select_event'],
+    ['crowdfunding', 'support a fundraiser at', 'select_campaign'], ['queue', 'join the queue at', 'queue_start'],
+    ['waitlist', 'join the waitlist at', 'waitlist_join'], ['giving', 'give to', 'select_category'], ['chat', 'chat with', 'chat_start'],
+  ] as const;
+  it.each(actions)('dispatches %s directly on shared and dedicated numbers', async (capability, phrase, step) => {
+    for (const friendly of ['shared', 'dedicated'] as const) {
+      vi.clearAllMocks();
+      vi.mocked(getConfiguredCapabilities).mockResolvedValueOnce({ ok: true, rows: [{ capability, is_enabled: true, sort_order: 0 }, { capability: 'ordering', is_enabled: true, sort_order: 1 }] } as never);
+      const f = setup({ friendly });
+      const entry = `Hi! I'd like to ${phrase} Grace Chapel. Tap Send to continue. (Ref: GRACE:${capability})`;
+      const executed = vi.spyOn((f.bot as any).flowExecutor, 'execute').mockResolvedValue(undefined);
+      await f.bot.handleMessage(PHONE, entry, 'text', friendly === 'shared' ? 'pnid-shared' : 'pnid-ded', friendly === 'dedicated' ? 'biz-grace' : undefined, undefined, 'wamid.action');
+      expect(executed).toHaveBeenCalledWith(PHONE, '', expect.objectContaining({ current_step: step, business_id: 'biz-grace', session_data: expect.objectContaining({ active_capability: capability, biz_resolution: 'fuzzy' }) }), expect.objectContaining({ id: 'biz-grace' }), undefined, undefined, undefined);
+      expect(parseSmartIntentHybrid).not.toHaveBeenCalled();
+      expect(f.activeSession()?.current_step).toBe(step);
+      expect(f.db.orders ?? []).toHaveLength(0);
+      expect(f.db.payments ?? []).toHaveLength(0);
+    }
+  });
+  it.each([
+    ['GRACE:ordering', false],
+    ["Hi! I'd like to place an order with Grace Chapel. Tap Send to continue. (Ref: GRACE:ordering)", false],
+    ['GRACE:ordering', true],
+    ["Hi! I'd like to place an order with Grace Chapel. Tap Send to continue. (Ref: GRACE:ordering)", true],
+  ] as const)('opens the actual ordering catalog for %s (returning: %s) despite misleading canonical inference', async (entry, returning) => {
+    vi.mocked(getConfiguredCapabilities).mockResolvedValueOnce({ ok: true, rows: [
+      { capability: 'ordering', is_enabled: true, sort_order: 0 },
+      { capability: 'table_reservation', is_enabled: true, sort_order: 1 },
+    ] } as never);
+    if (!returning) vi.mocked(getCustomerHistory).mockResolvedValueOnce({ isReturning: false, totalVisits: 0, ltvTier: 'new' } as never);
+    const f = setup({ friendly: 'shared' });
+    Object.assign(f.db.businesses[0], { category: 'restaurant', flow_type: 'table_reservation' });
+    f.db.products = [{ id: 'food-1', business_id: 'biz-grace', name: 'Jollof rice', price: 2500, is_active: true, deleted_at: null, track_inventory: false, has_variants: false, stock_quantity: null }];
+    const canonical = await import('@/lib/bot/canonical-understanding');
+    const misleading = vi.spyOn(canonical, 'understandCanonicalMessage').mockResolvedValue({
+      broadIntent: 'booking', semanticFamily: 'table_reservation', requestedAction: 'create_new', confidence: 1,
+      language: 'en', entities: { serviceKeywords: [], date: null, specificTime: null, timePreference: null, quantity: null, amount: null, variantKeywords: [] },
+      source: 'regex', languageEntitlement: { allowedLanguages: ['en'], llmAllowed: false, translationAllowed: false }, languageBlocked: false,
+    });
+    try {
+      await f.bot.handleMessage(PHONE, entry, 'text', 'pnid-shared', undefined, undefined, 'wamid.explicit-order');
+      expect(f.activeSession()).toMatchObject({ business_id: 'biz-grace', current_step: 'browse_catalog', session_data: { active_capability: 'ordering' } });
+      expect(f.lists().some(l => JSON.stringify(l).includes('Jollof rice'))).toBe(true);
+      expect(f.activeSession()?.session_data._quick_rebook_sent).toBeUndefined();
+      expect(misleading).not.toHaveBeenCalled();
+    } finally {
+      misleading.mockRestore();
+    }
+  });
+  it('does not bind a business from an inexact legacy action link', async () => {
+    const f = setup({ friendly: 'shared' });
+    await f.bot.handleMessage(PHONE, 'GRAC:ordering', 'text', 'pnid-shared', undefined, undefined, 'wamid.inexact-order');
+    expect(f.db.bot_sessions.filter(s => s.business_id != null)).toHaveLength(0);
+    expect(f.activeSession()?.session_data.active_capability).toBeUndefined();
+  });
+  it.each([
+    'GRACE:ordering',
+    "Hi! I'd like to place an order with Grace Chapel. Tap Send to continue. (Ref: GRACE:ordering)",
+  ])('routes a disabled action to the known merchant menu: %s', async entry => {
+    vi.mocked(getConfiguredCapabilities).mockResolvedValueOnce({ ok: true, rows: [{ capability: 'giving' as CapabilityId, is_enabled: true, sort_order: 0 }] } as never);
+    const f = setup({ friendly: 'shared' });
+    const executed = vi.spyOn((f.bot as any).flowExecutor, 'execute').mockResolvedValue(undefined);
+    await f.bot.handleMessage(PHONE, entry, 'text', 'pnid-shared', undefined, undefined, 'wamid.disabled');
+    expect(executed).toHaveBeenCalledWith(PHONE, '', expect.objectContaining({ current_step: 'select_capability', business_id: 'biz-grace', session_data: expect.objectContaining({ _force_capability_menu: true }) }), expect.objectContaining({ id: 'biz-grace' }), undefined, undefined, undefined);
+    expect(f.activeSession()).toMatchObject({ current_step: 'select_capability', business_id: 'biz-grace' });
+    expect(f.activeSession()?.session_data.active_capability).toBeUndefined();
+    expect(f.buttons().some(body => body.includes('Give again?'))).toBe(false);
+  });
+  it('preserves a private account-number draft even on an otherwise idle menu', async () => {
+    const session = { id: 'active-dva', business_id: 'biz-grace', whatsapp_number: PHONE, is_active: true, expires_at: FUTURE, version: 1,
+      current_step: 'select_capability', session_data: { _inbound_channel_id: 'chan-shared', _titan_dva: 'opaque-draft' } };
+    const f = setup({ friendly: 'shared', session });
+    const executed = vi.spyOn((f.bot as any).flowExecutor, 'execute');
+    await f.bot.handleMessage(PHONE, "Hi! I'd like to place an order with Grace Chapel. Tap Send to continue. (Ref: GRACE:ordering)", 'text', 'pnid-shared', undefined, undefined, 'wamid.active-dva');
+    expect(executed).not.toHaveBeenCalled();
+    expect(f.activeSession()).toEqual(session);
+    expect(f.texts().some(t => t.includes('finish your current conversation'))).toBe(true);
+  });
+  it.each(['chat_handoff', 'enter_amount', 'collect_name'])('preserves an active %s step', async step => {
+    const session = { id: 'active', business_id: 'biz-grace', whatsapp_number: PHONE, is_active: true, expires_at: FUTURE, version: 1,
+      current_step: step, session_data: { _inbound_channel_id: 'chan-shared', active_capability: 'giving', kept: true } };
+    const f = setup({ friendly: 'shared', session });
+    const executed = vi.spyOn((f.bot as any).flowExecutor, 'execute');
+    await f.bot.handleMessage(PHONE, "Hi! I'd like to place an order with Grace Chapel. Tap Send to continue. (Ref: GRACE:ordering)", 'text', 'pnid-shared', undefined, undefined, 'wamid.active');
+    expect(executed).not.toHaveBeenCalled();
+    expect(f.activeSession()).toEqual(session);
+  });
+});
+
+describe('friendly explicit session selection', () => {
+  const entry = "Hi! I'd like to give to Grace Chapel. Tap Send to continue. (Ref: GRACE:giving:3f2a9c1d)";
+  it.each(['biz-grace', 'biz-other'])('opens the exact target from an idle %s menu', async business => {
+    const session = { id: 'existing-menu', business_id: business, whatsapp_number: PHONE, is_active: true, expires_at: FUTURE, version: 1, current_step: 'select_capability', session_data: { _inbound_channel_id: 'chan-shared' } };
+    const f = setup({ friendly: 'shared', session });
+    await f.bot.handleMessage(PHONE, entry, 'text', 'pnid-shared', undefined, undefined, 'wamid.menu');
+    expect(f.db.bot_sessions.find(s => s.business_id === 'biz-grace')?.current_step).toBe('enter_amount');
+    expect(f.texts().some(t => t.includes(amountPrompt('Tithe')))).toBe(true);
+  });
+  it('preserves the bound shop\'s active custom flow when the ordinary session has expired', async () => {
+    const f = setup({ friendly: 'shared', boundBusinessId: 'biz-other' });
+    const custom = { id: 'custom-active', business_id: 'biz-other', whatsapp_number: PHONE, is_active: true, current_node_id: 'collect_answer' };
+    f.db.custom_flow_sessions = [{ ...custom }];
+    const executed = vi.spyOn((f.bot as any).flowExecutor, 'execute');
+    await f.bot.handleMessage(PHONE, entry, 'text', 'pnid-shared', undefined, undefined, 'wamid.boundcustom');
+    expect(f.db.bot_sessions).toEqual([]);
+    expect(f.db.custom_flow_sessions).toEqual([custom]);
+    expect(f.supabase.rpc).not.toHaveBeenCalledWith('select_shared_conversation', expect.anything());
+    expect(f.supabase.rpc).not.toHaveBeenCalledWith('update_session_cas', expect.anything());
+    expect(executed).not.toHaveBeenCalled();
+    expect(f.texts()).toEqual([expect.stringContaining('Please finish your current conversation')]);
+  });
+  it('accepts the reserved UUID only for the identical admitted dedicated shop', async () => {
+    const id = '550e8400-e29b-41d4-a716-446655440000';
+    const message = `Hi! I'd like to give to Grace Chapel. Tap Send to continue. (Ref: @dedicated:${id}:giving)`;
+    const accepted = setup({ friendly: 'dedicated', noCode: true });
+    await accepted.bot.handleMessage(PHONE, message, 'text', 'pnid-ded', id, undefined, 'wamid.uuid');
+    expect(accepted.activeSession()?.business_id).toBe(id);
+    expect(accepted.activeSession()?.session_data.active_capability).toBe('giving');
+    const wrong = setup({ friendly: 'dedicated', noCode: true });
+    await wrong.bot.handleMessage(PHONE, message.replace(id, '770e8400-e29b-41d4-a716-446655440099'), 'text', 'pnid-ded', id, undefined, 'wamid.wronguuid');
+    expect(wrong.activeSession()).toBeUndefined();
+    const shared = setup({ friendly: 'shared', noCode: true });
+    await shared.bot.handleMessage(PHONE, message, 'text', 'pnid-shared', undefined, undefined, 'wamid.shareduuid');
+    expect(shared.activeSession()).toBeUndefined();
+  });
+});
+
+describe('friendly generic entry preserves existing merchant greeting behavior', () => {
+  beforeEach(()=>vi.clearAllMocks());
+  const generic = "Hi! I'd like to connect with Grace Chapel. Tap Send to continue. (Ref: GRACE)";
+  const direct = "Hi! I'd like to give to Grace Chapel. Tap Send to continue. (Ref: GRACE:giving)";
+  const allDays = Object.fromEntries(['sunday','monday','tuesday','wednesday','thursday','friday','saturday'].map(day => [day,{open:'00:00',close:'24:00',enabled:true}]));
+  const openConfig = { auto_reply_enabled: true, business_hours: { ...allDays, timezone:'UTC' }, instant_reply_enabled: true, instant_reply_message: 'Instant acknowledgment', away_message: 'Away acknowledgment' };
+  const closedConfig = { ...openConfig, business_hours: { timezone:'UTC' } };
+  const configCapabilities = () => vi.mocked(getConfiguredCapabilities).mockResolvedValueOnce({ok:true,rows:[{capability:'giving',is_enabled:true,sort_order:0},{capability:'auto_reply',is_enabled:true,sort_order:1}]} as never);
+  const newCustomer = () => vi.mocked(getCustomerHistory).mockResolvedValueOnce({isReturning:false,totalVisits:0} as never);
+  it.each([['instant',openConfig,'Instant acknowledgment'],['away',closedConfig,'Away acknowledgment']] as const)('sends %s reply once for a new authenticated generic link', async (_label,whatsAppConfig,notice) => {
+    configCapabilities();
+    newCustomer();
+    const f = setup({friendly:'shared',whatsAppConfig});
+    await f.bot.handleMessage(PHONE,generic,'text','pnid-shared',undefined,undefined,'wamid.generic');
+    expect(f.texts().filter(t=>t===notice)).toHaveLength(1);
+    expect(f.activeSession()?.business_id).toBe('biz-grace');
+    expect(parseSmartIntentHybrid).not.toHaveBeenCalled();
+    // A second generic link while the customer stays at the idle menu does not
+    // send the first-contact acknowledgement again.
+    configCapabilities();
+    newCustomer();
+    await f.bot.handleMessage(PHONE,generic,'text','pnid-shared',undefined,undefined,'wamid.generic.repeat');
+    expect(f.texts().filter(t=>t===notice)).toHaveLength(1);
+  });
+  it('does not send auto reply if the new shared binding loses', async () => {
+    configCapabilities();
+    const f=setup({friendly:'shared',whatsAppConfig:openConfig,rejectBinding:true});
+    await f.bot.handleMessage(PHONE,generic,'text','pnid-shared',undefined,undefined,'wamid.lost');
+    expect(f.texts()).not.toContain('Instant acknowledgment');
+  });
+  it('restores the returning customer suggestion for a generic link', async () => {
+    vi.mocked(getCustomerHistory).mockResolvedValueOnce({isReturning:true,totalVisits:3,ltvTier:'regular',lastServiceId:TITHE,lastServiceName:'Tithe',lastFlowType:'payment'} as never);
+    const f=setup({friendly:'shared'});
+    await f.bot.handleMessage(PHONE,generic,'text','pnid-shared',undefined,undefined,'wamid.returning');
+    expect(f.buttons().some(body=>body.includes('Give again?') && body.includes('Tithe'))).toBe(true);
+    expect(f.activeSession()?.session_data._quick_rebook_service_id).toBe(TITHE);
+  });
+  it('shows configured welcome buttons for a generic dedicated entry', async () => {
+    configCapabilities();
+    newCustomer();
+    const f=setup({friendly:'dedicated',whatsAppConfig:{welcome_buttons:[{label:'Ask us',action:'chat'}]}});
+    await f.bot.handleMessage(PHONE,generic,'text','pnid-ded','biz-grace',undefined,'wamid.welcome');
+    expect(f.buttons()).toContain('How can I help you today?');
+    expect(f.activeSession()?.business_id).toBe('biz-grace');
+    expect(f.activeSession()?.current_step).toBe('select_category');
+  });
+  it('keeps direct-action navigation independent of generic greeting replies and repeat/welcome prompts', async () => {
+    configCapabilities();
+    vi.mocked(getCustomerHistory).mockResolvedValueOnce({isReturning:true,totalVisits:3,ltvTier:'regular',lastServiceId:TITHE,lastServiceName:'Tithe',lastFlowType:'payment'} as never);
+    const f=setup({friendly:'shared',whatsAppConfig:{...openConfig,welcome_buttons:[{label:'Ask us',action:'chat'}]}});
+    await f.bot.handleMessage(PHONE,direct,'text','pnid-shared',undefined,undefined,'wamid.direct');
+    expect(f.texts()).not.toContain('Instant acknowledgment');
+    expect(f.buttons().some(body=>body.includes('Give again?'))).toBe(false);
+    expect(f.buttons()).not.toContain('How can I help you today?');
+    expect(f.activeSession()?.current_step).toBe('select_category');
+    expect(givingMenuShown(f)).toBe(true);
   });
 });

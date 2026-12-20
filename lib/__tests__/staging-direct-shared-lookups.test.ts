@@ -433,10 +433,10 @@ describe('merchant permanent links with two active NG senders', () => {
     for(const [businessId,phone,code] of [[BIZ,'2348000000000','TESTBIZ'],[NEW_BIZ,'2348111111111','NEWBIZ']]){
       const normal=await base(req(`/m/${businessId}`),{params:Promise.resolve({businessId})});
       expect(normal.status).toBe(302);
-      expect(normal.headers.get('location')).toBe(`https://wa.me/${phone}?text=${code}`);
+      expect(normal.headers.get('location')).toBe(`https://wa.me/${phone}?text=${encodeURIComponent(`Hi! I'd like to connect with TestBiz. Tap Send to continue. (Ref: ${code})`).replaceAll("'", "%27")}`);
       const order=await action(req(`/m/${businessId}/order`),{params:Promise.resolve({businessId,action:'order'})});
       expect(order.status).toBe(302);
-      expect(order.headers.get('location')).toBe(`https://wa.me/${phone}?text=${encodeURIComponent(code+':ordering')}`);
+      expect(order.headers.get('location')).toBe(`https://wa.me/${phone}?text=${encodeURIComponent(`Hi! I'd like to place an order with TestBiz. Tap Send to continue. (Ref: ${code}:ordering)`).replaceAll("'", "%27")}`);
     }
   });
 });

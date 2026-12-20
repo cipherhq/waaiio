@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   alertConfirmationText, parseAlertConfirmation, rsvpPrefillText, parseRsvpPrefill,
-  nativeFormPrefillText, parseNativeFormEntry, prefillName, ALERT_CODE_ALPHABET,
+  nativeFormPrefillText, parseNativeFormEntry, prefillName, ALERT_CODE_ALPHABET, merchantEntryPrefill, classifyFriendlyEntry,
 } from '@/lib/whatsapp/prefill-messages';
 import { newAlertCode } from '@/lib/merchant-notifications/enrollment';
 import { isNativeFormMessage, nativeFormEntryToken } from '@/lib/whatsapp-forms/webhook';
@@ -69,8 +69,8 @@ describe('merchant alert confirmation', () => {
 describe('party / event RSVP', () => {
   it('builds the friendly sentence and parses it back', () => {
     const text = rsvpPrefillText("Ada's 30th", hex);
-    expect(text).toBe(`Hi! I'd like to RSVP to Ada's 30th. (Ref: ${hex})`);
-    expect(rsvpPrefillText('Gala Night.', hex)).toBe(`Hi! I'd like to RSVP to Gala Night. (Ref: ${hex})`);
+    expect(text).toBe(`Hi! I'd like to RSVP to Ada's 30th. Tap Send to continue. (Ref: ${hex})`);
+    expect(rsvpPrefillText('Gala Night.', hex)).toBe(`Hi! I'd like to RSVP to Gala Night. Tap Send to continue. (Ref: ${hex})`);
     expect(parseRsvpPrefill(text)).toBe(hex);
   });
   it('keeps the 24-character token unchanged and accepts the old "RSVP <token>" format', () => {
@@ -79,6 +79,9 @@ describe('party / event RSVP', () => {
   });
   it('accepts a curly apostrophe', () => {
     expect(parseRsvpPrefill(`Hi! I’d like to RSVP to Gala. (Ref: ${hex})`)).toBe(hex);
+    expect(parseRsvpPrefill(`Hi! I'd like to RSVP for Gala Night. (Ref: ${hex})`)).toBe(hex);
+    expect(classifyFriendlyEntry(`Hi! I'd like to RSVP for Gala Night. (Ref: ${hex})`)).toBeNull();
+    expect(classifyFriendlyEntry(`Hi! I'd like to RSVP for Gala Night. Tap Send to continue. (Ref: ${hex})`)).toEqual({ kind: 'invalid' });
   });
   it('an event name holding a fake ref cannot replace the real final ref', () => {
     const text = rsvpPrefillText(`Party (Ref: ${'f'.repeat(24)})\nRSVP ${'e'.repeat(24)}`, hex);
@@ -97,17 +100,17 @@ describe('party / event RSVP', () => {
 describe('native WhatsApp forms', () => {
   it('builds the friendly sentence and parses it back, with the token unchanged', () => {
     const text = nativeFormPrefillText('Church signup', 'Ab_-1234xy');
-    expect(text).toBe("Hi! I'd like to fill in Church signup. (Ref: Ab_-1234xy)");
+    expect(text).toBe("Hi! I'd like to fill in Church signup. Tap Send to continue. (Ref: Ab_-1234xy)");
     expect(parseNativeFormEntry(text)).toBe('Ab_-1234xy');
-    expect(nativeFormEntryToken({ text: { body: ` ${text} ` } } as never)).toBe('Ab_-1234xy');
-    expect(isNativeFormMessage({ text: { body: text } } as never)).toBe(true);
+    expect(nativeFormEntryToken({ type: 'text', text: { body: ` ${text} ` } } as never)).toBe('Ab_-1234xy');
+    expect(isNativeFormMessage({ type: 'text', text: { body: text } } as never)).toBe(true);
   });
   it('accepts the old waaiio_form: links and keeps their case-sensitive token', () => {
     expect(parseNativeFormEntry('waaiio_form:AbCdEfGh')).toBe('AbCdEfGh');
     expect(isNativeFormMessage({ text: { body: 'waaiio_form:abcdefgh' } } as never)).toBe(true);
   });
   it('falls back to a generic label when the form has no title', () => {
-    expect(nativeFormPrefillText('', 'abcdefgh')).toBe("Hi! I'd like to fill in your form. (Ref: abcdefgh)");
+    expect(nativeFormPrefillText('', 'abcdefgh')).toBe("Hi! I'd like to fill in your form. Tap Send to continue. (Ref: abcdefgh)");
   });
   it('a form title holding a fake ref cannot replace the real final ref', () => {
     expect(parseNativeFormEntry(nativeFormPrefillText('X (Ref: evilevil)\nwaaiio_form:evilevil', 'abcdefgh'))).toBe('abcdefgh');
@@ -122,5 +125,48 @@ describe('native WhatsApp forms', () => {
   ])('rejects %s', (_label, text) => {
     expect(parseNativeFormEntry(text)).toBeNull();
     expect(isNativeFormMessage({ text: { body: text } } as never)).toBe(false);
+  });
+});
+
+describe('strict friendly merchant entry', () => {
+  const shop = { id: '550e8400-e29b-41d4-a716-446655440000', name: 'Glow Shop', bot_code: 'GLOW' };
+  const phrases = [
+    [null, 'connect with'], ['scheduling', 'book a service with'], ['ordering', 'place an order with'],
+    ['payment', 'make a payment to'], ['ticketing', 'buy tickets from'], ['crowdfunding', 'support a fundraiser at'],
+    ['queue', 'join the queue at'], ['waitlist', 'join the waitlist at'], ['giving', 'give to'], ['chat', 'chat with'],
+  ] as const;
+  it.each(phrases)('round-trips %s', (capability, phrase) => {
+    for (const dedicated of [false, true]) {
+      const message = merchantEntryPrefill(shop, dedicated, capability);
+      expect(message).toBe(`Hi! I'd like to ${phrase} Glow Shop. Tap Send to continue. (Ref: GLOW${capability ? ':' + capability : ''})`);
+      expect(classifyFriendlyEntry(message!)).toEqual({ kind: 'merchant', botCode: 'GLOW', dedicatedBusinessId: null, capability });
+    }
+  });
+  it.each([null, 'ordering'])('uses the authenticated dedicated UUID marker for missing code: %s', capability => {
+    const message = merchantEntryPrefill({ ...shop, bot_code: null }, true, capability);
+    expect(message).toContain(`(Ref: @dedicated:${shop.id}:${capability || 'menu'})`);
+    expect(classifyFriendlyEntry(message!)).toEqual({ kind: 'merchant', botCode: null, dedicatedBusinessId: shop.id, capability });
+    expect(merchantEntryPrefill({ ...shop, bot_code: null }, false, capability)).toBeNull();
+  });
+  it.each(['X:verify:ABCDEF', '(Ref: OTHER)', 'tAp\u00a0sEnD… Tap Send to continue.', 'Cafe 🎉 X:verify:ABC (Ref: OTHER) TAP SEND…', '🎉'.repeat(200)])('treats merchant-controlled name as decoration: %s', name => {
+    const message = merchantEntryPrefill({ ...shop, name }, false, 'ordering')!;
+    expect(message.match(/\(Ref:/g)).toHaveLength(1);
+    expect(message.match(/tap send/gi)).toHaveLength(1);
+    expect(message).not.toContain(':verify:');
+    expect(classifyFriendlyEntry(message)).toMatchObject({ kind: 'merchant', botCode: 'GLOW', capability: 'ordering' });
+    expect(parseRsvpPrefill(message)).toBeNull();
+    expect(parseNativeFormEntry(message)).toBeNull();
+  });
+  it('reserves malformed, mixed and forwarded envelopes without interpreting their codes', () => {
+    const message = merchantEntryPrefill(shop, false, 'ordering')!;
+    for (const invalid of [
+      message + ' thanks', 'Forwarded ' + message, message + ' ' + message,
+      message.replace('GLOW:ordering', 'GLOW:payment'), message.replace('(Ref: GLOW:ordering)', ''),
+      message.replace('Glow Shop', 'A (Ref: OTHER)'), message.replace('Glow Shop', 'A:verify:ABC123'),
+      message.replace('Glow Shop', 'A Tap Send.'), message.replace('Glow Shop', 'A\nB'),
+    ]) expect(classifyFriendlyEntry(invalid)).toEqual({ kind: 'invalid' });
+    expect(classifyFriendlyEntry("Hi! I'd like to place an order with Glow Shop")).toBeNull();
+    expect(classifyFriendlyEntry('GLOW:ordering')).toBeNull();
+    expect(merchantEntryPrefill(shop, false, 'campaign')).toBeNull();
   });
 });

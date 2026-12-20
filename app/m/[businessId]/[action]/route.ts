@@ -1,11 +1,9 @@
+import { merchantEntryPrefill } from '@/lib/whatsapp/prefill-messages';
 /**
  * Permanent merchant action link — /m/{businessId}/{action}
  *
- * Existing prefill semantics (bot-code-detection.ts parseDeepLink):
- *   shared   → wa.me/{digits}?text={bot_code}:{capability}
- *   dedicated → wa.me/{digits}?text=Hi
- *   attendance → /checkin/{businessId}  (web page, not WhatsApp)
- *   generic  → same as base route (shared: bot_code, dedicated: plain wa.me)
+ * Shared and dedicated routes carry a friendly action and checked routing reference.
+ * Attendance remains the web check-in route.
  */
 import { NextRequest, NextResponse } from 'next/server';
 import {
@@ -54,24 +52,7 @@ export async function GET(request: NextRequest, context: RouteContext): Promise<
 
   const capability = ACTION_CAPABILITY_MAP[normalizedAction];
 
-  if (result.channel.channel_type === 'shared') {
-    // Shared: bot_code:capability (existing deep-link format) or plain bot_code for generic
-    const botCode = String(result.business.bot_code || '').trim();
-    if (!botCode) {
-      return errorResponse(503, 'WhatsApp Unavailable', 'This business\'s routing code is not configured.');
-    }
-    const prefill = capability ? `${botCode}:${capability}` : botCode;
-    return temporaryRedirect(`https://wa.me/${result.digits}?text=${encodeURIComponent(prefill)}`);
-  }
-
-  // Dedicated: ?text=Hi for action routes (existing QR semantics)
-  if (capability) {
-    return temporaryRedirect(`https://wa.me/${result.digits}?text=${encodeURIComponent('Hi')}`);
-  }
-
-  // Generic dedicated: plain wa.me (same as base route verifiedLink)
-  if (!result.verifiedLink) {
-    return errorResponse(503, 'WhatsApp Unavailable', 'Unable to generate a WhatsApp link for this business.');
-  }
-  return temporaryRedirect(result.verifiedLink);
+  const prefill = merchantEntryPrefill(result.business, result.channel.channel_type === 'dedicated', capability);
+  if (!prefill) return errorResponse(503, 'WhatsApp Unavailable', 'This business routing code is not configured.');
+  return temporaryRedirect(`https://wa.me/${result.digits}?text=${encodeURIComponent(prefill)}`);
 }

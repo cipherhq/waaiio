@@ -88,9 +88,9 @@ export interface ResolvedChannel {
     business_id: string | null;
     phone_number: string | null;
   };
-  /** Verified wa.me link from buildVerifiedWhatsAppLink (base route only). */
+  /** Legacy verified wa.me link from buildVerifiedWhatsAppLink. */
   verifiedLink: string | null;
-  /** Cleaned phone digits for action/campaign routes that build custom prefill. */
+  /** Cleaned phone digits for routes that build a prefill. */
   digits: string;
 }
 

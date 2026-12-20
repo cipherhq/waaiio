@@ -1,3 +1,4 @@
+import { classifyFriendlyEntry } from '@/lib/whatsapp/prefill-messages';
 import { isImportablePromoCode, normalizePromoCode } from '@/lib/promotions/normalize';
 import { isStagingTestMode } from '@/lib/staging-test-mode';
 
@@ -30,6 +31,8 @@ export function buildVerifyPrefill(botCode: string, rawCode: string): string | n
 /** Recognize the reserved envelope even when one field is invalid. Callers must
  * handle it before generic message routing so an invalid code is never relayed. */
 export function parseVerifyPrefill(text: string): { botCode: string | null; code: string | null } | null {
+  const entry = classifyFriendlyEntry(text);
+  if (entry) return entry.kind === 'verify' ? { botCode: entry.botCode, code: entry.code } : null;
   const match = /^([^:\r\n]{1,64}):verify:([\s\S]*)$/i.exec(text.trim());
   if (!match) return null;
   const botCode = match[1].toUpperCase();

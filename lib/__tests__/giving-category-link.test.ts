@@ -106,7 +106,7 @@ describe('/m/{businessId}/giving/{categoryId} route', () => {
   it('shared number: redirects to WhatsApp with CODE:giving:ref, no-store', async () => {
     const res = await call(`/m/${BIZ_ID}/giving/${CAT_ID}`);
     expect(res.status).toBe(302);
-    expect(res.headers.get('location')).toBe(`https://wa.me/12025551234?text=${encodeURIComponent('GRACE:giving:3f2a9c1d')}`);
+    expect(res.headers.get('location')).toBe(`https://wa.me/12025551234?text=${encodeURIComponent("Hi! I'd like to give to this business. Tap Send to continue. (Ref: GRACE:giving:3f2a9c1d)").replaceAll("'", "%27")}`);
     expect(res.headers.get('cache-control')).toContain('no-store');
   });
 
@@ -114,7 +114,7 @@ describe('/m/{businessId}/giving/{categoryId} route', () => {
     mockResults.whatsapp_channels = { data: channel('dedicated'), error: null };
     const res = await call(`/m/${BIZ_ID}/giving/${CAT_ID}`);
     expect(res.status).toBe(302);
-    expect(res.headers.get('location')).toBe(`https://wa.me/12025551234?text=${encodeURIComponent('GRACE:giving:3f2a9c1d')}`);
+    expect(res.headers.get('location')).toBe(`https://wa.me/12025551234?text=${encodeURIComponent("Hi! I'd like to give to this business. Tap Send to continue. (Ref: GRACE:giving:3f2a9c1d)").replaceAll("'", "%27")}`);
   });
 
   it('works by bot code as well as by business id', async () => {

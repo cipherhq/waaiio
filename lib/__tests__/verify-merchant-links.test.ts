@@ -115,7 +115,7 @@ describe('GET /m/[businessId]/v/[code]', () => {
     mock.results.whatsapp_channels = { data: channel(type), error: null };
     const response = await call();
     expect(response.status).toBe(302);
-    expect(response.headers.get('location')).toBe(`https://wa.me/12025551234?text=${encodeURIComponent(`CURRENT-BRAND:verify:${CODE}`)}`);
+    expect(response.headers.get('location')).toBe(`https://wa.me/12025551234?text=${encodeURIComponent(`Hi! I'd like to verify an item from Example Brand. Tap Send to continue. (Ref: CURRENT-BRAND:verify:${CODE})`).replaceAll("'", "%27")}`);
     expect(response.headers.get('cache-control')).toContain('no-store');
     expect(mock.eq).toHaveBeenCalledWith('businesses', 'id', BUSINESS_ID);
     expect(mock.eq).toHaveBeenCalledWith('whatsapp_channels', 'id', 'ch-1');
@@ -135,7 +135,7 @@ describe('GET /m/[businessId]/v/[code]', () => {
       headers: { host: 'untrusted.example', 'x-forwarded-host': 'untrusted.example' },
     }), { params: Promise.resolve({ businessId: 'CURRENT-BRAND', code: CODE }) });
     expect(response.status).toBe(302);
-    expect(response.headers.get('location')).toBe(`https://wa.me/${staging.phoneDigits}?text=${encodeURIComponent(`CURRENT-BRAND:verify:${CODE}`)}`);
+    expect(response.headers.get('location')).toBe(`https://wa.me/${staging.phoneDigits}?text=${encodeURIComponent(`Hi! I'd like to verify an item from Example Brand. Tap Send to continue. (Ref: CURRENT-BRAND:verify:${CODE})`).replaceAll("'", "%27")}`);
     expect(mock.eq).toHaveBeenCalledWith('whatsapp_channels', 'id', staging.id);
   });
 

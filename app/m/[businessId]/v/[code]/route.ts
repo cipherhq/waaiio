@@ -1,3 +1,4 @@
+import { merchantObjectEntryPrefill } from '@/lib/whatsapp/prefill-messages';
 /** Permanent Verify QR link. A well-formed code always reaches the currently
  * assigned business chat; the bot, not this HTTP route, checks the item. */
 import { NextRequest, NextResponse } from 'next/server';
@@ -45,5 +46,5 @@ export async function GET(request: NextRequest, context: RouteContext): Promise<
 
   const prefill = buildVerifyPrefill(result.business.bot_code || '', normalizedCode);
   if (!prefill) return errorResponse(503, 'WhatsApp Unavailable', 'This business routing code is not configured.');
-  return temporaryRedirect(`https://wa.me/${result.digits}?text=${encodeURIComponent(prefill)}`);
+  return temporaryRedirect(`https://wa.me/${result.digits}?text=${encodeURIComponent(merchantObjectEntryPrefill(result.business.name, prefill, 'verify'))}`);
 }
