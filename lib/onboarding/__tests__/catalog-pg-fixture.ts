@@ -69,6 +69,7 @@ export async function setupCatalogDatabase(){
         WITH CHECK(business_id IN(SELECT id FROM public.businesses WHERE owner_id=auth.uid()));
     `);
     await pool.query(readFileSync('supabase/migrations/615_onboarding_catalog_import.sql','utf8'));
+    await pool.query(readFileSync('supabase/migrations/657_service_categories.sql','utf8'));
 
     await pool.query("CREATE TABLE public.business_capabilities(business_id uuid,capability text,is_enabled boolean); GRANT SELECT ON public.business_capabilities TO service_role;");
 }
