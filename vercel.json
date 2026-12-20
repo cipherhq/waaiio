@@ -130,6 +130,10 @@
       "schedule": "0 */4 * * *"
     },
     {
+      "path": "/api/cron/titan-dva-recovery",
+      "schedule": "*/10 * * * *"
+    },
+    {
       "path": "/api/cron/catalog-sync",
       "schedule": "30 */6 * * *"
     },

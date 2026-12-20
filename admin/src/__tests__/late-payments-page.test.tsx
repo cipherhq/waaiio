@@ -87,6 +87,18 @@ describe('L3 admin Late payments — read-only list (F21/F24/F22)', () => {
     expect(screen.getByText('GHS 500.00')).toBeInTheDocument();
   });
 
+  it('shows durable account-number delivery details alongside the existing late-payment list', async () => {
+    f.get.mockResolvedValue(okPayload({ data: [{ ...closedCase, notice_route:'account_number',
+      notice_delivery: { customer:'Not confirmed (resolved before a send was confirmed)', customer_return:'Told (email)',
+        shop:'Told (dashboard)', admin:'Told (admin list)' } }] }));
+    render(<LatePayments />);
+    await screen.findByText('Handled by account-number route');
+    expect(screen.getByText('Customer: Not confirmed (resolved before a send was confirmed)')).toBeInTheDocument();
+    expect(screen.getByText('Return: Told (email)')).toBeInTheDocument();
+    expect(screen.getByText('Shop: Told (dashboard)')).toBeInTheDocument();
+    expect(screen.getByText('Waaiio: Told (admin list)')).toBeInTheDocument();
+  });
+
   it('shows the capped-data banner only when the server reports truncated', async () => {
     f.get.mockResolvedValue(okPayload({ truncated: true }));
     render(<LatePayments />);

@@ -69,22 +69,8 @@ jobs:
 
       - name: Run tests
         # Runs in security-acl-tests with a disposable database and zero-skip guard.
-        run: |
-          test -f scripts/__tests__/full-release-policy.test.ts
-          test -f scripts/__tests__/full-release-evidence.test.ts
-          test -f scripts/__tests__/full-release-catalog.test.ts
-          test -f scripts/__tests__/full-report-transport.test.ts
-          test -f scripts/__tests__/full-release-orchestration.test.ts
-          test -f scripts/__tests__/postlaunch-release-policy.test.ts
-          test -f scripts/__tests__/first-assignment-release-policy.test.ts
-          test -f scripts/__tests__/bot-code-lock-release-policy.test.ts
-          test -f scripts/__tests__/release-v3-classify.test.ts
-          test -f scripts/__tests__/release-v3-admission.test.ts
-          test -f scripts/__tests__/release-v3-gate.test.ts
-          test -f scripts/__tests__/release-v3-partial.test.ts
-          test -f scripts/__tests__/release-v3-diagnostics.test.ts
-          test -f scripts/__tests__/release-v3-oracle-accounting.test.ts
-          npm run test -- --exclude lib/__tests__/assisted-catalog-1352-migration.pg.test.ts --exclude lib/__tests__/assisted-catalog-1352-routes.pg.test.ts --exclude lib/__tests__/assisted-catalog-1352-lifecycle.pg.test.ts --exclude lib/__tests__/seating-holds-542.pg.test.ts --exclude lib/__tests__/native-form-lifecycle-591.pg.test.ts --exclude lib/__tests__/customer-message-guards-536.pg.test.ts --exclude lib/__tests__/admin-passkey-step-up-538.pg.test.ts --exclude lib/__tests__/admin-passkey-acl-539.pg.test.ts --exclude lib/__tests__/party-multi-question-tags-537.pg.test.ts --exclude lib/__tests__/party-rsvp-flow-540.pg.test.ts --exclude lib/__tests__/custom-flow-541.pg.test.ts --exclude lib/__tests__/custom-flow-guided-543.pg.test.ts --exclude lib/__tests__/custom-flow-answers-546.pg.test.ts --exclude lib/__tests__/customer-suspensions-547.pg.test.ts --exclude lib/__tests__/admin-whatsapp-broadcasts-548.pg.test.ts --exclude lib/__tests__/subscription-admin-action-553.pg.test.ts --exclude lib/__tests__/stay-confirmation-code-552.pg.test.ts --exclude lib/__tests__/product-day-availability-555.pg.test.ts --exclude lib/__tests__/weekly-menu-upload-556.pg.test.ts --exclude lib/__tests__/table-packages-557.pg.test.ts --exclude lib/__tests__/service-role-writes-558.pg.test.ts --exclude lib/__tests__/customer-email-blocks-559.pg.test.ts --exclude lib/__tests__/admin-step-up-signin-actions-560.pg.test.ts --exclude lib/__tests__/business-phone-changed-at-561.pg.test.ts --exclude lib/__tests__/fee-round-to-cent-550-db.test.ts --exclude lib/__tests__/sms-billing-551-db.test.ts --exclude lib/__tests__/merchant-alerts-562-db.test.ts --exclude lib/__tests__/merchant-alerts-563-db.test.ts --exclude lib/__tests__/own-number-payer-564-db.test.ts --exclude lib/__tests__/fair-use-replies-598-db.test.ts --exclude lib/__tests__/own-number-objects-565-db.test.ts --exclude lib/__tests__/own-number-step-up-568-db.test.ts --exclude lib/__tests__/recurring-record-writes-566.pg.test.ts --exclude lib/__tests__/recurring-record-writes-566-db.test.ts --exclude lib/__tests__/own-number-notice-email-db.test.ts --exclude lib/__tests__/admin-access-tightening-549.pg.test.ts --exclude lib/__tests__/saved-card-shared-routing.pg.test.ts --exclude lib/tax/__tests__/purchase-lifecycle.pg.test.ts --exclude lib/tax/__tests__/order-tax-line-638.pg.test.ts --exclude lib/__tests__/web-bank-tender-640.pg.test.ts --exclude lib/__tests__/web-bank-proof-644.pg.test.ts --exclude lib/tax/__tests__/precision-db.test.ts --exclude lib/tax/__tests__/finance-authority-db.test.ts --exclude lib/tax/__tests__/invoice-authority.pg.test.ts --exclude lib/tax/__tests__/sql-calculation-authority.pg.test.ts --exclude lib/tax/__tests__/sql-calculation.pg.test.ts --exclude lib/__tests__/channel-number-continuity.pg.test.ts --exclude lib/__tests__/legacy-accounting-hold.pg.test.ts --exclude lib/__tests__/recurring-payment-provenance.pg.test.ts --exclude lib/__tests__/accounting-migration-installation.pg.test.ts --exclude lib/__tests__/recurring-cancellation-503.pg.test.ts --exclude lib/__tests__/party-slug-foundation-504.pg.test.ts --exclude lib/__tests__/full-release-additive-506.pg.test.ts --exclude lib/__tests__/subscription-owner-downgrade.pg.test.ts --exclude lib/__tests__/first-shared-assignment-507.pg.test.ts --exclude lib/__tests__/business-control-columns-508.pg.test.ts --exclude lib/__tests__/table-keyword-whole-word-509.pg.test.ts --exclude lib/__tests__/table-overnight-510.pg.test.ts --exclude lib/__tests__/party-seating-by-tag-514.pg.test.ts --exclude lib/__tests__/profile-consent-preferences-515.pg.test.ts --exclude lib/__tests__/seating-resource-gallery-516.pg.test.ts --exclude lib/__tests__/form-sends-517.pg.test.ts --exclude lib/__tests__/payout-covered-range-521.pg.test.ts --exclude lib/__tests__/property-stay-no-overlap-522.pg.test.ts --exclude lib/__tests__/public-views-security-invoker-523.pg.test.ts --exclude lib/__tests__/resellers-own-record-read-only-524.pg.test.ts --exclude lib/__tests__/feature-trial-clock-525.pg.test.ts --exclude lib/__tests__/booking-intakes-526.pg.test.ts --exclude lib/__tests__/shared-channel-has-no-owner-527.pg.test.ts --exclude lib/__tests__/scheduling-price-authority-604.pg.test.ts --exclude lib/__tests__/party-tables-grants-519.pg.test.ts --exclude lib/__tests__/api-key-dml-lockdown-520.pg.test.ts --exclude lib/__tests__/business-upload-paths-878.pg.test.ts --exclude scripts/__tests__/release-v3-observer.pg.test.ts --exclude scripts/__tests__/release-v3-catalog-scope.pg.test.ts --exclude lib/__tests__/own-number-connect-routes-db.test.ts --exclude lib/__tests__/followup-superseded-prompt-db.test.ts --exclude lib/__tests__/shared-conversation-after-connect-567-db.test.ts --exclude lib/__tests__/own-number-shared-bot-db.test.ts --exclude lib/__tests__/own-number-health-db.test.ts --exclude lib/__tests__/own-number-s5-chat-timeout-db.test.ts --exclude lib/__tests__/saved-card-prompt-routing-db.test.ts --exclude lib/__tests__/refund-settlement.pg.test.ts --exclude lib/__tests__/refund-migration-guard.pg.test.ts --exclude lib/__tests__/refund-fix-catalog.pg.test.ts --exclude lib/__tests__/refund-fix-cases.pg.test.ts --exclude lib/__tests__/reseller-payout-cents-575-db.test.ts --exclude lib/__tests__/number-change-proof-569-db.test.ts --exclude lib/__tests__/payout-figures.pg.test.ts --exclude lib/__tests__/payout-lock-order.pg.test.ts --exclude lib/__tests__/payout-create-settle.pg.test.ts --exclude lib/__tests__/outside-refunds.pg.test.ts --exclude lib/__tests__/refund-approval.pg.test.ts --exclude lib/__tests__/step-up-hash-parity.pg.test.ts --exclude lib/__tests__/withheld-payout.pg.test.ts --exclude lib/__tests__/write-off.pg.test.ts --exclude lib/__tests__/payout-one-sum.pg.test.ts --exclude lib/__tests__/refund-approval-routes.pg.test.ts --exclude lib/__tests__/refund-fix-emails.pg.test.ts --exclude lib/__tests__/fee-only-allowance-equivalence.pg.test.ts --exclude lib/__tests__/refund-hourly-check.pg.test.ts --exclude lib/__tests__/money-table-grants-585.pg.test.ts --exclude lib/__tests__/platform-fees-per-payment-586.pg.test.ts --exclude lib/__tests__/refund-request-decide-588.pg.test.ts --exclude lib/__tests__/campaign-donations-589-db.test.ts --exclude lib/__tests__/refund-requests-read-only-590.pg.test.ts --exclude lib/__tests__/refund-request-follow-591.pg.test.ts --exclude lib/__tests__/refund-request-amount-cents-597.pg.test.ts --exclude lib/__tests__/admin-platform-money.pg.test.ts --exclude lib/__tests__/admin-platform-money-catalog.pg.test.ts --exclude lib/__tests__/admin-finance-money-594.pg.test.ts --exclude lib/__tests__/admin-finance-money-catalog.pg.test.ts --exclude lib/__tests__/admin-dashboard-summary-giving.pg.test.ts --exclude lib/__tests__/admin-dashboard-owed.pg.test.ts --exclude lib/__tests__/own-number-conversation-count-583.pg.test.ts --exclude lib/__tests__/own-number-receipt-pass-593.pg.test.ts --exclude lib/__tests__/own-number-pass-digits-610.pg.test.ts --exclude lib/__tests__/own-number-refresh-new-account-612.pg.test.ts --exclude lib/__tests__/own-number-s6a-pass-db.test.ts --exclude lib/__tests__/own-number-s6a-money-matrix-db.test.ts --exclude lib/__tests__/own-number-s6a-receipts.test.ts --exclude lib/__tests__/own-number-transfer-hold-595.pg.test.ts --exclude lib/__tests__/own-number-leave-change-596.pg.test.ts --exclude lib/__tests__/own-number-s7-app-db.test.ts --exclude lib/__tests__/own-number-s6b-hold-routes-db.test.ts --exclude lib/__tests__/own-number-s6b-pending-page.test.tsx --exclude lib/__tests__/own-number-give-back-600.pg.test.ts --exclude lib/__tests__/own-number-s7c-change-screen.test.tsx --exclude lib/__tests__/own-number-s7c-change-db.test.ts --exclude lib/__tests__/rider-dispatch-599.pg.test.ts --exclude lib/__tests__/rider-dispatch-599-money.pg.test.ts --exclude lib/__tests__/late-payments-601-db.test.ts --exclude lib/__tests__/late-payment-refund-guard-db.test.ts --exclude lib/__tests__/late-payment-stage2-db.test.ts --exclude lib/__tests__/late-payment-race-db.test.ts --exclude lib/__tests__/late-payments-607-db.test.ts --exclude lib/__tests__/late-payment-notices-616-db.test.ts --exclude lib/__tests__/late-payment-reopen-db.test.ts --exclude lib/__tests__/late-payment-hand-close-db.test.ts --exclude lib/__tests__/late-payment-payout-invariance-db.test.ts --exclude lib/__tests__/rider-dispatch-slice-b-routes.pg.test.ts --exclude lib/__tests__/rider-dispatch-slice-c.pg.test.ts --exclude lib/__tests__/rider-web-session.pg.test.ts --exclude lib/__tests__/rider-multi-job-613.pg.test.ts --exclude lib/__tests__/product-size-weight-614.pg.test.ts --exclude lib/__tests__/notifications-read-at-620.pg.test.ts --exclude lib/__tests__/feedback-reply-status-621.pg.test.ts --exclude lib/__tests__/bot-visit-starts-625.pg.test.ts --exclude lib/__tests__/genuine-check-capability-626.pg.test.ts --exclude lib/__tests__/genuine-check-capability-wiring-1383.pg.test.ts --exclude lib/__tests__/hardening-630.pg.test.ts --exclude lib/__tests__/storage-read-policy-633.pg.test.ts --exclude lib/__tests__/private-uploads-634.pg.test.ts --exclude lib/__tests__/waaiio-delivery-617.pg.test.ts --exclude lib/__tests__/waaiio-delivery-624.pg.test.ts --exclude lib/__tests__/waaiio-delivery-603.pg.test.ts --exclude lib/__tests__/fair-use-warnings-602-db.test.ts --exclude lib/__tests__/fair-use-trial-scope-608-db.test.ts --exclude lib/__tests__/waaiio-delivery-605.pg.test.ts --exclude lib/__tests__/waaiio-delivery-619.pg.test.ts --exclude lib/__tests__/waaiio-delivery-604.pg.test.ts --exclude lib/__tests__/pod-order-state-606.pg.test.ts --exclude lib/__tests__/pod-status-guard-606-routes.pg.test.ts --exclude lib/__tests__/waaiio-delivery-609.pg.test.ts --exclude lib/__tests__/agent-business-compat-1353.pg.test.ts --exclude lib/__tests__/process-sequences-1396-db.test.ts --exclude lib/__tests__/waaiio-delivery-631.pg.test.ts --exclude lib/__tests__/genuine-check-tables-627.pg.test.ts --exclude lib/__tests__/genuine-check-db-628.pg.test.ts --exclude lib/__tests__/retired-bot-codes-637.pg.test.ts --exclude lib/__tests__/genuine-batch-authority-641.pg.test.ts --exclude lib/__tests__/genuine-check-v2-642.pg.test.ts --exclude lib/__tests__/genuine-service-authority-645.pg.test.ts --exclude lib/__tests__/genuine-worker-checkpoints-646.pg.test.ts --exclude lib/__tests__/voice-shared-643.pg.test.ts --exclude lib/__tests__/voice-usage-639.pg.test.ts --exclude lib/__tests__/waaiio-delivery-635.pg.test.ts --exclude lib/__tests__/web-checkout-636.pg.test.ts --exclude lib/__tests__/web-bank-service-647.pg.test.ts --exclude lib/__tests__/genuine-invalid-record-checkpoint-648.pg.test.ts --exclude lib/__tests__/genuine-rollout-maintenance-649.pg.test.ts --exclude lib/__tests__/web-bank-proof-maintenance-650.pg.test.ts --exclude lib/__tests__/web-bank-provider-credential-fence-651.pg.test.ts --exclude lib/__tests__/genuine-verify-keyword-exclusion-652.pg.test.ts --exclude lib/__tests__/genuine-check-billing-653.pg.test.ts --exclude lib/__tests__/genuine-report-authority-654.pg.test.ts --exclude lib/__tests__/genuine-dashboard-authority-655.pg.test.ts --exclude lib/__tests__/genuine-ceiling-alerts-656.pg.test.ts --exclude lib/__tests__/genuine-merchant-app-routes.pg.test.ts --exclude lib/__tests__/genuine-dashboard-app-routes.pg.test.ts --exclude lib/__tests__/web-bank-customer-app.pg.test.ts --exclude lib/__tests__/service-categories-migration.pg.test.ts --exclude lib/__tests__/shared-sender-priority-667.pg.test.ts
+        run: source scripts/ci-main-app-tests.sh
+
       - name: Build
         env:
           NODE_OPTIONS: --max-old-space-size=6144
@@ -4788,6 +4774,23 @@ jobs:
           ORACLE_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
           ORACLE_OUTPUT_DIR: oracle-output
         run: node scripts/release-v3/catalog-oracle.mjs check
+      - name: Pristine predecessor catalog for historical rollback and digest proofs
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+        run: |
+          set -euo pipefail
+          createdb --template=waaiio_release_oracle waaiio_pre_titan_oracle
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_pre_titan_oracle -f docs/ops/665-titan-dva-staging-administration-rollback.sql
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_pre_titan_oracle -f docs/ops/664-titan-dva-notice-authority-rollback.sql
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_pre_titan_oracle -f docs/ops/663-titan-dva-refund-ledger-rollback.sql
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_pre_titan_oracle -f docs/ops/662-titan-dva-payable-exclusion-rollback.sql
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_pre_titan_oracle -f docs/ops/661-titan-dva-finalization-claim-rollback.sql
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_pre_titan_oracle -f docs/ops/660-titan-dva-apply-authority-rollback.sql
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_pre_titan_oracle -f docs/ops/659-titan-dva-verified-receipts-rollback.sql
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_pre_titan_oracle -f docs/ops/658-titan-dva-foundation-rollback.sql
       - name: Full-schema merchant tax purchase lifecycle (real PostgreSQL 17)
         env:
           PGHOST: localhost
@@ -5072,7 +5075,7 @@ jobs:
           # M602 changes M598 objects, so redo applies it after M598.
           # before = oracle + M609, M605, M604, M603, M598 rollbacks; again = before + M598 + M598 rollback; redo = before + M598 + M602 + M603 + M604 + M605 + M608 + M609.
           # Required: again equals before (the rollback is exact) and redo equals the oracle (M598 applies cleanly after it).
-          for db in m598_before m598_again m598_redo; do createdb --template=waaiio_release_oracle "$db"; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/653-genuine-check-billing-purpose-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/635-waaiio-delivery-manual-pay-hold-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/631-waaiio-delivery-manual-rider-payments-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/624-waaiio-delivery-rider-payouts-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/622-late-payment-tell-and-close-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/619-waaiio-delivery-rider-signup-switch-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/617-waaiio-delivery-desk-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/609-waaiio-delivery-money-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/605-waaiio-delivery-riders-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/604-waaiio-delivery-checkout-quotes-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/603-waaiio-delivery-settings-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/598-fair-use-replies-rollback.sql; done
+          for db in m598_before m598_again m598_redo; do createdb --template=waaiio_pre_titan_oracle "$db"; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/653-genuine-check-billing-purpose-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/635-waaiio-delivery-manual-pay-hold-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/631-waaiio-delivery-manual-rider-payments-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/624-waaiio-delivery-rider-payouts-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/622-late-payment-tell-and-close-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/619-waaiio-delivery-rider-signup-switch-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/617-waaiio-delivery-desk-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/609-waaiio-delivery-money-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/605-waaiio-delivery-riders-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/604-waaiio-delivery-checkout-quotes-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/603-waaiio-delivery-settings-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/598-fair-use-replies-rollback.sql; done
           for db in m598_again m598_redo; do psql -q -v ON_ERROR_STOP=1 -d "$db" -f supabase/migrations/598_fair_use_replies.sql >/dev/null; done
           # M602 changes M598 objects after it, so the oracle (which replays M602) is matched by M598 then M602.
           psql -q -v ON_ERROR_STOP=1 -d m598_redo -f supabase/migrations/602_fair_use_warnings.sql >/dev/null
@@ -5103,7 +5106,7 @@ jobs:
             "SELECT conrelid::regclass||' '||conname||' '||md5(pg_get_constraintdef(oid)) FROM pg_constraint WHERE connamespace IN ('public'::regnamespace,'private'::regnamespace) ORDER BY 1" \
             "SELECT tgrelid::regclass||' '||tgname FROM pg_trigger WHERE NOT tgisinternal ORDER BY 1"; do
             diff <(psql -Atd m598_before -c "$q") <(psql -Atd m598_again -c "$q")
-            diff <(psql -Atd waaiio_release_oracle -c "$q") <(psql -Atd m598_redo -c "$q")
+            diff <(psql -Atd waaiio_pre_titan_oracle -c "$q") <(psql -Atd m598_redo -c "$q")
           done
           echo "M598 rollback proof: rollback exact, M598 reapplies to the same catalog"
       - name: "Migration 602 fair-use warnings and price-change notice tests (full replay, real PostgreSQL 17)"
@@ -5394,7 +5397,7 @@ jobs:
         run: |
           set -euo pipefail
           test -f lib/__tests__/refund-fix-catalog.pg.test.ts
-          createdb --template=waaiio_release_oracle waaiio_refund_catalog_test
+          createdb --template=waaiio_pre_titan_oracle waaiio_refund_catalog_test
           npx vitest run lib/__tests__/refund-fix-catalog.pg.test.ts --testTimeout=60000 --reporter=verbose --reporter=json --outputFile.json=refund-fix-catalog.json
           node -e "const r=require('./refund-fix-catalog.json');if(r.numTotalTests!==29||r.numPassedTests!==29||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 29 passed, 0 skipped');process.exit(1)}console.log('Refund fix catalog: 29 passed, 0 skipped')"
       - name: "Refund migration guard and old app (M570, full replay, real PostgreSQL 17)"
@@ -5537,13 +5540,13 @@ jobs:
         run: |
           set -euo pipefail
           test -f lib/__tests__/late-payments-607-db.test.ts
-          createdb --template=waaiio_release_oracle waaiio_late_payments_607_test
+          createdb --template=waaiio_pre_titan_oracle waaiio_late_payments_607_test
           npx vitest run lib/__tests__/late-payments-607-db.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=late-payments-607.json
           node -e "const r=require('./late-payments-607.json');if(r.numTotalTests!==20||r.numPassedTests!==20||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 20 passed, 0 skipped');process.exit(1)}console.log('Late payment M607 catalog: 20 passed, 0 skipped')"
           # Rollback proof (as M602/M608). The oracle replays this branch, so it already has M607.
           # before = oracle + rollback; again = before + M607 + rollback; redo = before + M607.
           # Required: again equals before (the rollback is exact) and redo equals the oracle (M607 applies cleanly after it).
-          for db in m607_before m607_again m607_redo; do createdb --template=waaiio_release_oracle "$db"; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/607-late-payment-stage2-rollback.sql; done
+          for db in m607_before m607_again m607_redo; do createdb --template=waaiio_pre_titan_oracle "$db"; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/607-late-payment-stage2-rollback.sql; done
           for db in m607_again m607_redo; do psql -q -v ON_ERROR_STOP=1 -d "$db" -f supabase/migrations/607_late_payment_stage2.sql >/dev/null; done
           psql -q -v ON_ERROR_STOP=1 -d m607_again -f docs/ops/607-late-payment-stage2-rollback.sql
           test "$(psql -Atd m607_before -c "SELECT to_regprocedure('private.record_order_payment_stage2(uuid,uuid,text,text,jsonb,text,numeric)') IS NULL AND to_regprocedure('public.svc_record_order_payment_stage2(uuid,uuid,text,text,jsonb,text,numeric)') IS NULL AND to_regprocedure('private.record_order_payment_stage1(uuid,text,text,jsonb,text,numeric,numeric,text)') IS NOT NULL")" = t
@@ -5553,7 +5556,7 @@ jobs:
             "SELECT conrelid::regclass||' '||conname||' '||md5(pg_get_constraintdef(oid)) FROM pg_constraint WHERE connamespace IN ('public'::regnamespace,'private'::regnamespace) ORDER BY 1" \
             "SELECT tgrelid::regclass||' '||tgname FROM pg_trigger WHERE NOT tgisinternal ORDER BY 1"; do
             diff <(psql -Atd m607_before -c "$q") <(psql -Atd m607_again -c "$q")
-            diff <(psql -Atd waaiio_release_oracle -c "$q") <(psql -Atd m607_redo -c "$q")
+            diff <(psql -Atd waaiio_pre_titan_oracle -c "$q") <(psql -Atd m607_redo -c "$q")
           done
           echo "M607 rollback proof: rollback exact, M607 reapplies to the same catalog"
       - name: "Late payment payout figures unchanged (M607, full replay, real PostgreSQL 17)"
@@ -5593,7 +5596,7 @@ jobs:
           test -f lib/__tests__/late-payment-reopen-db.test.ts
           test -f lib/__tests__/late-payment-hand-close-db.test.ts
           createdb --template=waaiio_release_oracle waaiio_late_payment_reopen_test
-          createdb --template=waaiio_release_oracle waaiio_late_payment_hand_close_test
+          createdb --template=waaiio_pre_titan_oracle waaiio_late_payment_hand_close_test
           TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5432/waaiio_late_payment_reopen_test npx vitest run lib/__tests__/late-payment-reopen-db.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=late-payment-reopen-622.json
           node -e "const r=require('./late-payment-reopen-622.json');if(r.numTotalTests!==12||r.numPassedTests!==12||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 12 passed, 0 skipped');process.exit(1)}console.log('Late payment reopen guard M622: 12 passed, 0 skipped')"
           TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5432/waaiio_late_payment_hand_close_test npx vitest run lib/__tests__/late-payment-hand-close-db.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=late-payment-hand-close-622.json
@@ -5601,7 +5604,7 @@ jobs:
           # Rollback proof (as M607). The oracle replays this branch, so it already has M622.
           # before = oracle + rollback; again = before + M622 + rollback; redo = before + M622.
           # Required: again equals before (the rollback is exact) and redo equals the oracle (M622 applies cleanly after it).
-          for db in m622_before m622_again m622_redo; do createdb --template=waaiio_release_oracle "$db"; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/622-late-payment-tell-and-close-rollback.sql; done
+          for db in m622_before m622_again m622_redo; do createdb --template=waaiio_pre_titan_oracle "$db"; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/622-late-payment-tell-and-close-rollback.sql; done
           for db in m622_again m622_redo; do psql -q -v ON_ERROR_STOP=1 -d "$db" -f supabase/migrations/622_late_payment_tell_and_close.sql >/dev/null; done
           psql -q -v ON_ERROR_STOP=1 -d m622_again -f docs/ops/622-late-payment-tell-and-close-rollback.sql
           test "$(psql -Atd m622_before -c "SELECT to_regprocedure('private.late_payment_hand_close(uuid,text,text,date,text,uuid,text,uuid)') IS NULL AND to_regprocedure('public.svc_late_payment_hand_close(uuid,text,text,date,text,uuid,text,uuid)') IS NULL AND to_regprocedure('private.late_payment_claim_notice(uuid,text)') IS NOT NULL")" = t
@@ -5611,7 +5614,7 @@ jobs:
             "SELECT conrelid::regclass||' '||conname||' '||md5(pg_get_constraintdef(oid)) FROM pg_constraint WHERE connamespace IN ('public'::regnamespace,'private'::regnamespace) ORDER BY 1" \
             "SELECT tgrelid::regclass||' '||tgname FROM pg_trigger WHERE NOT tgisinternal ORDER BY 1"; do
             diff <(psql -Atd m622_before -c "$q") <(psql -Atd m622_again -c "$q")
-            diff <(psql -Atd waaiio_release_oracle -c "$q") <(psql -Atd m622_redo -c "$q")
+            diff <(psql -Atd waaiio_pre_titan_oracle -c "$q") <(psql -Atd m622_redo -c "$q")
           done
           echo "M622 rollback proof: rollback exact, M622 reapplies to the same catalog"
       - name: "Late payment webhook answers and custody (S10, F15, S4; handler and unit tests)"
@@ -5801,7 +5804,7 @@ jobs:
         run: |
           set -euo pipefail
           test -f lib/__tests__/admin-platform-money-catalog.pg.test.ts
-          createdb --template=waaiio_release_oracle waaiio_admin_platform_money_catalog_592_test
+          createdb --template=waaiio_pre_titan_oracle waaiio_admin_platform_money_catalog_592_test
           npx vitest run lib/__tests__/admin-platform-money-catalog.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=admin-platform-money-catalog-592.json
           node -e "const r=require('./admin-platform-money-catalog-592.json');if(r.numTotalTests!==8||r.numPassedTests!==8||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 8 passed, 0 skipped');process.exit(1)}console.log('Admin platform money catalog M592: 8 passed, 0 skipped')"
       - name: "Admin finance money (PG) (M594, full replay, real PostgreSQL 17)"
@@ -5827,7 +5830,7 @@ jobs:
         run: |
           set -euo pipefail
           test -f lib/__tests__/admin-finance-money-catalog.pg.test.ts
-          createdb --template=waaiio_release_oracle waaiio_admin_finance_money_catalog_594_test
+          createdb --template=waaiio_pre_titan_oracle waaiio_admin_finance_money_catalog_594_test
           npx vitest run lib/__tests__/admin-finance-money-catalog.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=admin-finance-money-catalog-594.json
           node -e "const r=require('./admin-finance-money-catalog-594.json');if(r.numTotalTests!==8||r.numPassedTests!==8||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 8 passed, 0 skipped');process.exit(1)}console.log('Admin finance money catalog M594: 8 passed, 0 skipped')"
       - name: "Admin dashboard donations (PG) (M592, full replay, real PostgreSQL 17)"
@@ -6771,6 +6774,274 @@ jobs:
           path: service-categories-migration*.json
           if-no-files-found: error
           retention-days: 7
+      - name: "Titan M658 DVA foundation admission and identity (real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          TITAN_DVA_658_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_titan_dva_658_test
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/titan-dva-foundation-658.pg.test.ts
+          export TESTED_COMMIT_SHA=$(git rev-parse HEAD)
+          createdb --template=waaiio_release_oracle waaiio_titan_dva_658_test
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_658_test -f docs/ops/665-titan-dva-staging-administration-rollback.sql
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_658_test -f docs/ops/664-titan-dva-notice-authority-rollback.sql
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_658_test -f docs/ops/663-titan-dva-refund-ledger-rollback.sql
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_658_test -f docs/ops/662-titan-dva-payable-exclusion-rollback.sql
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_658_test -f docs/ops/661-titan-dva-finalization-claim-rollback.sql
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_658_test -f docs/ops/660-titan-dva-apply-authority-rollback.sql
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_658_test -f docs/ops/659-titan-dva-verified-receipts-rollback.sql
+          npx vitest run lib/__tests__/titan-dva-foundation-658.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=titan-dva-foundation-658.json
+          node - <<'NODE'
+          const fs = require('node:fs');
+          const report = JSON.parse(fs.readFileSync('titan-dva-foundation-658.json', 'utf8'));
+          const tests = report.testResults.flatMap(suite => suite.assertionResults || []);
+          if (!report.success || tests.length !== 9 || tests.some(test => test.status !== 'passed') || report.numPendingTests || report.numTodoTests || report.numFailedTests) throw new Error('Expected all 9 Titan M658 PostgreSQL tests to pass without skips');
+          const receipt = { sha: process.env.TESTED_COMMIT_SHA, file: 'lib/__tests__/titan-dva-foundation-658.pg.test.ts', passed: tests.length, skipped: 0, database: 'full migration-replayed disposable PostgreSQL17' };
+          fs.writeFileSync('titan-dva-foundation-658.receipt.json', JSON.stringify(receipt, null, 2));
+          console.log(JSON.stringify(receipt));
+          NODE
+      - name: Upload Titan M658 PostgreSQL receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: titan-dva-foundation-658-pg17-receipts
+          path: titan-dva-foundation-658*.json
+          if-no-files-found: warn
+          retention-days: 7
+      - name: "Titan M659 DVA verified transfer receipts (real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          TITAN_DVA_659_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_titan_dva_659_test
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/titan-dva-verified-receipts-659.pg.test.ts
+          export TESTED_COMMIT_SHA=$(git rev-parse HEAD)
+          createdb --template=waaiio_release_oracle waaiio_titan_dva_659_test
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_659_test -f docs/ops/665-titan-dva-staging-administration-rollback.sql
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_659_test -f docs/ops/664-titan-dva-notice-authority-rollback.sql
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_659_test -f docs/ops/663-titan-dva-refund-ledger-rollback.sql
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_659_test -f docs/ops/662-titan-dva-payable-exclusion-rollback.sql
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_659_test -f docs/ops/661-titan-dva-finalization-claim-rollback.sql
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_659_test -f docs/ops/660-titan-dva-apply-authority-rollback.sql
+          npx vitest run lib/__tests__/titan-dva-verified-receipts-659.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=titan-dva-verified-receipts-659.json
+          node - <<'NODE'
+          const fs = require('node:fs');
+          const report = JSON.parse(fs.readFileSync('titan-dva-verified-receipts-659.json', 'utf8'));
+          const tests = report.testResults.flatMap(suite => suite.assertionResults || []);
+          if (!report.success || tests.length !== 15 || tests.some(test => test.status !== 'passed') || report.numPendingTests || report.numTodoTests || report.numFailedTests) throw new Error('Expected all 15 Titan M659 PostgreSQL tests to pass without skips');
+          const receipt = { sha: process.env.TESTED_COMMIT_SHA, file: 'lib/__tests__/titan-dva-verified-receipts-659.pg.test.ts', passed: tests.length, skipped: 0, database: 'full migration-replayed disposable PostgreSQL17' };
+          fs.writeFileSync('titan-dva-verified-receipts-659.receipt.json', JSON.stringify(receipt, null, 2));
+          console.log(JSON.stringify(receipt));
+          NODE
+      - name: Upload Titan M659 PostgreSQL receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: titan-dva-verified-receipts-659-pg17-receipts
+          path: titan-dva-verified-receipts-659*.json
+          if-no-files-found: warn
+          retention-days: 7
+      - name: "Titan M660 DVA exact credit application and review (real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          TITAN_DVA_660_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_titan_dva_660_test
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/titan-dva-apply-authority-660.pg.test.ts
+          export TESTED_COMMIT_SHA=$(git rev-parse HEAD)
+          createdb --template=waaiio_release_oracle waaiio_titan_dva_660_test
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_660_test -f docs/ops/665-titan-dva-staging-administration-rollback.sql
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_660_test -f docs/ops/664-titan-dva-notice-authority-rollback.sql
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_660_test -f docs/ops/663-titan-dva-refund-ledger-rollback.sql
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_660_test -f docs/ops/662-titan-dva-payable-exclusion-rollback.sql
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_660_test -f docs/ops/661-titan-dva-finalization-claim-rollback.sql
+          npx vitest run lib/__tests__/titan-dva-apply-authority-660.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=titan-dva-apply-authority-660.json
+          node - <<'NODE'
+          const fs = require('node:fs');
+          const report = JSON.parse(fs.readFileSync('titan-dva-apply-authority-660.json', 'utf8'));
+          const tests = report.testResults.flatMap(suite => suite.assertionResults || []);
+          if (!report.success || tests.length !== 18 || tests.some(test => test.status !== 'passed') || report.numPendingTests || report.numTodoTests || report.numFailedTests) throw new Error('Expected all 18 Titan M660 PostgreSQL tests to pass without skips');
+          const receipt = { sha: process.env.TESTED_COMMIT_SHA, file: 'lib/__tests__/titan-dva-apply-authority-660.pg.test.ts', passed: tests.length, skipped: 0, database: 'full migration-replayed disposable PostgreSQL17' };
+          fs.writeFileSync('titan-dva-apply-authority-660.receipt.json', JSON.stringify(receipt, null, 2));
+          console.log(JSON.stringify(receipt));
+          NODE
+      - name: Upload Titan M660 PostgreSQL receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: titan-dva-apply-authority-660-pg17-receipts
+          path: titan-dva-apply-authority-660*.json
+          if-no-files-found: warn
+          retention-days: 7
+      - name: "Titan M661 DVA fee seal and finalization authority (real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          TITAN_DVA_661_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_titan_dva_661_test
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/titan-dva-finalization-661.pg.test.ts
+          export TESTED_COMMIT_SHA=$(git rev-parse HEAD)
+          createdb --template=waaiio_release_oracle waaiio_titan_dva_661_test
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_661_test -f docs/ops/665-titan-dva-staging-administration-rollback.sql
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_661_test -f docs/ops/664-titan-dva-notice-authority-rollback.sql
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_661_test -f docs/ops/663-titan-dva-refund-ledger-rollback.sql
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_661_test -f docs/ops/662-titan-dva-payable-exclusion-rollback.sql
+          npx vitest run lib/__tests__/titan-dva-finalization-661.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=titan-dva-finalization-661.json
+          node - <<'NODE'
+          const fs = require('node:fs');
+          const report = JSON.parse(fs.readFileSync('titan-dva-finalization-661.json', 'utf8'));
+          const tests = report.testResults.flatMap(suite => suite.assertionResults || []);
+          if (!report.success || tests.length !== 14 || tests.some(test => test.status !== 'passed') || report.numPendingTests || report.numTodoTests || report.numFailedTests) throw new Error('Expected all 14 Titan M661 PostgreSQL tests to pass without skips');
+          const receipt = { sha: process.env.TESTED_COMMIT_SHA, file: 'lib/__tests__/titan-dva-finalization-661.pg.test.ts', passed: tests.length, skipped: 0, database: 'full migration-replayed disposable PostgreSQL17' };
+          fs.writeFileSync('titan-dva-finalization-661.receipt.json', JSON.stringify(receipt, null, 2));
+          console.log(JSON.stringify(receipt));
+          NODE
+      - name: Upload Titan M661 PostgreSQL receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: titan-dva-finalization-661-pg17-receipts
+          path: titan-dva-finalization-661*.json
+          if-no-files-found: warn
+          retention-days: 7
+      - name: "Titan M662 DVA payable exclusion (real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          TITAN_DVA_662_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_titan_dva_662_test
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/titan-dva-payable-662.pg.test.ts
+          export TESTED_COMMIT_SHA=$(git rev-parse HEAD)
+          createdb --template=waaiio_release_oracle waaiio_titan_dva_662_test
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_662_test -f docs/ops/665-titan-dva-staging-administration-rollback.sql
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_662_test -f docs/ops/664-titan-dva-notice-authority-rollback.sql
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_662_test -f docs/ops/663-titan-dva-refund-ledger-rollback.sql
+          npx vitest run lib/__tests__/titan-dva-payable-662.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=titan-dva-payable-662.json
+          node - <<'NODE'
+          const fs = require('node:fs');
+          const report = JSON.parse(fs.readFileSync('titan-dva-payable-662.json', 'utf8'));
+          const tests = report.testResults.flatMap(suite => suite.assertionResults || []);
+          if (!report.success || tests.length !== 8 || tests.some(test => test.status !== 'passed') || report.numPendingTests || report.numTodoTests || report.numFailedTests) throw new Error('Expected all 8 Titan M662 PostgreSQL tests to pass without skips');
+          const receipt = { sha: process.env.TESTED_COMMIT_SHA, file: 'lib/__tests__/titan-dva-payable-662.pg.test.ts', passed: tests.length, skipped: 0, database: 'full migration-replayed disposable PostgreSQL17' };
+          fs.writeFileSync('titan-dva-payable-662.receipt.json', JSON.stringify(receipt, null, 2));
+          console.log(JSON.stringify(receipt));
+          NODE
+      - name: Upload Titan M662 PostgreSQL receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: titan-dva-payable-662-pg17-receipts
+          path: titan-dva-payable-662*.json
+          if-no-files-found: warn
+          retention-days: 7
+      - name: "Titan M663 DVA refund ledger and dispatch (real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          TITAN_DVA_663_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_titan_dva_663_test
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/titan-dva-refund-ledger-663.pg.test.ts
+          export TESTED_COMMIT_SHA=$(git rev-parse HEAD)
+          createdb --template=waaiio_release_oracle waaiio_titan_dva_663_test
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_663_test -f docs/ops/665-titan-dva-staging-administration-rollback.sql
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_663_test -f docs/ops/664-titan-dva-notice-authority-rollback.sql
+          npx vitest run lib/__tests__/titan-dva-refund-ledger-663.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=titan-dva-refund-ledger-663.json
+          node - <<'NODE'
+          const fs = require('node:fs');
+          const report = JSON.parse(fs.readFileSync('titan-dva-refund-ledger-663.json', 'utf8'));
+          const tests = report.testResults.flatMap(suite => suite.assertionResults || []);
+          if (!report.success || tests.length !== 12 || tests.some(test => test.status !== 'passed') || report.numPendingTests || report.numTodoTests || report.numFailedTests) throw new Error('Expected all 12 Titan M663 PostgreSQL tests to pass without skips');
+          const receipt = { sha: process.env.TESTED_COMMIT_SHA, file: 'lib/__tests__/titan-dva-refund-ledger-663.pg.test.ts', passed: tests.length, skipped: 0, database: 'full migration-replayed disposable PostgreSQL17' };
+          fs.writeFileSync('titan-dva-refund-ledger-663.receipt.json', JSON.stringify(receipt, null, 2));
+          console.log(JSON.stringify(receipt));
+          NODE
+      - name: Upload Titan M663 PostgreSQL receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: titan-dva-refund-ledger-663-pg17-receipts
+          path: titan-dva-refund-ledger-663*.json
+          if-no-files-found: warn
+          retention-days: 7
+      - name: "Titan M664 DVA durable notices (real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          TITAN_DVA_664_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_titan_dva_664_test
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/titan-dva-notices-664.pg.test.ts
+          export TESTED_COMMIT_SHA=$(git rev-parse HEAD)
+          createdb --template=waaiio_release_oracle waaiio_titan_dva_664_test
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_664_test -f docs/ops/665-titan-dva-staging-administration-rollback.sql
+          npx vitest run lib/__tests__/titan-dva-notices-664.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=titan-dva-notices-664.json
+          node - <<'NODE'
+          const fs = require('node:fs');
+          const report = JSON.parse(fs.readFileSync('titan-dva-notices-664.json', 'utf8'));
+          const tests = report.testResults.flatMap(suite => suite.assertionResults || []);
+          if (!report.success || tests.length !== 10 || tests.some(test => test.status !== 'passed') || report.numPendingTests || report.numTodoTests || report.numFailedTests) throw new Error('Expected all 10 Titan M664 PostgreSQL tests to pass without skips');
+          const receipt = { sha: process.env.TESTED_COMMIT_SHA, file: 'lib/__tests__/titan-dva-notices-664.pg.test.ts', passed: tests.length, skipped: 0, database: 'full migration-replayed disposable PostgreSQL17' };
+          fs.writeFileSync('titan-dva-notices-664.receipt.json', JSON.stringify(receipt, null, 2));
+          console.log(JSON.stringify(receipt));
+          NODE
+      - name: Upload Titan M664 PostgreSQL receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: titan-dva-notices-664-pg17-receipts
+          path: titan-dva-notices-664*.json
+          if-no-files-found: warn
+          retention-days: 7
+      - name: "Titan M665 DVA staging administration (real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          TITAN_DVA_665_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_titan_dva_665_test
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/titan-dva-staging-admin-665.pg.test.ts
+          export TESTED_COMMIT_SHA=$(git rev-parse HEAD)
+          createdb --template=waaiio_release_oracle waaiio_titan_dva_665_test
+          npx vitest run lib/__tests__/titan-dva-staging-admin-665.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=titan-dva-staging-admin-665.json
+          node - <<'NODE'
+          const fs = require('node:fs');
+          const report = JSON.parse(fs.readFileSync('titan-dva-staging-admin-665.json', 'utf8'));
+          const tests = report.testResults.flatMap(suite => suite.assertionResults || []);
+          if (!report.success || tests.length !== 11 || tests.some(test => test.status !== 'passed') || report.numPendingTests || report.numTodoTests || report.numFailedTests) throw new Error('Expected all 11 Titan M665 PostgreSQL tests to pass without skips');
+          const receipt = { sha: process.env.TESTED_COMMIT_SHA, file: 'lib/__tests__/titan-dva-staging-admin-665.pg.test.ts', passed: tests.length, skipped: 0, database: 'full migration-replayed disposable PostgreSQL17' };
+          fs.writeFileSync('titan-dva-staging-admin-665.receipt.json', JSON.stringify(receipt, null, 2));
+          console.log(JSON.stringify(receipt));
+          NODE
+      - name: Upload Titan M665 PostgreSQL receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: titan-dva-staging-admin-665-pg17-receipts
+          path: titan-dva-staging-admin-665*.json
+          if-no-files-found: warn
+          retention-days: 7
       - name: "Verify M667 shared sender priority and exact assignment authority (real PostgreSQL 17)"
         env:
           PGHOST: localhost
@@ -6879,7 +7150,7 @@ jobs:
           # reapplied last (M604, M605, M609).
           # before = oracle + M609, M605, M604, M603 rollbacks; again = before + M603 + M603 rollback; redo = before + M603 + M604 + M605 + M609.
           # Required: again equals before (the rollback is exact) and redo equals the oracle (M603 applies cleanly after it).
-          for db in m603_before m603_again m603_redo; do createdb --template=waaiio_release_oracle "$db"; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/635-waaiio-delivery-manual-pay-hold-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/631-waaiio-delivery-manual-rider-payments-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/624-waaiio-delivery-rider-payouts-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/622-late-payment-tell-and-close-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/619-waaiio-delivery-rider-signup-switch-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/617-waaiio-delivery-desk-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/609-waaiio-delivery-money-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/605-waaiio-delivery-riders-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/604-waaiio-delivery-checkout-quotes-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/603-waaiio-delivery-settings-rollback.sql; done
+          for db in m603_before m603_again m603_redo; do createdb --template=waaiio_pre_titan_oracle "$db"; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/635-waaiio-delivery-manual-pay-hold-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/631-waaiio-delivery-manual-rider-payments-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/624-waaiio-delivery-rider-payouts-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/622-late-payment-tell-and-close-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/619-waaiio-delivery-rider-signup-switch-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/617-waaiio-delivery-desk-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/609-waaiio-delivery-money-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/605-waaiio-delivery-riders-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/604-waaiio-delivery-checkout-quotes-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/603-waaiio-delivery-settings-rollback.sql; done
           for db in m603_again m603_redo; do psql -q -v ON_ERROR_STOP=1 -d "$db" -f supabase/migrations/603_waaiio_delivery_settings.sql >/dev/null; done
           psql -q -v ON_ERROR_STOP=1 -d m603_again -f docs/ops/603-waaiio-delivery-settings-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d m603_redo -f supabase/migrations/604_waaiio_delivery_checkout_quotes.sql >/dev/null
@@ -6903,7 +7174,7 @@ jobs:
             "SELECT conrelid::regclass||' '||conname||' '||md5(pg_get_constraintdef(oid)) FROM pg_constraint WHERE connamespace IN ('public'::regnamespace,'private'::regnamespace) ORDER BY 1" \
             "SELECT tgrelid::regclass||' '||tgname FROM pg_trigger WHERE NOT tgisinternal ORDER BY 1"; do
             diff <(psql -Atd m603_before -c "$q") <(psql -Atd m603_again -c "$q")
-            diff <(psql -Atd waaiio_release_oracle -c "$q") <(psql -Atd m603_redo -c "$q")
+            diff <(psql -Atd waaiio_pre_titan_oracle -c "$q") <(psql -Atd m603_redo -c "$q")
           done
           echo "M603 rollback proof: rollback exact, M603 reapplies to the same catalog"
       - name: "Waaiio Delivery PR-2 checkout quotes (M604, full replay, real PostgreSQL 17)"
@@ -6923,7 +7194,7 @@ jobs:
           # M609 is rolled back first and reapplied last.
           # before = oracle + M609, M604 rollbacks; again = before + M604 + M604 rollback; redo = before + M604 + M609.
           # Required: again equals before (the rollback is exact) and redo equals the oracle (M604 applies cleanly after it).
-          for db in m604_before m604_again m604_redo; do createdb --template=waaiio_release_oracle "$db"; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/635-waaiio-delivery-manual-pay-hold-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/631-waaiio-delivery-manual-rider-payments-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/624-waaiio-delivery-rider-payouts-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/622-late-payment-tell-and-close-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/617-waaiio-delivery-desk-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/609-waaiio-delivery-money-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/604-waaiio-delivery-checkout-quotes-rollback.sql; done
+          for db in m604_before m604_again m604_redo; do createdb --template=waaiio_pre_titan_oracle "$db"; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/635-waaiio-delivery-manual-pay-hold-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/631-waaiio-delivery-manual-rider-payments-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/624-waaiio-delivery-rider-payouts-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/622-late-payment-tell-and-close-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/617-waaiio-delivery-desk-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/609-waaiio-delivery-money-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/604-waaiio-delivery-checkout-quotes-rollback.sql; done
           for db in m604_again m604_redo; do psql -q -v ON_ERROR_STOP=1 -d "$db" -f supabase/migrations/604_waaiio_delivery_checkout_quotes.sql >/dev/null; done
           psql -q -v ON_ERROR_STOP=1 -d m604_again -f docs/ops/604-waaiio-delivery-checkout-quotes-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d m604_redo -f supabase/migrations/609_waaiio_delivery_money.sql >/dev/null
@@ -6945,7 +7216,7 @@ jobs:
             "SELECT schemaname||'.'||tablename||' '||policyname||' '||cmd||' '||roles::text||' '||md5(coalesce(qual,'')||coalesce(with_check,'')) FROM pg_policies WHERE schemaname='public' ORDER BY 1" \
             "SELECT c.oid::regclass::text||' '||coalesce(c.relacl::text,'')||' '||c.relrowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind='r' ORDER BY 1"; do
             diff <(psql -Atd m604_before -c "$q") <(psql -Atd m604_again -c "$q")
-            diff <(psql -Atd waaiio_release_oracle -c "$q") <(psql -Atd m604_redo -c "$q")
+            diff <(psql -Atd waaiio_pre_titan_oracle -c "$q") <(psql -Atd m604_redo -c "$q")
           done
           echo "M604 rollback proof: rollback exact, M604 reapplies to the same catalog"
       - name: "Waaiio Delivery PR-3 money (M609, full replay, real PostgreSQL 17)"
@@ -6964,7 +7235,7 @@ jobs:
           # Rollback proof. The oracle replays this branch, so it already has M609.
           # before = oracle + M609 rollback; again = before + M609 + M609 rollback; redo = before + M609 + M609 (re-run).
           # Required: again equals before (the rollback is exact) and redo equals the oracle (M609 re-applies, and a second run changes nothing).
-          for db in m609_before m609_again m609_redo; do createdb --template=waaiio_release_oracle "$db"; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/635-waaiio-delivery-manual-pay-hold-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/631-waaiio-delivery-manual-rider-payments-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/624-waaiio-delivery-rider-payouts-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/622-late-payment-tell-and-close-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/617-waaiio-delivery-desk-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/609-waaiio-delivery-money-rollback.sql; done
+          for db in m609_before m609_again m609_redo; do createdb --template=waaiio_pre_titan_oracle "$db"; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/635-waaiio-delivery-manual-pay-hold-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/631-waaiio-delivery-manual-rider-payments-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/624-waaiio-delivery-rider-payouts-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/622-late-payment-tell-and-close-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/617-waaiio-delivery-desk-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/609-waaiio-delivery-money-rollback.sql; done
           for db in m609_again m609_redo; do psql -q -v ON_ERROR_STOP=1 -d "$db" -f supabase/migrations/609_waaiio_delivery_money.sql >/dev/null; done
           psql -q -v ON_ERROR_STOP=1 -d m609_again -f docs/ops/609-waaiio-delivery-money-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d m609_redo -f supabase/migrations/609_waaiio_delivery_money.sql >/dev/null
@@ -6986,7 +7257,7 @@ jobs:
             "SELECT schemaname||'.'||tablename||' '||policyname||' '||cmd||' '||roles::text||' '||md5(coalesce(qual,'')||coalesce(with_check,'')) FROM pg_policies WHERE schemaname='public' ORDER BY 1" \
             "SELECT c.oid::regclass::text||' '||coalesce(c.relacl::text,'')||' '||c.relrowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind='r' ORDER BY 1"; do
             diff <(psql -Atd m609_before -c "$q") <(psql -Atd m609_again -c "$q")
-            diff <(psql -Atd waaiio_release_oracle -c "$q") <(psql -Atd m609_redo -c "$q")
+            diff <(psql -Atd waaiio_pre_titan_oracle -c "$q") <(psql -Atd m609_redo -c "$q")
           done
           echo "M609 rollback proof: rollback exact, M609 reapplies to the same catalog"
       - name: "Waaiio Delivery PR-5a desk and job lifecycle (M617, full replay, real PostgreSQL 17)"
@@ -7005,7 +7276,7 @@ jobs:
           # Rollback proof. The oracle replays this branch, so it already has M617.
           # before = oracle + M624, M617 rollbacks; again = before + M617 + M617 rollback; redo = before + M617 + M617 (re-run) + M624.
           # Required: again equals before (the rollback is exact) and redo equals the oracle (M617 re-applies, and a second run changes nothing).
-          for db in m617_before m617_again m617_redo; do createdb --template=waaiio_release_oracle "$db"; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/635-waaiio-delivery-manual-pay-hold-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/631-waaiio-delivery-manual-rider-payments-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/624-waaiio-delivery-rider-payouts-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/622-late-payment-tell-and-close-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/617-waaiio-delivery-desk-rollback.sql; done
+          for db in m617_before m617_again m617_redo; do createdb --template=waaiio_pre_titan_oracle "$db"; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/635-waaiio-delivery-manual-pay-hold-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/631-waaiio-delivery-manual-rider-payments-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/624-waaiio-delivery-rider-payouts-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/622-late-payment-tell-and-close-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/617-waaiio-delivery-desk-rollback.sql; done
           for db in m617_again m617_redo; do psql -q -v ON_ERROR_STOP=1 -d "$db" -f supabase/migrations/617_waaiio_delivery_desk.sql >/dev/null; done
           psql -q -v ON_ERROR_STOP=1 -d m617_again -f docs/ops/617-waaiio-delivery-desk-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d m617_redo -f supabase/migrations/617_waaiio_delivery_desk.sql >/dev/null
@@ -7026,7 +7297,7 @@ jobs:
             "SELECT schemaname||'.'||tablename||' '||policyname||' '||cmd||' '||roles::text||' '||md5(coalesce(qual,'')||coalesce(with_check,'')) FROM pg_policies WHERE schemaname='public' ORDER BY 1" \
             "SELECT c.oid::regclass::text||' '||coalesce(c.relacl::text,'')||' '||c.relrowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind='r' ORDER BY 1"; do
             diff <(psql -Atd m617_before -c "$q") <(psql -Atd m617_again -c "$q")
-            diff <(psql -Atd waaiio_release_oracle -c "$q") <(psql -Atd m617_redo -c "$q")
+            diff <(psql -Atd waaiio_pre_titan_oracle -c "$q") <(psql -Atd m617_redo -c "$q")
           done
           echo "M617 rollback proof: rollback exact, M617 reapplies to the same catalog"
       - name: "Waaiio Delivery PR-6 rider payouts (M624, full replay, real PostgreSQL 17)"
@@ -7206,7 +7477,7 @@ jobs:
           # M605 object. before = oracle + M609 rollback + M605 rollback; again = before + M605 + M605 rollback;
           # redo = before + M605 + M609.
           # Required: again equals before (the rollback is exact) and redo equals the oracle (M605 applies cleanly after it).
-          for db in m605_before m605_again m605_redo; do createdb --template=waaiio_release_oracle "$db"; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/635-waaiio-delivery-manual-pay-hold-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/631-waaiio-delivery-manual-rider-payments-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/624-waaiio-delivery-rider-payouts-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/622-late-payment-tell-and-close-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/619-waaiio-delivery-rider-signup-switch-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/617-waaiio-delivery-desk-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/609-waaiio-delivery-money-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/605-waaiio-delivery-riders-rollback.sql; done
+          for db in m605_before m605_again m605_redo; do createdb --template=waaiio_pre_titan_oracle "$db"; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/635-waaiio-delivery-manual-pay-hold-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/631-waaiio-delivery-manual-rider-payments-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/624-waaiio-delivery-rider-payouts-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/622-late-payment-tell-and-close-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/619-waaiio-delivery-rider-signup-switch-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/617-waaiio-delivery-desk-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/609-waaiio-delivery-money-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/605-waaiio-delivery-riders-rollback.sql; done
           for db in m605_again m605_redo; do psql -q -v ON_ERROR_STOP=1 -d "$db" -f supabase/migrations/605_waaiio_delivery_riders.sql >/dev/null; done
           psql -q -v ON_ERROR_STOP=1 -d m605_again -f docs/ops/605-waaiio-delivery-riders-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d m605_redo -f supabase/migrations/609_waaiio_delivery_money.sql >/dev/null
@@ -7229,7 +7500,7 @@ jobs:
             "SELECT tgrelid::regclass||' '||tgname FROM pg_trigger WHERE NOT tgisinternal ORDER BY 1" \
             "SELECT schemaname||'.'||tablename||' '||policyname||' '||md5(coalesce(qual,'')||coalesce(with_check,'')) FROM pg_policies WHERE schemaname IN ('public','storage') ORDER BY 1"; do
             diff <(psql -Atd m605_before -c "$q") <(psql -Atd m605_again -c "$q")
-            diff <(psql -Atd waaiio_release_oracle -c "$q") <(psql -Atd m605_redo -c "$q")
+            diff <(psql -Atd waaiio_pre_titan_oracle -c "$q") <(psql -Atd m605_redo -c "$q")
           done
           echo "M605 rollback proof: rollback exact, M605 reapplies to the same catalog"
       - name: "Waaiio Delivery rider sign-up only switch (M619, full replay, real PostgreSQL 17)"
@@ -7775,138 +8046,7 @@ jobs:
           PGPASSWORD: test_only_ephemeral
           REQUIRE_PG_TESTS: 'true'
         shell: bash
-        run: |
-          set -uo pipefail
-
-          # Discover files
-          mapfile -t PG_FILES < <(find lib -name '*.pg.test.ts' -type f ! -path 'lib/__tests__/waaiio-delivery-609.pg.test.ts' ! -path 'lib/__tests__/web-checkout-636.pg.test.ts' ! -path 'lib/tax/__tests__/purchase-lifecycle.pg.test.ts' ! -path 'lib/tax/__tests__/order-tax-line-638.pg.test.ts' ! -path 'lib/__tests__/web-bank-tender-640.pg.test.ts' ! -path 'lib/__tests__/web-bank-proof-644.pg.test.ts' ! -path 'lib/tax/__tests__/precision-db.test.ts' ! -path 'lib/tax/__tests__/finance-authority-db.test.ts' ! -path 'lib/tax/__tests__/invoice-authority.pg.test.ts' ! -path 'lib/tax/__tests__/sql-calculation-authority.pg.test.ts' ! -path 'lib/tax/__tests__/sql-calculation.pg.test.ts' ! -path 'lib/__tests__/refund-settlement.pg.test.ts' ! -path 'lib/__tests__/refund-migration-guard.pg.test.ts' ! -path 'lib/__tests__/refund-fix-catalog.pg.test.ts' ! -path 'lib/__tests__/refund-fix-cases.pg.test.ts' ! -path 'lib/__tests__/payout-figures.pg.test.ts' ! -path 'lib/__tests__/payout-lock-order.pg.test.ts' ! -path 'lib/__tests__/payout-create-settle.pg.test.ts' ! -path 'lib/__tests__/outside-refunds.pg.test.ts' ! -path 'lib/__tests__/refund-approval.pg.test.ts' ! -path 'lib/__tests__/step-up-hash-parity.pg.test.ts' ! -path 'lib/__tests__/withheld-payout.pg.test.ts' ! -path 'lib/__tests__/write-off.pg.test.ts' ! -path 'lib/__tests__/payout-one-sum.pg.test.ts' ! -path 'lib/__tests__/refund-approval-routes.pg.test.ts' ! -path 'lib/__tests__/refund-fix-emails.pg.test.ts' ! -path 'lib/__tests__/fee-only-allowance-equivalence.pg.test.ts' ! -path 'lib/__tests__/refund-hourly-check.pg.test.ts' ! -path 'lib/__tests__/money-table-grants-585.pg.test.ts' ! -path 'lib/__tests__/platform-fees-per-payment-586.pg.test.ts' ! -path 'lib/__tests__/refund-request-decide-588.pg.test.ts' ! -path 'lib/__tests__/refund-requests-read-only-590.pg.test.ts' ! -path 'lib/__tests__/refund-request-follow-591.pg.test.ts' ! -path 'lib/__tests__/refund-request-amount-cents-597.pg.test.ts' ! -path 'lib/__tests__/admin-platform-money.pg.test.ts' ! -path 'lib/__tests__/admin-platform-money-catalog.pg.test.ts' ! -path 'lib/__tests__/admin-finance-money-594.pg.test.ts' ! -path 'lib/__tests__/admin-finance-money-catalog.pg.test.ts' ! -path 'lib/__tests__/admin-dashboard-summary-giving.pg.test.ts' ! -path 'lib/__tests__/admin-dashboard-owed.pg.test.ts' ! -path 'lib/__tests__/own-number-conversation-count-583.pg.test.ts' ! -path 'lib/__tests__/own-number-receipt-pass-593.pg.test.ts' ! -path 'lib/__tests__/own-number-pass-digits-610.pg.test.ts' ! -path 'lib/__tests__/own-number-refresh-new-account-612.pg.test.ts' ! -path 'lib/__tests__/own-number-transfer-hold-595.pg.test.ts' ! -path 'lib/__tests__/own-number-leave-change-596.pg.test.ts' ! -path 'lib/__tests__/own-number-give-back-600.pg.test.ts' ! -path 'lib/__tests__/rider-dispatch-599.pg.test.ts' ! -path 'lib/__tests__/rider-dispatch-599-money.pg.test.ts' ! -path 'lib/__tests__/rider-dispatch-slice-b-routes.pg.test.ts' ! -path 'lib/__tests__/rider-dispatch-slice-c.pg.test.ts' ! -path 'lib/__tests__/rider-web-session.pg.test.ts' ! -path 'lib/__tests__/rider-multi-job-613.pg.test.ts' ! -path 'lib/__tests__/product-size-weight-614.pg.test.ts' ! -path 'lib/__tests__/notifications-read-at-620.pg.test.ts' ! -path 'lib/__tests__/feedback-reply-status-621.pg.test.ts' ! -path 'lib/__tests__/bot-visit-starts-625.pg.test.ts' ! -path 'lib/__tests__/genuine-check-capability-626.pg.test.ts' ! -path 'lib/__tests__/genuine-check-capability-wiring-1383.pg.test.ts' ! -path 'lib/__tests__/hardening-630.pg.test.ts' ! -path 'lib/__tests__/storage-read-policy-633.pg.test.ts' ! -path 'lib/__tests__/private-uploads-634.pg.test.ts' ! -path 'lib/__tests__/waaiio-delivery-617.pg.test.ts' ! -path 'lib/__tests__/waaiio-delivery-624.pg.test.ts' ! -path 'lib/__tests__/waaiio-delivery-603.pg.test.ts' ! -path 'lib/__tests__/waaiio-delivery-604.pg.test.ts' ! -path 'lib/__tests__/waaiio-delivery-605.pg.test.ts' ! -path 'lib/__tests__/waaiio-delivery-619.pg.test.ts' ! -path 'lib/__tests__/pod-order-state-606.pg.test.ts' ! -path 'lib/__tests__/pod-status-guard-606-routes.pg.test.ts' ! -path 'lib/__tests__/waaiio-delivery-631.pg.test.ts' ! -path 'lib/__tests__/genuine-check-tables-627.pg.test.ts' ! -path 'lib/__tests__/genuine-check-db-628.pg.test.ts' ! -path 'lib/__tests__/retired-bot-codes-637.pg.test.ts' ! -path 'lib/__tests__/genuine-batch-authority-641.pg.test.ts' ! -path 'lib/__tests__/genuine-check-v2-642.pg.test.ts' ! -path 'lib/__tests__/genuine-service-authority-645.pg.test.ts' ! -path 'lib/__tests__/genuine-worker-checkpoints-646.pg.test.ts' ! -path 'lib/__tests__/voice-shared-643.pg.test.ts' ! -path 'lib/__tests__/voice-usage-639.pg.test.ts' ! -path 'lib/__tests__/waaiio-delivery-635.pg.test.ts' ! -path 'lib/__tests__/web-bank-service-647.pg.test.ts' ! -path 'lib/__tests__/genuine-invalid-record-checkpoint-648.pg.test.ts' ! -path 'lib/__tests__/genuine-rollout-maintenance-649.pg.test.ts' ! -path 'lib/__tests__/web-bank-proof-maintenance-650.pg.test.ts' ! -path 'lib/__tests__/web-bank-provider-credential-fence-651.pg.test.ts' ! -path 'lib/__tests__/genuine-verify-keyword-exclusion-652.pg.test.ts' ! -path 'lib/__tests__/genuine-check-billing-653.pg.test.ts' ! -path 'lib/__tests__/genuine-report-authority-654.pg.test.ts' ! -path 'lib/__tests__/genuine-dashboard-authority-655.pg.test.ts' ! -path 'lib/__tests__/genuine-ceiling-alerts-656.pg.test.ts' ! -path 'lib/__tests__/genuine-merchant-app-routes.pg.test.ts' ! -path 'lib/__tests__/genuine-dashboard-app-routes.pg.test.ts' ! -path 'lib/__tests__/web-bank-customer-app.pg.test.ts' ! -path 'lib/__tests__/service-categories-migration.pg.test.ts' ! -path 'lib/__tests__/shared-sender-priority-667.pg.test.ts' | sort)
-          test -f lib/__tests__/agent-business-compat-1353.pg.test.ts || exit 1
-          test -f lib/__tests__/native-form-lifecycle-591.pg.test.ts || exit 1
-          test -f lib/__tests__/refund-request-decide-588.pg.test.ts || exit 1
-          test -f lib/__tests__/saved-card-shared-routing.pg.test.ts || exit 1
-          test -f lib/__tests__/accounting-migration-installation.pg.test.ts || exit 1
-          test -f lib/__tests__/recurring-cancellation-503.pg.test.ts || exit 1
-          test -f lib/__tests__/party-slug-foundation-504.pg.test.ts || exit 1
-          test -f lib/__tests__/full-release-additive-506.pg.test.ts || exit 1
-          test -f lib/__tests__/subscription-owner-downgrade.pg.test.ts || exit 1
-          test -f lib/__tests__/first-shared-assignment-507.pg.test.ts || exit 1
-          test -f lib/__tests__/business-control-columns-508.pg.test.ts || exit 1
-          test -f lib/__tests__/table-keyword-whole-word-509.pg.test.ts || exit 1
-          test -f lib/__tests__/table-overnight-510.pg.test.ts || exit 1
-          test -f lib/__tests__/seating-holds-542.pg.test.ts || exit 1
-          test -f lib/__tests__/party-seating-by-tag-514.pg.test.ts || exit 1
-          test -f lib/__tests__/business-upload-paths-878.pg.test.ts || exit 1
-          test -f lib/__tests__/profile-consent-preferences-515.pg.test.ts || exit 1
-          test -f lib/__tests__/seating-resource-gallery-516.pg.test.ts || exit 1
-          test -f lib/__tests__/form-sends-517.pg.test.ts || exit 1
-          test -f lib/__tests__/party-tables-grants-519.pg.test.ts || exit 1
-          test -f lib/__tests__/api-key-dml-lockdown-520.pg.test.ts || exit 1
-          test -f lib/__tests__/scheduling-price-authority-604.pg.test.ts || exit 1
-          test -f lib/__tests__/payout-covered-range-521.pg.test.ts || exit 1
-          test -f lib/__tests__/property-stay-no-overlap-522.pg.test.ts || exit 1
-          test -f lib/__tests__/public-views-security-invoker-523.pg.test.ts || exit 1
-          test -f lib/__tests__/resellers-own-record-read-only-524.pg.test.ts || exit 1
-          test -f lib/__tests__/feature-trial-clock-525.pg.test.ts || exit 1
-          test -f lib/__tests__/booking-intakes-526.pg.test.ts || exit 1
-          test -f lib/__tests__/shared-channel-has-no-owner-527.pg.test.ts || exit 1
-          test -f lib/__tests__/customer-message-guards-536.pg.test.ts || exit 1
-          test -f lib/__tests__/admin-passkey-step-up-538.pg.test.ts || exit 1
-          test -f lib/__tests__/customer-suspensions-547.pg.test.ts || exit 1
-          test -f lib/__tests__/admin-whatsapp-broadcasts-548.pg.test.ts || exit 1
-          test -f lib/__tests__/stay-confirmation-code-552.pg.test.ts || exit 1
-          test -f lib/__tests__/product-day-availability-555.pg.test.ts || exit 1
-          test -f lib/__tests__/weekly-menu-upload-556.pg.test.ts || exit 1
-          test -f lib/__tests__/table-packages-557.pg.test.ts || exit 1
-          test -f lib/__tests__/service-role-writes-558.pg.test.ts || exit 1
-          test -f lib/__tests__/recurring-record-writes-566.pg.test.ts || exit 1
-          test -f lib/__tests__/customer-email-blocks-559.pg.test.ts || exit 1
-          test -f lib/__tests__/admin-step-up-signin-actions-560.pg.test.ts || exit 1
-          test -f lib/__tests__/business-phone-changed-at-561.pg.test.ts || exit 1
-          test -f lib/__tests__/subscription-admin-action-553.pg.test.ts || exit 1
-          test -f lib/__tests__/admin-access-tightening-549.pg.test.ts || exit 1
-          test -f lib/__tests__/admin-passkey-acl-539.pg.test.ts || exit 1
-          test -f lib/__tests__/party-multi-question-tags-537.pg.test.ts || exit 1
-          test -f lib/__tests__/party-rsvp-flow-540.pg.test.ts || exit 1
-          test -f lib/__tests__/custom-flow-541.pg.test.ts || exit 1
-          test -f lib/__tests__/custom-flow-answers-546.pg.test.ts || exit 1
-          PG_COUNT=${#PG_FILES[@]}
-          printf '%s\n' "${PG_FILES[@]}" | grep -Fx 'lib/__tests__/legacy-accounting-hold.pg.test.ts' >/dev/null || { echo 'Missing required accounting-hold SQL proof'; exit 1; }
-          printf '%s\n' "${PG_FILES[@]}" | grep -Fx 'lib/__tests__/recurring-payment-provenance.pg.test.ts' >/dev/null || { echo 'Missing required recurring payment provenance SQL proof'; exit 1; }
-          echo "Found $PG_COUNT .pg.test.ts file(s):"
-          printf '  %s\n' "${PG_FILES[@]}"
-
-          if [ "$PG_COUNT" -eq 0 ]; then
-            echo "❌ No .pg.test.ts files found — guard tripped"
-            exit 1
-          fi
-
-          # These files share one PostgreSQL cluster, and roles live in it, not
-          # in each clone. An unconditional ALTER ROLE on a shared role rewrites
-          # the same pg_authid row from parallel jobs and fails at random with
-          # XX000 "tuple concurrently updated". The roles above already have the
-          # right attributes, so a file may only ALTER one inside IF NOT/ELSIF NOT.
-          UNSAFE_ALTERS=$(grep -nE "ALTER ROLE (service_role|anon|authenticated)\b" "${PG_FILES[@]}" | grep -vE "(ELSIF|IF) NOT \(SELECT rol" | grep -vE "^[^:]+:[0-9]+:[[:space:]]*//" || true)
-          if [ -n "$UNSAFE_ALTERS" ]; then
-            echo "❌ Unconditional ALTER ROLE on a shared role (races across parallel files):"
-            echo "$UNSAFE_ALTERS"
-            exit 1
-          fi
-
-          # Create one database per file (cloned from pg_template_clean).
-          # Done sequentially because CREATE DATABASE ... TEMPLATE requires
-          # no other connections to the template.
-          declare -A DB_MAP
-          for i in "${!PG_FILES[@]}"; do
-            DB_NAME="pg_test_${i}"
-            psql -d postgres -c "DROP DATABASE IF EXISTS ${DB_NAME};"
-            psql -d postgres -c "CREATE DATABASE ${DB_NAME} TEMPLATE pg_template_clean;"
-            DB_MAP["${PG_FILES[$i]}"]="$DB_NAME"
-            echo "  ✅ ${DB_NAME} (from pg_template_clean) ← ${PG_FILES[$i]}"
-          done
-
-          # Run each file in parallel, capped at 4 concurrent jobs
-          mkdir -p /tmp/pg-test-logs
-          PIDS=()
-          FAILED=0
-          for file in "${PG_FILES[@]}"; do
-            db="${DB_MAP[$file]}"
-            slug=$(echo "$file" | sed 's|[/.]|_|g')
-            log="/tmp/pg-test-logs/${slug}.txt"
-            (
-              TEST_DATABASE_URL="postgresql://test_runner:test_only_ephemeral@localhost:5432/${db}" \
-                npx vitest run "$file" --reporter=verbose 2>&1 | tee "$log"
-            ) &
-            PIDS+=($!)
-            # Cap at 4 concurrent
-            if [ "${#PIDS[@]}" -ge 4 ]; then
-              wait "${PIDS[0]}" || FAILED=1
-              PIDS=("${PIDS[@]:1}")
-            fi
-          done
-
-          # Wait for all remaining
-          for pid in "${PIDS[@]}"; do
-            wait "$pid" || FAILED=1
-          done
-
-          # Always print all logs before deciding to exit
-          echo ""
-          echo "═══════════════════════════════════════════════════"
-          echo "Combined .pg.test.ts results"
-          echo "═══════════════════════════════════════════════════"
-          for file in "${PG_FILES[@]}"; do
-            slug=$(echo "$file" | sed 's|[/.]|_|g')
-            log="/tmp/pg-test-logs/${slug}.txt"
-            echo ""
-            echo "── ${file} (database: ${DB_MAP[$file]}) ──"
-            tail -20 "$log"
-          done
-
-          if [ "$FAILED" -ne 0 ]; then
-            echo ""
-            echo "❌ One or more .pg.test.ts files failed"
-            exit 1
-          fi
+        run: source scripts/ci-isolated-pg-tests.sh
 
       - name: Verify zero skipped .pg.test.ts tests (per-file)
         run: |

@@ -65,6 +65,17 @@ describe('Provider adapters', () => {
 
   // ── PAYSTACK ──
 
+  it('rejects DVA payment markers before provider access', async () => {
+    const { verifyWithProvider } = await import('../provider-adapters');
+    const r = await verifyWithProvider(buildSupabase(), {
+      provider: 'paystack', gatewayReference: 'dva_synthetic', expectedAmount: 100,
+      expectedCurrency: 'NGN', paymentMetadata: { dva: true, payment_origin: 'platform' },
+      isNewAuthority: true, businessId: 'biz-1',
+    });
+    expect(r).toEqual({ status: 'config_error', reason: 'dva_managed' });
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
   it('1. Paystack platform → platform credential', async () => {
     mockFetch.mockResolvedValueOnce({ ok: true, status: 200, json: () => ({ data: { status: 'success', amount: 500000, currency: 'NGN', id: 'tx1', channel: 'card', authorization: { reusable: true, authorization_code: 'AUTH-1', last4: '1234', brand: 'visa', exp_month: 12, exp_year: 2030 }, customer: { email: 'payer@example.test', customer_code: 'CUS-1' }, fees: 750 } }) });
     const { verifyWithProvider } = await import('../provider-adapters');
