@@ -229,6 +229,23 @@ describe('#1193 WhatsApp alerts card', () => {
     expect(screen.getByRole('button', { name: 'Change number' })).toBeTruthy();
   });
 
+  it('shows the new invitation and QR after explicitly re-ticking a stopped number', async () => {
+    const stopped = { id: 'owner-r', address: '+2348012345678', confirmed: false, stopped: true };
+    fetcher.mockImplementation((_url: string, init?: RequestInit) => init?.method === 'POST'
+      ? json({ on: true, confirmed: false, invitation: { url: ownerLink, expires_at: '2099-01-01T00:00:00Z' } })
+      : json({ ...base, owner: stopped, agreement: { price_minor: 1300, currency: 'NGN' } }));
+    card();
+    expect(await screen.findByText(/Stopped — they replied STOP/)).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Open WhatsApp to confirm' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Change number' }));
+    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(screen.getByRole('button', { name: 'Turn on WhatsApp alerts' }));
+    expect((await screen.findByRole('link', { name: 'Open WhatsApp to confirm' })).getAttribute('href')).toBe(ownerLink);
+    expect(screen.getByTestId('alert-qr').getAttribute('data-value')).toBe(ownerLink);
+    expect(posts()[0].body).toMatchObject({ action: 'on', number: stopped.address, agreed: true });
+    expect(screen.queryByRole('button', { name: 'Get a new confirmation link' })).toBeNull();
+  });
+
   it('a typed number gets the WhatsApp confirmation link (F7); editing the number clears the tick', async () => {
     let switchedOn = false;
     fetcher.mockImplementation((url: string, init?: RequestInit) => {

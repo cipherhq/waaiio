@@ -50,7 +50,7 @@ function OwnerAlertsCard({ businessId, businessName, countryCode }: { businessId
   // The tick is stored with the price shown when it was ticked (S9) and only counts while it is live.
   const [agreedAt, setAgreedAt] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
-  const [link, setLink] = useState<{ url: string; address: string; expiresAt?: string } | null>(null);
+  const [link, setLink] = useState<{ url: string; address: string; expiresAt?: string; retickedStopped?: boolean } | null>(null);
   const [copied, setCopied] = useState(false);
 
   const load = useCallback(async () => {
@@ -58,6 +58,7 @@ function OwnerAlertsCard({ businessId, businessName, countryCode }: { businessId
       const data = await call(`${endpoint}?business_id=${encodeURIComponent(businessId)}`) as Status;
       if (!alive.current) return;
       setStatus(data);
+      if (data.owner?.confirmed) { setLink(null); setCopied(false); }
       setNumber(current => current || data.legacy?.number || data.owner?.address || data.default_number || '');
       setError('');
     } catch (cause) {
@@ -91,7 +92,7 @@ function OwnerAlertsCard({ businessId, businessName, countryCode }: { businessId
       price_minor: status.price.cost_minor, currency: status.price.currency });
     if (!alive.current) return;
     const url = safeAlertConfirmationLink(data.invitation?.url);
-    setLink(url ? { url, address, expiresAt: data.invitation?.expires_at } : null); setCopied(false); setAgreed(false); setEditing(false);
+    setLink(url ? { url, address, expiresAt: data.invitation?.expires_at, retickedStopped: status.owner?.stopped === true && status.owner.address === address } : null); setCopied(false); setAgreed(false); setEditing(false);
     await load();
   });
   const resume = () => act(async () => {
@@ -118,6 +119,9 @@ function OwnerAlertsCard({ businessId, businessName, countryCode }: { businessId
   const on = !!status?.owner && !!status.agreement && !status.paused && !priceUp;
   const showForm = !unavailable && (!on || editing);
   const currentLink = link?.address === status?.owner?.address ? link : null;
+  // STOP remains recorded until the recipient consumes the new invitation.
+  // Display that new invitation only after the explicit re-tick in this form.
+  const pendingLink = currentLink && !status?.owner?.confirmed && (!status?.owner?.stopped || currentLink.retickedStopped) ? currentLink : null;
 
   return (
     <section aria-label="WhatsApp alerts" className="rounded-xl border border-gray-200 bg-gray-50 p-4 dark:border-gray-700 dark:bg-gray-700/30">
@@ -153,14 +157,14 @@ function OwnerAlertsCard({ businessId, businessName, countryCode }: { businessId
           ) : (
             <p className="text-xs text-gray-700 dark:text-gray-300">Confirm {status.owner.address} on WhatsApp to start your alerts.</p>
           )}
-          {currentLink && !status.owner.confirmed && !status.owner.stopped && (
-            <AlertConfirmationLink url={currentLink.url} expiresAt={currentLink.expiresAt} label={status.owner.address} onCopy={() => void act(async () => {
-              await navigator.clipboard.writeText(currentLink.url);
+          {pendingLink && (
+            <AlertConfirmationLink url={pendingLink.url} expiresAt={pendingLink.expiresAt} label={status.owner.address} onCopy={() => void act(async () => {
+              await navigator.clipboard.writeText(pendingLink.url);
               if (alive.current) setCopied(true);
             })} />
           )}
-          {copied && currentLink && !status.owner.confirmed && !status.owner.stopped && <p role="status" className="text-xs text-green-700">Confirmation link copied. Share it privately with the recipient.</p>}
-          {/* A STOPped number is disabled until it is re-ticked ("Change number"), so no link here. */}
+          {copied && pendingLink && <p role="status" className="text-xs text-green-700">Confirmation link copied. Share it privately with the recipient.</p>}
+          {/* An idle STOPped number must re-tick through Change number. */}
           {!status.owner.confirmed && !status.owner.stopped && status.owner.id && (
             <button type="button" className={buttonClass} disabled={busy} onClick={() => void newLink()}>{currentLink ? 'Renew confirmation link' : 'Get a new confirmation link'}</button>
           )}
