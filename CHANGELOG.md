@@ -1,3 +1,400 @@
+## 2026-12-20 — Support message policy maintenance
+
+- Align support-message access with the existing merchant and admin support interfaces. Keep existing messages and admin workflows unchanged.
+
+## 2026-12-20 — Stripe webhook signature validation
+
+- Reuse a shared delivery-signature verifier across Stripe payment and transfer handlers, preserving each handler's configured secret and payment processing behavior.
+- Verify signed delivery freshness and preserve valid provider retries with focused route regression tests.
+
+## 2026-12-20 — Correct staging QA deployment identity verification
+
+- Share the tested identity guard between the staging QA workflow and Playwright fixtures. The canonical staging origin can use its Vercel project's internal production target when the pinned project, staging database, exact commit and deployment identity all match.
+- Preserve preview-only admission for allowlisted preview URLs and fail closed for unsafe targets, incorrect or missing identity or redirects. Incorrect staging URL, deployment or database configuration continues to block QA.
+- Update `.github/workflows/staging-qa.yml`, `e2e/fixtures/staging-guard.ts` and `lib/__tests__/qa-staging-guard.test.ts`; this affects QA tooling only, with no change to runtime application or deployment behavior.
+
+## 2026-12-20 — Preferred shared WhatsApp number for new allocations (#1476)
+
+- M667 adds operator-controlled shared routing priority (default 100), retaining existing merchant assignments. New first assignments and authorized leave-to-shared use the eligible active Meta sender for the merchant's country, then priority, then the stable channel ID. Ghana retains its existing country-first Nigerian fallback. The migration makes no sender configuration or assignment changes.
+- Existing shared senders keep priority 100. After compatible schema and application releases, a separately authorized operation may configure the verified new Nigerian sender at priority 0. Until then the existing sender remains the default. [Activation and rollback procedure](docs/ops/667-shared-sender-priority.md).
+- Evidence: exact M667 function and grant guards, full PostgreSQL replay and 16 migration tests, plus ordinary M507/M508 and own-number lifecycle regressions.
+
+## 2026-12-20 — Recurring card authorization maintenance
+
+- Retain exact setup payment reference correlation for Paystack recurring authorization and preserve existing payment and manual recovery paths.
+- Extend signed webhook regression tests for activation, ordinary payments and replay handling.
+
+## 2026-12-20 — Mobile dashboard navigation and feature discovery
+
+- Promoted the existing Add Features catalog link above collapsible navigation sections and labeled the existing disabled-capability shortcut list Available features. Preserved eligibility, managed Verify gating, rail navigation and catalog activation. The mobile drawer returns keyboard focus to its launcher.
+- Added a native mobile Settings tab selector using the same selection and section-reset logic as the desktop tabs; existing Settings deep links remain supported.
+- Moved the normal merchant dashboard's mobile Help and Ace AI launchers to the header, sized their panels to the mobile viewport, and supported explicit close and keyboard focus restoration. The impersonating dashboard still omits both controls.
+- Updated only overview, order and product sales summary layouts, the catalog's unsaved-changes bar, and narrow order-reference wrapping. The existing metric values, capability save and transaction actions remain unchanged.
+- Affected files: dashboard layout, Sidebar, FloatingHelp, Copilot, Settings page, capability catalog, overview and Orders pages, Product SalesAnalytics and scoped dashboard CSS. Regression risk includes navigation eligibility, tour anchors, small-screen input/panel reachability and sticky catalog actions; focused component tests cover navigation, Settings and support-panel behavior.
+
+## 2026-12-20 — M662 production migration compatibility
+
+- Owner-approved production statement and PostgreSQL 17 catalog delta preserve the existing payout authority contract and staging's exact M662 migration.
+- Release V3 binds the reviewed statement and catalog delta to production admission while requiring the canonical statement in staging. Deploy recomputes the migration inventory from the target commit.
+- The disposable PostgreSQL 17 replay exercises both variants, downstream migrations and the existing financial lifecycle regression suite. Gate tests exercise exact ledger and catalog admission and reject unexpected variants.
+- Could break: a stale packet or database catalog that differs from the reviewed environment-specific statement fails release admission. Titan rollout remains inactive.
+
+## 2026-12-20 — Internal endpoint credential maintenance
+
+- Align the promotion recovery and legacy contract-link entry points with the existing internal Bearer token convention. Keep server-side database access and notification behavior unchanged.
+- Add focused authorization and recovery outcome regression tests.
+- Deployment requires the independent internal credential to be configured and any external callers to use the updated contract.
+
+## 2026-12-20 — Friendly WhatsApp entry links
+
+- Merchant WhatsApp links and printed QR codes now compose a clear action with instructions to tap Send.
+- Eligible dedicated-number action links navigate directly to the same capability as shared-number links, with the existing protected-session and merchant eligibility checks.
+- Older links and campaign keywords retain their established routing. Unavailable giving categories recover to the giving menu.
+
+## 2026-12-20 — Make active flow navigation visible and fix queue commands
+
+- Reuse the approved business-main-menu navigation in PR #1458. The shared Custom Flow engine now shows a Back and Cancel instruction in active menu and question footers, and on text-only search, date and retry prompts. The builder live and interactive previews show the same guidance.
+- Existing merchant choices, the three-button and ten-row limits, saved answers, and the existing meaning of Back and Cancel are preserved. Main menu leaves the flow for the business menu; Back starts the flow again; Cancel closes it. Tests preserve answer and routing behavior and cover full menus and typed exit.
+
+- `lib/bot/flows/executor.ts` now adds the existing localized navigation hint to known safe pre-transaction text prompts, preserving interactive options, merchant-authored copy, and payment-sensitive prompts.
+- Queue name entry uses the existing Back history handler in `lib/bot/handlers/escape-hatches.ts`. The queue flow and its scoped BotService input routing accept an explicit Leave queue action; ordinary Exit and Leave remain conversation navigation. Focused tests cover the existing queue mutation scope, ordinary exits, and saved-name behavior.
+
+## 2026-12-20 — Critical dependency patches
+
+- Update the root Vite lock to 8.3.7 and cross-spawn to 7.1.2 in both root and Admin lockfiles. Retain the already-patched Admin Vite version.
+- Preserve existing dependency constraints and narrowly update the resolver-required PostCSS and nanoid entries. Review remaining high and moderate advisories separately.
+
+## 2026-12-20 — Consistent sign-in redirect validation
+
+- Reuse one same-origin destination validator across the auth callback, merchant sign-in and two-step verification while preserving expected fallback destinations.
+- Exercise the shared validator, actual callback route and rendered sign-in navigation with targeted regression tests.
+- Could break: unusual or ambiguous redirect paths now fall back to a known local destination; normal internal paths, query values and fragments remain supported.
+
+## 2026-12-20 — Clarify the Admin production environment banner
+
+- Display the verified production identity in informational violet in `admin/src/components/EnvironmentIdentityBar.tsx`, keeping the existing environment label and build metadata prominently visible.
+- Extend `admin/src/__tests__/environment-identity-bar-424.test.tsx` to check the production, staging, and unverified presentation.
+- Impact: Admin shell appearance only. The existing logical environment detection, amber staging presentation, and red unverified warning are preserved.
+- Regression risk: environment recognition and warning visibility; the existing identity tests and targeted color assertions cover these states.
+
+## 2026-12-20 — Ace setup monthly quota accounting (M669)
+
+- Chat and non-weekly image reading use one atomic monthly allowance, counting each admitted provider attempt. Weekly menu reading retains its existing daily allowance.
+- Evidence: route regressions and PostgreSQL 17 admission, concurrency, and grant tests.
+
+## 2026-12-19 — Custom flows and WhatsApp forms offer a way back to the main menu
+
+- What changed: every custom-flow menu, question and final message now offers "🏠 Main menu" (a button or list row where WhatsApp has room, otherwise the line "Type *MENU* for the main menu."). Browse lists, search prompts, "no match" replies and "I found a few matches" lists end with that line; long texts are shortened first so WhatsApp's 1024-letter cut never drops it. The goodbye sent when a flow closes (CANCEL, a question with no next step, an unavailable hand-off) also carries the Main menu button. Typing MENU / MAIN MENU, or tapping the button, closes the custom flow first, before any welcome-back offer, unpublished-flow or republish recovery, and the normal bot shows the business's main menu; BACK and START OVER still return to the top of the flow. The two-wrong-answers help line now reads "Reply *back* to start again, *menu* for the main menu, or *human* to talk to a person." A WhatsApp form not tied to an event ends with a Main menu button instead of plain "Thank you"; on the shared number a first-time customer's tap opens that business because a WhatsApp form answered from the same number to that business in the last 24 hours now counts as a past visit for this button (`BotService.recentNativeFormBusiness`, active businesses only). The builder's live phone preview shows the same, and in "Try it" tapping Main menu ends the test chat with a note that the flow is left. Owner decisions 2026-12-19 ("Main menu everywhere"; "Fix both" for section ends and the help line), from the JHDC demo finding no way back from "I'm New Here".
+- Files: `lib/bot/custom-flow/engine.ts`, `lib/bot/custom-flow/answers.ts`, `lib/custom-flow-builder/live-preview.ts`, `lib/custom-flow-builder/preview.ts`, `lib/whatsapp-forms/webhook.ts`, `lib/bot/bot.service.ts`, and their tests.
+- Affects: every published custom flow (menus with 1–2 or 4–9 options gain a Main menu entry; 3-option and 10-option menus and 3-option questions get the text line; a flow's last message gains the button, or the line when it has a picture), the builder preview, and the receipt for event-less native forms. Event registration forms are unchanged ("Continue registration").
+- What could break: "menu" typed inside a custom flow used to return to the flow's first menu and now leaves the flow; merchants who relied on that now use BACK. The button id reuses the existing next-steps "menu:<business>" postback, so it behaves like View Options elsewhere. A flow's final message is now sent as a button message instead of plain text. The stale next-steps button now also reads `form_responses` (this number, that business, native, last 24 hours) before falling back to the past-business picker.
+
+## 2026-12-19 — Add staging-only voice diagnostic outcomes
+
+- Identify the admitted WhatsApp voice attempt stage using fixed outcome codes and validated HTTP statuses, only on the explicitly identified staging deployment.
+- Files: `lib/bot/voice-diagnostics.ts`, `lib/bot/dedicated-voice.ts`, `lib/bot/transcription.ts`, and the existing provider and signed-webhook voice regression tests.
+- Affects staging runtime diagnostic logs. Existing media limits, provider calls, admissions, settlement, private chat retention, customer replies and production logs remain unchanged. Diagnostic output excludes customer content, credentials, transport identifiers and provider error bodies; staging deployment identity must match for any outcome to be logged.
+
+## 2026-12-19 — Fix Verify QR export links on staging
+
+- Verify printer CSV exports generated on the explicitly identified staging deployment now use the staging merchant verification URL. Production URLs retain their permanent canonical hostname.
+- Files: `lib/genuine/links.ts`, `lib/__tests__/verify-merchant-links.test.ts`, `lib/genuine/__tests__/worker.test.ts`.
+- Affects QR exports generated after the correction. Existing exports retain their original bytes. An incorrect staging deployment identity would continue generating production-host links. Tests cover the trusted staging identity, production and unset environment, conflicting identities, alternate configured origins and exact CSV content.
+
+## 2026-12-19 — Show Verify code generation progress beside the Generate button
+
+- Merchants receive immediate generation feedback and the exact admitted batch's queued, processing, completed code count or failure status beside the Generate codes button. The UI permits another admission after the initial request completes and stops showing late results from a different product or business.
+- Files: `components/genuine/VerifyManager.tsx` and `lib/genuine/__tests__/merchant-ui.test.tsx`.
+- Affects the merchant and team Verify generation experience. Progress follows the existing authorized batch page and exact status reads without changing cursor pagination or the server, capacity, idempotency, upload, and retry rules. Regression tests cover delayed requests, actual terminal counts, failures, displaced rows, concurrent later admissions, scope switches, denied status and uncertain admission retries.
+
+## 2026-12-19 — Print Waaiio Verify product QR labels
+
+- Merchant owners can prepare their completed batch's existing private printer CSV and download actual-size small (35 × 45 mm), medium (50 × 60 mm), or large (70 × 85 mm) vector label PDFs, packed on A4/US Letter sheets or individual pages. They may also download individual high-resolution QR images. Each group is bounded to 250 codes, with continuing authorized downloads until its artifact expires.
+- Printable labels include the canonical verification QR and readable manual code. Hidden-placement labels delineate the cover area and require physical opaque concealment of both the QR and manual code. The dashboard reminds users to print PDFs at 100%, sample scan and respect historical code validity.
+- Files: `app/api/genuine-check/route.ts`, `lib/genuine/print-rows.ts`, `lib/genuine/print-labels.ts`, `lib/genuine/types.ts`, `components/genuine/VerifyManager.tsx`, `components/genuine/PrintBatchLabels.tsx`, and focused print row, renderer, HTTP and UI tests.
+- Affects the existing owner-audited batch printer export. Print reads are bounded and immutable, with a position-only signed continuation and current owner/rollout/expiry revalidation. Existing CSV downloads, historical owner rights, code generation, database, worker and billing authority are preserved. A staging export with an old production-host QR may need regeneration before printing.
+
+## 2026-12-19 — Accept typed flow-switch confirmation labels
+
+- Changed `lib/bot/flows/executor.ts` to recognize the displayed localized affirmative label during a pending flow-switch confirmation, alongside the existing button and bare affirmative inputs.
+- Updated `lib/bot/__tests__/slice-559-executor-reroute.test.ts` to cover the displayed labels, existing confirmation paths, and recovery behavior.
+- Affects customer flow transitions in the WhatsApp bot. The regression surface is localized affirmative handling and the existing pending-switch transition. Capability revalidation and session write safeguards are unchanged.
+
+## 2026-12-19 — Titan dedicated account-number payment certification foundation
+
+- M658–M665 (`supabase/migrations/` and matching catalog/rollback files) add inactive dedicated-account eligibility, consent and identity, verified transfer receipts, exact order matching, canonical payment finalization, payable exclusion, DVA refund attempts, private notices and isolated staging administration.
+- `lib/payments/titan-dva/`, `lib/bot/titan-dva/`, the bot executor and payment handlers route scoped account setup, checkout, payment recovery and refund work. Ordinary card, bank-transfer and connected merchant payment routes retain their existing authority. Dashboard and receipt queries exclude unfinished DVA sales.
+- The isolated webhook and recovery routes are staging-test-only and default disabled. Webhook admission verifies Paystack’s dedicated test signing secret and timestamp-bound raw-body HMAC; the restricted API credential stays separate. No live Titan activation, provider credential fallback or automatic uncertain-refund resend is included. Actual late-refund authority, provider certification and unapproved notice channels remain release prerequisites.
+- Risks to verify include merchant eligibility, exact provider identity, one-time receipt/refund claims, payment and stock finalization, payable timing, historical grants and rollback ordering, and normal payment/refund behavior. Dedicated disposable PostgreSQL tests and targeted application regressions cover these boundaries.
+
+## 2026-12-19 — Keep long service lists reachable in WhatsApp
+
+- Reuse the existing WhatsApp list paging for services/classes, appointments, staff, service add-ons, payment categories and property pickers (including legacy service listings). More and Previous redisplay the current step; selecting a row continues the existing journey.
+- Show the configured starting price for variable-price services and appointments.
+- Affected files: bot booking and service-picker flows, localized copy, shared list paging and behavioral catalog tests. Regression risk: paging state, typed names, staff/add-on selection and repeat bookings.
+
+## 2026-12-19 — Service categories for WhatsApp bookings
+
+- Add a merchant's optional service category using the existing product category field, with category assignment, editing and clearing. M657 adds nullable service category metadata.
+- Show eligible service groups in WhatsApp before individual services when more than one populated group exists. Customers can navigate paged categories and services, return to the category list, and select by name or the displayed position. Unassigned services are grouped under Other services.
+- Affected: Services dashboard, shared category field and service payload, scheduling/class service picker, localized copy, scoped catalog snapshot state and related migration/CI tests. Public booking and directory presentation, existing service selection without categories and downstream booking/payment authority are preserved.
+- Regression risk: stale catalog selections, grouped numeric input, language switches, shared business or capability changes, merchant branch overrides, category save validation and migration-before-app ordering.
+
+## 2026-12-19 — Correct rider hand-over privacy test's opaque identifier assertion
+
+- The real PostgreSQL rider hand-over route test now checks the exact allowed response structure and rejects the fixture payment amount as a numerical or string value at any nesting level. It still rejects private address and phone substrings, while permitting valid opaque UUIDs containing the digits of the fixture amount.
+- File: `lib/__tests__/rider-dispatch-slice-b-routes.pg.test.ts`.
+- Affects test evidence for the F98 rider hand-over response privacy contract. The existing job field allowlist, grants, hand-over authorization, payment fixture and customer-data rejection assertions are retained; the application and database migrations are unchanged.
+
+## 2026-12-18 — Prepare web-shop bank transfer authority (#1201)
+
+- M640 prepares durable order-bound card attempts and bank offers, verified checkout-token association and exact payment/cancellation authority.
+- This first database migration is inert for the application; proof, provider integration and customer activation remain separately gated.
+- Managed checkout retains the current eligible country/payment processor and verified customer identity. Dispatched untaxed attempts remain fenced until verified terminal-provider evidence is available.
+- Existing WhatsApp transfers and ordinary web card checkout keep their current authority. Reviewed catalog delta and separate migration approval are required.
+
+## 2026-12-18 — Prepare scoped web-shop bank service authority (#1201)
+
+- Prepare exact verified-receipt checkout, recovery, proof and merchant decision service operations.
+- Bind card preparation, fees and current custody route atomically, with separate dispatch and verified provider-reference or terminal observation.
+- Preserve canonical direct merchant refund obligations and both existing online custody routes.
+- Select safe expired holds independently of blocked payment reconciliation; retain bounded cursor access to older unresolved and legacy web orders.
+- Keep admission disabled until application integration and separately approved acceptance.
+
+## 2026-12-18 — Bind verified managed card route to exact credential revision (#1201)
+
+- Fence preparation and dispatch to the same provider-attested typed route and opaque database-issued credential revision.
+- Preserve existing payment custody, fees, terminal observation and same-account recovery authority.
+- Expose the existing frozen launch fee through the scoped reconciliation context.
+- Keep provider certification and activation separately gated.
+
+## 2026-12-18 — Add scoped bank proof maintenance and owner history (#1201)
+
+- Add bounded current-owner history for closed-offer late fund dispositions.
+- Record durable signed-upload capability envelopes and exact temporary proof cleanup claims.
+- Preserve immutable accepted payment evidence, existing custody and receipt authority.
+- Keep provider certification and application activation separately gated.
+
+## 2026-12-18 — Prepare web-shop bank proof and provider authority (#1201)
+
+- Prepare immutable, private proof receipts for the original bank-payment deadline, with customer receipt recovery and audited merchant resolution.
+- Preserve separately authorized fulfillment approval and direct merchant refund obligation, including canonical tax allocation.
+- Prepare exact provider account/reference verification for card-to-bank switching and private records for late direct funds.
+- Preserve existing checkout and custody routes. The new authority is inactive until the separate application and provider acceptance work.
+
+## 2026-12-18 — Prepare web-shop bank transfer checkout (#1201)
+
+- Add private verified-receipt access, phone recovery, exact payment-method choice and protected bank proof submission.
+- Prepare provider-account-verified card attempts and independent bounded expiration/reconciliation, preserving existing provider splits and Waaiio-held manual settlement.
+- Prepare current-owner private proof review, payment-only/fulfillment decisions and late external funds records. Accepted bank proof is restricted payment-record evidence under the seven-year retention policy; only unaccepted expired temporary uploads enter verified cleanup.
+- The managed checkout feature is disabled by default and depends on the separately reviewed M640, M644, M647, M650 and M651 authority, exact provider account and connected-header certification, and release approvals.
+
+## 2026-12-18 — Waaiio Verify resumable worker checkpoints (#1383 PR6)
+
+- Adds bounded upload validation error summaries and independently verified source digest checkpoints.
+- Adds durable export assembly, final-object verification and fenced cleanup receipts, including orphaned jobs.
+- Requires a valid stored WhatsApp bot code for new inventory and retains signed import cleanup duties across deleted jobs.
+- Keeps merchant data access scoped and Verify activation pending.
+
+## 2026-12-18 — Waaiio Verify dual-domain check authority (#1383 PR6)
+
+- Adds a separate genuine check service authority using tenant-scoped genuine and promo digests and managed generation.
+- Retires the previous single-digest call surface while retaining existing replay and promotion behavior.
+- Adds durable usage provenance and isolated PostgreSQL verification for access, immediate void cutoffs, concurrency and rollback.
+
+## 2026-12-18 — Waaiio Verify scoped service authority (#1383 PR6)
+
+- Adds service-only merchant inventory, code job and owner export authority for the forthcoming dashboard.
+- Keeps raw exports separate from masked history and records upload expiry before cleanup.
+- Adds isolated PostgreSQL permission, lifecycle, worker fence and rollback verification while Verify activation stays pending.
+
+## 2026-12-18 — Waaiio Verify atomic rollout and maintenance (#1383)
+
+- Adds a default-off rollout authority with an audited owner-only transition.
+- Pauses valid work while Verify is off and permits eligible private cleanup and already committed voids.
+- Preserves a known response from an already-dispatched private export session across a pause.
+- Fences new inventory, checks, publication and signed link confirmation behind the same rollout state.
+
+## 2026-12-18 — Waaiio Verify customer report authority
+
+- Added event-bound, duplicate-safe customer reports and exact report counters under the existing Verify rollout and business authority. Raw report records are private and accessed through reviewed service authority.
+
+## 2026-12-18 — Waaiio Verify merchant activity and reports
+
+- Added exact check and product-line activity, flag actions, masked reports, audited single-contact access and scoped CSV download using the reviewed Verify dashboard authority.
+- Added daily private-data retention and fenced notification jobs, including the approved hourly ceiling alert audiences. Platform ceiling mutations use existing action-bound admin step-up.
+
+## 2026-12-18 — Waaiio Verify customer reports
+
+- Added event-, merchant-, phone- and channel-scoped report conversations with confirmed contact notice delivery, optional location and safe duplicate responses.
+- Kept report drafts out of unrelated command paths and discarded unfinished reports on navigation or a new scan.
+
+## 2026-12-18 — Waaiio Verify customer replies
+
+- Added deterministic customer result copy with event-scoped actions, date precision and existing white-label policy.
+- Prepared fixed Verify localization in all eight language blocks for the required language approval before activation.
+- Prepared event- and tenant-bound report prompts and private location handling for the reviewed reporting authority.
+
+## 2026-12-18 — Waaiio Verify customer menus
+
+- Added current-grant and rollout-gated Verify entries to the customer WhatsApp menu while preserving merchant capability controls and ordinary message routing.
+- Added fixed Verify and Instant Win choices for eligible brands and ordinary editable Verify labels on other menus, with current-menu selection and stale-message protection.
+
+## 2026-12-18 — Waaiio Verify permanent QR link routing
+
+- Added the inactive Verify QR link route and canonical WhatsApp prefill, with dedicated redirect rate limiting and existing merchant channel readiness checks.
+- Prepared typed customer check classification and exact scoped dual-digest authority for the later shared and dedicated bot integration.
+- Prepared exact shared-number and fixed dedicated-number routing decisions that preserve live staff chat and payment PIN steps and never use fuzzy merchant matching for Verify prefills.
+
+## 2026-12-18 — Waaiio Verify WhatsApp routing
+
+- Added exact shared-number and dedicated-number Verify routing behind the separate rollout and billing authorities, preserving staff chat, payment PIN steps, and existing merchant session state.
+- Added typed and scoped check, age confirmation, and event navigation with delayed ordinary first contact for sessions created by a scan.
+
+## 2026-12-18 — Waaiio Verify merchant inventory and private worker application
+
+- Added a managed-contract or eligible history-only Waaiio Verify dashboard, a scoped team management page for authorized admins/managers, and a real role-aware product-line form, generation/import jobs, masked inventory, safe void/archive and owner-only historical printer exports. Owner sidebar and team invitation visibility use the exact server-authority projection. Public capabilities, plans, bot AI and customer routing remain gated by their existing boundaries.
+- Added authenticated merchant HTTP operations and the cron worker under `app/api/genuine-check`, `app/api/cron/genuine-jobs`, `lib/genuine` and `components/genuine`. The worker uses M645/M646 named service facades for admission, fenced data transitions, resumable immutable upload SHA-256 validation, private CSV part manifest assembly, exact final artifact verification, and durable source/export orphan cleanup. Existing promo hashing remains the same. Genuine item and phone domains require independent keys.
+- Tests include actual route, parser, worker, Storage request, role/navigation and rendered UI regressions plus the dedicated `lib/__tests__/genuine-merchant-app-routes.pg.test.ts` full-replay PostgreSQL17 HTTP/worker suite with synthetic authentication and in-memory Storage.
+- Could break: activation without the approved M641/M642/M645/M646 migrations, independent cryptographic keys, exact provider TUS immutability/ranges/size/expiry certification, or validated customer routing could prevent Verify operations. This PR remains switched off by default and has no self-service contract activation. The later release and provider acceptance gates are mandatory. Unknown provider TUS expiry requires its separately certified guard; orphan duties stay pending until actual deletion can be verified.
+
+- Review corrections reject empty or oversized declared CSVs before admission, reconcile scoped prior upload status without recreating uncertain TUS sessions, rebuild loaded job pages from refreshed sequential keyset boundaries during polling, retain selected and displaced pending rows through scoped status reads, consume oversized well-delimited records with bounded memory and exact known ordinals, and discard delayed relative download signatures outside the audited expiry. M648 adds the coordinated finite discard checkpoint, called by the worker to resume an oversized invalid record across leases without storing its raw bytes or advancing the committed row/hash before its boundary.
+
+- M649 coordinates durable rollout and maintenance with the existing deployment readiness flag. New work, private artifact publication, and signing confirmations require both deployment flags and database rollout. Maintenance can continue previously committed voids, invalid/expired job cleanup and private orphan duties while valid jobs pause. Known durable cursors and provider locators resume within the original deadlines. Prepared, undispatched work can resume safely, and a dispatched POST with a known successful private receipt can be recorded durably while paused. An uncertain dispatched POST cannot be repeated and remains subject to verified cleanup. In-flight provider writes authorized before pause may finish privately and are still fenced at database publication. Both deployment flags remain unset until separately certified.
+
+## 2026-12-18 — Waaiio Verify keyword exclusion
+
+- Added scoped reciprocal VERIFY keyword guards for effective managed Verify configuration, merchant and system/category keyword writers, including concurrent changes. Verify remains disabled.
+
+## 2026-12-18 — Waaiio Verify resumable invalid CSV records (#1383 PR6)
+
+- Adds bounded, raw-free checkpoints for discarding an already invalid record across worker leases.
+- Retains exact row counts and distinguishes an unclosed terminal CSV structure.
+- Keeps Verify activation and provider certification pending.
+
+## 2026-12-18 — Verify dashboard authority
+
+- Prepare scoped masked dashboard counts, reports and flags, audited contact and data export, flag review and dismissal.
+- Prepare administrator billing-count and ceiling authority, daily private-data retention and local-time digest jobs. No provider sends or activation.
+
+## 2026-12-18 — Verify hourly ceiling notifications
+
+- Prepare one dashboard alert and separately fenced owner and platform-email deliveries per brand and local hour when the existing Verify unknown-code ceiling is first reached. No provider send or activation.
+
+## 2026-12-18 — Verify report privacy and first-contact routing
+
+- Encrypted suspended report and age-check drafts with authenticated conversation and version binding, including when the rollout is paused.
+- Preserved ordinary first-contact greeting and language selection, deferred visit behavior, and safe shared-number discovery for unbound product codes while retaining dedicated first-contact routing.
+
+## 2026-12-18 — Waaiio Verify dedicated reply billing (#1383)
+
+- Exempts authorized Verify service replies from ordinary messaging allowance, credit and customer daily limits while preserving existing financial and messaging safeguards.
+- Requires a business-scoped service attempt and a current enabled Verify rollout for admission, with no change to the default-off feature state.
+- Adds a service-only read-only rollout readiness hint for the Verify routing integration.
+- Fences final provider dispatch with the rollout state and compensates the exact unused attempt when dispatch authorization cannot be confirmed.
+
+## 2026-12-18 — Waaiio Verify code batch database foundation (#1383 PR6)
+
+- Adds inert worker authority for code batch limits, validated import and cleanup, immediate void cutoffs, and audited owner-only historical export.
+- Keeps existing code verification authority intact until the separate dual-domain migration and application are ready.
+- Adds private import/export storage boundaries and isolated PostgreSQL 17 verification for worker leases, capacity, ownership and safe rollback.
+
+## 2026-12-18 — Synchronize the public-form widget reset test
+
+- Wait for the existing Turnstile reset assertion after the server refuses a form submission.
+- Preserve the refusal display, spent-token guard, second-submit check, and runtime behavior.
+
+## 2026-12-18 — Shared-number voice notes (#1414)
+
+- **What changed:** customers who have explicitly selected a merchant on the shared WhatsApp number can use voice for ordinary booking, ordering, reservations and eligible chat. The same approved provider and usage limits apply to dedicated and shared notes. Pending shop selections and card PIN questions require typed input without sending audio for transcription.
+- **Files:** Meta webhook, BotService shared voice routing, voice adapter, existing flow/chat dispatch guards, M643 admission and rollback, and named database and behavioral tests.
+- **Release:** apply reviewed M643 through the existing migration gate before enabling its application paths. Actual dedicated and shared WhatsApp voice certification requires the Owner's separately approved release test.
+
+## 2026-12-18 — Stabilize web shop Order Again test (#1201)
+
+- Wait for the cart refill effect before asserting cart changes in the existing unavailable-item reorder test. The unavailable-item notice and no-navigation assertions are preserved.
+
+## 2026-12-17 — Waaiio Verify capability foundation (#1383 PR5)
+
+- Adds a separate contract-managed capability with selected-row and admin-grant entitlement.
+- Preserves existing public plan catalog, merchant configuration, onboarding and legacy business paths.
+- Admin activation remains held on the server until the Q23 keyword safeguards and customer routing are complete.
+
+## 2026-12-17 — Codify standing Codex reviewer roles (#220)
+
+- Record the Owner decision to use two independent Codex reviewers A and B for completed Waaiio work and CTO checkpoints, with reusable role skills.
+- Align the shared rulebook, review templates, requirements skill, release documentation and changelog guidance with the decision.
+- Preserve independent exact-head evidence, existing approval gates, historical review validity and the separate Owner merge, migration and release authorization.
+
+## 2026-12-17 — Distinguish matching refund item names (#1422)
+
+- Give repeated refund lines distinct, stable labels from the original sale, including known related add-ons where available, in the merchant and admin refund screens.
+- Preserve the existing line IDs, refund amounts, quantity limits and authorization.
+
+## 2026-12-17 — Preserve repeated order lines for tax-enabled checkout (#1422)
+
+- M638 distinguishes separately selected configurations of the same product and variant, including their add-ons, across guided WhatsApp and web checkout.
+- Existing singleton identifiers, immutable tax snapshots, refund selection, discounts and inventory/payment authority are preserved.
+- Apply M638 with its reviewed catalog delta and separate migration approval.
+
+## 2026-12-17 — Correct Bash hook command classification (#1427)
+
+- Classify the executable command word and recognized shell input accurately in the Claude early-warning hook.
+- Add inert expected-allow and expected-deny regression cases while preserving the shared Git hook and CI guard policy.
+- The change affects the warning hook only; exact CI and independent review verify the preserved guard behavior.
+
+## 2026-12-17 — Reduce hosted Graphify test indexing (#1421)
+
+- Add an explicit 779-file test-only ignore list to help the hosted graph fit its free node limit.
+- Retain production source, migrations, SQL, current key tests, and normal CI execution.
+- Confirm the actual published graph revision and size after merging; the estimated reduction is not the hosted count.
+
+## 2026-12-17 — Adjust hosted Graphify test-only scope (#1421)
+
+- Add 29 explicit presentation-test and TDD-skill test-fixture paths after the first reduction produced a hosted graph slightly above the free index limit.
+- Restore five previously omitted payment and webhook authority tests and four newly current Verify acceptance suites to the hosted index. Keep production source, migrations, SQL, and normal CI execution.
+- Confirm the published hosted graph revision and size after separately approved merge.
+
+## 2026-12-17 — Keep old WhatsApp directory taps out of merchant flows (#1415)
+
+- `lib/bot/bot.service.ts` keeps a repeat tap for the open business in the current conversation. Other expired directory taps use the existing directory guidance. Valid results still pass the current picker and eligibility checks.
+- The change applies to directory button and list taps on shared numbers. `lib/bot/__tests__/directory-flow.test.ts` covers a valid selection, a repeat tap, and an expired selection with and without another merchant conversation open.
+
+## 2026-12-17 — Dedicated WhatsApp voice transcription and private chat audio (#1414)
+
+- **What changed:** eligible dedicated and own-number voice notes use the approved speech-to-text provider, an atomic per-message admission and usage ledger (M639), and the existing merchant-scoped bot text journeys. Unsupported or unreadable audio receives guidance, and authorized human chat keeps private playable recordings under the agreed retention policy.
+- **Files:** Meta webhook, transcription/voice adapter, BotService, private audio retention and cron, M639 migration, release and privacy documentation, and dedicated webhook, quota, voice input and chat tests.
+- **What it affects:** dedicated voice messages and private chat audio retention; the shared-number transcription change follows dedicated staging certification. Existing ordinary typed, interactive and protected payment/consent flows retain their input requirements.
+- **What could break:** unsupported recording types or unavailable transport/provider credentials receive a safe fallback. The new ledger, environment-specific provider configuration, migration and dedicated staging evidence are required before enabling the feature.
+
+## 2026-12-17 — Accept typed names in WhatsApp product and service pickers (#1417)
+
+- Customers can type an exact product or booking service name. A partial or misspelled name can bring up to three eligible choices from the current business, and the customer chooses before continuing.
+- The ordering and scheduling flows reuse current stock, sale-day and service eligibility checks. A suggestion stays on the current step, and a later choice is checked again.
+- Tests cover exact matches, close suggestions, ambiguous names, business isolation, availability changes, and the guarded send.
+- Class quick rebooking still opens the saved class's session picker. Punctuation around a service name in a booking request is accepted, and punctuation inside a name is preserved.
+
+## 2026-12-17 — Accept typed category names in WhatsApp ordering (#1420)
+
+- Customers can type an available category when the catalog or cart shows category choices. Close or ambiguous labels offer up to three categories from the current business.
+- When a product and a category have the same name, labeled choices allow the customer to choose either.
+- Category and product choices recheck availability; cart and checkout navigation are preserved.
+- Tests cover both category entry points, eligibility, stale choices, collisions, long labels and product/navigation regressions.
+
+## 2026-12-17 — Bot class-session step only accepts sessions of the chosen class
+
+- **What changed:** the WhatsApp bot's "pick a class session" step (`lib/bot/flows/scheduling.flow.ts`, `select_class_session` validate) now looks up the chosen session together with the class (service) picked earlier in the conversation, and refuses the step if no class was picked. The remaining-spots read in the quantity step uses the same filter.
+- **Files:** `lib/bot/flows/scheduling.flow.ts`, `lib/bot/flows/__tests__/class-capacity-display.test.ts` (existing tests now carry the chosen class; three new tests).
+- **What it affects:** class bookings on the bot only. The session list shown to customers is unchanged (it already came from the chosen class), and the database booking functions already refused mismatched sessions; this makes the bot step agree with them before the summary is shown.
+- **What could break:** a class conversation that reaches the session step without `service_id` in its session data now gets "session unavailable" instead of continuing. Every normal path (service list, quick rebook, custom-flow handoff) sets `service_id` first.
+
+## 2026-12-16 — Retired bot-code store and every-role trigger (M637)
+
+- **What changed:** New `retired_bot_codes` table permanently reserves codes case-insensitively when a business creates its first genuine-check batch. The database prevents reuse and freezes the business code after a batch exists, even before item-code rows exist. Case-variant claims and first reservations are serialized per code at READ COMMITTED, and ambiguous live variants cannot start a genuine-check batch. Existing batches are backfilled without losing reservations. The web, public and admin availability, and WhatsApp Flow onboarding paths check the store. The original unmerged migration was renumbered from M629 to M637.
+- **Which files:** `supabase/migrations/637_retired_bot_codes.sql`, `docs/ops/637-retired-bot-codes-rollback.sql`, `supabase/catalog-deltas/637_retired_bot_codes.json`, `lib/onboarding/provision-business.ts`, `lib/onboarding/admin-assisted.ts`, `app/api/onboarding/check-name/route.ts`, `app/api/whatsapp/flow-callback/onboarding.ts`, `app/get-started/OnboardingWizard.tsx`, `lib/__tests__/retired-bot-codes-637.pg.test.ts`, `docs/MIGRATION_REGISTRY.md`.
+- **What it affects:** Bot-code allocation during onboarding, business creation via WhatsApp Flow, name-availability checks, and Waaiio Verify phase 1.
+- **What could break:** M627 must be applied first. The M637 migration must be applied before deploying onboarding code that reads the new store. Rollback refuses to remove a store containing permanent reservations.
+
 ## 2026-12-17 — Release V3: reconstruct the December 17 catalog from its historical migrations
 
 - `scripts/__tests__/release-v3-admission.test.ts` reads the December 17 migration inventory from the commit that recorded the catalog observation. Later merges of lower-numbered migrations no longer change this historical comparison.
