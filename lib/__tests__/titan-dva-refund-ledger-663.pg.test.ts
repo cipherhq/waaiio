@@ -66,9 +66,9 @@ const observe=async(id:string,providerId:string,status='processed',overrides:Rec
  id,overrides.domain??'test',overrides.integration??integration,providerId,overrides.transaction??t.paystack_transaction_id,
  t.provider_reference,overrides.amount??l.amount_kobo,status,overrides.note??null]);
 };
-async function reserve(s:Shop,transferId:string,amount:number,req=randomUUID(),role='admin'){
+async function reserve(s:Shop,transferId:string,amount:number,req=randomUUID(),role='admin',selection:unknown=null){
  const owner=await scalar('SELECT owner_id r FROM public.businesses WHERE id=$1',[s.business]);
- return scalar('SELECT private.dva_reserve_refund_662($1,$2,$3,$4,$5,$6,$7,NULL) r',[transferId,s.business,req,amount,owner,role,'Synthetic refund']);
+ return scalar('SELECT private.dva_reserve_refund_662($1,$2,$3,$4,$5,$6,$7,$8) r',[transferId,s.business,req,amount,owner,role,'Synthetic refund',selection]);
 }
 async function held(){
  const s=await shop(),id=await receipt(s),outcome=await apply(id);expect(outcome.status).toBe('held_unmatched');
@@ -171,6 +171,33 @@ describe('M662 DVA refund ledger and one-attempt authority',()=>{
    expect(await scalar('SELECT status r FROM public.refunds WHERE id=$1',[reservation.refund_id])).toBe('success');
    expect(await scalar('SELECT refund_amount r FROM public.payments WHERE id=$1',[sale.payment_id])).toBe('50.00');
    expect((await transfer(id)).state).toBe('applied');
+ });
+ it('replays canonical taxed item selection order but refuses a different equal-price selection',async()=>{
+   const s=await shop();
+   const quote=await scalar('SELECT public.calculate_merchant_tax_quote_980($1,$2,$3,0) r',[
+     JSON.stringify({enabled:true,label:'VAT',rateBps:2500,priceMode:'exclusive'}),'NGN',
+     JSON.stringify(['item-a','item-b','item-c','item-d'].map(id=>({id,description:'Tax fixture '+id,quantity:1,unitAmount:4000,lineDiscountAmount:0,tax:{treatment:'inherit'}}))),
+   ]);
+   const o=(await one(`INSERT INTO public.orders(business_id,user_id,total_amount,status,reference_code,tax_snapshot)
+     VALUES($1,$2,200,'pending',$3,$4) RETURNING id`,[s.business,s.customer,randomUUID().slice(0,8),quote])).id as string;
+   const id=await receipt(s),sale=await apply(id);expect(sale.status).toBe('applied');
+   const feeClaim=await service('SELECT public.svc_dva_claim_finalization($1,false) r',[sale.payment_id]);
+   const product=randomUUID();await rows("INSERT INTO public.products(id,business_id,name,price,is_active,track_inventory,stock_quantity) VALUES($1,$2,'Refund fixture item',200,true,true,10)",[product,s.business]);
+   await rows('INSERT INTO public.order_items(order_id,product_id,quantity,unit_price) VALUES($1,$2,1,200)',[o,product]);
+   expect(await service('SELECT public.apply_order_stock_once($1,$2) r',[o,sale.payment_id])).toMatchObject({applied:true});
+   const pay=await one('SELECT * FROM public.payments WHERE id=$1',[sale.payment_id]);
+   const pool=new Pool({connectionString:url,max:2});try{
+    const {recordPlatformFee}=await import('@/lib/payments/process-success');
+    await recordPlatformFee(createPgSupabase(pool) as unknown as SupabaseClient,{businessId:s.business,orderId:o,paymentId:sale.payment_id,paymentAmount:200,gatewayFee:Number(pay.gateway_fee),paymentRouting:'platform',feePolicyVersion:pay.fee_policy_version,configVersionId:pay.config_version_id,transactionCategory:pay.transaction_category,feeBasis:pay.fee_basis});
+   }finally{await pool.end();}
+   expect(await service('SELECT public.complete_payment_finalization($1,$2) r',[sale.payment_id,feeClaim.claim_token])).toMatchObject({completed:true});
+   const request=randomUUID(),a={id:'item-a',quantity:1},b={id:'item-b',quantity:1},c={id:'item-c',quantity:1};
+   const initial=await reserve(s,id,10000,request,'admin',{mode:'items',items:[a,b]});
+   expect(initial.status).toBe('reserved');
+   expect(await reserve(s,id,10000,request,'admin',{mode:'items',items:[b,a]})).toEqual(initial);
+   expect(await reserve(s,id,10000,request,'admin',{mode:'items',items:[a,c]})).toEqual({status:'request_conflict'});
+   expect(await scalar('SELECT count(*)::int r FROM public.merchant_tax_refund_ledger WHERE refund_id=$1',[initial.refund_id])).toBe(1);
+   expect(await scalar('SELECT count(*)::int r FROM public.virtual_account_refunds WHERE request_id=$1',[request])).toBe(1);
  });
  it('used refund history cannot roll back',async()=>{
    await disable();await uncertify();await expect(db.query(rollback)).rejects.toThrow('M662 rollback requires inactive unused refund ledger');await db.query('ROLLBACK');

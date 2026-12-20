@@ -104,15 +104,21 @@ async function sendCodeEmail(to: string, shop: string, code: string, challengeId
 }
 
 /** Eligibility is checked at render and again by every mutating service RPC. */
-export async function dvaAccountMenuRow(db: SupabaseClient, businessId: string, customerId: string | null, sessionId: string, phone: string) {
-  if (!titanDvaEntryEnabled() || !customerId || !normalisePhone(phone)) return null;
+export async function dvaAccountMenuRow(db: SupabaseClient, businessId: string, customerId: string | null, sessionId: string, phone: string, canEnroll = true) {
+  const normalizedPhone = normalisePhone(phone);
+  if (!titanDvaEntryEnabled() || !customerId || !normalizedPhone) return null;
   try {
     const { data, error } = await db.rpc('svc_dva_eligibility', {
       p_business_id: businessId, p_customer_id: customerId,
     });
-    return !error && data?.available === true
-      ? { title: 'My account number', description: 'Set up or manage your payment number', postbackText: `dva:open:${businessId}:${sessionId}` }
-      : null;
+    if (error || data?.available !== true) return null;
+    if (!canEnroll) {
+      // The approved initial enrollment is English-only; an existing account
+      // remains manageable even after the customer changes language.
+      const account = await db.rpc('svc_dva_read_account', { p_business_id: businessId, p_customer_id: customerId, p_phone: normalizedPhone });
+      if (account.error || !['active', 'pending'].includes(account.data?.status)) return null;
+    }
+    return { title: 'My account number', description: canEnroll ? 'Set up or manage your payment number' : 'Manage your payment number', postbackText: `dva:open:${businessId}:${sessionId}` };
   } catch { return null; }
 }
 
@@ -195,6 +201,8 @@ export interface DvaEntryRequest {
   allowed: () => Promise<boolean>;
   /** Return to existing safe menu after private interaction. */
   resumeMenu: (session: BotSession) => Promise<void>;
+  /** Apply ordinary explicit menu/restart/exit navigation after our private draft is removed. */
+  navigate: (session: BotSession, command: 'menu' | 'restart' | 'exit') => Promise<void>;
 }
 
 /**
@@ -277,7 +285,8 @@ export async function handleDvaAccountEntry(req: DvaEntryRequest): Promise<void>
   };
 
   const detectedLanguage = session.session_data._detected_language;
-  const service = detectedLanguage == null || detectedLanguage === 'en' ? makeService(db) : null;
+  const canEnroll = detectedLanguage == null || detectedLanguage === 'en';
+  const service = makeService(db);
   if (!service || !await req.allowed()) {
     if (hasDvaEntryDraft(session)) await claim(null);
     return;
@@ -299,7 +308,7 @@ export async function handleDvaAccountEntry(req: DvaEntryRequest): Promise<void>
     const checkoutTap=session.current_step==='await_order_payment' && messageType==='button'
       && typeof checkoutOrder==='string' && checkoutOrder===session.session_data.order_id
       && text===`dva:checkout:${scope.businessId}:${session.id}:${checkoutOrder}`;
-    if ((!menuTap && !offerTap && !checkoutTap) || !await guardTap()) return;
+    if ((!menuTap && !offerTap && !checkoutTap) || (!canEnroll && !menuTap) || !await guardTap()) return;
     if (checkoutTap) {
       const fresh=await dvaCheckoutHint(db,{businessId:scope.businessId,shopName,customerId:scope.customerId,phone:from,sessionId:session.id,orderId:checkoutOrder});
       if (fresh?.kind!=='missing') return;
@@ -327,10 +336,13 @@ export async function handleDvaAccountEntry(req: DvaEntryRequest): Promise<void>
       return;
     }
     if (account.status === 'pending' || account.status === 'review') {
-      await finish("Setting up your account number… we'll message you here in a moment.");
+      const draft: Draft = { nonce: randomUUID(), expiresAt: Date.now()+DRAFT_TTL, phase: 'manage', scope };
+      if (!await claim(draft)) return;
+      await sendText(account.status === 'pending' ? "Setting up your account number… we'll message you here in a moment." : "We need to check a few details before we can set up your account number. We'll message you here.");
+      await sendManageMenu(draft);
       return;
     }
-    if (account.status !== 'fallback') { await finish(unavailable); return; }
+    if (!canEnroll || account.status !== 'fallback') { await finish(unavailable); return; }
     const { data: profile, error } = await db.from('profiles').select('first_name,last_name')
       .eq('id', scope.customerId).maybeSingle();
     if (error) { await finish(unavailable); return; }
@@ -345,8 +357,17 @@ export async function handleDvaAccountEntry(req: DvaEntryRequest): Promise<void>
 
   // A draft exclusively consumes the customer's replies. Typed navigation
   // abandons it; unrelated machine taps are swallowed without mutating state.
-  if (messageType === 'text' && (recognizeNavigationCommand(text) || /^(hi|hello)$/i.test(text.trim()))) {
+  const navigation = messageType === 'text' ? recognizeNavigationCommand(text) : null;
+  if (navigation === 'menu' || navigation === 'restart' || navigation === 'exit') {
+    if (await claim(null) && await canSend()) await req.navigate(session, navigation);
+    return;
+  }
+  if (messageType === 'text' && (navigation || /^(hi|hello)$/i.test(text.trim()))) {
     await finish();
+    return;
+  }
+  if (!canEnroll && existing.phase !== 'manage' && existing.phase !== 'stop') {
+    await finish(unavailable);
     return;
   }
   if (tapped(text, messageType, messageId, 'cancel', existing) && await guardTap()) {

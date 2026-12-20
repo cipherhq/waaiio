@@ -296,6 +296,7 @@ DROP FUNCTION public.svc_dva_reserve_owner_refund(uuid,uuid,uuid,bigint,uuid,tex
 DROP FUNCTION public.svc_dva_admin_set_rollout(uuid,text,uuid,boolean,bigint,text,text);
 DROP FUNCTION public.svc_dva_admin_set_shop(uuid,text,uuid,uuid,boolean,text);
 DROP FUNCTION public.svc_dva_admin_configure_test(uuid,text,uuid,uuid,bigint,text,text);
+DROP FUNCTION public.svc_dva_admin_w30_list(uuid,text,uuid,bigint,integer);
 DROP FUNCTION public.svc_dva_admin_status(uuid,text);
 DROP FUNCTION private.dva_test_refund_admitted_664(uuid,uuid);
 DROP FUNCTION private.dva_admin_audit_664(uuid,uuid,text,uuid,text,jsonb);

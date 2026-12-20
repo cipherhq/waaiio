@@ -76,12 +76,16 @@ describe('M664 staging-only admin route',()=>{
     mocks.rpc.mockResolvedValueOnce({data:null,error:{message:'step_up_consumed'}});
     expect((await POST(request(configure))).status).toBe(403);
   });
-  it('verifies database admin status before loading only the configured staging business review items',async()=>{
+  it('passes exact admin, test shop and integration scope to the database review query, including unknown accounts',async()=>{
+    const reviews=[{business_id:shop,transfer_id:proof},{business_id:null,transfer_id:actor,reason:'unknown_number'}];
     mocks.rpc.mockResolvedValueOnce({data:{status:'ok',live_activation:'blocked'},error:null})
-      .mockResolvedValueOnce({data:[{business_id:shop,transfer_id:proof},{business_id:other,transfer_id:actor}],error:null});
+      .mockResolvedValueOnce({data:reviews,error:null});
     const response=await GET(request());
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({status:'ok',live_activation:'blocked',review_items:[{business_id:shop,transfer_id:proof}],configured_test_business_id:shop,configured_test_integration_id:integration});
-    expect(mocks.rpc.mock.calls.map(([name])=>name)).toEqual(['svc_dva_admin_status','svc_dva_w30_list']);
+    expect(await response.json()).toMatchObject({status:'ok',live_activation:'blocked',review_items:reviews,configured_test_business_id:shop,configured_test_integration_id:integration});
+    expect(mocks.rpc.mock.calls.map(([name])=>name)).toEqual(['svc_dva_admin_status','svc_dva_admin_w30_list']);
+    expect(mocks.rpc).toHaveBeenLastCalledWith('svc_dva_admin_w30_list',{
+      p_admin_id:actor,p_session_id:session,p_test_business_id:shop,p_integration_id:integration,p_limit:100,
+    });
   });
 });

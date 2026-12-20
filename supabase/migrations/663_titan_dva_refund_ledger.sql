@@ -180,6 +180,29 @@ BEGIN
  SELECT * INTO existing FROM public.virtual_account_refunds WHERE transfer_id=t.id AND request_id=p_request_id AND sequence=1;
  IF FOUND THEN
   IF existing.initiated_by IS DISTINCT FROM p_initiated_by OR existing.initiated_by_role IS DISTINCT FROM p_role OR existing.amount_kobo IS DISTINCT FROM p_amount_kobo THEN RETURN jsonb_build_object('status','request_conflict'); END IF;
+  -- A DVA request must replay the same canonical item selection, not merely
+  -- the same amount. Reuse the existing tax authority under the same locks.
+  IF existing.purpose='sale' THEN
+    SELECT * INTO p FROM public.payments WHERE id=t.applied_payment_id FOR UPDATE;
+    IF NOT FOUND OR p.business_id IS DISTINCT FROM p_business_id THEN RETURN jsonb_build_object('status','request_conflict'); END IF;
+    IF p.tax_allocation IS NOT NULL THEN
+      -- The exact canonical refund must already exist. Never create one again
+      -- from this replay branch if its linkage is incomplete.
+      IF NOT EXISTS(SELECT 1 FROM public.merchant_tax_refund_ledger l WHERE l.business_id=p_business_id
+          AND l.payment_id=p.id AND l.request_id=p_request_id AND l.refund_id=existing.refund_id) THEN
+        RETURN jsonb_build_object('status','request_conflict');
+      END IF;
+      BEGIN
+        tax:=public.reserve_merchant_tax_refund_980(p.id,p_business_id,p_amount_kobo::numeric/100,p_tax_selection,p_request_id,p_reason,p_initiated_by,p_role);
+      EXCEPTION WHEN raise_exception THEN
+        IF SQLERRM='tax_refund_request_mismatch' THEN RETURN jsonb_build_object('status','request_conflict'); END IF;
+        RAISE;
+      END;
+      IF NOT COALESCE((tax->>'reused')::boolean,false) OR tax->>'refund_id' IS DISTINCT FROM existing.refund_id::text THEN
+        RAISE EXCEPTION 'DVA tax refund replay link not exact';
+      END IF;
+    ELSIF p_tax_selection IS NOT NULL THEN RETURN jsonb_build_object('status','request_conflict'); END IF;
+  ELSIF p_tax_selection IS NOT NULL THEN RETURN jsonb_build_object('status','request_conflict'); END IF;
   RETURN jsonb_build_object('status',existing.state,'ledger_id',existing.id,'refund_id',existing.refund_id);
  END IF;
  IF EXISTS(SELECT 1 FROM public.virtual_account_refunds WHERE transfer_id=t.id AND state IN ('reserved','returning','provider_unclear','verified_processed','review')) THEN RETURN jsonb_build_object('status','active_refund'); END IF;
@@ -194,7 +217,7 @@ BEGIN
   IF p_role='business' AND NOT EXISTS(SELECT 1 FROM public.businesses b WHERE b.id=p_business_id AND b.owner_id=p_initiated_by) THEN RETURN jsonb_build_object('status','ineligible'); END IF;
   purpose:='sale'; ceiling:=t.applied_amount_kobo; charge:=0; refund_amount:=p_amount_kobo;
  ELSIF t.state IN ('held_unmatched','held_mismatch','held_order_type','refund_failed') THEN
-  IF p_role<>'admin' OR t.charge_bearer IS NULL THEN RETURN jsonb_build_object('status','ineligible'); END IF;
+  IF p_role<>'admin' OR t.charge_bearer IS NULL OR p_tax_selection IS NOT NULL THEN RETURN jsonb_build_object('status','ineligible'); END IF;
   purpose:=CASE t.state WHEN 'held_order_type' THEN 'held_order_type' WHEN 'held_mismatch' THEN 'held_part' ELSE 'held_unmatched' END;
   IF t.state='refund_failed' THEN SELECT l.purpose INTO purpose FROM public.virtual_account_refunds l WHERE l.transfer_id=t.id AND l.state='refund_failed' AND l.purpose NOT IN ('sale','late') ORDER BY l.created_at DESC LIMIT 1; IF purpose IS NULL THEN RETURN jsonb_build_object('status','ineligible'); END IF; END IF;
   ceiling:=t.held_amount_kobo; charge:=t.held_fee_kobo;

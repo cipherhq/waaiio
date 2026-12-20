@@ -135,6 +135,7 @@ describe('M664 staging administration and derived sale visibility',()=>{
     for(const role of ['anon','authenticated','service_role']) {
       expect(await value("SELECT has_table_privilege($1,'private.dva_test_authority_664','SELECT,INSERT,UPDATE,DELETE') r",[role])).toBe(false);
       expect(await value("SELECT has_function_privilege($1,'public.svc_dva_admin_status(uuid,text)','EXECUTE') r",[role])).toBe(role==='service_role');
+      expect(await value("SELECT has_function_privilege($1,'public.svc_dva_admin_w30_list(uuid,text,uuid,bigint,integer)','EXECUTE') r",[role])).toBe(role==='service_role');
       expect(await value("SELECT has_column_privilege($1,'public.payments','dva_sale_visible','SELECT') r",[role])).toBe(role!=='anon');
     }
     await db.query(rollback);
@@ -142,6 +143,27 @@ describe('M664 staging administration and derived sale visibility',()=>{
     expect(await value("SELECT to_regprocedure('public.svc_dva_checkout_hint(uuid,uuid,uuid,text)') IS NULL r")).toBe(true);
     await db.query(migration);
   });
+  it('scopes review rows to exact test integration and shop before LIMIT, retaining unknown numbers',()=>scenario(async()=>{
+    const a=await admin(),s=await shop(),other=await shop();
+    await enabledShop(a,s);await account(s);await account(other);
+    const seed=async (owner:Shop|null,domain='test',provider=integration)=>{
+      const id=++serial, why=owner?'shop_ineligible':'unknown_number';
+      const row=await one(`INSERT INTO public.virtual_account_transfers(account_id,business_id,customer_id,provider_domain,provider_integration_id,paystack_transaction_id,provider_reference,paystack_customer_code,receiver_fingerprint,receiver_last4,amount_kobo,gateway_fee_kobo,paid_at,webhook_event_id,state,review_reason)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,'1234',20000,137,now(),$10,'internal_review',$11) RETURNING id`,
+        [owner?.account??null,owner?.business??null,owner?.customer.id??null,domain,provider,id,`m665-review-${id}`,owner?.code??'CUS_UNKNOWN',evidence,`m665-event-${id}`,why]);
+      await service('svc_dva_apply_verified_transfer',[row.id]);return row.id;
+    };
+    const shopTransfer=await seed(s),unknownTransfer=await seed(null);
+    const foreignShop=await seed(other),foreignIntegration=await seed(null,'test',integration+1),live=await seed(null,'live');
+    const queue=await service('svc_dva_admin_w30_list',[a.id,a.session,s.business,integration,2]);
+    expect(queue.map((item:{transfer_id:string})=>item.transfer_id)).toEqual([unknownTransfer,shopTransfer]);
+    expect(queue[0]).toMatchObject({business_id:null,reason:'unknown_number'});
+    expect(queue.map((item:{transfer_id:string})=>item.transfer_id)).not.toEqual(expect.arrayContaining([foreignShop,foreignIntegration,live]));
+    expect(await service('svc_dva_admin_w30_list',[a.id,a.session,other.business,integration,100])).toEqual([]);
+    expect(await service('svc_dva_admin_w30_list',[a.id,a.session,s.business,integration+1,100])).toEqual([]);
+    const outsider=await admin('user');
+    await expect(service('svc_dva_admin_w30_list',[outsider.id,outsider.session,s.business,integration,100])).rejects.toThrow('dva_admin_required');
+  }));
   it('requires the live platform admin role and matching aal2 session',()=>scenario(async()=>{
     const a=await admin(),f=await admin('finance'),m=await admin('user'),weak=await admin('admin','aal1');
     expect(await service('svc_dva_admin_status',[a.id,a.session])).toMatchObject({status:'ok',test_rollout_enabled:false,live_activation:'blocked',refund_dispatch_certified:false});

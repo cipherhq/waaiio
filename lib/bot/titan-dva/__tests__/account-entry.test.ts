@@ -86,16 +86,18 @@ function setup() {
     sendList: vi.fn(async (_msg: { to: string; items: Array<{ title: string; postbackText: string }> }) => ({ success: true })),
   };
   const resumeMenu = vi.fn(async () => {});
+  const navigate = vi.fn(async () => {});
   const allowed = vi.fn(async () => true);
   const request = async (text: string, messageType = 'text', overrides: Partial<DvaEntryRequest> = {}) => {
     await handleDvaAccountEntry({ db, sender: sender as unknown as MessageSender, session: structuredClone(session), from: phone,
       text, messageType, messageId: 'wamid.synthetic', tappedMessageId: 'sent-message', channelId, sharedVersion: binding,
-      shopName: 'Synthetic shop', allowed, resumeMenu, ...overrides });
+      shopName: 'Synthetic shop', allowed, resumeMenu, navigate, ...overrides });
   };
   const open = () => request(`dva:open:${shopId}:${sessionId}`, 'list');
   const draft = () => session.session_data._titan_dva;
-  return { db, rpc, cas, from, sender, reads, profile, request, open, draft, allowed, resumeMenu,
+  return { db, rpc, cas, from, sender, reads, profile, request, open, draft, allowed, resumeMenu, navigate,
     session: () => structuredClone(session), setBinding: (v: number) => { binding=v; },
+    setLanguage: (language: string) => { session.session_data._detected_language=language; },
     setEligible: (v: boolean) => { eligible=v; }, setAttempt: (v: boolean) => { attempt=v; },
     setPaid: (v: boolean) => { paid=v; }, setMissingAccount: (v: boolean) => { missingAccount=v; },
     setPaidSession: () => { session = { ...session, current_step: 'post_completion', session_data: {
@@ -137,6 +139,21 @@ describe('Titan private account entry', () => {
     });
   });
 
+  it('keeps existing account management reachable after a language change without allowing new enrollment', async()=>{
+    const f=setup();f.setLanguage('fr');f.setMissingAccount(true);
+    await expect(dvaAccountMenuRow(f.db,shopId,customerId,sessionId,phone,false)).resolves.toBeNull();
+    mocks.readAccount.mockResolvedValueOnce({status:'fallback'});
+    await f.open();expect(mocks.issueEmailChallenge).not.toHaveBeenCalled();expect(f.draft()).toBeUndefined();
+    f.setMissingAccount(false);mocks.readAccount.mockResolvedValue(account);
+    await expect(dvaAccountMenuRow(f.db,shopId,customerId,sessionId,phone,false)).resolves.toMatchObject({title:'My account number'});
+    await f.open();expect(f.sender.sendList.mock.calls.at(-1)?.[0].items.some(item=>item.title==='Stop my account number')).toBe(true);
+  });
+  it.each(['menu','restart','exit'] as const)('removes private draft before routing %s through ordinary navigation', async command=>{
+    const f=setup();await f.open();expect(f.draft()).toBeDefined();f.resumeMenu.mockClear();
+    await f.request(command);
+    expect(f.draft()).toBeUndefined();expect(f.navigate).toHaveBeenCalledWith(expect.objectContaining({id:sessionId}),command);
+    expect(f.resumeMenu).not.toHaveBeenCalled();
+  });
   it('does not offer an account after an unfinalized or already allocated payment', async () => {
     const f = setup();
     const args = { businessId: shopId, shopName: 'Shop', customerId, phone, sessionId, orderId };

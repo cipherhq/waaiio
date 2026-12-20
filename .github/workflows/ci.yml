@@ -6968,7 +6968,7 @@ jobs:
           const fs = require('node:fs');
           const report = JSON.parse(fs.readFileSync('titan-dva-refund-ledger-663.json', 'utf8'));
           const tests = report.testResults.flatMap(suite => suite.assertionResults || []);
-          if (!report.success || tests.length !== 11 || tests.some(test => test.status !== 'passed') || report.numPendingTests || report.numTodoTests || report.numFailedTests) throw new Error('Expected all 11 Titan M663 PostgreSQL tests to pass without skips');
+          if (!report.success || tests.length !== 12 || tests.some(test => test.status !== 'passed') || report.numPendingTests || report.numTodoTests || report.numFailedTests) throw new Error('Expected all 12 Titan M663 PostgreSQL tests to pass without skips');
           const receipt = { sha: process.env.TESTED_COMMIT_SHA, file: 'lib/__tests__/titan-dva-refund-ledger-663.pg.test.ts', passed: tests.length, skipped: 0, database: 'full migration-replayed disposable PostgreSQL17' };
           fs.writeFileSync('titan-dva-refund-ledger-663.receipt.json', JSON.stringify(receipt, null, 2));
           console.log(JSON.stringify(receipt));
@@ -7029,7 +7029,7 @@ jobs:
           const fs = require('node:fs');
           const report = JSON.parse(fs.readFileSync('titan-dva-staging-admin-665.json', 'utf8'));
           const tests = report.testResults.flatMap(suite => suite.assertionResults || []);
-          if (!report.success || tests.length !== 10 || tests.some(test => test.status !== 'passed') || report.numPendingTests || report.numTodoTests || report.numFailedTests) throw new Error('Expected all 10 Titan M665 PostgreSQL tests to pass without skips');
+          if (!report.success || tests.length !== 11 || tests.some(test => test.status !== 'passed') || report.numPendingTests || report.numTodoTests || report.numFailedTests) throw new Error('Expected all 11 Titan M665 PostgreSQL tests to pass without skips');
           const receipt = { sha: process.env.TESTED_COMMIT_SHA, file: 'lib/__tests__/titan-dva-staging-admin-665.pg.test.ts', passed: tests.length, skipped: 0, database: 'full migration-replayed disposable PostgreSQL17' };
           fs.writeFileSync('titan-dva-staging-admin-665.receipt.json', JSON.stringify(receipt, null, 2));
           console.log(JSON.stringify(receipt));

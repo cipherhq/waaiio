@@ -705,6 +705,41 @@
       "privilege": "EXECUTE"
      }
     ],
+    "arguments": "p_admin_id uuid, p_session_id text, p_test_business_id uuid, p_integration_id bigint, p_limit integer",
+    "body_sha256": "2cc67867a6c1c9debc0d766981d959f62aa30cd99dd937b8f742d3ddfde1aaa2",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "aeaf70cb95411c59f86fc18aaaf5cf5818f3a7b39bf95e19d92db1198a8aa36d",
+   "identity": "function:public.svc_dva_admin_w30_list(p_admin_id uuid, p_session_id text, p_test_business_id uuid, p_integration_id bigint, p_limit integer)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
     "arguments": "p_order_id uuid, p_business_id uuid, p_customer_id uuid, p_phone text",
     "body_sha256": "7a2e8acd70cc6f7cad0e1eb52905f711bd0240a82b32593de353747e64acb839",
     "config": [
@@ -915,7 +950,7 @@
   }
  ],
  "migration": "665_titan_dva_staging_administration.sql",
- "migration_sha256": "f1509ab01f00e6eb09fd5d76684b1387f92c58211c7b809034708a49d270b409",
+ "migration_sha256": "f13dacceff43e19dee79dae59262b104a5a3ffaa7dd8d55d8bc1634873f8b5b3",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1

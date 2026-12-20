@@ -13,6 +13,7 @@ import { truncTitle } from '../utils/truncate';
 import { getCapabilityLabel } from '@/lib/capabilities/labels';
 import { getCategoryLabels } from '@/lib/categoryConfig';
 import { getFlowCopy } from './flow-localization';
+import { bookingListRows, bookingPageSelection } from './shared/booking-list-pages';
 import { runWithTranslationOverrides } from '@/lib/bot/translations';
 import { CHANGE_LANGUAGE_POSTBACK } from '@/lib/bot/language-offer';
 import { updatesOptInRowFor, updatesAccountRowFor, askUpdatesOptIn, UPDATES_ACCOUNT_POSTBACK } from '@/lib/bot/customer-updates-optin';
@@ -532,6 +533,7 @@ const selectCapabilityStep: FlowStepConfig = {
       // Clean up pagination state — My Account exits the paginated menu
       delete ctx.session.session_data._cap_menu_page;
       delete ctx.session.session_data._cap_menu_total_pages;
+      delete ctx.session.session_data._my_account_page;
       return { valid: true, data: { active_capability: 'my_account' } };
     }
 
@@ -895,9 +897,9 @@ const myAccountMenuStep: FlowStepConfig = {
 
     // Stage 1 Titan is hidden unless the canonical account authority says
     // this customer has paid an order at this eligible enrolled shop.
-    if (titanDvaEntryEnabled() && ctx.business && ctx.copyLang === 'en' && items.length + 2 <= MY_ACCOUNT_MAX_ROWS) {
+    if (titanDvaEntryEnabled() && ctx.business) {
       const { dvaAccountMenuRow } = await import('@/lib/bot/titan-dva/account-entry');
-      const dvaRow = await dvaAccountMenuRow(ctx.supabase, ctx.business.id, ctx.session.user_id, ctx.session.id, ctx.from);
+      const dvaRow = await dvaAccountMenuRow(ctx.supabase, ctx.business.id, ctx.session.user_id, ctx.session.id, ctx.from, ctx.copyLang === 'en');
       if (dvaRow) items.push(dvaRow);
     }
 
@@ -914,14 +916,18 @@ const myAccountMenuStep: FlowStepConfig = {
       }
     }
 
-    items.push({ title: getFlowCopy(ctx.copyLang, 'nav.back'), description: getFlowCopy(ctx.copyLang, 'nav.back_desc'), postbackText: 'acct_back' });
+    const back = { title: getFlowCopy(ctx.copyLang, 'nav.back'), description: getFlowCopy(ctx.copyLang, 'nav.back_desc'), postbackText: 'acct_back' };
+    const visibleItems = items.length + 1 <= MY_ACCOUNT_MAX_ROWS
+      ? [...items, back]
+      : bookingListRows(ctx, '_my_account_page', items, [back]);
+    if (items.length + 1 <= MY_ACCOUNT_MAX_ROWS) delete ctx.session.session_data._my_account_page;
 
     return [{
       type: 'list' as const,
       title: getFlowCopy(ctx.copyLang, 'account.title'),
       body: getFlowCopy(ctx.copyLang, 'account.body'),
       buttonLabel: getFlowCopy(ctx.copyLang, 'account.title'),
-      items,
+      items: visibleItems,
       // The updates line must keep naming the business and Waaiio after translation.
       ...(updatesRowShown && ctx.business?.name ? { _localization: { protectedValues: [ctx.business.name, 'Waaiio'] } } : {}),
     }];
@@ -929,6 +935,8 @@ const myAccountMenuStep: FlowStepConfig = {
 
   async validate(input: string, ctx: FlowContext): Promise<ValidationResult> {
     const action = input.toLowerCase().trim();
+    const paging = await bookingPageSelection(action, ctx, '_my_account_page', this.prompt);
+    if (paging) return paging;
 
     // Handle back to account menu (from sub-section back buttons)
     if (action === 'back_to_account') {
@@ -1199,6 +1207,7 @@ const myAccountMenuStep: FlowStepConfig = {
 
   async next(ctx: FlowContext) {
     const route = ctx.session.session_data._my_account_route as string;
+    if (route !== 'my_account_menu') delete ctx.session.session_data._my_account_page;
     // If explicitly done, end the flow
     if (route === 'done') return null;
     // Back to main capability selection menu

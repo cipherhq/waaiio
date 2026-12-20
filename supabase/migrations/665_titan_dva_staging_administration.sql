@@ -146,6 +146,31 @@ BEGIN
    'refund_dispatch_certified',f.provider_certified,'live_activation','blocked','live_blockers',jsonb_build_array('provider_proofs','late_refund_authority','held_charge_accounting','live_acceptance'));
 END; $$;
 
+-- Admin review is bound to the configured test shop and exact provider
+-- integration before the limit. Unattributed unknown-account receipts belong
+-- in the same provider review queue, never in another merchant's queue.
+CREATE FUNCTION public.svc_dva_admin_w30_list(p_admin_id uuid,p_session_id text,p_test_business_id uuid,p_integration_id bigint,p_limit integer)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE items jsonb;
+BEGIN
+ IF NOT private.dva_admin_session_664(p_admin_id,p_session_id) THEN RAISE EXCEPTION 'dva_admin_required' USING ERRCODE='42501'; END IF;
+ SELECT COALESCE(jsonb_agg(to_jsonb(q) ORDER BY q.created_at DESC,q.transfer_id),'[]'::jsonb) INTO items FROM (
+   SELECT w.transfer_id,t.business_id,t.amount_kobo,t.provider_reference AS reference,w.reason,w.created_at
+     FROM private.dva_test_authority_664 c
+     JOIN public.virtual_account_transfers t ON t.provider_domain='test' AND t.provider_integration_id=c.integration_id
+     JOIN private.dva_w30_659 w ON w.transfer_id=t.id
+    WHERE c.singleton AND c.provider_evidence_sha256 IS NOT NULL AND c.business_id=p_test_business_id
+      AND c.integration_id=p_integration_id
+      AND (t.business_id=c.business_id OR (t.business_id IS NULL AND t.account_id IS NULL AND t.customer_id IS NULL
+        AND t.state='internal_review' AND t.review_reason='unknown_number' AND w.reason='unknown_number'))
+    ORDER BY w.created_at DESC,w.transfer_id LIMIT greatest(0,least(coalesce(p_limit,0),100))
+ ) q;
+ RETURN items;
+END; $$;
+ALTER FUNCTION public.svc_dva_admin_w30_list(uuid,text,uuid,bigint,integer) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.svc_dva_admin_w30_list(uuid,text,uuid,bigint,integer) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.svc_dva_admin_w30_list(uuid,text,uuid,bigint,integer) TO service_role;
+
 CREATE FUNCTION public.svc_dva_admin_configure_test(p_admin_id uuid,p_session_id text,p_step_up_id uuid,p_test_business_id uuid,
  p_integration_id bigint,p_evidence_sha256 text,p_reason text) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$

@@ -38,10 +38,14 @@ export async function GET(request: NextRequest) {
     p_admin_id: admin.userId, p_session_id: admin.sessionId,
   });
   if (error || !data) return json(request, { error: 'Titan DVA status could not be verified' }, 503);
-  const { data: reviewItems, error: reviewError } = await service.rpc('svc_dva_w30_list', { p_limit: 100 });
-  if (reviewError || !Array.isArray(reviewItems)) return json(request, { error: 'Titan DVA review queue could not be verified' }, 503);
   const businessId = testBusiness();
-  return json(request, { ...data, review_items: reviewItems.filter(item => businessId && item.business_id === businessId), configured_test_business_id: businessId, configured_test_integration_id: titanDvaStagingConfig()?.provider.integrationId ?? null });
+  const integrationId = titanDvaStagingConfig()?.provider.integrationId ?? null;
+  const { data: reviewItems, error: reviewError } = await service.rpc('svc_dva_admin_w30_list', {
+    p_admin_id: admin.userId, p_session_id: admin.sessionId,
+    p_test_business_id: businessId, p_integration_id: integrationId, p_limit: 100,
+  });
+  if (reviewError || !Array.isArray(reviewItems)) return json(request, { error: 'Titan DVA review queue could not be verified' }, 503);
+  return json(request, { ...data, review_items: reviewItems, configured_test_business_id: businessId, configured_test_integration_id: integrationId });
 }
 
 /** POST actions use the server-bound synthetic merchant and test integration.

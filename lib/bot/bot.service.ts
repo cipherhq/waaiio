@@ -435,6 +435,18 @@ export class BotService {
           resumeMenu: async admitted => {
             await this.flowExecutor.execute(from, '', admitted, shop as BusinessRecord);
           },
+          navigate: async (admitted, command) => {
+            this.messageSender.bindBusiness?.(businessId);
+            await _handleEscapeHatch(this.ctx, from, admitted, command, 'text', destinationPhone,
+              admitted.current_step, this.sendText.bind(this), this.deactivateSession.bind(this),
+              async (...args) => {
+                if (reportChannel.channel_type === 'shared') {
+                  const live = await this.supabase.rpc('get_shared_conversation', { p_phone: from, p_channel_id: reportChannel.id });
+                  if (live.error || live.data?.business_id !== businessId || live.data?.version !== reportRead.data.version) return;
+                }
+                await this.handleMessage(...args);
+              }, () => this.resolveHandlerCopyLang(admitted));
+          },
         });
         return;
       }
