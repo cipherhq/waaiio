@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { PhoneInput } from '@/components/auth/PhoneInput';
+import { parsePhoneNumberFromString } from 'libphonenumber-js';
 import { AlertConfirmationLink, safeAlertConfirmationLink } from './AlertConfirmationLink';
 import { formatAlertPrice } from '@/lib/merchant-notifications/types';
 
@@ -81,11 +82,16 @@ function OwnerAlertsCard({ businessId, businessName, countryCode }: { businessId
 
   const switchOn = () => act(async () => {
     if (!status?.price || !agreed || !number.trim()) return;
-    const data = await call(endpoint, 'POST', { business_id: businessId, action: 'on', number: number.trim(), agreed,
+    // Older settings stored formatted international numbers. Associate the
+    // invitation with the same canonical address used by the enrollment API.
+    const parsed = parsePhoneNumberFromString(number.trim());
+    if (!parsed?.isValid()) throw new Error('Enter a valid international phone number.');
+    const address = parsed.number;
+    const data = await call(endpoint, 'POST', { business_id: businessId, action: 'on', number: address, agreed,
       price_minor: status.price.cost_minor, currency: status.price.currency });
     if (!alive.current) return;
     const url = safeAlertConfirmationLink(data.invitation?.url);
-    setLink(url ? { url, address: number.trim(), expiresAt: data.invitation?.expires_at } : null); setCopied(false); setAgreed(false); setEditing(false);
+    setLink(url ? { url, address, expiresAt: data.invitation?.expires_at } : null); setCopied(false); setAgreed(false); setEditing(false);
     await load();
   });
   const resume = () => act(async () => {

@@ -150,6 +150,27 @@ describe('#1193 WhatsApp alerts card', () => {
     expect((screen.getByLabelText('Your personal WhatsApp number') as HTMLInputElement).value).toBe('8033333333');
   });
 
+  it('shows the first invitation and QR for a formatted legacy international phone', async () => {
+    let switchedOn = false;
+    const address = '+2348033333333';
+    fetcher.mockImplementation((_url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') {
+        switchedOn = true;
+        return json({ on: true, invitation: { url: ownerLink, expires_at: '2099-01-01T00:00:00Z' } });
+      }
+      return json({ ...base, ...(switchedOn
+        ? { owner: { id: 'owner-r', address, confirmed: false, stopped: false }, agreement: { price_minor: 1300, currency: 'NGN' } }
+        : { legacy: { number: '+234 803 333 3333' } }) });
+    });
+    card();
+    fireEvent.click(await screen.findByRole('checkbox'));
+    fireEvent.click(screen.getByRole('button', { name: 'Turn on WhatsApp alerts' }));
+    expect((await screen.findByRole('link', { name: 'Open WhatsApp to confirm' })).getAttribute('href')).toBe(ownerLink);
+    expect(screen.getByTestId('alert-qr').getAttribute('data-value')).toBe(ownerLink);
+    expect(posts()).toHaveLength(1);
+    expect(posts()[0].body).toMatchObject({ number: address });
+  });
+
   it('F7: an unconfirmed owner number can get a new confirmation link after leaving Settings', async () => {
     fetcher.mockImplementation((url: string, init?: RequestInit) => {
       if (init?.method === 'POST') return json({ url: ownerLink, expires_at: '2099-01-01T00:00:00Z' });
