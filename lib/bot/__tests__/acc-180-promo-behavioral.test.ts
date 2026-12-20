@@ -128,6 +128,7 @@ function buildSupabase(opts: {
   dedicatedNumber?: boolean;
   sessionInsertFail?: boolean;
   hasExistingSession?: boolean;
+  existingStep?: string;
   existingSessionData?: Record<string, unknown>;
 } = {}) {
   const bizId = opts.businessId || 'biz-promo';
@@ -216,7 +217,7 @@ function buildSupabase(opts: {
               has_session: true,
               session: {
                 id: 'sess-existing', whatsapp_number: params?.p_phone, business_id: bizId,
-                current_step: 'greeting', session_data: opts.existingSessionData || { capabilities: caps },
+                current_step: opts.existingStep || 'greeting', session_data: opts.existingSessionData || { capabilities: caps },
                 is_active: true, version: 1,
               },
               business: biz,
@@ -488,6 +489,19 @@ describe('ACC-180 Runtime: message ID threading', () => {
 // ══════════════════════════════════════════════════════════
 
 describe('ACC-180 Runtime: eligibility continuation', () => {
+  it.each(['apply_promo', 'enter_promo_code'])('%s retains checkout promo input even when promo verification is enabled', async existingStep => {
+    // If the global campaign handler ran here, it would consume this checkout code.
+    promoHandledBehavior = 'force_true';
+    const sb = buildSupabase({
+      businessId: 'biz-checkout-promo', hasExistingSession: true, existingStep,
+      existingSessionData: { capabilities: ['ordering', 'promo_verification'], active_capability: 'ordering', biz_resolution: 'pre_resolved' },
+    });
+    const bot = new BotService(sb as any, mockSender() as any, mockStandalone() as any, mockIntelligence() as any);
+    await bot.handleMessage('+2341234567890', 'NO', 'text', 'phone-id', 'biz-checkout-promo', undefined, 'wamid.CHECKOUT');
+    expect(promoHandlerCalls).toHaveLength(0);
+    expect(flowExecutorExecuteCalls).toBe(1);
+  });
+
   it('message 1 creates canonical session with business context + promo_verification for continuation', async () => {
     // ── Message 1: first-message promo → eligibility required → session created ──
     promoHandledBehavior = 'eligibility_required';

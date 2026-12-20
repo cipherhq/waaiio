@@ -7,6 +7,7 @@ import {
 } from '../inbound-command-normalization';
 import { handleCorrectionReentry } from './correction-reentry';
 import { getFlowCopy, fillFlowCopy } from '../flows/flow-localization';
+import { clearBookingPromo, clearOrderPromo } from '../flows/shared/checkout-promo-navigation';
 import { logger } from '@/lib/logger';
 import { deriveReentryProvenance } from '../reentry-context';
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -308,6 +309,10 @@ export async function handleEscapeHatch(
           history.pop();
           const prevStep = history[history.length - 1];
           const newData: Record<string, unknown> = { ...session.session_data, _step_history: history };
+          if (step === 'enter_promo_code') {
+            clearOrderPromo(newData);
+            clearBookingPromo(newData);
+          }
           // Clear any pending language confirmation so it doesn't trap the next input
           // after navigation completes (the executor receives '' and skips the pending handler).
           delete newData._pending_language_switch;

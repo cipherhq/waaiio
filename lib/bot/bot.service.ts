@@ -4289,7 +4289,8 @@ export class BotService {
     // Check if this message is a promo code attempt (keyword mode or bare code mode).
     // Pass effective capabilities from the session — the bot already resolved them,
     // so we avoid a redundant businesses.capabilities DB read here.
-    if (!this.dedicatedVoiceDelivery && !isChatMode && session.business_id && !isAwaitingCardPin(session)) {
+    // Checkout owns its own promo validation (including typed NO/SKIP codes).
+    if (step !== 'apply_promo' && step !== 'enter_promo_code' && !this.dedicatedVoiceDelivery && !isChatMode && session.business_id && !isAwaitingCardPin(session)) {
       const sessionCapabilities = (session.session_data?.capabilities as string[] | undefined) || [];
       // ACC-204 Blocker 1: Read persisted provenance from session creation.
       // Only sessions created from authoritative sources (pre_resolved, dedicated_number, restart)

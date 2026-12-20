@@ -74,3 +74,48 @@ describe('custom-flow choices in the normal business menu', () => {
     expect(publishedFlowChoices).not.toHaveBeenCalled();
   });
 });
+
+describe('merchant menu order', () => {
+  it('reorders mixed choices over three pages, retaining automatic rows and excluding stale IDs', async () => {
+    const choices = flows(22);
+    vi.mocked(publishedFlowChoices).mockResolvedValue(choices);
+    vi.mocked(isSharedConversation).mockResolvedValue(true);
+    const c = ctx();
+    const preferred = choices.slice().reverse().map(flow => `cf-start:${flow.id}`);
+    preferred.splice(4, 0, 'cap_chat');
+    c.business!.metadata.bot_menu_order = ['cap_appointment', ...preferred];
+    const seen: string[] = [];
+    for (let page = 0; page < 3; page++) {
+      const [message] = await step.prompt!(c);
+      const rowIds = ids(message);
+      expect(rowIds.length).toBeLessThanOrEqual(10);
+      if (!page) expect(rowIds[1]).toBe('nav_directory');
+      seen.push(...rowIds.filter((id: string) => id.startsWith('cf-start:') || id === 'cap_chat'));
+      if (page < 2) expect(await step.validate!('cap_nav_more', c)).toMatchObject({ valid: true });
+    }
+    expect(seen).toEqual(preferred);
+    expect(resolveFlowMenuSelection(c.session, c.business!.id, preferred[0])).toEqual({ kind: 'unavailable' });
+    expect(resolveFlowMenuSelection(c.session, c.business!.id, 'cap_chat')).toEqual({ kind: 'unavailable' });
+    expect(await step.validate!('cap_nav_prev', c)).toMatchObject({ valid: true });
+  });
+
+  it('reconciles new choices and falls back for malformed persisted preferences', async () => {
+    const choices = flows(3);
+    vi.mocked(publishedFlowChoices).mockResolvedValue(choices);
+    const c = ctx();
+    const first = `cf-start:${choices[1].id}`;
+    c.business!.metadata.bot_menu_order = [first];
+    expect(ids((await step.prompt!(c))[0])).toEqual([first, 'cap_chat', `cf-start:${choices[0].id}`, `cf-start:${choices[2].id}`]);
+    c.business!.metadata.bot_menu_order = [first, first];
+    expect(ids((await step.prompt!(c))[0])).toEqual(['cap_chat', ...choices.map(flow => `cf-start:${flow.id}`)]);
+  });
+
+  it('remembers exact page and maps numeric choices for a native-only override', async () => {
+    const c = ctx(['chat', 'queue']);
+    c.business!.metadata.bot_menu_order = ['cap_queue', 'cap_chat'];
+    expect(ids((await step.prompt!(c))[0])).toEqual(['cap_queue', 'cap_chat']);
+    expect(resolveFlowMenuSelection(c.session, c.business!.id, '1')).toEqual({ kind: 'selection', postback: 'cap_queue' });
+    expect(resolveFlowMenuSelection(c.session, c.business!.id, 'cap_ordering')).toEqual({ kind: 'unavailable' });
+    expect(await step.validate!('1', c)).toMatchObject({ valid: true, data: { active_capability: 'queue' } });
+  });
+});

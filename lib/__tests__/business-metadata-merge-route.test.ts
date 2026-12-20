@@ -15,7 +15,7 @@ const OWNER = '11111111-1111-4111-8111-111111111111';
 const OTHER = '22222222-2222-4222-8222-222222222222';
 const BIZ = '33333333-3333-4333-8333-333333333333';
 
-type Row = { id: string; owner_id: string; name: string; metadata: Record<string, unknown> | null; updated_at: string };
+type Row = { id: string; owner_id: string; name: string; metadata: Record<string, unknown> | null; updated_at: string; status?: string; category?: string; subscription_tier?: string };
 
 const { state } = vi.hoisted(() => ({
   state: {
@@ -33,6 +33,7 @@ function tick() { state.clock += 1; return `2026-11-29T10:00:${String(state.cloc
 function makeService() {
   return {
     from(table: string) {
+      if (table === 'capability_overrides') return { select: () => ({ eq: async () => ({ data: [], error: null }) }) };
       if (table !== 'businesses') throw new Error(`unexpected table ${table}`);
       const filters: Record<string, unknown> = {};
       let selected = '';
@@ -72,7 +73,27 @@ vi.mock('@supabase/ssr', () => ({
   }),
 }));
 
+vi.mock('@/lib/capabilities/service', async original => ({
+  ...await original<typeof import('@/lib/capabilities/service')>(),
+  getConfiguredCapabilities: vi.fn(async () => ({ ok: true, rows: [
+    { capability: 'chat', is_enabled: true, sort_order: 0 },
+    { capability: 'custom_flow', is_enabled: true, sort_order: 1 },
+  ] })),
+}));
+vi.mock('@/lib/trial-status', async original => ({
+  ...await original<typeof import('@/lib/trial-status')>(),
+  resolveFeatureTrialEndsAt: vi.fn(async () => null),
+}));
+vi.mock('@/lib/bot/capability-menu-data', () => ({
+  loadCapabilityMenuData: vi.fn(async () => ({
+    userFacing: ['chat'], customLabels: { chat: 'Talk to us' },
+    customFlows: [{ id: '44444444-4444-4444-8444-444444444444', name: 'Published page' }],
+    unavailable: ['ordering'],
+  })),
+}));
+
 import { POST } from '@/app/api/business/metadata/route';
+import { GET as getMenuOrder, POST as saveMenuOrder } from '@/app/api/capabilities/menu-order/route';
 import { POST as togglePause } from '@/app/api/queue/toggle-pause/route';
 
 function req(body: unknown, headers: Record<string, string> = {}) {
@@ -91,7 +112,7 @@ beforeEach(() => {
   state.updates = 0;
   state.afterRead = null;
   state.rows = [{
-    id: BIZ, owner_id: OWNER, name: 'Citadel', updated_at: tick(),
+    id: BIZ, owner_id: OWNER, name: 'Citadel', updated_at: tick(), status: 'active', category: 'other', subscription_tier: 'business',
     metadata: {
       notification_preferences: { new_order: { whatsapp: true, email: true } },
       onboarding_checklist: { skipped: { address: '2026-11-28T09:00:00Z' } },
@@ -223,5 +244,79 @@ describe('POST /api/queue/toggle-pause', () => {
     const res = await togglePause(toggleReq());
     expect(res.status).toBe(403);
     expect(state.updates).toBe(0);
+  });
+});
+
+describe('owner menu-order endpoint with real metadata CAS and authentication', () => {
+  const flowId = 'cf-start:44444444-4444-4444-8444-444444444444';
+  const order = [flowId, 'cap_chat'];
+  const get = () => getMenuOrder(new NextRequest(`https://app.example.test/api/capabilities/menu-order?businessId=${BIZ}`));
+  const save = (order: unknown, revision: string) => saveMenuOrder(req({ businessId: BIZ, order, revision }));
+  async function current() {
+    const response = await get();
+    expect(response.status).toBe(200);
+    return response.json();
+  }
+
+  it('loads real menu choices, saves the complete mixed order and returns only presentation data', async () => {
+    const initial = await current();
+    expect(initial.items.map((item: { id: string }) => item.id)).toEqual(['cap_chat', flowId]);
+    expect(initial.items[0]).toMatchObject({ kind: 'capability', title: 'Talk to us' });
+    expect(initial.items[1]).toMatchObject({ kind: 'custom_flow', title: 'Published page' });
+    expect(initial.unavailable.map((item: { id: string }) => item.id)).toEqual(['cap_ordering']);
+    expect(Object.keys(initial).sort()).toEqual(['items', 'revision', 'unavailable']);
+    expect((await save(order, initial.revision)).status).toBe(200);
+    expect(stored().bot_menu_order).toEqual(order);
+    expect(stored().time_format).toBe('12hr');
+    expect((await current()).items.map((item: { id: string }) => item.id)).toEqual(order);
+  });
+
+  it('denies signed-out, other-owner, and suspended reads and writes', async () => {
+    const initial = await current();
+    state.userId = null;
+    expect((await get()).status).toBe(401);
+    expect((await save(order, initial.revision)).status).toBe(401);
+    state.userId = OTHER;
+    expect((await get()).status).toBe(403);
+    expect((await save(order, initial.revision)).status).toBe(403);
+    state.userId = OWNER;
+    state.rows[0].status = 'suspended';
+    expect((await get()).status).toBe(403);
+    expect((await save(order, initial.revision)).status).toBe(403);
+    expect(state.updates).toBe(0);
+  });
+
+  it('rejects duplicate, malformed, omitted and foreign choices', async () => {
+    const { revision } = await current();
+    expect((await save([flowId, flowId], revision)).status).toBe(400);
+    expect((await save(['bogus', 'cap_chat'], revision)).status).toBe(400);
+    expect((await save(['cap_chat'], revision)).status).toBe(409);
+    expect((await save(['cf-start:55555555-5555-4555-8555-555555555555', 'cap_chat'], revision)).status).toBe(409);
+    expect(state.updates).toBe(0);
+  });
+
+  it('rejects a stale editor and a same-key concurrent change inside CAS', async () => {
+    const { revision } = await current();
+    state.afterRead = row => {
+      row.metadata = { ...row.metadata, bot_menu_order: ['cap_chat', flowId] };
+      row.updated_at = tick();
+    };
+    expect((await save(order, revision)).status).toBe(409);
+    expect(stored().bot_menu_order).toEqual(['cap_chat', flowId]);
+    expect((await save(order, revision)).status).toBe(409);
+    expect(state.updates).toBe(0);
+  });
+
+  it('merges an unrelated concurrent change and falls back from invalid stored preferences', async () => {
+    state.rows[0].metadata = { ...stored(), bot_menu_order: [flowId, flowId] };
+    const initial = await current();
+    expect(initial.items.map((item: { id: string }) => item.id)).toEqual(['cap_chat', flowId]);
+    state.afterRead = row => {
+      row.metadata = { ...row.metadata, time_format: '24hr' };
+      row.updated_at = tick();
+    };
+    expect((await save(order, initial.revision)).status).toBe(200);
+    expect(stored()).toMatchObject({ time_format: '24hr', bot_menu_order: order });
+    expect(state.updates).toBe(1);
   });
 });

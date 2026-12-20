@@ -133,7 +133,7 @@ export default async function DashboardLayout({
               <a href="#main-content" className="skip-link">Skip to content</a>
               <Sidebar />
               <IdleTimeout />
-              <main className="flex-1 overflow-y-auto md:ml-64">
+              <main className="min-w-0 flex-1 overflow-y-auto">
                 <ImpersonationBanner businessName={impersonatedBusinessName} />
                 <AlertBanner />
                 <div className="fixed right-4 top-4 z-40 md:right-6 md:top-4">
@@ -253,7 +253,7 @@ export default async function DashboardLayout({
               <a href="#main-content" className="skip-link">Skip to content</a>
         <Sidebar verifyAccess={!!verifyAccess} />
         <IdleTimeout />
-        <main className="flex-1 overflow-y-auto md:ml-64">
+        <main className="min-w-0 flex-1 overflow-y-auto">
           <AlertBanner />
           {/* #1175 F12: W8, the owner's own session only (never while impersonating). */}
           {shouldShowTwoStepReminder(user) && <TwoStepReminder />}

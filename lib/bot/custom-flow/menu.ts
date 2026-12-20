@@ -11,7 +11,7 @@ interface MenuSession {
   current_step: string;
   session_data: Record<string, unknown>;
 }
-interface MenuSnapshot { businessId: string; sessionId: string; postbacks: string[] }
+interface MenuSnapshot { businessId: string; sessionId: string; postbacks: string[]; strictNative?: boolean }
 
 /** Display eligibility is rechecked independently by the engine on selection. */
 export async function publishedFlowChoices(supabase: SupabaseClient, businessId: string): Promise<PublishedFlowChoice[]> {
@@ -28,8 +28,8 @@ export async function publishedFlowChoices(supabase: SupabaseClient, businessId:
 }
 
 /** Store only the current displayed page, not a freshly reordered choice list. */
-export function rememberFlowMenu(session: MenuSession, businessId: string, postbacks: string[]): void {
-  session.session_data._custom_flow_menu = { businessId, sessionId: session.id, postbacks } satisfies MenuSnapshot;
+export function rememberFlowMenu(session: MenuSession, businessId: string, postbacks: string[], strictNative = false): void {
+  session.session_data._custom_flow_menu = { businessId, sessionId: session.id, postbacks, ...(strictNative ? { strictNative } : {}) } satisfies MenuSnapshot;
 }
 
 export function resolveFlowMenuSelection(session: MenuSession | null | undefined, businessId: string, input: string):
@@ -37,11 +37,12 @@ export function resolveFlowMenuSelection(session: MenuSession | null | undefined
   const snapshot = session?.session_data._custom_flow_menu as MenuSnapshot | undefined;
   const explicit = input.startsWith(FLOW_START_PREFIX);
   const numeric = /^\d{1,2}$/.test(input.trim());
-  if (!explicit && !(numeric && snapshot)) return { kind: 'pass' };
+  const explicitNative = snapshot?.strictNative && input.startsWith('cap_');
+  if (!explicit && !explicitNative && !(numeric && snapshot)) return { kind: 'pass' };
   if (!session || session.current_step !== 'select_capability' || session.business_id !== businessId ||
       !snapshot || snapshot.businessId !== businessId || snapshot.sessionId !== session.id ||
       !Array.isArray(snapshot.postbacks)) return { kind: 'unavailable' };
-  const postback = explicit ? input : snapshot.postbacks[Number(input) - 1];
+  const postback = explicit || explicitNative ? input : snapshot.postbacks[Number(input) - 1];
   if (!postback || !snapshot.postbacks.includes(postback)) return { kind: 'unavailable' };
   if (!postback.startsWith(FLOW_START_PREFIX)) return { kind: 'selection', postback };
   const flowId = postback.slice(FLOW_START_PREFIX.length);

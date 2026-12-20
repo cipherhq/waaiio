@@ -17,6 +17,7 @@ import { safeLogErrorContext } from '@/lib/errors';
 import { createWhatsAppUser, findUserByPhone, isReservedEmailDomain } from './shared/user';
 import { initializePayment } from './shared/payment';
 import { validatePromoForCheckout } from '@/lib/promotions/checkout-eligibility';
+import { clearBookingPromo, findCheckoutPromo, isPromoDeclineCode, isPromoTap, promoEntryPrompt } from './shared/checkout-promo-navigation';
 import { buildListItem, truncTitle } from '../utils/truncate';
 import { savedPaymentAdapter } from '@/lib/payments/saved-payment-adapter';
 import { resolveRuntimeDeposit } from '@/lib/payments/deposit-amount-authority';
@@ -56,10 +57,7 @@ import {
 function clearTablePromoState(ctx: FlowContext): boolean {
   const d = ctx.session.session_data;
   if (d._is_table_reservation !== true) return false;
-  delete d._promo_entering;
-  delete d._promo_code;
-  delete d._promo_id;
-  delete d._promo_discount;
+  clearBookingPromo(d);
   return true;
 }
 
@@ -2274,24 +2272,25 @@ export const schedulingFlow: FlowDefinition = {
       },
       async validate(input: string, ctx: FlowContext): Promise<ValidationResult> {
         if (clearTablePromoState(ctx)) return { valid: true };
-        if (input === 'promo_no' || input.toLowerCase() === 'no' || input.toLowerCase() === 'skip') {
+        if (input === 'promo_no') {
+          clearBookingPromo(ctx.session.session_data);
           return { valid: true };
         }
         if (input === 'promo_yes') {
+          clearBookingPromo(ctx.session.session_data);
           return { valid: true, data: { _promo_entering: true } };
         }
+        if (isPromoTap(ctx)) return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'invalidSelection') };
         // User typed a code directly
         const code = input.toUpperCase().trim();
-        if (code.length < 3) return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'booking.promo_short') };
+        if (code.length < 3 && !isPromoDeclineCode(code)) return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'booking.promo_short') };
 
-        const { data: promo } = await ctx.supabase
-          .from('promo_codes')
-          .select('*')
-          .eq('business_id', ctx.business!.id)
-          .eq('code', code)
-          .eq('is_active', true)
-          .maybeSingle();
+        const { data: promo, error } = await findCheckoutPromo(ctx, code);
 
+        if (!promo && !error && isPromoDeclineCode(code)) {
+          clearBookingPromo(ctx.session.session_data);
+          return { valid: true };
+        }
         if (!promo) return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'booking.promo_invalid') };
         const eligibility = validatePromoForCheckout(promo, {
           businessId: ctx.business!.id, flow: 'scheduling',
@@ -2322,6 +2321,7 @@ export const schedulingFlow: FlowDefinition = {
 
         const discount = eligibility.discount;
 
+        delete ctx.session.session_data._promo_entering;
         return { valid: true, data: { _promo_code: code, _promo_id: promo.id, _promo_discount: discount } };
       },
       async next(ctx: FlowContext) {
@@ -2348,21 +2348,24 @@ export const schedulingFlow: FlowDefinition = {
         if (clearTablePromoState(ctx)) {
           return schedulingFlow.steps.find(step => step.id === 'select_quantity')!.prompt(ctx);
         }
-        return [{ type: 'text', text: getFlowCopy(ctx.copyLang, 'booking.promo_enter') }];
+        return promoEntryPrompt(ctx, 'promo_no');
       },
       async validate(input: string, ctx: FlowContext): Promise<ValidationResult> {
         if (clearTablePromoState(ctx)) return { valid: true };
+        if (input === 'promo_no') {
+          clearBookingPromo(ctx.session.session_data);
+          return { valid: true };
+        }
+        if (isPromoTap(ctx)) return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'invalidSelection') };
         const code = input.toUpperCase().trim();
-        if (code.length < 3) return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'booking.promo_short') };
+        if (code.length < 3 && !isPromoDeclineCode(code)) return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'booking.promo_short') };
 
-        const { data: promo } = await ctx.supabase
-          .from('promo_codes')
-          .select('*')
-          .eq('business_id', ctx.business!.id)
-          .eq('code', code)
-          .eq('is_active', true)
-          .maybeSingle();
+        const { data: promo, error } = await findCheckoutPromo(ctx, code);
 
+        if (!promo && !error && isPromoDeclineCode(code)) {
+          clearBookingPromo(ctx.session.session_data);
+          return { valid: true };
+        }
         if (!promo) return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'booking.promo_invalid') };
         const eligibility = validatePromoForCheckout(promo, {
           businessId: ctx.business!.id, flow: 'scheduling',
@@ -2393,6 +2396,7 @@ export const schedulingFlow: FlowDefinition = {
 
         const discount = eligibility.discount;
 
+        delete ctx.session.session_data._promo_entering;
         return { valid: true, data: { _promo_code: code, _promo_id: promo.id, _promo_discount: discount } };
       },
       async next(ctx: FlowContext) {
@@ -2406,8 +2410,8 @@ export const schedulingFlow: FlowDefinition = {
         return 'select_quantity';
       },
       async skipIf(ctx: FlowContext) {
-        if (clearTablePromoState(ctx)) return true;
-        return !!ctx.session.session_data._promo_code;
+        // Returning here from quantity must allow replacing or declining a prior code.
+        return clearTablePromoState(ctx);
       },
     },
 
