@@ -11,6 +11,7 @@ import { classifyFriendlyEntry, parseNativeFormEntry } from '@/lib/whatsapp/pref
 import { installCustomerReplyGuard, pausedNotice, recordCustomerInbound } from '@/lib/messaging/customer-message-guard';
 import { installReplyTurn } from '@/lib/messaging/reply-turn';
 import { friendlyEntrySessionIdle } from '@/lib/bot/friendly-entry-session';
+import { loadActiveSession } from '@/lib/bot/custom-flow/session';
 
 /** Form token from a customer's form-entry text: the friendly "Hi! I'd like to fill in … (Ref: token)"
  * link text, or the old "waaiio_form:token" links that were already shared. */
@@ -70,7 +71,25 @@ export async function handleNativeFormWebhook(input: {
           : await db.rpc('get_bot_context', { p_phone: phone, p_business_id: form.business_id });
         if (context.error || !context.data || typeof context.data !== 'object') throw new NativePersistenceError('Conversation lookup unavailable.');
         const session = context.data?.session;
-        if (!friendlyEntrySessionIdle(session)) {
+        let idle = friendlyEntrySessionIdle(session);
+        if (idle) {
+          // Custom flows own a separate session table and can be active even
+          // when the ordinary bot session is absent. The current shared binding
+          // and the form's merchant are both authoritative for this guard.
+          const businessIds = new Set<string>([form.business_id, context.data.business_id, session?.business_id]
+            .filter((id): id is string => typeof id === 'string' && id.length > 0));
+          try {
+            for (const businessId of businessIds) {
+              if (await loadActiveSession(db, businessId, phone, true)) {
+                idle = false;
+                break;
+              }
+            }
+          } catch {
+            throw new NativePersistenceError('Custom flow lookup unavailable.');
+          }
+        }
+        if (!idle) {
           resolved.sender.enterPlatformDiscovery?.();
           const sender = guardSender(resolved.sender);
           if (sender.sendPlatformText) {

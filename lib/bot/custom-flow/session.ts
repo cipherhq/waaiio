@@ -19,6 +19,7 @@ export async function loadActiveSession(
   supabase: SupabaseClient,
   businessId: string,
   whatsappNumber: string,
+  strictReads = false,
 ): Promise<CustomFlowSessionRow | null> {
   const { data, error } = await supabase
     .from('custom_flow_sessions')
@@ -27,6 +28,7 @@ export async function loadActiveSession(
     .eq('whatsapp_number', whatsappNumber)
     .eq('is_active', true)
     .maybeSingle();
+  if (error && strictReads) throw new Error('Active custom flow lookup unavailable.');
   if (error || !data) return null;
   return data as unknown as CustomFlowSessionRow;
 }

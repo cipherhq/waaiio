@@ -153,7 +153,7 @@ export default function QRCodePage() {
   // Permanent Waaiio links for customer-facing QR codes.
   // Attendance keeps the canonical /checkin/{id} web URL (not WhatsApp).
   // All others use /m/{businessId}[/{action}] — the server applies existing
-  // shared bot_code:capability / dedicated "Hi" prefill semantics.
+  // friendly action prefill with the existing merchant reference.
   const templateAction = useMemo((): MerchantLinkAction | 'attendance' => {
     const tmpl = TEMPLATES.find(t => t.id === selectedTemplate);
     if (!tmpl) return 'generic';

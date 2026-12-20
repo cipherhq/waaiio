@@ -190,6 +190,8 @@ const open = async (key: string) => {
   const res = await link(new NextRequest(`https://waaiio.test/m/${key}`), { params: Promise.resolve({ businessId: key }) });
   return { status: res.status, to: res.headers.get('location'), html: res.status === 302 ? '' : await res.text() };
 };
+const expectedEntryLink = (phone: string, code: string) =>
+  `https://wa.me/${phone}?text=Hi! I'd like to connect with Ada's <b>Shop</b>. Tap Send to continue. (Ref: ${code})`;
 const BLOCKED_TEXT = 'Ada&#039;s &lt;b&gt;Shop&lt;/b&gt;&#039;s WhatsApp isn&#039;t working right now. Please try again later.';
 
 describe('with M565', () => {
@@ -389,7 +391,7 @@ describe('with M565', () => {
       expect((await open(shop.code)).status).toBe(503);
       expect((await runJob()).body.own_numbers).toMatchObject({ cleared: 1 });
       expect(await health(channel.id)).toMatchObject({ status: 'ok', reason_code: null });
-      expect((await open(shop.code)).to).toBe(`https://wa.me/${channel.phone_number}`);
+      expect(decodeURIComponent((await open(shop.code)).to ?? '')).toBe(expectedEntryLink(channel.phone_number, shop.code));
     });
 
     it('a block from failing sends clears only when sends have been quiet and Meta says connected', async () => {
@@ -1449,18 +1451,18 @@ describe('with M565', () => {
         expect(await res.text()).toContain(BLOCKED_TEXT);
       }
     });
-    it('ok or not judged yet: opens the number as before', async () => {
+    it('ok or not judged yet: opens the correct number with friendly entry', async () => {
       const { shop, channel } = await ownShop();
-      expect((await open(shop.code)).to).toBe(`https://wa.me/${channel.phone_number}`);
+      expect(decodeURIComponent((await open(shop.code)).to ?? '')).toBe(expectedEntryLink(channel.phone_number, shop.code));
       await runJob();
-      expect((await open(shop.code)).to).toBe(`https://wa.me/${channel.phone_number}`);
+      expect(decodeURIComponent((await open(shop.code)).to ?? '')).toBe(expectedEntryLink(channel.phone_number, shop.code));
     });
     it('back on a shared number: an old block on the old number does not matter', async () => {
       const { shop, channel } = await ownShop();
       await block(channel);
       const shared = await makeChannel({ channel_type: 'shared', connection_method: 'shared', business_id: null });
       await q(`UPDATE businesses SET wa_method = 'shared', assigned_channel_id = $2, whatsapp_channel_id = NULL WHERE id = $1`, [shop.id, shared.id]);
-      expect((await open(shop.code)).to).toBe(`https://wa.me/${shared.phone_number}?text=${shop.code}`);
+      expect(decodeURIComponent((await open(shop.code)).to ?? '')).toBe(expectedEntryLink(shared.phone_number, shop.code));
     });
     it('shared and waaiio_hosted shops: two reads, as before', async () => {
       const shared = await makeChannel({ channel_type: 'shared', connection_method: 'shared', business_id: null });
@@ -1509,7 +1511,7 @@ describe('before M565 is applied (production today)', () => {
     for (const to of ['+2348010000001', '+2348010000002', '+2348010000003']) {
       await expect(sender.sendText({ to, text: 'hi', noRetry: true })).rejects.toBeInstanceOf(MetaApiError);
     }
-    expect((await open(shop.code)).to).toBe(`https://wa.me/${channel.phone_number}`);
+    expect(decodeURIComponent((await open(shop.code)).to ?? '')).toBe(expectedEntryLink(channel.phone_number, shop.code));
     expect(m.reports.filter(r => r.ctx.op === 'own_number_blocked')).toEqual([]);
   });
 });

@@ -8,7 +8,7 @@ import { MetaFlowApiError } from '@/lib/whatsapp-forms/meta-flow-asset';
 const m = vi.hoisted(() => {
   const log: any = {}; for (const name of ['info','warn','error','debug']) log[name] = () => {}; log.withContext = () => log;
   return { db: null as unknown as MemoryDb, rpc: vi.fn(), user: 'owner', resolved: null as any, inboundError: false,
-    email: vi.fn(), sendFlow: vi.fn(), sendText: vi.fn(), sendButtons: vi.fn(), create: vi.fn(), upload: vi.fn(), publish: vi.fn(), status: vi.fn(), log };
+    email: vi.fn(), sendFlow: vi.fn(), sendText: vi.fn(), sendPlatformText: vi.fn(), sendButtons: vi.fn(), create: vi.fn(), upload: vi.fn(), publish: vi.fn(), status: vi.fn(), log };
 });
 function client() {
   return { auth: { getUser: async () => ({ data: { user: m.user ? { id: m.user } : null }, error: null }) }, rpc: m.rpc,
@@ -66,10 +66,11 @@ beforeEach(() => {
   m.db = createMemoryDb({ businesses: [{ id: biz, owner_id: 'owner', name: 'Church', status: 'active', metadata: {} }], forms: [{ id: form, business_id: biz, token: 'abcdefgh', is_active: true, ...compiled.config }] });
   m.sendFlow.mockResolvedValue({ success: true, messageId: 'wamid.flow' }); m.sendText.mockResolvedValue({ success: true, messageId: 'wamid.ack' });
   m.sendButtons.mockResolvedValue({ success: true, messageId: 'wamid.button' });
+  m.sendPlatformText.mockResolvedValue({ success: true, messageId: 'wamid.hint' });
   m.create.mockResolvedValue({ flowId: '123123123' }); m.upload.mockResolvedValue({ success: true }); m.publish.mockResolvedValue({ success: true });
   m.status.mockResolvedValue({ status: 'PUBLISHED', wabaId: '987654321' });
   m.resolved = { channel: { id: channel, provider: 'meta_cloud', channel_type: 'shared', phone_number_id: phoneNumberId, phone_number: '12404712139', waba_id: '987654321', business_id: null },
-    sender: { bindBusiness: vi.fn(), sendFlow: m.sendFlow, sendText: m.sendText, sendButtons: m.sendButtons },
+    sender: { bindBusiness: vi.fn(), enterPlatformDiscovery: vi.fn(), sendFlow: m.sendFlow, sendText: m.sendText, sendPlatformText: m.sendPlatformText, sendButtons: m.sendButtons },
     cloud: { nativeFlowAssets: () => ({ create: m.create, upload: m.upload, publish: m.publish, status: m.status }) } };
   m.rpc.mockImplementation(async (name: string) => {
     if (name === 'get_shared_conversation') return { data: { version: 0, session: null }, error: null };
@@ -155,6 +156,46 @@ describe('#591 actual signature-verified Meta HTTP entry', () => {
     await webhook(inbound({text:{body:"Hi! I'd like to fill in Church signup. Tap Send to continue. (Ref: abcdefgh)"}}));
     expect(m.sendFlow).not.toHaveBeenCalled();
   });
+  const newFormEntry = {text:{body:"Hi! I'd like to fill in Church signup. Tap Send to continue. (Ref: abcdefgh)"}};
+  const otherMerchant = '66666666-6666-4666-8666-666666666666';
+  it.each([biz, otherMerchant])('does not emit a native form when an active custom flow owns the chat for %s', async activeMerchant => {
+    seedPublication();
+    // A custom-flow-only conversation can have an explicit binding but no ordinary session.
+    const original = m.rpc.getMockImplementation()!;
+    m.rpc.mockImplementation(async (...args) => args[0] === 'get_shared_conversation'
+      ? {data:{version:1,business_id:otherMerchant,session:null},error:null} : original(...args));
+    const active = {id:'custom-active',business_id:activeMerchant,whatsapp_number:phone,is_active:true,fields:{kept:'value'}};
+    m.db.tables.custom_flow_sessions = [active];
+    expect((await webhook(inbound(newFormEntry))).status).toBe(200);
+    expect(m.sendFlow).not.toHaveBeenCalled();
+    expect(m.sendPlatformText).toHaveBeenCalledWith(expect.objectContaining({text:expect.stringContaining('finish your current conversation')}));
+    expect(m.db.tables.custom_flow_sessions).toEqual([active]);
+  });
+  it('fails closed before emission when custom flow session lookup cannot be verified', async () => {
+    seedPublication();
+    m.db.failReads.add('custom_flow_sessions');
+    expect((await webhook(inbound(newFormEntry))).status).toBe(503);
+    expect(m.sendFlow).not.toHaveBeenCalled();
+    expect(m.sendPlatformText).not.toHaveBeenCalled();
+  });
+  it('a custom flow for another sender or unrelated merchant does not block an idle native form', async () => {
+    seedPublication();
+    m.db.tables.custom_flow_sessions = [
+      {id:'other-sender',business_id:biz,whatsapp_number:'12025550999',is_active:true},
+      {id:'other-merchant',business_id:otherMerchant,whatsapp_number:phone,is_active:true},
+      {id:'expired-inactive',business_id:biz,whatsapp_number:phone,is_active:false},
+    ];
+    expect((await webhook(inbound(newFormEntry))).status).toBe(200);
+    expect(m.sendFlow).toHaveBeenCalledTimes(1);
+    expect(m.sendPlatformText).not.toHaveBeenCalled();
+  });
+  it('retains the earlier native link handler behavior for no-CTA links', async () => {
+    seedPublication();
+    m.db.tables.custom_flow_sessions = [{id:'legacy',business_id:biz,whatsapp_number:phone,is_active:true}];
+    expect((await webhook(inbound({text:{body:"Hi! I'd like to fill in Church signup. (Ref: abcdefgh)"}}))).status).toBe(200);
+    expect(m.sendFlow).toHaveBeenCalledTimes(1);
+  });
+
   it('captures a signed nfm_reply before acknowledgement and does not acknowledge its duplicate', async () => {
     seedPublication();
     const token = generateNativeFlowToken({ formId:form,businessId:biz,publicationId:pub,channelId:channel,phoneNumberId,assetId:'123123123',revision:compiled.revision,phone }).token;

@@ -177,13 +177,15 @@ describe('row 6: dashboard QR page', () => {
     expect(document.body.innerHTML).not.toContain(OWN_DIGITS);
   });
 
-  it('own number, queue template: ready, joins through the menu, no routing code', async () => {
+  it('own number, queue template: ready, opens the queue after Send', async () => {
     await showQr({ ...shop(), capabilities: ['queue'] }, [ownRow()], null);
     fireEvent.click(screen.getByRole('button', { name: /Scan to Join Queue/i }));
     const guidance = await screen.findByTestId('queue-join-guidance');
-    expect(guidance.textContent).toContain('selects "Join Queue" from your menu');
+    expect(guidance.textContent).toContain('The customer taps Send in WhatsApp to open the queue entry.');
+    expect(guidance.textContent).toContain('Scanning alone does not add them to the queue.');
     expect(screen.queryByTestId('queue-setup-guidance')).toBeNull();
-    for (const v of qrValues()) expect(v).not.toContain('AYO');
+    expect(qrValues().length).toBeGreaterThan(0);
+    for (const v of qrValues()) expect(v).toBe(`https://www.waaiio.com/m/${SHOP}/queue`);
   });
 
   it.each(NO_CHANNEL)('own number with no usable channel (%s): "not connected" warning, no shared number', async (_l, over, rows) => {
