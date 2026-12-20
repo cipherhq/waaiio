@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import * as Sentry from '@sentry/nextjs';
-import { createHmac, timingSafeEqual } from 'crypto';
+import { verifyStripeSignature } from '@/lib/payments/stripe-webhook-signature';
 import { managedAttempt, managedStripeIntent, verifyManagedCard } from '@/lib/shop/web-bank-card';
 import { createServiceClient } from '@/lib/supabase/service';
 import { logger } from '@/lib/logger';
@@ -20,28 +20,6 @@ import { wrap } from '@/lib/email/layout';
 
 const stripeWebhookSecret = process.env.STRIPE_WEBHOOK_SECRET || '';
 
-function verifyStripeSignature(rawBody: string, signature: string): boolean {
-  if (!stripeWebhookSecret || !signature) return false;
-
-  // Stripe sends: t=timestamp,v1=signature[,v1=signature...]
-  const parts = signature.split(',');
-  const timestamp = parts.find(p => p.startsWith('t='))?.slice(2);
-  const sigs = parts.filter(p => p.startsWith('v1=')).map(p => p.slice(3));
-
-  if (!timestamp || sigs.length === 0) return false;
-
-  const payload = `${timestamp}.${rawBody}`;
-  const expected = createHmac('sha256', stripeWebhookSecret)
-    .update(payload)
-    .digest('hex');
-
-  return sigs.some(sig => {
-    try {
-      return timingSafeEqual(Buffer.from(sig), Buffer.from(expected));
-    } catch { return false; }
-  });
-}
-
 export const maxDuration = 60;
 
 export async function POST(request: NextRequest) {
@@ -54,7 +32,7 @@ export async function POST(request: NextRequest) {
     if (!stripeWebhookSecret) {
       return new Response(JSON.stringify({ message: 'Webhook not configured' }), { status: 500, headers: { 'Content-Type': 'application/json' } });
     }
-    if (!verifyStripeSignature(rawBody, signature)) {
+    if (!verifyStripeSignature(rawBody, signature, stripeWebhookSecret)) {
       return NextResponse.json({ message: 'Invalid signature' }, { status: 400 });
     }
 

@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import * as Sentry from '@sentry/nextjs';
-import { createHmac, timingSafeEqual } from 'crypto';
+import { verifyStripeSignature } from '@/lib/payments/stripe-webhook-signature';
 import { createServiceClient } from '@/lib/supabase/service';
 import { sendEmail } from '@/lib/email/client';
 import { payoutTransferStatusEmail, payoutTransferFailureEmail } from '@/lib/email/templates';
@@ -11,27 +11,6 @@ const LOG_PREFIX = '[STRIPE-TRANSFER-WH]';
 
 const stripePayoutWebhookSecret = process.env.STRIPE_PAYOUT_WEBHOOK_SECRET || '';
 
-function verifyStripeSignature(rawBody: string, signature: string): boolean {
-  if (!stripePayoutWebhookSecret || !signature) return false;
-
-  const parts = signature.split(',');
-  const timestamp = parts.find((p) => p.startsWith('t='))?.slice(2);
-  const sigs = parts.filter((p) => p.startsWith('v1=')).map((p) => p.slice(3));
-
-  if (!timestamp || sigs.length === 0) return false;
-
-  const payload = `${timestamp}.${rawBody}`;
-  const expected = createHmac('sha256', stripePayoutWebhookSecret).update(payload).digest('hex');
-
-  return sigs.some((sig) => {
-    try {
-      return timingSafeEqual(Buffer.from(sig), Buffer.from(expected));
-    } catch {
-      return false;
-    }
-  });
-}
-
 export async function POST(request: NextRequest) {
   const supabase = createServiceClient();
   let claimToken: string | null = null;
@@ -41,7 +20,7 @@ export async function POST(request: NextRequest) {
     const rawBody = await request.text();
     const signature = request.headers.get('stripe-signature') || '';
 
-    if (!verifyStripeSignature(rawBody, signature)) {
+    if (!verifyStripeSignature(rawBody, signature, stripePayoutWebhookSecret)) {
       return NextResponse.json({ error: 'Invalid signature' }, { status: 401 });
     }
 
