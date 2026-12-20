@@ -251,7 +251,11 @@ export default async function DashboardLayout({
     <DashboardProvider business={businessWithCaps} userId={user.id} allBusinesses={allBusinessesList} isReseller={isReseller}>
       <div data-dashboard className="flex h-screen overflow-hidden bg-gray-50 dark:bg-gray-900">
               <a href="#main-content" className="skip-link">Skip to content</a>
-        <Sidebar verifyAccess={!!verifyAccess} />
+        <Sidebar verifyAccess={!!verifyAccess} showSupport />
+        <div className="fixed right-4 top-0 z-40 flex h-14 items-center gap-2 md:static md:h-0">
+          <FloatingHelp />
+          <Copilot />
+        </div>
         <IdleTimeout />
         <main className="min-w-0 flex-1 overflow-y-auto">
           <AlertBanner />
@@ -262,9 +266,7 @@ export default async function DashboardLayout({
               <NotificationBell />
             </div>
             {children}
-            <FloatingHelp />
             <DashboardTour />
-            <Copilot />
           </div>
         </main>
       </div>

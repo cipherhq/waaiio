@@ -82,7 +82,7 @@ function setCaps(...caps: CapabilityId[]) { state.capabilities = caps; }
 function setTier(t: string) { state.tier = t; }
 
 function expandAddFeatures() {
-  const button = screen.getByRole('button', { name: 'Add Features' });
+  const button = screen.getByRole('button', { name: 'Available features' });
   const section = button.parentElement!;
   fireEvent.click(button);
   return section;
@@ -315,6 +315,7 @@ describe('Collapsible dashboard navigation (#1469)', () => {
     expect(screen.queryByRole('link', { name: 'Products' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'Help' })).toBeNull();
     expect(screen.getByRole('link', { name: 'Growth' })).toBeTruthy();
+    expect(screen.getAllByRole('link', { name: 'Add Features' })).toHaveLength(1);
 
     state.pathname = '/dashboard/products';
     view.rerender(<Sidebar />);
@@ -340,6 +341,7 @@ describe('Collapsible dashboard navigation (#1469)', () => {
     expect(desktop.getByRole('link', { name: 'Chat, 2 unread' }).textContent).toContain('2');
     expect(desktop.getByRole('link', { name: 'Alerts, 14 unread' }).textContent).toContain('14');
     expect(desktop.getByRole('link', { name: 'Products' }).getAttribute('title')).toBe('Products');
+    expect(desktop.getByRole('link', { name: 'Add Features' }).getAttribute('title')).toBe('Add Features');
     expect(desktop.getByRole('link', { name: 'Back to Website' })).toBeTruthy();
     expect(desktop.getByRole('button', { name: 'Sign Out' })).toBeTruthy();
     fireEvent.click(desktop.getByRole('button', { name: 'Dark Mode' }));
@@ -351,7 +353,7 @@ describe('Collapsible dashboard navigation (#1469)', () => {
     expect(state.switchBusiness).toHaveBeenCalledWith('biz-2');
     expect(desktop.queryByRole('listbox')).toBeNull();
 
-    fireEvent.click(desktop.getByRole('button', { name: 'Add Features' }));
+    fireEvent.click(desktop.getByRole('button', { name: 'Available features' }));
     expect(desktop.getByText('Available to Add')).toBeTruthy();
     fireEvent.click(desktop.getByRole('button', { name: 'Expand sidebar' }));
     expect(screen.getByRole('complementary').className).toContain('md:w-64');
@@ -372,10 +374,16 @@ describe('Collapsible dashboard navigation (#1469)', () => {
     expect(mobile.getByRole('link', { name: 'Overview' }).querySelector('[data-tour-label]')?.className).toBe('flex-1');
     expect(mobile.queryByRole('button', { name: 'Expand sidebar' })).toBeNull();
     expect(mobile.getByRole('button', { name: 'Settings' }).getAttribute('aria-expanded')).toBe('false');
+    expect(mobile.getAllByRole('link', { name: 'Add Features' })).toHaveLength(1);
     fireEvent.click(mobile.getByRole('button', { name: 'Settings' }));
     expect(mobile.getByRole('link', { name: 'Help' })).toBeTruthy();
     fireEvent.click(mobile.getByRole('button', { name: 'Close menu' }));
     expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Open menu' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open menu' }));
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Open menu' }));
     expect(screen.getByRole('button', { name: 'Expand sidebar' })).toBeTruthy();
   });
 });

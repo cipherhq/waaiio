@@ -94,6 +94,16 @@ it('settings opens Payments with the Recurring section expanded from that link',
     render(<Settings />);
     expect((await screen.findAllByRole('heading', { name: 'Recurring Payments' })).length).toBeGreaterThan(0);
     expect(screen.getByText(/Enable automatic recurring payments/)).toBeTruthy();
+    const selector = screen.getByRole('combobox', { name: 'Settings section' }) as HTMLSelectElement;
+    expect(selector.value).toBe('payments');
+    expect(Array.from(selector.options).map(option => option.textContent)).toEqual([
+      'Business', 'Payments & Delivery', 'Features', 'Integrations', 'Notifications', 'Account',
+    ]);
+    fireEvent.change(selector, { target: { value: 'account' } });
+    expect(await screen.findByRole('heading', { name: 'Subscription' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Payments & Delivery' }));
+    expect(selector.value).toBe('payments');
+    expect(screen.queryByText(/Enable automatic recurring payments/)).toBeNull();
   } finally {
     window.history.pushState({}, '', '/');
   }

@@ -390,7 +390,7 @@ export default function DashboardOverview() {
       />
 
       {/* Stats */}
-      <div className="mt-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
+      <div className="dashboard-summary-grid mt-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
         <StatCard
           label={`Total ${bookingsLabel}`}
           value={stats.totalBookings}
@@ -936,16 +936,16 @@ function StatCard({
   };
 
   return (
-    <div className="rounded-xl border border-gray-100 dark:border-gray-700 bg-white dark:bg-gray-800 p-5">
-      <div className="flex items-center justify-between">
+    <div className={`rounded-xl border border-gray-100 dark:border-gray-700 bg-white dark:bg-gray-800 p-5 ${typeof value === 'string' && value.length > 13 ? 'dashboard-summary-wide' : ''}`}>
+      <div className="flex items-center justify-between gap-1">
         <p className="text-xs font-medium text-gray-500 dark:text-gray-400">{label}</p>
-        <div className={`flex h-8 w-8 items-center justify-center rounded-lg ${colorMap[color]}`}>
+        <div className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${colorMap[color]}`}>
           <svg aria-hidden="true" className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d={icon} />
           </svg>
         </div>
       </div>
-      <p className="mt-3 text-2xl font-bold text-gray-900 dark:text-gray-100">{value}</p>
+      <p className="dashboard-summary-value mt-3 text-2xl font-bold text-gray-900 dark:text-gray-100">{value}</p>
       {sub && <p className="mt-1 text-xs text-gray-400 dark:text-gray-500">{sub}</p>}
     </div>
   );
