@@ -1,0 +1,38 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "command": "INSERT",
+    "permissive": "PERMISSIVE",
+    "roles": [
+     "authenticated"
+    ],
+    "using": null,
+    "with_check": "((is_internal IS FALSE) AND (sender_id = auth.uid()) AND (ticket_id IN ( SELECT support_tickets.id\n   FROM support_tickets\n  WHERE (support_tickets.requester_id = auth.uid()))))"
+   },
+   "after_sha256": "63ef6d25667cadd9e2e50571d597ed73a190833e05e3636b1ee99e761f47e123",
+   "identity": "policy:public.support_ticket_messages.Business owners can add messages to own tickets",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "command": "SELECT",
+    "permissive": "PERMISSIVE",
+    "roles": [
+     "authenticated"
+    ],
+    "using": "((is_internal IS FALSE) AND (ticket_id IN ( SELECT support_tickets.id\n   FROM support_tickets\n  WHERE (support_tickets.requester_id = auth.uid()))))",
+    "with_check": null
+   },
+   "after_sha256": "38f834843720944efccbaa3fbc368b91d06eec7a4a161fb94e6860c0d2faf29b",
+   "identity": "policy:public.support_ticket_messages.Business owners can view messages on own tickets",
+   "operation": "modify"
+  }
+ ],
+ "migration": "668_support_message_policy.sql",
+ "migration_sha256": "50c50e5cb2d74b482ebe59fc01a4e52b0f17ccad64cacda573999334b8fa98a1",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}

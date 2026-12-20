@@ -4,7 +4,7 @@ import { createServiceClient } from '@/lib/supabase/service';
 import Anthropic from '@anthropic-ai/sdk';
 import { rateLimitResponseAsync } from '@/lib/rate-limit';
 import { logger } from '@/lib/logger';
-import { checkAIFeature, incrementAIUsage } from '@/lib/bot/ai-tier-guard';
+import { consumeAceSetupRequest } from '@/lib/bot/ai-tier-guard';
 import { validateFileSignature } from '@/lib/security/validate-file';
 import { sanitizeImage } from '@/lib/security/sanitize-image';
 import {
@@ -34,8 +34,8 @@ function getClient(): Anthropic {
  * Ace image reading. Returns a PROPOSAL only — nothing is written here except
  * the Ace usage counter. The owner reviews and confirms via /api/ai-setup/apply.
  *
- * Order: auth → owner check → rate limit (business+user) → Ace quota →
- * real-bytes validation → re-encode → count usage → Sonnet → strict output
+ * Order: auth → owner check → rate limit (business+user) →
+ * real-bytes validation → re-encode → atomic quota admission → Sonnet → strict output
  * validation.
  *
  * Owner decision: each image counts toward the Ace allowance. A checked image
@@ -80,17 +80,6 @@ export async function POST(request: NextRequest) {
   // Rate limit: 10 image reads per business per user per hour
   const rateLimited = await rateLimitResponseAsync(`ai-parse:${businessId}:${user.id}`, 10, 3600_000);
   if (rateLimited) return rateLimited;
-
-  if (!weekly) {
-    const tier = (biz.subscription_tier || 'free') as string;
-    const { allowed, reason } = await checkAIFeature(supabase, businessId, tier, 'ace_setup');
-    if (!allowed) {
-      return NextResponse.json(
-        { error: reason || 'You have used all your Ace setup requests for this month. Upgrade your plan for more.' },
-        { status: 403 },
-      );
-    }
-  }
 
   // Validate the real bytes — file.type is client-supplied
   if (!ACE_IMAGE_ALLOWED_MIME.includes(file.type)) {
@@ -144,9 +133,9 @@ export async function POST(request: NextRequest) {
     }
     extra = { reads_left: Math.max(0, limit - Number(used)) };
   } else {
-    const counted = await incrementAIUsage(createServiceClient(), businessId, 'ace_setup');
-    if (!counted) {
-      return NextResponse.json({ error: 'Ace is unavailable right now. Please try again in a moment.' }, { status: 503 });
+    const admission = await consumeAceSetupRequest(createServiceClient(), businessId, biz.subscription_tier || 'free');
+    if (admission.status !== 'admitted') {
+      return NextResponse.json({ error: admission.reason }, { status: admission.status === 'limit' ? 403 : 503 });
     }
   }
 

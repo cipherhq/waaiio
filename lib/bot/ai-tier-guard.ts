@@ -19,7 +19,7 @@ interface TierLimits {
   translation: boolean;        // true/false
   max_languages: number;       // 1 = English only, 3 = English + 2, -1 = all
   ai_fallback: number;         // 0 = disabled, -1 = unlimited
-  ace_setup: number;           // total lifetime calls (not monthly)
+  ace_setup: number;           // monthly provider attempts
 }
 
 const TIER_LIMITS: Record<string, TierLimits> = {
@@ -100,6 +100,42 @@ export async function checkAIFeature(
   }
 
   return { allowed: true };
+}
+
+/**
+ * Atomically admit a single Ace setup provider attempt for the current UTC month.
+ * Call only with a service client after authenticating and verifying business ownership.
+ */
+export async function consumeAceSetupRequest(
+  supabase: SupabaseClient,
+  businessId: string,
+  tier: string,
+): Promise<{ status: 'admitted' } | { status: 'limit' | 'unavailable'; reason: string }> {
+  const limit = getLimits(tier).ace_setup;
+  const unavailable = {
+    status: 'unavailable' as const,
+    reason: 'Ace is unavailable right now. Please try again in a moment.',
+  };
+  try {
+    const { data, error } = await supabase.rpc('consume_ace_setup_request', {
+      p_business_id: businessId,
+      p_monthly_limit: limit,
+    });
+    if (error) {
+      logger.error('[AI-TIER] Ace quota admission error:', error.message);
+      return unavailable;
+    }
+    if (data === null && limit !== -1) {
+      return { status: 'limit', reason: `Monthly ace setup limit reached (${limit}). Upgrade for more.` };
+    }
+    if (!Number.isSafeInteger(data) || data < 1 || (limit !== -1 && data > limit)) {
+      return unavailable;
+    }
+    return { status: 'admitted' };
+  } catch (err) {
+    logger.error('[AI-TIER] Ace quota admission error:', (err as Error).message);
+    return unavailable;
+  }
 }
 
 /**

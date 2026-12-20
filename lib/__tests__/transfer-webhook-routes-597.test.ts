@@ -148,11 +148,10 @@ function stripeBody(type: string, overrides: Record<string, unknown> = {}) {
   });
 }
 
-async function stripePost(body: string, validSignature = true) {
-  const t = Math.floor(Date.now() / 1000).toString();
+async function stripePost(body: string, validSignature = true, t = Math.floor(Date.now() / 1000).toString(), multipleSignatures = false) {
   const hash = createHmac('sha256', process.env.STRIPE_PAYOUT_WEBHOOK_SECRET!)
     .update(t + '.' + body).digest('hex');
-  const signature = validSignature ? 't=' + t + ',v1=' + hash : 't=' + t + ',v1=invalid';
+  const signature = validSignature ? 't=' + t + (multipleSignatures ? ',v1=invalid' : '') + ',v1=' + hash : 't=' + t + ',v1=invalid';
   const { POST } = await import('@/app/api/webhooks/stripe-transfer/route');
   return POST(new NextRequest('http://localhost:3000/api/webhooks/stripe-transfer', {
     method: 'POST', body, headers: { 'stripe-signature': signature },
@@ -184,6 +183,33 @@ describe('#597: signed production transfer webhook route processing', () => {
     vi.doUnmock('@sentry/nextjs');
     vi.resetModules();
     vi.restoreAllMocks();
+  });
+
+  it.each([-600, 600])('Stripe rejects signed transfers outside the time window (%i seconds)', async (offset) => {
+    const db = configureDatabase();
+    const timestamp = String(Math.floor(Date.now() / 1000) + offset);
+    const res = await stripePost(stripeBody('transfer.created'), true, timestamp);
+    expect(res.status).toBe(401);
+    expect(db.state.rpcCalls).toHaveLength(0);
+    expect(db.from).not.toHaveBeenCalled();
+  });
+
+  it('Stripe rejects signed transfers with a malformed timestamp before claim', async () => {
+    const db = configureDatabase();
+    const res = await stripePost(stripeBody('transfer.created'), true, 'invalid');
+    expect(res.status).toBe(401);
+    expect(db.state.rpcCalls).toHaveLength(0);
+    expect(db.from).not.toHaveBeenCalled();
+  });
+
+  it('Stripe accepts a fresh signature for an old transfer event with another invalid signature', async () => {
+    const db = configureDatabase({ claimReason: 'already_completed' });
+    const payload = JSON.stringify({ ...JSON.parse(stripeBody('transfer.created')), created: 1 });
+    const res = await stripePost(payload, true, undefined, true);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ received: true, reason: 'already_completed' });
+    expect(db.state.rpcCalls).toEqual(['claim_webhook_event']);
+    expect(db.state.updates).toHaveLength(0);
   });
 
   it('Stripe transfer.created is acknowledged without a false paid transition', async () => {

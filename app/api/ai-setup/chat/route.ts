@@ -5,11 +5,13 @@ import Anthropic from '@anthropic-ai/sdk';
 import { rateLimitResponseAsync } from '@/lib/rate-limit';
 import { logger } from '@/lib/logger';
 import { CAPABILITY_IDS, CAPABILITY_TIER_REQUIREMENTS, type CapabilityId } from '@/lib/capabilities/types';
-import { checkAIFeature, incrementAIUsage } from '@/lib/bot/ai-tier-guard';
+import { consumeAceSetupRequest } from '@/lib/bot/ai-tier-guard';
+
+export const maxDuration = 60;
 
 let client: Anthropic | null = null;
 function getClient(): Anthropic {
-  if (!client) client = new Anthropic();
+  if (!client) client = new Anthropic({ timeout: 55_000, maxRetries: 0 });
   return client;
 }
 
@@ -165,7 +167,7 @@ export async function POST(request: NextRequest) {
     conversation_history?: Array<{ role: 'user' | 'assistant'; content: string }>;
   };
 
-  if (!business_id || !message?.trim()) {
+  if (typeof business_id !== 'string' || !business_id || typeof message !== 'string' || !message.trim()) {
     return NextResponse.json({ error: 'Missing business_id or message' }, { status: 400 });
   }
 
@@ -173,9 +175,12 @@ export async function POST(request: NextRequest) {
   if (message.length > 5000) {
     return NextResponse.json({ error: 'Message too long' }, { status: 400 });
   }
+  if (conversation_history != null && !Array.isArray(conversation_history)) {
+    return NextResponse.json({ error: 'Invalid conversation history' }, { status: 400 });
+  }
   const safeHistory = (conversation_history || [])
     .slice(-20) // Max 20 messages
-    .filter(m => m.role === 'user' || m.role === 'assistant')
+    .filter(m => m && (m.role === 'user' || m.role === 'assistant'))
     .map(m => ({ role: m.role, content: String(m.content).slice(0, 5000) }));
 
   // Rate limit: 20 messages per business per hour
@@ -195,11 +200,6 @@ export async function POST(request: NextRequest) {
   // Determine which capabilities are allowed on this tier
   const tier = (biz.subscription_tier || 'free') as 'free' | 'growth' | 'business';
 
-  // Check AI usage limits for Ace
-  const { allowed, reason } = await checkAIFeature(supabase, business_id, tier, 'ace_setup');
-  if (!allowed) {
-    return NextResponse.json({ error: reason || 'AI setup limit reached. Upgrade your plan for more.' }, { status: 403 });
-  }
   const tierRank: Record<string, number> = { free: 0, growth: 1, business: 2 };
   const allowedCapabilities: string[] = CAPABILITY_IDS
     .filter(capId => tierRank[tier] >= tierRank[CAPABILITY_TIER_REQUIREMENTS[capId]]);
@@ -232,6 +232,13 @@ ${categoryGuide}
 
 [IMPORTANT — Tier restriction: This business is on the "${tier}" plan. ONLY suggest capabilities from this allowed list: ${JSON.stringify(allowedCapabilities)}. Do NOT suggest capabilities outside this list. If the business describes features that require a higher tier, mention they can upgrade to access those features.]`;
 
+    // Admit exactly one bounded provider attempt, including a failed attempt.
+    // The atomic cap check and usage increment share the service-only RPC.
+    const admission = await consumeAceSetupRequest(createServiceClient(), business_id, tier);
+    if (admission.status !== 'admitted') {
+      return NextResponse.json({ error: admission.reason }, { status: admission.status === 'limit' ? 403 : 503 });
+    }
+
     const response = await anthropic.messages.create({
       model: 'claude-haiku-4-5-20251001',
       max_tokens: 1000,
@@ -258,10 +265,6 @@ ${categoryGuide}
         (cap: string) => allowedCapabilities.includes(cap)
       );
     }
-
-    // Ownership was verified above; usage writes require service authority.
-    const counted = await incrementAIUsage(createServiceClient(), business_id, 'ace_setup');
-    if (!counted) throw new Error('AI usage could not be recorded');
 
     return NextResponse.json({
       reply: text,

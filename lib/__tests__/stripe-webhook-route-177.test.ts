@@ -78,8 +78,7 @@ function buildServiceMock(config: MockConfig = {}) {
   return { mockClient, rpcCalls, queriedTables, upsertCalls };
 }
 
-function makeStripeSignature(body: string): string {
-  const timestamp = Math.floor(Date.now() / 1000).toString();
+function makeStripeSignature(body: string, timestamp = Math.floor(Date.now() / 1000).toString()): string {
   const sig = createHmac('sha256', TEST_STRIPE_SECRET)
     .update(`${timestamp}.${body}`)
     .digest('hex');
@@ -165,9 +164,10 @@ describe('Stripe webhook route — #177 invoice.paid customer recurring', () => 
     confirmationResult = { status: 'completed' };
   });
 
-  async function callRoute(payload: unknown) {
+  async function callRoute(payload: unknown, timestamp?: string, multipleSignatures = false) {
     const body = JSON.stringify(payload);
-    const sig = makeStripeSignature(body);
+    const signature = makeStripeSignature(body, timestamp);
+    const sig = multipleSignatures ? signature.replace(',v1=', ',v1=invalid,v1=') : signature;
     const req = new NextRequest('https://example.com/api/payments/stripe-webhook', {
       method: 'POST',
       body,
@@ -175,6 +175,32 @@ describe('Stripe webhook route — #177 invoice.paid customer recurring', () => 
     });
     return POST(req);
   }
+
+  it.each([-600, 600])('rejects a signed delivery outside the time window (%i seconds)', async (offset) => {
+    currentMock = buildServiceMock();
+    const timestamp = String(Math.floor(Date.now() / 1000) + offset);
+    const res = await callRoute(makeInvoicePaidPayload(), timestamp);
+    expect(res.status).toBe(400);
+    expect(currentMock.queriedTables).toHaveLength(0);
+    expect(currentMock.rpcCalls).toHaveLength(0);
+  });
+
+  it('rejects a signed delivery with a malformed timestamp before queries', async () => {
+    currentMock = buildServiceMock();
+    const res = await callRoute(makeInvoicePaidPayload(), 'invalid');
+    expect(res.status).toBe(400);
+    expect(currentMock.queriedTables).toHaveLength(0);
+    expect(currentMock.rpcCalls).toHaveLength(0);
+  });
+
+  it('accepts a freshly signed duplicate delivery of an old event with multiple signatures', async () => {
+    currentMock = buildServiceMock({ existingEvent: true });
+    const payload = { ...makeInvoicePaidPayload(), created: 1 };
+    const res = await callRoute(payload, undefined, true);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ received: true, duplicate: true });
+    expect(currentMock.rpcCalls).toHaveLength(0);
+  });
 
   // ── not_subscription ──
 

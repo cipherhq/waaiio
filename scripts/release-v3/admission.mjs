@@ -12,6 +12,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { fail, sha256, byteCompare, exactKeys, HASH, SHA } from './common.mjs';
 import { CATALOG_QUERY_SHA256, ORACLE, catalogMap, catalogAggregate, validateDelta, applyDeltas, compareCatalogs } from './catalog-oracle.mjs';
+import { M662, M662_VARIANT_DIR, M662_VARIANT_SQL, M662_VARIANT_DELTA, HELD_IDENTITY, verifyM662ProductionBytes, verifyM662ProductionDelta } from './m662-production-variant.mjs';
 import { LEDGER_QUERY_SHA256, ENVIRONMENTS, requireReplica } from './db-observe.mjs';
 
 const here = file => new URL(file, import.meta.url);
@@ -92,6 +93,11 @@ export function postBootstrapMigrations(repository, target, lock, changedPaths) 
   for (const path of changedPaths) {
     if (path.startsWith('supabase/migrations/') && byteCompare(path, bootstrap) <= 0) fail(`Release changes a migration inside the lock: ${path}`);
   }
+  const variantFiles = execFileSync('git', ['ls-tree', '--name-only', target, M662_VARIANT_DIR + '/'], { cwd: repository, encoding: 'utf8' })
+    .split('\n').filter(Boolean).sort(byteCompare);
+  const admitsM662 = files.slice(index + 1).includes(`supabase/migrations/${M662}.sql`);
+  const knownVariantFiles = admitsM662 ? [M662_VARIANT_DELTA, M662_VARIANT_SQL].sort(byteCompare) : [];
+  if (JSON.stringify(variantFiles) !== JSON.stringify(knownVariantFiles)) fail('M662 production variant inventory is missing or unexpected');
   return files.slice(index + 1).map(path => {
     const match = MIGRATION.exec(path);
     if (!match) fail(`Unrecognised migration path ${path}`);
@@ -103,7 +109,42 @@ export function postBootstrapMigrations(repository, target, lock, changedPaths) 
     let delta;
     try { delta = JSON.parse(gitShow(repository, target, deltaPath).toString('utf8')); } catch { fail(`Catalog delta missing for ${name}`); }
     validateDelta(delta, `${name}.sql`, fileSha);
-    return { name, path, sha256: fileSha, delta };
+    const migration = { name, path, sha256: fileSha, delta };
+    if (name === M662) {
+      const variantBytes = gitShow(repository, target, M662_VARIANT_SQL);
+      verifyM662ProductionBytes(bytes, variantBytes);
+      const variantSha = sha256(variantBytes);
+      const variantDeltaBytes = gitShow(repository, target, M662_VARIANT_DELTA);
+      const variantDelta = JSON.parse(variantDeltaBytes.toString('utf8'));
+      validateDelta(variantDelta, `${name}.sql`, variantSha);
+      verifyM662ProductionDelta(delta, variantDelta);
+      migration.production_variant = { path: M662_VARIANT_SQL, sha256: variantSha, delta: variantDelta, delta_sha256: sha256(variantDeltaBytes) };
+    }
+    return migration;
+  });
+}
+
+// A packet binds both environment statements and their independently generated
+// deltas. All other migrations have exactly one statement in both environments.
+export function migrationInventory(migrations) {
+  return migrations.map(m => ({
+    name: m.name, sha256: m.sha256, delta_changes: m.delta.changes.length,
+    ...(m.name === M662 && { production_variant: {
+      sha256: m.production_variant.sha256,
+      delta_sha256: m.production_variant.delta_sha256,
+      delta_changes: m.production_variant.delta.changes.length,
+    } }),
+  }));
+}
+
+export function environmentMigrations(migrations, environment) {
+  return migrations.map(m => {
+    if (m.name !== M662) {
+      if (m.production_variant) fail('Unexpected production migration variant');
+      return m;
+    }
+    if (!m.production_variant) fail('M662 production migration variant is missing');
+    return environment === 'production' ? { name: m.name, ...m.production_variant } : m;
   });
 }
 
@@ -170,8 +211,10 @@ export function admitDatabase({ observation, lock, migrations, lockMap, m430 }) 
   const environment = observation.environment, lockEnv = lock.environments[environment];
   if (!lockEnv || observation.project_ref !== lockEnv.project_ref) fail('Observation is for the wrong project');
   requireReplica(environment, observation);
-  const ledger = verifyLedger(observation.ledger, lockEnv, migrations, environment);
-  const catalog = verifyCatalog(observation.catalog, lockEnv, migrations, environment, lockMap, lock.measured?.[environment] ?? []);
+  const selected = environmentMigrations(migrations, environment);
+  if (environment === 'production' && migrations.some(m => m.name === M662) && observation.catalog.has(HELD_IDENTITY)) fail('M662 held function is present in production');
+  const ledger = verifyLedger(observation.ledger, lockEnv, selected, environment);
+  const catalog = verifyCatalog(observation.catalog, lockEnv, selected, environment, lockMap, lock.measured?.[environment] ?? []);
   const result = { environment, project_ref: lockEnv.project_ref, ledger, catalog };
   if (environment === 'production') result.m430 = verifyM430Absent(observation.catalog, m430);
   return result;

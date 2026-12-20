@@ -111,6 +111,19 @@ describe('/login/two-step (F11, W10)', () => {
     await waitFor(() => expect(m.replace).toHaveBeenCalledWith('/login'));
   });
 
+  it.each([
+    ['/\\example.invalid', '/dashboard'],
+    ['/%2fexample.invalid', '/dashboard'],
+    ['/dashboard/payouts?return=%2Fdashboard#details', '/dashboard/payouts?return=%2Fdashboard#details'],
+  ])('successful challenge navigates to the safe destination (%s)', async (redirect, destination) => {
+    await renderStep(redirect);
+    typeCode('123456');
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await waitFor(() => expect(m.replace).toHaveBeenCalledWith(destination));
+    expect(m.challengeAndVerify).toHaveBeenCalledWith({ factorId: 'f1', code: '123456' });
+  });
+
   it('Sign Out ends the session', async () => {
     await renderStep();
     fireEvent.click(screen.getByRole('button', { name: 'Sign Out' }));

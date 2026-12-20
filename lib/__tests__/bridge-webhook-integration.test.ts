@@ -34,21 +34,27 @@ interface MockConfig {
   customerSub?: Record<string, unknown> | null;
   pendingSetupSubs?: Array<{ id: string }>;
   schemaReady?: boolean;
+  claimedStatus?: 'processing' | 'completed';
 }
 
 function buildServiceMock(config: MockConfig = {}) {
   const eventUpdates: Array<{ status: string; last_error?: string }> = [];
   const rpcCalls: Array<{ fn: string; args: unknown }> = [];
   const queriedTables: string[] = [];
+  const subscriptionUpdates: Array<{
+    values: Record<string, unknown>;
+    filters: Array<{ method: string; args: unknown[] }>;
+  }> = [];
 
   function createChain(tableName: string): Record<string, unknown> {
+    let subscriptionUpdate: (typeof subscriptionUpdates)[number] | undefined;
     const handler: ProxyHandler<Record<string, unknown>> = {
       get(_target, prop: string) {
         if (prop === 'single') {
           return vi.fn(() => {
             switch (tableName) {
               case 'processed_webhook_events':
-                return Promise.resolve({ data: { id: '1', status: 'processing', attempts: 1 }, error: null });
+                return Promise.resolve({ data: { id: '1', status: config.claimedStatus ?? 'processing', attempts: 1 }, error: null });
               case 'payments':
                 return Promise.resolve({ data: config.existingPayment ?? null, error: null });
               case 'subscriptions':
@@ -102,6 +108,12 @@ function buildServiceMock(config: MockConfig = {}) {
         }
 
         return vi.fn((...args: unknown[]) => {
+          if (tableName === 'customer_subscriptions' && prop === 'update') {
+            subscriptionUpdate = { values: args[0] as Record<string, unknown>, filters: [] };
+            subscriptionUpdates.push(subscriptionUpdate);
+          } else if (subscriptionUpdate && ['eq', 'is', 'or', 'contains'].includes(prop)) {
+            subscriptionUpdate.filters.push({ method: prop, args });
+          }
           if (tableName === 'processed_webhook_events' && prop === 'update' && args[0]) {
             const update = args[0] as Record<string, unknown>;
             if (update.status) {
@@ -142,6 +154,7 @@ function buildServiceMock(config: MockConfig = {}) {
     eventUpdates,
     rpcCalls,
     queriedTables,
+    subscriptionUpdates,
     fromFn,
   };
 }
@@ -185,7 +198,7 @@ describe('Bridge v3.1: Actual POST handler integration', () => {
   async function callPOST(
     webhookBody: Record<string, unknown>,
     mockConfig: MockConfig,
-    opts?: { activationResult?: Record<string, unknown> },
+    opts?: { activationResult?: Record<string, unknown>; realActivation?: boolean },
   ) {
     const mockData = buildServiceMock(mockConfig);
 
@@ -221,11 +234,12 @@ describe('Bridge v3.1: Actual POST handler integration', () => {
     }));
     vi.doMock('@sentry/nextjs', () => ({ captureException: vi.fn() }));
     vi.doMock('@/lib/utils/sanitize', () => ({ sanitizeFilterValue: vi.fn((v: string) => v) }));
-    vi.doMock('@/lib/recurring/activate-subscription', () => ({
-      activatePaystackSubscription: vi.fn().mockResolvedValue(
-        opts?.activationResult ?? { result: 'skipped' },
-      ),
-    }));
+    const activatePaystackSubscription = vi.fn().mockResolvedValue(opts?.activationResult ?? { result: 'skipped' });
+    if (opts?.realActivation) {
+      const actual = await vi.importActual<typeof import('@/lib/recurring/activate-subscription')>('@/lib/recurring/activate-subscription');
+      activatePaystackSubscription.mockImplementation(actual.activatePaystackSubscription);
+    }
+    vi.doMock('@/lib/recurring/activate-subscription', () => ({ activatePaystackSubscription }));
     vi.doMock('@/lib/payments/paystack-recurring', () => ({
       fetchSubscriptionInvoice: vi.fn().mockResolvedValue({ invoiceCode: 'INV_test', invoiceId: 'inv-1', paidAt: new Date().toISOString() }),
     }));
@@ -245,7 +259,7 @@ describe('Bridge v3.1: Actual POST handler integration', () => {
     const response = await POST(request);
     const json = await response.json();
 
-    return { status: response.status, json, mockData };
+    return { status: response.status, json, mockData, activatePaystackSubscription };
   }
 
   // ── Role A: One-time payment with existing payment row ──
@@ -262,6 +276,60 @@ describe('Bridge v3.1: Actual POST handler integration', () => {
     // Event reaches completed
     const completions = mockData.eventUpdates.filter(u => u.status === 'completed');
     expect(completions.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it.each([
+    { customer_code: 'CUS_test', email: 'guest@example.test', phone: '+234123' },
+    { customer_code: 'CUS_test', email: 'guest@example.test' },
+    undefined,
+  ])('only activates an exactly matched pending subscription for an ordinary charge (%j)', async customer => {
+    const body = makeWebhookBody({ customer, metadata: { business_id: 'payment-business' } });
+    const { status, mockData, activatePaystackSubscription } = await callPOST(body, {
+      existingPayment: { id: 'pay-1', status: 'pending', amount: 5000, booking_id: 'bk-1', gateway: 'paystack' },
+      pendingSetupSubs: [],
+    }, { realActivation: true });
+
+    expect(status).toBe(200);
+    expect(activatePaystackSubscription).toHaveBeenCalledTimes(1);
+    expect(mockData.subscriptionUpdates).toEqual([]);
+    expect(mockData.eventUpdates.some(update => update.status === 'completed')).toBe(true);
+  });
+
+  it('does not activate a subscription from a nonreusable authorization', async () => {
+    const body = makeWebhookBody({ authorization: { authorization_code: 'AUTH_x', reusable: false } });
+    const { status, mockData, activatePaystackSubscription } = await callPOST(body, {
+      existingPayment: { id: 'pay-1', status: 'pending', amount: 5000, booking_id: 'bk-1', gateway: 'paystack' },
+    }, { realActivation: true });
+
+    expect(status).toBe(200);
+    expect(activatePaystackSubscription).not.toHaveBeenCalled();
+    expect(mockData.subscriptionUpdates).toEqual([]);
+  });
+
+  it('binds authorization only to the pending Paystack setup resolved by its payment reference', async () => {
+    const { status, mockData, activatePaystackSubscription } = await callPOST(makeWebhookBody(), {
+      pendingSetupSubs: [{ id: 'cs-setup-1' }],
+    }, { realActivation: true });
+
+    expect(status).toBe(200);
+    expect(activatePaystackSubscription).toHaveBeenCalledTimes(1);
+    expect(activatePaystackSubscription).toHaveBeenCalledWith(mockData.client, 'ref-test-123', {
+      authorization_code: 'AUTH_x', card_last_four: '4081', card_brand: 'visa', gateway_customer_code: 'CUS_x',
+    });
+    expect(mockData.subscriptionUpdates).toEqual([{
+      values: { authorization_code: 'AUTH_x', card_last_four: '4081', card_brand: 'visa', gateway_customer_code: 'CUS_x', status: 'active' },
+      filters: [{ method: 'eq', args: ['id', 'cs-setup-1'] }, { method: 'eq', args: ['status', 'pending'] }],
+    }]);
+  });
+
+  it('does not bind a subscription again on completed webhook replay', async () => {
+    const { status, mockData, activatePaystackSubscription } = await callPOST(makeWebhookBody(), {
+      claimedStatus: 'completed', pendingSetupSubs: [{ id: 'cs-setup-1' }],
+    }, { realActivation: true });
+
+    expect(status).toBe(200);
+    expect(activatePaystackSubscription).not.toHaveBeenCalled();
+    expect(mockData.subscriptionUpdates).toEqual([]);
   });
 
   // ── Role B: Setup with payment row ──

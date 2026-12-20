@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
+import { safeRedirect } from '@/lib/auth/safe-redirect';
 import { syncNoticeAddressAfterEmailChange } from '@/lib/channels/own-number-notice';
 
 /**
@@ -11,17 +12,14 @@ import { syncNoticeAddressAfterEmailChange } from '@/lib/channels/own-number-not
  * On success: exchanges for a session and redirects to the safe `next` path.
  * On failure: redirects to /login with a user-friendly error message.
  *
- * Open-redirect protection: `next` must be a relative path (starts with '/'
- * and NOT '//'); otherwise it falls back to '/get-started'.
+ * Redirects stay on the same origin. Invalid destinations fall back to '/get-started'.
  */
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const code = searchParams.get('code');
   const token_hash = searchParams.get('token_hash');
   const type = searchParams.get('type') as 'signup' | 'email' | 'recovery' | 'invite' | 'magiclink' | undefined;
-  const rawNext = searchParams.get('next') || '/get-started';
-  // Prevent open redirect — only allow relative paths, not protocol-relative or absolute URLs
-  const next = (rawNext.startsWith('/') && !rawNext.startsWith('//')) ? rawNext : '/get-started';
+  const next = safeRedirect(searchParams.get('next'), '/get-started');
 
   const supabase = await createClient();
 

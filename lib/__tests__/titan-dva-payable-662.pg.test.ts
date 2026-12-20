@@ -7,13 +7,14 @@ vi.mock('@sentry/nextjs',()=>({captureException:vi.fn(),captureMessage:vi.fn()})
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
+const productionVariant = process.env.TITAN_DVA_662_PRODUCTION_VARIANT === '1';
 const url=process.env.TITAN_DVA_662_TEST_DATABASE_URL;
 if (!url || !['localhost','127.0.0.1'].includes(new URL(url).hostname) ||
-    new URL(url).pathname !== '/waaiio_titan_dva_662_test') throw Error('Dedicated disposable PostgreSQL 17 required for M661');
+    new URL(url).pathname !== (productionVariant ? '/waaiio_titan_dva_662_prod_test' : '/waaiio_titan_dva_662_test')) throw Error('Dedicated disposable PostgreSQL 17 required for M661');
 let db:Client;
 let serial=661100;
 const integration=66101;
-const migration=readFileSync('supabase/migrations/662_titan_dva_payable_exclusion.sql','utf8');
+const migration=readFileSync(productionVariant ? 'supabase/production-variants/662_titan_dva_payable_exclusion.sql' : 'supabase/migrations/662_titan_dva_payable_exclusion.sql','utf8');
 const rollback=readFileSync('docs/ops/662-titan-dva-payable-exclusion-rollback.sql','utf8');
 const rows=async(query:string,args:unknown[]=[],c=db)=>(await c.query(query,args)).rows;
 const one=async(query:string,args:unknown[]=[],c=db)=>(await rows(query,args,c))[0];
@@ -118,8 +119,14 @@ beforeAll(async()=>{
 afterAll(async()=>{await disable();await pool.end();await db.end();});
 
 describe('M661 DVA authoritative payable exclusion',()=>{
-  it('restores the exact predecessor and reapplies while disabled and unused; helper is not client callable',async()=>{
+  it('checks the reviewed payable functions and restricted helper; canonical rollback and reapply while unused',async()=>{
     for(const r of ['anon','authenticated','service_role'])expect(await scalar("SELECT has_function_privilege($1,'private.dva_payable_at_661(public.payments,timestamptz)','EXECUTE') r",[r])).toBe(false);
+    if (productionVariant) {
+      expect(await scalar("SELECT to_regprocedure('public.force_settle_executed_transfer(uuid,text,text,boolean,uuid)') r")).toBeNull();
+      expect(await scalar("SELECT md5(pg_get_functiondef('private.payout_figures(uuid,text,uuid)'::regprocedure)) r")).toBe('2a78776dc02253b7e01e28fafee09bbf');
+      expect(await scalar("SELECT md5(pg_get_functiondef('public.confirm_manual_settlement(uuid,text,boolean,uuid)'::regprocedure)) r")).toBe('325d62d0e9b8276fef403478f03e10e4');
+      return;
+    }
     await db.query(rollback);
     expect(await scalar("SELECT md5(pg_get_functiondef('private.payout_figures(uuid,text,uuid)'::regprocedure)) r")).toBe('95b86bf3a2c27196550e00b592a34a94');
     expect(await scalar("SELECT md5(pg_get_functiondef('public.confirm_manual_settlement(uuid,text,boolean,uuid)'::regprocedure)) r")).toBe('4e1406111feff3b5af3a3bc403022c44');
@@ -163,6 +170,10 @@ describe('M661 DVA authoritative payable exclusion',()=>{
     expect(await service('SELECT public.svc_approve_manual_payout($1,$2) r',[payout.payout_id,owner])).toMatchObject({status:'approved'});
     expect(await scalar('SELECT private.sale_paid_out($1) r',[ordinaryId])).toBe(true);
     expect(await scalar('SELECT private.sale_paid_out($1) r',[paymentId])).toBe(false);
+    const transferRef = 'ordinary-bank-fixture';
+    expect(await service('SELECT confirmed_id r FROM public.confirm_manual_settlement($1,$2,true,$3)',[payout.payout_id,transferRef,owner])).toBe(payout.payout_id);
+    expect(await one('SELECT status,transfer_reference FROM public.business_payouts WHERE id=$1',[payout.payout_id])).toEqual({status:'paid',transfer_reference:transferRef});
+    expect(await scalar("SELECT count(*)::int r FROM public.admin_audit_logs WHERE entity_id=$1 AND action='confirm_payout_settlement'",[payout.payout_id])).toBe(1);
     const after=new Date();const next=await createPayout(s,before,after);
     expect(next).toMatchObject({gross_amount:200,platform_fee:5,gateway_fee:1.37,net_amount:193.63});
   });
@@ -204,7 +215,7 @@ describe('M661 DVA authoritative payable exclusion',()=>{
     expect(projection).toMatchObject({affected:true,gross:100,platformFee:1,gatewayFee:1,adjustments:-50,netAvailable:48});
     expect(await figures(s)).toMatchObject({sales:100,owed_now:48});
   });
-  it('force-settle reconciliation does not treat an unfinished DVA credit as available money',async()=>{
+  it('the held force-settlement path stays absent in production, or refuses unfinished DVA credit in staging',async()=>{
     const {s}=await commitStockAndFee();const p=randomUUID();
     await rows(`INSERT INTO public.business_payouts(id,business_id,currency,status,transfer_method,period_start,period_end,gross_amount,platform_fee,gateway_fee,net_amount)
       VALUES($1,$2,'NGN','approved','manual_bank',current_date-1,current_date-1,200,5,1.37,193.63)`,[p,s.business]);
@@ -212,11 +223,20 @@ describe('M661 DVA authoritative payable exclusion',()=>{
     // The legacy force-settlement path's existing adjustment provenance check
     // refuses its unauthenticated shortfall line. It cannot count the DVA fee
     // as available and mark the payout paid without valid reconciliation.
-    await expect(service("SELECT to_jsonb(x) r FROM public.force_settle_executed_transfer($1,'fixture-reference','fixture reason',true,$2) x",[p,owner])).rejects.toMatchObject({code:'23514',constraint:'payout_adjustment_one_source_573'});
+    const settlement = service("SELECT to_jsonb(x) r FROM public.force_settle_executed_transfer($1,'fixture-reference','fixture reason',true,$2) x",[p,owner]);
+    if (productionVariant) await expect(settlement).rejects.toMatchObject({code:'42883'});
+    else await expect(settlement).rejects.toMatchObject({code:'23514',constraint:'payout_adjustment_one_source_573'});
     expect(await scalar('SELECT status r FROM public.business_payouts WHERE id=$1',[p])).toBe('approved');
     expect(await scalar('SELECT count(*)::int r FROM public.payout_adjustments WHERE business_id=$1',[s.business])).toBe(0);
   });
   it('rejects restoring old payout calculations after DVA history exists',async()=>{
-    await disable();await expect(db.query(rollback)).rejects.toThrow('requires inactive unused DVA authority');await db.query('ROLLBACK');
+    await disable();
+    if (productionVariant) {
+      // The canonical rollback could recreate the held function and is never
+      // used in production. Reapplying the reviewed variant must fail closed.
+      await expect(db.query(migration)).rejects.toThrow('payout authority drift');
+    } else await expect(db.query(rollback)).rejects.toThrow('requires inactive unused DVA authority');
+    await db.query('ROLLBACK');
+    if (productionVariant) expect(await scalar("SELECT to_regprocedure('public.force_settle_executed_transfer(uuid,text,text,boolean,uuid)') r")).toBeNull();
   });
 });
