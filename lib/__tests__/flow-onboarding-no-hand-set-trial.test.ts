@@ -8,6 +8,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const m = vi.hoisted(() => ({
   createUser: vi.fn(),
+  resolveByChannelId: vi.fn(),
+  resolveByCountry: vi.fn(),
   rpc: vi.fn(),
   inserts: [] as Array<{ table: string; row: Record<string, unknown> }>,
   channelReady: true,
@@ -25,7 +27,7 @@ vi.mock('@/lib/signup-gate', () => ({ isSignupOpen: async () => true }));
 vi.mock('@/lib/capabilities/service', () => ({ initCapabilities: async () => undefined }));
 vi.mock('@/lib/platformSettings', () => ({ loadPlatformSettings: async () => ({ max_businesses_per_user: 5 }) }));
 vi.mock('@/lib/channels/channel-resolver', () => ({
-  ChannelResolver: class { async getSharedChannelForCountry() { return null; } },
+  ChannelResolver: class { resolveByChannelId = m.resolveByChannelId; getSharedChannelForCountry = m.resolveByCountry; },
 }));
 vi.mock('@/lib/email/client', () => ({ sendEmail: async () => undefined }));
 vi.mock('@/lib/onboarding/whatsapp-readiness', () => ({
@@ -94,6 +96,20 @@ describe('WhatsApp Flow sign-up and the free credit', () => {
     expect(attrs).toMatchObject({ email: 'owner@example.com', email_confirm: true });
     expect(attrs).not.toHaveProperty('phone');
     expect(attrs).not.toHaveProperty('phone_confirm');
+  });
+
+  it('uses the verified assigned NG channel for the successful signup notice, without country fallback on failure', async () => {
+    m.resolveByChannelId.mockResolvedValue(null);
+    expect((await run()).success).toBe(true);
+    expect(m.resolveByChannelId).toHaveBeenCalledExactlyOnceWith('ch-1');
+    expect(m.resolveByCountry).not.toHaveBeenCalled();
+  });
+  it('uses the country default for an unassigned signup notice', async () => {
+    m.allocated = false;
+    m.resolveByCountry.mockResolvedValue(null);
+    expect(await run()).toMatchObject({ success:false, error:expect.stringContaining('allocation pending') });
+    expect(m.resolveByChannelId).not.toHaveBeenCalled();
+    expect(m.resolveByCountry).toHaveBeenCalledExactlyOnceWith('NG');
   });
 
   it('skips an otherwise available retired code and tries another suffix', async () => {

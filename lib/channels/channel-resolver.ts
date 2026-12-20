@@ -3,6 +3,7 @@ import { MetaCloudService } from './meta-cloud';
 import { MetaCloudSender, type MessageSender } from './message-sender';
 import { isOwnNumber, senderAccessToken } from './channel-key';
 import { logger } from '@/lib/logger';
+import { eligibleRankedSharedChannel, LEGACY_SHARED_ROUTING_PRIORITY, loadPreferredSharedChannel } from './shared-routing-priority';
 import type { CountryCode } from '@/lib/constants';
 import {
   isStagingWhatsAppRouting,
@@ -24,6 +25,7 @@ interface ChannelRecord {
   phone_number_id: string | null;
   meta_access_token: string | null;
   meta_token_expires_at: string | null;
+  shared_routing_priority: number;
 }
 
 export interface ResolvedChannel {
@@ -66,6 +68,8 @@ function stripSharedChannelBusinessAuthority(channel: ChannelRecord): ChannelRec
 }
 
 const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
+const isLegacyUnboundMethod = (method: string | null | undefined): boolean =>
+  !method || method === 'coexist' || method === 'own_phone';
 
 export class ChannelResolver {
   private cache = new Map<string, { data: ChannelRecord | null; ts: number }>();
@@ -278,6 +282,7 @@ export class ChannelResolver {
         .eq('is_active', true)
         .maybeSingle();
     if (strictReads && assignedReadError) throw new Error('Assigned channel lookup unavailable.');
+      if (bizData?.country_code === 'NG' && assignedReadError) return null;
 
       // A business may only send through a shared platform number or a
       // non-shared channel it owns. A pointer to another business's channel
@@ -290,7 +295,9 @@ export class ChannelResolver {
         // Staging sends shared traffic only through the designated number.
         console.warn('[ChannelResolver] Ignoring non-designated shared channel in staging', { businessId, channelId });
       } else if (assignedRecord) {
-        if (this.cannotSend(assignedRecord)) return null;
+        if (this.cannotSend(assignedRecord) || (assignedRecord.channel_type === 'shared'
+          && assignedRecord.shared_routing_priority < LEGACY_SHARED_ROUTING_PRIORITY
+          && !eligibleRankedSharedChannel(assignedRecord))) return null;
         this.cacheSet(cacheKey, assignedRecord);
         const resolved = this.buildResolved(assignedRecord);
         this.stampBusinessId(resolved, businessId);
@@ -330,6 +337,12 @@ export class ChannelResolver {
       return null;
     }
 
+    // A Nigerian business whose assigned or owned number failed may not
+    // silently switch to the new country default. Only unassigned legacy
+    // businesses may use this existing country fallback.
+    if (!isStagingWhatsAppRouting() && bizData?.country_code === 'NG'
+        && (channelId || dedicatedReadError || !isLegacyUnboundMethod(bizData.wa_method) || !await this.hasNoDedicatedChannel(businessId))) return null;
+
     // 3. Shared channel for the business's country (no wa_method, 'coexist', 'own_phone')
     if (bizData?.country_code) {
       const shared = await this.getSharedChannelForCountry(bizData.country_code as CountryCode, strictReads);
@@ -337,6 +350,10 @@ export class ChannelResolver {
         this.cacheSet(cacheKey, shared.channel);
         this.stampBusinessId(shared, businessId);
         return shared;
+      }
+      if (!isStagingWhatsAppRouting() && bizData.country_code === 'NG') {
+        this.cacheSet(cacheKey, null);
+        return null;
       }
     }
 
@@ -352,6 +369,7 @@ export class ChannelResolver {
       .select('*')
       .eq('channel_type', 'shared')
       .eq('is_active', true)
+      .eq('shared_routing_priority', LEGACY_SHARED_ROUTING_PRIORITY)
       .limit(1)
       .maybeSingle();
     if (strictReads && sharedReadError) throw new Error('Shared channel lookup unavailable.');
@@ -460,31 +478,54 @@ export class ChannelResolver {
     }
   }
 
+  /** Absence of owned channel authority is a positive read, not an assumption. */
+  private async hasNoDedicatedChannel(businessId: string): Promise<boolean> {
+    const { data, error } = await this.supabase.from('whatsapp_channels').select('id')
+      .eq('business_id', businessId).eq('channel_type', 'dedicated').limit(1);
+    return !error && Array.isArray(data) && data.length === 0;
+  }
+
+  /** Compatibility for routes that already have a secondary country lookup.
+   * A failed assigned/owned transport never becomes a newly ranked NG route.
+   * Unrelated country behavior and the existing legacy sender remain intact. */
+  async getSharedChannelForUnassignedBusiness(businessId: string, country: CountryCode, legacy = false): Promise<ResolvedChannel | null> {
+    if (isStagingWhatsAppRouting() || country !== 'NG') return this.getSharedChannelForCountry(country, false, legacy);
+    const { data: business, error } = await this.supabase.from('businesses')
+      .select('country_code,assigned_channel_id,whatsapp_channel_id,wa_method').eq('id', businessId).maybeSingle();
+    if (error || !business || business.assigned_channel_id || business.whatsapp_channel_id
+        || !isLegacyUnboundMethod(business.wa_method) || !await this.hasNoDedicatedChannel(businessId)) return null;
+    // Some older callers used NG as their last resort regardless of country.
+    // Keep that legacy choice without promoting such a request to new NG routing.
+    return this.getSharedChannelForCountry(country, false, legacy || business.country_code !== 'NG');
+  }
+
   /**
-   * Get the shared channel for a given country.
+   * Get the shared channel for a given country. Legacy country-based rider
+   * operations use the same pre-existing sender cohort for prompt and completion.
    */
-  async getSharedChannelForCountry(countryCode: CountryCode, strictReads = false): Promise<ResolvedChannel | null> {
+  async getSharedChannelForCountry(countryCode: CountryCode, strictReads = false, legacy = false): Promise<ResolvedChannel | null> {
     // Staging: every country uses the designated US number; a local number never wins.
     if (isStagingWhatsAppRouting()) return this.getStagingDesignatedSharedChannel(strictReads);
 
-    const cacheKey = `shared:${countryCode}`;
+    const cacheKey = `shared:${countryCode}${legacy ? ':legacy' : ''}`;
     const cached = this.cache.get(cacheKey);
     if (cached && Date.now() - cached.ts < CACHE_TTL) {
       if (!cached.data) return null;
       return { channel: cached.data, sender: this.buildSender(cached.data) };
     }
 
-    const { data, error } = await this.supabase
-      .from('whatsapp_channels')
-      .select('*')
-      .eq('country_code', countryCode)
-      .eq('channel_type', 'shared')
-      .eq('is_active', true)
-      .limit(1)
-      .maybeSingle();
+    const { data, error } = countryCode === 'NG' && !legacy
+      ? await loadPreferredSharedChannel<ChannelRecord>(this.supabase, countryCode, '*')
+      : await this.supabase.from('whatsapp_channels').select('*')
+        .eq('country_code', countryCode).eq('channel_type', 'shared').eq('is_active', true)
+        .eq('shared_routing_priority', LEGACY_SHARED_ROUTING_PRIORITY).limit(1).maybeSingle();
     if (strictReads && error) throw new Error('Shared channel lookup unavailable.');
 
     const record = data as ChannelRecord | null;
+    if (legacy && countryCode === 'NG' && record && (record.connection_status !== 'active' || record.business_id)) {
+      this.cacheSet(cacheKey, null);
+      return null;
+    }
     this.cacheSet(cacheKey, record);
 
     if (!record) return null;

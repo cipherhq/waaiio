@@ -74,7 +74,7 @@ export async function POST(request: NextRequest) {
     const resolver = new ChannelResolver(service);
     const resolved =
       (await resolver.resolveByBusinessId(business_id)) ||
-      (await resolver.getSharedChannelForCountry(biz.country_code || 'NG'));
+      (await resolver.getSharedChannelForUnassignedBusiness(business_id, biz.country_code || 'NG'));
 
     for (const recipient of recipients) {
       const phone = recipient.phone?.replace(/\D/g, '');

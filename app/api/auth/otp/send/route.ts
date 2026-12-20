@@ -3,6 +3,7 @@ import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
 import { generatePhoneOtp } from '@/lib/otp-phone-token';
 import { MetaCloudService } from '@/lib/channels/meta-cloud';
 import { isStagingWhatsAppRouting, loadStagingDesignatedChannel } from '@/lib/channels/staging-whatsapp-routing';
+import { LEGACY_SHARED_ROUTING_PRIORITY } from '@/lib/channels/shared-routing-priority';
 import { createServiceClient } from '@/lib/supabase/service';
 import { checkBruteForce } from '@/lib/brute-force';
 import { checkSigninBotPass } from '@/lib/auth/signin-bot-pass';
@@ -81,6 +82,7 @@ export async function POST(request: NextRequest) {
             .eq('provider', 'meta_cloud')
             .eq('is_active', true)
             .eq('channel_type', 'shared')
+            .eq('shared_routing_priority', LEGACY_SHARED_ROUTING_PRIORITY)
             .limit(1)
             .maybeSingle();
 

@@ -55,23 +55,14 @@ describe('OTP delivery attempt recording', () => {
       createServiceClient: vi.fn().mockReturnValue({
         from: vi.fn().mockImplementation((table: string) => {
           if (table === 'whatsapp_channels') {
-            return {
-              select: vi.fn().mockReturnValue({
-                eq: vi.fn().mockReturnValue({
-                  eq: vi.fn().mockReturnValue({
-                    eq: vi.fn().mockReturnValue({
-                      limit: vi.fn().mockReturnValue({
-                        maybeSingle: vi.fn().mockResolvedValue({
-                          data: channelAvailable
-                            ? { phone_number_id: 'db-pnid', meta_access_token: 'db-token' }
-                            : null,
-                        }),
-                      }),
-                    }),
-                  }),
-                }),
-              }),
+            const channelQuery = {
+              eq: vi.fn(),
+              limit: vi.fn().mockReturnValue({ maybeSingle: vi.fn().mockResolvedValue({
+                data: channelAvailable ? { phone_number_id: 'db-pnid', meta_access_token: 'db-token' } : null,
+              }) }),
             };
+            channelQuery.eq.mockReturnValue(channelQuery);
+            return { select: vi.fn().mockReturnValue(channelQuery) };
           }
           if (table === 'otp_delivery_attempts') {
             return { insert: insertMock };

@@ -249,6 +249,7 @@ export async function handleOnboardingComplete(
 
     // #266 R7/R10: Allocate shared channel then activate (with GH→NG fallback)
     let allocationSucceeded = false;
+    let verifiedAssignedChannelId: string | null = null;
     const { data: allocation, error: allocError } = await allocateSharedChannelForNewBusiness(
       supabase,
       biz.id,
@@ -281,6 +282,7 @@ export async function handleOnboardingComplete(
           .maybeSingle();
         if (verifiedCh) {
           allocationSucceeded = true;
+          verifiedAssignedChannelId = activated.assigned_channel_id;
         } else {
           logger.warn('[WA-ONBOARD] Assigned channel not connection-ready:', biz.id, activated.assigned_channel_id);
         }
@@ -354,9 +356,15 @@ export async function handleOnboardingComplete(
     // 10. Send WhatsApp confirmation (non-blocking) — use fallback-aware routing
     try {
       const resolver = new ChannelResolver(supabase);
-      // Try exact country first, then approved fallbacks (e.g. GH→NG)
-      let resolved = await resolver.getSharedChannelForCountry(country);
-      if (!resolved) {
+      // An NG allocation (including the approved GH -> NG fallback) may
+      // already be bound to the old number. A later primary readiness change
+      // must not move this confirmation to a different chat.
+      const useAssigned = !!verifiedAssignedChannelId
+        && (country === 'NG' || allocation?.channel_country === 'NG');
+      let resolved = useAssigned
+        ? await resolver.resolveByChannelId(verifiedAssignedChannelId!)
+        : await resolver.getSharedChannelForCountry(country);
+      if (!resolved && !useAssigned) {
         const fallbacks = SHARED_CHANNEL_FALLBACK_COUNTRIES[country];
         if (fallbacks) {
           for (const fb of fallbacks) {
