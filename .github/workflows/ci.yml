@@ -6941,6 +6941,7 @@ jobs:
           fs.writeFileSync('titan-dva-payable-662.receipt.json', JSON.stringify(receipt, null, 2));
           console.log(JSON.stringify(receipt));
           NODE
+          bash scripts/ci-m662-production-variant.sh
       - name: Upload Titan M662 PostgreSQL receipts
         if: always()
         uses: actions/upload-artifact@v4
@@ -7049,27 +7050,57 @@ jobs:
           PGUSER: postgres
           PGPASSWORD: postgres
           SHARED_PRIORITY_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_shared_priority_667_test
-        run: |
-          set -euo pipefail
-          test -f lib/__tests__/shared-sender-priority-667.pg.test.ts
-          export TESTED_COMMIT_SHA=$(git rev-parse HEAD)
-          createdb --template=waaiio_release_oracle waaiio_shared_priority_667_test
-          npx vitest run lib/__tests__/shared-sender-priority-667.pg.test.ts --testTimeout=60000 --reporter=verbose --reporter=json --outputFile.json=shared-sender-priority-667.json
-          node - <<'NODE'
-          const fs = require('node:fs');
-          const report = JSON.parse(fs.readFileSync('shared-sender-priority-667.json', 'utf8'));
-          const tests = report.testResults.flatMap(suite => suite.assertionResults || []);
-          if (!report.success || tests.length !== 16 || tests.some(test => test.status !== 'passed') || report.numPendingTests || report.numTodoTests || report.numFailedTests) throw new Error('Expected all 16 M667 PostgreSQL tests to pass without skips');
-          const receipt = { sha: process.env.TESTED_COMMIT_SHA, file: 'lib/__tests__/shared-sender-priority-667.pg.test.ts', passed: tests.length, skipped: 0, database: 'full migration-replayed disposable PostgreSQL17' };
-          fs.writeFileSync('shared-sender-priority-667.receipt.json', JSON.stringify(receipt, null, 2));
-          console.log(JSON.stringify(receipt));
-          NODE
+        run: bash scripts/ci-pg17-receipt.sh waaiio_shared_priority_667_test lib/__tests__/shared-sender-priority-667.pg.test.ts shared-sender-priority-667 16
       - name: Upload M667 shared sender priority PostgreSQL receipts
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: shared-sender-priority-667-pg17-receipts
           path: shared-sender-priority-667*.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Verify M668 support message policies (PostgreSQL 17)
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          SUPPORT_MESSAGE_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_support_message_668_test
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/support-message-policy-668.pg.test.ts
+          export TESTED_COMMIT_SHA=$(git rev-parse HEAD)
+          createdb --template=waaiio_release_oracle waaiio_support_message_668_test
+          npx vitest run lib/__tests__/support-message-policy-668.pg.test.ts --testTimeout=60000 --reporter=verbose --reporter=json --outputFile.json=support-message-668.json
+          node - <<'NODE'
+          const fs = require('node:fs');
+          const report = JSON.parse(fs.readFileSync('support-message-668.json', 'utf8'));
+          const tests = report.testResults.flatMap(suite => suite.assertionResults || []);
+          if (!report.success || tests.length !== 14 || tests.some(test => test.status !== 'passed') || report.numPendingTests || report.numTodoTests || report.numFailedTests) throw new Error('Expected 14 M668 tests to pass without skips');
+          fs.writeFileSync('support-message-668.receipt.json', JSON.stringify({ sha: process.env.TESTED_COMMIT_SHA, file: 'lib/__tests__/support-message-policy-668.pg.test.ts', passed: tests.length, skipped: 0, database: 'full migration-replayed disposable PostgreSQL17' }, null, 2));
+          NODE
+      - name: Upload M668 PostgreSQL receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: support-message-668-pg17-receipts
+          path: support-message-668*.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Verify M669 Ace quota admission (PG17)
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          ACE_QUOTA_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_ace_quota_669_test
+        run: bash scripts/ci-pg17-receipt.sh waaiio_ace_quota_669_test lib/__tests__/ace-quota-admission-669.pg.test.ts ace-quota-admission-669 10
+      - name: Upload M669 receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ace-quota-admission-669-pg17-receipts
+          path: ace-quota-admission-669*.json
           if-no-files-found: error
           retention-days: 7
       - name: "Verify PR6 merchant HTTP handlers and worker (real PostgreSQL 17)"

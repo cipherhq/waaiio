@@ -211,6 +211,8 @@ With those corrections, production read 9940 objects (`dde1578c…`) and staging
 
 ## Migrations (authors)
 
+M662 has one Owner-approved environment-specific statement. Staging uses the canonical migration. Production uses the deterministic, separately reviewed statement and independently replayed catalog delta under `supabase/production-variants/` with the same logical migration name. The canonical migration and its staging ledger remain unchanged. The gate binds the production statement and delta to the approved packet and verifies the exact environment ledger and catalog. No other production variant or ledger adjustment is admitted. The PG17 oracle checks the production-shaped predecessor and downstream migrations through M665. Titan stays held.
+
 A new migration PR must include `supabase/catalog-deltas/<name>.json`. To get it:
 - run `ORACLE_DATABASE_URL=postgresql://…/postgres node scripts/release-v3/catalog-oracle.mjs write` against a disposable PostgreSQL 17; or
 - take the `catalog-oracle-output` artifact that the failing CI job uploads.

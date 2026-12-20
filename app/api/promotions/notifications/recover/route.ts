@@ -4,17 +4,16 @@
  * Finds intents that are reclaimable (pending, no provider_attempted_at,
  * no active lease) and re-dispatches them through the normal claim flow.
  *
- * Service-role only (admin/cron). Not exposed to end users.
+ * Internal API token required. Database operations use the server service client.
  */
 import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { dispatchFulfillmentNotification } from '@/lib/promotions/fulfillment-notification';
 import { logger } from '@/lib/logger';
+import { hasBearerSecret } from '@/lib/cron-auth';
 
 export async function POST(request: NextRequest) {
-  // Service-role guard: require internal secret header
-  const authHeader = request.headers.get('x-service-secret');
-  if (authHeader !== process.env.SUPABASE_SERVICE_ROLE_KEY) {
+  if (!hasBearerSecret(request, process.env.INTERNAL_API_TOKEN)) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 

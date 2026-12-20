@@ -8,6 +8,7 @@ const h = vi.hoisted(() => ({
   events: [] as string[],
   lookups: [] as Record<string, unknown>[],
   model: vi.fn(),
+  modelOptions: vi.fn(),
   serviceRpc: vi.fn(),
   sessionRpc: vi.fn(),
   serviceFactory: vi.fn(),
@@ -27,18 +28,14 @@ vi.mock('@/lib/supabase/server', () => ({ createClient: async () => ({
         const owned = filters.id === 'business-1' && filters.owner_id === 'owner-1';
         return { data: owned ? { id: 'business-1', name: 'Fixture Salon', category: 'salon', country_code: 'NG', subscription_tier: 'free' } : null };
       },
-      maybeSingle: async () => {
-        expect(table).toBe('ai_usage');
-        expect(filters.business_id).toBe('business-1');
-        return { data: { ace_setup_count: h.count } };
-      },
+      maybeSingle: async () => { throw new Error(`Unexpected read of ${table}`); },
     };
     return chain;
   },
 }) }));
 vi.mock('@/lib/supabase/service', () => ({ createServiceClient: () => h.serviceFactory() }));
 vi.mock('@/lib/rate-limit', () => ({ rateLimitResponseAsync: (...args: unknown[]) => h.rateLimit(...args) }));
-vi.mock('@anthropic-ai/sdk', () => ({ default: class { messages = { create: (...args: unknown[]) => h.model(...args) }; } }));
+vi.mock('@anthropic-ai/sdk', () => ({ default: class { constructor(options: unknown) { h.modelOptions(options); } messages = { create: (...args: unknown[]) => h.model(...args) }; } }));
 vi.mock('@/lib/logger', () => ({ logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() } }));
 
 import { POST } from '../chat/route';
@@ -56,9 +53,10 @@ beforeEach(() => {
   h.lookups = [];
   h.rateLimit.mockReset().mockResolvedValue(null);
   h.sessionRpc.mockReset().mockResolvedValue({ error: { message: 'permission denied' } });
-  h.serviceRpc.mockReset().mockImplementation(async () => {
+  h.serviceRpc.mockReset().mockImplementation(async (_name, args) => {
+    if (args.p_monthly_limit !== -1 && h.count >= args.p_monthly_limit) return { data: null, error: null };
     h.events.push('count'); h.count += 1;
-    return { error: null };
+    return { data: h.count, error: null };
   });
   h.serviceFactory.mockReset().mockReturnValue({ rpc: h.serviceRpc });
   h.model.mockReset().mockImplementation(async () => {
@@ -68,14 +66,14 @@ beforeEach(() => {
 });
 
 describe('ACE chat usage accounting', () => {
-  it('records one successful response through service authority after the model returns', async () => {
+  it('admits one attempt through service authority before the model call', async () => {
     const res = await POST(request());
     expect(res.status).toBe(200);
     expect((await res.json()).reply).toBe('Which haircuts do you offer?');
     expect(h.lookups).toEqual([{ id: 'business-1', owner_id: 'owner-1' }]);
-    expect(h.events).toEqual(['model', 'count']);
-    expect(h.serviceRpc).toHaveBeenCalledExactlyOnceWith('increment_ai_usage', {
-      p_business_id: 'business-1', p_month_key: new Date().toISOString().slice(0, 7), p_field: 'ace_setup_count',
+    expect(h.events).toEqual(['count', 'model']);
+    expect(h.serviceRpc).toHaveBeenCalledExactlyOnceWith('consume_ace_setup_request', {
+      p_business_id: 'business-1', p_monthly_limit: 3,
     });
     expect(h.sessionRpc).not.toHaveBeenCalled();
   });
@@ -85,14 +83,22 @@ describe('ACE chat usage accounting', () => {
     expect((await POST(request())).status).toBe(200);
     expect((await POST(request())).status).toBe(403);
     expect(h.model).toHaveBeenCalledTimes(1);
-    expect(h.serviceRpc).toHaveBeenCalledTimes(1);
+    expect(h.serviceRpc).toHaveBeenCalledTimes(2);
+    expect(h.count).toBe(3);
+  });
+
+  it('competing requests share the last admission', async () => {
+    h.count = 2;
+    const results = await Promise.all([POST(request()), POST(request())]);
+    expect(results.map(r => r.status).sort()).toEqual([200, 403]);
+    expect(h.count).toBe(3);
+    expect(h.model).toHaveBeenCalledTimes(1);
   });
 
   it.each([
-    ['unauthenticated', 401], ['other business', 404], ['allowance exhausted', 403], ['invalid message', 400], ['rate limited', 429],
+    ['unauthenticated', 401], ['other business', 404], ['invalid message', 400], ['rate limited', 429],
   ])('does not call the model or service accounting when %s', async (scenario, status) => {
     if (scenario === 'unauthenticated') h.user = null;
-    if (scenario === 'allowance exhausted') h.count = 3;
     if (scenario === 'rate limited') h.rateLimit.mockResolvedValue(new Response(null, { status: 429 }));
     const res = await POST(request(scenario === 'other business' ? 'business-2' : 'business-1', scenario === 'invalid message' ? '' : 'Hello'));
     expect(res.status).toBe(status);
@@ -102,22 +108,29 @@ describe('ACE chat usage accounting', () => {
     expect(h.sessionRpc).not.toHaveBeenCalled();
   });
 
-  it('retains no usage charge when the model call fails', async () => {
+  it('counts an admitted request once even when the provider fails', async () => {
     h.model.mockRejectedValue(new Error('model unavailable'));
     const res = await POST(request());
     expect(res.status).toBe(500);
-    expect(h.serviceFactory).not.toHaveBeenCalled();
-    expect(h.serviceRpc).not.toHaveBeenCalled();
+    expect(h.events).toEqual(['count']);
+    expect(h.serviceRpc).toHaveBeenCalledTimes(1);
+    expect(h.model).toHaveBeenCalledTimes(1);
+    expect(h.count).toBe(1);
   });
 
-  it.each(['returned error', 'thrown error'])('withholds the model result when accounting fails with a %s', async (failure) => {
+  it.each(['returned error', 'thrown error', 'malformed result'])('does not invoke the model when admission fails with a %s', async (failure) => {
     if (failure === 'returned error') h.serviceRpc.mockResolvedValue({ error: { message: 'database unavailable' } });
-    else h.serviceRpc.mockRejectedValue(new Error('database unavailable'));
+    else if (failure === 'thrown error') h.serviceRpc.mockRejectedValue(new Error('database unavailable'));
+    else h.serviceRpc.mockResolvedValue({ data: undefined, error: null });
     const res = await POST(request());
-    expect(res.status).toBe(500);
-    expect(await res.json()).toEqual({ error: 'AI service unavailable' });
-    expect(h.model).toHaveBeenCalledTimes(1);
+    expect(res.status).toBe(503);
+    expect((await res.json()).error).toMatch(/try again/i);
+    expect(h.model).not.toHaveBeenCalled();
     expect(h.serviceRpc).toHaveBeenCalledTimes(1);
     expect(h.sessionRpc).not.toHaveBeenCalled();
+  });
+
+  it('configures a bounded single provider attempt', () => {
+    expect(h.modelOptions).toHaveBeenCalledWith({ timeout: 55_000, maxRetries: 0 });
   });
 });

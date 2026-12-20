@@ -181,6 +181,23 @@ describe('Auth callback GET() — executable route tests (#437)', () => {
     expect(dest.pathname).toBe('/get-started');
   });
 
+  it.each([
+    '/\\example.invalid',
+    '/\t/example.invalid',
+    '/%2fexample.invalid',
+    '/%5cexample.invalid',
+    '/a/..//example.invalid',
+  ])('both successful auth methods stay on the configured origin for an unsafe destination (%s)', async (next) => {
+    mockExchangeCodeForSession.mockResolvedValue({ data: { session: {} }, error: null });
+    mockVerifyOtp.mockResolvedValue({ data: { session: {} }, error: null });
+
+    for (const params of [{ code: 'valid', next }, { token_hash: 'valid', type: 'signup', next }]) {
+      const dest = redirectUrl(await GET(makeRequest(params as Record<string, string>)));
+      expect(dest.origin).toBe('https://staging.waaiio.com');
+      expect(dest.pathname).toBe('/get-started');
+    }
+  });
+
   // ── 7. Safe alternate relative next ──
 
   it('safe alternate next=/dashboard is preserved on success', async () => {
@@ -199,6 +216,14 @@ describe('Auth callback GET() — executable route tests (#437)', () => {
     const dest = redirectUrl(res);
 
     expect(dest.pathname).toBe('/reset-password');
+  });
+
+  it('preserves an internal path, encoded query values and fragment after successful verification', async () => {
+    mockVerifyOtp.mockResolvedValue({ data: { session: {} }, error: null });
+    const next = '/activate?return=%2Fdashboard&note=%5C#details';
+    const dest = redirectUrl(await GET(makeRequest({ token_hash: 'valid', type: 'invite', next })));
+    expect(dest.origin).toBe('https://staging.waaiio.com');
+    expect(dest.pathname + dest.search + dest.hash).toBe(next);
   });
 
   it('missing next defaults to /get-started on success', async () => {

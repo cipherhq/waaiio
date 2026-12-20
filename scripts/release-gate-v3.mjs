@@ -16,7 +16,7 @@ import { fail, sha256, canonicalJson, canonicalDigest, byteCompare, GateError, S
 import { catalogAggregate } from './release-v3/catalog-oracle.mjs';
 import { classifyChanges, collectChanges, targetReader, isPaymentPath } from './release-v3/classify.mjs';
 import { observeDatabase } from './release-v3/db-observe.mjs';
-import { loadLock, loadLockMap, loadM430, postBootstrapMigrations, admitDatabase } from './release-v3/admission.mjs';
+import { loadLock, loadLockMap, loadM430, postBootstrapMigrations, migrationInventory, admitDatabase } from './release-v3/admission.mjs';
 import { PROJECTS, TEAM, vercelClient, githubClient, observeProject, checkProductionConsistency, observeHoldFlags, checkServing,
   validateMainCI, validateJobs, hashId, descriptor, REQUIRED_CI_JOBS } from './release-v3/platform.mjs';
 import { buildPacket, packetBytes, packetDigest, acceptPacket, parseCommentUrl, verifyRecordComment, APPROVAL_LINE, STAGING_ACCEPTANCE_LINE,
@@ -30,7 +30,7 @@ const PREPARE_WORKFLOW = '.github/workflows/release-prepare.yml';
 const DEPLOY_WORKFLOW = '.github/workflows/release-deploy.yml';
 // Gate rules: deploy refuses to run if any of these differ from the prepare run.
 export const GATE_PATHS = ['scripts/release-gate-v3.mjs', 'scripts/release-v3', 'scripts/reduced-release-evidence.mjs',
-  'supabase/catalog-deltas', PREPARE_WORKFLOW, DEPLOY_WORKFLOW];
+  'supabase/catalog-deltas', 'supabase/production-variants', PREPARE_WORKFLOW, DEPLOY_WORKFLOW];
 
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 export const isAncestor = (cwd, a, b) => { try { git(cwd, 'merge-base', '--is-ancestor', a, b); return true; } catch { return false; } };
@@ -222,7 +222,7 @@ export async function prepare({ env = process.env, control, now = Date.now(), fe
     lane: { ...lane, raised_by_reviewer: env.RAISE_LANE === 'full' },
     changes: { count: changedPaths.length, files_sha256: sha256(changedPaths.join('\n')), files: changedPaths, payment_paths: changedPaths.filter(isPaymentPath) },
     pull_requests: pullRequests,
-    migrations: migrations.map(m => ({ name: m.name, sha256: m.sha256, delta_changes: m.delta.changes.length })),
+    migrations: migrationInventory(migrations),
     database, staging,
     permanent_checks: { m430_absent: database.production.m430.present === 0, m430_identities_checked: database.production.m430.checked, hold_flags_absent: true,
       hold_flags: holds, payment_regression: { required_ci_jobs: [...REQUIRED_CI_JOBS], all_successful_on_target: true, payment_paths_changed: changedPaths.some(isPaymentPath) } },
@@ -315,6 +315,7 @@ export async function deploy({ env = process.env, control, sources, now = Date.n
 
   const lock = loadLock(readFileSync(join(control, 'scripts/release-v3/lock.json'), 'utf8'));
   const migrations = postBootstrapMigrations(control, packet.target.sha, lock, packet.changes.files);
+  if (canonicalDigest(migrationInventory(migrations)) !== canonicalDigest(packet.migrations)) fail('Migration inventory differs from the approved packet');
   const m430 = loadM430(readFileSync(join(control, 'scripts/release-v3/m430-identities.json'), 'utf8'), readFileSync(join(control, 'supabase/migrations/430_shared_number_tenant_isolation.sql')));
   for (const kind of KINDS) requireCleanSource(sources[kind], packet.target.sha, packet.target.tree);
 
