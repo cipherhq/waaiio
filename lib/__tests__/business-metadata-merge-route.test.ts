@@ -97,6 +97,7 @@ vi.mock('@/lib/bot/capability-menu-data', () => ({
 import { POST } from '@/app/api/business/metadata/route';
 import { GET as getMenuOrder, POST as saveMenuOrder } from '@/app/api/capabilities/menu-order/route';
 import { loadCapabilityMenuData } from '@/lib/bot/capability-menu-data';
+import { resolveFeatureTrialEndsAt } from '@/lib/trial-status';
 import { POST as togglePause } from '@/app/api/queue/toggle-pause/route';
 
 function req(body: unknown, headers: Record<string, string> = {}) {
@@ -294,6 +295,8 @@ describe('owner menu-order endpoint with real metadata CAS and authentication', 
     vi.mocked(loadCapabilityMenuData).mockRejectedValueOnce(new Error('read failed'));
     expect((await get()).status).toBe(503);
     vi.mocked(loadCapabilityMenuData).mockRejectedValueOnce(new Error('read failed'));
+    expect((await save(order, revision)).status).toBe(503);
+    vi.mocked(resolveFeatureTrialEndsAt).mockRejectedValueOnce(new Error('trial read failed'));
     expect((await save(order, revision)).status).toBe(503);
     expect(state.updates).toBe(0);
   });

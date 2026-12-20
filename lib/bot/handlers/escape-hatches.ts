@@ -187,7 +187,7 @@ export async function handleEscapeHatch(
   const isBookingMgmt = step === 'my_bookings' || step === 'modify_booking' || step === 'my_orders' || step === 'order_detail' || step === 'list_subscriptions' || step === 'loyalty_menu' || step === 'invoice_list';
   const trimmedText = text.trim();
   const normalizedText = normalizeInboundCommand(trimmedText);
-  const promoEntryTap = isPromoEntryPostback(trimmedText);
+  const promoEntryTap = isPromoEntryPostback(trimmedText, messageType);
   const promoEntryAction = promoEntryTap ? resolvePromoEntryPostback(session, trimmedText, messageType) : null;
   if (promoEntryTap && promoEntryAction !== 'back') {
     // Continue is validated by the checkout. Stale or typed machine IDs must not

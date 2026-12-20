@@ -5,10 +5,10 @@ import { getFlowCopy } from '../flow-localization';
 type PromoEntrySession = Pick<FlowContext['session'], 'current_step' | 'session_data'>;
 
 const PROMO_ENTRY_PREFIX = 'promo_entry:';
-const PROMO_ENTRY_TOKEN = /^promo_entry:(back|continue):([0-9a-f-]{36})$/;
+const PROMO_ENTRY_TOKEN = /^promo_entry:(back|continue):([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/;
 
-export function isPromoEntryPostback(input: string): boolean {
-  return input.startsWith(PROMO_ENTRY_PREFIX);
+export function isPromoEntryPostback(input: string, messageType?: string): boolean {
+  return PROMO_ENTRY_TOKEN.test(input) || (messageType === 'button' && input.startsWith(PROMO_ENTRY_PREFIX));
 }
 
 /** Only a real tap from the current promo entry may navigate this checkout. */

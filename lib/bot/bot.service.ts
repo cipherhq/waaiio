@@ -1364,7 +1364,7 @@ export class BotService {
 
     // Checkout promo actions are bound to a single displayed entry, so a
     // replay cannot navigate a later checkout or start a new session/business.
-    if (isPromoEntryPostback(text) && !resolvePromoEntryPostback(session, text, messageType)) {
+    if (isPromoEntryPostback(text, messageType) && !resolvePromoEntryPostback(session, text, messageType)) {
       if (session) await this.sendSessionLocalizedText(from, 'That option is not available. Tap one of the choices above.', session);
       return;
     }

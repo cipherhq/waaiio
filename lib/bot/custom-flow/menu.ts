@@ -15,7 +15,7 @@ interface MenuSnapshot { businessId: string; sessionId: string; postbacks: strin
 
 /** Display eligibility is rechecked independently by the engine on selection. */
 export async function publishedFlowChoices(supabase: SupabaseClient, businessId: string, strictReads = false): Promise<PublishedFlowChoice[]> {
-  const entitlement = await requireCurrentCapability(supabase, { businessId, capability: 'custom_flow', action: 'create_new' });
+  const entitlement = await requireCurrentCapability(supabase, { businessId, capability: 'custom_flow', action: 'create_new', strictTrialRead: strictReads });
   if (!entitlement.allowed) {
     if (strictReads && entitlement.reason.endsWith('_read_error')) throw new Error('Custom flow entitlement unavailable.');
     return [];

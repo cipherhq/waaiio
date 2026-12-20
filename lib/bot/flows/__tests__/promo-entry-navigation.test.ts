@@ -39,7 +39,7 @@ function setup(v: Variant, codes: string[] = [], error: unknown = null, active =
     };
     return q;
   });
-  const rpc = vi.fn(async (name: string) => ({ data: name === 'update_session_cas' ? { success: true, version: 2 } : null, error: null }));
+  const rpc = vi.fn(async (name: string, _args?: Record<string, unknown>) => ({ data: name === 'update_session_cas' ? { success: true, version: 2 } : null, error: null }));
   ctx.supabase = { from, rpc } as unknown as typeof ctx.supabase;
   ctx.session.session_data = { ...v.selections, active_capability: v.flow, capabilities: [v.flow] };
   ctx.mediaType = 'text';
@@ -130,6 +130,45 @@ describe.each(variants)('$flow promo navigation', v => {
     ctx.mediaType = 'button';
     expect((await entry.validate('SAVE20', ctx)).valid).toBe(false);
     expect(promoLookups).toEqual([]);
+  });
+
+  it('allows an actual typed promo code sharing the machine prefix', async () => {
+    for (const step of [offer, entry]) {
+      const { ctx, promoLookups } = setup(v, ['PROMO_ENTRY:SUMMER']);
+      expect(await step.validate('promo_entry:summer', ctx)).toMatchObject({ valid: true, data: { [v.codeKey]: 'PROMO_ENTRY:SUMMER' } });
+      expect(promoLookups).toEqual(['PROMO_ENTRY:SUMMER']);
+    }
+  });
+
+  it.each([
+    ['same language', 'switch to English', {}],
+    ['unavailable language', 'switch to French', {}],
+    ['cancelled pending switch', 'no', { _pending_language_switch: { language: 'pcm', persistent: false } }],
+  ])('persists newly issued legacy entry controls before sending a %s re-prompt', async (_label, input, data) => {
+    const { ctx, rpc } = setup(v);
+    const session = { ...ctx.session, current_step: 'enter_promo_code', conversation_log: [], session_data: { ...ctx.session.session_data, ...data } as Record<string, unknown> };
+    const persisted: string[] = [];
+    const persistOrders: number[] = [];
+    rpc.mockImplementation(async (name, args) => {
+      if (name === 'update_session_cas') {
+        const token = (args?.p_session_data as Record<string, unknown> | undefined)?._checkout_promo_entry;
+        if (typeof token === 'string') {
+          persisted.push(token);
+          persistOrders.push(rpc.mock.invocationCallOrder.at(-1)!);
+        }
+      }
+      return { data: name === 'update_session_cas' ? { success: true, version: 2 } : null, error: null };
+    });
+    const executor = new FlowExecutor(ctx.supabase, ctx.sender, ctx.standalone, ctx.intelligence);
+    await executor.execute(ctx.from, input, session, ctx.business, undefined, 'text');
+    expect(session.current_step).toBe('enter_promo_code');
+    const token = session.session_data._checkout_promo_entry;
+    expect(token).toEqual(expect.any(String));
+    expect(persisted).toContain(token);
+    expect(persistOrders[0]).toBeLessThan(vi.mocked(ctx.sender.sendButtons).mock.invocationCallOrder[0]);
+    expect(ctx.sender.sendButtons).toHaveBeenCalledWith(expect.objectContaining({
+      buttons: expect.arrayContaining([expect.objectContaining({ id: `promo_entry:continue:${token}` })]),
+    }));
   });
 
   it('invalid code retry through executor sends both choices again', async () => {

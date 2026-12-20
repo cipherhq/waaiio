@@ -42,7 +42,7 @@ async function handle(request: NextRequest, write: boolean) {
     const [configured, overrides, trialEndsAt] = await Promise.all([
       getConfiguredCapabilities(service, businessId),
       service.from('capability_overrides').select('capability').eq('business_id', businessId),
-      resolveFeatureTrialEndsAt(service, businessId),
+      resolveFeatureTrialEndsAt(service, businessId, true),
     ]);
     if (!configured.ok || overrides.error) throw new Error('Capability settings unavailable.');
     const { effective } = getEffectiveCapabilities({
