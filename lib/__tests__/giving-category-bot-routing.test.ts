@@ -421,14 +421,18 @@ describe('friendly action dispatch through the existing flow executor', () => {
     expect(f.db.bot_sessions.filter(s => s.business_id != null)).toHaveLength(0);
     expect(f.activeSession()?.session_data.active_capability).toBeUndefined();
   });
-  it('routes a disabled action to the known merchant menu', async () => {
+  it.each([
+    'GRACE:ordering',
+    "Hi! I'd like to place an order with Grace Chapel. Tap Send to continue. (Ref: GRACE:ordering)",
+  ])('routes a disabled action to the known merchant menu: %s', async entry => {
     vi.mocked(getConfiguredCapabilities).mockResolvedValueOnce({ ok: true, rows: [{ capability: 'giving' as CapabilityId, is_enabled: true, sort_order: 0 }] } as never);
     const f = setup({ friendly: 'shared' });
-    const entry = "Hi! I'd like to place an order with Grace Chapel. Tap Send to continue. (Ref: GRACE:ordering)";
     const executed = vi.spyOn((f.bot as any).flowExecutor, 'execute').mockResolvedValue(undefined);
     await f.bot.handleMessage(PHONE, entry, 'text', 'pnid-shared', undefined, undefined, 'wamid.disabled');
-    expect(executed).toHaveBeenCalledWith(PHONE, '', expect.objectContaining({ current_step: 'select_capability', business_id: 'biz-grace' }), expect.objectContaining({ id: 'biz-grace' }), undefined, undefined, undefined);
+    expect(executed).toHaveBeenCalledWith(PHONE, '', expect.objectContaining({ current_step: 'select_capability', business_id: 'biz-grace', session_data: expect.objectContaining({ _force_capability_menu: true }) }), expect.objectContaining({ id: 'biz-grace' }), undefined, undefined, undefined);
+    expect(f.activeSession()).toMatchObject({ current_step: 'select_capability', business_id: 'biz-grace' });
     expect(f.activeSession()?.session_data.active_capability).toBeUndefined();
+    expect(f.buttons().some(body => body.includes('Give again?'))).toBe(false);
   });
   it('preserves a private account-number draft even on an otherwise idle menu', async () => {
     const session = { id: 'active-dva', business_id: 'biz-grace', whatsapp_number: PHONE, is_active: true, expires_at: FUTURE, version: 1,
