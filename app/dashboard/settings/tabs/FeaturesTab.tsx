@@ -840,7 +840,7 @@ export function FeaturesTab({ business, capabilities, country, curr, saving, set
               )}
 
               {/* WhatsApp alerts (#1193): paid, opt-in, switched on and off on the server */}
-              <WhatsAppAlertsCard businessId={business.id} businessName={business.name} />
+              <WhatsAppAlertsCard businessId={business.id} businessName={business.name} countryCode={country} />
             </div>
 
             {/* Save Button */}
@@ -870,7 +870,7 @@ export function FeaturesTab({ business, capabilities, country, curr, saving, set
             </div>
           </div>
 
-          <MerchantNotificationRecipients businessId={business.id} />
+          <MerchantNotificationRecipients businessId={business.id} countryCode={country} />
 
           {/* Info box */}
           <div className="rounded-xl border border-blue-200 bg-blue-50 dark:border-blue-800 dark:bg-blue-900/20 p-4">

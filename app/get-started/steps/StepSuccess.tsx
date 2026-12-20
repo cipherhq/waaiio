@@ -9,6 +9,7 @@ import { getPromotionGuidance } from './promotionGuidance';
 export function StepSuccess({
   loading,
   successData,
+  countryCode,
   ownNumberOpen,
   waLink,
   qrLink,
@@ -275,7 +276,7 @@ export function StepSuccess({
             </div>
           )}
 
-          <div className="mt-8"><MerchantNotificationRecipients businessId={successData.business_id} /></div>
+          <div className="mt-8"><MerchantNotificationRecipients businessId={successData.business_id} countryCode={countryCode} /></div>
 
           {/* ── What to set up next ── */}
           <div className="mt-8 text-left">
