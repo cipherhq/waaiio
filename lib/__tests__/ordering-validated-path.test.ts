@@ -13,6 +13,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import type { FlowContext, FlowStepConfig } from '@/lib/bot/flows/types';
+import { CANCEL_IDS, cancellationFixture } from '@/lib/bot/flows/__tests__/order-cancellation-fixture';
 
 // ── Module-level mocks (must be before any dynamic import of ordering.flow) ──
 
@@ -116,6 +117,7 @@ vi.mock('@/lib/bot/smart-intent', () => ({ extractEntitiesOnly: vi.fn(async () =
 // ── Source text for structural proofs ──
 
 const orderingSource = readFileSync(join(process.cwd(), 'lib/bot/flows/ordering.flow.ts'), 'utf-8');
+const cancellationSource = readFileSync(join(process.cwd(), 'lib/bot/flows/shared/order-cancellation.ts'), 'utf-8');
 
 // ── Chainable mock supabase builder ──
 
@@ -325,18 +327,21 @@ describe('M393 structural: authoritative retry', () => {
 });
 
 describe('M393 structural: cancel_order_immediate', () => {
-  it('process_order cancel uses RPC', () => {
-    expect(orderingSource).toContain("rpc('cancel_order_immediate', { p_order_id: orderId, p_reason: 'customer_cancel' })");
+  it('both customer cancel entry points use the scoped RPC helper', () => {
+    expect(orderingSource.match(/explicitOrderCancellation\(ctx, 'customer_cancel'/g)).toHaveLength(2);
+    expect(cancellationSource).toContain("rpc('cancel_order_immediate', { p_order_id: orderId, p_reason: reason })");
   });
 
-  it('saved_card_cancelled uses RPC', () => {
-    expect(orderingSource).toContain("rpc('cancel_order_immediate', { p_order_id: orderId, p_reason: 'saved_card_cancelled' })");
+  it('saved_card_cancelled uses the same RPC helper', () => {
+    expect(orderingSource.match(/explicitSavedCardCancellation\(ctx\)/g)).toHaveLength(2);
+    expect(cancellationSource.match(/explicitOrderCancellation\(ctx, 'saved_card_cancelled'/g)).toHaveLength(1);
   });
 
-  it('at least 3 cancel_order_immediate call sites', () => {
-    const matches = orderingSource.match(/rpc\('cancel_order_immediate'/g);
-    expect(matches).not.toBeNull();
-    expect(matches!.length).toBeGreaterThanOrEqual(3);
+  it('three explicit callers reuse one cancellation RPC without changing re-entry authority', () => {
+    expect(orderingSource.match(/explicitOrderCancellation\(ctx, 'customer_cancel'/g)).toHaveLength(2);
+    expect(cancellationSource.match(/explicitOrderCancellation\(ctx, 'saved_card_cancelled'/g)).toHaveLength(1);
+    expect(cancellationSource.match(/rpc\('cancel_order_immediate'/g)).toHaveLength(1);
+    expect(orderingSource).toContain("p_reason: 'legacy_no_marker_recreate'");
   });
 
   it('no direct orders.update status=cancelled remains', () => {
@@ -516,49 +521,21 @@ describe('M393 executable: cancel_order_immediate', () => {
   it('6a. process_order validate("cancel_order") calls cancel_order_immediate RPC', async () => {
     const processStep = await getStep('process_order');
 
-    let capturedRpcName: string | undefined;
-    let capturedRpcParams: any;
-
-    const ctx = makeFlowContext({
-      sessionData: { order_id: 'order-999', reference_code: 'WAA-999' },
-      rpcHandler: (name, params) => {
-        capturedRpcName = name;
-        capturedRpcParams = params;
-        return { data: { cancelled: true }, error: null };
-      },
-    });
-
-    const result = await processStep.validate('cancel_order', ctx);
-
+    const fixture = cancellationFixture('process_order');
+    const result = await processStep.validate('cancel_order', fixture.context);
     expect(result.valid).toBe(true);
     expect(result.data?._action).toBe('cancelled');
-    expect(capturedRpcName).toBe('cancel_order_immediate');
-    expect(capturedRpcParams.p_order_id).toBe('order-999');
-    expect(capturedRpcParams.p_reason).toBe('customer_cancel');
+    expect(fixture.rpc).toHaveBeenCalledWith('cancel_order_immediate', { p_order_id: CANCEL_IDS.order, p_reason: 'customer_cancel' });
   });
 
   it('6b. await_order_payment validate("cancel_order") calls cancel_order_immediate RPC', async () => {
     const awaitStep = await getStep('await_order_payment');
 
-    let capturedRpcName: string | undefined;
-    let capturedRpcParams: any;
-
-    const ctx = makeFlowContext({
-      sessionData: { order_id: 'order-888', reference_code: 'WAA-888' },
-      rpcHandler: (name, params) => {
-        capturedRpcName = name;
-        capturedRpcParams = params;
-        return { data: { cancelled: true }, error: null };
-      },
-    });
-
-    const result = await awaitStep.validate('cancel_order', ctx);
-
+    const fixture = cancellationFixture('await_order_payment');
+    const result = await awaitStep.validate('cancel_order', fixture.context);
     expect(result.valid).toBe(true);
     expect(result.data?._action).toBe('cancel');
-    expect(capturedRpcName).toBe('cancel_order_immediate');
-    expect(capturedRpcParams.p_order_id).toBe('order-888');
-    expect(capturedRpcParams.p_reason).toBe('customer_cancel');
+    expect(fixture.rpc).toHaveBeenCalledWith('cancel_order_immediate', { p_order_id: CANCEL_IDS.order, p_reason: 'customer_cancel' });
   });
 });
 

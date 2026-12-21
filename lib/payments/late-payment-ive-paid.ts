@@ -63,7 +63,17 @@ export async function lateIvePaidForPayment(supabase: SupabaseClient, paymentId:
  * The F18 answer for an order: its newest unresolved late / payment-review record.
  * Null when the order has none (internal review and resolved cases are ignored).
  */
-export async function lateIvePaidForOrder(supabase: SupabaseClient, orderId: string): Promise<LateIvePaidAnswer> {
+export async function lateIvePaidForOrder(supabase: SupabaseClient, orderId: string, expectedBusinessId?: string): Promise<LateIvePaidAnswer> {
+  if (expectedBusinessId) {
+    // A reclassified internal business_mismatch record can refer to this
+    // order while retaining a different merchant. Do not hide it with a
+    // tenant filter or render a different merchant's payment details.
+    const foreign = await supabase.from('late_payments').select('id')
+      .eq('order_id', orderId).neq('business_id', expectedBusinessId)
+      .in('kind', ['late', 'payment_review']).in('state', ['open', 'refund_started'])
+      .limit(1).maybeSingle();
+    if (foreign.error || foreign.data !== null) return { error: true };
+  }
   const { data, error } = await supabase
     .from('late_payments')
     .select(FIELDS)
@@ -76,6 +86,7 @@ export async function lateIvePaidForOrder(supabase: SupabaseClient, orderId: str
     logger.withContext({ op: 'late-payment.ive-paid-order', ...safeLogErrorContext(error) }).error('[LATE-PAYMENT] I\'ve Paid order lookup failed');
     return { error: true };
   }
+  if (expectedBusinessId && (!Array.isArray(data) || data.some(row => row.business_id !== expectedBusinessId))) return { error: true };
   const rows = (data || []) as Row[];
   return rows[0] ? answerFor(supabase, rows[0]) : null;
 }
