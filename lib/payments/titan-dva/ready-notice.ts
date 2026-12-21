@@ -144,12 +144,25 @@ export async function prepareDvaInlineReady(db: SupabaseClient, scope: Scope, ch
   return promptResult(await call(db,'svc_dva_ready_prompt',{...args(scope,pin,config.provider.integrationId),p_prompt_token:null}));
 }
 
+/** Finish the inline claim only after the caller's final private-session and
+ * account checks. An unavailable session leaves the unattempted claim recoverable. */
+export async function authorizeDvaInlineReady(db: SupabaseClient, scope: Scope, channelId: string,
+  token: string, checkCurrentSession: () => Promise<boolean>): Promise<boolean> {
+  if (!validScope(scope) || !UUID.test(token)) return false;
+  const config=titanDvaStagingConfig();
+  if (!config) return false;
+  const pin=await resolvePin(db,scope.businessId,channelId);
+  if (!pin || !await customerMayGetUpdates(db,scope.businessId,scope.phone) || !await checkCurrentSession()) return false;
+  const dispatch=await call(db,'svc_dva_ready_dispatch',{...args(scope,pin,config.provider.integrationId),p_token:token});
+  return dispatch?.status==='authorized';
+}
+
 export async function completeDvaPendingPrompt(db: SupabaseClient, accountId: string, token: string): Promise<void> {
   try { await db.rpc('svc_dva_ready_prompt_done',{p_account_id:accountId,p_token:token}); } catch { /* Lease expires safely. */ }
 }
 
 export async function completeDvaReadyAttempt(db: SupabaseClient, accountId: string, token: string,
-  outcome: 'pending'|'sent'|'indeterminate', messageId?: string): Promise<boolean> {
+  outcome: 'pending'|'review'|'sent'|'indeterminate', messageId?: string): Promise<boolean> {
   // The only automatic recovery after dispatch is evidence, never another POST.
   try {
     const {data,error}=await db.rpc('svc_dva_ready_finish',{
@@ -186,6 +199,9 @@ export async function sweepTitanDvaReadyNotices(db: SupabaseClient): Promise<{pr
     if (claim.account_status==='pending') {
       const service=new TitanDvaAccountService(db,new TitanDvaPaystack(config.provider),config.emailHmacSecret);
       const result=await service.reconcile(scope,scope.accountId);
+      if (result.status==='review') {
+        return {processed:1,failed:await completeDvaReadyAttempt(db,scope.accountId,token,'review')?0:1};
+      }
       if (result.status!=='active' || result.accountId!==scope.accountId) return release();
     } else if (claim.account_status!=='active') return release();
 

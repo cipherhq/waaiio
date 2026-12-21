@@ -178,9 +178,24 @@ describe('M670 durable account-ready authority',()=>{
     await active(s);
     const inline=await service('svc_dva_ready_prompt',[...scope(s,w),p.token]);
     expect(inline.status).toBe('inline');
+    expect(await state(s)).toBe('claimed');
+    expect(await service('svc_dva_ready_dispatch',[...scope(s,w),inline.token])).toMatchObject({status:'authorized'});
     expect(await service('svc_dva_ready_finish',[s.account,inline.token,'sent','wamid.inline'])).toBe(true);
     expect(await service('svc_dva_ready_prompt',[...scope(s,w),null])).toEqual({status:'notice'});
+    expect(await service('svc_dva_ready_prompt',[...scope(s,w),p.token])).toEqual({status:'notice'});
     expect(await service('svc_dva_ready_candidates',[integration,1])).toEqual([]);
+  }));
+  it('releases an inline claim with proven no attempt and permits the later automatic notice',()=>scenario(async()=>{
+    const {s,w}=await setup();await prompt(s,w);await active(s);
+    const inline=await service('svc_dva_ready_prompt',[...scope(s,w),null]);
+    expect(inline.status).toBe('inline');
+    expect(await state(s)).toBe('claimed');
+    expect(await service('svc_dva_ready_finish',[s.account,inline.token,'pending',null])).toBe(true);
+    await rows(`UPDATE private.dva_ready_notices_670 SET next_check_at=clock_timestamp()-interval '1 second' WHERE account_id=$1`,[s.account]);
+    const claim=await service('svc_dva_ready_claim',scope(s,w));
+    expect(claim.status).toBe('claimed');expect(claim.token).not.toBe(inline.token);
+    expect(await service('svc_dva_ready_dispatch',[...scope(s,w),inline.token])).toEqual({status:'unavailable'});
+    expect(await service('svc_dva_ready_dispatch',[...scope(s,w),claim.token])).toMatchObject({status:'authorized'});
   }));
   it('denies pre-barrier withdrawal and a changed sender; post-barrier uncertainty cannot retry',()=>scenario(async()=>{
     const {s,w}=await setup();await prompt(s,w);await active(s);
@@ -208,6 +223,50 @@ describe('M670 durable account-ready authority',()=>{
     expect(await service('svc_dva_ready_finish',[s.account,next.token,'pending',null])).toBe(true);
     expect(await service('svc_dva_ready_candidates',[integration,1])).toEqual([]);
   }));
+  it('terminalizes a review result and retains a later authenticated active lookup',()=>scenario(async()=>{
+    const {s,w}=await setup();await prompt(s,w);
+    const c=await service('svc_dva_ready_claim',scope(s,w));
+    expect(await service('svc_dva_ready_finish',[s.account,c.token,'review',null])).toBe(true);
+    expect(await state(s)).toBe('manual');
+    expect(await value('SELECT terminal_reason r FROM private.dva_ready_notices_670 WHERE account_id=$1',[s.account])).toBe('review');
+    expect(await service('svc_dva_ready_prompt',[...scope(s,w),null])).toEqual({status:'unavailable'});
+    expect(await service('svc_dva_ready_candidates',[integration,1])).toEqual([]);
+    await active(s);
+    expect(await service('svc_dva_ready_prompt',[...scope(s,w),null])).toEqual({status:'active'});
+  }));
+  it('limits attempts and original claim age before making a pending promise',()=>scenario(async()=>{
+    const {s,w}=await setup();
+    await rows(`UPDATE public.customer_virtual_accounts SET provider_create_started_at=clock_timestamp()-interval '3 hours' WHERE id=$1`,[s.account]);
+    expect(await service('svc_dva_ready_prompt',[...scope(s,w),null])).toEqual({status:'unavailable'});
+    await rows(`UPDATE public.customer_virtual_accounts SET provider_create_started_at=clock_timestamp() WHERE id=$1`,[s.account]);
+    await prompt(s,w);
+    await rows('UPDATE private.dva_ready_notices_670 SET attempt_count=11 WHERE account_id=$1',[s.account]);
+    const claim=await service('svc_dva_ready_claim',scope(s,w));
+    expect(claim.status).toBe('claimed');
+    expect(await service('svc_dva_ready_finish',[s.account,claim.token,'pending',null])).toBe(true);
+    expect(await state(s)).toBe('manual');
+    expect(await value('SELECT terminal_reason r FROM private.dva_ready_notices_670 WHERE account_id=$1',[s.account])).toBe('recovery_exhausted');
+    expect(await service('svc_dva_ready_prompt',[...scope(s,w),null])).toEqual({status:'unavailable'});
+  }));
+  it('denies foreign account/customer/channel and original-consent mismatch, including composite FK scope',()=>scenario(async()=>{
+    const {s,w}=await setup();const other=await shop();const otherConsent=await account(other);
+    await prompt(s,w);await active(s);
+    expect(await service('svc_dva_ready_claim',[...scope(other,w)])).toEqual({status:'unavailable'});
+    await rows('SAVEPOINT wrong_consent');
+    await expect(rows('UPDATE private.dva_ready_notices_670 SET consent_id=$2 WHERE account_id=$1',[s.account,otherConsent])).rejects.toThrow('foreign key constraint');
+    await rows('ROLLBACK TO SAVEPOINT wrong_consent');
+    const otherChannel=randomUUID();
+    await rows(`INSERT INTO public.whatsapp_channels(id,country_code,phone_number,channel_type,business_id,provider,waba_id,phone_number_id,connection_method,connection_status,is_active)
+      VALUES($1,'NG',$2,'dedicated',$3,'meta_cloud','6700001','6700002','waaiio_hosted','active',true)`,[otherChannel,'+234806'+String(++serial).padStart(7,'0'),other.business]);
+    await rows('UPDATE public.businesses SET assigned_channel_id=$2 WHERE id=$1',[s.business,otherChannel]);
+    expect(await service('svc_dva_ready_claim',scope(s,{id:otherChannel,waba:'6700001',phone:'6700002'}))).toEqual({status:'unavailable'});
+    await rows('UPDATE public.businesses SET assigned_channel_id=$2 WHERE id=$1',[s.business,w.id]);
+    const newConsent=randomUUID();
+    await rows(`INSERT INTO public.dva_consents(id,business_id,customer_id,action,wording_version,wording_hash,phone,inbound_message_id)
+      VALUES($1,$2,$3,'agree','fixture',$4,$5,$6)`,[newConsent,s.business,s.customer.id,evidence,s.customer.phone,randomUUID()]);
+    await rows('UPDATE public.customer_virtual_accounts SET consent_id=$2 WHERE id=$1',[s.account,newConsent]);
+    expect(await service('svc_dva_ready_claim',scope(s,w))).toEqual({status:'unavailable'});
+  }));
   it('serializes concurrent admissions and dispatches; refuses rollback of durable history',async()=>{
     // The final fixture is committed only in this dedicated disposable clone
     // so independent service connections can exercise real transaction locks.
@@ -232,13 +291,50 @@ describe('M670 durable account-ready authority',()=>{
       await active(s);
       const claim=await call(second,'svc_dva_ready_claim',scope(s,w));
       expect(claim.status).toBe('claimed');
+      const pid=(await third.query('SELECT pg_backend_pid() pid')).rows[0].pid;
+      async function contested(scenarioShop:Shop, pin:Sender, claimToken:string, mutate:()=>Promise<unknown>) {
+        await second.query('BEGIN');
+        const checkLock=async()=>{
+          for(let i=0;i<100;i++) {
+            if(await value("SELECT wait_event_type='Lock' r FROM pg_stat_activity WHERE pid=$1",[pid])) return;
+            await new Promise(resolve=>setTimeout(resolve,10));
+          }
+          throw Error('Expected contested transaction to wait on a held authority lock');
+        };
+        try {
+          await mutate();
+          const dispatch=call(third,'svc_dva_ready_dispatch',[...scope(scenarioShop,pin),claimToken]);
+          await checkLock();
+          await second.query('COMMIT');
+          return await dispatch;
+        } catch(error) { await second.query('ROLLBACK');throw error; }
+      }
+      expect(await contested(s,w,claim.token,()=>second.query('UPDATE auth.users SET phone=$2 WHERE id=$1',[s.customer.id,'2348999999999']))).toEqual({status:'unavailable'});
+      await rows('UPDATE auth.users SET phone=$2 WHERE id=$1',[s.customer.id,s.customer.phone.slice(1)]);
+      const other=await sender(s);
+      await rows('UPDATE public.businesses SET assigned_channel_id=$2 WHERE id=$1',[s.business,w.id]);
+      expect(await contested(s,w,claim.token,()=>second.query('UPDATE public.businesses SET assigned_channel_id=$2 WHERE id=$1',[s.business,other.id]))).toEqual({status:'unavailable'});
+      await rows('UPDATE public.businesses SET assigned_channel_id=$2 WHERE id=$1',[s.business,w.id]);
       const dispatches=await Promise.all([call(second,'svc_dva_ready_dispatch',[...scope(s,w),claim.token]),call(third,'svc_dva_ready_dispatch',[...scope(s,w),claim.token])]);
       expect(dispatches.map(d=>d.status).sort()).toEqual(['authorized','unavailable']);
       expect(await state(s)).toBe('dispatched');
       expect(await call(third,'svc_dva_ready_claim',scope(s,w))).toEqual({status:'unavailable'});
+      await rows(`UPDATE private.dva_ready_notices_670 SET claim_until=clock_timestamp()-interval '1 second' WHERE account_id=$1`,[s.account]);
+      expect(await call(second,'svc_dva_ready_candidates',[integration,1])).toEqual([]);
+      expect(await state(s)).toBe('indeterminate');
+      const next={...s,customer:await user(),account:randomUUID(),code:'CUS_M670'+(++serial),receiver:'1234'+serial};
+      await paid(next);await account(next);
+      const pp=await call(second,'svc_dva_ready_prompt',[...scope(next,w),null]);expect(pp.status).toBe('pending');
+      await call(second,'svc_dva_ready_prompt_done',[next.account,pp.token]);
+      await active(next);const pc=await call(second,'svc_dva_ready_claim',scope(next,w));expect(pc.status).toBe('claimed');
+      expect(await contested(next,w,pc.token,async()=>{
+        await second.query('SET LOCAL ROLE service_role');
+        const wd=await second.query('SELECT public.svc_dva_withdraw($1,$2,$3,$4,$5,$6) r',[next.business,next.customer.id,next.customer.phone,'fixture',evidence,randomUUID()]);
+        expect(wd.rows[0].r).toEqual({status:'withdrawn'});
+      })).toEqual({status:'unavailable'});
       await expect(db.query(rollback)).rejects.toThrow('M670 notice history exists');
       await db.query('ROLLBACK');
-      expect(await state(s)).toBe('dispatched');
+      expect(await state(s)).toBe('indeterminate');
     } finally { await second.end();await third.end(); }
   });
 

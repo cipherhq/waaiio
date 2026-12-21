@@ -8,7 +8,7 @@ import { normaliseEmail, normalisePhone } from '@/lib/shop/web-checkout-code';
 import { TitanDvaAccountService, type TitanDvaAccountResult, type TitanDvaCustomerScope } from '@/lib/payments/titan-dva/account-service';
 import { titanDvaEntryEnabled, titanDvaStagingConfig } from '@/lib/payments/titan-dva/config';
 import { TitanDvaPaystack } from '@/lib/payments/titan-dva/paystack';
-import { completeDvaPendingPrompt, completeDvaReadyAttempt, DVA_PENDING_CHECK, DVA_PENDING_PROMISE, DVA_REVIEW_CHECK, prepareDvaInlineReady, prepareDvaReadyPrompt } from '@/lib/payments/titan-dva/ready-notice';
+import { authorizeDvaInlineReady, completeDvaPendingPrompt, completeDvaReadyAttempt, DVA_PENDING_CHECK, DVA_PENDING_PROMISE, DVA_REVIEW_CHECK, prepareDvaInlineReady, prepareDvaReadyPrompt } from '@/lib/payments/titan-dva/ready-notice';
 
 const DRAFT_KEY = '_titan_dva';
 const DRAFT_TTL = 15 * 60 * 1000;
@@ -287,14 +287,25 @@ export async function handleDvaAccountEntry(req: DvaEntryRequest): Promise<void>
 
   const showInline = async (service: Service, accountId: string, token?: string) => {
     let messageId: string | undefined;
+    let dispatched = false;
     try {
       const current = await service.readAccount(scope);
-      if (current.status === 'active' && current.accountId === accountId) {
-        const sent = await sendText(accountText(shopName, current));
-        if (sent?.success !== false) messageId = sent?.messageId;
-      }
-    } finally {
-      if (token) await completeDvaReadyAttempt(db,accountId,token,messageId ? 'sent' : 'indeterminate',messageId);
+      if (current.status !== 'active' || current.accountId !== accountId) return;
+      const body = accountText(shopName, current);
+      if (!token) { await sendText(body); return; }
+      // The exact claim remains recoverable until the final private-session
+      // check and SQL barrier authorize this single inline provider attempt.
+      if (!await authorizeDvaInlineReady(db,{...scope,accountId},req.channelId,token,canSend)) return;
+      dispatched = true;
+      sender.bindBusiness?.(scope.businessId);
+      try {
+        const sent = await sender.sendText({to:from,text:body,noRetry:true});
+        if (sent.success !== false) messageId = sent.messageId;
+      } catch { /* The outcome may be ambiguous; never repeat the attempt. */ }
+    } catch { /* Current private account or session could not be established. */ }
+    finally {
+      if (token) await completeDvaReadyAttempt(db,accountId,token,
+        dispatched ? (messageId ? 'sent' : 'indeterminate') : 'pending',messageId);
     }
   };
   const showPending = async (service: Service, accountId: string) => {
@@ -305,7 +316,13 @@ export async function handleDvaAccountEntry(req: DvaEntryRequest): Promise<void>
     } else if (prompt.status === 'pending') {
       try { await sendText(DVA_PENDING_PROMISE); }
       finally { await completeDvaPendingPrompt(db,accountId,prompt.token); }
-    } else if (prompt.status === 'manual') await sendText(DVA_PENDING_CHECK);
+    } else if (prompt.status === 'manual') {
+      // An uncertain admission may have raced with activation. Never report
+      // pending after the current private account has become active.
+      const current = await service.readAccount(scope);
+      if (current.status === 'pending' && current.accountId === accountId) await sendText(DVA_PENDING_CHECK);
+      else if (current.status === 'review' || current.status === 'unavailable') await sendText(DVA_REVIEW_CHECK);
+    }
     // A readiness notice has crossed its dispatch barrier; the current menu
     // remains available without an automatic competing response.
   };
@@ -361,7 +378,7 @@ export async function handleDvaAccountEntry(req: DvaEntryRequest): Promise<void>
       if (wasPending && await canSend()) {
         const inline = await prepareDvaInlineReady(db,{...scope,accountId:current.accountId},req.channelId);
         if (inline.status === 'inline') await showInline(service,current.accountId,inline.token);
-        else if (inline.status !== 'notice') await sendText(accountText(shopName,current));
+        else if (inline.status === 'active') await sendText(accountText(shopName,current));
       } else await sendText(accountText(shopName, current));
       await sendManageMenu(draft);
       return;

@@ -17,6 +17,19 @@
   {
    "after": {
     "acl": [],
+    "default": "0",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "smallint"
+   },
+   "after_sha256": "3dce7ef1d9dd5e7f68caa167ddd1993e4ff2704eb0200e6b54d23ad08dab1080",
+   "identity": "column:private.dva_ready_notices_670.attempt_count",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
     "default": null,
     "generated": "",
     "identity": "",
@@ -186,6 +199,19 @@
   {
    "after": {
     "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "802a37c53cc07fe448a9c9e6b3bc47b6e15da4242d7db169dbe19c00e7f771a0",
+   "identity": "column:private.dva_ready_notices_670.recovery_deadline",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
     "default": "clock_timestamp()",
     "generated": "",
     "identity": "",
@@ -219,6 +245,19 @@
     "type": "text"
    },
    "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:private.dva_ready_notices_670.terminal_reason",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
    "identity": "column:private.dva_ready_notices_670.waba_id",
    "operation": "add"
   },
@@ -231,6 +270,17 @@
    },
    "after_sha256": "1f6e2731c69f476de092f606cd7397bebee0e517224956f84890f6580a58e586",
    "identity": "constraint:private.dva_ready_notices_670.dva_ready_notices_670_account_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (attempt_count >= 0 AND attempt_count <= 12)",
+    "validated": true
+   },
+   "after_sha256": "a0b19ea94907148b149f62be4780f8b8cdfa8ae6fe6608c7ec6d8c274a61f9c0",
+   "identity": "constraint:private.dva_ready_notices_670.dva_ready_notices_670_attempt_count_check",
    "operation": "add"
   },
   {
@@ -270,11 +320,22 @@
    "after": {
     "deferrable": false,
     "deferred": false,
-    "definition": "CHECK ((state = 'pending'::text) = (claim_token IS NULL))",
+    "definition": "CHECK ((state = ANY (ARRAY['pending'::text, 'manual'::text])) = (claim_token IS NULL))",
     "validated": true
    },
-   "after_sha256": "e241ca38befad99226cfad2752eaccf69f192bac998438f3ae6213832f18f981",
+   "after_sha256": "3280682f6bcba400159940c9ca341d367cb87148544f184c3f5bd34c49b679cf",
    "identity": "constraint:private.dva_ready_notices_670.dva_ready_notices_670_check2",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((state = 'manual'::text) = (terminal_reason IS NOT NULL))",
+    "validated": true
+   },
+   "after_sha256": "fa6338cf59f5d9a3fd6a18237d5d2bb6aca999a595784d9a372a7a1b06118aa1",
+   "identity": "constraint:private.dva_ready_notices_670.dva_ready_notices_670_check3",
    "operation": "add"
   },
   {
@@ -285,7 +346,7 @@
     "validated": true
    },
    "after_sha256": "880f4ee79a0441ee9c6c86efe8e0afa235ec8aa100001941e3743efbd935bb61",
-   "identity": "constraint:private.dva_ready_notices_670.dva_ready_notices_670_check3",
+   "identity": "constraint:private.dva_ready_notices_670.dva_ready_notices_670_check4",
    "operation": "add"
   },
   {
@@ -296,18 +357,18 @@
     "validated": true
    },
    "after_sha256": "7e14a57f2db460c42f31832e9f1a92d40e58fc33d2fe522175f38cae902ee138",
-   "identity": "constraint:private.dva_ready_notices_670.dva_ready_notices_670_check4",
+   "identity": "constraint:private.dva_ready_notices_670.dva_ready_notices_670_check5",
    "operation": "add"
   },
   {
    "after": {
     "deferrable": false,
     "deferred": false,
-    "definition": "CHECK (state = 'pending'::text OR channel_id IS NOT NULL AND waba_id IS NOT NULL AND phone_number_id IS NOT NULL)",
+    "definition": "CHECK ((state = ANY (ARRAY['pending'::text, 'manual'::text])) OR channel_id IS NOT NULL AND waba_id IS NOT NULL AND phone_number_id IS NOT NULL)",
     "validated": true
    },
-   "after_sha256": "dbabd86336b12ce93b5aa6405415ee5b12c0346a7a082cf52e197a8def2e38bc",
-   "identity": "constraint:private.dva_ready_notices_670.dva_ready_notices_670_check5",
+   "after_sha256": "c803ca8f3b392a0f03c5bcad934a317503842a4c4f2208259542ecae05faf532",
+   "identity": "constraint:private.dva_ready_notices_670.dva_ready_notices_670_check6",
    "operation": "add"
   },
   {
@@ -347,11 +408,22 @@
    "after": {
     "deferrable": false,
     "deferred": false,
-    "definition": "CHECK (state = ANY (ARRAY['pending'::text, 'claimed'::text, 'dispatched'::text, 'sent'::text, 'indeterminate'::text]))",
+    "definition": "CHECK (state = ANY (ARRAY['pending'::text, 'claimed'::text, 'dispatched'::text, 'sent'::text, 'indeterminate'::text, 'manual'::text]))",
     "validated": true
    },
-   "after_sha256": "69bb126b88fb6a48b154f3880bf6c3b3a533dc5c091f2db4ae53d53e02a9c84f",
+   "after_sha256": "0c19196b41bbddeb86889270908116d96f35e1db68653f88dbf994aca041779b",
    "identity": "constraint:private.dva_ready_notices_670.dva_ready_notices_670_state_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (terminal_reason = ANY (ARRAY['review'::text, 'recovery_exhausted'::text, 'claim_expired'::text]))",
+    "validated": true
+   },
+   "after_sha256": "95926886a0e5a284194ce47d00452d6538784a7452c65e63a00874703caea5de",
+   "identity": "constraint:private.dva_ready_notices_670.dva_ready_notices_670_terminal_reason_check",
    "operation": "add"
   },
   {
@@ -371,7 +443,7 @@
      }
     ],
     "arguments": "p_integration_id bigint, p_limit integer",
-    "body_sha256": "3c27a91d4e4ee00b1e69e95cfc83e49a32d3644af31cbb7a68794906435cecdb",
+    "body_sha256": "9849e205e410eac8863b1bb2eedd561e3ae6c7c9310e99cf68aa93718958746b",
     "config": [
      "search_path=\"\""
     ],
@@ -385,7 +457,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "9bbe5aad2e9146fb7cfa494b833522c15f79a91707f1a33acb37370ae96368c6",
+   "after_sha256": "fe72424a47e04abbfc1cf7e3b91492bc1053a3e45398b88370d0cc03304d3755",
    "identity": "function:private.dva_ready_candidates_670(p_integration_id bigint, p_limit integer)",
    "operation": "add"
   },
@@ -406,7 +478,7 @@
      }
     ],
     "arguments": "p_account_id uuid, p_business_id uuid, p_customer_id uuid, p_phone text, p_integration_id bigint, p_channel_id uuid, p_waba_id text, p_phone_number_id text",
-    "body_sha256": "90540bed1c03f49bebc241ef56387ff47679c52862b00b0b5a2a7e1d7ab057c3",
+    "body_sha256": "889b3d1cde6ba92291413d8fb478fba8b48efe794472dd88d6c150e74054e653",
     "config": [
      "search_path=\"\""
     ],
@@ -420,7 +492,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "346a2ee9f8e8064ecbf8a90fb00fa57c120d06e74dbc61ce64ae9bc43163e8ba",
+   "after_sha256": "8828e78a404f331aa0b8f8f5c989032ce1485c101ec96cf61f01cf54f4bc8399",
    "identity": "function:private.dva_ready_claim_670(p_account_id uuid, p_business_id uuid, p_customer_id uuid, p_phone text, p_integration_id bigint, p_channel_id uuid, p_waba_id text, p_phone_number_id text)",
    "operation": "add"
   },
@@ -435,7 +507,7 @@
      }
     ],
     "arguments": "p_account_id uuid, p_business_id uuid, p_customer_id uuid, p_phone text, p_integration_id bigint, p_channel_id uuid, p_waba_id text, p_phone_number_id text",
-    "body_sha256": "02505ca50d9b0981c8eac4dd19358dd60ee3756b0d55b5d01f04176670745649",
+    "body_sha256": "e1d3c76d0e50bc6cea6d6a3833f2592742d287ab897edaaacc88236821063fca",
     "config": [
      "search_path=\"\""
     ],
@@ -449,7 +521,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "9e80fa20b8cf4069a91046cf4cbbb2a1493e6f0d51468effc26446383a7896fc",
+   "after_sha256": "be45a6973d7fab0c3bbfe6bcd1a959c65a5375d827f332954ddfb836d4477dce",
    "identity": "function:private.dva_ready_context_670(p_account_id uuid, p_business_id uuid, p_customer_id uuid, p_phone text, p_integration_id bigint, p_channel_id uuid, p_waba_id text, p_phone_number_id text)",
    "operation": "add"
   },
@@ -470,7 +542,7 @@
      }
     ],
     "arguments": "p_account_id uuid, p_business_id uuid, p_customer_id uuid, p_phone text, p_integration_id bigint, p_channel_id uuid, p_waba_id text, p_phone_number_id text, p_token uuid",
-    "body_sha256": "6ef193bf9af6d06c48f3ec11244af909cd29d8880533abf9b35f31181a522fd9",
+    "body_sha256": "ecbb102b5ed4c81bdaa7d021e0c8a4cbb1b5633bb0adbf69d2f75b985259e926",
     "config": [
      "search_path=\"\""
     ],
@@ -484,7 +556,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "207efc7f416b9bfaa3b52676fd6e62e38697c85e89075e4713a8ff5496c6b5f9",
+   "after_sha256": "37e6d39313a6c134ec215d1678594457eb3d576e8a81daf186ac3cf5b6c32953",
    "identity": "function:private.dva_ready_dispatch_670(p_account_id uuid, p_business_id uuid, p_customer_id uuid, p_phone text, p_integration_id bigint, p_channel_id uuid, p_waba_id text, p_phone_number_id text, p_token uuid)",
    "operation": "add"
   },
@@ -505,7 +577,7 @@
      }
     ],
     "arguments": "p_account_id uuid, p_token uuid, p_outcome text, p_message_id text",
-    "body_sha256": "27511980e562ac2a85529797175f452e63d579fa8e6d8db419ba8049b1f9ac14",
+    "body_sha256": "172ce94e67741aaf1ac90739932c03b17be5ff94a9e3a47eb01dfc42a36a1d29",
     "config": [
      "search_path=\"\""
     ],
@@ -519,7 +591,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "aedb8c6a950adacf45c9a9d96780313089ca73ddb8c1d800388cdb3bd68123bb",
+   "after_sha256": "2780535f77c973f95b3b47f78661ed786942a1c6a80c0d540be5aa9fbab2fdbd",
    "identity": "function:private.dva_ready_finish_670(p_account_id uuid, p_token uuid, p_outcome text, p_message_id text)",
    "operation": "add"
   },
@@ -540,7 +612,7 @@
      }
     ],
     "arguments": "p_account_id uuid, p_business_id uuid, p_customer_id uuid, p_phone text, p_integration_id bigint, p_channel_id uuid, p_waba_id text, p_phone_number_id text, p_prompt_token uuid",
-    "body_sha256": "8bdcc7f6e3f091fbf1a837f2daf800d2da9d3ff5301990f071b99d2b157bdc81",
+    "body_sha256": "5dd508c0aed2c98b25ed71acb3234ff9ae97fd0e17ac9a2f2cb0c66fdcd86be8",
     "config": [
      "search_path=\"\""
     ],
@@ -554,7 +626,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "e35d709a1729395c5b03dc68205a5cf6df76f7a16b4085be1a6b5ef93a03d28a",
+   "after_sha256": "ab1d917a40bd5ecc35c7ecca8dd269c92172b851d6acfe749ae1151306e6448c",
    "identity": "function:private.dva_ready_prompt_670(p_account_id uuid, p_business_id uuid, p_customer_id uuid, p_phone text, p_integration_id bigint, p_channel_id uuid, p_waba_id text, p_phone_number_id text, p_prompt_token uuid)",
    "operation": "add"
   },
@@ -893,7 +965,7 @@
   }
  ],
  "migration": "670_titan_dva_account_ready.sql",
- "migration_sha256": "f2fc96a5a3d5549d5488632e4a2ad141a5accea3e194b7e3f97d749759513703",
+ "migration_sha256": "3ce4cfaec13fe065ecfe66ce412a7e878e776c0fe8fc535395253fa90eca42e6",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1

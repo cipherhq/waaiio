@@ -14,7 +14,10 @@ CREATE TABLE private.dva_ready_notices_670 (
   requested_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   next_check_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   last_polled_at timestamptz,
-  state text NOT NULL DEFAULT 'pending' CHECK (state IN ('pending','claimed','dispatched','sent','indeterminate')),
+  recovery_deadline timestamptz NOT NULL,
+  attempt_count smallint NOT NULL DEFAULT 0 CHECK (attempt_count BETWEEN 0 AND 12),
+  terminal_reason text CHECK (terminal_reason IN ('review','recovery_exhausted','claim_expired')),
+  state text NOT NULL DEFAULT 'pending' CHECK (state IN ('pending','claimed','dispatched','sent','indeterminate','manual')),
   prompt_token uuid,
   prompt_until timestamptz,
   claim_token uuid,
@@ -26,12 +29,13 @@ CREATE TABLE private.dva_ready_notices_670 (
   provider_message_id text,
   CHECK ((prompt_token IS NULL) = (prompt_until IS NULL)),
   CHECK ((claim_token IS NULL) = (claim_until IS NULL)),
-  CHECK ((state='pending') = (claim_token IS NULL)),
+  CHECK ((state IN ('pending','manual')) = (claim_token IS NULL)),
+  CHECK ((state='manual') = (terminal_reason IS NOT NULL)),
   CHECK ((state IN ('dispatched','sent','indeterminate')) = (dispatched_at IS NOT NULL)),
   CHECK ((state='sent') = (provider_message_id IS NOT NULL)),
   CHECK (provider_message_id IS NULL OR
     (length(provider_message_id) BETWEEN 1 AND 500 AND provider_message_id !~ '[[:cntrl:]]')),
-  CHECK (state='pending' OR (channel_id IS NOT NULL AND waba_id IS NOT NULL AND phone_number_id IS NOT NULL))
+  CHECK (state IN ('pending','manual') OR (channel_id IS NOT NULL AND waba_id IS NOT NULL AND phone_number_id IS NOT NULL))
 );
 CREATE INDEX dva_ready_notice_due_670 ON private.dva_ready_notices_670(next_check_at,account_id)
   WHERE state IN ('pending','claimed');
@@ -55,8 +59,7 @@ BEGIN
  SELECT * INTO c FROM private.dva_test_authority_664 WHERE singleton FOR SHARE;
  IF NOT FOUND OR c.business_id IS DISTINCT FROM p_business_id OR c.integration_id IS DISTINCT FROM p_integration_id
    OR c.provider_evidence_sha256 IS NULL OR c.acceptance_sha256 IS NULL THEN RETURN NULL; END IF;
- IF NOT private.dva_eligible_657(p_business_id,p_customer_id)
-   OR NOT private.dva_phone_matches_657(p_customer_id,p_phone) THEN RETURN NULL; END IF;
+ IF NOT private.dva_eligible_657(p_business_id,p_customer_id) THEN RETURN NULL; END IF;
  SELECT * INTO b FROM public.businesses WHERE id=p_business_id FOR SHARE;
  IF NOT FOUND THEN RETURN NULL; END IF;
  SELECT * INTO w FROM public.whatsapp_channels WHERE id=p_channel_id FOR SHARE;
@@ -83,6 +86,12 @@ BEGIN
       AND x.business_id=a.business_id AND x.customer_id=a.customer_id AND x.phone=p_phone AND x.action='agree')
    OR EXISTS (SELECT 1 FROM public.dva_consents x WHERE x.business_id=a.business_id AND x.customer_id=a.customer_id AND x.action='withdraw')
  THEN RETURN NULL; END IF;
+ -- Hold the same authenticated identity rows through the barrier; the auth
+ -- user precedes its public profile (normal account/phone writer order).
+ PERFORM 1 FROM auth.users WHERE id=p_customer_id FOR SHARE;
+ IF NOT FOUND THEN RETURN NULL; END IF;
+ PERFORM 1 FROM public.profiles WHERE id=p_customer_id FOR SHARE;
+ IF NOT FOUND OR NOT private.dva_phone_matches_657(p_customer_id,p_phone) THEN RETURN NULL; END IF;
  v_phone:=ltrim(p_phone,'+');
  -- Mirror the current customer outbound refusal checks (STOP, shop block,
  -- platform suspension). No exception or missing context authorizes a send.
@@ -93,7 +102,8 @@ BEGIN
    OR (jsonb_typeof(b.metadata->'blocked_phones')='array' AND
         ((b.metadata->'blocked_phones') ? v_phone OR (b.metadata->'blocked_phones') ? p_phone))
  THEN RETURN NULL; END IF;
- RETURN jsonb_build_object('status',a.status,'consent_id',a.consent_id,'shop',b.name);
+ RETURN jsonb_build_object('status',a.status,'consent_id',a.consent_id,'shop',b.name,
+   'recovery_deadline',a.provider_create_started_at+interval '2 hours');
 END; $$;
 
 -- Admit the pending promise (first call) and recheck it just before the chat
@@ -110,19 +120,26 @@ BEGIN
  IF FOUND AND (n.business_id IS DISTINCT FROM p_business_id OR n.customer_id IS DISTINCT FROM p_customer_id
     OR n.consent_id IS DISTINCT FROM (x->>'consent_id')::uuid) THEN RETURN jsonb_build_object('status','unavailable'); END IF;
  now_at:=clock_timestamp();
+ -- An active account with an attempted notice takes precedence over a stale
+ -- prompt token, so a competing reply cannot incorrectly report pending.
+ IF x->>'status'='active' AND n.state IN ('dispatched','sent','indeterminate')
+ THEN RETURN jsonb_build_object('status','notice'); END IF;
  IF p_prompt_token IS NOT NULL AND (n.prompt_token IS DISTINCT FROM p_prompt_token OR n.prompt_until IS NULL OR n.prompt_until<=now_at)
  THEN RETURN jsonb_build_object('status','unavailable'); END IF;
  IF x->>'status'='active' THEN
-   IF n.account_id IS NULL THEN RETURN jsonb_build_object('status','active'); END IF;
-   IF n.state IN ('dispatched','sent','indeterminate') THEN RETURN jsonb_build_object('status','notice'); END IF;
-   -- The authenticated inline response can win before the async barrier.
-   -- Its own barrier then prevents the worker from sending a second notice.
+   IF n.account_id IS NULL OR n.state='manual' OR n.recovery_deadline<=now_at
+   THEN RETURN jsonb_build_object('status','active'); END IF;
+   -- Claim the inline response before the async barrier. Only its later
+   -- dispatch authorization crosses the no-retry boundary.
    token:=gen_random_uuid();
-   UPDATE private.dva_ready_notices_670 SET state='dispatched',prompt_token=NULL,prompt_until=NULL,
+   UPDATE private.dva_ready_notices_670 SET state='claimed',prompt_token=NULL,prompt_until=NULL,
      claim_token=token,claim_until=now_at+interval '90 seconds',channel_id=p_channel_id,waba_id=p_waba_id,
-     phone_number_id=p_phone_number_id,dispatched_at=now_at WHERE account_id=p_account_id;
+     phone_number_id=p_phone_number_id WHERE account_id=p_account_id;
    RETURN jsonb_build_object('status','inline','token',token);
  END IF;
+ IF (x->>'recovery_deadline')::timestamptz<=now_at OR
+  (n.account_id IS NOT NULL AND (n.recovery_deadline<=now_at OR n.attempt_count>=12))
+ THEN RETURN jsonb_build_object('status','unavailable'); END IF;
  IF p_prompt_token IS NOT NULL THEN
    IF n.state='pending' AND n.prompt_token=p_prompt_token AND n.prompt_until>now_at
    THEN RETURN jsonb_build_object('status','pending','token',p_prompt_token); END IF;
@@ -131,8 +148,8 @@ BEGIN
  IF n.account_id IS NOT NULL AND (n.state<>'pending' OR n.prompt_until>now_at)
  THEN RETURN jsonb_build_object('status','unavailable'); END IF;
  token:=gen_random_uuid();
- INSERT INTO private.dva_ready_notices_670(account_id,business_id,customer_id,consent_id,prompt_token,prompt_until)
- VALUES(p_account_id,p_business_id,p_customer_id,(x->>'consent_id')::uuid,token,now_at+interval '30 seconds')
+ INSERT INTO private.dva_ready_notices_670(account_id,business_id,customer_id,consent_id,recovery_deadline,prompt_token,prompt_until)
+ VALUES(p_account_id,p_business_id,p_customer_id,(x->>'consent_id')::uuid,(x->>'recovery_deadline')::timestamptz,token,now_at+interval '30 seconds')
  ON CONFLICT(account_id) DO UPDATE SET prompt_token=EXCLUDED.prompt_token,prompt_until=EXCLUDED.prompt_until;
  RETURN jsonb_build_object('status','pending','token',token);
 END; $$;
@@ -156,6 +173,22 @@ BEGIN
    AND r.provider_integration_id=p_integration_id AND c.integration_id=p_integration_id
    AND c.provider_evidence_sha256 IS NOT NULL AND c.acceptance_sha256 IS NOT NULL)
  THEN RETURN '[]'::jsonb; END IF;
+ -- Resolve bounded stale leases without ever making a provider request.
+ WITH stale AS (
+   SELECT n.account_id FROM private.dva_ready_notices_670 n
+   JOIN private.dva_test_authority_664 t ON t.singleton AND t.business_id=n.business_id
+   WHERE (n.state='dispatched' AND n.claim_until<=clock_timestamp())
+     OR (n.state IN ('pending','claimed') AND (n.recovery_deadline<=clock_timestamp() OR n.attempt_count>=12)
+       AND (n.prompt_until IS NULL OR n.prompt_until<=clock_timestamp())
+       AND (n.claim_until IS NULL OR n.claim_until<=clock_timestamp()))
+   ORDER BY n.account_id LIMIT 20 FOR UPDATE OF n SKIP LOCKED
+ ) UPDATE private.dva_ready_notices_670 n SET
+   state=CASE WHEN n.state='dispatched' THEN 'indeterminate' ELSE 'manual' END,
+   terminal_reason=CASE WHEN n.state='dispatched' THEN NULL WHEN n.attempt_count>=12 THEN 'recovery_exhausted' ELSE 'claim_expired' END,
+   claim_token=CASE WHEN n.state='dispatched' THEN n.claim_token ELSE NULL END,
+   claim_until=CASE WHEN n.state='dispatched' THEN n.claim_until ELSE NULL END,
+   prompt_token=NULL,prompt_until=NULL
+ FROM stale WHERE n.account_id=stale.account_id;
  WITH due AS (
    SELECT n.account_id,n.business_id,n.customer_id,c.phone
    FROM private.dva_ready_notices_670 n JOIN public.customer_virtual_accounts a ON a.id=n.account_id
@@ -165,6 +198,7 @@ BEGIN
    WHERE a.status IN ('active','pending') AND a.provider_domain='test' AND a.provider_integration_id=p_integration_id
     AND a.provider_create_started_at IS NOT NULL AND a.paystack_customer_code IS NOT NULL
     AND n.state IN ('pending','claimed') AND n.next_check_at<=clock_timestamp()
+    AND n.recovery_deadline>clock_timestamp() AND n.attempt_count<12
     AND (n.prompt_until IS NULL OR n.prompt_until<=clock_timestamp())
     AND (n.claim_until IS NULL OR n.claim_until<=clock_timestamp())
    ORDER BY n.last_polled_at NULLS FIRST,n.next_check_at,n.account_id
@@ -188,9 +222,11 @@ BEGIN
  IF x IS NULL THEN RETURN jsonb_build_object('status','unavailable'); END IF;
  now_at:=clock_timestamp();
  UPDATE private.dva_ready_notices_670 SET state='claimed',claim_token=token,claim_until=now_at+interval '90 seconds',
-  prompt_token=NULL,prompt_until=NULL,channel_id=p_channel_id,waba_id=p_waba_id,phone_number_id=p_phone_number_id
+  prompt_token=NULL,prompt_until=NULL,channel_id=p_channel_id,waba_id=p_waba_id,phone_number_id=p_phone_number_id,
+  attempt_count=attempt_count+1
  WHERE account_id=p_account_id AND business_id=p_business_id AND customer_id=p_customer_id
    AND consent_id=(x->>'consent_id')::uuid AND state IN ('pending','claimed') AND next_check_at<=now_at
+   AND recovery_deadline>now_at AND attempt_count<12
    AND (prompt_until IS NULL OR prompt_until<=now_at) AND (claim_until IS NULL OR claim_until<=now_at);
  IF NOT FOUND THEN RETURN jsonb_build_object('status','unavailable'); END IF;
  RETURN jsonb_build_object('status','claimed','token',token,'account_status',x->>'status');
@@ -207,6 +243,7 @@ BEGIN
  UPDATE private.dva_ready_notices_670 SET state='dispatched',dispatched_at=now_at
  WHERE account_id=p_account_id AND business_id=p_business_id AND customer_id=p_customer_id
    AND consent_id=(x->>'consent_id')::uuid AND state='claimed' AND claim_token=p_token AND claim_until>clock_timestamp()
+   AND recovery_deadline>clock_timestamp()
    AND channel_id=p_channel_id AND waba_id=p_waba_id AND phone_number_id=p_phone_number_id;
  IF NOT FOUND THEN RETURN jsonb_build_object('status','unavailable'); END IF;
  RETURN jsonb_build_object('status','authorized','shop',x->>'shop');
@@ -215,8 +252,12 @@ END; $$;
 CREATE FUNCTION private.dva_ready_finish_670(p_account_id uuid,p_token uuid,p_outcome text,p_message_id text)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 BEGIN
- IF p_outcome='pending' AND p_message_id IS NULL THEN
-   UPDATE private.dva_ready_notices_670 SET state='pending',claim_token=NULL,claim_until=NULL,
+ IF p_outcome IN ('pending','review') AND p_message_id IS NULL THEN
+   UPDATE private.dva_ready_notices_670 SET
+     state=CASE WHEN p_outcome='review' OR attempt_count>=12 OR recovery_deadline<=clock_timestamp() THEN 'manual' ELSE 'pending' END,
+     terminal_reason=CASE WHEN p_outcome='review' THEN 'review' WHEN attempt_count>=12 THEN 'recovery_exhausted'
+       WHEN recovery_deadline<=clock_timestamp() THEN 'claim_expired' ELSE NULL END,
+     claim_token=NULL,claim_until=NULL,
      channel_id=NULL,waba_id=NULL,phone_number_id=NULL,next_check_at=clock_timestamp()+interval '5 minutes'
    WHERE account_id=p_account_id AND claim_token=p_token AND state='claimed';
    RETURN FOUND;
@@ -282,4 +323,26 @@ GRANT EXECUTE ON FUNCTION public.svc_dva_ready_finish(uuid,uuid,text,text) TO se
 ALTER FUNCTION private.dva_ready_context_670(uuid,uuid,uuid,text,bigint,uuid,text,text) OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.dva_ready_context_670(uuid,uuid,uuid,text,bigint,uuid,text,text) FROM PUBLIC,anon,authenticated,service_role;
 
+DO $verify$
+DECLARE f record; v_count integer:=0;
+BEGIN
+ IF NOT EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+   WHERE n.nspname='private' AND c.relname='dva_ready_notices_670' AND c.relrowsecurity AND c.relowner='postgres'::regrole)
+   OR EXISTS (SELECT 1 FROM unnest(ARRAY['anon','authenticated','service_role']) AS r(role_name)
+     WHERE has_table_privilege(r.role_name,'private.dva_ready_notices_670','SELECT,INSERT,UPDATE,DELETE'))
+ THEN RAISE EXCEPTION 'M670 notice table authority invalid'; END IF;
+ FOR f IN SELECT p.oid,p.prosecdef,p.proowner,p.proconfig,n.nspname,p.proname FROM pg_proc p
+   JOIN pg_namespace n ON n.oid=p.pronamespace
+   WHERE (n.nspname='public' AND p.proname IN ('svc_dva_ready_prompt','svc_dva_ready_prompt_done','svc_dva_ready_candidates','svc_dva_ready_claim','svc_dva_ready_dispatch','svc_dva_ready_finish'))
+     OR (n.nspname='private' AND p.proname IN ('dva_ready_prompt_670','dva_ready_prompt_done_670','dva_ready_candidates_670','dva_ready_claim_670','dva_ready_dispatch_670','dva_ready_finish_670','dva_ready_context_670'))
+ LOOP
+   v_count:=v_count+1;
+   IF f.proowner<>'postgres'::regrole OR f.proconfig IS DISTINCT FROM ARRAY['search_path=""']::text[]
+      OR f.prosecdef IS DISTINCT FROM (f.nspname='private' AND f.proname<>'dva_ready_context_670')
+      OR has_function_privilege('anon',f.oid,'EXECUTE') OR has_function_privilege('authenticated',f.oid,'EXECUTE')
+      OR has_function_privilege('service_role',f.oid,'EXECUTE') IS DISTINCT FROM (f.proname<>'dva_ready_context_670')
+   THEN RAISE EXCEPTION 'M670 function authority invalid'; END IF;
+ END LOOP;
+ IF v_count<>13 THEN RAISE EXCEPTION 'M670 function authority incomplete'; END IF;
+END $verify$;
 COMMIT;

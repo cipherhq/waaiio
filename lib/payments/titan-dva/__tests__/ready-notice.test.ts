@@ -7,7 +7,7 @@ vi.mock('@/lib/rider-dispatch/recipients',()=>({customerMayGetUpdates:mock.allow
 vi.mock('../account-service',()=>({TitanDvaAccountService:class {reconcile=mock.reconcile;}}));
 vi.mock('../paystack',()=>({TitanDvaPaystack:class {}}));
 vi.mock('../config',()=>({titanDvaEntryEnabled:()=>mock.enabled,titanDvaStagingConfig:()=>({provider:{integrationId:67001},emailHmacSecret:'synthetic'})}));
-import { DVA_READY_BODY,DVA_READY_TEMPLATE,prepareDvaReadyPrompt,sweepTitanDvaReadyNotices } from '../ready-notice';
+import { DVA_READY_BODY,DVA_READY_TEMPLATE,authorizeDvaInlineReady,prepareDvaReadyPrompt,sweepTitanDvaReadyNotices } from '../ready-notice';
 import { buildMerchantLink } from '@/lib/url';
 
 const scope={accountId:'11111111-1111-4111-8111-111111111111',businessId:'22222222-2222-4222-8222-222222222222',customerId:'33333333-3333-4333-8333-333333333333',phone:'+2348100000000'};
@@ -64,6 +64,12 @@ describe('Titan account-ready notice',()=>{
     const f=fixture();f.rpc.mockResolvedValueOnce({data:{status:'pending',token},error:null}).mockResolvedValueOnce({data:{status:'inline',token},error:null});
     expect(await prepareDvaReadyPrompt(f.db,scope,channelId)).toEqual({status:'inline',token});
   });
+  it('will not cross the inline dispatch barrier if the final private session check fails',async()=>{
+    const f=fixture();expect(await authorizeDvaInlineReady(f.db,scope,channelId,token,async()=>false)).toBe(false);
+    expect(f.rpc).not.toHaveBeenCalled();
+    expect(await authorizeDvaInlineReady(f.db,scope,channelId,token,async()=>true)).toBe(true);
+    expect(f.rpc).toHaveBeenLastCalledWith('svc_dva_ready_dispatch',expect.objectContaining({p_token:token,p_channel_id:channelId}));
+  });
   it('falls back if original claim was unavailable',async()=>{
     const f=fixture();f.rpc.mockResolvedValueOnce({data:{status:'unavailable'},error:null});
     expect(await prepareDvaReadyPrompt(f.db,scope,channelId)).toEqual({status:'manual'});
@@ -86,6 +92,12 @@ describe('Titan account-ready notice',()=>{
     const f=fixture();f.rpc.mockResolvedValueOnce({data:[{account_id:scope.accountId,business_id:scope.businessId,customer_id:scope.customerId,phone:scope.phone}],error:null}).mockResolvedValueOnce({data:{status:'claimed',token,account_status:'active'},error:null}).mockResolvedValueOnce({data:{status:'unavailable'},error:null});
     expect(await sweepTitanDvaReadyNotices(f.db)).toEqual({processed:1,failed:0});
     expect(mock.send).not.toHaveBeenCalled();
+  });
+  it('terminalizes an explicit provider review rather than silently repeating it',async()=>{
+    const f=fixture();mock.reconcile.mockResolvedValueOnce({status:'review',accountId:scope.accountId});
+    expect(await sweepTitanDvaReadyNotices(f.db)).toEqual({processed:1,failed:0});
+    expect(mock.send).not.toHaveBeenCalled();
+    expect(f.rpc).toHaveBeenLastCalledWith('svc_dva_ready_finish',expect.objectContaining({p_outcome:'review'}));
   });
   it('records indeterminate send once on a transport error',async()=>{
     const f=fixture();mock.send.mockRejectedValueOnce(Error('synthetic timeout'));
