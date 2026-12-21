@@ -18,7 +18,7 @@ const template=()=>({name:DVA_READY_TEMPLATE,language:'en_US',category:'UTILITY'
   {type:'BODY',text:DVA_READY_BODY},{type:'BUTTONS',buttons:[{type:'URL',text:'Open shop',url:buildMerchantLink('{{1}}')}]},
 ]});
 function fixture() {
-  const rpc=vi.fn(async(name:string,_args:unknown)=>{
+  const rpc=vi.fn(async(name:string,_args:unknown):Promise<{data:unknown;error:null}>=>{
     switch(name) {
       case 'svc_dva_ready_candidates':return {data:[{account_id:scope.accountId,business_id:scope.businessId,customer_id:scope.customerId,phone:scope.phone}],error:null};
       case 'svc_dva_ready_claim':return {data:{status:'claimed',token,account_status:'pending'},error:null};
