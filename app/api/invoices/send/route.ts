@@ -2,12 +2,14 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { requireCapability } from '@/lib/capabilities/api-guard';
-import { ChannelResolver } from '@/lib/channels/channel-resolver';
+import { authorizedInvoiceDocumentSender, invoiceSendable, invoiceTokenValid, sendInvoiceNotice } from '@/lib/channels/invoice-template';
+import { canonicalPublicOrigin } from '@/lib/url';
 import { sendEmail } from '@/lib/email/client';
 import { invoiceEmail } from '@/lib/email/templates';
 import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
 import { formatDisplayDate } from '@/lib/bot/format-date';
 import { logger } from '@/lib/logger';
+import { safeLogErrorContext } from '@/lib/errors';
 import { generateInvoicePdf, type InvoicePdfData } from '@/lib/pdf/invoice-pdf-generator';
 import { PRICING_TIERS, type CountryCode, type SubscriptionTier } from '@/lib/constants';
 import { loadPlatformSettings } from '@/lib/platformSettings';
@@ -18,56 +20,6 @@ function generateToken(): string {
   return Array.from(tokenBytes, b =>
     'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'[b % 62]
   ).join('');
-}
-
-async function sendWhatsAppMessage(
-  service: ReturnType<typeof createServiceClient>,
-  businessId: string,
-  countryCode: string,
-  phone: string,
-  message: string,
-  templateParams?: { businessName: string; invoiceNumber: string; amount: string },
-): Promise<string | null> {
-  const resolver = new ChannelResolver(service);
-  const resolved =
-    (await resolver.resolveByBusinessId(businessId)) ||
-    (await resolver.getSharedChannelForUnassignedBusiness(businessId, countryCode || 'NG'));
-
-  const cleanPhone = phone.replace(/\D/g, '');
-
-  if (!resolved) {
-    logger.warn(`[INVOICE] No WhatsApp channel for business ${businessId}`);
-    return null;
-  }
-
-  // Try template first (works outside 24h window)
-  if (resolved.sender.sendTemplate && templateParams) {
-    try {
-      const result = await resolved.sender.sendTemplate({
-        to: cleanPhone,
-        templateName: 'invoice_payment_request',
-        templateParams: [templateParams.businessName, templateParams.invoiceNumber, templateParams.amount],
-        messageCategory: 'utility',
-        billingPurpose: 'bill_sent',
-      });
-      if (result.success !== false && result.messageId) {
-        return result.messageId;
-      }
-    } catch (tmplErr) {
-      logger.warn('[INVOICE] Template failed, trying text:', tmplErr);
-    }
-  }
-
-  // Fallback to plain text (within 24h window only)
-  try {
-    // Plain text, not a template: WhatsApp does not charge it (#1075).
-    const result = await resolved.sender.sendText({ to: cleanPhone, text: message, messageCategory: 'service', billingPurpose: 'bill_sent' });
-    if (result.success !== false && result.messageId) return result.messageId;
-  } catch (waErr) {
-    logger.warn('[INVOICE] sendText failed:', waErr);
-  }
-
-  return null;
 }
 
 function formatAmount(amount: number, currency: string): string {
@@ -110,7 +62,6 @@ export async function POST(request: NextRequest) {
     if (!invoice) {
       return NextResponse.json({ error: 'Invoice not found' }, { status: 404 });
     }
-
     // ── Capability enforcement: invoice/create_new ──
     const service = createServiceClient();
     const guard = await requireCapability(supabase, service, {
@@ -118,6 +69,9 @@ export async function POST(request: NextRequest) {
     });
     if (!guard.allowed) {
       return NextResponse.json(guard.denial, { status: guard.status });
+    }
+    if (!invoiceSendable(invoice.status)) {
+      return NextResponse.json({ error: 'This invoice is no longer eligible to send.' }, { status: 409 });
     }
 
     // Get business details
@@ -135,15 +89,8 @@ export async function POST(request: NextRequest) {
     if (!convLimit.allowed) {
       return NextResponse.json({ error: `Monthly conversation limit reached (${convLimit.used}/${convLimit.limit}). Upgrade for more.` }, { status: 403 });
     }
-    const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://www.waaiio.com';
-    const sendStartedAt = Date.now();
-    const existingTokenIsUsable = typeof invoice.token === 'string'
-      && invoice.token.length > 0
-      && (!invoice.token_expires_at || new Date(invoice.token_expires_at).getTime() > sendStartedAt);
-    // Reuse a live token on resend so previously sent invoice links remain valid.
-    const token = existingTokenIsUsable ? invoice.token : generateToken();
+    const appUrl = sendVia === 'whatsapp' ? canonicalPublicOrigin() : (process.env.NEXT_PUBLIC_APP_URL || 'https://www.waaiio.com');
     const settings = await loadPlatformSettings({ useServiceClient: true });
-    const expiresAt = new Date(sendStartedAt + settings.invoice_expiry_days * 24 * 60 * 60 * 1000).toISOString();
 
     // Pin the reviewed tax terms before any provider call. Failed or uncertain
     // delivery remains retryable without falsely changing draft status to sent.
@@ -155,24 +102,38 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Invoice terms changed. Refresh and review the saved totals before sending.' }, { status: 409 });
     }
     invoice = frozenInvoice;
+    if (!invoiceSendable(invoice.status)) {
+      return NextResponse.json({ error: 'This invoice is no longer eligible to send.' }, { status: 409 });
+    }
 
-    // Persist the token before sending so every link sent to the customer resolves.
-    // Status remains current (e.g. 'draft') until delivery is attempted.
-    const { data: tokenRow, error: tokenPersistError } = await service
-      .from('invoices')
-      .update({
-        token,
-        token_expires_at: expiresAt,
-        sent_via: sendVia,
-      })
-      .eq('id', invoice_id)
-      .select('id')
-      .maybeSingle();
+    const sendStartedAt = Date.now();
+    const previousToken = invoice.token ?? null;
+    const previousExpiry = invoice.token_expires_at ?? null;
+    const existingTokenIsUsable = typeof previousToken === 'string' && previousToken.length > 0
+      && (!previousExpiry || Date.parse(previousExpiry) > sendStartedAt);
+    // Preserve existing live links. When replacing an expired/missing token, only one concurrent preparation wins.
+    const token = existingTokenIsUsable ? previousToken : generateToken();
+    if (sendVia === 'whatsapp' && !invoiceTokenValid(token)) {
+      return NextResponse.json({ error: 'The existing invoice link cannot be sent safely. Please contact support.' }, { status: 409 });
+    }
+    // Resending the same valid token extends its expiry under the existing invoice settings.
+    // Compare the old token AND expiry so two simultaneous preparations cannot rotate/overwrite the winner.
+    const expiresAt = new Date(sendStartedAt + settings.invoice_expiry_days * 24 * 60 * 60 * 1000).toISOString();
+    const tokenUpdate = service.from('invoices').update({
+      token, token_expires_at: expiresAt, sent_via: sendVia,
+    }).eq('id', invoice_id).eq('business_id', invoice.business_id).eq('status', invoice.status);
+    const tokenMatch = previousToken === null ? tokenUpdate.is('token', null) : tokenUpdate.eq('token', previousToken);
+    const expiryMatch = previousExpiry === null ? tokenMatch.is('token_expires_at', null) : tokenMatch.eq('token_expires_at', previousExpiry);
+    const { data: tokenRow, error: tokenPersistError } = await expiryMatch.select('id,token,token_expires_at').maybeSingle();
 
-    if (tokenPersistError || !tokenRow) {
-      logger.error('[INVOICE] Failed to persist invoice link before send:', tokenPersistError ?? 'Invoice row was not updated');
+    if (tokenPersistError) {
+      logger.error('[INVOICE] Failed to persist invoice link before send');
       return NextResponse.json({ error: 'Could not prepare invoice link. No message was sent.' }, { status: 500 });
     }
+    if (!tokenRow || tokenRow.token !== token || Date.parse(tokenRow.token_expires_at) !== Date.parse(expiresAt)) {
+      return NextResponse.json({ error: 'Invoice link changed. Refresh and try again; no message was sent.' }, { status: 409 });
+    }
+    invoice = { ...invoice, token, token_expires_at: tokenRow.token_expires_at };
 
     const invoiceUrl = `${appUrl}/invoice/${token}`;
     const formattedAmount = formatAmount(invoice.total_amount, invoice.currency);
@@ -183,6 +144,7 @@ export async function POST(request: NextRequest) {
     let waMessageId: string | null = null;
     let waDeliveryStatus: 'accepted' | 'failed' | 'skipped' = 'skipped';
     let waTrackingUpdateFailed = false;
+    let waDeliveryUncertain = false;
 
     // Send via WhatsApp
     if (sendVia === 'whatsapp' && invoice.customer_phone) {
@@ -197,12 +159,12 @@ export async function POST(request: NextRequest) {
         invoiceUrl,
       ].join('\n');
 
-      waMessageId = await sendWhatsAppMessage(service, invoice.business_id, biz.country_code, invoice.customer_phone, message, {
-        businessName: biz.name,
-        invoiceNumber: invoice.reference_code,
-        amount: formattedAmount,
-      });
-
+      const waOutcome = await sendInvoiceNotice({
+        auth: supabase, db: service, userId: user.id, invoice, businessName: biz.name,
+        businessCountry: biz.country_code ?? null, formattedAmount, dueDate, invoiceUrl, signal: request.signal,
+      }, message);
+      waDeliveryUncertain = waOutcome.status === 'uncertain';
+      waMessageId = waOutcome.status === 'accepted' ? waOutcome.messageId : null;
       waDeliveryStatus = waMessageId ? 'accepted' : 'failed';
 
       // Record the latest attempt status while retaining the last acknowledged WAMID
@@ -214,19 +176,17 @@ export async function POST(request: NextRequest) {
             ...(waMessageId ? { wa_message_id: waMessageId } : {}),
             wa_delivery_status: waDeliveryStatus,
           })
-          .eq('id', invoice_id);
+          .eq('id', invoice_id).eq('business_id', invoice.business_id);
 
         if (waUpdateErr) throw waUpdateErr;
       } catch (waUpdateErr) {
         waTrackingUpdateFailed = true;
-        logger.error('[INVOICE] Failed to record WA delivery status:', waUpdateErr);
+        logger.error('[INVOICE] Failed to record WA delivery status', safeLogErrorContext(waUpdateErr));
       }
 
       // Send PDF attachment (non-blocking — don't fail the whole send if PDF fails)
       try {
-        const resolver = new ChannelResolver(service);
-        const resolved = await resolver.resolveByBusinessId(invoice.business_id);
-        if (resolved) {
+        if (waOutcome.status === 'accepted') {
           const cc = (biz.country_code || 'NG') as CountryCode;
           const tier = (biz.subscription_tier || 'free') as SubscriptionTier;
           const isPaidTier = PRICING_TIERS[tier]?.whitelabel === true || tier !== 'free';
@@ -273,20 +233,25 @@ export async function POST(request: NextRequest) {
           const pdfBuffer = await generateInvoicePdf(pdfData);
 
           // Upload PDF to storage and get signed URL
-          const pdfPath = `invoices/${invoice.business_id}/${invoice.reference_code}.pdf`;
-          await service.storage.from('customer-reports').upload(pdfPath, pdfBuffer, {
+          // Every sent attachment has its own immutable object. A concurrent render must never replace a
+          // file whose signed URL has already been shared with a recipient.
+          const pdfPath = `invoices/${invoice.business_id}/${invoice.id}/${crypto.randomUUID()}.pdf`;
+          const upload = await service.storage.from('customer-reports').upload(pdfPath, pdfBuffer, {
             contentType: 'application/pdf',
-            upsert: true,
+            upsert: false,
           });
+          if (upload.error || upload.data?.path !== pdfPath) throw new Error('Invoice attachment upload not confirmed');
 
-          const { data: signedUrl } = await service.storage
+          const { data: signedUrl, error: signedUrlError } = await service.storage
             .from('customer-reports')
             .createSignedUrl(pdfPath, 3600);
 
-          if (signedUrl?.signedUrl) {
-            const cleanPhone = invoice.customer_phone.replace(/\D/g, '');
-            await resolved.sender.sendDocument({
-              to: cleanPhone,
+          if (!signedUrlError && signedUrl?.signedUrl) {
+            const authorized = await authorizedInvoiceDocumentSender(waOutcome.prepared);
+            if (authorized) await authorized.sender.sendDocument({
+              to: waOutcome.prepared.phone,
+              noRetry: true,
+              currentEmissionAllowed: authorized.currentEmissionAllowed,
               documentUrl: signedUrl.signedUrl,
               filename: `${invoice.reference_code}.pdf`,
               caption: `Invoice ${invoice.reference_code} from ${biz.name}`,
@@ -296,8 +261,8 @@ export async function POST(request: NextRequest) {
             });
           }
         }
-      } catch (pdfErr) {
-        logger.error('[INVOICE] PDF send error (non-fatal):', pdfErr);
+      } catch {
+        logger.warn('[INVOICE] PDF attachment failed');
       }
     }
 
@@ -367,7 +332,7 @@ export async function POST(request: NextRequest) {
             status: 'sent',
             sent_at: new Date().toISOString(),
           })
-          .eq('id', invoice_id)
+          .eq('id', invoice_id).eq('business_id', invoice.business_id)
           .eq('status', 'draft');
 
         if (statusUpdateErr) throw statusUpdateErr;
@@ -375,7 +340,7 @@ export async function POST(request: NextRequest) {
         // The provider already accepted the send; surface a warning rather than a
         // failure response that could prompt the user to send the invoice again.
         invoiceStatusUpdateFailed = true;
-        logger.error('[INVOICE] Delivery accepted but failed to persist invoice status:', statusUpdateErr);
+        logger.error('[INVOICE] Delivery accepted but failed to persist invoice status', safeLogErrorContext(statusUpdateErr));
       }
     }
 
@@ -389,10 +354,11 @@ export async function POST(request: NextRequest) {
         status: notifStatus,
         subject: anyChannelAccepted
           ? `Invoice sent — ${invoice.reference_code}`
-          : `Invoice delivery failed — ${invoice.reference_code}`,
+          : waDeliveryUncertain ? `Invoice delivery needs review — ${invoice.reference_code}` : `Invoice delivery failed — ${invoice.reference_code}`,
         body: anyChannelAccepted
           ? `Invoice ${invoice.reference_code} for ${formattedAmount} was sent to ${invoice.customer_name} via ${sendVia}.`
-          : `Invoice ${invoice.reference_code} could not be delivered. WhatsApp: ${waDeliveryStatus}, Email: ${emailDeliveryStatus}.`,
+          : waDeliveryUncertain ? `WhatsApp delivery of invoice ${invoice.reference_code} could not be confirmed. Check before resending.`
+            : `Invoice ${invoice.reference_code} could not be delivered. WhatsApp: ${waDeliveryStatus}, Email: ${emailDeliveryStatus}.`,
         sent_at: new Date().toISOString(),
       });
     } catch { /* non-critical */ }
@@ -402,12 +368,13 @@ export async function POST(request: NextRequest) {
       invoice_url: invoiceUrl,
       wa_message_id: waMessageId,
       wa_delivery_status: waDeliveryStatus,
+      ...(waDeliveryUncertain ? { wa_delivery_uncertain: true, error: 'WhatsApp delivery is uncertain. Check with the recipient before choosing to resend.' } : {}),
       email_delivery_status: emailDeliveryStatus,
       persistence_warning: waTrackingUpdateFailed || invoiceStatusUpdateFailed,
       expires_at: expiresAt,
     });
   } catch (err) {
-    logger.error('invoices/send error:', err);
+    logger.error('invoices/send error', safeLogErrorContext(err));
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

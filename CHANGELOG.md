@@ -1,3 +1,62 @@
+## 2026-12-21 — Titan staging pilot administration
+
+- Add a staging-only Titan panel to Admin Finance for the authorized test certification, shop enrollment and test rollout controls, using the existing admin MFA and server authorization.
+- Keep Titan status and its pause control available independently of Finance reports. Show recorded test state and clear action outcomes without displaying transfer or provider credential details.
+- Improve keyboard focus, labeling and authenticator-code reset in the existing admin confirmation dialog. Live activation stays blocked.
+
+## 2026-12-21 — Titan restricted test key compatibility
+
+- Allow restricted test credentials through the existing isolated Titan staging provider flow while preserving test-only activation and the existing provider, webhook, and refund authority checks.
+
+## 2026-12-21 — Titan test provider availability check
+
+- Let authorized staging administrators and finance operators explicitly check test-provider identity and virtual-account availability using the existing isolated Titan provider adapter.
+- Display the observed test availability separately from recorded certification and rollout. Existing authorization, test-mode fences and rollout controls remain in force.
+
+## 2026-12-21 — Titan account menu navigation
+
+- Restore the My Account menu when a customer leaves the private account-number interaction by binding its already-verified merchant before the normal guarded flow resumes (`lib/bot/bot.service.ts`). Regression coverage checks Back, Cancel, invalid drafts, ordinary exit and stale or unauthorized replies. The existing session, sender authorization and private-draft guards remain in effect.
+
+## 2026-12-21 — Titan test payment reconciliation
+
+- Check current fee authority before new Titan pilot enrollment or payment instructions while preserving existing account management and ordinary checkout.
+- Show the correct payment review status for a linked receipt awaiting reconciliation and protect customers from repeat payment instructions.
+- Add an explicitly authorized, audited one-use recovery for an exact verified test receipt using the existing payment application and finalization authorities. The test-only controls require fresh approval and remain inactive by default.
+
+## 2026-12-21 — Titan account-ready notification
+
+- Add a durable account-ready WhatsApp notification for the explicitly enabled Titan staging pilot, with a link to the merchant's My Account menu.
+- Show truthful pending and manual-check guidance when automatic readiness notification is unavailable.
+- Preserve consent, current merchant channel authority, verified account creation, and at-most-once dispatch. The new capability stays disabled by default.
+
+## 2026-12-21 — Customer and merchant help updates
+
+- Document released service categories, long-list navigation, bot menu ordering, online checkout, product variants, promo-code navigation, mobile dashboard navigation, and WhatsApp notification confirmation in the public and merchant Help Centers.
+- Update official shared WhatsApp number guidance and payment settlement help while preserving the current country availability and payment rules.
+- Verified the public and signed-in merchant help, including search, on staging; the exact documentation revision passed all required CI checks.
+
+## 2026-12-21 — Preserve verified Paystack payment methods
+
+- Retain the actual verified Paystack payment channel on ordinary payments, including online shop transfers and callbacks that arrive before a webhook.
+- Preserve existing recorded methods, financial routing, settlement, and order confirmation. Missing method evidence stays unknown.
+- Regression coverage includes both callback orders, metadata-only failure recovery, concurrent verification, and existing merchant payment routes.
+
+## 2026-12-21 — Dedicated order-status template provisioning
+
+- Use the shared approved order-status definition for new eligible dedicated accounts while preserving existing approved variants. Automatic creation requires a current owner and account binding, explicit provider ownership evidence, and a separately verified deployment configuration. Existing platform template setup remains available.
+
+## 2026-12-21 — Order status template compatibility
+
+- Order status and tracking updates select the approved two- or five-parameter template for the business's current WhatsApp account, with the established recipient and order verification for the full update. Tracking notifications preserve single-attempt dispatch and allow recovery of an authorized expired claim for the current revision.
+
+## 2026-12-21 — Order status notification admission
+
+- Send verified order-status templates through the existing utility-message authorization and restrict text fallback to independently verified active customer conversations. Report notification success only when a provider actually accepts the message.
+
+## 2026-12-21 — Dedicated WhatsApp template readiness
+
+- The dedicated WhatsApp template inventory reads all available account templates and verifies the current account binding before returning results. Provider status and known definition matches are reported separately, with no automatic template changes.
+
 ## 2026-12-21 — Titan payment confirmation provenance
 
 - Preserve verified checkout channel provenance for Titan payment confirmations, with exact recipient checks and existing receipt delivery safeguards.

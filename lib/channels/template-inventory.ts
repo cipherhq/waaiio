@@ -87,6 +87,11 @@ function templateShape(template: ContractShape): string {
   });
 }
 
+export function matchesTemplateDefinition(template: ContractShape, definition: ContractShape): boolean {
+  return template.name === definition.name && template.language === definition.language
+    && templateShape(template) === templateShape(definition);
+}
+
 function expectedContracts(): ExpectedContract[] {
   return [
     ...WAAIIO_TEMPLATES.map(definition => ({ definition, origin: 'legacy_definition' as const })),
@@ -99,7 +104,7 @@ export function observeTemplateReadiness(templates: readonly MessageTemplate[]) 
   const expected = expectedContracts();
   const rows = templates.map(template => {
     const candidates = expected.filter(({ definition }) => definition.name === template.name && definition.language === template.language);
-    const matching = candidates.filter(({ definition }) => templateShape(definition) === templateShape(template));
+    const matching = candidates.filter(({ definition }) => matchesTemplateDefinition(template, definition));
     return {
       id: template.id,
       name: template.name,
