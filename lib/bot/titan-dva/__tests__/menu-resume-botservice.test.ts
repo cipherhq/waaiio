@@ -114,7 +114,7 @@ function fixture(phase: 'manage' | 'stop' | 'invalid' = 'manage') {
     }
     if (name === 'record_customer_inbound') return { data: { repeat_count: 1, paused: false }, error: null };
     if (name === 'check_or_authorize_send') return { data: { enforcement_required: false }, error: null };
-    if (name === 'svc_dva_eligibility') return { data: { available: false }, error: null };
+    if (name === 'svc_dva_eligibility') return { data: { available: false, can_enroll: false }, error: null };
     if (name === 'svc_dva_read_account') return { data: { status: 'missing' }, error: null };
     return { data: null, error: null };
   });

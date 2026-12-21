@@ -54,13 +54,15 @@ function setup() {
   };
   let binding = 1;
   let eligible = true;
+  let feeReady = true;
   let attempt = true;
   let paid = true;
   let missingAccount = true;
   const reads = vi.fn((name: string) => {
     if (name === 'get_shared_conversation') return { data: { version: binding, business_id: shopId, session: structuredClone(session) }, error: null };
     if (name === 'get_bot_context') return { data: { session: structuredClone(session) }, error: null };
-    if (name === 'svc_dva_eligibility') return { data: { available: eligible }, error: null };
+    if (name === 'svc_dva_fee_preflight') return { data: {ready: feeReady}, error: null };
+    if (name === 'svc_dva_eligibility') return { data: { available: eligible, can_enroll: eligible && feeReady }, error: null };
     if (name === 'svc_dva_read_account') return { data: { status: missingAccount ? 'missing' : 'active' }, error: null };
     throw new Error(name);
   });
@@ -99,7 +101,7 @@ function setup() {
   return { db, rpc, cas, from, sender, reads, profile, request, open, draft, allowed, resumeMenu, navigate,
     session: () => structuredClone(session), setBinding: (v: number) => { binding=v; },
     setLanguage: (language: string) => { session.session_data._detected_language=language; },
-    setEligible: (v: boolean) => { eligible=v; }, setAttempt: (v: boolean) => { attempt=v; },
+    setEligible: (v: boolean) => { eligible=v; }, setFeeReady: (v: boolean) => { feeReady=v; }, setAttempt: (v: boolean) => { attempt=v; },
     setPaid: (v: boolean) => { paid=v; }, setMissingAccount: (v: boolean) => { missingAccount=v; },
     setPaidSession: () => { session = { ...session, current_step: 'post_completion', session_data: {
       ...session.session_data, order_id: orderId, _titan_dva_offer_order_id: orderId } }; } };
@@ -121,6 +123,28 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks();vi.unstubAllEnvs(); });
 
 describe('Titan private account entry', () => {
+  it('keeps management for an existing active account when fee authority is unavailable and omits transfer instructions', async()=>{
+    const f=setup();
+    f.setFeeReady(false);
+    await expect(dvaAccountMenuRow(f.db,shopId,customerId,sessionId,phone)).resolves.toBeNull();
+    f.setMissingAccount(false);
+    mocks.readAccount.mockResolvedValue(account);
+    await expect(dvaAccountMenuRow(f.db,shopId,customerId,sessionId,phone)).resolves.toMatchObject({description:'Manage your payment number'});
+    await f.open();
+    expect(f.sender.sendText).toHaveBeenCalledWith(expect.objectContaining({text:expect.stringContaining(account.accountNumber)}));
+    expect(f.sender.sendText).not.toHaveBeenCalledWith(expect.objectContaining({text:expect.stringContaining('transfer the exact order amount')}));
+    expect(f.sender.sendList).toHaveBeenCalled();
+    expect(mocks.issueEmailChallenge).not.toHaveBeenCalled();
+  });
+  it('does not offer enrollment or send verification after fee authority becomes unavailable',async()=>{
+    const f=setup();
+    await f.open();
+    f.setFeeReady(false);
+    await f.request('synthetic@example.invalid');
+    expect(mocks.issueEmailChallenge).not.toHaveBeenCalled();
+    expect(f.resumeMenu).toHaveBeenCalled();
+    expect(await dvaPaidOrderOffer(f.db,{businessId:shopId,shopName:'Synthetic shop',customerId,phone,sessionId,orderId})).toBeNull();
+  });
   it('keeps an ordinary default-off menu unchanged without any SQL read', async () => {
     const f = setup();
     mocks.enabled = false;

@@ -32,6 +32,7 @@ const ready = {
   test_business_id: SHOP, test_integration_id: INTEGRATION, test_provider_certified: true,
   enrolled: true, test_rollout_enabled: false, acceptance_recorded: false, refund_dispatch_certified: false,
   live_activation: 'blocked', live_blockers: ['provider_proofs', 'late_refund_authority', 'held_charge_accounting', 'live_acceptance'],
+  fee_policy_ready: true, fee_config_version_id: OTHER, held_recovery: null,
   review_items: [{ reference: 'PRIVATE-TRANSFER-FIXTURE', amount_kobo: 100 }],
 };
 const blank = { ...ready, test_business_id: null, test_integration_id: null, test_provider_certified: false, enrolled: false };
@@ -445,5 +446,95 @@ describe('Explicit Titan test provider observation', () => {
     expect(button(label)).toBeDisabled();
     fireEvent.click(button(label));
     expect(requests(probeEndpoint)).toHaveLength(0);
+  });
+});
+
+describe('Scoped held test recovery administration',()=>{
+  const transfer='10000000-0000-4000-8000-000000000001';
+  const order='10000000-0000-4000-8000-000000000002';
+  const held={transfer_id:transfer,order_id:order,proof_sha256:HASH,config_version_id:OTHER,amount_kobo:100000,
+    grant_state:null,request_id:null};
+  it('requires two separate native authorizations and uses the stored exact request for reconciliation',async()=>{
+    status={...ready,test_rollout_enabled:true,held_recovery:held};
+    mutationResponse=body=>{
+      if (body.action==='authorize_held_recovery') {
+        status={...ready,test_rollout_enabled:true,held_recovery:{...held,grant_state:'authorized',request_id:body.requestId}};
+        return response({status:'authorized',request_id:body.requestId});
+      }
+      if (body.action==='reconcile_held_recovery') {
+        status={...ready,test_rollout_enabled:true,held_recovery:{...held,grant_state:'applied',request_id:body.requestId}};
+        return response({status:'applied',transfer_id:transfer,order_id:order});
+      }
+      throw new Error('Unexpected recovery operation');
+    };
+    await openPanel();
+    fillInputs();
+    expect(button('Reconcile original test transfer')).toBeDisabled();
+    await submitTotp(await begin('Authorize held test recovery'));
+    await waitFor(()=>expect(button('Authorize held test recovery')).toBeDisabled());
+    const first=requestBody(endpoint);
+    expect(first).toMatchObject({action:'authorize_held_recovery',businessId:SHOP,integrationId:INTEGRATION,
+      transferId:transfer,orderId:order,proofSha256:HASH,configVersionId:OTHER,requestId:expect.any(String),stepUpId:'synthetic-grant'});
+    expect(requestBody('/step-up/prepare')).toMatchObject({
+      actionType:'titan_dva_test_authorize_held_recovery',targetId:transfer,
+      params:{business_id:SHOP,integration_id:INTEGRATION,transfer_id:transfer,order_id:order,
+        proof_sha256:HASH,config_version_id:OTHER,request_id:first.requestId,reason:REASON},
+    });
+    fillInputs();
+    await waitFor(()=>expect(button('Reconcile original test transfer')).toBeEnabled());
+    const dialog=await begin('Reconcile original test transfer');
+    expect(requests(endpoint,'POST')).toHaveLength(1);
+    fireEvent.change(within(dialog).getByLabelText('Enter your authenticator code'),{target:{value:'123456'}});
+    fireEvent.click(within(dialog).getByRole('button',{name:'Authorize'}));
+    await waitFor(()=>expect(requests(endpoint,'POST')).toHaveLength(2));
+    const second=JSON.parse(String(requests(endpoint,'POST')[1][1]?.body));
+    expect(second).toMatchObject({action:'reconcile_held_recovery',requestId:first.requestId});
+    const prepared=JSON.parse(String(requests('/step-up/prepare','POST')[1][1]?.body));
+    expect(prepared).toMatchObject({actionType:'titan_dva_test_reconcile_held',targetId:transfer,params:{request_id:first.requestId}});
+    await waitFor(()=>expect(screen.getByText('applied')).toBeInTheDocument());
+    expect(button('Reconcile original test transfer')).toBeDisabled();
+    expect(button('Authorize held test recovery')).toBeDisabled();
+  });
+  it('retains pause and removal while blocking positive fee-dependent operations',async()=>{
+    status={...ready,fee_policy_ready:false,fee_config_version_id:null,held_recovery:held};
+    await openPanel();
+    fillInputs();
+    expect(button('Record provider test certification')).toBeDisabled();
+    expect(button('Enable test rollout')).toBeDisabled();
+    expect(button('Authorize held test recovery')).toBeDisabled();
+    expect(button('Remove test shop')).toBeEnabled();
+    status={...status,test_rollout_enabled:true};
+    fireEvent.click(button('Refresh Titan status'));
+    await waitFor(()=>expect(button('Pause test rollout')).toBeEnabled());
+  });
+  it.each(['denied', 'expired'])('requires a fresh authorization after a %s recovery grant',async(grantState)=>{
+    const previousRequest='10000000-0000-4000-8000-000000000003';
+    status={...ready,test_rollout_enabled:true,held_recovery:{...held,grant_state:grantState,request_id:previousRequest}};
+    mutationResponse=body=>{
+      expect(body.action).toBe('authorize_held_recovery');
+      expect(body.requestId).not.toBe(previousRequest);
+      status={...ready,test_rollout_enabled:true,held_recovery:{...held,grant_state:'authorized',request_id:body.requestId}};
+      return response({status:'authorized',request_id:body.requestId});
+    };
+    await openPanel();
+    fillInputs();
+    expect(button('Reconcile original test transfer')).toBeDisabled();
+    expect(requests(endpoint,'POST')).toHaveLength(0);
+    await submitTotp(await begin('Authorize held test recovery'));
+    await waitFor(()=>expect(button('Authorize held test recovery')).toBeDisabled());
+    const fresh=requestBody(endpoint);
+    expect(fresh).toMatchObject({action:'authorize_held_recovery',requestId:expect.any(String),configVersionId:OTHER});
+    expect(fresh.requestId).not.toBe(previousRequest);
+    expect(requests(endpoint,'POST')).toHaveLength(1);
+  });
+  it('blocks actions for an active grant bound to a stale fee configuration',async()=>{
+    const staleConfig='10000000-0000-4000-8000-000000000004';
+    status={...ready,test_rollout_enabled:true,held_recovery:{...held,config_version_id:staleConfig,
+      grant_state:'authorized',request_id:'10000000-0000-4000-8000-000000000003'}};
+    await openPanel();
+    fillInputs();
+    expect(button('Authorize held test recovery')).toBeDisabled();
+    expect(button('Reconcile original test transfer')).toBeDisabled();
+    expect(requests(endpoint,'POST')).toHaveLength(0);
   });
 });

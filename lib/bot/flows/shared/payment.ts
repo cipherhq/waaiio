@@ -21,6 +21,7 @@ import { resolveTrialStatus } from '@/lib/trial-status';
 import { canonicalPublicOrigin } from '@/lib/url';
 import { encodePaymentId } from '@/lib/payments/pay-link-code';
 import { paystackSplitMarker } from '@/lib/payments/provider-split';
+import { admitOrderPaymentDispatch } from '@/lib/payments/titan-dva/dispatch-guard';
 import { findOrderLateBlock } from '@/lib/payments/late-payment-guard';
 import { campaignAttemptPaymentId } from '@/lib/campaigns/donation-attempt-ref';
 
@@ -272,6 +273,7 @@ export async function initializePayment(
                 return null;
               }
             }
+            if (opts.orderId && !await admitOrderPaymentDispatch(supabase, opts.businessId, opts.orderId)) return null;
             const appUrl = canonicalPublicOrigin();
             return { url: `${appUrl}/api/pay?ref=${encodePaymentId(existingPayment.id)}`, reference: existingPayment.gateway_reference };
           }
@@ -517,7 +519,10 @@ export async function initializePayment(
           };
           const taxReservation = await reserveTaxPayment(supabase, taxPayload);
           // Retry while the earlier checkout is still open: same link, no new charge.
-          if (taxReservation?.reused) return openTaxCheckout(taxReservation.payment);
+          if (taxReservation?.reused) {
+            if (opts.orderId && !await admitOrderPaymentDispatch(supabase, opts.businessId, opts.orderId)) return null;
+            return openTaxCheckout(taxReservation.payment);
+          }
           if (taxReservation) { platformFeeAmount = taxReservation.fee.feeTotal; taxAttemptId = String(taxReservation.payment.id); }
           const { data: preRow, error: preErr } = taxReservation
             ? { data: taxReservation.payment, error: null }
@@ -533,14 +538,18 @@ export async function initializePayment(
           if (opts.campaignId && !(await ensureDonationIntent(preRow.id))) return null;
 
           // CAS: pre_dispatch → dispatched (before provider call)
-          const { data: casRows, error: casErr } = await supabase.from('payments')
-            .update({ provider_init_state: 'dispatched' })
-            .eq('id', v1PaymentId)
-            .eq('provider_init_state', 'pre_dispatch')
-            .select('id');
-          if (casErr || !casRows || casRows.length !== 1) {
-            logger.error('[PAYMENT] V1 CAS pre_dispatch→dispatched failed', { casErr, rowCount: casRows?.length });
-            return null;
+          if (opts.orderId) {
+            if (!v1PaymentId || !await admitOrderPaymentDispatch(supabase, opts.businessId, opts.orderId, v1PaymentId)) return null;
+          } else {
+            const { data: casRows, error: casErr } = await supabase.from('payments')
+              .update({ provider_init_state: 'dispatched' })
+              .eq('id', v1PaymentId)
+              .eq('provider_init_state', 'pre_dispatch')
+              .select('id');
+            if (casErr || !casRows || casRows.length !== 1) {
+              logger.error('[PAYMENT] V1 CAS pre_dispatch→dispatched failed', { casErr, rowCount: casRows?.length });
+              return null;
+            }
           }
         }
         // gate OFF (fee_policy_enabled === false) → v0 fallback (authoritative decision)
@@ -573,15 +582,22 @@ export async function initializePayment(
         },
       });
       // Retry while the earlier checkout is still open: same link, no new charge.
-      if (reservation?.reused) return openTaxCheckout(reservation.payment);
+      if (reservation?.reused) {
+        if (opts.orderId && !await admitOrderPaymentDispatch(supabase, opts.businessId, opts.orderId)) return null;
+        return openTaxCheckout(reservation.payment);
+      }
       if (reservation) {
         v1PaymentId = String(reservation.payment.id);
         taxAttemptId = v1PaymentId;
         platformFeeAmount = reservation.fee.feeTotal;
-        const { data: claimed, error } = await supabase.from('payments')
-          .update({ provider_init_state: 'dispatched' }).eq('id', v1PaymentId)
-          .eq('provider_init_state', 'pre_dispatch').select('id');
-        if (error || claimed?.length !== 1) return null;
+        if (opts.orderId) {
+          if (!v1PaymentId || !await admitOrderPaymentDispatch(supabase, opts.businessId, opts.orderId, v1PaymentId)) return null;
+        } else {
+          const { data: claimed, error } = await supabase.from('payments')
+            .update({ provider_init_state: 'dispatched' }).eq('id', v1PaymentId)
+            .eq('provider_init_state', 'pre_dispatch').select('id');
+          if (error || claimed?.length !== 1) return null;
+        }
       }
     }
 
@@ -605,10 +621,7 @@ export async function initializePayment(
         logger.error('[PAYMENT] Waaiio Delivery pre-provider row refused — NOT calling provider', { code: wdErr?.code });
         return null;
       }
-      const { data: claimed, error: claimError } = await supabase.from('payments')
-        .update({ provider_init_state: 'dispatched' }).eq('id', wdRow.id)
-        .eq('provider_init_state', 'pre_dispatch').select('id');
-      if (claimError || claimed?.length !== 1) return null;
+      if (!opts.orderId || !await admitOrderPaymentDispatch(supabase, opts.businessId, opts.orderId, wdRow.id)) return null;
       v1PaymentId = wdRow.id;
     }
 
@@ -639,6 +652,7 @@ export async function initializePayment(
       v1PaymentId = attempt.id;
     }
 
+    if (opts.orderId && !v1PaymentId && !await admitOrderPaymentDispatch(supabase, opts.businessId, opts.orderId)) return null;
     const result = await observe('payment.init', {
       gateway: gateway.name,
       businessId: opts.businessId,

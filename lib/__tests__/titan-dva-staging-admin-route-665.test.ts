@@ -2,9 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import { STAGING_APP_PROJECT_ID, STAGING_SUPABASE_URL } from '@/lib/staging-test-mode';
 
-const mocks=vi.hoisted(()=>({admin:vi.fn(),rpc:vi.fn()}));
+const mocks=vi.hoisted(()=>({admin:vi.fn(),rpc:vi.fn(),finalize:vi.fn()}));
 vi.mock('@/lib/admin-auth',()=>({requirePlatformAdmin:mocks.admin}));
 vi.mock('@/lib/supabase/service',()=>({createServiceClient:()=>({rpc:mocks.rpc})}));
+vi.mock('@/lib/payments/titan-dva/finalization-service',()=>({finalizeTitanDvaPayment:mocks.finalize}));
 import { GET, POST } from '@/app/api/admin/titan-dva/route';
 
 const shop='cccccccc-cccc-4ccc-8ccc-cccccccccccc';
@@ -13,7 +14,7 @@ const proof='eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
 const actor='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const session='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const integration=66401;
-const request=(body?:Record<string,unknown>)=>new NextRequest('https://staging.waaiio.com/api/admin/titan-dva',body ? {method:'POST',body:JSON.stringify(body)} : undefined);
+const request=(body?:Record<string,unknown>)=>new NextRequest('https://staging.waaiio.com/api/admin/titan-dva',body ? {method:'POST',headers:{Authorization:'Bearer fixture'},body:JSON.stringify(body)} : undefined);
 const configure={action:'configure_test',businessId:shop,integrationId:integration,evidenceSha256:'a'.repeat(64),reason:'Test provider evidence',stepUpId:proof};
 
 beforeEach(()=>{
@@ -85,13 +86,76 @@ describe('M664 staging-only admin route',()=>{
   it('passes exact admin, test shop and integration scope to the database review query, including unknown accounts',async()=>{
     const reviews=[{business_id:shop,transfer_id:proof},{business_id:null,transfer_id:actor,reason:'unknown_number'}];
     mocks.rpc.mockResolvedValueOnce({data:{status:'ok',live_activation:'blocked'},error:null})
-      .mockResolvedValueOnce({data:reviews,error:null});
+      .mockResolvedValueOnce({data:reviews,error:null})
+      .mockResolvedValueOnce({data:{ready:true,config_version_id:other},error:null});
     const response=await GET(request());
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({status:'ok',live_activation:'blocked',review_items:reviews,configured_test_business_id:shop,configured_test_integration_id:integration});
-    expect(mocks.rpc.mock.calls.map(([name])=>name)).toEqual(['svc_dva_admin_status','svc_dva_admin_w30_list']);
-    expect(mocks.rpc).toHaveBeenLastCalledWith('svc_dva_admin_w30_list',{
+    expect(mocks.rpc.mock.calls.map(([name])=>name)).toEqual(['svc_dva_admin_status','svc_dva_admin_w30_list','svc_dva_fee_preflight']);
+    expect(mocks.rpc).toHaveBeenCalledWith('svc_dva_admin_w30_list',{
       p_admin_id:actor,p_session_id:session,p_test_business_id:shop,p_integration_id:integration,p_limit:100,
     });
+  });
+});
+
+describe('Held test transfer recovery route',()=>{
+  const transfer='11111111-1111-4111-8111-111111111111';
+  const order='22222222-2222-4222-8222-222222222222';
+  const requestId='33333333-3333-4333-8333-333333333333';
+  const digest='c'.repeat(64);
+  const input={action:'authorize_held_recovery',businessId:shop,integrationId:integration,transferId:transfer,
+    orderId:order,requestId,proofSha256:digest,configVersionId:other,reason:'Reviewed staged recovery',stepUpId:proof};
+  beforeEach(()=>{
+    vi.stubEnv('TITAN_DVA_STAGING_HELD_RECOVERY_TRANSFER_ID',transfer);
+    vi.stubEnv('TITAN_DVA_STAGING_HELD_RECOVERY_ORDER_ID',order);
+    vi.stubEnv('TITAN_DVA_STAGING_HELD_RECOVERY_PROOF_SHA256',digest);
+    mocks.finalize.mockResolvedValue({status:'completed'});
+  });
+  it('denies absent allowlist and mismatched receipt, order or proof, before calling the database',async()=>{
+    for(const changed of [{transferId:other},{orderId:other},{proofSha256:'d'.repeat(64)},{businessId:other},{integrationId:999}]) {
+      expect((await POST(request({...input,...changed}))).status).toBe(409);
+    }
+    const cookieOnly=new NextRequest('https://staging.waaiio.com/api/admin/titan-dva',{method:'POST',body:JSON.stringify(input)});
+    expect((await POST(cookieOnly)).status).toBe(409);
+    vi.stubEnv('TITAN_DVA_STAGING_HELD_RECOVERY_PROOF_SHA256','');
+    expect((await POST(request(input))).status).toBe(409);
+    expect(mocks.rpc).not.toHaveBeenCalled();
+    expect(mocks.finalize).not.toHaveBeenCalled();
+  });
+  it('authorizes only and does not finalize, using exact server-pinned scope',async()=>{
+    mocks.rpc.mockResolvedValueOnce({data:{status:'authorized',request_id:requestId},error:null});
+    expect(await (await POST(request(input))).json()).toEqual({status:'authorized',request_id:requestId});
+    expect(mocks.rpc).toHaveBeenCalledWith('svc_dva_authorize_held_test_recovery',{
+      p_admin_id:actor,p_session_id:session,p_step_up_id:proof,p_reason:input.reason,p_business_id:shop,
+      p_integration_id:integration,p_transfer_id:transfer,p_order_id:order,p_request_id:requestId,
+      p_proof_sha256:digest,p_config_version_id:other,
+    });
+    expect(mocks.finalize).not.toHaveBeenCalled();
+  });
+  it('finalizes only a new, exact applied receipt, and does not replay a finalization on success re-read',async()=>{
+    const result={status:'applied',payment_id:actor,transfer_id:transfer,order_id:order};
+    mocks.rpc.mockResolvedValueOnce({data:{...result,replay:false},error:null})
+      .mockResolvedValueOnce({data:{...result,replay:true,finalized:true},error:null})
+      .mockResolvedValueOnce({data:{...result,order_id:other},error:null});
+    expect((await POST(request({...input,action:'reconcile_held_recovery'}))).status).toBe(200);
+    expect(mocks.rpc.mock.calls[0][0]).toBe('svc_dva_reconcile_held_test_receipt');
+    expect(mocks.finalize).toHaveBeenCalledTimes(1);
+    expect(mocks.finalize).toHaveBeenCalledWith(expect.anything(),actor,true);
+    expect((await POST(request({...input,action:'reconcile_held_recovery'}))).status).toBe(200);
+    expect((await POST(request({...input,action:'reconcile_held_recovery'}))).status).toBe(409);
+    expect(mocks.finalize).toHaveBeenCalledTimes(1);
+  });
+  it('returns only the pinned recovery candidate and keeps positive admission unavailable on fee lookup failure',async()=>{
+    const matched={business_id:shop,transfer_id:transfer,matched_order_id:order,recovery_proof_sha256:digest,
+      recovery_config_version_id:other,recovery_grant_state:null,recovery_request_id:null,amount_kobo:100000};
+    mocks.rpc.mockResolvedValueOnce({data:{status:'ok'},error:null})
+      .mockResolvedValueOnce({data:[{...matched,transfer_id:actor},matched],error:null})
+      .mockResolvedValueOnce({data:null,error:{message:'unavailable'}});
+    const response=await GET(request());
+    const data=await response.json();
+    expect(data.fee_policy_ready).toBe(false);
+    expect(data.held_recovery).toEqual({transfer_id:transfer,order_id:order,proof_sha256:digest,
+      config_version_id:other,amount_kobo:100000,grant_state:null,request_id:null});
+    expect(data.review_items).toEqual([{business_id:shop,transfer_id:actor,amount_kobo:100000},{business_id:shop,transfer_id:transfer,amount_kobo:100000}]);
   });
 });

@@ -51,7 +51,7 @@ vi.mock('@/lib/waaiio-delivery/payment', () => ({
 // Tax reservation sits immediately AFTER the backstop: make it throw so an
 // allowed charge stops cleanly there (never a real provider call), with a
 // decline reason distinct from the backstop's.
-const reserveTaxPayment = vi.fn(async () => { throw new Error('tax-stop-sentinel'); });
+const reserveTaxPayment = vi.fn(async (..._args: unknown[]): Promise<any> => { throw new Error('tax-stop-sentinel'); });
 vi.mock('@/lib/payments/tax-authority', () => ({
   reserveTaxPayment: (...a: unknown[]) => reserveTaxPayment(...a),
   confirmTaxPaymentFailure: vi.fn(),
@@ -87,6 +87,7 @@ const READ_ERR = { block: null, error: true };
  */
 function makeDb(opts: {
   onInsert?: () => void;
+  dispatchStatus?: 'authorized'|'blocked';
   table?: (name: string, filters: Record<string, unknown>) => { data: unknown; error: unknown };
 }): SupabaseClient {
   const builder = (name: string) => {
@@ -102,7 +103,7 @@ function makeDb(opts: {
     b.insert = () => { opts.onInsert?.(); return { select: () => ({ single: async () => ({ data: { id: 'pay-new' }, error: null }), maybeSingle: async () => ({ data: { id: 'pay-new' }, error: null }) }) }; };
     return b;
   };
-  return { from: (t: string) => builder(t), rpc: async () => ({ data: null, error: null }) } as unknown as SupabaseClient;
+  return { from: (t: string) => builder(t), rpc: vi.fn(async (name: string) => ({ data: name==='svc_dva_admit_order_payment_dispatch' ? {status:opts.dispatchStatus??'authorized'} : null, error: null })) } as unknown as SupabaseClient;
 }
 
 beforeEach(() => {
@@ -180,7 +181,7 @@ describe('F19 Paystack saved card — chargeSavedCard (lib/payments/charge-saved
     const out = await chargeSavedCard(db, base);
 
     expect(out.outcome).toBe('declined');
-    expect(out.message).toBe('This order cannot be charged.');
+    expect(out).toMatchObject({message:'This order cannot be charged.'});
     expect(inserted).toBe(false);
     expect(reserveTaxPayment).not.toHaveBeenCalled();
     expect(findOrderLateBlock).toHaveBeenCalledWith(db, 'ord-1');
@@ -193,9 +194,24 @@ describe('F19 Paystack saved card — chargeSavedCard (lib/payments/charge-saved
 
     const out = await chargeSavedCard(db, base);
     expect(out.outcome).toBe('declined');
-    expect(out.message).toBe('This order cannot be charged.');
+    expect(out).toMatchObject({message:'This order cannot be charged.'});
     expect(inserted).toBe(false);
     expect(reserveTaxPayment).not.toHaveBeenCalled();
+  });
+
+  it('refuses Paystack saved-card provider dispatch when the final admission sees a held transfer',async()=>{
+    findOrderLateBlock.mockResolvedValue(NO_BLOCK);
+    reserveTaxPayment.mockResolvedValueOnce(null);
+    const db=makeDb({table:okTable,dispatchStatus:'blocked'});
+    const fetch=vi.spyOn(globalThis,'fetch');
+    try {
+      const out=await chargeSavedCard(db,base);
+      expect(out.outcome).toBe('indeterminate');
+      expect(db.rpc).toHaveBeenCalledWith('svc_dva_admit_order_payment_dispatch',{
+        p_business_id:base.businessId,p_order_id:base.orderId,p_payment_id:null,
+      });
+      expect(fetch).not.toHaveBeenCalled();
+    } finally {fetch.mockRestore();}
   });
 
   it('proceeds past the backstop when the guard does not block (tax reservation reached)', async () => {
@@ -206,7 +222,7 @@ describe('F19 Paystack saved card — chargeSavedCard (lib/payments/charge-saved
     // The backstop allowed it; the charge stopped at the tax-reservation sentinel.
     expect(reserveTaxPayment).toHaveBeenCalledTimes(1);
     expect(out.outcome).toBe('declined');
-    expect(out.message).not.toBe('This order cannot be charged.');
+    expect(out).not.toMatchObject({message:'This order cannot be charged.'});
   });
 });
 
@@ -217,7 +233,7 @@ describe('F19 Stripe saved card — savedPaymentAdapter (lib/payments/saved-paym
     stripe_payment_method_id: 'pm_1', stripe_customer_id: 'cus_1', card_last4: '4242', card_brand: 'visa',
     card_exp_month: 12, card_exp_year: 2030, pin_hash: null, pin_attempts: 0, pin_locked_until: null, byo_business_id: null,
   };
-  const opts = { methodId: 'm1', businessId: 'biz-1', amount: 5000, currency: 'USD', customerPhone: '2348012345678', orderId: 'ord-1', reference: 'REF-S1' };
+  const opts = { methodId: 'm1', businessId: 'biz-1', amount: 5000, currency: 'USD', customerPhone: '2348012345678', email:'', orderId: 'ord-1', reference: 'REF-S1' };
   // Every saved_payment_methods lookup returns the Stripe method; no existing payment.
   const okTable = (name: string) => name === 'saved_payment_methods' ? { data: method, error: null } : { data: null, error: null };
 
@@ -229,7 +245,7 @@ describe('F19 Stripe saved card — savedPaymentAdapter (lib/payments/saved-paym
     const out = await savedPaymentAdapter.chargeSavedMethod(db, opts);
 
     expect(out.status).toBe('declined');
-    expect(out.message).toBe('This order cannot be charged.');
+    expect(out).toMatchObject({message:'This order cannot be charged.'});
     expect(inserted).toBe(false);
     expect(reserveTaxPayment).not.toHaveBeenCalled();
     expect(findOrderLateBlock).toHaveBeenCalledWith(db, 'ord-1');
@@ -242,7 +258,7 @@ describe('F19 Stripe saved card — savedPaymentAdapter (lib/payments/saved-paym
 
     const out = await savedPaymentAdapter.chargeSavedMethod(db, opts);
     expect(out.status).toBe('declined');
-    expect(out.message).toBe('This order cannot be charged.');
+    expect(out).toMatchObject({message:'This order cannot be charged.'});
     expect(inserted).toBe(false);
     expect(reserveTaxPayment).not.toHaveBeenCalled();
   });
@@ -254,6 +270,6 @@ describe('F19 Stripe saved card — savedPaymentAdapter (lib/payments/saved-paym
     const out = await savedPaymentAdapter.chargeSavedMethod(db, opts);
     expect(reserveTaxPayment).toHaveBeenCalledTimes(1);
     expect(out.status).toBe('declined');
-    expect(out.message).not.toBe('This order cannot be charged.');
+    expect(out).not.toMatchObject({message:'This order cannot be charged.'});
   });
 });

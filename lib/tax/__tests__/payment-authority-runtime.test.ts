@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SupabaseClient } from '@supabase/supabase-js';
-const state=vi.hoisted(()=>({events:[] as string[],gate:false,failReservation:false,failCas:false,reserved:null as null|Record<string,unknown>,provider:vi.fn(),errors:[] as unknown[]}));
+const state=vi.hoisted(()=>({events:[] as string[],gate:false,failReservation:false,failCas:false,held:false,reserved:null as null|Record<string,unknown>,provider:vi.fn(),errors:[] as unknown[]}));
 vi.mock('@/lib/payments/factory',()=>({getPaymentGateway:vi.fn(),getPaymentGatewayByName:()=>({name:'stripe',initializePayment:state.provider})}));
 vi.mock('@/lib/payments/gateway-resolver',()=>({resolveBusinessGateway:async()=>({gateway:'stripe',currency:'USD'}),resolveCountryGateway:async()=>({gateway:'stripe',currency:'USD'})}));
 vi.mock('@/lib/payments/resolve-stripe-routing',()=>({resolvePaymentRoutingAuthority:async()=>({isByo:false,stripeAccountId:'acct_merchant',platformFeeAmount:99})}));
@@ -25,6 +25,7 @@ function client() {
   }});
   return {from:(table:string)=>chain(table),rpc:vi.fn(async(name:string)=>{
     state.events.push(name);
+    if(name==='svc_dva_admit_order_payment_dispatch') return {data:{status:state.failCas||state.held?'blocked':'authorized'},error:null};
     if(name==='reserve_merchant_tax_payment_980') return state.failReservation ? {data:null,error:{message:'unresolved'}}
       : {data:state.reserved??{taxable:true,payment:{id:'payment-tax'}},error:null};
     return {data:{version:1,feePolicyVersion:state.gate?1:0,configVersionId:state.gate?'config-tax':null,
@@ -35,14 +36,14 @@ function client() {
 const opts={userId:null,amount:120,referenceCode:'intent-tax',businessName:'Merchant',phone:'+15550000000',
   orderId:'order-tax',businessId:'business-tax',transactionCategory:'ordering'};
 beforeEach(()=>{
-  state.events=[];state.errors=[];state.gate=false;state.reserved=null;state.failReservation=false;state.failCas=false;state.provider.mockReset();
+  state.events=[];state.errors=[];state.gate=false;state.reserved=null;state.failReservation=false;state.failCas=false;state.held=false;state.provider.mockReset();
   state.provider.mockImplementation(async()=>{state.events.push('provider');return {url:'https://checkout.test',reference:'session-tax'};});
 });
 describe('tax checkout provider dispatch (real initializer, mocked boundaries)',()=>{
   for(const gate of [false,true]) it(`reserves and pins net fee before dispatch with v${gate?1:0}`,async()=>{
     state.gate=gate;
     expect(await initializePayment(client(),opts),JSON.stringify(state.errors)).toEqual({url:'https://checkout.test',reference:'session-tax'});
-    expect(state.events).toEqual(['reserve_merchant_tax_payment_980','bind_merchant_tax_fee_980','dispatched','provider','provider_confirmed']);
+    expect(state.events).toEqual(['reserve_merchant_tax_payment_980','bind_merchant_tax_fee_980','svc_dva_admit_order_payment_dispatch','provider','provider_confirmed']);
     expect(state.provider).toHaveBeenCalledWith(expect.objectContaining({amount:120,platformFeeAmount:3,existingPaymentId:'payment-tax',taxAttemptId:'payment-tax',stripeAccountId:'acct_merchant'}));
   });
   it('does not contact the provider when reservation fails',async()=>{
@@ -56,7 +57,7 @@ describe('tax checkout provider dispatch (real initializer, mocked boundaries)',
     state.gate=gate;state.reserved={taxable:true,reused:true,payment:openAttempt};
     expect(await initializePayment(client(),opts)).toEqual({url:'https://checkout.stripe.test/c/cs_open',reference:'cs_open'});
     expect(state.provider).not.toHaveBeenCalled();
-    expect(state.events).toEqual(['reserve_merchant_tax_payment_980','bind_merchant_tax_fee_980']);
+    expect(state.events).toEqual(['reserve_merchant_tax_payment_980','bind_merchant_tax_fee_980','svc_dva_admit_order_payment_dispatch']);
   });
   for(const attempt of [
     {...openAttempt,provider_init_state:'dispatched'},
@@ -68,6 +69,17 @@ describe('tax checkout provider dispatch (real initializer, mocked boundaries)',
     expect(await initializePayment(client(),opts)).toBeNull();
     expect(state.provider).not.toHaveBeenCalled();
     expect(state.events).not.toContain('dispatched');
+  });
+  it.each([false,true])('a hold committed after initial checks prevents the final provider admission (v1=%s)', async gate=>{
+    state.gate=gate;
+    state.held=true;
+    const db=client();
+    expect(await initializePayment(db,opts)).toBeNull();
+    expect(state.events).toEqual(['reserve_merchant_tax_payment_980','bind_merchant_tax_fee_980','svc_dva_admit_order_payment_dispatch']);
+    expect(db.rpc).toHaveBeenCalledWith('svc_dva_admit_order_payment_dispatch',{
+      p_business_id:opts.businessId,p_order_id:opts.orderId,p_payment_id:'payment-tax',
+    });
+    expect(state.provider).not.toHaveBeenCalled();
   });
   it('does not contact the provider when another dispatch owns the row',async()=>{
     state.failCas=true;expect(await initializePayment(client(),opts)).toBeNull();expect(state.provider).not.toHaveBeenCalled();

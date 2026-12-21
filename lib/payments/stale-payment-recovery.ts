@@ -76,9 +76,11 @@ function purposeTips(purpose: PaymentPurpose): string {
 async function resolvePaymentPurpose(
   supabase: SupabaseClient,
   payment: { id: string; order_id?: string | null; booking_id?: string | null; invoice_id?: string | null; campaign_id?: string | null; reservation_id?: string | null },
+  businessId: string,
 ): Promise<{ purpose: PaymentPurpose; referenceCode: string; phone: string | null; orderCustomerId?: string | null }> {
   if (payment.order_id) {
-    const { data: order } = await supabase.from('orders').select('reference_code, delivery_phone, user_id').eq('id', payment.order_id).maybeSingle();
+    const { data: order } = await supabase.from('orders').select('reference_code, delivery_phone, user_id')
+      .eq('id', payment.order_id).eq('business_id', businessId).maybeSingle();
     return { purpose: 'order', referenceCode: order?.reference_code || '', phone: order?.delivery_phone || null, ...(order ? { orderCustomerId: order.user_id || null } : {}) };
   }
   if (payment.booking_id) {
@@ -146,6 +148,11 @@ export async function recoverByPaymentReference(
     return { type: 'not_found', message: 'No payment found. Please contact support if you believe you have paid.' };
   }
 
+  // M601 also recognizes orders linked only by the payment metadata.
+  const metaOrderId = (payment.metadata as { order_id?: unknown } | null)?.order_id;
+  const orderId = payment.order_id || (typeof metaOrderId === 'string' && metaOrderId !== '' ? metaOrderId : null);
+  const purposePayment = { ...payment, order_id: orderId };
+
   // Identity authorization
   let dvaCustomerId = payment.user_id ? userId : null;
   if (payment.user_id) {
@@ -155,7 +162,7 @@ export async function recoverByPaymentReference(
     }
   } else {
     // No durable identity on payment — try phone match via entity
-    const resolved = await resolvePaymentPurpose(supabase, payment);
+    const resolved = await resolvePaymentPurpose(supabase, purposePayment, businessId);
     // Phone-only legacy orders cannot have a Titan allocation, but a
     // legacy payment attached to a durably owned order is eligible to read.
     if (resolved.orderCustomerId && resolved.orderCustomerId === userId) dvaCustomerId = userId;
@@ -177,8 +184,7 @@ export async function recoverByPaymentReference(
   // gets LW5 / LW18, never "Payment Confirmed", "Get New Link" or "Type *order*".
   // An order payment is linked by its column or, like Stage 1 (M601) links it, only by
   // `metadata.order_id` (r6.1 §6.1 P1; test matrix "only metadata.order_id").
-  const metaOrderId = (payment.metadata as { order_id?: unknown } | null)?.order_id;
-  const isOrderPayment = !!payment.order_id || (typeof metaOrderId === 'string' && metaOrderId !== '');
+  const isOrderPayment = !!orderId;
   const lateAnswer = async (): Promise<StaleRecoveryOutcome | null> => {
     if (!isOrderPayment) return null;
     const answer = await lateIvePaidForPayment(supabase, payment.id);
@@ -191,11 +197,10 @@ export async function recoverByPaymentReference(
   // An ordinary pay-link reference can point to an order already paid via
   // its account number. Check order-wide DVA authority before any status
   // confirmation or provider reconciliation, even with an old pay link.
-  const orderId = payment.order_id || metaOrderId;
-  const { purpose, referenceCode, orderCustomerId } = await resolvePaymentPurpose(supabase, payment);
+  const { purpose, referenceCode, orderCustomerId } = await resolvePaymentPurpose(supabase, purposePayment, businessId);
   // A proven legacy order with no durable owner cannot contain a DVA
   // allocation. A failed order read still runs the scoped authority.
-  if (orderCustomerId === null) dvaCustomerId = null;
+  if (orderCustomerId !== dvaCustomerId) dvaCustomerId = null;
   const dva = await checkDvaPaymentForOrder(supabase, { orderId, businessId, customerId: dvaCustomerId });
   if (dva) return dvaRecoveryOutcome(dva,countryCode)!;
 
@@ -335,7 +340,7 @@ export async function recoverGeneric(
     // Filter by entity phone match
     for (const p of legacyPayments || []) {
       if (candidates.length >= 10) break;
-      const resolved = await resolvePaymentPurpose(supabase, p);
+      const resolved = await resolvePaymentPurpose(supabase, p, businessId);
       if (resolved.phone && authorizeByPhone(resolved.phone, phone)) {
         candidates.push(p);
       }
@@ -354,7 +359,7 @@ export async function recoverGeneric(
     if (seen.has(p.gateway_reference)) continue;
     seen.add(p.gateway_reference);
 
-    const { purpose, referenceCode } = await resolvePaymentPurpose(supabase, p);
+    const { purpose, referenceCode } = await resolvePaymentPurpose(supabase, p, businessId);
     eligible.push({
       gatewayReference: p.gateway_reference,
       referenceCode: referenceCode || p.gateway_reference.slice(-8),
