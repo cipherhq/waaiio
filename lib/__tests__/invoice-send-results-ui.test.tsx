@@ -55,10 +55,11 @@ describe('Invoice dashboard delivery results and deliberate retries', () => {
     expect(JSON.parse(String(sendCalls()[0][1]?.body))).toMatchObject({ invoice_id:'1', expected_tax_snapshot:null });
   });
 
-  it.each(['uncertain', 'network', 'malformed'])('normal %s result keeps the merchant informed before deliberate resend', async kind => {
+  it.each(['uncertain', 'network', 'malformed', 'server500'])('normal %s result keeps the merchant informed before deliberate resend', async kind => {
     useSend(() => {
       if (kind === 'network') throw new Error('synthetic connection loss');
       if (kind === 'malformed') return new Response('invalid-json');
+      if (kind === 'server500') return response({error:'Generic server error'},500);
       return response({success:false, wa_delivery_uncertain:true});
     });
     const modal=await openSingle();

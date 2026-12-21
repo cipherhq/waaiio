@@ -342,6 +342,8 @@ export default function InvoicesPage() {
       const data = await res.json();
       if (data?.wa_delivery_uncertain === true) {
         toast('Invoice delivery is uncertain. Check with the recipient before resending.');
+      } else if (res.status >= 500 || res.ok && typeof data?.success !== 'boolean') {
+        toast('Invoice delivery could not be confirmed. Check with the recipient before resending.');
       } else if (res.ok && data?.success === true) {
         setSendModalInvoice(null);
         await loadInvoices();
@@ -349,9 +351,7 @@ export default function InvoicesPage() {
           ? 'Invoice was accepted for delivery, but some status details could not be saved. Check it before resending.'
           : 'Invoice sent');
       } else {
-        toast(data?.error || (res.status >= 500 || res.ok && typeof data?.success !== 'boolean'
-          ? 'Invoice delivery could not be confirmed. Check with the recipient before resending.'
-          : 'Failed to send invoice'));
+        toast(data?.error || 'Failed to send invoice');
       }
     } catch {
       toast('Invoice delivery could not be confirmed. Check with the recipient before resending.');

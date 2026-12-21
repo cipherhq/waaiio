@@ -199,6 +199,14 @@ describe('#1075 invoice send categories and compatible shape', () => {
     expect(m.template).not.toHaveBeenCalled(); expect(m.text).not.toHaveBeenCalled(); expect(m.document).not.toHaveBeenCalled();
   });
 
+  it('rejects a country change between the original shop read and the first template inventory', async () => {
+    m.beforeTokenUpdate=()=>{ business.country_code='US'; };
+    const body=await (await send()).json();
+    expect(body.success).toBe(false);
+    expect(m.inventory).not.toHaveBeenCalled();
+    expect(m.template).not.toHaveBeenCalled(); expect(m.text).not.toHaveBeenCalled(); expect(m.document).not.toHaveBeenCalled();
+  });
+
   it.each(['none','expired'])('CAS loser cannot rotate another committed live token (%s)', async kind => {
     if (kind==='expired') { invoice.token='a'.repeat(48); invoice.token_expires_at='2020-01-01T00:00:00.000Z'; }
     m.beforeTokenUpdate=()=>{ invoice.token='c'.repeat(48); invoice.token_expires_at='2030-01-01T00:00:00.000Z'; };
