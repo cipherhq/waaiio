@@ -30,7 +30,8 @@ const q = async <T = Record<string, unknown>>(sql: string, args: unknown[] = [])
 const one = async <T>(sql: string, args: unknown[] = []) => Object.values((await q(sql, args))[0] ?? {})[0] as T;
 const log: string[] = [];
 /** Calls so far, without the tables of process-wide caches: they are read again when a cache runs out, whoever asks. */
-const calledTimes = () => log.filter(x => !/:(platform_settings|platform_config_versions|bot_translation_platform_overrides|bot_keywords|countries)$/.test(x)).length;
+const calledTimes = () => log.filter(x => x !== 'select:delivery_operational_settings'
+  && !/:(platform_settings|platform_config_versions|bot_translation_platform_overrides|bot_keywords|countries)$/.test(x)).length;
 let beforeRpc: (name: string) => Promise<void> = async () => undefined;
 let failRead: (table: string, cols: string) => boolean = () => false;
 const service = createPgSupabase(pool, log, name => beforeRpc(name), (table, cols) => failRead(table, cols));
