@@ -7,6 +7,8 @@ import {
 } from '../refund-provider';
 
 const config = { domain: 'test' as const, integrationId: 1234, secretKey: ['sk_test', 'syntheticfixture'].join('_') };
+const restrictedTestKey = ['rk_test', 'syntheticfixture'].join('_');
+const testKeys = [config.secretKey, restrictedTestKey];
 const source: TitanDvaRefundSource = {
   transactionId: '333', reference: 'provider-transaction-333', amountKobo: 100_000,
   feeKobo: 1_000, domain: 'test', integrationId: config.integrationId,
@@ -35,6 +37,9 @@ function envelope(data: unknown, meta?: unknown): Response {
 }
 
 function fixture(options: {
+  secretKey?: string;
+  scopeDenied?: boolean;
+  sourceDenied?: boolean;
   charge?: Record<string, unknown>;
   scope?: Record<string, unknown>;
   dispatch?: () => Response | Promise<Response>;
@@ -43,14 +48,16 @@ function fixture(options: {
 } = {}) {
   const fetcher = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(String(input));
-    if (url.pathname === '/customer') return envelope([options.scope ?? scoped]);
-    if (url.pathname.startsWith('/transaction/verify/')) return envelope(options.charge ?? charge);
+    if (url.pathname === '/customer') return options.scopeDenied
+      ? new Response('{"status":false}', { status: 403 }) : envelope([options.scope ?? scoped]);
+    if (url.pathname.startsWith('/transaction/verify/')) return options.sourceDenied
+      ? new Response('{"status":false}', { status: 403 }) : envelope(options.charge ?? charge);
     if (url.pathname === '/refund' && init?.method === 'POST') return options.dispatch?.() ?? envelope(providerRefund);
     if (url.pathname.startsWith('/refund/')) return options.get?.() ?? envelope(providerRefund);
     if (url.pathname === '/refund') return options.list?.(url.searchParams) ?? envelope([], { total: 0, pageCount: 0, page: 1 });
     throw new Error('Unexpected mocked URL');
   });
-  const client = new TitanDvaRefundProvider(config, fetcher as typeof fetch);
+  const client = new TitanDvaRefundProvider({ ...config, secretKey: options.secretKey ?? config.secretKey }, fetcher as typeof fetch);
   const posts = () => fetcher.mock.calls.filter(([, init]) => init?.method === 'POST');
   return { fetcher, client, posts };
 }
@@ -59,8 +66,8 @@ const granted = () => Promise.resolve(true);
 const window = { from: '2026-12-19T11:55:00.000Z', to: '2026-12-19T12:05:00.000Z' };
 
 describe('Titan DVA Paystack refund adapter', () => {
-  it('uses the exact verified source reference, no unproven idempotency header, one leased POST', async () => {
-    const f = fixture();
+  it.each(testKeys)('uses the exact verified source reference, no unproven idempotency header, one leased POST (key case %#)', async (secretKey) => {
+    const f = fixture({ secretKey });
     const claim = vi.fn(granted);
     expect(await f.client.dispatchOnce(source, attempt, claim)).toEqual({ status: 'submitted', refundId: '501' });
     expect(claim).toHaveBeenCalledTimes(1);
@@ -73,6 +80,46 @@ describe('Titan DVA Paystack refund adapter', () => {
     expect(new Headers(req?.headers).has('Idempotency-Key')).toBe(false);
     expect(req?.redirect).toBe('error');
     expect(f.fetcher.mock.calls.some(([path]) => String(path).includes('/refund/501'))).toBe(false);
+    expect(f.fetcher.mock.calls.every(([, req]) => new Headers(req?.headers).get('Authorization') === `Bearer ${secretKey}`)).toBe(true);
+  });
+
+  it('preserves the generic live secret constructor without calling a provider', () => {
+    const fetcher = vi.fn<typeof fetch>();
+    expect(() => new TitanDvaRefundProvider({ ...config, domain: 'live', secretKey: 'sk_live_fixture' }, fetcher)).not.toThrow();
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['test', 'sk_live_fixture'], ['test', 'rk_live_fixture'], ['live', 'rk_live_fixture'],
+    ['live', restrictedTestKey], ['live', config.secretKey], ['test', 'pk_test_fixture'],
+    ['test', 'rk_test_'], ['test', 'rk_test_bad_suffix'], ['test', 'RK_test_fixture'],
+    ['test', 'rk_test_fixture\n'], ['test', 'sk_test_fixture\r\n'],
+    ['test', 'rk_test_fixture\u2028'], ['test', 'rk_test_fixture\u0000'], ['live', 'sk_live_fixture\n'],
+  ] as const)('rejects wrong-domain or malformed credentials (case %#)', (domain, secretKey) => {
+    const fetcher = vi.fn<typeof fetch>();
+    expect(() => new TitanDvaRefundProvider({ ...config, domain, secretKey }, fetcher)).toThrow('configuration');
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { scopeDenied: true },
+    { sourceDenied: true },
+    { scope: { ...scoped, integration: 999 } },
+    { scope: { ...scoped, domain: 'live' } },
+  ])('restricted-key scope and identity must be proven before the refund lease (case %#)', async options => {
+    const f = fixture({ ...options, secretKey: restrictedTestKey });
+    const claim = vi.fn(granted);
+    expect(await f.client.dispatchOnce(source, attempt, claim)).toEqual({ status: 'blocked', reason: 'source_unverified' });
+    expect(claim).not.toHaveBeenCalled();
+    expect(f.posts()).toHaveLength(0);
+  });
+
+  it('does not retry a possibly emitted restricted-key POST when permission is denied', async () => {
+    const f = fixture({ secretKey: restrictedTestKey, dispatch: () => new Response('{"status":false}', { status: 403 }) });
+    const claim = vi.fn(granted);
+    expect(await f.client.dispatchOnce(source, attempt, claim)).toEqual({ status: 'provider_unclear' });
+    expect(claim).toHaveBeenCalledTimes(1);
+    expect(f.posts()).toHaveLength(1);
   });
 
   it.each([
@@ -123,8 +170,8 @@ describe('Titan DVA Paystack refund adapter', () => {
     expect(f.posts()).toHaveLength(1);
   });
 
-  it('verifies a refund by exact ID, including a reversed source after a processed partial refund', async () => {
-    const f = fixture({ charge: { ...charge, status: 'reversed' } });
+  it.each(testKeys)('verifies a refund by exact ID, including a reversed source after a processed partial refund (key case %#)', async (secretKey) => {
+    const f = fixture({ charge: { ...charge, status: 'reversed' }, secretKey });
     const result = await f.client.verifyRefund(source, { ...attempt, refundId: '501' });
     expect(result).toMatchObject({ status: 'verified', refund: {
       refundId: '501', transactionId: '333', amountKobo: attempt.amountKobo, status: 'processed', merchantNote: ledgerKey,
@@ -132,6 +179,7 @@ describe('Titan DVA Paystack refund adapter', () => {
     expect(f.posts()).toHaveLength(0);
     const paths = f.fetcher.mock.calls.map(([url]) => String(url));
     expect(paths).toContain('https://api.paystack.co/refund/501');
+    expect(f.fetcher.mock.calls.every(([, req]) => new Headers(req?.headers).get('Authorization') === `Bearer ${secretKey}`)).toBe(true);
   });
 
   it('retains needs-attention as a nonterminal status', async () => {

@@ -9,6 +9,8 @@
  * https://paystack.com/docs/api/transaction/
  */
 
+import { isTitanDvaPaystackKey } from './key-format';
+
 export type TitanDvaDomain = 'test' | 'live';
 export type TitanDvaBankSlug = 'test-bank' | 'titan-paystack';
 
@@ -194,9 +196,7 @@ export class TitanDvaPaystack {
   #identityProof: Promise<void> | undefined;
 
   constructor(config: TitanDvaPaystackConfig, fetcher: typeof fetch = fetch) {
-    if ((config.domain !== 'test' && config.domain !== 'live') || !positiveId(config.integrationId)
-      || typeof config.secretKey !== 'string'
-      || !new RegExp(`^sk_${config.domain}_[A-Za-z0-9]+$`).test(config.secretKey)) {
+    if (!positiveId(config.integrationId) || !isTitanDvaPaystackKey(config.domain, config.secretKey)) {
       fail('configuration');
     }
     this.domain = config.domain;

@@ -7,7 +7,9 @@ import {
 } from '../paystack';
 
 const testKey = ['sk_test', 'syntheticfixture'].join('_');
+const restrictedTestKey = ['rk_test', 'syntheticfixture'].join('_');
 const liveKey = ['sk_live', 'syntheticfixture'].join('_');
+const testKeys = [testKey, restrictedTestKey];
 const integrationId = 1234;
 const customerCode = 'CUS_synthetic';
 const identity: TitanDvaCustomerIdentity = {
@@ -86,11 +88,11 @@ function response(data: unknown, status = 200, code?: string): Response {
   return new Response(JSON.stringify({ status: status < 400, data, ...(code ? { code } : {}) }), { status });
 }
 
-function mockClient(domain: 'test' | 'live' = 'test') {
+function mockClient(domain: 'test' | 'live' = 'test', secretKey = domain === 'test' ? testKey : liveKey) {
   const request = vi.fn<typeof fetch>();
   request.mockResolvedValueOnce(response([{ integration: integrationId, domain }]));
   const client = new TitanDvaPaystack({
-    domain, integrationId, secretKey: domain === 'test' ? testKey : liveKey,
+    domain, integrationId, secretKey,
   }, request);
   return { client, request };
 }
@@ -116,18 +118,44 @@ describe('Titan DVA isolated Paystack boundary', () => {
       .toThrow('configuration');
   });
 
-  it('uses authenticated integration and provider availability evidence', async () => {
-    const { client, request } = mockClient();
+  it.each(testKeys)('uses authenticated integration and provider availability evidence (key case %#)', async (key) => {
+    const { client, request } = mockClient('test', key);
     request.mockResolvedValueOnce(response(providers));
 
     await expect(client.checkAvailability()).resolves.toBe(true);
     expect(calledPath(request, 0)).toBe('/customer');
     expect(calledPath(request, 1)).toBe('/dedicated_account/available_providers');
     expect(request.mock.calls[0][1]).toMatchObject({
-      headers: { Authorization: `Bearer ${testKey}` },
+      headers: { Authorization: `Bearer ${key}` },
       redirect: 'error',
       cache: 'no-store',
     });
+    expect(request.mock.calls.every(([, init]) => new Headers(init?.headers).get('Authorization') === `Bearer ${key}`)).toBe(true);
+  });
+
+  it.each([
+    ['test', 'rk_live_fixture'], ['live', 'rk_live_fixture'], ['live', restrictedTestKey],
+    ['live', testKey], ['test', 'pk_test_fixture'], ['test', 'rk_test_'],
+    ['test', 'rk_test_bad_suffix'], ['test', 'RK_test_fixture'], ['test', 'rk_test_fixture\n'],
+    ['test', 'sk_test_fixture\r\n'], ['test', 'rk_test_fixture\u2028'], ['test', 'rk_test_fixture\u0000'],
+    ['live', 'sk_live_fixture\n'],
+  ] as const)('rejects wrong-domain or malformed credentials (case %#)', (domain, secretKey) => {
+    const request = vi.fn<typeof fetch>();
+    expect(() => new TitanDvaPaystack({ domain, integrationId, secretKey }, request)).toThrow('configuration');
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [response([], 403, 'permission_denied'), 'provider_rejected'],
+    [response([{ integration: integrationId + 1, domain: 'test' }]), 'identity_mismatch'],
+  ] as const)('restricted-key scope or identity failure prevents account dispatch (case %#)', async (scope, code) => {
+    const request = vi.fn<typeof fetch>().mockResolvedValueOnce(scope);
+    const client = new TitanDvaPaystack({ domain: 'test', integrationId, secretKey: restrictedTestKey }, request);
+    const authorize = vi.fn(async () => true);
+    await expect(client.createAccount(customerCode, authorize, identity)).rejects.toMatchObject({ code });
+    expect(authorize).not.toHaveBeenCalled();
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request.mock.calls[0][1]?.method).toBe('GET');
   });
 
   it.each([
@@ -142,11 +170,12 @@ describe('Titan DVA isolated Paystack boundary', () => {
     expect(request).toHaveBeenCalledTimes(1);
   });
 
-  it('treats feature-unavailable as ineligible and never creates a customer', async () => {
-    const { client, request } = mockClient();
+  it.each(testKeys)('treats feature-unavailable as ineligible and never creates a customer (key case %#)', async (key) => {
+    const { client, request } = mockClient('test', key);
     request.mockResolvedValueOnce(response([], 403, 'feature_unavailable'));
     await expect(client.createCustomer(identity)).rejects.toMatchObject({ code: 'ineligible' });
     expect(request).toHaveBeenCalledTimes(2);
+    expect(request.mock.calls.every(([, init]) => init?.method === 'GET')).toBe(true);
   });
 
   it('does not fall back to Wema or accept a test-only bank for the explicitly scoped live client', async () => {
@@ -156,12 +185,12 @@ describe('Titan DVA isolated Paystack boundary', () => {
     expect(request).toHaveBeenCalledTimes(2);
   });
 
-  it('distinguishes unexpected 403 and malformed success from a disabled provider', async () => {
-    const { client, request } = mockClient();
+  it.each(testKeys)('distinguishes unexpected 403 and malformed success from a disabled provider (key case %#)', async (key) => {
+    const { client, request } = mockClient('test', key);
     request.mockResolvedValueOnce(response([], 403, 'permission_denied'));
     await expect(client.checkAvailability()).rejects.toMatchObject({ code: 'provider_rejected' });
 
-    const other = mockClient();
+    const other = mockClient('test', key);
     other.request.mockResolvedValueOnce(response(null));
     await expect(other.client.checkAvailability()).rejects.toMatchObject({ code: 'invalid_response' });
   });
@@ -202,8 +231,8 @@ describe('Titan DVA isolated Paystack boundary', () => {
     await expect(client.findCustomer(identity)).rejects.toMatchObject({ code: 'invalid_response' });
   });
 
-  it('creates a customer once, with only verified identity fields, and independently re-fetches the phone', async () => {
-    const { client, request } = mockClient();
+  it.each(testKeys)('creates a customer once, with only verified identity fields, and independently re-fetches the phone (key case %#)', async (key) => {
+    const { client, request } = mockClient('test', key);
     request.mockResolvedValueOnce(response(providers))
       .mockResolvedValueOnce(response(null, 404))
       .mockResolvedValueOnce(response({ id: 101, integration: integrationId, domain: 'test', customer_code: customerCode }))
@@ -215,6 +244,7 @@ describe('Titan DVA isolated Paystack boundary', () => {
     });
     expect(calledPath(request, 4)).toBe(`/customer/${customerCode}`);
     expect(request.mock.calls.filter(call => call[1]?.method === 'POST')).toHaveLength(1);
+    expect(request.mock.calls.every(([, init]) => new Headers(init?.headers).get('Authorization') === `Bearer ${key}`)).toBe(true);
   });
 
   it('never sends another create after an uncertain customer write; redacts provider errors', async () => {
@@ -230,18 +260,22 @@ describe('Titan DVA isolated Paystack boundary', () => {
     expect(request.mock.calls.filter(call => call[1]?.method === 'POST')).toHaveLength(1);
   });
 
-  it('creates directly with test-bank and no split or other customer fields', async () => {
-    const { client, request } = mockClient();
+  it.each(testKeys)('creates directly with test-bank and no split or other customer fields (key case %#)', async (key) => {
+    const { client, request } = mockClient('test', key);
     request.mockResolvedValueOnce(response(providers))
       .mockResolvedValueOnce(response(scopedCustomer))
       .mockResolvedValueOnce(response(account));
 
-    await expect(client.createAccount(customerCode, async () => true, identity)).resolves.toEqual({
+    const authorize = vi.fn(async () => true);
+    await expect(client.createAccount(customerCode, authorize, identity)).resolves.toEqual({
       id: 202, accountNumber, accountName: account.account_name, bankSlug: 'test-bank',
       customerCode, domain: 'test', integrationId,
     });
     expect(calledPath(request, 3)).toBe('/dedicated_account');
     expect(body(request, 3)).toEqual({ customer: customerCode, preferred_bank: 'test-bank' });
+    expect(authorize).toHaveBeenCalledTimes(1);
+    expect(request.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
+    expect(request.mock.calls.every(([, init]) => new Headers(init?.headers).get('Authorization') === `Bearer ${key}`)).toBe(true);
   });
 
   it('obtains the one-time dispatch claim after proving no existing provider account', async () => {
@@ -284,8 +318,8 @@ describe('Titan DVA isolated Paystack boundary', () => {
     expect(request.mock.calls.every(call => call[1]?.method === 'GET')).toBe(true);
   });
 
-  it('reads customer-account assignment after uncertain create without another POST', async () => {
-    const { client, request } = mockClient();
+  it.each(testKeys)('reads customer-account assignment after uncertain create without another POST (key case %#)', async (key) => {
+    const { client, request } = mockClient('test', key);
     request.mockResolvedValueOnce(response(providers))
       .mockResolvedValueOnce(response(scopedCustomer))
       .mockResolvedValueOnce(response({}, 503))
@@ -293,6 +327,7 @@ describe('Titan DVA isolated Paystack boundary', () => {
     await expect(client.createAccount(customerCode, async () => true, identity)).rejects.toMatchObject({ code: 'provider_unavailable' });
     await expect(client.fetchCustomerAccount(customerCode)).resolves.toMatchObject({ id: 202, accountNumber });
     expect(request.mock.calls.filter(call => call[1]?.method === 'POST')).toHaveLength(1);
+    expect(request.mock.calls.every(([, init]) => new Headers(init?.headers).get('Authorization') === `Bearer ${key}`)).toBe(true);
   });
 
   it.each([
@@ -323,13 +358,14 @@ describe('Titan DVA isolated Paystack boundary', () => {
     });
   });
 
-  it('verifies exact DVA credit and keeps only immutable receipt facts', async () => {
-    const { client, request } = mockClient();
+  it.each(testKeys)('verifies exact DVA credit and keeps only immutable receipt facts (key case %#)', async (key) => {
+    const { client, request } = mockClient('test', key);
     request.mockResolvedValueOnce(response(verifiedCharge));
     await expect(client.verifyCharge(charge)).resolves.toEqual({
       ...charge, paidAt: '2026-12-19T14:00:00.000Z',
     });
     expect(calledPath(request, 1)).toBe('/transaction/verify/synthetic-dva-payment');
+    expect(request.mock.calls.every(([, init]) => new Headers(init?.headers).get('Authorization') === `Bearer ${key}`)).toBe(true);
   });
 
   it('matches a canonical unsigned 64-bit string without rounding', async () => {
