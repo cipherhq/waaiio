@@ -1,0 +1,972 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.dva_ready_notices_670.account_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "0",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "smallint"
+   },
+   "after_sha256": "3dce7ef1d9dd5e7f68caa167ddd1993e4ff2704eb0200e6b54d23ad08dab1080",
+   "identity": "column:private.dva_ready_notices_670.attempt_count",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.dva_ready_notices_670.business_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:private.dva_ready_notices_670.channel_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:private.dva_ready_notices_670.claim_token",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:private.dva_ready_notices_670.claim_until",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.dva_ready_notices_670.consent_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.dva_ready_notices_670.customer_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:private.dva_ready_notices_670.dispatched_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:private.dva_ready_notices_670.last_polled_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "clock_timestamp()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "eafc3f546168b8528335b06c2ae72563b55065f0f898dbb9983b2cf3e7620ef8",
+   "identity": "column:private.dva_ready_notices_670.next_check_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:private.dva_ready_notices_670.phone_number_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:private.dva_ready_notices_670.prompt_token",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:private.dva_ready_notices_670.prompt_until",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:private.dva_ready_notices_670.provider_message_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "802a37c53cc07fe448a9c9e6b3bc47b6e15da4242d7db169dbe19c00e7f771a0",
+   "identity": "column:private.dva_ready_notices_670.recovery_deadline",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "clock_timestamp()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "eafc3f546168b8528335b06c2ae72563b55065f0f898dbb9983b2cf3e7620ef8",
+   "identity": "column:private.dva_ready_notices_670.requested_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "'pending'::text",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "d34430a5b5f954d8cee5240ef573d872c3f5df0efcaa9d1b51e9543b2fdf0f55",
+   "identity": "column:private.dva_ready_notices_670.state",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:private.dva_ready_notices_670.terminal_reason",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:private.dva_ready_notices_670.waba_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (account_id) REFERENCES customer_virtual_accounts(id)",
+    "validated": true
+   },
+   "after_sha256": "1f6e2731c69f476de092f606cd7397bebee0e517224956f84890f6580a58e586",
+   "identity": "constraint:private.dva_ready_notices_670.dva_ready_notices_670_account_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (attempt_count >= 0 AND attempt_count <= 12)",
+    "validated": true
+   },
+   "after_sha256": "a0b19ea94907148b149f62be4780f8b8cdfa8ae6fe6608c7ec6d8c274a61f9c0",
+   "identity": "constraint:private.dva_ready_notices_670.dva_ready_notices_670_attempt_count_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (channel_id) REFERENCES whatsapp_channels(id)",
+    "validated": true
+   },
+   "after_sha256": "ef2ba8bb6976ed47293b804c11fb084a0321dc796836eb8a1b2552aff4b146a0",
+   "identity": "constraint:private.dva_ready_notices_670.dva_ready_notices_670_channel_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((prompt_token IS NULL) = (prompt_until IS NULL))",
+    "validated": true
+   },
+   "after_sha256": "4ca46ee387e892046b53e6bfaa2aa42cf9d79c44da22598ad9fe388d2c85ecea",
+   "identity": "constraint:private.dva_ready_notices_670.dva_ready_notices_670_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((claim_token IS NULL) = (claim_until IS NULL))",
+    "validated": true
+   },
+   "after_sha256": "44aa830b46c87afeb0e1c6f6ed69a497ba17f3d7fe432e01c816fbb0dee390ab",
+   "identity": "constraint:private.dva_ready_notices_670.dva_ready_notices_670_check1",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((state = ANY (ARRAY['pending'::text, 'manual'::text])) = (claim_token IS NULL))",
+    "validated": true
+   },
+   "after_sha256": "3280682f6bcba400159940c9ca341d367cb87148544f184c3f5bd34c49b679cf",
+   "identity": "constraint:private.dva_ready_notices_670.dva_ready_notices_670_check2",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((state = 'manual'::text) = (terminal_reason IS NOT NULL))",
+    "validated": true
+   },
+   "after_sha256": "fa6338cf59f5d9a3fd6a18237d5d2bb6aca999a595784d9a372a7a1b06118aa1",
+   "identity": "constraint:private.dva_ready_notices_670.dva_ready_notices_670_check3",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((state = ANY (ARRAY['dispatched'::text, 'sent'::text, 'indeterminate'::text])) = (dispatched_at IS NOT NULL))",
+    "validated": true
+   },
+   "after_sha256": "880f4ee79a0441ee9c6c86efe8e0afa235ec8aa100001941e3743efbd935bb61",
+   "identity": "constraint:private.dva_ready_notices_670.dva_ready_notices_670_check4",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((state = 'sent'::text) = (provider_message_id IS NOT NULL))",
+    "validated": true
+   },
+   "after_sha256": "7e14a57f2db460c42f31832e9f1a92d40e58fc33d2fe522175f38cae902ee138",
+   "identity": "constraint:private.dva_ready_notices_670.dva_ready_notices_670_check5",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((state = ANY (ARRAY['pending'::text, 'manual'::text])) OR channel_id IS NOT NULL AND waba_id IS NOT NULL AND phone_number_id IS NOT NULL)",
+    "validated": true
+   },
+   "after_sha256": "c803ca8f3b392a0f03c5bcad934a317503842a4c4f2208259542ecae05faf532",
+   "identity": "constraint:private.dva_ready_notices_670.dva_ready_notices_670_check6",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (consent_id, business_id, customer_id) REFERENCES dva_consents(id, business_id, customer_id)",
+    "validated": true
+   },
+   "after_sha256": "abc5a676c0fba431420e22905f1340eff7b0079de1ffa3adbcc08170af24efcd",
+   "identity": "constraint:private.dva_ready_notices_670.dva_ready_notices_670_consent_id_business_id_customer_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (account_id)",
+    "validated": true
+   },
+   "after_sha256": "fc6e939fa1c43c12ccfde3693bb5d3a9159a3753f2e97a51abe899327c34af85",
+   "identity": "constraint:private.dva_ready_notices_670.dva_ready_notices_670_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (provider_message_id IS NULL OR length(provider_message_id) >= 1 AND length(provider_message_id) <= 500 AND provider_message_id !~ '[[:cntrl:]]'::text)",
+    "validated": true
+   },
+   "after_sha256": "ba51a07e15cdf5b6fe18157783dcb46623f08fa13e58e303259e6ee1199c3099",
+   "identity": "constraint:private.dva_ready_notices_670.dva_ready_notices_670_provider_message_id_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (state = ANY (ARRAY['pending'::text, 'claimed'::text, 'dispatched'::text, 'sent'::text, 'indeterminate'::text, 'manual'::text]))",
+    "validated": true
+   },
+   "after_sha256": "0c19196b41bbddeb86889270908116d96f35e1db68653f88dbf994aca041779b",
+   "identity": "constraint:private.dva_ready_notices_670.dva_ready_notices_670_state_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (terminal_reason = ANY (ARRAY['review'::text, 'recovery_exhausted'::text, 'claim_expired'::text]))",
+    "validated": true
+   },
+   "after_sha256": "95926886a0e5a284194ce47d00452d6538784a7452c65e63a00874703caea5de",
+   "identity": "constraint:private.dva_ready_notices_670.dva_ready_notices_670_terminal_reason_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_integration_id bigint, p_limit integer",
+    "body_sha256": "9849e205e410eac8863b1bb2eedd561e3ae6c7c9310e99cf68aa93718958746b",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "fe72424a47e04abbfc1cf7e3b91492bc1053a3e45398b88370d0cc03304d3755",
+   "identity": "function:private.dva_ready_candidates_670(p_integration_id bigint, p_limit integer)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_account_id uuid, p_business_id uuid, p_customer_id uuid, p_phone text, p_integration_id bigint, p_channel_id uuid, p_waba_id text, p_phone_number_id text",
+    "body_sha256": "889b3d1cde6ba92291413d8fb478fba8b48efe794472dd88d6c150e74054e653",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "8828e78a404f331aa0b8f8f5c989032ce1485c101ec96cf61f01cf54f4bc8399",
+   "identity": "function:private.dva_ready_claim_670(p_account_id uuid, p_business_id uuid, p_customer_id uuid, p_phone text, p_integration_id bigint, p_channel_id uuid, p_waba_id text, p_phone_number_id text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_account_id uuid, p_business_id uuid, p_customer_id uuid, p_phone text, p_integration_id bigint, p_channel_id uuid, p_waba_id text, p_phone_number_id text",
+    "body_sha256": "e1d3c76d0e50bc6cea6d6a3833f2592742d287ab897edaaacc88236821063fca",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "be45a6973d7fab0c3bbfe6bcd1a959c65a5375d827f332954ddfb836d4477dce",
+   "identity": "function:private.dva_ready_context_670(p_account_id uuid, p_business_id uuid, p_customer_id uuid, p_phone text, p_integration_id bigint, p_channel_id uuid, p_waba_id text, p_phone_number_id text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_account_id uuid, p_business_id uuid, p_customer_id uuid, p_phone text, p_integration_id bigint, p_channel_id uuid, p_waba_id text, p_phone_number_id text, p_token uuid",
+    "body_sha256": "ecbb102b5ed4c81bdaa7d021e0c8a4cbb1b5633bb0adbf69d2f75b985259e926",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "37e6d39313a6c134ec215d1678594457eb3d576e8a81daf186ac3cf5b6c32953",
+   "identity": "function:private.dva_ready_dispatch_670(p_account_id uuid, p_business_id uuid, p_customer_id uuid, p_phone text, p_integration_id bigint, p_channel_id uuid, p_waba_id text, p_phone_number_id text, p_token uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_account_id uuid, p_token uuid, p_outcome text, p_message_id text",
+    "body_sha256": "172ce94e67741aaf1ac90739932c03b17be5ff94a9e3a47eb01dfc42a36a1d29",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "2780535f77c973f95b3b47f78661ed786942a1c6a80c0d540be5aa9fbab2fdbd",
+   "identity": "function:private.dva_ready_finish_670(p_account_id uuid, p_token uuid, p_outcome text, p_message_id text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_account_id uuid, p_business_id uuid, p_customer_id uuid, p_phone text, p_integration_id bigint, p_channel_id uuid, p_waba_id text, p_phone_number_id text, p_prompt_token uuid",
+    "body_sha256": "5dd508c0aed2c98b25ed71acb3234ff9ae97fd0e17ac9a2f2cb0c66fdcd86be8",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "ab1d917a40bd5ecc35c7ecca8dd269c92172b851d6acfe749ae1151306e6448c",
+   "identity": "function:private.dva_ready_prompt_670(p_account_id uuid, p_business_id uuid, p_customer_id uuid, p_phone text, p_integration_id bigint, p_channel_id uuid, p_waba_id text, p_phone_number_id text, p_prompt_token uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_account_id uuid, p_token uuid",
+    "body_sha256": "d0b1b4a5cc0de7c88e7d69c37d772794661bf1711b70c2013895ae69ba5949d3",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "0c00025fc3b2840955ce1e909eab9bcff3251235b5a673a110582c099841f325",
+   "identity": "function:private.dva_ready_prompt_done_670(p_account_id uuid, p_token uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_integration_id bigint, p_limit integer",
+    "body_sha256": "e9225bd03ac1f02cab4b276dd1972c8aa6860f8df7d3ea686149d7ea54368d09",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "53cca5735621fd2493998990b14cddf36487803de253ed78e0743b09923b3452",
+   "identity": "function:public.svc_dva_ready_candidates(p_integration_id bigint, p_limit integer)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_account_id uuid, p_business_id uuid, p_customer_id uuid, p_phone text, p_integration_id bigint, p_channel_id uuid, p_waba_id text, p_phone_number_id text",
+    "body_sha256": "c7ce4f1c0967024da4ec1e2c66d09c7a438e846ef4abde143580b44a8ed24ddd",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "0ff629e0561e517ba5adff7c01dcd2eba0e49bc657645720aa00cadfad82ea76",
+   "identity": "function:public.svc_dva_ready_claim(p_account_id uuid, p_business_id uuid, p_customer_id uuid, p_phone text, p_integration_id bigint, p_channel_id uuid, p_waba_id text, p_phone_number_id text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_account_id uuid, p_business_id uuid, p_customer_id uuid, p_phone text, p_integration_id bigint, p_channel_id uuid, p_waba_id text, p_phone_number_id text, p_token uuid",
+    "body_sha256": "a3308b5e4949b684f11e313c07832988ba1d7f498b774e9271449188512ddef5",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "f53fd6de058e3abff16d46e065de4ba5099873bd1bf3a29ebdbfcb5cc0db0d46",
+   "identity": "function:public.svc_dva_ready_dispatch(p_account_id uuid, p_business_id uuid, p_customer_id uuid, p_phone text, p_integration_id bigint, p_channel_id uuid, p_waba_id text, p_phone_number_id text, p_token uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_account_id uuid, p_token uuid, p_outcome text, p_message_id text",
+    "body_sha256": "f48d9b4e3dd26bc52f428d3dbb0ce034c9cbd749c5d567d7a18f1dbd87618972",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "c71388e38db7e34cb5ed83f16fe2af7917b8a23138cf8e7ec35698b4a85c3d93",
+   "identity": "function:public.svc_dva_ready_finish(p_account_id uuid, p_token uuid, p_outcome text, p_message_id text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_account_id uuid, p_business_id uuid, p_customer_id uuid, p_phone text, p_integration_id bigint, p_channel_id uuid, p_waba_id text, p_phone_number_id text, p_prompt_token uuid",
+    "body_sha256": "3da13f1ca97750244b5b33594398a1301dea245847a2b4949b8f047cac15424f",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "8f95319da6d0f31cdbbac91d241eae1b8ffdcacd80df720b1f77d68cd306fe89",
+   "identity": "function:public.svc_dva_ready_prompt(p_account_id uuid, p_business_id uuid, p_customer_id uuid, p_phone text, p_integration_id bigint, p_channel_id uuid, p_waba_id text, p_phone_number_id text, p_prompt_token uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_account_id uuid, p_token uuid",
+    "body_sha256": "91f8232f4852532959f8352702992e09ffaf240348ad5edf82deb0b52ae69a8d",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "9dfa5ff23b33c958c25ab32649c968c4b273148acdb61c630e3679b43412c002",
+   "identity": "function:public.svc_dva_ready_prompt_done(p_account_id uuid, p_token uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE INDEX dva_ready_notice_due_670 ON private.dva_ready_notices_670 USING btree (next_check_at, account_id) WHERE (state = ANY (ARRAY['pending'::text, 'claimed'::text]))",
+    "predicate": "(state = ANY (ARRAY['pending'::text, 'claimed'::text]))",
+    "primary": false,
+    "ready": true,
+    "unique": false,
+    "valid": true
+   },
+   "after_sha256": "acfa933ea833c33ddd5411d897d8b169ab630d5214b6b79b20ad9355d5540754",
+   "identity": "index:private.dva_ready_notices_670.dva_ready_notice_due_670",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX dva_ready_notices_670_pkey ON private.dva_ready_notices_670 USING btree (account_id)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "49cc387e35b3522ea138cc3f79c3a8fb3be0f26e53eb6bee1bd1c679a45d16f2",
+   "identity": "index:private.dva_ready_notices_670.dva_ready_notices_670_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "6c3311e74432f322c967ccbd41eb56c959b738f833e7c83d4d1a31afd9d5ae3c",
+   "identity": "table:private.dva_ready_notices_670",
+   "operation": "add"
+  }
+ ],
+ "migration": "670_titan_dva_account_ready.sql",
+ "migration_sha256": "3ce4cfaec13fe065ecfe66ce412a7e878e776c0fe8fc535395253fa90eca42e6",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}

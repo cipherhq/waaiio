@@ -31,6 +31,7 @@ vi.mock('@/lib/encryption', () => ({
 vi.mock('resend', () => ({
   Resend: class { emails = { send: mocks.email }; },
 }));
+import * as readyNotice from '@/lib/payments/titan-dva/ready-notice';
 import { dvaAccountMenuRow, dvaPaidOrderOffer, dvaCheckoutHint, handleDvaAccountEntry } from '../account-entry';
 
 const shopId = '11111111-1111-4111-8111-111111111111';
@@ -81,7 +82,7 @@ function setup() {
     return query;
   });
   const db = { rpc, from } as unknown as SupabaseClient;
-  const sender = { bindBusiness: vi.fn(), sendText: vi.fn(async () => ({ success: true })),
+  const sender = { bindBusiness: vi.fn(), sendText: vi.fn(async (): Promise<{success?:boolean;messageId?:string}> => ({ success: true })),
     sendButtons: vi.fn(async (_msg: { to: string; body: string; buttons: Array<{ id: string; title: string }> }) => ({ success: true })),
     sendList: vi.fn(async (_msg: { to: string; items: Array<{ title: string; postbackText: string }> }) => ({ success: true })),
   };
@@ -117,7 +118,7 @@ beforeEach(() => {
   mocks.email.mockResolvedValue({ data: { id: 'sent' }, error: null });
 });
 
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => { vi.restoreAllMocks();vi.unstubAllEnvs(); });
 
 describe('Titan private account entry', () => {
   it('keeps an ordinary default-off menu unchanged without any SQL read', async () => {
@@ -281,11 +282,66 @@ describe('Titan private account entry', () => {
 
 
 describe('Titan DVA pending account recovery',()=>{
+ it('shows truthful manual-check guidance when the readiness notice gate is disabled',async()=>{
+   vi.stubEnv('TITAN_DVA_READY_NOTICES_ENABLED','false');const f=setup();
+   mocks.readAccount.mockResolvedValueOnce({status:'pending',accountId:'account'}).mockResolvedValueOnce({status:'pending',accountId:'account'});
+   await f.open();
+   expect(f.sender.sendText).toHaveBeenCalledWith(expect.objectContaining({text:'Your account number is still being set up. Check My account number later.'}));
+   expect(f.sender.sendText).not.toHaveBeenCalledWith(expect.objectContaining({text:expect.stringContaining("we'll message")}));
+   expect(f.sender.sendList).toHaveBeenCalled();
+ });
+ it('does not show pending after an uncertain admission races with activation',async()=>{
+   const f=setup();mocks.readAccount.mockResolvedValueOnce({status:'pending',accountId:'account'}).mockResolvedValueOnce(account);
+   vi.spyOn(readyNotice,'prepareDvaReadyPrompt').mockResolvedValueOnce({status:'manual'});
+   await f.open();expect(f.sender.sendText).not.toHaveBeenCalled();expect(f.sender.sendList).toHaveBeenCalled();
+ });
+ it('uses manual review guidance without a notification promise',async()=>{
+   const f=setup();mocks.readAccount.mockResolvedValueOnce({status:'review'});
+   await f.open();
+   expect(f.sender.sendText).toHaveBeenCalledWith(expect.objectContaining({text:'We need to check a few details before we can set up your account number. You can check My account number again later.'}));
+   expect(f.sender.sendList).toHaveBeenCalled();
+ });
  it('reconciles the existing pending account on a private menu tap without another create',async()=>{
    const f=setup();mocks.readAccount.mockResolvedValueOnce({status:'pending',accountId:'account'}).mockResolvedValueOnce(account);
    mocks.reconcile.mockResolvedValueOnce(account);
+   vi.spyOn(readyNotice,'prepareDvaInlineReady').mockResolvedValueOnce({status:'active'});
    await f.open();expect(mocks.reconcile).toHaveBeenCalledWith(scope,'account');expect(mocks.begin).not.toHaveBeenCalled();
    expect(f.sender.sendText).toHaveBeenCalledWith(expect.objectContaining({text:expect.stringContaining('1234567890')}));
+ });
+ it('does not send an automatic competing reply when durable readiness is unknown',async()=>{
+   const f=setup();mocks.readAccount.mockResolvedValueOnce({status:'pending',accountId:'account'}).mockResolvedValueOnce(account);
+   mocks.reconcile.mockResolvedValueOnce(account);
+   vi.spyOn(readyNotice,'prepareDvaInlineReady').mockResolvedValueOnce({status:'manual'});
+   await f.open();expect(f.sender.sendText).not.toHaveBeenCalled();expect(f.sender.sendList).toHaveBeenCalled();
+ });
+ it('releases an unattempted inline claim when the final account read is unavailable',async()=>{
+   const f=setup();mocks.readAccount.mockResolvedValueOnce({status:'pending',accountId:'account'}).mockResolvedValueOnce(account).mockResolvedValueOnce({status:'unavailable'});
+   mocks.reconcile.mockResolvedValueOnce(account);
+   vi.spyOn(readyNotice,'prepareDvaInlineReady').mockResolvedValueOnce({status:'inline',token:'synthetic-token'});
+   const barrier=vi.spyOn(readyNotice,'authorizeDvaInlineReady');
+   const finish=vi.spyOn(readyNotice,'completeDvaReadyAttempt').mockResolvedValue(true);
+   await f.open();expect(barrier).not.toHaveBeenCalled();expect(f.sender.sendText).not.toHaveBeenCalled();
+   expect(finish).toHaveBeenCalledWith(f.db,'account','synthetic-token','pending',undefined);
+ });
+ it('releases an unattempted inline claim when the customer switches shops before the barrier',async()=>{
+   const f=setup();mocks.readAccount.mockResolvedValueOnce({status:'pending',accountId:'account'}).mockResolvedValueOnce(account).mockResolvedValueOnce(account);
+   mocks.reconcile.mockResolvedValueOnce(account);
+   vi.spyOn(readyNotice,'prepareDvaInlineReady').mockResolvedValueOnce({status:'inline',token:'synthetic-token'});
+   vi.spyOn(readyNotice,'authorizeDvaInlineReady').mockImplementationOnce(async(_db,_scope,_channel,_token,check)=>{f.setBinding(2);return check();});
+   const finish=vi.spyOn(readyNotice,'completeDvaReadyAttempt').mockResolvedValue(true);
+   await f.open();expect(f.sender.sendText).not.toHaveBeenCalled();
+   expect(finish).toHaveBeenCalledWith(f.db,'account','synthetic-token','pending',undefined);
+ });
+ it.each([true,false])('stamps the authorized inline send without retry (acceptance %s)',async accepted=>{
+   const f=setup();mocks.readAccount.mockResolvedValueOnce({status:'pending',accountId:'account'}).mockResolvedValueOnce(account).mockResolvedValueOnce(account);
+   mocks.reconcile.mockResolvedValueOnce(account);
+   vi.spyOn(readyNotice,'prepareDvaInlineReady').mockResolvedValueOnce({status:'inline',token:'synthetic-token'});
+   vi.spyOn(readyNotice,'authorizeDvaInlineReady').mockResolvedValueOnce(true);
+   const finish=vi.spyOn(readyNotice,'completeDvaReadyAttempt').mockResolvedValue(true);
+   if(accepted) f.sender.sendText.mockResolvedValueOnce({success:true,messageId:'wamid.inline'});
+   else f.sender.sendText.mockRejectedValueOnce(Error('synthetic uncertainty'));
+   await f.open();expect(f.sender.sendText).toHaveBeenCalledOnce();
+   expect(finish).toHaveBeenCalledWith(f.db,'account','synthetic-token',accepted?'sent':'indeterminate',accepted?'wamid.inline':undefined);
  });
 });
 

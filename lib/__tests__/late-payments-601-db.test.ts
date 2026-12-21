@@ -25,6 +25,7 @@ const M601 = readFileSync('supabase/migrations/601_late_payment_records.sql', 'u
 // Only the historical rerun/self-check/rollback proofs temporarily undo the
 // later DVA authorities via their exact reviewed, unused-authority rollbacks.
 const TITAN_ROLLBACKS = [
+  '670-titan-dva-account-ready',
   '665-titan-dva-staging-administration', '664-titan-dva-notice-authority',
   '663-titan-dva-refund-ledger', '662-titan-dva-payable-exclusion',
   '661-titan-dva-finalization-claim', '660-titan-dva-apply-authority',

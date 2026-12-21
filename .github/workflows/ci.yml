@@ -4783,6 +4783,7 @@ jobs:
         run: |
           set -euo pipefail
           createdb --template=waaiio_release_oracle waaiio_pre_titan_oracle
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_pre_titan_oracle -f docs/ops/670-titan-dva-account-ready-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_pre_titan_oracle -f docs/ops/665-titan-dva-staging-administration-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_pre_titan_oracle -f docs/ops/664-titan-dva-notice-authority-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_pre_titan_oracle -f docs/ops/663-titan-dva-refund-ledger-rollback.sql
@@ -6786,6 +6787,7 @@ jobs:
           test -f lib/__tests__/titan-dva-foundation-658.pg.test.ts
           export TESTED_COMMIT_SHA=$(git rev-parse HEAD)
           createdb --template=waaiio_release_oracle waaiio_titan_dva_658_test
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_658_test -f docs/ops/670-titan-dva-account-ready-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_658_test -f docs/ops/665-titan-dva-staging-administration-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_658_test -f docs/ops/664-titan-dva-notice-authority-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_658_test -f docs/ops/663-titan-dva-refund-ledger-rollback.sql
@@ -6823,6 +6825,7 @@ jobs:
           test -f lib/__tests__/titan-dva-verified-receipts-659.pg.test.ts
           export TESTED_COMMIT_SHA=$(git rev-parse HEAD)
           createdb --template=waaiio_release_oracle waaiio_titan_dva_659_test
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_659_test -f docs/ops/670-titan-dva-account-ready-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_659_test -f docs/ops/665-titan-dva-staging-administration-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_659_test -f docs/ops/664-titan-dva-notice-authority-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_659_test -f docs/ops/663-titan-dva-refund-ledger-rollback.sql
@@ -6859,6 +6862,7 @@ jobs:
           test -f lib/__tests__/titan-dva-apply-authority-660.pg.test.ts
           export TESTED_COMMIT_SHA=$(git rev-parse HEAD)
           createdb --template=waaiio_release_oracle waaiio_titan_dva_660_test
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_660_test -f docs/ops/670-titan-dva-account-ready-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_660_test -f docs/ops/665-titan-dva-staging-administration-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_660_test -f docs/ops/664-titan-dva-notice-authority-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_660_test -f docs/ops/663-titan-dva-refund-ledger-rollback.sql
@@ -6894,6 +6898,7 @@ jobs:
           test -f lib/__tests__/titan-dva-finalization-661.pg.test.ts
           export TESTED_COMMIT_SHA=$(git rev-parse HEAD)
           createdb --template=waaiio_release_oracle waaiio_titan_dva_661_test
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_661_test -f docs/ops/670-titan-dva-account-ready-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_661_test -f docs/ops/665-titan-dva-staging-administration-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_661_test -f docs/ops/664-titan-dva-notice-authority-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_661_test -f docs/ops/663-titan-dva-refund-ledger-rollback.sql
@@ -6928,6 +6933,7 @@ jobs:
           test -f lib/__tests__/titan-dva-payable-662.pg.test.ts
           export TESTED_COMMIT_SHA=$(git rev-parse HEAD)
           createdb --template=waaiio_release_oracle waaiio_titan_dva_662_test
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_662_test -f docs/ops/670-titan-dva-account-ready-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_662_test -f docs/ops/665-titan-dva-staging-administration-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_662_test -f docs/ops/664-titan-dva-notice-authority-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_662_test -f docs/ops/663-titan-dva-refund-ledger-rollback.sql
@@ -6962,6 +6968,7 @@ jobs:
           test -f lib/__tests__/titan-dva-refund-ledger-663.pg.test.ts
           export TESTED_COMMIT_SHA=$(git rev-parse HEAD)
           createdb --template=waaiio_release_oracle waaiio_titan_dva_663_test
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_663_test -f docs/ops/670-titan-dva-account-ready-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_663_test -f docs/ops/665-titan-dva-staging-administration-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_663_test -f docs/ops/664-titan-dva-notice-authority-rollback.sql
           npx vitest run lib/__tests__/titan-dva-refund-ledger-663.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=titan-dva-refund-ledger-663.json
@@ -6994,6 +7001,7 @@ jobs:
           test -f lib/__tests__/titan-dva-notices-664.pg.test.ts
           export TESTED_COMMIT_SHA=$(git rev-parse HEAD)
           createdb --template=waaiio_release_oracle waaiio_titan_dva_664_test
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_664_test -f docs/ops/670-titan-dva-account-ready-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_664_test -f docs/ops/665-titan-dva-staging-administration-rollback.sql
           npx vitest run lib/__tests__/titan-dva-notices-664.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=titan-dva-notices-664.json
           node - <<'NODE'
@@ -7025,6 +7033,7 @@ jobs:
           test -f lib/__tests__/titan-dva-staging-admin-665.pg.test.ts
           export TESTED_COMMIT_SHA=$(git rev-parse HEAD)
           createdb --template=waaiio_release_oracle waaiio_titan_dva_665_test
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_665_test -f docs/ops/670-titan-dva-account-ready-rollback.sql
           npx vitest run lib/__tests__/titan-dva-staging-admin-665.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=titan-dva-staging-admin-665.json
           node - <<'NODE'
           const fs = require('node:fs');
@@ -7041,6 +7050,34 @@ jobs:
         with:
           name: titan-dva-staging-admin-665-pg17-receipts
           path: titan-dva-staging-admin-665*.json
+          if-no-files-found: warn
+          retention-days: 7
+      - name: "Titan M670 account-ready notification authority (real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          TITAN_DVA_670_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_titan_dva_670_test
+        run: bash scripts/ci-pg17-receipt.sh waaiio_titan_dva_670_test lib/__tests__/titan-dva-account-ready-670.pg.test.ts titan-dva-account-ready-670 11
+      - name: "Titan M670 account-ready bot and worker contract"
+        run: |
+          set -euo pipefail
+          export TESTED_COMMIT_SHA=$(git rev-parse HEAD)
+          npx vitest run lib/payments/titan-dva/__tests__/ready-notice.test.ts lib/bot/titan-dva/__tests__/account-entry.test.ts --reporter=verbose --reporter=json --outputFile.json=titan-dva-account-ready-unit.json
+          node - <<'NODE'
+          const fs = require('node:fs');
+          const report = JSON.parse(fs.readFileSync('titan-dva-account-ready-unit.json', 'utf8'));
+          const tests = report.testResults.flatMap(suite => suite.assertionResults || []);
+          if (!report.success || tests.length !== 41 || tests.some(test => test.status !== 'passed') || report.numPendingTests || report.numTodoTests || report.numFailedTests) throw new Error('Expected all 41 account-ready bot/worker tests to pass without skips');
+          fs.writeFileSync('titan-dva-account-ready-unit.receipt.json', JSON.stringify({sha: process.env.TESTED_COMMIT_SHA, passed: tests.length, skipped: 0}, null, 2));
+          NODE
+      - name: Upload Titan M670 PostgreSQL receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: titan-dva-account-ready-670-pg17-receipts
+          path: titan-dva-account-ready-*.json
           if-no-files-found: warn
           retention-days: 7
       - name: "Verify M667 shared sender priority and exact assignment authority (real PostgreSQL 17)"
