@@ -117,7 +117,7 @@ const helpArticles = (open: boolean): HelpArticle[] => [
   {
     category: 'Payments & Payouts',
     question: 'What payment methods can my customers use?',
-    answer: 'Customers choose from the payment methods offered at their checkout. Options depend on the country, connected payment provider and your business settings. Card and bank transfer may be available in Nigeria, and card or supported digital wallets in other supported countries. If the shop offers direct bank transfer, follow its payment instructions and wait for confirmation.',
+    answer: 'Customers choose from the payment methods offered at their checkout. Options depend on the country, connected payment provider and your business settings. In Nigeria, card and bank transfer are available through Paystack. Ghana’s payment options are coming soon. In the US, UK and Canada, card or supported digital wallets may be available. If the shop offers direct bank transfer, follow its payment instructions and wait for confirmation.',
   },
   {
     category: 'Payments & Payouts',

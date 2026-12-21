@@ -78,7 +78,9 @@ describe('Ghana shows as "Coming soon" on the public website', () => {
     const button = screen.getByText(question).closest('button')!;
     fireEvent.click(button);
     const answer = button.parentElement!.textContent!.replace(question, '').trim();
-    expect(answer).toMatch(/^In Nigeria: bank transfer and card payments via Paystack \(Ghana coming soon\)\. In the US/);
+    expect(answer).toContain('In Nigeria, card and bank transfer are available through Paystack.');
+    expect(answer).toContain('Ghana’s payment options are coming soon.');
+    expect(answer).toContain('In the US, UK and Canada,');
     expect(text()).not.toMatch(/Nigeria and Ghana/);
   });
 
