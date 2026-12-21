@@ -8,7 +8,7 @@ export const PAGE_TOOLTIPS: Record<string, string> = {
   overview: 'Your business at a glance — bookings, revenue, and quick actions.',
 
   // Commerce
-  services: 'Add the services or products you offer. These appear in your WhatsApp bot when customers want to book or order.',
+  services: 'Add your bookable services and an optional category. Customers can browse categories and additional pages in WhatsApp when your service list is long.',
   bookings: 'All appointments and bookings made through WhatsApp. You can confirm, cancel, or reschedule from here.',
   calendar: 'Visual calendar view of all your bookings. Drag to reschedule.',
   orders: 'Customer orders placed through your WhatsApp bot. Track status and manage fulfillment.',
@@ -40,17 +40,17 @@ export const PAGE_TOOLTIPS: Record<string, string> = {
   'whatsapp-usage': 'Track your WhatsApp messaging usage — conversations, messages sent/received, and delivery rates.',
   surveys: 'Create custom surveys and send them to customers via WhatsApp. Track responses and analyze results.',
   polls: 'Create quick polls and let customers vote via WhatsApp. See live results with visual charts.',
-  'qr-code': 'Your unique WhatsApp link and QR code. Share on social media, print for your shop, or add to your website.',
+  'qr-code': 'Choose an available action and copy your WhatsApp link or download its QR code. Customers open it and tap Send in WhatsApp to begin.',
 
   // Settings
-  whatsapp: 'Customize your WhatsApp bot — greeting message, assistant name, welcome buttons, and response templates.',
+  whatsapp: 'Customize your WhatsApp bot greeting, welcome buttons, templates, and the order of standard options and published custom flows.',
   'whatsapp/templates': 'WhatsApp message templates for proactive outreach — reminders, confirmations, and marketing messages.',
   'flow-editor': 'Customize your bot\'s conversation steps — change what it says, add conditions, and personalize the experience.',
   faq: 'Add frequently asked questions and answers. Your bot will automatically respond when customers ask matching questions.',
   integrations: 'Connect Waaiio to your existing tools via webhooks. Receive real-time events when bookings, payments, or orders happen.',
   alerts: 'View and manage important notifications about your business — low stock, payment issues, and system updates.',
-  settings: 'Business settings — name, address, operating hours, payment gateway, auto-reply, notifications, and account.',
-  capabilities: 'Turn features on or off for your business. Each feature adds new options to your bot and dashboard.',
+  settings: 'Manage business details, operating hours, payments, features and notifications. Under Features, open Notifications to confirm your personal WhatsApp alert number or invite team recipients.',
+  capabilities: 'Open the full feature catalog to read descriptions and choose the features your business needs. Click Save Changes to apply them.',
   help: 'Find answers to common questions about using Waaiio.',
   support: 'Submit support tickets or chat with us on WhatsApp for help.',
   reservations: 'Manage guest reservations with check-in/out dates, nightly rates, and payment tracking.',
@@ -104,7 +104,7 @@ export const FIELD_TOOLTIPS: Record<string, string> = {
   // Business settings
   'settings.operating_hours': 'When your business is open. The bot only shows time slots within these hours.',
   'settings.payment_gateway': 'Which payment provider handles your transactions. Choose based on your country and preference.',
-  'settings.payout_mode': 'Direct Split: payment is split automatically at checkout. Platform Managed: we collect 100% and pay you weekly.',
+  'settings.payout_mode': 'With a connected-provider split, the provider sends your share. With Waaiio-managed payments, Waaiio collects payment and settles your eligible balance through an administered payout.',
   'settings.bot_persona': 'Give your bot a name and personality. Customers see this name instead of "Waaiio" when chatting.',
   'settings.auto_reply': 'Automatic response when a customer messages outside your operating hours or when the bot doesn\'t understand.',
 
@@ -118,7 +118,7 @@ export const FIELD_TOOLTIPS: Record<string, string> = {
 
   // Payouts
   'payout.subaccount': 'Your bank account linked to the payment gateway. Earnings are deposited here.',
-  'payout.platform_fee': 'The percentage Waaiio takes per transaction. Depends on your subscription tier: Starter 2%, Pro 1.5%, Premium 1%.',
+  'payout.platform_fee': 'Waaiio plan rates are Starter 3%, Pro 1.5%, Premium 1%. Category or custom rates may apply. Eligible direct-to-business bank transfers on Pro and Premium have no transaction fee.',
 
   // Loyalty
   'loyalty.points_per_visit': 'How many points a customer earns per booking or purchase. More points = faster rewards.',

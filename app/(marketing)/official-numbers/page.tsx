@@ -21,9 +21,12 @@ export default function OfficialNumbersPage() {
 
       <ul className="mt-8 divide-y divide-gray-200 rounded-xl border border-gray-200 bg-white">
         {OFFICIAL_WHATSAPP_NUMBERS.map((n) => (
-          <li key={n.country} className="flex items-center gap-4 px-5 py-4">
+          <li key={n.display} className="flex items-center gap-4 px-5 py-4">
             <span aria-hidden="true" className="text-2xl">{n.flag}</span>
-            <span className="flex-1 font-medium text-gray-900">{n.country}</span>
+            <span className="flex-1 font-medium text-gray-900">
+              {n.country}
+              {'role' in n && <span className="block text-xs font-normal text-gray-500">{n.role}</span>}
+            </span>
             <span className="font-semibold tabular-nums text-gray-900">{n.display}</span>
           </li>
         ))}

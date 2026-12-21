@@ -43,7 +43,17 @@ const helpArticles = (open: boolean): HelpArticle[] => [
   {
     category: 'Getting Started',
     question: 'How do customers find my business?',
-    answer: 'You get a unique WhatsApp link and QR code. Share the link on your social media (Instagram, Facebook, TikTok) or print the QR code and put it in your shop. When someone scans it or clicks the link, they land straight in a WhatsApp chat with your bot.',
+    answer: 'Open QR Code & Link in your dashboard. Choose the action you want customers to take, such as booking, ordering, buying tickets or giving, from your available options. Copy the link or download the QR code to share. Customers open the link or scan the code, then tap Send in WhatsApp to begin. Your existing Waaiio links continue to work.',
+  },
+  {
+    category: 'Getting Started',
+    question: 'How do I use the dashboard on my phone or add features?',
+    answer: 'Open the menu on your phone to switch between dashboard pages. Expand or collapse a section to find the tools you need. On a computer, you can also collapse the whole sidebar. Select Add Features to see what each feature does, choose the ones your business needs, and click Save Changes. Available features in the sidebar provides shortcuts.',
+  },
+  {
+    category: 'Getting Started',
+    question: 'Can I turn off my online shop?',
+    answer: 'Yes. If your business has an online shop, go to Settings, open Features and find the ordering settings. Turn off Web shop page and click Save Ordering Settings. Your waaiio.com/s/ shop becomes unavailable to customers. You can turn it back on in the same place. Customers can still order through your WhatsApp bot when ordering is enabled.',
   },
   {
     category: 'Getting Started',
@@ -59,6 +69,16 @@ const helpArticles = (open: boolean): HelpArticle[] => [
   },
   {
     category: 'Bookings & Appointments',
+    question: 'How do I organize services into categories?',
+    answer: 'In Services, add or edit a service and choose an existing Category or enter a new one, such as Hair or Facials. Save each service. If more than one group is available, customers choose a category before selecting a service. Uncategorized services appear under Other services. With just one group or no categories, customers go straight to the service list.',
+  },
+  {
+    category: 'Bookings & Appointments',
+    question: 'How do customers find a service in a long list?',
+    answer: 'Customers can select More or Previous to browse additional pages, type an eligible service name directly, or select an item by its number on the displayed page. When viewing a category, select Back to categories to browse a different group. Services with variable prices show their starting price.',
+  },
+  {
+    category: 'Bookings & Appointments',
     question: 'Can customers reschedule their booking?',
     answer: 'Yes. A customer can type "reschedule" in the WhatsApp chat at any time. The bot will show their upcoming bookings and let them pick a new date and time. You\'ll be notified of the change.',
   },
@@ -70,7 +90,7 @@ const helpArticles = (open: boolean): HelpArticle[] => [
   {
     category: 'Bookings & Appointments',
     question: 'Does the bot send reminders?',
-    answer: 'Yes! The bot automatically sends a reminder to the customer before their appointment (usually 24 hours and 2 hours before). This helps reduce no-shows by up to 60%.',
+    answer: 'Waaiio schedules reminders before a customer\'s appointment (usually 24 hours and 2 hours before). For accommodation reservations, a reminder is scheduled before the check-in date. Delivery depends on the customer\'s contact details, messaging eligibility and available delivery channels.',
   },
   {
     category: 'Bookings & Appointments',
@@ -87,17 +107,22 @@ const helpArticles = (open: boolean): HelpArticle[] => [
   {
     category: 'Payments & Payouts',
     question: 'How much does Waaiio cost?',
-    answer: 'Waaiio has 3 plans: Starter (no monthly fee, 3% per paid transaction), Pro (monthly subscription + 1.5% per transaction), and Premium (monthly subscription + 1% per transaction). Payment gateway fees are paid by your business on every plan. Category rates or a custom agreement may apply. Every new business gets a 14-day free trial of Pro and Premium features. Check our Pricing page for exact prices in your currency.',
+    answer: 'Waaiio has 3 plans: Starter (no monthly fee, 3% per paid transaction), Pro (monthly subscription + 1.5% per transaction), and Premium (monthly subscription + 1% per transaction). Payment gateway fees are paid by your business. Category rates or a custom agreement may apply. Where a Pro or Premium business offers eligible direct-to-business bank transfer, that payment has no Waaiio transaction fee or gateway fee. Every new business gets a 14-day free trial of Pro and Premium features. Check our Pricing page for exact prices in your currency.',
   },
   {
     category: 'Payments & Payouts',
     question: 'How do I get paid?',
-    answer: 'Add your bank details in Dashboard \u2192 Payouts. You can choose "Direct Split" (money goes to your bank after each transaction) or "Platform Managed" (we collect everything and send you a weekly payout every Monday). Free plan minimum payout is \u20A65,000.',
+    answer: 'Open Payouts in your dashboard to see the payment arrangements available for your business. With a connected-provider split, the provider sends your share through your connected account and Waaiio takes its fee. With Waaiio-managed payments, Waaiio collects the payment and pays out your eligible merchant balance through an administered settlement process.',
   },
   {
     category: 'Payments & Payouts',
     question: 'What payment methods can my customers use?',
-    answer: 'In Nigeria: bank transfer and card payments via Paystack (Ghana coming soon). In the US: card, Apple Pay, Google Pay, and Cash App via Square or Stripe. In the UK and Canada: card payments via Stripe.',
+    answer: 'Customers choose from the payment methods offered at their checkout. Options depend on the country, connected payment provider and your business settings. In Nigeria, card and bank transfer are available through Paystack. Ghana’s payment options are coming soon. In the US, UK and Canada, card or supported digital wallets may be available. If the shop offers direct bank transfer, follow its payment instructions and wait for confirmation.',
+  },
+  {
+    category: 'Payments & Payouts',
+    question: 'How do customers buy from an online shop?',
+    answer: 'Open the shop link, add products to your cart, and proceed to checkout. Enter the requested contact and delivery details. When asked, enter the verification code sent to your WhatsApp number, then choose an available payment option and follow its instructions. You can also select Order on WhatsApp to start an order in chat.',
   },
   {
     category: 'Payments & Payouts',
@@ -107,7 +132,12 @@ const helpArticles = (open: boolean): HelpArticle[] => [
   {
     category: 'Payments & Payouts',
     question: 'How long does it take to receive my money?',
-    answer: 'With Direct Split mode: 1-3 business days after each transaction. With Platform Managed mode: weekly payouts every Monday. The exact timing depends on your payment gateway and bank.',
+    answer: 'Timing depends on your payment arrangement. For connected-provider payments, the provider\'s settlement schedule and your bank determine when funds arrive. For Waaiio-managed payments, see your payable balance and payout status in Payouts. The merchant settlement is marked paid after the outbound transfer is sent and its completion is recorded by an authorized administrator.',
+  },
+  {
+    category: 'Payments & Payouts',
+    question: 'Can I go back or continue without a promo code?',
+    answer: 'At the WhatsApp checkout promo-code prompt, select Back to return to the preceding transaction step, or Continue without to proceed without a promo code. Your current order, booking or reservation selections are kept.',
   },
   {
     category: 'Payments & Payouts',
@@ -125,6 +155,26 @@ const helpArticles = (open: boolean): HelpArticle[] => [
     category: 'WhatsApp Bot',
     question: 'Can I customise what the bot says?',
     answer: 'Yes. Go to WhatsApp Bot in your dashboard. You can change the bot\'s name, greeting message, and personality. For example, you can make it formal, friendly, or even add a bit of humour. Business-tier users get full white-label branding.',
+  },
+  {
+    category: 'WhatsApp Bot',
+    question: 'How do I change the order of my bot menu?',
+    answer: 'Open WhatsApp Setup and find Bot Menu Order. Drag items or use the move buttons to reorder your available standard options and published custom flows. Use Previous and Next to view all dashboard pages. Edit standard option labels here. To rename a custom flow, open it in Custom flows and publish your changes. The ordering is saved as you make changes. Customers can browse longer menus using More and Previous in WhatsApp.',
+  },
+  {
+    category: 'WhatsApp Bot',
+    question: 'How do customers order products with sizes or colors?',
+    answer: 'Customers open your catalog, select a product and choose its available size, color or other options. The bot then asks for the quantity, showing the selected variant and price. They can add more items or continue to checkout after reviewing their cart.',
+  },
+  {
+    category: 'WhatsApp Bot',
+    question: 'How do customers navigate a custom flow?',
+    answer: 'Customers can choose a published custom flow from the shop menu. While in the flow, Main menu (or typing menu) returns to the shop menu. Back or Start over restarts the current custom flow, and Cancel closes it. Follow the buttons displayed in the chat.',
+  },
+  {
+    category: 'WhatsApp Bot',
+    question: 'How do I receive WhatsApp notifications about my business?',
+    answer: 'When WhatsApp alerts are available for your business, enter your personal WhatsApp number with its country code during setup or under Settings → Features → Notifications. Review the price and agree to receive alerts. Choose Turn on WhatsApp alerts. Open the confirmation link or scan its QR code, then tap Send in WhatsApp to confirm. You can also invite team members to receive selected notifications. Each recipient must confirm, and each WhatsApp alert is charged at the agreed price from your messaging balance. Recipients can reply STOP to stop alerts. Email notifications remain free.',
   },
   {
     category: 'WhatsApp Bot',
@@ -162,7 +212,7 @@ const helpArticles = (open: boolean): HelpArticle[] => [
   {
     category: 'Account & Billing',
     question: 'Is my data safe?',
-    answer: 'Yes. We use bank-level encryption, your data is stored on secure servers, and we never share your information with third parties. We comply with GDPR and Nigerian data protection regulations (NDPR). You can read our full Privacy Policy for details.',
+    answer: 'We protect your information and do not sell your personal data. We share data with the service providers described in our Privacy Policy to deliver and operate Waaiio, including payments and messaging. Read the full Privacy Policy for details about processing, safeguards and your rights.',
   },
   {
     category: 'Account & Billing',
