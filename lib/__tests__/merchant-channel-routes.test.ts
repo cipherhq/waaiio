@@ -15,7 +15,7 @@ function from(table: string) {
   const value = () => {
     if (table === 'businesses') return { id: 'business', owner_id: state.owner, wa_method: 'dedicated', country_code: 'GH' };
     if (table === 'whatsapp_channel_candidates') return filters.id === state.candidate && filters.business_id === 'business' && (!filters.status || filters.status === state.candidateStatus)
-      ? { id: state.candidate, status: state.candidateStatus, business_id: 'business', connection_source: state.source, waba_id: 'candidate-waba', meta_access_token: 'encrypted-candidate-token' } : null;
+      ? { id: state.candidate, status: state.candidateStatus, business_id: 'business', connection_source: state.source, waba_id: '12345678', phone_number_id: '23456789', meta_access_token: 'encrypted-candidate-token' } : null;
     return null;
   };
   const chain: Record<string, any> = {
@@ -150,9 +150,16 @@ describe('merchant channel HTTP handlers', () => {
   });
   it('uses the selected embedded candidate credential for post-promotion templates', async () => {
     state.source = 'embedded_signup';
+    const started = Date.now();
     expect((await finish(request({ business_id: 'business', candidate_id: state.candidate, step_up_id: 'step-up' }))).status).toBe(200);
     expect(state.decrypt).toHaveBeenCalledWith('encrypted-candidate-token');
-    expect(state.template).toHaveBeenCalledWith('candidate-waba', 'candidate-token');
+    expect(state.template).toHaveBeenCalledExactlyOnceWith('12345678', 'candidate-token', {
+      kind: 'dedicated',
+      scope: expect.objectContaining({ businessId: 'business', ownerId: 'owner', channelId: 'promoted', wabaId: '12345678',
+        phoneId: '23456789', token: 'candidate-token', expectedStoredToken: 'encrypted-candidate-token', deadline: expect.any(Number), signal: expect.any(AbortSignal) }),
+    });
+    expect(state.template.mock.calls[0][2].scope.deadline).toBeGreaterThanOrEqual(started + 20_000);
+    expect(state.template.mock.calls[0][2].scope.deadline).toBeLessThanOrEqual(Date.now() + 20_000);
   });
   it('rejects missing destination and binds different destinations to different authorizations', () => {
     expect(() => canonicalMerchantParams('channel_disconnect', 'business')).toThrow('target_channel_id required');
