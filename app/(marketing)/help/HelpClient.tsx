@@ -122,7 +122,7 @@ const helpArticles = (open: boolean): HelpArticle[] => [
   {
     category: 'Payments & Payouts',
     question: 'How do customers buy from an online shop?',
-    answer: 'Open the shop link, add products to your cart, and proceed to checkout. Enter the requested contact and delivery details. When asked, enter the verification code sent to your WhatsApp number, then choose an available payment option and follow its instructions. You can also select Shop on WhatsApp to start an order in chat.',
+    answer: 'Open the shop link, add products to your cart, and proceed to checkout. Enter the requested contact and delivery details. When asked, enter the verification code sent to your WhatsApp number, then choose an available payment option and follow its instructions. You can also select Order on WhatsApp to start an order in chat.',
   },
   {
     category: 'Payments & Payouts',
@@ -132,7 +132,7 @@ const helpArticles = (open: boolean): HelpArticle[] => [
   {
     category: 'Payments & Payouts',
     question: 'How long does it take to receive my money?',
-    answer: 'Timing depends on your payment arrangement. For connected-provider payments, the provider\'s settlement schedule and your bank determine when funds arrive. For Waaiio-managed payments, see your payable balance and payout status in Payouts. Waaiio records a completed settlement after the payment has been confirmed.',
+    answer: 'Timing depends on your payment arrangement. For connected-provider payments, the provider\'s settlement schedule and your bank determine when funds arrive. For Waaiio-managed payments, see your payable balance and payout status in Payouts. The merchant settlement is marked paid after the outbound transfer is sent and its completion is recorded by an authorized administrator.',
   },
   {
     category: 'Payments & Payouts',
@@ -174,7 +174,7 @@ const helpArticles = (open: boolean): HelpArticle[] => [
   {
     category: 'WhatsApp Bot',
     question: 'How do I receive WhatsApp notifications about my business?',
-    answer: 'During setup or under Settings → Features → Notifications, enter your personal WhatsApp number with its country code, review the price and agree to receive alerts. Choose Turn on WhatsApp alerts. Open the confirmation link or scan its QR code, then tap Send in WhatsApp to confirm. You can also invite team members to receive selected notifications. Each recipient must confirm, and each WhatsApp alert is charged at the agreed price from your messaging balance. Recipients can reply STOP to stop alerts. Email notifications remain free.',
+    answer: 'When WhatsApp alerts are available for your business, enter your personal WhatsApp number with its country code during setup or under Settings → Features → Notifications. Review the price and agree to receive alerts. Choose Turn on WhatsApp alerts. Open the confirmation link or scan its QR code, then tap Send in WhatsApp to confirm. You can also invite team members to receive selected notifications. Each recipient must confirm, and each WhatsApp alert is charged at the agreed price from your messaging balance. Recipients can reply STOP to stop alerts. Email notifications remain free.',
   },
   {
     category: 'WhatsApp Bot',

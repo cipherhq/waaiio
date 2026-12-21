@@ -19,7 +19,7 @@ describe('Official numbers page', { timeout: 20_000 }, () => {
     for (const n of ['+234 814 726 8098', '+234 903 756 4008', '+44 7476 950664', '+1 202-922-6251', '+1 639-739-1803']) {
       expect(screen.getByText(n)).toBeTruthy();
     }
-    expect(screen.getByText('+234 814 726 8098').closest('li')?.textContent).toContain('Default for new shops');
+    expect(screen.getByText('+234 814 726 8098').closest('li')?.textContent).toContain('Default for new shared-number shops');
     expect(screen.getByText('+234 903 756 4008').closest('li')?.textContent).toContain('Existing shops and fallback');
     for (const c of ['Nigeria', 'United Kingdom', 'United States', 'Canada']) {
       expect(screen.getAllByText(c).length).toBeGreaterThan(0);
