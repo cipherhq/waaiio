@@ -30,11 +30,13 @@ vi.mock('@/lib/payments/transaction-followup', () => ({
 // ── Boundary mocks ──
 
 const mockGetSavedMethods = vi.fn().mockResolvedValue([]);
+const mockRequiresPin = vi.fn();
+const mockChargeSavedMethod = vi.fn();
 vi.mock('@/lib/payments/saved-payment-adapter', () => ({
   savedPaymentAdapter: {
     getSavedMethods: (...a: unknown[]) => mockGetSavedMethods(...a),
-    chargeSavedMethod: vi.fn(),
-    requiresPin: vi.fn(),
+    chargeSavedMethod: (...a: unknown[]) => mockChargeSavedMethod(...a),
+    requiresPin: (...a: unknown[]) => mockRequiresPin(...a),
     verifyPin: vi.fn(),
   },
 }));
@@ -75,7 +77,8 @@ vi.mock('@/lib/bot/flows/shared/bank-transfer', () => ({
   BANK_ONLY_BUTTONS: [{ id: 'sent_transfer', title: "I've sent transfer" }],
 }));
 
-vi.mock('@/lib/bot/flows/shared/terms', () => ({
+vi.mock('@/lib/bot/flows/shared/terms', async (original) => ({
+  ...await original<typeof import('@/lib/bot/flows/shared/terms')>(),
   getTermsPrompt: vi.fn().mockReturnValue([{ type: 'buttons', body: 'T&C', buttons: [{ id: 'accept_terms', title: 'Accept' }] }]),
 }));
 vi.mock('@/lib/bot/flows/shared/capability-guard', () => ({
@@ -337,6 +340,92 @@ describe('Owner new-order alert — online orders alert only after payment (Owne
 
     expect(JSON.stringify(msgs)).toContain('pay_saved');
     expect(mockNotifyOwnerNewOrder).not.toHaveBeenCalled();
+  });
+
+  it('Back from a saved-card PIN reopens the same order payment choice on reconfirmation', async () => {
+    savedCardOnFile();
+    onlineOnly();
+    const db = orderingSupabase({ created: false });
+    const from = db.from.getMockImplementation();
+    db.from.mockImplementation((table: string) => {
+      const query = from(table);
+      if (table === 'products') query.then = (resolve: (result: unknown) => unknown) => resolve({ data: [
+        { id: 'p1', name: 'Jollof Rice', price: 5000, stock_quantity: 10, track_inventory: true, is_active: true, deleted_at: null },
+      ], error: null });
+      return query;
+    });
+    mockRequiresPin.mockResolvedValue({ required: true, locked: false });
+    const sd = { ...newOrderSession(), capabilities: ['ordering'], _step_history: ['review_order_summary'] };
+    const ctx = flowCtx(db, sd);
+    const session = { ...ctx.session, current_step: 'review_order_summary', conversation_log: [] };
+    db.rpc.mockImplementation(async (name: string, args?: Record<string, unknown>) => {
+      if (name === 'update_session_cas') return { data: { success: true, version: session.version + 1 }, error: null };
+      if (name === 'cancel_stale_order_atomic') return { data: { cancelled: false, reason: 'instant_not_expired' }, error: null };
+      if (name === 'create_order_atomic' && args?.p_preview) return { data: { is_preview: true, created: false, server_total: 5000, server_discount: 0, server_volume_discount: 0, tax_snapshot: null }, error: null };
+      if (name === 'calculate_volume_discount') return { data: 0, error: null };
+      if (name === 'create_order_atomic') return { data: { order_id: ORDER_ID, reference_code: ORDER_REF, created: false }, error: null };
+      return { data: { success: true }, error: null };
+    });
+    const { FlowExecutor } = await import('../executor');
+    const executor = new FlowExecutor(db, ctx.sender, ctx.standalone, ctx.intelligence);
+    await executor.execute(ctx.from, 'confirm_order', session, ctx.business, undefined, 'button');
+    expect(ctx.sender.sendButtons).toHaveBeenCalledWith(expect.objectContaining({
+      buttons: expect.arrayContaining([expect.objectContaining({ id: 'pay_saved' })]),
+    }));
+    expect(session.current_step).toBe('process_order');
+    await executor.execute(ctx.from, 'pay_saved', session, ctx.business, undefined, 'button');
+    expect(session.session_data._awaiting_card_pin).toBe(true);
+    expect(ctx.sender.sendText).toHaveBeenCalledWith(expect.objectContaining({ text: expect.stringContaining('Waaiio PIN') }));
+    vi.mocked(ctx.sender.sendButtons).mockClear();
+    await executor.execute(ctx.from, 'Back', session, ctx.business, undefined, 'text');
+    expect(session.current_step).toBe('review_order_summary');
+    expect(session.session_data._awaiting_card_pin).toBeUndefined();
+    expect(session.session_data._saved_method_id).toBeUndefined();
+    expect(session.session_data.order_id).toBe(ORDER_ID);
+    expect(mockInitializePayment).not.toHaveBeenCalled();
+    expect(ctx.sender.sendButtons).toHaveBeenCalledWith(expect.objectContaining({
+      buttons: expect.arrayContaining([expect.objectContaining({ id: 'confirm_order' })]),
+    }));
+    vi.mocked(ctx.sender.sendButtons).mockClear();
+    await executor.execute(ctx.from, 'confirm_order', session, ctx.business, undefined, 'button');
+    expect(ctx.sender.sendButtons).toHaveBeenCalledWith(expect.objectContaining({
+      buttons: expect.arrayContaining([expect.objectContaining({ id: 'pay_saved' })]),
+    }));
+    expect(session.session_data.order_id).toBe(ORDER_ID);
+    expect(mockInitializePayment).not.toHaveBeenCalled();
+    expect(mockChargeSavedMethod).not.toHaveBeenCalled();
+    expect(db.rpc.mock.calls.filter(([name, args]: [string, Record<string, unknown>]) => name === 'create_order_atomic' && !args?.p_preview)).toHaveLength(1);
+    expect(db.rpc.mock.calls.some(([name]: [string]) => name === 'cancel_order_immediate')).toBe(false);
+  });
+
+  it.each([
+    { _saved_card_paid: true }, { _saved_card_indeterminate: true }, { _saved_card_requires_auth: true },
+    { _saved_card_payment_id: 'existing-payment' }, { payment_reference: 'existing-ref' }, { bank_transfer_reference: 'transfer-ref' },
+  ])('never clears existing payment outcome evidence on Back: %j', async (paymentState) => {
+    const db = orderingSupabase({ created: false });
+    const ctx = flowCtx(db, { ...newOrderSession(), capabilities: ['ordering'], order_id: ORDER_ID, reference_code: ORDER_REF,
+      _step_history: ['review_order_summary', 'process_order'], _awaiting_card_pin: true, _saved_method_id: 'spm-1', ...paymentState });
+    const session = { ...ctx.session, conversation_log: [] };
+    const { FlowExecutor } = await import('../executor');
+    await new FlowExecutor(db, ctx.sender, ctx.standalone, ctx.intelligence).execute(ctx.from, 'Back', session, ctx.business, undefined, 'text');
+    expect(session.session_data).toMatchObject({ _awaiting_card_pin: true, _saved_method_id: 'spm-1', order_id: ORDER_ID, ...paymentState });
+    expect(mockChargeSavedMethod).not.toHaveBeenCalled();
+    expect(mockInitializePayment).not.toHaveBeenCalled();
+  });
+
+  it('a stale Back CAS emits no payment prompt and never initializes or cancels a payment', async () => {
+    const db = orderingSupabase({ created: false });
+    const ctx = flowCtx(db, { ...newOrderSession(), capabilities: ['ordering'], order_id: ORDER_ID, reference_code: ORDER_REF,
+      _step_history: ['review_order_summary', 'process_order'], _awaiting_card_pin: true, _saved_method_id: 'spm-1' });
+    const session = { ...ctx.session, conversation_log: [] };
+    db.rpc.mockResolvedValue({ data: { success: false, reason: 'version_conflict' }, error: null });
+    const { FlowExecutor } = await import('../executor');
+    await new FlowExecutor(db, ctx.sender, ctx.standalone, ctx.intelligence).execute(ctx.from, 'Back', session, ctx.business, undefined, 'text');
+    expect(ctx.sender.sendButtons).not.toHaveBeenCalled();
+    expect(ctx.sender.sendText).not.toHaveBeenCalled();
+    expect(mockChargeSavedMethod).not.toHaveBeenCalled();
+    expect(mockInitializePayment).not.toHaveBeenCalled();
+    expect(db.rpc.mock.calls.some(([name]: [string]) => name === 'cancel_order_immediate')).toBe(false);
   });
 
   it('saved card skipped, then online link only: still NO creation alert', async () => {
