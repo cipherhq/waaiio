@@ -100,7 +100,7 @@ export interface FlowContext {
   supabase: SupabaseClient;
   sender: MessageSender;
   /** This turn's explicit order cancellation owns payment prompts and branch routing. */
-  suppressOrderPaymentPrompt?: boolean;
+  orderCancellationTurn?: 'explicit' | 'saved_card';
   /** Ephemeral next() confirmations, emitted only after destination CAS. */
   deferredTransitionMessages?: PromptMessage[];
   /** This execution started on select_service with an incoming customer message. */

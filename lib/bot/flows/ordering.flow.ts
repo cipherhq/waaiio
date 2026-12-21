@@ -29,7 +29,7 @@ import { checkTierLimit } from '@/lib/tier-limits';
 import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
 import { buildSavedCardOffer, handleSavedCardInput } from './shared/saved-card-flow';
-import { explicitOrderCancellation } from './shared/order-cancellation';
+import { explicitOrderCancellation, explicitSavedCardCancellation } from './shared/order-cancellation';
 import { safeButtons } from './shared/safe-interactive';
 import { isProductAvailable, computeVariantAvailability, getViableAxisValues } from './shared/product-availability';
 import { filterAvailableToday } from '@/lib/products/availability-today';
@@ -3209,7 +3209,7 @@ export const orderingFlow: FlowDefinition = {
         return undefined;
       },
       async prompt(ctx: FlowContext): Promise<PromptMessage[]> {
-        if (ctx.suppressOrderPaymentPrompt) return [];
+        if (ctx.orderCancellationTurn) return [];
         const d = ctx.session.session_data;
         // #393: Suppress re-prompt while awaiting saved-card PIN entry
         if (d._awaiting_card_pin) return [];
@@ -3961,7 +3961,7 @@ export const orderingFlow: FlowDefinition = {
             transactionCategory: 'ordering',
           });
           if (savedResult) {
-            if (savedResult.data?._saved_card_cancelled === true) ctx.suppressOrderPaymentPrompt = true;
+            if (savedResult.data?._saved_card_cancelled === true) ctx.orderCancellationTurn = 'saved_card';
             return savedResult;
           }
         }
@@ -3979,6 +3979,9 @@ export const orderingFlow: FlowDefinition = {
       },
       async next(ctx: FlowContext) {
         const d = ctx.session.session_data;
+        if (ctx.orderCancellationTurn === 'saved_card' && d._saved_card_cancelled) {
+          return explicitSavedCardCancellation(ctx);
+        }
         if (d._action === 'cancelled' || d._action === 'already_confirmed' || d._action === 'payment_confirmed' && !d._saved_card_paid) {
           return null;
         }
@@ -4005,17 +4008,7 @@ export const orderingFlow: FlowDefinition = {
           d.payment_reference = `${d.reference_code as string}-saved`;
           return 'await_order_payment';
         }
-        if (d._saved_card_cancelled) {
-          const result = await explicitOrderCancellation(ctx, 'saved_card_cancelled',
-            'Order cancelled. Send *Hi* to start over.', 'cancelled');
-          delete d._saved_card_cancelled;
-          if (result.valid) {
-            Object.assign(d, result.data);
-            return null;
-          }
-          await ctx.sender.sendText({ to: ctx.from, text: await ctx.t(result.errorMessage!) });
-          return 'await_order_payment';
-        }
+        if (d._saved_card_cancelled) return explicitSavedCardCancellation(ctx);
         if (d._skip_saved_card && d._saved_method_id) {
           delete d._saved_method_id;
           // Retain _skip_saved_card so buildSavedCardOffer() is bypassed on re-prompt
@@ -4055,7 +4048,7 @@ export const orderingFlow: FlowDefinition = {
       id: 'await_order_payment',
       acceptsMedia: true,
       async prompt(ctx: FlowContext): Promise<PromptMessage[]> {
-        if (ctx.suppressOrderPaymentPrompt) return [];
+        if (ctx.orderCancellationTurn) return [];
         const d = ctx.session.session_data;
         const dvaMessage = await currentDvaPaymentMessage(ctx);
         if (dvaMessage) return [{ type: 'text', text: dvaMessage.message }];
@@ -4307,6 +4300,10 @@ export const orderingFlow: FlowDefinition = {
       },
       async next(ctx: FlowContext) {
         const d = ctx.session.session_data;
+        if (ctx.orderCancellationTurn === 'explicit' && (d._action === 'cancel' || d._action === 'already_confirmed')) {
+          delete d._retry_payment;
+          return null;
+        }
         if (d._retry_payment) {
           delete d._retry_payment;
           return 'process_order';

@@ -39,6 +39,7 @@ export function cancellationFixture(step: 'process_order' | 'await_order_payment
     tender: success(null) as Response,
     payments: success([]) as Response,
     late: success([]) as Response,
+    foreignLate: undefined as Response | undefined,
     dva: success({ status: 'none' }) as Response,
     cancel: success({ cancelled: true }) as Response,
     beforeRead: undefined as ((table: string, count: number) => void) | undefined,
@@ -60,7 +61,13 @@ export function cancellationFixture(step: 'process_order' | 'await_order_payment
           return success({ ...live, session_data: { ...live.session_data } });
         case 'web_order_tenders': return state.tender;
         case 'payments': return state.payments;
-        case 'late_payments': return state.late;
+        case 'late_payments': {
+          if (!filters.business_id_neq) return state.late;
+          if (state.foreignLate) return state.foreignLate;
+          if (state.late.error) return state.late;
+          const rows = Array.isArray(state.late.data) ? state.late.data : [];
+          return success(rows.find(row => row.business_id !== filters.business_id_neq) || null);
+        }
         case 'businesses': return success({ name: 'Test Shop' });
         default: return success([]);
       }
@@ -74,6 +81,7 @@ export function cancellationFixture(step: 'process_order' | 'await_order_payment
         return query;
       }),
       eq: vi.fn((column: string, value: unknown) => { filters[column] = value; return query; }),
+      neq: vi.fn((column: string, value: unknown) => { filters[column + '_neq'] = value; return query; }),
       in: vi.fn((column: string, value: unknown) => { filters[column] = value; return query; }),
       or: vi.fn((value: string) => { filters.or = value; return query; }),
       order: vi.fn(() => query),

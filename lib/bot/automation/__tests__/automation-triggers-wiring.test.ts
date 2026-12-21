@@ -425,7 +425,8 @@ describe('order cancelled by the customer in chat (Owner Q3: only a person cance
     const src = readFileSync(join(process.cwd(), 'lib/bot/flows/ordering.flow.ts'), 'utf8');
     const helper = readFileSync(join(process.cwd(), 'lib/bot/flows/shared/order-cancellation.ts'), 'utf8');
     expect(src.match(/explicitOrderCancellation\(ctx, 'customer_cancel'/g)).toHaveLength(2);
-    expect(src.match(/explicitOrderCancellation\(ctx, 'saved_card_cancelled'/g)).toHaveLength(1);
+    expect(src.match(/explicitSavedCardCancellation\(ctx\)/g)).toHaveLength(2);
+    expect(helper.match(/explicitOrderCancellation\(ctx, 'saved_card_cancelled'/g)).toHaveLength(1);
     expect(helper.match(/fireCustomerOrderCancelled\(ctx\.supabase/g)).toHaveLength(1);
     expect(helper).toMatch(/if \(outcome\.cancelled === true\) \{[\s\S]*?fireCustomerOrderCancelled/);
   });

@@ -105,7 +105,7 @@ async function cancelOrder(ctx: FlowContext, reason: CancelReason, successText: 
     const dva = await checkDvaPaymentForOrder(ctx.supabase, {
       orderId, businessId: order.business_id, customerId: order.user_id,
     });
-    const late = await lateIvePaidForOrder(ctx.supabase, orderId);
+    const late = await lateIvePaidForOrder(ctx.supabase, orderId, order.business_id);
     const cautionResult = !dva && !late ? await mayHaveExposedCheckout(ctx, order) : false;
     const live = await readScope(ctx, orderId);
     if (!live || live.user_id !== order.user_id || live.bot_session_id !== order.bot_session_id
@@ -165,7 +165,7 @@ export async function explicitOrderCancellation(
 ): Promise<ValidationResult> {
   // A failed validation normally re-runs a payment prompt, and a successful
   // validation may use merchant branch overrides. This explicit action only answers.
-  ctx.suppressOrderPaymentPrompt = true;
+  ctx.orderCancellationTurn = reason === 'saved_card_cancelled' ? 'saved_card' : 'explicit';
   const outcome = await cancelOrder(ctx, reason, successText);
   if (outcome.kind === 'preserved') {
     if (outcome.hold) {
@@ -176,4 +176,17 @@ export async function explicitOrderCancellation(
   }
   if (outcome.kind !== 'cancelled') await ctx.sender.sendText({ to: ctx.from, text: await ctx.t(outcome.text) });
   return { valid: true, data: { _action: outcome.kind === 'confirmed' ? 'already_confirmed' : successAction } };
+}
+
+/** Current saved-card cancellation consumes just its intent and recovers at the existing payment step. */
+export async function explicitSavedCardCancellation(ctx: FlowContext): Promise<string | null> {
+  const result = await explicitOrderCancellation(ctx, 'saved_card_cancelled',
+    'Order cancelled. Send *Hi* to start over.', 'cancelled');
+  delete ctx.session.session_data._saved_card_cancelled;
+  if (result.valid) {
+    Object.assign(ctx.session.session_data, result.data);
+    return null;
+  }
+  await ctx.sender.sendText({ to: ctx.from, text: await ctx.t(result.errorMessage || getFlowCopy(ctx.copyLang, 'nav.cancel_retry')) });
+  return 'await_order_payment';
 }

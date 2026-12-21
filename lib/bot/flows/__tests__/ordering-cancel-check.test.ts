@@ -216,6 +216,37 @@ describe('Explicit ordering cancellation authority', () => {
     expect(cancelCalls(f)).toHaveLength(0);
   });
 
+  it('fails closed on a reclassified foreign unresolved review for the exact order', async () => {
+    const f = cancellationFixture();
+    f.state.late = success([{ kind: 'payment_review', state: 'open', reason: 'business_mismatch', custody: 'waaiio',
+      created_at: new Date().toISOString(), order_id: CANCEL_IDS.order, business_id: CANCEL_IDS.otherBusiness }]);
+    expect(await process.validate('cancel_order', f.context)).toMatchObject({ valid: false, errorMessage: 'Something went wrong. Please try again.' });
+    expect(f.reads.some(r => r.table === 'businesses')).toBe(false);
+    expect(cancelCalls(f)).toHaveLength(0);
+    expect(mocked.automation).not.toHaveBeenCalled();
+  });
+
+  it('checks foreign unresolved reviews beyond the newest same-business rows', async () => {
+    const f = cancellationFixture();
+    f.state.foreignLate = success({ id: 'older-foreign-review' });
+    f.state.late = success([{ kind: 'payment_review', state: 'open', reason: 'pending_order_closed', custody: 'waaiio',
+      created_at: new Date().toISOString(), order_id: CANCEL_IDS.order, business_id: CANCEL_IDS.business }]);
+    expect(await process.validate('cancel_order', f.context)).toMatchObject({ valid: false, errorMessage: 'Something went wrong. Please try again.' });
+    expect(f.reads.some(r => r.table === 'late_payments' && r.filters.business_id_neq === CANCEL_IDS.business)).toBe(true);
+    expect(f.reads.some(r => r.table === 'businesses')).toBe(false);
+    expect(cancelCalls(f)).toHaveLength(0);
+  });
+
+  it('rejects a tenant mismatch newly observed in the current order-review result', async () => {
+    const f = cancellationFixture();
+    f.state.foreignLate = success(null);
+    f.state.late = success([{ kind: 'payment_review', state: 'open', reason: 'business_mismatch',
+      created_at: new Date().toISOString(), order_id: CANCEL_IDS.order, business_id: CANCEL_IDS.otherBusiness }]);
+    expect(await process.validate('cancel_order', f.context)).toMatchObject({ valid: false, errorMessage: 'Something went wrong. Please try again.' });
+    expect(f.reads.some(r => r.table === 'businesses')).toBe(false);
+    expect(cancelCalls(f)).toHaveLength(0);
+  });
+
   it.each(['dva', 'late'] as const)('fails closed on unknown %s without inventing a permanent hold', async key => {
     const f = cancellationFixture();
     f.state[key] = failure();
@@ -300,6 +331,39 @@ describe('Cancellation through the real flow executor', () => {
     expect(mocked.branch).not.toHaveBeenCalled();
     expect(mocked.initialize).not.toHaveBeenCalled();
     expect(mocked.automation).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    { cancelled: true }, { cancelled: false, reason: 'cancelled' }, { cancelled: false, reason: 'confirmed' },
+  ])('prioritizes the actual terminal payment-step cancellation over stale retry intent: %j', async reply => {
+    const f = cancellationFixture('await_order_payment');
+    f.state.cancel = success(reply);
+    f.context.session.session_data._retry_payment = true;
+    await execute(f, 'go_back');
+    expect(f.state.live.current_step).not.toBe('process_order');
+    expect(f.state.live.session_data._retry_payment).toBeUndefined();
+    expect(cancelCalls(f)).toHaveLength(1);
+    expect(mocked.initialize).not.toHaveBeenCalled();
+    expect(mocked.automation).toHaveBeenCalledTimes(reply.cancelled ? 1 : 0);
+  });
+
+  it('prioritizes the current saved-card cancellation over stale PIN, paid, indeterminate and action markers', async () => {
+    const f = cancellationFixture();
+    Object.assign(f.context.session.session_data, {
+      _saved_method_id: 'test-saved-method', _awaiting_card_pin: true, _saved_card_paid: true,
+      _saved_card_indeterminate: true, _saved_card_requires_auth: true, _action: 'already_confirmed',
+      _saved_card_payment_id: 'older-saved-payment',
+    });
+    f.state.cancel = success({ cancelled: false, reason: 'has_successful_payment' });
+    await execute(f, 'go_back');
+    expect(cancelCalls(f)).toEqual([['cancel_order_immediate', { p_order_id: CANCEL_IDS.order, p_reason: 'saved_card_cancelled' }]]);
+    expect(f.state.live.current_step).toBe('await_order_payment');
+    expect(f.state.live.is_active).toBe(true);
+    expect(f.state.live.session_data._saved_card_cancelled).toBeUndefined();
+    expect(f.state.live.session_data._saved_card_paid).toBe(true);
+    expect(sent(f)).toContain('being processed');
+    expect(mocked.initialize).not.toHaveBeenCalled();
+    expect(mocked.automation).not.toHaveBeenCalled();
   });
 
   it.each(['skip', 'custom'] as const)('consumes saved-card cancel and preserves recovery despite %s destination override', async action => {

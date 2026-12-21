@@ -333,11 +333,13 @@ describe('M393 structural: cancel_order_immediate', () => {
   });
 
   it('saved_card_cancelled uses the same RPC helper', () => {
-    expect(orderingSource.match(/explicitOrderCancellation\(ctx, 'saved_card_cancelled'/g)).toHaveLength(1);
+    expect(orderingSource.match(/explicitSavedCardCancellation\(ctx\)/g)).toHaveLength(2);
+    expect(cancellationSource.match(/explicitOrderCancellation\(ctx, 'saved_card_cancelled'/g)).toHaveLength(1);
   });
 
   it('three explicit callers reuse one cancellation RPC without changing re-entry authority', () => {
-    expect(orderingSource.match(/explicitOrderCancellation\(ctx,/g)).toHaveLength(3);
+    expect(orderingSource.match(/explicitOrderCancellation\(ctx, 'customer_cancel'/g)).toHaveLength(2);
+    expect(cancellationSource.match(/explicitOrderCancellation\(ctx, 'saved_card_cancelled'/g)).toHaveLength(1);
     expect(cancellationSource.match(/rpc\('cancel_order_immediate'/g)).toHaveLength(1);
     expect(orderingSource).toContain("p_reason: 'legacy_no_marker_recreate'");
   });
