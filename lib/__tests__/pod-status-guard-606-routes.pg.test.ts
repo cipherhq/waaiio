@@ -23,7 +23,7 @@ if (!URL_DB) throw new Error('TEST_DATABASE_URL is required for the M606 route t
 if (!['localhost', '127.0.0.1', '[::1]'].includes(new URL(URL_DB).hostname)) throw new Error('Disposable local PostgreSQL required');
 
 type Row = Record<string, any>;
-const m = vi.hoisted(() => ({ service: null as unknown, user: null as null | { id: string }, sends: [] as Row[], payments: [] as Row[] }));
+const m = vi.hoisted(() => ({ service: null as unknown, user: null as null | { id: string }, sends: [] as Row[], payments: [] as Row[], channel: null as Row | null }));
 vi.mock('@/lib/supabase/service', () => ({ createServiceClient: () => m.service }));
 vi.mock('@supabase/ssr', () => ({
   createServerClient: () => ({ auth: { getUser: async () => ({ data: { user: m.user }, error: null }) } }),
@@ -46,7 +46,9 @@ vi.mock('@/lib/logger', () => {
 });
 vi.mock('@/lib/channels/channel-resolver', () => ({
   ChannelResolver: class {
-    resolveByBusinessId = async () => ({ sender: {
+    resolveByBusinessId = async () => ({ channel: m.channel, cloud: {
+      getTemplates: async () => ({ data: [{ ...legacyOrderTemplate, id: '1', status: 'APPROVED' }] }),
+    }, sender: {
       sendText: async (a: Row) => { m.sends.push(a); return { success: true }; },
       sendTemplate: async (a: Row) => { m.sends.push(a); return { success: true }; },
     } });
@@ -65,6 +67,8 @@ import { POST as trackingPost } from '@/app/api/orders/tracking/route';
 import { POST as expireTransfers } from '@/app/api/cron/expire-transfers/route';
 import { safeFlowCleanup } from '@/lib/bot/handlers/escape-hatches';
 import { POD_STATUS_REFUSED_MESSAGE } from '@/lib/orders/pay-on-delivery';
+import { WAAIIO_TEMPLATES } from '@/lib/channels/provision-templates';
+const legacyOrderTemplate = WAAIIO_TEMPLATES.find(template => template.name === 'order_status_update')!;
 
 // Run as postgres (the owner of every migration object) even where the local login role differs.
 const pool = new pg.Pool({ connectionString: URL_DB, max: 10, options: '-c role=postgres' });
@@ -108,6 +112,12 @@ beforeAll(async () => {
     INSERT INTO public.profiles (id, first_name, last_name, email) VALUES ('${owner}', 'M606', 'Routes', 'm606r-${owner}@test.local');`);
   await q(`INSERT INTO public.businesses (id, name, slug, owner_id, address, city, neighborhood, phone, status, country_code)
     VALUES ($1::uuid, 'M606 route shop', 'm606r-' || $1::text, $2, '1 Test', 'Lagos', 'VI', '+0000', 'active', 'NG')`, [biz, owner]);
+  // Synthetic exact approved legacy sender for the ordinary-order positive
+  // path. The existing unpaid-order guard tests still prove zero emissions.
+  m.channel = (await q(`INSERT INTO public.whatsapp_channels
+    (id,country_code,phone_number,channel_type,provider,waba_id,phone_number_id,connection_method,connection_status,is_active,meta_access_token)
+    VALUES ($1,'NG','2348066060000','shared','meta_cloud','6060001','6060002','shared','active',true,'synthetic-token') RETURNING *`, [randomUUID()]))[0];
+  await q('UPDATE public.businesses SET assigned_channel_id=$2 WHERE id=$1', [biz, m.channel.id]);
   m.user = { id: owner };
   delete process.env.CRON_SECRET;
 });

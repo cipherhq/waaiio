@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { createClient } from '@/lib/supabase/server';
 import { requireCapability } from '@/lib/capabilities/api-guard';
-import { ChannelResolver } from '@/lib/channels/channel-resolver';
+import { prepareOrderStatusNotice, revalidateOrderStatusNotice } from '@/lib/channels/order-status-template';
 import { authenticateRequest } from '@/lib/api-auth';
 import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
 import { logger } from '@/lib/logger';
@@ -80,30 +80,19 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Could not update the order' }, { status: 500 });
     }
 
-    // Fetch business name
-    const { data: biz } = await supabase
-      .from('businesses')
-      .select('name')
-      .eq('id', businessId)
-      .single();
-    const bizName = biz?.name || 'your store';
-
     // Send WhatsApp notification to customer
     if (order.delivery_phone) {
       try {
-        const resolver = new ChannelResolver(supabase);
-        const resolved = await resolver.resolveByBusinessId(businessId);
-        if (!resolved?.sender) {
+        const prepared = await prepareOrderStatusNotice(supabase, { businessId, orderId, status: 'shipped',
+          expectedPhone: order.delivery_phone, expectedReference: order.reference_code,
+          tracking: { carrier: shippingCarrier || null, trackingNumber: trackingNumber || null } });
+        if (!prepared) {
           logger.warn('[TRACKING] No messaging channel configured for business', businessId);
           return NextResponse.json({ success: true });
         }
-        const sender = resolved.sender;
+        const { sender, phone, template } = prepared;
 
-        const phone = order.delivery_phone.startsWith('+')
-          ? order.delivery_phone.slice(1)
-          : order.delivery_phone;
-
-        let message = `Your order *${order.reference_code}* from *${bizName}* has been shipped!`;
+        let message = `Your order *${order.reference_code}* from *${prepared.businessName}* has been shipped!`;
         if (shippingCarrier) {
           message += `\n\nCarrier: ${shippingCarrier}`;
         }
@@ -113,13 +102,13 @@ export async function POST(request: NextRequest) {
 
         // Try template first (works outside 24h)
         let sent = false;
-        if (sender.sendTemplate) {
+        if (template && sender.sendTemplate) {
           try {
-            const tmplResult = await sender.sendTemplate({ to: phone, templateName: 'order_status_update', templateParams: [order.reference_code, 'shipped'] });
+            const tmplResult = await sender.sendTemplate({ to: phone, ...template });
             sent = tmplResult.success !== false;
           } catch { /* template failed */ }
         }
-        if (!sent) await sender.sendText({ to: phone, text: message });
+        if (!sent && await revalidateOrderStatusNotice(supabase, prepared)) await sender.sendText({ to: phone, text: message });
       } catch (err) {
         logger.error('[TRACKING] WhatsApp notification error:', err);
       }

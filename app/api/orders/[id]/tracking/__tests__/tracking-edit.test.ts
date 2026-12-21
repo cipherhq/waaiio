@@ -7,6 +7,7 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { NextRequest } from 'next/server';
+import { WAAIIO_TEMPLATES } from '@/lib/channels/provision-templates';
 
 // ── Hoisted mocks (survive vi.mock hoisting) ──
 const {
@@ -252,7 +253,13 @@ describe('PATCH /api/orders/[id]/tracking', () => {
     const notifId = 'notif-2';
 
     // Provide a channel so preflight passes and we reach the claim step
-    mockResolveByBusinessId.mockResolvedValueOnce({
+    const channel = { id: 'channel', channel_type: 'shared', business_id: null, provider: 'meta_cloud',
+      is_active: true, connection_status: 'active', connection_method: 'shared', waba_id: '1234', phone_number_id: '5678',
+      meta_access_token: 'synthetic-token', meta_token_expires_at: null };
+    const legacy = WAAIIO_TEMPLATES.find(template => template.name === 'order_status_update')!;
+    mockResolveByBusinessId.mockResolvedValue({
+      channel,
+      cloud: { getTemplates: async () => ({ data: [{ ...legacy, id: '1', status: 'APPROVED' }] }) },
       sender: {
         sendTemplate: vi.fn().mockResolvedValue({ success: true, messageId: 'wamid-1' }),
         sendText: vi.fn().mockResolvedValue({ success: true, messageId: 'wamid-2' }),
@@ -272,13 +279,12 @@ describe('PATCH /api/orders/[id]/tracking', () => {
       });
 
     // Preflight DB lookups (needed before claim now)
-    mockServiceFrom
-      .mockReturnValueOnce(
-        chainable({ data: { reference_code: 'ORD-001', delivery_phone: '+2341234567890' }, error: null }),
-      )
-      .mockReturnValueOnce(
-        chainable({ data: { name: 'Test Biz' }, error: null }),
-      );
+    mockServiceFrom.mockImplementation((table: string) => chainable({ data: table === 'orders' ? {
+      id: ORDER_ID, business_id: BIZ_ID, user_id: null, reference_code: 'ORD-001', delivery_phone: '+2341234567890',
+      status: 'shipped', channel: 'whatsapp', total_amount: 123, tracking_revision: 3, shipping_carrier: 'UPS', tracking_number: 'UPS999',
+    } : table === 'businesses' ? {
+      id: BIZ_ID, name: 'Test Biz', status: 'active', country_code: 'NG', assigned_channel_id: channel.id,
+    } : table === 'whatsapp_channels' ? channel : null, error: null }));
 
     const req = makeRequest({
       businessId: BIZ_ID,

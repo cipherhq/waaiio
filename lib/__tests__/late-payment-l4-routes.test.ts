@@ -108,6 +108,8 @@ import { POST as adminPost } from '@/app/api/admin/late-payments/[id]/route';
 import { lateAdminDbError, withLockRetry } from '@/lib/payments/late-payment-admin';
 import { orderPanelText, lateDueDate, reopenRefusedText, LU6, REFUNDED_STATUS } from '@/lib/payments/late-payment-words';
 import { formatCurrencyCode } from '@/lib/constants';
+import { WAAIIO_TEMPLATES } from '@/lib/channels/provision-templates';
+import { SHARED_APPROVED_TEMPLATE_REFERENCE } from '@/lib/channels/shared-approved-template-reference';
 
 const LW13 = reopenRefusedText('late');
 const LW13R = reopenRefusedText('payment_review');
@@ -128,6 +130,20 @@ function noMessageSent() {
   expect(h.sendTemplate).not.toHaveBeenCalled();
   expect(h.sendText).not.toHaveBeenCalled();
   expect(h.sendOrEmail).not.toHaveBeenCalled();
+}
+
+function orderNotificationFixtures(full = false) {
+  const channel = { id: 'channel', channel_type: 'shared', business_id: null, provider: 'meta_cloud', is_active: true,
+    connection_status: 'active', connection_method: 'shared', waba_id: '1234', phone_number_id: '5678',
+    meta_access_token: 'synthetic-token', meta_token_expires_at: null };
+  const business = { id: 'biz-1', name: 'Mama Put', status: 'active', country_code: 'NG', assigned_channel_id: channel.id };
+  const template = (full ? SHARED_APPROVED_TEMPLATE_REFERENCE : WAAIIO_TEMPLATES).find(template => template.name === 'order_status_update')!;
+  h.resolve.mockResolvedValue({ channel, sender: { sendTemplate: h.sendTemplate, sendText: h.sendText },
+    cloud: { getTemplates: async () => ({ data: [{ ...template, id: '1', status: 'APPROVED' }] }) } });
+  if (full) Object.assign(h.db as object, { auth: { admin: { getUserById: async () => ({ data: { user: {
+    id: 'customer-1', phone: '2348011111111', phone_confirmed_at: '2026-12-01',
+  } }, error: null }) } } });
+  return { channel, business };
 }
 
 beforeEach(() => {
@@ -151,11 +167,16 @@ beforeEach(() => {
 // ── 1. update-status ──────────────────────────────────────────────────────────
 describe('POST /api/orders/update-status — L4 reopen refusal', () => {
   const order = { id: 'o1', reference_code: 'WA-OR-1', delivery_phone: '+2348011111111', business_id: 'biz-1', status: 'cancelled', payment_due: null };
-  const script = (updateError: Res['error']) => {
+  const script = (updateError: Res['error'], full = false) => {
+    let updated = false;
+    const { channel, business } = orderNotificationFixtures(full);
     h.handler = (table, ops) => {
-      if (table === 'orders' && isUpdate(ops)) return { data: null, error: updateError };
-      if (table === 'orders') return { data: order, error: null };
-      if (table === 'businesses') return { data: { name: 'Mama Put' }, error: null };
+      if (table === 'orders' && isUpdate(ops)) { updated = !updateError; return { data: null, error: updateError }; }
+      if (table === 'orders') return { data: updated ? { ...order, status: 'processing', user_id: 'customer-1', total_amount: 1000, channel: 'whatsapp' } : order, error: null };
+      if (table === 'businesses') return { data: business, error: null };
+      if (table === 'whatsapp_channels') return { data: channel, error: null };
+      if (table === 'countries') return { data: { currency_code: 'NGN', is_active: true }, error: null };
+      if (table === 'customer_profiles') return { data: [{ name: 'Ada' }], error: null };
       return { data: null, error: null };
     };
   };
@@ -195,6 +216,14 @@ describe('POST /api/orders/update-status — L4 reopen refusal', () => {
     expect(has(up.ops, 'update', { status: 'processing' })).toBe(true);
     expect(has(up.ops, 'eq', 'id', 'o1')).toBe(true);
     expect(h.sendTemplate).toHaveBeenCalledWith(expect.objectContaining({ to: '2348011111111', templateName: 'order_status_update' }));
+  });
+
+  it('sends the full approved variant only with the existing verified customer and total', async () => {
+    script(null, true);
+    const res = await call();
+    expect(await res.json()).toEqual({ success: true, notified: true });
+    expect(h.sendTemplate).toHaveBeenCalledWith({ to: '2348011111111', templateName: 'order_status_update', languageCode: 'en_US',
+      templateParams: ['Ada', 'Mama Put', 'processing', 'WA-OR-1', formatCurrencyCode(1000, 'NGN')] });
   });
 });
 
@@ -350,11 +379,16 @@ describe('POST /api/orders/request-balance — L4 reopen refusal', () => {
 // ── 3b. tracking (A P3-1) ─────────────────────────────────────────────────────
 describe('POST /api/orders/tracking — L4 reopen refusal', () => {
   const order = { id: 'o1', reference_code: 'WA-OR-1', delivery_phone: '+2348011111111', business_id: 'biz-1', status: 'cancelled', payment_due: null };
-  const script = (updateError: Res['error']) => {
+  const script = (updateError: Res['error'], full = false, trackingOverride: Record<string, string> = {}) => {
+    let updated = false;
+    const { channel, business } = orderNotificationFixtures(full);
     h.handler = (table, ops) => {
-      if (table === 'orders' && isUpdate(ops)) return { data: null, error: updateError };
-      if (table === 'orders') return { data: order, error: null };
-      if (table === 'businesses') return { data: { name: 'Mama Put' }, error: null };
+      if (table === 'orders' && isUpdate(ops)) { updated = !updateError; return { data: null, error: updateError }; }
+      if (table === 'orders') return { data: updated ? { ...order, status: 'shipped', user_id: 'customer-1', total_amount: 1000, channel: 'whatsapp', shipping_carrier: 'GIG', tracking_number: 'T1', ...trackingOverride } : order, error: null };
+      if (table === 'businesses') return { data: business, error: null };
+      if (table === 'whatsapp_channels') return { data: channel, error: null };
+      if (table === 'countries') return { data: { currency_code: 'NGN', is_active: true }, error: null };
+      if (table === 'customer_profiles') return { data: [{ name: 'Ada' }], error: null };
       return { data: null, error: null };
     };
   };
@@ -393,6 +427,24 @@ describe('POST /api/orders/tracking — L4 reopen refusal', () => {
     expect(await res.json()).toEqual({ success: true });
     expect(updates()[0].ops.some(o => o.m === 'update' && (o.a[0] as { status?: string }).status === 'shipped')).toBe(true);
     expect(h.sendTemplate).toHaveBeenCalledWith(expect.objectContaining({ to: '2348011111111', templateName: 'order_status_update' }));
+  });
+
+  it('uses the full approved template when the tracking update recipient is the verified buyer', async () => {
+    script(null, true);
+    const res = await call();
+    expect(await res.json()).toEqual({ success: true });
+    expect(h.sendTemplate).toHaveBeenCalledWith({ to: '2348011111111', templateName: 'order_status_update', languageCode: 'en_US',
+      templateParams: ['Ada', 'Mama Put', 'shipped', 'WA-OR-1', formatCurrencyCode(1000, 'NGN')] });
+  });
+
+  it.each(['shipping_carrier', 'tracking_number'])('preserves the successful update without a stale notification if %s changes before dispatch', async field => {
+    script(null, true, { [field]: 'NEW' });
+    const res = await call();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ success: true });
+    expect(updates()).toHaveLength(1);
+    expect(h.sendTemplate).not.toHaveBeenCalled();
+    expect(h.sendText).not.toHaveBeenCalled();
   });
 });
 

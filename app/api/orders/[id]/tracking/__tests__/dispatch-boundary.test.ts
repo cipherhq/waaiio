@@ -12,12 +12,15 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { NextRequest } from 'next/server';
+import { WAAIIO_TEMPLATES } from '@/lib/channels/provision-templates';
+import { SHARED_APPROVED_TEMPLATE_REFERENCE } from '@/lib/channels/shared-approved-template-reference';
 
 // ── Hoisted mocks (must be declared before vi.mock to survive hoisting) ──
 const {
   mockSendTemplate,
   mockSendText,
   mockGetUser,
+  mockGetOrderUser,
   mockServiceRpc,
   mockServiceFrom,
   mockResolveByBusinessId,
@@ -29,6 +32,7 @@ const {
   mockSendTemplate: vi.fn(),
   mockSendText: vi.fn(),
   mockGetUser: vi.fn(),
+  mockGetOrderUser: vi.fn(),
   mockServiceRpc: vi.fn(),
   mockServiceFrom: vi.fn(),
   mockResolveByBusinessId: vi.fn(),
@@ -55,6 +59,7 @@ vi.mock('@/lib/supabase/service', () => ({
   createServiceClient: () => ({
     from: mockServiceFrom,
     rpc: mockServiceRpc,
+    auth: { admin: { getUserById: mockGetOrderUser } },
   }),
 }));
 
@@ -101,9 +106,33 @@ function chainable(result: { data: unknown; error: unknown }) {
   const chain: Record<string, unknown> = {};
   chain.select = vi.fn().mockReturnValue(chain);
   chain.eq = vi.fn().mockReturnValue(chain);
+  chain.lt = vi.fn().mockReturnValue(chain);
   chain.single = vi.fn().mockResolvedValue(result);
   chain.maybeSingle = vi.fn().mockResolvedValue(result);
   return chain;
+}
+
+
+function configurePreflight(sender: Record<string, unknown>, hasPhone: boolean, hasChannel: boolean,
+  revision = 1, carrier = 'DHL', trackingNumber = 'DHL123') {
+  const channel = { id: 'channel', country_code: 'NG', phone_number: '2348011111111', channel_type: 'shared',
+    business_id: null, provider: 'meta_cloud', is_active: true, connection_status: 'active', connection_method: 'shared',
+    waba_id: '1234', phone_number_id: '5678', meta_access_token: 'synthetic-token', meta_token_expires_at: null };
+  const business = { id: BIZ_ID, name: 'Test Biz', status: 'active', country_code: 'NG', assigned_channel_id: channel.id, whatsapp_channel_id: null, wa_method: 'shared' };
+  const order = { id: ORDER_ID, business_id: BIZ_ID, user_id: null as string | null, reference_code: 'ORD-001',
+    delivery_phone: hasPhone ? '+2341234567890' : null, status: 'shipped', total_amount: 123, channel: 'whatsapp',
+    tracking_revision: revision, shipping_carrier: carrier, tracking_number: trackingNumber };
+  const legacy = WAAIIO_TEMPLATES.find(template => template.name === 'order_status_update')!;
+  const inventory = vi.fn(async (): Promise<unknown> => ({ data: [{ ...legacy, id: '1', status: 'APPROVED' }] }));
+  mockResolveByBusinessId.mockImplementation(async () => hasChannel ? { channel: { ...channel }, sender, cloud: {
+    getTemplates: inventory,
+  } } : null);
+  const lookup = (table: string) => chainable({
+    data: table === 'orders' ? { ...order } : table === 'businesses' ? { ...business } : table === 'whatsapp_channels' ? { ...channel } : null,
+    error: null,
+  });
+  mockServiceFrom.mockReset().mockImplementation(lookup);
+  return { order, channel, business, inventory, lookup };
 }
 
 /**
@@ -158,10 +187,8 @@ function setupFullNotificationScenario(opts: {
     ? { sendText: mockSendText }
     : { sendTemplate: mockSendTemplate, sendText: mockSendText };
 
-  // Channel resolver
-  mockResolveByBusinessId.mockResolvedValue(
-    hasChannel ? { sender } : null,
-  );
+  configurePreflight(sender, hasPhone, hasChannel, 1,
+    templateBehavior === 'no_template' ? 'UPS' : 'DHL', templateBehavior === 'no_template' ? 'UPS999' : 'DHL123');
 
   // RPC sequence: update_order_tracking
   const rpcCalls: Array<{ data: unknown; error: unknown }> = [
@@ -198,15 +225,6 @@ function setupFullNotificationScenario(opts: {
       for (const call of rpcCalls) {
         mockServiceRpc.mockResolvedValueOnce(call);
       }
-      // Preflight DB lookups
-      mockServiceFrom.mockReset();
-      mockServiceFrom
-        .mockReturnValueOnce(
-          chainable({ data: { reference_code: 'ORD-001', delivery_phone: '+2341234567890' }, error: null }),
-        )
-        .mockReturnValueOnce(
-          chainable({ data: { name: 'Test Biz' }, error: null }),
-        );
       return;
     }
 
@@ -219,14 +237,6 @@ function setupFullNotificationScenario(opts: {
       for (const call of rpcCalls) {
         mockServiceRpc.mockResolvedValueOnce(call);
       }
-      mockServiceFrom.mockReset();
-      mockServiceFrom
-        .mockReturnValueOnce(
-          chainable({ data: { reference_code: 'ORD-001', delivery_phone: '+2341234567890' }, error: null }),
-        )
-        .mockReturnValueOnce(
-          chainable({ data: { name: 'Test Biz' }, error: null }),
-        );
       return;
     }
 
@@ -247,31 +257,137 @@ function setupFullNotificationScenario(opts: {
     mockServiceRpc.mockResolvedValueOnce(call);
   }
 
-  // Preflight DB lookups
-  mockServiceFrom.mockReset();
-  if (hasPhone) {
-    mockServiceFrom
-      .mockReturnValueOnce(
-        chainable({ data: { reference_code: 'ORD-001', delivery_phone: '+2341234567890' }, error: null }),
-      )
-      .mockReturnValueOnce(
-        chainable({ data: { name: 'Test Biz' }, error: null }),
-      );
-  } else {
-    mockServiceFrom
-      .mockReturnValueOnce(
-        chainable({ data: { reference_code: 'ORD-001', delivery_phone: null }, error: null }),
-      )
-      .mockReturnValueOnce(
-        chainable({ data: { name: 'Test Biz' }, error: null }),
-      );
-  }
+
 }
+
+describe('Scoped recovery before the M360 dispatch barrier', () => {
+  const params = { params: Promise.resolve({ id: ORDER_ID }) };
+  const request = (notifyCustomer = true) => makeRequest({ businessId: BIZ_ID, carrier: 'DHL', trackingNumber: 'DHL123', notifyCustomer });
+
+  function recoveredNotificationFixture(expired: boolean) {
+    const f = configurePreflight({ sendTemplate: mockSendTemplate, sendText: mockSendText }, true, true);
+    const notification = chainable({ data: expired ? { id: NOTIF_ID } : null, error: null });
+    mockServiceFrom.mockImplementation((table: string) => table === 'order_tracking_notifications' ? notification : f.lookup(table));
+    mockServiceRpc.mockResolvedValueOnce({ data: { success: true, no_op: true, revision: 1 }, error: null });
+    return { ...f, notification };
+  }
+
+  it('recovers only an exact expired claiming intent after an authorized no-op', async () => {
+    const f = recoveredNotificationFixture(true);
+    mockServiceRpc.mockResolvedValueOnce({ data: { success: true, claim_token: CLAIM_TOKEN }, error: null })
+      .mockResolvedValueOnce({ data: { success: true }, error: null }).mockResolvedValueOnce({ data: { success: true }, error: null });
+    mockSendTemplate.mockResolvedValue({ success: true, messageId: 'wamid-recovered' });
+    const result = await PATCH(request(), params);
+    expect((await result.json()).notification.status).toBe('sent');
+    expect(f.notification.eq).toHaveBeenCalledWith('business_id', BIZ_ID);
+    expect(f.notification.eq).toHaveBeenCalledWith('order_id', ORDER_ID);
+    expect(f.notification.eq).toHaveBeenCalledWith('revision', 1);
+    expect(f.notification.eq).toHaveBeenCalledWith('status', 'claiming');
+    expect(f.notification.lt).toHaveBeenCalledWith('lease_expires_at', expect.any(String));
+    expect(mockServiceRpc).toHaveBeenNthCalledWith(2, 'claim_tracking_notification', { p_notification_id: NOTIF_ID, p_business_id: BIZ_ID });
+    expect(mockSendTemplate).toHaveBeenCalledOnce();
+    expect(mockSendText).not.toHaveBeenCalled();
+    expect(f.inventory).toHaveBeenCalledOnce();
+  });
+
+  it('does not recover any row before expiry or in a terminal state', async () => {
+    recoveredNotificationFixture(false); // The bounded expired/claiming query has no row.
+    const result = await PATCH(request(), params);
+    expect((await result.json()).notification.status).toBe('not_requested');
+    expect(mockServiceRpc).toHaveBeenCalledOnce();
+    expect(mockSendTemplate).not.toHaveBeenCalled();
+  });
+
+  it('never looks up an expired claim if notification was not requested', async () => {
+    recoveredNotificationFixture(true);
+    const result = await PATCH(request(false), params);
+    expect((await result.json()).notification.status).toBe('not_requested');
+    expect(mockServiceFrom).not.toHaveBeenCalledWith('order_tracking_notifications');
+    expect(mockSendTemplate).not.toHaveBeenCalled();
+  });
+
+  it('leaves an intent pending without a claim when only a full template lacks verified customer data', async () => {
+    const f = configurePreflight({ sendTemplate: mockSendTemplate, sendText: mockSendText }, true, true);
+    const full = SHARED_APPROVED_TEMPLATE_REFERENCE.find(template => template.name === 'order_status_update')!;
+    f.inventory.mockResolvedValueOnce({ data: [{ ...full, id: '1', status: 'APPROVED' }] });
+    mockServiceRpc.mockResolvedValueOnce({ data: { success: true, no_op: false, revision: 1, notification_id: NOTIF_ID }, error: null });
+    const result = await PATCH(request(), params);
+    expect((await result.json()).notification.status).toBe('preflight_failed');
+    expect(mockServiceRpc).toHaveBeenCalledOnce();
+    expect(mockSendTemplate).not.toHaveBeenCalled();
+    expect(mockSendText).not.toHaveBeenCalled();
+  });
+
+  it('sends an approved full template once with verified order data before and after claim', async () => {
+    const f = configurePreflight({ sendTemplate: mockSendTemplate, sendText: mockSendText }, true, true);
+    f.order.user_id = USER.id;
+    mockGetOrderUser.mockResolvedValue({ data: { user: { id: USER.id, phone: '2341234567890', phone_confirmed_at: '2026-12-01' } }, error: null });
+    const full = SHARED_APPROVED_TEMPLATE_REFERENCE.find(template => template.name === 'order_status_update')!;
+    f.inventory.mockResolvedValueOnce({ data: [{ ...full, id: '1', status: 'APPROVED' }] });
+    mockServiceFrom.mockImplementation((table: string) => table === 'countries' ? chainable({ data: { currency_code: 'NGN', is_active: true }, error: null })
+      : table === 'customer_profiles' ? { select: () => ({ eq: () => ({ in: () => ({ limit: async () => ({ data: [{ name: 'Ada' }], error: null }) }) }) }) }
+        : f.lookup(table));
+    mockServiceRpc.mockResolvedValueOnce({ data: { success: true, no_op: false, revision: 1, notification_id: NOTIF_ID }, error: null })
+      .mockResolvedValueOnce({ data: { success: true, claim_token: CLAIM_TOKEN }, error: null })
+      .mockResolvedValueOnce({ data: { success: true }, error: null }).mockResolvedValueOnce({ data: { success: true }, error: null });
+    mockSendTemplate.mockResolvedValue({ success: true, messageId: 'wamid-full' });
+    const result = await PATCH(request(), params);
+    expect((await result.json()).notification.status).toBe('sent');
+    expect(mockSendTemplate).toHaveBeenCalledOnce();
+    expect(mockSendTemplate).toHaveBeenCalledWith(expect.objectContaining({ templateName: 'order_status_update', languageCode: 'en_US',
+      templateParams: ['Ada', 'Test Biz', 'shipped', 'ORD-001', expect.stringContaining('123')], noRetry: true }));
+    expect(f.inventory).toHaveBeenCalledOnce();
+    expect(mockGetOrderUser).toHaveBeenCalledTimes(3);
+  });
+
+  it.each(['sender', 'recipient', 'total'])('does not cross the dispatch barrier if %s changes during final full-template proof', async changed => {
+    const f = configurePreflight({ sendTemplate: mockSendTemplate, sendText: mockSendText }, true, true);
+    f.order.user_id = USER.id;
+    const verifiedUser = { data: { user: { id: USER.id, phone: '2341234567890', phone_confirmed_at: '2026-12-01' } }, error: null };
+    mockGetOrderUser.mockResolvedValueOnce(verifiedUser).mockResolvedValueOnce(verifiedUser).mockImplementationOnce(async () => {
+      if (changed === 'sender') f.business.assigned_channel_id = 'moved';
+      if (changed === 'recipient') f.order.delivery_phone = '+2348012222222';
+      if (changed === 'total') f.order.total_amount = 999;
+      return verifiedUser;
+    });
+    const full = SHARED_APPROVED_TEMPLATE_REFERENCE.find(template => template.name === 'order_status_update')!;
+    f.inventory.mockResolvedValueOnce({ data: [{ ...full, id: '1', status: 'APPROVED' }] });
+    mockServiceFrom.mockImplementation((table: string) => table === 'countries' ? chainable({ data: { currency_code: 'NGN', is_active: true }, error: null })
+      : f.lookup(table));
+    mockServiceRpc.mockResolvedValueOnce({ data: { success: true, no_op: false, revision: 1, notification_id: NOTIF_ID }, error: null })
+      .mockResolvedValueOnce({ data: { success: true, claim_token: CLAIM_TOKEN }, error: null });
+    const result = await PATCH(request(), params);
+    expect((await result.json()).notification.status).toBe('preflight_failed');
+    expect(mockGetOrderUser).toHaveBeenCalledTimes(3);
+    expect(mockServiceRpc).toHaveBeenCalledTimes(2); // Commit + claim, never the dispatch barrier.
+    expect(mockSendTemplate).not.toHaveBeenCalled();
+    expect(mockSendText).not.toHaveBeenCalled();
+    expect(f.inventory).toHaveBeenCalledOnce();
+  });
+
+  it.each(['recipient', 'revision', 'sender'])('leaves the claiming lease recoverable if %s changes after claim', async changed => {
+    const f = configurePreflight({ sendTemplate: mockSendTemplate, sendText: mockSendText }, true, true);
+    mockServiceRpc.mockResolvedValueOnce({ data: { success: true, no_op: false, revision: 1, notification_id: NOTIF_ID }, error: null });
+    mockServiceRpc.mockImplementationOnce(async () => {
+      if (changed === 'recipient') f.order.delivery_phone = '+2348012222222';
+      if (changed === 'revision') f.order.tracking_revision = 2;
+      if (changed === 'sender') f.business.assigned_channel_id = 'moved';
+      return { data: { success: true, claim_token: CLAIM_TOKEN }, error: null };
+    });
+    const result = await PATCH(request(), params);
+    expect((await result.json()).notification.status).toBe('preflight_failed');
+    expect(mockServiceRpc).toHaveBeenCalledTimes(2);
+    expect(mockSendTemplate).not.toHaveBeenCalled();
+    expect(mockSendText).not.toHaveBeenCalled();
+    expect(f.inventory).toHaveBeenCalledOnce();
+  });
+});
 
 beforeEach(() => {
   providerCallCount = 0;
   // Reset mock queues (mockResolvedValueOnce) without clearing implementations
   mockGetUser.mockReset();
+  mockGetOrderUser.mockReset();
   mockServiceRpc.mockReset();
   mockServiceFrom.mockReset();
   mockResolveByBusinessId.mockReset();
@@ -488,9 +604,7 @@ describe('Dispatch boundary — provider call counts', () => {
       return Promise.resolve({ success: true, messageId: 'wamid-tmpl-2' });
     });
 
-    mockResolveByBusinessId.mockResolvedValue({
-      sender: { sendTemplate: mockSendTemplate, sendText: mockSendText },
-    });
+    configurePreflight({ sendTemplate: mockSendTemplate, sendText: mockSendText }, true, true, 2, 'FedEx', 'FDX999');
 
     mockServiceRpc.mockReset();
     mockServiceRpc
@@ -511,14 +625,6 @@ describe('Dispatch boundary — provider call counts', () => {
         error: null,
       });
 
-    mockServiceFrom.mockReset();
-    mockServiceFrom
-      .mockReturnValueOnce(
-        chainable({ data: { reference_code: 'ORD-001', delivery_phone: '+2341234567890' }, error: null }),
-      )
-      .mockReturnValueOnce(
-        chainable({ data: { name: 'Test Biz' }, error: null }),
-      );
 
     const req2 = makeRequest({
       businessId: BIZ_ID,
