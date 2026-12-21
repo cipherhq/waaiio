@@ -40,24 +40,25 @@ function setup() {
     promo_pickup_verifications:{data:{id:verification,expires_at:future}},
     message_send_attempts:{data:{id:attempt}},
   };
+  const hooks:Record<string,()=>void>={};
   const rpc=vi.fn(async(name:string,_args:unknown)=>({data:name==='get_shared_conversation'?{session,version:3,business_id:business}
     :name==='issue_customer_promo_pickup'?{success:true,verification_id:verification}:{success:true},error:null}));
   const db={rpc,from:(table:string)=>{
-    const get=()=>Promise.resolve({error:null,...rows[table]});
+    const get=()=>{hooks[table]?.();return Promise.resolve({error:null,...rows[table]});};
     const chain={select:()=>chain,eq:()=>chain,in:()=>chain,or:()=>chain,is:()=>chain,maybeSingle:get,
       then:(resolve:(x:unknown)=>void)=>get().then(resolve)};
     return chain;
   }} as unknown as SupabaseClient;
   const binding={business:{id:business,name:'Synthetic sponsor',assigned_channel_id:'channel',wa_method:'shared'},
     channel:{id:'channel',channel_type:'shared',phone_number_id:'12345',waba_id:'23456'},credential:'fixture',
-    resolved:{cloud:{matchesCredentials:()=>true},sender:{sendText:m.send,bindBusiness:vi.fn()} as unknown as MessageSender}};
+    resolved:{cloud:{matchesCredentials:()=>true},sender:{sendText:m.send,bindBusiness:vi.fn(),matchesTransport:vi.fn(()=>true)} as unknown as MessageSender}};
   m.readBinding.mockResolvedValue(binding);
   m.send.mockImplementation(async(input:Parameters<MessageSender['sendText']>[0])=>{
     if (!await input.currentEmissionAllowed?.(attempt))throw new GateBlockError('denied');
     return {success:true,messageId:wamid};
   });
   const reply=vi.fn(async()=>{});
-  return {db,rpc,ctx,rows,reply,binding};
+  return {db,rpc,ctx,rows,reply,binding,hooks};
 }
 
 beforeEach(()=>{
@@ -112,6 +113,26 @@ describe('customer initiated secure pickup',()=>{
     });
     await handleCustomerPickup(s.db,phone,text,business,s.ctx,s.reply);
     expect(emitted).not.toHaveBeenCalled();expect(s.rpc.mock.calls.find(call=>call[0]==='finalize_customer_promo_pickup')?.[1]).toMatchObject({p_attempt_id:attempt,p_wamid:null,p_outcome:'failed'});
+  });
+  it('a channel move during late async verification prevents the original sender from emitting',async()=>{
+    const s=setup();let reads=0;
+    s.hooks.promo_pickup_verifications=()=>{
+      if(++reads===2)m.readBinding.mockResolvedValue({...s.binding,channel:{...s.binding.channel,id:'new-channel'}});
+    };
+    const emitted=vi.fn();m.send.mockImplementation(async(input:Parameters<MessageSender['sendText']>[0])=>{
+      if(!await input.currentEmissionAllowed?.(attempt))throw new GateBlockError('denied');
+      emitted();return {messageId:wamid};
+    });
+    await handleCustomerPickup(s.db,phone,text,business,s.ctx,s.reply);
+    expect(reads).toBeGreaterThanOrEqual(2);expect(emitted).not.toHaveBeenCalled();
+    expect(s.rpc.mock.calls.find(call=>call[0]==='finalize_customer_promo_pickup')?.[1]).toMatchObject({p_attempt_id:attempt,p_wamid:null,p_outcome:'failed'});
+  });
+  it('a mismatched actual transport credential fails the final sender guard',async()=>{
+    const s=setup();vi.mocked(s.binding.resolved.sender.matchesTransport!).mockReturnValue(false);
+    await handleCustomerPickup(s.db,phone,text,business,s.ctx,s.reply);
+    expect(s.binding.resolved.sender.matchesTransport).toHaveBeenCalledWith('channel',business,expect.objectContaining({phoneNumberId:'12345',wabaId:'23456'}));
+    expect(s.rpc.mock.calls.find(call=>call[0]==='finalize_customer_promo_pickup')?.[1]).toMatchObject({p_attempt_id:attempt,p_wamid:null,p_outcome:'failed'});
+    expect(s.reply).not.toHaveBeenCalled();
   });
   it.each(['transport','prefix-only','negative','definite'])('keeps uncertainty pending, only definitive rejection can finalize (%s)',async(mode)=>{
     const s=setup();m.send.mockImplementation(async(input:Parameters<MessageSender['sendText']>[0])=>{

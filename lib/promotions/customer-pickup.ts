@@ -162,15 +162,14 @@ export async function handleCustomerPickup(
         p_attempt_id:attemptId,p_wamid:wamid,p_outcome:outcome,
       });
     };
-    const currentEmissionAllowed = async(id?:string):Promise<boolean> => {
-      if (!id) return false;
-      attemptId=id;
-      if (!customerPickupEnabled()) return false;
+    const readVerification = () => db.from('promo_pickup_verifications').select('id,expires_at')
+      .eq('id',verificationId).eq('business_id',businessId).eq('redemption_id',winner.id)
+      .eq('phone_e164',winner.phone_e164).eq('token_hmac',hmac).eq('delivery_status','pending')
+      .is('used_at',null).is('invalidated_at',null).maybeSingle();
+    const currentProof = async(id:string) => {
       const [latest, redemption, verification, marker, admitted] = await Promise.all([
         currentSender(db,context,businessId), readWinner(db,businessId,reference,from),
-        db.from('promo_pickup_verifications').select('id,expires_at').eq('id',verificationId).eq('business_id',businessId)
-          .eq('redemption_id',winner.id).eq('phone_e164',winner.phone_e164).eq('token_hmac',hmac)
-          .eq('delivery_status','pending').is('used_at',null).is('invalidated_at',null).maybeSingle(),
+        readVerification(),
         db.from('whatsapp_inbound_receipts').select('promo_pickup_verification_id,promo_pickup_claimed_at')
           .eq('channel_id',inbound.channelId).eq('message_id',inbound.messageId).eq('sender_phone',from).maybeSingle(),
         db.from('message_send_attempts').select('id').eq('id',id).eq('business_id',businessId).eq('attempt_scope','business')
@@ -182,17 +181,30 @@ export async function handleCustomerPickup(
         || redemption.campaign_id!==winner.campaign_id || redemption.phone_e164!==winner.phone_e164
         || redemption.prize_id!==winner.prize_id || redemption.promo_code_id!==winner.promo_code_id
         || verification.error || verification.data?.id!==verificationId || marker.error || !marker.data?.promo_pickup_claimed_at
-        || marker.data.promo_pickup_verification_id!==verificationId || admitted.error || admitted.data?.id!==id) return false;
+        || marker.data.promo_pickup_verification_id!==verificationId || admitted.error || admitted.data?.id!==id) return null;
       const expiry=Date.parse(verification.data.expires_at);
-      if (!Number.isFinite(expiry) || expiry<=Date.now()
-        || await businessChatWindowState(db,businessId,latest.channel,from)!=='open') return false;
-      const late = await db.from('promo_pickup_verifications').select('id,expires_at').eq('id',verificationId)
-        .eq('business_id',businessId).eq('redemption_id',winner.id).eq('phone_e164',winner.phone_e164).eq('token_hmac',hmac)
-        .eq('delivery_status','pending').is('used_at',null).is('invalidated_at',null).maybeSingle();
-      return !late.error && late.data?.id===verificationId && Date.parse(late.data.expires_at)>Date.now();
+      return Number.isFinite(expiry) && expiry>Date.now() ? {binding:latest,expiry} : null;
     };
     const sender = context.guardSender(binding.resolved.sender);
     sender.bindBusiness?.(businessId);
+    const currentEmissionAllowed = async(id?:string):Promise<boolean> => {
+      if (!id) return false;
+      attemptId=id;
+      if (!customerPickupEnabled()) return false;
+      const first=await currentProof(id);
+      if (!first || await businessChatWindowState(db,businessId,first.binding.channel,from)!=='open') return false;
+      // Verify after the asynchronous window read, then repeat the full current
+      // recipient/attempt/transport proof so a move while that read waits cannot
+      // authorize the original sender. No provider work happens between proof
+      // and the sender's final deadline check.
+      const late=await readVerification();
+      if (late.error || late.data?.id!==verificationId || !(Date.parse(late.data.expires_at)>Date.now())) return false;
+      const final=await currentProof(id);
+      return !!final && final.expiry>Date.now() && customerPickupEnabled()
+        && sender.matchesTransport?.(inbound.channelId,businessId,{
+          accessToken:final.binding.credential,phoneNumberId:inbound.phoneNumberId,wabaId:inbound.wabaId,
+        })===true;
+    };
     // Static local copy only. Code interpolation is the final confidential step.
     const message = `${binding.business.name} — ${prize.data.name}\nYour pickup code: ${otp}\nValid for 10 minutes. Present this code only to the sponsoring business staff when collecting your claimed prize.`;
     try {
