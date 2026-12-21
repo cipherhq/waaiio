@@ -35,8 +35,10 @@ const h = vi.hoisted(() => ({
   sendText: null as unknown as ReturnType<typeof vi.fn>,
   resolve: null as unknown as ReturnType<typeof vi.fn>,
   resolverBuilt: 0,
+  fireOrderStatusAutomation: vi.fn(),
   sendOrEmail: null as unknown as ReturnType<typeof vi.fn>,
   findCustomerEmail: null as unknown as ReturnType<typeof vi.fn>,
+  sendEmail: vi.fn(),
   initializePayment: null as unknown as ReturnType<typeof vi.fn>,
 }));
 
@@ -89,6 +91,8 @@ vi.mock('@/lib/channels/send-or-email', () => ({
   findCustomerEmail: (...a: unknown[]) => h.findCustomerEmail(...a),
 }));
 vi.mock('@/lib/email/templates', () => ({ businessNotificationEmail: () => ({ subject: 's', html: 'h' }) }));
+vi.mock('@/lib/email/client', () => ({ sendEmail: h.sendEmail }));
+vi.mock('@/lib/bot/automation/order-status-automation', () => ({ fireOrderStatusAutomation: h.fireOrderStatusAutomation }));
 vi.mock('@/lib/rider-dispatch/ready', () => ({ dispatchAfterReady: async () => new Set<string>() }));
 vi.mock('@/lib/bot/flows/shared/payment', () => ({ initializePayment: (...a: unknown[]) => h.initializePayment(...a) }));
 vi.mock('@/lib/admin-auth', () => ({
@@ -110,6 +114,7 @@ import { orderPanelText, lateDueDate, reopenRefusedText, LU6, REFUNDED_STATUS } 
 import { formatCurrencyCode } from '@/lib/constants';
 import { WAAIIO_TEMPLATES } from '@/lib/channels/provision-templates';
 import { SHARED_APPROVED_TEMPLATE_REFERENCE } from '@/lib/channels/shared-approved-template-reference';
+import { MetaApiError } from '@/lib/channels/meta-api-error';
 
 const LW13 = reopenRefusedText('late');
 const LW13R = reopenRefusedText('payment_review');
@@ -132,14 +137,14 @@ function noMessageSent() {
   expect(h.sendOrEmail).not.toHaveBeenCalled();
 }
 
-function orderNotificationFixtures(full = false) {
+function orderNotificationFixtures(full = false, inventory: 'approved' | 'empty' | 'rejected' = 'approved') {
   const channel = { id: 'channel', channel_type: 'shared', business_id: null, provider: 'meta_cloud', is_active: true,
     connection_status: 'active', connection_method: 'shared', waba_id: '1234', phone_number_id: '5678',
     meta_access_token: 'synthetic-token', meta_token_expires_at: null };
   const business = { id: 'biz-1', name: 'Mama Put', status: 'active', country_code: 'NG', assigned_channel_id: channel.id };
   const template = (full ? SHARED_APPROVED_TEMPLATE_REFERENCE : WAAIIO_TEMPLATES).find(template => template.name === 'order_status_update')!;
   h.resolve.mockResolvedValue({ channel, sender: { sendTemplate: h.sendTemplate, sendText: h.sendText },
-    cloud: { getTemplates: async () => ({ data: [{ ...template, id: '1', status: 'APPROVED' }] }) } });
+    cloud: { getTemplates: async () => ({ data: inventory === 'empty' ? [] : [{ ...template, id: '1', status: inventory === 'approved' ? 'APPROVED' : 'REJECTED' }] }) } });
   if (full) Object.assign(h.db as object, { auth: { admin: { getUserById: async () => ({ data: { user: {
     id: 'customer-1', phone: '2348011111111', phone_confirmed_at: '2026-12-01',
   } }, error: null }) } } });
@@ -155,28 +160,33 @@ beforeEach(() => {
   h.guard = { allowed: true };
   h.admin = { userId: 'admin-1', sessionId: 'sess-1', role: 'admin' };
   h.requiredRoles = [];
-  h.sendTemplate = vi.fn(async () => ({ success: true }));
-  h.sendText = vi.fn(async () => ({ success: true }));
+  h.sendTemplate = vi.fn(async () => ({ success: true, messageId: 'wamid.synthetic-template' }));
+  h.sendText = vi.fn(async () => ({ success: true, messageId: 'wamid.synthetic-text' }));
   h.resolve = vi.fn(async () => ({ sender: { sendTemplate: h.sendTemplate, sendText: h.sendText } }));
   h.resolverBuilt = 0;
+  h.fireOrderStatusAutomation.mockReset();
   h.sendOrEmail = vi.fn(async () => ({}));
   h.findCustomerEmail = vi.fn(async () => null);
+  h.sendEmail.mockReset().mockResolvedValue({ success: true, id: 'email-synthetic' });
   h.initializePayment = vi.fn(async () => ({ url: 'https://pay.test/x' }));
 });
 
 // ── 1. update-status ──────────────────────────────────────────────────────────
 describe('POST /api/orders/update-status — L4 reopen refusal', () => {
   const order = { id: 'o1', reference_code: 'WA-OR-1', delivery_phone: '+2348011111111', business_id: 'biz-1', status: 'cancelled', payment_due: null };
-  const script = (updateError: Res['error'], full = false) => {
+  const script = (updateError: Res['error'], full = false, window: 'open' | 'closed' | 'unknown' | 'foreign_chat' = 'closed', inventory: 'approved' | 'empty' | 'rejected' = 'approved', losesCas = false) => {
     let updated = false;
-    const { channel, business } = orderNotificationFixtures(full);
+    const { channel, business } = orderNotificationFixtures(full, inventory);
     h.handler = (table, ops) => {
-      if (table === 'orders' && isUpdate(ops)) { updated = !updateError; return { data: null, error: updateError }; }
+      if (table === 'orders' && isUpdate(ops)) { updated = !updateError; return { data: updateError ? null : losesCas ? [] : [{ id: order.id }], error: updateError }; }
       if (table === 'orders') return { data: updated ? { ...order, status: 'processing', user_id: 'customer-1', total_amount: 1000, channel: 'whatsapp' } : order, error: null };
       if (table === 'businesses') return { data: business, error: null };
       if (table === 'whatsapp_channels') return { data: channel, error: null };
       if (table === 'countries') return { data: { currency_code: 'NGN', is_active: true }, error: null };
       if (table === 'customer_profiles') return { data: [{ name: 'Ada' }], error: null };
+      if (table === 'whatsapp_inbound_receipts') return window === 'unknown' ? { data: null, error: { message: 'test read denied' } }
+        : { data: window === 'closed' ? null : { provider_timestamp: new Date(Date.now() - 60_000).toISOString() }, error: null };
+      if (table === 'bot_sessions') return { data: window === 'open' ? [{ conversation_log: [{ role: 'user', timestamp: new Date(Date.now() - 60_000).toISOString() }] }] : [], error: null };
       return { data: null, error: null };
     };
   };
@@ -222,8 +232,89 @@ describe('POST /api/orders/update-status — L4 reopen refusal', () => {
     script(null, true);
     const res = await call();
     expect(await res.json()).toEqual({ success: true, notified: true });
-    expect(h.sendTemplate).toHaveBeenCalledWith({ to: '2348011111111', templateName: 'order_status_update', languageCode: 'en_US',
+    expect(h.sendTemplate).toHaveBeenCalledWith({ to: '2348011111111', templateName: 'order_status_update', languageCode: 'en_US', messageCategory: 'utility', noRetry: true,
       templateParams: ['Ada', 'Mama Put', 'processing', 'WA-OR-1', formatCurrencyCode(1000, 'NGN')] });
+  });
+
+  it('a concurrent same-status write loser makes no notification or automation calls', async () => {
+    script(null, false, 'open', 'approved', true);
+    expect(await (await call()).json()).toEqual({ success: true, notified: false });
+    expect(updates()).toHaveLength(1);
+    noMessageSent();
+    expect(h.fireOrderStatusAutomation).not.toHaveBeenCalled();
+    expect(h.sendEmail).not.toHaveBeenCalled();
+  });
+
+  async function useActualFallback() {
+    const actual = await vi.importActual<typeof import('@/lib/channels/send-or-email')>('@/lib/channels/send-or-email');
+    h.sendOrEmail.mockImplementation(actual.sendOrEmail);
+  }
+
+  it.each([['empty', 'open'], ['rejected', 'open'], ['empty', 'closed'], ['rejected', 'closed']] as const)(
+    'no valid template (%s inventory, %s window) permits only open service text', async (inventory, window) => {
+      script(null, false, window, inventory);
+      await useActualFallback();
+      expect(await (await call()).json()).toEqual({ success: true, notified: window === 'open' });
+      expect(h.sendTemplate).not.toHaveBeenCalled();
+      if (window === 'open') expect(h.sendText).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ messageCategory: 'service', noRetry: true }));
+      else expect(h.sendText).not.toHaveBeenCalled();
+    });
+
+  it.each([132000, 132012])('only falls back to admitted service text after typed technical template rejection %s in current window', async code => {
+    script(null, false, 'open');
+    await useActualFallback();
+    h.sendTemplate.mockRejectedValueOnce(new MetaApiError('synthetic template refusal', 400, code));
+    expect(await (await call()).json()).toEqual({ success: true, notified: true });
+    expect(h.sendTemplate).toHaveBeenCalledWith(expect.objectContaining({ messageCategory: 'utility', noRetry: true }));
+    expect(h.sendText).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ to: '2348011111111', messageCategory: 'service', noRetry: true }));
+    expect(h.calls.some(c => c.table === 'bot_sessions' && has(c.ops, 'eq', 'business_id', 'biz-1') && has(c.ops, 'eq', 'session_data->>_inbound_channel_id', 'channel'))).toBe(true);
+  });
+
+  it.each(['closed', 'unknown', 'foreign_chat'] as const)('refuses provider text fallback for %s window and preserves independent accepted email', async window => {
+    script(null, false, window);
+    await useActualFallback();
+    h.findCustomerEmail.mockResolvedValue('synthetic@example.invalid');
+    h.sendTemplate.mockRejectedValueOnce(new MetaApiError('synthetic template refusal', 400, 132000));
+    expect(await (await call()).json()).toEqual({ success: true, notified: true });
+    expect(h.sendText).not.toHaveBeenCalled();
+    expect(h.sendEmail).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    new Error('Financial authorization denied: insufficient_allowance_balance'),
+    new Error('Messaging suspended'),
+    new MetaApiError('synthetic rate limit', 429, 130429),
+    new MetaApiError('synthetic account refusal', 400, 131031),
+    new MetaApiError('synthetic quality/policy refusal', 400, 132007),
+    new MetaApiError('synthetic unavailable template', 400, 132001),
+    new MetaApiError('synthetic unknown', 500, 131000),
+    new Error('Network error: ECONNRESET'),
+  ])('does not downgrade a denied or uncertain template send even with an open window (case %#)', async error => {
+    script(null, false, 'open');
+    await useActualFallback();
+    h.sendTemplate.mockRejectedValueOnce(error);
+    expect(await (await call()).json()).toEqual({ success: true, notified: false });
+    expect(h.sendTemplate).toHaveBeenCalledOnce();
+    expect(h.sendText).not.toHaveBeenCalled();
+  });
+
+  it.each([{ success: false }, { success: true }, { success: true, messageId: 'wamid.' }, { success: true, messageId: 'invalid' }])('does not retry or text-fallback without actual template acceptance (case %#)', async result => {
+    script(null, false, 'open');
+    await useActualFallback();
+    h.sendTemplate.mockResolvedValueOnce(result);
+    expect(await (await call()).json()).toEqual({ success: true, notified: false });
+    expect(h.sendTemplate).toHaveBeenCalledOnce();
+    expect(h.sendText).not.toHaveBeenCalled();
+  });
+
+  it('does not use a stale email address if current association changes before fallback', async () => {
+    script(null, false, 'closed');
+    await useActualFallback();
+    h.findCustomerEmail.mockResolvedValueOnce('old@example.invalid').mockResolvedValueOnce('changed@example.invalid');
+    h.sendTemplate.mockRejectedValueOnce(new Error('Financial authorization denied: insufficient_allowance_balance'));
+    expect(await (await call()).json()).toEqual({ success: true, notified: false });
+    expect(h.sendText).not.toHaveBeenCalled();
+    expect(h.sendEmail).not.toHaveBeenCalled();
   });
 });
 
@@ -379,9 +470,9 @@ describe('POST /api/orders/request-balance — L4 reopen refusal', () => {
 // ── 3b. tracking (A P3-1) ─────────────────────────────────────────────────────
 describe('POST /api/orders/tracking — L4 reopen refusal', () => {
   const order = { id: 'o1', reference_code: 'WA-OR-1', delivery_phone: '+2348011111111', business_id: 'biz-1', status: 'cancelled', payment_due: null };
-  const script = (updateError: Res['error'], full = false, trackingOverride: Record<string, string> = {}) => {
+  const script = (updateError: Res['error'], full = false, trackingOverride: Record<string, string> = {}, open = false, inventory: 'approved' | 'empty' | 'rejected' = 'approved') => {
     let updated = false;
-    const { channel, business } = orderNotificationFixtures(full);
+    const { channel, business } = orderNotificationFixtures(full, inventory);
     h.handler = (table, ops) => {
       if (table === 'orders' && isUpdate(ops)) { updated = !updateError; return { data: null, error: updateError }; }
       if (table === 'orders') return { data: updated ? { ...order, status: 'shipped', user_id: 'customer-1', total_amount: 1000, channel: 'whatsapp', shipping_carrier: 'GIG', tracking_number: 'T1', ...trackingOverride } : order, error: null };
@@ -389,6 +480,8 @@ describe('POST /api/orders/tracking — L4 reopen refusal', () => {
       if (table === 'whatsapp_channels') return { data: channel, error: null };
       if (table === 'countries') return { data: { currency_code: 'NGN', is_active: true }, error: null };
       if (table === 'customer_profiles') return { data: [{ name: 'Ada' }], error: null };
+      if (table === 'whatsapp_inbound_receipts') return { data: open ? { provider_timestamp: new Date(Date.now() - 60_000).toISOString() } : null, error: null };
+      if (table === 'bot_sessions') return { data: open ? [{ conversation_log: [{ role: 'user', timestamp: new Date(Date.now() - 60_000).toISOString() }] }] : [], error: null };
       return { data: null, error: null };
     };
   };
@@ -433,7 +526,7 @@ describe('POST /api/orders/tracking — L4 reopen refusal', () => {
     script(null, true);
     const res = await call();
     expect(await res.json()).toEqual({ success: true });
-    expect(h.sendTemplate).toHaveBeenCalledWith({ to: '2348011111111', templateName: 'order_status_update', languageCode: 'en_US',
+    expect(h.sendTemplate).toHaveBeenCalledWith({ to: '2348011111111', templateName: 'order_status_update', languageCode: 'en_US', messageCategory: 'utility', noRetry: true,
       templateParams: ['Ada', 'Mama Put', 'shipped', 'WA-OR-1', formatCurrencyCode(1000, 'NGN')] });
   });
 
@@ -444,6 +537,30 @@ describe('POST /api/orders/tracking — L4 reopen refusal', () => {
     expect(await res.json()).toEqual({ success: true });
     expect(updates()).toHaveLength(1);
     expect(h.sendTemplate).not.toHaveBeenCalled();
+    expect(h.sendText).not.toHaveBeenCalled();
+  });
+
+  it.each([['empty', true], ['rejected', true], ['empty', false], ['rejected', false]] as const)(
+    'no valid template (%s inventory, open=%s) permits only open service text', async (inventory, open) => {
+      script(null, false, {}, open, inventory);
+      expect(await (await call()).json()).toEqual({ success: true });
+      expect(h.sendTemplate).not.toHaveBeenCalled();
+      if (open) expect(h.sendText).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ messageCategory: 'service', noRetry: true }));
+      else expect(h.sendText).not.toHaveBeenCalled();
+    });
+
+  it('passes explicit service category for a definitive template refusal in a proven open window', async () => {
+    script(null, false, {}, true);
+    h.sendTemplate.mockRejectedValueOnce(new MetaApiError('synthetic template refusal', 400, 132000));
+    expect(await (await call()).json()).toEqual({ success: true });
+    expect(h.sendTemplate).toHaveBeenCalledWith(expect.objectContaining({ messageCategory: 'utility', noRetry: true }));
+    expect(h.sendText).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ messageCategory: 'service', noRetry: true }));
+  });
+
+  it('does not send text after financial admission refusal even in a proven open window', async () => {
+    script(null, false, {}, true);
+    h.sendTemplate.mockRejectedValueOnce(new Error('Financial authorization denied: insufficient_allowance_balance'));
+    expect(await (await call()).json()).toEqual({ success: true });
     expect(h.sendText).not.toHaveBeenCalled();
   });
 });

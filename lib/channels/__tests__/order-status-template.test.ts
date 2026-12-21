@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { WAAIIO_TEMPLATES } from '../provision-templates';
 import { SHARED_APPROVED_TEMPLATE_REFERENCE } from '../shared-approved-template-reference';
-import { prepareOrderStatusNotice, revalidateOrderStatusNotice } from '../order-status-template';
+import { prepareOrderStatusNotice, revalidateOrderStatusNotice, canSendOrderStatusText } from '../order-status-template';
 import { formatCurrencyCode } from '@/lib/constants';
 
 const resolver = vi.hoisted(() => vi.fn());
@@ -26,6 +26,7 @@ function fixture() {
   const tender: { data: Record<string, unknown> | null } = { data: null };
   const country = { currency_code: 'NGN', is_active: true };
   const profile = { name: 'Ada', fail: false };
+  const window = { open: false, onRead: () => {} };
   const inventory = vi.fn().mockResolvedValue({ data: [approved(full)] });
   const sender = { sendTemplate: vi.fn(), sendText: vi.fn() };
   resolver.mockImplementation(async () => ({ channel: { ...channel, ...(channel.channel_type === 'shared' ? { business_id: null } : {}) }, sender, cloud: { getTemplates: inventory } }));
@@ -35,9 +36,12 @@ function fixture() {
     const record = () => {
       reads.push({ table, filters: { ...filters } });
       if (table === 'customer_profiles' && profile.fail) throw new Error('cosmetic lookup unavailable');
+      if (table === 'whatsapp_inbound_receipts') window.onRead();
       const data = table === 'businesses' ? { ...business } : table === 'whatsapp_channels' ? { ...channel } : table === 'orders' ? { ...order }
         : table === 'countries' ? { ...country } : table === 'web_checkout_tokens' ? legacyWebContact.available ? [{ ...token }] : []
-          : table === 'web_order_tenders' ? tender.data && { ...tender.data } : table === 'customer_profiles' ? [{ name: profile.name }] : null;
+          : table === 'web_order_tenders' ? tender.data && { ...tender.data } : table === 'customer_profiles' ? [{ name: profile.name }]
+            : table === 'whatsapp_inbound_receipts' && window.open ? { provider_timestamp: new Date(Date.now() - 60_000).toISOString() }
+              : table === 'bot_sessions' && window.open ? [{ conversation_log: [{ role: 'user', timestamp: new Date(Date.now() - 60_000).toISOString() }] }] : null;
       return { data, error: null };
     };
     const query = {
@@ -45,13 +49,16 @@ function fixture() {
       eq: (column: string, value: unknown) => { filters[column] = value; return query; },
       in: (column: string, value: unknown) => { filters[column] = value; return query; },
       maybeSingle: async () => record(),
-      limit: async () => record(),
+      limit: () => ({ ...query, then: (resolve: (value: ReturnType<typeof record>) => unknown) => Promise.resolve(record()).then(resolve) }),
+      gte: () => query,
+      lte: () => query,
+      order: () => query,
     };
     return query;
   });
   const getUser = vi.fn(async (): Promise<{ data: { user: Record<string, unknown> | null }; error: null }> => ({ data: { user: { ...user } }, error: null }));
   const db = { from, auth: { admin: { getUserById: getUser } } } as unknown as SupabaseClient;
-  return { db, business, order, user, token, tender, legacyWebContact, country, profile, channel, sender, inventory, getUser, reads };
+  return { db, business, order, user, token, tender, legacyWebContact, country, profile, channel, sender, inventory, getUser, reads, window };
 }
 
 beforeEach(() => {
@@ -65,7 +72,7 @@ describe('Order status approved template compatibility', () => {
   it('prepares the exact full positional contract with scoped current order data', async () => {
     const f = fixture();
     const ready = await prepareOrderStatusNotice(f.db, scope);
-    expect(ready?.template).toEqual({ templateName: 'order_status_update', languageCode: 'en_US',
+    expect(ready?.template).toEqual({ templateName: 'order_status_update', languageCode: 'en_US', messageCategory: 'utility',
       templateParams: ['Ada', 'Shop', 'shipped', 'ORD-123', formatCurrencyCode(123.45, 'NGN')] });
     expect(f.reads.filter(read => read.table === 'orders').every(read => read.filters.business_id === 'shop' && read.filters.id === 'order')).toBe(true);
     expect(f.reads.filter(read => read.table === 'customer_profiles').every(read => read.filters.business_id === 'shop')).toBe(true);
@@ -225,6 +232,18 @@ describe('Order status approved template compatibility', () => {
     });
     expect(await prepareOrderStatusNotice(f.db, scope)).toBeNull();
     expect(f.sender.sendTemplate).not.toHaveBeenCalled();
+    expect(f.sender.sendText).not.toHaveBeenCalled();
+  });
+
+  it.each(['sender', 'recipient'])('refuses service fallback when %s changes during asynchronous window proof', async changed => {
+    const f = fixture(); f.window.open = true;
+    const notice = await prepareOrderStatusNotice(f.db, scope);
+    expect(notice?.template).not.toBeNull();
+    f.window.onRead = () => {
+      if (changed === 'sender') f.business.assigned_channel_id = 'other';
+      else f.order.delivery_phone = '+2348020000000';
+    };
+    expect(await canSendOrderStatusText(f.db, notice!)).toBe(false);
     expect(f.sender.sendText).not.toHaveBeenCalled();
   });
 });

@@ -2,7 +2,8 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { requireCapability } from '@/lib/capabilities/api-guard';
-import { prepareOrderStatusNotice, revalidateOrderStatusNotice, type PreparedOrderStatusNotice } from '@/lib/channels/order-status-template';
+import { prepareOrderStatusNotice, revalidateOrderStatusNotice, canSendOrderStatusText, type PreparedOrderStatusNotice } from '@/lib/channels/order-status-template';
+import { isAcceptedWhatsAppSend } from '@/lib/channels/single-attempt-send';
 import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
 import { logger } from '@/lib/logger';
 import { POD_STATUS_REFUSED_MESSAGE } from '@/lib/orders/pay-on-delivery';
@@ -193,6 +194,7 @@ async function performNotificationPreflight(
   const prepared = await prepareOrderStatusNotice(service, { orderId, businessId, status: 'shipped',
     tracking: { revision, carrier, trackingNumber } });
   if (!prepared || (prepared.sender.sendTemplate && !prepared.template)) return { error: 'Order notification could not be verified' };
+  if (!prepared.template && !await canSendOrderStatusText(service, prepared)) return { error: 'Order notification service window unavailable' };
   let message = `Your order *${prepared.reference}* from *${prepared.businessName}* has updated tracking!`;
   if (carrier) {
     message += `\n\nCarrier: ${carrier}`;
@@ -265,7 +267,7 @@ async function dispatchTrackingNotification(
 
     // Final scoped checks may fail after the claim; leave that lease to the
     // existing recovery path. There has been no emission or dispatch barrier.
-    if (!await revalidateOrderStatusNotice(service, prepared)) return 'preflight_failed';
+    if (!(template ? await revalidateOrderStatusNotice(service, prepared) : await canSendOrderStatusText(service, prepared))) return 'preflight_failed';
 
     // ── Step 3: Mark dispatched — THIS IS THE DURABLE DISPATCH BARRIER ──
     // After this point: at most ONE provider call, no retry, no fallback
@@ -292,28 +294,25 @@ async function dispatchTrackingNotification(
           ...template,
           noRetry: true,
         });
-        if (tmplResult.success !== false) {
+        if (isAcceptedWhatsAppSend(tmplResult)) {
           outcome = 'sent';
           providerMessageId = tmplResult.messageId ?? null;
         } else {
-          // Template returned definitive failure (no messageId, success=false)
-          // Do NOT fall back to text — the template outcome is known
-          outcome = 'failed';
-          errorMessage = 'Template send returned failure';
+          errorMessage = 'Template acceptance could not be verified';
         }
       } else {
         // No template support — single-attempt text send
         const textResult = await sender.sendText({
           to: phone,
           text: message,
+          messageCategory: 'service',
           noRetry: true,
         });
-        if (textResult.success !== false) {
+        if (isAcceptedWhatsAppSend(textResult)) {
           outcome = 'sent';
           providerMessageId = textResult.messageId ?? null;
         } else {
-          outcome = 'failed';
-          errorMessage = 'Text send returned failure';
+          errorMessage = 'Text acceptance could not be verified';
         }
       }
     } catch (err) {

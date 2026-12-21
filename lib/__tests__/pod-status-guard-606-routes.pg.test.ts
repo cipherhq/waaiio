@@ -49,8 +49,8 @@ vi.mock('@/lib/channels/channel-resolver', () => ({
     resolveByBusinessId = async () => ({ channel: m.channel, cloud: {
       getTemplates: async () => ({ data: [{ ...legacyOrderTemplate, id: '1', status: 'APPROVED' }] }),
     }, sender: {
-      sendText: async (a: Row) => { m.sends.push(a); return { success: true }; },
-      sendTemplate: async (a: Row) => { m.sends.push(a); return { success: true }; },
+      sendText: async (a: Row) => { m.sends.push(a); return { success: true, messageId: 'wamid.synthetic' }; },
+      sendTemplate: async (a: Row) => { m.sends.push(a); return { success: true, messageId: 'wamid.synthetic' }; },
     } });
   },
 }));

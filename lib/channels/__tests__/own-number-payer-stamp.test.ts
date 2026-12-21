@@ -6,11 +6,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/lib/logger', () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
 vi.mock('@/lib/channels/send-guard', () => ({ assertMessagingAllowed: vi.fn(), MessagingSuspendedError: class extends Error {} }));
-const { rpc, sendText } = vi.hoisted(() => ({ rpc: vi.fn(), sendText: vi.fn() }));
+const { rpc, sendText, sendTemplate } = vi.hoisted(() => {
+  process.env.TOKEN_ENCRYPTION_KEY = 'cd'.repeat(32);
+  return { rpc: vi.fn(), sendText: vi.fn(), sendTemplate: vi.fn() };
+});
 vi.mock('@/lib/supabase/service', () => ({ createServiceClient: () => ({ rpc }) }));
-vi.mock('../meta-cloud', () => ({ MetaCloudService: class { sendText = sendText; } }));
+vi.mock('../meta-cloud', () => ({ MetaCloudService: class { sendText = sendText; sendTemplate = sendTemplate; } }));
 
 import { ChannelResolver } from '../channel-resolver';
+import { assertMessagingAllowed } from '@/lib/channels/send-guard';
+import { encryptToken } from '@/lib/encryption';
 
 const SHOP = 'shop-1';
 type Row = Record<string, unknown>;
@@ -40,6 +45,8 @@ beforeEach(() => {
   inserts = [];
   rpc.mockReset().mockResolvedValue({ data: { enforcement_required: false, reason: 'merchant_account' }, error: null });
   sendText.mockReset().mockResolvedValue({ messageId: 'wamid.1' });
+  sendTemplate.mockReset().mockResolvedValue({ messageId: 'wamid.2' });
+  vi.mocked(assertMessagingAllowed).mockReset().mockResolvedValue(undefined);
 });
 
 describe('attempts carry the channel they were sent on', () => {
@@ -90,5 +97,56 @@ describe('attempts carry the channel they were sent on', () => {
     await expect(resolved!.sender.sendText({ to: '+2348012345678', text: 'hi' })).rejects.toThrow('Financial authorization denied: channel_mismatch');
     expect(sendText).not.toHaveBeenCalled();
     expect(rpc).toHaveBeenCalledTimes(1);
+  });
+});
+
+
+describe('order-status admission uses the existing financial authority', () => {
+  const to = '+2348012345678';
+  const utility = { to, templateName: 'order_status_update', languageCode: 'en_US', templateParams: ['ORD-1', 'processing'], messageCategory: 'utility', noRetry: true };
+  const service = { to, text: 'Order ORD-1 is processing.', messageCategory: 'service', noRetry: true };
+
+  it.each(['shared', 'waaiio_hosted', 'embedded_signup'])('both categories reach the gate using the actual %s sender and exact attempt context', async method => {
+    channel = channelRow({ channel_type: method === 'shared' ? 'shared' : 'dedicated',
+      connection_method: method, connection_status: 'active', business_id: method === 'shared' ? null : SHOP,
+      meta_access_token: method === 'embedded_signup' ? encryptToken('synthetic-own-key') : 'key' });
+    rpc.mockImplementation(async (name: string) => {
+      expect(name).toBe('check_or_authorize_send');
+      expect(['utility', 'service']).toContain(inserts.at(-1)?.message_category);
+      return { data: { authorized: true }, error: null };
+    });
+    const sender = (await resolver().resolveByBusinessId(SHOP))!.sender;
+    expect(await sender.sendTemplate!(utility)).toMatchObject({ success: true, messageId: 'wamid.2' });
+    expect(await sender.sendText(service)).toMatchObject({ success: true, messageId: 'wamid.1' });
+    expect(inserts).toHaveLength(2);
+    expect(inserts[0]).toMatchObject({ business_id: SHOP, channel_id: channel.id, phone_number_id: channel.phone_number_id, template_name: 'order_status_update', message_category: 'utility' });
+    expect(inserts[1]).toMatchObject({ business_id: SHOP, channel_id: channel.id, phone_number_id: channel.phone_number_id, template_name: null, message_category: 'service' });
+    for (const row of inserts) {
+      expect(row).not.toHaveProperty('payer');
+      expect(row.billing_purpose).toBeNull();
+      expect(row.currency_code).toBeNull();
+    }
+    expect(sendTemplate).toHaveBeenCalledOnce();
+    expect(sendText).toHaveBeenCalledOnce();
+  });
+
+  it.each(['utility', 'service'])('a denied %s financial admission makes zero provider calls', async category => {
+    rpc.mockResolvedValue({ data: { authorized: false, reason: 'insufficient_allowance_balance' }, error: null });
+    const sender = (await resolver().resolveByBusinessId(SHOP))!.sender;
+    await expect(category === 'utility' ? sender.sendTemplate!(utility) : sender.sendText(service)).rejects.toThrow('Financial authorization denied: insufficient_allowance_balance');
+    expect(inserts[0]).toMatchObject({ message_category: category, status: 'pending_authorization' });
+    expect(rpc).toHaveBeenCalledOnce();
+    expect(sendTemplate).not.toHaveBeenCalled();
+    expect(sendText).not.toHaveBeenCalled();
+  });
+
+  it('suspension before financial admission makes no provider calls', async () => {
+    vi.mocked(assertMessagingAllowed).mockRejectedValueOnce(new Error('Messaging suspended'));
+    const sender = (await resolver().resolveByBusinessId(SHOP))!.sender;
+    await expect(sender.sendTemplate!(utility)).rejects.toThrow('Messaging suspended');
+    expect(inserts[0]).toMatchObject({ message_category: 'utility', status: 'pending_authorization' });
+    expect(rpc).not.toHaveBeenCalled();
+    expect(sendTemplate).not.toHaveBeenCalled();
+    expect(sendText).not.toHaveBeenCalled();
   });
 });

@@ -189,6 +189,50 @@ describe('sendOrEmail behavioral delivery status', () => {
 
     expect(result.email).toBe('no_address');
   });
+
+  it.each([undefined, '', 'wamid.', 'invalid'])('strict acceptance rejects missing or unusable WhatsApp ID (case %#)', async messageId => {
+    const sender = mockSender({ success: true, messageId });
+    const sendOrEmail = await loadSendOrEmail();
+    const result = await sendOrEmail({
+      supabase: {} as any, sender: sender as any, to: '2341234567890', text: 'hello', messageCategory: 'service',
+      strictAcceptance: { sendWhatsApp: true, beforeEmail: async () => true },
+    });
+    expect(result.whatsapp).toBe('failed');
+    expect(sender.sendText).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ messageCategory: 'service', noRetry: true }));
+  });
+
+  it('strict acceptance recognizes an actual WAMID', async () => {
+    const sender = mockSender({ success: true, messageId: 'wamid.synthetic' });
+    const sendOrEmail = await loadSendOrEmail();
+    expect((await sendOrEmail({ supabase: {} as any, sender: sender as any, to: '2341234567890', text: 'hello',
+      strictAcceptance: { sendWhatsApp: true, beforeEmail: async () => true }, messageCategory: 'service' })).whatsapp).toBe('sent');
+  });
+
+  it.each([{ success: true }, { success: true, id: '' }, { success: true, dev: true }, { success: true, alreadySent: true }, { success: false }])('strict acceptance respects skip-WhatsApp and requires actual email ID (case %#)', async emailResult => {
+    const sendEmail = vi.fn().mockResolvedValue(emailResult);
+    vi.doMock('@/lib/email/client', () => ({ sendEmail }));
+    const sendOrEmail = await loadSendOrEmail();
+    const sender = mockSender();
+    const result = await sendOrEmail({ supabase: {} as any, sender: sender as any, to: '2341234567890', text: 'hello',
+      email: { address: 'test@example.com', subject: 'Test', html: '<p>test</p>' },
+      strictAcceptance: { sendWhatsApp: false, beforeEmail: async () => true } });
+    expect(result.email).toBe('failed');
+    expect(sender.sendText).not.toHaveBeenCalled();
+    expect(sendEmail).toHaveBeenCalledOnce();
+  });
+
+  it('strict email-only fallback requires fresh association before calling the email provider', async () => {
+    const sendEmail = vi.fn().mockResolvedValue({ success: true, id: 'em-1' });
+    vi.doMock('@/lib/email/client', () => ({ sendEmail }));
+    const sendOrEmail = await loadSendOrEmail();
+    const sender = mockSender();
+    const result = await sendOrEmail({ supabase: {} as any, sender: sender as any, to: '2341234567890', text: 'hello',
+      email: { address: 'test@example.com', subject: 'Test', html: '<p>test</p>' },
+      strictAcceptance: { sendWhatsApp: false, beforeEmail: async () => false } });
+    expect(result.email).toBe('skipped');
+    expect(sender.sendText).not.toHaveBeenCalled();
+    expect(sendEmail).not.toHaveBeenCalled();
+  });
 });
 
 // ─── Contract send: messageCategory and truthful status ────────────
