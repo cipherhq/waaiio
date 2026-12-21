@@ -70,7 +70,7 @@ function sameOrder(a: Order, b: Order): boolean {
 }
 
 /** The order buyer's currently verified phone or the exact used web checkout phone proves association. */
-async function verifiedRecipient(db: SupabaseClient, order: Order, phone: string): Promise<boolean> {
+export async function verifiedOrderRecipient(db: SupabaseClient, order: Pick<Order, 'id' | 'business_id' | 'user_id' | 'channel'>, phone: string): Promise<boolean> {
   // A guest may have a verified checkout contact and an email-only Auth
   // identity, but the order must still identify an existing exact Auth user.
   if (!order.user_id) return false;
@@ -99,7 +99,7 @@ async function fullDetails(db: SupabaseClient, order: Order, business: Business,
   if (!business.name?.trim() || !business.country_code || order.total_amount === null
     || (typeof order.total_amount === 'string' && !order.total_amount.trim())
     || !Number.isFinite(Number(order.total_amount)) || Number(order.total_amount) < 0
-    || !await verifiedRecipient(db, order, phone)) return null;
+    || !await verifiedOrderRecipient(db, order, phone)) return null;
   const { data: country, error } = await db.from('countries').select('currency_code,is_active')
     .eq('code', business.country_code).maybeSingle();
   if (error || !country?.is_active || !/^[A-Z]{3}$/.test(country.currency_code)) return null;

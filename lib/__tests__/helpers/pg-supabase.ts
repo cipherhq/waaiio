@@ -24,7 +24,10 @@ const column = (c: string) => {
 const OPS: Record<string, string> = { eq: '=', neq: '<>', gt: '>', gte: '>=', lt: '<', lte: '<=', like: 'LIKE', ilike: 'ILIKE' };
 
 export function createPgSupabase(pool: pg.Pool, log: string[] = [], beforeRpc?: (name: string) => Promise<void>,
-  failRead: (table: string, cols: string) => boolean = () => false) {
+  failRead: (table: string, cols: string) => boolean = () => false, preserveTimestampPrecision = false) {
+  const queryTypes = preserveTimestampPrecision ? { getTypeParser: (oid: number, format?: 'text' | 'binary') =>
+    oid === 1184 || oid === 1114 ? (value: string) => (oid === 1114 ? `${value}+00` : value).replace(' ', 'T').replace(/([+-]\d{2})$/, '$1:00')
+      : types.getTypeParser(oid, format) } : types;
   const columnTypes = new Map<string, Promise<Map<string, string>>>();
   const typesOf = (table: string) => {
     if (!columnTypes.has(table)) columnTypes.set(table, pool.query(
@@ -38,7 +41,7 @@ export function createPgSupabase(pool: pg.Pool, log: string[] = [], beforeRpc?: 
       await c.query('BEGIN');
       await c.query('SET LOCAL ROLE service_role');
       await c.query(`SELECT set_config('request.jwt.claims', '{"role":"service_role"}', true)`);
-      const { rows } = await c.query({ text: sql, values: args, types } as pg.QueryConfig);
+      const { rows } = await c.query({ text: sql, values: args, types: queryTypes } as pg.QueryConfig);
       await c.query('COMMIT');
       return { data: rows, error: null, rows };
     } catch (e) {

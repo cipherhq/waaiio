@@ -48,6 +48,7 @@ export interface RiderInbound {
   messageType: string;
   channel: InboundChannel | null;
   tappedMessageId: string | null;
+  inboundMessageId?: string;
 }
 
 const LIVE_JOB = [...LIVE_JOB_STATUSES];
@@ -229,7 +230,7 @@ async function handleTap(m: RiderInbound, tap: ParsedTap): Promise<boolean> {
       return inviteAnswer(m, tap.inviteId, null, tap.action);
     case 'customer': {
       const outcome = await handleCustomerTap(m.supabase, new ChannelResolver(m.supabase), m.sender,
-        { from: m.from, channelId, tappedMessageId: m.tappedMessageId, token: tap.token, action: tap.action });
+        { from: m.from, channelId, tappedMessageId: m.tappedMessageId, inboundMessageId: m.inboundMessageId, token: tap.token, action: tap.action });
       return outcome === 'invalid' ? invalidTap(m) : true;
     }
     case 'on':
