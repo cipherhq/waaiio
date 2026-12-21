@@ -99,6 +99,8 @@ export interface ValidationResult {
 export interface FlowContext {
   supabase: SupabaseClient;
   sender: MessageSender;
+  /** This turn's explicit order cancellation owns payment prompts and branch routing. */
+  suppressOrderPaymentPrompt?: boolean;
   /** Ephemeral next() confirmations, emitted only after destination CAS. */
   deferredTransitionMessages?: PromptMessage[];
   /** This execution started on select_service with an incoming customer message. */

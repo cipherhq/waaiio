@@ -423,8 +423,11 @@ describe('order cancelled by the customer in chat (Owner Q3: only a person cance
 
   it('all three customer cancel paths in the ordering flow hand the RPC result to the trigger', () => {
     const src = readFileSync(join(process.cwd(), 'lib/bot/flows/ordering.flow.ts'), 'utf8');
-    expect(src.match(/\(\{ data: cancelResult \} = await ctx\.supabase\.rpc\('cancel_order_immediate'/g)).toHaveLength(3);
-    expect(src.match(/fireCustomerOrderCancelled\(ctx\.supabase, ctx\.business\.id, ctx\.business\.name \|\| '', orderId, cancelResult,/g)).toHaveLength(3);
+    const helper = readFileSync(join(process.cwd(), 'lib/bot/flows/shared/order-cancellation.ts'), 'utf8');
+    expect(src.match(/explicitOrderCancellation\(ctx, 'customer_cancel'/g)).toHaveLength(2);
+    expect(src.match(/explicitOrderCancellation\(ctx, 'saved_card_cancelled'/g)).toHaveLength(1);
+    expect(helper.match(/fireCustomerOrderCancelled\(ctx\.supabase/g)).toHaveLength(1);
+    expect(helper).toMatch(/if \(outcome\.cancelled === true\) \{[\s\S]*?fireCustomerOrderCancelled/);
   });
 
   it('automatic expiry and clean-up crons never fire order automation', () => {
