@@ -11,6 +11,8 @@ import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPgSupabase } from './helpers/pg-supabase';
 import { merchantEntryPrefill } from '@/lib/whatsapp/prefill-messages';
+import type { BotSession } from '@/lib/bot/bot-types';
+import type { SupabaseClient } from '@supabase/supabase-js';
 
 const URL = process.env.TEST_DATABASE_URL;
 if (!URL) throw new Error('TEST_DATABASE_URL is required for the own-number shared bot tests');
@@ -406,17 +408,23 @@ describe('a new message about a shop that moved', () => {
     expect(texts(await text(SHARED, from, shop.code))).toEqual([movedText(shop)]);
     expect((await shopSessions(from, shop)).map(x => x.id)).toEqual([chat.id]);
   });
-  it('an ordinary shop whose selection really changed meanwhile: today\'s text, and no further checks', async () => {
-    const shop = await makeShop(), from = customer();
-    await text(SHARED, from, (await makeShop()).code);
+  it('suppresses guidance when a concurrent selection change leaves a different shop authoritative', async () => {
+    const shop = await makeShop(), other = await makeShop(), from = customer();
+    await text(SHARED, from, other.code);
+    const prior = await rpc<{ version:number; business_id:string; session:{id:string} }>('get_shared_conversation', {p_phone:from,p_channel_id:SHARED.id});
+    const priorAttempts = await attempts(from);
     beforeRpc = async name => {
       if (name !== 'select_shared_conversation') return;
       beforeRpc = async () => undefined;
       await q('UPDATE bot_conversation_bindings SET version = version + 1 WHERE whatsapp_number = $1', [from]);
     };
     log.length = 0;
-    expect(texts(await text(SHARED, from, shop.code))).toEqual([LOOP]);
+    expect(texts(await text(SHARED, from, shop.code))).toEqual([]);
     expect(log.filter(x => x === 'select:blocked_phones')).toHaveLength(1);
+    expect(await rpc('get_shared_conversation', {p_phone:from,p_channel_id:SHARED.id})).toMatchObject({
+      version:prior.version+1,business_id:other.id,session:{id:prior.session.id},
+    });
+    expect(await attempts(from)).toEqual(priorAttempts);
   });
   it('a customer unknown to Waaiio learns only the name and the public link', async () => {
     const { shop } = await movedShop(), from = customer();
@@ -1645,5 +1653,65 @@ describe('verified global My Account shortcut and historical session recovery', 
     expect(switched).toBe(true);
     expect(out.some(m=>m.ids.includes('acct_back'))).toBe(false);
     expect((await binding(from,SHARED)).session).toBeNull();
+  });
+
+  it('preserves the old session when a concurrent writer changes its step before the retirement CAS', async () => {
+    const shop = await makeShop(), {from,user,old} = await start(shop);
+    const { rotateMerchantAccountSession } = await import('@/lib/bot/handlers/account-session-rotation');
+    const snapshot = (await q<BotSession>('SELECT * FROM bot_sessions WHERE id=$1',[old.id]))[0];
+    const selected = await binding(from,SHARED);
+    const writer = await pool.connect();
+    try {
+      await writer.query('BEGIN');
+      await writer.query("UPDATE bot_sessions SET current_step='complete' WHERE id=$1",[old.id]);
+      await writer.query('COMMIT');
+      const result = await rotateMerchantAccountSession(service as unknown as SupabaseClient, from, user, {
+        channelId:SHARED.id, phoneNumberId:SHARED.pid, wabaId:'waba', kind:'shared', businessId:shop.id, sharedVersion:selected.version,
+      }, snapshot);
+      expect(result).toBeNull();
+      expect((await q('SELECT id,current_step,is_active,version FROM bot_sessions WHERE id=$1',[old.id]))[0]).toMatchObject({
+        id:old.id,current_step:'complete',is_active:true,version:snapshot.version,
+      });
+      expect(await one('SELECT session_id FROM bot_conversation_bindings WHERE whatsapp_number=$1 AND channel_id=$2',[from,SHARED.id])).toBe(old.id);
+    } finally {
+      await writer.query('ROLLBACK');
+      writer.release();
+    }
+  });
+
+  it('preserves the inactive old session when its data changes before conditional deletion', async () => {
+    const shop = await makeShop(), {from,old} = await start(shop);
+    let changed = false;
+    beforeRpc = async name => {
+      if (name !== 'get_shared_conversation' || changed) return;
+      const active = await one<boolean>('SELECT is_active FROM bot_sessions WHERE id=$1',[old.id]);
+      if (active === false) {
+        changed = true;
+        await q("UPDATE bot_sessions SET session_data=session_data || '{\"changed\":true}'::jsonb WHERE id=$1",[old.id]);
+      }
+    };
+    const out = await text(SHARED,from,'my account');
+    expect(changed).toBe(true);
+    const rows = await q('SELECT id,current_step,is_active,session_data FROM bot_sessions WHERE id=$1',[old.id]);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({is_active:false,session_data:{changed:true}});
+    expect(out.some(m=>m.ids.includes('acct_back'))).toBe(false);
+    expect(await one('SELECT count(*)::int FROM bot_sessions WHERE business_id=$1 AND whatsapp_number=$2',[shop.id,from])).toBe(1);
+  });
+
+  it.each(['phone_number_id','waba_id','suspended'])('suppresses the merchant account menu if the current %s changes before output', async field => {
+    const shop = await makeShop(), own = await olderMoved(shop), {from,old} = await start(shop,own);
+    let changed = false;
+    beforeRpc = async name => {
+      if (name !== 'update_session_cas' || changed) return;
+      const [active] = await shopSessions(from,shop);
+      if (!active || active.id === old.id) return;
+      changed = true;
+      if (field === 'suspended') await q('UPDATE businesses SET messaging_suspended=true WHERE id=$1',[shop.id]);
+      else await q(`UPDATE whatsapp_channels SET ${field}=$2 WHERE id=$1`,[own.id,`changed-${randomUUID()}`]);
+    };
+    const out = await text(own,from,'my account');
+    expect(changed).toBe(true);
+    expect(out.some(m=>m.ids.includes('acct_back'))).toBe(false);
   });
 });

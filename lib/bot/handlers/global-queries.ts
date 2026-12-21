@@ -945,10 +945,13 @@ export async function handleGlobalQuery(params: GlobalQueryParams): Promise<{ ha
       return { handled: true, session };
     }
     if (session) {
-      const { error, data: ended } = await supabase.from('bot_sessions')
+      const retirement = supabase.from('bot_sessions')
         .update({ is_active: false, version: session.version + 1 })
         .eq('id', session.id).eq('whatsapp_number', from).is('business_id', null)
-        .eq('version', session.version).eq('is_active', true).select('id').maybeSingle();
+        .eq('version', session.version).eq('is_active', true)
+        .eq('current_step', session.current_step).eq('session_data', JSON.stringify(session.session_data));
+      const { error, data: ended } = await (session.user_id ? retirement.eq('user_id', session.user_id)
+        : retirement.is('user_id', null)).select('id').maybeSingle();
       if (error || ended?.id !== session.id) return { handled: true, session };
     }
     const { data: newSession } = await supabase.from('bot_sessions').insert({

@@ -4,6 +4,8 @@ import { isPhoneBlockedByShop } from '../card-pin-guard';
 
 export type AccountChannelScope = {
   channelId: string;
+  phoneNumberId: string | null;
+  wabaId: string | null;
   businessId: string;
   kind: 'shared' | 'dedicated';
   sharedVersion: number | null;
@@ -16,13 +18,21 @@ type Shop = BusinessRecord & {
 
 const shopFields = 'id,name,slug,category,flow_type,subscription_tier,trial_ends_at,metadata,operating_hours,country_code,payment_gateway,status,messaging_suspended,wa_method,assigned_channel_id,whatsapp_channel_id';
 
+export async function currentAccountChannel(db: SupabaseClient, scope: AccountChannelScope) {
+  const { data: channel, error } = await db.from('whatsapp_channels')
+    .select('id,channel_type,business_id,is_active,connection_status,provider,phone_number_id,waba_id').eq('id', scope.channelId).maybeSingle();
+  if (error || !channel || !channel.is_active || channel.connection_status !== 'active' || channel.provider !== 'meta_cloud'
+    || channel.channel_type !== scope.kind || !scope.phoneNumberId || !scope.wabaId
+    || channel.phone_number_id !== scope.phoneNumberId || channel.waba_id !== scope.wabaId) return null;
+  return channel;
+}
+
 async function currentShop(db: SupabaseClient, from: string, scope: AccountChannelScope): Promise<Shop | null> {
-  const [{ data: shop, error: shopError }, { data: channel, error: channelError }] = await Promise.all([
+  const [{ data: shop, error: shopError }, channel] = await Promise.all([
     db.from('businesses').select(shopFields).eq('id', scope.businessId).maybeSingle(),
-    db.from('whatsapp_channels').select('id,channel_type,business_id,is_active,connection_status,provider').eq('id', scope.channelId).maybeSingle(),
+    currentAccountChannel(db, scope),
   ]);
-  if (shopError || channelError || !shop || !channel || shop.status !== 'active' || shop.messaging_suspended
-      || !channel.is_active || channel.connection_status !== 'active' || channel.provider !== 'meta_cloud' || channel.channel_type !== scope.kind
+  if (shopError || !shop || !channel || shop.status !== 'active' || shop.messaging_suspended !== false
       || (scope.kind === 'shared' ? shop.wa_method !== 'shared' || shop.assigned_channel_id !== scope.channelId
         : channel.business_id !== shop.id || (shop.assigned_channel_id || shop.whatsapp_channel_id) !== scope.channelId)
       || await isPhoneBlockedByShop(db, from, shop)) return null;
@@ -56,11 +66,13 @@ async function retireExact(db: SupabaseClient, old: BotSession, beforeDelete: ()
   const { data: ended, error } = await db.from('bot_sessions').update({ is_active: false, version: old.version + 1 })
     .eq('id', old.id).eq('whatsapp_number', old.whatsapp_number).eq('business_id', old.business_id!)
     .eq('user_id', old.user_id!).eq('version', old.version).eq('is_active', true)
+    .eq('current_step', old.current_step).eq('session_data', JSON.stringify(old.session_data))
     .gt('expires_at', new Date().toISOString()).select('id,version').maybeSingle();
   if (error || ended?.id !== old.id || ended.version !== old.version + 1 || !await beforeDelete()) return false;
   const { data: removed, error: deleteError } = await db.from('bot_sessions').delete()
     .eq('id', old.id).eq('whatsapp_number', old.whatsapp_number).eq('business_id', old.business_id!)
-    .eq('user_id', old.user_id!).eq('version', ended.version).eq('is_active', false).select('id').maybeSingle();
+    .eq('user_id', old.user_id!).eq('version', ended.version).eq('is_active', false)
+    .eq('current_step', old.current_step).eq('session_data', JSON.stringify(old.session_data)).select('id').maybeSingle();
   return !deleteError && removed?.id === old.id;
 }
 

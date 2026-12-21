@@ -7733,7 +7733,7 @@ jobs:
           test -f lib/__tests__/own-number-shared-bot-db.test.ts
           createdb --template=waaiio_release_oracle waaiio_own_number_bot_test
           npx vitest run lib/__tests__/own-number-shared-bot-db.test.ts --testTimeout=30000 --reporter=verbose --reporter=json --outputFile.json=own-number-shared-bot.json
-          node -e "const r=require('./own-number-shared-bot.json');if(r.numTotalTests!==631||r.numPassedTests!==631||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 631 passed, 0 skipped');process.exit(1)}console.log('Own-number shared bot proof: 631 passed, 0 skipped')"
+          node -e "const r=require('./own-number-shared-bot.json');if(r.numTotalTests!==636||r.numPassedTests!==636||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 636 passed, 0 skipped');process.exit(1)}console.log('Own-number shared bot proof: 636 passed, 0 skipped')"
       - name: "Saved-card prompt flow through the webhook and bot (full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost

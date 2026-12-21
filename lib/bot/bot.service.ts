@@ -77,7 +77,7 @@ import { deriveReentryProvenance } from './reentry-context';
 import { HOME_PATTERN, handleEscapeHatch as _handleEscapeHatch } from './handlers/escape-hatches';
 import { handlePromoVerification as _handlePromoVerification } from './handlers/promo-verification';
 import { handleGlobalQuery, isOrdersQuery } from './handlers/global-queries';
-import { currentMerchantSession, isLegacyUnboundAccountSession, retireLegacyUnboundAccountSession, type AccountChannelScope } from './handlers/account-session-rotation';
+import { currentAccountChannel, currentMerchantSession, isLegacyUnboundAccountSession, retireLegacyUnboundAccountSession, type AccountChannelScope } from './handlers/account-session-rotation';
 import { ConversationOrchestrator } from './conversation-orchestrator';
 import { answerTemporaryQuestion } from './business-knowledge';
 import { applyCorrection } from './correction-parser';
@@ -171,7 +171,7 @@ export class BotService {
     private readonly intelligence: BotIntelligenceService,
     private readonly guardNativeSender: (sender: MessageSender) => MessageSender = sender => sender,
     /** The number this message arrived on, from the webhook's own channel lookup (own number, r5 section 4). */
-    private readonly inboundChannel: { id: string; channel_type: string; business_id: string | null } | null = null,
+    private readonly inboundChannel: { id: string; channel_type: string; business_id: string | null; phone_number_id?: string | null; waba_id?: string | null } | null = null,
     /** The message whose button or list row was tapped, as Meta names it in the signed webhook. */
     private readonly tappedMessageId: string | null = null,
   ) {
@@ -248,6 +248,11 @@ export class BotService {
     const typedFriendly = !!messageId && messageType === 'text' && !this.dedicatedVoiceDelivery && !_internalProvenance && !_internalRestart && !_pickerSelection && !!this.inboundChannel;
     const merchantEntry = friendlyEntry?.kind === 'merchant' && typedFriendly ? friendlyEntry : null;
     const directFriendlyAction = merchantEntry?.capability != null;
+    // Preserve the resolved physical sender from the signed inbound number.
+    const accountChannelIdentity = {
+      phoneNumberId: this.inboundChannel?.phone_number_id === destinationPhone ? destinationPhone ?? null : null,
+      wabaId: this.inboundChannel?.waba_id ?? null,
+    };
     let friendlyTarget: string | null = null;
     let friendlyIdle: BotSession | null = null;
     let legacyRecoveryScope: AccountChannelScope | null = null;
@@ -1587,7 +1592,7 @@ export class BotService {
       }
       if (legacyCandidate && candidate) {
         const profile = await getProfile();
-        const scope: AccountChannelScope = { channelId: channel.id, businessId: shop.id,
+        const scope: AccountChannelScope = { ...accountChannelIdentity, channelId: channel.id, businessId: shop.id,
           kind: shared ? 'shared' : 'dedicated', sharedVersion: shared ? sharedConversation!.version : null };
         if (!profile?.id || !await retireLegacyUnboundAccountSession(this.supabase, from, profile.id, scope, candidate)) { await finishCurrent(); return; }
         legacyRecoveryScope = scope;
@@ -2034,10 +2039,10 @@ export class BotService {
         : session?.business_id && this.inboundChannel?.channel_type === 'shared'
         && sharedConversation?.session?.id === session.id && sharedConversation.businessId === session.business_id
         && sharedConversation.channelId === this.inboundChannel.id
-        ? { kind: 'shared', channelId: this.inboundChannel.id, businessId: session.business_id, sharedVersion: sharedConversation.version }
+        ? { ...accountChannelIdentity, kind: 'shared', channelId: this.inboundChannel.id, businessId: session.business_id, sharedVersion: sharedConversation.version }
         : session?.business_id && this.inboundChannel?.channel_type === 'dedicated'
           && this.inboundChannel.business_id === session.business_id && preResolvedBusinessId === session.business_id
-        ? { kind: 'dedicated', channelId: this.inboundChannel.id, businessId: session.business_id, sharedVersion: null }
+        ? { ...accountChannelIdentity, kind: 'dedicated', channelId: this.inboundChannel.id, businessId: session.business_id, sharedVersion: null }
         : undefined,
     });
     if (globalResult.handled) {
@@ -3114,7 +3119,7 @@ export class BotService {
         if (oldError || !oldContext) return;
         const old = oldContext.has_session ? oldContext.session as BotSession : null;
         if (isLegacyUnboundAccountSession(old)) {
-          const scope: AccountChannelScope = { kind: 'shared', channelId: sharedConversation.channelId, businessId,
+          const scope: AccountChannelScope = { ...accountChannelIdentity, kind: 'shared', channelId: sharedConversation.channelId, businessId,
             sharedVersion: sharedConversation.version };
           if (_pickerSelection && _pickerSelection.conversationVersion !== scope.sharedVersion) return;
           if (await cardPinChatRefused(this.supabase, from, businessId)
@@ -3463,15 +3468,23 @@ export class BotService {
             if (newSession) await this.deactivateSession(newSession.id);
             return;
           }
+          const scope: AccountChannelScope = { ...accountChannelIdentity, kind: 'shared', channelId: sharedConversation.channelId, businessId,
+            sharedVersion: sharedConversation.version };
+          if (!await currentAccountChannel(this.supabase, scope)) return;
           const current = await this.supabase.rpc('get_shared_conversation', { p_phone: from, p_channel_id: sharedConversation.channelId });
           if (current.error || !current.data) return;
           const actual = current.data.session as BotSession | null;
           const guidance = 'Your business selection changed. Please send the business code again.';
-          const scope: AccountChannelScope = { kind: 'shared', channelId: sharedConversation.channelId, businessId,
-            sharedVersion: current.data.version };
+          scope.sharedVersion = current.data.version;
           if (actual?.business_id === businessId && profile?.id
             && await currentMerchantSession(this.supabase, from, profile.id, scope, actual)) {
             await this.messageSender.sendText({ to: from, text: guidance, messageCategory: 'service' });
+          } else if (actual === null && current.data.business_id === null && current.data.version === 0
+            && current.data.moved === false && !sharedConversation.businessId && !sharedConversation.session
+            && sharedConversation.version === 0 && this.messageSender.enterPlatformDiscovery) {
+            // Existing neutral guidance for a fresh platform entry with no selected shop.
+            this.messageSender.enterPlatformDiscovery();
+            await this.sendPlatformText(from, guidance);
           } else if (actual && !actual.business_id && actual.whatsapp_number === from && actual.is_active
             && Date.parse(actual.expires_at) > Date.now() && actual.session_data._inbound_channel_id === scope.channelId
             && !actual.session_data._pending_stop && !actual.session_data._pending_stop_choice
