@@ -1,3 +1,4 @@
+import { admitOrderPaymentDispatch } from './titan-dva/dispatch-guard';
 import { reserveTaxPayment, validatePinnedTaxFee, confirmTaxPaymentFailure } from './tax-authority';
 /**
  * Provider-neutral saved payment adapter.
@@ -551,14 +552,20 @@ class StripeSavedPaymentAdapterImpl implements SavedPaymentAdapter {
           // Safe resume: pre_dispatch proves Stripe was never called. Move the
           // same canonical row to dispatched, then use the existing exact-row
           // recovery path which replays stored pi_params with sc_charge_<paymentId>.
-          const { data: dispatchRows, error: dispatchErr } = await supabase.from('payments')
-            .update({ provider_init_state: 'dispatched' })
-            .eq('id', existingPay.id)
-            .eq('status', 'pending')
-            .eq('provider_init_state', 'pre_dispatch')
-            .select('id');
-          if (dispatchErr || !dispatchRows || dispatchRows.length !== 1) {
-            return { status: 'indeterminate', paymentId: existingPay.id, message: 'pre_dispatch_resume_conflict' };
+          if (opts.orderId) {
+            if (!await admitOrderPaymentDispatch(supabase, opts.businessId, opts.orderId, existingPay.id)) {
+              return { status: 'indeterminate', paymentId: existingPay.id, message: 'pre_dispatch_resume_conflict' };
+            }
+          } else {
+            const { data: dispatchRows, error: dispatchErr } = await supabase.from('payments')
+              .update({ provider_init_state: 'dispatched' })
+              .eq('id', existingPay.id)
+              .eq('status', 'pending')
+              .eq('provider_init_state', 'pre_dispatch')
+              .select('id');
+            if (dispatchErr || !dispatchRows || dispatchRows.length !== 1) {
+              return { status: 'indeterminate', paymentId: existingPay.id, message: 'pre_dispatch_resume_conflict' };
+            }
           }
         }
 
@@ -667,14 +674,19 @@ class StripeSavedPaymentAdapterImpl implements SavedPaymentAdapter {
     const canonicalIdempotencyKey = `sc_charge_${payRow.id}`;
 
     // CAS: pre_dispatch → dispatched
-    const { data: casRows } = await supabase.from('payments')
-      .update({ provider_init_state: 'dispatched' })
-      .eq('id', payRow.id)
-      .eq('provider_init_state', 'pre_dispatch')
-      .select('id');
-
-    if (!casRows || casRows.length !== 1) {
-      return { status: 'indeterminate', paymentId: payRow.id, message: 'CAS pre_dispatch failed' };
+    if (opts.orderId) {
+      if (!await admitOrderPaymentDispatch(supabase, opts.businessId, opts.orderId, payRow.id)) {
+        return { status: 'indeterminate', paymentId: payRow.id, message: 'CAS pre_dispatch failed' };
+      }
+    } else {
+      const { data: casRows } = await supabase.from('payments')
+        .update({ provider_init_state: 'dispatched' })
+        .eq('id', payRow.id)
+        .eq('provider_init_state', 'pre_dispatch')
+        .select('id');
+      if (!casRows || casRows.length !== 1) {
+        return { status: 'indeterminate', paymentId: payRow.id, message: 'CAS pre_dispatch failed' };
+      }
     }
 
     // Dispatch to Stripe with canonical idempotency key

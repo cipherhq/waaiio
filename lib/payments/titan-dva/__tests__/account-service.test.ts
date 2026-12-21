@@ -44,7 +44,8 @@ const readable = { ...active, account_number: account.accountNumber, account_nam
 
 function setup(overrides: Record<string, unknown> = {}) {
   const defaults: Record<string, unknown> = {
-    svc_dva_eligibility: { available: true },
+    svc_dva_eligibility: { available: true, can_enroll: true },
+    svc_dva_fee_preflight: {ready:true},
     svc_dva_issue_email_challenge: { status: 'issued', challenge_id: challengeId },
     svc_dva_verify_email_challenge: { status: 'verified' },
     svc_dva_begin: admitted,
@@ -83,10 +84,18 @@ describe('Titan DVA email verification and explicit consent', () => {
   });
 
   it('returns ordinary fallback for an ineligible merchant without any provider contact', async () => {
-    const { service, provider, called } = setup({ svc_dva_eligibility: { available: false } });
+    const { service, provider, called } = setup({ svc_dva_eligibility: { available: false, can_enroll: false } });
     await expect(service.issueEmailChallenge(scope, identity.email)).resolves.toEqual({ status: 'fallback' });
     expect(called()).toEqual(['svc_dva_eligibility']);
     expect(provider.checkAvailability).not.toHaveBeenCalled();
+  });
+
+  it('does not create the provider customer if fee authority rotates after enrollment admission',async()=>{
+    const {begin,provider,called}=setup({svc_dva_fee_preflight:{ready:false}});
+    expect(await begin()).toEqual({status:'review',accountId});
+    expect(called()).toEqual(['svc_dva_begin','svc_dva_fee_preflight']);
+    expect(provider.createCustomer).not.toHaveBeenCalled();
+    expect(provider.createAccount).not.toHaveBeenCalled();
   });
 
   it('never contacts Paystack before verified-email consent', async () => {
@@ -163,7 +172,7 @@ describe('Titan DVA account admission and single-dispatch authority', () => {
       status: 'active', accountId, accountNumber: account.accountNumber, accountName: account.accountName, bankSlug: account.bankSlug,
     });
     expect(called()).toEqual([
-      'svc_dva_begin', 'svc_dva_record_customer', 'svc_dva_claim_provider_create',
+      'svc_dva_begin', 'svc_dva_fee_preflight', 'svc_dva_record_customer', 'svc_dva_claim_provider_create',
       'svc_dva_record_assignment', 'svc_dva_read_account',
     ]);
     expect(provider.createCustomer).toHaveBeenCalledExactlyOnceWith(identity);
@@ -173,10 +182,10 @@ describe('Titan DVA account admission and single-dispatch authority', () => {
       p_first_name: identity.firstName, p_last_name: identity.lastName, p_consent_version: consent.version,
       p_consent_hash: createHash('sha256').update(consent.renderedText).digest('hex'), p_message_id: consent.inboundMessageId,
     });
-    expect(rpc).toHaveBeenNthCalledWith(3, 'svc_dva_claim_provider_create', {
+    expect(rpc).toHaveBeenNthCalledWith(4, 'svc_dva_claim_provider_create', {
       p_business_id: scope.businessId, p_customer_id: scope.customerId, p_account_id: accountId, p_phone: scope.phone,
     });
-    expect(rpc).toHaveBeenNthCalledWith(4, 'svc_dva_record_assignment', {
+    expect(rpc).toHaveBeenNthCalledWith(5, 'svc_dva_record_assignment', {
       p_business_id: scope.businessId, p_customer_id: scope.customerId, p_account_id: accountId,
       p_provider_domain: account.domain, p_provider_integration_id: account.integrationId, p_paystack_customer_code: account.customerCode,
       p_paystack_account_id: account.id, p_account_number: account.accountNumber, p_bank_slug: account.bankSlug, p_account_name: account.accountName,
@@ -223,7 +232,7 @@ describe('Titan DVA account admission and single-dispatch authority', () => {
   it('stops before account create if customer code recording conflicts', async () => {
     const { begin, provider, called } = setup({ svc_dva_record_customer: { status: 'review' } });
     await expect(begin()).resolves.toEqual({ status: 'review', accountId });
-    expect(called()).toEqual(['svc_dva_begin', 'svc_dva_record_customer']);
+    expect(called()).toEqual(['svc_dva_begin', 'svc_dva_fee_preflight', 'svc_dva_record_customer']);
     expect(provider.createAccount).not.toHaveBeenCalled();
   });
 
@@ -231,7 +240,7 @@ describe('Titan DVA account admission and single-dispatch authority', () => {
     const { begin, createDispatch, called } = setup({ svc_dva_claim_provider_create: { status: 'unavailable' } });
     await expect(begin()).resolves.toEqual({ status: 'pending', accountId });
     expect(createDispatch).not.toHaveBeenCalled();
-    expect(called()).toEqual(['svc_dva_begin', 'svc_dva_record_customer', 'svc_dva_claim_provider_create']);
+    expect(called()).toEqual(['svc_dva_begin', 'svc_dva_fee_preflight', 'svc_dva_record_customer', 'svc_dva_claim_provider_create']);
   });
 
   it('does not assign or repeat a provider mutation after an uncertain create', async () => {
@@ -240,14 +249,14 @@ describe('Titan DVA account admission and single-dispatch authority', () => {
     await expect(begin()).resolves.toEqual({ status: 'pending', accountId });
     expect(createDispatch).toHaveBeenCalledTimes(1);
     expect(provider.createCustomer).toHaveBeenCalledTimes(1);
-    expect(called()).toEqual(['svc_dva_begin', 'svc_dva_record_customer', 'svc_dva_claim_provider_create']);
+    expect(called()).toEqual(['svc_dva_begin', 'svc_dva_fee_preflight', 'svc_dva_record_customer', 'svc_dva_claim_provider_create']);
   });
 
   it('does not bind an unrelated provider account discovered before the operation claim', async () => {
     const { begin, provider, called } = setup();
     provider.createAccount.mockRejectedValueOnce(new TitanDvaProviderError('account_exists'));
     await expect(begin()).resolves.toEqual({ status: 'review', accountId });
-    expect(called()).toEqual(['svc_dva_begin', 'svc_dva_record_customer']);
+    expect(called()).toEqual(['svc_dva_begin', 'svc_dva_fee_preflight', 'svc_dva_record_customer']);
   });
 
   it('does not expose the account number when rollout or consent changes before assignment', async () => {

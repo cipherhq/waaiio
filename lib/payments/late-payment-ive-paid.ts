@@ -93,14 +93,14 @@ export async function checkDvaPaymentForOrder(
   scope: { orderId?: unknown; businessId?: string | null; customerId?: string | null },
 ): Promise<LateIvePaidAnswer> {
   const { orderId, businessId, customerId } = scope;
-  // Titan allocates only to durable order/customer UUIDs. Legacy phone-only
-  // order flows cannot contain a Titan allocation.
-  if (typeof orderId !== 'string' || !UUID.test(orderId) || !businessId || !UUID.test(businessId)
-    || !customerId || !UUID.test(customerId)) return null;
-
+  // A valid order without a verified session identity may still be a durable
+  // held order. Only an authoritative phone-only legacy order can bypass DVA.
+  if (typeof orderId !== 'string' || !UUID.test(orderId)) return null;
+  if (!businessId || !UUID.test(businessId)) return {error:true};
+  const verifiedCustomerId = customerId && UUID.test(customerId) ? customerId : null;
   try {
     const result = await supabase.rpc('svc_dva_ive_paid', {
-      p_order_id: orderId, p_business_id: businessId, p_customer_id: customerId,
+      p_order_id: orderId, p_business_id: businessId, p_customer_id: verifiedCustomerId,
     });
     if (result.error) {
       logger.withContext({ op: 'titan-dva.ive-paid', ...safeLogErrorContext(result.error) })
@@ -109,6 +109,7 @@ export async function checkDvaPaymentForOrder(
     }
     const status = result.data?.status;
     if (status === 'none') return null;
+    if (!verifiedCustomerId) return {error:true};
     if (status === 'finalized') {
       const amount=Number(result.data?.amount), referenceCode=result.data?.reference_code;
       if (!Number.isFinite(amount) || amount<=0 || typeof referenceCode!=='string' || !referenceCode.trim()) return {error:true};
@@ -125,7 +126,7 @@ export async function checkDvaPaymentForOrder(
     const [biz, order] = await Promise.all([
       supabase.from('businesses').select('name').eq('id', businessId).maybeSingle(),
       supabase.from('orders').select('reference_code').eq('id', orderId)
-        .eq('business_id', businessId).eq('user_id', customerId).maybeSingle(),
+        .eq('business_id', businessId).eq('user_id', verifiedCustomerId).maybeSingle(),
     ]);
     const name = biz.data?.name;
     const ref = order.data?.reference_code;

@@ -69,7 +69,13 @@ function db() {
     q.then = (res: any, rej: any) => Promise.resolve(run('list')).then(res, rej);
     return q;
   };
-  const rpc = async (name: string) => {
+  const rpc = async (name: string, args?: Record<string, unknown>) => {
+    if (name === 'svc_dva_admit_order_payment_dispatch') {
+      const payment = w.payments.find(row => row.id === args?.p_payment_id);
+      if (args?.p_payment_id && (!payment || payment.provider_init_state !== 'pre_dispatch')) return {data:{status:'blocked'},error:null};
+      if (payment) payment.provider_init_state = 'dispatched';
+      return {data:{status:'authorized'},error:null};
+    }
     if (name === 'reserve_merchant_tax_payment_980') return { data: { taxable: false }, error: null };
     if (name === 'ensure_campaign_donation_intent_for_payment') return { data: { created: true, donation_id: 'd' }, error: null };
     if (name.startsWith('apply_')) return { data: { applied: true, is_legacy: false, amount: 10000 }, error: null };
@@ -173,7 +179,7 @@ describe('checkout that Paystack splits to a bank-connected merchant', () => {
   it.each([[false], [true]])('taxed checkout carries the mark into the tax reservation (fee policy %s)', async (feePolicy) => {
     w.feePolicy = feePolicy;
     const reserve = vi.fn(async (_db: unknown, payload: Row) => {
-      const payment = { id: 'tax-1', ...payload }; w.payments.push(payment);
+      const payment = { id: 'tax-1', ...payload, provider_init_state: 'pre_dispatch' }; w.payments.push(payment);
       return { payment, fee: { feeTotal: 300, totalMinor: 30000 }, reused: false };
     });
     reserveTax = reserve;

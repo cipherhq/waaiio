@@ -3674,6 +3674,14 @@ export const orderingFlow: FlowDefinition = {
             transactionCategory: 'ordering',
           });
 
+          // A hold can commit after the initial order lookup, causing final
+          // payment admission to refuse. Re-read before offering a different
+          // payment route or retry instructions for this same order.
+          if (!paymentResult) {
+            const held = await currentDvaPaymentMessage(ctx);
+            if (held) return [{type:'text', text:held.message}];
+          }
+
           // Check if business qualifies for direct bank transfer option (never with Waaiio Delivery, WD-F20)
           const btEligibility = await checkBankTransferEligibility(ctx.supabase, {
             businessId: ctx.business!.id,
@@ -3928,8 +3936,18 @@ export const orderingFlow: FlowDefinition = {
         if (input === 'cancel_terms') {
           return { valid: true, data: { _terms_cancelled: true } };
         }
-        // #268: Handle saved-card input
+        // #268: Handle saved-card input. A previously rendered card action
+        // or retry is not authorization to start another payment on a held order.
         const d = ctx.session.session_data;
+        const action = input.toLowerCase().trim();
+        if (action === 'retry_payment' || action === 'pay_saved' || action === 'pay_new'
+          || (d._awaiting_card_pin && /^\d{4}$/.test(action))) {
+          const held = await currentDvaPaymentMessage(ctx, d._saved_card_payment_id as string | undefined);
+          if (held) {
+            const blocked = await blockDvaRetry(ctx, held);
+            return held.confirmed ? {...blocked, data: {...blocked.data, _awaiting_card_pin:false}} : blocked;
+          }
+        }
         if (d._saved_method_id || d._awaiting_card_pin) {
           const savedResult = await handleSavedCardInput(input, ctx, {
             amount: d._pending_deposit as number || d._order_total as number,
@@ -3969,7 +3987,7 @@ export const orderingFlow: FlowDefinition = {
       },
       async next(ctx: FlowContext) {
         const d = ctx.session.session_data;
-        if (d._action === 'cancelled') {
+        if (d._action === 'cancelled' || d._action === 'payment_confirmed' && !d._saved_card_paid) {
           return null;
         }
         // Stay on step while awaiting saved-card PIN — do not complete flow

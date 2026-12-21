@@ -58,7 +58,7 @@ describe('Explicit read-only Titan provider availability', () => {
     const response = await GET(request('', null));
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ status: 'ok', test_rollout_enabled: false, configured_test_integration_id: integration, review_items: [] });
-    expect(mocks.rpc.mock.calls.map(([name]) => name)).toEqual(['svc_dva_admin_status', 'svc_dva_admin_w30_list']);
+    expect(mocks.rpc.mock.calls.map(([name]) => name)).toEqual(['svc_dva_admin_status', 'svc_dva_admin_w30_list', 'svc_dva_fee_preflight']);
     expectNoProbe();
   });
 

@@ -163,8 +163,8 @@ export class TitanDvaAccountService {
       p_business_id: scope.businessId,
       p_customer_id: scope.customerId,
     });
-    if (eligible === null || typeof eligible.available !== 'boolean') return { status: 'unavailable' };
-    if (eligible.available !== true) return { status: 'fallback' };
+    if (eligible === null || typeof eligible.available !== 'boolean' || typeof eligible.can_enroll !== 'boolean') return { status: 'unavailable' };
+    if (eligible.available !== true || eligible.can_enroll !== true) return { status: 'fallback' };
 
     // The verified email challenge comes before consent. Do not contact
     // Paystack until the customer has explicitly agreed and SQL admits setup.
@@ -244,6 +244,12 @@ export class TitanDvaAccountService {
       || identity.firstName !== firstName.trim() || identity.lastName !== lastName.trim()) {
       return { status: 'review', accountId };
     }
+
+    // Fee authority can rotate between database enrollment and the first
+    // provider write. A failed fresh check leaves the admitted row pending
+    // for read-only reconciliation and prevents customer creation.
+    const fee = await this.#rpc('svc_dva_fee_preflight', {p_business_id: scope.businessId});
+    if (fee?.ready !== true) return { status: 'review', accountId };
 
     try {
       const customer = await this.#provider.createCustomer(identity);

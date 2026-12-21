@@ -1,3 +1,4 @@
+import { admitOrderPaymentDispatch } from './titan-dva/dispatch-guard';
 import { reserveTaxPayment, confirmTaxPaymentFailure } from '@/lib/payments/tax-authority';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { logger } from '@/lib/logger';
@@ -661,7 +662,12 @@ async function chargePaystackAuthorization(
   const amountInKobo = Math.round(opts.amount * 100);
 
   // ── Step 2b: Provider-init state machine for v1 ──
-  if (v1Fields.fee_policy_version === 1 || taxReservation) {
+  if (opts.orderId) {
+    const durable = v1Fields.fee_policy_version === 1 || taxReservation;
+    if (!await admitOrderPaymentDispatch(supabase, opts.businessId, opts.orderId, durable ? paymentId : undefined)) {
+      return { outcome: 'indeterminate', paymentId, reference: opts.reference, message: 'Order payment dispatch not authorized' };
+    }
+  } else if (v1Fields.fee_policy_version === 1 || taxReservation) {
     // CAS: pre_dispatch → dispatched
     const { data: casRows } = await supabase.from('payments')
       .update({ provider_init_state: 'dispatched' })

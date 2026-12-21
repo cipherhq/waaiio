@@ -83,10 +83,11 @@ function parseName(input: string): [string, string] | null {
   return match && validName(match[1]) && validName(match[2]) ? [match[1], match[2].trim()] : null;
 }
 
-function accountText(shop: string, result: Extract<TitanDvaAccountResult, { status: 'active' }>): string {
+function accountText(shop: string, result: Extract<TitanDvaAccountResult, { status: 'active' }>, feeReady: boolean): string {
   // Displayed only in the authenticated customer's chat by the tenant-bound sender.
   const bank = result.bankSlug === 'test-bank' ? 'Test Bank' : 'Paystack-Titan';
-  return `Your ${shop} account number ✅\n\nBank: ${bank}\nAccount number: ${result.accountNumber}\nAccount name: ${result.accountName}\n\nSave it. When you order from ${shop}, transfer the exact order amount to this number and we'll confirm it automatically.`;
+  const details = `Your ${shop} account number ✅\n\nBank: ${bank}\nAccount number: ${result.accountNumber}\nAccount name: ${result.accountName}`;
+  return details + '\n\n' + (feeReady ? `Save it. When you order from ${shop}, transfer the exact order amount to this number and we'll confirm it automatically.` : unavailable);
 }
 
 /** Use the email provider directly here to avoid the generic dev/error logger retaining the OTP. */
@@ -113,13 +114,14 @@ export async function dvaAccountMenuRow(db: SupabaseClient, businessId: string, 
       p_business_id: businessId, p_customer_id: customerId,
     });
     if (error || data?.available !== true) return null;
-    if (!canEnroll) {
+    const allowEnrollment = canEnroll && data.can_enroll === true;
+    if (!allowEnrollment) {
       // The approved initial enrollment is English-only; an existing account
       // remains manageable even after the customer changes language.
       const account = await db.rpc('svc_dva_read_account', { p_business_id: businessId, p_customer_id: customerId, p_phone: normalizedPhone });
       if (account.error || !['active', 'pending'].includes(account.data?.status)) return null;
     }
-    return { title: 'My account number', description: canEnroll ? 'Set up or manage your payment number' : 'Manage your payment number', postbackText: `dva:open:${businessId}:${sessionId}` };
+    return { title: 'My account number', description: allowEnrollment ? 'Set up or manage your payment number' : 'Manage your payment number', postbackText: `dva:open:${businessId}:${sessionId}` };
   } catch { return null; }
 }
 
@@ -142,7 +144,9 @@ export async function dvaPaidOrderOffer(
       .not('finalization_completed_at', 'is', null).gte('amount', total).limit(1).maybeSingle();
     if (payment.error || !payment.data) return null;
     const eligible = await db.rpc('svc_dva_eligibility', { p_business_id: args.businessId, p_customer_id: args.customerId });
-    if (eligible.error || eligible.data?.available !== true) return null;
+    if (eligible.error || eligible.data?.available !== true || eligible.data?.can_enroll !== true) return null;
+    const fee = await db.rpc('svc_dva_fee_preflight', {p_business_id: args.businessId, p_amount: total});
+    if (fee.error || fee.data?.ready !== true) return null;
     const account = await db.rpc('svc_dva_read_account', {
       p_business_id: args.businessId, p_customer_id: args.customerId, p_phone: phone,
     });
@@ -285,13 +289,19 @@ export async function handleDvaAccountEntry(req: DvaEntryRequest): Promise<void>
     return !error && Boolean(data);
   };
 
+  const feeReady = async (): Promise<boolean> => {
+    try {
+      const fee = await db.rpc('svc_dva_fee_preflight', {p_business_id: scope.businessId});
+      return !fee.error && fee.data?.ready === true;
+    } catch { return false; }
+  };
   const showInline = async (service: Service, accountId: string, token?: string) => {
     let messageId: string | undefined;
     let dispatched = false;
     try {
       const current = await service.readAccount(scope);
       if (current.status !== 'active' || current.accountId !== accountId) return;
-      const body = accountText(shopName, current);
+      const body = accountText(shopName, current, await feeReady());
       if (!token) { await sendText(body); return; }
       // The exact claim remains recoverable until the final private-session
       // check and SQL barrier authorize this single inline provider attempt.
@@ -378,8 +388,8 @@ export async function handleDvaAccountEntry(req: DvaEntryRequest): Promise<void>
       if (wasPending && await canSend()) {
         const inline = await prepareDvaInlineReady(db,{...scope,accountId:current.accountId},req.channelId);
         if (inline.status === 'inline') await showInline(service,current.accountId,inline.token);
-        else if (inline.status === 'active') await sendText(accountText(shopName,current));
-      } else await sendText(accountText(shopName, current));
+        else if (inline.status === 'active') await sendText(accountText(shopName,current,await feeReady()));
+      } else await sendText(accountText(shopName, current, await feeReady()));
       await sendManageMenu(draft);
       return;
     }
@@ -391,7 +401,7 @@ export async function handleDvaAccountEntry(req: DvaEntryRequest): Promise<void>
       await sendManageMenu(draft);
       return;
     }
-    if (!canEnroll || account.status !== 'fallback') { await finish(unavailable); return; }
+    if (!canEnroll || eligible.can_enroll !== true || account.status !== 'fallback') { await finish(unavailable); return; }
     const { data: profile, error } = await db.from('profiles').select('first_name,last_name')
       .eq('id', scope.customerId).maybeSingle();
     if (error) { await finish(unavailable); return; }
@@ -424,6 +434,7 @@ export async function handleDvaAccountEntry(req: DvaEntryRequest): Promise<void>
     return;
   }
   if (!await readCurrent()) return;
+  if (!['manage', 'stop'].includes(existing.phase) && !await feeReady()) { await finish(unavailable); return; }
 
   if (existing.phase === 'name' && messageType === 'text') {
     const name = parseName(text);
@@ -489,7 +500,7 @@ export async function handleDvaAccountEntry(req: DvaEntryRequest): Promise<void>
     const result = await service.begin(scope, existing.challengeId, existing.firstName, existing.lastName, {
       decision: 'agree', version: WORDING_VERSION, renderedText: existing.wording, inboundMessageId: messageId!,
     });
-    if (result.status === 'active') await sendText(accountText(shopName, result));
+    if (result.status === 'active') await sendText(accountText(shopName, result, await feeReady()));
     else if (result.status === 'pending') await showPending(service,result.accountId);
     else if (result.status === 'review') await sendText(DVA_REVIEW_CHECK);
     else await sendText(result.status === 'limited' ? unavailable : fallback(shopName));

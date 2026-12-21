@@ -16,6 +16,11 @@ const BLOCKERS = new Map([
   ['live_acceptance', 'Live acceptance'],
 ]);
 
+type HeldRecovery = {
+  transferId: string; orderId: string; proofSha256: string; configVersionId: string;
+  amountKobo: number; grantState: 'authorized' | 'denied' | 'expired' | 'applied' | null; requestId: string | null;
+};
+
 type TitanStatus = {
   configuredBusiness: string | null;
   configuredIntegration: number | null;
@@ -28,6 +33,9 @@ type TitanStatus = {
   refundsCertified: boolean;
   blockers: string[];
   reviewCount: number;
+  feeReady: boolean;
+  feeConfigVersion: string | null;
+  heldRecovery: HeldRecovery | null;
 };
 
 function businessId(value: unknown): value is string | null {
@@ -49,7 +57,19 @@ function parseStatus(value: unknown): TitanStatus | null {
     || typeof data.refund_dispatch_certified !== 'boolean' || !Array.isArray(data.live_blockers)
     || !data.live_blockers.every(item => typeof item === 'string' && BLOCKERS.has(item))
     || !Array.isArray(data.review_items) || data.review_items.length > 100) return null;
-  // Keep only the displayed status. Transfer details are unnecessary for this panel.
+  const feeConfigVersion = businessId(data.fee_config_version_id) ? data.fee_config_version_id : null;
+  const held = data.held_recovery as Record<string, unknown> | null | undefined;
+  const heldRecovery: HeldRecovery | null = held && businessId(held.transfer_id) && held.transfer_id
+    && businessId(held.order_id) && held.order_id && typeof held.proof_sha256 === 'string' && SHA256.test(held.proof_sha256)
+    && businessId(held.config_version_id) && held.config_version_id
+    && typeof held.amount_kobo === 'number' && Number.isSafeInteger(held.amount_kobo) && held.amount_kobo > 0
+    && (held.grant_state === null || held.grant_state === 'authorized' || held.grant_state === 'denied'
+      || held.grant_state === 'expired' || held.grant_state === 'applied')
+    && businessId(held.request_id) && (held.grant_state === null ? held.request_id === null : held.request_id !== null)
+    ? {transferId: held.transfer_id, orderId: held.order_id, proofSha256: held.proof_sha256,
+      configVersionId: held.config_version_id, amountKobo: held.amount_kobo, grantState: held.grant_state, requestId: held.request_id}
+    : null;
+  // Only the server-pinned recovery candidate may be rendered.
   return {
     configuredBusiness: data.configured_test_business_id,
     configuredIntegration: data.configured_test_integration_id,
@@ -62,6 +82,8 @@ function parseStatus(value: unknown): TitanStatus | null {
     refundsCertified: data.refund_dispatch_certified,
     blockers: data.live_blockers.map(item => BLOCKERS.get(item)!),
     reviewCount: data.review_items.length,
+    feeReady: data.fee_policy_ready === true && feeConfigVersion !== null,
+    feeConfigVersion, heldRecovery,
   };
 }
 
@@ -102,7 +124,7 @@ function stagingAdminBuild() {
   }
 }
 
-type Action = 'configure' | 'enroll' | 'remove' | 'enable' | 'pause';
+type Action = 'configure' | 'enroll' | 'remove' | 'enable' | 'pause' | 'authorize_held' | 'reconcile_held';
 type Operation = {
   actionType: string;
   targetId: string;
@@ -121,18 +143,43 @@ function actionAvailable(status: TitanStatus, action: Action) {
   const sameBusiness = status.configuredBusiness !== null && status.configuredBusiness === status.recordedBusiness;
   const exact = configured && sameBusiness && status.configuredIntegration === status.recordedIntegration;
   switch (action) {
-    case 'configure': return configured && !status.enabled;
-    case 'enroll': return exact && status.certified && !status.enrolled && !status.enabled;
+    case 'configure': return configured && status.feeReady && !status.enabled;
+    case 'enroll': return exact && status.feeReady && status.certified && !status.enrolled && !status.enabled;
     case 'remove': return sameBusiness && status.enrolled && !status.enabled;
-    case 'enable': return exact && status.certified && status.enrolled && !status.enabled;
+    case 'enable': return exact && status.feeReady && status.certified && status.enrolled && !status.enabled;
     case 'pause': return status.enabled;
+    case 'authorize_held': return exact && status.feeReady && status.certified && status.enrolled && status.enabled
+      && status.heldRecovery !== null && (status.heldRecovery.grantState === null
+        || status.heldRecovery.grantState === 'denied' || status.heldRecovery.grantState === 'expired')
+      && status.heldRecovery.configVersionId === status.feeConfigVersion;
+    case 'reconcile_held': return exact && status.feeReady && status.certified && status.enrolled && status.enabled
+      && status.heldRecovery !== null && status.heldRecovery.grantState === 'authorized'
+      && status.heldRecovery.configVersionId === status.feeConfigVersion;
   }
 }
 
-function describeOperation(status: TitanStatus, action: Action, reason: string, evidence: string, acceptance: string): Operation | null {
+function describeOperation(status: TitanStatus, action: Action, reason: string, evidence: string, acceptance: string, requestId?: string): Operation | null {
   const business = status.configuredBusiness;
   const integration = status.configuredIntegration;
   if (!actionAvailable(status, action) || reason.length < 3 || reason.length > 500 || /[\u0000-\u001f\u007f]/.test(reason)) return null;
+  if ((action === 'authorize_held' || action === 'reconcile_held') && status.heldRecovery && business && integration !== null) {
+    const held = status.heldRecovery;
+    const request = action === 'reconcile_held' ? held.requestId : requestId;
+    if (!request || !UUID.test(request) || (action === 'authorize_held' && request === held.requestId)) return null;
+    const authorize = action === 'authorize_held';
+    return {
+      actionType: authorize ? 'titan_dva_test_authorize_held_recovery' : 'titan_dva_test_reconcile_held',
+      targetId: held.transferId,
+      params: {business_id: business, integration_id: integration, transfer_id: held.transferId,
+        order_id: held.orderId, request_id: request, proof_sha256: held.proofSha256,
+        config_version_id: held.configVersionId, reason},
+      body: {action: authorize ? 'authorize_held_recovery' : 'reconcile_held_recovery',
+        businessId: business, integrationId: integration, transferId: held.transferId, orderId: held.orderId,
+        requestId: request, proofSha256: held.proofSha256, configVersionId: held.configVersionId, reason},
+      description: authorize ? 'Authorize one recovery of the existing staging test transfer. No payment is applied.'
+        : 'Reconcile the approved existing test transfer to its original order. No new bank transfer or provider charge is made.',
+    };
+  }
   if (action === 'configure' && business && integration !== null && SHA256.test(evidence)) {
     return {
       actionType: 'titan_dva_test_configure', targetId: business,
@@ -254,7 +301,8 @@ function TitanTestControls() {
 
   async function begin(action: Action, trigger: HTMLButtonElement) {
     if (!status || loading || operation.current || checkingProvider.current) return;
-    const descriptor = describeOperation(status, action, reason.replace(/^ +| +$/g, ''), evidence.trim(), acceptance.trim());
+    const descriptor = describeOperation(status, action, reason.replace(/^ +| +$/g, ''), evidence.trim(), acceptance.trim(),
+      action === 'authorize_held' ? crypto.randomUUID() : undefined);
     if (!descriptor) return;
     returnFocus.current = trigger;
     setPending(true);
@@ -275,8 +323,11 @@ function TitanTestControls() {
           const response = await adminApiFetch(ENDPOINT, { ...descriptor.body, stepUpId });
           refused = [400, 401, 403, 409].includes(response.status);
           const result = response.ok ? await response.json() : null;
-          acknowledged = result?.status === 'configured' && typeof result.enabled === 'boolean'
-            && result.enabled === (action === 'enroll' || action === 'enable');
+          acknowledged = action === 'authorize_held' ? result?.status === 'authorized' && result.request_id === descriptor.body.requestId
+            : action === 'reconcile_held' ? result?.status === 'applied' && result.transfer_id === descriptor.body.transferId
+                && result.order_id === descriptor.body.orderId
+              : result?.status === 'configured' && typeof result.enabled === 'boolean'
+                && result.enabled === (action === 'enroll' || action === 'enable');
         } catch { /* A request outcome may be unknown. Refresh; never retry it automatically. */ }
         if (!active.current || operation.current !== prepared) return;
         setReason(''); setEvidence(''); setAcceptance('');
@@ -372,6 +423,7 @@ function TitanTestControls() {
           <div><dt className="text-gray-500">Configured test integration</dt><dd>{status.configuredIntegration ?? 'Unavailable'}</dd></div>
           <div><dt className="text-gray-500">Recorded test shop</dt><dd className="break-all">{status.recordedBusiness ?? 'Not recorded'}</dd></div>
           <div><dt className="text-gray-500">Recorded test integration</dt><dd>{status.recordedIntegration ?? 'Not recorded'}</dd></div>
+          <ChoiceStatus label="Versioned fee policy ready" value={status.feeReady} />
           <ChoiceStatus label="Provider test certification recorded" value={status.certified} />
           <ChoiceStatus label="Test shop enrolled" value={status.enrolled} />
           <ChoiceStatus label="Test rollout enabled" value={status.enabled} />
@@ -381,6 +433,7 @@ function TitanTestControls() {
           <div><dt className="text-gray-500">Live blockers</dt><dd>{status.blockers.join(', ') || 'None listed'}</dd></div>
           <div><dt className="text-gray-500">Review items loaded (up to 100)</dt><dd>{status.reviewCount}</dd></div>
         </dl>
+        {!status.feeReady && <p className="mt-3 text-sm text-amber-700 dark:text-amber-300">Versioned fee policy could not be verified. Configure, enroll and enable operations are unavailable.</p>}
         {(!status.configuredBusiness || status.configuredIntegration === null) && <p className="mt-3 text-sm text-amber-700 dark:text-amber-300">Test configuration is unavailable. Complete the approved staging setup before recording certification or enabling the rollout.</p>}
         {status.recordedBusiness && (status.recordedBusiness !== status.configuredBusiness || status.recordedIntegration !== status.configuredIntegration) && <p className="mt-3 text-sm text-amber-700 dark:text-amber-300">Configured and recorded test identities differ. Enrollment and activation are unavailable.</p>}
         <div className="mt-4 rounded-lg border border-gray-200 p-3 text-sm dark:border-gray-700">
@@ -408,6 +461,23 @@ function TitanTestControls() {
             <input className={inputClass} value={acceptance} onChange={event => setAcceptance(event.target.value)} maxLength={64} disabled={locked} autoComplete="off" spellCheck={false} />
           </label>
         </div>
+        {status.heldRecovery && <div className="mt-4 rounded-lg border border-amber-200 p-3 text-sm">
+          <h3 className="font-medium">Original held test transfer</h3>
+          <dl className="mt-2 grid gap-2 sm:grid-cols-2">
+            <div><dt>Transfer</dt><dd className="break-all">{status.heldRecovery.transferId}</dd></div>
+            <div><dt>Original order</dt><dd className="break-all">{status.heldRecovery.orderId}</dd></div>
+            <div><dt>Amount</dt><dd>{new Intl.NumberFormat('en-NG', {style:'currency', currency:'NGN'}).format(status.heldRecovery.amountKobo / 100)}</dd></div>
+            <div><dt>Recovery status</dt><dd>{status.heldRecovery.grantState ?? 'Awaiting authorization'}</dd></div>
+          </dl>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {(['authorize_held', 'reconcile_held'] as const).map(action => <button key={action} type="button"
+              disabled={locked || !actionAvailable(status, action) || reason.trim().length < 3 || reason.trim().length > 500}
+              onClick={event => void begin(action, event.currentTarget)}
+              className="rounded-lg border px-3 py-2 font-medium disabled:opacity-50">
+              {action === 'authorize_held' ? 'Authorize held test recovery' : 'Reconcile original test transfer'}
+            </button>)}
+          </div>
+        </div>}
         <div className="mt-4 flex flex-wrap gap-2">
           {actions.map(action => <button key={action.id} type="button" disabled={locked || !describeOperation(status, action.id, reason.replace(/^ +| +$/g, ''), evidence.trim(), acceptance.trim())}
             onClick={event => void begin(action.id, event.currentTarget)} className="rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium hover:bg-gray-50 disabled:opacity-50 dark:hover:bg-gray-800">{action.label}</button>)}

@@ -4,6 +4,7 @@ import { adminCorsHeaders } from '@/lib/admin-cors';
 import { btrimSpaces, stepUpDbError, stepUpPresent } from '@/lib/admin-step-up-db';
 import { isStagingTestMode } from '@/lib/staging-test-mode';
 import { titanDvaStagingConfig, titanDvaWebhookSigningSecret } from '@/lib/payments/titan-dva/config';
+import { finalizeTitanDvaPayment } from '@/lib/payments/titan-dva/finalization-service';
 import { TitanDvaPaystack } from '@/lib/payments/titan-dva/paystack';
 import { rateLimitResponseAsync } from '@/lib/rate-limit';
 import { parseTaxRefundSelection } from '@/lib/tax/refund-selection';
@@ -18,6 +19,14 @@ const testBusiness = () => {
   const id = process.env.TITAN_DVA_STAGING_TEST_BUSINESS_ID;
   return uuid(id) ? id.toLowerCase() : null;
 };
+// An absent or malformed deployment allowlist disables the recovery operation.
+function heldRecoveryPin() {
+  const transferId = process.env.TITAN_DVA_STAGING_HELD_RECOVERY_TRANSFER_ID;
+  const orderId = process.env.TITAN_DVA_STAGING_HELD_RECOVERY_ORDER_ID;
+  const proofSha256 = process.env.TITAN_DVA_STAGING_HELD_RECOVERY_PROOF_SHA256;
+  return uuid(transferId) && uuid(orderId) && hash(proofSha256)
+    ? {transferId: transferId.toLowerCase(), orderId: orderId.toLowerCase(), proofSha256} : null;
+}
 const json = (request: NextRequest, body: unknown, status = 200) => NextResponse.json(body, {
   status, headers: adminCorsHeaders(request.headers.get('origin')),
 });
@@ -73,7 +82,36 @@ export async function GET(request: NextRequest) {
     p_test_business_id: businessId, p_integration_id: integrationId, p_limit: 100,
   });
   if (reviewError || !Array.isArray(reviewItems)) return json(request, { error: 'Titan DVA review queue could not be verified' }, 503);
-  return json(request, { ...data, review_items: reviewItems, configured_test_business_id: businessId, configured_test_integration_id: integrationId });
+  let feePolicyReady = false;
+  let feeConfigVersionId: string | null = null;
+  if (data.status === 'ok' && businessId) {
+    try {
+      const fee = await service.rpc('svc_dva_fee_preflight', {p_business_id: businessId});
+      if (!fee.error && fee.data?.ready === true && uuid(fee.data.config_version_id)) {
+        feePolicyReady = true;
+        feeConfigVersionId = fee.data.config_version_id;
+      }
+    } catch { /* Keep pause/removal and review available. */ }
+  }
+  const pin = heldRecoveryPin();
+  const held = pin && reviewItems.find(item => item.business_id === businessId
+    && item.transfer_id === pin.transferId && item.matched_order_id === pin.orderId
+    && item.recovery_proof_sha256 === pin.proofSha256 && uuid(item.recovery_config_version_id));
+  const heldRecovery = held ? {
+    transfer_id: held.transfer_id, order_id: held.matched_order_id,
+    proof_sha256: held.recovery_proof_sha256, config_version_id: held.recovery_config_version_id,
+    amount_kobo: held.amount_kobo, grant_state: held.recovery_grant_state ?? null,
+    request_id: held.recovery_request_id ?? null,
+  } : null;
+  // Preserve the existing review history, without exposing recovery metadata
+  // for any receipt outside the deployment's exact scoped authorization.
+  const reviewHistory = reviewItems.map(({matched_order_id, recovery_proof_sha256, recovery_config_version_id,
+    recovery_grant_state, recovery_request_id, ...item}) => item);
+  const response = json(request, { ...data, review_items: reviewHistory,
+    configured_test_business_id: businessId, configured_test_integration_id: integrationId,
+    fee_policy_ready: feePolicyReady, fee_config_version_id: feeConfigVersionId, held_recovery: heldRecovery });
+  response.headers.set('Cache-Control', 'no-store');
+  return response;
 }
 
 /** Readiness is a separate observation, never a certification or rollout decision. */
@@ -154,6 +192,22 @@ export async function POST(request: NextRequest) {
       call = service.rpc('svc_dva_admin_set_rollout', { ...common, p_enabled: body.enabled, p_integration_id: integrationId, p_acceptance_sha256: body.acceptanceSha256 ?? null });
       break;
     }
+    case 'authorize_held_recovery':
+    case 'reconcile_held_recovery': {
+      const pin = heldRecoveryPin();
+      if (!/^Bearer [^\s]+$/.test(request.headers.get('Authorization') ?? '') || !config || !webhookConfigured
+        || !businessId || !pin || body.businessId !== businessId || body.integrationId !== config.provider.integrationId
+        || body.transferId !== pin.transferId || body.orderId !== pin.orderId || body.proofSha256 !== pin.proofSha256
+        || !uuid(body.requestId) || !uuid(body.configVersionId)) {
+        return json(request, {error: 'Exact authorized staging recovery scope required'}, 409);
+      }
+      const rpc = body.action === 'authorize_held_recovery'
+        ? 'svc_dva_authorize_held_test_recovery' : 'svc_dva_reconcile_held_test_receipt';
+      call = service.rpc(rpc, {...common, p_business_id: businessId, p_integration_id: config.provider.integrationId,
+        p_transfer_id: pin.transferId, p_order_id: pin.orderId, p_request_id: body.requestId,
+        p_proof_sha256: pin.proofSha256, p_config_version_id: body.configVersionId});
+      break;
+    }
     case 'reserve_refund': {
       if (!config || !businessId || body.businessId !== businessId || !uuid(body.transferId) || !uuid(body.requestId) ||
           typeof body.amountKobo !== 'number' || !Number.isSafeInteger(body.amountKobo) || body.amountKobo <= 0) return json(request, { error: 'Exact test refund request required' }, 409);
@@ -170,8 +224,23 @@ export async function POST(request: NextRequest) {
     if (stepFailure) return cors(request, stepFailure);
     return json(request, { error: 'Titan DVA action could not be completed' }, 503);
   }
-  const result = data as { status?: string } | null;
+  const result = data as { status?: string; payment_id?: string; transfer_id?: string; order_id?: string; request_id?: string; replay?: boolean; finalized?: boolean } | null;
   if (!result?.status) return json(request, { error: 'Titan DVA result could not be verified' }, 503);
+  if (body.action === 'authorize_held_recovery') {
+    if (result.status !== 'authorized' || result.request_id !== body.requestId) return json(request, {error: 'Recovery authorization refused'}, 409);
+    return json(request, {status:'authorized', request_id: result.request_id});
+  }
+  if (body.action === 'reconcile_held_recovery') {
+    if (result.status !== 'applied' || result.transfer_id !== body.transferId || result.order_id !== body.orderId || !uuid(result.payment_id)) {
+      return json(request, {error: 'Recovery could not be confirmed'}, 409);
+    }
+    if (result.replay === true) return json(request, {status:'applied', transfer_id: result.transfer_id,
+      order_id: result.order_id, replay: true, finalization_status: result.finalized === true ? 'completed' : 'processing'});
+    if (result.replay !== false) return json(request, {error: 'Recovery result could not be verified'}, 503);
+    const finalization = await finalizeTitanDvaPayment(service, result.payment_id, true);
+    return json(request, {status:'applied', transfer_id: result.transfer_id, order_id: result.order_id,
+      finalization_status: finalization.status});
+  }
   const accepted = ['configured','reserved','returning','provider_unclear','verified_processed','returned','refund_failed','review','declined'].includes(result.status);
   return json(request, result, accepted ? 200 : 409);
 }

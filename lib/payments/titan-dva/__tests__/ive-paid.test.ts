@@ -49,6 +49,10 @@ function fixture(status: string, options: {
   });
   const rpc = vi.fn(async (name: string, args: Record<string, unknown>) => {
     if (name !== 'svc_dva_ive_paid') throw new Error('Unexpected RPC');
+    if (args.p_customer_id === null) {
+      expect(args).toEqual({ p_order_id: orderId, p_business_id: businessId, p_customer_id: null });
+      return {data:{status:db.tables.orders[0].user_id === null && status === 'none' ? 'none' : 'invalid'},error:null};
+    }
     expect(args).toEqual({ p_order_id: orderId, p_business_id: businessId, p_customer_id: customerId });
     return { data: { status, created_at: options.createdAt === undefined ? w30Created : options.createdAt, ...(status==='finalized'?{amount:1000,reference_code:ref}:{}) },
       error: options.rpcError ? { code: 'connection_error' } : null };
@@ -117,15 +121,25 @@ describe('Titan DVA unfinalized receipt answers', () => {
     expect(await step.validate('retry_payment', f.orderContext)).toEqual({ valid: true, data: { _retry_payment: true } });
   });
 
-  it('preserves legacy phone-only order/payment recovery without a DVA lookup', async () => {
-    const f = fixture('invalid', { paymentStatus: 'success' });
+  it.each(['none','review','finalized'])('checks exact metadata-only order authority for an authenticated stale payment (%s)',async(status)=>{
+    const f=fixture(status,{paymentStatus:status==='none'?'success':'pending'});
+    Object.assign(f.db.tables.payments[0],{order_id:null,metadata:{order_id:orderId}});
+    const answer=await recoverByPaymentReference(f.recoveryContext,gatewayRef);
+    if (status==='review') expect(answer).toEqual({type:'not_found',message:reviewText});
+    else expect(answer).toMatchObject({type:'confirmed',referenceCode:ref,amount:1000});
+    expect(f.rpc).toHaveBeenCalledWith('svc_dva_ive_paid',{p_order_id:orderId,p_business_id:businessId,p_customer_id:customerId});
+    expect(reconcilePayment).not.toHaveBeenCalled();
+  });
+
+  it('preserves legacy phone-only order/payment recovery with no durable DVA linkage', async () => {
+    const f = fixture('none', { paymentStatus: 'success' });
     f.db.tables.orders[0].user_id = null;
     f.db.tables.payments[0].user_id = null;
     expect((await recoverByPaymentReference(f.recoveryContext, gatewayRef)).type).toBe('confirmed');
     expect((await recoverByOrderReference(f.recoveryContext, ref)).type).toBe('confirmed');
     f.db.tables.payments[0].user_id = customerId;
     expect((await recoverByPaymentReference(f.recoveryContext, gatewayRef)).type).toBe('confirmed');
-    expect(f.rpc).not.toHaveBeenCalled();
+    expect(f.rpc).toHaveBeenCalledWith('svc_dva_ive_paid',{p_order_id:orderId,p_business_id:businessId,p_customer_id:null});
   });
 
   it('retains the duplicate-success alert before sending the DVA hold message', async () => {
@@ -178,11 +192,29 @@ describe('Titan DVA unfinalized receipt answers', () => {
     expect(f.db.writes).toHaveLength(0);
   });
 
+  it.each(['pay_saved','pay_new','1234','retry_payment'])('blocks a stale saved-card or retry tap in process_order (%s)',async(input)=>{
+    const f=fixture('review');
+    Object.assign(f.orderContext.session.session_data,{_saved_method_id:'method',_awaiting_card_pin:true});
+    expect(await getStep(orderingFlow,'process_order').validate(input,f.orderContext))
+      .toEqual({valid:false,persistSessionDataOnFailure:true,errorMessage:reviewText});
+    expect(f.db.writes).toHaveLength(0);
+  });
+
   it('checks account-number money before the missing pay-link reply', async () => {
     const f = fixture('review', { noPayment: true });
     expect(await getStep(orderingFlow, 'await_order_payment').validate('i_paid', f.orderContext))
       .toEqual({ valid: false, persistSessionDataOnFailure: true, errorMessage: reviewText });
     expect(reconcilePayment).not.toHaveBeenCalled();
+  });
+
+  it('blocks a known durable order when the current session lacks its owner; only a proven phone-only legacy order bypasses',async()=>{
+    const f=fixture('review');
+    await expect(checkDvaPaymentForOrder(f.client,{...scope,customerId:null})).resolves.toEqual({error:true});
+    f.db.tables.orders[0].user_id=null;
+    await expect(checkDvaPaymentForOrder(f.client,{...scope,customerId:null})).resolves.toEqual({error:true});
+    const legacy=fixture('none');
+    legacy.db.tables.orders[0].user_id=null;
+    await expect(checkDvaPaymentForOrder(legacy.client,{...scope,customerId:null})).resolves.toBeNull();
   });
 
   it('does not expose a status if the account-order lookup loses its original identity', async () => {
