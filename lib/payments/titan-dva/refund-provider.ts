@@ -5,6 +5,7 @@
  * are uncertified. No response from POST or a webhook is a terminal decision.
  */
 import type { TitanDvaChargeExpectation, TitanDvaPaystackConfig } from './paystack';
+import { isTitanDvaPaystackKey } from './key-format';
 
 export interface TitanDvaRefundSource extends TitanDvaChargeExpectation {
   integrationId: number;
@@ -94,8 +95,8 @@ export class TitanDvaRefundProvider {
   readonly #fetcher: typeof fetch;
 
   constructor(config: TitanDvaPaystackConfig, fetcher: typeof fetch = fetch) {
-    if ((config.domain !== 'test' && config.domain !== 'live') || !Number.isSafeInteger(config.integrationId)
-      || config.integrationId <= 0 || !new RegExp(`^sk_${config.domain}_[A-Za-z0-9]+$`).test(config.secretKey)) {
+    if (!Number.isSafeInteger(config.integrationId) || config.integrationId <= 0
+      || !isTitanDvaPaystackKey(config.domain, config.secretKey)) {
       throw new Error('DVA refund configuration invalid');
     }
     this.#config = { ...config };
