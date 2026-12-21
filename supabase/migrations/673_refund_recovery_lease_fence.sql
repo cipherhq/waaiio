@@ -371,6 +371,14 @@ BEGIN
      IF OLD.finalized_at IS NOT NULL OR OLD.status<>'pending' THEN
        RAISE EXCEPTION 'refund_result_already_classified';
      END IF;
+     -- A pre-M673 hourly cutoff writes one of these exact reasons directly.
+     -- It must not clear an in-flight legacy send. Ordinary provider outcome
+     -- classification still releases the history-free lease.
+     IF OLD.status='pending' AND NEW.status='provider_ambiguous'
+       AND NEW.gateway_response->>'error' IN ('status_write_failed_after_provider_answer','replay_window_expired','interrupted_dispatch_tier2')
+       AND (OLD.recovery_claimed_at>clock_timestamp()-INTERVAL '5 minutes' OR OLD.dispatched_at>clock_timestamp()-INTERVAL '5 minutes') THEN
+       RAISE EXCEPTION 'refund_recovery_lease_active';
+     END IF;
      IF OLD.status='pending' AND NEW.status IN ('provider_ambiguous','provider_pending','provider_success_unfinalized','failed') THEN
        NEW.recovery_claimed_at:=NULL;
        NEW.recovery_token:=NULL;

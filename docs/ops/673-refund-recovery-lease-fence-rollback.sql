@@ -1,5 +1,9 @@
 -- Pristine-only rollback. Never erase proven recovery history or live leases.
 BEGIN;
+SET LOCAL lock_timeout = '5s';
+-- Freeze claims/results before checking pristine history; no late claim may
+-- appear after the check but before the authority columns are removed.
+LOCK TABLE public.refunds IN ACCESS EXCLUSIVE MODE;
 DO $$ BEGIN
  IF EXISTS(SELECT 1 FROM public.refunds WHERE recovery_dispatch_token IS NOT NULL OR recovery_claimed_at>clock_timestamp()-INTERVAL '5 minutes') THEN
    RAISE EXCEPTION 'refund_recovery_active_or_used';

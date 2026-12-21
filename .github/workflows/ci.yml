@@ -5739,7 +5739,7 @@ jobs:
           diff /tmp/m673-before.catalog /tmp/m673-after.catalog
           createdb --template=waaiio_release_oracle waaiio_refund_hourly_test
           npx vitest run lib/__tests__/refund-hourly-check.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=refund-hourly-check.json
-          node -e "const r=require('./refund-hourly-check.json');if(r.numTotalTests!==41||r.numPassedTests!==41||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 41 passed, 0 skipped');process.exit(1)}console.log('Refund hourly job and M673 recovery: 41 passed, 0 skipped')"
+          node -e "const r=require('./refund-hourly-check.json');if(r.numTotalTests!==42||r.numPassedTests!==42||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 42 passed, 0 skipped');process.exit(1)}console.log('Refund hourly job and M673 recovery: 42 passed, 0 skipped')"
       - name: "Money-table grants (M585, full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost

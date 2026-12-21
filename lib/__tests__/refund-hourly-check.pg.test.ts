@@ -26,6 +26,7 @@
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import pg from 'pg';
+import { readFileSync } from 'node:fs';
 import { NextRequest } from 'next/server';
 
 const s = vi.hoisted(() => {
@@ -862,6 +863,11 @@ describe('ordinary recovered refund fencing M673', () => {
     const dispatched=await rpc('claim_refund_dispatch',{p_refund_id:id,p_recovery_token:acquired.recovery_token,p_gate:true});expect(dispatched[0].claimed).toBe(true);
     expect(await rpc('recover_interrupted_dispatch',{p_refund_id:id})).toMatchObject({recovered:false,reason:'recovery_lease_active'});
     expect(await claim(id,w,sale)).toMatchObject({claimed:false});
+    const savedReference=await h.service.from('refunds').update({provider_refund_id:'re_legacy_'+id}).eq('id',id);
+    expect(savedReference.error).toBeNull();
+    await expect(serviceSql("UPDATE public.refunds SET status='provider_ambiguous',gateway_response=jsonb_build_object('error','status_write_failed_after_provider_answer') WHERE id=$1",[id]))
+      .rejects.toThrow('refund_recovery_lease_active');
+    expect((await row(id)).recovery_claimed_at).toBeTruthy();
     // Old caller's genuine classification clears its legacy in-flight lease. The
     // role transaction commits below through the real service facade.
     const classified=await h.service.from('refunds').update({status:'provider_ambiguous'}).eq('id',id);expect(classified.error).toBeNull();
@@ -957,4 +963,16 @@ describe('ordinary recovered refund fencing M673', () => {
     await expect(serviceSql('UPDATE public.refunds SET recovery_dispatch_token=gen_random_uuid() WHERE id=$1',[id])).rejects.toThrow();
     expect((await row(id)).recovery_dispatch_token).toBeNull();
   });
+
+  it('refuses the actual rollback after use and keeps the live authority intact',async()=>{
+    const {w,sale,id}=await interrupted('lease-rollback-refused');
+    const attempt=await claim(id,w,sale);expect(attempt.claimed).toBe(true);
+    const c=await pool.connect();
+    try {
+      await expect(c.query(readFileSync('docs/ops/673-refund-recovery-lease-fence-rollback.sql','utf8'))).rejects.toThrow('refund_recovery_active_or_used');
+    } finally {await c.query('ROLLBACK'); c.release();}
+    expect((await row(id)).recovery_dispatch_token).toBe(attempt.token);
+    expect(await guard(id,attempt)).toMatchObject({allowed:true});
+  });
+
 });

@@ -147,7 +147,7 @@
      }
     ],
     "arguments": "",
-    "body_sha256": "4dea95663e5a5e6543e8fb3ffc4e8d64fc532245b0b2e09909625e694b9e3dcd",
+    "body_sha256": "29ceea3c5db7af255842f5deb980a4c94917ac1edd61e4c0483e6e488ad6da98",
     "config": [
      "search_path=\"\""
     ],
@@ -161,7 +161,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "716862ae7222afab403e2883d1a67cf54e9a8ee47c94e42c40f001370925c7bc",
+   "after_sha256": "f8216d2f80650321a0a0820df15bcc599642d233ec0afabec96618b4bc3ebfc8",
    "identity": "function:private.guard_refund_recovery_673()",
    "operation": "add"
   },
@@ -450,7 +450,7 @@
   }
  ],
  "migration": "673_refund_recovery_lease_fence.sql",
- "migration_sha256": "82652eb0a636a6d17355d9d9bc05182ee35d499f74782c8b9f8fdb548c9e9dcf",
+ "migration_sha256": "b1b8464d7657b357c706efd34f8b3bec4647412ca08838b3718b295f57dd2138",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1
