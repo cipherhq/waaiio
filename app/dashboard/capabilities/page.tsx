@@ -222,6 +222,7 @@ export default function CapabilitiesPage() {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ business_id: business.id, capability: cap }),
+          ...(cap === 'ordering' ? { keepalive: true } : {}),
         }).catch(() => {});
       }
 

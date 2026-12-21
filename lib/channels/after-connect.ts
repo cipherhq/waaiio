@@ -7,13 +7,14 @@
  */
 import { createServiceClient } from '@/lib/supabase/service';
 import { MetaCloudService } from '@/lib/channels/meta-cloud';
+import type { OrderProvisionScope } from '@/lib/channels/order-status-provision';
 import { logger } from '@/lib/logger';
 
 type Db = ReturnType<typeof createServiceClient>;
 export interface ConnectedShop { id: string; name: string; address: string | null }
 export interface ConnectedNumber { wabaId: string; phoneId: string; token: string }
 
-export async function readyConnectedNumber(db: Db, shop: ConnectedShop, n: ConnectedNumber): Promise<void> {
+export async function readyConnectedNumber(db: Db, shop: ConnectedShop, n: ConnectedNumber, orderScope: Omit<OrderProvisionScope, 'db' | 'businessId' | 'wabaId' | 'phoneId' | 'token'>): Promise<void> {
   try {
     await db.rpc('reconcile_paid_allowance', { p_business_id: shop.id });
   } catch (reconcileErr) {
@@ -34,7 +35,7 @@ export async function readyConnectedNumber(db: Db, shop: ConnectedShop, n: Conne
 
   try {
     const { provisionTemplates } = await import('@/lib/channels/provision-templates');
-    await provisionTemplates(n.wabaId, n.token);
+    await provisionTemplates(n.wabaId, n.token, { kind: 'dedicated', scope: { ...orderScope, db, businessId: shop.id, ...n } });
     logger.debug('[FB-CALLBACK] Templates provisioned');
   } catch {
     logger.error('[FB-CALLBACK] Template provisioning warning');
