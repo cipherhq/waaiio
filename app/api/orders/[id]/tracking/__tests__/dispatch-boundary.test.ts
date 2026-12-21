@@ -106,7 +106,12 @@ function chainable(result: { data: unknown; error: unknown }) {
   const chain: Record<string, unknown> = {};
   chain.select = vi.fn().mockReturnValue(chain);
   chain.eq = vi.fn().mockReturnValue(chain);
+  chain.in = vi.fn().mockReturnValue(chain);
   chain.lt = vi.fn().mockReturnValue(chain);
+  chain.gte = vi.fn().mockReturnValue(chain);
+  chain.lte = vi.fn().mockReturnValue(chain);
+  chain.order = vi.fn().mockReturnValue(chain);
+  chain.limit = vi.fn().mockImplementation(() => Object.assign(chain, { then: (resolve: (value: unknown) => void) => resolve(result) }));
   chain.single = vi.fn().mockResolvedValue(result);
   chain.maybeSingle = vi.fn().mockResolvedValue(result);
   return chain;
@@ -127,12 +132,15 @@ function configurePreflight(sender: Record<string, unknown>, hasPhone: boolean, 
   mockResolveByBusinessId.mockImplementation(async () => hasChannel ? { channel: { ...channel }, sender, cloud: {
     getTemplates: inventory,
   } } : null);
+  const window = { open: true };
   const lookup = (table: string) => chainable({
-    data: table === 'orders' ? { ...order } : table === 'businesses' ? { ...business } : table === 'whatsapp_channels' ? { ...channel } : null,
+    data: table === 'orders' ? { ...order } : table === 'businesses' ? { ...business } : table === 'whatsapp_channels' ? { ...channel }
+      : table === 'whatsapp_inbound_receipts' && window.open ? { provider_timestamp: new Date(Date.now() - 60_000).toISOString() }
+        : table === 'bot_sessions' && window.open ? [{ conversation_log: [{ role: 'user', timestamp: new Date(Date.now() - 60_000).toISOString() }] }] : null,
     error: null,
   });
   mockServiceFrom.mockReset().mockImplementation(lookup);
-  return { order, channel, business, inventory, lookup };
+  return { order, channel, business, inventory, lookup, window };
 }
 
 /**
@@ -164,7 +172,7 @@ function setupFullNotificationScenario(opts: {
   if (templateBehavior === 'success') {
     mockSendTemplate.mockImplementation(() => {
       providerCallCount++;
-      return Promise.resolve({ success: true, messageId: 'wamid-tmpl-1' });
+      return Promise.resolve({ success: true, messageId: 'wamid.tmpl-1' });
     });
   } else if (templateBehavior === 'failure') {
     mockSendTemplate.mockImplementation(() => {
@@ -180,14 +188,14 @@ function setupFullNotificationScenario(opts: {
 
   mockSendText.mockImplementation(() => {
     providerCallCount++;
-    return Promise.resolve({ success: true, messageId: 'wamid-text-1' });
+    return Promise.resolve({ success: true, messageId: 'wamid.text-1' });
   });
 
   const sender = templateBehavior === 'no_template'
     ? { sendText: mockSendText }
     : { sendTemplate: mockSendTemplate, sendText: mockSendText };
 
-  configurePreflight(sender, hasPhone, hasChannel, 1,
+  const fixture = configurePreflight(sender, hasPhone, hasChannel, 1,
     templateBehavior === 'no_template' ? 'UPS' : 'DHL', templateBehavior === 'no_template' ? 'UPS999' : 'DHL123');
 
   // RPC sequence: update_order_tracking
@@ -225,7 +233,7 @@ function setupFullNotificationScenario(opts: {
       for (const call of rpcCalls) {
         mockServiceRpc.mockResolvedValueOnce(call);
       }
-      return;
+      return fixture;
     }
 
     // dispatch
@@ -237,7 +245,7 @@ function setupFullNotificationScenario(opts: {
       for (const call of rpcCalls) {
         mockServiceRpc.mockResolvedValueOnce(call);
       }
-      return;
+      return fixture;
     }
 
     // record_tracking_notification_outcome
@@ -256,8 +264,7 @@ function setupFullNotificationScenario(opts: {
   for (const call of rpcCalls) {
     mockServiceRpc.mockResolvedValueOnce(call);
   }
-
-
+  return fixture;
 }
 
 describe('Scoped recovery before the M360 dispatch barrier', () => {
@@ -276,7 +283,7 @@ describe('Scoped recovery before the M360 dispatch barrier', () => {
     const f = recoveredNotificationFixture(true);
     mockServiceRpc.mockResolvedValueOnce({ data: { success: true, claim_token: CLAIM_TOKEN }, error: null })
       .mockResolvedValueOnce({ data: { success: true }, error: null }).mockResolvedValueOnce({ data: { success: true }, error: null });
-    mockSendTemplate.mockResolvedValue({ success: true, messageId: 'wamid-recovered' });
+    mockSendTemplate.mockResolvedValue({ success: true, messageId: 'wamid.recovered' });
     const result = await PATCH(request(), params);
     expect((await result.json()).notification.status).toBe('sent');
     expect(f.notification.eq).toHaveBeenCalledWith('business_id', BIZ_ID);
@@ -330,7 +337,7 @@ describe('Scoped recovery before the M360 dispatch barrier', () => {
     mockServiceRpc.mockResolvedValueOnce({ data: { success: true, no_op: false, revision: 1, notification_id: NOTIF_ID }, error: null })
       .mockResolvedValueOnce({ data: { success: true, claim_token: CLAIM_TOKEN }, error: null })
       .mockResolvedValueOnce({ data: { success: true }, error: null }).mockResolvedValueOnce({ data: { success: true }, error: null });
-    mockSendTemplate.mockResolvedValue({ success: true, messageId: 'wamid-full' });
+    mockSendTemplate.mockResolvedValue({ success: true, messageId: 'wamid.full' });
     const result = await PATCH(request(), params);
     expect((await result.json()).notification.status).toBe('sent');
     expect(mockSendTemplate).toHaveBeenCalledOnce();
@@ -427,7 +434,7 @@ describe('Dispatch boundary — provider call counts', () => {
 
     // Verify noRetry was passed
     expect(mockSendTemplate).toHaveBeenCalledWith(
-      expect.objectContaining({ noRetry: true }),
+      expect.objectContaining({ messageCategory: 'utility', noRetry: true }),
     );
   });
 
@@ -495,8 +502,37 @@ describe('Dispatch boundary — provider call counts', () => {
 
     // Verify noRetry was passed
     expect(mockSendText).toHaveBeenCalledWith(
-      expect.objectContaining({ noRetry: true }),
+      expect.objectContaining({ messageCategory: 'service', noRetry: true }),
     );
+  });
+
+  it('no template support and closed window leaves pending before claim with zero provider calls', async () => {
+    const fixture = setupFullNotificationScenario({ templateBehavior: 'no_template' });
+    fixture.window.open = false;
+    const res = await PATCH(makeRequest({ businessId: BIZ_ID, carrier: 'UPS', trackingNumber: 'UPS999', notifyCustomer: true }), { params: Promise.resolve({ id: ORDER_ID }) });
+    expect((await res.json()).notification.status).toBe('preflight_failed');
+    expect(mockServiceRpc).toHaveBeenCalledTimes(1);
+    expect(providerCallCount).toBe(0);
+  });
+
+  it('no template support and window closes after claim leaves recoverable lease before dispatch', async () => {
+    const fixture = setupFullNotificationScenario({ templateBehavior: 'no_template' });
+    mockServiceRpc.mockReset().mockResolvedValueOnce({ data: { success: true, no_op: false, revision: 1, notification_id: NOTIF_ID }, error: null })
+      .mockImplementationOnce(async () => { fixture.window.open = false; return { data: { success: true, claim_token: CLAIM_TOKEN }, error: null }; });
+    const res = await PATCH(makeRequest({ businessId: BIZ_ID, carrier: 'UPS', trackingNumber: 'UPS999', notifyCustomer: true }), { params: Promise.resolve({ id: ORDER_ID }) });
+    expect((await res.json()).notification.status).toBe('preflight_failed');
+    expect(mockServiceRpc).toHaveBeenCalledTimes(2);
+    expect(providerCallCount).toBe(0);
+  });
+
+  it.each([undefined, '', 'wamid.', 'not-a-provider-id'])('never records sent when a single template result has no real WAMID (case %#)', async messageId => {
+    setupFullNotificationScenario({ templateBehavior: 'success' });
+    mockSendTemplate.mockImplementationOnce(async () => { providerCallCount++; return { success: true, messageId }; });
+    const res = await PATCH(makeRequest({ businessId: BIZ_ID, carrier: 'DHL', trackingNumber: 'DHL123', notifyCustomer: true }), { params: Promise.resolve({ id: ORDER_ID }) });
+    expect((await res.json()).notification.status).toBe('indeterminate');
+    expect(providerCallCount).toBe(1);
+    expect(mockSendText).not.toHaveBeenCalled();
+    expect(mockServiceRpc).toHaveBeenLastCalledWith('record_tracking_notification_outcome', expect.objectContaining({ p_outcome: 'indeterminate', p_provider_message_id: null }));
   });
 
   it('deterministic preflight failure (no phone): ZERO provider calls, notification stays pending', async () => {
@@ -601,7 +637,7 @@ describe('Dispatch boundary — provider call counts', () => {
     mockSendText.mockReset();
     mockSendTemplate.mockImplementation(() => {
       providerCallCount++;
-      return Promise.resolve({ success: true, messageId: 'wamid-tmpl-2' });
+      return Promise.resolve({ success: true, messageId: 'wamid.tmpl-2' });
     });
 
     configurePreflight({ sendTemplate: mockSendTemplate, sendText: mockSendText }, true, true, 2, 'FedEx', 'FDX999');

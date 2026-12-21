@@ -5,6 +5,7 @@ import { logger } from '@/lib/logger';
 import { sendBusinessSms } from '@/lib/sms/send';
 import { customerEmailSendBlocked } from '@/lib/customer-block';
 import type { BillingPurpose } from '@/lib/messaging/reply-fair-use';
+import { isAcceptedWhatsAppSend } from './single-attempt-send';
 
 interface SendOrEmailOpts {
   supabase: SupabaseClient;
@@ -40,6 +41,8 @@ interface SendOrEmailOpts {
   emailBlock?: { send: string; businessId?: string | null; countryCode?: string | null };
   /** M598: why the WhatsApp text is sent (lib/messaging/reply-fair-use.ts); only allowlisted call sites set it. */
   billingPurpose?: BillingPurpose;
+  /** Opt-in when the caller requires actual provider acceptance and can independently authorize fallback. */
+  strictAcceptance?: { sendWhatsApp: boolean; beforeEmail: () => Promise<boolean> };
 }
 
 interface SendOrEmailResult {
@@ -52,7 +55,7 @@ interface SendOrEmailResult {
  * Send a proactive message via WhatsApp with email fallback/dual-delivery.
  *
  * Strategy:
- * 1. Always attempt WhatsApp
+ * 1. Attempt WhatsApp unless a strict-acceptance caller has already denied it
  * 2. If `alwaysEmail` is true AND email address exists → send email too (dual delivery)
  * 3. If WhatsApp fails AND email address exists → send email as fallback
  * 4. Returns result so caller can alert business if both fail
@@ -68,15 +71,23 @@ export async function sendOrEmail(opts: SendOrEmailOpts): Promise<SendOrEmailRes
   };
 
   // 1. Try WhatsApp — inspect both thrown errors AND resolved {success:false}
-  try {
-    const waResult = await sender.sendText({ to, text, messageCategory: opts.messageCategory, billingPurpose: opts.billingPurpose });
-    result.whatsapp = (waResult && waResult.success === false) ? 'failed' : 'sent';
-    if (result.whatsapp === 'failed') {
-      logger.warn(`[SEND_OR_EMAIL] WhatsApp sendText returned success:false for ${to}`);
-    }
-  } catch (err) {
+  if (opts.strictAcceptance?.sendWhatsApp === false) {
     result.whatsapp = 'failed';
-    logger.warn(`[SEND_OR_EMAIL] WhatsApp failed for ${to}:`, err instanceof Error ? err.message : err);
+  } else {
+    try {
+      const waResult = await sender.sendText({ to, text, messageCategory: opts.messageCategory, billingPurpose: opts.billingPurpose,
+        ...(opts.strictAcceptance ? { noRetry: true } : {}) });
+      result.whatsapp = opts.strictAcceptance ? (isAcceptedWhatsAppSend(waResult) ? 'sent' : 'failed')
+        : (waResult && waResult.success === false) ? 'failed' : 'sent';
+      if (result.whatsapp === 'failed') {
+        logger.warn(opts.strictAcceptance
+          ? `[SEND_OR_EMAIL] WhatsApp sendText did not confirm acceptance for ${to}`
+          : `[SEND_OR_EMAIL] WhatsApp sendText returned success:false for ${to}`);
+      }
+    } catch (err) {
+      result.whatsapp = 'failed';
+      logger.warn(`[SEND_OR_EMAIL] WhatsApp failed for ${to}:`, err instanceof Error ? err.message : err);
+    }
   }
 
   // 2. Send email if: always-email mode, OR WhatsApp failed (fallback)
@@ -87,12 +98,15 @@ export async function sendOrEmail(opts: SendOrEmailOpts): Promise<SendOrEmailRes
   if (emailBlocked) result.email = 'no_address';
   if (email?.address && wantsEmail && !emailBlocked) {
     try {
+      if (opts.strictAcceptance && !await opts.strictAcceptance.beforeEmail()) return result;
       const emailResult = await sendEmail({
         to: email.address,
         subject: email.subject,
         html: email.html,
       });
-      result.email = (emailResult && emailResult.success === false) ? 'failed' : 'sent';
+      result.email = opts.strictAcceptance
+        ? (emailResult?.success === true && !('dev' in emailResult && emailResult.dev) && 'id' in emailResult && typeof emailResult.id === 'string' && !!emailResult.id.trim() ? 'sent' : 'failed')
+        : (emailResult && emailResult.success === false) ? 'failed' : 'sent';
       if (result.email === 'failed') {
         logger.error(`[SEND_OR_EMAIL] sendEmail returned success:false for ${email.address}`);
       }

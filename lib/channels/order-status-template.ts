@@ -3,6 +3,9 @@ import { ChannelResolver, type ResolvedChannel } from './channel-resolver';
 import { channelAccessToken, isOwnNumber } from './channel-key';
 import { observeTemplateReadiness, readCompleteTemplateInventory } from './template-inventory';
 import { formatCurrencyCode } from '@/lib/constants';
+import { businessChatWindowState } from '@/lib/forms/form-send';
+import { MetaApiError } from './meta-api-error';
+import { isAcceptedWhatsAppSend } from './single-attempt-send';
 
 const TEMPLATE_NAME = 'order_status_update';
 const LANGUAGE = 'en_US';
@@ -10,7 +13,7 @@ const META_ID = /^[1-9][0-9]*$/;
 const PHONE = /^\+?[1-9][0-9]{6,14}$/;
 const INVENTORY_TIMEOUT_MS = 8_000;
 
-type TemplatePayload = { templateName: string; languageCode: string; templateParams: string[] };
+type TemplatePayload = { templateName: string; languageCode: string; templateParams: string[]; messageCategory: 'utility' };
 type Business = { id: string; name: string; country_code: string | null; status: string;
   assigned_channel_id: string | null; whatsapp_channel_id: string | null; wa_method: string | null };
 type Order = { id: string; business_id: string; user_id: string | null; delivery_phone: string | null;
@@ -194,7 +197,7 @@ export async function prepareOrderStatusNotice(db: SupabaseClient, scope: OrderS
       : full ? [await recipientGreeting(db, binding.business.id, phone), binding.business.name, scope.status, order.reference_code, full.total] : null;
     const prepared: PreparedOrderStatusNotice = { scope, phone, reference: order.reference_code,
       businessName: binding.business.name || 'your store', template: parameters ? {
-        templateName: TEMPLATE_NAME, languageCode: LANGUAGE, templateParams: parameters,
+        templateName: TEMPLATE_NAME, languageCode: LANGUAGE, templateParams: parameters, messageCategory: 'utility',
       } : null, sender: binding.resolved.sender, binding, order, full };
     return await revalidateOrderStatusNotice(db, prepared) ? prepared : null;
   } catch { return null; }
@@ -215,4 +218,24 @@ export async function revalidateOrderStatusNotice(db: SupabaseClient, prepared: 
     ]);
     return Boolean(finalBinding && finalOrder && sameBinding(prepared.binding, finalBinding) && sameOrder(prepared.order, finalOrder));
   } catch { return false; }
+}
+
+/** A template attempt can only yield text fallback on an explicit template parameter rejection. */
+export async function tryOrderStatusTemplate(prepared: PreparedOrderStatusNotice): Promise<'accepted' | 'text_allowed' | 'unverified'> {
+  if (!prepared.template) return 'text_allowed';
+  if (!prepared.sender.sendTemplate) return 'unverified';
+  try {
+    const result = await prepared.sender.sendTemplate({ to: prepared.phone, ...prepared.template, noRetry: true });
+    return isAcceptedWhatsAppSend(result) ? 'accepted' : 'unverified';
+  } catch (error) {
+    if (error instanceof MetaApiError && error.httpStatus === 400
+      && (error.metaErrorCode === 132000 || error.metaErrorCode === 132012)) return 'text_allowed';
+    return 'unverified';
+  }
+}
+
+/** An ordinary text needs a current business-scoped customer service window. */
+export async function canSendOrderStatusText(db: SupabaseClient, prepared: PreparedOrderStatusNotice): Promise<boolean> {
+  return await businessChatWindowState(db, prepared.scope.businessId, prepared.binding.channel, prepared.phone) === 'open'
+    && await revalidateOrderStatusNotice(db, prepared);
 }

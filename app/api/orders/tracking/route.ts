@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { createClient } from '@/lib/supabase/server';
 import { requireCapability } from '@/lib/capabilities/api-guard';
-import { prepareOrderStatusNotice, revalidateOrderStatusNotice } from '@/lib/channels/order-status-template';
+import { prepareOrderStatusNotice, tryOrderStatusTemplate, canSendOrderStatusText } from '@/lib/channels/order-status-template';
 import { authenticateRequest } from '@/lib/api-auth';
 import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
 import { logger } from '@/lib/logger';
@@ -90,7 +90,7 @@ export async function POST(request: NextRequest) {
           logger.warn('[TRACKING] No messaging channel configured for business', businessId);
           return NextResponse.json({ success: true });
         }
-        const { sender, phone, template } = prepared;
+        const { sender, phone } = prepared;
 
         let message = `Your order *${order.reference_code}* from *${prepared.businessName}* has been shipped!`;
         if (shippingCarrier) {
@@ -100,15 +100,10 @@ export async function POST(request: NextRequest) {
           message += `\nTracking: ${trackingNumber}`;
         }
 
-        // Try template first (works outside 24h)
-        let sent = false;
-        if (template && sender.sendTemplate) {
-          try {
-            const tmplResult = await sender.sendTemplate({ to: phone, ...template });
-            sent = tmplResult.success !== false;
-          } catch { /* template failed */ }
+        const templateOutcome = await tryOrderStatusTemplate(prepared);
+        if (templateOutcome === 'text_allowed' && await canSendOrderStatusText(supabase, prepared)) {
+          await sender.sendText({ to: phone, text: message, messageCategory: 'service', noRetry: true });
         }
-        if (!sent && await revalidateOrderStatusNotice(supabase, prepared)) await sender.sendText({ to: phone, text: message });
       } catch (err) {
         logger.error('[TRACKING] WhatsApp notification error:', err);
       }

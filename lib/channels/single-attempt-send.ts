@@ -23,6 +23,11 @@ export interface SingleAttemptResult {
   error: string | null;
 }
 
+/** A provider acceptance must include a genuine, nonempty WhatsApp message ID. */
+export function isAcceptedWhatsAppSend(result: { success?: boolean; messageId?: string } | null | undefined): boolean {
+  return result?.success !== false && typeof result?.messageId === 'string' && /^wamid\.\S+$/.test(result.messageId);
+}
+
 /**
  * Send a WhatsApp text message with exactly ONE provider API call.
  * No retries. No fallback. Returns structured outcome for the durable intent system.

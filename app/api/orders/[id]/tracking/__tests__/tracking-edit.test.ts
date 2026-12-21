@@ -261,8 +261,8 @@ describe('PATCH /api/orders/[id]/tracking', () => {
       channel,
       cloud: { getTemplates: async () => ({ data: [{ ...legacy, id: '1', status: 'APPROVED' }] }) },
       sender: {
-        sendTemplate: vi.fn().mockResolvedValue({ success: true, messageId: 'wamid-1' }),
-        sendText: vi.fn().mockResolvedValue({ success: true, messageId: 'wamid-2' }),
+        sendTemplate: vi.fn().mockResolvedValue({ success: true, messageId: 'wamid.1' }),
+        sendText: vi.fn().mockResolvedValue({ success: true, messageId: 'wamid.2' }),
       },
     });
 

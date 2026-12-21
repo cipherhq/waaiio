@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { requireCapability } from '@/lib/capabilities/api-guard';
-import { prepareOrderStatusNotice, revalidateOrderStatusNotice } from '@/lib/channels/order-status-template';
+import { prepareOrderStatusNotice, revalidateOrderStatusNotice, tryOrderStatusTemplate, canSendOrderStatusText } from '@/lib/channels/order-status-template';
 import { authenticateRequest } from '@/lib/api-auth';
 import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
 import { logger } from '@/lib/logger';
@@ -129,18 +129,12 @@ export async function POST(request: NextRequest) {
           logger.warn('[ORDER-STATUS] No messaging channel configured for business', businessId);
           return respond({ success: true, notified: false });
         }
-        const { sender, phone, template } = prepared;
+        const { sender, phone } = prepared;
 
         const message = messageTemplate.replace('{ref}', order.reference_code).replace('{biz}', prepared.businessName);
-        // Try template first (works outside 24h)
-        let sent = false;
-        if (template && sender.sendTemplate) {
-          try {
-            const tmplResult = await sender.sendTemplate({ to: phone, ...template });
-            sent = tmplResult.success !== false;
-          } catch { /* template failed, try text */ }
-        }
-        if (!sent) {
+        const templateOutcome = await tryOrderStatusTemplate(prepared);
+        notified = templateOutcome === 'accepted';
+        if (!notified) {
           const customerEmail = await findCustomerEmail(supabase, phone, businessId);
           let emailOpt: { address: string; subject: string; html: string } | null = null;
           if (customerEmail) {
@@ -153,8 +147,8 @@ export async function POST(request: NextRequest) {
             emailOpt = { address: customerEmail, subject: tmpl.subject, html: tmpl.html };
           }
 
-          if (!await revalidateOrderStatusNotice(supabase, prepared)) return respond({ success: true, notified: false });
-          await sendOrEmail({
+          const allowText = templateOutcome === 'text_allowed' && await canSendOrderStatusText(supabase, prepared);
+          const fallback = await sendOrEmail({
             supabase,
             sender,
             to: phone,
@@ -162,9 +156,15 @@ export async function POST(request: NextRequest) {
             email: emailOpt,
             businessName: bizName,
             alwaysEmail: true,
+            messageCategory: 'service',
+            strictAcceptance: {
+              sendWhatsApp: allowText,
+              beforeEmail: async () => !!customerEmail && await findCustomerEmail(supabase, phone, businessId) === customerEmail
+                && await revalidateOrderStatusNotice(supabase, prepared),
+            },
           });
+          notified = fallback.whatsapp === 'sent' || fallback.email === 'sent';
         }
-        notified = true;
       } catch (err) {
         logger.error('[ORDER-STATUS] WhatsApp notification error:', err);
       }
