@@ -40,7 +40,7 @@ const good = () => encryptToken(KEY);
 const bad = () => { const [iv, tag, text] = good().split(':'); return `${iv}:${tag}:${text.slice(0, -2)}${text.endsWith('00') ? 'ff' : '00'}`; };
 const channel = (over: Row = {}): Row => ({
   id: 'ch', country_code: 'NG', phone_number: '2348000000000', channel_type: 'dedicated', connection_method: 'embedded_signup', business_id: SHOP, is_active: true,
-  provider: 'meta_cloud', waba_id: 'shop-waba', phone_number_id: 'pn', meta_access_token: good(), meta_token_expires_at: null, ...over,
+  provider: 'meta_cloud', connection_status: 'active', waba_id: 'shop-waba', phone_number_id: 'pn', meta_access_token: good(), meta_token_expires_at: null, ...over,
 });
 const own = (over: Row = {}) => channel(over);
 const hosted = (over: Row = {}) => channel({ connection_method: 'waaiio_hosted', ...over });
@@ -176,6 +176,116 @@ describe('readers of a stored key', () => {
         else { expect(calls).toEqual([]); if (sharedAnswer !== 'none') expect(await res.json()).toMatchObject({ shared: true }); }
       }
     });
+  });
+});
+
+describe('dedicated template inventory is read-only and bound to the current shop', () => {
+  const request = () => templates(new NextRequest(`https://waaiio.test/api/whatsapp/templates?business_id=${SHOP}`));
+  const shop = { id: SHOP, status: 'active', owner_id: 'user', assigned_channel_id: 'ch', whatsapp_channel_id: null, wa_method: 'transfer' };
+  const row = (id: string, name: string) => ({ id, name, language: 'en_US', category: 'UTILITY', status: 'APPROVED', components: [{ type: 'BODY', text: 'Custom message.' }] });
+  const setUp = (channels: Row[], business: Row = shop) => { m.rows = { businesses: [business], whatsapp_channels: channels }; };
+
+  it('reads every page on the exact dedicated account and reports actual status without writing', async () => {
+    setUp([own()]);
+    const requested: Array<{ url: string; method?: string; auth: string }> = [];
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      requested.push({ url: String(url), method: init?.method, auth: String((init?.headers as Row)?.Authorization) });
+      return Response.json(requested.length === 1
+        ? { data: [row('1', 'custom_first')], paging: { next: 'opaque', cursors: { after: 'a+b' } } }
+        : { data: [row('2', 'custom_second')] });
+    });
+    const res = await request();
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.inventoryScope).toBe('dedicated');
+    expect(json.data.map((t: Row) => t.name)).toEqual(['custom_first', 'custom_second']);
+    expect(json.readiness.rows).toMatchObject([{ providerStatus: 'APPROVED', contractMatch: 'custom_or_untracked' }, { providerStatus: 'APPROVED' }]);
+    expect(json.readiness.missing).toContainEqual(expect.objectContaining({ name: 'booking_confirmation', language: 'en_US' }));
+    expect(requested).toHaveLength(2);
+    expect(requested.every(call => call.url.includes('/shop-waba/message_templates?') && !call.method && call.auth === `Bearer ${KEY}`)).toBe(true);
+    expect(new URL(requested[1].url).searchParams.get('after')).toBe('a+b');
+    expect(JSON.stringify(json)).not.toContain(KEY);
+  });
+
+  it.each([
+    ['wrong assigned number', [own()], { ...shop, assigned_channel_id: OTHER }],
+    ['wrong owned account', [own({ business_id: OTHER })], shop],
+    ['missing owned number', [], shop],
+    ['missing provider account', [own({ waba_id: null })], shop],
+    ['missing provider phone', [own({ phone_number_id: null })], shop],
+    ['retired channel', [own({ connection_status: 'disconnected' })], shop],
+    ['expired key', [own({ meta_token_expires_at: '2000-01-01T00:00:00.000Z' })], shop],
+    ['duplicate active channels', [own(), own({ id: 'ch-other' })], shop],
+    ['stale legacy dedicated pointer', [own({ is_active: false })], { ...shop, wa_method: null }],
+  ] as const)('fails closed on %s without a platform fallback', async (_label, channels, business) => {
+    setUp([...channels], business);
+    expect((await request()).status).toBe(409);
+    expect(calls).toEqual([]);
+  });
+
+  it.each([
+    { id: 'moved' }, { waba_id: 'different-waba' }, { phone_number_id: 'different-phone' },
+    { meta_access_token: encryptToken('EAArotated') }, { connection_method: 'waaiio_hosted' },
+    { is_active: false }, { business_id: OTHER },
+  ])('suppresses provider data when channel identity changes during the read (%o)', async change => {
+    setUp([own()]);
+    vi.stubGlobal('fetch', async (_url: string, init?: RequestInit) => {
+      expect((init?.headers as Row).Authorization).toBe(`Bearer ${KEY}`);
+      m.rows.whatsapp_channels = [own(change)];
+      return Response.json({ data: [row('1', 'private_template')] });
+    });
+    const res = await request();
+    expect(res.status).toBe(409);
+    expect(await res.text()).not.toContain('private_template');
+  });
+
+  it('suppresses provider data when shop authorization changes during the read', async () => {
+    setUp([own()]);
+    vi.stubGlobal('fetch', async () => {
+      m.rows.businesses = [{ ...shop, owner_id: 'new-owner' }];
+      return Response.json({ data: [row('1', 'private_template')] });
+    });
+    const res = await request();
+    expect(res.status).toBe(409);
+    expect(await res.text()).not.toContain('private_template');
+  });
+
+  it('returns no partial inventory or provider error details after a failed second page', async () => {
+    setUp([own()]);
+    let pages = 0;
+    vi.stubGlobal('fetch', async () => ++pages === 1
+      ? Response.json({ data: [row('1', 'private_first')], paging: { next: 'opaque', cursors: { after: 'later' } } })
+      : Response.json({ error: { message: 'provider error EAAprivate' } }, { status: 403 }));
+    const res = await request();
+    expect(res.status).toBe(502);
+    expect(await res.text()).not.toMatch(/private_first|EAAprivate/);
+    expect(JSON.stringify(m.logs)).not.toContain('EAAprivate');
+  });
+
+  it('denies a different owner and a suspended shop before any provider read', async () => {
+    for (const business of [{ ...shop, owner_id: 'other-owner' }, { ...shop, status: 'suspended' }]) {
+      setUp([own()], business);
+      expect((await request()).status).toBe(403);
+      expect(calls).toEqual([]);
+    }
+  });
+
+  it('preserves the default shared inventory for a valid shared pointer, without dedicated certification', async () => {
+    setUp([shared()], { ...shop, assigned_channel_id: 'shared', wa_method: 'shared' });
+    const res = await request();
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.inventoryScope).toBe('shared_default');
+    expect(json.readiness).toBeUndefined();
+    expect(keysUsed()).toEqual([PLATFORM]);
+  });
+
+  it('labels the existing hosted platform-default read without certifying dedicated readiness', async () => {
+    setUp([hosted({ meta_access_token: null })], { ...shop, wa_method: null });
+    const json = await (await request()).json();
+    expect(json.inventoryScope).toBe('shared_default');
+    expect(json.readiness).toBeUndefined();
+    expect(keysUsed()).toEqual([PLATFORM]);
   });
 });
 

@@ -98,6 +98,7 @@ export interface MessageTemplate {
   language: string;
   components: TemplateComponent[];
   quality_score?: { score: string };
+  parameter_format?: string;
 }
 
 export interface CreateTemplateInput {
@@ -713,16 +714,18 @@ export class MetaCloudService {
     limit?: number;
     after?: string;
     fields?: string;
+    signal?: AbortSignal;
   }): Promise<{
     data: MessageTemplate[];
     paging?: { cursors: { after: string }; next?: string };
   }> {
     const fields = params?.fields || 'id,name,status,category,language,components,quality_score';
     let url = `${this.baseUrl}/${this.wabaId}/message_templates?fields=${fields}&limit=${params?.limit || 100}`;
-    if (params?.after) url += `&after=${params.after}`;
+    if (params?.after) url += `&after=${encodeURIComponent(params.after)}`;
+    const timeout = AbortSignal.timeout(8000);
     const res = await fetch(url, {
       headers: { Authorization: `Bearer ${this.accessToken}` },
-      signal: AbortSignal.timeout(8000),
+      signal: params?.signal ? AbortSignal.any([params.signal, timeout]) : timeout,
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
