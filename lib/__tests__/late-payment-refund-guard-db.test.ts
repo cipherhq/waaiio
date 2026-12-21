@@ -94,7 +94,9 @@ describe('M601 S15b: refund guard', () => {
     expect((await q(`SELECT tgname FROM pg_trigger WHERE tgrelid = 'public.refunds'::regclass AND NOT tgisinternal
       AND (tgtype & 2) = 2 ORDER BY tgname`)).map(r => r.tgname))
       // M663 is DVA-only and exits for ordinary rows before M601. Every ordinary guard retains its position.
-      .toEqual(['dva_standard_refund_guard_662', 'guard_late_payment_refund_601', 'guard_merchant_tax_refund_980', 'refund_accepted_at_581', 'refunds_waaiio_delivery_goods_cap', 'web_bank_direct_refund_guard_647']);
+      .toEqual(['dva_standard_refund_guard_662', 'guard_late_payment_refund_601', 'guard_merchant_tax_refund_980',
+        'guard_refund_legacy_cutoff_673', 'guard_refund_recovery_673', 'refund_accepted_at_581',
+        'refunds_waaiio_delivery_goods_cap', 'web_bank_direct_refund_guard_647']);
     for (const signature of ['private.dva_standard_refund_guard_662()', 'private.late_payment_refund_guard_601()']) {
       expect(await q(`SELECT prosecdef, proconfig FROM pg_proc WHERE oid = $1::regprocedure`, [signature]))
         .toEqual([{ prosecdef: false, proconfig: ['search_path=""'] }]);
