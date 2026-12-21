@@ -55,7 +55,7 @@
      }
     ],
     "arguments": "p_claim jsonb, p_scope jsonb, p_attempt uuid",
-    "body_sha256": "73b6b977e2720ab47bfeba9250e7ce8096f2c11e652000f262ca66cc6a2956cc",
+    "body_sha256": "432b39f8de2f2193ec981b36f603438a6081ebedd0d059784f10132682ed6e5c",
     "config": [
      "search_path=\"\""
     ],
@@ -69,7 +69,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "8e777810efddd9dd673c5b1508de27cf145dd6188c351155c3f562ec960f1eaf",
+   "after_sha256": "05becdd3a2d395dc5f01e7b459f2cf40cc133bf65d3717318e9d20816e8d3136",
    "identity": "function:private.delivery_customer_dispatch_begin_674(p_claim jsonb, p_scope jsonb, p_attempt uuid)",
    "operation": "add"
   },
@@ -352,7 +352,7 @@
   }
  ],
  "migration": "674_delivery_handover_dispatch_fence.sql",
- "migration_sha256": "c5958d9742e904e665e83d8d32975e2df2feeb28c33f679ae76ca1127f9d723f",
+ "migration_sha256": "47b6bb383225fa28ece07d6c587f1b5278f16e921b0fc446d9f414e6bdb130f3",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1

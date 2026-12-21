@@ -152,17 +152,20 @@ export async function sendOnTheWayNotice(db: SupabaseClient, row: OutboxRow, ctx
     if (!fresh || !sameFacts(facts, fresh) || sender.matchesTransport?.(fresh.binding.channel.id, claim.business, {
       accessToken: fresh.binding.credential, phoneNumberId: fresh.binding.channel.phone_number_id!, wabaId: fresh.binding.channel.waba_id!,
     }) !== true) return false;
-    if (!await customerMayGetUpdates(db, claim.business, phone)) return false;
+    if (!await customerMayGetUpdates(db, claim.business, phone)
+      || !await noCurrentStopChoice(db,claim.business,facts.binding.channel.id,phone)) return false;
     attempt = attemptId;
     const { data, error } = await db.rpc('svc_dispatch_customer_on_way_begin', { p_claim: claim, p_scope: facts.scope, p_attempt: attemptId });
     if (error || data?.id !== claim.id || data?.attempt !== attemptId || typeof data?.fencedAt !== 'string'
       || Date.parse(data.lease) !== Date.parse(claim.lease) || !/^[0-9a-f]{64}$/.test(data.scopeSha256 ?? '')) return false;
     fencedAt = data.fencedAt;
     // The lock can have waited. Re-read all volatile authority after the one-way fence.
-    const finalWindow = await windowEnd(db,facts.binding.channel.id,phone);
-    const finalFacts = await readHandover(db,claim.business,claim.job,claim.order,phone,mode);
-    return finalWindow !== 'unknown' && (windowOpen(finalWindow) && !facts.noThanks ? 'service' : 'utility') === mode
-      && !!finalFacts && sameFacts(facts,finalFacts) && await customerMayGetUpdates(db,claim.business,phone)
+    const [finalWindow,finalFacts,allowed,stopClear] = await Promise.all([
+      windowEnd(db,facts.binding.channel.id,phone),readHandover(db,claim.business,claim.job,claim.order,phone,mode),
+      customerMayGetUpdates(db,claim.business,phone),noCurrentStopChoice(db,claim.business,facts.binding.channel.id,phone),
+    ]);
+    return allowed && stopClear && finalWindow !== 'unknown' && (windowOpen(finalWindow) && !facts.noThanks ? 'service' : 'utility') === mode
+      && !!finalFacts && sameFacts(facts,finalFacts)
       && sender.matchesTransport?.(finalFacts.binding.channel.id,claim.business,{accessToken:finalFacts.binding.credential,
         phoneNumberId:finalFacts.binding.channel.phone_number_id!,wabaId:finalFacts.binding.channel.waba_id!}) === true
       && Date.parse(claim.lease) > Date.now() && (mode !== 'service' || windowOpen(finalWindow));
@@ -233,9 +236,11 @@ async function trackAuthorized(db: SupabaseClient, view: JobView, tap: TrackTap)
   const received = Date.parse(receipt.data.provider_timestamp);
   const now = Date.now();
   if (!(received <= now && received + WINDOW_MS - WINDOW_MARGIN_MS > now)) return null;
-  const fresh = await readHandover(db, job.businessId, job.id, job.orderId, tap.from, 'service');
-  return fresh && sameFacts(facts, fresh) && await customerMayGetUpdates(db, job.businessId, tap.from)
-    && await noCurrentStopChoice(db,job.businessId,tap.channelId,tap.from) ? fresh : null;
+  const [fresh,allowed,stopClear,verified] = await Promise.all([
+    readHandover(db,job.businessId,job.id,job.orderId,tap.from,'service'),customerMayGetUpdates(db,job.businessId,tap.from),
+    noCurrentStopChoice(db,job.businessId,tap.channelId,tap.from),verifiedOrderRecipient(db,facts.order,tap.from),
+  ]);
+  return fresh && sameFacts(facts,fresh) && allowed && stopClear && verified ? fresh : null;
 }
 
 async function noOtherTrackAttempt(db: SupabaseClient, business: string, reference: string, currentAttempt?: string): Promise<boolean> {

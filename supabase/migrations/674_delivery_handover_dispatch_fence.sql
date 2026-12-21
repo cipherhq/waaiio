@@ -165,9 +165,9 @@ BEGIN
      OR (a.message_category IS DISTINCT FROM 'service' AND a.message_category IS DISTINCT FROM 'utility')
      OR (a.message_category = 'service' AND (a.template_name IS NOT NULL OR j.customer_no_thanks_at IS NOT NULL))
      OR (a.message_category = 'utility' AND COALESCE(a.template_name,'') NOT IN ('delivery_status_track_v1','delivery_on_the_way')) THEN RETURN NULL; END IF;
-  SELECT * INTO b FROM public.businesses WHERE id = o.business_id;
+  SELECT * INTO b FROM public.businesses WHERE id = o.business_id FOR SHARE;
   IF NOT FOUND OR b.status IS DISTINCT FROM 'active' OR b.messaging_suspended IS DISTINCT FROM false THEN RETURN NULL; END IF;
-  SELECT * INTO c FROM public.whatsapp_channels WHERE id = a.channel_id;
+  SELECT * INTO c FROM public.whatsapp_channels WHERE id = a.channel_id FOR SHARE;
   IF NOT FOUND OR c.is_active IS DISTINCT FROM true OR c.connection_status IS DISTINCT FROM 'active' OR c.provider IS DISTINCT FROM 'meta_cloud'
      OR c.phone_number_id IS DISTINCT FROM a.phone_number_id OR c.waba_id IS NULL OR c.phone_number_id IS NULL
      OR (c.channel_type = 'dedicated' AND c.business_id IS DISTINCT FROM b.id)
@@ -268,7 +268,6 @@ GRANT EXECUTE ON FUNCTION private.delivery_customer_dispatch_begin_674(jsonb,jso
 CREATE TRIGGER delivery_customer_dispatch_protect_674 BEFORE INSERT OR UPDATE OR DELETE ON public.delivery_outbox
   FOR EACH ROW EXECUTE FUNCTION private.delivery_customer_dispatch_protect_674();
 
-COMMIT;
 
 -- Select expired work from its own authoritative lane before limiting.
 CREATE FUNCTION public.svc_dispatch_customer_on_way_expired(p_source text,p_limit integer)
@@ -282,3 +281,4 @@ RETURNS SETOF public.delivery_outbox LANGUAGE sql SECURITY INVOKER SET search_pa
 $$;
 REVOKE ALL ON FUNCTION public.svc_dispatch_customer_on_way_expired(text,integer) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.svc_dispatch_customer_on_way_expired(text,integer) TO service_role;
+COMMIT;

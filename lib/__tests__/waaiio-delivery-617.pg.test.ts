@@ -51,6 +51,7 @@ import { join } from 'node:path';
 import { stableStringify } from '@/lib/admin-step-up';
 import { deskNeedsNote, deskNeedsStepUp, deskStepUpParams, type DeskAction } from '@/lib/waaiio-delivery/desk-step-up';
 import { createPgSupabase } from './helpers/pg-supabase';
+import type { OutboxRow } from '@/lib/rider-dispatch/outbox';
 
 // Route cases only (round 3): the handlers run on this database as service_role; the signed-in user is m.user.
 const m = vi.hoisted(() => ({ service: null as unknown, user: null as null | { id: string; email?: string },
@@ -400,7 +401,7 @@ describe('M674 customer notice fence on pool delivery', () => {
     // Release the genuine pool claim without using an attempt, then run the actual pool drain.
     const preciseDb = createPgSupabase(pool,[],undefined,undefined,true);
     const {releaseRow}=await vi.importActual<typeof import('@/lib/rider-dispatch/outbox')>('@/lib/rider-dispatch/outbox');
-    expect(await releaseRow(preciseDb as never,{...r,claimed_until:r.lease})).toBe(true);
+    expect(await releaseRow(preciseDb as never,{...r,claimed_until:r.lease} as OutboxRow)).toBe(true);
     // Isolate only this synthetic notice from the other fixture rows without changing their state.
     const held = await q(`SELECT id,claimed_until::text AS lease FROM public.delivery_outbox WHERE id<>$1 AND done_at IS NULL`,[r.id]);
     await q(`UPDATE public.delivery_outbox SET claimed_until=now()+interval '10 minutes' WHERE id<>$1 AND done_at IS NULL`,[r.id]);
