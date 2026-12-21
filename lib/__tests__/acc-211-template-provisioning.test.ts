@@ -162,13 +162,13 @@ describe('Language-aware existence check', () => {
     expect(fieldsMatch![1]).toContain('language');
   });
 
-  it('same-name + wrong-language → provisioner creates en_US (provisionTemplates simulation)', async () => {
+  it('same-name + wrong-language still creates an eligible en_US contract', async () => {
     // Mock fetch to simulate Meta returning a template with wrong language
     const originalFetch = globalThis.fetch;
-    const fetchCalls: { url: string; method?: string }[] = [];
+    const fetchCalls: { url: string; method?: string; body?: string }[] = [];
 
     globalThis.fetch = vi.fn().mockImplementation(async (url: string, opts?: RequestInit) => {
-      fetchCalls.push({ url, method: opts?.method });
+      fetchCalls.push({ url, method: opts?.method, body: typeof opts?.body === 'string' ? opts.body : undefined });
 
       if (opts?.method === 'POST') {
         // Template creation call
@@ -177,11 +177,11 @@ describe('Language-aware existence check', () => {
 
       // GET call — return same-name template but wrong language
       const templateName = new URL(url).searchParams.get('name');
-      if (templateName === 'promo_pickup_verification_v2') {
+      if (templateName === 'invoice_payment_request') {
         return {
           ok: true,
           json: async () => ({
-            data: [{ name: 'promo_pickup_verification_v2', language: 'pt_BR', status: 'APPROVED' }],
+            data: [{ name: 'invoice_payment_request', language: 'pt_BR', status: 'APPROVED' }],
           }),
         };
       }
@@ -190,13 +190,12 @@ describe('Language-aware existence check', () => {
     }) as unknown as typeof fetch;
 
     try {
-      const { provisionTemplates } = await import('@/lib/channels/provision-templates');
+      const { provisionTemplates, WAAIIO_TEMPLATES } = await import('@/lib/channels/provision-templates');
       const result = await provisionTemplates('waba-test', 'token-test');
-      // promo_pickup_verification_v2 should be created (pt_BR !== en_US)
-      const createdUrls = fetchCalls.filter(c => c.method === 'POST');
-      expect(createdUrls.length).toBeGreaterThan(0);
-      // All templates should attempt creation since none match name+language
-      expect(result.created + result.skipped + result.failed).toBe(result.created + result.skipped + result.failed);
+      const created = fetchCalls.filter(c => c.method === 'POST').map(c => JSON.parse(c.body!));
+      expect(created).toContainEqual(expect.objectContaining({ name: 'invoice_payment_request', language: 'en_US' }));
+      expect(created.some(t => t.name === 'promo_pickup_verification_v2')).toBe(false);
+      expect(result.created + result.skipped + result.failed).toBe(WAAIIO_TEMPLATES.length);
     } finally {
       globalThis.fetch = originalFetch;
     }

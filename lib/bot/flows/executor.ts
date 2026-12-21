@@ -49,6 +49,19 @@ import { CARD_PIN_LOG_MASK, isAwaitingCardPin } from '@/lib/bot/card-pin-guard';
 // Navigation words like "back" should NOT be intercepted on these steps.
 const FREE_TEXT_STEPS = ['collect_name', 'collect_other_name', 'collect_email', 'special_requests', 'review_text', 'enter_amount', 'collect_address', 'queue_collect_name', 'select_business_suggestion', 'enter_referral_code', 'collect_pickup_address', 'collect_dropoff_address', 'collect_package_description', 'collect_venue', 'enter_promo_code', 'save_card_pin', 'verify_card_pin', 'chat_handoff', 'chat_start'];
 
+// These saved-card PIN waits return to an informational or input prompt. A
+// genuine Back must abandon the unsubmitted PIN challenge, so re-confirming
+// can produce a fresh offer. Scheduling's separate saved_card_prompt has a
+// payment-creating predecessor and retains its existing handling.
+const SAVED_CARD_PIN_BACK: Readonly<Record<string, readonly string[]>> = {
+  process_order: ['review_order_summary'],
+  process_payment: ['confirm_amount', 'collect_name'],
+  create_reservation: ['reservation_confirmation', 'collect_name', 'collect_email'],
+  process_tickets: ['ticket_confirmation', 'collect_name'],
+  donation_payment: ['confirm_donation'],
+  invoice_pay: ['invoice_detail'],
+};
+
 // Pre-transaction text questions whose Back/Menu/Exit commands already have
 // working handlers. Keep the flow as well as the step in this allowlist:
 // collect_name, for example, also exists in the payment flow.
@@ -561,6 +574,14 @@ export class FlowExecutor {
         const prevStep = history[history.length - 1];
         session.session_data._step_history = history;
         if (stepId === 'select_service') clearServiceCatalogState(session.session_data, true);
+        const data = session.session_data;
+        if (prevStep !== stepId && SAVED_CARD_PIN_BACK[stepId]?.includes(prevStep)
+          && data._awaiting_card_pin === true && typeof data._saved_method_id === 'string' && data._saved_method_id
+          && !data._saved_card_paid && !data._saved_card_indeterminate && !data._saved_card_requires_auth
+          && !data._saved_card_payment_id && !data.payment_reference && !data.bank_transfer_reference) {
+          delete data._awaiting_card_pin;
+          delete data._saved_method_id;
+        }
         session.current_step = prevStep;
         const backSaved = await this.casUpdateSession(session, {
           current_step: prevStep,
@@ -569,7 +590,7 @@ export class FlowExecutor {
         });
         if (!backSaved) return; // stale — another worker already advanced
         // Re-prompt the previous step
-        const ownPrevStep = getFlowStep(resolvedFlowType as FlowType, prevStep);
+        const ownPrevStep = getExtendedFlowDefinition(resolvedFlowType)?.steps.find(candidate => candidate.id === prevStep);
         const crossPrevStep = ownPrevStep ? null : getFlowStepAcrossFlows(prevStep);
         const prevStepDef = ownPrevStep || crossPrevStep?.step;
         if (prevStepDef) {
