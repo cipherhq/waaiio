@@ -340,7 +340,7 @@ describe('T-H2 / T-H10 source allowlist of purposes', () => {
     'lib/payments/send-confirmation.ts': [],
     'lib/bot/flows/shared/send-tickets.ts': [],
     'lib/bot/flows/shared/post-completion.ts': [
-      ['text: await t(loyaltyMsg)', 'loyalty points earned: not a receipt'],
+      ['text: translatedLoyalty ?? await t(loyaltyMsg)', 'loyalty points earned: not a receipt'],
       ['text: await t(loyaltyMsg)', 'loyalty points earned (second path): not a receipt'],
       ['.sendText({ to, text })', 'merchant-authored automation rule text, deliberately no category'],
     ],

@@ -1,0 +1,879 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:private.dva_confirmation_repair_672.actor_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.dva_confirmation_repair_672.business_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:private.dva_confirmation_repair_672.channel_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:private.dva_confirmation_repair_672.completed_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:private.dva_confirmation_repair_672.evidence_sha256",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "bigint"
+   },
+   "after_sha256": "a621f2529bb0af7d43b5591f007b180d353e4f1200b3ef12ab4e01209c85729e",
+   "identity": "column:private.dva_confirmation_repair_672.integration_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.dva_confirmation_repair_672.payment_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:private.dva_confirmation_repair_672.proof_sha256",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:private.dva_confirmation_repair_672.reason",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "xid8"
+   },
+   "after_sha256": "a3997992f0d79a2c31be8069f54f51b8bf0c401880bcc14987b95bd4124f85ed",
+   "identity": "column:private.dva_confirmation_repair_672.repair_txid",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:private.dva_confirmation_repair_672.request_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "true",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "boolean"
+   },
+   "after_sha256": "489fd649ed31db7c41d00ca75bea95bff10cee2d9e55ccce79a3d8bfad16b07b",
+   "identity": "column:private.dva_confirmation_repair_672.singleton",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "'ready'::text",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "0ca7af9881ed36296cafa512adf4ecda88ad049a5396c261d45d81a7111be0b4",
+   "identity": "column:private.dva_confirmation_repair_672.state",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:private.dva_confirmation_repair_672.step_up_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.dva_confirmation_repair_672.transfer_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (actor_id) REFERENCES auth.users(id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "802c26f65e60fb7a06f29b1cc3a5a6c17a0a2619855808b474b659cd585c6ac7",
+   "identity": "constraint:private.dva_confirmation_repair_672.dva_confirmation_repair_672_actor_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (business_id) REFERENCES businesses(id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "ab19c7f7a16c3250e5e6f7358f71ba405d734b216fbaa496a7d484c6f25a7d43",
+   "identity": "constraint:private.dva_confirmation_repair_672.dva_confirmation_repair_672_business_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (channel_id) REFERENCES whatsapp_channels(id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "1a5634c92071f0999ea0160549c765d406b7972f66581049ed7824c562e9c3f0",
+   "identity": "constraint:private.dva_confirmation_repair_672.dva_confirmation_repair_672_channel_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((state = 'ready'::text) = (request_id IS NULL))",
+    "validated": true
+   },
+   "after_sha256": "bd203a56b46e5bf00414c8c0d123e3a7b2babd537c9da8c6322e5bf21ef1c45b",
+   "identity": "constraint:private.dva_confirmation_repair_672.dva_confirmation_repair_672_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((request_id IS NULL) = (actor_id IS NULL))",
+    "validated": true
+   },
+   "after_sha256": "b8dc96e18b3cd8c90babdace6df5e2017644dcad7630f3d52cd54565211afe27",
+   "identity": "constraint:private.dva_confirmation_repair_672.dva_confirmation_repair_672_check1",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((request_id IS NULL) = (step_up_id IS NULL))",
+    "validated": true
+   },
+   "after_sha256": "fa3c664de7c641bc1da9cc6bdf3f72f1d844309665bf5fed8f8289cf687ab1c6",
+   "identity": "constraint:private.dva_confirmation_repair_672.dva_confirmation_repair_672_check2",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((request_id IS NULL) = (reason IS NULL))",
+    "validated": true
+   },
+   "after_sha256": "d7931a11c2c4daf4d9d77b6ef849d4e9ac655daaa408b97f0c8bcbacad19799c",
+   "identity": "constraint:private.dva_confirmation_repair_672.dva_confirmation_repair_672_check3",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((request_id IS NULL) = (repair_txid IS NULL))",
+    "validated": true
+   },
+   "after_sha256": "eebfe707babc92658673f29a07c3c255ac779e45885911b8cb006ef4447f9dd1",
+   "identity": "constraint:private.dva_confirmation_repair_672.dva_confirmation_repair_672_check4",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((state = ANY (ARRAY['applied'::text, 'denied'::text])) = (completed_at IS NOT NULL))",
+    "validated": true
+   },
+   "after_sha256": "4cf3462e093faa79f4dc96ed8b1f32bc23bd44a26d24cf9838dcae04e480046b",
+   "identity": "constraint:private.dva_confirmation_repair_672.dva_confirmation_repair_672_check5",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((state = 'applied'::text) = (channel_id IS NOT NULL) OR state = 'attempting'::text)",
+    "validated": true
+   },
+   "after_sha256": "bfc0b5b86f524fdaf7fc65af05defb29832d53f2d9d7906e13abd011620c1a06",
+   "identity": "constraint:private.dva_confirmation_repair_672.dva_confirmation_repair_672_check6",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (evidence_sha256 ~ '^[0-9a-f]{64}$'::text)",
+    "validated": true
+   },
+   "after_sha256": "53a01633d603f492ca611636dde144b7d757d655708190cfafc910c007ec9070",
+   "identity": "constraint:private.dva_confirmation_repair_672.dva_confirmation_repair_672_evidence_sha256_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (integration_id > 0)",
+    "validated": true
+   },
+   "after_sha256": "b1df8e8f9e84be3803277138e7cd865ef8445a72a0f7d02297e1dd85e881b84b",
+   "identity": "constraint:private.dva_confirmation_repair_672.dva_confirmation_repair_672_integration_id_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (payment_id) REFERENCES payments(id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "c890103f07ee60287bc23ef22e578a9b60f6f14c458131a4fd301c54af6f1c1f",
+   "identity": "constraint:private.dva_confirmation_repair_672.dva_confirmation_repair_672_payment_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (payment_id)",
+    "validated": true
+   },
+   "after_sha256": "c7644a99603a99f51b06b2fa415ff77ab6637909c9ef2748f3809ead81f1fe19",
+   "identity": "constraint:private.dva_confirmation_repair_672.dva_confirmation_repair_672_payment_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (singleton)",
+    "validated": true
+   },
+   "after_sha256": "d0e3168bf7b49c4d29e42698bafc440b8abc861b901143d9e7768878f4e4b65a",
+   "identity": "constraint:private.dva_confirmation_repair_672.dva_confirmation_repair_672_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (proof_sha256 ~ '^[0-9a-f]{64}$'::text)",
+    "validated": true
+   },
+   "after_sha256": "badf8ce7c575481ea4a82f040cdf458132df2dc64c43127193f86a732aa5cd58",
+   "identity": "constraint:private.dva_confirmation_repair_672.dva_confirmation_repair_672_proof_sha256_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (request_id)",
+    "validated": true
+   },
+   "after_sha256": "3190ede654e1c62f048df1ad93f859b16e15c3b1fc3f1075fb4718ca506faeea",
+   "identity": "constraint:private.dva_confirmation_repair_672.dva_confirmation_repair_672_request_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (singleton)",
+    "validated": true
+   },
+   "after_sha256": "22b7e980bd326d40936ee07e385887c584feea06d44cada22e124619c40f2f77",
+   "identity": "constraint:private.dva_confirmation_repair_672.dva_confirmation_repair_672_singleton_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (state = ANY (ARRAY['ready'::text, 'attempting'::text, 'applied'::text, 'denied'::text]))",
+    "validated": true
+   },
+   "after_sha256": "81d0841092a21959db467ae891d567b1ce9d111b9f7db684e960fee78a78a218",
+   "identity": "constraint:private.dva_confirmation_repair_672.dva_confirmation_repair_672_state_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (step_up_id)",
+    "validated": true
+   },
+   "after_sha256": "0737af7565002a374cf1436c94b52bac3815a0cca608f874ca76d95b81e58c1e",
+   "identity": "constraint:private.dva_confirmation_repair_672.dva_confirmation_repair_672_step_up_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (transfer_id) REFERENCES virtual_account_transfers(id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "443be47f6985f219f203d8ca73b81d2a0151da5ff7440336b1707b0654f12f43",
+   "identity": "constraint:private.dva_confirmation_repair_672.dva_confirmation_repair_672_transfer_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (transfer_id)",
+    "validated": true
+   },
+   "after_sha256": "3c67df138d23ef684950a69bacad8de4ca95400e8cb005879c93690e406a0957",
+   "identity": "constraint:private.dva_confirmation_repair_672.dva_confirmation_repair_672_transfer_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (action_type = ANY (ARRAY['payout_approve'::text, 'payout_reject'::text, 'payout_generate'::text, 'payout_confirm_settlement'::text, 'payout_force_settle'::text, 'provider_config'::text, 'team_grant'::text, 'team_revoke'::text, 'impersonate'::text, 'refund'::text, 'reseller_payout_approve'::text, 'reseller_payout_reject'::text, 'reseller_payout_mark_paid'::text, 'reseller_payout_generate'::text, 'commercial_config'::text, 'messaging_config'::text, 'messaging_suspension'::text, 'business_status'::text, 'channel_change_execute'::text, 'passkey_approve'::text, 'passkey_remove'::text, 'customer_suspension'::text, 'admin_broadcast'::text, 'subscription_admin_action'::text, 'signin_pause_clear'::text, 'mfa_factor_remove'::text, 'two_step_rollout'::text, 'payout_record_sent'::text, 'payout_cancel_unsent'::text, 'refund_record_outside'::text, 'refund_outside_close'::text, 'refund_debt_approve'::text, 'payout_release_withheld'::text, 'debt_writeoff_prepare'::text, 'debt_writeoff_approve'::text, 'refund_request_decide'::text, 'reply_topup'::text, 'reply_rate_set'::text, 'reply_rate_remove'::text, 'delivery_tariff_create'::text, 'delivery_setting_change'::text, 'delivery_rider_bank_approve'::text, 'delivery_rider_adjust'::text, 'delivery_rider_approve'::text, 'delivery_refund'::text, 'delivery_desk_action'::text, 'late_payment_hand_close'::text, 'late_payment_reclassify'::text, 'late_payment_custody_correct'::text, 'titan_dva_test_configure'::text, 'titan_dva_shop_enrollment'::text, 'titan_dva_test_rollout'::text, 'titan_dva_refund_reserve'::text, 'titan_dva_test_authorize_held_recovery'::text, 'titan_dva_test_reconcile_held'::text, 'titan_dva_test_repair_confirmation'::text]))",
+    "validated": true
+   },
+   "after_sha256": "06a0423fc3d5b670aea9a39e5aa4536aa0e832a3ca32408e3fb1c541bc2f0c53",
+   "identity": "constraint:public.admin_step_up_authorizations.admin_step_up_authorizations_action_type_check",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_account uuid, p_order uuid",
+    "body_sha256": "dcd3c1128b68d0e8e62a76889ea14afa1cd6ba21697e3ac356d993a11192768c",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "text",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "61e7200f030730614077f22c2de5ef3c797f9262f8e6bec60ce26d7c0304227a",
+   "identity": "function:private.dva_confirmation_phone_672(p_account uuid, p_order uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_transfer uuid, p_order uuid",
+    "body_sha256": "339853849ebda1ac4c958af881ba0e2309d900702470fd63891237402223c158",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "9c1127582aaac591c2e17966e6e964137eb9a20a5fc037c5f8326494215be37d",
+   "identity": "function:private.dva_confirmation_provenance_672(p_transfer uuid, p_order uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business uuid, p_integration bigint, p_transfer uuid, p_payment uuid, p_proof text, p_evidence text",
+    "body_sha256": "09c34f0727c79086b2a5264b2d95f786e79f25fe170934e21869d323522b9a08",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "5fde18e189dbc124c2850bbfc14683c66c6c7fb29f3dd5d66ba6312bc1561a1e",
+   "identity": "function:private.dva_confirmation_repair_context_672(p_business uuid, p_integration bigint, p_transfer uuid, p_payment uuid, p_proof text, p_evidence text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "71a219ed0e1aee605d3aa0752152ec0a5f70134545fd4d925439007582e8c4ce",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "trigger",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "27b2a78eb86c5dd4c29a7850025e127954929efea2cc6d1da5ee97f7324248cd",
+   "identity": "function:private.dva_confirmation_repair_guard_672()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "091eb26998d493f9aeed3993460b2b0fddd2287c993dd2cc666dadc77885fece",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "trigger",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "6b5bfb17d4c5730f27e157ee1fdcbad05cf8ab4df69ca1fefe8579143b27cdb2",
+   "identity": "function:private.dva_payment_identity_659()",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_transfer_id uuid",
+    "body_sha256": "4089f30595ff6c5694d1dfaba1fe6485e83e608033b5afe463ad6e04a1222e6f",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "a45059069aa25e0c35ea58b076156aeaf5eade4a44bba971e10c9c25b9d43da9",
+   "identity": "function:public.svc_dva_apply_verified_transfer(p_transfer_id uuid)",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_payment_id uuid, p_recipient text, p_channel_id uuid, p_claim_token uuid, p_followup_id uuid DEFAULT NULL::uuid",
+    "body_sha256": "fe69411c4a57759341688d58427f4ec533ae32d78a262b42c8d17d3262bc7f96",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "c4eb94c22b71f4154e2f5643cadfc3c0b9cea8c6514b86e3ff375948e0230e3d",
+   "identity": "function:public.svc_dva_confirmation_recipient(p_payment_id uuid, p_recipient text, p_channel_id uuid, p_claim_token uuid, p_followup_id uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_admin_id uuid, p_session_id text, p_business_id uuid, p_integration_id bigint",
+    "body_sha256": "0f09ca18597305a3a3536421e7d79db01f106e87d3834f83bdd39763a0df603a",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "aa60cb503b0f8be4790f990588b73fe42dd225ddc4f8f5ced08558ad61d81232",
+   "identity": "function:public.svc_dva_test_confirmation_repair_status(p_admin_id uuid, p_session_id text, p_business_id uuid, p_integration_id bigint)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_business_id uuid, p_integration_id bigint, p_transfer_id uuid, p_payment_id uuid, p_request_id uuid, p_proof_sha256 text, p_evidence_sha256 text, p_reason text",
+    "body_sha256": "833271e92724ef21616780b65ccde2d5dd096833a51bf94e21afe4cbfdb50727",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "4c9459e9a982b7fc0bb7e0ab12e2e3ca977c00d825d22ea3cf8c381449869648",
+   "identity": "function:public.svc_dva_test_repair_confirmation(p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_business_id uuid, p_integration_id bigint, p_transfer_id uuid, p_payment_id uuid, p_request_id uuid, p_proof_sha256 text, p_evidence_sha256 text, p_reason text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX dva_confirmation_repair_672_payment_id_key ON private.dva_confirmation_repair_672 USING btree (payment_id)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "fedf15137edae9473e921c106670ac7e71347cdde57358989191989c5a89554c",
+   "identity": "index:private.dva_confirmation_repair_672.dva_confirmation_repair_672_payment_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX dva_confirmation_repair_672_pkey ON private.dva_confirmation_repair_672 USING btree (singleton)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "5715f7b0634ef2ec3c3ea064ba06a0eb63feeaf752463dad5c33d87428b4d852",
+   "identity": "index:private.dva_confirmation_repair_672.dva_confirmation_repair_672_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX dva_confirmation_repair_672_request_id_key ON private.dva_confirmation_repair_672 USING btree (request_id)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "a1c0e157a29aca3f118bc9685f1acc16719594a1344e4bcdb593c2399445bb87",
+   "identity": "index:private.dva_confirmation_repair_672.dva_confirmation_repair_672_request_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX dva_confirmation_repair_672_step_up_id_key ON private.dva_confirmation_repair_672 USING btree (step_up_id)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "9108b1f0933eb59e56ae1b8b3bfd63c408d01bbdaf6c2829b9190fc90894a447",
+   "identity": "index:private.dva_confirmation_repair_672.dva_confirmation_repair_672_step_up_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX dva_confirmation_repair_672_transfer_id_key ON private.dva_confirmation_repair_672 USING btree (transfer_id)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "7caf988d2cda75b89d1384b7edb386570b33431576aadbc8d4bf7030c9d7ddde",
+   "identity": "index:private.dva_confirmation_repair_672.dva_confirmation_repair_672_transfer_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "6c3311e74432f322c967ccbd41eb56c959b738f833e7c83d4d1a31afd9d5ae3c",
+   "identity": "table:private.dva_confirmation_repair_672",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE TRIGGER dva_confirmation_repair_guard_672 BEFORE INSERT OR DELETE OR UPDATE ON private.dva_confirmation_repair_672 FOR EACH ROW EXECUTE FUNCTION private.dva_confirmation_repair_guard_672()",
+    "enabled": "O"
+   },
+   "after_sha256": "0258ebd7df8d24c2e8874d8c0afe0a8d44732567579c94ab6bbb062f610d0128",
+   "identity": "trigger:private.dva_confirmation_repair_672.dva_confirmation_repair_guard_672",
+   "operation": "add"
+  }
+ ],
+ "migration": "672_titan_dva_confirmation_provenance.sql",
+ "migration_sha256": "04a0a5f27d90f5d6890dbdd41c4f0964a46ccf6c2908a735f7f4e8d52b9360f5",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}

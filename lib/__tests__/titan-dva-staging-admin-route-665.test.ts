@@ -159,3 +159,57 @@ describe('Held test transfer recovery route',()=>{
     expect(data.review_items).toEqual([{business_id:shop,transfer_id:actor,amount_kobo:100000},{business_id:shop,transfer_id:transfer,amount_kobo:100000}]);
   });
 });
+
+describe('M672 exact finalized staging confirmation repair',()=>{
+  const transfer='10000000-0000-4000-8000-000000000001';
+  const order='10000000-0000-4000-8000-000000000002';
+  const payment='10000000-0000-4000-8000-000000000003';
+  const grant='10000000-0000-4000-8000-000000000004';
+  const receiptProof='b'.repeat(64);
+  const evidence='c'.repeat(64);
+  const body={action:'repair_confirmation',stepUpId:proof,businessId:shop,integrationId:integration,
+    transferId:transfer,paymentId:payment,requestId:grant,proofSha256:receiptProof,evidenceSha256:evidence,
+    reason:'Verified test confirmation repair'};
+  beforeEach(()=>{
+    vi.stubEnv('TITAN_DVA_STAGING_HELD_RECOVERY_TRANSFER_ID',transfer);
+    vi.stubEnv('TITAN_DVA_STAGING_HELD_RECOVERY_ORDER_ID',order);
+    vi.stubEnv('TITAN_DVA_STAGING_HELD_RECOVERY_PROOF_SHA256',receiptProof);
+    vi.stubEnv('TITAN_DVA_STAGING_CONFIRMATION_REPAIR_PAYMENT_ID',payment);
+    vi.stubEnv('TITAN_DVA_STAGING_CONFIRMATION_REPAIR_EVIDENCE_SHA256',evidence);
+  });
+  it('binds repair to all server pins and current admin step-up, resuming the canonical finalizer once',async()=>{
+    mocks.rpc.mockResolvedValueOnce({data:{status:'applied',payment_id:payment,transfer_id:transfer,replay:false},error:null});
+    mocks.finalize.mockResolvedValueOnce({status:'completed'});
+    expect((await POST(request(body))).status).toBe(200);
+    expect(mocks.rpc).toHaveBeenCalledWith('svc_dva_test_repair_confirmation',{
+      p_admin_id:actor,p_session_id:session,p_step_up_id:proof,p_business_id:shop,p_integration_id:integration,
+      p_transfer_id:transfer,p_payment_id:payment,p_request_id:grant,p_proof_sha256:receiptProof,
+      p_evidence_sha256:evidence,p_reason:body.reason,
+    });
+    expect(mocks.finalize).toHaveBeenCalledWith(expect.anything(),payment,true);
+    mocks.rpc.mockResolvedValueOnce({data:{status:'applied',payment_id:payment,transfer_id:transfer,replay:true},error:null});
+    expect((await POST(request(body))).status).toBe(200);
+    expect(mocks.finalize).toHaveBeenCalledTimes(1);
+  });
+  it.each([{paymentId:other},{transferId:other},{evidenceSha256:'a'.repeat(64)},{proofSha256:'a'.repeat(64)},{businessId:other}])(
+    'refuses requests outside the exact deployed scope (%j)',async changed=>{
+      expect((await POST(request({...body,...changed}))).status).toBe(409);
+      expect(mocks.rpc).not.toHaveBeenCalled();
+    });
+  it('is disabled without the separate evidence pin',async()=>{
+    vi.stubEnv('TITAN_DVA_STAGING_CONFIRMATION_REPAIR_EVIDENCE_SHA256','');
+    expect((await POST(request(body))).status).toBe(409);
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  });
+  it('only exposes the candidate returned by DB when it agrees with every deployment pin',async()=>{
+    const candidate={transfer_id:transfer,payment_id:payment,proof_sha256:receiptProof,evidence_sha256:evidence,state:'ready'};
+    for (const supplied of [candidate,{...candidate,payment_id:other}]) {
+      mocks.rpc.mockResolvedValueOnce({data:{status:'ok',live_activation:'blocked'},error:null})
+        .mockResolvedValueOnce({data:[],error:null})
+        .mockResolvedValueOnce({data:{ready:true,config_version_id:other},error:null})
+        .mockResolvedValueOnce({data:{candidate:supplied},error:null});
+      const response=await GET(request());
+      expect(await response.json()).toMatchObject({confirmation_repair:supplied===candidate?candidate:null});
+    }
+  });
+});

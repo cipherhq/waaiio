@@ -36,7 +36,8 @@ const NEW_ACTIONS = ['payout_record_sent', 'payout_cancel_unsent', 'refund_recor
   'refund_debt_approve', 'payout_release_withheld', 'debt_writeoff_prepare', 'debt_writeoff_approve'] as const;
 const DVA_ACTIONS = ['titan_dva_test_configure', 'titan_dva_shop_enrollment', 'titan_dva_test_rollout', 'titan_dva_refund_reserve'] as const;
 const RECOVERY_ACTIONS = ['titan_dva_test_authorize_held_recovery', 'titan_dva_test_reconcile_held'] as const;
-const CHECKED_ACTIONS = [...NEW_ACTIONS, ...DVA_ACTIONS, ...RECOVERY_ACTIONS];
+const REPAIR_ACTIONS = ['titan_dva_test_repair_confirmation'] as const;
+const CHECKED_ACTIONS = [...NEW_ACTIONS, ...DVA_ACTIONS, ...RECOVERY_ACTIONS, ...REPAIR_ACTIONS];
 const admin = { id: 'a1', userId: 'u1', role: 'admin', aal: 'aal2', sessionId: 's1' } as never;
 
 beforeEach(() => { state.prepared = []; state.audits = []; });
@@ -66,7 +67,7 @@ describe('AT-32 refund and payout fix step-up actions', () => {
     expect(state.prepared.map(p => p[1])).toEqual(CHECKED_ACTIONS);
   });
 
-  it('the TypeScript action list matches M671 exactly and retains every M665 and M622 action', () => {
+  it('the TypeScript action list matches M672 exactly and retains previous actions', () => {
     const actionsIn = (migration: string) => {
       const sql = readFileSync(`supabase/migrations/${migration}`, 'utf8');
       const check = sql.slice(sql.indexOf('ADD CONSTRAINT admin_step_up_authorizations_action_type_check'));
@@ -75,8 +76,10 @@ describe('AT-32 refund and payout fix step-up actions', () => {
     const priorActions = actionsIn('622_late_payment_tell_and_close.sql');
     const m665Actions = actionsIn('665_titan_dva_staging_administration.sql');
     expect(m665Actions).toEqual([...priorActions, ...DVA_ACTIONS].sort());
-    const dbActions = actionsIn('671_titan_dva_fee_held_recovery.sql');
-    expect(dbActions).toEqual([...m665Actions, ...RECOVERY_ACTIONS].sort());
+    const m671Actions = actionsIn('671_titan_dva_fee_held_recovery.sql');
+    expect(m671Actions).toEqual([...m665Actions, ...RECOVERY_ACTIONS].sort());
+    const dbActions = actionsIn('672_titan_dva_confirmation_provenance.sql');
+    expect(dbActions).toEqual([...m671Actions, ...REPAIR_ACTIONS].sort());
     const route = readFileSync('app/api/admin/step-up/prepare/route.ts', 'utf8');
     const list = route.slice(route.indexOf('const VALID_ACTIONS'), route.indexOf('];', route.indexOf('const VALID_ACTIONS')));
     const tsActions = [...list.matchAll(/'([a-z_]+)'/g)].map(m => m[1]).sort();

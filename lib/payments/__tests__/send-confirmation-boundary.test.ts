@@ -38,9 +38,11 @@ vi.mock('@/lib/whitelabel', () => ({
 vi.mock('@/lib/bot/flows/shared/user', () => ({
   getCustomerName: vi.fn().mockResolvedValue('Jane Doe'),
 }));
+const { dvaSend } = vi.hoisted(() => ({dvaSend: vi.fn().mockResolvedValue({messageId:'test-receipt'})}));
 vi.mock('@/lib/channels/channel-resolver', () => {
   const MockChannelResolver = class {
     resolveByChannelId = vi.fn().mockResolvedValue(null);
+    resolveByChannelIdForBusiness = vi.fn().mockResolvedValue({channel:{id:'original-channel',channel_type:'shared'},sender:{sendText:dvaSend}});
     resolveByBusinessId = vi.fn().mockResolvedValue({
       channel: { id: 'ch-dedicated', channel_type: 'dedicated' },
       sender: {
@@ -86,7 +88,7 @@ vi.mock('@/lib/payments/saved-card-offer', () => ({
 vi.mock('@/lib/merchant-notifications/compatibility', () => ({ hasMerchantNotificationIntent: vi.fn().mockResolvedValue(false) }));
 
 // ── Mock Supabase factory ──
-function buildSupabase(paymentType: 'booking' | 'reservation' | 'order') {
+function buildSupabase(paymentType: 'booking' | 'reservation' | 'order', dva?: {allowed:boolean | boolean[]; origin?:string; noPhone?:boolean}) {
   // eslint-disable-next-line
   function chain(): Record<string, any> {
     // eslint-disable-next-line
@@ -114,6 +116,10 @@ function buildSupabase(paymentType: 'booking' | 'reservation' | 'order') {
           error: null,
         });
       }
+      if (dva && name === 'svc_dva_confirmation_recipient') return Promise.resolve({data:{allowed:Array.isArray(dva.allowed) ? dva.allowed.shift() ?? false : dva.allowed},error:null});
+      if (dva && name === 'claim_confirmation_delivery') return Promise.resolve({data:{claimed:true,attempt_id:'attempt',claim_token:'delivery'},error:null});
+      if (dva && name === 'begin_confirmation_send') return Promise.resolve({data:{authorized:true},error:null});
+      if (dva && name === 'complete_confirmation_send') return Promise.resolve({data:{completed:true},error:null});
       if (name === 'renew_payment_confirmation_claim') {
         return Promise.resolve({ data: { renewed: true }, error: null });
       }
@@ -122,6 +128,9 @@ function buildSupabase(paymentType: 'booking' | 'reservation' | 'order') {
       }
       if (name === 'release_payment_confirmation') {
         return Promise.resolve({ data: { released: true }, error: null });
+      }
+      if (name === 'terminate_payment_confirmation') {
+        return Promise.resolve({data:{terminated:true},error:null});
       }
       return Promise.resolve({ data: null, error: null });
     }),
@@ -160,7 +169,8 @@ function buildSupabase(paymentType: 'booking' | 'reservation' | 'order') {
         c.single = vi.fn().mockResolvedValue({
           data: {
             user_id: null, gateway: 'paystack',
-            metadata: paymentType === 'order' ? { order_id: 'ord-1' } : {},
+            payment_method: dva ? 'dedicated_nuban' : null,
+            metadata: dva ? {order_id:'ord-1',_confirmation_origin:dva.origin ?? 'whatsapp',_inbound_channel_id:'original-channel'} : paymentType === 'order' ? { order_id: 'ord-1' } : {},
           },
           error: null,
         });
@@ -168,7 +178,7 @@ function buildSupabase(paymentType: 'booking' | 'reservation' | 'order') {
 
       if (table === 'orders') {
         const orderData = paymentType === 'order' ? {
-          delivery_phone: '+2341234567890', delivery_name: 'Jane Doe',
+          delivery_phone: dva?.noPhone ? null : '+2341234567890', delivery_name: 'Jane Doe',
           delivery_address: null, reference_code: 'ORD-001',
           business_id: 'biz-1', order_items: [],
           businesses: { name: 'Test Biz', country_code: 'NG' },
@@ -281,5 +291,52 @@ describe('#811 owner email handoff', () => {
     const ownerSends=vi.mocked(sendEmail).mock.calls.filter(([args])=>args.to==='owner@example.com');
     expect(ownerSends).toHaveLength(hasIntent ? 0 : 1);
     vi.mocked(hasMerchantNotificationIntent).mockResolvedValue(false);
+  });
+});
+
+describe('M672 DVA exact customer emission boundary', () => {
+  beforeEach(() => { vi.clearAllMocks(); });
+  it('does not call the provider if the recipient changes after the initial check and records definite no-send', async () => {
+    const { sendProactiveConfirmation } = await import('../send-confirmation');
+    const db=buildSupabase('order',{allowed:[true,false]});
+    const result=await sendProactiveConfirmation(db as never,{id:'p1',amount:8000,booking_id:null,invoice_id:null,campaign_id:null,reservation_id:null,order_id:'ord-1'},{titanDva:true});
+    expect(dvaSend).not.toHaveBeenCalled();
+    expect(db.rpc).toHaveBeenCalledWith('fail_confirmation_send',{
+      p_attempt_id:'attempt',p_claim_token:'delivery',p_failure_type:'failed',p_failure_reason:'dva_recipient_not_authorized',
+    });
+    expect(result.status).toBe('retryable_failed');
+    expect(db.rpc.mock.calls.some(([name])=>name==='finalize_payment_confirmation')).toBe(false);
+  });
+  it('preserves the non-WhatsApp DVA confirmation path without imposing the WhatsApp-only validator', async () => {
+    const { sendProactiveConfirmation } = await import('../send-confirmation');
+    const db=buildSupabase('order',{allowed:false,origin:'web'});
+    const result=await sendProactiveConfirmation(db as never,{id:'p1',amount:8000,booking_id:null,invoice_id:null,campaign_id:null,reservation_id:null,order_id:'ord-1'},{titanDva:true});
+    expect(dvaSend).toHaveBeenCalledTimes(1);
+    expect(db.rpc.mock.calls.some(([name])=>name==='svc_dva_confirmation_recipient')).toBe(false);
+    expect(result.status).toBe('completed');
+  });
+  it.each(['web','whatsapp'])('preserves the expected %s DVA outcome when there is no customer phone',async(origin)=>{
+    const {sendProactiveConfirmation}=await import('../send-confirmation');
+    const db=buildSupabase('order',{allowed:false,origin,noPhone:true});
+    const result=await sendProactiveConfirmation(db as never,{id:'p1',amount:8000,booking_id:null,invoice_id:null,campaign_id:null,reservation_id:null,order_id:'ord-1'},{titanDva:true});
+    expect(dvaSend).not.toHaveBeenCalled();
+    expect(db.rpc.mock.calls.some(([name])=>name==='svc_dva_confirmation_recipient')).toBe(false);
+    expect(result.status).toBe(origin==='web'?'not_deliverable':'retryable_failed');
+    expect(db.rpc.mock.calls.some(([name])=>name==='terminate_payment_confirmation')).toBe(origin==='web');
+  });
+  it.each([false,true])('uses original scoped recipient and sender proof before actual confirmation (%s)', async allowed => {
+    const { sendProactiveConfirmation } = await import('../send-confirmation');
+    const { handlePostCompletion } = await import('@/lib/bot/flows/shared/post-completion');
+    const db=buildSupabase('order',{allowed});
+    const result=await sendProactiveConfirmation(db as never,{id:'p1',amount:8000,booking_id:null,invoice_id:null,campaign_id:null,reservation_id:null,order_id:'ord-1'},{titanDva:true});
+    expect(db.rpc).toHaveBeenCalledWith('svc_dva_confirmation_recipient',{
+      p_payment_id:'p1',p_recipient:'+2341234567890',p_channel_id:'original-channel',p_claim_token:'tok-1',p_followup_id:null,
+    });
+    expect(dvaSend).toHaveBeenCalledTimes(allowed?1:0);
+    expect(db.rpc.mock.calls.some(([name])=>name==='begin_confirmation_send')).toBe(allowed);
+    const args=vi.mocked(handlePostCompletion).mock.calls[0][0];
+    expect(await args.authorizeCustomerSend?.('2341234567890')).toBe(allowed);
+    expect(result.status).toBe(allowed?'completed':'retryable_failed');
+    expect(db.rpc.mock.calls.some(([name])=>name==='finalize_payment_confirmation')).toBe(allowed);
   });
 });

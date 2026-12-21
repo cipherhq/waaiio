@@ -21,6 +21,10 @@ type HeldRecovery = {
   amountKobo: number; grantState: 'authorized' | 'denied' | 'expired' | 'applied' | null; requestId: string | null;
 };
 
+type ConfirmationRepair = {
+  transferId: string; paymentId: string; proofSha256: string; evidenceSha256: string; state: 'ready' | 'applied';
+};
+
 type TitanStatus = {
   configuredBusiness: string | null;
   configuredIntegration: number | null;
@@ -36,6 +40,7 @@ type TitanStatus = {
   feeReady: boolean;
   feeConfigVersion: string | null;
   heldRecovery: HeldRecovery | null;
+  confirmationRepair: ConfirmationRepair | null;
 };
 
 function businessId(value: unknown): value is string | null {
@@ -69,6 +74,14 @@ function parseStatus(value: unknown): TitanStatus | null {
     ? {transferId: held.transfer_id, orderId: held.order_id, proofSha256: held.proof_sha256,
       configVersionId: held.config_version_id, amountKobo: held.amount_kobo, grantState: held.grant_state, requestId: held.request_id}
     : null;
+  const repair = data.confirmation_repair as Record<string, unknown> | null | undefined;
+  const confirmationRepair: ConfirmationRepair | null = repair && businessId(repair.transfer_id) && repair.transfer_id
+    && businessId(repair.payment_id) && repair.payment_id
+    && typeof repair.proof_sha256 === 'string' && SHA256.test(repair.proof_sha256)
+    && typeof repair.evidence_sha256 === 'string' && SHA256.test(repair.evidence_sha256)
+    && (repair.state === 'ready' || repair.state === 'applied')
+    ? {transferId: repair.transfer_id, paymentId: repair.payment_id, proofSha256: repair.proof_sha256,
+      evidenceSha256: repair.evidence_sha256, state: repair.state} : null;
   // Only the server-pinned recovery candidate may be rendered.
   return {
     configuredBusiness: data.configured_test_business_id,
@@ -83,7 +96,7 @@ function parseStatus(value: unknown): TitanStatus | null {
     blockers: data.live_blockers.map(item => BLOCKERS.get(item)!),
     reviewCount: data.review_items.length,
     feeReady: data.fee_policy_ready === true && feeConfigVersion !== null,
-    feeConfigVersion, heldRecovery,
+    feeConfigVersion, heldRecovery, confirmationRepair,
   };
 }
 
@@ -124,7 +137,7 @@ function stagingAdminBuild() {
   }
 }
 
-type Action = 'configure' | 'enroll' | 'remove' | 'enable' | 'pause' | 'authorize_held' | 'reconcile_held';
+type Action = 'configure' | 'enroll' | 'remove' | 'enable' | 'pause' | 'authorize_held' | 'reconcile_held' | 'repair_confirmation';
 type Operation = {
   actionType: string;
   targetId: string;
@@ -148,6 +161,7 @@ function actionAvailable(status: TitanStatus, action: Action) {
     case 'remove': return sameBusiness && status.enrolled && !status.enabled;
     case 'enable': return exact && status.feeReady && status.certified && status.enrolled && !status.enabled;
     case 'pause': return status.enabled;
+    case 'repair_confirmation': return exact && !status.enabled && status.confirmationRepair?.state === 'ready';
     case 'authorize_held': return exact && status.feeReady && status.certified && status.enrolled && status.enabled
       && status.heldRecovery !== null && (status.heldRecovery.grantState === null
         || status.heldRecovery.grantState === 'denied' || status.heldRecovery.grantState === 'expired')
@@ -162,6 +176,21 @@ function describeOperation(status: TitanStatus, action: Action, reason: string, 
   const business = status.configuredBusiness;
   const integration = status.configuredIntegration;
   if (!actionAvailable(status, action) || reason.length < 3 || reason.length > 500 || /[\u0000-\u001f\u007f]/.test(reason)) return null;
+  if (action === 'repair_confirmation' && status.confirmationRepair && business && integration !== null) {
+    const repair = status.confirmationRepair;
+    if (!requestId || !UUID.test(requestId)) return null;
+    return {
+      actionType: 'titan_dva_test_repair_confirmation',
+      targetId: repair.transferId,
+      params: {business_id: business, integration_id: integration, transfer_id: repair.transferId,
+        payment_id: repair.paymentId, request_id: requestId, proof_sha256: repair.proofSha256,
+        evidence_sha256: repair.evidenceSha256, reason},
+      body: {action, businessId: business, integrationId: integration, transferId: repair.transferId,
+        paymentId: repair.paymentId, requestId, proofSha256: repair.proofSha256,
+        evidenceSha256: repair.evidenceSha256, reason},
+      description: 'Repair the exact finalized staging payment confirmation channel and allow its existing test-recipient confirmation to resume. No payment or provider charge is made.',
+    };
+  }
   if ((action === 'authorize_held' || action === 'reconcile_held') && status.heldRecovery && business && integration !== null) {
     const held = status.heldRecovery;
     const request = action === 'reconcile_held' ? held.requestId : requestId;
@@ -302,7 +331,7 @@ function TitanTestControls() {
   async function begin(action: Action, trigger: HTMLButtonElement) {
     if (!status || loading || operation.current || checkingProvider.current) return;
     const descriptor = describeOperation(status, action, reason.replace(/^ +| +$/g, ''), evidence.trim(), acceptance.trim(),
-      action === 'authorize_held' ? crypto.randomUUID() : undefined);
+      action === 'authorize_held' || action === 'repair_confirmation' ? crypto.randomUUID() : undefined);
     if (!descriptor) return;
     returnFocus.current = trigger;
     setPending(true);
@@ -326,6 +355,7 @@ function TitanTestControls() {
           acknowledged = action === 'authorize_held' ? result?.status === 'authorized' && result.request_id === descriptor.body.requestId
             : action === 'reconcile_held' ? result?.status === 'applied' && result.transfer_id === descriptor.body.transferId
                 && result.order_id === descriptor.body.orderId
+              : action === 'repair_confirmation' ? result?.status === 'applied' && result.payment_id === descriptor.body.paymentId && result.transfer_id === descriptor.body.transferId
               : result?.status === 'configured' && typeof result.enabled === 'boolean'
                 && result.enabled === (action === 'enroll' || action === 'enable');
         } catch { /* A request outcome may be unknown. Refresh; never retry it automatically. */ }
@@ -477,6 +507,18 @@ function TitanTestControls() {
               {action === 'authorize_held' ? 'Authorize held test recovery' : 'Reconcile original test transfer'}
             </button>)}
           </div>
+        </div>}
+        {status.confirmationRepair && <div className="mt-4 rounded-lg border border-amber-200 p-3 text-sm">
+          <h3 className="font-medium">Original finalized test payment confirmation</h3>
+          <dl className="mt-2 grid gap-2 sm:grid-cols-2">
+            <div><dt>Payment</dt><dd className="break-all">{status.confirmationRepair.paymentId}</dd></div>
+            <div><dt>Repair status</dt><dd>{status.confirmationRepair.state}</dd></div>
+          </dl>
+          <button type="button" className="mt-3 rounded-lg border px-3 py-2 font-medium disabled:opacity-50"
+            disabled={locked || !actionAvailable(status, 'repair_confirmation') || reason.trim().length < 3 || reason.trim().length > 500}
+            onClick={event => void begin('repair_confirmation', event.currentTarget)}>
+            Repair original test confirmation
+          </button>
         </div>}
         <div className="mt-4 flex flex-wrap gap-2">
           {actions.map(action => <button key={action.id} type="button" disabled={locked || !describeOperation(status, action.id, reason.replace(/^ +| +$/g, ''), evidence.trim(), acceptance.trim())}

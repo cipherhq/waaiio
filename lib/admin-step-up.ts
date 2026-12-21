@@ -91,7 +91,8 @@ export type StepUpAction =
   | 'titan_dva_test_rollout'
   | 'titan_dva_refund_reserve'
   | 'titan_dva_test_authorize_held_recovery'
-  | 'titan_dva_test_reconcile_held';
+  | 'titan_dva_test_reconcile_held'
+  | 'titan_dva_test_repair_confirmation';
 
 const STEP_UP_MAX_AGE_SECONDS = 300; // 5 minutes
 

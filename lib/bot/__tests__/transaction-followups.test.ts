@@ -86,7 +86,7 @@ function database() {
     };
     return builder;
   }
-  const rpc = vi.fn(async (name: string, args: Row) => {
+  const rpc = vi.fn(async (name: string, args: Row): Promise<{data:Row;error:null}> => {
     if (name !== 'decline_saved_card_offer') throw new Error(`unexpected RPC ${name}`);
     const offer = tables.payment_saved_card_offers.find(r => r.payment_id === args.p_payment_id);
     if (!offer) return { data: { result: 'not_found' }, error: null };
@@ -177,8 +177,29 @@ describe('durable transaction follow-up sequence', () => {
     expect(mocks.send).not.toHaveBeenCalled();
   });
 
+  it('validates the exact current DVA recipient and sender after each paid follow-up send claim', async () => {
+    const { db, tables, rpc } = database();
+    tables.payments.push({id:payment,business_id:biz,payment_method:'dedicated_nuban',metadata:{_confirmation_origin:'whatsapp'}});
+    rpc.mockResolvedValue({data:{allowed:false},error:null});
+    await startTransactionFollowup(db, start({paymentId:payment,waitForCard:true}));
+    await resumeTransactionFollowupForPayment(db,payment,{cardResolved:true});
+    expect(mocks.send).not.toHaveBeenCalled();
+    expect(tables.transaction_followups[0].state).toBe('card_resolved');
+    expect(rpc).toHaveBeenCalledWith('svc_dva_confirmation_recipient',{
+      p_payment_id:payment,p_recipient:phone,p_channel_id:channel,p_claim_token:null,p_followup_id:tables.transaction_followups[0].id,
+    });
+    rpc.mockResolvedValueOnce({data:{allowed:true},error:null});
+    await resumeTransactionFollowupForPayment(db,payment);
+    expect(mocks.send).toHaveBeenCalledTimes(1);
+    expect(tables.transaction_followups[0].state).toBe('awaiting_optin');
+    await handleTransactionFollowupTap(db,tap(tables.transaction_followups[0].id,false));
+    expect(mocks.send).toHaveBeenCalledTimes(1);
+    expect(tables.transaction_followups[0].state).toBe('menu_ready');
+  });
+
   it('holds all follow-ups until the paid card step is explicitly resolved', async () => {
     const { db, tables } = database();
+    tables.payments.push({id: payment, business_id: biz, payment_method: 'card'});
     await startTransactionFollowup(db, start({ paymentId: payment, waitForCard: true }));
     expect(mocks.send).not.toHaveBeenCalled();
     await resumeTransactionFollowupForPayment(db, payment);
@@ -281,7 +302,9 @@ describe('durable transaction follow-up sequence', () => {
 
   it('finishes A card, opt-in and menu before B can offer its card on the same conversation', async () => {
     const { db, tables } = database();
+    tables.payments.push({id: payment, business_id: biz, payment_method: 'card'});
     const paymentB = '30000000-0000-4000-8000-000000000002';
+    tables.payments.push({id: paymentB, business_id: biz, payment_method: 'card'});
     await startTransactionFollowup(db, start({ paymentId: payment, waitForCard: true }));
     await startTransactionFollowup(db, start({ completionKey: 'booking:two', paymentId: paymentB, waitForCard: true }));
     const claims = await Promise.all([claimTransactionCardStep(db, payment), claimTransactionCardStep(db, paymentB)]);
@@ -303,6 +326,7 @@ describe('durable transaction follow-up sequence', () => {
 
   it('keeps the card-resolved conversation owner after a proven pre-emission opt-in failure', async () => {
     const { db, tables } = database();
+    tables.payments.push({id: payment, business_id: biz, payment_method: 'card'});
     await startTransactionFollowup(db, start({ paymentId: payment, waitForCard: true }));
     await claimTransactionCardStep(db, payment);
     mocks.send.mockRejectedValueOnce(Object.assign(new Error('blocked'), { name: 'GateBlockError' }));
@@ -406,6 +430,7 @@ describe('durable transaction follow-up sequence', () => {
 
   it('does not dismiss another phone/channel or accepted card setup', async () => {
     const { db, tables } = database();
+    tables.payments.push({id: payment, business_id: biz, payment_method: 'card'});
     await startTransactionFollowup(db, start({ waitForCard: true, paymentId: payment }));
     await claimTransactionCardStep(db, payment);
     tables.payment_saved_card_offers.push({ payment_id: payment, customer_phone: phone, business_id: biz, offer_type: 'save', state: 'accepted' });

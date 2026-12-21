@@ -538,3 +538,40 @@ describe('Scoped held test recovery administration',()=>{
     expect(requests(endpoint,'POST')).toHaveLength(0);
   });
 });
+
+describe('Exact finalized test confirmation repair',()=>{
+  const transfer='10000000-0000-4000-8000-000000000001';
+  const payment='10000000-0000-4000-8000-000000000003';
+  const evidence='c'.repeat(64);
+  const repair={transfer_id:transfer,payment_id:payment,proof_sha256:HASH,evidence_sha256:evidence,state:'ready'};
+  it('requires a fresh bound step-up while paused, then disables after acknowledged repair',async()=>{
+    status={...ready,test_rollout_enabled:false,confirmation_repair:repair};
+    mutationResponse=body=>{
+      expect(body.action).toBe('repair_confirmation');
+      status={...ready,test_rollout_enabled:false,confirmation_repair:{...repair,state:'applied'}};
+      return response({status:'applied',payment_id:payment,transfer_id:transfer});
+    };
+    await openPanel();
+    fillInputs();
+    const dialog=await begin('Repair original test confirmation');
+    expect(requests(endpoint,'POST')).toHaveLength(0);
+    await submitTotp(dialog);
+    await waitFor(()=>expect(button('Repair original test confirmation')).toBeDisabled());
+    const sent=requestBody(endpoint);
+    expect(sent).toMatchObject({action:'repair_confirmation',businessId:SHOP,integrationId:INTEGRATION,
+      transferId:transfer,paymentId:payment,proofSha256:HASH,evidenceSha256:evidence,
+      requestId:expect.any(String),stepUpId:'synthetic-grant'});
+    expect(requestBody('/step-up/prepare')).toMatchObject({
+      actionType:'titan_dva_test_repair_confirmation',targetId:transfer,
+      params:{business_id:SHOP,integration_id:INTEGRATION,transfer_id:transfer,payment_id:payment,
+        proof_sha256:HASH,evidence_sha256:evidence,request_id:sent.requestId,reason:REASON},
+    });
+  });
+  it('does not offer repair when the exact test pilot is not paused',async()=>{
+    status={...ready,test_rollout_enabled:true,confirmation_repair:repair};
+    await openPanel();
+    fillInputs();
+    expect(button('Repair original test confirmation')).toBeDisabled();
+    expect(requests(endpoint,'POST')).toHaveLength(0);
+  });
+});

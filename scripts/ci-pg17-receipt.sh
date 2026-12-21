@@ -12,7 +12,9 @@ test -f "$file"
 export TESTED_COMMIT_SHA=$(git rev-parse HEAD)
 createdb --template=waaiio_release_oracle "$database"
 if [[ -n "${ORACLE_PREDECESSOR_ROLLBACK:-}" ]]; then
-  psql -q -v ON_ERROR_STOP=1 -d "$database" -f "$ORACLE_PREDECESSOR_ROLLBACK"
+  while IFS= read -r rollback; do
+    psql -q -v ON_ERROR_STOP=1 -d "$database" -f "$rollback"
+  done <<< "$ORACLE_PREDECESSOR_ROLLBACK"
 fi
 npx vitest run "$file" --testTimeout=60000 --reporter=verbose --reporter=json --outputFile.json="$prefix.json"
 node - "$file" "$prefix" "$expected" <<'NODE'

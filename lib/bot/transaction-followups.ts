@@ -8,6 +8,7 @@ import { buildPaymentNextStepsButtons } from '@/lib/payments/next-steps-menu';
 import { prepareRecurringOffer } from '@/lib/payments/recurring-offer';
 import { getPoweredByInteractiveFooter } from '@/lib/whitelabel';
 import { logger } from '@/lib/logger';
+import { authorizeTitanDvaFollowup } from '@/lib/payments/titan-dva/confirmation-recipient';
 import { proactiveSuspensionStatus } from '@/lib/customer-suspension';
 import { fillFlowCopy, getFlowCopy } from './flows/flow-localization';
 import { viewOptionsPostback } from './flows/shared/navigation';
@@ -220,6 +221,10 @@ async function progress(db: SupabaseClient, input: TransactionFollowupRow): Prom
     row = updated;
     if (row.state === 'optin_sending') {
       try {
+        if (!await authorizeTitanDvaFollowup(db, row.payment_id, row.phone, row.channel_id, row.id)) {
+          await transition(db, row, retryState);
+          return;
+        }
         const sent = await resolved.sender.sendButtons({
           to: row.phone,
           body: fillFlowCopy(row.lang, includesWaaiio ? 'updates.confirm' : 'updates.confirm_business', { businessName: business.name }),
@@ -257,6 +262,10 @@ async function progress(db: SupabaseClient, input: TransactionFollowupRow): Prom
     const billingPurpose = row.payment_id ? 'payment_receipt' as const : undefined;
     // Recurring setup remains an explicit option, not a second competing prompt
     // and not an implicit subscription or consent grant.
+    if (!await authorizeTitanDvaFollowup(db, row.payment_id, row.phone, row.channel_id, row.id)) {
+      await transition(db, row, 'menu_ready');
+      return;
+    }
     const sent = recurring
       ? await resolved.sender.sendList({
         to: row.phone, title: getFlowCopy(row.lang, 'menu.title'), body,

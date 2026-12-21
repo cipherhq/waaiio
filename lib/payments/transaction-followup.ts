@@ -26,7 +26,7 @@ export async function resumePaidTransactionFollowup(supabase: SupabaseClient, pa
     return;
   }
   const { data: payment, error: paymentError } = await supabase.from('payments')
-    .select('status,gateway,confirmation_sent_at,metadata').eq('id', paymentId)
+    .select('status,gateway,payment_method,confirmation_sent_at,metadata').eq('id', paymentId)
     .eq('business_id', followup.business_id).maybeSingle();
   // Enrollment precedes finalization so a crash cannot lose the continuation.
   if (paymentError) reportFailure(paymentError, { area: 'followup', op: 'resume_paid.payment_read', paymentId, businessId: followup.business_id });
@@ -39,7 +39,7 @@ export async function resumePaidTransactionFollowup(supabase: SupabaseClient, pa
   // Connect Paystack payments never get a card offer, so they skip the card
   // step instead of holding the conversation while nothing can resolve it.
   const { paystackPaymentCannotSaveCard } = await import('./saved-card-compat');
-  if (paystackPaymentCannotSaveCard(payment)) {
+  if (paystackPaymentCannotSaveCard(payment) || (payment.payment_method === 'dedicated_nuban' && payment.metadata?._confirmation_origin === 'whatsapp')) {
     await resumeTransactionFollowupForPayment(supabase, paymentId, { cardResolved: true });
     return;
   }

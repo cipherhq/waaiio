@@ -178,7 +178,7 @@ export type ConfirmationResult =
 export async function sendProactiveConfirmation(
   supabase: SupabaseClient,
   payment: PaymentForConfirmation,
-  logPrefixOrOpts: string | { logPrefix?: string; exactEntityFamily?: boolean } = '[WEBHOOK]',
+  logPrefixOrOpts: string | { logPrefix?: string; exactEntityFamily?: boolean; titanDva?: boolean } = '[WEBHOOK]',
 ): Promise<ConfirmationResult> {
   const logPrefix = typeof logPrefixOrOpts === 'string' ? logPrefixOrOpts : (logPrefixOrOpts.logPrefix ?? '[WEBHOOK]');
   // When true, this payment is linked to a booking/order/reservation family whose session
@@ -559,8 +559,20 @@ export async function sendProactiveConfirmation(
     isWl = isWhiteLabel(subscriptionTier);
   } catch { /* non-critical */ }
 
+  // Read DVA origin even if the current recipient is absent. An explicitly
+  // non-WhatsApp payment retains the ordinary no-contact/email-only path.
+  const { data: payChMeta } = await supabase.from('payments').select('metadata, gateway, payment_method').eq('id', payment.id).single();
+  const payMeta = (payChMeta?.metadata || {}) as Record<string, unknown>;
+  const confirmationOrigin = payMeta._confirmation_origin as string | undefined;
+  const titanDva = ((typeof logPrefixOrOpts === 'object' && logPrefixOrOpts.titanDva === true)
+    || payChMeta?.payment_method === 'dedicated_nuban') && (!confirmationOrigin || confirmationOrigin === 'whatsapp');
+
   // For web channel bookings, we may not have a phone but should still send email
   if (!customerPhone) {
+    if (titanDva) {
+      await releaseConfirmationClaim(supabase, payment.id, claimToken, logPrefix);
+      return { status: 'retryable_failed', retryable: true, reason: 'dva_recipient_not_authorized' };
+    }
     // Try to send email-only confirmation for web channel bookings
     let guestEmail: string | null = null;
     if (payment.booking_id) {
@@ -657,8 +669,16 @@ export async function sendProactiveConfirmation(
   // A customer phone is only a destination; it is not evidence that a usable
   // sender/channel exists. The resolved channel is reused by the send phase.
   let resolved: ResolvedChannel | null = null;
-  let inboundChId: string | undefined;
-  let confirmationOrigin: string | undefined;
+  let inboundChId = payMeta._inbound_channel_id as string | undefined;
+  let titanRecipientBlocked = false;
+  const authorizeCustomerSend = async (recipient: string | null | undefined = customerPhone) => {
+    if (!titanDva) return true;
+    if (titanRecipientBlocked) return false;
+    const { authorizeTitanDvaRecipient } = await import('./titan-dva/confirmation-recipient');
+    const allowed = await authorizeTitanDvaRecipient(supabase, payment.id, recipient, resolved?.channel.id, claimToken);
+    if (!allowed) titanRecipientBlocked = true;
+    return allowed;
+  };
   let whatsappOriginMissingChannel = false;
   // r5 §6.1 (S6a): the payment started on an own number its shop has since left, and that number can no
   // longer carry the receipt. Ends the confirmation (not_deliverable) instead of retrying it without end.
@@ -666,13 +686,9 @@ export async function sendProactiveConfirmation(
   if (customerPhone) {
     const { ChannelResolver } = await import('@/lib/channels/channel-resolver');
     const resolver = new ChannelResolver(supabase);
-    const { data: payChMeta } = await supabase.from('payments').select('metadata, gateway').eq('id', payment.id).single();
-    const payMeta = (payChMeta?.metadata || {}) as Record<string, unknown>;
-    inboundChId = payMeta._inbound_channel_id as string | undefined;
-    confirmationOrigin = payMeta._confirmation_origin as string | undefined;
     // Non-WhatsApp origin or legacy (no _confirmation_origin) may use the
     // existing business fallback; WhatsApp origin never borrows another channel.
-    if (!inboundChId && confirmationOrigin !== 'whatsapp') {
+    if (!inboundChId && confirmationOrigin !== 'whatsapp' && !titanDva) {
       const { data: bizSession } = await supabase
         .from('bot_sessions').select('session_data')
         .eq('whatsapp_number', customerPhone).eq('business_id', businessId)
@@ -681,7 +697,7 @@ export async function sendProactiveConfirmation(
     }
     // A WhatsApp-origin receipt may use the shop's left own number inside its receipt window (M593).
     if (inboundChId) resolved = await resolver.resolveByChannelIdForBusiness(inboundChId, businessId!, { allowRetired: confirmationOrigin === 'whatsapp' });
-    if (!resolved && confirmationOrigin === 'whatsapp') {
+    if (!resolved && (confirmationOrigin === 'whatsapp' || titanDva)) {
       whatsappOriginMissingChannel = true;
       // Left number whose window is over or key erased ('closed'): ends below. 'none' or 'open': today's retry.
       // Only a 'closed' answer ends it: 'open' with the number unresolved may be a passing read error, so it is
@@ -698,16 +714,7 @@ export async function sendProactiveConfirmation(
   // ── M394/Phase 2D: Derive direct order transfer status from durable payment provenance ──
   let isDirectOrderTransfer = false;
   {
-    // Load gateway + metadata if not already loaded above (customerPhone path may not have run)
-    let gwMetaData = null as { gateway?: string; metadata?: unknown } | null;
-    if (customerPhone) {
-      // payChMeta was loaded in the customerPhone block above — re-read is safe
-      const { data: payGwCheck } = await supabase.from('payments').select('gateway, metadata').eq('id', payment.id).single();
-      gwMetaData = payGwCheck;
-    } else {
-      const { data: payGwCheck } = await supabase.from('payments').select('gateway, metadata').eq('id', payment.id).single();
-      gwMetaData = payGwCheck;
-    }
+    const { data: gwMetaData } = await supabase.from('payments').select('gateway, metadata').eq('id', payment.id).single();
     const directMeta = ((gwMetaData as any)?.metadata || {}) as Record<string, unknown>;
     if ((gwMetaData as any)?.gateway === 'direct' && payment.order_id
         && directMeta._direct_transfer === true && payment.payment_authority_version != null) {
@@ -933,7 +940,7 @@ export async function sendProactiveConfirmation(
     // ── Customer WhatsApp delivery via delivery-attempt authority (#197) ──
     // The delivery-attempt table owns ONLY the customer WhatsApp send effect.
     // Stage-3 master claim (claim_payment_confirmation) still owns the full lifecycle.
-    if (resolved && customerPhone) {
+    if (resolved && customerPhone && await authorizeCustomerSend()) {
       const phone = stripPlus(customerPhone);
 
       // Check/claim delivery attempt (payment-wide, source is provenance only)
@@ -962,7 +969,9 @@ export async function sendProactiveConfirmation(
 
         if (sendAuth?.authorized) {
           sideEffectsMayHaveOccurred = true;
+          const recipientAllowed = await authorizeCustomerSend(phone);
           try {
+            if (!recipientAllowed) throw new Error('dva_recipient_not_authorized');
             const sendResult = await resolved.sender.sendText({ to: phone, text: localizedText, messageCategory: 'service', billingPurpose: 'payment_receipt' });
             const wamid = sendResult?.messageId;
 
@@ -1034,7 +1043,7 @@ export async function sendProactiveConfirmation(
             // because Meta may have accepted the request despite the local failure.
             const { MetaApiError } = await import('@/lib/channels/meta-api-error');
             const isExplicitProviderRejection = sendErr instanceof MetaApiError && sendErr.httpStatus < 500;
-            let failureType = isExplicitProviderRejection ? 'failed' : 'indeterminate';
+            let failureType = isExplicitProviderRejection || !recipientAllowed ? 'failed' : 'indeterminate';
             // r5 §6.1 (S6a): a refusal for good on a left number is marked, so a later run (an alert retry)
             // still knows it (review B P2-3). S6a follow-up 1: a rate limit, or a pass check that blocked the
             // send before any Meta call, is marked to be tried again while attempts and the window last.
@@ -1353,6 +1362,7 @@ export async function sendProactiveConfirmation(
           sender: trackedMedia?.sender ?? resolved?.sender, cloud: resolved?.cloud,
           // #1070: receipt reaches the phone before any later message.
           afterReceipt: awaitMediaGroup,
+          authorizeCustomerSend: titanDva ? authorizeCustomerSend : undefined,
           amountPaid: payment.amount,
           // Skip automation for entities that don't have booking/order semantics (#173)
           skipAutomation: isOrderPayment || isCampaignPayment || isInvoicePayment,
@@ -1475,7 +1485,7 @@ export async function sendProactiveConfirmation(
       } catch (err) { logSafeError(logPrefix, 'owner-notification-manifest', err); }
 
       // R4-B1: customer_order_email — direct order bank transfer confirmation email
-      if (isDirectOrderTransfer && directOrderCustomerEmail) {
+      if (!titanDva && isDirectOrderTransfer && directOrderCustomerEmail) {
         try {
           const teEmail = await import('@/lib/payments/terminal-effects');
           await teEmail.driveExternalEffect(supabase, payment.id, 'customer_order_email', claimToken, async () => {
@@ -1503,7 +1513,7 @@ export async function sendProactiveConfirmation(
       }
 
       // #1201 step 2: web shop emailed receipt (wording approved 2026-12-17), same effect key.
-      if (!isDirectOrderTransfer && webOrderReceiptEmailTo && payment.order_id) {
+      if (!titanDva && !isDirectOrderTransfer && webOrderReceiptEmailTo && payment.order_id) {
         try {
           const teWeb = await import('@/lib/payments/terminal-effects');
           await teWeb.driveExternalEffect(supabase, payment.id, 'customer_order_email', claimToken, async () => {
@@ -1797,10 +1807,15 @@ export async function sendProactiveConfirmation(
             : statuses.some(s => ['sending', 'indeterminate'].includes(s))
               ? 'indeterminate'
               : 'failed';
-          const bridge = await te.bridgeExternalEffect(
-            supabase, payment.id, 'customer_whatsapp', claimToken, outcome, 'delivery_subsystem_terminal_state',
-          );
-          if (!bridge.ok) throw new Error(bridge.error);
+          // A DVA recipient denial before the provider call is known no-send.
+          // Preserve the pending manifest for canonical retry, while retaining
+          // any already accepted or indeterminate delivery evidence.
+          if (!titanRecipientBlocked || outcome !== 'failed') {
+            const bridge = await te.bridgeExternalEffect(
+              supabase, payment.id, 'customer_whatsapp', claimToken, outcome, 'delivery_subsystem_terminal_state',
+            );
+            if (!bridge.ok) throw new Error(bridge.error);
+          }
         }
         // If no delivery rows AND customer_whatsapp is not in the manifest
         // (non-WhatsApp flow without sender), this is a no-op — correct behavior.
@@ -1850,7 +1865,7 @@ export async function sendProactiveConfirmation(
     // ── 10. Finalize: mark confirmation as successfully completed ──
     // #219: WhatsApp-origin missing channel — do NOT finalize (would falsely set confirmation_sent_at).
     // Release the claim so a later retry (after channel context is repaired) can succeed.
-    if (whatsappOriginMissingChannel && !leftNumberReceiptEnded) {
+    if ((whatsappOriginMissingChannel || titanRecipientBlocked) && !leftNumberReceiptEnded) {
       logger.warn(`${logPrefix} WhatsApp-origin missing channel — releasing claim for retry, not finalizing`);
       await releaseConfirmationClaim(supabase, payment.id, claimToken, logPrefix);
       return { status: 'retryable_failed', retryable: true, reason: 'whatsapp_origin_missing_channel' };
@@ -1898,7 +1913,7 @@ export async function sendProactiveConfirmation(
 
 
     // A left number carries the receipt only (r5 §6.1): no follow-up or card offer on it.
-    if (resolved && customerPhone && businessId && !resolved.retiredPass) {
+    if (resolved && customerPhone && businessId && !resolved.retiredPass && await authorizeCustomerSend()) {
       const { startTransactionFollowup } = await import('@/lib/bot/transaction-followups');
       await startTransactionFollowup(supabase, {
         completionKey: `payment:${payment.id}`, businessId, phone: customerPhone,
