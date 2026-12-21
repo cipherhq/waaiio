@@ -22,6 +22,7 @@ import { reportFailure } from '@/lib/observability/report-failure';
 import { safeLogErrorContext } from '@/lib/errors';
 import type { ConfirmationResult } from './send-confirmation';
 import { isTitanDvaPayment } from './titan-dva/payment-marker';
+import { persistPaystackMethod, type PaystackMethodObservation } from './paystack-payment-method';
 import { decideLateCustody } from './late-payment-custody';
 import { sendLatePaymentNoticesNow } from './late-payment-notices';
 import {
@@ -63,6 +64,8 @@ export interface VerifiedPaymentResult {
   amount: number;
   currency: string;
   paymentMethod?: string;
+  /** Explicit method evidence from an authenticated Paystack Verify response. */
+  observedPaystackMethod?: PaystackMethodObservation;
   cardLast4?: string;
   cardBrand?: string;
   gatewayFee?: number;
@@ -182,7 +185,7 @@ export async function authorizeAndFinalize(
     booking_id: string | null; invoice_id: string | null; campaign_id: string | null;
     reservation_id?: string | null; order_id?: string | null;
   }, opts?: { exactEntityFamily?: boolean }) => Promise<ConfirmationResult>,
-  options: { detectedVia?: LateDetectedVia } = {},
+  options: { detectedVia?: LateDetectedVia; ordinaryPaystackVerify?: { paymentId: string; businessId: string | null } } = {},
 ): Promise<PaymentLifecycleResult> {
   const logPrefix = `[PAY-AUTHORITY ${verified.provider}]`;
 
@@ -193,7 +196,7 @@ export async function authorizeAndFinalize(
   // ── Stage 1: Load and authorize payment ──
   const { data: payment, error: paymentError } = await supabase
     .from('payments')
-    .select('id, business_id, amount, currency, gateway, status, booking_id, invoice_id, campaign_id, reservation_id, order_id, metadata, gateway_fee, finalization_completed_at, payment_authority_version, fee_policy_version, config_version_id, transaction_category, fee_basis')
+    .select('id, business_id, amount, currency, gateway, gateway_reference, payment_method, confirmation_terminal_reason, status, booking_id, invoice_id, campaign_id, reservation_id, order_id, metadata, gateway_fee, finalization_completed_at, payment_authority_version, fee_policy_version, config_version_id, transaction_category, fee_basis')
     .eq('gateway_reference', verified.waaiioReference)
     .maybeSingle();
 
@@ -237,6 +240,15 @@ export async function authorizeAndFinalize(
   }
   if (payment.currency !== verified.currency) {
     return reject(`Currency mismatch: expected ${payment.currency}, got ${verified.currency}`, 'currency_mismatch');
+  }
+
+  // Enrich reporting only for ordinary authenticated Verify results, after
+  // canonical truth checks and (where required) version-zero adoption. The
+  // same conditional writer is used by the authenticated Paystack webhook.
+  const ordinaryVerify = options.ordinaryPaystackVerify;
+  if (verified.provider === 'paystack' && ordinaryVerify && ordinaryVerify.paymentId === payment.id
+    && ordinaryVerify.businessId === payment.business_id) {
+    await persistPaystackMethod(supabase, payment, verified.observedPaystackMethod);
   }
 
   // Late payment part 2: an online order payment is checked against its order

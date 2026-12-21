@@ -13,6 +13,7 @@ import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
 import type { VerifiedPaymentResult, VerifiedGatewayFee, PaymentProviderName } from './authority';
 import { normalizePaystackCardAuthorization } from './paystack-card-authorization';
+import { observePaystackMethod } from './paystack-payment-method';
 
 /** Paystack reports minor units; storage is major units to two decimals (M529), so keep the exact fee. */
 export function normalizePaystackGatewayFee(raw: unknown): VerifiedGatewayFee {
@@ -325,6 +326,7 @@ async function verifyPaystack(
           amount: providerAmountKobo / 100, // kobo → naira
           currency: providerCurrency,
           paymentMethod: (data.data.channel as string) || 'card',
+          observedPaystackMethod: observePaystackMethod(data.data, reference),
           cardLast4: typeof authorization?.last4 === 'string' ? authorization.last4 : undefined,
           cardBrand: typeof authorization?.brand === 'string' ? authorization.brand : undefined,
           cardAuthorization,

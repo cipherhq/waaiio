@@ -192,7 +192,12 @@ export async function reconcilePayment(
     return sendProactiveConfirmation(sb, pay, { logPrefix, exactEntityFamily: opts?.exactEntityFamily });
   };
 
-  const lifecycle = await authorizeAndFinalize(supabase, verified, processPayment, sendConfirm, { detectedVia: DETECTED_VIA[source] });
+  const lifecycle = await authorizeAndFinalize(supabase, verified, processPayment, sendConfirm, {
+    detectedVia: DETECTED_VIA[source],
+    ordinaryPaystackVerify: !attempt && !providerOverride && verified.provider === 'paystack'
+      ? { paymentId: payment.id, businessId: payment.business_id }
+      : undefined,
+  });
 
   // Late payment part 2 (S10): a retryable failure before the payment is recorded as
   // paid (Stage 1 error, lock retries used up), or a Stage 2 recording failure, must be
