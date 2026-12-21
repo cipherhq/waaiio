@@ -100,9 +100,10 @@ afterEach(() => { vi.unstubAllGlobals();vi.unstubAllEnvs();vi.restoreAllMocks();
 describe('Original signed pickup command provenance',{timeout:60_000},()=>{
   const command='PICKUP WAA-AB12-CD34-EF56-AB78';
   it('passes only signature-verified original typed receipt and claim to ordinary dispatch, once',async()=>{
-    expect((await post('wamid.pickup.fixture',true,{type:'text',text:{body:command}})).status).toBe(200);
+    const original=`\t${command.toLowerCase()}\n`;
+    expect((await post('wamid.pickup.fixture',true,{type:'text',text:{body:original}})).status).toBe(200);
     expect(m.ordinary).toHaveBeenCalledOnce();
-    expect(m.ordinary.mock.calls[0][11]).toMatchObject({messageId:'wamid.pickup.fixture',claimToken:'fixture-token',text:command,
+    expect(m.ordinary.mock.calls[0][11]).toMatchObject({messageId:'wamid.pickup.fixture',claimToken:'fixture-token',text:original,
       phone:'2348012345678',channelId:'fixture-channel',phoneNumberId:'pnid',wabaId:'fixture-waba'});
     await post('wamid.pickup.fixture',true,{type:'text',text:{body:command}});
     expect(m.ordinary).toHaveBeenCalledOnce();

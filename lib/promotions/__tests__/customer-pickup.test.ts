@@ -32,6 +32,7 @@ function setup() {
   const rows:Record<string,{data?:unknown;count?:number;error?:unknown}>={
     businesses:{data:{id:business,status:'active',messaging_suspended:false,metadata:{},category:'other',subscription_tier:'growth'}},
     capability_overrides:{data:[]}, messaging_opt_outs:{count:0},
+    bot_sessions:{data:[]},
     processed_webhook_events:{data:{gateway:'meta_cloud',event_type:'text',status:'processing',attempts:1,claim_token:ctx.inbound.claimToken,last_attempted_at:timestamp}},
     whatsapp_inbound_receipts:{data:{sender_phone:phone,provider_timestamp:timestamp,promo_pickup_verification_id:verification,promo_pickup_claimed_at:timestamp}},
     promo_redemptions:{data:{id:'winner',business_id:business,campaign_id:'campaign',claim_reference:claim,phone_e164:`+${phone}`,
@@ -45,7 +46,7 @@ function setup() {
     :name==='issue_customer_promo_pickup'?{success:true,verification_id:verification}:{success:true},error:null}));
   const db={rpc,from:(table:string)=>{
     const get=()=>{hooks[table]?.();return Promise.resolve({error:null,...rows[table]});};
-    const chain={select:()=>chain,eq:()=>chain,in:()=>chain,or:()=>chain,is:()=>chain,maybeSingle:get,
+    const chain={select:()=>chain,eq:()=>chain,in:()=>chain,or:()=>chain,is:()=>chain,gt:()=>chain,limit:()=>chain,maybeSingle:get,
       then:(resolve:(x:unknown)=>void)=>get().then(resolve)};
     return chain;
   }} as unknown as SupabaseClient;
@@ -94,6 +95,12 @@ describe('customer initiated secure pickup',()=>{
     expect(s.rpc.mock.calls.find(call=>call[0]==='finalize_customer_promo_pickup')?.[1]).toMatchObject({p_attempt_id:attempt,p_wamid:wamid,p_outcome:'sent'});
     expect(s.reply).not.toHaveBeenCalled();
   });
+  it('normalizes only the verified signed text outer whitespace before locked issuance',async()=>{
+    const s=setup();s.ctx.inbound.text=`\t${text.toLowerCase()}\n`;
+    await handleCustomerPickup(s.db,phone,s.ctx.inbound.text,business,s.ctx,s.reply);
+    expect(s.rpc.mock.calls.find(call=>call[0]==='issue_customer_promo_pickup')?.[1]).toMatchObject({p_command:text});
+    expect(m.send).toHaveBeenCalledOnce();
+  });
   it.each(['suspension','optout','window','missing proof','capability','foreign recipient'])('denies %s before code generation and issue',async(reason)=>{
     const s=setup();
     if(reason==='suspension')m.suspended.mockResolvedValue('unknown');
@@ -133,6 +140,17 @@ describe('customer initiated secure pickup',()=>{
     expect(s.binding.resolved.sender.matchesTransport).toHaveBeenCalledWith('channel',business,expect.objectContaining({phoneNumberId:'12345',wabaId:'23456'}));
     expect(s.rpc.mock.calls.find(call=>call[0]==='finalize_customer_promo_pickup')?.[1]).toMatchObject({p_attempt_id:attempt,p_wamid:null,p_outcome:'failed'});
     expect(s.reply).not.toHaveBeenCalled();
+  });
+  it('a tenantless pending STOP that opens after issue denies code even with the merchant session unchanged',async()=>{
+    const s=setup(),emitted=vi.fn();
+    m.send.mockImplementation(async(input:Parameters<MessageSender['sendText']>[0])=>{
+      s.rows.bot_sessions={data:[{session_data:{_pending_stop_choice:null}}]};
+      if(!await input.currentEmissionAllowed?.(attempt))throw new GateBlockError('denied');
+      emitted();return {messageId:wamid};
+    });
+    await handleCustomerPickup(s.db,phone,text,business,s.ctx,s.reply);
+    expect(emitted).not.toHaveBeenCalled();
+    expect(s.rpc.mock.calls.find(call=>call[0]==='finalize_customer_promo_pickup')?.[1]).toMatchObject({p_attempt_id:attempt,p_wamid:null,p_outcome:'failed'});
   });
   it.each(['transport','prefix-only','negative','definite'])('keeps uncertainty pending, only definitive rejection can finalize (%s)',async(mode)=>{
     const s=setup();m.send.mockImplementation(async(input:Parameters<MessageSender['sendText']>[0])=>{

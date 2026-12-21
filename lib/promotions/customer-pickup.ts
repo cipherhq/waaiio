@@ -51,6 +51,8 @@ interface Winner {
   verification_status: string;
 }
 const WINNER_FIELDS = 'id,business_id,campaign_id,claim_reference,phone_e164,outcome,prize_id,promo_code_id,fulfillment_status,verification_mode,verification_status';
+const hasPendingStop = (data: Record<string,unknown> | null | undefined): boolean => !!data
+  && ('_pending_stop' in data || '_pending_stop_choice' in data);
 
 async function readWinner(db: SupabaseClient, businessId: string, reference: string, phone: string): Promise<Winner | null> {
   const { data, error } = await db.from('promo_redemptions').select(WINNER_FIELDS)
@@ -80,10 +82,10 @@ async function currentSender(db: SupabaseClient, context: PickupContext, busines
   if (scope.error || !row || row.id !== session.id || row.version !== session.version || row.business_id !== businessId
     || row.whatsapp_number !== inbound.phone || !row.is_active || !(Date.parse(row.expires_at || '') > Date.now())
     || row.session_data?._inbound_channel_id !== inbound.channelId || !TRUSTED.has(String(row.session_data?.biz_resolution))
-    || row.session_data?._pending_stop || row.session_data?._pending_stop_choice
+    || hasPendingStop(row.session_data)
     || (shared && (scope.data?.business_id !== businessId || Number(scope.data?.version) !== bindingVersion))) return null;
 
-  const [shop, configured, overrides, optedOut, suspended, event, receipt] = await Promise.all([
+  const [shop, configured, overrides, optedOut, suspended, event, receipt, tenantless] = await Promise.all([
     db.from('businesses').select('id,status,messaging_suspended,metadata,category,subscription_tier').eq('id',businessId).maybeSingle(),
     getConfiguredCapabilities(db,businessId),
     db.from('capability_overrides').select('capability').eq('business_id',businessId),
@@ -93,10 +95,16 @@ async function currentSender(db: SupabaseClient, context: PickupContext, busines
     db.from('processed_webhook_events').select('gateway,event_type,status,attempts,claim_token,last_attempted_at')
       .eq('event_id',`meta-${inbound.messageId}`).maybeSingle(),
     db.from('whatsapp_inbound_receipts').select('sender_phone,provider_timestamp').eq('channel_id',inbound.channelId).eq('message_id',inbound.messageId).maybeSingle(),
+    db.from('bot_sessions').select('session_data').eq('whatsapp_number',inbound.phone).is('business_id',null)
+      .eq('is_active',true).gt('expires_at',new Date().toISOString()).eq('session_data->>_inbound_channel_id',inbound.channelId).limit(2),
   ]);
   const eventTime = Date.parse(event.data?.last_attempted_at || '');
   if (shop.error || !shop.data || shop.data.status !== 'active' || shop.data.messaging_suspended !== false
     || !configured.ok || overrides.error || optedOut.error || optedOut.count !== 0 || suspended !== 'clear'
+    // M493's normal merchant getter deliberately excludes pending STOP choices.
+    // Confidential replies must still respect the active tenantless stop state.
+    || tenantless.error || !Array.isArray(tenantless.data) || tenantless.data.length>1
+    || tenantless.data.some(row=>hasPendingStop(row.session_data))
     || event.error || event.data?.gateway !== 'meta_cloud' || event.data.event_type !== 'text' || event.data.status !== 'processing'
     || event.data.attempts !== 1 || event.data.claim_token !== inbound.claimToken || !Number.isFinite(eventTime)
     || eventTime > Date.now() || eventTime <= Date.now() - 90_000
@@ -148,7 +156,7 @@ export async function handleCustomerPickup(
       p_business_id:businessId,p_redemption_id:winner.id,p_campaign_id:winner.campaign_id,p_claim_reference:reference,
       p_stored_phone:winner.phone_e164,p_sender_phone:from,p_session_id:session.id,p_session_version:session.version,
       p_channel_id:inbound.channelId,p_phone_number_id:inbound.phoneNumberId,p_waba_id:inbound.wabaId,
-      p_command:inbound.text,p_message_id:inbound.messageId,p_provider_timestamp:inbound.providerTimestamp,
+      p_command:inbound.text.trim().toUpperCase(),p_message_id:inbound.messageId,p_provider_timestamp:inbound.providerTimestamp,
       p_claim_token:inbound.claimToken,p_binding_version:bindingVersion,p_token_hmac:hmac,
     });
     if (issue.error || issue.data?.success !== true || typeof issue.data?.verification_id !== 'string') return;
