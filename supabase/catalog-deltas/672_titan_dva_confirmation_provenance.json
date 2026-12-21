@@ -518,7 +518,7 @@
      }
     ],
     "arguments": "p_business uuid, p_integration bigint, p_transfer uuid, p_payment uuid, p_proof text, p_evidence text",
-    "body_sha256": "79b1d684fdb84e0f6b8bb5cb92d3d14253d1772a272f5e8957ec88e637b0f71b",
+    "body_sha256": "09c34f0727c79086b2a5264b2d95f786e79f25fe170934e21869d323522b9a08",
     "config": [
      "search_path=\"\""
     ],
@@ -532,7 +532,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "21a4caacaade551c215895a18b119c504404f0fa7fb8b81986ded79f0e2851c0",
+   "after_sha256": "5fde18e189dbc124c2850bbfc14683c66c6c7fb29f3dd5d66ba6312bc1561a1e",
    "identity": "function:private.dva_confirmation_repair_context_672(p_business uuid, p_integration bigint, p_transfer uuid, p_payment uuid, p_proof text, p_evidence text)",
    "operation": "add"
   },
@@ -872,7 +872,7 @@
   }
  ],
  "migration": "672_titan_dva_confirmation_provenance.sql",
- "migration_sha256": "dbae84e88983faa710a91a75d2c334472c15fb2880d4a5e840939a635c893387",
+ "migration_sha256": "04a0a5f27d90f5d6890dbdd41c4f0964a46ccf6c2908a735f7f4e8d52b9360f5",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1

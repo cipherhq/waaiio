@@ -329,6 +329,10 @@ describe('M672 original checkout pin and exact historical confirmation repair',(
         await db.query('SAVEPOINT effect_scope');await rows("UPDATE public.payment_terminal_effects SET status='failed' WHERE payment_id=$1 AND effect_key=$2",[f.payment,effect]);
         expect(await status(f)).toEqual({candidate:null});await db.query('ROLLBACK TO SAVEPOINT effect_scope');await db.query('RELEASE SAVEPOINT effect_scope');
       }
+      await db.query('SAVEPOINT unexpected_effect');
+      await rows("INSERT INTO public.payment_terminal_effects(payment_id,effect_key,category,execution_class,status) VALUES($1,'unexpected_fixture_effect','optional','external','pending')",[f.payment]);
+      expect(await status(f)).toEqual({candidate:null});
+      await db.query('ROLLBACK TO SAVEPOINT unexpected_effect');await db.query('RELEASE SAVEPOINT unexpected_effect');
       const before=await one("SELECT to_jsonb(p)-'metadata' AS p,(SELECT to_jsonb(t) FROM public.virtual_account_transfers t WHERE t.id=$2) AS t,(SELECT to_jsonb(e) FROM public.payment_terminal_effects e WHERE e.payment_id=p.id AND e.effect_key='owner_notif_whatsapp') owner FROM public.payments p WHERE p.id=$1",[f.payment,f.transfer]);
       const aal1=await admin('admin','aal1');
       await expect(status(f,aal1)).rejects.toThrow('dva_admin_required');

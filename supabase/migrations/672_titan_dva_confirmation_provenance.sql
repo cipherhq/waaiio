@@ -434,6 +434,7 @@ BEGIN
    OR (SELECT count(*) FROM public.platform_fees f WHERE f.payment_id=p.id AND f.business_id=p.business_id
      AND f.gateway_fee=p.verified_gateway_fee AND private.dva_payable_at_661(p,f.created_at) IS NOT NULL)<>1
    OR EXISTS(SELECT 1 FROM public.payment_confirmation_deliveries d WHERE d.payment_id=p.id)
+   OR (SELECT count(*) FROM public.payment_terminal_effects e WHERE e.payment_id=p.id)<>7
    OR NOT EXISTS(SELECT 1 FROM public.payment_terminal_effects e WHERE e.payment_id=p.id AND e.effect_key='customer_whatsapp'
      AND e.status='pending' AND e.emission_started_at IS NULL AND e.claim_token IS NULL)
    -- The one exact approved stage continuation preserves the observed partial
