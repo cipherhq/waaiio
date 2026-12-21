@@ -274,7 +274,7 @@ function TitanTestControls() {
     const prepared = operation.current;
     if (!prepared || verificationInProgress.current || !stepUp.state.stepUpId) return;
     verificationInProgress.current = true;
-    try { await stepUp.submitCode(code, prepared.authorize); }
+    try { await stepUp.submitCode(code, prepared.authorize, () => active.current && operation.current === prepared); }
     finally { verificationInProgress.current = false; }
   }
 

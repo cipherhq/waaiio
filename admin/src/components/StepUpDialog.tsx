@@ -36,11 +36,15 @@ function StepUpDialogForm({ description, error, loading, onSubmit, onCancel, met
 
   useEffect(() => {
     const previous = document.activeElement;
-    (method === 'passkey' ? authorize.current : codeInput.current)?.focus();
     return () => {
       if (previous instanceof HTMLElement && previous.isConnected && !previous.matches(':disabled')) previous.focus();
     };
-  }, [method]);
+  }, []);
+
+  useEffect(() => {
+    if (loading) dialog.current?.focus();
+    else (method === 'passkey' ? authorize.current : codeInput.current)?.focus();
+  }, [loading, method]);
 
   function handleKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
     if (event.key === 'Escape' && !loading) {
@@ -51,8 +55,11 @@ function StepUpDialogForm({ description, error, loading, onSubmit, onCancel, met
     const controls = Array.from(dialog.current?.querySelectorAll<HTMLElement>('input:not(:disabled), button:not(:disabled)') ?? []);
     const first = controls[0];
     const last = controls[controls.length - 1];
-    if (!first) { event.preventDefault(); return; }
-    if (event.shiftKey && document.activeElement === first) {
+    if (!first) { event.preventDefault(); dialog.current?.focus(); return; }
+    if (document.activeElement === dialog.current) {
+      event.preventDefault();
+      (event.shiftKey ? last : first).focus();
+    } else if (event.shiftKey && document.activeElement === first) {
       event.preventDefault();
       last.focus();
     } else if (!event.shiftKey && document.activeElement === last) {
@@ -75,7 +82,7 @@ function StepUpDialogForm({ description, error, loading, onSubmit, onCancel, met
 
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40">
-      <div ref={dialog} role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={descriptionId} onKeyDown={handleKeyDown} className="w-full max-w-sm rounded-2xl border border-gray-200 bg-white p-6 shadow-xl dark:bg-gray-900 dark:border-gray-700">
+      <div ref={dialog} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={descriptionId} onKeyDown={handleKeyDown} className="w-full max-w-sm rounded-2xl border border-gray-200 bg-white p-6 shadow-xl dark:bg-gray-900 dark:border-gray-700">
         <div className="text-center mb-4">
           <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-purple-100 dark:bg-purple-900">
             <svg className="h-6 w-6 text-purple-600 dark:text-purple-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>

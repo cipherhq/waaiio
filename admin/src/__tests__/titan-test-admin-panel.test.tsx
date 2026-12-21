@@ -280,6 +280,43 @@ describe('Titan staging test administration', () => {
     mocks.session.current = { role: 'finance', userId: 'other-synthetic-admin' };
     view.rerender(<TitanTestAdminPanel />);
     await act(async () => resolveVerification(response({ verified: true, session: { access_token: 'synthetic-new-session', refresh_token: 'synthetic-refresh' } })));
+    expect(mocks.setSession).not.toHaveBeenCalled();
+    expect(requests(endpoint, 'POST')).toHaveLength(0);
+  });
+  it('an actual auth-token switch before the layout rerenders cannot install the old MFA session', async () => {
+    await openPanel(); fillInputs();
+    let resolveVerification!: (value: Response) => void;
+    verifyResponse = () => new Promise(resolve => { resolveVerification = resolve; });
+    const dialog = await begin('Enable test rollout');
+    fireEvent.change(within(dialog).getByLabelText('Enter your authenticator code'), { target: { value: '123456' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Authorize' }));
+    await waitFor(() => expect(requests('/step-up/verify')).toHaveLength(1));
+    mocks.getSession.mockResolvedValue({ data: { session: { access_token: 'other-synthetic-session' } } });
+    await act(async () => resolveVerification(response({ verified: true, session: { access_token: 'synthetic-old-mfa-session', refresh_token: 'synthetic-refresh' } })));
+    expect(await screen.findByText('Authorization could not be completed. Start the operation again.')).toBeInTheDocument();
+    expect(mocks.setSession).not.toHaveBeenCalled();
+    expect(requests(endpoint, 'POST')).toHaveLength(0);
+  });
+  it('traps focus in the modal during verification and restores input focus after a failed code', async () => {
+    await openPanel(); fillInputs();
+    let resolveVerification!: (value: Response) => void;
+    verifyResponse = () => new Promise(resolve => { resolveVerification = resolve; });
+    const dialog = await begin('Enable test rollout');
+    const input = within(dialog).getByLabelText('Enter your authenticator code');
+    fireEvent.change(input, { target: { value: '123456' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Authorize' }));
+    await waitFor(() => expect(dialog).toHaveFocus());
+    expect(input).toBeDisabled();
+    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    fireEvent.keyDown(dialog, { key: 'Tab' });
+    expect(dialog).toHaveFocus();
+    fireEvent.keyDown(dialog, { key: 'Tab', shiftKey: true });
+    expect(dialog).toHaveFocus();
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(dialog).toBeInTheDocument();
+    await act(async () => resolveVerification(response({ error: 'invalid code' }, 403)));
+    await waitFor(() => expect(input).toHaveFocus());
+    expect(input).toBeEnabled();
     expect(requests(endpoint, 'POST')).toHaveLength(0);
   });
   it('pause stays available while Finance figures load, fail or have invalid date filters', async () => {
