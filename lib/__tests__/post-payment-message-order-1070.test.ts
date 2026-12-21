@@ -88,7 +88,7 @@ const BOOKING = {
 let customerSuspended = false;
 
 /** In-memory database. Statuses of awaited WAMIDs are delivered by the time they are read. */
-function fakeDb(gateway: string, origin: string, amount = 5000, dva?: {allowed: boolean[]}) {
+function fakeDb(gateway: string, origin: string, amount = 5000, dva?: {allowed: boolean[]; deliveryStatus?: string}) {
   const waits = new Map<string, string>();
   const tableData = (table: string, op: string, sel: string): unknown => {
     switch (table) {
@@ -108,7 +108,7 @@ function fakeDb(gateway: string, origin: string, amount = 5000, dva?: {allowed: 
         return op === 'select' ? { file_path: `receipts/${BUSINESS_ID}/pay-1070.pdf`, generation_state: 'completed' } : null;
       case 'payment_loyalty_applications': return { points_awarded: 10 };
       case 'loyalty_points': return { points_balance: 10 };
-      case 'payment_confirmation_deliveries': return [{ delivery_status: 'accepted' }];
+      case 'payment_confirmation_deliveries': return [{ delivery_status: dva?.deliveryStatus ?? 'accepted' }];
       // #1103: the customer may be suspended from every bot; money paths never read this.
       case 'customer_suspensions': return customerSuspended ? { id: 'sus-1', phone: '2348000001070' } : null;
       default: return null;
@@ -296,6 +296,18 @@ describe('M598 T-H8 a paying customer of a shop at 0 credit, over its reply limi
 });
 
 describe('M672 DVA customer receipt and loyalty delivery',()=>{
+  it('keeps the main customer effect pending and prevents later emissions after a known no-send denial',async()=>{
+    const {sendProactiveConfirmation}=await import('@/lib/payments/send-confirmation');
+    const db=fakeDb('paystack','platform',5000,{allowed:[true,false,...Array(8).fill(true)],deliveryStatus:'failed'});
+    const result=await sendProactiveConfirmation(db as never,{id:'pay-1070',amount:5000,order_id:'order-dva'} as never,{titanDva:true,exactEntityFamily:true});
+    expect(customerSender.sendText).not.toHaveBeenCalled();
+    expect(customerSender.sendDocument).not.toHaveBeenCalled();
+    expect(effects).not.toContain('customer_whatsapp');
+    expect(effects).not.toContain('receipt_pdf_delivery');
+    expect(effects).not.toContain('customer_loyalty_whatsapp');
+    expect(rpcNames).not.toContain('finalize_payment_confirmation');
+    expect(result.status).toBe('retryable_failed');
+  });
   it('does not send document or loyalty when current recipient no longer matches after main receipt',async()=>{
     const { sendProactiveConfirmation }=await import('@/lib/payments/send-confirmation');
     const db=fakeDb('paystack','platform',5000,{allowed:[true,true,false,false]});

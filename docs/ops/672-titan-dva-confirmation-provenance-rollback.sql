@@ -1,6 +1,9 @@
 -- Pristine rollback only. Once a pin or actual repair authority is recorded, retain forward compatibility.
 BEGIN;
 SET LOCAL lock_timeout='5s';
+-- Fence step-up admission, payment pin writes and the repair ledger before
+-- the pristine check. Any concurrent authority must finish or time out.
+LOCK TABLE public.admin_step_up_authorizations, public.payments, private.dva_confirmation_repair_672 IN ACCESS EXCLUSIVE MODE;
 DO $rollback$
 BEGIN
  IF EXISTS(SELECT 1 FROM private.dva_confirmation_repair_672)

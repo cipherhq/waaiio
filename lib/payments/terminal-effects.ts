@@ -439,6 +439,13 @@ export async function driveExternalEffect(
     await failExternal(supabase, paymentId, effectKey, res.effectToken!, emission.error || 'emission_denied');
     return { ok: false, error: emission.error };
   }
+  // The existing emission fence is already durable. Recheck after it returns,
+  // immediately before the provider call. A denied recipient must not be sent
+  // to or retried by resetting the post-fence effect.
+  if (beforeEmission && !await beforeEmission()) {
+    const quarantined = await markIndeterminate(supabase, paymentId, effectKey, res.effectToken!);
+    return { ok: false, error: quarantined.ok ? 'recipient_not_authorized' : 'mark_indeterminate_failed' };
+  }
   try {
     const success = await providerFn();
     if (success) {

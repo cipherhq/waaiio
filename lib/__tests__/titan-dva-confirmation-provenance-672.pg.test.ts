@@ -252,6 +252,27 @@ describe('M672 original checkout pin and exact historical confirmation repair',(
     const f=await future('v0',(s,c)=>rows("UPDATE public.whatsapp_channels SET channel_type='dedicated',business_id=$2,is_active=false,connection_method='embedded_signup' WHERE id=$1",[c.channel,s.business]));
     expect(await pinOf(f.payment)).toBe(f.channel);
   }));
+  it('preserves shared transport semantics on a synthetic pre-M527 stale owner row',()=>scenario(async()=>{
+    const f=await future('v0',async(_s,c)=>{
+      const foreign=await shop();
+      await rows('ALTER TABLE public.whatsapp_channels DROP CONSTRAINT chk_shared_channel_has_no_owner');
+      await rows('UPDATE public.whatsapp_channels SET business_id=$2 WHERE id=$1',[c.channel,foreign.business]);
+    });
+    expect(await pinOf(f.payment)).toBe(f.channel);
+  }));
+  it('denies an exact source pin that is another merchant’s dedicated channel',()=>scenario(async()=>{
+    const f=await future('v0',async(_s,c)=>{
+      const foreign=await shop();
+      await rows("UPDATE public.whatsapp_channels SET channel_type='dedicated',business_id=$2 WHERE id=$1",[c.channel,foreign.business]);
+    });
+    expect(await pinOf(f.payment)).toBeNull();
+  }));
+  it('continues verified financial application when the optional provenance read fails',()=>scenario(async()=>{
+    const f=await future('v0',()=>rows(`CREATE OR REPLACE FUNCTION private.dva_confirmation_phone_672(p_account uuid,p_order uuid) RETURNS text
+      LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$ BEGIN RAISE EXCEPTION 'synthetic provenance read error' USING ERRCODE='22000'; END $$`));
+    expect(await pinOf(f.payment)).toBeNull();
+    expect(await value("SELECT count(*)::int r FROM public.payments WHERE order_id=$1 AND status='success'",[f.o])).toBe(1);
+  }));
   it('rejects arbitrary changes to DVA pin and origin',()=>scenario(async()=>{
     const f=await future('v0');
     for(const key of ['_inbound_channel_id','_confirmation_origin','channel']) {
@@ -279,8 +300,14 @@ describe('M672 original checkout pin and exact historical confirmation repair',(
       await rows("UPDATE public.bot_sessions SET is_active=false,current_step='complete' WHERE id=$1",[h.session]);
       await rows(`INSERT INTO public.payment_terminal_effects(payment_id,effect_key,category,execution_class,status,emission_started_at)
         VALUES($1,'customer_whatsapp','required_external','external','pending',NULL),
-          ($1,'owner_notif_whatsapp','optional','external','indeterminate',now())
+          ($1,'owner_notif_whatsapp','optional','external','indeterminate',now()),
+          ($1,'owner_notif_email','optional','external','completed',now()),
+          ($1,'crm_visit_increment','required_internal','internal','completed',NULL),
+          ($1,'receipt_pdf_generation','required_internal','internal','completed',NULL),
+          ($1,'receipt_pdf_delivery','required_external','external','pending',NULL),
+          ($1,'feedback_marker','optional','internal','pending',NULL)
         ON CONFLICT(payment_id,effect_key) DO UPDATE SET status=EXCLUDED.status,emission_started_at=EXCLUDED.emission_started_at`,[h.payment]);
+      await rows("UPDATE public.payment_terminal_effects SET claim_token=gen_random_uuid(),claim_expires_at=now()-interval '1 hour',completed_at=now() WHERE payment_id=$1 AND status IN ('completed','indeterminate')",[h.payment]);
       expect(await rollout(h.a,false,null,null)).toMatchObject({enabled:false});
       const prov=await value('SELECT private.dva_confirmation_provenance_672($1,$2) r',[h.transfer,h.o]);
       expect(prov).toMatchObject({channel_id:h.channel,evidence_sha256:expect.stringMatching(/^[0-9a-f]{64}$/)});
@@ -289,6 +316,19 @@ describe('M672 original checkout pin and exact historical confirmation repair',(
       await rows(`INSERT INTO private.dva_confirmation_repair_672(business_id,integration_id,transfer_id,payment_id,proof_sha256,evidence_sha256)
         VALUES($1,$2,$3,$4,$5,$6)`,[f.s.business,integration,f.transfer,f.payment,f.proof,f.hash]);
       expect(await status(f)).toMatchObject({candidate:{state:'ready',transfer_id:f.transfer,payment_id:f.payment}});
+      // Exact historical repair must retain the original terminal session
+      // and the previously observed partially completed effects.
+      for(const mutation of [
+        "UPDATE public.bot_sessions SET is_active=true WHERE id=$1",
+        "UPDATE public.bot_sessions SET current_step='await_order_payment' WHERE id=$1",
+      ]) {
+        await db.query('SAVEPOINT session_scope');await rows(mutation,[f.session]);
+        expect(await status(f)).toEqual({candidate:null});await db.query('ROLLBACK TO SAVEPOINT session_scope');await db.query('RELEASE SAVEPOINT session_scope');
+      }
+      for(const effect of ['owner_notif_whatsapp','owner_notif_email','crm_visit_increment','receipt_pdf_generation','receipt_pdf_delivery','feedback_marker']) {
+        await db.query('SAVEPOINT effect_scope');await rows("UPDATE public.payment_terminal_effects SET status='failed' WHERE payment_id=$1 AND effect_key=$2",[f.payment,effect]);
+        expect(await status(f)).toEqual({candidate:null});await db.query('ROLLBACK TO SAVEPOINT effect_scope');await db.query('RELEASE SAVEPOINT effect_scope');
+      }
       const before=await one("SELECT to_jsonb(p)-'metadata' AS p,(SELECT to_jsonb(t) FROM public.virtual_account_transfers t WHERE t.id=$2) AS t,(SELECT to_jsonb(e) FROM public.payment_terminal_effects e WHERE e.payment_id=p.id AND e.effect_key='owner_notif_whatsapp') owner FROM public.payments p WHERE p.id=$1",[f.payment,f.transfer]);
       const aal1=await admin('admin','aal1');
       await expect(status(f,aal1)).rejects.toThrow('dva_admin_required');
@@ -310,7 +350,14 @@ describe('M672 original checkout pin and exact historical confirmation repair',(
       await expect(service('svc_dva_test_repair_confirmation',wrongArgs)).rejects.toThrow();
       const params=await repairArgs(f);
       const competing=await repairArgs({...f,repairRequest:randomUUID()});
+      // Pristine rollback must wait for the concurrent history writer, then
+      // observe committed scope/step-up rows and refuse without dropping authority.
+      let rollbackFinished=false;
+      const blockedRollback=other.query(rollback).then(()=>{rollbackFinished=true;return null;},error=>{rollbackFinished=true;return error as Error;});
+      await new Promise(resolve=>setTimeout(resolve,50));expect(rollbackFinished).toBe(false);
       await db.query('COMMIT');
+      expect((await blockedRollback)?.message).toMatch(/confirmation provenance history exists/);
+      await other.query('ROLLBACK');
       await db.query('SET ROLE service_role');await other.query('SET ROLE service_role');
       const sql='SELECT public.svc_dva_test_repair_confirmation('+params.map((_,i)=>'$'+(i+1)).join(',')+') r';
       const outcomes=await Promise.all([db.query(sql,params),other.query(sql,competing)]);

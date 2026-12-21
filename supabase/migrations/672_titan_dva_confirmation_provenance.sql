@@ -122,7 +122,7 @@ BEGIN
  channel:=pin::uuid;
  SELECT * INTO w FROM public.whatsapp_channels WHERE id=channel FOR SHARE NOWAIT;
  IF NOT FOUND OR w.provider IS DISTINCT FROM 'meta_cloud'
-   OR NOT ((w.channel_type='shared' AND w.business_id IS NULL)
+   OR NOT (w.channel_type='shared'
      OR (w.channel_type='dedicated' AND w.business_id=o.business_id)) THEN RETURN NULL; END IF;
 
  -- Versioned ordinary checkout rows are deliberately mutable on retry. Only
@@ -158,7 +158,9 @@ BEGIN
  IF sources='[]'::jsonb THEN RETURN NULL; END IF;
  RETURN jsonb_build_object('channel_id',channel,'evidence_sha256',pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(
    jsonb_build_array(t.id,t.account_id,t.business_id,t.customer_id,o.id,s.id,v_phone,pin,sources)::text,'UTF8')),'hex'));
-EXCEPTION WHEN lock_not_available THEN RETURN NULL;
+-- A read failure within this optional provenance-only scope must not abort the
+-- verified financial application. There are no writes in this helper.
+EXCEPTION WHEN OTHERS THEN RETURN NULL;
 END; $$;
 
 CREATE OR REPLACE FUNCTION private.dva_payment_identity_659() RETURNS trigger
@@ -371,7 +373,7 @@ BEGIN
  IF p.metadata->>'_confirmation_origin' IS DISTINCT FROM 'whatsapp' OR p_channel_id IS NULL
    OR p.metadata->>'_inbound_channel_id' IS DISTINCT FROM p_channel_id::text
    OR NOT EXISTS(SELECT 1 FROM public.whatsapp_channels w WHERE w.id=p_channel_id AND w.provider='meta_cloud'
-     AND ((w.channel_type='shared' AND w.business_id IS NULL) OR (w.channel_type='dedicated' AND w.business_id=p.business_id)))
+     AND (w.channel_type='shared' OR (w.channel_type='dedicated' AND w.business_id=p.business_id)))
  THEN RETURN jsonb_build_object('allowed',false); END IF;
  v_phone:=private.dva_confirmation_phone_672((evidence->>'account_id')::uuid,p.order_id);
  IF v_phone IS NULL OR ('+'||ltrim(p_recipient,'+')) IS DISTINCT FROM v_phone THEN RETURN jsonb_build_object('allowed',false); END IF;
@@ -434,9 +436,22 @@ BEGIN
    OR EXISTS(SELECT 1 FROM public.payment_confirmation_deliveries d WHERE d.payment_id=p.id)
    OR NOT EXISTS(SELECT 1 FROM public.payment_terminal_effects e WHERE e.payment_id=p.id AND e.effect_key='customer_whatsapp'
      AND e.status='pending' AND e.emission_started_at IS NULL AND e.claim_token IS NULL)
+   -- The one exact approved stage continuation preserves the observed partial
+   -- manifest. In particular it cannot begin or repeat an owner notification.
+   OR (SELECT count(*) FROM public.payment_terminal_effects e WHERE e.payment_id=p.id AND e.status='completed'
+     AND e.effect_key IN ('crm_visit_increment','receipt_pdf_generation','owner_notif_email'))<>3
+   OR NOT EXISTS(SELECT 1 FROM public.payment_terminal_effects e WHERE e.payment_id=p.id AND e.effect_key='owner_notif_email' AND e.emission_started_at IS NOT NULL)
+   OR NOT EXISTS(SELECT 1 FROM public.payment_terminal_effects e WHERE e.payment_id=p.id AND e.effect_key='owner_notif_whatsapp'
+     AND e.status='indeterminate' AND e.emission_started_at IS NOT NULL)
+   OR (SELECT count(*) FROM public.payment_terminal_effects e WHERE e.payment_id=p.id AND e.status='pending'
+     AND e.effect_key IN ('receipt_pdf_delivery','feedback_marker') AND e.emission_started_at IS NULL AND e.claim_token IS NULL)<>2
  THEN RETURN NULL; END IF;
  provenance:=private.dva_confirmation_provenance_672(t.id,p.order_id);
- IF provenance->>'evidence_sha256' IS DISTINCT FROM p_evidence THEN RETURN NULL; END IF;
+ -- The provenance helper has locked the exact original session. A historical
+ -- repair is only the already-completed, inactive checkout, never a new flow.
+ IF provenance->>'evidence_sha256' IS DISTINCT FROM p_evidence
+   OR NOT EXISTS(SELECT 1 FROM public.orders o JOIN public.bot_sessions s ON s.id=o.bot_session_id
+     WHERE o.id=p.order_id AND s.is_active IS FALSE AND s.current_step='complete') THEN RETURN NULL; END IF;
  RETURN provenance;
 END; $$;
 

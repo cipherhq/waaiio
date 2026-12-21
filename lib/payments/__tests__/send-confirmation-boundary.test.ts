@@ -88,7 +88,7 @@ vi.mock('@/lib/payments/saved-card-offer', () => ({
 vi.mock('@/lib/merchant-notifications/compatibility', () => ({ hasMerchantNotificationIntent: vi.fn().mockResolvedValue(false) }));
 
 // ── Mock Supabase factory ──
-function buildSupabase(paymentType: 'booking' | 'reservation' | 'order', dva?: {allowed:boolean | boolean[]; origin?:string}) {
+function buildSupabase(paymentType: 'booking' | 'reservation' | 'order', dva?: {allowed:boolean | boolean[]; origin?:string; noPhone?:boolean}) {
   // eslint-disable-next-line
   function chain(): Record<string, any> {
     // eslint-disable-next-line
@@ -128,6 +128,9 @@ function buildSupabase(paymentType: 'booking' | 'reservation' | 'order', dva?: {
       }
       if (name === 'release_payment_confirmation') {
         return Promise.resolve({ data: { released: true }, error: null });
+      }
+      if (name === 'terminate_payment_confirmation') {
+        return Promise.resolve({data:{terminated:true},error:null});
       }
       return Promise.resolve({ data: null, error: null });
     }),
@@ -175,7 +178,7 @@ function buildSupabase(paymentType: 'booking' | 'reservation' | 'order', dva?: {
 
       if (table === 'orders') {
         const orderData = paymentType === 'order' ? {
-          delivery_phone: '+2341234567890', delivery_name: 'Jane Doe',
+          delivery_phone: dva?.noPhone ? null : '+2341234567890', delivery_name: 'Jane Doe',
           delivery_address: null, reference_code: 'ORD-001',
           business_id: 'biz-1', order_items: [],
           businesses: { name: 'Test Biz', country_code: 'NG' },
@@ -311,6 +314,15 @@ describe('M672 DVA exact customer emission boundary', () => {
     expect(dvaSend).toHaveBeenCalledTimes(1);
     expect(db.rpc.mock.calls.some(([name])=>name==='svc_dva_confirmation_recipient')).toBe(false);
     expect(result.status).toBe('completed');
+  });
+  it.each(['web','whatsapp'])('preserves the expected %s DVA outcome when there is no customer phone',async(origin)=>{
+    const {sendProactiveConfirmation}=await import('../send-confirmation');
+    const db=buildSupabase('order',{allowed:false,origin,noPhone:true});
+    const result=await sendProactiveConfirmation(db as never,{id:'p1',amount:8000,booking_id:null,invoice_id:null,campaign_id:null,reservation_id:null,order_id:'ord-1'},{titanDva:true});
+    expect(dvaSend).not.toHaveBeenCalled();
+    expect(db.rpc.mock.calls.some(([name])=>name==='svc_dva_confirmation_recipient')).toBe(false);
+    expect(result.status).toBe(origin==='web'?'not_deliverable':'retryable_failed');
+    expect(db.rpc.mock.calls.some(([name])=>name==='terminate_payment_confirmation')).toBe(origin==='web');
   });
   it.each([false,true])('uses original scoped recipient and sender proof before actual confirmation (%s)', async allowed => {
     const { sendProactiveConfirmation } = await import('../send-confirmation');

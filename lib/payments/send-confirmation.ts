@@ -559,8 +559,20 @@ export async function sendProactiveConfirmation(
     isWl = isWhiteLabel(subscriptionTier);
   } catch { /* non-critical */ }
 
+  // Read DVA origin even if the current recipient is absent. An explicitly
+  // non-WhatsApp payment retains the ordinary no-contact/email-only path.
+  const { data: payChMeta } = await supabase.from('payments').select('metadata, gateway, payment_method').eq('id', payment.id).single();
+  const payMeta = (payChMeta?.metadata || {}) as Record<string, unknown>;
+  const confirmationOrigin = payMeta._confirmation_origin as string | undefined;
+  const titanDva = ((typeof logPrefixOrOpts === 'object' && logPrefixOrOpts.titanDva === true)
+    || payChMeta?.payment_method === 'dedicated_nuban') && (!confirmationOrigin || confirmationOrigin === 'whatsapp');
+
   // For web channel bookings, we may not have a phone but should still send email
   if (!customerPhone) {
+    if (titanDva) {
+      await releaseConfirmationClaim(supabase, payment.id, claimToken, logPrefix);
+      return { status: 'retryable_failed', retryable: true, reason: 'dva_recipient_not_authorized' };
+    }
     // Try to send email-only confirmation for web channel bookings
     let guestEmail: string | null = null;
     if (payment.booking_id) {
@@ -657,12 +669,11 @@ export async function sendProactiveConfirmation(
   // A customer phone is only a destination; it is not evidence that a usable
   // sender/channel exists. The resolved channel is reused by the send phase.
   let resolved: ResolvedChannel | null = null;
-  let inboundChId: string | undefined;
-  let confirmationOrigin: string | undefined;
-  let titanDva = typeof logPrefixOrOpts === 'object' && logPrefixOrOpts.titanDva === true;
+  let inboundChId = payMeta._inbound_channel_id as string | undefined;
   let titanRecipientBlocked = false;
   const authorizeCustomerSend = async (recipient: string | null | undefined = customerPhone) => {
     if (!titanDva) return true;
+    if (titanRecipientBlocked) return false;
     const { authorizeTitanDvaRecipient } = await import('./titan-dva/confirmation-recipient');
     const allowed = await authorizeTitanDvaRecipient(supabase, payment.id, recipient, resolved?.channel.id, claimToken);
     if (!allowed) titanRecipientBlocked = true;
@@ -675,12 +686,6 @@ export async function sendProactiveConfirmation(
   if (customerPhone) {
     const { ChannelResolver } = await import('@/lib/channels/channel-resolver');
     const resolver = new ChannelResolver(supabase);
-    const { data: payChMeta } = await supabase.from('payments').select('metadata, gateway, payment_method').eq('id', payment.id).single();
-    const payMeta = (payChMeta?.metadata || {}) as Record<string, unknown>;
-    inboundChId = payMeta._inbound_channel_id as string | undefined;
-    confirmationOrigin = payMeta._confirmation_origin as string | undefined;
-    titanDva = (titanDva || payChMeta?.payment_method === 'dedicated_nuban')
-      && (!confirmationOrigin || confirmationOrigin === 'whatsapp');
     // Non-WhatsApp origin or legacy (no _confirmation_origin) may use the
     // existing business fallback; WhatsApp origin never borrows another channel.
     if (!inboundChId && confirmationOrigin !== 'whatsapp' && !titanDva) {
@@ -706,21 +711,10 @@ export async function sendProactiveConfirmation(
     }
   }
 
-  if (titanDva && !customerPhone) titanRecipientBlocked = true;
-
   // ── M394/Phase 2D: Derive direct order transfer status from durable payment provenance ──
   let isDirectOrderTransfer = false;
   {
-    // Load gateway + metadata if not already loaded above (customerPhone path may not have run)
-    let gwMetaData = null as { gateway?: string; metadata?: unknown } | null;
-    if (customerPhone) {
-      // payChMeta was loaded in the customerPhone block above — re-read is safe
-      const { data: payGwCheck } = await supabase.from('payments').select('gateway, metadata').eq('id', payment.id).single();
-      gwMetaData = payGwCheck;
-    } else {
-      const { data: payGwCheck } = await supabase.from('payments').select('gateway, metadata').eq('id', payment.id).single();
-      gwMetaData = payGwCheck;
-    }
+    const { data: gwMetaData } = await supabase.from('payments').select('gateway, metadata').eq('id', payment.id).single();
     const directMeta = ((gwMetaData as any)?.metadata || {}) as Record<string, unknown>;
     if ((gwMetaData as any)?.gateway === 'direct' && payment.order_id
         && directMeta._direct_transfer === true && payment.payment_authority_version != null) {
@@ -1813,10 +1807,15 @@ export async function sendProactiveConfirmation(
             : statuses.some(s => ['sending', 'indeterminate'].includes(s))
               ? 'indeterminate'
               : 'failed';
-          const bridge = await te.bridgeExternalEffect(
-            supabase, payment.id, 'customer_whatsapp', claimToken, outcome, 'delivery_subsystem_terminal_state',
-          );
-          if (!bridge.ok) throw new Error(bridge.error);
+          // A DVA recipient denial before the provider call is known no-send.
+          // Preserve the pending manifest for canonical retry, while retaining
+          // any already accepted or indeterminate delivery evidence.
+          if (!titanRecipientBlocked || outcome !== 'failed') {
+            const bridge = await te.bridgeExternalEffect(
+              supabase, payment.id, 'customer_whatsapp', claimToken, outcome, 'delivery_subsystem_terminal_state',
+            );
+            if (!bridge.ok) throw new Error(bridge.error);
+          }
         }
         // If no delivery rows AND customer_whatsapp is not in the manifest
         // (non-WhatsApp flow without sender), this is a no-op — correct behavior.

@@ -35,6 +35,25 @@ describe('M672 exact customer recipient and existing effect fences',()=>{
       'svc_dva_confirmation_recipient','reserve_terminal_effect','svc_dva_confirmation_recipient','fail_external_effect',
     ]);
   });
+  it.each(['receipt_pdf_delivery','customer_loyalty_whatsapp'])('does not call provider after recipient changes while opening the %s fence',async(effect)=>{
+    const rpc=vi.fn()
+      .mockResolvedValueOnce({data:{allowed:true},error:null})
+      .mockResolvedValueOnce({data:{reserved:true,effect_token:'effect'},error:null})
+      .mockResolvedValueOnce({data:{allowed:true},error:null})
+      .mockResolvedValueOnce({data:{authorized:true},error:null})
+      .mockResolvedValueOnce({data:{allowed:false},error:null})
+      .mockResolvedValueOnce({data:{marked:true},error:null});
+    const db={rpc} as unknown as SupabaseClient;
+    const provider=vi.fn(async()=>true);
+    const guard=()=>authorizeTitanDvaRecipient(db,'payment','phone','channel','master');
+    expect(await driveExternalEffect(db,'payment',effect,'master',provider,guard))
+      .toEqual({ok:false,error:'recipient_not_authorized'});
+    expect(provider).not.toHaveBeenCalled();
+    expect(rpc.mock.calls.map(c=>c[0])).toEqual([
+      'svc_dva_confirmation_recipient','reserve_terminal_effect','svc_dva_confirmation_recipient',
+      'begin_terminal_external_emission','svc_dva_confirmation_recipient','mark_effect_indeterminate',
+    ]);
+  });
   it.each([null, {allowed:false}, {allowed:'true'}])('only accepts an explicit true RPC result: %j',async data=>{
     const db={rpc:vi.fn().mockResolvedValue({data,error:null})} as unknown as SupabaseClient;
     expect(await authorizeTitanDvaRecipient(db,'payment','phone','channel','master')).toBe(false);
