@@ -133,6 +133,18 @@ async function fixture() {
   const version=await config();
   const proof=await value('SELECT private.dva_held_proof_671($1) r',[r.transfer]);
   expect(proof).toMatch(/^[0-9a-f]{64}$/);
+  // The catalog-native SHA-256 must preserve the prior digest byte-for-byte,
+  // including the complete immutable receipt and completed event binding.
+  const previousProof=await value(`SELECT encode(extensions.digest(jsonb_build_array(
+    t.id,t.business_id,t.customer_id,t.account_id,t.provider_domain,t.provider_integration_id,
+    t.paystack_transaction_id,t.provider_reference,t.paystack_customer_code,t.receiver_fingerprint,t.receiver_last4,
+    t.amount_kobo,t.gateway_fee_kobo,t.currency,t.custody_route,extract(epoch FROM t.paid_at),extract(epoch FROM t.received_at),
+    t.matched_order_id,e.id,e.event_id,e.gateway,e.event_type,e.status,e.attempts,e.claim_token,extract(epoch FROM e.completed_at),
+    w.reason,extract(epoch FROM w.created_at),h.state,extract(epoch FROM h.created_at))::text,'sha256'),'hex') r
+    FROM public.virtual_account_transfers t JOIN public.processed_webhook_events e ON e.event_id=t.webhook_event_id
+    JOIN private.dva_w30_659 w ON w.transfer_id=t.id AND w.reason='fee_authority_unavailable'
+    JOIN private.dva_apply_events_659 h ON h.transfer_id=t.id AND h.reason=w.reason WHERE t.id=$1`,[r.transfer]);
+  expect(proof).toBe(previousProof);
   return {a,s,o,...r,version,proof,request:randomUUID()};
 }
 type Fixture=Awaited<ReturnType<typeof fixture>>;

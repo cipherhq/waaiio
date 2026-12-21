@@ -372,12 +372,12 @@ REVOKE ALL ON TABLE private.dva_held_recovery_grants_671 FROM PUBLIC,anon,authen
 -- receipt and the exact completed event. No provider/bank identifiers are returned.
 CREATE FUNCTION private.dva_held_proof_671(p_transfer uuid) RETURNS text
 LANGUAGE sql STABLE SECURITY INVOKER SET search_path='' AS $$
- SELECT encode(extensions.digest(jsonb_build_array(
+ SELECT pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(jsonb_build_array(
    t.id,t.business_id,t.customer_id,t.account_id,t.provider_domain,t.provider_integration_id,
    t.paystack_transaction_id,t.provider_reference,t.paystack_customer_code,t.receiver_fingerprint,t.receiver_last4,
    t.amount_kobo,t.gateway_fee_kobo,t.currency,t.custody_route,extract(epoch FROM t.paid_at),extract(epoch FROM t.received_at),
    t.matched_order_id,e.id,e.event_id,e.gateway,e.event_type,e.status,e.attempts,e.claim_token,extract(epoch FROM e.completed_at),
-   w.reason,extract(epoch FROM w.created_at),h.state,extract(epoch FROM h.created_at))::text,'sha256'),'hex')
+   w.reason,extract(epoch FROM w.created_at),h.state,extract(epoch FROM h.created_at))::text,'UTF8')),'hex')
  FROM public.virtual_account_transfers t
  JOIN public.processed_webhook_events e ON e.event_id=t.webhook_event_id
  JOIN private.dva_w30_659 w ON w.transfer_id=t.id AND w.reason='fee_authority_unavailable'
@@ -428,7 +428,7 @@ BEGIN
    OR a.provider_integration_id IS DISTINCT FROM t.provider_integration_id OR a.status IS DISTINCT FROM 'active'
    OR a.custody_route IS DISTINCT FROM 'platform' OR a.paystack_customer_code IS DISTINCT FROM t.paystack_customer_code
    OR a.paystack_account_id IS NULL OR a.provider_create_started_at IS NULL OR a.provider_deactivated_at IS NOT NULL
-   OR a.account_number IS NULL OR encode(extensions.digest(a.account_number,'sha256'),'hex') IS DISTINCT FROM t.receiver_fingerprint
+   OR a.account_number IS NULL OR pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(a.account_number,'UTF8')),'hex') IS DISTINCT FROM t.receiver_fingerprint
    OR right(a.account_number,4) IS DISTINCT FROM t.receiver_last4
    OR NOT private.dva_eligible_657(p_business,t.customer_id)
    OR EXISTS(SELECT 1 FROM public.dva_consents x WHERE x.business_id=p_business AND x.customer_id=t.customer_id AND x.action='withdraw')

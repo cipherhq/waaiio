@@ -707,7 +707,7 @@
      }
     ],
     "arguments": "p_transfer uuid, p_business uuid, p_order uuid, p_integration bigint, p_proof text, p_config uuid",
-    "body_sha256": "5598825b952220b7607141f67762fe03a28a3962e83135bb0b11d7da1564139c",
+    "body_sha256": "f81a144cea8bde67e28cccb96bcc3e687677560820ac4363f6004eeee53ff16c",
     "config": [
      "search_path=\"\""
     ],
@@ -721,7 +721,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "d44467ea0317e888d05d65aee3de01fb6600fb2d3effe9b95a2329ead8c8f6f9",
+   "after_sha256": "f6d7dfcb6ccaf9c7acb054fd8fc60e02b7730f2f64035953b4f169de74ed8660",
    "identity": "function:private.dva_held_context_671(p_transfer uuid, p_business uuid, p_order uuid, p_integration bigint, p_proof text, p_config uuid)",
    "operation": "add"
   },
@@ -765,7 +765,7 @@
      }
     ],
     "arguments": "p_transfer uuid",
-    "body_sha256": "1cf6ad0d7a10d34eacf9c47dbe6da21b0efd0f50297c926a5c13afb3e1249fb7",
+    "body_sha256": "ea24ab2fcdbdd64ef7987f44f2022b718c0a2fdd18ac8832f1cce3b6ac66e6a0",
     "config": [
      "search_path=\"\""
     ],
@@ -779,7 +779,7 @@
     "strict": false,
     "volatility": "s"
    },
-   "after_sha256": "cb24733f68ddfc1159e0288b2d5a1d8ff90c0a5aaf9494543199b7f603b38f24",
+   "after_sha256": "efbf7f7a5233dba038d3d889fad705bc64534b81b1763a719959714c5c2f99dc",
    "identity": "function:private.dva_held_proof_671(p_transfer uuid)",
    "operation": "add"
   },
@@ -1349,7 +1349,7 @@
   }
  ],
  "migration": "671_titan_dva_fee_held_recovery.sql",
- "migration_sha256": "60c0d83c3bf49f733069322a70f11c8a3a486baa318fa6596187f5d80a4e0108",
+ "migration_sha256": "9001031f0c711c58269a25eedde57d9526b0623af4f39886042457167b6ff3bd",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1
