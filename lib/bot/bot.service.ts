@@ -77,6 +77,7 @@ import { deriveReentryProvenance } from './reentry-context';
 import { HOME_PATTERN, handleEscapeHatch as _handleEscapeHatch } from './handlers/escape-hatches';
 import { handlePromoVerification as _handlePromoVerification } from './handlers/promo-verification';
 import { handleGlobalQuery, isOrdersQuery } from './handlers/global-queries';
+import { currentMerchantSession, isLegacyUnboundAccountSession, retireLegacyUnboundAccountSession, type AccountChannelScope } from './handlers/account-session-rotation';
 import { ConversationOrchestrator } from './conversation-orchestrator';
 import { answerTemporaryQuestion } from './business-knowledge';
 import { applyCorrection } from './correction-parser';
@@ -249,6 +250,7 @@ export class BotService {
     const directFriendlyAction = merchantEntry?.capability != null;
     let friendlyTarget: string | null = null;
     let friendlyIdle: BotSession | null = null;
+    let legacyRecoveryScope: AccountChannelScope | null = null;
     const discardFriendly = !!friendlyEntry && (!typedFriendly || friendlyEntry.kind === 'invalid' || friendlyEntry.kind === 'form');
     const reservedVerifyPrefill = !discardFriendly && messageType === 'text' && !_internalProvenance && !_internalRestart && !_pickerSelection
       && parseVerifyPrefill(messageText) ? messageText.trim() : null;
@@ -1549,7 +1551,7 @@ export class BotService {
       if (!dedicated && !shared) return;
       const notice = () => this.sendPlatformText(from, 'This link is unavailable in this chat. Please reopen the original link and tap Send.');
       const finishCurrent = () => this.sendPlatformText(from, 'Please finish your current conversation or return to your business menu, then reopen the link and tap Send.');
-      if (!friendlyEntrySessionIdle(session)) {
+      if (!friendlyEntrySessionIdle(session) && !(isLegacyUnboundAccountSession(session) && !directFriendlyAction)) {
         if (session?.business_id && await cardPinChatRefused(this.supabase, from, session.business_id)) return;
         await finishCurrent();
         return;
@@ -1573,7 +1575,8 @@ export class BotService {
         if (ctxError || !ctx) return;
         candidate = ctx.has_session ? ctx.session as BotSession : null;
       }
-      if (candidate && (candidate.business_id !== shop.id || candidate.whatsapp_number !== from || (shared && candidate.session_data?._inbound_channel_id !== channel.id) || !friendlyEntrySessionIdle(candidate))) { await finishCurrent(); return; }
+      const legacyCandidate = isLegacyUnboundAccountSession(candidate) && !directFriendlyAction;
+      if (candidate && !legacyCandidate && (candidate.business_id !== shop.id || candidate.whatsapp_number !== from || (shared && candidate.session_data?._inbound_channel_id !== channel.id) || !friendlyEntrySessionIdle(candidate))) { await finishCurrent(); return; }
       // A link is not consent to discard a custom flow. The shared binding
       // can outlive its ordinary bot session, so check it as well as the target.
       for (const id of new Set([sharedConversation?.businessId, session?.business_id, shop.id].filter(Boolean))) {
@@ -1581,6 +1584,14 @@ export class BotService {
           .eq('business_id', id).eq('whatsapp_number', from).eq('is_active', true).maybeSingle();
         if (flowError) return;
         if (active) { await finishCurrent(); return; }
+      }
+      if (legacyCandidate && candidate) {
+        const profile = await getProfile();
+        const scope: AccountChannelScope = { channelId: channel.id, businessId: shop.id,
+          kind: shared ? 'shared' : 'dedicated', sharedVersion: shared ? sharedConversation!.version : null };
+        if (!profile?.id || !await retireLegacyUnboundAccountSession(this.supabase, from, profile.id, scope, candidate)) { await finishCurrent(); return; }
+        legacyRecoveryScope = scope;
+        candidate = null;
       }
       friendlyTarget = shop.id;
       friendlyIdle = candidate;
@@ -2018,6 +2029,16 @@ export class BotService {
         && (!!sharedConversation || this.inboundChannel?.channel_type === 'shared') && this.answerIfShopMoved(from, shop.id),
       // Typed "save card" uses only a payment at the shop whose chat is open (Owner 2026-12-01).
       saveCard: { openBusinessId: session?.business_id || preResolvedBusinessId || null, chooseChat: _scChooseChat },
+      accountChannel: messageType !== 'text' || !messageId || _internalProvenance || _internalRestart || _pickerSelection
+        ? undefined
+        : session?.business_id && this.inboundChannel?.channel_type === 'shared'
+        && sharedConversation?.session?.id === session.id && sharedConversation.businessId === session.business_id
+        && sharedConversation.channelId === this.inboundChannel.id
+        ? { kind: 'shared', channelId: this.inboundChannel.id, businessId: session.business_id, sharedVersion: sharedConversation.version }
+        : session?.business_id && this.inboundChannel?.channel_type === 'dedicated'
+          && this.inboundChannel.business_id === session.business_id && preResolvedBusinessId === session.business_id
+        ? { kind: 'dedicated', channelId: this.inboundChannel.id, businessId: session.business_id, sharedVersion: null }
+        : undefined,
     });
     if (globalResult.handled) {
       return;
@@ -3082,6 +3103,26 @@ export class BotService {
           }
         : { ...(inboundChannelId ? { _inbound_channel_id: inboundChannelId } : {}) };
 
+      // A previously broken typed My Account shortcut can leave a known
+      // account-only row without a selected session. Recover only on a fresh
+      // authenticated explicit selection of the same merchant, before the
+      // normal unique-session insert; M493 remains the binding authority.
+      if (!merchantEntry && businessId && profile?.id && sharedConversation
+        && sharedConversation.businessId === businessId && inboundChannelId === sharedConversation.channelId
+        && !sharedConversation.session?.business_id && _pickerSelection?.businessId === businessId) {
+        const { data: oldContext, error: oldError } = await this.supabase.rpc('get_bot_context', { p_phone: from, p_business_id: businessId });
+        if (oldError || !oldContext) return;
+        const old = oldContext.has_session ? oldContext.session as BotSession : null;
+        if (isLegacyUnboundAccountSession(old)) {
+          const scope: AccountChannelScope = { kind: 'shared', channelId: sharedConversation.channelId, businessId,
+            sharedVersion: sharedConversation.version };
+          if (_pickerSelection && _pickerSelection.conversationVersion !== scope.sharedVersion) return;
+          if (await cardPinChatRefused(this.supabase, from, businessId)
+              || !await retireLegacyUnboundAccountSession(this.supabase, from, profile.id, scope, old, _pickerSelection)) return;
+          legacyRecoveryScope = scope;
+        }
+      }
+
       // #BIZ-SESSION: Delete expired-but-active business-scoped sessions.
       // The unique index idx_bot_sessions_phone_business covers ALL rows where
       // business_id IS NOT NULL (no is_active filter), so deactivating alone does
@@ -3167,7 +3208,7 @@ export class BotService {
         .single();
 
       if (sessionError || !newSession) {
-        if (merchantEntry) return; // Never resume a concurrently created flow using link text.
+        if (merchantEntry || legacyRecoveryScope) return; // Never resume a concurrent winner after explicit entry/legacy rotation.
         // #266 R4: 23505 NULL-session collision — provenance-safe recovery
         if (sessionError?.code === '23505' && !businessId) {
           // Unique constraint on null-biz session. Try to resume the existing disambiguation session.
@@ -3422,8 +3463,30 @@ export class BotService {
             if (newSession) await this.deactivateSession(newSession.id);
             return;
           }
-          await this.sendPlatformText(from, 'Your business selection changed. Please send the business code again.');
+          const current = await this.supabase.rpc('get_shared_conversation', { p_phone: from, p_channel_id: sharedConversation.channelId });
+          if (current.error || !current.data) return;
+          const actual = current.data.session as BotSession | null;
+          const guidance = 'Your business selection changed. Please send the business code again.';
+          const scope: AccountChannelScope = { kind: 'shared', channelId: sharedConversation.channelId, businessId,
+            sharedVersion: current.data.version };
+          if (actual?.business_id === businessId && profile?.id
+            && await currentMerchantSession(this.supabase, from, profile.id, scope, actual)) {
+            await this.messageSender.sendText({ to: from, text: guidance, messageCategory: 'service' });
+          } else if (actual && !actual.business_id && actual.whatsapp_number === from && actual.is_active
+            && Date.parse(actual.expires_at) > Date.now() && actual.session_data._inbound_channel_id === scope.channelId
+            && !actual.session_data._pending_stop && !actual.session_data._pending_stop_choice
+            && ['directory_search', 'directory_results', 'select_business_suggestion'].includes(actual.current_step)
+            && actual.id === (_pickerSelection?.id ?? sharedConversation.session?.id)
+            && actual.version === (_pickerSelection?.version ?? sharedConversation.session?.version)
+            && this.messageSender.enterPlatformDiscovery) {
+            this.messageSender.enterPlatformDiscovery();
+            await this.sendPlatformText(from, guidance);
+          }
           return;
+        }
+        if (legacyRecoveryScope) {
+          if (legacyRecoveryScope.sharedVersion === null) return;
+          legacyRecoveryScope = { ...legacyRecoveryScope, sharedVersion: legacyRecoveryScope.sharedVersion + 1 };
         }
       }
 
@@ -3433,6 +3496,28 @@ export class BotService {
         });
         if (error || !changed?.success) return;
         session = { ...session, current_step: firstStep, session_data: sessionData, version: changed.version };
+      }
+      const recoveredScope = legacyRecoveryScope;
+      const recoveredGuard = recoveredScope && profile?.id
+        ? (candidate: { id: string; version: number }) => currentMerchantSession(this.supabase, from, profile.id, recoveredScope, candidate)
+        : undefined;
+      if (legacyRecoveryScope) {
+        if (!recoveredGuard || !await recoveredGuard(session)) return;
+        // Recovery is an explicit request to re-open the merchant menu, not
+        // another visit/transaction. Render the existing capability menu
+        // under the same execution-local guard used by the account shortcut.
+        const recoveredData = { ...session.session_data };
+        delete recoveredData.active_capability;
+        const changed = await this.supabase.rpc('update_session_cas', {
+          p_session_id: session.id, p_expected_version: session.version,
+          p_current_step: 'select_capability', p_session_data: recoveredData,
+        });
+        if (changed.error || !changed.data?.success) return;
+        session = { ...session, current_step: 'select_capability', session_data: recoveredData, version: changed.data.version };
+        const overrides = business ? await getOverrides(business.id) : emptyOverrides;
+        await runWithTranslationOverrides(overrides, () =>
+          this.flowExecutor.execute(from, '', session!, business, undefined, undefined, undefined, undefined, false, recoveredGuard));
+        return;
       }
       if (merchantEntry) {
         const check = sharedConversation

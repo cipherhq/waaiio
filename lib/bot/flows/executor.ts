@@ -165,8 +165,11 @@ export class FlowExecutor {
     /** @internal Test-only seam: skip instrumentation for benchmark comparison. Production default: false. */
     _skipInstrumentation?: boolean,
     verifiedVoiceTranscript = false,
+    /** Execution-local current merchant prompt scope, rechecked at emission. */
+    merchantPromptGuard?: (session: { id: string; version: number }) => Promise<boolean>,
   ): Promise<void> {
     if (this.sharedVoiceGuard && !(await this.sharedVoiceGuard(session))) return;
+    if (merchantPromptGuard && !(await merchantPromptGuard(session))) return;
     // Waaiio Delivery (PR-2): the pin belongs to this message only, taken before any early return.
     const locationPin = this.inboundLocationPin;
     this.inboundLocationPin = null;
@@ -194,7 +197,9 @@ export class FlowExecutor {
     // Two overlapping execute() calls on the same FlowExecutor instance each
     // get their own collector-backed proxy. Private send methods accept an
     // optional sender parameter so they use the execution-local proxy.
-    const guard = this.sharedVoiceGuard;
+    const guard = merchantPromptGuard && this.sharedVoiceGuard
+      ? async (candidate: typeof session) => await this.sharedVoiceGuard!(candidate) && await merchantPromptGuard(candidate)
+      : merchantPromptGuard || this.sharedVoiceGuard;
     const guardedSender = guard ? new Proxy(this.sender, {
       get(target, property) {
         const value = Reflect.get(target, property, target);
