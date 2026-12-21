@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * Official numbers page: all four Waaiio numbers show, Ghana never does,
+ * Official numbers page: all five Waaiio numbers show, Ghana never does,
  * and the footer links to the page.
  */
 import React from 'react';
@@ -13,16 +13,18 @@ import { OFFICIAL_WHATSAPP_NUMBERS } from '@/lib/official-whatsapp-numbers';
 afterEach(() => cleanup());
 
 describe('Official numbers page', { timeout: 20_000 }, () => {
-  it('shows heading, all 4 numbers with country, and the warning with support email', () => {
+  it('shows heading, all five numbers with country, and the warning with support email', () => {
     const { container } = render(<OfficialNumbersPage />);
     expect(screen.getByRole('heading', { level: 1, name: 'Our official WhatsApp numbers' })).toBeTruthy();
-    for (const n of ['+234 903 756 4008', '+44 7476 950664', '+1 202-922-6251', '+1 639-739-1803']) {
+    for (const n of ['+234 814 726 8098', '+234 903 756 4008', '+44 7476 950664', '+1 202-922-6251', '+1 639-739-1803']) {
       expect(screen.getByText(n)).toBeTruthy();
     }
+    expect(screen.getByText('+234 814 726 8098').closest('li')?.textContent).toContain('Default for new shops');
+    expect(screen.getByText('+234 903 756 4008').closest('li')?.textContent).toContain('Existing shops and fallback');
     for (const c of ['Nigeria', 'United Kingdom', 'United States', 'Canada']) {
       expect(screen.getAllByText(c).length).toBeGreaterThan(0);
     }
-    expect(container.querySelectorAll('li')).toHaveLength(6);
+    expect(container.querySelectorAll('li')).toHaveLength(7);
     expect(container.textContent).toContain("don't share codes or payment details");
     expect(screen.getByRole('link', { name: 'support@waaiio.com' }).getAttribute('href')).toBe('mailto:support@waaiio.com');
   });
@@ -46,8 +48,8 @@ describe('Official numbers page', { timeout: 20_000 }, () => {
     expect(container.textContent).not.toMatch(/ghana/i);
     expect(container.textContent).not.toContain('+233');
     expect(container.innerHTML).not.toContain('wa.me');
-    expect(OFFICIAL_WHATSAPP_NUMBERS).toHaveLength(4);
-    expect(container.querySelectorAll('li')).toHaveLength(6);
+    expect(OFFICIAL_WHATSAPP_NUMBERS).toHaveLength(5);
+    expect(container.querySelectorAll('li')).toHaveLength(7);
   });
 
   it('is linked from the site footer', () => {

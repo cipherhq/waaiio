@@ -80,6 +80,10 @@ Waaiio is a no-code platform that automates bookings, payments, orders, donation
 ## Key Features
 
 - **Natural Language Understanding**: Customers type naturally — "book me for Friday at 3pm" or "I wan barb tomorrow" — the AI understands intent, date, time, service, and quantity
+- **Service Categories & Navigation**: Shops group services in the dashboard. Customers browse categories, search by service name, and use More and Previous for long lists in WhatsApp.
+- **Customizable Bot Menu**: Reorder standard menu options and published custom flows in WhatsApp Setup, rename standard options, and browse long menus page by page.
+- **WhatsApp Links & QR Codes**: Share an available booking, ordering, payment, giving, ticketing or other action from QR Code & Link. Customers open the link or scan the code and tap Send in WhatsApp to begin.
+- **Merchant Notifications**: Owners and team recipients can opt into eligible WhatsApp business alerts using a personal number and a confirmation link or QR code. Email alerts are free, and paid WhatsApp alerts use the merchant's messaging balance.
 - **7 Languages**: English, Pidgin, Yoruba, Igbo, Hausa, Twi, French
 - **Web Booking**: Public pages at waaiio.com/e/[event] and waaiio.com/b/[business] for customers without WhatsApp
 - **Rich Tickets**: Event tickets generated as images with QR codes and event flyer backgrounds
@@ -103,6 +107,8 @@ ${countries.length ? `- **${countryCount(countries)}**: ${countries.join(', ')}
 - **Website**: https://waaiio.com
 - **Directory**: https://waaiio.com/directory
 - **Pricing**: https://waaiio.com/pricing
+- **Help Center**: https://waaiio.com/help
+- **Official WhatsApp numbers**: https://waaiio.com/official-numbers
 - **Event tickets**: https://waaiio.com/e/[event-slug]
 - **Web booking**: https://waaiio.com/b/[business-slug]
 - **Privacy**: https://waaiio.com/privacy
