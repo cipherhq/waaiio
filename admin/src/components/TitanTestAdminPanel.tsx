@@ -65,6 +65,33 @@ function parseStatus(value: unknown): TitanStatus | null {
   };
 }
 
+type ProviderObservation = {
+  result: 'available' | 'not_available' | 'unverified';
+  businessId: string;
+  integrationId: number;
+  checkedAt: string;
+};
+
+function parseProviderObservation(value: unknown): ProviderObservation | null {
+  if (!value || typeof value !== 'object') return null;
+  const data = value as Record<string, unknown>;
+  const result = data.status;
+  if (!businessId(data.configured_test_business_id) || !data.configured_test_business_id
+    || !integrationId(data.configured_test_integration_id) || data.configured_test_integration_id === null
+    || data.provider_domain !== 'test' || typeof data.checked_at !== 'string'
+    || !Number.isFinite(Date.parse(data.checked_at)) || new Date(data.checked_at).toISOString() !== data.checked_at) return null;
+  if (result !== 'available' && result !== 'not_available' && result !== 'unverified') return null;
+  const identityVerified = result !== 'unverified';
+  const providerAvailable = identityVerified ? result === 'available' : null;
+  if (data.identity_verified !== identityVerified || data.provider_available !== providerAvailable) return null;
+  return {
+    result,
+    businessId: data.configured_test_business_id,
+    integrationId: data.configured_test_integration_id,
+    checkedAt: data.checked_at,
+  };
+}
+
 function stagingAdminBuild() {
   if (!ADMIN_BUILD_IDENTITY.verified || ADMIN_BUILD_IDENTITY.logicalEnvironment !== 'staging'
     || ADMIN_BUILD_IDENTITY.apiOrigin !== STAGING_ORIGIN) return false;
@@ -157,6 +184,10 @@ function TitanTestControls() {
   const [evidence, setEvidence] = useState('');
   const [acceptance, setAcceptance] = useState('');
   const [pending, setPending] = useState(false);
+  const [providerObservation, setProviderObservation] = useState<ProviderObservation | null>(null);
+  const [providerMessage, setProviderMessage] = useState('');
+  const [probing, setProbing] = useState(false);
+  const checkingProvider = useRef(false);
   const stepUp = useStepUp();
   const operation = useRef<PendingOperation | null>(null);
   const verificationInProgress = useRef(false);
@@ -170,6 +201,8 @@ function TitanTestControls() {
     setLoading(true);
     setStatus(null);
     setUnavailable(false);
+    setProviderObservation(null);
+    setProviderMessage('');
     try {
       const response = await adminApiGet(ENDPOINT);
       const next = response.ok ? parseStatus(await response.json()) : null;
@@ -194,7 +227,7 @@ function TitanTestControls() {
   useEffect(() => {
     active.current = true;
     void refresh();
-    return () => { active.current = false; readVersion.current++; operation.current = null; };
+    return () => { active.current = false; readVersion.current++; operation.current = null; checkingProvider.current = false; };
   }, [refresh]);
 
   const finish = useCallback(() => {
@@ -220,7 +253,7 @@ function TitanTestControls() {
   }, [stepUp.state.phase, finish, reset]);
 
   async function begin(action: Action, trigger: HTMLButtonElement) {
-    if (!status || loading || operation.current) return;
+    if (!status || loading || operation.current || checkingProvider.current) return;
     const descriptor = describeOperation(status, action, reason.replace(/^ +| +$/g, ''), evidence.trim(), acceptance.trim());
     if (!descriptor) return;
     returnFocus.current = trigger;
@@ -270,6 +303,40 @@ function TitanTestControls() {
     }
   }
 
+  async function checkProvider() {
+    if (!status?.configuredBusiness || status.configuredIntegration === null || loading || operation.current || checkingProvider.current) return;
+    const expected = status;
+    const version = readVersion.current;
+    checkingProvider.current = true;
+    setProbing(true);
+    setProviderObservation(null);
+    setProviderMessage('');
+    try {
+      const response = await adminApiGet(`${ENDPOINT}?check=provider-readiness`);
+      const observed = parseProviderObservation(await response.json());
+      if (!active.current || readVersion.current !== version) return;
+      if (!observed || (observed.result === 'unverified' ? response.status !== 503 : !response.ok)) {
+        setProviderMessage('Test provider availability could not be verified. Check staging setup and try again.');
+        return;
+      }
+      if (observed.businessId !== expected.configuredBusiness || observed.integrationId !== expected.configuredIntegration) {
+        await refresh();
+        if (active.current) setProviderMessage('Test provider identity changed. Review the refreshed status and check again.');
+        return;
+      }
+      setProviderObservation(observed);
+    } catch {
+      if (active.current && readVersion.current === version) {
+        setProviderMessage('Test provider availability could not be verified. Check staging setup and try again.');
+      }
+    } finally {
+      if (active.current) {
+        checkingProvider.current = false;
+        setProbing(false);
+      }
+    }
+  }
+
   async function verify(code: string) {
     const prepared = operation.current;
     if (!prepared || verificationInProgress.current || !stepUp.state.stepUpId) return;
@@ -285,7 +352,7 @@ function TitanTestControls() {
     { id: 'enable', label: 'Enable test rollout' },
     { id: 'pause', label: 'Pause test rollout' },
   ];
-  const locked = loading || pending;
+  const locked = loading || pending || probing;
   const inputClass = 'mt-1 block w-full rounded-lg border px-3 py-2 text-sm dark:bg-gray-900 disabled:opacity-50';
 
   return (
@@ -316,6 +383,19 @@ function TitanTestControls() {
         </dl>
         {(!status.configuredBusiness || status.configuredIntegration === null) && <p className="mt-3 text-sm text-amber-700 dark:text-amber-300">Test configuration is unavailable. Complete the approved staging setup before recording certification or enabling the rollout.</p>}
         {status.recordedBusiness && (status.recordedBusiness !== status.configuredBusiness || status.recordedIntegration !== status.configuredIntegration) && <p className="mt-3 text-sm text-amber-700 dark:text-amber-300">Configured and recorded test identities differ. Enrollment and activation are unavailable.</p>}
+        <div className="mt-4 rounded-lg border border-gray-200 p-3 text-sm dark:border-gray-700">
+          <button type="button" disabled={locked || !status.configuredBusiness || status.configuredIntegration === null}
+            onClick={() => void checkProvider()} className="rounded-lg border px-3 py-2 text-sm font-medium disabled:opacity-50">Check test provider availability</button>
+          {probing && <p role="status" className="mt-2">Checking the isolated test provider…</p>}
+          {providerMessage && <p role="alert" className="mt-2 text-amber-700 dark:text-amber-300">{providerMessage}</p>}
+          {providerObservation && <div role="status" className="mt-3 space-y-1">
+            <p className="font-medium">{providerObservation.result === 'available' ? 'Test provider availability observed'
+              : providerObservation.result === 'not_available' ? 'Test identity verified. Provider unavailable' : 'Test provider identity or availability could not be verified'}</p>
+            <p className="break-all">Test shop {providerObservation.businessId} · Integration {providerObservation.integrationId} · Domain test</p>
+            <p className="text-gray-500">Checked at {providerObservation.checkedAt} (UTC)</p>
+            <p className="text-gray-500">Record certification separately after reviewing all required evidence.</p>
+          </div>}
+        </div>
         <p className="mt-4 text-sm text-gray-500">Record evidence only after the provider test has been verified. Enable the test rollout only after the test acceptance is approved.</p>
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
           <label className="text-sm sm:col-span-2">Reason

@@ -24,6 +24,9 @@ const HASH = 'a'.repeat(64);
 const ACCEPTANCE = 'b'.repeat(64);
 const REASON = 'Approved synthetic test';
 const endpoint = '/api/admin/titan-dva';
+const probeEndpoint = `${endpoint}?check=provider-readiness`;
+const observed = { status: 'available', configured_test_business_id: SHOP, configured_test_integration_id: INTEGRATION,
+  provider_domain: 'test', identity_verified: true, provider_available: true, checked_at: '2026-12-21T12:00:00.000Z' };
 const ready = {
   status: 'ok', configured_test_business_id: SHOP, configured_test_integration_id: INTEGRATION,
   test_business_id: SHOP, test_integration_id: INTEGRATION, test_provider_certified: true,
@@ -36,6 +39,7 @@ const figures = Object.fromEntries(['currencies','payouts','months','payment_sta
 const response = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 let status: Record<string, unknown>;
 let statusResponse: () => Response | Promise<Response>;
+let providerResponse: () => Response | Promise<Response>;
 let financeResponse: () => Response | Promise<Response>;
 let prepareResponse: () => Response | Promise<Response>;
 let verifyResponse: () => Response | Promise<Response>;
@@ -82,6 +86,7 @@ beforeEach(() => {
   mocks.from.mockReturnValue(query);
   status = { ...ready };
   statusResponse = () => response(status);
+  providerResponse = () => response(observed);
   financeResponse = () => response(figures);
   prepareResponse = () => response({ stepUpId: 'synthetic-grant', factorId: 'totp-factor', challengeId: '', method: 'totp' });
   verifyResponse = () => response({ verified: true, session: { access_token: 'synthetic-new-session', refresh_token: 'synthetic-refresh' } });
@@ -94,6 +99,7 @@ beforeEach(() => {
   mocks.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
     if (url.endsWith('/step-up/prepare')) return prepareResponse();
     if (url.endsWith('/step-up/verify')) return verifyResponse();
+    if (url.endsWith(probeEndpoint)) return providerResponse();
     if (url.endsWith(endpoint)) return init?.method === 'POST' ? mutationResponse(JSON.parse(String(init.body))) : statusResponse();
     if (url.includes('/api/admin/finance?')) return financeResponse();
     if (url.endsWith('/payouts/owed-summary')) return response({ currencies: {}, refused: [] });
@@ -334,5 +340,110 @@ describe('Titan staging test administration', () => {
     expect(await screen.findByText(/The start date is after the end date/)).toBeInTheDocument();
     expect(button('Pause test rollout')).toBeEnabled();
     expect(requests(endpoint, 'GET')).toHaveLength(1);
+  });
+});
+
+
+describe('Explicit Titan test provider observation', () => {
+  const label = 'Check test provider availability';
+  it('never auto-probes on mount or refresh, and a positive result is only an observed readiness result', async () => {
+    status = { ...blank };
+    await openPanel();
+    expect(requests(probeEndpoint)).toHaveLength(0);
+    fireEvent.click(button('Refresh Titan status'));
+    await screen.findByText('Live activation');
+    expect(requests(probeEndpoint)).toHaveLength(0);
+    fireEvent.click(button(label));
+    expect(await screen.findByText('Test provider availability observed')).toBeInTheDocument();
+    expect(screen.getByText(/Checked at 2026-12-21T12:00:00.000Z/)).toBeInTheDocument();
+    expect(screen.getByText(`Test shop ${SHOP} · Integration ${INTEGRATION} · Domain test`)).toBeInTheDocument();
+    expect(screen.getByText('Live activation').closest('div')).toHaveTextContent('Blocked');
+    expect(screen.getByText('Provider test certification recorded').closest('div')).toHaveTextContent('No');
+    expect(screen.getByText('Test rollout enabled').closest('div')).toHaveTextContent('No');
+    expect(button('Record provider test certification')).toBeDisabled();
+    const [[url, init]] = requests(probeEndpoint, 'GET');
+    expect(url).toBe(`https://staging.waaiio.com${probeEndpoint}`);
+    expect(init.headers.Authorization).toBe('Bearer synthetic-session');
+    expect(requests('/step-up/prepare')).toHaveLength(0);
+    expect(requests(endpoint, 'POST')).toHaveLength(0);
+    fireEvent.click(button('Refresh Titan status'));
+    await screen.findByText('Live activation');
+    expect(screen.queryByText('Test provider availability observed')).toBeNull();
+    expect(requests(probeEndpoint)).toHaveLength(1);
+  });
+
+  it.each([
+    { status: 'not_available', identity_verified: true, provider_available: false, code: 200, label: 'Test identity verified. Provider unavailable' },
+    { status: 'unverified', identity_verified: false, provider_available: null, code: 503, label: 'Test provider identity or availability could not be verified' },
+  ])('truthfully shows safe $status without recording certification', async result => {
+    status = { ...blank };
+    providerResponse = () => response({ ...observed, status: result.status, identity_verified: result.identity_verified, provider_available: result.provider_available }, result.code);
+    await openPanel();
+    fireEvent.click(button(label));
+    expect(await screen.findByText(result.label)).toBeInTheDocument();
+    expect(screen.queryByText('Test provider availability observed')).toBeNull();
+    expect(screen.getByText('Provider test certification recorded').closest('div')).toHaveTextContent('No');
+    expect(requests(endpoint, 'POST')).toHaveLength(0);
+    expect(requests(probeEndpoint)).toHaveLength(1);
+  });
+
+  it.each([429, 200])('rejects unsafe or malformed provider result and does not retry (HTTP %s)', async code => {
+    providerResponse = () => response({ ...observed, identity_verified: false, error: 'PRIVATE-PROVIDER-FIXTURE' }, code);
+    await openPanel();
+    fireEvent.click(button(label));
+    expect(await screen.findByText(/Test provider availability could not be verified/)).toBeInTheDocument();
+    expect(screen.queryByText('PRIVATE-PROVIDER-FIXTURE')).toBeNull();
+    expect(screen.queryByText('Test provider availability observed')).toBeNull();
+    expect(requests(probeEndpoint)).toHaveLength(1);
+  });
+
+  it('rejects a mismatched configured identity and refreshes ordinary status without another probe', async () => {
+    providerResponse = () => response({ ...observed, configured_test_integration_id: INTEGRATION + 1 });
+    await openPanel();
+    fireEvent.click(button(label));
+    expect(await screen.findByText(/Test provider identity changed/)).toBeInTheDocument();
+    expect(screen.queryByText('Test provider availability observed')).toBeNull();
+    expect(requests(probeEndpoint)).toHaveLength(1);
+    expect(requests(endpoint, 'GET').filter(([url]) => String(url).endsWith(endpoint))).toHaveLength(2);
+    expect(requests(endpoint, 'POST')).toHaveLength(0);
+  });
+
+  it('prevents repeat clicks and other mutations while an explicit check is in flight', async () => {
+    await openPanel(); fillInputs();
+    let finish!: (result: Response) => void;
+    providerResponse = () => new Promise(resolve => { finish = resolve; });
+    fireEvent.click(button(label)); fireEvent.click(button(label));
+    await screen.findByText('Checking the isolated test provider…');
+    expect(button(label)).toBeDisabled();
+    expect(button('Enable test rollout')).toBeDisabled();
+    expect(button('Refresh Titan status')).toBeDisabled();
+    await act(async () => finish(response(observed)));
+    expect(await screen.findByText('Test provider availability observed')).toBeInTheDocument();
+    expect(button(label)).toBeEnabled();
+    expect(requests(probeEndpoint)).toHaveLength(1);
+    expect(requests(endpoint, 'POST')).toHaveLength(0);
+  });
+
+  it('ignores a late observation after the current admin account changes', async () => {
+    const view = await openPanel();
+    let finish!: (result: Response) => void;
+    providerResponse = () => new Promise(resolve => { finish = resolve; });
+    fireEvent.click(button(label));
+    await waitFor(() => expect(requests(probeEndpoint)).toHaveLength(1));
+    mocks.session.current = { role: 'finance', userId: 'other-synthetic-admin' };
+    view.rerender(<TitanTestAdminPanel />);
+    await screen.findByText('Live activation');
+    await act(async () => finish(response(observed)));
+    expect(screen.queryByText('Test provider availability observed')).toBeNull();
+    expect(requests(probeEndpoint)).toHaveLength(1);
+    expect(requests(endpoint, 'POST')).toHaveLength(0);
+  });
+
+  it('disables readiness checking when exact configured test identity is unavailable', async () => {
+    status = { ...blank, configured_test_integration_id: null };
+    await openPanel();
+    expect(button(label)).toBeDisabled();
+    fireEvent.click(button(label));
+    expect(requests(probeEndpoint)).toHaveLength(0);
   });
 });

@@ -4,6 +4,8 @@ import { adminCorsHeaders } from '@/lib/admin-cors';
 import { btrimSpaces, stepUpDbError, stepUpPresent } from '@/lib/admin-step-up-db';
 import { isStagingTestMode } from '@/lib/staging-test-mode';
 import { titanDvaStagingConfig, titanDvaWebhookSigningSecret } from '@/lib/payments/titan-dva/config';
+import { TitanDvaPaystack } from '@/lib/payments/titan-dva/paystack';
+import { rateLimitResponseAsync } from '@/lib/rate-limit';
 import { parseTaxRefundSelection } from '@/lib/tax/refund-selection';
 import { createServiceClient } from '@/lib/supabase/service';
 
@@ -28,16 +30,42 @@ export async function OPTIONS(request: NextRequest) {
   return new NextResponse(null, { status: 204, headers: adminCorsHeaders(request.headers.get('origin')) });
 }
 
-/** The route never returns keys or sends provider requests. Database decisions consume their exact fresh step-up. */
+/** The explicit readiness check only reads the isolated test provider. Database decisions retain fresh step-up. */
 export async function GET(request: NextRequest) {
+  const query = Array.from(request.nextUrl.searchParams.entries());
+  const probe = query.length > 0;
+  const reply = (body: unknown, status = 200) => {
+    const response = json(request, body, status);
+    if (probe) response.headers.set('Cache-Control', 'no-store');
+    return response;
+  };
+  // Only the explicit authenticated check reaches the provider; cookie-based
+  // browsing and the ordinary status GET cannot cause a provider request.
+  if (probe && (query.length !== 1 || query[0][0] !== 'check' || query[0][1] !== 'provider-readiness')) {
+    return reply({ error: 'Invalid test provider check' }, 400);
+  }
+  if (probe && !/^Bearer [^\s]+$/.test(request.headers.get('Authorization') ?? '')) {
+    return reply({ error: 'Unauthorized' }, 403);
+  }
   const admin = await requirePlatformAdmin(request, { requiredRole: ['admin', 'finance'] });
-  if (!admin?.sessionId) return json(request, { error: 'Unauthorized' }, 403);
-  if (!staging()) return json(request, { error: 'Titan DVA administration is staging only' }, 403);
+  if (!admin?.sessionId) return reply({ error: 'Unauthorized' }, 403);
+  if (!staging()) return reply({ error: 'Titan DVA administration is staging only' }, 403);
   const service = createServiceClient();
-  const { data, error } = await service.rpc('svc_dva_admin_status', {
-    p_admin_id: admin.userId, p_session_id: admin.sessionId,
-  });
-  if (error || !data) return json(request, { error: 'Titan DVA status could not be verified' }, 503);
+  let statusResult;
+  try {
+    statusResult = await service.rpc('svc_dva_admin_status', { p_admin_id: admin.userId, p_session_id: admin.sessionId });
+  } catch (error) {
+    if (!probe) throw error;
+    return reply({ error: 'Titan DVA status could not be verified' }, 503);
+  }
+  if (statusResult.error || !statusResult.data) return reply({ error: 'Titan DVA status could not be verified' }, 503);
+  const { data } = statusResult;
+  if (probe) {
+    // The existing M665 status function independently checks the current
+    // role and AAL2 session against the database before any provider read.
+    if (data.status !== 'ok') return reply({ error: 'Titan DVA status could not be verified' }, 503);
+    return checkProviderReadiness(reply);
+  }
   const businessId = testBusiness();
   const integrationId = titanDvaStagingConfig()?.provider.integrationId ?? null;
   const { data: reviewItems, error: reviewError } = await service.rpc('svc_dva_admin_w30_list', {
@@ -46,6 +74,41 @@ export async function GET(request: NextRequest) {
   });
   if (reviewError || !Array.isArray(reviewItems)) return json(request, { error: 'Titan DVA review queue could not be verified' }, 503);
   return json(request, { ...data, review_items: reviewItems, configured_test_business_id: businessId, configured_test_integration_id: integrationId });
+}
+
+/** Readiness is a separate observation, never a certification or rollout decision. */
+async function checkProviderReadiness(reply: (body: unknown, status?: number) => NextResponse) {
+  const config = titanDvaStagingConfig();
+  const businessId = testBusiness();
+  if (!config || config.provider.domain !== 'test' || !businessId || !titanDvaWebhookSigningSecret()) {
+    return reply({ error: 'Staging test provider configuration unavailable' }, 409);
+  }
+  const integrationId = config.provider.integrationId;
+  try {
+    const limited = await rateLimitResponseAsync(`titan-dva-provider-readiness:${integrationId}`, 3, 60_000);
+    if (limited) {
+      const response = reply({ error: 'Too many test provider checks. Please try again later.' }, 429);
+      const retry = limited.headers.get('Retry-After');
+      if (retry && /^\d+$/.test(retry)) response.headers.set('Retry-After', retry);
+      return response;
+    }
+  } catch {
+    return reply({ error: 'Test provider check unavailable' }, 503);
+  }
+
+  let available: boolean | null = null;
+  try {
+    available = await new TitanDvaPaystack(config.provider).checkAvailability();
+  } catch { /* The configured key or provider could not establish a verified result. */ }
+  return reply({
+    status: available === null ? 'unverified' : available ? 'available' : 'not_available',
+    configured_test_business_id: businessId,
+    configured_test_integration_id: integrationId,
+    provider_domain: 'test',
+    identity_verified: available !== null,
+    provider_available: available,
+    checked_at: new Date().toISOString(),
+  }, available === null ? 503 : 200);
 }
 
 /** POST actions use the server-bound synthetic merchant and test integration.
