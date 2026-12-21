@@ -22,7 +22,7 @@ vi.mock('@/lib/observability/report-failure', () => ({ reportFailure: () => {} }
 
 const PLATFORM = 'EAAplatform';
 vi.stubEnv('META_CLOUD_ACCESS_TOKEN', PLATFORM);
-vi.stubEnv('META_CLOUD_WABA_ID', 'platform-waba');
+vi.stubEnv('META_CLOUD_WABA_ID', '100000000000001');
 
 import { GET as templates } from '@/app/api/whatsapp/templates/route';
 import { POST as provision } from '@/app/api/whatsapp/templates/provision/route';
@@ -40,7 +40,7 @@ const good = () => encryptToken(KEY);
 const bad = () => { const [iv, tag, text] = good().split(':'); return `${iv}:${tag}:${text.slice(0, -2)}${text.endsWith('00') ? 'ff' : '00'}`; };
 const channel = (over: Row = {}): Row => ({
   id: 'ch', country_code: 'NG', phone_number: '2348000000000', channel_type: 'dedicated', connection_method: 'embedded_signup', business_id: SHOP, is_active: true,
-  provider: 'meta_cloud', connection_status: 'active', waba_id: 'shop-waba', phone_number_id: 'pn', meta_access_token: good(), meta_token_expires_at: null, ...over,
+  provider: 'meta_cloud', connection_status: 'active', waba_id: '100000000000002', phone_number_id: '100000000000003', meta_access_token: good(), meta_token_expires_at: null, ...over,
 });
 const own = (over: Row = {}) => channel(over);
 const hosted = (over: Row = {}) => channel({ connection_method: 'waaiio_hosted', ...over });
@@ -202,7 +202,7 @@ describe('dedicated template inventory is read-only and bound to the current sho
     expect(json.readiness.rows).toMatchObject([{ providerStatus: 'APPROVED', contractMatch: 'custom_or_untracked' }, { providerStatus: 'APPROVED' }]);
     expect(json.readiness.missing).toContainEqual(expect.objectContaining({ name: 'booking_confirmation', language: 'en_US' }));
     expect(requested).toHaveLength(2);
-    expect(requested.every(call => call.url.includes('/shop-waba/message_templates?') && !call.method && call.auth === `Bearer ${KEY}`)).toBe(true);
+    expect(requested.every(call => call.url.includes('/100000000000002/message_templates?') && !call.method && call.auth === `Bearer ${KEY}`)).toBe(true);
     expect(new URL(requested[1].url).searchParams.get('after')).toBe('a+b');
     expect(JSON.stringify(json)).not.toContain(KEY);
   });
@@ -213,6 +213,11 @@ describe('dedicated template inventory is read-only and bound to the current sho
     ['missing owned number', [], shop],
     ['missing provider account', [own({ waba_id: null })], shop],
     ['missing provider phone', [own({ phone_number_id: null })], shop],
+    ['malformed provider account', [own({ waba_id: '12/34' })], shop],
+    ['provider account whitespace', [own({ waba_id: ' 123' })], shop],
+    ['zero provider account', [own({ waba_id: '0' })], shop],
+    ['malformed provider phone', [own({ phone_number_id: '123/456' })], shop],
+    ['provider phone whitespace', [own({ phone_number_id: '123 ' })], shop],
     ['retired channel', [own({ connection_status: 'disconnected' })], shop],
     ['expired key', [own({ meta_token_expires_at: '2000-01-01T00:00:00.000Z' })], shop],
     ['duplicate active channels', [own(), own({ id: 'ch-other' })], shop],
@@ -278,6 +283,48 @@ describe('dedicated template inventory is read-only and bound to the current sho
     expect(json.inventoryScope).toBe('shared_default');
     expect(json.readiness).toBeUndefined();
     expect(keysUsed()).toEqual([PLATFORM]);
+  });
+
+  it.each([null, SHOP, OTHER])('preserves an explicit transfer-to-shared pointer with historical business_id %s', async staleBusiness => {
+    setUp([shared({ business_id: staleBusiness })], { ...shop, assigned_channel_id: 'shared', wa_method: 'transfer' });
+    const res = await request();
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.inventoryScope).toBe('shared_default');
+    expect(json.readiness).toBeUndefined();
+    expect(keysUsed()).toEqual([PLATFORM]);
+  });
+
+  it('denies an inactive shared pointer rather than certifying a transfer shop', async () => {
+    setUp([shared({ is_active: false })], { ...shop, assigned_channel_id: 'shared', wa_method: 'transfer' });
+    expect((await request()).status).toBe(409);
+    expect(calls).toEqual([]);
+  });
+
+  it('certifies a hosted number only on its exact configured platform account', async () => {
+    setUp([hosted({ meta_access_token: null, waba_id: '100000000000001' })], { ...shop, wa_method: null });
+    const res = await request();
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.inventoryScope).toBe('dedicated');
+    expect(json.readiness).toBeDefined();
+    expect(keysUsed()).toEqual([PLATFORM]);
+    expect(calls.every(call => call.url.includes('/100000000000001/message_templates?'))).toBe(true);
+  });
+
+  it('suppresses hosted inventory if its platform credential source changes during the read', async () => {
+    setUp([hosted({ meta_access_token: null, waba_id: '100000000000001' })], { ...shop, wa_method: null });
+    vi.stubGlobal('fetch', async () => {
+      vi.stubEnv('META_CLOUD_ACCESS_TOKEN', 'EAArotated-platform');
+      return Response.json({ data: [row('1', 'private_template')] });
+    });
+    try {
+      const res = await request();
+      expect(res.status).toBe(409);
+      expect(await res.text()).not.toContain('private_template');
+    } finally {
+      vi.stubEnv('META_CLOUD_ACCESS_TOKEN', PLATFORM);
+    }
   });
 
   it('labels the existing hosted platform-default read without certifying dedicated readiness', async () => {
@@ -359,8 +406,8 @@ describe('resolver, every kind of shop', () => {
   });
 
   it.each<[string, Row, boolean, boolean]>([
-    ['shared', shared({ id: 'ch', phone_number_id: 'pn' }), true, true],
-    ['shared with a stale shop on it', shared({ id: 'ch', phone_number_id: 'pn', business_id: OTHER }), true, true],
+    ['shared', shared({ id: 'ch', phone_number_id: '100000000000003' }), true, true],
+    ['shared with a stale shop on it', shared({ id: 'ch', phone_number_id: '100000000000003', business_id: OTHER }), true, true],
     ['own', own(), true, true],
     ['own without a key', own({ meta_access_token: null }), false, true],
     ['own with an unreadable key', own({ meta_access_token: bad() }), false, true],
@@ -373,7 +420,7 @@ describe('resolver, every kind of shop', () => {
     expect(!!await r.resolveByChannelId('ch')).toBe(sends);
     expect(!!await r.resolveByChannelIdForBusiness('ch', SHOP)).toBe(sends);
     for (let i = 0; i < 2; i++) { // second time from the cache
-      expect(!!await r.resolveByPhoneNumberId('pn')).toBe(receives);
+      expect(!!await r.resolveByPhoneNumberId('100000000000003')).toBe(receives);
       expect(!!await r.resolveByPhone('2348000000000')).toBe(receives);
     }
   });

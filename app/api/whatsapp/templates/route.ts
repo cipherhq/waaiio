@@ -24,6 +24,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const BUSINESS_BINDING_FIELDS = 'id,status,assigned_channel_id,whatsapp_channel_id,wa_method';
 const CHANNEL_BINDING_FIELDS = 'id,business_id,provider,channel_type,connection_method,connection_status,is_active,waba_id,phone_number_id,meta_access_token,meta_token_expires_at';
 const INVENTORY_TIMEOUT_MS = 20_000;
+const META_ID_RE = /^[1-9]\d{0,31}$/;
 
 type BusinessBinding = {
   id: string;
@@ -50,9 +51,19 @@ function currentDedicatedBinding(business: BusinessBinding, channel: ChannelBind
   const assigned = business.assigned_channel_id || business.whatsapp_channel_id;
   return channel.business_id === business.id && channel.provider === 'meta_cloud'
     && channel.channel_type === 'dedicated' && channel.is_active && channel.connection_status === 'active'
-    && Boolean(channel.id && channel.waba_id?.trim() && channel.phone_number_id?.trim())
+    && Boolean(channel.id && channel.waba_id && channel.phone_number_id
+      && META_ID_RE.test(channel.waba_id) && META_ID_RE.test(channel.phone_number_id))
     && (!assigned || assigned === channel.id)
     && (!channel.meta_token_expires_at || Date.parse(channel.meta_token_expires_at) > Date.now());
+}
+
+/** A hosted channel can use only the platform credential bound to its exact account. */
+function boundHostedCredential(channel: ChannelBinding): string | null {
+  const token = process.env.META_CLOUD_ACCESS_TOKEN?.trim();
+  const account = process.env.META_CLOUD_WABA_ID;
+  if (channel.connection_method !== 'waaiio_hosted' || channel.meta_access_token
+    || !token || !account || !META_ID_RE.test(account) || channel.waba_id !== account) return null;
+  return token;
 }
 
 function sameBusiness(before: BusinessBinding, after: BusinessBinding): boolean {
@@ -123,6 +134,7 @@ export async function GET(request: NextRequest) {
         .select(CHANNEL_BINDING_FIELDS)
         .eq('business_id', businessId)
         .eq('provider', 'meta_cloud')
+        .eq('channel_type', 'dedicated')
         .eq('is_active', true)
         .limit(2);
       const { data: channels, error: channelError } = await readChannels();
@@ -134,24 +146,28 @@ export async function GET(request: NextRequest) {
         return jsonWithCors({ message: 'Connected number could not be verified' }, { status: 409 }, origin);
       }
       const channel = channels[0] as ChannelBinding | undefined;
+      const hostedCredential = channel ? boundHostedCredential(channel) : null;
       // Preserve the existing shared/default view for shops without their own
-      // credential. An installed own number must never fall back to Waaiio's key.
-      if (!channel || (!channel.meta_access_token && !isOwnNumber(channel))) {
+      // credential or an exact hosted platform binding. An installed own
+      // number must never fall back to Waaiio's key.
+      if (!channel || (!channel.meta_access_token && !isOwnNumber(channel) && !hostedCredential)) {
         if (!channel) {
           const assigned = business.assigned_channel_id || business.whatsapp_channel_id;
-          if (business.wa_method === 'transfer') {
-            return jsonWithCors({ message: 'Connected number could not be verified' }, { status: 409 }, origin);
-          }
           if (assigned) {
-            // Do not mistake a retired, missing or foreign dedicated pointer
-            // for an unassigned shop, even on older rows without wa_method.
+            // A transfer shop may intentionally be assigned a shared number.
+            // The shared row is transport, not tenant authority: any stale
+            // business_id on it must not be treated as an owned channel.
             const { data: pointer, error: pointerError } = await service.from('whatsapp_channels')
-              .select('channel_type,business_id')
+              .select('channel_type,connection_status')
               .eq('id', assigned)
+              .eq('provider', 'meta_cloud')
+              .eq('is_active', true)
               .maybeSingle();
-            if (pointerError || !pointer || pointer.channel_type !== 'shared' || pointer.business_id) {
+            if (pointerError || !pointer || pointer.channel_type !== 'shared' || pointer.connection_status !== 'active') {
               return jsonWithCors({ message: 'Connected number could not be verified' }, { status: 409 }, origin);
             }
+          } else if (business.wa_method === 'transfer') {
+            return jsonWithCors({ message: 'Connected number could not be verified' }, { status: 409 }, origin);
           }
         }
         const result = await new MetaCloudService().getTemplates();
@@ -160,7 +176,7 @@ export async function GET(request: NextRequest) {
       if (!currentDedicatedBinding(business, channel)) {
         return jsonWithCors({ message: 'Connected number could not be verified' }, { status: 409 }, origin);
       }
-      const accessToken = channelAccessToken(channel);
+      const accessToken = hostedCredential || channelAccessToken(channel);
       if (!accessToken) {
         logger.error('[TEMPLATES] GET channel key unusable');
         return jsonWithCors({ message: 'Failed to look up channel' }, { status: 500 }, origin);
@@ -187,7 +203,8 @@ export async function GET(request: NextRequest) {
       const freshChannel = freshChannels?.[0] as ChannelBinding | undefined;
       if (signal.aborted || freshBusinessError || freshChannelError || !freshBusiness || !freshChannel
         || freshChannels?.length !== 1 || !sameBusiness(business, freshBusiness)
-        || !sameChannel(channel, freshChannel) || !currentDedicatedBinding(freshBusiness, freshChannel)) {
+        || !sameChannel(channel, freshChannel) || !currentDedicatedBinding(freshBusiness, freshChannel)
+        || (hostedCredential !== null && boundHostedCredential(freshChannel) !== hostedCredential)) {
         return jsonWithCors({ message: 'Connected number changed or could not be verified. Please try again.' }, { status: 409 }, origin);
       }
       return jsonWithCors({ data, inventoryScope: 'dedicated', readiness: observeTemplateReadiness(data) }, undefined, origin);
