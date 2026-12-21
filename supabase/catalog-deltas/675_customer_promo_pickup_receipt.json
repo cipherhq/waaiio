@@ -1,0 +1,155 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:public.whatsapp_inbound_receipts.promo_pickup_claimed_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.whatsapp_inbound_receipts.promo_pickup_verification_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (promo_pickup_verification_id IS NULL OR promo_pickup_claimed_at IS NOT NULL)",
+    "validated": true
+   },
+   "after_sha256": "c0de7625147ec562e3f2c5d72fc40620df43687478921a5e306676cd61c1bdba",
+   "identity": "constraint:public.whatsapp_inbound_receipts.inbound_receipt_pickup_claim_675",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "71a3ff6e277da461c109316c6d9046ae6798ef6cbc1d57d461c4bc70be79e65b",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "trigger",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "6488579a0de60f11e4b8ca36b12e11bc323434f73c950f7ec9c0baf0669c9543",
+   "identity": "function:private.guard_pickup_receipt_insert_675()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business_id uuid, p_redemption_id uuid, p_campaign_id uuid, p_claim_reference text, p_stored_phone text, p_sender_phone text, p_verification_id uuid, p_token_hmac text, p_channel_id uuid, p_phone_number_id text, p_waba_id text, p_message_id text, p_attempt_id uuid, p_wamid text, p_outcome text",
+    "body_sha256": "fd2a9a6fdc93ee6ab5b13c4bfd3ad26822e691855a0856eb2fa86a60bddba852",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "2d781692059799682ada07cc5f453e4adfb4bd4579e03777ba8e86eeb2d9cdbd",
+   "identity": "function:public.finalize_customer_promo_pickup(p_business_id uuid, p_redemption_id uuid, p_campaign_id uuid, p_claim_reference text, p_stored_phone text, p_sender_phone text, p_verification_id uuid, p_token_hmac text, p_channel_id uuid, p_phone_number_id text, p_waba_id text, p_message_id text, p_attempt_id uuid, p_wamid text, p_outcome text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business_id uuid, p_redemption_id uuid, p_campaign_id uuid, p_claim_reference text, p_stored_phone text, p_sender_phone text, p_session_id uuid, p_session_version bigint, p_channel_id uuid, p_phone_number_id text, p_waba_id text, p_command text, p_message_id text, p_provider_timestamp timestamp with time zone, p_claim_token uuid, p_binding_version bigint, p_token_hmac text",
+    "body_sha256": "fb47e4cedb71d51c6088a46d24dda41914feac0a79441bb25bd97810ac0ddc3f",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "4277db1ebb8a8d25215379340d62f627c526fddddc6b74e9538ac32699a183a1",
+   "identity": "function:public.issue_customer_promo_pickup(p_business_id uuid, p_redemption_id uuid, p_campaign_id uuid, p_claim_reference text, p_stored_phone text, p_sender_phone text, p_session_id uuid, p_session_version bigint, p_channel_id uuid, p_phone_number_id text, p_waba_id text, p_command text, p_message_id text, p_provider_timestamp timestamp with time zone, p_claim_token uuid, p_binding_version bigint, p_token_hmac text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE TRIGGER guard_pickup_receipt_insert_675 BEFORE INSERT ON whatsapp_inbound_receipts FOR EACH ROW EXECUTE FUNCTION private.guard_pickup_receipt_insert_675()",
+    "enabled": "O"
+   },
+   "after_sha256": "330f4f9561b122224b375ec6ae26c22db216994d6944f9bf38852f8926570635",
+   "identity": "trigger:public.whatsapp_inbound_receipts.guard_pickup_receipt_insert_675",
+   "operation": "add"
+  }
+ ],
+ "migration": "675_customer_promo_pickup_receipt.sql",
+ "migration_sha256": "16e2de3371094d255dcbdf96949cd9c3efa81177aaf230d93bfec946482c1596",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}

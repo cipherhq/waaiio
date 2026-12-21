@@ -7114,6 +7114,22 @@ jobs:
           path: titan-dva-confirmation-provenance-672*.json
           if-no-files-found: error
           retention-days: 7
+      - name: "M675 secure customer pickup receipt authority (real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          PROMO_PICKUP_675_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_customer_promo_pickup_675_test
+        run: bash scripts/ci-pg17-receipt.sh waaiio_customer_promo_pickup_675_test lib/__tests__/customer-promo-pickup-675.pg.test.ts customer-promo-pickup-675 22
+      - name: Upload M675 PostgreSQL receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: customer-promo-pickup-675-pg17-receipts
+          path: customer-promo-pickup-675*.json
+          if-no-files-found: error
+          retention-days: 7
       - name: "Titan M670 account-ready bot and worker contract"
         run: |
           set -euo pipefail

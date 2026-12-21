@@ -2078,7 +2078,7 @@ export default function PromotionDetailPage() {
                           setFulfillmentModalWinner((prev) => prev ? { ...prev, verification_status: 'verified' } : null);
                           fetchWinnersFromApi();
                         } else {
-                          setPickupMessage(data.error || 'Failed to send code.');
+                          setPickupMessage(data.pickup_guidance || data.error || 'Failed to send code.');
                         }
                       } catch { setPickupMessage('Network error.'); }
                       setPickupSending(false);
