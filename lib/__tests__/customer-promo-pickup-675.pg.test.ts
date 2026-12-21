@@ -2,8 +2,10 @@ import { randomUUID } from 'crypto';
 import pg from 'pg';
 import { afterAll, describe, expect, it } from 'vitest';
 
-const url = process.env.TEST_DATABASE_URL;
-if (!url) throw new Error('TEST_DATABASE_URL must point to the disposable full migration replay');
+const url = process.env.PROMO_PICKUP_675_TEST_DATABASE_URL;
+if (!url || !['127.0.0.1','localhost'].includes(new URL(url).hostname) || new URL(url).pathname !== '/waaiio_customer_promo_pickup_675_test') {
+  throw new Error('Dedicated disposable M675 PG17 is required');
+}
 const pool = new pg.Pool({ connectionString: url, max: 10 });
 const phone = '2348012345678';
 const ref = 'WAA-AB12-CD34-EF56-AB78';

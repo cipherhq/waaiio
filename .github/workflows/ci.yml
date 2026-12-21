@@ -7120,7 +7120,7 @@ jobs:
           PGPORT: 5432
           PGUSER: postgres
           PGPASSWORD: postgres
-          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_customer_promo_pickup_675_test
+          PROMO_PICKUP_675_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_customer_promo_pickup_675_test
         run: bash scripts/ci-pg17-receipt.sh waaiio_customer_promo_pickup_675_test lib/__tests__/customer-promo-pickup-675.pg.test.ts customer-promo-pickup-675 22
       - name: Upload M675 PostgreSQL receipts
         if: always()
