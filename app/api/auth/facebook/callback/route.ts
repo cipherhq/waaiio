@@ -146,10 +146,10 @@ export async function POST(request: NextRequest) {
     // #1336 S11: a Reconnect that moved the number to a new Meta account sets up its forms, templates and
     // catalog there after the reply. Never fails the reply; anything not done is found by the scheduled pass.
     if (own && !change && own.waba_id && selected.wabaId !== own.waba_id) {
-      const move = { businessId: business.id, fromWabaId: own.waba_id, toWabaId: selected.wabaId, token: selected.token };
+      const move = { businessId: business.id, fromWabaId: own.waba_id, toWabaId: selected.wabaId, token: selected.token, channelId, ownerId: user.id, phoneId: selected.phoneId };
       after(() => afterOwnNumberMove(service, move, startedAt));
     }
-    if (!own) await afterFirstConnect(service, business, selected, channelId).catch(() => {
+    if (!own) await afterFirstConnect(service, business, selected, channelId, startedAt + 280_000, request.signal).catch(() => {
       logger.error('[FB-CALLBACK] A step after connecting failed');
     });
 
@@ -381,10 +381,11 @@ async function refreshNumber(db: Db, ownerId: string, businessId: string, own: O
 }
 
 /** First connect only (C12). Each step may fail without undoing the connect. */
-async function afterFirstConnect(service: Db, business: Business, selected: Selected, channelId: string) {
+async function afterFirstConnect(service: Db, business: Business, selected: Selected, channelId: string, deadline: number, signal: AbortSignal) {
   const business_id = business.id;
   // Allowance, profile and templates: shared with connect again (lib/channels/after-connect.ts).
-  await readyConnectedNumber(service, business, { wabaId: selected.wabaId, phoneId: selected.phoneId, token: selected.token });
+  await readyConnectedNumber(service, business, { wabaId: selected.wabaId, phoneId: selected.phoneId, token: selected.token },
+    { ownerId: business.owner_id, channelId, deadline, signal });
 
   // Finish an assisted onboarding only after both canonical business activation
   // and the customer's successful Meta authorization are proven.

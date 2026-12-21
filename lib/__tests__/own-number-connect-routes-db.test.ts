@@ -330,7 +330,7 @@ describe.each(['production', 'staging'] as const)('own-number routes on a %s-lik
       expect((await connect(shop)).status).toBe(200);
       expect(names.filter(n => n === 'reconcile_paid_allowance')).toHaveLength(1);
       expect(did('profile')).toHaveLength(1);
-      expect(m.templates).toEqual([[shop.n.waba, TOKEN]]);
+      expect(m.templates).toEqual([[shop.n.waba, TOKEN, { kind: 'dedicated', scope: expect.objectContaining({ businessId: shop.id, ownerId: shop.owner, wabaId: shop.n.waba, phoneId: shop.n.pid, token: TOKEN, channelId: expect.any(String), deadline: expect.any(Number) }) }]]);
     });
 
     it('a failure after the connect does not undo it or change the answer', async () => {
@@ -959,7 +959,7 @@ describe.each(['production', 'staging'] as const)('own-number routes on a %s-lik
       expect(m.templates).toEqual([]);
       expect(m.after).toHaveLength(1);
       await m.after[0]();
-      expect(m.templates).toEqual([[moved, NEW]]);
+      expect(m.templates).toEqual([[moved, NEW, { kind: 'dedicated', scope: expect.objectContaining({ businessId: shop.id, ownerId: shop.owner, channelId: channel, phoneId: shop.n.pid, wabaId: moved, token: NEW, deadline: expect.any(Number) }) }]]);
       expect(m.catalogs).toEqual([]);
     });
     it('F6, F8: a refresh on the same account hands nothing to after()', async () => {
@@ -1701,7 +1701,7 @@ describe.each(['production', 'staging'] as const)('own-number routes on a %s-lik
       expect(await one<number>(`SELECT count(*)::int FROM own_number_step_ups WHERE id = $1 AND consumed_at IS NOT NULL`, [stepUp])).toBe(1);
       // The owner email of a connect, once; the templates on the number's account, as after a first connect.
       expect(m.mail.map(mail => mail.to)).toContain(shop.email);
-      expect(m.templates).toEqual([[shop.n.waba, TOKEN]]);
+      expect(m.templates).toEqual([[shop.n.waba, TOKEN, { kind: 'dedicated', scope: expect.objectContaining({ businessId: shop.id, ownerId: shop.owner, wabaId: shop.n.waba, phoneId: shop.n.pid, token: TOKEN, channelId: expect.any(String), deadline: expect.any(Number) }) }]]);
       expect(JSON.stringify(m.logs)).not.toMatch(new RegExp(`${TOKEN}|${pin}|SECRET`));
       // The code was used up: a second try is refused and changes nothing.
       const again = await runAgain(shop, { attempt_id: row.id, step_up_id: stepUp });
@@ -1724,7 +1724,7 @@ describe.each(['production', 'staging'] as const)('own-number routes on a %s-lik
       const [live] = (await channels(shop)).filter(c => c.is_active);
       expect(live.phone_number_id).toBe(next.pid);
       // A new account gets the templates the bot needs (Codex P2 on #1329).
-      expect(m.templates).toEqual([[next.waba, TOKEN]]);
+      expect(m.templates).toEqual([[next.waba, TOKEN, { kind: 'dedicated', scope: expect.objectContaining({ businessId: shop.id, ownerId: shop.owner, channelId: expect.any(String), phoneId: next.pid, wabaId: next.waba, token: TOKEN, deadline: expect.any(Number) }) }]]);
     });
 
     it('without the code, with a wrong one, or with a code for something else: refused, nothing changes', async () => {
@@ -1792,7 +1792,7 @@ describe.each(['production', 'staging'] as const)('own-number routes on a %s-lik
       expect((await runAgain(shop, { attempt_id: out.body.attempt_id, step_up_id: stepUp })).status).toBe(200);
       expect(names.filter(n => n === 'reconcile_paid_allowance')).toHaveLength(1);
       expect(did('profile').map(c => c.url)).toEqual([expect.stringContaining(`/${next.pid}/whatsapp_business_profile`)]);
-      expect(m.templates).toEqual([[next.waba, TOKEN]]);
+      expect(m.templates).toEqual([[next.waba, TOKEN, { kind: 'dedicated', scope: expect.objectContaining({ businessId: shop.id, ownerId: shop.owner, channelId: expect.any(String), phoneId: next.pid, wabaId: next.waba, token: TOKEN, deadline: expect.any(Number) }) }]]);
     });
 
     it('a failure in any step after connecting again does not undo it or change the answer', async () => {

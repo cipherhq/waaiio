@@ -95,7 +95,7 @@ async function until<T>(deadline: number, work: Promise<T>): Promise<T | 'timeou
   try { return await Promise.race([work, late]); } finally { clearTimeout(timer); }
 }
 
-export interface Move { businessId: string; fromWabaId: string; toWabaId: string; token: string }
+export interface Move { businessId: string; fromWabaId: string; toWabaId: string; token: string; ownerId: string; channelId: string; phoneId: string }
 /** S11 limits, from the callback's start. */
 export const FORMS_START_BY_MS = 200_000;
 export const AFTER_WORK_UNTIL_MS = 280_000;
@@ -124,7 +124,10 @@ export async function afterOwnNumberMove(db: Db, move: Move, startedAt: number):
   const deadline = startedAt + AFTER_WORK_UNTIL_MS;
   try {
     const { provisionTemplates } = await import('@/lib/channels/provision-templates');
-    await until(deadline, provisionTemplates(move.toWabaId, move.token));
+    await until(deadline, provisionTemplates(move.toWabaId, move.token, { kind: 'dedicated', scope: {
+      db, businessId: move.businessId, ownerId: move.ownerId, channelId: move.channelId, wabaId: move.toWabaId,
+      phoneId: move.phoneId, token: move.token, deadline: startedAt + 260_000,
+    } }));
   } catch {
     logger.error('[OWN-NUMBER] template provisioning after a move failed');
   }

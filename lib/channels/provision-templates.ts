@@ -1,4 +1,5 @@
 import { logger } from '@/lib/logger';
+import type { OrderProvisionScope, OrderProvisionResult } from '@/lib/channels/order-status-provision';
 import { PROMO_TEMPLATE_CONTRACTS } from '@/lib/promotions/template-contracts';
 
 const API_VERSION = process.env.META_GRAPH_API_VERSION || 'v22.0';
@@ -135,13 +136,32 @@ export const WAAIIO_TEMPLATES: TemplateDefinition[] = [
 export async function provisionTemplates(
   wabaId: string,
   accessToken: string,
-): Promise<{ created: number; skipped: number; failed: number; errors: Array<{ name: string; error: string; details?: unknown }> }> {
+  orderStatus?: { kind: 'platform_legacy' } | { kind: 'dedicated'; scope: OrderProvisionScope },
+): Promise<{ created: number; skipped: number; failed: number; errors: Array<{ name: string; error: string; details?: unknown }>; orderStatusReadiness?: OrderProvisionResult }> {
   let created = 0;
   let skipped = 0;
   let failed = 0;
   const errors: Array<{ name: string; error: string; details?: unknown }> = [];
+  let orderStatusReadiness: OrderProvisionResult | undefined;
+  const platformLegacy = orderStatus?.kind === 'platform_legacy' && wabaId === process.env.META_CLOUD_WABA_ID
+    && accessToken === process.env.META_CLOUD_ACCESS_TOKEN;
 
   for (const template of WAAIIO_TEMPLATES) {
+    // Retain the legacy definition for existing senders and the explicitly authorized platform setup.
+    // An incidental merchant provisioning invocation must never create on a platform account.
+    if (template.name === 'order_status_update' && !platformLegacy) {
+      try {
+        if (orderStatus?.kind === 'dedicated' && orderStatus.scope.wabaId === wabaId && orderStatus.scope.token === accessToken) {
+          const { provisionOrderStatus } = await import('./order-status-provision');
+          orderStatusReadiness = await provisionOrderStatus(orderStatus.scope);
+        }
+      } catch { /* This step is nonfatal and no raw provider errors are logged. */ }
+      orderStatusReadiness ??= { name: 'order_status_update', status: 'UNKNOWN', action: 'needs_attention', readiness: 'needs_attention', reason: 'scope_unavailable' };
+      if (orderStatusReadiness.action === 'created') created++;
+      else if (orderStatusReadiness.action === 'skipped') skipped++;
+      else { failed++; errors.push({ name: template.name, error: 'Order-status account readiness needs attention' }); }
+      continue;
+    }
     try {
       // Check if template already exists
       const checkRes = await fetch(
@@ -189,5 +209,5 @@ export async function provisionTemplates(
   }
 
   logger.debug(`[TEMPLATES] Provisioned on WABA ${wabaId}: ${created} created, ${skipped} skipped, ${failed} failed`);
-  return { created, skipped, failed, errors };
+  return { created, skipped, failed, errors, ...(orderStatusReadiness ? { orderStatusReadiness } : {}) };
 }

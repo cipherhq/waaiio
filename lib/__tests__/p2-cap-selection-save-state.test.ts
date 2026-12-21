@@ -123,6 +123,7 @@ describe('P2-CAP-1: Add Features state model', () => {
   it('17. template provisioning is best-effort', () => {
     expect(PAGE_SOURCE).toContain("'/api/whatsapp/templates/provision'");
     expect(PAGE_SOURCE).toContain('.catch(() => {})');
+    expect(PAGE_SOURCE).toContain("...(cap === 'ordering' ? { keepalive: true } : {})");
   });
 
   // ── Integration ──

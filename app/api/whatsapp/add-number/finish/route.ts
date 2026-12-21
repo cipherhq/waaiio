@@ -20,6 +20,7 @@ import { decryptToken } from '@/lib/encryption';
  * candidate state — NEVER from client-supplied params.
  */
 export async function POST(request: NextRequest) {
+  const deadline = Date.now() + 20_000;
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -59,7 +60,7 @@ export async function POST(request: NextRequest) {
   // Verify the candidate is ready and owned by this business
   const { data: cand } = await service
     .from('whatsapp_channel_candidates')
-    .select('id, status, business_id, connection_source, waba_id, meta_access_token')
+    .select('id, status, business_id, connection_source, waba_id, phone_number_id, meta_access_token')
     .eq('id', candidate_id)
     .eq('business_id', business_id)
     .single();
@@ -120,7 +121,11 @@ export async function POST(request: NextRequest) {
         : cand.meta_access_token ? decryptToken(cand.meta_access_token) : undefined;
       if (effectiveWabaId && effectiveToken) {
         const { provisionTemplates } = await import('@/lib/channels/provision-templates');
-        await provisionTemplates(effectiveWabaId, effectiveToken);
+        const channelId = (result as { channel_id?: string })?.channel_id;
+        await provisionTemplates(effectiveWabaId, effectiveToken, channelId && cand.phone_number_id && cand.waba_id
+          ? { kind: 'dedicated', scope: { db: service, businessId: business_id, ownerId: user.id,
+              channelId, wabaId: cand.waba_id, phoneId: cand.phone_number_id, token: effectiveToken, expectedStoredToken: cand.meta_access_token ?? undefined, deadline, signal: request.signal } }
+          : undefined);
       }
     } catch { /* non-fatal */ }
 

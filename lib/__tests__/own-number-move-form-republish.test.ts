@@ -34,7 +34,7 @@ const DAY = 86_400_000;
 const EV_PAST = 'aaaaaaaa-0000-4000-8000-000000000001';
 const EV_LIVE = 'aaaaaaaa-0000-4000-8000-000000000002';
 const EV_DRAFT = 'aaaaaaaa-0000-4000-8000-000000000003';
-const MOVE = { businessId: BIZ, fromWabaId: 'A', toWabaId: 'B', token: 'new-account-key' };
+const MOVE = { businessId: BIZ, fromWabaId: 'A', toWabaId: 'B', token: 'new-account-key', ownerId: 'synthetic-owner', channelId: CH, phoneId: PNID };
 
 const field = { id: 'name', type: 'text', label: 'Name', required: true };
 function formRow(id: string, extra: Record<string, unknown> = {}) {
@@ -157,7 +157,9 @@ describe('S10 which forms are republished on the new account', () => {
     await afterOwnNumberMove(c as any, MOVE, Date.now());
     expect(m.create).not.toHaveBeenCalled();
     expect(rowsOn('B')).toHaveLength(0);
-    expect(m.provision).toHaveBeenCalledWith('B', 'new-account-key');
+    expect(m.provision).toHaveBeenCalledWith('B', 'new-account-key', { kind: 'dedicated', scope: expect.objectContaining({
+      businessId: BIZ, ownerId: MOVE.ownerId, channelId: CH, phoneId: PNID, wabaId: 'B', token: 'new-account-key', deadline: expect.any(Number),
+    }) });
   });
 
   it('at most 10 forms per move', async () => {
@@ -235,7 +237,9 @@ describe('S11 order and time limits; F8 templates; F10 catalog', () => {
     db.tables.businesses[0].whatsapp_catalog_id = 'cat-1';
     await afterOwnNumberMove(c as any, MOVE, Date.now());
     expect(m.order).toEqual([`form:Waaiio Form f1 ${revisionOf(f).slice(0, 12)}`, 'templates', 'catalog']);
-    expect(m.provision).toHaveBeenCalledWith('B', 'new-account-key');
+    expect(m.provision).toHaveBeenCalledWith('B', 'new-account-key', { kind: 'dedicated', scope: expect.objectContaining({
+      businessId: BIZ, ownerId: MOVE.ownerId, channelId: CH, phoneId: PNID, wabaId: 'B', token: 'new-account-key', deadline: expect.any(Number),
+    }) });
     expect(m.catalog).toHaveBeenCalledTimes(1);
     expect(m.catalog.mock.calls[0][0]).toBe(c);
     expect(m.catalog.mock.calls[0][1]).toMatchObject({ id: BIZ, whatsapp_catalog_id: 'cat-1', country_code: 'NG', name: 'Shop' });

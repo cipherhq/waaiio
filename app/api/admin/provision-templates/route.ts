@@ -30,7 +30,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'META_CLOUD_WABA_ID or META_CLOUD_ACCESS_TOKEN not set' }, { status: 500 });
   }
 
-  const result = await provisionTemplates(wabaId, accessToken);
+  const result = await provisionTemplates(wabaId, accessToken, { kind: 'platform_legacy' });
 
   return NextResponse.json({
     message: 'Template provisioning complete',

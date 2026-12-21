@@ -4,6 +4,7 @@ import { createServiceClient } from '@/lib/supabase/service';
 import { MetaCloudService } from '@/lib/channels/meta-cloud';
 import { CAPABILITIES } from '@/lib/capabilities/types';
 import { REQUIRED_TEMPLATES } from '@/lib/channels/capability-template-definitions';
+import { provisionOrderStatus } from '@/lib/channels/order-status-provision';
 import { channelAccessToken, isOwnNumber } from '@/lib/channels/channel-key';
 import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
@@ -25,6 +26,7 @@ const READY_STATUSES = new Set(['APPROVED']);
 const PENDING_STATUSES = new Set(['PENDING']);
 
 export async function POST(request: NextRequest) {
+  const deadline = Date.now() + 20_000;
   try {
     // 1. Authenticate
     const supabase = await createClient();
@@ -97,7 +99,7 @@ export async function POST(request: NextRequest) {
     const service = createServiceClient();
     const { data: channel, error: channelError } = await service
       .from('whatsapp_channels')
-      .select('waba_id, meta_access_token, provider, channel_type, connection_method')
+      .select('id, waba_id, phone_number_id, meta_access_token, provider, channel_type, connection_method')
       .eq('business_id', business_id)
       .eq('provider', 'meta_cloud')
       .eq('is_active', true)
@@ -122,6 +124,18 @@ export async function POST(request: NextRequest) {
     if (!accessToken) {
       logger.error('[PROVISION] Channel key unusable');
       return NextResponse.json({ message: 'Failed to look up channel' }, { status: 500 });
+    }
+
+    // Ordering uses the current account's exact compatible definition and ownership proof.
+    // Other capability provisioning paths retain their existing behavior.
+    if (capability === 'ordering') {
+      const result = await provisionOrderStatus({ db: service, businessId: business_id, ownerId: user.id,
+        channelId: channel.id, wabaId: channel.waba_id, phoneId: channel.phone_number_id, token: accessToken,
+        expectedStoredToken: channel.meta_access_token, deadline, signal: request.signal });
+      const created = result.action === 'created' ? 1 : 0;
+      // Preserve the capability route's existing distinction between a ready or pending template and one needing attention.
+      const action = result.action === 'skipped' && result.readiness === 'needs_attention' ? 'needs_attention' : result.action;
+      return NextResponse.json({ message: `Provisioned ${created}/${templateDefs.length} templates`, provisioned: created > 0, results: [{ ...result, action }] });
     }
 
     const meta = new MetaCloudService({

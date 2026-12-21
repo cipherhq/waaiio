@@ -109,6 +109,14 @@ export interface CreateTemplateInput {
   allow_category_change?: boolean;
 }
 
+/** Safe structured template creation rejection for callers that must distinguish uncertainty. */
+export class TemplateCreateError extends Error {
+  constructor(readonly httpStatus: number, readonly code?: number, readonly subcode?: number) {
+    super('Template creation not acknowledged');
+    this.name = 'TemplateCreateError';
+  }
+}
+
 interface CloudApiResponse {
   messaging_product: string;
   contacts: Array<{ input: string; wa_id: string }>;
@@ -734,7 +742,22 @@ export class MetaCloudService {
     return res.json();
   }
 
-  async createTemplate(template: CreateTemplateInput): Promise<{ id: string; status: string; category: string }> {
+  /** Read-only provider ownership evidence relative to an internally pinned platform portfolio. */
+  async getClientWhatsAppBusinessAccounts(businessId: string, params: { after?: string; signal: AbortSignal }): Promise<unknown> {
+    if (!/^[1-9]\d{0,63}$/.test(businessId)) throw new Error('Invalid portfolio');
+    const query = new URLSearchParams({ fields: 'id,ownership_type', limit: '100' });
+    if (params.after) query.set('after', params.after);
+    params.signal.throwIfAborted();
+    const res = await fetch(`${this.baseUrl}/${businessId}/client_whatsapp_business_accounts?${query}`, {
+      headers: { Authorization: `Bearer ${this.accessToken}` },
+      signal: AbortSignal.any([params.signal, AbortSignal.timeout(8000)]),
+    });
+    if (!res.ok) throw new Error('Account ownership could not be verified');
+    return res.json();
+  }
+
+  async createTemplate(template: CreateTemplateInput, options?: { signal: AbortSignal; safeErrors: true }): Promise<{ id: string; status: string; category: string }> {
+    options?.signal.throwIfAborted();
     const res = await fetch(`${this.baseUrl}/${this.wabaId}/message_templates`, {
       method: 'POST',
       headers: {
@@ -742,10 +765,14 @@ export class MetaCloudService {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify(template),
-      signal: AbortSignal.timeout(8000),
+      signal: options ? AbortSignal.any([options.signal, AbortSignal.timeout(8000)]) : AbortSignal.timeout(8000),
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
+      if (options?.safeErrors) {
+        const boundedCode = (value: unknown): number | undefined => typeof value === 'number' && Number.isInteger(value) && value > 0 && value <= 10_000_000 ? value : undefined;
+        throw new TemplateCreateError(res.status, boundedCode(err?.error?.code), boundedCode(err?.error?.error_subcode));
+      }
       throw new Error(err?.error?.message || `Failed to create template: ${res.status}`);
     }
     return res.json();

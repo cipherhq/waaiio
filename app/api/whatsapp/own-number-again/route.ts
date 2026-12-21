@@ -21,6 +21,7 @@ const isUuid = (value: unknown): value is string => typeof value === 'string' &&
 const reply = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
 
 export async function POST(request: NextRequest) {
+  const deadline = Date.now() + 20_000;
   const origin = request.headers.get('origin');
   if (origin && origin !== request.nextUrl.origin) return reply({ error: 'Invalid request' }, 403);
   const body: Record<string, unknown> = await request.json().catch(() => null) ?? {};
@@ -41,7 +42,7 @@ export async function POST(request: NextRequest) {
 
     const { data: { user } } = await supabase.auth.getUser();
     const result = await finishAgain(db, { ...session, businessId }, attemptId.toLowerCase(), stepUpId.toLowerCase(),
-      shop.data.name, user?.email);
+      shop.data.name, user?.email, deadline, request.signal);
     return 'refused' in result ? ownNumberReply(result.refused) : reply(result);
   } catch {
     logger.error('[OWN-NUMBER] connect again failed');
