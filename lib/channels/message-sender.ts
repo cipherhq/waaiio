@@ -6,6 +6,7 @@
  */
 
 import { MetaCloudService } from './meta-cloud';
+import { MetaApiError } from './meta-api-error';
 import { isCircuitOpen, recordSuccess, recordFailure, CircuitBreakerOpenError } from '@/lib/circuit-breaker';
 import { PreEmissionRecoveryError } from './pre-emission-error';
 import { assertMessagingAllowed, MessagingSuspendedError } from '@/lib/channels/send-guard';
@@ -651,17 +652,27 @@ export class MetaCloudSender implements MessageSender {
         }
         throw err;
       }
-      reportFailure(err, { area: 'whatsapp_send', op: 'provider_send', businessId: this._businessId });
+      // A confidential operation can carry a handover code in its payload;
+      // provider errors may echo payload fields. Preserve typed status/code for
+      // health and outcome classification, and never log or return raw text.
+      const safeError = operationFence
+        ? err instanceof MetaApiError
+          ? new MetaApiError('Operation-scoped Meta send rejected', err.httpStatus, err.metaErrorCode, err.metaErrorSubcode)
+          : err instanceof WamidPersistenceError
+            ? new WamidPersistenceError(err.attemptId, err.wamid, 'Operation-scoped acknowledgement unavailable')
+            : new Error('Operation-scoped message outcome unverified')
+        : err;
+      reportFailure(safeError, { area: 'whatsapp_send', op: 'provider_send', businessId: this._businessId });
       // A left number has no health to judge (r5 §6.1): its failures are not counted.
       if (this.channel?.ownKey && this._supabase && !this.channel.retiredPass) {
-        await noteOwnNumberSendFailure(this._supabase, { channelId: this.channel.id, storedKey: this.channel.ownKey, phone: params.recipientPhone, error: err });
+        await noteOwnNumberSendFailure(this._supabase, { channelId: this.channel.id, storedKey: this.channel.ownKey, phone: params.recipientPhone, error: safeError });
       }
       if (attemptId && this._supabase) {
         if (err instanceof WamidPersistenceError) {
           // Message sent, WAMID persistence failed — already marked needs_reconciliation
         } else if (err instanceof Error && isAmbiguousTransportError(err)) {
           await markAmbiguous(this._supabase, attemptId);
-          throw new AmbiguousSendError(err.message, attemptId);
+          throw new AmbiguousSendError(operationFence ? 'Operation-scoped message outcome unverified' : err.message, attemptId);
         } else {
           await markFailed(this._supabase, attemptId);
           // #261: Release financial reservation on non-ambiguous provider failure
@@ -670,7 +681,7 @@ export class MetaCloudSender implements MessageSender {
           }
         }
       }
-      throw err;
+      throw safeError;
     }
   }
 
