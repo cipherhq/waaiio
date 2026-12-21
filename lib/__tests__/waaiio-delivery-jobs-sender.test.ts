@@ -19,22 +19,19 @@ function db(rows: Array<{ id: number; attempts: number }>, fenced: Set<number> =
   const from = (table: string) => {
     expect(table).toBe('delivery_outbox');
     const u: Update = { values: {}, filters: [] };
-    const scan: any = { limit: async () => ({ data: [], error: null }) };
-    for (const method of ['eq', 'is', 'lt', 'order']) scan[method] = () => scan;
     const q: any = {
       update: (values: Record<string, unknown>) => { u.values = values; updates.push(u); return q; },
       eq: (col: string, v: unknown) => { u.filters.push(['eq', col, v]); return q; },
       is: (col: string, v: unknown) => { u.filters.push(['is', col, v]); return q; },
-      select: (columns: string) => {
-        if (columns.includes('claimed_until')) return scan;
+      select: async () => {
         const id = u.filters.find(f => f[1] === 'id')?.[2] as number;
-        return Promise.resolve({ data: fenced.has(id) ? [] : [{ id }], error: null });
+        return { data: fenced.has(id) ? [] : [{ id }], error: null };
       },
     };
     return q;
   };
-  const rpc = vi.fn(async () => ({
-    data: rows.map(r => ({ ...r, business_id: 'b', order_id: 'o', job_id: 'j', kind: 'wd_rider_job', recipient_phone: '234', step: 'v1', payload: {} })),
+  const rpc = vi.fn(async (name: string) => ({
+    data: name === 'svc_dispatch_customer_on_way_expired' ? [] : rows.map(r => ({ ...r, business_id: 'b', order_id: 'o', job_id: 'j', kind: 'wd_rider_job', recipient_phone: '234', step: 'v1', payload: {} })),
     error: null,
   }));
   return { client: { rpc, from } as any, updates, rpc };

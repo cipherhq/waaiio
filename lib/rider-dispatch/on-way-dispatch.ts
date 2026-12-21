@@ -26,20 +26,12 @@ export async function settleExpiredCustomerDispatches(db: SupabaseClient, source
   limit: number, deadline: number): Promise<number> {
   if (Date.now() >= deadline) return 0;
   try {
-    const { data, error } = await db.from('delivery_outbox').select('id,business_id,order_id,job_id,kind,recipient_phone,step,attempts,claimed_until')
-      .eq('kind', 'customer_on_the_way').eq('attempts', 5).is('done_at', null).is('customer_dispatch_attempt_id', null)
-      .lt('claimed_until', new Date().toISOString()).order('id').limit(Math.min(limit, 50));
-    if (error || !data?.length) return 0;
-    const rows = data as unknown as OutboxRow[];
-    const ids = rows.flatMap(row => row.job_id ? [row.job_id] : []);
-    if (!ids.length) return 0;
-    const jobs = await db.from('delivery_jobs').select('id').in('id', ids).eq('source', source);
-    if (jobs.error || !jobs.data) return 0;
-    const eligible = new Set(jobs.data.map(job => job.id));
+    const { data, error } = await db.rpc('svc_dispatch_customer_on_way_expired', { p_source: source, p_limit: Math.min(limit,50) });
+    if (error || !Array.isArray(data)) return 0;
     let settled = 0;
-    for (const row of rows) {
+    for (const row of data as OutboxRow[]) {
       if (Date.now() >= deadline) break;
-      if (row.job_id && eligible.has(row.job_id) && await settleCustomerDispatch(db, row, 'exhausted_expired_unfenced')) settled++;
+      if (await settleCustomerDispatch(db, row, 'exhausted_expired_unfenced')) settled++;
     }
     if (settled) logger.withContext({ op: 'customer_dispatch.exhausted', source, count: settled }).warn('[RIDER-DISPATCH] Expired notices closed with unproven outcome');
     return settled;

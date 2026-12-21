@@ -99,8 +99,7 @@ describe('the timer logs failed ticks', () => {
     const db: Row = {
       from: (t: string) => {
         const q: Row = {};
-        for (const m of ['select', 'eq', 'in', 'is', 'order', 'lt']) q[m] = () => q;
-        q.limit = async () => ({ data: [], error: null });
+        for (const m of ['select', 'eq', 'in', 'is', 'order']) q[m] = () => q;
         q.maybeSingle = async () => ({ data: t === 'platform_settings' ? { value: true } : null, error: null });
         q.range = async () => ({ data: [], error: null });
         return q;

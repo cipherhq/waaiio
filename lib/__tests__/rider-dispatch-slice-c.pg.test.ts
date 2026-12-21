@@ -43,6 +43,7 @@ const m = vi.hoisted(() => ({
   user: null as null | { id: string; email?: string },
   sent: [] as Array<{ via: string; msg: Row; bound: string | null; id: string }>,
   onSend: null as null | (() => Promise<void>),
+  beforeGuard: null as null | ((msg:Row) => Promise<void>),
   /** A rider translation that is longer than WhatsApp's 1,024-character button body (#1344). */
   longTranslation: false,
   /** M614 F16: a stand-in rider translator (own number); protected values must come through unchanged. */
@@ -94,7 +95,12 @@ vi.mock('@/lib/channels/channel-resolver', () => {
           message_category,template_name,transaction_ref,billing_purpose,status,financial_disposition)
           VALUES($1,$2,$3,'10001',$4,$5,$6,$7,'delivery_update','sending','reserved')`,
         [attempt,bound,CH,msg.to,msg.messageCategory,msg.templateName ?? null,msg.transactionRef]);
-        if (await msg.currentEmissionAllowed?.(attempt) !== true) throw new Error('synthetic guard denied');
+        if(m.beforeGuard)await m.beforeGuard(msg);
+        if (await msg.currentEmissionAllowed?.(attempt) !== true) {
+          await q(`UPDATE public.message_send_attempts SET status='failed_send' WHERE id=$1`,[attempt]);
+          const {GateBlockError}=await import('@/lib/channels/attempt-recording');
+          throw new GateBlockError('synthetic guard denied');
+        }
       }
       m.sent.push({ via, msg, bound, id });
       if (m.onSend) await m.onSend();
@@ -261,7 +267,7 @@ beforeAll(async () => {
   await q(`UPDATE public.whatsapp_channels SET is_active=true,provider='meta_cloud',phone_number_id='10001',waba_id='20002' WHERE id=$1`,[CH]);
   await setSwitch(true);
 }, 60_000);
-beforeEach(async () => { m.sent = []; m.onSend = null; m.channelFor = {}; m.statusTemplateApproved = false; m.customerTranslate = null; as(null); await setSwitch(true); vi.restoreAllMocks(); });
+beforeEach(async () => { m.sent = []; m.onSend = null; m.beforeGuard=null; m.channelFor = {}; m.statusTemplateApproved = false; m.customerTranslate = null; as(null); await setSwitch(true); vi.restoreAllMocks(); });
 afterAll(async () => { await setSwitch(false); await pool.end(); });
 
 describe('platform switch off', () => {
@@ -565,6 +571,31 @@ describe('the delivery journey', () => {
       tappedMessageId:notices[0].id,inboundMessageId });
     expect(sentTo(o.customer).some(x=>String(x.msg.text).includes(live.delivery_code))).toBe(true);
     expect(passedToTranslator.join(' ')).not.toContain(live.delivery_code);
+    // A reclaimed copy of the same signed Track receipt must not disclose twice.
+    await q(`UPDATE public.delivery_jobs SET last_track_reply_at=now()-interval '3 minutes' WHERE id=$1`,[o.jobId]);
+    await handleRiderDispatchInbound({supabase:db as never,sender:sender() as never,from:o.customer,text:action,messageType:'button',channel:CHANNEL as never,tappedMessageId:notices[0].id,inboundMessageId});
+    expect(sentTo(o.customer).filter(x=>String(x.msg.text).includes(live.delivery_code))).toHaveLength(1);
+    // Suspension after admission and a new pending STOP choice both deny fresh confidential emission.
+    for (const reason of ['suspended','pending_stop'] as const) {
+      const freshId=`wamid.track.${randomUUID()}`;
+      await q(`UPDATE public.delivery_jobs SET last_track_reply_at=now()-interval '3 minutes' WHERE id=$1`,[o.jobId]);
+      await q('INSERT INTO public.whatsapp_inbound_receipts(channel_id,message_id,sender_phone,provider_timestamp) VALUES($1,$2,$3,now())',[CH,freshId,o.customer]);
+      m.beforeGuard=async msg=>{
+        if(!msg.transactionRef?.startsWith('delivery-track:'))return;
+        if(reason==='suspended')await q('UPDATE public.businesses SET messaging_suspended=true WHERE id=$1',[s.id]);
+        else await q(`INSERT INTO public.bot_sessions(whatsapp_number,business_id,current_step,session_data,is_active,expires_at)
+          VALUES($1,NULL,'select_business_suggestion',$2,true,now()+interval '1 hour')`,[o.customer,JSON.stringify({_inbound_channel_id:CH,_pending_stop_choice:null})]);
+      };
+      try {
+        await handleRiderDispatchInbound({supabase:db as never,sender:sender() as never,from:o.customer,text:action,messageType:'button',channel:CHANNEL as never,tappedMessageId:notices[0].id,inboundMessageId:freshId});
+        expect(sentTo(o.customer).filter(x=>String(x.msg.text).includes(live.delivery_code))).toHaveLength(1);
+      } finally {
+        m.beforeGuard=null;
+        await q('UPDATE public.businesses SET messaging_suspended=false WHERE id=$1',[s.id]);
+        await q('DELETE FROM public.bot_sessions WHERE whatsapp_number=$1 AND business_id IS NULL',[o.customer]);
+      }
+    }
+
     await expect(q('UPDATE public.delivery_outbox SET done_at=NULL WHERE id=$1',[fenced.id])).rejects.toThrow('fence is immutable');
     await expect(q('DELETE FROM public.delivery_outbox WHERE id=$1',[fenced.id])).rejects.toThrow('fence is immutable');
   });
@@ -580,18 +611,51 @@ describe('the delivery journey', () => {
     const [secret] = await q('SELECT pickup_code FROM public.delivery_job_secrets WHERE job_id=$1',[o.jobId]);
     as(s.owner);
     const j = await job(o.orderId);
+    let dispatchProof:Row|null=null;
+    const original=db.rpc.bind(db);
+    const spy=vi.spyOn(db,'rpc').mockImplementation(async(name:unknown,args:unknown)=>{
+      const result=await original(name,args);
+      if(name==='svc_dispatch_customer_on_way_begin'&&result.data)dispatchProof={...(args as Row),fencedAt:result.data.fencedAt};
+      return result;
+    });
     m.onSend = async () => {
       if (m.sent.at(-1)?.msg.templateName === 'delivery_status_track_v1') throw new Error('synthetic lost response');
     };
     expect((await json(await handoverPost(send('POST','/api/handover',{businessId:s.id,jobId:o.jobId,riderStaffId:r.staffId,version:j.version,code:secret.pickup_code})))).body.ok).toBe(true);
-    m.onSend = null;
+    m.onSend = null;spy.mockRestore();
     const [fenced] = await q('SELECT done_at,last_error,attempts,customer_dispatch_attempt_id FROM public.delivery_outbox WHERE job_id=$1 AND kind=$2',[o.jobId,'customer_on_the_way']);
     expect(fenced.done_at).toBeTruthy();
     expect(fenced.last_error).toBe('dispatch_outcome_indeterminate');
     expect(fenced.attempts).toBe(1);
     expect(fenced.customer_dispatch_attempt_id).toBeTruthy();
+    expect(dispatchProof).toBeTruthy();
+    const proof=dispatchProof as unknown as Row;
+    await q(`UPDATE public.message_send_attempts SET status='accepted',meta_message_id='wamid.',meta_accepted_at=now() WHERE id=$1`,[fenced.customer_dispatch_attempt_id]);
+    expect((await db.rpc('svc_dispatch_customer_on_way_finish',{p_claim:proof.p_claim,p_scope:proof.p_scope,p_attempt:proof.p_attempt,p_fenced_at:proof.fencedAt,p_outcome:'accepted_reference_unavailable',p_wamid:'wamid.'})).data).toBe(false);
     await drain();
     expect(sentTo(o.customer).filter(x=>x.msg.templateName==='delivery_status_track_v1')).toHaveLength(1);
+  });
+
+  it('does not emit after the business becomes suspended while the dispatch fence is acknowledged', async () => {
+    m.statusTemplateApproved=true;
+    const s=await shop(),r=await rider(s),o=await offered(s,r);
+    const [offerRow]=await q('SELECT offer_token FROM public.delivery_offers WHERE job_id=$1',[o.jobId]);
+    expect(await inbound(r.digits,jobButton(offerRow.offer_token,'accept'),'button',o.offer.id)).toBe(true);
+    await drain();
+    const [secret]=await q('SELECT pickup_code FROM public.delivery_job_secrets WHERE job_id=$1',[o.jobId]);
+    as(s.owner);const j=await job(o.orderId);
+    const original=db.rpc.bind(db);
+    const spy=vi.spyOn(db,'rpc').mockImplementation(async(name:unknown,args:unknown)=>{
+      const result=await original(name,args);
+      if(name==='svc_dispatch_customer_on_way_begin'&&result.data)await q('UPDATE public.businesses SET messaging_suspended=true WHERE id=$1',[s.id]);
+      return result;
+    });
+    try {
+      expect((await json(await handoverPost(send('POST','/api/handover',{businessId:s.id,jobId:o.jobId,riderStaffId:r.staffId,version:j.version,code:secret.pickup_code})))).body.ok).toBe(true);
+      expect(sentTo(o.customer).filter(x=>x.msg.templateName==='delivery_status_track_v1')).toHaveLength(0);
+      const [row]=await q('SELECT done_at,last_error,customer_dispatch_attempt_id FROM public.delivery_outbox WHERE job_id=$1 AND kind=$2',[o.jobId,'customer_on_the_way']);
+      expect(row.done_at).toBeTruthy();expect(row.last_error).toBe('known_no_emission');expect(row.customer_dispatch_attempt_id).toBeTruthy();
+    } finally {spy.mockRestore();await q('UPDATE public.businesses SET messaging_suspended=false WHERE id=$1',[s.id]);}
   });
 
   it('F44: four digits while a card PIN step is open stay with that step; the job is unchanged', async () => {

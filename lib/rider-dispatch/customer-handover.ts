@@ -50,15 +50,17 @@ async function currentBinding(db: SupabaseClient, businessId: string): Promise<B
 
 async function readHandover(db: SupabaseClient, business: string, job: string, order: string, phone: string, mode: Mode): Promise<HandoverFacts | null> {
   try {
-    const [binding, jobRes, orderRes, secretRes] = await Promise.all([
+    const [binding, jobRes, orderRes, secretRes, shopRes] = await Promise.all([
       currentBinding(db, business),
       db.from('delivery_jobs').select('id,business_id,order_id,source,status,version,rider_id,rider_staff_id,rider_phone,rider_name,customer_no_thanks_at')
         .eq('id', job).eq('business_id', business).eq('order_id', order).maybeSingle(),
       db.from('orders').select('id,business_id,status,delivery_phone,user_id,channel,reference_code').eq('id', order).eq('business_id', business).maybeSingle(),
       db.from('delivery_job_secrets').select('delivery_code,code_attempts,code_locked_at,awaiting_code_until,customer_token,updated_at').eq('job_id', job).maybeSingle(),
+      db.from('businesses').select('status,messaging_suspended').eq('id',business).maybeSingle(),
     ]);
     const j = jobRes.data, o = orderRes.data, s = secretRes.data;
-    if (!binding || jobRes.error || orderRes.error || secretRes.error || !j || !o || !s
+    if (!binding || jobRes.error || orderRes.error || secretRes.error || shopRes.error || shopRes.data?.status !== 'active'
+      || shopRes.data.messaging_suspended !== false || !j || !o || !s
       || j.id !== job || j.business_id !== business || j.order_id !== order || !LIVE_HANDOVER.includes(j.status)
       || o.status !== 'shipped' || normalizePhone(o.delivery_phone) !== phone || !/^[1-9][0-9]{6,14}$/.test(phone)
       || !/^[0-9]{4}$/.test(s.delivery_code ?? '') || s.code_attempts >= 5 || s.code_locked_at || !s.customer_token
@@ -150,12 +152,20 @@ export async function sendOnTheWayNotice(db: SupabaseClient, row: OutboxRow, ctx
     if (!fresh || !sameFacts(facts, fresh) || sender.matchesTransport?.(fresh.binding.channel.id, claim.business, {
       accessToken: fresh.binding.credential, phoneNumberId: fresh.binding.channel.phone_number_id!, wabaId: fresh.binding.channel.waba_id!,
     }) !== true) return false;
+    if (!await customerMayGetUpdates(db, claim.business, phone)) return false;
     attempt = attemptId;
     const { data, error } = await db.rpc('svc_dispatch_customer_on_way_begin', { p_claim: claim, p_scope: facts.scope, p_attempt: attemptId });
     if (error || data?.id !== claim.id || data?.attempt !== attemptId || typeof data?.fencedAt !== 'string'
       || Date.parse(data.lease) !== Date.parse(claim.lease) || !/^[0-9a-f]{64}$/.test(data.scopeSha256 ?? '')) return false;
     fencedAt = data.fencedAt;
-    return Date.parse(claim.lease) > Date.now() && (mode !== 'service' || windowOpen(window));
+    // The lock can have waited. Re-read all volatile authority after the one-way fence.
+    const finalWindow = await windowEnd(db,facts.binding.channel.id,phone);
+    const finalFacts = await readHandover(db,claim.business,claim.job,claim.order,phone,mode);
+    return finalWindow !== 'unknown' && (windowOpen(finalWindow) && !facts.noThanks ? 'service' : 'utility') === mode
+      && !!finalFacts && sameFacts(facts,finalFacts) && await customerMayGetUpdates(db,claim.business,phone)
+      && sender.matchesTransport?.(finalFacts.binding.channel.id,claim.business,{accessToken:finalFacts.binding.credential,
+        phoneNumberId:finalFacts.binding.channel.phone_number_id!,wabaId:finalFacts.binding.channel.waba_id!}) === true
+      && Date.parse(claim.lease) > Date.now() && (mode !== 'service' || windowOpen(finalWindow));
   };
   const finish = async (outcome: string, wamid: string | null) => {
     if (!attempt || !fencedAt) return;
@@ -190,12 +200,21 @@ export async function sendOnTheWayNotice(db: SupabaseClient, row: OutboxRow, ctx
 interface TrackTap { from: string; channelId: string; tappedMessageId: string | null; token: string; inboundMessageId?: string }
 
 /** Positive original acceptance and the authentic current tap grant only this exact buyer's live code. */
+async function noCurrentStopChoice(db: SupabaseClient, business: string, channel: string, phone: string): Promise<boolean> {
+  const { data, error } = await db.from('bot_sessions').select('session_data')
+    .eq('whatsapp_number',phone).eq('is_active',true).gt('expires_at',new Date().toISOString())
+    .or(`business_id.eq.${business},business_id.is.null`).eq('session_data->>_inbound_channel_id',channel).limit(3);
+  return !error && Array.isArray(data) && data.length <= 2 && !data.some(row => row.session_data
+    && ('_pending_stop' in row.session_data || '_pending_stop_choice' in row.session_data));
+}
+
 async function trackAuthorized(db: SupabaseClient, view: JobView, tap: TrackTap): Promise<HandoverFacts | null> {
   if (!tap.tappedMessageId || !tap.inboundMessageId) return null;
   const { job } = view;
   const facts = await readHandover(db, job.businessId, job.id, job.orderId, tap.from, 'service');
   if (!facts || facts.token !== tap.token || facts.binding.channel.id !== tap.channelId
-    || !await customerMayGetUpdates(db, job.businessId, tap.from) || !await verifiedOrderRecipient(db, facts.order, tap.from)) return null;
+    || !await customerMayGetUpdates(db, job.businessId, tap.from) || !await noCurrentStopChoice(db,job.businessId,tap.channelId,tap.from)
+    || !await verifiedOrderRecipient(db, facts.order, tap.from)) return null;
   const [ref, original, receipt] = await Promise.all([
     db.from('delivery_message_refs').select('kind').eq('meta_message_id', tap.tappedMessageId).eq('business_id', job.businessId)
       .eq('job_id', job.id).eq('recipient_phone', tap.from).maybeSingle(),
@@ -215,25 +234,38 @@ async function trackAuthorized(db: SupabaseClient, view: JobView, tap: TrackTap)
   const now = Date.now();
   if (!(received <= now && received + WINDOW_MS - WINDOW_MARGIN_MS > now)) return null;
   const fresh = await readHandover(db, job.businessId, job.id, job.orderId, tap.from, 'service');
-  return fresh && sameFacts(facts, fresh) ? fresh : null;
+  return fresh && sameFacts(facts, fresh) && await customerMayGetUpdates(db, job.businessId, tap.from)
+    && await noCurrentStopChoice(db,job.businessId,tap.channelId,tap.from) ? fresh : null;
+}
+
+async function noOtherTrackAttempt(db: SupabaseClient, business: string, reference: string, currentAttempt?: string): Promise<boolean> {
+  const query = db.from('message_send_attempts').select('id', { count: 'exact', head: true })
+    .eq('business_id', business).eq('transaction_ref', reference);
+  const { count, error } = await (currentAttempt ? query.neq('id',currentAttempt) : query);
+  return !error && count === 0;
 }
 
 export async function sendTrackHandover(db: SupabaseClient, sender: MessageSender, view: JobView, tap: TrackTap,
   t: Translate, track: { text: string; protect: string[] }): Promise<boolean> {
   try {
+    if (!tap.inboundMessageId) return false;
+    const transactionRef = `delivery-track:${view.job.id}:${tap.inboundMessageId}`;
+    if (!await noOtherTrackAttempt(db,view.job.businessId,transactionRef)) return true;
     const facts = await trackAuthorized(db, view, tap);
     if (!facts) return false;
     const text = await localizedCode(t, `${track.text}\n\nYour delivery code is *${CODE_PLACEHOLDER}*. Give it to the rider only when you have your order.`, track.protect, facts.code);
     await sender.sendText({ to: tap.from, text, messageCategory: 'service', noRetry: true, billingPurpose: PURPOSE,
-      transactionRef: `delivery-track:${view.job.id}:${tap.inboundMessageId}`,
+      transactionRef,
       currentEmissionAllowed: async (attemptId?: string) => {
         if (!attemptId || sender.boundBusinessId !== view.job.businessId) return false;
-        const attempt = await db.from('message_send_attempts').select('status,attempt_scope,business_id,channel_id,phone_number_id,recipient_phone,transaction_ref')
+        const attempt = await db.from('message_send_attempts').select('status,attempt_scope,business_id,channel_id,phone_number_id,recipient_phone,transaction_ref,message_category,template_name,billing_purpose,meta_message_id,meta_accepted_at')
           .eq('id', attemptId).maybeSingle();
         if (attempt.error || attempt.data?.status !== 'sending' || attempt.data.attempt_scope !== 'business'
           || attempt.data.business_id !== view.job.businessId || attempt.data.channel_id !== tap.channelId
           || attempt.data.phone_number_id !== facts.binding.channel.phone_number_id || attempt.data.recipient_phone !== tap.from
-          || attempt.data.transaction_ref !== `delivery-track:${view.job.id}:${tap.inboundMessageId}`) return false;
+          || attempt.data.transaction_ref !== transactionRef || attempt.data.message_category !== 'service' || attempt.data.template_name !== null
+          || attempt.data.billing_purpose !== PURPOSE || attempt.data.meta_message_id !== null || attempt.data.meta_accepted_at !== null
+          || !await noOtherTrackAttempt(db,view.job.businessId,transactionRef,attemptId)) return false;
         const current = await trackAuthorized(db, view, tap);
         return !!current && sameFacts(facts, current) && sender.matchesTransport?.(tap.channelId, view.job.businessId, {
           accessToken: current.binding.credential, phoneNumberId: current.binding.channel.phone_number_id!, wabaId: current.binding.channel.waba_id!,

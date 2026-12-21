@@ -163,7 +163,7 @@ BEGIN
      OR (r.recipient_phone IS NOT NULL AND r.recipient_phone IS DISTINCT FROM a.recipient_phone)
      OR a.transaction_ref IS DISTINCT FROM 'delivery-on-way:' || r.id::text || ':' || r.attempts::text
      OR (a.message_category IS DISTINCT FROM 'service' AND a.message_category IS DISTINCT FROM 'utility')
-     OR (a.message_category = 'service' AND a.template_name IS NOT NULL)
+     OR (a.message_category = 'service' AND (a.template_name IS NOT NULL OR j.customer_no_thanks_at IS NOT NULL))
      OR (a.message_category = 'utility' AND COALESCE(a.template_name,'') NOT IN ('delivery_status_track_v1','delivery_on_the_way')) THEN RETURN NULL; END IF;
   SELECT * INTO b FROM public.businesses WHERE id = o.business_id;
   IF NOT FOUND OR b.status IS DISTINCT FROM 'active' OR b.messaging_suspended IS DISTINCT FROM false THEN RETURN NULL; END IF;
@@ -229,7 +229,7 @@ BEGIN
   SELECT * INTO a FROM public.message_send_attempts WHERE id=p_attempt FOR UPDATE;
   IF NOT FOUND OR private.delivery_customer_dispatch_digest_674(r,a,p_scope) IS DISTINCT FROM r.customer_dispatch_scope_sha256 THEN RETURN false; END IF;
   IF p_outcome IN ('accepted','accepted_reference_unavailable') THEN
-    IF a.status IS DISTINCT FROM 'accepted' OR NULLIF(p_wamid,'') IS NULL OR a.meta_message_id IS DISTINCT FROM p_wamid
+    IF a.status IS DISTINCT FROM 'accepted' OR p_wamid IS NULL OR p_wamid !~ '^wamid\.[^[:space:]]+$' OR a.meta_message_id IS DISTINCT FROM p_wamid
        OR a.meta_accepted_at IS NULL THEN RETURN false; END IF;
     SELECT EXISTS(SELECT 1 FROM public.delivery_message_refs f WHERE f.meta_message_id=p_wamid AND f.business_id=r.business_id
       AND f.job_id=r.job_id AND f.recipient_phone=a.recipient_phone AND f.kind=r.kind) INTO v_ref;
@@ -269,3 +269,16 @@ CREATE TRIGGER delivery_customer_dispatch_protect_674 BEFORE INSERT OR UPDATE OR
   FOR EACH ROW EXECUTE FUNCTION private.delivery_customer_dispatch_protect_674();
 
 COMMIT;
+
+-- Select expired work from its own authoritative lane before limiting.
+CREATE FUNCTION public.svc_dispatch_customer_on_way_expired(p_source text,p_limit integer)
+RETURNS SETOF public.delivery_outbox LANGUAGE sql SECURITY INVOKER SET search_path = '' AS $$
+  SELECT r.* FROM public.delivery_outbox r JOIN public.delivery_jobs j
+    ON j.id=r.job_id AND j.business_id=r.business_id AND j.order_id=r.order_id
+  WHERE p_source IN ('shop_order','pool_order') AND j.source=p_source AND r.kind='customer_on_the_way'
+    AND r.attempts=5 AND r.done_at IS NULL AND r.customer_dispatch_attempt_id IS NULL
+    AND r.claimed_until<pg_catalog.clock_timestamp()
+  ORDER BY r.id LIMIT LEAST(GREATEST(p_limit,0),50);
+$$;
+REVOKE ALL ON FUNCTION public.svc_dispatch_customer_on_way_expired(text,integer) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.svc_dispatch_customer_on_way_expired(text,integer) TO service_role;

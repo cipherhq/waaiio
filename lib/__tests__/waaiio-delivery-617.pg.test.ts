@@ -54,7 +54,7 @@ import { createPgSupabase } from './helpers/pg-supabase';
 
 // Route cases only (round 3): the handlers run on this database as service_role; the signed-in user is m.user.
 const m = vi.hoisted(() => ({ service: null as unknown, user: null as null | { id: string; email?: string },
-  poolDrains: 0, dispatchDrains: 0 }));
+  poolDrains: 0, dispatchDrains: 0, noticeShop: null as string | null, noticeSent: [] as Array<{id:string;msg:Record<string,any>}> }));
 vi.mock('@/lib/supabase/service', () => ({ createServiceClient: () => m.service }));
 vi.mock('@supabase/ssr', () => ({
   createServerClient: () => ({ auth: { getUser: async () => ({ data: { user: m.user }, error: null }) } }),
@@ -76,10 +76,28 @@ vi.mock('@/lib/logger', () => {
   return { logger };
 });
 vi.mock('@/lib/channels/channel-resolver', () => ({
-  ChannelResolver: class { resolveByBusinessId = async () => ({ channel: { id: '6f1c0a52-3c55-4b8e-9d55-0d3a7d1e6b01' } }); },
+  ChannelResolver: class { resolveByBusinessId = async (businessId: string) => {
+    if (m.noticeShop !== businessId) return { channel: { id: '6f1c0a52-3c55-4b8e-9d55-0d3a7d1e6b01' } };
+    const channel = await one('SELECT c.* FROM public.whatsapp_channels c JOIN public.businesses b ON b.assigned_channel_id=c.id WHERE b.id=$1',[businessId]);
+    return { channel, cloud: { matchesCredentials: () => true, getTemplates: async () => ({data:[{
+      name:'delivery_status_track_v1',id:'1',status:'APPROVED',language:'en_US',category:'UTILITY',components:[
+        {type:'BODY',text:'Order {{1}} from {{2}} is out for delivery. Your assigned rider is {{3}}. Tap Track for your order status and handover instructions.'},
+        {type:'BUTTONS',buttons:[{type:'QUICK_REPLY',text:'Track'}]}]
+    }]}) }, sender: {boundBusinessId:businessId,matchesTransport:(id:string,biz:string)=>id===channel.id&&biz===businessId,
+      sendTemplate:async(msg:Row)=>{
+        const attempt=randomUUID(),id=`wamid.pool.${randomUUID()}`;
+        await q(`INSERT INTO public.message_send_attempts(id,business_id,channel_id,phone_number_id,recipient_phone,message_category,template_name,transaction_ref,billing_purpose,status,financial_disposition)
+          VALUES($1,$2,$3,$4,$5,'utility',$6,$7,'delivery_update','sending','reserved')`,[attempt,businessId,channel.id,channel.phone_number_id,msg.to,msg.templateName,msg.transactionRef]);
+        if(await msg.currentEmissionAllowed(attempt)!==true)throw new Error('synthetic guard denied');
+        m.noticeSent.push({id,msg});
+        await q(`UPDATE public.message_send_attempts SET status='accepted',meta_message_id=$2,meta_accepted_at=now() WHERE id=$1`,[attempt,id]);
+        return {success:true,messageId:id};
+      } } };
+  }; },
 }));
-vi.mock('@/lib/waaiio-delivery/jobs/sender', () => ({ drainPoolOutbox: async () => { m.poolDrains += 1; return {}; } }));
-vi.mock('@/lib/rider-dispatch/outbox', () => ({ drainDispatchOutbox: async () => { m.dispatchDrains += 1; return {}; } }));
+vi.mock('@/lib/waaiio-delivery/jobs/sender', async original => ({ ...await original<typeof import('@/lib/waaiio-delivery/jobs/sender')>(), drainPoolOutbox: async () => { m.poolDrains += 1; return {}; } }));
+vi.mock('@/lib/rider-dispatch/outbox', async original => ({ ...await original<typeof import('@/lib/rider-dispatch/outbox')>(), drainDispatchOutbox: async () => { m.dispatchDrains += 1; return {}; } }));
+vi.mock('@/lib/rider-dispatch/localize', () => ({customerLocalizer:async()=>async(t:string)=>t,riderLocalizer:async()=>async(t:string)=>t}));
 import { GET as orderGet } from '@/app/api/delivery/orders/[orderId]/route';
 import { GET as handoverGet, POST as handoverPost } from '@/app/api/handover/route';
 
@@ -260,6 +278,15 @@ async function pickedUp(o: Awaited<ReturnType<typeof paidJob>>, r: { id: string;
 beforeAll(async () => {
   pool = new pg.Pool({ connectionString: url, max: 12 });
   m.service = createPgSupabase(pool, []);
+  // The release oracle omits Supabase default grants when a table has no ACL.
+  // Match the existing slice C setup for these actual server-side reads only.
+  await q(`DO $$ DECLARE t text; BEGIN
+    FOREACH t IN ARRAY ARRAY['orders','blocked_phones','messaging_opt_outs'] LOOP
+      IF EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relname=t AND c.relacl IS NULL) THEN
+        EXECUTE format('GRANT SELECT ON public.%I TO service_role',t);
+      END IF;
+    END LOOP;
+  END $$`);
   // M622 (late payment L4) restates the step-up list M617 sets: it is rolled back first (no late-payment data exists
   // in this disposable database), so M617 is tested alone.
   if ((await one(`SELECT to_regprocedure('private.late_payment_hand_close(uuid,text,text,date,text,uuid,text,uuid)') IS NOT NULL AS m622`)).m622) {
@@ -366,11 +393,40 @@ describe('M674 customer notice fence on pool delivery', () => {
     const begin = (candidate: Row) => svc('svc_dispatch_customer_on_way_begin',[JSON.stringify(claim),JSON.stringify(candidate),attempt]);
     expect(await begin({...scope,assignVersion:scope.assignVersion+1})).toBeNull();
     expect(await begin({...scope,courierId:randomUUID()})).toBeNull();
-    const fence = await begin(scope);
-    expect(fence).toMatchObject({id:r.id,attempt});
-    expect(await begin(scope)).toBeNull();
-    const persisted = await one('SELECT customer_dispatch_attempt_id,last_error FROM public.delivery_outbox WHERE id=$1',[r.id]);
-    expect(persisted).toMatchObject({customer_dispatch_attempt_id:attempt,last_error:'dispatch_outcome_indeterminate'});
+    await q(`UPDATE public.message_send_attempts SET status='failed_send' WHERE id=$1`,[attempt]);
+    // Release the genuine pool claim without using an attempt, then run the actual pool drain.
+    const preciseDb = createPgSupabase(pool,[],undefined,undefined,true);
+    const {releaseRow}=await vi.importActual<typeof import('@/lib/rider-dispatch/outbox')>('@/lib/rider-dispatch/outbox');
+    expect(await releaseRow(preciseDb as never,{...r,claimed_until:r.lease})).toBe(true);
+    // Isolate only this synthetic notice from the other fixture rows without changing their state.
+    const held = await q(`SELECT id,claimed_until::text AS lease FROM public.delivery_outbox WHERE id<>$1 AND done_at IS NULL`,[r.id]);
+    await q(`UPDATE public.delivery_outbox SET claimed_until=now()+interval '10 minutes' WHERE id<>$1 AND done_at IS NULL`,[r.id]);
+    m.noticeShop=o.shop.id;m.noticeSent=[];
+    vi.stubEnv('META_CLOUD_ACCESS_TOKEN','synthetic-pool-template-test-key');
+    try {
+      const {drainPoolOutbox}=await vi.importActual<typeof import('@/lib/waaiio-delivery/jobs/sender')>('@/lib/waaiio-delivery/jobs/sender');
+      await drainPoolOutbox(preciseDb as never);
+      expect(m.noticeSent).toHaveLength(1);
+      expect(m.noticeSent[0].msg.templateName).toBe('delivery_status_track_v1');
+      expect(m.noticeSent[0].msg.templateParams).toHaveLength(3);
+      const persisted = await one('SELECT customer_dispatch_attempt_id,last_error FROM public.delivery_outbox WHERE id=$1',[r.id]);
+      expect(persisted.last_error).toBe('accepted');
+      expect(persisted.customer_dispatch_attempt_id).not.toBe(attempt);
+      expect(await one('SELECT job_id,recipient_phone FROM public.delivery_message_refs WHERE meta_message_id=$1',[m.noticeSent[0].id])).toMatchObject({job_id:o.jobId,recipient_phone:o.customer});
+      await drainPoolOutbox(preciseDb as never);
+      expect(m.noticeSent).toHaveLength(1);
+      expect(await begin(scope)).toBeNull();
+      const expired=await one(`INSERT INTO public.delivery_outbox(business_id,order_id,job_id,kind,step,attempts,claimed_until)
+        VALUES($1,$2,$3,'customer_on_the_way','expired-lane-test',5,now()-interval '1 minute') RETURNING id`,[o.shop.id,o.orderId,o.jobId]);
+      expect((await asRole('service_role',"SELECT id FROM public.svc_dispatch_customer_on_way_expired('shop_order',50)")).some(row=>row.id===expired.id)).toBe(false);
+      expect((await asRole('service_role',"SELECT id FROM public.svc_dispatch_customer_on_way_expired('pool_order',50)")).some(row=>row.id===expired.id)).toBe(true);
+      await drainPoolOutbox(preciseDb as never);
+      expect((await one('SELECT last_error FROM public.delivery_outbox WHERE id=$1',[expired.id])).last_error).toBe('dispatch_unproven_exhausted');
+      expect(m.noticeSent).toHaveLength(1);
+    } finally {
+      m.noticeShop=null;vi.unstubAllEnvs();
+      for(const old of held)await q('UPDATE public.delivery_outbox SET claimed_until=$2 WHERE id=$1 AND done_at IS NULL',[old.id,old.lease]);
+    }
   });
 });
 

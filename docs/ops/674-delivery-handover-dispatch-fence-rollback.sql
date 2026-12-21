@@ -9,6 +9,7 @@ DO $$ BEGIN
   END IF;
 END $$;
 DROP TRIGGER delivery_customer_dispatch_protect_674 ON public.delivery_outbox;
+DROP FUNCTION public.svc_dispatch_customer_on_way_expired(text,integer);
 DROP FUNCTION public.svc_dispatch_customer_on_way_finish(jsonb,jsonb,uuid,timestamptz,text,text);
 DROP FUNCTION public.svc_dispatch_customer_on_way_begin(jsonb,jsonb,uuid);
 DROP FUNCTION public.svc_dispatch_customer_on_way_settle_unfenced(bigint,uuid,uuid,uuid,text,text,integer,timestamptz,text,text);

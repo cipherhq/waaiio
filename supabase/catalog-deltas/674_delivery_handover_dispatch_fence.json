@@ -55,7 +55,7 @@
      }
     ],
     "arguments": "p_claim jsonb, p_scope jsonb, p_attempt uuid",
-    "body_sha256": "0f7de37b0c7e878054a03970e0013fed56670ee9724ab48f023f6614515aa5be",
+    "body_sha256": "73b6b977e2720ab47bfeba9250e7ce8096f2c11e652000f262ca66cc6a2956cc",
     "config": [
      "search_path=\"\""
     ],
@@ -69,7 +69,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "8c1515351dc145768f7bd78b371fae1015642d631ac8e5d14935a1e2fe529761",
+   "after_sha256": "8e777810efddd9dd673c5b1508de27cf145dd6188c351155c3f562ec960f1eaf",
    "identity": "function:private.delivery_customer_dispatch_begin_674(p_claim jsonb, p_scope jsonb, p_attempt uuid)",
    "operation": "add"
   },
@@ -119,7 +119,7 @@
      }
     ],
     "arguments": "p_claim jsonb, p_scope jsonb, p_attempt uuid, p_fenced_at timestamp with time zone, p_outcome text, p_wamid text",
-    "body_sha256": "d782aa5ab583259ebf9283350c6e3c8520652a7a0e2dcd8269e2b11e150f7f56",
+    "body_sha256": "4ddd688083945ba9e5613c7ae4b07a6f46ed2030992f81c7e91dcc49d2d19ef6",
     "config": [
      "search_path=\"\""
     ],
@@ -133,7 +133,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "7b083a6b44cc9c67ca2bad81abd125c65f5a0bd31a73f91726e58a3d7ebe9db2",
+   "after_sha256": "2998954f11f010bba43420d3fd741ebe371f973f93b638dcf62c27dd1cfece6b",
    "identity": "function:private.delivery_customer_dispatch_finish_674(p_claim jsonb, p_scope jsonb, p_attempt uuid, p_fenced_at timestamp with time zone, p_outcome text, p_wamid text)",
    "operation": "add"
   },
@@ -252,6 +252,41 @@
       "privilege": "EXECUTE"
      }
     ],
+    "arguments": "p_source text, p_limit integer",
+    "body_sha256": "8fe8362138820606fd601a95d944c8ea4eec35a36ddf9f9c18214ca698dd67b1",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "SETOF delivery_outbox",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "2ad1b9dc5131eae16a78e3f55c84d7e4b0f907e0bde40915454a1798de390cf5",
+   "identity": "function:public.svc_dispatch_customer_on_way_expired(p_source text, p_limit integer)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
     "arguments": "p_claim jsonb, p_scope jsonb, p_attempt uuid, p_fenced_at timestamp with time zone, p_outcome text, p_wamid text",
     "body_sha256": "2ddd19229a2140cacc7626cc93793c38eff7f65eacff50b1434082c7f24c8913",
     "config": [
@@ -317,7 +352,7 @@
   }
  ],
  "migration": "674_delivery_handover_dispatch_fence.sql",
- "migration_sha256": "141df9916605579657c8c080aa498b8c74d64e2e32feefe85364a9a3bf4f8834",
+ "migration_sha256": "c5958d9742e904e665e83d8d32975e2df2feeb28c33f679ae76ca1127f9d723f",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1
