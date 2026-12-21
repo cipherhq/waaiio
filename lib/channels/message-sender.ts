@@ -466,7 +466,9 @@ export class MetaCloudSender implements MessageSender {
     // M653: admission is authoritative even with the attempt-recording gate OFF.
     // A rejected/missing Verify attempt must never fall back to an unrecorded send.
     if ((verifyReply || operationFence) && !attemptId) {
-      throw new GateBlockError('Guarded send requires authorized attempt recording — zero Meta emission');
+      throw new GateBlockError(verifyReply
+        ? 'Verify reply requires authorized attempt recording — zero Meta emission'
+        : 'Guarded send requires authorized attempt recording — zero Meta emission');
     }
 
     // #261: Resolve recipient country and update attempt context
