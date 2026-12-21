@@ -281,7 +281,10 @@ beforeAll(async () => {
   // The release oracle omits Supabase default grants when a table has no ACL.
   // Match the existing slice C setup for these actual server-side reads only.
   await q(`DO $$ DECLARE t text; BEGIN
-    FOREACH t IN ARRAY ARRAY['orders','blocked_phones','messaging_opt_outs'] LOOP
+    IF EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relname='orders' AND c.relacl IS NULL) THEN
+      GRANT SELECT, INSERT, UPDATE, DELETE ON public.orders TO service_role, authenticated;
+    END IF;
+    FOREACH t IN ARRAY ARRAY['blocked_phones','messaging_opt_outs'] LOOP
       IF EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relname=t AND c.relacl IS NULL) THEN
         EXECUTE format('GRANT SELECT ON public.%I TO service_role',t);
       END IF;
