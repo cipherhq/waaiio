@@ -281,6 +281,20 @@ describe('Titan private account entry', () => {
 
 
 describe('Titan DVA pending account recovery',()=>{
+ it('shows truthful manual-check guidance when the readiness notice gate is disabled',async()=>{
+   vi.stubEnv('TITAN_DVA_READY_NOTICES_ENABLED','false');const f=setup();
+   mocks.readAccount.mockResolvedValueOnce({status:'pending',accountId:'account'});
+   await f.open();
+   expect(f.sender.sendText).toHaveBeenCalledWith(expect.objectContaining({text:'Your account number is still being set up. Check My account number later.'}));
+   expect(f.sender.sendText).not.toHaveBeenCalledWith(expect.objectContaining({text:expect.stringContaining("we'll message")}));
+   expect(f.sender.sendList).toHaveBeenCalled();
+ });
+ it('uses manual review guidance without a notification promise',async()=>{
+   const f=setup();mocks.readAccount.mockResolvedValueOnce({status:'review'});
+   await f.open();
+   expect(f.sender.sendText).toHaveBeenCalledWith(expect.objectContaining({text:'We need to check a few details before we can set up your account number. You can check My account number again later.'}));
+   expect(f.sender.sendList).toHaveBeenCalled();
+ });
  it('reconciles the existing pending account on a private menu tap without another create',async()=>{
    const f=setup();mocks.readAccount.mockResolvedValueOnce({status:'pending',accountId:'account'}).mockResolvedValueOnce(account);
    mocks.reconcile.mockResolvedValueOnce(account);

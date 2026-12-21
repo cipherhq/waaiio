@@ -8,6 +8,7 @@ import { normaliseEmail, normalisePhone } from '@/lib/shop/web-checkout-code';
 import { TitanDvaAccountService, type TitanDvaAccountResult, type TitanDvaCustomerScope } from '@/lib/payments/titan-dva/account-service';
 import { titanDvaEntryEnabled, titanDvaStagingConfig } from '@/lib/payments/titan-dva/config';
 import { TitanDvaPaystack } from '@/lib/payments/titan-dva/paystack';
+import { completeDvaPendingPrompt, completeDvaReadyAttempt, DVA_PENDING_CHECK, DVA_PENDING_PROMISE, DVA_REVIEW_CHECK, prepareDvaInlineReady, prepareDvaReadyPrompt } from '@/lib/payments/titan-dva/ready-notice';
 
 const DRAFT_KEY = '_titan_dva';
 const DRAFT_TTL = 15 * 60 * 1000;
@@ -255,7 +256,7 @@ export async function handleDvaAccountEntry(req: DvaEntryRequest): Promise<void>
   const sendText = async (body: string) => {
     if (!await canSend()) return;
     sender.bindBusiness?.(scope.businessId);
-    try { await sender.sendText({ to: from, text: body, noRetry: true }); } catch { /* Keep sensitive response material out of ordinary error logging. */ }
+    try { return await sender.sendText({ to: from, text: body, noRetry: true }); } catch { /* Keep sensitive response material out of ordinary error logging. */ }
   };
   const sendButtons = async (body: string, buttons: Array<{ title: string; id: string }>) => {
     if (!await canSend()) return;
@@ -282,6 +283,31 @@ export async function handleDvaAccountEntry(req: DvaEntryRequest): Promise<void>
       .eq('meta_message_id', tappedMessageId).eq('business_id', scope.businessId)
       .eq('recipient_phone', from).eq('channel_id', req.channelId).limit(1).maybeSingle();
     return !error && Boolean(data);
+  };
+
+  const showInline = async (service: Service, accountId: string, token?: string) => {
+    let messageId: string | undefined;
+    try {
+      const current = await service.readAccount(scope);
+      if (current.status === 'active' && current.accountId === accountId) {
+        const sent = await sendText(accountText(shopName, current));
+        if (sent?.success !== false) messageId = sent?.messageId;
+      }
+    } finally {
+      if (token) await completeDvaReadyAttempt(db,accountId,token,messageId ? 'sent' : 'indeterminate',messageId);
+    }
+  };
+  const showPending = async (service: Service, accountId: string) => {
+    if (!await canSend()) return;
+    const prompt = await prepareDvaReadyPrompt(db,{...scope,accountId},req.channelId);
+    if (prompt.status === 'inline' || prompt.status === 'active') {
+      await showInline(service,accountId,prompt.status === 'inline' ? prompt.token : undefined);
+    } else if (prompt.status === 'pending') {
+      try { await sendText(DVA_PENDING_PROMISE); }
+      finally { await completeDvaPendingPrompt(db,accountId,prompt.token); }
+    } else if (prompt.status === 'manual') await sendText(DVA_PENDING_CHECK);
+    // A readiness notice has crossed its dispatch barrier; the current menu
+    // remains available without an automatic competing response.
   };
 
   const detectedLanguage = session.session_data._detected_language;
@@ -323,6 +349,7 @@ export async function handleDvaAccountEntry(req: DvaEntryRequest): Promise<void>
     let account = await service.readAccount(scope);
     // A prior provider create may have succeeded even if its response was lost.
     // Re-query the exact existing account once; reconcile never dispatches a second create.
+    const wasPending = account.status === 'pending';
     if (account.status === 'pending') account = await service.reconcile(scope, account.accountId);
     if (account.status === 'active') {
       const draft: Draft = { nonce: randomUUID(), expiresAt: Date.now()+DRAFT_TTL, phase: 'manage', scope };
@@ -331,14 +358,19 @@ export async function handleDvaAccountEntry(req: DvaEntryRequest): Promise<void>
       // cannot expose a number already withdrawn or made ineligible.
       const current = await service.readAccount(scope);
       if (current.status !== 'active') { await finish(unavailable); return; }
-      await sendText(accountText(shopName, current));
+      if (wasPending && await canSend()) {
+        const inline = await prepareDvaInlineReady(db,{...scope,accountId:current.accountId},req.channelId);
+        if (inline.status === 'inline') await showInline(service,current.accountId,inline.token);
+        else if (inline.status !== 'notice') await sendText(accountText(shopName,current));
+      } else await sendText(accountText(shopName, current));
       await sendManageMenu(draft);
       return;
     }
     if (account.status === 'pending' || account.status === 'review') {
       const draft: Draft = { nonce: randomUUID(), expiresAt: Date.now()+DRAFT_TTL, phase: 'manage', scope };
       if (!await claim(draft)) return;
-      await sendText(account.status === 'pending' ? "Setting up your account number… we'll message you here in a moment." : "We need to check a few details before we can set up your account number. We'll message you here.");
+      if (account.status === 'pending') await showPending(service,account.accountId);
+      else await sendText(DVA_REVIEW_CHECK);
       await sendManageMenu(draft);
       return;
     }
@@ -441,8 +473,8 @@ export async function handleDvaAccountEntry(req: DvaEntryRequest): Promise<void>
       decision: 'agree', version: WORDING_VERSION, renderedText: existing.wording, inboundMessageId: messageId!,
     });
     if (result.status === 'active') await sendText(accountText(shopName, result));
-    else if (result.status === 'pending') await sendText("Setting up your account number… we'll message you here in a moment.");
-    else if (result.status === 'review') await sendText("We need to check a few details before we can set up your account number. We'll message you here.");
+    else if (result.status === 'pending') await showPending(service,result.accountId);
+    else if (result.status === 'review') await sendText(DVA_REVIEW_CHECK);
     else await sendText(result.status === 'limited' ? unavailable : fallback(shopName));
     if (await canSend()) await req.resumeMenu(session);
     return;
