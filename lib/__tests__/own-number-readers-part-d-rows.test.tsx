@@ -288,7 +288,7 @@ describe('row 10: promotions template status', () => {
   it('own number, template missing: the business-owned wording', async () => {
     const body = await templateStatus(shop(), [sharedRow(), ownRow()]);
     expect(body).toMatchObject({ status: 'provisioning_required', managed: false });
-    expect(body.message).toContain('Enable Promotions capability to auto-provision');
+    expect(body.message).toContain('Contact support for template review and approval');
   });
 
   it.each([
