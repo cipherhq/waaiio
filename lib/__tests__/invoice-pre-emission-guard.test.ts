@@ -151,3 +151,52 @@ describe('actual MetaCloudSender invoice pre-emission pin',()=>{
     expect(m.markFailed).not.toHaveBeenCalled();
   });
 });
+
+// The same sender boundary also carries a real attempt identity when a delivery
+// or pickup operation must fence its provider send durably.
+describe('operation-scoped pre-emission pin', () => {
+  it.each(['text', 'buttons', 'template'] as const)('passes the initial attempt to the %s operation guard', async kind => {
+    const { sender } = makeSender();
+    const { createAttempt } = await import('@/lib/channels/attempt-recording');
+    const currentEmissionAllowed = vi.fn(async (attemptId?: string) => {
+      expect(attemptId).toBe('attempt');
+      expect(m.markSending).toHaveBeenCalledTimes(1);
+      expect(m.provider).not.toHaveBeenCalled();
+      return true;
+    });
+    const common = { to: PHONE, noRetry: true, transactionRef: 'synthetic-operation:1', currentEmissionAllowed };
+    const result = kind === 'text' ? await sender.sendText({ ...common, text: 'Test', messageCategory: 'service' })
+      : kind === 'buttons' ? await sender.sendButtons({ ...common, body: 'Test', buttons: [{ id: 'track', title: 'Track' }], messageCategory: 'service' })
+      : await sender.sendTemplate({ ...common, templateName: 'synthetic_status', templateParams: ['Test'], messageCategory: 'utility' });
+    expect(createAttempt).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ transactionRef: common.transactionRef }));
+    expect(currentEmissionAllowed).toHaveBeenCalledTimes(1);
+    expect(result.messageId).toBe('wamid.synthetic');
+    expect(m.provider).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses a fenced message without a recorded attempt or without a single-attempt guard', async () => {
+    const { sender } = makeSender();
+    const { createAttempt } = await import('@/lib/channels/attempt-recording');
+    const currentEmissionAllowed = vi.fn(async () => true);
+    const common = { to: PHONE, text: 'Test', transactionRef: 'synthetic-operation:1', messageCategory: 'service' };
+    await expect(sender.sendText({ ...common, noRetry: true })).rejects.toBeInstanceOf(GateBlockError);
+    await expect(sender.sendText({ ...common, currentEmissionAllowed })).rejects.toBeInstanceOf(GateBlockError);
+    vi.mocked(createAttempt).mockResolvedValueOnce(null);
+    await expect(sender.sendText({ ...common, currentEmissionAllowed, noRetry: true })).rejects.toBeInstanceOf(GateBlockError);
+    expect(currentEmissionAllowed).not.toHaveBeenCalled();
+    expect(m.provider).not.toHaveBeenCalled();
+  });
+
+  it('releases reserved cost when an operation cannot record its pre-emission marker', async () => {
+    const { sender } = makeSender();
+    const currentEmissionAllowed = vi.fn(async () => true);
+    m.markSending.mockRejectedValueOnce(new GateBlockError('synthetic marker failure'));
+    await expect(sender.sendText({ to: PHONE, text: 'Test', messageCategory: 'service', noRetry: true,
+      transactionRef: 'synthetic-operation:1', currentEmissionAllowed })).rejects.toBeInstanceOf(GateBlockError);
+    expect(currentEmissionAllowed).not.toHaveBeenCalled();
+    expect(m.provider).not.toHaveBeenCalled();
+    expect(m.rpc.mock.calls.filter(([name]) => name === 'settle_message_cost')).toEqual([
+      ['settle_message_cost', { p_attempt_id: 'attempt', p_outcome: 'released' }],
+    ]);
+  });
+});
