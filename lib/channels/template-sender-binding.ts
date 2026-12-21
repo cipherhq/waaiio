@@ -75,5 +75,8 @@ export async function readBinding(db: SupabaseClient, businessId: string, option
     || (channel.channel_type === 'dedicated' ? channel.business_id !== businessId : channel.channel_type !== 'shared')) return null;
   const credential = usableCredential(channel);
   if (!credential || (resolved.sender.sendTemplate && !resolved.cloud)) return null;
+  if (options && !resolved.cloud?.matchesCredentials({
+    accessToken: credential, phoneNumberId: channel.phone_number_id!, wabaId: channel.waba_id!,
+  })) return null;
   return { business, channel, credential, resolved };
 }

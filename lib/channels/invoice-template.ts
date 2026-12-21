@@ -11,6 +11,7 @@ import { WAAIIO_TEMPLATES } from './provision-templates';
 import { SHARED_APPROVED_TEMPLATE_REFERENCE } from './shared-approved-template-reference';
 import { isAcceptedWhatsAppSend } from './single-attempt-send';
 import { MetaApiError } from './meta-api-error';
+import { GateBlockError } from './attempt-recording';
 import type { MessageSender } from './message-sender';
 
 const NAME = 'invoice_payment_request';
@@ -108,6 +109,7 @@ export interface InvoiceNoticeScope {
   userId: string;
   invoice: InvoiceNoticeRow;
   businessName: string;
+  businessCountry: string | null;
   formattedAmount: string;
   dueDate: string;
   invoiceUrl: string;
@@ -137,7 +139,7 @@ async function currentBinding(scope: InvoiceNoticeScope): Promise<Binding | null
   ]);
   if (error || !data || !validTerms(data as InvoiceNoticeRow) || !sameInvoice(invoice, data as InvoiceNoticeRow)) return null;
   scope.signal?.throwIfAborted();
-  return next && next.business.name === scope.businessName ? next : null;
+  return next && next.business.name === scope.businessName && next.business.country_code === scope.businessCountry ? next : null;
 }
 
 async function stillCurrent(prepared: PreparedInvoiceNotice): Promise<Binding | null> {
@@ -204,7 +206,8 @@ export type InvoiceNoticeOutcome = { status: 'accepted'; messageId: string; prep
 async function currentOpenSender(prepared: PreparedInvoiceNotice): Promise<MessageSender | null> {
   if (await businessChatWindowState(prepared.scope.db, prepared.scope.invoice.business_id, prepared.binding.channel, prepared.phone) !== 'open') return null;
   const binding = await stillCurrent(prepared);
-  return binding?.resolved.sender ?? null;
+  if (!binding || await businessChatWindowState(prepared.scope.db, prepared.scope.invoice.business_id, binding.channel, prepared.phone) !== 'open') return null;
+  return binding.resolved.sender;
 }
 
 /** Existing financial admission stays in the sender. A failed/unknown provider call never gets another send. */
@@ -215,10 +218,13 @@ export async function sendInvoiceNotice(scope: InvoiceNoticeScope, fallbackText:
   if (!next) return { status: 'denied' };
   if (prepared.template) {
     try {
-      const result = await next.resolved.sender.sendTemplate?.(prepared.template);
+      const result = await next.resolved.sender.sendTemplate?.({
+        ...prepared.template, currentEmissionAllowed: async () => Boolean(await stillCurrent(prepared)),
+      });
       return isAcceptedWhatsAppSend(result)
         ? { status: 'accepted', messageId: result!.messageId!, prepared } : { status: 'uncertain' };
     } catch (error) {
+      if (error instanceof GateBlockError) return { status: 'denied' };
       if (!(error instanceof MetaApiError && error.httpStatus === 400
         && (error.metaErrorCode === 132000 || error.metaErrorCode === 132012))) return { status: 'uncertain' };
       // A definitive provider shape rejection alone may use an independently authorized service reply.
@@ -229,12 +235,16 @@ export async function sendInvoiceNotice(scope: InvoiceNoticeScope, fallbackText:
     if (!sender) return { status: 'denied' };
     const result = await sender.sendText({
       to: prepared.phone, text: fallbackText, messageCategory: 'service', billingPurpose: 'bill_sent', noRetry: true,
+      currentEmissionAllowed: async () => Boolean(await currentOpenSender(prepared)),
     });
     return isAcceptedWhatsAppSend(result)
       ? { status: 'accepted', messageId: result.messageId!, prepared } : { status: 'uncertain' };
-  } catch { return { status: 'uncertain' }; }
+  } catch (error) { return { status: error instanceof GateBlockError ? 'denied' : 'uncertain' }; }
 }
 
-export async function authorizedInvoiceDocumentSender(prepared: PreparedInvoiceNotice): Promise<MessageSender | null> {
-  try { return await currentOpenSender(prepared); } catch { return null; }
+export async function authorizedInvoiceDocumentSender(prepared: PreparedInvoiceNotice) {
+  try {
+    const sender = await currentOpenSender(prepared);
+    return sender ? { sender, currentEmissionAllowed: async () => Boolean(await currentOpenSender(prepared)) } : null;
+  } catch { return null; }
 }

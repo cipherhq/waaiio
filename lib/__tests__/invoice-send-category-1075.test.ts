@@ -10,11 +10,11 @@ import { WAAIIO_TEMPLATES } from '@/lib/channels/provision-templates';
 import { STAGING_APP_PROJECT_ID, STAGING_SUPABASE_URL } from '@/lib/staging-test-mode';
 
 const m = vi.hoisted(() => ({
-  template: vi.fn(), text: vi.fn(), document: vi.fn(), inventory: vi.fn(), upload: vi.fn(),
-  owner: 'owner', allowed: true, window: 'open', beforeTokenUpdate: null as (()=>void) | null,
+  template: vi.fn(), text: vi.fn(), document: vi.fn(), inventory: vi.fn(), upload: vi.fn(), signedUrl: vi.fn(),
+  owner: 'owner', allowed: true, window: 'open', windowCheck: vi.fn(), email: vi.fn(), beforeTokenUpdate: null as (()=>void) | null,
 }));
 const originalInvoice = {
-  id: 'inv-1', business_id: 'biz-1', customer_phone: '+2348012345678', customer_name: 'Ada',
+  id: 'inv-1', business_id: 'biz-1', customer_phone: '+2348012345678', customer_name: 'Ada', customer_email: 'fixture@example.invalid',
   reference_code: 'INV-1', total_amount: 1000, currency: 'NGN', invoice_items: [], status: 'draft',
   token: null as string | null, token_expires_at: null as string | null,
   created_at: '2026-11-16T00:00:00Z', tax_snapshot: null, due_date: null,
@@ -57,7 +57,7 @@ vi.mock('@/lib/supabase/server', () => ({ createClient: async () => ({
 vi.mock('@/lib/supabase/service', () => ({ createServiceClient: () => ({
   from: chain,
   rpc: async () => ({ data: {...invoice}, error: null }),
-  storage: { from: () => ({ upload: m.upload, createSignedUrl: async () => ({ data: { signedUrl: 'https://files.example.test/inv.pdf' } }) }) },
+  storage: { from: () => ({ upload: m.upload, createSignedUrl: m.signedUrl }) },
 }) }));
 vi.mock('@/lib/capabilities/api-guard', () => ({ requireCapability: async () => ({ allowed: m.allowed, status: 403, denial: { reason: 'disabled' } }) }));
 vi.mock('@/lib/rate-limit', () => ({ rateLimitResponseAsync: async () => null, getRateLimitKey: () => 'key' }));
@@ -66,11 +66,15 @@ vi.mock('@/lib/bot/conversation-guard', () => ({ checkConversationLimit: async (
 vi.mock('@/lib/platformSettings', () => ({ loadPlatformSettings: async () => ({ invoice_expiry_days: 30 }) }));
 vi.mock('@/lib/pdf/invoice-pdf-generator', () => ({ generateInvoicePdf: async () => Buffer.from('pdf') }));
 vi.mock('@/lib/pdf/localize-pdf', () => ({ resolvePdfLabels: async () => null }));
-vi.mock('@/lib/email/client', () => ({ sendEmail: vi.fn(async () => ({ success: true })) }));
+vi.mock('@/lib/email/client', () => ({ sendEmail: m.email }));
 vi.mock('@/lib/email/templates', () => ({ invoiceEmail: () => ({ subject: 's', html: 'h' }) }));
-vi.mock('@/lib/forms/form-send', () => ({ businessChatWindowState: async () => m.window }));
+vi.mock('@/lib/forms/form-send', () => ({ businessChatWindowState: m.windowCheck }));
 vi.mock('@/lib/channels/channel-resolver', () => ({ ChannelResolver: class {
-  async resolveByBusinessId() { return { channel: {...channel}, cloud: { getTemplates: m.inventory },
+  async resolveByBusinessId() {
+    const snapshot = {...channel};
+    return { channel: snapshot, cloud: { getTemplates: m.inventory,
+      matchesCredentials: (expected: {accessToken:string; phoneNumberId:string; wabaId:string}) => expected.accessToken === snapshot.meta_access_token
+        && expected.phoneNumberId === snapshot.phone_number_id && expected.wabaId === snapshot.waba_id },
     sender: { sendTemplate: m.template, sendText: m.text, sendDocument: m.document } }; }
   async getSharedChannelForUnassignedBusiness() { return null; }
 } }));
@@ -78,8 +82,8 @@ import { POST } from '@/app/api/invoices/send/route';
 const canonical = SHARED_APPROVED_TEMPLATE_REFERENCE.find(t => t.name === 'invoice_payment_request')!;
 const legacy = WAAIIO_TEMPLATES.find(t => t.name === 'invoice_payment_request')!;
 const approved = (definition: unknown, id = 'synthetic-invoice-template') => ({ ...(definition as object), id, status: 'APPROVED' });
-const send = () => POST(new NextRequest('https://example.test/api/invoices/send', {
-  method: 'POST', body: JSON.stringify({ invoice_id: 'inv-1', channel: 'whatsapp' }),
+const send = (channel = 'whatsapp') => POST(new NextRequest('https://example.test/api/invoices/send', {
+  method: 'POST', body: JSON.stringify({ invoice_id: 'inv-1', channel }),
 }));
 
 beforeEach(() => {
@@ -94,7 +98,10 @@ beforeEach(() => {
   m.text.mockResolvedValue({ success: true, messageId: 'wamid.text' });
   m.document.mockResolvedValue({ success: true, messageId: 'wamid.doc' });
   m.inventory.mockResolvedValue({ data: [approved(canonical)] });
-  m.upload.mockResolvedValue({ error: null });
+  m.upload.mockImplementation(async (path: string) => ({ data: { path }, error: null }));
+  m.signedUrl.mockResolvedValue({ data: { signedUrl: 'https://files.example.test/inv.pdf' }, error: null });
+  m.email.mockResolvedValue({ success: true });
+  m.windowCheck.mockReset().mockImplementation(async () => m.window);
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -128,6 +135,7 @@ describe('#1075 invoice send categories and compatible shape', () => {
     expect(m.template).toHaveBeenCalledExactlyOnceWith({
       to:'2348012345678', templateName:'invoice_payment_request', languageCode:'en_US',
       templateParams:['Biz','INV-1',expect.stringContaining('1,000')], messageCategory:'utility', billingPurpose:'bill_sent', noRetry:true,
+      currentEmissionAllowed: expect.any(Function),
     });
     expect(m.text).not.toHaveBeenCalled();
   });
@@ -174,7 +182,7 @@ describe('#1075 invoice send categories and compatible shape', () => {
     expect(m.template).toHaveBeenCalledTimes(1); expect(m.text).not.toHaveBeenCalled(); expect(m.document).not.toHaveBeenCalled();
   });
 
-  it.each(['token','phone','rotation','owner','suspension','amount','capability'])('denies changed %s between inventory and emission', async kind => {
+  it.each(['token','phone','rotation','owner','suspension','amount','capability','country'])('denies changed %s between inventory and emission', async kind => {
     m.inventory.mockImplementationOnce(async () => {
       if (kind==='token') invoice.token='b'.repeat(48);
       if (kind==='phone') invoice.customer_phone='+2348012349999';
@@ -183,6 +191,7 @@ describe('#1075 invoice send categories and compatible shape', () => {
       if (kind==='suspension') business.messaging_suspended=true;
       if (kind==='amount') invoice.total_amount=2000;
       if (kind==='capability') m.allowed=false;
+      if (kind==='country') business.country_code='US';
       return {data:[approved(canonical)]};
     });
     const body=await (await send()).json();
@@ -198,11 +207,27 @@ describe('#1075 invoice send categories and compatible shape', () => {
     expect(m.template).not.toHaveBeenCalled(); expect(m.text).not.toHaveBeenCalled();
   });
 
-  it('retains existing live token and expiry, with no rotation solely for a template', async () => {
-    invoice.token='d'.repeat(48); invoice.token_expires_at='2030-01-01T00:00:00.000Z';
-    const body=await (await send()).json();
+  it.each(['whatsapp', 'email'])('extends a near-expiry live link on deliberate %s resend without rotating the token', async delivery => {
+    const now = Date.now();
+    const priorExpiry = new Date(now + 60_000).toISOString();
+    invoice.token='d'.repeat(48); invoice.token_expires_at=priorExpiry;
+    const body=await (await send(delivery)).json();
     expect(body.success).toBe(true); expect(invoice.token).toBe('d'.repeat(48));
-    expect(invoice.token_expires_at).toBe('2030-01-01T00:00:00.000Z');
+    expect(Date.parse(invoice.token_expires_at!)).toBeGreaterThan(Date.parse(priorExpiry));
+    expect(Date.parse(invoice.token_expires_at!)).toBeGreaterThanOrEqual(now + 30 * 24 * 60 * 60 * 1000);
+    expect(body.expires_at).toBe(invoice.token_expires_at);
+    if (delivery === 'email') {
+      expect(m.email).toHaveBeenCalledTimes(1);
+      expect(m.template).not.toHaveBeenCalled(); expect(m.text).not.toHaveBeenCalled(); expect(m.document).not.toHaveBeenCalled();
+    } else expect(m.template).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ buttonParams: ['d'.repeat(48)] }));
+  });
+
+  it('does not emit service text when the window closes while fresh binding pins are checked', async () => {
+    m.inventory.mockResolvedValue({ data: [] });
+    m.windowCheck.mockImplementationOnce(async () => { m.window = 'closed'; return 'open'; });
+    expect((await (await send()).json()).success).toBe(false);
+    expect(m.windowCheck).toHaveBeenCalledTimes(2);
+    expect(m.template).not.toHaveBeenCalled(); expect(m.text).not.toHaveBeenCalled(); expect(m.document).not.toHaveBeenCalled();
   });
 
   it('permits deliberate locked-draft retry after an uncertain send without changing frozen terms or the link', async () => {
@@ -219,9 +244,31 @@ describe('#1075 invoice send categories and compatible shape', () => {
   });
 
   it('rechecks actual recipient before PDF after storage await', async () => {
-    m.upload.mockImplementationOnce(async()=>{invoice.customer_phone='+2348012349999';return {error:null};});
+    m.upload.mockImplementationOnce(async(path:string)=>{invoice.customer_phone='+2348012349999';return {data:{path},error:null};});
     const body=await (await send()).json(); expect(body.success).toBe(true);
     expect(m.template).toHaveBeenCalledTimes(1); expect(m.document).not.toHaveBeenCalled();
+  });
+
+  it.each(['failed upload','unconfirmed object','wrong path','unsigned'])('main invoice acceptance never sends an unverified PDF (%s)', async kind => {
+    if (kind==='failed upload') m.upload.mockResolvedValueOnce({data:null,error:new Error('synthetic upload failure')});
+    if (kind==='unconfirmed object') m.upload.mockResolvedValueOnce({data:null,error:null});
+    if (kind==='wrong path') m.upload.mockResolvedValueOnce({data:{path:'other-object'},error:null});
+    if (kind==='unsigned') m.signedUrl.mockResolvedValueOnce({data:{signedUrl:'https://files.example.test/inv.pdf'},error:new Error('sign failure')});
+    const body=await (await send()).json();
+    expect(body.success).toBe(true);
+    expect(m.document).not.toHaveBeenCalled();
+    if (kind!=='unsigned') expect(m.signedUrl).not.toHaveBeenCalled();
+  });
+
+  it('each deliberate successful send uploads and signs its own immutable object', async () => {
+    expect((await (await send()).json()).success).toBe(true);
+    expect((await (await send()).json()).success).toBe(true);
+    const paths=m.upload.mock.calls.map(call=>call[0]);
+    expect(paths).toHaveLength(2); expect(paths[0]).not.toBe(paths[1]);
+    expect(paths.every(path=>path.startsWith('invoices/biz-1/inv-1/'))).toBe(true);
+    expect(m.upload.mock.calls.every(call=>call[2].upsert===false)).toBe(true);
+    expect(m.signedUrl.mock.calls.map(call=>call[0])).toEqual(paths);
+    expect(m.document).toHaveBeenCalledTimes(2);
   });
 
   it.each(['paid','cancelled'])('cannot send %s invoice', async status => {

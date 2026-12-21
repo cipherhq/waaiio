@@ -325,7 +325,7 @@ describe('Lane 1: Invoice send route delivery truthfulness', () => {
     const path = await import('path');
     const src = fs.readFileSync(path.join(process.cwd(), 'app/api/invoices/send/route.ts'), 'utf-8');
     const sender = fs.readFileSync(path.join(process.cwd(), 'lib/channels/invoice-template.ts'), 'utf-8');
-    expect(sender).toContain("sendTemplate?.(prepared.template)");
+    expect(sender).toContain("...prepared.template, currentEmissionAllowed: async () => Boolean(await stillCurrent(prepared))");
     expect(sender.match(/messageCategory:\s*'utility', billingPurpose: 'bill_sent', noRetry: true/g)).toHaveLength(2);
     const textBlock = sender.match(/sendText\(\{[\s\S]*?\}\)/);
     expect(textBlock![0]).toContain("messageCategory: 'service', billingPurpose: 'bill_sent', noRetry: true");

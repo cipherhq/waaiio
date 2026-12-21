@@ -56,7 +56,7 @@ vi.mock('@/lib/email/client', () => ({ sendEmail: vi.fn(async () => ({ success: 
 vi.mock('@/lib/email/templates', () => ({ invoiceEmail: () => ({ subject: 's', html: 'h' }) }));
 vi.mock('@/lib/forms/form-send', () => ({ businessChatWindowState: async () => 'open' }));
 vi.mock('@/lib/channels/channel-resolver', () => ({ ChannelResolver: class {
-  async resolveByBusinessId() { return { channel:CHANNEL, cloud:{ getTemplates:async()=>({ data:[
+  async resolveByBusinessId() { return { channel:CHANNEL, cloud:{ matchesCredentials:()=>true, getTemplates:async()=>({ data:[
       {...WAAIIO_TEMPLATES.find(t=>t.name==='invoice_payment_request'),id:'template',status:'APPROVED'}] }) },
     sender: { sendTemplate: m.template, sendText: m.text, sendDocument: m.document } }; }
   async getSharedChannelForCountry() { return null; }
@@ -78,7 +78,7 @@ beforeEach(() => {
   m.service = {
     from: (t: string) => chain(tableData(t)),
     rpc: async () => ({ data: INVOICE, error: null }),
-    storage: { from: () => ({ upload: async () => ({ error: null }), createSignedUrl: async () => ({ data: { signedUrl: 'https://files.example.test/inv.pdf' } }) }) },
+    storage: { from: () => ({ upload: async (path:string) => ({ data:{path}, error: null }), createSignedUrl: async () => ({ data: { signedUrl: 'https://files.example.test/inv.pdf' } }) }) },
   };
   m.template.mockResolvedValue({ success: true, messageId: 'wamid.template' });
   m.text.mockResolvedValue({ success: true, messageId: 'wamid.text' });

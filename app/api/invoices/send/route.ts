@@ -116,8 +116,9 @@ export async function POST(request: NextRequest) {
     if (sendVia === 'whatsapp' && !invoiceTokenValid(token)) {
       return NextResponse.json({ error: 'The existing invoice link cannot be sent safely. Please contact support.' }, { status: 409 });
     }
-    const expiresAt = existingTokenIsUsable && previousExpiry
-      ? previousExpiry : new Date(sendStartedAt + settings.invoice_expiry_days * 24 * 60 * 60 * 1000).toISOString();
+    // Resending the same valid token extends its expiry under the existing invoice settings.
+    // Compare the old token AND expiry so two simultaneous preparations cannot rotate/overwrite the winner.
+    const expiresAt = new Date(sendStartedAt + settings.invoice_expiry_days * 24 * 60 * 60 * 1000).toISOString();
     const tokenUpdate = service.from('invoices').update({
       token, token_expires_at: expiresAt, sent_via: sendVia,
     }).eq('id', invoice_id).eq('business_id', invoice.business_id).eq('status', invoice.status);
@@ -160,7 +161,7 @@ export async function POST(request: NextRequest) {
 
       const waOutcome = await sendInvoiceNotice({
         auth: supabase, db: service, userId: user.id, invoice, businessName: biz.name,
-        formattedAmount, dueDate, invoiceUrl, signal: request.signal,
+        businessCountry: biz.country_code ?? null, formattedAmount, dueDate, invoiceUrl, signal: request.signal,
       }, message);
       waDeliveryUncertain = waOutcome.status === 'uncertain';
       waMessageId = waOutcome.status === 'accepted' ? waOutcome.messageId : null;
@@ -232,21 +233,25 @@ export async function POST(request: NextRequest) {
           const pdfBuffer = await generateInvoicePdf(pdfData);
 
           // Upload PDF to storage and get signed URL
-          const pdfPath = `invoices/${invoice.business_id}/${invoice.reference_code}.pdf`;
-          await service.storage.from('customer-reports').upload(pdfPath, pdfBuffer, {
+          // Every sent attachment has its own immutable object. A concurrent render must never replace a
+          // file whose signed URL has already been shared with a recipient.
+          const pdfPath = `invoices/${invoice.business_id}/${invoice.id}/${crypto.randomUUID()}.pdf`;
+          const upload = await service.storage.from('customer-reports').upload(pdfPath, pdfBuffer, {
             contentType: 'application/pdf',
-            upsert: true,
+            upsert: false,
           });
+          if (upload.error || upload.data?.path !== pdfPath) throw new Error('Invoice attachment upload not confirmed');
 
-          const { data: signedUrl } = await service.storage
+          const { data: signedUrl, error: signedUrlError } = await service.storage
             .from('customer-reports')
             .createSignedUrl(pdfPath, 3600);
 
-          if (signedUrl?.signedUrl) {
-            const sender = await authorizedInvoiceDocumentSender(waOutcome.prepared);
-            if (sender) await sender.sendDocument({
+          if (!signedUrlError && signedUrl?.signedUrl) {
+            const authorized = await authorizedInvoiceDocumentSender(waOutcome.prepared);
+            if (authorized) await authorized.sender.sendDocument({
               to: waOutcome.prepared.phone,
               noRetry: true,
+              currentEmissionAllowed: authorized.currentEmissionAllowed,
               documentUrl: signedUrl.signedUrl,
               filename: `${invoice.reference_code}.pdf`,
               caption: `Invoice ${invoice.reference_code} from ${biz.name}`,
