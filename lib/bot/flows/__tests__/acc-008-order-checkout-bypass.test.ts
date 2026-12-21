@@ -7,6 +7,7 @@
  */
 import { describe, it, expect, vi } from 'vitest';
 import { getStep } from './helpers';
+import { CANCEL_IDS, cancellationFixture } from './order-cancellation-fixture';
 import { orderingFlow } from '../ordering.flow';
 import type { FlowContext, FlowStepConfig, ValidationResult } from '../types';
 
@@ -148,11 +149,12 @@ describe('ACC-008: process_order fail-closed', () => {
     expect(r.data?._terms_accepted).toBe(true);
   });
 
-  it('cancel_order still valid', async () => {
-    const ctx = buildCtx({ currentStep: 'process_order', sessionData: { order_id: 'o1' } });
-    const r = await findStep('process_order').validate('cancel_order', ctx);
+  it('cancel_order still valid after an exact authorized cancellation', async () => {
+    const fixture = cancellationFixture();
+    const r = await findStep('process_order').validate('cancel_order', fixture.context);
     expect(r.valid).toBe(true);
     expect(r.data?._action).toBe('cancelled');
+    expect(fixture.rpc).toHaveBeenCalledWith('cancel_order_immediate', { p_order_id: CANCEL_IDS.order, p_reason: 'customer_cancel' });
   });
 });
 

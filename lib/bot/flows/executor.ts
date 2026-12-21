@@ -1066,7 +1066,7 @@ export class FlowExecutor {
 
     // ── Branch conditions: check override-based branching before default next() ──
     let nextStepId: string | null = null;
-    if (override?.branchConditions && override.branchConditions.length > 0) {
+    if (!ctx.orderCancellationTurn && override?.branchConditions && override.branchConditions.length > 0) {
       // Only jump to a real step of the flow these overrides belong to; anything
       // else falls through to step.next() instead of ending the session.
       const branchFlow = getExtendedFlowDefinition(resolvedFlowType);
@@ -1196,7 +1196,7 @@ export class FlowExecutor {
 
     // ── Step overrides for the next step ──
     let nextOverride: StepOverride | undefined;
-    if (ctx.business) {
+    if (ctx.business && !ctx.orderCancellationTurn) {
       try {
         const overrides = await loadOverrides(this.supabase, ctx.business.id, primaryFlowType);
         nextOverride = overrides.get(nextStepId);

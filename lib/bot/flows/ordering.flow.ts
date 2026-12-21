@@ -29,6 +29,7 @@ import { checkTierLimit } from '@/lib/tier-limits';
 import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
 import { buildSavedCardOffer, handleSavedCardInput } from './shared/saved-card-flow';
+import { explicitOrderCancellation, explicitSavedCardCancellation } from './shared/order-cancellation';
 import { safeButtons } from './shared/safe-interactive';
 import { isProductAvailable, computeVariantAvailability, getViableAxisValues } from './shared/product-availability';
 import { filterAvailableToday } from '@/lib/products/availability-today';
@@ -3208,6 +3209,7 @@ export const orderingFlow: FlowDefinition = {
         return undefined;
       },
       async prompt(ctx: FlowContext): Promise<PromptMessage[]> {
+        if (ctx.orderCancellationTurn) return [];
         const d = ctx.session.session_data;
         // #393: Suppress re-prompt while awaiting saved-card PIN entry
         if (d._awaiting_card_pin) return [];
@@ -3936,6 +3938,9 @@ export const orderingFlow: FlowDefinition = {
         if (input === 'cancel_terms') {
           return { valid: true, data: { _terms_cancelled: true } };
         }
+        if (input === 'cancel_order') {
+          return explicitOrderCancellation(ctx, 'customer_cancel', 'Order cancelled. Send *Hi* to start over.', 'cancelled');
+        }
         // #268: Handle saved-card input. A previously rendered card action
         // or retry is not authorization to start another payment on a held order.
         const d = ctx.session.session_data;
@@ -3955,7 +3960,10 @@ export const orderingFlow: FlowDefinition = {
             entityId: { orderId: d.order_id as string },
             transactionCategory: 'ordering',
           });
-          if (savedResult) return savedResult;
+          if (savedResult) {
+            if (savedResult.data?._saved_card_cancelled === true) ctx.orderCancellationTurn = 'saved_card';
+            return savedResult;
+          }
         }
         if (input === 'retry_payment') {
           return { valid: true, data: { _retry_payment: true } };
@@ -3966,28 +3974,15 @@ export const orderingFlow: FlowDefinition = {
         if (input === 'track_my_order') {
           return { valid: true, data: { _track_my_order: true } };
         }
-        if (input === 'cancel_order') {
-          const orderId = ctx.session.session_data.order_id as string;
-          let cancelResult: { cancelled?: boolean } | null = null;
-          if (orderId) {
-            // M393: Atomic cancel with stock restore + promo release + linked transfer closure
-            ({ data: cancelResult } = await ctx.supabase.rpc('cancel_order_immediate', { p_order_id: orderId, p_reason: 'customer_cancel' }));
-          }
-          await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('Order cancelled. Send *Hi* to start over.') });
-          // Rules "Order Cancelled" + Sequences "After Cancellation" (Owner Q3, 2026-12-14: a person cancels).
-          if (orderId && ctx.business?.id) {
-            const { fireCustomerOrderCancelled } = await import('@/lib/bot/automation/order-status-automation');
-            await fireCustomerOrderCancelled(ctx.supabase, ctx.business.id, ctx.business.name || '', orderId, cancelResult,
-              async (to, text) => { await ctx.sender.sendText({ to, text }); });
-          }
-          return { valid: true, data: { _action: 'cancelled' } };
-        }
         // ACC-008: Fail closed — do not accept unrecognized input
         return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'ordering.select_payment_option') };
       },
       async next(ctx: FlowContext) {
         const d = ctx.session.session_data;
-        if (d._action === 'cancelled' || d._action === 'payment_confirmed' && !d._saved_card_paid) {
+        if (ctx.orderCancellationTurn === 'saved_card' && d._saved_card_cancelled) {
+          return explicitSavedCardCancellation(ctx);
+        }
+        if (d._action === 'cancelled' || d._action === 'already_confirmed' || d._action === 'payment_confirmed' && !d._saved_card_paid) {
           return null;
         }
         // Stay on step while awaiting saved-card PIN — do not complete flow
@@ -4013,22 +4008,7 @@ export const orderingFlow: FlowDefinition = {
           d.payment_reference = `${d.reference_code as string}-saved`;
           return 'await_order_payment';
         }
-        if (d._saved_card_cancelled) {
-          const orderId = d.order_id as string;
-          let cancelResult: { cancelled?: boolean } | null = null;
-          if (orderId) {
-            // M393: Atomic cancel with stock restore + promo release + linked transfer closure
-            ({ data: cancelResult } = await ctx.supabase.rpc('cancel_order_immediate', { p_order_id: orderId, p_reason: 'saved_card_cancelled' }));
-          }
-          await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('Order cancelled. Send *Hi* to start over.') });
-          // Rules "Order Cancelled" + Sequences "After Cancellation" (Owner Q3, 2026-12-14: a person cancels).
-          if (orderId && ctx.business?.id) {
-            const { fireCustomerOrderCancelled } = await import('@/lib/bot/automation/order-status-automation');
-            await fireCustomerOrderCancelled(ctx.supabase, ctx.business.id, ctx.business.name || '', orderId, cancelResult,
-              async (to, text) => { await ctx.sender.sendText({ to, text }); });
-          }
-          return null;
-        }
+        if (d._saved_card_cancelled) return explicitSavedCardCancellation(ctx);
         if (d._skip_saved_card && d._saved_method_id) {
           delete d._saved_method_id;
           // Retain _skip_saved_card so buildSavedCardOffer() is bypassed on re-prompt
@@ -4068,6 +4048,7 @@ export const orderingFlow: FlowDefinition = {
       id: 'await_order_payment',
       acceptsMedia: true,
       async prompt(ctx: FlowContext): Promise<PromptMessage[]> {
+        if (ctx.orderCancellationTurn) return [];
         const d = ctx.session.session_data;
         const dvaMessage = await currentDvaPaymentMessage(ctx);
         if (dvaMessage) return [{ type: 'text', text: dvaMessage.message }];
@@ -4112,21 +4093,9 @@ export const orderingFlow: FlowDefinition = {
           return { valid: true, data: { _retry_payment: true } };
         }
 
-        if ((text === 'cancel' || text === 'go_back' || text === 'cancel_order')) {
-          const orderId = ctx.session.session_data.order_id as string;
-          let cancelResult: { cancelled?: boolean } | null = null;
-          if (orderId) {
-            // M393: Atomic cancel with stock restore + promo release + linked transfer closure
-            ({ data: cancelResult } = await ctx.supabase.rpc('cancel_order_immediate', { p_order_id: orderId, p_reason: 'customer_cancel' }));
-          }
-          await ctx.sender.sendText({ to: ctx.from, text: await ctx.t(`Order from *${ctx.business?.name || 'business'}* cancelled. Send *Hi* to start over.`) });
-          // Rules "Order Cancelled" + Sequences "After Cancellation" (Owner Q3, 2026-12-14: a person cancels).
-          if (orderId && ctx.business?.id) {
-            const { fireCustomerOrderCancelled } = await import('@/lib/bot/automation/order-status-automation');
-            await fireCustomerOrderCancelled(ctx.supabase, ctx.business.id, ctx.business.name || '', orderId, cancelResult,
-              async (to, text) => { await ctx.sender.sendText({ to, text }); });
-          }
-          return { valid: true, data: { _action: 'cancel' } };
+        if (text === 'cancel' || text === 'go_back' || text === 'cancel_order') {
+          return explicitOrderCancellation(ctx, 'customer_cancel',
+            `Order from *${ctx.business?.name || 'business'}* cancelled. Send *Hi* to start over.`, 'cancel');
         }
 
         // ── Bank transfer proof: image uploaded ──
@@ -4331,6 +4300,10 @@ export const orderingFlow: FlowDefinition = {
       },
       async next(ctx: FlowContext) {
         const d = ctx.session.session_data;
+        if (ctx.orderCancellationTurn === 'explicit' && (d._action === 'cancel' || d._action === 'already_confirmed')) {
+          delete d._retry_payment;
+          return null;
+        }
         if (d._retry_payment) {
           delete d._retry_payment;
           return 'process_order';
