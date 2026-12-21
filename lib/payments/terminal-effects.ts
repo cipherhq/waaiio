@@ -417,11 +417,20 @@ export async function driveExternalEffect(
   effectKey: string,
   masterClaimToken: string,
   providerFn: () => Promise<boolean>, // returns true on success, false on failure
+  beforeEmission?: () => Promise<boolean>,
 ): Promise<{ ok: boolean; error?: string }> {
+  // DVA-only optional preflight. On denial no effect reservation or emission is attempted.
+  if (beforeEmission && !await beforeEmission()) return { ok: false, error: 'recipient_not_authorized' };
   const res = await reserveEffect(supabase, paymentId, effectKey, masterClaimToken);
   if (!res.ok) {
     if (res.error === 'effect_not_in_manifest' || res.error === 'already_terminal') return { ok: true };
     return res;
+  }
+  // An optional recipient check immediately before the existing fence. If it
+  // changed after reservation there is still definite proof no send occurred.
+  if (beforeEmission && !await beforeEmission()) {
+    await failExternal(supabase, paymentId, effectKey, res.effectToken!, 'recipient_not_authorized');
+    return { ok: false, error: 'recipient_not_authorized' };
   }
   // Emission fence
   const emission = await beginExternalEmission(supabase, paymentId, effectKey, masterClaimToken, res.effectToken!);

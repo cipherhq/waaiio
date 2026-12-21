@@ -27,6 +27,14 @@ function heldRecoveryPin() {
   return uuid(transferId) && uuid(orderId) && hash(proofSha256)
     ? {transferId: transferId.toLowerCase(), orderId: orderId.toLowerCase(), proofSha256} : null;
 }
+// The historical repair also requires its separately approved evidence and exact payment.
+function confirmationRepairPin() {
+  const held = heldRecoveryPin();
+  const paymentId = process.env.TITAN_DVA_STAGING_CONFIRMATION_REPAIR_PAYMENT_ID;
+  const evidenceSha256 = process.env.TITAN_DVA_STAGING_CONFIRMATION_REPAIR_EVIDENCE_SHA256;
+  return held && uuid(paymentId) && hash(evidenceSha256)
+    ? {...held, paymentId: paymentId.toLowerCase(), evidenceSha256} : null;
+}
 const json = (request: NextRequest, body: unknown, status = 200) => NextResponse.json(body, {
   status, headers: adminCorsHeaders(request.headers.get('origin')),
 });
@@ -107,7 +115,21 @@ export async function GET(request: NextRequest) {
   // for any receipt outside the deployment's exact scoped authorization.
   const reviewHistory = reviewItems.map(({matched_order_id, recovery_proof_sha256, recovery_config_version_id,
     recovery_grant_state, recovery_request_id, ...item}) => item);
-  const response = json(request, { ...data, review_items: reviewHistory,
+  let confirmationRepair = null;
+  const repairPin = confirmationRepairPin();
+  if (repairPin && businessId && integrationId !== null && data.status === 'ok') {
+    const result = await service.rpc('svc_dva_test_confirmation_repair_status', {
+      p_admin_id: admin.userId, p_session_id: admin.sessionId, p_business_id: businessId, p_integration_id: integrationId,
+    });
+    const candidate = result.data?.candidate;
+    if (!result.error && candidate && candidate.transfer_id === repairPin.transferId
+      && candidate.payment_id === repairPin.paymentId && candidate.proof_sha256 === repairPin.proofSha256
+      && candidate.evidence_sha256 === repairPin.evidenceSha256 && ['ready','applied'].includes(candidate.state)) {
+      confirmationRepair = {transfer_id: repairPin.transferId, payment_id: repairPin.paymentId,
+        proof_sha256: repairPin.proofSha256, evidence_sha256: repairPin.evidenceSha256, state: candidate.state};
+    }
+  }
+  const response = json(request, { ...data, review_items: reviewHistory, confirmation_repair: confirmationRepair,
     configured_test_business_id: businessId, configured_test_integration_id: integrationId,
     fee_policy_ready: feePolicyReady, fee_config_version_id: feeConfigVersionId, held_recovery: heldRecovery });
   response.headers.set('Cache-Control', 'no-store');
@@ -208,6 +230,19 @@ export async function POST(request: NextRequest) {
         p_proof_sha256: pin.proofSha256, p_config_version_id: body.configVersionId});
       break;
     }
+    case 'repair_confirmation': {
+      const pin = confirmationRepairPin();
+      if (!/^Bearer [^\s]+$/.test(request.headers.get('Authorization') ?? '') || !config || !webhookConfigured
+        || !businessId || !pin || body.businessId !== businessId || body.integrationId !== config.provider.integrationId
+        || body.transferId !== pin.transferId || body.paymentId !== pin.paymentId || body.proofSha256 !== pin.proofSha256
+        || body.evidenceSha256 !== pin.evidenceSha256 || !uuid(body.requestId)) {
+        return json(request, {error: 'Exact authorized staging confirmation repair required'}, 409);
+      }
+      call = service.rpc('svc_dva_test_repair_confirmation', {...common, p_business_id: businessId,
+        p_integration_id: config.provider.integrationId, p_transfer_id: pin.transferId, p_payment_id: pin.paymentId,
+        p_request_id: body.requestId, p_proof_sha256: pin.proofSha256, p_evidence_sha256: pin.evidenceSha256});
+      break;
+    }
     case 'reserve_refund': {
       if (!config || !businessId || body.businessId !== businessId || !uuid(body.transferId) || !uuid(body.requestId) ||
           typeof body.amountKobo !== 'number' || !Number.isSafeInteger(body.amountKobo) || body.amountKobo <= 0) return json(request, { error: 'Exact test refund request required' }, 409);
@@ -240,6 +275,19 @@ export async function POST(request: NextRequest) {
     const finalization = await finalizeTitanDvaPayment(service, result.payment_id, true);
     return json(request, {status:'applied', transfer_id: result.transfer_id, order_id: result.order_id,
       finalization_status: finalization.status});
+  }
+  if (body.action === 'repair_confirmation') {
+    if (result.status !== 'applied' || !uuid(result.payment_id) || result.payment_id !== body.paymentId || result.transfer_id !== body.transferId) {
+      return json(request, {error: 'Confirmation repair could not be confirmed'}, 409);
+    }
+    if (result.replay === true) return json(request, {status:'applied', payment_id:result.payment_id,
+      transfer_id:result.transfer_id, replay:true});
+    if (result.replay !== false) return json(request, {error:'Repair result could not be verified'}, 503);
+    // Resume the existing finalized confirmation authority. The master/manifest
+    // claims deduplicate against the normal cron; no direct provider call here.
+    const finalization = await finalizeTitanDvaPayment(service, result.payment_id, true);
+    return json(request, {status:'applied', payment_id:result.payment_id, transfer_id:result.transfer_id,
+      finalization_status:finalization.status});
   }
   const accepted = ['configured','reserved','returning','provider_unclear','verified_processed','returned','refund_failed','review','declined'].includes(result.status);
   return json(request, result, accepted ? 200 : 409);

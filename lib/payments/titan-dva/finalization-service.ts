@@ -17,7 +17,7 @@ export async function finalizeTitanDvaPayment(
     if (!error && data?.reason === 'already_finalized') {
       return await resumeTitanDvaConfirmation(db, paymentId, processSuccessfulPayment,
         (supabase, payment, opts) => sendProactiveConfirmation(supabase, payment, {
-          logPrefix: '[DVA-FINALIZATION]', exactEntityFamily: opts?.exactEntityFamily,
+          logPrefix: '[DVA-FINALIZATION]', exactEntityFamily: opts?.exactEntityFamily, titanDva: true,
         }));
     }
     if (error || !data?.claimed || typeof data.claim_token !== 'string') {
@@ -26,7 +26,7 @@ export async function finalizeTitanDvaPayment(
     return await resumeTitanDvaFinalization(db, paymentId, data.claim_token,
       processSuccessfulPayment,
       (supabase, payment, opts) => sendProactiveConfirmation(supabase, payment, {
-        logPrefix: '[DVA-FINALIZATION]', exactEntityFamily: opts?.exactEntityFamily,
+        logPrefix: '[DVA-FINALIZATION]', exactEntityFamily: opts?.exactEntityFamily, titanDva: true,
       }));
   } catch {
     return { status: 'retryable_failed', retryable: true, reason: 'dva_finalization_retry', stages };

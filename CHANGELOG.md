@@ -1,3 +1,8 @@
+## 2026-12-21 — Titan payment confirmation provenance
+
+- Preserve verified checkout channel provenance for Titan payment confirmations, with exact recipient checks and existing receipt delivery safeguards.
+- Reuse the existing Stage 3 finalizer for an audited staging-only confirmation correction. Payment, fees, inventory and settlement records retain their existing authority.
+
 ## 2026-12-20 — Support message policy maintenance
 
 - Align support-message access with the existing merchant and admin support interfaces. Keep existing messages and admin workflows unchanged.

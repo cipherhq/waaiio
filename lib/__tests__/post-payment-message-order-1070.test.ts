@@ -88,15 +88,16 @@ const BOOKING = {
 let customerSuspended = false;
 
 /** In-memory database. Statuses of awaited WAMIDs are delivered by the time they are read. */
-function fakeDb(gateway: string, origin: string, amount = 5000) {
+function fakeDb(gateway: string, origin: string, amount = 5000, dva?: {allowed: boolean[]}) {
   const waits = new Map<string, string>();
   const tableData = (table: string, op: string, sel: string): unknown => {
     switch (table) {
       case 'payments':
         if (sel.includes('currency')) return { currency: 'NGN', campaign_id: null };
         if (sel.includes('refund_amount')) return [{ amount: 5000, refund_amount: 0 }]; // fully paid
-        return { gateway, metadata: { _inbound_channel_id: 'ch-1', _confirmation_origin: 'whatsapp', payment_origin: origin } };
+        return { gateway, payment_method: dva ? 'dedicated_nuban' : null, metadata: { _inbound_channel_id: 'ch-1', _confirmation_origin: 'whatsapp', payment_origin: origin } };
       case 'bookings': return BOOKING;
+      case 'orders': return dva ? {id:'order-dva',delivery_phone:BOOKING.guest_phone,reference_code:'ORDER-DVA',business_id:BUSINESS_ID,total_amount:amount,order_items:[],businesses:BOOKING.businesses} : null;
       case 'businesses': return {
         name: 'BalaShop', subscription_tier: 'free', is_whitelabel: false, country_code: 'NG', logo_url: null, owner_id: null,
         metadata: { loyalty_earning_enabled: true, loyalty_reward_threshold: 100 },
@@ -148,7 +149,7 @@ function fakeDb(gateway: string, origin: string, amount = 5000) {
   }
 
   const rpcData: Record<string, unknown> = {
-    claim_payment_confirmation: { claimed: true, claim_token: 'tok-1070', payment_id: 'pay-1070', amount, booking_id: 'bk-1070', payment_authority_version: 1 },
+    claim_payment_confirmation: { claimed: true, claim_token: 'tok-1070', payment_id: 'pay-1070', amount, booking_id: dva ? null : 'bk-1070', order_id: dva ? 'order-dva' : null, payment_authority_version: 1 },
     renew_payment_confirmation_claim: { renewed: true },
     terminate_cancelled_event_confirmation: { terminated: false, reason: 'not_cancelled' },
     initialize_terminal_effects: { initialized: true },
@@ -173,6 +174,8 @@ function fakeDb(gateway: string, origin: string, amount = 5000) {
     from,
     rpc: vi.fn(async (name: string, args: Record<string, unknown>) => {
       rpcNames.push(name);
+      if (name === 'svc_dva_confirmation_recipient') return {data:{allowed:dva?.allowed.shift() ?? false},error:null};
+      if (name === 'release_payment_confirmation') return {data:{released:true},error:null};
       if (name === 'reserve_terminal_effect') effects.push(String(args.p_effect_key));
       return { data: rpcData[name] ?? null, error: null };
     }),
@@ -290,4 +293,28 @@ describe('M598 T-H8 a paying customer of a shop at 0 credit, over its reply limi
       expect(log.filter(r => !r.allowed).every(r => r.purpose === undefined && r.method === 'sendText')).toBe(true);
       expect(rpcNames.filter(n => n === 'finalize_payment_confirmation')).toHaveLength(1);
     });
+});
+
+describe('M672 DVA customer receipt and loyalty delivery',()=>{
+  it('does not send document or loyalty when current recipient no longer matches after main receipt',async()=>{
+    const { sendProactiveConfirmation }=await import('@/lib/payments/send-confirmation');
+    const db=fakeDb('paystack','platform',5000,{allowed:[true,true,false,false]});
+    const result=await sendProactiveConfirmation(db as never,{id:'pay-1070',amount:5000,order_id:'order-dva'} as never,{titanDva:true,exactEntityFamily:true});
+    expect(customerSender.sendText).toHaveBeenCalledTimes(1);
+    expect(customerSender.sendDocument).not.toHaveBeenCalled();
+    expect(effects).not.toContain('receipt_pdf_delivery');
+    expect(effects).not.toContain('customer_loyalty_whatsapp');
+    expect(result.status).toBe('retryable_failed');
+  });
+  it('sends the canonical customer receipt and allowed PDF/loyalty on the original pinned channel',async()=>{
+    const { sendProactiveConfirmation }=await import('@/lib/payments/send-confirmation');
+    const db=fakeDb('paystack','platform',5000,{allowed:Array(10).fill(true)});
+    const result=await sendProactiveConfirmation(db as never,{id:'pay-1070',amount:5000,order_id:'order-dva'} as never,{titanDva:true,exactEntityFamily:true});
+    expect(result.status).toBe('completed');
+    expect(customerSender.sendDocument).toHaveBeenCalledTimes(1);
+    expect(customerSender.sendText).toHaveBeenCalledTimes(2);
+    expect(effects).toContain('receipt_pdf_delivery');
+    expect(effects).toContain('customer_loyalty_whatsapp');
+    expect(rpcNames.filter(name=>name==='svc_dva_confirmation_recipient').length).toBeGreaterThanOrEqual(6);
+  });
 });

@@ -60,6 +60,8 @@ interface PostCompletionParams {
   cloud?: MetaCloudService;
   /** #1070: awaited right after the receipt step, before any later customer message. Must not throw. */
   afterReceipt?: () => Promise<void>;
+  /** Exact canonical DVA recipient check before each customer emission. */
+  authorizeCustomerSend?: (recipient: string) => Promise<boolean>;
 }
 
 function generateReferralCode(): string {
@@ -291,16 +293,28 @@ export async function handlePostCompletion(params: PostCompletionParams): Promis
           throw new Error(`receipt_marker_read_failed:${markerReadError?.message || 'missing'}`);
         }
         if (sender) {
+          let verifiedReceiptUrl: string | undefined;
+          const beforeReceiptEmission = params.authorizeCustomerSend ? async () => {
+            // Prepare the URL before the last recipient check and the existing emission fence.
+            if (!verifiedReceiptUrl) {
+              const { data, error } = await supabase.storage.from('customer-reports').createSignedUrl(marker.file_path, 3600);
+              if (error || !data?.signedUrl) return false;
+              verifiedReceiptUrl = data.signedUrl;
+            }
+            return params.authorizeCustomerSend!(phone);
+          } : undefined;
           const delivery = await driveExternalEffect(
             supabase, paymentId, 'receipt_pdf_delivery', claimToken,
             async () => {
-              const { data: signedUrlData, error: signedUrlError } = await supabase.storage
-                .from('customer-reports')
-                .createSignedUrl(marker.file_path, 3600);
-              if (signedUrlError || !signedUrlData?.signedUrl) throw new Error('receipt_signed_url_failed');
+              let documentUrl = verifiedReceiptUrl;
+              if (!documentUrl) {
+                const { data, error } = await supabase.storage.from('customer-reports').createSignedUrl(marker.file_path, 3600);
+                if (error || !data?.signedUrl) throw new Error('receipt_signed_url_failed');
+                documentUrl = data.signedUrl;
+              }
               await sender.sendDocument({
                 to: phone,
-                documentUrl: signedUrlData.signedUrl,
+                documentUrl,
                 filename: `receipt-${referenceCode || paymentId.slice(0, 8)}.pdf`,
                 caption: getFlowCopy(receiptLang, 'notification.receipt_caption'),
                 messageCategory: 'service',
@@ -308,6 +322,7 @@ export async function handlePostCompletion(params: PostCompletionParams): Promis
               });
               return true;
             },
+            beforeReceiptEmission,
           );
           if (!delivery.ok) throw new Error(`receipt_delivery_effect_failed:${delivery.error}`);
         } else if (!whatsappOriginMissingChannel) {
@@ -379,12 +394,18 @@ export async function handlePostCompletion(params: PostCompletionParams): Promis
           if (pointsUntilReward === 0) { loyaltyMsg += `\n\nYou have enough points to redeem *${rewardDesc}*! Type *my points* to claim it.`; }
           else { loyaltyMsg += `\n\n${pointsUntilReward} more until ${rewardDesc}.`; }
           const { driveExternalEffect } = await import('@/lib/payments/terminal-effects');
+          let translatedLoyalty: string | undefined;
+          const beforeLoyaltyEmission = params.authorizeCustomerSend ? async () => {
+            translatedLoyalty ??= await t(loyaltyMsg);
+            return params.authorizeCustomerSend!(customerPhone);
+          } : undefined;
           const notifyResult = await driveExternalEffect(
             supabase, paymentId, 'customer_loyalty_whatsapp', claimToken,
             async () => {
-              await sender.sendText({ to: customerPhone, text: await t(loyaltyMsg), messageCategory: 'service' });
+              await sender.sendText({ to: customerPhone, text: translatedLoyalty ?? await t(loyaltyMsg), messageCategory: 'service' });
               return true;
             },
+            beforeLoyaltyEmission,
           );
           if (!notifyResult.ok) throw new Error(`loyalty_notification_effect_failed:${notifyResult.error}`);
         } else if (loyaltyEarnedPoints > 0 && claimToken && (receiptOnly || !whatsappOriginMissingChannel)) {
