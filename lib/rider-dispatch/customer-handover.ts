@@ -240,7 +240,8 @@ async function trackAuthorized(db: SupabaseClient, view: JobView, tap: TrackTap)
     readHandover(db,job.businessId,job.id,job.orderId,tap.from,'service'),customerMayGetUpdates(db,job.businessId,tap.from),
     noCurrentStopChoice(db,job.businessId,tap.channelId,tap.from),verifiedOrderRecipient(db,facts.order,tap.from),
   ]);
-  return fresh && sameFacts(facts,fresh) && allowed && stopClear && verified ? fresh : null;
+  return fresh && sameFacts(facts,fresh) && allowed && stopClear && verified
+    && received + WINDOW_MS - WINDOW_MARGIN_MS > Date.now() ? fresh : null;
 }
 
 async function noOtherTrackAttempt(db: SupabaseClient, business: string, reference: string, currentAttempt?: string): Promise<boolean> {
