@@ -324,10 +324,11 @@ describe('Lane 1: Invoice send route delivery truthfulness', () => {
     const fs = await import('fs');
     const path = await import('path');
     const src = fs.readFileSync(path.join(process.cwd(), 'app/api/invoices/send/route.ts'), 'utf-8');
-    const templateBlock = src.match(/sendTemplate\(\{[\s\S]*?\}\)/);
-    expect(templateBlock![0]).toContain("messageCategory: 'utility'");
-    expect(src.match(/messageCategory:\s*'utility'/g)).toHaveLength(1);
-    expect(src).toContain("sendText({ to: cleanPhone, text: message, messageCategory: 'service', billingPurpose: 'bill_sent' })");
+    const sender = fs.readFileSync(path.join(process.cwd(), 'lib/channels/invoice-template.ts'), 'utf-8');
+    expect(sender).toContain("sendTemplate?.(prepared.template)");
+    expect(sender.match(/messageCategory:\s*'utility', billingPurpose: 'bill_sent', noRetry: true/g)).toHaveLength(2);
+    const textBlock = sender.match(/sendText\(\{[\s\S]*?\}\)/);
+    expect(textBlock![0]).toContain("messageCategory: 'service', billingPurpose: 'bill_sent', noRetry: true");
     const documentBlock = src.match(/sendDocument\(\{[\s\S]*?\}\)/);
     expect(documentBlock![0]).toContain("messageCategory: 'service'");
   });
@@ -336,6 +337,13 @@ describe('Lane 1: Invoice send route delivery truthfulness', () => {
 // ─── Invoice status race guard ─────────────────────────────────────
 
 describe('Lane 1: Invoice status race guard — draft-only transition', () => {
+  it('locked draft may Send again without restoring Edit or changing the snapshot contract', async () => {
+    const fs = await import('fs');
+    const src = fs.readFileSync('app/dashboard/invoices/page.tsx','utf8');
+    expect(src).toMatch(/inv\.status === 'draft' && !inv\.tax_terms_locked_at && \([\s\S]*?onClick=\{\(\) => openEdit\(inv\)\}/);
+    expect(src).toMatch(/inv\.status === 'draft' && \([\s\S]*?onClick=\{\(\) => setSendModalInvoice\(inv\)\}/);
+    expect(src).toContain('expected_tax_snapshot: sendModalInvoice.tax_snapshot ?? null');
+  });
   it('invoices/send status update is guarded by .eq("status","draft")', async () => {
     const fs = await import('fs');
     const path = await import('path');

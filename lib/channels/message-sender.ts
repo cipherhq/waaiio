@@ -266,6 +266,8 @@ export interface MessageSender {
     /** Explicit provider locale; omitted callers retain the en_US provider default. */
     languageCode?: string;
     templateParams: string[];
+    /** Parameters for an approved dynamic text header. */
+    headerParams?: string[];
     buttonParams?: string[];
     /** Quick-reply button payloads, in the template's button order. Not combined with buttonParams. */
     quickReplyPayloads?: string[];
@@ -873,6 +875,8 @@ export class MetaCloudSender implements MessageSender {
     /** Explicit provider locale; omitted callers retain the en_US provider default. */
     languageCode?: string;
     templateParams: string[];
+    /** Parameters for an approved dynamic text header. */
+    headerParams?: string[];
     buttonParams?: string[];
     /** Quick-reply button payloads, in the template's button order. Not combined with buttonParams. */
     quickReplyPayloads?: string[];
@@ -885,10 +889,14 @@ export class MetaCloudSender implements MessageSender {
     currencyCode?: string;
     billingPurpose?: BillingPurpose;
   }) {
-    const components: Array<{ type: 'body' | 'button'; parameters: Array<{ type: 'text'; text: string } | { type: 'payload'; payload: string }>; sub_type?: string; index?: number }> = [{
-      type: 'body' as const,
-      parameters: msg.templateParams.map(p => ({ type: 'text' as const, text: p })),
-    }];
+    const components: Array<{ type: 'header' | 'body' | 'button'; parameters: Array<{ type: 'text'; text: string } | { type: 'payload'; payload: string }>; sub_type?: string; index?: number }> = [];
+    if (msg.headerParams?.length) {
+      components.push({ type: 'header', parameters: msg.headerParams.map(text => ({ type: 'text', text })) });
+    }
+    components.push({
+      type: 'body',
+      parameters: msg.templateParams.map(text => ({ type: 'text', text })),
+    });
     // Add button parameters (for URL buttons with dynamic suffix)
     if (msg.buttonParams?.length) {
       msg.buttonParams.forEach((param, index) => {

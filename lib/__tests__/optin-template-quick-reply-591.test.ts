@@ -56,6 +56,18 @@ describe('sendTemplate quick-reply payloads', () => {
     });
   });
 
+  it('sends an invoice text header, five body values and the exact URL suffix through the real Meta transport', async () => {
+    const parameters = ['Ada','Biz','INV-1','$25.00','On receipt'];
+    const token = 'a'.repeat(48);
+    const body = await sendAndCapture({ templateName:'invoice_payment_request', languageCode:'en_US',
+      messageCategory:'utility', headerParams:['Biz'], templateParams:parameters, buttonParams:[token] });
+    expect(body.template.components).toEqual([
+      {type:'header',parameters:[{type:'text',text:'Biz'}]},
+      {type:'body',parameters:parameters.map(text=>({type:'text',text}))},
+      {type:'button',sub_type:'url',index:0,parameters:[{type:'text',text:token}]},
+    ]);
+  });
+
   it('leaves the body unchanged when no payloads are given', async () => {
     const body = await sendAndCapture({});
     expect(body.template.components).toEqual([{ type: 'body', parameters: [{ type: 'text', text: 'Test Shop' }] }]);

@@ -552,20 +552,20 @@ export default function InvoicesPage() {
                   <td className="whitespace-nowrap px-4 py-3 text-right">
                     <div className="flex items-center justify-end gap-2">
                       {inv.status === 'draft' && !inv.tax_terms_locked_at && (
-                        <>
-                          <button
-                            onClick={() => openEdit(inv)}
-                            className="text-sm font-medium text-gray-600 hover:underline"
-                          >
-                            Edit
-                          </button>
-                          <button
-                            onClick={() => setSendModalInvoice(inv)}
-                            className="text-sm font-medium text-brand hover:underline"
-                          >
-                            Send
-                          </button>
-                        </>
+                        <button
+                          onClick={() => openEdit(inv)}
+                          className="text-sm font-medium text-gray-600 hover:underline"
+                        >
+                          Edit
+                        </button>
+                      )}
+                      {inv.status === 'draft' && (
+                        <button
+                          onClick={() => setSendModalInvoice(inv)}
+                          className="text-sm font-medium text-brand hover:underline"
+                        >
+                          Send
+                        </button>
                       )}
                       {['sent', 'viewed', 'overdue'].includes(inv.status) && (
                         <>
