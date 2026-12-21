@@ -5,6 +5,7 @@ import { clientOwnershipConfirmed, provisionOrderStatus, type OrderProvisionScop
 import { REQUIRED_TEMPLATES } from '@/lib/channels/capability-template-definitions';
 import { WAAIIO_TEMPLATES, provisionTemplates } from '@/lib/channels/provision-templates';
 import { encryptToken } from '@/lib/encryption';
+import { isWithheldTemplateName, readWithheldTemplateInventory } from '@/lib/channels/template-creation-eligibility';
 import { MetaCloudService, TemplateCreateError, type CreateTemplateInput } from '@/lib/channels/meta-cloud';
 
 const route = vi.hoisted(() => { process.env.TOKEN_ENCRYPTION_KEY = 'cd'.repeat(32);
@@ -46,7 +47,7 @@ function fixture() {
     : table === 'whatsapp_channel_candidates' ? { data: { ...candidate }, error: null }
     : table === 'own_number_attempts' ? { data: null, error: null } : { data: { ...channel }, error: state.channelError };
   const db = { rpc, auth: { getClaims: async () => ({ data: { claims: { session_id: 'synthetic-session', sub: OWNER } } }) }, from: (table: string) => {
-    const query = { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), or: vi.fn().mockReturnThis(),
+    const query = { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), or: vi.fn().mockReturnThis(), abortSignal: vi.fn().mockReturnThis(),
       limit: vi.fn(async () => ({ data: state.platform, error: state.platformError })),
       maybeSingle: vi.fn(async () => lookup(table)),
       single: vi.fn(async () => lookup(table)) };
@@ -449,4 +450,151 @@ describe('actual authenticated number-promotion route uses committed account ide
       expect(accountReads()).toHaveLength(0);
     } finally { now.mockRestore(); }
   });
+});
+
+describe('unresolved template creation eligibility', () => {
+  const withheld = WAAIIO_TEMPLATES.filter(t => isWithheldTemplateName(t.name));
+  const withheldPosts = () => templatePosts().filter(c => isWithheldTemplateName((c.body as { name: string }).name));
+  const fullInventoryReads = () => inventoryReads().filter(c => !c.url.searchParams.has('name'));
+  const promoRequest = () => new NextRequest('https://test.example/api/whatsapp/templates/provision', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ business_id: BUSINESS, capability: 'promo_verification' }),
+  });
+
+  it('withholds exactly the five unresolved names, including platform bootstrap, without damaging any eligible creation', async () => {
+    expect(withheld.map(t => t.name)).toEqual([
+      'rider_invite', 'delivery_on_the_way', 'promo_pickup_verification_v2', 'promo_winner_status_v1', 'promo_fulfillment_status_v1',
+    ]);
+    const result = await provisionTemplates(PLATFORM_WABA, PLATFORM_KEY, { kind: 'platform_legacy' });
+    expect(withheldPosts()).toHaveLength(0);
+    expect(fullInventoryReads()).toHaveLength(1);
+    expect(templatePosts()).toHaveLength(WAAIIO_TEMPLATES.length - withheld.length);
+    expect(result).toMatchObject({ created: WAAIIO_TEMPLATES.length - withheld.length, skipped: 0, failed: withheld.length });
+  });
+
+  it('one complete inventory preserves existing records of every provider status without any withheld create', async () => {
+    inventory = withheld.map((t, i) => row(t, ['APPROVED', 'PENDING', 'REJECTED', 'DISABLED', 'UNKNOWN'][i], String(9000+i)));
+    const result = await provisionTemplates(PLATFORM_WABA, PLATFORM_KEY, { kind: 'platform_legacy' });
+    expect(withheldPosts()).toHaveLength(0);
+    expect(fullInventoryReads()).toHaveLength(1);
+    expect(result).toMatchObject({ created: WAAIIO_TEMPLATES.length - withheld.length, skipped: withheld.length, failed: 0 });
+  });
+
+  it('wrong locale and absent exact scope cannot trigger creation', async () => {
+    inventory = withheld.map((t, i) => row({...t, language: 'pt_BR'}, 'APPROVED', String(9000+i)));
+    const result = await provisionTemplates(PLATFORM_WABA, PLATFORM_KEY, { kind: 'platform_legacy' });
+    expect(withheldPosts()).toHaveLength(0);
+    expect(result.failed).toBe(withheld.length);
+    calls = [];
+    await provisionTemplates(WABA, OWN_KEY);
+    expect(withheldPosts()).toHaveLength(0);
+    expect(fullInventoryReads()).toHaveLength(0);
+  });
+
+  it('normal promo capability POST reads current bound account once and reports missing as attention with no create', async () => {
+    fixture();
+    const { POST } = await import('@/app/api/whatsapp/templates/provision/route');
+    const response = await POST(promoRequest());
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body).toMatchObject({ provisioned: false, results: [
+      { name: 'promo_pickup_verification_v2', status: 'MISSING', action: 'needs_attention', readiness: 'needs_attention' },
+      { name: 'promo_winner_status_v1', status: 'MISSING', action: 'needs_attention', readiness: 'needs_attention' },
+      { name: 'promo_fulfillment_status_v1', status: 'MISSING', action: 'needs_attention', readiness: 'needs_attention' },
+    ] });
+    expect(templatePosts()).toHaveLength(0);
+    expect(fullInventoryReads()).toHaveLength(1);
+    expect(fullInventoryReads()[0].key).toBe(`Bearer ${OWN_KEY}`);
+  });
+
+  it('preserves observed APPROVED/PENDING and rejected statuses but reports incompatible shape/category separately', async () => {
+    fixture();
+    const definitions = REQUIRED_TEMPLATES.promo_verification;
+    inventory = [
+      row(definitions[0], 'PENDING', '9001'),
+      row({...definitions[1], category: 'MARKETING'}, 'APPROVED', '9002'),
+      row(definitions[2], 'REJECTED', '9003'),
+    ];
+    const { POST } = await import('@/app/api/whatsapp/templates/provision/route');
+    const body = await (await POST(promoRequest())).json();
+    expect(body.results).toMatchObject([
+      { status: 'PENDING', action: 'skipped', readiness: 'pending' },
+      { status: 'APPROVED', action: 'skipped', readiness: 'needs_attention' },
+      { status: 'REJECTED', action: 'needs_attention', readiness: 'needs_attention' },
+    ]);
+    expect(templatePosts()).toHaveLength(0);
+  });
+
+  it.each(['malformed', 'duplicate', 'cursor_loop', 'rotated', 'moved', 'owner_changed', 'suspended', 'cancelled'])(
+    'fails closed on %s without a withheld POST or false readiness', async kind => {
+      const f = fixture();
+      const first = row(REQUIRED_TEMPLATES.promo_verification[0], 'APPROVED', '9001');
+      const next = { next: 'opaque', cursors: { after: 'first' } };
+      inventoryPages = [
+        { data: [first], paging: next },
+        kind === 'malformed' ? { data: null }
+          : kind === 'duplicate' ? { data: [first] }
+          : kind === 'cursor_loop' ? { data: [row(REQUIRED_TEMPLATES.promo_verification[1], 'APPROVED', '9002')], paging: next }
+          : { data: [] },
+      ];
+      const controller = new AbortController();
+      f.scope.signal = controller.signal;
+      onInventory = () => {
+        if (kind === 'rotated') f.channel.meta_access_token = encryptToken('another-synthetic-key');
+        if (kind === 'moved') f.business.assigned_channel_id = 'other-channel';
+        if (kind === 'owner_changed') f.business.owner_id = 'different-owner';
+        if (kind === 'suspended') f.business.messaging_suspended = true;
+        if (kind === 'cancelled') controller.abort();
+      };
+      expect(await readWithheldTemplateInventory(WABA, OWN_KEY, { kind: 'dedicated', scope: f.scope })).toBeNull();
+      expect(templatePosts()).toHaveLength(0);
+      if (['rotated', 'moved', 'owner_changed', 'suspended', 'cancelled'].includes(kind)) expect(fullInventoryReads()).toHaveLength(1);
+    },
+  );
+
+  it('rejects expired deadlines and wrong platform credentials before any read', async () => {
+    const f = fixture();
+    f.scope.deadline = Date.now() - 1;
+    expect(await readWithheldTemplateInventory(WABA, OWN_KEY, { kind: 'dedicated', scope: f.scope })).toBeNull();
+    expect(await readWithheldTemplateInventory(WABA, OWN_KEY, { kind: 'platform_legacy' })).toBeNull();
+    expect(calls).toHaveLength(0);
+  });
+  it('hosted dedicated readiness is current platform-account read only, not a platform creation', async () => {
+    const f = fixture();
+    f.channel.connection_method = 'waaiio_hosted';
+    f.channel.waba_id = PLATFORM_WABA;
+    f.channel.meta_access_token = '';
+    const { POST } = await import('@/app/api/whatsapp/templates/provision/route');
+    const response = await POST(promoRequest());
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ provisioned: false, results: [
+      { status: 'MISSING', action: 'needs_attention' },
+      { status: 'MISSING', action: 'needs_attention' },
+      { status: 'MISSING', action: 'needs_attention' },
+    ] });
+    expect(fullInventoryReads()).toHaveLength(1);
+    expect(fullInventoryReads()[0].key).toBe(`Bearer ${PLATFORM_KEY}`);
+    expect(templatePosts()).toHaveLength(0);
+    calls = [];
+    f.channel.waba_id = WABA;
+    const wrong = await (await POST(promoRequest())).json();
+    expect(wrong.results.every((result: { status: string }) => result.status === 'UNKNOWN')).toBe(true);
+    expect(calls).toHaveLength(0);
+  });
+
+  it('promo owner denied or provider error cannot create any withheld name', async () => {
+    const f = fixture();
+    const { POST } = await import('@/app/api/whatsapp/templates/provision/route');
+    f.state.allowOwner = false;
+    expect((await POST(promoRequest())).status).toBe(403);
+    expect(calls).toHaveLength(0);
+    f.state.allowOwner = true;
+    inventoryPages = [{ error: 'provider inventory unavailable' }];
+    const body = await (await POST(promoRequest())).json();
+    expect(body.results.every((result: { status: string; action: string }) =>
+      result.status === 'UNKNOWN' && result.action === 'needs_attention')).toBe(true);
+    expect(templatePosts()).toHaveLength(0);
+    expect(fullInventoryReads()).toHaveLength(1);
+  });
+
 });

@@ -5,6 +5,7 @@ import { MetaCloudService } from '@/lib/channels/meta-cloud';
 import { CAPABILITIES } from '@/lib/capabilities/types';
 import { REQUIRED_TEMPLATES } from '@/lib/channels/capability-template-definitions';
 import { provisionOrderStatus } from '@/lib/channels/order-status-provision';
+import { isWithheldTemplateName, readWithheldTemplateInventory, withheldTemplateResult } from '@/lib/channels/template-creation-eligibility';
 import { channelAccessToken, isOwnNumber } from '@/lib/channels/channel-key';
 import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
@@ -111,6 +112,28 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ message: 'Failed to look up channel' }, { status: 500 });
     }
 
+    const withheld = templateDefs.filter(definition => isWithheldTemplateName(definition.name));
+    let withheldInventory: Awaited<ReturnType<typeof readWithheldTemplateInventory>> = null;
+    if (withheld.length && channel) {
+      const readToken = channel.connection_method === 'waaiio_hosted'
+        ? process.env.META_CLOUD_ACCESS_TOKEN
+        : channelAccessToken(channel);
+      if (readToken && channel.waba_id) {
+        withheldInventory = await readWithheldTemplateInventory(channel.waba_id, readToken, {
+          kind: 'dedicated', scope: { db: service, businessId: business_id, ownerId: user.id,
+            channelId: channel.id, wabaId: channel.waba_id, phoneId: channel.phone_number_id, token: readToken,
+            expectedStoredToken: channel.meta_access_token ?? undefined, deadline, signal: request.signal },
+        });
+      }
+      if (withheld.length === templateDefs.length) {
+        return NextResponse.json({
+          message: `Provisioned 0/${templateDefs.length} templates`,
+          provisioned: false,
+          results: withheld.map(definition => withheldTemplateResult(definition, withheldInventory)),
+        });
+      }
+    }
+
     if (!channel?.waba_id || (!channel.meta_access_token && !isOwnNumber(channel))) {
       // No dedicated channel — they'll use the shared WABA which already has the template
       return NextResponse.json({
@@ -151,9 +174,13 @@ export async function POST(request: NextRequest) {
       existingMap.set(`${t.name}:${t.language}`, t.status || 'UNKNOWN');
     }
 
-    const results: Array<{ name: string; status: string; action: string }> = [];
+    const results: Array<{ name: string; status: string; action: string; readiness?: string }> = [];
 
     for (const templateDef of templateDefs) {
+      if (isWithheldTemplateName(templateDef.name)) {
+        results.push(withheldTemplateResult(templateDef, withheldInventory));
+        continue;
+      }
       const key = `${templateDef.name}:${templateDef.language}`;
       const existingStatus = existingMap.get(key);
 

@@ -146,7 +146,20 @@ export async function provisionTemplates(
   const platformLegacy = orderStatus?.kind === 'platform_legacy' && wabaId === process.env.META_CLOUD_WABA_ID
     && accessToken === process.env.META_CLOUD_ACCESS_TOKEN;
 
+  const { isWithheldTemplateName, readWithheldTemplateInventory } = await import('./template-creation-eligibility');
+  const withheldInventory = await readWithheldTemplateInventory(wabaId, accessToken, orderStatus);
+
   for (const template of WAAIIO_TEMPLATES) {
+    if (isWithheldTemplateName(template.name)) {
+      const present = withheldInventory?.some(t => t.name === template.name && t.language === template.language);
+      if (present) {
+        skipped++;
+      } else {
+        failed++;
+        errors.push({ name: template.name, error: 'Automatic template submission requires reviewed copy and category' });
+      }
+      continue;
+    }
     // Retain the legacy definition for existing senders and the explicitly authorized platform setup.
     // An incidental merchant provisioning invocation must never create on a platform account.
     if (template.name === 'order_status_update' && !platformLegacy) {
