@@ -6,12 +6,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/lib/logger', () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
 vi.mock('@/lib/channels/send-guard', () => ({ assertMessagingAllowed: vi.fn(), MessagingSuspendedError: class extends Error {} }));
-const { rpc, sendText, sendTemplate } = vi.hoisted(() => ({ rpc: vi.fn(), sendText: vi.fn(), sendTemplate: vi.fn() }));
+const { rpc, sendText, sendTemplate } = vi.hoisted(() => {
+  process.env.TOKEN_ENCRYPTION_KEY = 'cd'.repeat(32);
+  return { rpc: vi.fn(), sendText: vi.fn(), sendTemplate: vi.fn() };
+});
 vi.mock('@/lib/supabase/service', () => ({ createServiceClient: () => ({ rpc }) }));
 vi.mock('../meta-cloud', () => ({ MetaCloudService: class { sendText = sendText; sendTemplate = sendTemplate; } }));
 
 import { ChannelResolver } from '../channel-resolver';
 import { assertMessagingAllowed } from '@/lib/channels/send-guard';
+import { encryptToken } from '@/lib/encryption';
 
 const SHOP = 'shop-1';
 type Row = Record<string, unknown>;
@@ -102,8 +106,10 @@ describe('order-status admission uses the existing financial authority', () => {
   const utility = { to, templateName: 'order_status_update', languageCode: 'en_US', templateParams: ['ORD-1', 'processing'], messageCategory: 'utility', noRetry: true };
   const service = { to, text: 'Order ORD-1 is processing.', messageCategory: 'service', noRetry: true };
 
-  it.each(['shared', 'dedicated'])('both categories reach the gate using the actual %s sender and exact attempt context', async channelType => {
-    channel = channelRow({ channel_type: channelType, business_id: channelType === 'shared' ? null : SHOP });
+  it.each(['shared', 'waaiio_hosted', 'embedded_signup'])('both categories reach the gate using the actual %s sender and exact attempt context', async method => {
+    channel = channelRow({ channel_type: method === 'shared' ? 'shared' : 'dedicated',
+      connection_method: method, connection_status: 'active', business_id: method === 'shared' ? null : SHOP,
+      meta_access_token: method === 'embedded_signup' ? encryptToken('synthetic-own-key') : 'key' });
     rpc.mockImplementation(async (name: string) => {
       expect(name).toBe('check_or_authorize_send');
       expect(['utility', 'service']).toContain(inserts.at(-1)?.message_category);

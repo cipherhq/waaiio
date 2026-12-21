@@ -297,11 +297,6 @@ async function dispatchTrackingNotification(
         if (isAcceptedWhatsAppSend(tmplResult)) {
           outcome = 'sent';
           providerMessageId = tmplResult.messageId ?? null;
-        } else if (tmplResult.success === false) {
-          // Template returned definitive failure (no messageId, success=false)
-          // Do NOT fall back to text — the template outcome is known
-          outcome = 'failed';
-          errorMessage = 'Template send returned failure';
         } else {
           errorMessage = 'Template acceptance could not be verified';
         }
@@ -316,9 +311,6 @@ async function dispatchTrackingNotification(
         if (isAcceptedWhatsAppSend(textResult)) {
           outcome = 'sent';
           providerMessageId = textResult.messageId ?? null;
-        } else if (textResult.success === false) {
-          outcome = 'failed';
-          errorMessage = 'Text send returned failure';
         } else {
           errorMessage = 'Text acceptance could not be verified';
         }

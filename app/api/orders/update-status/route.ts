@@ -95,6 +95,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Could not update the order. Please try again.' }, { status: 500 });
     }
 
+    // A concurrent same-status transition won the write. Only the request that
+    // changed the row may notify the customer or dispatch status automation.
+    if (!changedRows?.length) return NextResponse.json({ success: true, notified: false });
+
     // Fetch business name for notification
     const { data: biz } = await supabase
       .from('businesses')

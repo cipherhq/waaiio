@@ -460,7 +460,7 @@ describe('Dispatch boundary — provider call counts', () => {
     expect(mockSendText).not.toHaveBeenCalled();
   });
 
-  it('template returns definitive failure: ONE call, outcome=failed, NO text fallback', async () => {
+  it('template returns false without definitive evidence: ONE call, indeterminate, NO text fallback', async () => {
     setupFullNotificationScenario({ templateBehavior: 'failure' });
 
     const req = makeRequest({
@@ -474,10 +474,10 @@ describe('Dispatch boundary — provider call counts', () => {
 
     expect(res.status).toBe(200);
     expect(body.success).toBe(true);
-    expect(body.notification.status).toBe('failed');
+    expect(body.notification.status).toBe('indeterminate');
     expect(providerCallCount).toBe(1);
     expect(mockSendTemplate).toHaveBeenCalledTimes(1);
-    // No text fallback — template outcome was known (definitive failure)
+    // No text fallback after unverified provider acceptance
     expect(mockSendText).not.toHaveBeenCalled();
   });
 
@@ -523,6 +523,16 @@ describe('Dispatch boundary — provider call counts', () => {
     expect((await res.json()).notification.status).toBe('preflight_failed');
     expect(mockServiceRpc).toHaveBeenCalledTimes(2);
     expect(providerCallCount).toBe(0);
+  });
+
+  it('a text-only sender returning false remains indeterminate and never retries', async () => {
+    setupFullNotificationScenario({ templateBehavior: 'no_template' });
+    mockSendText.mockImplementationOnce(async () => { providerCallCount++; return { success: false }; });
+    const res = await PATCH(makeRequest({ businessId: BIZ_ID, carrier: 'UPS', trackingNumber: 'UPS999', notifyCustomer: true }), { params: Promise.resolve({ id: ORDER_ID }) });
+    expect((await res.json()).notification.status).toBe('indeterminate');
+    expect(providerCallCount).toBe(1);
+    expect(mockSendTemplate).not.toHaveBeenCalled();
+    expect(mockServiceRpc).toHaveBeenLastCalledWith('record_tracking_notification_outcome', expect.objectContaining({ p_outcome: 'indeterminate', p_provider_message_id: null }));
   });
 
   it.each([undefined, '', 'wamid.', 'not-a-provider-id'])('never records sent when a single template result has no real WAMID (case %#)', async messageId => {
