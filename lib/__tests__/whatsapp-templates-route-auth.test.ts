@@ -42,6 +42,7 @@ vi.mock('@/lib/admin-auth', () => ({
 // ── Mock supabase ──
 const mockGetUser = vi.fn();
 const mockAuthFrom = vi.fn();
+const mockServiceFrom = vi.fn();
 let serviceClientUsed = false;
 
 vi.mock('@/lib/supabase/server', () => ({
@@ -54,19 +55,7 @@ vi.mock('@/lib/supabase/server', () => ({
 vi.mock('@/lib/supabase/service', () => ({
   createServiceClient: () => {
     serviceClientUsed = true;
-    return {
-      from: () => ({
-        select: () => ({
-          eq: () => ({
-            eq: () => ({
-              eq: () => ({
-                single: () => Promise.resolve({ data: { waba_id: 'test-waba', meta_access_token: 'test-token' }, error: null }),
-              }),
-            }),
-          }),
-        }),
-      }),
-    };
+    return { from: mockServiceFrom };
   },
 }));
 
@@ -94,12 +83,33 @@ function makeDeleteRequest(params?: Record<string, string>) {
   return new NextRequest(url, { method: 'DELETE' });
 }
 
+function mockChannelLookup(data: unknown, error: unknown = null) {
+  mockServiceFrom.mockImplementation(() => ({
+    select: () => ({
+      eq: () => ({
+        eq: () => ({
+          eq: () => ({
+            eq: () => ({ limit: () => Promise.resolve({ data, error }) }),
+          }),
+        }),
+      }),
+    }),
+  }));
+}
+
 describe('GET /api/whatsapp/templates — authorization', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     metaInstantiations = [];
     serviceClientUsed = false;
     mockRequirePlatformAdmin.mockResolvedValue(null);
+    mockChannelLookup([{
+      id: '22222222-2222-2222-2222-222222222222',
+      business_id: '11111111-1111-1111-1111-111111111111',
+      provider: 'meta_cloud', channel_type: 'dedicated', connection_method: 'waaiio_hosted',
+      is_active: true, connection_status: 'active', waba_id: '123456', phone_number_id: '234567',
+      meta_access_token: 'test-token', meta_token_expires_at: null,
+    }]);
   });
 
   it('unauthenticated request without business_id (admin path) → 403', async () => {
@@ -145,6 +155,8 @@ describe('GET /api/whatsapp/templates — authorization', () => {
     const res = await GET(makeGetRequest({ business_id: '11111111-1111-1111-1111-111111111111' }));
     expect(res.status).toBe(200);
     expect(serviceClientUsed).toBe(true); // channel lookup happened after auth
+    expect(metaInstantiations).toEqual([{ hasCredentials: true, wabaId: '123456' }]);
+    expect((await res.json()).inventoryScope).toBe('dedicated');
   });
 
   it('non-owner with business_id → 403 BEFORE service-role channel lookup', async () => {
@@ -191,23 +203,7 @@ describe('GET /api/whatsapp/templates — authorization', () => {
       }),
     }));
 
-    // Override service client to return a DB error
-    (await import('@/lib/supabase/service')).createServiceClient = () => {
-      serviceClientUsed = true;
-      return {
-        from: () => ({
-          select: () => ({
-            eq: () => ({
-              eq: () => ({
-                eq: () => ({
-                  single: () => Promise.resolve({ data: null, error: { code: 'PGRST500', message: 'connection error' } }),
-                }),
-              }),
-            }),
-          }),
-        }),
-      } as any;
-    };
+    mockChannelLookup(null, { code: 'PGRST500', message: 'connection error' });
 
     const { GET } = await import('@/app/api/whatsapp/templates/route');
     const res = await GET(makeGetRequest({ business_id: '11111111-1111-1111-1111-111111111111' }));
@@ -247,27 +243,8 @@ describe('GET /api/whatsapp/templates — authorization', () => {
       }),
     }));
 
-    // Override service client to return PGRST116 (no rows — legitimate absence)
-    const serviceMod = await import('@/lib/supabase/service');
-    (serviceMod as any).createServiceClient = () => {
-      serviceClientUsed = true;
-      return {
-        from: () => ({
-          select: () => ({
-            eq: () => ({
-              eq: () => ({
-                eq: () => ({
-                  single: () => Promise.resolve({
-                    data: null,
-                    error: { code: 'PGRST116', message: 'no rows' },
-                  }),
-                }),
-              }),
-            }),
-          }),
-        }),
-      };
-    };
+    // A bounded list query with no matching row returns an empty array.
+    mockChannelLookup([]);
 
     const { GET } = await import('@/app/api/whatsapp/templates/route');
     const res = await GET(makeGetRequest({ business_id: '11111111-1111-1111-1111-111111111111' }));
@@ -275,6 +252,7 @@ describe('GET /api/whatsapp/templates — authorization', () => {
     // Shared MetaCloudService instantiated (no explicit credentials)
     expect(metaInstantiations.length).toBeGreaterThan(0);
     expect(metaInstantiations[metaInstantiations.length - 1].hasCredentials).toBe(false);
+    expect((await res.json()).inventoryScope).toBe('shared_default');
   });
 });
 

@@ -14,7 +14,7 @@ import { describe, it, expect, vi , beforeAll, beforeEach} from 'vitest';
 
 describe('Template definition', () => {
   const fs = require('fs');
-  const provisionSrc = fs.readFileSync('app/api/whatsapp/templates/provision/route.ts', 'utf-8');
+  const provisionSrc = fs.readFileSync('lib/channels/capability-template-definitions.ts', 'utf-8');
 
   it('promo_verification maps only to promo_pickup_verification_v2', () => {
     expect(provisionSrc).toContain('promo_verification:');
