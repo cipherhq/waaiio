@@ -5,7 +5,7 @@
  * doesn't need to know the details of the underlying provider.
  */
 
-import { MetaCloudService } from './meta-cloud';
+import { MetaCloudService, type MetaCloudCredentials } from './meta-cloud';
 import { MetaApiError } from './meta-api-error';
 import { isCircuitOpen, recordSuccess, recordFailure, CircuitBreakerOpenError } from '@/lib/circuit-breaker';
 import { PreEmissionRecoveryError } from './pre-emission-error';
@@ -204,6 +204,8 @@ export interface MessageSender {
   enterPlatformDiscovery?(): void;
   /** S-1 (#256): Read the currently bound business identity. */
   readonly boundBusinessId?: string;
+  /** Verify the server-pinned transport without returning its credential. */
+  matchesTransport?(channelId: string, businessId: string, credential: MetaCloudCredentials): boolean;
   sendText(msg: { to: string; text: string; noRetry?: boolean; transactionRef?: string; currentEmissionAllowed?: (attemptId?: string) => Promise<boolean>; messageCategory?: string; /** #536: payment-link reply, never daily-limited. */ payingCustomer?: boolean; /** M598 purpose (reply-fair-use.ts). */ billingPurpose?: BillingPurpose }): Promise<{ success?: boolean; messageId?: string }>;
   sendList(msg: {
     to: string;
@@ -629,7 +631,8 @@ export class MetaCloudSender implements MessageSender {
       let allowed = false;
       try {
         allowed = sameSender() && await options.currentEmissionAllowed!(attemptId ?? undefined) === true && sameSender();
-      } catch { /* Unverified current scope is not authority to send. */ }
+        if (allowed && operationFence) this.beforeEachAttempt?.();
+      } catch { allowed = false; /* Unverified current scope is not authority to send. */ }
       if (!allowed) throw pinDenied;
     } : undefined;
     try {
@@ -699,6 +702,10 @@ export class MetaCloudSender implements MessageSender {
 
   /** Read-only access to the current business identity for diagnostics/tests. */
   get boundBusinessId(): string { return this._businessId; }
+
+  matchesTransport(channelId: string, businessId: string, credential: MetaCloudCredentials): boolean {
+    return this.channel?.id === channelId && this._businessId === businessId && this.cloud.matchesCredentials(credential);
+  }
 
   /**
    * Bind a resolved business identity to this sender.

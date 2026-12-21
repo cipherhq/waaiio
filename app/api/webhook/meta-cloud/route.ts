@@ -108,6 +108,7 @@ function createDeadlineGuardedSender(
     bindBusiness: inner.bindBusiness ? (id: string) => inner.bindBusiness!(id) : undefined,
     enterPlatformDiscovery: inner.enterPlatformDiscovery ? () => inner.enterPlatformDiscovery!() : undefined,
     get boundBusinessId() { return inner.boundBusinessId; },
+    matchesTransport: inner.matchesTransport ? (channelId, businessId, credential) => inner.matchesTransport!(channelId, businessId, credential) : undefined,
   };
 }
 

@@ -174,6 +174,18 @@ describe('operation-scoped pre-emission pin', () => {
     expect(m.provider).toHaveBeenCalledTimes(1);
   });
 
+  it('rechecks the actual transport and deadline after the confidential operation guard', async () => {
+    const { sender } = makeSender();
+    expect(sender.matchesTransport(CHANNEL, BUSINESS, original)).toBe(true);
+    expect(sender.matchesTransport(CHANNEL, BUSINESS, { ...original, wabaId: newAccount })).toBe(false);
+    let deadlineExpired = false;
+    sender.beforeEachAttempt = () => { if (deadlineExpired) throw new Error('deadline expired'); };
+    await expect(sender.sendText({ to: PHONE, text: 'Synthetic confidential reply', messageCategory: 'service', noRetry: true,
+      transactionRef: 'synthetic-operation:1', currentEmissionAllowed: async () => { deadlineExpired = true; return true; },
+    })).rejects.toBeInstanceOf(GateBlockError);
+    expectDenial();
+  });
+
   it('does not expose confidential body values echoed in a Meta error', async () => {
     const { sender } = makeSender(true);
     const { MetaApiError } = await import('@/lib/channels/meta-api-error');
