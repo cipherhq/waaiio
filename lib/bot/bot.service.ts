@@ -76,6 +76,7 @@ import { deriveReentryProvenance } from './reentry-context';
 
 import { HOME_PATTERN, handleEscapeHatch as _handleEscapeHatch } from './handlers/escape-hatches';
 import { handlePromoVerification as _handlePromoVerification } from './handlers/promo-verification';
+import type { PickupInbound } from '@/lib/promotions/customer-pickup';
 import { handleGlobalQuery, isOrdersQuery } from './handlers/global-queries';
 import { ConversationOrchestrator } from './conversation-orchestrator';
 import { answerTemporaryQuestion } from './business-knowledge';
@@ -234,6 +235,8 @@ export class BotService {
     _internalRestart?: boolean,
     /** Accounting only: a displayed menu number redispatched as its existing postback. */
     _menuPostbackRedispatch?: boolean,
+    /** Exact original signed typed PICKUP context. Internal calls never forward it. */
+    pickupInbound?: PickupInbound,
   ): Promise<void> {
     try {
     // Recursive intent handling cannot leave the authorized merchant while handling a voice note.
@@ -4589,6 +4592,10 @@ export class BotService {
         sessionCapabilities,
         sessionProvenance, // Original authoritative provenance from session creation
         messageType, // Interactive button/list replies are never promo codes
+        pickupInbound && messageId === pickupInbound.messageId && this.inboundChannel?.id === pickupInbound.channelId
+          && (this.inboundChannel.channel_type === 'dedicated' || sharedConversation?.channelId === pickupInbound.channelId)
+          ? { inbound: pickupInbound, session, bindingVersion: sharedConversation?.version ?? null, guardSender: this.guardNativeSender }
+          : undefined,
       );
       if (promoResult.handled) return;
     }
