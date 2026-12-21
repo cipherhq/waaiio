@@ -174,6 +174,21 @@ describe('operation-scoped pre-emission pin', () => {
     expect(m.provider).toHaveBeenCalledTimes(1);
   });
 
+  it('does not expose confidential body values echoed in a Meta error', async () => {
+    const { sender } = makeSender(true);
+    const { MetaApiError } = await import('@/lib/channels/meta-api-error');
+    const code = 'synthetic-private-code';
+    m.provider.mockResolvedValueOnce(new Response(JSON.stringify({ error: { message: code, code: 100 } }), { status: 400 }));
+    const send = sender.sendText({ to: PHONE, text: code, messageCategory: 'service', noRetry: true,
+      transactionRef: 'synthetic-operation:1', currentEmissionAllowed: async () => true });
+    await expect(send).rejects.toMatchObject({ name: 'MetaApiError', httpStatus: 400, metaErrorCode: 100 });
+    await expect(send).rejects.not.toThrow(code);
+    expect(m.reportFailure.mock.calls[0][0]).toBeInstanceOf(MetaApiError);
+    expect(m.reportFailure.mock.calls[0][0].message).not.toContain(code);
+    expect(m.noteFailure.mock.calls[0][1].error.message).not.toContain(code);
+    expect(m.provider).toHaveBeenCalledTimes(1);
+  });
+
   it('refuses a fenced message without a recorded attempt or without a single-attempt guard', async () => {
     const { sender } = makeSender();
     const { createAttempt } = await import('@/lib/channels/attempt-recording');
