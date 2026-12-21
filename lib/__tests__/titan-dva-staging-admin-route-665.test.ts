@@ -22,7 +22,7 @@ beforeEach(()=>{
   vi.stubEnv('VERCEL_PROJECT_ID',STAGING_APP_PROJECT_ID);
   vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL',STAGING_SUPABASE_URL);
   vi.stubEnv('TITAN_DVA_STAGING_TEST_BUSINESS_ID',shop);
-  vi.stubEnv('PAYSTACK_DVA_TEST_SECRET_KEY','sk_test_fixture_not_a_key');
+  vi.stubEnv('PAYSTACK_DVA_TEST_SECRET_KEY',['sk_test','syntheticfixture'].join('_'));
   vi.stubEnv('PAYSTACK_DVA_TEST_INTEGRATION_ID',String(integration));
   vi.stubEnv('TITAN_DVA_EMAIL_HMAC_SECRET','local-test-only-secret-not-a-real-token');
   vi.stubEnv('PAYSTACK_DVA_TEST_WEBHOOK_SIGNING_SECRET','whsec_fixture_only');
@@ -31,6 +31,11 @@ beforeEach(()=>{
 afterEach(()=>vi.unstubAllEnvs());
 
 describe('M664 staging-only admin route',()=>{
+  it.each(['sk_test','rk_test'])('denies a malformed provider key before configuration RPC (key case %#)', async prefix => {
+    vi.stubEnv('PAYSTACK_DVA_TEST_SECRET_KEY',`${prefix}_fixture_not_a_key`);
+    expect((await POST(request(configure))).status).toBe(409);
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  });
   it('requires platform admin or finance and an authenticated admin session',async()=>{
     mocks.admin.mockResolvedValue(null);
     expect((await GET(request())).status).toBe(403);
@@ -66,7 +71,8 @@ describe('M664 staging-only admin route',()=>{
     mocks.rpc.mockResolvedValueOnce({data:{status:'configured',enabled:false},error:null});
     expect((await POST(request({...configure,action:'set_shop',enabled:false}))).status).toBe(200);
   });
-  it('passes exact canonical authorization fields to the database and reports step-up refusal',async()=>{
+  it.each(['sk_test','rk_test'])('passes exact canonical authorization fields to the database and reports step-up refusal (key case %#)',async prefix=>{
+    vi.stubEnv('PAYSTACK_DVA_TEST_SECRET_KEY',[prefix,'syntheticfixture'].join('_'));
     mocks.rpc.mockResolvedValueOnce({data:{status:'configured',enabled:false},error:null});
     expect((await POST(request(configure))).status).toBe(200);
     expect(mocks.rpc).toHaveBeenCalledWith('svc_dva_admin_configure_test',{

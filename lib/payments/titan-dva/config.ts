@@ -1,5 +1,6 @@
 import { isStagingTestMode } from '@/lib/staging-test-mode';
 import type { TitanDvaPaystackConfig } from './paystack';
+import { isTitanDvaPaystackKey } from './key-format';
 
 export interface TitanDvaStagingConfig {
   provider: TitanDvaPaystackConfig;
@@ -12,7 +13,7 @@ export function titanDvaStagingConfig(): TitanDvaStagingConfig | null {
   const secretKey = process.env.PAYSTACK_DVA_TEST_SECRET_KEY;
   const integration = process.env.PAYSTACK_DVA_TEST_INTEGRATION_ID;
   const emailHmacSecret = process.env.TITAN_DVA_EMAIL_HMAC_SECRET;
-  if (!secretKey?.startsWith('sk_test_') || !integration || !/^[1-9]\d*$/.test(integration)
+  if (!isTitanDvaPaystackKey('test', secretKey) || !integration || !/^[1-9]\d*$/.test(integration)
     || !Number.isSafeInteger(Number(integration)) || !emailHmacSecret
     || Buffer.byteLength(emailHmacSecret, 'utf8') < 32) return null;
   return { provider: { domain: 'test', integrationId: Number(integration), secretKey }, emailHmacSecret };

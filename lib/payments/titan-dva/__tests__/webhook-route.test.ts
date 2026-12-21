@@ -1,5 +1,6 @@
 import { createHmac } from 'node:crypto';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { STAGING_APP_PROJECT_ID, STAGING_SUPABASE_URL } from '@/lib/staging-test-mode';
 
 const mock = vi.hoisted(() => {
   const config = vi.fn(); const signingSecret = vi.fn(); const capture = vi.fn(); const apply = vi.fn(); const limit = vi.fn();
@@ -35,8 +36,27 @@ beforeEach(()=>{
   mock.capture.mockResolvedValue({status:'receipt',transferId:'transfer',eventId:'event',claimToken:'token'});
   mock.apply.mockResolvedValue(true);
 });
+afterEach(()=>vi.unstubAllEnvs());
 
 describe('isolated Titan DVA staging webhook HTTP boundary',()=>{
+  it.each(['sk_test','rk_test'])('uses the real staging config to deny unsigned or incorrectly signed webhooks (key case %#)', async prefix=>{
+    const real = await vi.importActual<typeof import('../config')>('../config');
+    vi.stubEnv('WAAIIO_ENVIRONMENT','staging');
+    vi.stubEnv('VERCEL_PROJECT_ID',STAGING_APP_PROJECT_ID);
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL',STAGING_SUPABASE_URL);
+    vi.stubEnv('PAYSTACK_DVA_TEST_SECRET_KEY',[prefix,'syntheticfixture'].join('_'));
+    vi.stubEnv('PAYSTACK_DVA_TEST_INTEGRATION_ID','1234');
+    vi.stubEnv('TITAN_DVA_EMAIL_HMAC_SECRET','synthetic-only-secret-at-least-32-bytes');
+    vi.stubEnv('PAYSTACK_DVA_TEST_WEBHOOK_SIGNING_SECRET',secret);
+    mock.config.mockImplementation(real.titanDvaStagingConfig);
+    mock.signingSecret.mockImplementation(real.titanDvaWebhookSigningSecret);
+    const unsigned = new Request('https://staging.example.test/api/webhooks/titan-dva',{method:'POST',body:JSON.stringify(payload)});
+    expect((await POST(unsigned)).status).toBe(401);
+    expect((await POST(signed(undefined,'invalid'))).status).toBe(401);
+    expect(mock.create).not.toHaveBeenCalled();
+    expect(mock.capture).not.toHaveBeenCalled();
+    expect(mock.apply).not.toHaveBeenCalled();
+  });
   it('rejects disabled or non-staging configuration before database access',async()=>{
     mock.config.mockReturnValue(null);expect((await POST(signed())).status).toBe(404);expect(mock.create).not.toHaveBeenCalled();
   });
