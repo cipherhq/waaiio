@@ -329,6 +329,51 @@ describe('catalog', () => {
   });
 });
 
+describe('M674 customer notice fence on pool delivery', () => {
+  it.each(['rider', 'courier'] as const)('uses the current %s assignment and pool claim exactly once', async (assignment) => {
+    const o = await released();
+    if (assignment === 'rider') {
+      await pickedUp(o, await poolRider());
+    } else {
+      expect(await desk(o.jobId, 'courier_booked', COURIER(o.jobId))).toMatchObject({ ok: true });
+      const j = await job(o.jobId);
+      const secret = await one('SELECT pickup_code FROM public.delivery_job_secrets WHERE job_id=$1', [o.jobId]);
+      expect(await svc('svc_dispatch_hand_over', [o.jobId, o.shop.id, o.shop.owner, null, j.version, secret.pickup_code])).toMatchObject({ ok: true });
+    }
+    const channel = randomUUID();
+    const providerPhone = String(1000000 + serial++);
+    const account = '2000001';
+    await q(`INSERT INTO public.whatsapp_channels(id,business_id,channel_type,phone_number,is_active,connection_status,country_code,connection_method,provider,phone_number_id,waba_id)
+      VALUES($1,NULL,'shared',$2,true,'active','NG','shared','meta_cloud',$3,$4)`, [channel, `+${phone()}`, providerPhone, account]);
+    await q('UPDATE public.businesses SET assigned_channel_id=$2 WHERE id=$1', [o.shop.id, channel]);
+    const row = await one(`SELECT id FROM public.delivery_outbox WHERE job_id=$1 AND kind='customer_on_the_way'`, [o.jobId]);
+    expect((await asRole('service_role','SELECT * FROM public.svc_dispatch_outbox_claim(50,60)')).some(claim=>claim.id===row.id)).toBe(false);
+    const claimed = await asRole('service_role','SELECT * FROM public.svc_wdj_outbox_claim(100,60)');
+    expect(claimed.some((claim: Row)=>claim.id===row.id)).toBe(true);
+    const r = await one('SELECT *,claimed_until::text AS lease FROM public.delivery_outbox WHERE id=$1',[row.id]);
+    const jobRow = await job(o.jobId);
+    const sec = await one('SELECT updated_at::text AS updated FROM public.delivery_job_secrets WHERE job_id=$1',[o.jobId]);
+    const courier = assignment === 'courier' ? await one('SELECT id,company FROM public.waaiio_delivery_couriers WHERE job_id=$1',[o.jobId]) : null;
+    const claim = {id:r.id,business:o.shop.id,order:o.orderId,job:o.jobId,step:r.step,rowRecipient:r.recipient_phone,attempts:r.attempts,lease:r.lease};
+    const scope = {source:jobRow.source,jobVersion:jobRow.version,riderId:jobRow.rider_id,staffId:jobRow.rider_staff_id,
+      riderPhone:jobRow.rider_phone,riderName:jobRow.rider_name,assignment,assignVersion:jobRow.assign_version,courierId:courier?.id??null,courierCompany:courier?.company??null,
+      channel,account,providerPhone,connectionMethod:'shared',credentialSource:'platform',credentialFingerprint:null,credentialExpiry:null,
+      secretUpdatedAt:sec.updated,mode:'utility',recipient:o.customer};
+    const attempt = randomUUID();
+    await q(`INSERT INTO public.message_send_attempts(id,business_id,channel_id,phone_number_id,recipient_phone,message_category,template_name,transaction_ref,billing_purpose,status,financial_disposition)
+      VALUES($1,$2,$3,$4,$5,'utility','delivery_status_track_v1',$6,'delivery_update','sending','reserved')`,
+      [attempt,o.shop.id,channel,providerPhone,o.customer,`delivery-on-way:${r.id}:${r.attempts}`]);
+    const begin = (candidate: Row) => svc('svc_dispatch_customer_on_way_begin',[JSON.stringify(claim),JSON.stringify(candidate),attempt]);
+    expect(await begin({...scope,assignVersion:scope.assignVersion+1})).toBeNull();
+    expect(await begin({...scope,courierId:randomUUID()})).toBeNull();
+    const fence = await begin(scope);
+    expect(fence).toMatchObject({id:r.id,attempt});
+    expect(await begin(scope)).toBeNull();
+    const persisted = await one('SELECT customer_dispatch_attempt_id,last_error FROM public.delivery_outbox WHERE id=$1',[r.id]);
+    expect(persisted).toMatchObject({customer_dispatch_attempt_id:attempt,last_error:'dispatch_outcome_indeterminate'});
+  });
+});
+
 describe('step 1 is unchanged for shops\' own riders (coordinator 2026-12-14)', () => {
   it('dispatch_reconcile, dispatch_shop_action, rider Accept and hand-over give the same answer through the wrapper as the M599/M613 body', async () => {
     // A plain (not Waaiio Delivery) shop order: each call runs twice in one rolled-back transaction, wrapper and body.

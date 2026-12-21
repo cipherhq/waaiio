@@ -19,13 +19,16 @@ function db(rows: Array<{ id: number; attempts: number }>, fenced: Set<number> =
   const from = (table: string) => {
     expect(table).toBe('delivery_outbox');
     const u: Update = { values: {}, filters: [] };
+    const scan: any = { limit: async () => ({ data: [], error: null }) };
+    for (const method of ['eq', 'is', 'lt', 'order']) scan[method] = () => scan;
     const q: any = {
       update: (values: Record<string, unknown>) => { u.values = values; updates.push(u); return q; },
       eq: (col: string, v: unknown) => { u.filters.push(['eq', col, v]); return q; },
       is: (col: string, v: unknown) => { u.filters.push(['is', col, v]); return q; },
-      select: async () => {
+      select: (columns: string) => {
+        if (columns.includes('claimed_until')) return scan;
         const id = u.filters.find(f => f[1] === 'id')?.[2] as number;
-        return { data: fenced.has(id) ? [] : [{ id }], error: null };
+        return Promise.resolve({ data: fenced.has(id) ? [] : [{ id }], error: null });
       },
     };
     return q;
@@ -41,9 +44,9 @@ afterEach(() => { vi.restoreAllMocks(); });
 
 describe('drainPoolOutbox: out of time', () => {
   it('gives every unstarted row back with its attempt, fenced on id, attempts and not done', async () => {
-    // started, the round check and the claim time are "now"; by the first row the run is out of time.
+    // started, the expired-claim scan, the round check and the claim time are "now"; by the first row the run is out of time.
     let calls = 0;
-    vi.spyOn(Date, 'now').mockImplementation(() => (++calls <= 3 ? 1_000 : 1_000_000_000));
+    vi.spyOn(Date, 'now').mockImplementation(() => (++calls <= 4 ? 1_000 : 1_000_000_000));
     const d = db([{ id: 1, attempts: 1 }, { id: 2, attempts: 3 }, { id: 3, attempts: 0 }], new Set([3]));
     const out = await drainPoolOutbox(d.client, { resolver: {} as any });
     expect(out).toEqual({ claimed: 3, done: 0, retried: 0, released: 2 });

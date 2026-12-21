@@ -1,0 +1,324 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.delivery_outbox.customer_dispatch_attempt_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:public.delivery_outbox.customer_dispatch_scope_sha256",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (customer_dispatch_attempt_id IS NULL AND customer_dispatch_scope_sha256 IS NULL OR customer_dispatch_attempt_id IS NOT NULL AND customer_dispatch_scope_sha256 IS NOT NULL AND customer_dispatch_scope_sha256 ~ '^[0-9a-f]{64}$'::text AND kind = 'customer_on_the_way'::text AND done_at IS NOT NULL)",
+    "validated": true
+   },
+   "after_sha256": "8afdcf575cd3a12d017bd95626620f6dd7edcf8386c3a1e6547d8332bb40b003",
+   "identity": "constraint:public.delivery_outbox.delivery_outbox_customer_dispatch_pair",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_claim jsonb, p_scope jsonb, p_attempt uuid",
+    "body_sha256": "0f7de37b0c7e878054a03970e0013fed56670ee9724ab48f023f6614515aa5be",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "8c1515351dc145768f7bd78b371fae1015642d631ac8e5d14935a1e2fe529761",
+   "identity": "function:private.delivery_customer_dispatch_begin_674(p_claim jsonb, p_scope jsonb, p_attempt uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "r delivery_outbox, a message_send_attempts, p_scope jsonb",
+    "body_sha256": "94b768018f30bb7e8a8ac6e85034175dfdbfced1d8ced3e64d9cbc8a1e64a193",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "text",
+    "strict": false,
+    "volatility": "i"
+   },
+   "after_sha256": "7b5713db31372cfc0e0d158fa7abece7feedf6344c1c7653551c63e52f558524",
+   "identity": "function:private.delivery_customer_dispatch_digest_674(r delivery_outbox, a message_send_attempts, p_scope jsonb)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_claim jsonb, p_scope jsonb, p_attempt uuid, p_fenced_at timestamp with time zone, p_outcome text, p_wamid text",
+    "body_sha256": "d782aa5ab583259ebf9283350c6e3c8520652a7a0e2dcd8269e2b11e150f7f56",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "7b083a6b44cc9c67ca2bad81abd125c65f5a0bd31a73f91726e58a3d7ebe9db2",
+   "identity": "function:private.delivery_customer_dispatch_finish_674(p_claim jsonb, p_scope jsonb, p_attempt uuid, p_fenced_at timestamp with time zone, p_outcome text, p_wamid text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "2655e8265d52f8cd8399c75dc04024d4a085915d06f92ab106194a3e99f58981",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "trigger",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "00821646819d71e4becb8eefde76d115cdee501922b65007f404b1549166c3a9",
+   "identity": "function:private.delivery_customer_dispatch_protect_674()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_id bigint, p_business uuid, p_order uuid, p_job uuid, p_step text, p_recipient text, p_attempts integer, p_lease timestamp with time zone, p_action text, p_note text",
+    "body_sha256": "ff4cf3ca0e40da1a28e2303c75d5f8c1c8e2b3174e32311187b1ae0c01a75361",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "eb5c214e1b880a85494b07df8db869d7b8b2f65f93b48d0869db23a7ae526e76",
+   "identity": "function:private.delivery_customer_dispatch_settle_674(p_id bigint, p_business uuid, p_order uuid, p_job uuid, p_step text, p_recipient text, p_attempts integer, p_lease timestamp with time zone, p_action text, p_note text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_claim jsonb, p_scope jsonb, p_attempt uuid",
+    "body_sha256": "bbb206dad9c2f3f5c8337569b9f17e2d63bcee950822678fb288693f5175fa99",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "17b9143effbcda2906c35dbec58096644aa263f158bcf1e7fa0f44009473475b",
+   "identity": "function:public.svc_dispatch_customer_on_way_begin(p_claim jsonb, p_scope jsonb, p_attempt uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_claim jsonb, p_scope jsonb, p_attempt uuid, p_fenced_at timestamp with time zone, p_outcome text, p_wamid text",
+    "body_sha256": "2ddd19229a2140cacc7626cc93793c38eff7f65eacff50b1434082c7f24c8913",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "89d1592607b0b8b65f732c60d1dcb02fb8d2dd8c724f9a3b1cc1f85995d9e7b6",
+   "identity": "function:public.svc_dispatch_customer_on_way_finish(p_claim jsonb, p_scope jsonb, p_attempt uuid, p_fenced_at timestamp with time zone, p_outcome text, p_wamid text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_id bigint, p_business uuid, p_order uuid, p_job uuid, p_step text, p_recipient text, p_attempts integer, p_lease timestamp with time zone, p_action text, p_note text",
+    "body_sha256": "c00edb026e589331541176694db3bf5a097c6230db2df6fe385a589291d88a65",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "ce06e87653fc7322647e0450871d2c4cc64def651422150b80e9301916c62d2e",
+   "identity": "function:public.svc_dispatch_customer_on_way_settle_unfenced(p_id bigint, p_business uuid, p_order uuid, p_job uuid, p_step text, p_recipient text, p_attempts integer, p_lease timestamp with time zone, p_action text, p_note text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE TRIGGER delivery_customer_dispatch_protect_674 BEFORE INSERT OR DELETE OR UPDATE ON delivery_outbox FOR EACH ROW EXECUTE FUNCTION private.delivery_customer_dispatch_protect_674()",
+    "enabled": "O"
+   },
+   "after_sha256": "b790a41c0856ed5634802d9780711a371518961bf53668fd0eca8afbf6ceacd1",
+   "identity": "trigger:public.delivery_outbox.delivery_customer_dispatch_protect_674",
+   "operation": "add"
+  }
+ ],
+ "migration": "674_delivery_handover_dispatch_fence.sql",
+ "migration_sha256": "141df9916605579657c8c080aa498b8c74d64e2e32feefe85364a9a3bf4f8834",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}

@@ -49,6 +49,8 @@ const m = vi.hoisted(() => ({
   translate: null as null | ((text: string, protect: string[]) => string),
   /** M613 own-number test: a shop whose messages go out on another number. */
   channelFor: {} as Record<string, string>,
+  statusTemplateApproved: false,
+  customerTranslate: null as null | ((text: string, protect: string[]) => string),
 }));
 vi.mock('@/lib/supabase/service', () => ({ createServiceClient: () => m.service }));
 vi.mock('@supabase/ssr', () => ({
@@ -77,19 +79,32 @@ vi.mock('@/lib/logger', () => {
 vi.mock('@/lib/rider-dispatch/localize', () => ({
   riderLocalizer: async () => async (t: string, protect: string[] = []) =>
     (m.translate ? m.translate(t, protect) : m.longTranslation ? `${t}\n${'ọ'.repeat(1100)}` : t),
-  customerLocalizer: async () => async (t: string) => t,
+  customerLocalizer: async () => async (t: string, protect: string[] = []) => m.customerTranslate ? m.customerTranslate(t, protect) : t,
 }));
 vi.mock('@/lib/channels/channel-resolver', () => {
   let n = 0;
   const makeSender = () => {
     let bound: string | null = null;
     const rec = (via: string) => async (msg: Row) => {
-      n += 1; const id = `wamid.c${n}.${Date.now()}`; m.sent.push({ via, msg, bound, id });
+      n += 1; const id = `wamid.c${n}.${Date.now()}`;
+      let attempt: string | undefined;
+      if (msg.transactionRef) {
+        attempt = randomUUID();
+        await q(`INSERT INTO public.message_send_attempts(id,business_id,channel_id,phone_number_id,recipient_phone,
+          message_category,template_name,transaction_ref,billing_purpose,status,financial_disposition)
+          VALUES($1,$2,$3,'10001',$4,$5,$6,$7,'delivery_update','sending','reserved')`,
+        [attempt,bound,CH,msg.to,msg.messageCategory,msg.templateName ?? null,msg.transactionRef]);
+        if (await msg.currentEmissionAllowed?.(attempt) !== true) throw new Error('synthetic guard denied');
+      }
+      m.sent.push({ via, msg, bound, id });
       if (m.onSend) await m.onSend();
+      if (attempt) await q(`UPDATE public.message_send_attempts SET status='accepted',meta_message_id=$2,meta_accepted_at=now() WHERE id=$1`, [attempt,id]);
       return { success: true, messageId: id };
     };
     return {
       bindBusiness: (id: string) => { bound = id; },
+      get boundBusinessId() { return bound; },
+      matchesTransport: (channelId: string, businessId: string) => channelId === CH && businessId === bound,
       enterPlatformDiscovery: () => { bound = null; },
       sendText: rec('text'), sendButtons: rec('buttons'), sendTemplate: rec('template'), sendList: rec('list'), sendImage: rec('image'),
       sendPlatformText: rec('platform_text'), sendPlatformButtons: rec('platform_buttons'), sendPlatformList: rec('platform_list'),
@@ -106,6 +121,29 @@ vi.mock('@/lib/channels/channel-resolver', () => {
   };
 });
 
+// The existing resolver/Meta boundary is synthetic. The new operation fence and
+// attempt/reference records execute against the same real PostgreSQL fixture.
+vi.mock('@/lib/channels/template-sender-binding', async original => ({
+  ...await original<typeof import('@/lib/channels/template-sender-binding')>(),
+  readBinding: async (_db: unknown, businessId: string) => {
+    const [business] = await q('SELECT id,name,country_code,status,assigned_channel_id,whatsapp_channel_id,wa_method FROM public.businesses WHERE id=$1', [businessId]);
+    const [channel] = await q('SELECT * FROM public.whatsapp_channels WHERE id=$1', [CH]);
+    if (!business || !channel || m.channelFor[businessId] && m.channelFor[businessId] !== CH) return null;
+    const transport = sender(); transport.bindBusiness(businessId);
+    const { WAAIIO_TEMPLATES } = await import('@/lib/channels/provision-templates');
+    const legacy = WAAIIO_TEMPLATES.find(t => t.name === 'delivery_on_the_way')!;
+    const template = m.statusTemplateApproved ? {
+      name: 'delivery_status_track_v1', language: 'en_US', category: 'UTILITY', components: [
+        { type: 'BODY', text: 'Order {{1}} from {{2}} is out for delivery. Your assigned rider is {{3}}. Tap Track for your order status and handover instructions.' },
+        { type: 'BUTTONS', buttons: [{ type: 'QUICK_REPLY', text: 'Track' }] },
+      ],
+    } : legacy;
+    return { business, channel, credential: 'synthetic-key', resolved: { sender: transport, channel, cloud: {
+      matchesCredentials: () => true, getTemplates: async () => ({ data: [{ ...template, id: '1', status: 'APPROVED' }] }),
+    } } };
+  },
+}));
+
 import { POST as ridersPost } from '@/app/api/riders/route';
 import { PUT as settingsPut } from '@/app/api/delivery/settings/route';
 import { POST as orderPost } from '@/app/api/delivery/orders/[orderId]/route';
@@ -114,16 +152,16 @@ import { POST as bulkStatus } from '@/app/api/orders/bulk-update-status/route';
 import { GET as cronGet } from '@/app/api/cron/rider-dispatch/route';
 import * as resolverModule from '@/lib/channels/channel-resolver';
 import { handleRiderDispatchInbound, riderAfterStop, clearRiderDispatchSwitchCache } from '@/lib/rider-dispatch/inbound';
-import { drainDispatchOutbox, processRow, completeRow } from '@/lib/rider-dispatch/outbox';
+import { drainDispatchOutbox, processRow, completeRow, releaseRow } from '@/lib/rider-dispatch/outbox';
 import { jobButton, customerButton, stopShop } from '@/lib/rider-dispatch/ids';
 import { RIDER_WA, CUSTOMER_WA, OWNER_WA } from '@/lib/rider-dispatch/whatsapp-copy';
 import { mapLink } from '@/lib/rider-dispatch/places';
 
 const pool = new pg.Pool({ connectionString: URL_DB, max: 10, options: '-c timezone=UTC' });
 const q = async <T = Row>(sql: string, args: unknown[] = []) => (await pool.query(sql, args)).rows as T[];
-const db = createPgSupabase(pool, []) as Row;
+const db = createPgSupabase(pool, [], undefined, undefined, true) as Row;
 db.auth = { admin: { getUserById: async (id: string) => {
-  const [u] = await q('SELECT id, email, email_confirmed_at FROM auth.users WHERE id = $1', [id]);
+  const [u] = await q('SELECT id, email, email_confirmed_at, phone, phone_confirmed_at FROM auth.users WHERE id = $1', [id]);
   return { data: { user: u ?? null }, error: null };
 } } };
 m.service = db;
@@ -159,6 +197,7 @@ async function shop(ownerPhone?: string) {
   await q(`INSERT INTO public.businesses (id, name, slug, owner_id, country_code, address, city, neighborhood, phone, status, wa_method, subscription_tier, timezone, bot_code)
     VALUES ($1, 'Mama Put', $2, $3, 'NG', '1 Test Road', 'T', 'T', '+2348011111111', 'active', 'transfer', 'growth', 'Africa/Lagos', $4)`,
   [id, `slice-c-${id}`, owner.id, `MP${id.slice(0, 6).toUpperCase()}`]);
+  await q('UPDATE public.businesses SET assigned_channel_id=$2 WHERE id=$1', [id,CH]);
   as(owner);
   const on = await json(await settingsPut(send('PUT', '/api/delivery/settings', { businessId: id, dispatchEnabled: true, prepMinutes: 0, leadMinutes: 10 })));
   expect(on.body).toEqual({ ok: true });
@@ -218,10 +257,11 @@ beforeAll(async () => {
       END IF;
     END LOOP; END $$`);
   await q(`INSERT INTO public.whatsapp_channels (id, business_id, channel_type, phone_number, is_active, connection_status, country_code, connection_method)
-    VALUES ($1, NULL, 'shared', '+2348098765432', false, 'active', 'NG', 'shared') ON CONFLICT (id) DO NOTHING`, [CH]);
+    VALUES ($1, NULL, 'shared', '+2348098765432', true, 'active', 'NG', 'shared') ON CONFLICT (id) DO NOTHING`, [CH]);
+  await q(`UPDATE public.whatsapp_channels SET is_active=true,provider='meta_cloud',phone_number_id='10001',waba_id='20002' WHERE id=$1`,[CH]);
   await setSwitch(true);
 }, 60_000);
-beforeEach(async () => { m.sent = []; m.onSend = null; m.channelFor = {}; as(null); await setSwitch(true); vi.restoreAllMocks(); });
+beforeEach(async () => { m.sent = []; m.onSend = null; m.channelFor = {}; m.statusTemplateApproved = false; m.customerTranslate = null; as(null); await setSwitch(true); vi.restoreAllMocks(); });
 afterAll(async () => { await setSwitch(false); await pool.end(); });
 
 describe('platform switch off', () => {
@@ -477,6 +517,83 @@ describe('the delivery journey', () => {
     expect(tpl?.msg.billingPurpose).toBe('delivery_update');
   });
 
+  it('sends an approved status-only notice once, and reveals the current code only to the verified buyer Track tap', async () => {
+    m.statusTemplateApproved = true;
+    const s = await shop();
+    const r = await rider(s);
+    const o = await offered(s, r);
+    const buyer = await user(undefined, o.customer);
+    await q('UPDATE public.orders SET user_id=$2 WHERE id=$1', [o.orderId,buyer.id]);
+    const [offerRow] = await q('SELECT offer_token FROM public.delivery_offers WHERE job_id=$1',[o.jobId]);
+    expect(await inbound(r.digits, jobButton(offerRow.offer_token, 'accept'), 'button', o.offer.id)).toBe(true);
+    await drain();
+    const [secret] = await q('SELECT pickup_code FROM public.delivery_job_secrets WHERE job_id=$1',[o.jobId]);
+    as(s.owner);
+    const j = await job(o.orderId);
+    let observedFence = false;
+    m.onSend = async () => {
+      if (m.sent.at(-1)?.msg.templateName !== 'delivery_status_track_v1') return;
+      const [row] = await q('SELECT done_at,customer_dispatch_attempt_id,customer_dispatch_scope_sha256,last_error FROM public.delivery_outbox WHERE job_id=$1 AND kind=$2',[o.jobId,'customer_on_the_way']);
+      expect(row.done_at).toBeTruthy();
+      expect(row.customer_dispatch_attempt_id).toBeTruthy();
+      expect(row.customer_dispatch_scope_sha256).toMatch(/^[0-9a-f]{64}$/);
+      expect(row.last_error).toBe('dispatch_outcome_indeterminate');
+      observedFence = true;
+    };
+    expect((await json(await handoverPost(send('POST','/api/handover',{businessId:s.id,jobId:o.jobId,riderStaffId:r.staffId,version:j.version,code:secret.pickup_code})))).body.ok).toBe(true);
+    m.onSend = null;
+    const [live] = await q('SELECT delivery_code,customer_token FROM public.delivery_job_secrets WHERE job_id=$1',[o.jobId]);
+    const notices = sentTo(o.customer).filter(x => x.msg.templateName==='delivery_status_track_v1');
+    expect(notices).toHaveLength(1);
+    expect(observedFence).toBe(true);
+    expect(notices[0].msg.templateParams).toEqual([o.ref,'Mama Put','Tunde']);
+    const [fenced] = await q('SELECT id,last_error FROM public.delivery_outbox WHERE job_id=$1 AND kind=$2',[o.jobId,'customer_on_the_way']);
+    expect(fenced.last_error).toBe('accepted');
+    await drain();
+    expect(sentTo(o.customer).filter(x => x.msg.templateName==='delivery_status_track_v1')).toHaveLength(1);
+    // The original accepted, correctly quoted message alone does not suffice for a new code.
+    m.sent = [];
+    const action = customerButton(live.customer_token,'track');
+    expect(await inbound(o.customer,action,'button',notices[0].id)).toBe(true);
+    expect(sentTo(o.customer).some(x=>String(x.msg.text).includes(live.delivery_code))).toBe(false);
+    await q(`UPDATE public.delivery_jobs SET last_track_reply_at=now()-interval '3 minutes' WHERE id=$1`,[o.jobId]);
+    const inboundMessageId = `wamid.track.${randomUUID()}`;
+    await q('INSERT INTO public.whatsapp_inbound_receipts(channel_id,message_id,sender_phone,provider_timestamp) VALUES($1,$2,$3,now())',[CH,inboundMessageId,o.customer]);
+    const passedToTranslator: string[] = [];
+    m.customerTranslate = (text,protect) => { passedToTranslator.push(text,...protect); return text; };
+    await handleRiderDispatchInbound({ supabase:db as never,sender:sender() as never,from:o.customer,text:action,messageType:'button',channel:CHANNEL as never,
+      tappedMessageId:notices[0].id,inboundMessageId });
+    expect(sentTo(o.customer).some(x=>String(x.msg.text).includes(live.delivery_code))).toBe(true);
+    expect(passedToTranslator.join(' ')).not.toContain(live.delivery_code);
+    await expect(q('UPDATE public.delivery_outbox SET done_at=NULL WHERE id=$1',[fenced.id])).rejects.toThrow('fence is immutable');
+    await expect(q('DELETE FROM public.delivery_outbox WHERE id=$1',[fenced.id])).rejects.toThrow('fence is immutable');
+  });
+
+  it('retains an indeterminate final fence after a lost provider response and never sends the notice again', async () => {
+    m.statusTemplateApproved = true;
+    const s = await shop();
+    const r = await rider(s);
+    const o = await offered(s, r);
+    const [offerRow] = await q('SELECT offer_token FROM public.delivery_offers WHERE job_id=$1',[o.jobId]);
+    expect(await inbound(r.digits, jobButton(offerRow.offer_token, 'accept'), 'button', o.offer.id)).toBe(true);
+    await drain();
+    const [secret] = await q('SELECT pickup_code FROM public.delivery_job_secrets WHERE job_id=$1',[o.jobId]);
+    as(s.owner);
+    const j = await job(o.orderId);
+    m.onSend = async () => {
+      if (m.sent.at(-1)?.msg.templateName === 'delivery_status_track_v1') throw new Error('synthetic lost response');
+    };
+    expect((await json(await handoverPost(send('POST','/api/handover',{businessId:s.id,jobId:o.jobId,riderStaffId:r.staffId,version:j.version,code:secret.pickup_code})))).body.ok).toBe(true);
+    m.onSend = null;
+    const [fenced] = await q('SELECT done_at,last_error,attempts,customer_dispatch_attempt_id FROM public.delivery_outbox WHERE job_id=$1 AND kind=$2',[o.jobId,'customer_on_the_way']);
+    expect(fenced.done_at).toBeTruthy();
+    expect(fenced.last_error).toBe('dispatch_outcome_indeterminate');
+    expect(fenced.attempts).toBe(1);
+    expect(fenced.customer_dispatch_attempt_id).toBeTruthy();
+    await drain();
+    expect(sentTo(o.customer).filter(x=>x.msg.templateName==='delivery_status_track_v1')).toHaveLength(1);
+  });
+
   it('F44: four digits while a card PIN step is open stay with that step; the job is unchanged', async () => {
     const s = await shop();
     const r = await rider(s);
@@ -645,6 +762,38 @@ describe('the outbox sends each row once (S8)', () => {
     return new Map(got.map(x => [Number(x.id), x]));
   };
   const pausedTo = (to: string) => sentTo(to).filter(x => x.msg.text === RIDER_WA.paused('Mama Put')).length;
+
+  it('the on-the-way lease cannot be settled by a stale worker even when the released attempt number is reused', async () => {
+    const s=await shop();
+    const r=await rider(s);
+    const o=await offered(s,r);
+    await q('UPDATE public.delivery_outbox SET done_at=now() WHERE done_at IS NULL');
+    const [row]=await q(`INSERT INTO public.delivery_outbox(business_id,order_id,job_id,kind,step) VALUES($1,$2,$3,'customer_on_the_way','lease-test') RETURNING id`,[s.id,o.orderId,o.jobId]);
+    const first=(await db.rpc('svc_dispatch_outbox_claim',{p_limit:10,p_lease_seconds:60})).data.find((x:Row)=>x.id===Number(row.id));
+    expect(first.attempts).toBe(1);
+    expect(await releaseRow(db as never,first)).toBe(true);
+    const next=(await db.rpc('svc_dispatch_outbox_claim',{p_limit:10,p_lease_seconds:60})).data.find((x:Row)=>x.id===Number(row.id));
+    expect(next.attempts).toBe(1);
+    expect(next.claimed_until).not.toBe(first.claimed_until);
+    expect(await releaseRow(db as never,first)).toBe(false);
+    expect(await completeRow(db as never,first,{done:true})).toBe(false);
+    expect(await completeRow(db as never,first,{done:false,error:'synthetic_retry'})).toBe(false);
+    expect(await completeRow(db as never,next,{done:true,note:'synthetic_skip'})).toBe(true);
+    const [closed]=await q('SELECT done_at,last_error FROM public.delivery_outbox WHERE id=$1',[row.id]);
+    expect(closed.done_at).toBeTruthy();expect(closed.last_error).toBe('synthetic_skip');
+    await expect(q(`INSERT INTO public.delivery_outbox(business_id,order_id,job_id,kind,step,done_at,customer_dispatch_attempt_id,customer_dispatch_scope_sha256) VALUES($1,$2,$3,'customer_on_the_way','direct-marker',now(),$4,$5)`,[s.id,o.orderId,o.jobId,randomUUID(),'a'.repeat(64)])).rejects.toThrow('provenance requires');
+  });
+
+  it('closes a fifth expired unfenced on-the-way claim as unproven without another send', async () => {
+    const s=await shop();const r=await rider(s);const o=await offered(s,r);
+    await q('UPDATE public.delivery_outbox SET done_at=now() WHERE done_at IS NULL');
+    const [row]=await q(`INSERT INTO public.delivery_outbox(business_id,order_id,job_id,kind,step,attempts,claimed_until) VALUES($1,$2,$3,'customer_on_the_way','expired-test',5,now()-interval '1 minute') RETURNING id`,[s.id,o.orderId,o.jobId]);
+    m.sent=[];
+    await drain();
+    const [closed]=await q('SELECT done_at,last_error,attempts,customer_dispatch_attempt_id FROM public.delivery_outbox WHERE id=$1',[row.id]);
+    expect(closed.done_at).toBeTruthy();expect(closed.last_error).toBe('dispatch_unproven_exhausted');
+    expect(closed.attempts).toBe(5);expect(closed.customer_dispatch_attempt_id).toBeNull();expect(m.sent).toHaveLength(0);
+  });
 
   it('a route drain, a second drain and the cron at the same time: every row sent once and done', async () => {
     const s = await shop();

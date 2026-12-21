@@ -32,6 +32,7 @@ import { loadJobView, loadItems, loadCustomerFirstName, loadMainItemPhoto, loadS
 import { dropoffArea, mapLink, pickupArea } from '@/lib/rider-dispatch/places';
 import { clockOrRelative } from '@/lib/rider-dispatch/time';
 import { sendCustomerRow, sendCheckIn } from '@/lib/rider-dispatch/customer-updates';
+import { settleCustomerDispatch, settleExpiredCustomerDispatches } from '@/lib/rider-dispatch/on-way-dispatch';
 import { riderLocalizer } from '@/lib/rider-dispatch/localize';
 
 /** WhatsApp's limit for an interactive (button) message body. */
@@ -47,6 +48,8 @@ export interface OutboxRow {
   step: string;
   payload: Record<string, unknown>;
   attempts: number;
+  claimed_until?: string | null;
+  last_error?: string | null;
 }
 
 export interface RenderContext {
@@ -58,7 +61,7 @@ export interface RenderContext {
 }
 
 /** What one row ended as: sent, skipped on purpose (complete), or retry later (error kept on the row). */
-export type RowOutcome = { done: true; note?: string } | { done: false; error: string };
+export type RowOutcome = { done: true; note?: string; fenced?: true } | { done: false; error: string };
 
 const DONE: RowOutcome = { done: true };
 const retry = (error: string): RowOutcome => ({ done: false, error });
@@ -103,6 +106,7 @@ export async function drainDispatchOutbox(db: SupabaseClient, opts: DrainOptions
     logger.withContext({ op: 'rider_dispatch.outbox_switch_read', ...safeLogErrorContext(err) }).warn('[RIDER-DISPATCH] Switch read failed; outbox not drained');
     return result;
   }
+  result.done += await settleExpiredCustomerDispatches(db, 'shop_order', opts.limit ?? 50, started + budget);
   const resolver = opts.resolver ?? new ChannelResolver(db);
   const leaseMs = leaseMsOf(opts.leaseSeconds);
   const safety = Math.min(LEASE_SAFETY_MS, leaseMs / 2);
@@ -136,7 +140,8 @@ export async function drainDispatchOutbox(db: SupabaseClient, opts: DrainOptions
         logger.withContext({ op: 'rider_dispatch.outbox_row', kind: row.kind, ...safeLogErrorContext(err) }).error('[RIDER-DISPATCH] Outbox row failed');
         outcome = retry('exception');
       }
-      await completeRow(db, row, outcome);
+      const completed = await completeRow(db, row, outcome);
+      if (row.kind === 'customer_on_the_way' && !completed) continue;
       if (outcome.done) result.done += 1; else result.retried += 1;
     }
   }
@@ -156,6 +161,10 @@ const nowIso = () => new Date().toISOString();
  * a unique token; a real claim token needs a migration.
  */
 export async function completeRow(db: SupabaseClient, row: OutboxRow, outcome: RowOutcome): Promise<boolean> {
+  if (row.kind === 'customer_on_the_way') {
+    if (outcome.done && outcome.fenced) return true;
+    return settleCustomerDispatch(db, row, outcome.done ? 'done' : 'retry', outcome.done ? outcome.note : outcome.error);
+  }
   const set = outcome.done
     ? { done_at: nowIso(), last_error: outcome.note ? outcome.note.slice(0, 300) : null }
     : { done_at: row.attempts >= 5 ? nowIso() : null, claimed_until: null, last_error: outcome.error.slice(0, 300) };
@@ -173,7 +182,8 @@ export async function completeRow(db: SupabaseClient, row: OutboxRow, outcome: R
 }
 
 /** Gives an unstarted row back (lease cleared, its attempt returned), only while the claim is still ours. */
-async function releaseRow(db: SupabaseClient, row: OutboxRow): Promise<boolean> {
+export async function releaseRow(db: SupabaseClient, row: OutboxRow): Promise<boolean> {
+  if (row.kind === 'customer_on_the_way') return settleCustomerDispatch(db, row, 'release');
   const { data, error } = await db.from('delivery_outbox').update({ claimed_until: null, attempts: Math.max(0, row.attempts - 1) })
     .eq('id', row.id).eq('attempts', row.attempts).is('done_at', null).select('id');
   return !error && (data || []).length === 1;
@@ -222,7 +232,7 @@ export async function processRow(db: SupabaseClient, resolver: ChannelResolver, 
   if (ctxErr) return retry('render_failed');
   const ctx = ctxData as RenderContext | null;
   if (!ctx) return DONE;
-  if (row.kind.startsWith('customer_')) return sendCustomerRow(db, resolver, ctx);
+  if (row.kind.startsWith('customer_')) return sendCustomerRow(db, resolver, ctx, row);
   if (RIDER_JOB_KINDS.has(row.kind) || RIDER_LINK_KINDS.has(row.kind)) return sendRiderRow(db, resolver, row, ctx);
   // A kind nothing here sends: left pending (logged through last_error) rather than marked sent.
   return retry(`unhandled:${row.kind}`);
