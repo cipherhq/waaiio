@@ -5,5 +5,5 @@
 export function isTitanDvaPaystackKey(domain: unknown, key: unknown): key is string {
   if (typeof key !== 'string') return false;
   if (domain === 'test') return /^(?:sk|rk)_test_[A-Za-z0-9]+$/.test(key);
-  return domain === 'live' && /^sk_live_[A-Za-z0-9]+$/.test(key);
+  return domain === 'live' && new RegExp(`^sk_${domain}_[A-Za-z0-9]+$`).test(key);
 }

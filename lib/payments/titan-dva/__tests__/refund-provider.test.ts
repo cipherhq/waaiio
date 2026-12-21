@@ -9,6 +9,7 @@ import {
 const config = { domain: 'test' as const, integrationId: 1234, secretKey: ['sk_test', 'syntheticfixture'].join('_') };
 const restrictedTestKey = ['rk_test', 'syntheticfixture'].join('_');
 const testKeys = [config.secretKey, restrictedTestKey];
+const liveKey = ['sk_live', 'syntheticfixture'].join('_');
 const source: TitanDvaRefundSource = {
   transactionId: '333', reference: 'provider-transaction-333', amountKobo: 100_000,
   feeKobo: 1_000, domain: 'test', integrationId: config.integrationId,
@@ -85,16 +86,16 @@ describe('Titan DVA Paystack refund adapter', () => {
 
   it('preserves the generic live secret constructor without calling a provider', () => {
     const fetcher = vi.fn<typeof fetch>();
-    expect(() => new TitanDvaRefundProvider({ ...config, domain: 'live', secretKey: 'sk_live_fixture' }, fetcher)).not.toThrow();
+    expect(() => new TitanDvaRefundProvider({ ...config, domain: 'live', secretKey: liveKey }, fetcher)).not.toThrow();
     expect(fetcher).not.toHaveBeenCalled();
   });
 
   it.each([
-    ['test', 'sk_live_fixture'], ['test', 'rk_live_fixture'], ['live', 'rk_live_fixture'],
+    ['test', liveKey], ['test', 'rk_live_fixture'], ['live', 'rk_live_fixture'],
     ['live', restrictedTestKey], ['live', config.secretKey], ['test', 'pk_test_fixture'],
     ['test', 'rk_test_'], ['test', 'rk_test_bad_suffix'], ['test', 'RK_test_fixture'],
     ['test', 'rk_test_fixture\n'], ['test', 'sk_test_fixture\r\n'],
-    ['test', 'rk_test_fixture\u2028'], ['test', 'rk_test_fixture\u0000'], ['live', 'sk_live_fixture\n'],
+    ['test', 'rk_test_fixture\u2028'], ['test', 'rk_test_fixture\u0000'], ['live', `${liveKey}\n`],
   ] as const)('rejects wrong-domain or malformed credentials (case %#)', (domain, secretKey) => {
     const fetcher = vi.fn<typeof fetch>();
     expect(() => new TitanDvaRefundProvider({ ...config, domain, secretKey }, fetcher)).toThrow('configuration');

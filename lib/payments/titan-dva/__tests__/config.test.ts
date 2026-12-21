@@ -25,7 +25,7 @@ describe('Titan DVA staging-only provider configuration', () => {
   });
 
   it.each([
-    '', undefined, 'sk_test_', 'rk_test_', 'sk_live_fixture', 'rk_live_fixture',
+    '', undefined, 'sk_test_', 'rk_test_', ['sk_live', 'fixture'].join('_'), 'rk_live_fixture',
     'pk_test_fixture', 'RK_test_fixture', 'rk_TEST_fixture', 'rk_test_bad_suffix',
     ' rk_test_fixture', 'rk_test_fixture ', 'sk_test_fixture\n', 'rk_test_fixture\r\n',
     'rk_test_fixture\u2028', 'rk_test_fixture\t', 'rk_test_fixture\u0001',

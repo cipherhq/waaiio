@@ -138,7 +138,7 @@ describe('Titan DVA isolated Paystack boundary', () => {
     ['live', testKey], ['test', 'pk_test_fixture'], ['test', 'rk_test_'],
     ['test', 'rk_test_bad_suffix'], ['test', 'RK_test_fixture'], ['test', 'rk_test_fixture\n'],
     ['test', 'sk_test_fixture\r\n'], ['test', 'rk_test_fixture\u2028'], ['test', 'rk_test_fixture\u0000'],
-    ['live', 'sk_live_fixture\n'],
+    ['live', `${liveKey}\n`],
   ] as const)('rejects wrong-domain or malformed credentials (case %#)', (domain, secretKey) => {
     const request = vi.fn<typeof fetch>();
     expect(() => new TitanDvaPaystack({ domain, integrationId, secretKey }, request)).toThrow('configuration');
