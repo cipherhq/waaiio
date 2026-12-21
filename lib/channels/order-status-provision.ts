@@ -54,7 +54,7 @@ async function readPin(scope: OrderProvisionScope, signal: AbortSignal): Promise
   if (!businessId || !ownerId || !channelId || !META_ID.test(wabaId) || !META_ID.test(phoneId)
     || !token.trim() || !configuredWaba || !META_ID.test(configuredWaba) || configuredWaba === wabaId) return null;
   const [shop, channel, platform] = await Promise.all([
-    db.from('businesses').select('id,owner_id,status,assigned_channel_id,whatsapp_channel_id').eq('id', businessId).maybeSingle(),
+    db.from('businesses').select('id,owner_id,status,messaging_suspended,assigned_channel_id,whatsapp_channel_id').eq('id', businessId).maybeSingle(),
     db.from('whatsapp_channels').select('id,business_id,provider,channel_type,connection_method,connection_status,is_active,waba_id,phone_number_id,meta_access_token,meta_token_expires_at')
       .eq('id', channelId).eq('business_id', businessId).maybeSingle(),
     db.from('whatsapp_channels').select('id').eq('waba_id', wabaId)
@@ -63,7 +63,7 @@ async function readPin(scope: OrderProvisionScope, signal: AbortSignal): Promise
   checkDeadline(scope, signal);
   const b = shop.data, c = channel.data;
   if (shop.error || channel.error || platform.error || !Array.isArray(platform.data) || platform.data.length
-    || !b || b.id !== businessId || b.owner_id !== ownerId || b.status !== 'active'
+    || !b || b.id !== businessId || b.owner_id !== ownerId || b.status !== 'active' || b.messaging_suspended !== false
     || (b.assigned_channel_id || b.whatsapp_channel_id) !== channelId
     || !c || c.id !== channelId || c.business_id !== businessId || c.provider !== 'meta_cloud'
     || c.channel_type !== 'dedicated' || c.connection_method !== 'embedded_signup' || c.connection_status !== 'active' || c.is_active !== true
@@ -132,7 +132,9 @@ function observed(templates: MessageTemplate[], action: OrderProvisionResult['ac
 async function externalOwnership(scope: OrderProvisionScope, signal: AbortSignal): Promise<boolean> {
   const portfolio = process.env.META_PLATFORM_BUSINESS_ID;
   const platformToken = process.env.META_CLOUD_ACCESS_TOKEN;
-  if (process.env.META_ORDER_STATUS_OWNERSHIP_CERTIFIED !== 'true' || !portfolio || !META_ID.test(portfolio)
+  const version = process.env.META_GRAPH_API_VERSION || 'v22.0';
+  if (!portfolio || !META_ID.test(portfolio) || !/^v[1-9]\d*\.\d+$/.test(version)
+    || process.env.META_ORDER_STATUS_OWNERSHIP_CERTIFIED_FOR !== `${portfolio}:${version}`
     || !platformToken?.trim() || platformToken.trim() === scope.token) return false;
   const platform = new MetaCloudService({ accessToken: platformToken, phoneNumberId: '', wabaId: process.env.META_CLOUD_WABA_ID });
   return clientOwnershipConfirmed({ getClientWhatsAppBusinessAccounts: (id, params) => {
@@ -151,11 +153,12 @@ export async function provisionOrderStatus(scope: OrderProvisionScope): Promise<
   try { pin = await readPin(scope, signal); } catch { return unavailable('scope_unavailable'); }
   if (!pin) return unavailable('scope_unavailable');
   const cloud = new MetaCloudService({ accessToken: scope.token, phoneNumberId: scope.phoneId, wabaId: scope.wabaId });
-  const inventory = () => readCompleteTemplateInventory({ getTemplates: params => {
+  const checkPin = async () => samePin(pin!, await readPin(scope, signal));
+  const inventory = () => readCompleteTemplateInventory({ getTemplates: async params => {
+    if (!await checkPin()) throw new Error('Order provisioning scope changed');
     checkDeadline(scope, signal);
     return cloud.getTemplates(params);
   } }, signal);
-  const checkPin = async () => samePin(pin!, await readPin(scope, signal));
   const checkOwnership = async () => await checkPin() && await externalOwnership(scope, signal) && await checkPin();
 
   try {
@@ -180,7 +183,10 @@ export async function provisionOrderStatus(scope: OrderProvisionScope): Promise<
     acknowledged = typeof result?.id === 'string' && META_ID.test(result.id);
   } catch (err) {
     duplicate = err instanceof TemplateCreateError && err.code === 100 && err.subcode === 2388024;
-    if (err instanceof TemplateCreateError && [401, 403, 429].includes(err.httpStatus)) return unavailable('create_unverified');
+    if (err instanceof TemplateCreateError && ([401, 403, 429].includes(err.httpStatus)
+      || (err.httpStatus === 400 && err.code !== undefined && ([10, 190].includes(err.code) || (err.code >= 200 && err.code <= 299))))) {
+      return unavailable('create_unverified');
+    }
   }
   const action = acknowledged ? 'created' : 'needs_attention';
   const uncertainty = duplicate ? 'duplicate_unverified' : 'create_unverified';

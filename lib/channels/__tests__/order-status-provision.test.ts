@@ -29,25 +29,38 @@ const row = (definition = full, status = 'APPROVED', id = '5001') => ({ ...defin
 const ownership = (own = 'CLIENT_OWNED') => ({ data: [{ id: WABA, ownership_type: own }, { id: PLATFORM_WABA, ownership_type: 'SELF' }] });
 
 function fixture() {
-  const business = { id: BUSINESS, owner_id: OWNER, status: 'active', assigned_channel_id: CHANNEL, whatsapp_channel_id: CHANNEL };
+  const business = { id: BUSINESS, owner_id: OWNER, status: 'active', messaging_suspended: false, assigned_channel_id: CHANNEL, whatsapp_channel_id: CHANNEL };
   const channel = { id: CHANNEL, business_id: BUSINESS, provider: 'meta_cloud', channel_type: 'dedicated', connection_method: 'embedded_signup',
     connection_status: 'active', is_active: true, waba_id: WABA, phone_number_id: PHONE, meta_access_token: encryptToken(OWN_KEY), meta_token_expires_at: null as string | null };
-  const state = { platform: [] as unknown[], platformError: null as unknown, channelError: null as unknown };
-  const db = { from: (table: string) => {
+  const candidate = { id: 'synthetic-candidate', status: 'ready', business_id: BUSINESS, connection_source: 'embedded_signup', waba_id: WABA, phone_number_id: PHONE, meta_access_token: channel.meta_access_token };
+  const state = { platform: [] as unknown[], platformError: null as unknown, channelError: null as unknown,
+    promotionChannelId: CHANNEL, promotionOk: true, allowOwner: true, afterPromotion: null as (() => void) | null };
+  const rpc = vi.fn(async (name: string) => {
+    if (name === 'promote_candidate_with_merchant_auth') {
+      state.afterPromotion?.();
+      return { data: { ok: state.promotionOk, channel_id: state.promotionChannelId }, error: null };
+    }
+    return { data: {}, error: null };
+  });
+  const lookup = (table: string) => table === 'businesses' ? { data: state.allowOwner ? { ...business } : null, error: null }
+    : table === 'whatsapp_channel_candidates' ? { data: { ...candidate }, error: null }
+    : table === 'own_number_attempts' ? { data: null, error: null } : { data: { ...channel }, error: state.channelError };
+  const db = { rpc, auth: { getClaims: async () => ({ data: { claims: { session_id: 'synthetic-session', sub: OWNER } } }) }, from: (table: string) => {
     const query = { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), or: vi.fn().mockReturnThis(),
       limit: vi.fn(async () => ({ data: state.platform, error: state.platformError })),
-      maybeSingle: vi.fn(async () => table === 'businesses' ? { data: { ...business }, error: null } : { data: { ...channel }, error: state.channelError }),
-      single: vi.fn(async () => ({ data: { ...channel }, error: state.channelError })) };
+      maybeSingle: vi.fn(async () => lookup(table)),
+      single: vi.fn(async () => lookup(table)) };
     return query;
   } } as unknown as SupabaseClient;
   const scope: OrderProvisionScope = { db, businessId: BUSINESS, ownerId: OWNER, channelId: CHANNEL, wabaId: WABA, phoneId: PHONE,
     token: OWN_KEY, expectedStoredToken: channel.meta_access_token, deadline: Date.now() + 20_000 };
   route.db = db;
-  route.auth = { from: db.from, auth: { getUser: async () => ({ data: { user: { id: OWNER } } }) } };
-  return { business, channel, state, scope };
+  route.auth = { from: db.from, auth: { getUser: async () => ({ data: { user: { id: OWNER } } }), getSession: async () => ({ data: { session: { access_token: 'synthetic-session-token' } } }) } };
+  return { business, channel, candidate, state, scope, rpc };
 }
 
 let inventory: unknown[];
+let inventoryPages: unknown[];
 let ownershipResponse: unknown;
 let onInventory: (() => void) | null;
 let onOwnership: (() => void) | null;
@@ -61,8 +74,11 @@ beforeEach(() => {
   vi.stubEnv('META_PLATFORM_BUSINESS_ID', PORTFOLIO);
   vi.stubEnv('META_CLOUD_WABA_ID', PLATFORM_WABA);
   vi.stubEnv('META_CLOUD_ACCESS_TOKEN', PLATFORM_KEY);
-  vi.stubEnv('META_ORDER_STATUS_OWNERSHIP_CERTIFIED', 'true');
+  vi.stubEnv('META_GRAPH_API_VERSION', 'v22.0');
+  vi.stubEnv('ENABLE_CHANNEL_ALLOCATION_OPERATIONS', 'true');
+  vi.stubEnv('META_ORDER_STATUS_OWNERSHIP_CERTIFIED_FOR', `${PORTFOLIO}:v22.0`);
   inventory = [];
+  inventoryPages = [];
   ownershipResponse = ownership();
   onInventory = onOwnership = onPost = null;
   calls = [];
@@ -77,12 +93,12 @@ beforeEach(() => {
     }
     if (method === 'POST') {
       if (onPost) return onPost();
-      inventory = [row(full, 'PENDING')];
+      if ((calls.at(-1)?.body as { name?: string } | null)?.name === 'order_status_update') inventory = [row(full, 'PENDING')];
       return Response.json({ id: '5001', status: 'PENDING', category: 'UTILITY' });
     }
     if (url.searchParams.has('name')) return Response.json({ data: [] });
     onInventory?.();
-    return Response.json({ data: inventory });
+    return Response.json(inventoryPages.length ? inventoryPages.shift() : { data: inventory });
   }));
 });
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
@@ -125,8 +141,16 @@ describe('canonical order-status provisioning and current scope', () => {
   });
 
   it('no deployment certification means no create even with an otherwise current own account', async () => {
-    vi.stubEnv('META_ORDER_STATUS_OWNERSHIP_CERTIFIED', 'false');
+    vi.stubEnv('META_ORDER_STATUS_OWNERSHIP_CERTIFIED_FOR', '');
     expect(await provisionOrderStatus(fixture().scope)).toMatchObject({ action: 'needs_attention', reason: 'ownership_unavailable' });
+    expect(accountReads()).toHaveLength(0);
+    expect(templatePosts()).toHaveLength(0);
+  });
+
+  it.each(['portfolio', 'graph_version'])('certificate mismatch for %s denies ownership lookup and creation', async field => {
+    if (field === 'portfolio') vi.stubEnv('META_PLATFORM_BUSINESS_ID', '9999');
+    else vi.stubEnv('META_GRAPH_API_VERSION', 'v23.0');
+    expect(await provisionOrderStatus(fixture().scope)).toMatchObject({ reason: 'ownership_unavailable' });
     expect(accountReads()).toHaveLength(0);
     expect(templatePosts()).toHaveLength(0);
   });
@@ -145,10 +169,11 @@ describe('canonical order-status provisioning and current scope', () => {
     expect(templatePosts()).toHaveLength(0);
   });
 
-  it.each(['foreign_owner', 'suspended', 'moved', 'retired', 'hosted', 'shared', 'wrong_waba', 'malformed_phone', 'rotated_key', 'expired', 'local_platform', 'platform_db_error', 'configured_platform'])('denies %s before provider calls', async issue => {
+  it.each(['foreign_owner', 'suspended', 'messaging_suspended', 'moved', 'retired', 'hosted', 'shared', 'wrong_waba', 'malformed_phone', 'rotated_key', 'expired', 'local_platform', 'platform_db_error', 'configured_platform'])('denies %s before provider calls', async issue => {
     const f = fixture();
     if (issue === 'foreign_owner') f.business.owner_id = 'new-owner';
     if (issue === 'suspended') f.business.status = 'suspended';
+    if (issue === 'messaging_suspended') f.business.messaging_suspended = true;
     if (issue === 'moved') f.business.assigned_channel_id = 'new-channel';
     if (issue === 'retired') f.channel.is_active = false;
     if (issue === 'hosted') f.channel.connection_method = 'waaiio_hosted';
@@ -171,6 +196,27 @@ describe('canonical order-status provisioning and current scope', () => {
     expect(inventoryReads()).toHaveLength(1);
     expect(accountReads()).toHaveLength(0);
     expect(templatePosts()).toHaveLength(0);
+  });
+
+  it('a moved account after the first inventory page receives no subsequent page or POST', async () => {
+    const f = fixture();
+    inventoryPages = [{ data: [row({ ...full, language: 'pt_BR' })], paging: { next: 'more', cursors: { after: 'next' } } }, { data: [] }];
+    onInventory = () => { f.business.assigned_channel_id = 'new-channel'; };
+    expect(await provisionOrderStatus(f.scope)).toMatchObject({ readiness: 'needs_attention' });
+    expect(inventoryReads()).toHaveLength(1);
+    expect(templatePosts()).toHaveLength(0);
+  });
+
+  it('a key rotated during post-create paginated readback gets no later page and remains unverified', async () => {
+    const f = fixture();
+    onPost = () => {
+      inventoryPages = [{ data: [row(full)], paging: { next: 'more', cursors: { after: 'next' } } }, { data: [] }];
+      onInventory = () => { f.channel.meta_access_token = encryptToken('new-key'); };
+      return Response.json({ id: '5001' });
+    };
+    expect(await provisionOrderStatus(f.scope)).toMatchObject({ action: 'created', readiness: 'needs_attention' });
+    expect(templatePosts()).toHaveLength(1);
+    expect(inventoryReads()).toHaveLength(2);
   });
 
   it('scope changes during ownership read deny POST', async () => {
@@ -229,8 +275,8 @@ describe('canonical order-status provisioning and current scope', () => {
     expect(results.every(r => r.readiness === 'approved_full')).toBe(true);
   });
 
-  it('provider permission refusal stops after the single POST, with no further reads or writes', async () => {
-    onPost = () => Response.json({ error: { code: 200, message: 'opaque provider details' } }, { status: 403 });
+  it.each([[403, 200], [400, 190], [400, 10], [400, 200]])('provider permission refusal %s/%s stops after the single POST, with no further reads or writes', async (status, code) => {
+    onPost = () => Response.json({ error: { code, message: 'opaque provider details' } }, { status });
     expect(await provisionOrderStatus(fixture().scope)).toMatchObject({ reason: 'create_unverified', readiness: 'needs_attention' });
     expect(templatePosts()).toHaveLength(1);
     expect(accountReads()).toHaveLength(1);
@@ -316,6 +362,22 @@ describe('actual capability ordering POST entry point', () => {
     expect(templatePosts()).toHaveLength(1);
     expect(templatePosts()[0].key).toBe(`Bearer ${OWN_KEY}`);
   });
+  it.each(['REJECTED', 'DISABLED', 'PAUSED', 'UNKNOWN'])('preserves the existing capability needs_attention response for %s', async status => {
+    fixture();
+    inventory = [row(full, status)];
+    const { POST } = await import('@/app/api/whatsapp/templates/provision/route');
+    const response = await POST(request());
+    expect(await response.json()).toMatchObject({ provisioned: false, results: [{ status, action: 'needs_attention', readiness: 'needs_attention' }] });
+    expect(templatePosts()).toHaveLength(0);
+  });
+  it.each([[row(legacy), 'approved_legacy'], [row(full), 'approved_full'], [row(full, 'PENDING'), 'pending']])('keeps approved or pending compatible records as skipped in the capability response', async (existing, readiness) => {
+    fixture();
+    inventory = [existing];
+    const { POST } = await import('@/app/api/whatsapp/templates/provision/route');
+    const response = await POST(request());
+    expect(await response.json()).toMatchObject({ provisioned: false, results: [{ action: 'skipped', readiness }] });
+    expect(templatePosts()).toHaveLength(0);
+  });
   it('hosted merchant never creates a canonical template on its platform account', async () => {
     const f = fixture();
     f.channel.connection_method = 'waaiio_hosted';
@@ -334,6 +396,57 @@ describe('actual capability ordering POST entry point', () => {
       const response = await POST(request());
       expect(await response.json()).toMatchObject({ provisioned: false, results: [{ reason: 'scope_unavailable' }] });
       expect(calls).toHaveLength(0);
+    } finally { now.mockRestore(); }
+  });
+});
+
+
+describe('actual authenticated number-promotion route uses committed account identity', () => {
+  const request = () => new NextRequest('https://test.example/api/whatsapp/add-number/finish', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ business_id: BUSINESS, candidate_id: 'synthetic-candidate', step_up_id: 'synthetic-step-up' }),
+  });
+  const orderPosts = () => templatePosts().filter(c => (c.body as { name?: string }).name === 'order_status_update');
+
+  it('successful commitment sends one canonical order POST only with the candidate WABA, phone, owner and key', async () => {
+    const f = fixture();
+    // Before the authorized promotion the previous assignment is different; the committed result changes it.
+    f.business.assigned_channel_id = 'old-channel';
+    f.state.afterPromotion = () => { f.business.assigned_channel_id = CHANNEL; };
+    const { POST } = await import('@/app/api/whatsapp/add-number/finish/route');
+    const response = await POST(request());
+    expect(await response.json()).toEqual({ success: true, channel_id: CHANNEL });
+    expect(f.rpc).toHaveBeenCalledWith('promote_candidate_with_merchant_auth', expect.objectContaining({ p_business_id: BUSINESS, p_owner_user_id: OWNER, p_session_id: 'synthetic-session' }));
+    expect(orderPosts()).toHaveLength(1);
+    expect(orderPosts()[0]).toMatchObject({ key: `Bearer ${OWN_KEY}`, body: { ...full, allow_category_change: false } });
+    expect(orderPosts()[0].url.pathname).toContain(`/${WABA}/message_templates`);
+  });
+
+  it.each(['channel', 'waba', 'phone', 'key', 'owner', 'hosted', 'no_owner', 'denied'])('promotion %s mismatch or denial makes no new order POST', async field => {
+    const f = fixture();
+    if (field === 'channel') f.state.promotionChannelId = 'wrong-channel';
+    if (field === 'waba') f.state.afterPromotion = () => { f.channel.waba_id = '9999'; };
+    if (field === 'phone') f.state.afterPromotion = () => { f.channel.phone_number_id = '9999'; };
+    if (field === 'key') f.state.afterPromotion = () => { f.channel.meta_access_token = encryptToken('different'); };
+    if (field === 'owner') f.state.afterPromotion = () => { f.business.owner_id = 'new-owner'; };
+    if (field === 'hosted') { f.candidate.connection_source = 'waaiio_hosted'; f.channel.connection_method = 'waaiio_hosted'; }
+    if (field === 'no_owner') f.state.allowOwner = false;
+    if (field === 'denied') f.state.promotionOk = false;
+    const { POST } = await import('@/app/api/whatsapp/add-number/finish/route');
+    const response = await POST(request());
+    expect(response.status).toBe(field === 'no_owner' ? 404 : field === 'denied' ? 409 : 200);
+    expect(orderPosts()).toHaveLength(0);
+  });
+
+  it('promotion cannot start order provisioning after an early authentication wait consumes the entry deadline', async () => {
+    fixture();
+    const start = Date.now();
+    const now = vi.spyOn(Date, 'now').mockReturnValue(start);
+    route.beforeAuth.mockImplementation(() => { now.mockReturnValue(start + 21_000); });
+    try {
+      const { POST } = await import('@/app/api/whatsapp/add-number/finish/route');
+      expect((await POST(request())).status).toBe(200);
+      expect(orderPosts()).toHaveLength(0);
+      expect(accountReads()).toHaveLength(0);
     } finally { now.mockRestore(); }
   });
 });

@@ -133,7 +133,9 @@ export async function POST(request: NextRequest) {
         channelId: channel.id, wabaId: channel.waba_id, phoneId: channel.phone_number_id, token: accessToken,
         expectedStoredToken: channel.meta_access_token, deadline, signal: request.signal });
       const created = result.action === 'created' ? 1 : 0;
-      return NextResponse.json({ message: `Provisioned ${created}/${templateDefs.length} templates`, provisioned: created > 0, results: [result] });
+      // Preserve the capability route's existing distinction between a ready or pending template and one needing attention.
+      const action = result.action === 'skipped' && result.readiness === 'needs_attention' ? 'needs_attention' : result.action;
+      return NextResponse.json({ message: `Provisioned ${created}/${templateDefs.length} templates`, provisioned: created > 0, results: [{ ...result, action }] });
     }
 
     const meta = new MetaCloudService({
