@@ -340,6 +340,31 @@ describe('Scoped recovery before the M360 dispatch barrier', () => {
     expect(mockGetOrderUser).toHaveBeenCalledTimes(3);
   });
 
+  it.each(['sender', 'recipient', 'total'])('does not cross the dispatch barrier if %s changes during final full-template proof', async changed => {
+    const f = configurePreflight({ sendTemplate: mockSendTemplate, sendText: mockSendText }, true, true);
+    f.order.user_id = USER.id;
+    const verifiedUser = { data: { user: { id: USER.id, phone: '2341234567890', phone_confirmed_at: '2026-12-01' } }, error: null };
+    mockGetOrderUser.mockResolvedValueOnce(verifiedUser).mockResolvedValueOnce(verifiedUser).mockImplementationOnce(async () => {
+      if (changed === 'sender') f.business.assigned_channel_id = 'moved';
+      if (changed === 'recipient') f.order.delivery_phone = '+2348012222222';
+      if (changed === 'total') f.order.total_amount = 999;
+      return verifiedUser;
+    });
+    const full = SHARED_APPROVED_TEMPLATE_REFERENCE.find(template => template.name === 'order_status_update')!;
+    f.inventory.mockResolvedValueOnce({ data: [{ ...full, id: '1', status: 'APPROVED' }] });
+    mockServiceFrom.mockImplementation((table: string) => table === 'countries' ? chainable({ data: { currency_code: 'NGN', is_active: true }, error: null })
+      : f.lookup(table));
+    mockServiceRpc.mockResolvedValueOnce({ data: { success: true, no_op: false, revision: 1, notification_id: NOTIF_ID }, error: null })
+      .mockResolvedValueOnce({ data: { success: true, claim_token: CLAIM_TOKEN }, error: null });
+    const result = await PATCH(request(), params);
+    expect((await result.json()).notification.status).toBe('preflight_failed');
+    expect(mockGetOrderUser).toHaveBeenCalledTimes(3);
+    expect(mockServiceRpc).toHaveBeenCalledTimes(2); // Commit + claim, never the dispatch barrier.
+    expect(mockSendTemplate).not.toHaveBeenCalled();
+    expect(mockSendText).not.toHaveBeenCalled();
+    expect(f.inventory).toHaveBeenCalledOnce();
+  });
+
   it.each(['recipient', 'revision', 'sender'])('leaves the claiming lease recoverable if %s changes after claim', async changed => {
     const f = configurePreflight({ sendTemplate: mockSendTemplate, sendText: mockSendText }, true, true);
     mockServiceRpc.mockResolvedValueOnce({ data: { success: true, no_op: false, revision: 1, notification_id: NOTIF_ID }, error: null });

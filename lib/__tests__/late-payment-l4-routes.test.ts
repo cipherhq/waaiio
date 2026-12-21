@@ -379,12 +379,12 @@ describe('POST /api/orders/request-balance — L4 reopen refusal', () => {
 // ── 3b. tracking (A P3-1) ─────────────────────────────────────────────────────
 describe('POST /api/orders/tracking — L4 reopen refusal', () => {
   const order = { id: 'o1', reference_code: 'WA-OR-1', delivery_phone: '+2348011111111', business_id: 'biz-1', status: 'cancelled', payment_due: null };
-  const script = (updateError: Res['error'], full = false) => {
+  const script = (updateError: Res['error'], full = false, trackingOverride: Record<string, string> = {}) => {
     let updated = false;
     const { channel, business } = orderNotificationFixtures(full);
     h.handler = (table, ops) => {
       if (table === 'orders' && isUpdate(ops)) { updated = !updateError; return { data: null, error: updateError }; }
-      if (table === 'orders') return { data: updated ? { ...order, status: 'shipped', user_id: 'customer-1', total_amount: 1000, channel: 'whatsapp' } : order, error: null };
+      if (table === 'orders') return { data: updated ? { ...order, status: 'shipped', user_id: 'customer-1', total_amount: 1000, channel: 'whatsapp', shipping_carrier: 'GIG', tracking_number: 'T1', ...trackingOverride } : order, error: null };
       if (table === 'businesses') return { data: business, error: null };
       if (table === 'whatsapp_channels') return { data: channel, error: null };
       if (table === 'countries') return { data: { currency_code: 'NGN', is_active: true }, error: null };
@@ -435,6 +435,16 @@ describe('POST /api/orders/tracking — L4 reopen refusal', () => {
     expect(await res.json()).toEqual({ success: true });
     expect(h.sendTemplate).toHaveBeenCalledWith({ to: '2348011111111', templateName: 'order_status_update', languageCode: 'en_US',
       templateParams: ['Ada', 'Mama Put', 'shipped', 'WA-OR-1', formatCurrencyCode(1000, 'NGN')] });
+  });
+
+  it.each(['shipping_carrier', 'tracking_number'])('preserves the successful update without a stale notification if %s changes before dispatch', async field => {
+    script(null, true, { [field]: 'NEW' });
+    const res = await call();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ success: true });
+    expect(updates()).toHaveLength(1);
+    expect(h.sendTemplate).not.toHaveBeenCalled();
+    expect(h.sendText).not.toHaveBeenCalled();
   });
 });
 

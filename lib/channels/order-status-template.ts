@@ -25,7 +25,7 @@ export interface OrderStatusScope {
   status: string;
   expectedPhone?: string;
   expectedReference?: string;
-  tracking?: { revision: number; carrier: string | null; trackingNumber: string | null };
+  tracking?: { revision?: number; carrier: string | null; trackingNumber: string | null };
 }
 
 export interface PreparedOrderStatusNotice {
@@ -38,7 +38,7 @@ export interface PreparedOrderStatusNotice {
   /** Internal server-only snapshots. Never serialize or log the prepared notice. */
   binding: Binding;
   order: Order;
-  full: { currency: string; name: string; total: string } | null;
+  full: { currency: string; total: string } | null;
 }
 
 const BUSINESS_FIELDS = 'id,name,country_code,status,assigned_channel_id,whatsapp_channel_id,wa_method';
@@ -108,8 +108,9 @@ async function readOrder(db: SupabaseClient, scope: OrderStatusScope): Promise<O
     || (scope.expectedReference !== undefined && order.reference_code !== scope.expectedReference)) return null;
   if (scope.tracking) {
     const { revision, carrier, trackingNumber } = scope.tracking;
-    if (order.tracking_revision !== revision || (order.shipping_carrier || null) !== carrier
-      || (order.tracking_number || null) !== trackingNumber || !['shipped', 'delivered'].includes(order.status)) return null;
+    if ((order.shipping_carrier || null) !== carrier || (order.tracking_number || null) !== trackingNumber) return null;
+    if (revision === undefined ? order.status !== scope.status
+      : order.tracking_revision !== revision || !['shipped', 'delivered'].includes(order.status)) return null;
   } else if (order.status !== scope.status) return null;
   return order;
 }
@@ -123,16 +124,14 @@ function sameOrder(a: Order, b: Order): boolean {
 
 /** The order buyer's currently verified phone or the exact used web checkout phone proves association. */
 async function verifiedRecipient(db: SupabaseClient, order: Order, phone: string): Promise<boolean> {
-  let authMatches = false;
-  if (order.user_id) {
-    const { data, error } = await db.auth.admin.getUserById(order.user_id);
-    if (error) return false;
-    const user = data?.user;
-    if (user?.phone_confirmed_at && user.phone) {
-      if (user.id !== order.user_id || phoneDigits(user.phone) !== phone) return false;
-      authMatches = true;
-    }
-  }
+  // A guest may have a verified checkout contact and an email-only Auth
+  // identity, but the order must still identify an existing exact Auth user.
+  if (!order.user_id) return false;
+  const { data: auth, error: authError } = await db.auth.admin.getUserById(order.user_id);
+  const user = auth?.user;
+  if (authError || !user || user.id !== order.user_id) return false;
+  const authMatches = Boolean(user.phone_confirmed_at && user.phone && phoneDigits(user.phone) === phone);
+  if (user.phone_confirmed_at && user.phone && !authMatches) return false;
   if (order.channel !== 'web') return authMatches;
   const { data: tender, error: tenderError } = await db.from('web_order_tenders')
     .select('business_id,order_id,customer_user_id,verified_phone')
@@ -157,12 +156,19 @@ async function fullDetails(db: SupabaseClient, order: Order, business: Business,
   const { data: country, error } = await db.from('countries').select('currency_code,is_active')
     .eq('code', business.country_code).maybeSingle();
   if (error || !country?.is_active || !/^[A-Z]{3}$/.test(country.currency_code)) return null;
-  const { data: profiles, error: namesError } = await db.from('customer_profiles').select('name')
-    .eq('business_id', business.id).in('phone', [phone, `+${phone}`]).limit(2);
-  // The greeting is cosmetic. It never proves the association.
-  const name = !namesError && profiles?.length === 1 && typeof profiles[0].name === 'string'
-    && profiles[0].name.trim() ? profiles[0].name.trim() : 'there';
-  return { currency: country.currency_code, name, total: formatCurrencyCode(Number(order.total_amount), country.currency_code) };
+  return { currency: country.currency_code, total: formatCurrencyCode(Number(order.total_amount), country.currency_code) };
+}
+
+/** An unavailable or ambiguous name only affects the greeting, never authority. */
+async function recipientGreeting(db: SupabaseClient, businessId: string, phone: string): Promise<string> {
+  try {
+    const { data: profiles, error } = await db.from('customer_profiles').select('name')
+      .eq('business_id', businessId).in('phone', [phone, `+${phone}`]).limit(2);
+    if (!error && profiles?.length === 1 && typeof profiles[0].name === 'string' && profiles[0].name.trim()) {
+      return profiles[0].name.trim();
+    }
+  } catch { /* A cosmetic lookup must not block verified order information. */ }
+  return 'there';
 }
 
 async function selectTemplate(binding: Binding): Promise<'legacy' | 'full' | null> {
@@ -185,7 +191,7 @@ export async function prepareOrderStatusNotice(db: SupabaseClient, scope: OrderS
     const variant = await selectTemplate(binding);
     const full = variant === 'full' ? await fullDetails(db, order, binding.business, phone).catch(() => null) : null;
     const parameters = variant === 'legacy' ? [order.reference_code, scope.status]
-      : full ? [full.name, binding.business.name, scope.status, order.reference_code, full.total] : null;
+      : full ? [await recipientGreeting(db, binding.business.id, phone), binding.business.name, scope.status, order.reference_code, full.total] : null;
     const prepared: PreparedOrderStatusNotice = { scope, phone, reference: order.reference_code,
       businessName: binding.business.name || 'your store', template: parameters ? {
         templateName: TEMPLATE_NAME, languageCode: LANGUAGE, templateParams: parameters,
@@ -201,6 +207,12 @@ export async function revalidateOrderStatusNotice(db: SupabaseClient, prepared: 
     if (!binding || !order || !sameBinding(prepared.binding, binding) || !sameOrder(prepared.order, order)) return false;
     if (!prepared.full) return true;
     const full = await fullDetails(db, order, binding.business, prepared.phone);
-    return Boolean(full && full.currency === prepared.full.currency && full.name === prepared.full.name && full.total === prepared.full.total);
+    if (!full || full.currency !== prepared.full.currency || full.total !== prepared.full.total) return false;
+    // Customer/auth and country reads are asynchronous. Recheck the exact
+    // order and sender afterwards before the caller dispatches or claims.
+    const [finalBinding, finalOrder] = await Promise.all([
+      readBinding(db, prepared.scope.businessId), readOrder(db, prepared.scope),
+    ]);
+    return Boolean(finalBinding && finalOrder && sameBinding(prepared.binding, finalBinding) && sameOrder(prepared.order, finalOrder));
   } catch { return false; }
 }

@@ -84,7 +84,8 @@ export async function POST(request: NextRequest) {
     if (order.delivery_phone) {
       try {
         const prepared = await prepareOrderStatusNotice(supabase, { businessId, orderId, status: 'shipped',
-          expectedPhone: order.delivery_phone, expectedReference: order.reference_code });
+          expectedPhone: order.delivery_phone, expectedReference: order.reference_code,
+          tracking: { carrier: shippingCarrier || null, trackingNumber: trackingNumber || null } });
         if (!prepared) {
           logger.warn('[TRACKING] No messaging channel configured for business', businessId);
           return NextResponse.json({ success: true });

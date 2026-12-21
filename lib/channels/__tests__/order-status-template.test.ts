@@ -25,6 +25,7 @@ function fixture() {
   const legacyWebContact = { available: true };
   const tender: { data: Record<string, unknown> | null } = { data: null };
   const country = { currency_code: 'NGN', is_active: true };
+  const profile = { name: 'Ada', fail: false };
   const inventory = vi.fn().mockResolvedValue({ data: [approved(full)] });
   const sender = { sendTemplate: vi.fn(), sendText: vi.fn() };
   resolver.mockImplementation(async () => ({ channel: { ...channel, ...(channel.channel_type === 'shared' ? { business_id: null } : {}) }, sender, cloud: { getTemplates: inventory } }));
@@ -33,9 +34,10 @@ function fixture() {
     const filters: Record<string, unknown> = {};
     const record = () => {
       reads.push({ table, filters: { ...filters } });
+      if (table === 'customer_profiles' && profile.fail) throw new Error('cosmetic lookup unavailable');
       const data = table === 'businesses' ? { ...business } : table === 'whatsapp_channels' ? { ...channel } : table === 'orders' ? { ...order }
         : table === 'countries' ? { ...country } : table === 'web_checkout_tokens' ? legacyWebContact.available ? [{ ...token }] : []
-          : table === 'web_order_tenders' ? tender.data && { ...tender.data } : table === 'customer_profiles' ? [{ name: 'Ada' }] : null;
+          : table === 'web_order_tenders' ? tender.data && { ...tender.data } : table === 'customer_profiles' ? [{ name: profile.name }] : null;
       return { data, error: null };
     };
     const query = {
@@ -47,9 +49,9 @@ function fixture() {
     };
     return query;
   });
-  const getUser = vi.fn(async () => ({ data: { user: { ...user } }, error: null }));
+  const getUser = vi.fn(async (): Promise<{ data: { user: Record<string, unknown> | null }; error: null }> => ({ data: { user: { ...user } }, error: null }));
   const db = { from, auth: { admin: { getUserById: getUser } } } as unknown as SupabaseClient;
-  return { db, business, order, user, token, tender, legacyWebContact, country, channel, sender, inventory, getUser, reads };
+  return { db, business, order, user, token, tender, legacyWebContact, country, profile, channel, sender, inventory, getUser, reads };
 }
 
 beforeEach(() => {
@@ -71,6 +73,15 @@ describe('Order status approved template compatibility', () => {
     expect(f.sender.sendTemplate).not.toHaveBeenCalled();
   });
 
+  it('uses a generic greeting if the cosmetic profile lookup throws and never uses the name as authority', async () => {
+    const f = fixture(); f.profile.fail = true;
+    const notice = await prepareOrderStatusNotice(f.db, scope);
+    expect(notice?.template?.templateParams).toEqual(['there', 'Shop', 'shipped', 'ORD-123', formatCurrencyCode(123.45, 'NGN')]);
+    f.profile.fail = false; f.profile.name = 'Updated name';
+    expect(await revalidateOrderStatusNotice(f.db, notice!)).toBe(true);
+    expect(f.reads.filter(read => read.table === 'customer_profiles')).toHaveLength(1);
+  });
+
   it('retains an approved legacy shape with no full-only data or user lookup', async () => {
     const f = fixture(); f.order.user_id = null; f.order.total_amount = null; f.inventory.mockResolvedValue({ data: [approved(legacy)] });
     expect((await prepareOrderStatusNotice(f.db, scope))?.template?.templateParams).toEqual(['ORD-123', 'shipped']);
@@ -87,6 +98,15 @@ describe('Order status approved template compatibility', () => {
     const f = fixture(); f.order.channel = 'web'; f.user.phone = null; f.user.phone_confirmed_at = null;
     expect((await prepareOrderStatusNotice(f.db, scope))?.template?.templateParams).toHaveLength(5);
     expect(f.reads.filter(read => read.table === 'web_checkout_tokens').every(read => read.filters.business_id === 'shop' && read.filters.order_id === 'order')).toBe(true);
+  });
+
+  it.each(['missing-order-user', 'missing-auth-user', 'foreign-auth-user'])('withholds the full guest contract despite a matching verified token when %s', async problem => {
+    const f = fixture(); f.order.channel = 'web'; f.user.phone = null; f.user.phone_confirmed_at = null;
+    if (problem === 'missing-order-user') f.order.user_id = null;
+    if (problem === 'missing-auth-user') f.getUser.mockResolvedValue({ data: { user: null }, error: null });
+    if (problem === 'foreign-auth-user') f.user.id = 'other-user';
+    expect((await prepareOrderStatusNotice(f.db, scope))?.template).toBeNull();
+    expect(f.reads.some(read => read.table === 'web_checkout_tokens' || read.table === 'web_order_tenders')).toBe(false);
   });
 
   it('accepts an authenticated legacy web order with its own verified phone when no guest token is present', async () => {
@@ -169,6 +189,32 @@ describe('Order status approved template compatibility', () => {
     mutate();
     expect(await revalidateOrderStatusNotice(f.db, notice!)).toBe(false);
     expect(f.inventory).toHaveBeenCalledOnce(); // Revalidation itself is read-only against application authority.
+  });
+
+  it.each(['route', 'credential', 'phone', 'total'])('refuses stale %s changed during the final asynchronous proof read', async changed => {
+    const f = fixture();
+    const notice = await prepareOrderStatusNotice(f.db, scope);
+    expect(notice?.template).not.toBeNull();
+    f.getUser.mockImplementationOnce(async () => {
+      if (changed === 'route') f.business.assigned_channel_id = 'other';
+      if (changed === 'credential') f.channel.meta_access_token = 'rotated-key';
+      if (changed === 'phone') f.order.delivery_phone = '+2348020000000';
+      if (changed === 'total') f.order.total_amount = 999;
+      return { data: { user: { ...f.user } }, error: null };
+    });
+    expect(await revalidateOrderStatusNotice(f.db, notice!)).toBe(false);
+    expect(f.inventory).toHaveBeenCalledOnce();
+    expect(f.sender.sendTemplate).not.toHaveBeenCalled();
+    expect(f.sender.sendText).not.toHaveBeenCalled();
+  });
+
+  it.each(['carrier', 'trackingNumber'])('denies a legacy tracking notice when its requested %s is not persisted', async changed => {
+    const f = fixture(); f.inventory.mockResolvedValue({ data: [approved(legacy)] });
+    const tracking = { carrier: 'DHL', trackingNumber: 'TRACK' };
+    if (changed === 'carrier') f.order.shipping_carrier = 'Other';
+    else f.order.tracking_number = 'NEW';
+    expect(await prepareOrderStatusNotice(f.db, { ...scope, tracking })).toBeNull();
+    expect(f.inventory).not.toHaveBeenCalled();
   });
 
   it('refuses the old recipient if the order changes during provider inventory', async () => {
