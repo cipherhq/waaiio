@@ -4868,6 +4868,7 @@ jobs:
           test -f lib/__tests__/web-bank-tender-640.pg.test.ts
           export TESTED_COMMIT_SHA=$(git rev-parse HEAD)
           createdb --template=waaiio_release_oracle waaiio_web_bank_tender_640_test
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_web_bank_tender_640_test -f docs/ops/673-refund-recovery-lease-fence-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_web_bank_tender_640_test -f docs/ops/651-web-bank-provider-credential-fence-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_web_bank_tender_640_test -f docs/ops/650-web-bank-proof-maintenance-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_web_bank_tender_640_test -f docs/ops/647-web-bank-service-authority-rollback.sql
@@ -4902,6 +4903,7 @@ jobs:
           test -f lib/__tests__/web-bank-proof-644.pg.test.ts
           export TESTED_COMMIT_SHA=$(git rev-parse HEAD)
           createdb --template=waaiio_release_oracle waaiio_web_bank_proof_644_test
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_web_bank_proof_644_test -f docs/ops/673-refund-recovery-lease-fence-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_web_bank_proof_644_test -f docs/ops/651-web-bank-provider-credential-fence-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_web_bank_proof_644_test -f docs/ops/650-web-bank-proof-maintenance-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_web_bank_proof_644_test -f docs/ops/647-web-bank-service-authority-rollback.sql
@@ -4935,6 +4937,7 @@ jobs:
           test -f lib/__tests__/web-bank-service-647.pg.test.ts
           export TESTED_COMMIT_SHA=$(git rev-parse HEAD)
           createdb --template=waaiio_release_oracle waaiio_web_bank_service_647_test
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_web_bank_service_647_test -f docs/ops/673-refund-recovery-lease-fence-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_web_bank_service_647_test -f docs/ops/651-web-bank-provider-credential-fence-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_web_bank_service_647_test -f docs/ops/650-web-bank-proof-maintenance-rollback.sql
           npx vitest run lib/__tests__/web-bank-service-647.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=web-bank-service-647.json
@@ -4967,6 +4970,7 @@ jobs:
           test -f lib/__tests__/web-bank-proof-maintenance-650.pg.test.ts
           export TESTED_COMMIT_SHA=$(git rev-parse HEAD)
           createdb --template=waaiio_release_oracle waaiio_web_bank_proof_maintenance_650_test
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_web_bank_proof_maintenance_650_test -f docs/ops/673-refund-recovery-lease-fence-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_web_bank_proof_maintenance_650_test -f docs/ops/651-web-bank-provider-credential-fence-rollback.sql
           npx vitest run lib/__tests__/web-bank-proof-maintenance-650.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=web-bank-proof-maintenance-650.json
           node - <<'NODE'
@@ -4998,6 +5002,7 @@ jobs:
           test -f lib/__tests__/web-bank-provider-credential-fence-651.pg.test.ts
           export TESTED_COMMIT_SHA=$(git rev-parse HEAD)
           createdb --template=waaiio_release_oracle waaiio_web_bank_provider_credential_fence_651_test
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_web_bank_provider_credential_fence_651_test -f docs/ops/673-refund-recovery-lease-fence-rollback.sql
           npx vitest run lib/__tests__/web-bank-provider-credential-fence-651.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=web-bank-provider-credential-fence-651.json
           node - <<'NODE'
           const fs = require('node:fs');
@@ -5277,7 +5282,9 @@ jobs:
           set -euo pipefail
           test -f lib/__tests__/own-number-objects-565-db.test.ts
           createdb --template=waaiio_release_oracle waaiio_m565_test
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_m565_test -f docs/ops/673-refund-recovery-lease-fence-rollback.sql
           createdb --template=waaiio_release_oracle waaiio_m565_m430_test
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_m565_m430_test -f docs/ops/673-refund-recovery-lease-fence-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_m565_m430_test -f supabase/migrations/430_shared_number_tenant_isolation.sql
           npx vitest run lib/__tests__/own-number-objects-565-db.test.ts --testTimeout=30000 --reporter=verbose --reporter=json --outputFile.json=own-number-objects.json
           node -e "const r=require('./own-number-objects.json');if(r.numTotalTests!==440||r.numPassedTests!==440||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 440 passed, 0 skipped');process.exit(1)}console.log('M565 own-number objects proof: 440 passed, 0 skipped')"
@@ -5932,6 +5939,7 @@ jobs:
           set -euo pipefail
           test -f lib/__tests__/own-number-transfer-hold-595.pg.test.ts
           createdb --template=waaiio_release_oracle waaiio_own_number_transfer_hold_595_test
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_own_number_transfer_hold_595_test -f docs/ops/673-refund-recovery-lease-fence-rollback.sql
           npx vitest run lib/__tests__/own-number-transfer-hold-595.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=own-number-transfer-hold-595.json
           node -e "const r=require('./own-number-transfer-hold-595.json');if(r.numTotalTests!==30||r.numPassedTests!==30||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 30 passed, 0 skipped');process.exit(1)}console.log('Own-number transfer hold M595: 30 passed, 0 skipped')"
       - name: "Own-number leave and change (M596, full replay, with and without M430, real PostgreSQL 17)"
@@ -7693,6 +7701,7 @@ jobs:
           test -f lib/__tests__/pod-order-state-606.pg.test.ts
           test -f lib/__tests__/pod-status-guard-606-routes.pg.test.ts
           createdb --template=waaiio_release_oracle waaiio_pod_606_test
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_pod_606_test -f docs/ops/673-refund-recovery-lease-fence-rollback.sql
           createdb --template=waaiio_release_oracle waaiio_pod_606_routes_test
           npx vitest run lib/__tests__/pod-order-state-606.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=pod-order-state-606.json
           node -e "const r=require('./pod-order-state-606.json');if(r.numTotalTests!==17||r.numPassedTests!==17||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 17 passed, 0 skipped');process.exit(1)}console.log('Pay on delivery M606 database: 17 passed, 0 skipped')"
@@ -7703,6 +7712,7 @@ jobs:
           # Required: again equals before (the rollback is exact) and redo equals the oracle (M606 applies cleanly after it).
           for db in m606_before m606_again m606_redo; do
             createdb --template=waaiio_release_oracle "$db"
+            psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/673-refund-recovery-lease-fence-rollback.sql
             psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/651-web-bank-provider-credential-fence-rollback.sql
             psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/650-web-bank-proof-maintenance-rollback.sql
             psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/647-web-bank-service-authority-rollback.sql
@@ -7717,6 +7727,7 @@ jobs:
           psql -q -v ON_ERROR_STOP=1 -d m606_redo -f supabase/migrations/647_web_bank_service_authority.sql >/dev/null
           psql -q -v ON_ERROR_STOP=1 -d m606_redo -f supabase/migrations/650_web_bank_proof_maintenance.sql >/dev/null
           psql -q -v ON_ERROR_STOP=1 -d m606_redo -f supabase/migrations/651_web_bank_provider_credential_fence.sql >/dev/null
+          psql -q -v ON_ERROR_STOP=1 -d m606_redo -f supabase/migrations/673_refund_recovery_lease_fence.sql >/dev/null
           test "$(psql -Atd m606_before -c "SELECT to_regclass('private.pod_status_marks') IS NULL AND NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'orders' AND column_name = 'payment_due')")" = t
           for q in \
             "SELECT p.oid::regprocedure::text||' '||md5(pg_get_functiondef(p.oid))||' '||coalesce(p.proacl::text,'')||' '||p.proowner FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname IN ('public','private') AND p.prokind='f' ORDER BY 1" \
