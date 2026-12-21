@@ -34,7 +34,7 @@ function fixture() {
   const channel = { id: CHANNEL, business_id: BUSINESS, provider: 'meta_cloud', channel_type: 'dedicated', connection_method: 'embedded_signup',
     connection_status: 'active', is_active: true, waba_id: WABA, phone_number_id: PHONE, meta_access_token: encryptToken(OWN_KEY), meta_token_expires_at: null as string | null };
   const candidate = { id: 'synthetic-candidate', status: 'ready', business_id: BUSINESS, connection_source: 'embedded_signup', waba_id: WABA, phone_number_id: PHONE, meta_access_token: channel.meta_access_token };
-  const state = { platform: [] as unknown[], platformError: null as unknown, channelError: null as unknown,
+  const state = { platform: [] as unknown[], platformError: null as unknown, channelError: null as unknown, channelMissing: false,
     promotionChannelId: CHANNEL, promotionOk: true, allowOwner: true, afterPromotion: null as (() => void) | null };
   const rpc = vi.fn(async (name: string) => {
     if (name === 'promote_candidate_with_merchant_auth') {
@@ -45,7 +45,7 @@ function fixture() {
   });
   const lookup = (table: string) => table === 'businesses' ? { data: state.allowOwner ? { ...business } : null, error: null }
     : table === 'whatsapp_channel_candidates' ? { data: { ...candidate }, error: null }
-    : table === 'own_number_attempts' ? { data: null, error: null } : { data: { ...channel }, error: state.channelError };
+    : table === 'own_number_attempts' ? { data: null, error: null } : { data: state.channelMissing ? null : { ...channel }, error: state.channelError };
   const db = { rpc, auth: { getClaims: async () => ({ data: { claims: { session_id: 'synthetic-session', sub: OWNER } } }) }, from: (table: string) => {
     const query = { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), or: vi.fn().mockReturnThis(), abortSignal: vi.fn().mockReturnThis(),
       limit: vi.fn(async () => ({ data: state.platform, error: state.platformError })),
@@ -595,6 +595,49 @@ describe('unresolved template creation eligibility', () => {
       result.status === 'UNKNOWN' && result.action === 'needs_attention')).toBe(true);
     expect(templatePosts()).toHaveLength(0);
     expect(fullInventoryReads()).toHaveLength(1);
+  });
+
+  it('actual aborted admin bootstrap never begins the withheld inventory read', async () => {
+    vi.stubEnv('INTERNAL_API_TOKEN', 'synthetic-internal-test-token');
+    const controller = new AbortController();
+    controller.abort();
+    const { GET } = await import('@/app/api/admin/provision-templates/route');
+    const request = new NextRequest('https://test.example/api/admin/provision-templates', {
+      headers: { Authorization: 'Bearer synthetic-internal-test-token' }, signal: controller.signal,
+    });
+    expect((await GET(request)).status).toBe(200);
+    expect(fullInventoryReads()).toHaveLength(0);
+    expect(withheldPosts()).toHaveLength(0);
+    expect(templatePosts().length).toBeGreaterThan(0); // unrelated historical provisioning is untouched
+  });
+
+  it('does not start a second page when the absolute inventory deadline crossed during the prior GET', async () => {
+    const now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+    inventoryPages = [{ data: [row(REQUIRED_TEMPLATES.promo_verification[0], 'APPROVED', '9001')],
+      paging: { next: 'opaque', cursors: { after: 'first' } } }, { data: [] }];
+    onInventory = () => { clock.mockReturnValue(now + 9_000); };
+    try {
+      expect(await readWithheldTemplateInventory(PLATFORM_WABA, PLATFORM_KEY,
+        { kind: 'platform_legacy', deadline: now + 8_000 })).toBeNull();
+      expect(fullInventoryReads()).toHaveLength(1);
+      expect(templatePosts()).toHaveLength(0);
+    } finally { clock.mockRestore(); }
+  });
+
+  it.each(['missing', 'ambiguous', 'stale'])('withheld capability without a current exact channel (%s) reports UNKNOWN rather than shared', async kind => {
+    const f = fixture();
+    if (kind === 'missing') f.state.channelMissing = true;
+    if (kind === 'ambiguous') f.state.channelError = { code: 'PGRST116' };
+    if (kind === 'stale') f.business.assigned_channel_id = 'other-channel';
+    const { POST } = await import('@/app/api/whatsapp/templates/provision/route');
+    const body = await (await POST(promoRequest())).json();
+    expect(body.shared).toBeUndefined();
+    expect(body.provisioned).toBe(false);
+    expect(body.results).toHaveLength(3);
+    expect(body.results.every((result: { status: string; action: string }) =>
+      result.status === 'UNKNOWN' && result.action === 'needs_attention')).toBe(true);
+    expect(calls).toHaveLength(0);
   });
 
 });

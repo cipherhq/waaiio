@@ -106,15 +106,16 @@ export async function POST(request: NextRequest) {
       .eq('is_active', true)
       .single();
 
+    const withheld = templateDefs.filter(definition => isWithheldTemplateName(definition.name));
+    const allWithheld = withheld.length === templateDefs.length;
     // Distinguish: no rows found (legitimate) vs database error (fail closed)
-    if (channelError && channelError.code !== 'PGRST116') {
+    if (!allWithheld && channelError && channelError.code !== 'PGRST116') {
       logger.error('[PROVISION] Channel lookup error:', channelError.message);
       return NextResponse.json({ message: 'Failed to look up channel' }, { status: 500 });
     }
 
-    const withheld = templateDefs.filter(definition => isWithheldTemplateName(definition.name));
     let withheldInventory: Awaited<ReturnType<typeof readWithheldTemplateInventory>> = null;
-    if (withheld.length && channel) {
+    if (withheld.length && channel && !channelError) {
       const readToken = channel.connection_method === 'waaiio_hosted'
         ? process.env.META_CLOUD_ACCESS_TOKEN
         : channelAccessToken(channel);
@@ -125,13 +126,13 @@ export async function POST(request: NextRequest) {
             expectedStoredToken: channel.meta_access_token ?? undefined, deadline, signal: request.signal },
         });
       }
-      if (withheld.length === templateDefs.length) {
-        return NextResponse.json({
-          message: `Provisioned 0/${templateDefs.length} templates`,
-          provisioned: false,
-          results: withheld.map(definition => withheldTemplateResult(definition, withheldInventory)),
-        });
-      }
+    }
+    if (allWithheld) {
+      return NextResponse.json({
+        message: `Provisioned 0/${templateDefs.length} templates`,
+        provisioned: false,
+        results: withheld.map(definition => withheldTemplateResult(definition, withheldInventory)),
+      });
     }
 
     if (!channel?.waba_id || (!channel.meta_access_token && !isOwnNumber(channel))) {

@@ -136,7 +136,7 @@ export const WAAIIO_TEMPLATES: TemplateDefinition[] = [
 export async function provisionTemplates(
   wabaId: string,
   accessToken: string,
-  orderStatus?: { kind: 'platform_legacy' } | { kind: 'dedicated'; scope: OrderProvisionScope },
+  orderStatus?: { kind: 'platform_legacy'; deadline?: number; signal?: AbortSignal } | { kind: 'dedicated'; scope: OrderProvisionScope },
 ): Promise<{ created: number; skipped: number; failed: number; errors: Array<{ name: string; error: string; details?: unknown }>; orderStatusReadiness?: OrderProvisionResult }> {
   let created = 0;
   let skipped = 0;

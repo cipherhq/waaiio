@@ -21,7 +21,7 @@ export function isWithheldTemplateName(name: string): boolean {
 }
 
 export type TemplateInventoryScope =
-  | { kind: 'platform_legacy' }
+  | { kind: 'platform_legacy'; deadline?: number; signal?: AbortSignal }
   | { kind: 'dedicated'; scope: OrderProvisionScope };
 
 type Pin = {
@@ -30,8 +30,13 @@ type Pin = {
   connectionMethod: string | null;
 };
 
-async function currentDedicatedPin(scope: OrderProvisionScope, signal: AbortSignal): Promise<Pin | null> {
+function checkDeadline(signal: AbortSignal, deadline: number): void {
   signal.throwIfAborted();
+  if (Date.now() >= deadline) throw new Error('Template inventory deadline');
+}
+
+async function currentDedicatedPin(scope: OrderProvisionScope, signal: AbortSignal, deadline: number): Promise<Pin | null> {
+  checkDeadline(signal, deadline);
   const { db, businessId, ownerId, channelId, wabaId, phoneId, token } = scope;
   if (!businessId || !ownerId || !channelId || !META_ID.test(wabaId) || !META_ID.test(phoneId) || !token.trim()) return null;
   const [shop, channel] = await Promise.all([
@@ -40,7 +45,7 @@ async function currentDedicatedPin(scope: OrderProvisionScope, signal: AbortSign
     db.from('whatsapp_channels').select('id,business_id,provider,channel_type,connection_method,connection_status,is_active,waba_id,phone_number_id,meta_access_token,meta_token_expires_at')
       .eq('id', channelId).eq('business_id', businessId).abortSignal(signal).maybeSingle(),
   ]);
-  signal.throwIfAborted();
+  checkDeadline(signal, deadline);
   const b = shop.data, c = channel.data;
   if (shop.error || channel.error || !b || b.id !== businessId || b.owner_id !== ownerId
     || b.status !== 'active' || b.messaging_suspended !== false || (b.assigned_channel_id || b.whatsapp_channel_id) !== channelId
@@ -61,7 +66,7 @@ async function currentDedicatedPin(scope: OrderProvisionScope, signal: AbortSign
     // A stale dedicated row must never inspect a known platform account.
     const platform = await db.from('whatsapp_channels').select('id').eq('waba_id', wabaId)
       .abortSignal(signal).or('channel_type.eq.shared,connection_method.eq.waaiio_hosted').limit(1);
-    signal.throwIfAborted();
+    checkDeadline(signal, deadline);
     if (platform.error || !Array.isArray(platform.data) || platform.data.length) return null;
   }
   return { stored: c.meta_access_token, expiresAt: c.meta_token_expires_at, connectionMethod: c.connection_method };
@@ -81,16 +86,20 @@ export async function readWithheldTemplateInventory(
   if (!context || !META_ID.test(wabaId) || !token.trim()) return null;
   const scope = context.kind === 'dedicated' ? context.scope : null;
   if (scope && (scope.wabaId !== wabaId || scope.token !== token)) return null;
-  const remaining = scope ? Math.min(INVENTORY_TIMEOUT_MS, scope.deadline - Date.now()) : INVENTORY_TIMEOUT_MS;
-  if (!Number.isFinite(remaining) || remaining <= 0 || scope?.signal?.aborted) return null;
+  const now = Date.now();
+  const requestedDeadline = context.kind === 'dedicated' ? context.scope.deadline : context.deadline;
+  const deadline = Math.min(now + INVENTORY_TIMEOUT_MS, requestedDeadline ?? now + INVENTORY_TIMEOUT_MS);
+  const remaining = deadline - now;
+  const requestSignal = context.kind === 'dedicated' ? context.scope.signal : context.signal;
+  if (!Number.isFinite(remaining) || remaining <= 0 || requestSignal?.aborted) return null;
   const timeout = AbortSignal.timeout(Math.ceil(remaining));
-  const signal = scope?.signal ? AbortSignal.any([scope.signal, timeout]) : timeout;
+  const signal = requestSignal ? AbortSignal.any([requestSignal, timeout]) : timeout;
   try {
-    const initialPin = scope ? await currentDedicatedPin(scope, signal) : null;
+    const initialPin = scope ? await currentDedicatedPin(scope, signal, deadline) : null;
     if (scope && !initialPin) return null;
     const checkPin = async () => {
-      signal.throwIfAborted();
-      if (scope && initialPin) return samePin(initialPin, await currentDedicatedPin(scope, signal));
+      checkDeadline(signal, deadline);
+      if (scope && initialPin) return samePin(initialPin, await currentDedicatedPin(scope, signal, deadline));
       return wabaId === process.env.META_CLOUD_WABA_ID && token === process.env.META_CLOUD_ACCESS_TOKEN;
     };
     if (!await checkPin()) return null;
@@ -98,8 +107,10 @@ export async function readWithheldTemplateInventory(
     const inventory = await readCompleteTemplateInventory({
       getTemplates: async params => {
         if (!await checkPin()) throw new Error('Template inventory scope changed');
-        signal.throwIfAborted();
-        return cloud.getTemplates(params);
+        checkDeadline(signal, deadline);
+        const page = await cloud.getTemplates(params);
+        checkDeadline(signal, deadline);
+        return page;
       },
     }, signal);
     return await checkPin() ? inventory : null;
