@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { requireCapability } from '@/lib/capabilities/api-guard';
-import { ChannelResolver } from '@/lib/channels/channel-resolver';
+import { prepareOrderStatusNotice, revalidateOrderStatusNotice } from '@/lib/channels/order-status-template';
 import { authenticateRequest } from '@/lib/api-auth';
 import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
 import { logger } from '@/lib/logger';
@@ -123,24 +123,20 @@ export async function POST(request: NextRequest) {
     const messageTemplate = STATUS_MESSAGES[status];
     if (order.delivery_phone && messageTemplate) {
       try {
-        const resolver = new ChannelResolver(supabase);
-        const resolved = await resolver.resolveByBusinessId(businessId);
-        if (!resolved?.sender) {
+        const prepared = await prepareOrderStatusNotice(supabase, { businessId, orderId, status,
+          expectedPhone: order.delivery_phone, expectedReference: order.reference_code });
+        if (!prepared) {
           logger.warn('[ORDER-STATUS] No messaging channel configured for business', businessId);
           return respond({ success: true, notified: false });
         }
-        const sender = resolved.sender;
+        const { sender, phone, template } = prepared;
 
-        const phone = order.delivery_phone.startsWith('+')
-          ? order.delivery_phone.slice(1)
-          : order.delivery_phone;
-
-        const message = messageTemplate.replace('{ref}', order.reference_code).replace('{biz}', bizName);
+        const message = messageTemplate.replace('{ref}', order.reference_code).replace('{biz}', prepared.businessName);
         // Try template first (works outside 24h)
         let sent = false;
-        if (sender.sendTemplate) {
+        if (template && sender.sendTemplate) {
           try {
-            const tmplResult = await sender.sendTemplate({ to: phone, templateName: 'order_status_update', templateParams: [order.reference_code, status] });
+            const tmplResult = await sender.sendTemplate({ to: phone, ...template });
             sent = tmplResult.success !== false;
           } catch { /* template failed, try text */ }
         }
@@ -157,6 +153,7 @@ export async function POST(request: NextRequest) {
             emailOpt = { address: customerEmail, subject: tmpl.subject, html: tmpl.html };
           }
 
+          if (!await revalidateOrderStatusNotice(supabase, prepared)) return respond({ success: true, notified: false });
           await sendOrEmail({
             supabase,
             sender,

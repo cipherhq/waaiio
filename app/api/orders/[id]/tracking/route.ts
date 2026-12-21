@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { requireCapability } from '@/lib/capabilities/api-guard';
-import { ChannelResolver } from '@/lib/channels/channel-resolver';
+import { prepareOrderStatusNotice, revalidateOrderStatusNotice, type PreparedOrderStatusNotice } from '@/lib/channels/order-status-template';
 import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
 import { logger } from '@/lib/logger';
 import { POD_STATUS_REFUSED_MESSAGE } from '@/lib/orders/pay-on-delivery';
@@ -125,16 +125,29 @@ export async function PATCH(
       'not_requested';
     let providerMessageId: string | undefined;
 
-    if (result.notification_id) {
+    let notificationId = result.notification_id;
+    // M606 returns a pending notification for a same-revision no-op, but an
+    // expired claiming lease is recovered by the existing M360 claim RPC.
+    // Only the same authorized no-op notification may be recovered here.
+    if (!notificationId && result.no_op === true && notifyCustomer === true && Number.isSafeInteger(result.revision)) {
+      const { data: expired, error } = await service.from('order_tracking_notifications')
+        .select('id').eq('business_id', businessId).eq('order_id', orderId)
+        .eq('revision', result.revision).eq('status', 'claiming')
+        .lt('lease_expires_at', new Date().toISOString()).maybeSingle();
+      if (error) notificationStatus = 'preflight_failed';
+      else if (expired?.id) notificationId = expired.id;
+    }
+    if (notificationId && Number.isSafeInteger(result.revision)) {
       notificationStatus = await dispatchTrackingNotification(
         service,
         orderId,
         businessId,
-        result.notification_id,
+        notificationId,
+        result.revision!,
         carrier || null,
         trackingNumber || null,
       );
-    }
+    } else if (notificationId) notificationStatus = 'preflight_failed';
 
     return NextResponse.json({
       success: true,
@@ -161,22 +174,8 @@ export async function PATCH(
  * construction happen here — before any provider API call.
  */
 interface NotificationPreflight {
-  phone: string;
   message: string;
-  referenceCode: string;
-  sender: {
-    sendTemplate?: (msg: {
-      to: string;
-      templateName: string;
-      templateParams: string[];
-      noRetry?: boolean;
-    }) => Promise<{ success?: boolean; messageId?: string }>;
-    sendText: (msg: {
-      to: string;
-      text: string;
-      noRetry?: boolean;
-    }) => Promise<{ success?: boolean; messageId?: string }>;
-  };
+  prepared: PreparedOrderStatusNotice;
 }
 
 /**
@@ -187,47 +186,14 @@ async function performNotificationPreflight(
   service: ReturnType<typeof createServiceClient>,
   orderId: string,
   businessId: string,
+  revision: number,
   carrier: string | null,
   trackingNumber: string | null,
 ): Promise<{ data: NotificationPreflight } | { error: string }> {
-  // Fetch order details
-  const { data: order, error: orderError } = await service
-    .from('orders')
-    .select('reference_code, delivery_phone')
-    .eq('id', orderId)
-    .single();
-
-  if (orderError || !order?.reference_code) {
-    return { error: 'Order lookup failed' };
-  }
-  if (!order.delivery_phone) {
-    return { error: 'No delivery phone on order' };
-  }
-
-  // Fetch business name
-  const { data: biz } = await service
-    .from('businesses')
-    .select('name')
-    .eq('id', businessId)
-    .single();
-  const bizName = biz?.name || 'your store';
-
-  // Resolve messaging channel
-  const resolver = new ChannelResolver(service);
-  const resolved = await resolver.resolveByBusinessId(businessId);
-  if (!resolved?.sender) {
-    return { error: `No messaging channel for business ${businessId}` };
-  }
-
-  const phone = order.delivery_phone.startsWith('+')
-    ? order.delivery_phone.slice(1)
-    : order.delivery_phone;
-
-  if (!phone || phone.length < 7) {
-    return { error: 'Invalid delivery phone number' };
-  }
-
-  let message = `Your order *${order.reference_code}* from *${bizName}* has updated tracking!`;
+  const prepared = await prepareOrderStatusNotice(service, { orderId, businessId, status: 'shipped',
+    tracking: { revision, carrier, trackingNumber } });
+  if (!prepared || (prepared.sender.sendTemplate && !prepared.template)) return { error: 'Order notification could not be verified' };
+  let message = `Your order *${prepared.reference}* from *${prepared.businessName}* has updated tracking!`;
   if (carrier) {
     message += `\n\nCarrier: ${carrier}`;
   }
@@ -236,12 +202,7 @@ async function performNotificationPreflight(
   }
 
   return {
-    data: {
-      phone,
-      message,
-      referenceCode: order.reference_code,
-      sender: resolved.sender,
-    },
+    data: { message, prepared },
   };
 }
 
@@ -261,6 +222,7 @@ async function dispatchTrackingNotification(
   orderId: string,
   businessId: string,
   notificationId: string,
+  revision: number,
   carrier: string | null,
   trackingNumber: string | null,
 ): Promise<'sent' | 'failed' | 'indeterminate' | 'preflight_failed'> {
@@ -270,6 +232,7 @@ async function dispatchTrackingNotification(
       service,
       orderId,
       businessId,
+      revision,
       carrier,
       trackingNumber,
     );
@@ -284,7 +247,8 @@ async function dispatchTrackingNotification(
       return 'preflight_failed';
     }
 
-    const { phone, message, referenceCode, sender } = preflight.data;
+    const { message, prepared } = preflight.data;
+    const { phone, sender, template } = prepared;
 
     // ── Step 2: Claim the notification ──
     const { data: claimResult, error: claimError } = await service.rpc(
@@ -298,6 +262,10 @@ async function dispatchTrackingNotification(
     }
 
     const claimToken = (claimResult as { claim_token: string }).claim_token;
+
+    // Final scoped checks may fail after the claim; leave that lease to the
+    // existing recovery path. There has been no emission or dispatch barrier.
+    if (!await revalidateOrderStatusNotice(service, prepared)) return 'preflight_failed';
 
     // ── Step 3: Mark dispatched — THIS IS THE DURABLE DISPATCH BARRIER ──
     // After this point: at most ONE provider call, no retry, no fallback
@@ -318,11 +286,10 @@ async function dispatchTrackingNotification(
 
     try {
       // Attempt template send if available — with noRetry to prevent duplicate POSTs
-      if (sender.sendTemplate) {
+      if (template && sender.sendTemplate) {
         const tmplResult = await sender.sendTemplate({
           to: phone,
-          templateName: 'order_status_update',
-          templateParams: [referenceCode, 'shipped'],
+          ...template,
           noRetry: true,
         });
         if (tmplResult.success !== false) {
