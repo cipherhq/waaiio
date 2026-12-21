@@ -7,6 +7,7 @@ import { managedAttempt } from '@/lib/shop/web-bank-card';
 import { reconcilePayment } from './reconcile';
 import { normalizePaystackGatewayFee } from './provider-adapters';
 import { normalizePaystackCardAuthorization, persistPaystackCardAuthorization } from './paystack-card-authorization';
+import { observePaystackMethod, persistPaystackMethod } from './paystack-payment-method';
 
 /**
  * Shared webhook processing logic for both platform and BYO payment webhooks.
@@ -45,7 +46,7 @@ export async function processPaystackChargeSuccess(
   if (scope) {
     const { data: p, error } = await supabase
       .from('payments')
-      .select('id, status, amount, booking_id, invoice_id, campaign_id, reservation_id, order_id, metadata, gateway, payment_authority_version, finalization_completed_at')
+      .select('id, business_id, status, amount, currency, gateway_reference, payment_method, confirmation_terminal_reason, booking_id, invoice_id, campaign_id, reservation_id, order_id, metadata, gateway, payment_authority_version, finalization_completed_at')
       .eq('id', scope.paymentId)
       .eq('business_id', scope.businessId)
       .single();
@@ -54,7 +55,7 @@ export async function processPaystackChargeSuccess(
   } else {
     const { data: p } = await supabase
       .from('payments')
-      .select('id, status, amount, booking_id, invoice_id, campaign_id, reservation_id, order_id, metadata, gateway, payment_authority_version, finalization_completed_at')
+      .select('id, business_id, status, amount, currency, gateway_reference, payment_method, confirmation_terminal_reason, booking_id, invoice_id, campaign_id, reservation_id, order_id, metadata, gateway, payment_authority_version, finalization_completed_at')
       .eq('gateway_reference', reference)
       .single();
     if (!p) return 'already_finalized';
@@ -81,6 +82,23 @@ export async function processPaystackChargeSuccess(
   }
 
   if (existingPayment.status === 'success' && existingPayment.payment_authority_version !== 1) return 'already_finalized';
+
+  // Signed charge.success can also supply missing method metadata after the
+  // verified return won the financial lifecycle. Do not overwrite the method
+  // (or guess it from an absent channel) and do not rerun completed effects.
+  const observed = observePaystackMethod(data, reference);
+  if (observed && existingPayment.payment_method === null) {
+    try {
+      // The ordinary reconcile path also checks legacy metadata-only orders
+      // for managed attempts. Keep the existing webhook routing untouched.
+      const legacyOrderId = (existingPayment.metadata as Record<string, unknown> | null)?.order_id;
+      if (existingPayment.order_id || !legacyOrderId || !await managedAttempt(supabase, existingPayment.id as string)) {
+        await persistPaystackMethod(supabase, existingPayment, observed);
+      }
+    } catch {
+      logger.warn('[PAYSTACK] Payment method enrichment could not establish ordinary payment scope');
+    }
+  }
   if (existingPayment.status === 'success' && existingPayment.finalization_completed_at) return 'already_finalized';
 
   const webhookAmountKobo = data.amount as number;
@@ -124,7 +142,6 @@ export async function processPaystackChargeSuccess(
     const { data: updated, error } = await supabase
       .from('payments')
       .update({
-        payment_method: (data.channel as string) || 'card',
         card_last_four: (authorization?.last4 as string) || null,
         card_brand: (authorization?.brand as string) || null,
       })
@@ -136,7 +153,6 @@ export async function processPaystackChargeSuccess(
     await supabase
       .from('payments')
       .update({
-        payment_method: (data.channel as string) || 'card',
         card_last_four: (authorization?.last4 as string) || null,
         card_brand: (authorization?.brand as string) || null,
       })

@@ -7,6 +7,14 @@
  */
 export const ALWAYS_ON_PAYSTACK_CHANNEL = 'bank_transfer';
 
+// Paystack's documented transaction channels. Unknown/missing observations are
+// not evidence of a card payment and must never populate reporting metadata.
+const PAYSTACK_CHANNELS = new Set(['card', 'bank', 'apple_pay', 'ussd', 'qr', 'mobile_money', 'bank_transfer', 'eft', 'capitec_pay', 'payattitude']);
+
+export function normalizePaystackChannel(channel: unknown): string | undefined {
+  return typeof channel === 'string' && PAYSTACK_CHANNELS.has(channel) ? channel : undefined;
+}
+
 export function withAlwaysOnPaystackChannels(channels: readonly string[] | null | undefined): string[] | undefined {
   if (!channels || channels.length === 0) return undefined;
   return channels.includes(ALWAYS_ON_PAYSTACK_CHANNEL)
