@@ -441,6 +441,7 @@ export class BotService {
               && !await this.isBlockedByShop(from, live.data);
           },
           resumeMenu: async admitted => {
+            this.messageSender.bindBusiness?.(businessId);
             await this.flowExecutor.execute(from, '', admitted, shop as BusinessRecord);
           },
           navigate: async (admitted, command) => {
