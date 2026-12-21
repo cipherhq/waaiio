@@ -4783,6 +4783,7 @@ jobs:
         run: |
           set -euo pipefail
           createdb --template=waaiio_release_oracle waaiio_pre_titan_oracle
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_pre_titan_oracle -f docs/ops/673-refund-recovery-lease-fence-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_pre_titan_oracle -f docs/ops/672-titan-dva-confirmation-provenance-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_pre_titan_oracle -f docs/ops/671-titan-dva-fee-held-recovery-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_pre_titan_oracle -f docs/ops/670-titan-dva-account-ready-rollback.sql
@@ -5730,9 +5731,15 @@ jobs:
         run: |
           set -euo pipefail
           test -f lib/__tests__/refund-hourly-check.pg.test.ts
+          createdb --template=waaiio_release_oracle waaiio_refund_recovery_rollback_673
+          psql -qAt -v ON_ERROR_STOP=1 -d waaiio_refund_recovery_rollback_673 -f scripts/release-v3/catalog-v3.sql > /tmp/m673-before.catalog
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_refund_recovery_rollback_673 -f docs/ops/673-refund-recovery-lease-fence-rollback.sql
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_refund_recovery_rollback_673 -f supabase/migrations/673_refund_recovery_lease_fence.sql
+          psql -qAt -v ON_ERROR_STOP=1 -d waaiio_refund_recovery_rollback_673 -f scripts/release-v3/catalog-v3.sql > /tmp/m673-after.catalog
+          diff /tmp/m673-before.catalog /tmp/m673-after.catalog
           createdb --template=waaiio_release_oracle waaiio_refund_hourly_test
           npx vitest run lib/__tests__/refund-hourly-check.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=refund-hourly-check.json
-          node -e "const r=require('./refund-hourly-check.json');if(r.numTotalTests!==32||r.numPassedTests!==32||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 32 passed, 0 skipped');process.exit(1)}console.log('Refund hourly job: 32 passed, 0 skipped')"
+          node -e "const r=require('./refund-hourly-check.json');if(r.numTotalTests!==41||r.numPassedTests!==41||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 41 passed, 0 skipped');process.exit(1)}console.log('Refund hourly job and M673 recovery: 41 passed, 0 skipped')"
       - name: "Money-table grants (M585, full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost
@@ -6789,6 +6796,7 @@ jobs:
           test -f lib/__tests__/titan-dva-foundation-658.pg.test.ts
           export TESTED_COMMIT_SHA=$(git rev-parse HEAD)
           createdb --template=waaiio_release_oracle waaiio_titan_dva_658_test
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_658_test -f docs/ops/673-refund-recovery-lease-fence-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_658_test -f docs/ops/672-titan-dva-confirmation-provenance-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_658_test -f docs/ops/671-titan-dva-fee-held-recovery-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_658_test -f docs/ops/670-titan-dva-account-ready-rollback.sql
@@ -6829,6 +6837,7 @@ jobs:
           test -f lib/__tests__/titan-dva-verified-receipts-659.pg.test.ts
           export TESTED_COMMIT_SHA=$(git rev-parse HEAD)
           createdb --template=waaiio_release_oracle waaiio_titan_dva_659_test
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_659_test -f docs/ops/673-refund-recovery-lease-fence-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_659_test -f docs/ops/672-titan-dva-confirmation-provenance-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_659_test -f docs/ops/671-titan-dva-fee-held-recovery-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_659_test -f docs/ops/670-titan-dva-account-ready-rollback.sql
@@ -6868,6 +6877,7 @@ jobs:
           test -f lib/__tests__/titan-dva-apply-authority-660.pg.test.ts
           export TESTED_COMMIT_SHA=$(git rev-parse HEAD)
           createdb --template=waaiio_release_oracle waaiio_titan_dva_660_test
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_660_test -f docs/ops/673-refund-recovery-lease-fence-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_660_test -f docs/ops/672-titan-dva-confirmation-provenance-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_660_test -f docs/ops/671-titan-dva-fee-held-recovery-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_660_test -f docs/ops/670-titan-dva-account-ready-rollback.sql
@@ -6906,6 +6916,7 @@ jobs:
           test -f lib/__tests__/titan-dva-finalization-661.pg.test.ts
           export TESTED_COMMIT_SHA=$(git rev-parse HEAD)
           createdb --template=waaiio_release_oracle waaiio_titan_dva_661_test
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_661_test -f docs/ops/673-refund-recovery-lease-fence-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_661_test -f docs/ops/672-titan-dva-confirmation-provenance-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_661_test -f docs/ops/671-titan-dva-fee-held-recovery-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_661_test -f docs/ops/670-titan-dva-account-ready-rollback.sql
@@ -6943,6 +6954,7 @@ jobs:
           test -f lib/__tests__/titan-dva-payable-662.pg.test.ts
           export TESTED_COMMIT_SHA=$(git rev-parse HEAD)
           createdb --template=waaiio_release_oracle waaiio_titan_dva_662_test
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_662_test -f docs/ops/673-refund-recovery-lease-fence-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_662_test -f docs/ops/672-titan-dva-confirmation-provenance-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_662_test -f docs/ops/671-titan-dva-fee-held-recovery-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_662_test -f docs/ops/670-titan-dva-account-ready-rollback.sql
@@ -6980,6 +6992,7 @@ jobs:
           test -f lib/__tests__/titan-dva-refund-ledger-663.pg.test.ts
           export TESTED_COMMIT_SHA=$(git rev-parse HEAD)
           createdb --template=waaiio_release_oracle waaiio_titan_dva_663_test
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_663_test -f docs/ops/673-refund-recovery-lease-fence-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_663_test -f docs/ops/672-titan-dva-confirmation-provenance-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_663_test -f docs/ops/671-titan-dva-fee-held-recovery-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_663_test -f docs/ops/670-titan-dva-account-ready-rollback.sql
@@ -7015,6 +7028,7 @@ jobs:
           test -f lib/__tests__/titan-dva-notices-664.pg.test.ts
           export TESTED_COMMIT_SHA=$(git rev-parse HEAD)
           createdb --template=waaiio_release_oracle waaiio_titan_dva_664_test
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_664_test -f docs/ops/673-refund-recovery-lease-fence-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_664_test -f docs/ops/672-titan-dva-confirmation-provenance-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_664_test -f docs/ops/671-titan-dva-fee-held-recovery-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_664_test -f docs/ops/670-titan-dva-account-ready-rollback.sql
@@ -7049,6 +7063,7 @@ jobs:
           test -f lib/__tests__/titan-dva-staging-admin-665.pg.test.ts
           export TESTED_COMMIT_SHA=$(git rev-parse HEAD)
           createdb --template=waaiio_release_oracle waaiio_titan_dva_665_test
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_665_test -f docs/ops/673-refund-recovery-lease-fence-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_665_test -f docs/ops/672-titan-dva-confirmation-provenance-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_665_test -f docs/ops/671-titan-dva-fee-held-recovery-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_665_test -f docs/ops/670-titan-dva-account-ready-rollback.sql
@@ -7078,6 +7093,7 @@ jobs:
           PGPASSWORD: postgres
           TITAN_DVA_670_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_titan_dva_670_test
           ORACLE_PREDECESSOR_ROLLBACK: |-
+            docs/ops/673-refund-recovery-lease-fence-rollback.sql
             docs/ops/672-titan-dva-confirmation-provenance-rollback.sql
             docs/ops/671-titan-dva-fee-held-recovery-rollback.sql
         run: bash scripts/ci-pg17-receipt.sh waaiio_titan_dva_670_test lib/__tests__/titan-dva-account-ready-670.pg.test.ts titan-dva-account-ready-670 11
@@ -7088,7 +7104,9 @@ jobs:
           PGUSER: postgres
           PGPASSWORD: postgres
           TITAN_DVA_671_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_titan_dva_671_test
-          ORACLE_PREDECESSOR_ROLLBACK: docs/ops/672-titan-dva-confirmation-provenance-rollback.sql
+          ORACLE_PREDECESSOR_ROLLBACK: |-
+            docs/ops/673-refund-recovery-lease-fence-rollback.sql
+            docs/ops/672-titan-dva-confirmation-provenance-rollback.sql
         run: bash scripts/ci-pg17-receipt.sh waaiio_titan_dva_671_test lib/__tests__/titan-dva-fee-held-recovery-671.pg.test.ts titan-dva-fee-held-recovery-671 20
       - name: Upload Titan M671 PostgreSQL receipts
         if: always()
@@ -7105,6 +7123,7 @@ jobs:
           PGUSER: postgres
           PGPASSWORD: postgres
           TITAN_DVA_672_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_titan_dva_672_test
+          ORACLE_PREDECESSOR_ROLLBACK: docs/ops/673-refund-recovery-lease-fence-rollback.sql
         run: bash scripts/ci-pg17-receipt.sh waaiio_titan_dva_672_test lib/__tests__/titan-dva-confirmation-provenance-672.pg.test.ts titan-dva-confirmation-provenance-672 17
       - name: Upload Titan M672 PostgreSQL receipts
         if: always()

@@ -72,6 +72,7 @@ function setupMocks(opts: {
   lastProviderIdempotencyKey = undefined;
 
   const defaultPayment = { id: 'pay-1', amount: 5000, currency: 'NGN', refund_amount: 0, status: 'success', gateway: 'paystack', gateway_reference: 'ref-1', booking_id: null, metadata: null, business_id: 'biz-1' };
+  if (opts.existingNonTerminal?.gateway === 'stripe') Object.assign(defaultPayment, { gateway: 'stripe', gateway_reference: 'pi_1', currency: 'USD' });
   const defaultRefundRow = { id: 'refund-1', amount: 5000, gateway: 'paystack', refund_type: 'full', reason: null, connect_account_id: null, provider_connection_id: null, is_direct_split: false };
 
   // Authenticated supabase (for payment/business reads)
@@ -109,7 +110,7 @@ function setupMocks(opts: {
     return chain(null);
   });
 
-  (mockServiceClient as Record<string, unknown>).rpc = vi.fn().mockImplementation((name: string) => {
+  (mockServiceClient as Record<string, unknown>).rpc = vi.fn().mockImplementation((name: string, args: Record<string, unknown>) => {
     if (opts.rpcResults?.[name] !== undefined) {
       return Promise.resolve({ data: opts.rpcResults[name], error: null });
     }
@@ -119,6 +120,14 @@ function setupMocks(opts: {
     if (name === 'finalize_refund_execution') {
       return Promise.resolve({ data: { finalized: true, fully_refunded: false }, error: null });
     }
+    if (name === 'svc_claim_refund_recovery_673') {
+      const payment=opts.payment??defaultPayment;
+      return Promise.resolve({ data: { claimed:true, token: 'tok-v2', scope: { business_id:payment.business_id,
+        payment_id:payment.id,gateway:payment.gateway,gateway_reference:payment.gateway_reference,currency:payment.currency,
+        amount:5000,payment_amount:payment.amount,reason:null,destination:null } }, error:null });
+    }
+    if (name === 'svc_guard_refund_recovery_673') return Promise.resolve({ data:{allowed:true,remaining_ms:60_000}, error:null });
+    if (name === 'svc_record_refund_recovery_673') return Promise.resolve({ data:{recorded:true,state:args.p_outcome==='terminal_success'?'provider_success_unfinalized':args.p_outcome==='terminal_failure'?'failed':args.p_outcome==='provider_pending'?'provider_pending':'provider_ambiguous'},error:null });
     if (name === 'recover_ambiguous_refund') {
       return Promise.resolve({ data: { recovered: true, recovery_token: 'tok-1' }, error: null });
     }
@@ -131,7 +140,8 @@ function setupMocks(opts: {
     return Promise.resolve({ data: null, error: null });
   });
 
-  const mockRefundPayment = vi.fn().mockImplementation((callOpts: Record<string, unknown>) => {
+  const mockRefundPayment = vi.fn().mockImplementation(async (callOpts: Record<string, unknown>) => {
+    if (callOpts.recovery) await (callOpts.recovery as { authorizePost: () => Promise<number | null> }).authorizePost();
     providerCallCount++;
     lastProviderIdempotencyKey = callOpts.idempotencyKey as string;
     return Promise.resolve(opts.gatewayOutcome || {
@@ -261,11 +271,12 @@ describe('processRefund', () => {
       existingNonTerminal: { id: 'ref-amb-t1', status: 'provider_ambiguous', gateway: 'stripe', dispatched_at: new Date().toISOString(), provider_connection_id: null },
     });
     const r = await processRefund({ supabase: supabase as any, paymentId: 'p', businessId: 'biz-1', amount: 5000, initiatedBy: 'u', initiatedByRole: 'admin' });
-    // Recovery token passed to claim_refund_dispatch
+    // The single claim acquires and consumes the recovery token atomically.
     const rpcCalls = (mockServiceClient as Record<string, unknown>).rpc as ReturnType<typeof vi.fn>;
-    const claimCall = rpcCalls.mock.calls.find((c: unknown[]) => c[0] === 'claim_refund_dispatch');
-    expect(claimCall).toBeDefined();
-    expect(claimCall?.[1]?.p_recovery_token).toBe('tok-1'); // recovery token from RPC
+    const claimCall = rpcCalls.mock.calls.find((c: unknown[]) => c[0] === 'svc_claim_refund_recovery_673');
+    expect(claimCall?.[1]).toMatchObject({p_refund_id:'ref-amb-t1',p_mode:'ambiguous',p_prior:null});
+    expect(rpcCalls.mock.calls.find((c:unknown[])=>c[0]==='svc_record_refund_recovery_673')?.[1]).toMatchObject({p_token:'tok-v2'});
+    expect(lastProviderIdempotencyKey).toBe('ref-amb-t1');
   });
 
   // ── New attempt: uses refund ID as idempotency key ──
@@ -285,15 +296,37 @@ describe('processRefund', () => {
     });
     const r = await processRefund({ supabase: supabase as any, paymentId: 'p', businessId: 'biz-1', amount: 5000, initiatedBy: 'u', initiatedByRole: 'admin' });
     const rpcCalls = (mockServiceClient as Record<string, unknown>).rpc as ReturnType<typeof vi.fn>;
-    // Must call recover_interrupted_dispatch
-    const recoverCall = rpcCalls.mock.calls.find((c: unknown[]) => c[0] === 'recover_interrupted_dispatch');
-    expect(recoverCall).toBeDefined();
-    // Then claim_refund_dispatch with the recovery token
-    const claimCall = rpcCalls.mock.calls.find((c: unknown[]) => c[0] === 'claim_refund_dispatch');
-    expect(claimCall).toBeDefined();
-    expect(claimCall?.[1]?.p_recovery_token).toBe('tok-2');
+    expect(rpcCalls.mock.calls.find((c: unknown[]) => c[0] === 'svc_claim_refund_recovery_673')?.[1])
+      .toMatchObject({p_refund_id:'ref-int-t1',p_mode:'interrupted',p_prior:null});
+    expect(rpcCalls.mock.calls.find((c: unknown[]) => c[0] === 'svc_guard_refund_recovery_673')?.[1]).toMatchObject({p_token:'tok-v2'});
     // Exactly one provider dispatch (same attempt, not a new one)
     expect(providerCallCount).toBe(1);
+  });
+
+  it('a lost recovered claim acknowledgment fails closed without another provider send', async () => {
+    const {supabase,mockRefundPayment}=setupMocks({insertError:{code:'23505'},existingNonTerminal:{id:'ref-recover-lost-claim',status:'pending',gateway:'stripe',dispatched_at:new Date().toISOString()}});
+    const rpc=mockServiceClient.rpc as ReturnType<typeof vi.fn>;
+    const inner=rpc.getMockImplementation()!;
+    rpc.mockImplementation((name:string,args:Record<string,unknown>)=>name==='svc_claim_refund_recovery_673'
+      ? Promise.resolve({data:null,error:{message:'connection reset'}}):inner(name,args));
+    const outcome=await processRefund({supabase:supabase as any,paymentId:'p',businessId:'biz-1',amount:5000,initiatedBy:'u',initiatedByRole:'admin'});
+    expect(outcome).toMatchObject({success:false,state:'pending'});
+    expect(mockRefundPayment).not.toHaveBeenCalled();
+    expect(rpc.mock.calls.some(c=>c[0]==='claim_refund_dispatch' || c[0]==='finalize_refund_execution')).toBe(false);
+  });
+
+  it('a lost recovered result acknowledgment retains durable state and never falls back to direct status or finalization writes',async()=>{
+    const {supabase,mockRefundPayment}=setupMocks({insertError:{code:'23505'},existingNonTerminal:{id:'ref-recover-lost-result',status:'pending',gateway:'stripe',dispatched_at:new Date().toISOString()}});
+    const rpc=mockServiceClient.rpc as ReturnType<typeof vi.fn>;
+    const inner=rpc.getMockImplementation()!;
+    rpc.mockImplementation((name:string,args:Record<string,unknown>)=>name==='svc_record_refund_recovery_673'
+      ? Promise.resolve({data:null,error:{message:'connection reset'}}):inner(name,args));
+    const outcome=await processRefund({supabase:supabase as any,paymentId:'p',businessId:'biz-1',amount:5000,initiatedBy:'u',initiatedByRole:'admin'});
+    expect(outcome).toMatchObject({success:false,state:'pending'});
+    expect(mockRefundPayment).toHaveBeenCalledTimes(1);
+    expect(rpc.mock.calls.some(c=>c[0]==='finalize_refund_execution')).toBe(false);
+    const from=mockServiceClient.from as ReturnType<typeof vi.fn>;
+    for (const call of from.mock.results) expect(call.value.update?.mock.calls ?? []).toHaveLength(0);
   });
 
   // ── Refund fix PR 7a (Codex P1): a resumed Stripe send whose body differs from the first one ──
@@ -309,23 +342,23 @@ describe('processRefund', () => {
     const { StripeGateway } = await vi.importActual<typeof import('../stripe')>('../stripe');
     const prevKey = process.env.STRIPE_SECRET_KEY;
     process.env.STRIPE_SECRET_KEY = ['not', 'a', 'real', 'key'].join('-');
-    const fetchMock = vi.fn(async () => ({ ok: false, status: 400, headers: { get: () => null },
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => init?.method !== 'POST'
+      ? ({ok:true,status:200,json:async()=>({id:'pi_1',amount:500000,currency:'usd',transfer_data:null})})
+      : ({ ok: false, status: 400, headers: { get: () => null },
       json: async () => ({ error: { type: 'idempotency_error', message: 'Keys for idempotent requests can only be used with the same parameters' } }) }));
     vi.stubGlobal('fetch', fetchMock);
     mockGetGateway.mockReturnValue(new StripeGateway());
     try {
       const r = await processRefund({ supabase: supabase as any, paymentId: 'pay-1', businessId: 'biz-1', amount: 5000, initiatedBy: 'u', initiatedByRole: 'admin' });
       expect(r).toMatchObject({ success: false, state: 'provider_ambiguous' });
-      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(fetchMock.mock.calls.filter(([,init])=>init?.method==='POST')).toHaveLength(1);
       const from = (mockServiceClient as Record<string, unknown>).from as ReturnType<typeof vi.fn>;
       const tables = from.mock.calls.map((c: unknown[]) => c[0]);
       // The failure path rebuilds stopped payouts (it reads business_payouts first); this path never does.
       expect(tables).not.toContain('business_payouts');
-      const results = from.mock.results as { value: { update?: ReturnType<typeof vi.fn> } }[];
-      const updates = results.filter((_, i) => from.mock.calls[i][0] === 'refunds')
-        .flatMap((res) => res.value.update?.mock.calls ?? []).map((c: unknown[]) => (c[0] as { status?: string }).status);
-      expect(updates).toContain('provider_ambiguous');
-      expect(updates).not.toContain('failed');
+      const calls=mockServiceClient.rpc as ReturnType<typeof vi.fn>;
+      expect(calls.mock.calls.find(c=>c[0]==='svc_record_refund_recovery_673')?.[1]).toMatchObject({p_outcome:'transport_unknown'});
+
     } finally {
       vi.unstubAllGlobals();
       if (prevKey === undefined) delete process.env.STRIPE_SECRET_KEY; else process.env.STRIPE_SECRET_KEY = prevKey;
@@ -493,7 +526,8 @@ describe('approval gate (refund fix PR 5)', () => {
     const recovery = setupMocks({ insertError: { code: '23505' },
       existingNonTerminal: { id: 'ref-amb', status: 'provider_ambiguous', gateway: 'stripe', dispatched_at: new Date().toISOString(), provider_connection_id: null } });
     await shopRefund(recovery.supabase);
-    expect(claimCalls()).toEqual([['claim_refund_dispatch', { p_refund_id: 'ref-amb', p_recovery_token: 'tok-1', p_gate: true }]]);
+    expect(claimCalls()).toEqual([]);
+    expect((mockServiceClient.rpc as ReturnType<typeof vi.fn>).mock.calls).toContainEqual(['svc_claim_refund_recovery_673',{p_refund_id:'ref-amb',p_business_id:'biz-1',p_payment_id:'pay-1',p_mode:'ambiguous',p_prior:null,p_hourly:false}]);
   });
 
   it('a claim RPC error is not "not claimed": nothing is sent and the durable state is reported', async () => {
