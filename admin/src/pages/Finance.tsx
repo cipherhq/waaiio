@@ -4,6 +4,7 @@ import { useAdminSession } from '@/components/AdminLayout';
 import { SortableTh } from '@/components/SortableTh';
 import { useTableSort } from '@/lib/tableSort';
 import { adminApiGet } from '@/lib/adminApi';
+import { TitanTestAdminPanel } from '@/components/TitanTestAdminPanel';
 import { OWED_NOW_UNREAD, w17Reason } from '@/lib/payoutWords';
 
 interface Subscription {
@@ -77,6 +78,11 @@ function group<T extends Counted>(rows: T[], keyOf: (r: T) => string) {
 }
 
 export default function Finance() {
+  // Keep the independently authorized Titan pilot available when finance figures are unavailable.
+  return <><TitanTestAdminPanel /><FinanceBody /></>;
+}
+
+function FinanceBody() {
   const session = useAdminSession();
   const hasAccess = session && ['admin', 'finance'].includes(session.role);
   const [loading, setLoading] = useState(true);

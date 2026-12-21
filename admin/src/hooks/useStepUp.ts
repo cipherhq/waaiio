@@ -121,26 +121,31 @@ export function useStepUp() {
   }, [apiUrl, getToken]);
 
   /** Passkey path: tap through Supabase Auth, then send the refreshed token. */
-  const confirmWithPasskey = useCallback(async (onAuthorized: (stepUpId: string) => Promise<void>) => {
+  const confirmWithPasskey = useCallback(async (onAuthorized: (stepUpId: string) => Promise<void>, isCurrent?: () => boolean) => {
     const { data: factors, error: factorsError } = await supabase.auth.mfa.listFactors();
+    if (isCurrent && !isCurrent()) return;
     const passkey = factors?.all?.find(f => f.factor_type === 'webauthn' && f.status === 'verified');
     if (factorsError || !passkey) throw new Error('No passkey found on this account. Use your authenticator code instead.');
 
     const { error: tapError } = await supabase.auth.mfa.webauthn.authenticate({ factorId: passkey.id });
+    if (isCurrent && !isCurrent()) return;
     if (tapError) {
       setState(s => ({ ...s, phase: 'awaiting-code', error: 'Passkey was not confirmed. Try again.' }));
       return;
     }
 
     const token = await getToken();
+    if (isCurrent && !isCurrent()) return;
     if (!token) throw new Error('No active session');
     const verifyRes = await fetch(`${apiUrl}/api/admin/step-up/verify`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
       body: JSON.stringify({ stepUpId: state.stepUpId, method: 'passkey' }),
     });
+    if (isCurrent && !isCurrent()) return;
     if (!verifyRes.ok) {
       const err = await verifyRes.json().catch(() => ({}));
+      if (isCurrent && !isCurrent()) return;
       const restart = err.code === 'STEP_UP_RESTART_REQUIRED';
       setState(s => ({ ...s, phase: 'awaiting-code',
         stepUpId: restart ? '' : s.stepUpId,
@@ -157,15 +162,17 @@ export function useStepUp() {
   const submitCode = useCallback(async (
     code: string,
     onAuthorized: (stepUpId: string) => Promise<void>,
+    isCurrent?: () => boolean,
   ) => {
-    if (state.phase !== 'awaiting-code' || !state.stepUpId) return;
+    if (state.phase !== 'awaiting-code' || !state.stepUpId || (isCurrent && !isCurrent())) return;
 
     setState(s => ({ ...s, phase: 'verifying', error: '' }));
 
     if (state.method === 'passkey') {
       try {
-        await confirmWithPasskey(onAuthorized);
+        await confirmWithPasskey(onAuthorized, isCurrent);
       } catch (err) {
+        if (isCurrent && !isCurrent()) return;
         const msg = err instanceof Error ? err.message : 'Operation failed';
         setState(s => ({ ...s, phase: 'error', error: msg }));
       }
@@ -174,6 +181,7 @@ export function useStepUp() {
 
     try {
       const token = await getToken();
+      if (isCurrent && !isCurrent()) return;
       if (!token) throw new Error('No active session');
 
       // Step 2: Verify the TOTP code
@@ -185,9 +193,11 @@ export function useStepUp() {
         },
         body: JSON.stringify({ stepUpId: state.stepUpId, code }),
       });
+      if (isCurrent && !isCurrent()) return;
 
       if (!verifyRes.ok) {
         const err = await verifyRes.json().catch(() => ({}));
+        if (isCurrent && !isCurrent()) return;
         // Keep the error visible so Cancel remains available. A bound attempt
         // cannot be retried: clear its ID until the user prepares again.
         const restart = err.code === 'STEP_UP_RESTART_REQUIRED';
@@ -201,6 +211,14 @@ export function useStepUp() {
       // GoTrue MFA verify rotates access and refresh tokens. Persist the new
       // session before the next authenticated request, or auto-refresh may fail.
       const payload = await verifyRes.json();
+      if (isCurrent) {
+        // A guarded operation may have closed or switched accounts while this
+        // verification was in flight. Never install a stale refreshed session.
+        if (!isCurrent()) return;
+        const currentToken = await getToken();
+        if (!isCurrent()) return;
+        if (currentToken !== token) throw new Error('The admin session changed. Start the operation again.');
+      }
       if (!payload?.session?.access_token || !payload?.session?.refresh_token) {
         throw new Error('MFA verification did not return a refreshed session');
       }
@@ -208,6 +226,7 @@ export function useStepUp() {
         access_token: payload.session.access_token,
         refresh_token: payload.session.refresh_token,
       });
+      if (isCurrent && !isCurrent()) return;
       if (sessionError) throw new Error('Unable to update session after MFA verification');
 
       // Step 3: Execute the authorized operation
@@ -215,6 +234,7 @@ export function useStepUp() {
       await onAuthorized(state.stepUpId);
       setState(s => ({ ...s, phase: 'done' }));
     } catch (err) {
+      if (isCurrent && !isCurrent()) return;
       const msg = err instanceof Error ? err.message : 'Operation failed';
       setState(s => ({ ...s, phase: 'error', error: msg }));
     }
