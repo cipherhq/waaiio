@@ -188,7 +188,7 @@ describe('cleanup cron (T3, T5)', () => {
 describe('ordering flow re-entry (T4)', () => {
   async function reenter(s: { id: string; owner: string }, orderId: string, productId: string) {
     const step = orderingFlow.steps.find(x => x.id === 'process_order')!;
-    const session: Row = { id: randomUUID(), user_id: s.owner, version: 1, current_step: 'process_order',
+    const session: Row = { id: randomUUID(), user_id: s.owner, business_id: s.id, version: 1, current_step: 'process_order',
       session_data: { order_id: orderId, reference_code: `OR-${orderId.slice(0, 8)}`, _terms_accepted: true,
         cart: [{ product_id: productId, name: 'P', price: 1000, quantity: 1 }], delivery_type: 'pickup' } };
     const ctx: Row = { supabase: db, session, from: '+2348000000000', business: { id: s.id, name: 'S6b shop', slug: 's6b', subscription_tier: 'business', metadata: {} },
