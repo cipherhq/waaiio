@@ -371,14 +371,6 @@ BEGIN
      IF OLD.finalized_at IS NOT NULL OR OLD.status<>'pending' THEN
        RAISE EXCEPTION 'refund_result_already_classified';
      END IF;
-     -- A pre-M673 hourly cutoff writes one of these exact reasons directly.
-     -- It must not clear an in-flight legacy send. Ordinary provider outcome
-     -- classification still releases the history-free lease.
-     IF OLD.status='pending' AND NEW.status='provider_ambiguous'
-       AND NEW.gateway_response->>'error' IN ('status_write_failed_after_provider_answer','replay_window_expired','interrupted_dispatch_tier2')
-       AND (OLD.recovery_claimed_at>clock_timestamp()-INTERVAL '5 minutes' OR OLD.dispatched_at>clock_timestamp()-INTERVAL '5 minutes') THEN
-       RAISE EXCEPTION 'refund_recovery_lease_active';
-     END IF;
      IF OLD.status='pending' AND NEW.status IN ('provider_ambiguous','provider_pending','provider_success_unfinalized','failed') THEN
        NEW.recovery_claimed_at:=NULL;
        NEW.recovery_token:=NULL;
@@ -389,9 +381,26 @@ BEGIN
 END $$;
 CREATE TRIGGER guard_refund_recovery_673 BEFORE UPDATE ON public.refunds FOR EACH ROW EXECUTE FUNCTION private.guard_refund_recovery_673();
 
+-- Legacy hourly passes gateway_response explicitly, even when the cutoff reason
+-- is identical to the existing JSON. A genuine legacy unknown outcome writes
+-- status alone and may retain that previous JSON; do not confuse the two.
+CREATE OR REPLACE FUNCTION private.guard_refund_legacy_cutoff_673()
+RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
+BEGIN
+ IF current_user IN ('service_role','authenticated','anon') AND OLD.recovery_dispatch_token IS NULL
+   AND OLD.gateway IN ('stripe','paypal') AND OLD.status='pending' AND NEW.status='provider_ambiguous'
+   AND NEW.gateway_response->>'error' IN ('status_write_failed_after_provider_answer','replay_window_expired','interrupted_dispatch_tier2')
+   AND (OLD.recovery_claimed_at>clock_timestamp()-INTERVAL '5 minutes' OR OLD.dispatched_at>clock_timestamp()-INTERVAL '5 minutes') THEN
+   RAISE EXCEPTION 'refund_recovery_lease_active';
+ END IF;
+ RETURN NEW;
+END $$;
+CREATE TRIGGER guard_refund_legacy_cutoff_673 BEFORE UPDATE OF gateway_response ON public.refunds
+ FOR EACH ROW EXECUTE FUNCTION private.guard_refund_legacy_cutoff_673();
+
 REVOKE ALL ON FUNCTION private.acquire_refund_recovery_673(uuid,text,uuid,boolean),
  private.claim_refund_dispatch_673(uuid,uuid,uuid,boolean), private.claim_refund_dispatch_gated_673(uuid,uuid,boolean,uuid,boolean),
- private.refund_recovery_scope_673(uuid,uuid,uuid), private.guard_refund_recovery_673() FROM PUBLIC,anon,authenticated,service_role;
+ private.refund_recovery_scope_673(uuid,uuid,uuid), private.guard_refund_recovery_673(), private.guard_refund_legacy_cutoff_673() FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION public.svc_claim_refund_recovery_673(uuid,uuid,uuid,uuid,text,boolean),public.svc_guard_refund_recovery_673(uuid,uuid,jsonb),
  public.svc_record_refund_recovery_673(uuid,uuid,jsonb,text,text,text,text,jsonb),public.svc_mark_refund_unknown_673(uuid,uuid,uuid,uuid,text,text) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.svc_claim_refund_recovery_673(uuid,uuid,uuid,uuid,text,boolean),public.svc_guard_refund_recovery_673(uuid,uuid,jsonb),

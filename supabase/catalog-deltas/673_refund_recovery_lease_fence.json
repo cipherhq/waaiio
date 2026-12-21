@@ -147,7 +147,7 @@
      }
     ],
     "arguments": "",
-    "body_sha256": "29ceea3c5db7af255842f5deb980a4c94917ac1edd61e4c0483e6e488ad6da98",
+    "body_sha256": "0f77e2c2ee90f9747aefc4b8a69d9f67932be6c8193fc6757fd5e30872618348",
     "config": [
      "search_path=\"\""
     ],
@@ -161,7 +161,36 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "f8216d2f80650321a0a0820df15bcc599642d233ec0afabec96618b4bc3ebfc8",
+   "after_sha256": "b721190f62f3bf459997a95d0aad8327203abc1ed22179056f379047bf095e43",
+   "identity": "function:private.guard_refund_legacy_cutoff_673()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "4dea95663e5a5e6543e8fb3ffc4e8d64fc532245b0b2e09909625e694b9e3dcd",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "trigger",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "716862ae7222afab403e2883d1a67cf54e9a8ee47c94e42c40f001370925c7bc",
    "identity": "function:private.guard_refund_recovery_673()",
    "operation": "add"
   },
@@ -441,6 +470,15 @@
   },
   {
    "after": {
+    "definition": "CREATE TRIGGER guard_refund_legacy_cutoff_673 BEFORE UPDATE OF gateway_response ON refunds FOR EACH ROW EXECUTE FUNCTION private.guard_refund_legacy_cutoff_673()",
+    "enabled": "O"
+   },
+   "after_sha256": "7770113c2f4722252027511f51432266fca871e0d9f3b4b48b48e6a3ccf06fc1",
+   "identity": "trigger:public.refunds.guard_refund_legacy_cutoff_673",
+   "operation": "add"
+  },
+  {
+   "after": {
     "definition": "CREATE TRIGGER guard_refund_recovery_673 BEFORE UPDATE ON refunds FOR EACH ROW EXECUTE FUNCTION private.guard_refund_recovery_673()",
     "enabled": "O"
    },
@@ -450,7 +488,7 @@
   }
  ],
  "migration": "673_refund_recovery_lease_fence.sql",
- "migration_sha256": "b1b8464d7657b357c706efd34f8b3bec4647412ca08838b3718b295f57dd2138",
+ "migration_sha256": "0cae55bc3b267f8ef9283c11928edd41f3cfb948acbde19c1403c0d0ee605c7c",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1

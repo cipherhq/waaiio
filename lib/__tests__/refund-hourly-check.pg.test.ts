@@ -857,7 +857,9 @@ describe('ordinary recovered refund fencing M673', () => {
     const {w,sale,id}=await interrupted('lease-old-initial','2 minutes');
     expect(await rpc('recover_interrupted_dispatch',{p_refund_id:id})).toMatchObject({recovered:false,reason:'recovery_lease_active'});
     expect(await claim(id,w,sale)).toMatchObject({claimed:false});
-    await q("UPDATE public.refunds SET dispatched_at=clock_timestamp()-interval '20 minutes' WHERE id=$1",[id]);
+    // The last classified attempt may have left the same cutoff reason on
+    // this legacy row; the old worker's genuine status-only result must still work.
+    await q("UPDATE public.refunds SET dispatched_at=clock_timestamp()-interval '20 minutes',gateway_response=jsonb_build_object('error','status_write_failed_after_provider_answer') WHERE id=$1",[id]);
     const acquired=await rpc('recover_interrupted_dispatch',{p_refund_id:id});expect(acquired.recovered).toBe(true);
     expect(await rpc('recover_interrupted_dispatch',{p_refund_id:id})).toMatchObject({recovered:false});
     const dispatched=await rpc('claim_refund_dispatch',{p_refund_id:id,p_recovery_token:acquired.recovery_token,p_gate:true});expect(dispatched[0].claimed).toBe(true);
@@ -872,6 +874,7 @@ describe('ordinary recovered refund fencing M673', () => {
     // role transaction commits below through the real service facade.
     const classified=await h.service.from('refunds').update({status:'provider_ambiguous'}).eq('id',id);expect(classified.error).toBeNull();
     expect((await row(id)).recovery_claimed_at).toBeNull();
+    expect((await row(id)).gateway_response).toEqual({error:'status_write_failed_after_provider_answer'});
     expect(await claim(id,w,sale,null,'ambiguous')).toMatchObject({claimed:true});
   });
 

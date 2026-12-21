@@ -9,6 +9,8 @@ DO $$ BEGIN
    RAISE EXCEPTION 'refund_recovery_active_or_used';
  END IF;
 END $$;
+DROP TRIGGER guard_refund_legacy_cutoff_673 ON public.refunds;
+DROP FUNCTION private.guard_refund_legacy_cutoff_673();
 DROP TRIGGER guard_refund_recovery_673 ON public.refunds;
 DROP FUNCTION private.guard_refund_recovery_673();
 DROP FUNCTION public.svc_mark_refund_unknown_673(uuid,uuid,uuid,uuid,text,text);
