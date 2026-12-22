@@ -5,6 +5,7 @@ import { buildReceiptTax } from '@/lib/tax/receipt';
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { ReturnToShop } from '@/components/ReturnToShop';
+import { formatCalendarDate } from '@/lib/utils/calendar-date';
 
 interface InvoiceItem {
   id: string;
@@ -210,10 +211,10 @@ export default function InvoicePage() {
             </div>
             <div className="mt-3 flex gap-6 text-xs text-gray-500">
               <div>
-                <span className="font-medium">Issued:</span> {formatDate(invoice.issue_date)}
+                <span className="font-medium">Issued:</span> {formatCalendarDate(invoice.issue_date)}
               </div>
               <div>
-                <span className="font-medium">Due:</span> {formatDate(invoice.due_date)}
+                <span className="font-medium">Due:</span> {invoice.due_date ? formatCalendarDate(invoice.due_date) : '—'}
               </div>
             </div>
           </div>
