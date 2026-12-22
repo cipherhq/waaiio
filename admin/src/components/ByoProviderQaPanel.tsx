@@ -10,7 +10,7 @@ function stagingAdminBuild(): boolean {
       && getAdminApiBase().replace(/\/$/, '') === 'https://staging.waaiio.com';
   } catch { return false; }
 }
-type Result = { status?: string; reference?: string; testMode?: boolean; gatewayFeeMinor?: number; merchantMinor?: number; waaiioMinor?: number; subaccountMatches?: boolean };
+type Result = { status?: string; reference?: string; testMode?: boolean; amountMinor?: number; currency?: string; providerStatus?: string; gatewayFeeMinor?: number; merchantMinor?: number; waaiioMinor?: number; subaccountMatches?: boolean };
 export function ByoProviderQaPanel() {
   const session=useAdminSession();
   const running=useRef(false);
@@ -25,7 +25,7 @@ export function ByoProviderQaPanel() {
       const value=await response.json();
       if (!response.ok) { setResult({status:'unavailable'}); return; }
       setResult({status:value?.status, reference:typeof value?.reference==='string'?value.reference:undefined,testMode:value?.testMode===true,
-        gatewayFeeMinor:value?.gatewayFeeMinor,merchantMinor:value?.merchantMinor,waaiioMinor:value?.waaiioMinor,subaccountMatches:value?.subaccountMatches});
+        amountMinor:value?.amountMinor,currency:value?.currency,providerStatus:value?.providerStatus,gatewayFeeMinor:value?.gatewayFeeMinor,merchantMinor:value?.merchantMinor,waaiioMinor:value?.waaiioMinor,subaccountMatches:value?.subaccountMatches});
     } catch { setResult({status:'unavailable'}); }
     finally { running.current=false; setPending(false); }
   }
@@ -36,7 +36,7 @@ export function ByoProviderQaPanel() {
     <button type="button" disabled={pending} onClick={check} className="mt-3 rounded-lg bg-purple-700 px-4 py-2 text-white disabled:opacity-50">{pending?'Checking…':'Check provider allocation'}</button>
     {result&&<div role="status" className="mt-3 space-y-1 text-sm">
       <p className="font-semibold">{result.status==='confirmed'?'Sandbox allocation confirmed':result.status==='mismatch'?'Provider evidence does not match':'Provider split evidence unavailable'}</p>
-      {result.testMode&&<><p>Provider fee: {fmt(result.gatewayFeeMinor)}</p><p>Merchant allocation: {fmt(result.merchantMinor)}</p><p>Waaiio allocation: {fmt(result.waaiioMinor)}</p><p>Destination match: {result.subaccountMatches===true?'Yes':result.subaccountMatches===false?'No':'Unavailable'}</p></>}
+      {result.testMode&&<><p>Reference: {result.reference || 'Unavailable'}</p><p>Provider status: {result.providerStatus==='success'?'Success':'Unavailable'}</p><p>Gross: {result.currency==='NGN'?fmt(result.amountMinor):'Unavailable'}</p><p>Provider fee: {fmt(result.gatewayFeeMinor)}</p><p>Merchant allocation: {fmt(result.merchantMinor)}</p><p>Waaiio allocation: {fmt(result.waaiioMinor)}</p><p>Destination match: {result.subaccountMatches===true?'Yes':result.subaccountMatches===false?'No':'Unavailable'}</p></>}
     </div>}
   </section>;
 }

@@ -305,33 +305,37 @@ function fetchPaystackVerification(reference: string, secretKey: string): Promis
   });
 }
 
-export type SplitQaResult = { status: 'confirmed' | 'mismatch' | 'unavailable' | 'scope_changed'; gatewayFeeMinor?: number; merchantMinor?: number; waaiioMinor?: number; subaccountMatches?: boolean; reference?: string; testMode?: true };
+export type SplitQaResult = { status: 'confirmed' | 'mismatch' | 'unavailable' | 'scope_changed'; gatewayFeeMinor?: number; merchantMinor?: number; waaiioMinor?: number; subaccountMatches?: boolean; reference?: string; testMode?: true; amountMinor?: number; currency?: 'NGN'; providerStatus?: 'success' };
 
 // Only the staging route's fixed, expiring, current scope may invoke this read.
 export async function verifyPaystackSplitQa(
   db: SupabaseClient, scope: { businessId: string; connectionId: string; reference: string; amountMinor: number; gatewayFeeMinor: number; merchantMinor: number; waaiioMinor: number },
   current: () => Promise<boolean>,
+  pinCurrent: () => boolean,
 ): Promise<SplitQaResult> {
   try {
-    if (process.env.WAAIIO_ENVIRONMENT !== 'staging' || process.env.VERCEL_ENV !== 'production'
-      || !isStagingTestMode() || process.env.ENABLE_PAYOUTS === 'true' || !await current()) return { status: 'scope_changed' };
+    const allowedNow = () => process.env.WAAIIO_ENVIRONMENT === 'staging' && process.env.VERCEL_ENV === 'production'
+      && isStagingTestMode() && process.env.ENABLE_PAYOUTS !== 'true' && pinCurrent();
+    if (!allowedNow() || !await current()) return { status: 'scope_changed' };
     const meta = { payment_origin: 'byo', provider_connection_id: scope.connectionId, byo_business_id: scope.businessId };
     const initial = await resolvePaystackCredential(db, meta, scope.businessId, true);
     if (!initial?.qaSnapshot || !initial.qaSubaccount) return { status: 'unavailable' };
     const sameCurrent = async () => {
+      // Fresh actor/payment authorization first; check the exact credential
+      // again after those asynchronous reads, then the synchronous deployment pin.
+      if (!await current()) return false;
       const credential = await resolvePaystackCredential(db, meta, scope.businessId, true);
-      if (credential?.qaSnapshot !== initial.qaSnapshot) return false;
-      return await current();
+      return credential?.qaSnapshot === initial.qaSnapshot && allowedNow();
     };
-    if (!await sameCurrent()) return { status: 'scope_changed' };
+    if (!await sameCurrent() || !allowedNow()) return { status: 'scope_changed' };
     const response = await fetchPaystackVerification(scope.reference, initial.secretKey);
     const body = response.ok ? await response.json().catch(() => null) : null;
-    if (!await sameCurrent()) return { status: 'scope_changed' };
+    if (!await sameCurrent() || !allowedNow()) return { status: 'scope_changed' };
     if (!body || body.status !== true || !body.data) return { status: 'unavailable' };
     const data = body.data;
     if (data.status !== 'success' || data.reference !== scope.reference || data.domain !== 'test'
       || data.currency !== 'NGN' || data.amount !== scope.amountMinor) return { status: 'mismatch' };
-    const result: SplitQaResult = { status: 'unavailable', reference: scope.reference, testMode: true };
+    const result: SplitQaResult = { status: 'unavailable', reference: scope.reference, testMode: true, amountMinor: scope.amountMinor, currency: 'NGN', providerStatus: 'success' };
     const minor = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
     if (!minor(data.fees)) return result;
     result.gatewayFeeMinor = data.fees;
