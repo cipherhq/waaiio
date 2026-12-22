@@ -70,7 +70,7 @@ async function world(o: { status: string; method?: string | null; token?: boolea
   await q(`INSERT INTO public.businesses (id, owner_id, name, slug, address, city, phone, status, subscription_tier, country_code, payout_mode)
     VALUES ($1::uuid, $2, 'Lock shop', 'lock-' || $1::text, '1 St', 'Lagos', '+2348000000571', 'active', 'free', 'NG', 'platform_managed')`, [shop, owner]);
   await q(`UPDATE public.businesses SET verification_level='basic' WHERE id=$1`, [shop]);
-  const [account] = await q(`INSERT INTO public.payout_accounts(business_id,gateway,is_active,verified_at,country_code) VALUES($1,'paystack',true,now(),'NG') RETURNING id`, [shop]);
+  const [account] = await q(`INSERT INTO public.payout_accounts(business_id,gateway,is_active,verified_at,country_code,bank_code,account_number,account_name) VALUES($1,'paystack',true,now(),'NG','TEST','0000000000','Fixture') RETURNING id`, [shop]);
   await q(`INSERT INTO public.payments (id, business_id, amount, currency, gateway, gateway_reference, status, paid_at, created_at, gateway_fee)
     VALUES ($1::uuid, $2, 100000, 'NGN', 'paystack', 'lock-' || $1::text, 'success', '2026-11-03T10:00:00Z', '2026-11-03T10:00:00Z', 1600)`, [pay, shop]);
   await q(`INSERT INTO public.platform_fees (business_id, payment_id, is_direct_transfer, transaction_amount, fee_percentage, fee_flat, fee_total, gateway_fee, waived, tier, created_at)

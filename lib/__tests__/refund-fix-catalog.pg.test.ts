@@ -27,6 +27,7 @@ const deltaBody = (identity: string) => delta.changes.find(c => c.identity === i
 const delta571 = JSON.parse(readFileSync('supabase/catalog-deltas/571_payout_figures_and_lock_order.json', 'utf8')) as typeof delta;
 const delta571Body = (identity: string) => delta571.changes.find(c => c.identity === identity)?.after?.body_sha256;
 const delta677 = JSON.parse(readFileSync('supabase/catalog-deltas/677_manual_payout_approval_atomic.json', 'utf8')) as typeof delta;
+const delta678 = JSON.parse(readFileSync('supabase/catalog-deltas/678_payout_admission_and_destination.json', 'utf8')) as typeof delta;
 const delta572 = JSON.parse(readFileSync('supabase/catalog-deltas/572_payout_create_and_outside_refunds.json', 'utf8')) as typeof delta;
 const delta572Body = (identity: string) => delta572.changes.find(c => c.identity === identity)?.after?.body_sha256;
 const delta573 = JSON.parse(readFileSync('supabase/catalog-deltas/573_refund_approval_withheld_write_offs.json', 'utf8')) as typeof delta;
@@ -214,7 +215,14 @@ describe('AT-25b catalog for M571', () => {
       const f = await one(FN, [sig]);
       expect({ sig, ...f, body: undefined }).toEqual({ sig, schema: 'public', definer, config, owner: 'postgres',
         service: true, anon: false, authenticated: false, public: false, body: undefined });
-      expect(f.body).toBe(delta571Body(await identity(sig)));
+      const id=await identity(sig);
+      if(sig==='public.claim_payout_for_transfer(uuid,text,uuid)') {
+        const rollback=readFileSync('docs/ops/678-payout-admission-and-destination-rollback.sql','utf8');
+        const predecessor=rollback.match(/CREATE OR REPLACE FUNCTION public\.claim_payout_for_transfer\([\s\S]*?AS \$function\$([\s\S]*?)\$function\$;/)?.[1];
+        expect(predecessor).toBeDefined();
+        expect(createHash('sha256').update(predecessor!).digest('hex')).toBe(delta571Body(id));
+        expect(f.body).toBe(delta678.changes.find(c=>c.identity===id)?.after?.body_sha256);
+      } else expect(f.body).toBe(delta571Body(id));
       expect(f.body).not.toBe(oldPin);
     }
     // DB-001: nothing M571 adds or restates calls digest(); DB-006: payment confirmation RPCs keep public, extensions.

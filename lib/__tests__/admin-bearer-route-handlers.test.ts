@@ -1,3 +1,4 @@
+import { fakePayoutClaimSnapshot } from './fixtures/payout-claim-snapshot';
 /**
  * Admin Bearer route handler tests — affected-row checks, failure paths, no false success.
  *
@@ -1115,7 +1116,8 @@ describe('cron auto-payout: one-sum creation, transfer gating and held payout re
 
   /** Claim / provider-submitted RPC answers for an approved transfer. */
   const transferRpc = (name: string, args: FakeRow) => {
-    if (name === 'claim_payout_for_transfer') return { data: [{ claimed_token: 'tok', idempotency_key: 'key' }], error: null };
+    if (name === 'svc_claim_payout_for_transfer_exact') return { data: fakePayoutClaimSnapshot(args, 'biz-ok'), error: null };
+    if (name === 'svc_verify_payout_claim_snapshot') return { data: true, error: null };
     if (name === 'mark_payout_provider_submitted') return { data: [{ submitted_id: args.p_payout_id }], error: null };
     if (name === 'svc_release_held_payout') return { data: { status: 'released' }, error: null };
     return undefined;
@@ -1190,7 +1192,7 @@ describe('cron auto-payout: one-sum creation, transfer gating and held payout re
     expect(seen.rpcs[0][1]).toEqual({ p_payout_id: 'held-ok' });
     expect(seen.writes).toEqual([]);
     // Release never sends money.
-    expect(rpcNames).not.toContain('claim_payout_for_transfer');
+    expect(rpcNames).not.toContain('svc_claim_payout_for_transfer_exact');
   });
 
   // ── One-sum creation and transfer gating (replaces the three-phase
@@ -1210,12 +1212,42 @@ describe('cron auto-payout: one-sum creation, transfer gating and held payout re
     expect(seen.creates).toHaveLength(1);
     expect(seen.creates[0]).toMatchObject({ business_id: 'biz-ok', currency: 'NGN', status: 'pending', payout_account_id: 'pa-ok', auto_generated: true, minimum_amount: 100 });
     expectNoAmountsSent(seen.creates[0]);
-    expect(seen.rpcs.find(([n]) => n === 'claim_payout_for_transfer')?.[1]).toEqual({ p_payout_id: 'payout-ok-1', p_transfer_method: 'paystack_transfer' });
-    expect(rpcNames.indexOf('svc_create_payout')).toBeLessThan(rpcNames.indexOf('claim_payout_for_transfer'));
+    expect(seen.rpcs.find(([n]) => n === 'svc_claim_payout_for_transfer_exact')?.[1]).toEqual({ p_payout_id: 'payout-ok-1', p_transfer_method: 'paystack_transfer', p_approved_by: null, p_expected_account_id: 'pa-ok', p_expected_amount: 8500, p_expected_currency: 'NGN', p_expected_country: 'NG', p_expected_gateway: 'paystack' });
+    expect(rpcNames.indexOf('svc_create_payout')).toBeLessThan(rpcNames.indexOf('svc_claim_payout_for_transfer_exact'));
     const transfer = paystack.find(c => c.url.endsWith('/transfer'));
     expect(transfer?.body.amount).toBe(850000);
     expect(body).toMatchObject({ generated: 1, autoApproved: 1, transferred: 1 });
     expect(seen.writes).toEqual([]);
+  });
+
+  it('M678 cron rechecks current exact claim after recipient creation and does not transfer on stale proof', async () => {
+    cronPaystackEligible = true;
+    process.env.PAYSTACK_SECRET_KEY = TEST_PAYSTACK_KEY;
+    const paystack = stubPaystack();
+    let proofs = 0;
+    const { res, seen } = await runCron(approvable({ rpc: (name, args) => {
+      if (name === 'svc_verify_payout_claim_snapshot') return { data: ++proofs === 1, error: null };
+      if (name === 'mark_payout_review_required') return { data: [{ review_id: args.p_payout_id }], error: null };
+      return transferRpc(name, args);
+    } }));
+    expect(res.status).toBe(200);
+    expect(proofs).toBe(2);
+    expect(paystack.map(c => c.url)).toEqual(['https://api.paystack.co/transferrecipient']);
+    expect(seen.rpcs.some(([name]) => name === 'mark_payout_review_required')).toBe(true);
+    expect(seen.rpcs.some(([name]) => name === 'mark_payout_provider_submitted')).toBe(false);
+  });
+
+  it.each([true,false])('M678 cron malformed destination handles exact token=%s without any provider request',async recognizable=>{
+    cronPaystackEligible=true;process.env.PAYSTACK_SECRET_KEY=TEST_PAYSTACK_KEY;
+    const paystack=stubPaystack();
+    const {res,seen}=await runCron(approvable({rpc:(name,args)=>{
+      if(name==='svc_claim_payout_for_transfer_exact')return {data:{...fakePayoutClaimSnapshot(args,'biz-ok'),account_name:null,...(!recognizable?{claim_token:'wrong-token'}:{})},error:null};
+      if(name==='mark_payout_review_required')return {data:[{review_id:args.p_payout_id}],error:null};
+      return transferRpc(name,args);
+    }}));
+    expect(res.status).toBe(200);expect(paystack).toEqual([]);
+    expect(seen.rpcs.some(([name])=>name==='mark_payout_review_required')).toBe(recognizable);
+    expect(seen.rpcs.some(([name])=>name==='mark_payout_provider_submitted')).toBe(false);
   });
 
   it('cron (replaces link failure): a payout the database creates held is never claimed or sent', async () => {
@@ -1227,7 +1259,7 @@ describe('cron auto-payout: one-sum creation, transfer gating and held payout re
     }));
     expect(res.status).toBe(200);
     expect(rpcNames).toContain('svc_create_payout');
-    expect(rpcNames).not.toContain('claim_payout_for_transfer');
+    expect(rpcNames).not.toContain('svc_claim_payout_for_transfer_exact');
     expect(paystack).toEqual([]);
     expect(body).toMatchObject({ generated: 1, autoApproved: 0, transferred: 0, held: 1 });
   });
@@ -1240,7 +1272,7 @@ describe('cron auto-payout: one-sum creation, transfer gating and held payout re
       create: () => ({ data: null, error: { message: 'payout_create_refused: figure_changed' } }),
     }));
     expect(res.status).toBe(200);
-    expect(rpcNames).not.toContain('claim_payout_for_transfer');
+    expect(rpcNames).not.toContain('svc_claim_payout_for_transfer_exact');
     expect(paystack).toEqual([]);
     expect(body.generated).toBe(0);
     expect(body.listed).toEqual([{ business_id: 'biz-ok', currency: 'NGN', reason: 'figure_changed' }]);
@@ -1256,7 +1288,7 @@ describe('cron auto-payout: one-sum creation, transfer gating and held payout re
     expect(seen.creates).toHaveLength(1);
     expect(seen.creates[0].status).toBe('pending');
     expect(seen.creates[0].flags).toEqual(expect.arrayContaining([expect.objectContaining({ message: 'Business not verified' })]));
-    expect(rpcNames).not.toContain('claim_payout_for_transfer');
+    expect(rpcNames).not.toContain('svc_claim_payout_for_transfer_exact');
     expect(paystack).toEqual([]);
     expect(body).toMatchObject({ generated: 1, autoApproved: 0, transferred: 0 });
   });

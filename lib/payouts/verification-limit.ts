@@ -1,7 +1,6 @@
 import { type SupabaseClient } from '@supabase/supabase-js';
 import { getVerificationTiers, type CountryCode, type VerificationLevel } from '@/lib/constants';
 import { getCountry, loadCountries } from '@/lib/countries';
-import { logger } from '@/lib/logger';
 
 export interface VerificationLimitResult {
   allowed: boolean;
@@ -25,13 +24,9 @@ export interface VerificationLimitResult {
  * The monthly total includes payouts with status: approved, processing, paid.
  * The current payout (if it already has a DB row) is excluded via `excludePayoutId`.
  *
- * Concurrency note: this is a read-only check. Two concurrent approvals for
- * different payouts of the same business could both pass. This is acceptable
- * because: (a) admin payout approval requires per-payout step-up authorization,
- * making simultaneous approvals impractical; (b) the claim_payout_for_transfer
- * RPC provides atomic single-winner for the same payout; (c) auto-payout runs
- * sequentially per business. If stricter enforcement is needed later, add a
- * SELECT ... FOR UPDATE on the business row inside a transaction.
+ * This read-only preflight avoids unnecessary step-up prompts. M678 makes
+ * the decisive check against current configured country tiers under the
+ * database's per-business accounting lock for both approvals and claims.
  */
 export async function checkVerificationLimit(
   supabase: SupabaseClient,
@@ -40,6 +35,10 @@ export async function checkVerificationLimit(
   excludePayoutId?: string,
   payoutCurrency?: string,
 ): Promise<VerificationLimitResult> {
+  if (!Number.isSafeInteger(payoutAmountMinor) || payoutAmountMinor < 0) {
+    return { allowed: false, limit: 0, used: 0, remaining: 0, reason: 'Payout amount is invalid' };
+  }
+
   // 1. Load business verification level and country
   const { data: biz, error: businessError } = await supabase
     .from('businesses')
@@ -66,6 +65,9 @@ export async function checkVerificationLimit(
   }
 
   const limitMajor = tierEntry.limit;
+  if (typeof limitMajor !== 'number' || !Number.isFinite(limitMajor) || limitMajor < 0 || !Number.isSafeInteger(Math.round(limitMajor * 100))) {
+    return { allowed: false, limit: 0, used: 0, remaining: 0, reason: 'Verification limit is invalid' };
+  }
 
   // Limit of 0 → payouts held
   if (limitMajor === 0) {
@@ -90,7 +92,7 @@ export async function checkVerificationLimit(
 
   // 2. Sum this month's approved + processing + paid payouts for the business
   const now = new Date();
-  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
+  const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString();
 
   let query = supabase
     .from('business_payouts')
@@ -106,13 +108,17 @@ export async function checkVerificationLimit(
   const { data: payouts, error: usageError } = await query;
   if (usageError || !Array.isArray(payouts) || payouts.some(p =>
     p.currency !== localCurrency || p.net_amount == null ||
-    !Number.isFinite(Number(p.net_amount)) || Number(p.net_amount) < 0)) {
+    !Number.isFinite(Number(p.net_amount)) || Number(p.net_amount) < 0 ||
+    !Number.isSafeInteger(Math.round(Number(p.net_amount) * 100)))) {
     return { allowed: false, limit: limitMinor, used: 0, remaining: 0,
       reason: 'Verification limit usage requires currency reconciliation or could not be loaded' };
   }
 
   // net_amount is stored in major units → convert to minor
   const usedMinor = (payouts || []).reduce((sum, p) => sum + Math.round(Number(p.net_amount) * 100), 0);
+  if (!Number.isSafeInteger(usedMinor) || !Number.isSafeInteger(usedMinor + payoutAmountMinor)) {
+    return { allowed: false, limit: limitMinor, used: 0, remaining: 0, reason: 'Verification limit usage requires reconciliation' };
+  }
   const remaining = limitMinor - usedMinor;
   const wouldExceed = usedMinor + payoutAmountMinor > limitMinor;
 
