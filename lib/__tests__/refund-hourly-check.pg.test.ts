@@ -26,6 +26,7 @@
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import pg from 'pg';
+import { readFileSync } from 'node:fs';
 import { NextRequest } from 'next/server';
 
 const s = vi.hoisted(() => {
@@ -78,10 +79,10 @@ beforeAll(async () => {
 afterAll(async () => { vi.unstubAllGlobals(); await pool.end(); });
 afterEach(() => { s.mails.length = 0; s.failSends = 0; s.failTo.clear(); h.provider = {}; (h.calls as string[]).length = 0; });
 
-async function shop(name: string) {
-  const w = new World(pool); await w.init(name);
+async function shop(name: string, gateway: 'paystack' | 'stripe' = 'paystack') {
+  const w = new World(pool, gateway === 'stripe' ? { country: 'US' } : {}); await w.init(name);
   await q(`INSERT INTO public.payout_accounts (business_id, gateway, is_active, verified_at, bank_code, account_number, account_name)
-    VALUES ($1, 'paystack', true, now(), '058', '0000000000', 'Test')`, [w.biz]);
+    VALUES ($1, $2, true, now(), '058', '0000000000', 'Test')`, [w.biz, gateway]);
   return w;
 }
 const plain = (t: string) => t.replace(/[  ]/g, ' ');
@@ -447,14 +448,15 @@ describe('approved refunds whose send was cut off (F52, F68; coordinator change 
   const posts = () => (h.calls as string[]).filter(c => c.startsWith('POST'));
   /** Approved refunds, claimed for sending and then cut off before any provider answer was saved. */
   async function cutOff(name: string, n: number, gateway: 'paystack' | 'stripe', ago: string) {
-    const w = await shop(name);
+    const w = await shop(name, gateway);
     const sales: Sale[] = [];
-    for (let i = 0; i < n; i++) sales.push(await w.pay({ at: '2026-11-03T10:00:00Z', label: `S${i}` }));
+    for (let i = 0; i < n; i++) sales.push(await w.pay({ at: '2026-11-03T10:00:00Z', label: `S${i}`, gw: 1600 }));
+    if (gateway==='stripe') h.provider.paymentIntents = Object.fromEntries(sales.map(sale => ['pi_'+sale.id,{id:'pi_'+sale.id,amount:sale.amount*100,currency:'usd',transfer_data:null}]));
     await w.paidPayout('2026-11-02', '2026-11-08', 95400 * n);
     for (const sale of sales) expect(await w.refund(sale, 100000)).toMatchObject({ state: 'awaiting_approval' });
     const ids = (await Promise.all(sales.map(refundOf))).map(r => r.id as string);
     for (const id of ids) await approve(id);
-    await q(`UPDATE public.refunds SET gateway = $2, dispatched_at = now() - $3::interval WHERE id = ANY($1)`, [ids, gateway, ago]);
+    await q(`UPDATE public.refunds SET dispatched_at = now() - $2::interval WHERE id = ANY($1)`, [ids, ago]);
     (h.calls as string[]).length = 0; h.idempotencyKeys = [];
     return { w, ids };
   }
@@ -787,4 +789,193 @@ describe('stuck refund requests (Owner D3, 2026-12-07): one admin email, read on
     expect(stuckMails().map(m => m.idempotencyKey)).toEqual([`refund-request-stuck/${r.id}/${r.claim_token}`]);
     await closeAll([r.id]);
   });
+});
+
+/** M673: actual durable lease, immutable attempt scope and provider boundary. */
+describe('ordinary recovered refund fencing M673', () => {
+  async function interrupted(name: string, ago='20 minutes') {
+    const w=await shop(name,'stripe');
+    const sale=await w.pay({at:'2026-11-03T10:00:00Z',gw:1600});
+    await w.paidPayout('2026-11-02','2026-11-08',95400);
+    const pending=await w.refund(sale,100000);
+    expect(pending.state).toBe('awaiting_approval');
+    const id=(await refundOf(sale)).id as string;
+    await approve(id);
+    await q('UPDATE public.refunds SET dispatched_at=clock_timestamp()-$2::interval WHERE id=$1',[id,ago]);
+    h.provider.paymentIntents={['pi_'+sale.id]:{id:'pi_'+sale.id,amount:sale.amount*100,currency:'usd',transfer_data:null}};
+    (h.calls as string[]).length=0; h.idempotencyKeys=[];
+    return {w,sale,id};
+  }
+  const rpc=async(name:string,args:Record<string,unknown>)=>{
+    const {data,error}=await h.service.rpc(name,args);
+    if(error) throw Error(error.message);
+    return data;
+  };
+  const row=async(id:string)=>(await q('SELECT * FROM public.refunds WHERE id=$1',[id]))[0];
+  const claim=async(id:string,w:World,sale:Sale,prior:string|null=null,mode='interrupted')=>rpc('svc_claim_refund_recovery_673',{
+    p_refund_id:id,p_business_id:w.biz,p_payment_id:sale.id,p_prior:prior,p_mode:mode,p_hourly:false,
+  });
+  const guard=async(id:string,attempt:any)=>rpc('svc_guard_refund_recovery_673',{p_refund_id:id,p_token:attempt.token,p_scope:attempt.scope});
+  const result=async(id:string,attempt:any,outcome='terminal_success',providerId:string|null='re_'+id,providerStatus='succeeded')=>rpc('svc_record_refund_recovery_673',{
+    p_refund_id:id,p_token:attempt.token,p_scope:attempt.scope,p_outcome:outcome,p_provider_id:providerId,p_provider_status:providerStatus,
+    p_gateway_reference:providerId,p_response:{id:providerId,status:providerStatus},
+  });
+  const expire=async(id:string)=>q("UPDATE public.refunds SET recovery_claimed_at=clock_timestamp()-interval '6 minutes' WHERE id=$1",[id]);
+  const serviceSql=async(sql:string,args:unknown[]=[])=>{
+    const c=await pool.connect();try{await c.query('BEGIN');await c.query('SET LOCAL ROLE service_role');return await c.query(sql,args);}finally{await c.query('ROLLBACK');c.release();}
+  };
+  const stripePosts=()=>h.calls.filter((call:string)=>call==='POST api.stripe.com/v1/refunds');
+
+  it('holds the actual provider send open while two ordinary retry entry points race, then finalizes once',async()=>{
+    const {w,sale,id}=await interrupted('lease-route-race');
+    const {settleCutOffApprovedRefund}=await import('@/lib/payments/refund-handler');
+    const original=globalThis.fetch;
+    let signal!:()=>void, release!:()=>void;
+    const reached=new Promise<void>(r=>{signal=r;}); const blocked=new Promise<void>(r=>{release=r;});
+    const spy=vi.fn(async(...args:Parameters<typeof fetch>)=>{
+      if(String(args[0]).endsWith('/v1/refunds')&&args[1]?.method==='POST'){signal();await blocked;}
+      return original(...args);
+    });
+    vi.stubGlobal('fetch',spy);
+    let first:Promise<unknown>|undefined;
+    try {
+      first=settleCutOffApprovedRefund(id);
+      await Promise.race([reached,first.then(()=>{throw Error('First recovery did not reach the provider');})]);
+      const current=await row(id);
+      expect(current.recovery_token).toBeNull();expect(current.recovery_dispatch_token).toBeTruthy();expect(current.recovery_claimed_at).toBeTruthy();
+      await settleCutOffApprovedRefund(id);
+      await w.refund(sale,100000);
+      expect(spy.mock.calls.filter(a=>String(a[0]).endsWith('/v1/refunds')&&a[1]?.method==='POST')).toHaveLength(1);
+    } finally {release(); await first; vi.stubGlobal('fetch',original);}
+    expect(stripePosts()).toHaveLength(1);expect(h.idempotencyKeys).toEqual([id]);
+    expect((await row(id)).status).toBe('success');expect((await row(id)).recovery_claimed_at).toBeNull();expect((await row(id)).recovery_dispatch_token).toBeTruthy();
+    expect(await lines(id)).toBe(1);
+    expect((await q('SELECT refund_amount FROM public.payments WHERE id=$1',[sale.id]))[0].refund_amount).toBe(100000);
+  });
+
+  it('guards initial unclassified sends and retains the legacy lease even after canonical claim consumption',async()=>{
+    const {w,sale,id}=await interrupted('lease-old-initial','2 minutes');
+    expect(await rpc('recover_interrupted_dispatch',{p_refund_id:id})).toMatchObject({recovered:false,reason:'recovery_lease_active'});
+    expect(await claim(id,w,sale)).toMatchObject({claimed:false});
+    // The last classified attempt may have left the same cutoff reason on
+    // this legacy row; the old worker's genuine status-only result must still work.
+    await q("UPDATE public.refunds SET dispatched_at=clock_timestamp()-interval '20 minutes',gateway_response=jsonb_build_object('error','status_write_failed_after_provider_answer') WHERE id=$1",[id]);
+    const acquired=await rpc('recover_interrupted_dispatch',{p_refund_id:id});expect(acquired.recovered).toBe(true);
+    expect(await rpc('recover_interrupted_dispatch',{p_refund_id:id})).toMatchObject({recovered:false});
+    const dispatched=await rpc('claim_refund_dispatch',{p_refund_id:id,p_recovery_token:acquired.recovery_token,p_gate:true});expect(dispatched[0].claimed).toBe(true);
+    expect(await rpc('recover_interrupted_dispatch',{p_refund_id:id})).toMatchObject({recovered:false,reason:'recovery_lease_active'});
+    expect(await claim(id,w,sale)).toMatchObject({claimed:false});
+    const savedReference=await h.service.from('refunds').update({provider_refund_id:'re_legacy_'+id}).eq('id',id);
+    expect(savedReference.error).toBeNull();
+    await expect(serviceSql("UPDATE public.refunds SET status='provider_ambiguous',gateway_response=jsonb_build_object('error','status_write_failed_after_provider_answer') WHERE id=$1",[id]))
+      .rejects.toThrow('refund_recovery_lease_active');
+    expect((await row(id)).recovery_claimed_at).toBeTruthy();
+    // Old caller's genuine classification clears its legacy in-flight lease. The
+    // role transaction commits below through the real service facade.
+    const classified=await h.service.from('refunds').update({status:'provider_ambiguous'}).eq('id',id);expect(classified.error).toBeNull();
+    expect((await row(id)).recovery_claimed_at).toBeNull();
+    expect((await row(id)).gateway_response).toEqual({error:'status_write_failed_after_provider_answer'});
+    expect(await claim(id,w,sale,null,'ambiguous')).toMatchObject({claimed:true});
+  });
+
+  it('records a genuine expired current result once, keeps marker history and rejects old callbacks/recovery',async()=>{
+    const {w,sale,id}=await interrupted('lease-result-after-expiry'); const attempt=await claim(id,w,sale);
+    expect(attempt.claimed).toBe(true);expect(await guard(id,attempt)).toMatchObject({allowed:true});
+    await expire(id);expect(await guard(id,attempt)).toEqual({allowed:false});
+    expect(await result(id,attempt)).toMatchObject({recorded:true,state:'provider_success_unfinalized'});
+    expect((await row(id)).recovery_dispatch_token).toBe(attempt.token);expect((await row(id)).recovery_claimed_at).toBeNull();
+    expect(await result(id,attempt,'transport_unknown',null,'unknown')).toEqual({recorded:false});
+    expect(await rpc('recover_interrupted_dispatch',{p_refund_id:id})).toMatchObject({recovered:false});
+    expect(await rpc('recover_ambiguous_refund',{p_refund_id:id})).toMatchObject({recovered:false});
+    await expect(serviceSql("UPDATE public.refunds SET status='provider_ambiguous' WHERE id=$1",[id])).rejects.toThrow('refund_recovery_authority_required');
+    expect(await rpc('finalize_refund_execution',{p_refund_id:id})).toMatchObject({finalized:true});
+    expect(await lines(id)).toBe(1);expect((await row(id)).status).toBe('success');
+    expect(await claim(id,w,sale,attempt.token,'ambiguous')).toMatchObject({claimed:false});
+  });
+
+  it('replaces only the exact expired history and fences stale success, failure and unknown results',async()=>{
+    const {w,sale,id}=await interrupted('lease-replacement');const first=await claim(id,w,sale);
+    expect(first.claimed).toBe(true);await expire(id);
+    expect(await claim(id,w,sale,null)).toMatchObject({claimed:false});
+    const next=await claim(id,w,sale,first.token);expect(next.claimed).toBe(true);expect(next.token).not.toBe(first.token);
+    expect(await guard(id,first)).toEqual({allowed:false});
+    for(const outcome of ['terminal_success','terminal_failure','transport_unknown']) expect(await result(id,first,outcome)).toEqual({recorded:false});
+    expect((await row(id)).recovery_dispatch_token).toBe(next.token);expect((await row(id)).status).toBe('pending');
+    expect(await result(id,next)).toMatchObject({recorded:true,state:'provider_success_unfinalized'});
+    expect(await rpc('finalize_refund_execution',{p_refund_id:id})).toMatchObject({finalized:true});
+    expect(await result(id,first,'transport_unknown')).toEqual({recorded:false});expect(await lines(id)).toBe(1);
+  });
+
+  it('preserves a known provider ID on conflicting result and refuses missing accepted evidence',async()=>{
+    const {w,sale,id}=await interrupted('lease-provider-id');
+    await q("UPDATE public.refunds SET provider_refund_id='re_original',status='provider_ambiguous' WHERE id=$1",[id]);
+    const attempt=await claim(id,w,sale,null,'ambiguous');expect(attempt.claimed).toBe(true);
+    expect(await result(id,attempt,'terminal_success','re_conflict')).toMatchObject({recorded:true,state:'provider_ambiguous'});
+    expect((await row(id)).provider_refund_id).toBe('re_original');expect(await lines(id)).toBe(0);
+    const next=await claim(id,w,sale,attempt.token,'ambiguous');expect(next.claimed).toBe(true);
+    expect(await result(id,next,'terminal_success',null)).toMatchObject({recorded:true,state:'provider_ambiguous'});
+    expect((await row(id)).provider_refund_id).toBe('re_original');expect(await lines(id)).toBe(0);
+  });
+
+  it('does not admit a provider POST near original cutoff or lease exhaustion after async provider proof',async()=>{
+    const {w,sale,id}=await interrupted('lease-cutoff','22 hours 59 minutes 50 seconds');
+    const attempt=await claim(id,w,sale);expect(attempt.claimed).toBe(true);expect(await guard(id,attempt)).toEqual({allowed:false});
+    const other=await interrupted('lease-provider-proof-stale');
+    const original=globalThis.fetch;vi.stubGlobal('fetch',vi.fn(async(...args:Parameters<typeof fetch>)=>{
+      if(String(args[0]).includes('/payment_intents/')) await expire(other.id);
+      return original(...args);
+    }));
+    try {
+      const {settleCutOffApprovedRefund}=await import('@/lib/payments/refund-handler');
+      expect(await settleCutOffApprovedRefund(other.id)).toMatchObject({success:false,state:'provider_ambiguous'});
+      expect(stripePosts()).toEqual([]);expect(await lines(other.id)).toBe(0);
+    } finally {vi.stubGlobal('fetch',original);}
+  });
+
+  it('requires the exact business, immutable payment context and current provider proof; stale scope cannot emit',async()=>{
+    const {w,sale,id}=await interrupted('lease-scope');
+    expect(await rpc('svc_claim_refund_recovery_673',{p_refund_id:id,p_business_id:'00000000-0000-0000-0000-000000000008',p_payment_id:sale.id,p_prior:null,p_mode:'interrupted',p_hourly:false})).toMatchObject({claimed:false});
+    const attempt=await claim(id,w,sale);expect(attempt.claimed).toBe(true);
+    await q("UPDATE public.refunds SET reason='changed' WHERE id=$1",[id]);
+    expect(await guard(id,attempt)).toEqual({allowed:false});expect(await result(id,attempt)).toEqual({recorded:false});
+    const bad=await interrupted('lease-provider-mismatch');
+    h.provider.paymentIntents['pi_'+bad.sale.id].currency='ngn';
+    const {settleCutOffApprovedRefund}=await import('@/lib/payments/refund-handler');
+    expect(await settleCutOffApprovedRefund(bad.id)).toMatchObject({success:false,state:'provider_ambiguous'});
+    expect(stripePosts()).toEqual([]);expect(await lines(bad.id)).toBe(0);
+  });
+
+  it('pins connected destination credential revision and rejects foreign or rotated routing',async()=>{
+    const {w,sale,id}=await interrupted('lease-connected');
+    const [cred]=await q("INSERT INTO public.business_payment_credentials(business_id,gateway,connection_type,connect_account_id,is_active,verified_at) VALUES($1,'stripe','connect','acct_synthetic',true,now()) RETURNING id",[w.biz]);
+    await q("UPDATE public.payments SET metadata=metadata||jsonb_build_object('payment_origin','connect','provider_connection_id',$2::text,'connect_account_id','acct_synthetic') WHERE id=$1",[sale.id,cred.id]);
+    await q("UPDATE public.refunds SET provider_connection_id=$2::text,connect_account_id='acct_synthetic' WHERE id=$1",[id,cred.id]);
+    const attempt=await claim(id,w,sale);expect(attempt.claimed).toBe(true);expect(attempt.scope.destination).toBe('acct_synthetic');expect(await guard(id,attempt)).toMatchObject({allowed:true});
+    await q("UPDATE public.business_payment_credentials SET updated_at=clock_timestamp() WHERE id=$1",[cred.id]);
+    expect(await guard(id,attempt)).toEqual({allowed:false});expect(await result(id,attempt)).toEqual({recorded:false});
+    await expire(id);
+    const other=await shop('lease-foreign','stripe');
+    await q('UPDATE public.business_payment_credentials SET business_id=$2 WHERE id=$1',[cred.id,other.biz]);
+    expect(await claim(id,w,sale,attempt.token)).toMatchObject({claimed:false});
+  });
+
+  it('restricts new private authority to the service boundary and denies direct marker writes',async()=>{
+    const {id}=await interrupted('lease-acl');
+    expect((await q("SELECT has_function_privilege('authenticated','public.svc_claim_refund_recovery_673(uuid,uuid,uuid,uuid,text,boolean)','EXECUTE') AS allowed"))[0].allowed).toBe(false);
+    expect((await q("SELECT has_function_privilege('service_role','private.claim_refund_dispatch_673(uuid,uuid,uuid,boolean)','EXECUTE') AS allowed"))[0].allowed).toBe(false);
+    await expect(serviceSql('UPDATE public.refunds SET recovery_dispatch_token=gen_random_uuid() WHERE id=$1',[id])).rejects.toThrow();
+    expect((await row(id)).recovery_dispatch_token).toBeNull();
+  });
+
+  it('refuses the actual rollback after use and keeps the live authority intact',async()=>{
+    const {w,sale,id}=await interrupted('lease-rollback-refused');
+    const attempt=await claim(id,w,sale);expect(attempt.claimed).toBe(true);
+    const c=await pool.connect();
+    try {
+      await expect(c.query(readFileSync('docs/ops/673-refund-recovery-lease-fence-rollback.sql','utf8'))).rejects.toThrow('refund_recovery_active_or_used');
+    } finally {await c.query('ROLLBACK'); c.release();}
+    expect((await row(id)).recovery_dispatch_token).toBe(attempt.token);
+    expect(await guard(id,attempt)).toMatchObject({allowed:true});
+  });
+
 });

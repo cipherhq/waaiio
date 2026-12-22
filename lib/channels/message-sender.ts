@@ -5,7 +5,8 @@
  * doesn't need to know the details of the underlying provider.
  */
 
-import { MetaCloudService } from './meta-cloud';
+import { MetaCloudService, type MetaCloudCredentials } from './meta-cloud';
+import { MetaApiError } from './meta-api-error';
 import { isCircuitOpen, recordSuccess, recordFailure, CircuitBreakerOpenError } from '@/lib/circuit-breaker';
 import { PreEmissionRecoveryError } from './pre-emission-error';
 import { assertMessagingAllowed, MessagingSuspendedError } from '@/lib/channels/send-guard';
@@ -203,7 +204,9 @@ export interface MessageSender {
   enterPlatformDiscovery?(): void;
   /** S-1 (#256): Read the currently bound business identity. */
   readonly boundBusinessId?: string;
-  sendText(msg: { to: string; text: string; noRetry?: boolean; messageCategory?: string; /** #536: payment-link reply, never daily-limited. */ payingCustomer?: boolean; /** M598 purpose (reply-fair-use.ts). */ billingPurpose?: BillingPurpose }): Promise<{ success?: boolean; messageId?: string }>;
+  /** Verify the server-pinned transport without returning its credential. */
+  matchesTransport?(channelId: string, businessId: string, credential: MetaCloudCredentials): boolean;
+  sendText(msg: { to: string; text: string; noRetry?: boolean; transactionRef?: string; currentEmissionAllowed?: (attemptId?: string) => Promise<boolean>; messageCategory?: string; /** #536: payment-link reply, never daily-limited. */ payingCustomer?: boolean; /** M598 purpose (reply-fair-use.ts). */ billingPurpose?: BillingPurpose }): Promise<{ success?: boolean; messageId?: string }>;
   sendList(msg: {
     to: string;
     title: string;
@@ -226,6 +229,8 @@ export interface MessageSender {
     buttons: Array<{ id: string; title: string }>;
     footer?: string;
     messageCategory?: string;
+    transactionRef?: string;
+    currentEmissionAllowed?: (attemptId?: string) => Promise<boolean>;
     /** Single application attempt where an ambiguous retry must not send twice. */
     noRetry?: boolean;
     /** M598: why this message is sent (lib/messaging/reply-fair-use.ts). Only allowlisted call sites set it. */
@@ -247,6 +252,8 @@ export interface MessageSender {
     filename: string;
     caption?: string;
     messageCategory?: string;
+    /** Opt-in final authorization for an already pinned, one-attempt business send. */
+    currentEmissionAllowed?: (attemptId?: string) => Promise<boolean>;
     /** Single application attempt for durably authorized ticket delivery. */
     noRetry?: boolean;
     /** M598: why this message is sent (lib/messaging/reply-fair-use.ts). Only allowlisted call sites set it. */
@@ -266,6 +273,11 @@ export interface MessageSender {
     /** Explicit provider locale; omitted callers retain the en_US provider default. */
     languageCode?: string;
     templateParams: string[];
+    /** Parameters for an approved dynamic text header. */
+    headerParams?: string[];
+    /** Opt-in final authorization for an already pinned, one-attempt business send. */
+    currentEmissionAllowed?: (attemptId?: string) => Promise<boolean>;
+    transactionRef?: string;
     buttonParams?: string[];
     /** Quick-reply button payloads, in the template's button order. Not combined with buttonParams. */
     quickReplyPayloads?: string[];
@@ -383,13 +395,20 @@ export class MetaCloudSender implements MessageSender {
    * Gate ON: recording/persistence failure blocks send (zero Meta emission).
    */
   private async withAttemptAndGuard<T extends { messageId?: string }>(
-    providerCall: () => Promise<T>,
+    providerCall: (recheckBeforeMessage?: () => Promise<void>) => Promise<T>,
     params: Omit<AttemptParams, 'businessId' | 'attemptScope' | 'channelId' | 'phoneNumberId'> & { recipientPhone: string; messageCategory?: string },
     /** Platform-scoped sends skip the guard when no business is bound */
-    options?: { platformScopeAllowed?: boolean; reportSafePreEmissionFailure?: boolean; payingCustomer?: boolean },
+    options?: { platformScopeAllowed?: boolean; reportSafePreEmissionFailure?: boolean; payingCustomer?: boolean; currentEmissionAllowed?: (attemptId?: string) => Promise<boolean> },
   ): Promise<T> {
     const isPlatform = !this._businessId && options?.platformScopeAllowed;
     const scope: 'business' | 'platform' = isPlatform ? 'platform' : 'business';
+    const operationFence = params.transactionRef !== undefined;
+    if (operationFence && (!params.transactionRef || !options?.currentEmissionAllowed || isPlatform || !this._businessId)) {
+      throw new GateBlockError('Operation-scoped send requires a current business emission guard');
+    }
+    // Preserve existing callers: only an explicitly pinned send refuses a credential refresh or scope change.
+    const pinned = options?.currentEmissionAllowed
+      ? { cloud: this.cloud, channel: this.channel, businessId: this._businessId } : null;
 
     if (this.channel?.ownKey === null) {
       throw new GateBlockError('Own number has no usable key — zero Meta emission');
@@ -446,8 +465,10 @@ export class MetaCloudSender implements MessageSender {
 
     // M653: admission is authoritative even with the attempt-recording gate OFF.
     // A rejected/missing Verify attempt must never fall back to an unrecorded send.
-    if (verifyReply && !attemptId) {
-      throw new GateBlockError('Verify reply requires authorized attempt recording — zero Meta emission');
+    if ((verifyReply || operationFence) && !attemptId) {
+      throw new GateBlockError(verifyReply
+        ? 'Verify reply requires authorized attempt recording — zero Meta emission'
+        : 'Guarded send requires authorized attempt recording — zero Meta emission');
     }
 
     // #261: Resolve recipient country and update attempt context
@@ -595,12 +616,30 @@ export class MetaCloudSender implements MessageSender {
         throw new GateBlockError('Verify dispatch authorization not granted — zero Meta emission');
       }
     } else if (attemptId && this._supabase) {
-      await markSending(this._supabase, attemptId, { financiallyReserved: wasReserved });
+      try {
+        await markSending(this._supabase, attemptId, { financiallyReserved: wasReserved || operationFence });
+      } catch (error) {
+        if (operationFence && wasReserved) await settleAttempt(attemptId, 'released');
+        throw error;
+      }
     }
 
-    // 4. Provider emission
+    // 4. Provider emission. An opt-in pin check runs after financial admission,
+    // current-key refresh and durable sending marker, with no provider call on denial.
+    const pinDenied = pinned ? new GateBlockError('Current message scope could not be verified — zero Meta message emission') : null;
+    const recheckBeforeMessage = pinned && options?.currentEmissionAllowed ? async () => {
+      const sameSender = () => pinned.cloud === this.cloud && pinned.channel === this.channel
+        && pinned.businessId === this._businessId;
+      let allowed = false;
+      try {
+        allowed = sameSender() && await options.currentEmissionAllowed!(attemptId ?? undefined) === true && sameSender();
+        if (allowed && operationFence) this.beforeEachAttempt?.();
+      } catch { allowed = false; /* Unverified current scope is not authority to send. */ }
+      if (!allowed) throw pinDenied;
+    } : undefined;
     try {
-      const result = await providerCall();
+      if (recheckBeforeMessage) await recheckBeforeMessage();
+      const result = await providerCall(recheckBeforeMessage);
 
       // 5. Link WAMID on success
       if (attemptId && this._supabase && result.messageId) {
@@ -609,17 +648,36 @@ export class MetaCloudSender implements MessageSender {
       if (warnAfterSend && this._businessId) queueReplyWarning(this._businessId);
       return result;
     } catch (err) {
-      reportFailure(err, { area: 'whatsapp_send', op: 'provider_send', businessId: this._businessId });
+      if (pinDenied && err === pinDenied) {
+        // No WhatsApp message POST occurred, even if document media preparation ran.
+        if (attemptId && this._supabase) {
+          try { await markFailed(this._supabase, attemptId); }
+          catch { logger.warn('[SENDER] Zero-emission attempt marker could not be saved'); }
+          if (wasReserved) await settleAttempt(attemptId, 'released');
+        }
+        throw err;
+      }
+      // A confidential operation can carry a handover code in its payload;
+      // provider errors may echo payload fields. Preserve typed status/code for
+      // health and outcome classification, and never log or return raw text.
+      const safeError = operationFence
+        ? err instanceof MetaApiError
+          ? new MetaApiError('Operation-scoped Meta send rejected', err.httpStatus, err.metaErrorCode, err.metaErrorSubcode)
+          : err instanceof WamidPersistenceError
+            ? new WamidPersistenceError(err.attemptId, err.wamid, 'Operation-scoped acknowledgement unavailable')
+            : new Error('Operation-scoped message outcome unverified')
+        : err;
+      reportFailure(safeError, { area: 'whatsapp_send', op: 'provider_send', businessId: this._businessId });
       // A left number has no health to judge (r5 §6.1): its failures are not counted.
       if (this.channel?.ownKey && this._supabase && !this.channel.retiredPass) {
-        await noteOwnNumberSendFailure(this._supabase, { channelId: this.channel.id, storedKey: this.channel.ownKey, phone: params.recipientPhone, error: err });
+        await noteOwnNumberSendFailure(this._supabase, { channelId: this.channel.id, storedKey: this.channel.ownKey, phone: params.recipientPhone, error: safeError });
       }
       if (attemptId && this._supabase) {
         if (err instanceof WamidPersistenceError) {
           // Message sent, WAMID persistence failed — already marked needs_reconciliation
         } else if (err instanceof Error && isAmbiguousTransportError(err)) {
           await markAmbiguous(this._supabase, attemptId);
-          throw new AmbiguousSendError(err.message, attemptId);
+          throw new AmbiguousSendError(operationFence ? 'Operation-scoped message outcome unverified' : err.message, attemptId);
         } else {
           await markFailed(this._supabase, attemptId);
           // #261: Release financial reservation on non-ambiguous provider failure
@@ -628,7 +686,7 @@ export class MetaCloudSender implements MessageSender {
           }
         }
       }
-      throw err;
+      throw safeError;
     }
   }
 
@@ -646,6 +704,10 @@ export class MetaCloudSender implements MessageSender {
 
   /** Read-only access to the current business identity for diagnostics/tests. */
   get boundBusinessId(): string { return this._businessId; }
+
+  matchesTransport(channelId: string, businessId: string, credential: MetaCloudCredentials): boolean {
+    return this.channel?.id === channelId && this._businessId === businessId && this.cloud.matchesCredentials(credential);
+  }
 
   /**
    * Bind a resolved business identity to this sender.
@@ -760,13 +822,16 @@ export class MetaCloudSender implements MessageSender {
 
   // ── Business-scoped sends — require business identity, fail-closed ──
 
-  async sendText(msg: { to: string; text: string; noRetry?: boolean; messageCategory?: string; payingCustomer?: boolean; billingPurpose?: BillingPurpose }) {
+  async sendText(msg: { to: string; text: string; noRetry?: boolean; transactionRef?: string; currentEmissionAllowed?: (attemptId?: string) => Promise<boolean>; messageCategory?: string; payingCustomer?: boolean; billingPurpose?: BillingPurpose }) {
+    if (msg.transactionRef !== undefined && !msg.noRetry) throw new GateBlockError('Operation-scoped send requires noRetry');
     // #257 lifecycle: attempt → deadline → #256 guard → deadline → sending → emission
     const textCall = async () => {
       return this.withAttemptAndGuard(
         () => this.cloud.sendText({ to: msg.to, text: msg.text }),
-        { recipientPhone: msg.to, messageCategory: msg.messageCategory, billingPurpose: msg.billingPurpose },
-        msg.payingCustomer ? { payingCustomer: true } : undefined,
+        { recipientPhone: msg.to, messageCategory: msg.messageCategory, billingPurpose: msg.billingPurpose, transactionRef: msg.transactionRef },
+        msg.currentEmissionAllowed
+          ? { payingCustomer: msg.payingCustomer, currentEmissionAllowed: msg.currentEmissionAllowed }
+          : msg.payingCustomer ? { payingCustomer: true } : undefined,
       );
     };
     const result = msg.noRetry ? await textCall() : await withRetry(textCall, 2, 1000, this.beforeEachAttempt);
@@ -829,15 +894,19 @@ export class MetaCloudSender implements MessageSender {
     buttons: Array<{ id: string; title: string }>;
     footer?: string;
     messageCategory?: string;
+    transactionRef?: string;
+    currentEmissionAllowed?: (attemptId?: string) => Promise<boolean>;
     noRetry?: boolean;
     billingPurpose?: BillingPurpose;
   }) {
+    if (msg.transactionRef !== undefined && !msg.noRetry) throw new GateBlockError('Operation-scoped send requires noRetry');
     const buttonsCall = async () => this.withAttemptAndGuard(() => this.cloud.sendButtons({
       to: msg.to,
       bodyText: msg.body.slice(0, 1024),
       footerText: msg.footer ? msg.footer.slice(0, 60) : undefined,
       buttons: msg.buttons.map(b => ({ id: b.id, title: b.title.slice(0, 20) })),
-    }), { recipientPhone: msg.to, messageCategory: msg.messageCategory, billingPurpose: msg.billingPurpose });
+    }), { recipientPhone: msg.to, messageCategory: msg.messageCategory, billingPurpose: msg.billingPurpose, transactionRef: msg.transactionRef },
+    { currentEmissionAllowed: msg.currentEmissionAllowed });
     const result = msg.noRetry ? await buttonsCall() : await withRetry(buttonsCall, 2, 1000, this.beforeEachAttempt);
     return { success: true, messageId: result.messageId };
   }
@@ -851,10 +920,14 @@ export class MetaCloudSender implements MessageSender {
     return { success: true, messageId: result.messageId };
   }
 
-  async sendDocument(msg: { to: string; documentUrl: string; filename: string; caption?: string; messageCategory?: string; noRetry?: boolean; billingPurpose?: BillingPurpose }) {
+  async sendDocument(msg: { to: string; documentUrl: string; filename: string; caption?: string; messageCategory?: string; noRetry?: boolean; billingPurpose?: BillingPurpose; currentEmissionAllowed?: (attemptId?: string) => Promise<boolean> }) {
     const documentCall = async () => this.withAttemptAndGuard(
-      () => this.cloud.sendDocument({ to: msg.to, documentUrl: msg.documentUrl, filename: msg.filename, caption: msg.caption }),
+      recheckBeforeMessage => this.cloud.sendDocument(
+        { to: msg.to, documentUrl: msg.documentUrl, filename: msg.filename, caption: msg.caption },
+        recheckBeforeMessage,
+      ),
       { recipientPhone: msg.to, messageCategory: msg.messageCategory, billingPurpose: msg.billingPurpose },
+      { currentEmissionAllowed: msg.currentEmissionAllowed },
     );
     const result = msg.noRetry ? await documentCall() : await withRetry(documentCall, 2, 1000, this.beforeEachAttempt);
     return { success: true, messageId: result.messageId };
@@ -873,6 +946,11 @@ export class MetaCloudSender implements MessageSender {
     /** Explicit provider locale; omitted callers retain the en_US provider default. */
     languageCode?: string;
     templateParams: string[];
+    /** Parameters for an approved dynamic text header. */
+    headerParams?: string[];
+    /** Opt-in final authorization for an already pinned, one-attempt business send. */
+    currentEmissionAllowed?: (attemptId?: string) => Promise<boolean>;
+    transactionRef?: string;
     buttonParams?: string[];
     /** Quick-reply button payloads, in the template's button order. Not combined with buttonParams. */
     quickReplyPayloads?: string[];
@@ -885,10 +963,14 @@ export class MetaCloudSender implements MessageSender {
     currencyCode?: string;
     billingPurpose?: BillingPurpose;
   }) {
-    const components: Array<{ type: 'body' | 'button'; parameters: Array<{ type: 'text'; text: string } | { type: 'payload'; payload: string }>; sub_type?: string; index?: number }> = [{
-      type: 'body' as const,
-      parameters: msg.templateParams.map(p => ({ type: 'text' as const, text: p })),
-    }];
+    const components: Array<{ type: 'header' | 'body' | 'button'; parameters: Array<{ type: 'text'; text: string } | { type: 'payload'; payload: string }>; sub_type?: string; index?: number }> = [];
+    if (msg.headerParams?.length) {
+      components.push({ type: 'header', parameters: msg.headerParams.map(text => ({ type: 'text', text })) });
+    }
+    components.push({
+      type: 'body',
+      parameters: msg.templateParams.map(text => ({ type: 'text', text })),
+    });
     // Add button parameters (for URL buttons with dynamic suffix)
     if (msg.buttonParams?.length) {
       msg.buttonParams.forEach((param, index) => {
@@ -899,11 +981,12 @@ export class MetaCloudSender implements MessageSender {
     msg.quickReplyPayloads?.forEach((payload, index) => {
       components.push({ type: 'button' as const, sub_type: 'quick_reply', index, parameters: [{ type: 'payload' as const, payload }] });
     });
+    if (msg.transactionRef !== undefined && !msg.noRetry) throw new GateBlockError('Operation-scoped send requires noRetry');
     const templateCall = async () => {
       return this.withAttemptAndGuard(
         () => this.cloud.sendTemplate({ to: msg.to, templateName: msg.templateName, languageCode: msg.languageCode, components }),
-        { recipientPhone: msg.to, templateName: msg.templateName, messageCategory: msg.messageCategory, configVersionId: msg.configVersionId, estimatedCostMinor: msg.estimatedCostMinor, currencyCode: msg.currencyCode, billingPurpose: msg.billingPurpose },
-        {reportSafePreEmissionFailure: msg.reportSafePreEmissionFailure},
+        { recipientPhone: msg.to, templateName: msg.templateName, messageCategory: msg.messageCategory, configVersionId: msg.configVersionId, estimatedCostMinor: msg.estimatedCostMinor, currencyCode: msg.currencyCode, billingPurpose: msg.billingPurpose, transactionRef: msg.transactionRef },
+        {reportSafePreEmissionFailure: msg.reportSafePreEmissionFailure, currentEmissionAllowed: msg.currentEmissionAllowed},
       );
     };
     const result = msg.noRetry ? await templateCall() : await withRetry(templateCall, 2, 1000, this.beforeEachAttempt);

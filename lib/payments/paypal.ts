@@ -46,8 +46,12 @@ async function getAccessToken(): Promise<string> {
   return cachedToken.token;
 }
 
-async function paypalRequest(path: string, body: Record<string, unknown>, method = 'POST', requestId?: string): Promise<Record<string, unknown>> {
+async function paypalRequest(path: string, body: Record<string, unknown>, method = 'POST', requestId?: string, recovery?: RefundPaymentOpts['recovery']): Promise<Record<string, unknown>> {
   const token = await getAccessToken();
+  if (recovery) {
+    const deadline = await recovery.authorizePost();
+    if (deadline === null || deadline - performance.now() < 20_000) throw new Error('Refund recovery authority no longer current');
+  }
   const response = await fetch(`${getPayPalBaseUrl()}${path}`, {
     method,
     headers: {
@@ -58,15 +62,17 @@ async function paypalRequest(path: string, body: Record<string, unknown>, method
     ...(method !== 'GET' ? { body: JSON.stringify(body) } : {}),
     signal: AbortSignal.timeout(15000),
   });
+  if (recovery && !response.ok) throw new Error('Refund recovery provider answer unavailable');
   return response.json() as Promise<Record<string, unknown>>;
 }
 
-async function paypalGet(path: string): Promise<Record<string, unknown>> {
+async function paypalGet(path: string, requireOk = false): Promise<Record<string, unknown>> {
   const token = await getAccessToken();
   const response = await fetch(`${getPayPalBaseUrl()}${path}`, {
     headers: { Authorization: `Bearer ${token}` },
     signal: AbortSignal.timeout(15000),
   });
+  if (requireOk && !response.ok) throw new Error('Refund recovery provider proof unavailable');
   return response.json() as Promise<Record<string, unknown>>;
 }
 
@@ -316,6 +322,9 @@ export class PayPalGateway implements PaymentGateway {
   }
 
   async refundPayment(opts: RefundPaymentOpts): Promise<RefundResult> {
+    if (opts.recovery && (!paypalClientId || !paypalClientSecret || opts.gatewayReference.startsWith('mock_'))) {
+      return { success: false, outcome: 'transport_unknown', errorMessage: 'Refund recovery provider unavailable' };
+    }
     if (!paypalClientId || !paypalClientSecret || opts.gatewayReference.startsWith('mock_')) {
       if (process.env.NODE_ENV === 'production') {
         throw new Error('Payment gateway not configured: missing PayPal credentials');
@@ -330,9 +339,16 @@ export class PayPalGateway implements PaymentGateway {
 
     try {
       // Get the capture ID from the completed order
-      const orderData = await paypalGet(`/v2/checkout/orders/${encodeURIComponent(opts.gatewayReference)}`);
-      const purchaseUnits = (orderData.purchase_units || []) as Array<{ payments?: { captures?: Array<{ id: string }> } }>;
-      const captureId = purchaseUnits[0]?.payments?.captures?.[0]?.id;
+      const orderData = await paypalGet(`/v2/checkout/orders/${encodeURIComponent(opts.gatewayReference)}`, !!opts.recovery);
+      const purchaseUnits = (orderData.purchase_units || []) as Array<{ payments?: { captures?: Array<{ id: string; amount?: { value?: string; currency_code?: string } }> } }>;
+      const capture = purchaseUnits[0]?.payments?.captures?.[0];
+      const captureId = capture?.id;
+      if (opts.recovery && (orderData.id !== opts.gatewayReference || purchaseUnits.length !== 1
+          || purchaseUnits[0]?.payments?.captures?.length !== 1 || opts.recovery.destination !== null
+          || capture?.amount?.currency_code !== opts.currency.toUpperCase()
+          || Number(capture?.amount?.value) !== opts.recovery.paymentAmount)) {
+        return { success: false, outcome: 'transport_unknown', errorMessage: 'Refund recovery capture identity unavailable' };
+      }
 
       if (!captureId) {
         return { success: false, outcome: 'terminal_failure' as const, errorMessage: 'Could not find PayPal capture ID for refund' };
@@ -349,10 +365,14 @@ export class PayPalGateway implements PaymentGateway {
         refundBody.note_to_payer = opts.reason.slice(0, 255);
       }
 
-      const refundData = await paypalRequest(`/v2/payments/captures/${encodeURIComponent(captureId)}/refund`, refundBody, 'POST', opts.idempotencyKey);
+      const refundData = await paypalRequest(`/v2/payments/captures/${encodeURIComponent(captureId)}/refund`, refundBody, 'POST', opts.idempotencyKey, opts.recovery);
 
       const providerStatus = (refundData.status as string) || 'unknown';
       const providerRefundId = refundData.id as string | undefined;
+      const returnedAmount = refundData.amount as { value?: string; currency_code?: string } | undefined;
+      if (opts.recovery && providerRefundId && (Number(returnedAmount?.value) !== opts.amount || returnedAmount?.currency_code !== opts.currency.toUpperCase())) {
+        return { success: false, outcome: 'transport_unknown', errorMessage: 'Refund recovery response identity unavailable' };
+      }
 
       if (providerRefundId && providerStatus === 'COMPLETED') {
         return {

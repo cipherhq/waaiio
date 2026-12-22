@@ -139,7 +139,12 @@ export class MetaCloudService {
     this.wabaId = (credentials?.wabaId || process.env.META_CLOUD_WABA_ID || '').trim();
   }
 
-  /** The resolver supplies decrypted server credentials. They never leave this service. */
+  /** The resolver supplies decrypted server credentials. Verify the pin without exposing them. */
+  matchesCredentials(expected: MetaCloudCredentials): boolean {
+    return this.accessToken === expected.accessToken && this.phoneNumberId === expected.phoneNumberId
+      && this.wabaId === expected.wabaId;
+  }
+
   nativeFlowAssets(expectedWabaId: string) {
     if (!expectedWabaId || this.wabaId !== expectedWabaId) throw new Error('Native Flow account mismatch.');
     return {
@@ -356,8 +361,10 @@ export class MetaCloudService {
 
   // ── Send Document Message ──
 
-  async sendDocument(message: CloudDocumentMessage): Promise<{ messageId: string }> {
+  async sendDocument(message: CloudDocumentMessage, recheckBeforeMessage?: () => Promise<void>): Promise<{ messageId: string }> {
     const mediaId = message.mediaId || await this.tryUploadFromUrl(message.documentUrl, 'document', message.filename);
+    // Pinned invoice sends recheck their current recipient and window after attachment preparation as well.
+    if (recheckBeforeMessage) await recheckBeforeMessage();
     const response = await this.callApi(`/${this.phoneNumberId}/messages`, {
       messaging_product: 'whatsapp',
       recipient_type: 'individual',

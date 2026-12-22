@@ -5,6 +5,7 @@ import { MetaCloudService } from '@/lib/channels/meta-cloud';
 import { CAPABILITIES } from '@/lib/capabilities/types';
 import { REQUIRED_TEMPLATES } from '@/lib/channels/capability-template-definitions';
 import { provisionOrderStatus } from '@/lib/channels/order-status-provision';
+import { isWithheldTemplateName, readWithheldTemplateInventory, withheldTemplateResult } from '@/lib/channels/template-creation-eligibility';
 import { channelAccessToken, isOwnNumber } from '@/lib/channels/channel-key';
 import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
@@ -105,10 +106,33 @@ export async function POST(request: NextRequest) {
       .eq('is_active', true)
       .single();
 
+    const withheld = templateDefs.filter(definition => isWithheldTemplateName(definition.name));
+    const allWithheld = withheld.length === templateDefs.length;
     // Distinguish: no rows found (legitimate) vs database error (fail closed)
-    if (channelError && channelError.code !== 'PGRST116') {
+    if (!allWithheld && channelError && channelError.code !== 'PGRST116') {
       logger.error('[PROVISION] Channel lookup error:', channelError.message);
       return NextResponse.json({ message: 'Failed to look up channel' }, { status: 500 });
+    }
+
+    let withheldInventory: Awaited<ReturnType<typeof readWithheldTemplateInventory>> = null;
+    if (withheld.length && channel && !channelError) {
+      const readToken = channel.connection_method === 'waaiio_hosted'
+        ? process.env.META_CLOUD_ACCESS_TOKEN
+        : channelAccessToken(channel);
+      if (readToken && channel.waba_id) {
+        withheldInventory = await readWithheldTemplateInventory(channel.waba_id, readToken, {
+          kind: 'dedicated', scope: { db: service, businessId: business_id, ownerId: user.id,
+            channelId: channel.id, wabaId: channel.waba_id, phoneId: channel.phone_number_id, token: readToken,
+            expectedStoredToken: channel.meta_access_token ?? undefined, deadline, signal: request.signal },
+        });
+      }
+    }
+    if (allWithheld) {
+      return NextResponse.json({
+        message: `Provisioned 0/${templateDefs.length} templates`,
+        provisioned: false,
+        results: withheld.map(definition => withheldTemplateResult(definition, withheldInventory)),
+      });
     }
 
     if (!channel?.waba_id || (!channel.meta_access_token && !isOwnNumber(channel))) {
@@ -151,9 +175,13 @@ export async function POST(request: NextRequest) {
       existingMap.set(`${t.name}:${t.language}`, t.status || 'UNKNOWN');
     }
 
-    const results: Array<{ name: string; status: string; action: string }> = [];
+    const results: Array<{ name: string; status: string; action: string; readiness?: string }> = [];
 
     for (const templateDef of templateDefs) {
+      if (isWithheldTemplateName(templateDef.name)) {
+        results.push(withheldTemplateResult(templateDef, withheldInventory));
+        continue;
+      }
       const key = `${templateDef.name}:${templateDef.language}`;
       const existingStatus = existingMap.get(key);
 

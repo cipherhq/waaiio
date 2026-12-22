@@ -3,6 +3,7 @@ import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { requireCapability } from '@/lib/capabilities/api-guard';
 import { ChannelResolver } from '@/lib/channels/channel-resolver';
+import { isWithheldTemplateName } from '@/lib/channels/template-creation-eligibility';
 import { logger } from '@/lib/logger';
 
 const PICKUP_TEMPLATE_NAME = 'promo_pickup_verification';
@@ -78,7 +79,9 @@ export async function GET(request: NextRequest) {
         return {
           status: 'provisioning_required',
           message: isBusinessOwned
-            ? 'Template not yet created. Enable Promotions capability to auto-provision.'
+            ? (isWithheldTemplateName(templateName) || templateName === PICKUP_TEMPLATE_NAME
+              ? 'Template not yet available. Contact support for template review and approval.'
+              : 'Template not yet created. Enable Promotions capability to auto-provision.')
             : 'Template not yet available on the managed WhatsApp channel. Contact support.',
         };
       }

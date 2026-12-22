@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { ChannelResolver, type ResolvedChannel } from './channel-resolver';
-import { channelAccessToken, isOwnNumber } from './channel-key';
+import type { ResolvedChannel } from './channel-resolver';
+import { readBinding, sameBinding, type Binding, type Business } from './template-sender-binding';
 import { observeTemplateReadiness, readCompleteTemplateInventory } from './template-inventory';
 import { formatCurrencyCode } from '@/lib/constants';
 import { businessChatWindowState } from '@/lib/forms/form-send';
@@ -9,18 +9,13 @@ import { isAcceptedWhatsAppSend } from './single-attempt-send';
 
 const TEMPLATE_NAME = 'order_status_update';
 const LANGUAGE = 'en_US';
-const META_ID = /^[1-9][0-9]*$/;
 const PHONE = /^\+?[1-9][0-9]{6,14}$/;
 const INVENTORY_TIMEOUT_MS = 8_000;
 
 type TemplatePayload = { templateName: string; languageCode: string; templateParams: string[]; messageCategory: 'utility' };
-type Business = { id: string; name: string; country_code: string | null; status: string;
-  assigned_channel_id: string | null; whatsapp_channel_id: string | null; wa_method: string | null };
 type Order = { id: string; business_id: string; user_id: string | null; delivery_phone: string | null;
   reference_code: string; status: string; total_amount: number | string | null; channel: string | null;
   tracking_revision: number; shipping_carrier: string | null; tracking_number: string | null };
-type Channel = ResolvedChannel['channel'];
-type Binding = { business: Business; channel: Channel; credential: string; resolved: ResolvedChannel };
 
 export interface OrderStatusScope {
   businessId: string;
@@ -44,61 +39,10 @@ export interface PreparedOrderStatusNotice {
   full: { currency: string; total: string } | null;
 }
 
-const BUSINESS_FIELDS = 'id,name,country_code,status,assigned_channel_id,whatsapp_channel_id,wa_method';
-const CHANNEL_FIELDS = 'id,country_code,phone_number,channel_type,business_id,is_active,connection_status,connection_method,provider,waba_id,phone_number_id,meta_access_token,meta_token_expires_at,shared_routing_priority';
 const ORDER_FIELDS = 'id,business_id,user_id,delivery_phone,reference_code,status,total_amount,channel,tracking_revision,shipping_carrier,tracking_number';
 
 function phoneDigits(phone: string | null | undefined): string | null {
   return typeof phone === 'string' && PHONE.test(phone) ? phone.replace(/^\+/, '') : null;
-}
-
-function usableCredential(channel: Channel): string | null {
-  if (!channel.waba_id || !channel.phone_number_id || !META_ID.test(channel.waba_id) || !META_ID.test(channel.phone_number_id)
-    || (channel.meta_token_expires_at && !(Date.parse(channel.meta_token_expires_at) > Date.now()))) return null;
-  if (channel.meta_access_token || isOwnNumber(channel)) return channelAccessToken(channel);
-  const platformToken = process.env.META_CLOUD_ACCESS_TOKEN?.trim();
-  if (!platformToken) return null;
-  if (channel.channel_type === 'shared') return platformToken;
-  return channel.connection_method === 'waaiio_hosted' && channel.waba_id === process.env.META_CLOUD_WABA_ID
-    ? platformToken : null;
-}
-
-function sameChannel(a: Channel, b: Channel): boolean {
-  return a.id === b.id && a.channel_type === b.channel_type && a.provider === b.provider
-    && (a.channel_type === 'shared' || a.business_id === b.business_id)
-    && a.is_active === b.is_active && a.connection_status === b.connection_status
-    && a.connection_method === b.connection_method && a.waba_id === b.waba_id
-    && a.phone_number_id === b.phone_number_id && a.meta_access_token === b.meta_access_token
-    && a.meta_token_expires_at === b.meta_token_expires_at;
-}
-
-function sameBinding(a: Binding, b: Binding): boolean {
-  return a.business.id === b.business.id && a.business.status === b.business.status
-    && a.business.assigned_channel_id === b.business.assigned_channel_id
-    && a.business.whatsapp_channel_id === b.business.whatsapp_channel_id && a.business.wa_method === b.business.wa_method
-    && a.business.name === b.business.name && a.business.country_code === b.business.country_code
-    && a.credential === b.credential && sameChannel(a.channel, b.channel);
-}
-
-async function readBinding(db: SupabaseClient, businessId: string): Promise<Binding | null> {
-  const [businessResult, resolved] = await Promise.all([
-    db.from('businesses').select(BUSINESS_FIELDS).eq('id', businessId).maybeSingle(),
-    new ChannelResolver(db).resolveByBusinessId(businessId, true),
-  ]);
-  const business = businessResult.data as Business | null;
-  if (businessResult.error || !business || business.id !== businessId || business.status !== 'active'
-    || !resolved || resolved.retiredPass) return null;
-  const assigned = business.assigned_channel_id || business.whatsapp_channel_id;
-  if (assigned && resolved.channel.id !== assigned) return null;
-  const { data, error } = await db.from('whatsapp_channels').select(CHANNEL_FIELDS)
-    .eq('id', resolved.channel.id).maybeSingle();
-  const channel = data as Channel | null;
-  if (error || !channel || !sameChannel(channel, resolved.channel) || !channel.is_active
-    || channel.connection_status !== 'active' || channel.provider !== 'meta_cloud'
-    || (channel.channel_type === 'dedicated' ? channel.business_id !== businessId : channel.channel_type !== 'shared')) return null;
-  const credential = usableCredential(channel);
-  if (!credential || (resolved.sender.sendTemplate && !resolved.cloud)) return null;
-  return { business, channel, credential, resolved };
 }
 
 async function readOrder(db: SupabaseClient, scope: OrderStatusScope): Promise<Order | null> {
@@ -126,7 +70,7 @@ function sameOrder(a: Order, b: Order): boolean {
 }
 
 /** The order buyer's currently verified phone or the exact used web checkout phone proves association. */
-async function verifiedRecipient(db: SupabaseClient, order: Order, phone: string): Promise<boolean> {
+export async function verifiedOrderRecipient(db: SupabaseClient, order: Pick<Order, 'id' | 'business_id' | 'user_id' | 'channel'>, phone: string): Promise<boolean> {
   // A guest may have a verified checkout contact and an email-only Auth
   // identity, but the order must still identify an existing exact Auth user.
   if (!order.user_id) return false;
@@ -155,7 +99,7 @@ async function fullDetails(db: SupabaseClient, order: Order, business: Business,
   if (!business.name?.trim() || !business.country_code || order.total_amount === null
     || (typeof order.total_amount === 'string' && !order.total_amount.trim())
     || !Number.isFinite(Number(order.total_amount)) || Number(order.total_amount) < 0
-    || !await verifiedRecipient(db, order, phone)) return null;
+    || !await verifiedOrderRecipient(db, order, phone)) return null;
   const { data: country, error } = await db.from('countries').select('currency_code,is_active')
     .eq('code', business.country_code).maybeSingle();
   if (error || !country?.is_active || !/^[A-Z]{3}$/.test(country.currency_code)) return null;

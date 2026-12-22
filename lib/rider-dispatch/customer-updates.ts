@@ -18,7 +18,7 @@ import { buildPaymentNextStepsButtons } from '@/lib/payments/next-steps-menu';
 import { getPoweredByInteractiveFooter } from '@/lib/whitelabel';
 import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
-import { CUSTOMER_WA, DISPATCH_TEMPLATES, riderFirstName } from '@/lib/rider-dispatch/whatsapp-copy';
+import { CUSTOMER_WA, DISPATCH_TEMPLATES } from '@/lib/rider-dispatch/whatsapp-copy';
 import { customerButton, type CustomerAction } from '@/lib/rider-dispatch/ids';
 import { loadJobView, type JobView } from '@/lib/rider-dispatch/job-view';
 import { customerMayGetUpdates, windowEnd, windowOpen } from '@/lib/rider-dispatch/recipients';
@@ -26,6 +26,7 @@ import { clockOrRelative, minutesSince } from '@/lib/rider-dispatch/time';
 import { customerLocalizer } from '@/lib/rider-dispatch/localize';
 import type { OutboxRow, RenderContext, RowOutcome } from '@/lib/rider-dispatch/outbox';
 import { recordSend } from '@/lib/rider-dispatch/outbox';
+import { sendOnTheWayNotice, sendTrackHandover } from '@/lib/rider-dispatch/customer-handover';
 
 const PURPOSE = 'delivery_update' as const;
 const LIVE = ['accepted', 'picked_up', 'awaiting_code'];
@@ -46,7 +47,7 @@ async function recordRef(db: SupabaseClient, kind: string, jobId: string, phone:
 }
 
 /** One customer_* outbox row, rendered by svc_dispatch_render_context. */
-export async function sendCustomerRow(db: SupabaseClient, resolver: ChannelResolver, ctx: RenderContext): Promise<RowOutcome> {
+export async function sendCustomerRow(db: SupabaseClient, resolver: ChannelResolver, ctx: RenderContext, row?: OutboxRow): Promise<RowOutcome> {
   if (!ctx.job_id || !ctx.business_id || !ctx.still_current) return DONE;
   const view = await loadJobView(db, ctx.job_id);
   if (!view) return { done: false, error: 'render_failed' };
@@ -73,23 +74,8 @@ export async function sendCustomerRow(db: SupabaseClient, resolver: ChannelResol
         await recordRef(db, ctx.kind, ctx.job_id, phone, r.messageId);
         return DONE;
       }
-      case 'customer_on_the_way': {
-        if (!ctx.delivery_code || !token) return DONE;
-        const rider = riderFirstName(view.job.riderName ?? ctx.rider_name);
-        if (freeForm) {
-          const r = await sendButtons(sender, t, phone, CUSTOMER_WA.onTheWay(order.ref, shop.name, rider, ctx.delivery_code),
-            [order.ref, shop.name, rider, ctx.delivery_code], updateButtons(token));
-          await recordRef(db, ctx.kind, ctx.job_id, phone, r.messageId);
-          return DONE;
-        }
-        // S-W34: the code must still reach the customer (template, not free-form).
-        const r = await sender.sendTemplate?.({ to: phone, templateName: DISPATCH_TEMPLATES.onTheWay, languageCode: 'en_US',
-          templateParams: [order.ref, shop.name, rider, ctx.delivery_code], quickReplyPayloads: [customerButton(token, 'track')],
-          messageCategory: 'utility', noRetry: true, billingPurpose: PURPOSE });
-        if (!r || r.success === false) return { done: false, error: 'template_failed' };
-        await recordRef(db, ctx.kind, ctx.job_id, phone, r.messageId);
-        return DONE;
-      }
+      case 'customer_on_the_way':
+        return row ? sendOnTheWayNotice(db, row, ctx, view, t) : { done: false, error: 'claim_unverified' };
       case 'customer_delivered': {
         if (open) {
           // S-W31 + next-steps menu and footer (#507, Q16 for customers).
@@ -211,7 +197,7 @@ export async function sendCheckIn(db: SupabaseClient, resolver: ChannelResolver,
   }
 }
 
-export interface CustomerTap { from: string; channelId: string; tappedMessageId: string | null; token: string; action: CustomerAction }
+export interface CustomerTap { from: string; channelId: string; tappedMessageId: string | null; token: string; action: CustomerAction; inboundMessageId?: string }
 
 /**
  * A customer's tap on a delivery-update button (F71, F74). Acts only when the tap answers a message Waaiio
@@ -249,7 +235,7 @@ export async function handleCustomerTap(db: SupabaseClient, resolver: ChannelRes
   if (!(await takeTrackReply(db, jobId))) return 'handled';
   if (tap.action === 'all_good') { await reply(CUSTOMER_WA.thanks); return 'handled'; }
   const track = trackText(view);
-  if (track) await reply(track.text, track.protect);
+  if (track && !await sendTrackHandover(db, sender, view, tap, t, track)) await reply(track.text, track.protect);
   return 'handled';
 }
 

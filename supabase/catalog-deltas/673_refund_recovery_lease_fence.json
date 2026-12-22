@@ -1,0 +1,495 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.refunds.recovery_dispatch_token",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_refund_id uuid, p_mode text, p_prior uuid, p_versioned boolean",
+    "body_sha256": "daa3256fdd0679190fee4d07bd4dc3582409e14521641bd722cfd610f97761e1",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "55789882170a9f831dacaea2f83f2616f30878689ceac4b855ceee035d24d1ea",
+   "identity": "function:private.acquire_refund_recovery_673(p_refund_id uuid, p_mode text, p_prior uuid, p_versioned boolean)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_refund_id uuid, p_recovery_token uuid, p_prior uuid, p_versioned boolean",
+    "body_sha256": "2522c1de8712a250b85c72a691ec62056452190ce0f8cf9178730a5f4a68e960",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "TABLE(claimed boolean, refund_id uuid, payment_id uuid, amount numeric, gateway text, gateway_reference text, refund_type text, is_direct_split boolean, connect_account_id text, provider_connection_id text)",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "80c45e1f8cc5c9ec53e999012858138dc0a985a610ad5a959a03bb8b1ff26723",
+   "identity": "function:private.claim_refund_dispatch_673(p_refund_id uuid, p_recovery_token uuid, p_prior uuid, p_versioned boolean)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_refund_id uuid, p_recovery_token uuid, p_gate boolean",
+    "body_sha256": "59da58fccc18f816d01db656e2776b6e880afdc0755fea7cd11b4e8d3b9f2b23",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "TABLE(claimed boolean, refund_id uuid, payment_id uuid, amount numeric, gateway text, gateway_reference text, refund_type text, is_direct_split boolean, connect_account_id text, provider_connection_id text, awaiting_approval boolean)",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "7fbb9d7f96d75cd7b778543423e4590b006cc7f7d216d33df9ad30c00d72131d",
+   "identity": "function:private.claim_refund_dispatch_gated(p_refund_id uuid, p_recovery_token uuid, p_gate boolean)",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_refund_id uuid, p_recovery_token uuid, p_gate boolean, p_prior uuid, p_versioned boolean",
+    "body_sha256": "bf9c7281c9b41e8109dbbea24aa3ff626f70570197f67a40c7d1f7fedbdb6c19",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "TABLE(claimed boolean, refund_id uuid, payment_id uuid, amount numeric, gateway text, gateway_reference text, refund_type text, is_direct_split boolean, connect_account_id text, provider_connection_id text, awaiting_approval boolean)",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "c2863fb1f72c239499a3f33f1ef6fbd85870a77f19f75e7ec6b710c7529e3392",
+   "identity": "function:private.claim_refund_dispatch_gated_673(p_refund_id uuid, p_recovery_token uuid, p_gate boolean, p_prior uuid, p_versioned boolean)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "0f77e2c2ee90f9747aefc4b8a69d9f67932be6c8193fc6757fd5e30872618348",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "trigger",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "b721190f62f3bf459997a95d0aad8327203abc1ed22179056f379047bf095e43",
+   "identity": "function:private.guard_refund_legacy_cutoff_673()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "4dea95663e5a5e6543e8fb3ffc4e8d64fc532245b0b2e09909625e694b9e3dcd",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "trigger",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "716862ae7222afab403e2883d1a67cf54e9a8ee47c94e42c40f001370925c7bc",
+   "identity": "function:private.guard_refund_recovery_673()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_refund_id uuid, p_business_id uuid, p_payment_id uuid",
+    "body_sha256": "bffdc5e5d87c07c78a3244c482658f5f1205864c0d1cc5c4173ff0f2104f3851",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "796c2d021bf0e2e82eaf929a2b0710e0edbbc2cf35695a7c9fed28a640838781",
+   "identity": "function:private.refund_recovery_scope_673(p_refund_id uuid, p_business_id uuid, p_payment_id uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_refund_id uuid, p_recovery_token uuid DEFAULT NULL::uuid",
+    "body_sha256": "2593c9983e090808806c398eeee716231119ab2dd0aa88c8166527a8f27156e7",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "TABLE(claimed boolean, refund_id uuid, payment_id uuid, amount numeric, gateway text, gateway_reference text, refund_type text, is_direct_split boolean, connect_account_id text, provider_connection_id text)",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "60d86cab60fb1e4e0d00dc6fdb82c0fff82543187e801b60c8c68d88ba526df0",
+   "identity": "function:public.claim_refund_dispatch(p_refund_id uuid, p_recovery_token uuid)",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_refund_id uuid",
+    "body_sha256": "0570c51e744833bc8746d3d5606559a48d69143897be2f9c61ace63a237f0165",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "1290081aeaa2d6fc3e8b67219241cc6e527872aa9e5312e36e733075ad12ba62",
+   "identity": "function:public.recover_ambiguous_refund(p_refund_id uuid)",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_refund_id uuid",
+    "body_sha256": "52a8dcc600a208f05232cace205ec188e7d24ea113cfdf554535a7a43cebe388",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "5fd27a7fa3a75443653fe0dd0b25cea0200539e041264d54aeda775252737a1d",
+   "identity": "function:public.recover_interrupted_dispatch(p_refund_id uuid)",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_refund_id uuid, p_business_id uuid, p_payment_id uuid, p_prior uuid, p_mode text, p_hourly boolean",
+    "body_sha256": "b849616800ffe9aa0504fcce0d0c1f7fa2e0cbedb9633d37a921b7a05ac6d7b4",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "c304f5f08938558dd36e12c3dde66799a7945a1674988bcec773a30c636b053e",
+   "identity": "function:public.svc_claim_refund_recovery_673(p_refund_id uuid, p_business_id uuid, p_payment_id uuid, p_prior uuid, p_mode text, p_hourly boolean)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_refund_id uuid, p_token uuid, p_scope jsonb",
+    "body_sha256": "4718eddf087b8d55daed15415f073dd5d903692b35c074cba5ae41da996208c1",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "bb62f88deacc51c58aabfbc90996baed5ed8fee24b458052b041d72c65cb775e",
+   "identity": "function:public.svc_guard_refund_recovery_673(p_refund_id uuid, p_token uuid, p_scope jsonb)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_refund_id uuid, p_business_id uuid, p_payment_id uuid, p_prior uuid, p_provider_id text, p_reason text",
+    "body_sha256": "b62b3792145282874c2209cef035c105b80748e05f4a42c587afa14e3d0c0a5a",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "bc4545c0cc178fbec61b7e73a5329063391ca00b71ca575492b26d15fe7fc424",
+   "identity": "function:public.svc_mark_refund_unknown_673(p_refund_id uuid, p_business_id uuid, p_payment_id uuid, p_prior uuid, p_provider_id text, p_reason text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_refund_id uuid, p_token uuid, p_scope jsonb, p_outcome text, p_provider_id text, p_provider_status text, p_gateway_reference text, p_response jsonb",
+    "body_sha256": "3bbe312cd97e19ae0cb7e1ccf000d1d5e6badeb1ac37eba37eed33f9a1880536",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "4a936463d122b3864d6c136d1bad605b84b9dd734b68c03abe3d2131cd106de5",
+   "identity": "function:public.svc_record_refund_recovery_673(p_refund_id uuid, p_token uuid, p_scope jsonb, p_outcome text, p_provider_id text, p_provider_status text, p_gateway_reference text, p_response jsonb)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE TRIGGER guard_refund_legacy_cutoff_673 BEFORE UPDATE OF gateway_response ON refunds FOR EACH ROW EXECUTE FUNCTION private.guard_refund_legacy_cutoff_673()",
+    "enabled": "O"
+   },
+   "after_sha256": "7770113c2f4722252027511f51432266fca871e0d9f3b4b48b48e6a3ccf06fc1",
+   "identity": "trigger:public.refunds.guard_refund_legacy_cutoff_673",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE TRIGGER guard_refund_recovery_673 BEFORE UPDATE ON refunds FOR EACH ROW EXECUTE FUNCTION private.guard_refund_recovery_673()",
+    "enabled": "O"
+   },
+   "after_sha256": "7603256b3319a62075528330d6544b3759ebde41e79f866ce522488558487ba0",
+   "identity": "trigger:public.refunds.guard_refund_recovery_673",
+   "operation": "add"
+  }
+ ],
+ "migration": "673_refund_recovery_lease_fence.sql",
+ "migration_sha256": "0cae55bc3b267f8ef9283c11928edd41f3cfb948acbde19c1403c0d0ee605c7c",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}

@@ -145,8 +145,11 @@ async function succeed(paymentId: string, fee: number | null) {
 
 beforeAll(async () => {
   pool = new pg.Pool({ connectionString: url, max: 10 });
-  // M622 (late payment L4) and M617 (the desk) restate the step-up list M609 pins: they are rolled back first,
-  // newest first (no late-payment or desk data exists in this disposable database), so M609 is tested alone.
+  // M673 restates the refund dispatch function M609 pins; M622 and M617 restate its step-up list.
+  // Roll back those later authorities newest first in this pristine disposable database to test M609 alone.
+  if ((await one(`SELECT to_regprocedure('public.svc_claim_refund_recovery_673(uuid,uuid,uuid,uuid,text,boolean)') IS NOT NULL AS m673`)).m673) {
+    await q(read('docs/ops/673-refund-recovery-lease-fence-rollback.sql'));
+  }
   if ((await one(`SELECT to_regprocedure('private.late_payment_hand_close(uuid,text,text,date,text,uuid,text,uuid)') IS NOT NULL AS m622`)).m622) {
     await q(read('docs/ops/622-late-payment-tell-and-close-rollback.sql'));
   }

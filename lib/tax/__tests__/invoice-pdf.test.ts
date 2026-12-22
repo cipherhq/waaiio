@@ -23,3 +23,12 @@ it('preserves legacy single tax rendering without a snapshot', async () => {
  await generateInvoicePdf({ ...data, taxSnapshot: undefined });
  expect(text.mock.calls.map(call => String(call[0]))).toContain('Tax (20%)');
 });
+it('uses the invoice calendar dates in the PDF, including a leap day and an unset due date', async () => {
+ const text = vi.spyOn(PDFDocument.prototype, 'text');
+ await generateInvoicePdf({ ...data, issueDate: '2026-12-21', dueDate: '2028-02-29' });
+ expect(text.mock.calls.map(call => String(call[0]))).toContain('Issue Date: 21 Dec 2026');
+ expect(text.mock.calls.map(call => String(call[0]))).toContain('Due Date: 29 Feb 2028');
+ text.mockClear();
+ await generateInvoicePdf({ ...data, dueDate: null });
+ expect(text.mock.calls.map(call => String(call[0]))).toContain('Due Date: —');
+});

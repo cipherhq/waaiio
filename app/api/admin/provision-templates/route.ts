@@ -11,6 +11,7 @@ export const dynamic = 'force-dynamic';
  * Protected by cron auth OR admin session.
  */
 export async function GET(request: NextRequest) {
+  const deadline = Date.now() + 8_000;
   // Auth: internal token (Authorization header only) OR cron secret OR admin session
   const hasInternalAuth = hasBearerSecret(request, process.env.INTERNAL_API_TOKEN);
 
@@ -30,7 +31,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'META_CLOUD_WABA_ID or META_CLOUD_ACCESS_TOKEN not set' }, { status: 500 });
   }
 
-  const result = await provisionTemplates(wabaId, accessToken, { kind: 'platform_legacy' });
+  const result = await provisionTemplates(wabaId, accessToken, { kind: 'platform_legacy', deadline, signal: request.signal });
 
   return NextResponse.json({
     message: 'Template provisioning complete',

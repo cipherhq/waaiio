@@ -17,6 +17,7 @@ import { loadCountries } from '@/lib/countries';
 import { PhoneInput } from '@/components/auth/PhoneInput';
 import { SortableTh } from '@/components/dashboard/SortableTh';
 import { sortNumber, sortTime, useTableSort } from '@/lib/table-sort';
+import { formatCalendarDate } from '@/lib/utils/calendar-date';
 
 interface InvoiceItem extends ItemTaxFieldsValue {
   id: string;
@@ -340,18 +341,21 @@ export default function InvoicesPage() {
         body: JSON.stringify({ invoice_id: sendModalInvoice.id, channel: sendChannel, expected_tax_snapshot: sendModalInvoice.tax_snapshot ?? null }),
       });
       const data = await res.json();
-      if (res.ok && data.success) {
+      if (data?.wa_delivery_uncertain === true) {
+        toast('Invoice delivery is uncertain. Check with the recipient before resending.');
+      } else if (res.status >= 500 || res.ok && typeof data?.success !== 'boolean') {
+        toast('Invoice delivery could not be confirmed. Check with the recipient before resending.');
+      } else if (res.ok && data?.success === true) {
         setSendModalInvoice(null);
         await loadInvoices();
         toast(data.persistence_warning
-          ? 'Invoice was delivered, but some status details could not be saved. Check it before resending.'
+          ? 'Invoice was accepted for delivery, but some status details could not be saved. Check it before resending.'
           : 'Invoice sent');
       } else {
-        toast(data.error || 'Failed to send invoice');
+        toast(data?.error || 'Failed to send invoice');
       }
-    } catch (err) {
-      console.error('Send failed:', err);
-      toast('Failed to send invoice. Check your connection and try again.');
+    } catch {
+      toast('Invoice delivery could not be confirmed. Check with the recipient before resending.');
     } finally {
       setSending(false);
     }
@@ -547,25 +551,25 @@ export default function InvoicesPage() {
                     {getStatusBadge(inv.status)}
                   </td>
                   <td className="whitespace-nowrap px-4 py-3 text-sm text-gray-500">
-                    {inv.due_date ? new Date(inv.due_date).toLocaleDateString() : '—'}
+                    {inv.due_date ? formatCalendarDate(inv.due_date) : '—'}
                   </td>
                   <td className="whitespace-nowrap px-4 py-3 text-right">
                     <div className="flex items-center justify-end gap-2">
                       {inv.status === 'draft' && !inv.tax_terms_locked_at && (
-                        <>
-                          <button
-                            onClick={() => openEdit(inv)}
-                            className="text-sm font-medium text-gray-600 hover:underline"
-                          >
-                            Edit
-                          </button>
-                          <button
-                            onClick={() => setSendModalInvoice(inv)}
-                            className="text-sm font-medium text-brand hover:underline"
-                          >
-                            Send
-                          </button>
-                        </>
+                        <button
+                          onClick={() => openEdit(inv)}
+                          className="text-sm font-medium text-gray-600 hover:underline"
+                        >
+                          Edit
+                        </button>
+                      )}
+                      {inv.status === 'draft' && (
+                        <button
+                          onClick={() => setSendModalInvoice(inv)}
+                          className="text-sm font-medium text-brand hover:underline"
+                        >
+                          Send
+                        </button>
                       )}
                       {['sent', 'viewed', 'overdue'].includes(inv.status) && (
                         <>
@@ -614,24 +618,32 @@ export default function InvoicesPage() {
             disabled={bulkSending}
             onClick={async () => {
               setBulkSending(true);
-              const draftIds = Array.from(selectedIds).filter(id => invoices.find(i => i.id === id)?.status === 'draft');
-              let delivered = 0;
-              for (const id of draftIds) {
-                const inv = invoices.find(i => i.id === id);
-                if (inv) {
-                  const response = await fetch('/api/invoices/send', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ invoice_id: id, business_id: business.id, channel: 'whatsapp', expected_tax_snapshot: inv.tax_snapshot ?? null }),
-                  });
-                  if (response.ok) delivered++;
+              const drafts = invoices.filter(inv => selectedIds.has(inv.id) && inv.status === 'draft');
+              let accepted = 0;
+              let uncertain = 0;
+              try {
+                for (const inv of drafts) {
+                  try {
+                    const response = await fetch('/api/invoices/send', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ invoice_id: inv.id, business_id: business.id, channel: 'whatsapp', expected_tax_snapshot: inv.tax_snapshot ?? null }),
+                    });
+                    const data = await response.json();
+                    if (data?.wa_delivery_uncertain === true) uncertain++;
+                    else if (response.ok && data?.success === true) accepted++;
+                    else if (response.status >= 500 || response.ok && typeof data?.success !== 'boolean') uncertain++;
+                  } catch {
+                    // A failed response read does not prove the merchant's message was never accepted.
+                    uncertain++;
+                  }
                 }
+                await loadInvoices();
+                toast(`Sent ${accepted} of ${drafts.length} invoices.${uncertain ? ` ${uncertain} unconfirmed. Check with recipients before resending.` : ''}${accepted + uncertain < drafts.length ? ' Review remaining drafts.' : ''}`);
+              } finally {
+                setBulkSending(false);
+                setSelectedIds(new Set());
               }
-              setBulkSending(false);
-              setSelectedIds(new Set());
-              loadInvoices();
-              setToastMsg(`Sent ${delivered} of ${draftIds.length} invoices${delivered < draftIds.length ? ". Refresh and review any remaining drafts." : ""}`);
-              setTimeout(() => setToastMsg(''), 3000);
             }}
             className="rounded-lg bg-brand px-3 py-1.5 text-xs font-medium text-white hover:opacity-90 disabled:opacity-50"
           >

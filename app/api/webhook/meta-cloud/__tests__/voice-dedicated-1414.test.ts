@@ -44,12 +44,12 @@ vi.mock('@/lib/supabase/service', () => ({ createServiceClient: () => ({
 }) }));
 vi.mock('@/lib/channels/channel-resolver', () => ({ ChannelResolver: class {
   async resolveByPhoneNumberId() {
-    return { channel: { id: 'fixture-channel', business_id: m.business, channel_type: m.channelType, provider: 'meta_cloud', phone_number_id: 'pnid', connection_method:'embedded_signup', meta_token_expires_at:m.metaExpires },
+    return { channel: { id: 'fixture-channel', business_id: m.business, channel_type: m.channelType, provider: 'meta_cloud', phone_number_id: 'pnid', phone_number:'2340000000000', waba_id:'fixture-waba', connection_method:'embedded_signup', meta_token_expires_at:m.metaExpires },
       sender: { bindBusiness: vi.fn(), sendText: m.sent },
       cloud: m.hasMetaKey ? { downloadMediaWithin: m.download, downloadMedia: m.legacyDownload, markAsRead: vi.fn().mockResolvedValue(undefined) } : undefined };
   }
 }}));
-vi.mock('@/lib/channels/inbound-receipts', () => ({ recordInboundReceipt: vi.fn(async () => {}) }));
+vi.mock('@/lib/channels/inbound-receipts', async (importOriginal) => ({ ...await importOriginal<typeof import('@/lib/channels/inbound-receipts')>(), recordInboundReceipt: vi.fn(async () => {}) }));
 vi.mock('@/lib/messaging/customer-message-guard', () => ({ installCustomerReplyGuard: () => ({ finish: async () => {} }) }));
 vi.mock('@/lib/messaging/reply-turn', () => ({ installReplyTurn: () => ({ finish: async () => {} }) }));
 vi.mock('@/lib/customer-suspension', () => ({ gateSuspendedCustomer: vi.fn(async () => false) }));
@@ -76,11 +76,11 @@ vi.mock('@/lib/bot/bot.service', () => ({ BotService: class {
 }}));
 
 const secret = 'fixture-signing-secret';
-async function post(id='wamid.voice.fixture', valid = true) {
+async function post(id='wamid.voice.fixture', valid = true, message?:Record<string,unknown>) {
   const { POST } = await import('@/app/api/webhook/meta-cloud/route');
   const body = JSON.stringify({ object: 'whatsapp_business_account', entry: [{ id:'waba', changes:[{ field:'messages', value:{
     messaging_product:'whatsapp', metadata:{ phone_number_id:'pnid', display_phone_number:'1' },
-    messages:[{ from:'2348012345678', id, timestamp:String(Math.floor(Date.now()/1000)), type:'audio', audio:{ id:'audio-ref', mime_type:'audio/ogg' } }],
+    messages:[{ from:'2348012345678', id, timestamp:String(Math.floor(Date.now()/1000)), ...(message ?? {type:'audio', audio:{ id:'audio-ref', mime_type:'audio/ogg' }}) }],
   }}]}] });
   const signature = `sha256=${createHmac('sha256', valid ? secret : 'wrong-secret').update(body).digest('hex')}`;
   return POST(new NextRequest('https://example.test/api/webhook/meta-cloud', { method:'POST', headers:{ 'content-type':'application/json', 'x-hub-signature-256':signature }, body }));
@@ -96,6 +96,25 @@ beforeEach(() => {
   vi.stubGlobal('fetch',m.provider);vi.stubEnv('META_APP_SECRET',secret);vi.stubEnv('OPENAI_API_KEY','test-only-key');
 });
 afterEach(() => { vi.unstubAllGlobals();vi.unstubAllEnvs();vi.restoreAllMocks(); });
+
+describe('Original signed pickup command provenance',{timeout:60_000},()=>{
+  const command='PICKUP WAA-AB12-CD34-EF56-AB78';
+  it('passes only signature-verified original typed receipt and claim to ordinary dispatch, once',async()=>{
+    const original=`\t${command.toLowerCase()}\n`;
+    expect((await post('wamid.pickup.fixture',true,{type:'text',text:{body:original}})).status).toBe(200);
+    expect(m.ordinary).toHaveBeenCalledOnce();
+    expect(m.ordinary.mock.calls[0][11]).toMatchObject({messageId:'wamid.pickup.fixture',claimToken:'fixture-token',text:original,
+      phone:'2348012345678',channelId:'fixture-channel',phoneNumberId:'pnid',wabaId:'fixture-waba'});
+    await post('wamid.pickup.fixture',true,{type:'text',text:{body:command}});
+    expect(m.ordinary).toHaveBeenCalledOnce();
+  });
+  it('rejects invalid signature and never attaches pickup provenance to interactive reply',async()=>{
+    expect((await post('wamid.pickup.invalid',false,{type:'text',text:{body:command}})).status).toBe(401);
+    expect(m.ordinary).not.toHaveBeenCalled();
+    expect((await post('wamid.pickup.tap',true,{type:'interactive',interactive:{type:'button_reply',button_reply:{id:command,title:command}}})).status).toBe(200);
+    expect(m.ordinary).toHaveBeenCalledOnce();expect(m.ordinary.mock.calls[0]).toHaveLength(7);
+  });
+});
 
 describe('dedicated voice signed webhook (#1414)', { timeout: 60_000 }, () => {
   it('verifies the signed delivery, one admitted provider call and merchant-pinned acceptance', async () => {

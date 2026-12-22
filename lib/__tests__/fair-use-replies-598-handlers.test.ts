@@ -270,6 +270,7 @@ describe('T-H2 / T-H10 source allowlist of purposes', () => {
       'app/api/bookings/request-balance/route.ts',
       'app/api/contracts/send/route.ts', 'app/api/cron/expire-transfers/route.ts', 'app/api/invoices/send/route.ts',
       'app/api/payment-request/send/route.ts', 'app/api/waivers/sign/route.ts',
+      'lib/channels/invoice-template.ts', // exact invoice-only template and service reply payloads
     ],
     delivery_update: ['lib/rider-dispatch/customer-updates.ts', // rider dispatch slice C: customer delivery updates (X5)
       'lib/waaiio-delivery/jobs/sender.ts'], // M617: Waaiio Delivery customer updates W-D11, W-D20–W-D22 (WD-S13)
@@ -347,6 +348,7 @@ describe('T-H2 / T-H10 source allowlist of purposes', () => {
     'app/api/bookings/request-balance/route.ts': [],
     'app/api/dashboard/pending-transfers/[id]/approve/route.ts': [],
     'app/api/invoices/send/route.ts': [],
+    'lib/channels/invoice-template.ts': [],
     'app/api/payment-request/send/route.ts': [],
     'app/api/contracts/send/route.ts': [],
     'app/api/contracts/otp/send/route.ts': [],
