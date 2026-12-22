@@ -214,7 +214,7 @@ export default function AddressAutocomplete({
         aria-activedescendant={activeIndex >= 0 ? `${listId}-${activeIndex}` : undefined}
       />
       {predictions.length > 0 && (
-        <div className="absolute left-0 right-0 top-full z-50 mt-1 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-lg">
+        <div className="ph-no-capture absolute left-0 right-0 top-full z-50 mt-1 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-lg">
           <ul id={listId} role="listbox" className="max-h-60 overflow-auto">
             {predictions.map((prediction, index) => (
               <li
