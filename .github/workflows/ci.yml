@@ -7130,6 +7130,22 @@ jobs:
           path: customer-promo-pickup-675*.json
           if-no-files-found: error
           retention-days: 7
+      - name: "M676 invoice draft creation receipt authority (real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          INVOICE_CREATE_676_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_invoice_draft_create_676_test
+        run: bash scripts/ci-pg17-receipt.sh waaiio_invoice_draft_create_676_test lib/__tests__/invoice-draft-create-676.pg.test.ts invoice-draft-create-676 21
+      - name: Upload M676 PostgreSQL receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: invoice-draft-create-676-pg17-receipts
+          path: invoice-draft-create-676*.json
+          if-no-files-found: error
+          retention-days: 7
       - name: "Titan M670 account-ready bot and worker contract"
         run: |
           set -euo pipefail

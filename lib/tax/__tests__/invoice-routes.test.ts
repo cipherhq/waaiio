@@ -23,7 +23,7 @@ vi.mock('@/lib/platformSettings', () => ({ loadPlatformSettings: async () => ({ 
 vi.mock('@/lib/email/client', () => ({ sendEmail: h.send }));
 vi.mock('@/lib/email/templates', () => ({ invoiceEmail: () => '' }));
 vi.mock('@/lib/channels/channel-resolver', () => ({ ChannelResolver: class { async resolveByBusinessId() { return { sender: { sendText: h.send, sendButtons: h.send } }; } } }));
-import { POST as createInvoice } from '@/app/api/invoices/route';
+import { GET as getInvoices, POST as createInvoice } from '@/app/api/invoices/route';
 import { PUT as updateInvoice } from '@/app/api/invoices/[id]/route';
 import { POST as sendInvoice } from '@/app/api/invoices/send/route';
 import { POST as respondQuote } from '@/app/api/orders/quote-respond/route';
@@ -96,4 +96,53 @@ it('customer accept button binds the exact committed quote snapshot, not the req
    { id: `reject_quote_${quoteId}`, title: 'Decline' },
  ]);
  expect(buttons[0].id.length).toBeLessThanOrEqual(200);
+});
+
+const operationKey = 'a1111111-1111-4111-8111-111111111111';
+const invoiceId = 'b2222222-2222-4222-8222-222222222222';
+const keyed = (payload: unknown = body, key = operationKey) => new NextRequest('http://localhost/api/invoices', { method: 'POST', headers: { 'Idempotency-Key': key }, body: JSON.stringify(payload) });
+const creationReceipt = (replayed = false) => ({ outcome: 'created', request_id: operationKey, replayed, invoice: { id: invoiceId, business_id: 'business', reference_code: 'WA-IN-1234', status: 'draft' } });
+it('keyed draft create uses one canonical receipt RPC and validates actual result identity', async () => {
+  h.rpc.mockResolvedValue({ data: creationReceipt(), error: null });
+  const res = await createInvoice(keyed()); expect(res.status).toBe(201);
+  expect(await res.json()).toMatchObject({ id: invoiceId, business_id: 'business', creation_request_id: operationKey, creation_outcome: 'created', replayed: false });
+  expect(h.rpc).toHaveBeenCalledExactlyOnceWith('save_invoice_draft_once_676',{p_business_id:'business',p_request_id:operationKey,p_body:body,p_replay_only:false});
+});
+it('keyed replay after current tier denial can only reconcile existing receipt', async () => {
+  h.allowed=false; h.rpc.mockResolvedValue({data:creationReceipt(true),error:null});
+  const res=await createInvoice(keyed());expect(res.status).toBe(200);expect(await res.json()).toMatchObject({id:invoiceId,replayed:true});
+  expect(h.rpc).toHaveBeenCalledExactlyOnceWith('save_invoice_draft_once_676',{p_business_id:'business',p_request_id:operationKey,p_body:body,p_replay_only:true});
+  h.rpc.mockResolvedValue({data:{outcome:'unresolved',request_id:operationKey},error:null});
+  expect((await createInvoice(keyed())).status).toBe(429);expect(h.rpc.mock.calls.every(call=>call[0]==='save_invoice_draft_once_676'&&call[1].p_replay_only)).toBe(true);
+});
+it('keyed route denies malformed key, foreign and unauthenticated owners before RPC', async()=>{
+  expect((await createInvoice(keyed(body,'invalid'))).status).toBe(400);
+  h.owned=false;expect((await createInvoice(keyed())).status).toBe(403);
+  h.user=false;expect((await createInvoice(keyed())).status).toBe(401);expect(h.rpc).not.toHaveBeenCalled();
+});
+it.each(['conflict','missing','validation_rejected'])('keyed %s returns explicit no-duplicate result',async outcome=>{
+  h.rpc.mockResolvedValue({data:{outcome,request_id:operationKey},error:null});const res=await createInvoice(keyed());
+  expect(res.status).toBe(outcome==='validation_rejected'?400:409);expect(await res.json()).toMatchObject({creation_request_id:operationKey,creation_outcome:outcome});
+});
+it.each(['error','malformed','wrong_business','wrong_key'])('keyed %s remains unconfirmed, no retry or false success',async kind=>{
+  const receipt=creationReceipt(); if(kind==='wrong_business')receipt.invoice.business_id='foreign';if(kind==='wrong_key')receipt.request_id=invoiceId;
+  h.rpc.mockResolvedValue({data:kind==='malformed'?{outcome:'created'}:receipt,error:kind==='error'?{message:'unavailable'}:null});
+  const res=await createInvoice(keyed());expect(res.status).toBe(503);expect(await res.json()).not.toHaveProperty('creation_outcome');expect(h.rpc).toHaveBeenCalledTimes(1);
+});
+it('owner-only creation lookup uses replay-only RPC and safe response; absence is unresolved',async()=>{
+  const request=new NextRequest(`http://localhost/api/invoices?business_id=business&creation_request_id=${operationKey}`);
+  h.rpc.mockResolvedValue({data:creationReceipt(true),error:null});const res=await getInvoices(request);
+  expect(res.status).toBe(200);expect(await res.json()).toMatchObject({id:invoiceId,creation_outcome:'created',replayed:true});
+  expect(h.rpc).toHaveBeenCalledExactlyOnceWith('save_invoice_draft_once_676',{p_business_id:'business',p_request_id:operationKey,p_body:null,p_replay_only:true});
+  h.rpc.mockResolvedValue({data:{outcome:'unresolved',request_id:operationKey},error:null});expect(await (await getInvoices(request)).json()).toMatchObject({creation_outcome:'unresolved'});
+  h.owned=false;expect((await getInvoices(request)).status).toBe(403);expect(h.rpc).toHaveBeenCalledTimes(2);
+});
+
+it('keyed malformed invoice details still reach the same-key conflict or terminal validation authority', async()=>{
+  const invalid={business_id:'business',items:[]};
+  h.rpc.mockResolvedValue({data:{outcome:'conflict',request_id:operationKey},error:null});
+  expect((await createInvoice(keyed(invalid))).status).toBe(409);
+  expect(h.rpc).toHaveBeenCalledExactlyOnceWith('save_invoice_draft_once_676',{p_business_id:'business',p_request_id:operationKey,p_body:invalid,p_replay_only:false});
+  h.rpc.mockResolvedValue({data:{outcome:'validation_rejected',request_id:operationKey},error:null});
+  expect((await createInvoice(keyed(invalid))).status).toBe(400);
 });
