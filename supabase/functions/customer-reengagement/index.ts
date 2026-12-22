@@ -25,6 +25,7 @@ const whatsappPhoneId = Deno.env.get('WHATSAPP_PHONE_NUMBER_ID') || '';
 import { withEdgeAttemptRecording } from '../_shared/attempt-recording.ts';
 import { resolveRecipientCountry } from '../_shared/phone-country.ts';
 import { customerSendBlocked } from '../_shared/customer-suspension.ts';
+import { marketingOptOutState } from '../_shared/messaging-opt-out.ts';
 
 async function sendWhatsApp(to: string, text: string, supabase: ReturnType<typeof createClient>, businessId: string): Promise<boolean> {
   if (!whatsappToken || !whatsappPhoneId) {
@@ -103,6 +104,12 @@ Deno.serve(async () => {
     if (customer.reengagement_sent_at && customer.reengagement_sent_at > sevenDaysAgo) continue;
     // #1103: never message a suspended customer (fails closed).
     if (await customerSendBlocked(supabase, customer.phone)) continue;
+    // #1397: after STOP, this number gets no marketing message (fails closed).
+    const optOut = await marketingOptOutState(supabase, customer.phone, customer.business_id);
+    if (optOut !== 'none') {
+      if (optOut === 'error') log.error(`[customer-reengagement] Opt-out check failed for ${customer.id}; not sending`);
+      continue;
+    }
 
     const biz = customer.businesses as unknown as { name: string; category: string; country_code: string } | null;
     if (!biz) continue;
