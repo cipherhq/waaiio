@@ -1397,7 +1397,7 @@ const FLOW_COPY: Record<string, Record<string, string>> = {
     'ordering.address_too_short': 'That address too short. Abeg include the street name and area.',
     'ordering.package_desc': '📦 Wetin you dey send?\n\nDescribe the package small (e.g., "Small box of documents"):',
     'ordering.package_hint': 'Abeg add small description so the rider go know wetin to expect.',
-    'ordering.package_photo': '📸 You wan add photo of the package?\n\nThis go help the rider identify am. You fit tap Skip too.',
+    'ordering.package_photo': '📸 You wan add photo of the package?\n\nThis go help the rider identify am. You fit tap Skip am too.',
     'ordering.promo_no_continue': "No, continue",
 
     // Order status labels
@@ -4836,7 +4836,7 @@ const FLOW_COPY: Record<string, Record<string, string>> = {
     'ordering.address_too_short': 'Address no tee pi. Daa kwan din ne beaeɛ no.',
     'ordering.package_desc': '📦 Dɛn na woreso?\n\nKyerɛ package no tiawa (te sɛ "Apampam adepa"):',
     'ordering.package_hint': 'Daa kyerɛmu tiawa sɛdeɛ rider no bɛhunu dɛn na ɔrehwehwɛ.',
-    'ordering.package_photo': '📸 Wopɛ sɛ wobɛfa package foto?\n\nEyi bɛboa rider no ahu no. Wotwere daa Skip nso.',
+    'ordering.package_photo': '📸 Wopɛ sɛ wobɛfa package foto?\n\nEyi bɛboa rider no ahu no. Wotwere daa Kwa nso.',
     'ordering.promo_no_continue': 'Dabi, toa so',
     'order_status.pending': 'Twɛn',
     'order_status.confirmed': 'Agyei',

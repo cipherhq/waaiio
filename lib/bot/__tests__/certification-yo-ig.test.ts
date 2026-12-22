@@ -43,7 +43,6 @@ const LANGS = ['yo', 'ig', 'ha'] as const;
  * (no translatable words). Kept explicit so a new English leftover fails.
  */
 const SAME_AS_ENGLISH_ALLOWED: Record<(typeof LANGS)[number], readonly string[]> = {
-  // Owner 2026-12-22: Yoruba uses the loanword "Menu" for the bot menu ("Àkójọ" means list).
   // Owner 2026-12-22: Yoruba uses the loanword "Menu" for the bot menu and for Verify's
   // navigation button ("Àkójọ" means list).
   yo: ['menu.title', 'genuine.button_menu'],
