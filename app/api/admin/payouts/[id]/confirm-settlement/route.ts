@@ -7,6 +7,7 @@ import { formatPayoutAmount } from '@/lib/payouts/format-amount';
 import { requirePlatformAdmin } from '@/lib/admin-auth';
 import { consumeStepUp, StepUpError } from '@/lib/admin-step-up';
 import { logAdminAudit } from '@/lib/admin-audit';
+import { authorizeWeekCloseQaMutation, currentWeekCloseQaAdmin, readWeekCloseQaPin, weekCloseQaPayoutMatches, WEEK_CLOSE_QA_FLAG } from '@/lib/payouts/week-close-qa';
 
 /**
  * POST /api/admin/payouts/[id]/confirm-settlement
@@ -26,12 +27,12 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const { id } = await params;
   // FIN-001: Payout kill switch — must be explicitly enabled
-  if (process.env.ENABLE_PAYOUTS !== 'true') {
+  const qaPin = readWeekCloseQaPin('confirm', id);
+  if (process.env.ENABLE_PAYOUTS !== 'true' && !qaPin) {
     return NextResponse.json({ error: 'Payouts are currently disabled' }, { status: 503 });
   }
-
-  const { id } = await params;
 
   const admin = await requirePlatformAdmin(request, { requiredRole: 'admin' });
   if (!admin) {
@@ -66,12 +67,16 @@ export async function POST(
   // ── Fetch and validate payout ──
   const { data: payout } = await serviceClient
     .from('business_payouts')
-    .select('id, business_id, net_amount, currency, status, transfer_method, payout_account_id, notes')
+    .select('id, business_id, net_amount, currency, status, transfer_method, payout_account_id, notes, flags, period_start, period_end, covered_from, covered_to, hold_reason')
     .eq('id', id)
     .single();
 
   if (!payout) {
     return NextResponse.json({ error: 'Payout not found' }, { status: 404 });
+  }
+  if ((qaPin || (Array.isArray(payout.flags) && payout.flags.some((flag: { type?: string }) => flag?.type === WEEK_CLOSE_QA_FLAG)))
+    && (!qaPin || !weekCloseQaPayoutMatches(qaPin, payout, 'manual_bank', transfer_reference.trim()))) {
+    return NextResponse.json({ error: 'Staging test payout or transfer proof is unavailable' }, { status: 403 });
   }
   try {
     if (await getMerchantAccountingHold(serviceClient, payout.business_id)) {
@@ -132,6 +137,9 @@ export async function POST(
   // 4. Transitions approved → paid
   // 5. Inserts audit log
   // All in one transaction — if any step fails, everything rolls back.
+  if (qaPin && (!await currentWeekCloseQaAdmin(request, admin) || !await authorizeWeekCloseQaMutation(serviceClient, qaPin, transfer_reference.trim()))) {
+    return NextResponse.json({ error: 'Staging test payout scope changed' }, { status: 409 });
+  }
   const { data: rpcResult, error: rpcError } = await serviceClient.rpc(
     'confirm_manual_settlement',
     {
@@ -179,6 +187,9 @@ export async function POST(
       error: 'Settlement confirmation returned no result. Please check payout status.',
     }, { status: 500 });
   }
+
+  // The QA transfer was a verified sandbox simulation, not a real bank settlement.
+  if (qaPin) return NextResponse.json({ success: true, status: 'paid', sandbox_simulation: true });
 
   // ── Notification (non-blocking) ──
   const { data: biz } = await serviceClient

@@ -17,6 +17,10 @@ interface PayoutFlag {
   severity?: string;
 }
 
+function isWeekCloseQaPayout(payout: { flags?: PayoutFlag[] } | null): boolean {
+  return payout?.flags?.some(flag => flag.type === 'staging_week_close_qa') === true;
+}
+
 interface PayoutRecord {
   id: string;
   business_id: string;
@@ -274,6 +278,7 @@ export default function Payouts() {
   function openApproveModal(p: PayoutRecord) {
     setApproveTarget(p);
     setApproveAccountInfo(null);
+    if (isWeekCloseQaPayout(p)) { setTransferMethod('manual_bank'); setTransferRef(''); }
     loadApproveAccount(p.payout_account_id, p.business_id);
   }
 
@@ -447,6 +452,10 @@ export default function Payouts() {
           const data = await res.json();
           if (!res.ok) {
             if (res.status === 409 && data.code === 'confirm_refused_owed_now') {
+              if (isWeekCloseQaPayout(confirmTarget)) {
+                setConfirmError('Sandbox test payout scope changed. Stop and review the test evidence.');
+                return;
+              }
               // W16: a refund changed what the shop is owed; ask whether the transfer was sent.
               const figuresRes = await fetch(`${apiUrl}/api/admin/payouts/figures?businessId=${confirmTarget.business_id}&currency=${confirmTarget.currency}&payoutId=${confirmTarget.id}`, {
                 headers: { Authorization: `Bearer ${accessToken}` },
@@ -1045,13 +1054,14 @@ export default function Payouts() {
                   onChange={e => setTransferMethod(e.target.value)}
                   className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm text-gray-900 focus:border-brand focus:outline-none"
                 >
-                  <option value="manual_bank">Manual Bank Transfer</option>
-                  <option value="paystack_transfer">Paystack Transfer (API)</option>
-                  <option value="stripe_transfer">Stripe Transfer (API)</option>
+                  <option value="manual_bank">{isWeekCloseQaPayout(approveTarget) ? 'Manual Sandbox Settlement' : 'Manual Bank Transfer'}</option>
+                  {!isWeekCloseQaPayout(approveTarget) && <option value="paystack_transfer">Paystack Transfer (API)</option>}
+                  {!isWeekCloseQaPayout(approveTarget) && <option value="stripe_transfer">Stripe Transfer (API)</option>}
                 </select>
               </div>
+              {isWeekCloseQaPayout(approveTarget) && <p className="text-sm text-gray-500">Simulated week close in staging. Approval reserves the test amount only; it does not initiate a transfer.</p>}
 
-              {transferMethod.startsWith('manual') && (
+              {transferMethod.startsWith('manual') && !isWeekCloseQaPayout(approveTarget) && (
                 <div>
                   <label className="block text-sm font-medium text-gray-700">Transfer Reference</label>
                   <input
@@ -1165,7 +1175,7 @@ export default function Payouts() {
             <div className="mt-4 space-y-4">
               <div>
                 <label className="block text-sm font-medium text-gray-700">
-                  Bank Transfer Reference <span className="text-red-500">*</span>
+                  {isWeekCloseQaPayout(confirmTarget) ? 'Verified Sandbox Transfer Reference' : 'Bank Transfer Reference'} <span className="text-red-500">*</span>
                 </label>
                 <input
                   type="text"
@@ -1175,7 +1185,7 @@ export default function Payouts() {
                   className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm text-gray-900 focus:border-brand focus:outline-none"
                 />
                 <p className="mt-1 text-xs text-gray-500">
-                  Enter the bank transfer reference, session ID, or receipt number from your bank.
+                  {isWeekCloseQaPayout(confirmTarget) ? 'Enter the independently verified successful test transfer reference.' : 'Enter the bank transfer reference, session ID, or receipt number from your bank.'}
                 </p>
               </div>
 
@@ -1187,7 +1197,7 @@ export default function Payouts() {
                   className="mt-0.5 h-4 w-4 rounded border-gray-300 text-brand focus:ring-brand"
                 />
                 <span className="text-sm text-gray-700">
-                  I confirm that the bank transfer for this payout has been completed and the funds have left the platform account. This attestation will be recorded in the audit log.
+                  {isWeekCloseQaPayout(confirmTarget) ? 'I confirm that the verified sandbox test transfer succeeded. This records a staging simulation only; no real bank funds moved.' : 'I confirm that the bank transfer for this payout has been completed and the funds have left the platform account. This attestation will be recorded in the audit log.'}
                 </span>
               </label>
             </div>

@@ -13,6 +13,7 @@ import { figuresRefused, payoutFigures, type FiguresResult } from '@/lib/payouts
 import { logAdminAudit } from '@/lib/admin-audit';
 import { checkVerificationLimit } from '@/lib/payouts/verification-limit';
 import { parsePayoutClaimIdentity, parsePayoutClaimSnapshot, verifyPayoutClaimSnapshot, PAYOUT_PROVIDER_TIMEOUT_MS } from '@/lib/payouts/claim-snapshot';
+import { authorizeWeekCloseQaMutation, currentWeekCloseQaAdmin, readWeekCloseQaPin, weekCloseQaPayoutMatches, WEEK_CLOSE_QA_FLAG } from '@/lib/payouts/week-close-qa';
 
 const paystackSecretKey = process.env.PAYSTACK_SECRET_KEY || '';
 const stripeSecretKey = process.env.STRIPE_SECRET_KEY || '';
@@ -33,7 +34,8 @@ export async function POST(
   const { id } = await params;
 
   // FIN-001: Payout kill switch
-  if (process.env.ENABLE_PAYOUTS !== 'true') {
+  const qaPin = readWeekCloseQaPin('approve', id);
+  if (process.env.ENABLE_PAYOUTS !== 'true' && !qaPin) {
     return NextResponse.json({ error: 'Payouts are currently disabled' }, { status: 503 });
   }
 
@@ -62,6 +64,10 @@ export async function POST(
 
   if (!payout) {
     return NextResponse.json({ error: 'Payout not found' }, { status: 404 });
+  }
+  if ((qaPin || (Array.isArray(payout.flags) && payout.flags.some((flag: { type?: string }) => flag?.type === WEEK_CLOSE_QA_FLAG)))
+    && (!qaPin || reference || !weekCloseQaPayoutMatches(qaPin, payout, transfer_method))) {
+    return NextResponse.json({ error: 'Staging test payout is unavailable for this operation' }, { status: 403 });
   }
   try {
     if (await getMerchantAccountingHold(serviceClient, payout.business_id)) {
@@ -272,6 +278,9 @@ export async function POST(
   // ═══════════════════════════════════════════════════════════
 
   if (!AUTOMATED_TRANSFER_METHODS.has(transfer_method)) {
+    if (qaPin && (effectiveAccountId !== qaPin.accountId || !await currentWeekCloseQaAdmin(request, admin) || !await authorizeWeekCloseQaMutation(serviceClient, qaPin))) {
+      return NextResponse.json({ error: 'Staging test payout scope changed' }, { status: 409 });
+    }
     // Manual bank transfer: approve only — settlement confirmed separately
     // via /api/admin/payouts/[id]/confirm-settlement with required transfer_reference.
     // The database takes the shop lock and checks owed now (M571, F44).
@@ -301,7 +310,7 @@ export async function POST(
     // The approval and its audit have already committed. Notification failures
     // cannot turn a committed approval into an apparent failure.
     try {
-      await notifyPayout(serviceClient, payout, 'approved', transfer_method, reference);
+      if (!qaPin) await notifyPayout(serviceClient, payout, 'approved', transfer_method, reference);
     } catch (err) {
       logger.error('[PAYOUT] Approval notification failed', { payout_id: id, ...safeLogErrorContext(err) });
     }

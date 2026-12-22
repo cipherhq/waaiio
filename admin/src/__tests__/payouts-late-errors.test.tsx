@@ -67,6 +67,37 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
+describe('Temporary staging week-close sandbox copy', () => {
+  const flags = [{ type: 'staging_week_close_qa', message: 'Sandbox only', severity: 'info' }];
+
+  it('shows the held test approval as manual-only, without transfer reference or automated transfer methods', async () => {
+    m.routes['/api/admin/payouts'] = { body: { payouts: [payout({ status: 'held', flags })], total_pages: 1 } };
+    render(<Payouts />);
+    fireEvent.click(await screen.findByRole('button', { name: /Needs Review/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Approve' }));
+    expect(await screen.findByText(/Simulated week close in staging/)).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Manual Sandbox Settlement' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /Paystack Transfer/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /Stripe Transfer/ })).not.toBeInTheDocument();
+    expect(screen.queryByText('Transfer Reference')).not.toBeInTheDocument();
+    expect(m.execute).not.toHaveBeenCalled();
+  });
+
+  it('requires truthful sandbox attestation and uses the existing native confirmation step-up', async () => {
+    m.routes['/api/admin/payouts'] = { body: { payouts: [payout({ status: 'approved', transfer_method: 'manual_bank', flags })], total_pages: 1 } };
+    m.routes['/p1/confirm-settlement'] = { body: { success: true, status: 'paid', sandbox_simulation: true } };
+    render(<Payouts />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirm Settlement' }));
+    expect(screen.getByText(/no real bank funds moved/)).toBeInTheDocument();
+    expect(screen.queryByText(/funds have left the platform account/)).not.toBeInTheDocument();
+    fireEvent.change(screen.getByPlaceholderText(/NIP/), { target: { value: 'SANDBOX-REF' } });
+    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Confirm Settlement' }).at(-1)!);
+    await waitFor(() => expect(m.execute).toHaveBeenCalledWith(expect.objectContaining({ actionType: 'payout_confirm_settlement', targetId: 'p1', params: { transfer_reference: 'SANDBOX-REF', attestation: true } })));
+    expect(m.fetch.mock.calls.filter(([url]) => String(url).endsWith('/p1/confirm-settlement'))).toHaveLength(1);
+  });
+});
+
 describe('Payouts: plain-word tags only (F12; Owner Q3 "Tags only for now")', () => {
   it('statuses read in plain words, and the money buttons stay in the table', async () => {
     m.routes['/api/admin/payouts'] = { body: { payouts: [payout(), payout({ id: 'p2', status: 'approved', transfer_method: 'manual_bank' })], total_pages: 1 } };
