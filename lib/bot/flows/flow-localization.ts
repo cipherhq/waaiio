@@ -7234,6 +7234,9 @@ export const LIST_TITLE_KEYS: readonly string[] = [
   'updates.optin_title',
   // My Account "Get updates" row (#591 Q6)
   'updates.account_title',
+  // rendered as a list title by appointment.flow.ts; registered so the ≤24-character
+  // governance test covers it in every locale, not only the certified yo/ig/ha.
+  'cap.appointment',
 ];
 
 /** Keys used as WhatsApp footer (max 60 chars). */
