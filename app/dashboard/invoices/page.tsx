@@ -3,8 +3,8 @@ import { PageHelp } from '@/components/dashboard/PageHelp';
 import { type CountryCode } from '@/lib/constants';
 
 import PlacesAutocomplete from '@/components/ui/PlacesAutocomplete';
-import { useState, useEffect, useCallback, useMemo } from 'react';
-import { useBusiness } from '@/components/dashboard/DashboardProvider';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useDashboard, type Business } from '@/components/dashboard/DashboardProvider';
 import { createClient } from '@/lib/supabase/client';
 import { CsvExportButton } from '@/components/dashboard/CsvExportButton';
 import EmptyState from '@/components/dashboard/EmptyState';
@@ -95,7 +95,13 @@ function getStatusBadge(status: string) {
 }
 
 export default function InvoicesPage() {
-  const business = useBusiness();
+  const { business, userId } = useDashboard();
+  return <BusinessInvoices key={`${userId}:${business.owner_id}:${business.id}`} business={business} userId={userId} />;
+}
+
+const CREATE_KEY = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function BusinessInvoices({ business, userId }: { business: Business; userId: string }) {
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -130,6 +136,38 @@ export default function InvoicesPage() {
   const [notes, setNotes] = useState('');
   const [terms, setTerms] = useState('');
   const [saving, setSaving] = useState(false);
+  const saveFlight = useRef(false);
+  const mounted = useRef(true);
+  const createIntent = useRef<{ key: string; body?: string } | null>(null);
+  const [createRecovery, setCreateRecovery] = useState<'checking' | 'unconfirmed' | null>(null);
+  const intentStorage = `waaiio:invoice-create:${userId}:${business.id}`;
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+
+  function pendingCreateKey(): string | null {
+    if (createIntent.current) return createIntent.current.key;
+    try {
+      const key = sessionStorage.getItem(intentStorage);
+      return key && CREATE_KEY.test(key) ? key : null;
+    } catch { return null; }
+  }
+
+  function rememberCreate(key: string, body?: string) {
+    createIntent.current = { key, body };
+    try { sessionStorage.setItem(intentStorage, key); } catch { /* current form retains its key */ }
+  }
+
+  function clearCreate(key: string) {
+    if (createIntent.current?.key === key) createIntent.current = null;
+    try { if (sessionStorage.getItem(intentStorage) === key) sessionStorage.removeItem(intentStorage); } catch { /* no persisted key */ }
+  }
+
+  function confirmedCreate(payload: unknown, key: string) {
+    if (!payload || typeof payload !== 'object') return false;
+    const data = payload as Record<string, unknown>;
+    return data.creation_request_id === key && data.creation_outcome === 'created'
+      && typeof data.id === 'string' && CREATE_KEY.test(data.id) && data.business_id === business.id
+      && typeof data.reference_code === 'string' && !!data.reference_code && typeof data.replayed === 'boolean';
+  }
 
   // Send modal state
   const [sendModalInvoice, setSendModalInvoice] = useState<Invoice | null>(null);
@@ -223,13 +261,56 @@ export default function InvoicesPage() {
     setEditingId(null);
   }
 
-  function openCreate() {
-    resetForm();
+  async function openCreate() {
+    if (saveFlight.current) return;
+    const key = pendingCreateKey();
+    if (!createIntent.current?.body) {
+      resetForm();
+      if (key) rememberCreate(key);
+    } else if (editingId) resetForm();
     setShowForm(true);
+    setCreateRecovery(key ? 'checking' : null);
+    if (!key) return;
+    saveFlight.current = true;
+    try {
+      const res = await fetch(`/api/invoices?business_id=${business.id}&creation_request_id=${key}`, { cache: 'no-store' });
+      const data = await res.json();
+      if (res.ok && confirmedCreate(data, key)) {
+        clearCreate(key);
+        if (!mounted.current) return;
+        setCreateRecovery(null); setShowForm(false); resetForm();
+        toast(`Previous invoice ${data.reference_code} was saved.`);
+        await loadInvoices();
+        return;
+      }
+      if (res.ok && data?.creation_request_id === key && data.creation_outcome === 'validation_rejected') {
+        clearCreate(key);
+        if (mounted.current) { setCreateRecovery(null); toast('Previous invoice was not created. You may correct the details.'); }
+        return;
+      }
+      if (mounted.current) setCreateRecovery('unconfirmed');
+    } catch { if (mounted.current) setCreateRecovery('unconfirmed'); }
+    finally { saveFlight.current = false; }
+  }
+
+  function closeForm() {
+    if (saveFlight.current) return;
+    setShowForm(false);
+    if (!createIntent.current?.body || editingId) resetForm();
+  }
+
+  function startSeparateInvoice() {
+    if (saveFlight.current || !confirm('The previous invoice may have been saved. Check your invoices before starting a separate invoice. Continue with a separate invoice?')) return;
+    const key = pendingCreateKey();
+    if (key) clearCreate(key);
+    resetForm();
+    setCreateRecovery(null);
   }
 
   function openEdit(inv: Invoice) {
+    if (saveFlight.current) return;
     if (inv.tax_terms_locked_at) { toast('Amounts are locked for sending. Create a new invoice to revise them.'); return; }
+    setCreateRecovery(null);
     setEditingId(inv.id);
     setInvoiceCurrency(inv.currency);
     setCustomerName(inv.customer_name);
@@ -280,10 +361,14 @@ export default function InvoicesPage() {
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
-    if (!customerName || items.length === 0 || !items[0].description || inheritedTaxUnresolved) return;
-    if (legacyCurrency && !Number.isFinite(invoiceTax.tax_rate_bps ?? 0)) { toast('Enter a valid tax rate with at most four decimal places.'); return; }
+    if (saveFlight.current) return;
+    const originalBody = !editingId ? createIntent.current?.body : undefined;
+    if (!originalBody && (!customerName || items.length === 0 || !items[0].description || inheritedTaxUnresolved)) return;
+    if (!originalBody && legacyCurrency && !Number.isFinite(invoiceTax.tax_rate_bps ?? 0)) { toast('Enter a valid tax rate with at most four decimal places.'); return; }
 
+    saveFlight.current = true;
     setSaving(true);
+    let key: string | null = null;
     try {
       const body = {
         business_id: business.id,
@@ -306,6 +391,11 @@ export default function InvoicesPage() {
         terms: terms || undefined,
       };
 
+      const serialized = originalBody ?? JSON.stringify(body);
+      if (!editingId) {
+        key = pendingCreateKey() ?? crypto.randomUUID();
+        rememberCreate(key, serialized);
+      }
       const res = editingId
         ? await fetch(`/api/invoices/${editingId}`, {
             method: 'PUT',
@@ -314,20 +404,38 @@ export default function InvoicesPage() {
           })
         : await fetch('/api/invoices', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(body),
+            headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key! },
+            body: serialized,
           });
 
-      if (res.ok) {
-        setShowForm(false);
-        resetForm();
-        await loadInvoices();
-        toast(editingId ? 'Invoice updated' : 'Invoice created');
-      } else { const result = await res.json(); toast(result.error || 'Unable to save invoice'); }
-    } catch (err) {
-      console.error('Save failed:', err);
+      if (key) {
+        const result = await res.json();
+        if (res.ok && confirmedCreate(result, key)) {
+          clearCreate(key);
+          if (!mounted.current) return;
+          setCreateRecovery(null); setShowForm(false); resetForm();
+          toast(result.replayed ? 'Invoice already saved' : 'Invoice created');
+          await loadInvoices();
+        } else if (res.status === 400 && result?.creation_request_id === key && result.creation_outcome === 'validation_rejected') {
+          clearCreate(key);
+          if (mounted.current) { setCreateRecovery(null); toast(result.error || 'Correct the invoice details before creating a new invoice.'); }
+        } else if (mounted.current) {
+          setCreateRecovery('unconfirmed');
+          if (res.status === 429 && typeof result?.error === 'string') toast(result.error);
+        }
+      } else if (mounted.current) {
+        if (res.ok) { setShowForm(false); resetForm(); await loadInvoices(); toast('Invoice updated'); }
+        else { const result = await res.json(); toast(result.error || 'Unable to save invoice'); }
+      }
+    } catch {
+      if (!key) console.error('Invoice save failed');
+      if (mounted.current) {
+        if (key) setCreateRecovery('unconfirmed');
+        else toast('Unable to save invoice');
+      }
     } finally {
-      setSaving(false);
+      saveFlight.current = false;
+      if (mounted.current) setSaving(false);
     }
   }
 
@@ -407,6 +515,9 @@ export default function InvoicesPage() {
     { key: 'paid', label: 'Paid' },
     { key: 'overdue', label: 'Overdue' },
   ];
+
+  const submittedCreate = !editingId ? createIntent.current?.body : undefined;
+  const priorDetails = submittedCreate ? JSON.parse(submittedCreate) as { customer_name: string; currency?: string; items: FormItem[] } : null;
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-8">
@@ -697,7 +808,7 @@ export default function InvoicesPage() {
               <h2 className="text-lg font-bold text-gray-900">
                 {editingId ? 'Edit Invoice' : 'New Invoice'}
               </h2>
-              <button onClick={() => { setShowForm(false); resetForm(); }} className="text-gray-400 hover:text-gray-600">
+              <button type="button" aria-label="Close invoice form" disabled={saving || createRecovery === 'checking'} onClick={closeForm} className="text-gray-400 hover:text-gray-600 disabled:opacity-50">
                 <svg aria-hidden="true" className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
                 </svg>
@@ -705,6 +816,19 @@ export default function InvoicesPage() {
             </div>
 
             <form onSubmit={handleSave} className="space-y-4">
+              {!editingId && createRecovery && <div role="status" className="rounded border border-amber-200 bg-amber-50 p-3 text-sm">
+                {createRecovery === 'checking' ? 'Checking your previous invoice…' : <>
+                  The previous invoice creation is unconfirmed. {createIntent.current?.body ? 'Retry the original submitted details' : 'Re-enter the same submitted details and retry'} or check your invoices.
+                  <button type="button" disabled={saving} onClick={startSeparateInvoice} className="mt-2 block font-medium text-brand">Start a separate invoice</button>
+                </>}
+              </div>}
+              {priorDetails ? <div className="rounded border border-gray-200 p-3 text-sm">
+                <p className="font-semibold">Previous submission</p>
+                <p>{priorDetails.customer_name}</p>
+                <ul className="mt-1 list-inside list-disc">{priorDetails.items.map((item, index) => <li key={index}>{item.quantity} × {item.description}</li>)}</ul>
+                {priorDetails.currency && <p>{priorDetails.currency}</p>}
+                <p className="mt-1 text-gray-500">Retry uses the original submitted details, including prices, tax, discounts and terms.</p>
+              </div> : <fieldset disabled={saving || createRecovery === 'checking'} className="space-y-4">
               {/* Customer */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="sm:col-span-2">
@@ -942,21 +1066,23 @@ export default function InvoicesPage() {
                 </div>
               </div>}
 
+              </fieldset>}
               {/* Actions */}
               <div className="flex gap-3 pt-2">
                 <button
                   type="button"
-                  onClick={() => { setShowForm(false); resetForm(); }}
+                  onClick={closeForm}
+                  disabled={saving || createRecovery === 'checking'}
                   className="flex-1 rounded-lg border border-gray-300 px-4 py-2.5 text-sm font-medium text-gray-700 transition hover:bg-gray-50"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  disabled={saving || inheritedTaxUnresolved || !customerName || !items[0]?.description}
+                  disabled={saving || createRecovery === 'checking' || (!submittedCreate && (inheritedTaxUnresolved || !customerName || !items[0]?.description))}
                   className="flex-1 rounded-lg bg-brand px-4 py-2.5 text-sm font-medium text-white transition hover:opacity-90 disabled:opacity-50"
                 >
-                  {saving ? 'Saving...' : editingId ? 'Update Invoice' : 'Create Invoice'}
+                  {saving ? 'Saving...' : editingId ? 'Update Invoice' : createRecovery === 'unconfirmed' ? 'Retry invoice creation' : 'Create Invoice'}
                 </button>
               </div>
             </form>

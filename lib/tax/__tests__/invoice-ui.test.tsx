@@ -3,7 +3,7 @@ import React from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 const h = vi.hoisted(() => ({ currency: 'GBP', country: 'UK', id: 'business' }));
-vi.mock('@/components/dashboard/DashboardProvider', () => ({ useBusiness: () => ({ id: h.id, country_code: h.country }) }));
+vi.mock('@/components/dashboard/DashboardProvider', () => ({ useDashboard: () => ({ userId: 'owner', business: { id: h.id, owner_id: 'owner', country_code: h.country } }) }));
 vi.mock('@/lib/constants', async original => ({ ...await original<typeof import('@/lib/constants')>(), getCurrencyCode: () => h.currency }));
 vi.mock('@/lib/countries', () => ({ loadCountries: async () => {} }));
 vi.mock('@/lib/supabase/client', () => ({ createClient: () => ({}) }));
@@ -13,10 +13,10 @@ vi.mock('@/components/dashboard/CsvExportButton', () => ({ CsvExportButton: () =
 import InvoicesPage from '@/app/dashboard/invoices/page';
 let fetcher: ReturnType<typeof vi.fn>;
 beforeEach(() => {
- h.currency = 'GBP'; h.country = 'UK'; h.id = 'business';
- fetcher = vi.fn(async (url: string, options?: { method?: string }) => ({ ok: true, json: async () => url.includes('tax-settings')
+ h.currency = 'GBP'; h.country = 'UK'; h.id = 'business'; sessionStorage.clear();
+ fetcher = vi.fn(async (url: string, options?: RequestInit) => ({ ok: true, json: async () => url.includes('tax-settings')
   ? { settings: { enabled: true, label: 'VAT', rate_bps: 887.5, price_mode: 'exclusive' } }
-  : options?.method === 'POST' ? { id: 'invoice', total_amount: 16.33 } : { invoices: [] } }));
+  : options?.method === 'POST' ? { id: 'a1111111-1111-4111-8111-111111111111', total_amount: 16.33, business_id: h.id, reference_code: 'WA-IN-1234', creation_request_id: new Headers(options.headers).get('Idempotency-Key'), creation_outcome: 'created', replayed: false } : { invoices: [] } }));
  vi.stubGlobal('fetch', fetcher);
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -69,6 +69,7 @@ it('ignores an old business response after switching and waits for the current d
    : Promise.resolve({ ok: true, json: async () => ({ invoices: [] }) }));
  const view = render(<InvoicesPage />); fireEvent.click(await screen.findByRole('button', { name: 'New Invoice' }));
  h.id='business-b'; view.rerender(<InvoicesPage />);
+ fireEvent.click(await screen.findByRole('button', { name: 'New Invoice' }));
  await act(async () => { resolvers.get('/api/businesses/business/tax-settings')!({ ok: true, json: async () => ({ settings: { enabled: true, label: 'Old tax', rate_bps: 500, price_mode: 'exclusive' } }) }); });
  expect(screen.getByText('Loading business tax settings…')).toBeTruthy();
  expect(screen.queryByText(/Business default: Old tax/)).toBeNull();

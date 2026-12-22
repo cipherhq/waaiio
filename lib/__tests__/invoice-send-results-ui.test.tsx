@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 const mock = vi.hoisted(() => ({ fetch: vi.fn(), invoices: [] as Record<string, unknown>[] }));
-vi.mock('@/components/dashboard/DashboardProvider', () => ({ useBusiness: () => ({ id: 'biz', country_code: 'NG', name: 'Synthetic Shop', logo_url: 'synthetic-logo' }) }));
+vi.mock('@/components/dashboard/DashboardProvider', () => ({ useDashboard: () => ({ userId: 'owner', business: { id: 'biz', owner_id: 'owner', country_code: 'NG', name: 'Synthetic Shop', logo_url: 'synthetic-logo' } }) }));
 vi.mock('@/lib/supabase/client', () => ({ createClient: () => ({}) }));
 vi.mock('@/lib/countries', () => ({ loadCountries: async () => [] }));
 vi.mock('@/components/dashboard/PageHelp', () => ({ PageHelp: () => null }));

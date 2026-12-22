@@ -10,6 +10,7 @@ const state = vi.hoisted(() => ({
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock('@/components/dashboard/DashboardProvider', () => ({
   useBusiness: () => ({ id: 'business-1', name: 'Fixture', category: 'other', country_code: 'NG', currency: 'NGN', capabilities: ['ticketing'], subscription_tier: 'business' }),
+  useDashboard: () => ({ userId: 'owner-fixture', business: { id: 'business-1', owner_id: 'owner-fixture', name: 'Fixture', category: 'other', country_code: 'NG', currency: 'NGN', capabilities: ['ticketing'], subscription_tier: 'business' } }),
 }));
 vi.mock('@/lib/supabase/client', () => ({
   createClient: () => ({

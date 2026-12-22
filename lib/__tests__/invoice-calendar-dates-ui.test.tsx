@@ -5,7 +5,7 @@ import { cleanup, render, screen, within } from '@testing-library/react';
 
 vi.mock('next/navigation', () => ({ useParams: () => ({ token: 'synthetic-token' }) }));
 vi.mock('@/components/ReturnToShop', () => ({ ReturnToShop: () => null }));
-vi.mock('@/components/dashboard/DashboardProvider', () => ({ useBusiness: () => ({ id: 'shop', country_code: 'NG' }) }));
+vi.mock('@/components/dashboard/DashboardProvider', () => ({ useDashboard: () => ({ userId: 'synthetic-owner', business: { id: 'shop', owner_id: 'synthetic-owner', country_code: 'NG' } }) }));
 vi.mock('@/lib/supabase/client', () => ({ createClient: () => ({}) }));
 vi.mock('@/lib/countries', () => ({ loadCountries: async () => {} }));
 vi.mock('@/components/ui/PlacesAutocomplete', () => ({ default: () => null }));
