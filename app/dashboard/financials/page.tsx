@@ -124,7 +124,8 @@ function FinancialsContent() {
 
   const money = (amount: number | null | undefined) => typeof amount === 'number' && Number.isFinite(amount) && feeSummary?.currency
     ? formatCurrencyCode(amount, feeSummary.currency) : '—';
-  const netEarnings = revenueRead && feeSummary?.matchedComplete && feeSummary.matchedRevenue === totalRevenue && feeSummary.matchedPlatformFees !== null
+  const revenueCurrencyVerified = revenueRead && !!feeSummary?.matchedRevenueCurrencyCompatible && feeSummary.matchedRevenue === totalRevenue;
+  const netEarnings = revenueCurrencyVerified && feeSummary?.matchedComplete && feeSummary.matchedRevenue === totalRevenue && feeSummary.matchedPlatformFees !== null
     && feeSummary.matchedProviderFees !== null && feeSummary.matchedRefundsOutsideRevenue !== null
     ? Math.round((totalRevenue - feeSummary.matchedPlatformFees - feeSummary.matchedProviderFees - feeSummary.matchedRefundsOutsideRevenue) * 100) / 100 : null;
 
@@ -229,18 +230,22 @@ function FinancialsContent() {
 
       {/* Metric Cards */}
       <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <MetricCard label={isGiving ? 'Total Received' : 'Total Revenue'} value={revenueRead ? formatCurrency(totalRevenue, country) : '—'} color="blue" />
+        <MetricCard label={isGiving ? 'Total Received' : 'Total Revenue'} value={revenueCurrencyVerified ? money(totalRevenue) : '—'} color="blue" />
         <MetricCard label="Platform Fees" value={money(feeSummary?.platformFees)} color="orange" />
         <MetricCard label="Provider fees" value={money(feeSummary?.providerFees)} color="orange" />
         <MetricCard label="Total Refunds" value={money(feeSummary?.totalRefunds)} color="red" />
         <MetricCard label={isGiving ? 'Net Received' : 'Net Earnings'} value={money(netEarnings)} color="green" />
         <MetricCard label="Waiting to be paid" value={formatCurrency(pendingPayouts, country)} color="yellow" />
       </div>
+      {!revenueCurrencyVerified && <p role="status" className="mt-3 text-sm text-amber-700">Total revenue cannot be fully reconciled in one currency.</p>}
       {(!feeSummary || !feeSummary.allFeesComplete || netEarnings === null) && (
         <p role="status" className="mt-3 text-sm text-amber-700">Recorded fee totals may be incomplete. Net earnings is shown only when the fees and revenue can be reconciled.</p>
       )}
-      {feeSummary?.allFeesComplete && !feeSummary.allProviderVerified && (
-        <p className="mt-3 text-sm text-gray-500">Some provider charges are recorded but have no independent verification. Earnings reflect recorded amounts.</p>
+      {feeSummary && (feeSummary.platformFees !== feeSummary.matchedPlatformFees || feeSummary.providerFees !== feeSummary.matchedProviderFees) && (
+        <p className="mt-3 text-sm text-gray-500">Fee cards include all recorded sales. Net earnings uses fees reconciled to this revenue.</p>
+      )}
+      {feeSummary && !feeSummary.allProviderVerified && (
+        <p className="mt-3 text-sm text-gray-500">Provider fee verification is incomplete. Amounts shown use recorded ledger figures.</p>
       )}
       {waaiioDeliveryMinor > 0 && (
         <p className="mt-3 text-sm text-gray-500 dark:text-gray-400" data-testid="waaiio-delivery-collected">
@@ -251,7 +256,7 @@ function FinancialsContent() {
       {/* Monthly Revenue Chart */}
       <div className="mt-8 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 p-5">
         <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100">Monthly {isGiving ? 'Giving' : 'Revenue'}</h3>
-        <div className="mt-4 flex items-end gap-3" style={{ height: 160 }}>
+        {!revenueCurrencyVerified ? <p className="mt-4 text-sm text-gray-500">Monthly totals require currency reconciliation.</p> : <div className="mt-4 flex items-end gap-3" style={{ height: 160 }}>
           {monthlyRevenue.map((m, i) => (
             <div key={i} className="flex flex-1 flex-col items-center gap-1">
               <span className="text-[10px] text-gray-500 dark:text-gray-400">{m.amount > 0 ? formatCompact(m.amount) : ''}</span>
@@ -262,7 +267,7 @@ function FinancialsContent() {
               <span className="text-xs text-gray-500 dark:text-gray-400">{m.label}</span>
             </div>
           ))}
-        </div>
+        </div>}
       </div>
 
       {/* Filters */}

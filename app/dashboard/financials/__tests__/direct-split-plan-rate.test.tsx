@@ -33,7 +33,7 @@ vi.mock('@/lib/supabase/client', () => ({
   }),
 }));
 
-beforeEach(() => { vi.stubGlobal('fetch', vi.fn(async () => Response.json({ summary: f.summary }))); Object.assign(f, { summary: { currency: 'NGN', platformFees: 77, providerFees: 20, matchedComplete: true, matchedRevenue: 10000, matchedPlatformFees: 77, matchedProviderFees: 20, matchedRefundsOutsideRevenue: 0, totalRefunds: 0, allFeesComplete: true, allProviderVerified: true }, mode: 'direct_split', tier: 'free', tables: [], feeSelects: [], fees: [{ fee_total: 77, is_direct_transfer: false, payments: null }] }); });
+beforeEach(() => { vi.stubGlobal('fetch', vi.fn(async () => Response.json({ summary: f.summary }))); Object.assign(f, { summary: { currency: 'NGN', platformFees: 77, providerFees: 20, matchedComplete: true, matchedRevenueCurrencyCompatible: true, matchedRevenue: 10000, matchedPlatformFees: 77, matchedProviderFees: 20, matchedRefundsOutsideRevenue: 0, totalRefunds: 0, allFeesComplete: true, allProviderVerified: true }, mode: 'direct_split', tier: 'free', tables: [], feeSelects: [], fees: [{ fee_total: 77, is_direct_transfer: false, payments: null }] }); });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 function feeCard() {
@@ -53,6 +53,16 @@ describe('financials page recorded fees', () => {
   it('platform-managed displays the same recorded fees', async () => {
     f.mode = 'platform_managed'; render(<FinancialsPage />);
     await vi.waitFor(() => expect(feeCard()).toContain('77'));
+  });
+  it('keeps proven gross visible when fees are unavailable, but suppresses mixed currency gross', async () => {
+    f.summary.matchedComplete = false; f.summary.platformFees = null;
+    let view = render(<FinancialsPage />);
+    await vi.waitFor(() => expect(screen.getByText('Total Revenue').parentElement?.textContent).toContain('10,000'));
+    view.unmount();
+    f.summary.matchedRevenueCurrencyCompatible = false;
+    view = render(<FinancialsPage />);
+    await screen.findByText('Total revenue cannot be fully reconciled in one currency.');
+    expect(screen.getByText('Total Revenue').parentElement?.textContent).toContain('—');
   });
   it('shows unknown if the exact recorded projection has no known amount', async () => {
     f.summary.platformFees = null; f.summary.matchedComplete = false;

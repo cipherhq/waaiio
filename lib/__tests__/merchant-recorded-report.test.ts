@@ -77,15 +77,36 @@ describe('whole-recorded and matched payment scope', () => {
 
   it('preserves unknown on missing ledger and mixed currency rather than comparing current tier or combining figures', () => {
     const missing = summarizeRecordedFees(input([byo('missing')], [], { directMode: true }));
-    expect(missing.matchedComplete).toBe(false); expect(missing.platformFees).toBeNull(); expect(missing.providerFees).toBeNull(); expect(missing.connected).toMatchObject({ hasPayments: true, complete: false, net: null });
+    expect(missing.matchedComplete).toBe(false); expect(missing.matchedRevenueCurrencyCompatible).toBe(true); expect(missing.matchedRevenue).toBe(1000); expect(missing.platformFees).toBeNull(); expect(missing.providerFees).toBeNull(); expect(missing.connected).toMatchObject({ hasPayments: true, complete: false, net: null });
     const mixed = summarizeRecordedFees(input([payment('home'), byo('foreign', { currency: 'USD' })], [fee('home'), directFee('foreign')]));
-    expect(mixed.platformFees).toBeNull(); expect(mixed.providerFees).toBeNull(); expect(mixed.matchedComplete).toBe(false);
+    expect(mixed.platformFees).toBeNull(); expect(mixed.providerFees).toBeNull(); expect(mixed.matchedComplete).toBe(false); expect(mixed.matchedRevenueCurrencyCompatible).toBe(false);
     expect(mixed.connected.net).toBeNull();
   });
 
   it('suppresses reconciled net for pending refunds and separately keeps known recorded fees', () => {
     const result = summarizeRecordedFees(input([byo('open')], [directFee('open')], { refunds: [{ id: 'r', payment_id: 'open', amount: 100, status: 'provider_pending' }] }));
     expect(result).toMatchObject({ platformFees: 10, providerFees: 15, matchedComplete: false, connected: { net: null, complete: false } });
+  });
+
+  it('never calls a mixed connected subtotal complete when another direct sale has unclassified custody', () => {
+    const unknown = payment('unknown-direct', { fee_basis: null, metadata: {} });
+    const result = summarizeRecordedFees(input([byo('known'), unknown], [directFee('known'), directFee('unknown-direct')]));
+    expect(result.connected).toMatchObject({ hasPayments: true, complete: false, gross: null, net: null });
+    expect(result.matchedComplete).toBe(false);
+  });
+  it('denies held versus explicit connected custody contradictions, including provider split and direct bank', () => {
+    const conflicting = [byo('own'), payment('split', { metadata: { provider_split: 'paystack_subaccount' } }), payment('bank', { gateway: 'direct' })];
+    for (const p of conflicting) {
+      expect(recordedPaymentAmounts(p, fee(p.id))).toMatchObject({ route: 'conflicting', net: null });
+      const result = summarizeRecordedFees(input([p], [fee(p.id)]));
+      expect(result.connected).toMatchObject({ hasPayments: true, complete: false, net: null });
+      expect(result.matchedComplete).toBe(false);
+    }
+  });
+  it('denies exact merchant share when a refunded payment or fee return has no matching successful refund', () => {
+    const result = summarizeRecordedFees(input([byo('refund', { status: 'refunded', refund_amount: 0 })], [directFee('refund', { refunded_at: '2026-12-21' })]));
+    expect(result.connected).toMatchObject({ complete: false, net: null });
+    expect(result.matchedComplete).toBe(false);
   });
 
   it('rejects duplicate fee rows, duplicate genuine booking successes and ambiguous order gross', () => {

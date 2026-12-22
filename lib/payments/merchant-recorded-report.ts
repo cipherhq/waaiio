@@ -11,7 +11,7 @@ type Payment = RecordedPayment & Record<EntityKey, string | null> & { created_at
 type Fee = RecordedFee & Record<EntityKey, string | null> & { id: string; business_id: string };
 type Booking = { id: string; status: string; total_amount?: number | string | null; deposit_amount?: number | string | null };
 type Order = { id: string; status: string; deleted_at: string | null; total_amount: number | string | null };
-type Invoice = { id: string; status: string; amount_paid: number | string | null; total_amount: number | string | null };
+type Invoice = { id: string; status: string; currency?: string | null; amount_paid: number | string | null; total_amount: number | string | null };
 type Refund = { id: string; payment_id: string; status: string; amount: number | string };
 
 export type RecordedFeeSummary = {
@@ -24,6 +24,7 @@ export type RecordedFeeSummary = {
   matchedProviderFees: number | null;
   matchedComplete: boolean;
   matchedRevenue: number | null;
+  matchedRevenueCurrencyCompatible: boolean;
   matchedProviderVerified: boolean;
   totalRefunds: number | null;
   matchedRefundsOutsideRevenue: number | null;
@@ -66,16 +67,19 @@ const add = (a: number, b: number) => {
 /** Fee membership for the existing M529 revenue population. Do not change
  * that RPC or reconstruct its gross. Included entities must have distinct
  * provable payment associations. Nonpayment bookings intentionally have no fee. */
-function matchedPayments(payments: Payment[], bookings: Booking[], orders: Order[], invoices: Invoice[], refunds: Map<string, number>) {
+function matchedPayments(currency: string, payments: Payment[], bookings: Booking[], orders: Order[], invoices: Invoice[], refunds: Map<string, number>) {
   const matching = new Set<string>();
   const retainedProvider = new Set<string>();
   let complete = true;
   let revenue = 0;
+  let revenueAmountComplete = true;
+  let revenueCurrencyCompatible = true;
   const addRevenue = (amount: number | null) => {
-    if (amount === null) complete = false; else revenue = add(revenue, amount);
+    if (amount === null) { complete = false; revenueAmountComplete = false; } else revenue = add(revenue, amount);
   };
   const addPayment = (p: Payment) => {
     if (matching.has(p.id) || !visible(p)) complete = false;
+    if (p.currency !== currency || !visible(p)) revenueCurrencyCompatible = false;
     matching.add(p.id);
   };
   const byBooking = new Map<string, Payment[]>();
@@ -111,7 +115,10 @@ function matchedPayments(payments: Payment[], bookings: Booking[], orders: Order
       for (const p of collected) if ((refunds.get(p.id) ?? 0) > 0) retainedProvider.add(p.id);
       continue;
     }
-    if (!collected.length && (recordedMinor(order.total_amount) ?? 0) > 0) complete = false;
+    if (!collected.length && (recordedMinor(order.total_amount) ?? 0) > 0) {
+      complete = false;
+      revenueCurrencyCompatible = false;
+    }
     let gross = 0;
     for (const p of collected) {
       const amount = recordedMinor(p.amount);
@@ -137,11 +144,12 @@ function matchedPayments(payments: Payment[], bookings: Booking[], orders: Order
       addPayment(p);
     }
     const expected = recordedMinor(invoice.amount_paid ?? invoice.total_amount ?? 0);
+    if ((expected ?? 0) > 0 && invoice.currency !== currency) revenueCurrencyCompatible = false;
     if (gross !== expected) complete = false;
     addRevenue(expected);
   }
   for (const id of matching) retainedProvider.delete(id);
-  return { matching, retainedProvider, complete, revenue };
+  return { matching, retainedProvider, complete, revenue, revenueAmountComplete, revenueCurrencyCompatible };
 }
 
 export function summarizeRecordedFees(input: {
@@ -162,7 +170,7 @@ export function summarizeRecordedFees(input: {
     if (!r.payment_id || amount === null) refundComplete = false;
     else refunds.set(r.payment_id, add(refunds.get(r.payment_id) ?? 0, amount));
   }
-  const scope = matchedPayments(payments, bookings, orders, invoices, refunds);
+  const scope = matchedPayments(currency, payments, bookings, orders, invoices, refunds);
   let allPlatform = 0; let allProvider = 0; let matchedPlatform = 0; let matchedProvider = 0;
   let knownPlatform = 0; let knownProvider = 0;
   let allComplete = input.feesRead !== false; let allVerified = true; let matchedComplete = scope.complete && refundComplete && allComplete; let matchedVerified = true; let sameAllCurrency = true;
@@ -194,11 +202,15 @@ export function summarizeRecordedFees(input: {
     const recorded = recordedPaymentAmounts(p, fee, deliveryByPayment.get(p.id));
     const isMatched = scope.matching.has(p.id);
     const retainProvider = scope.retainedProvider.has(p.id);
-    if (isMatched && (unresolvedRefunds.has(p.id) || recordedMinor(p.refund_amount ?? 0) !== (refunds.get(p.id) ?? 0))) matchedComplete = false;
+    const refunded = refunds.get(p.id) ?? 0;
+    const storedRefund = recordedMinor(p.refund_amount ?? 0);
+    const refundUncertain = unresolvedRefunds.has(p.id) || storedRefund !== refunded
+      || ((p.status === 'refunded' || !!fee?.refunded_at) && refunded === 0);
+    if ((isMatched || retainProvider) && refundUncertain) matchedComplete = false;
     const connected = ['own_account', 'split', 'bank'].includes(recorded.route);
     // A known connected payment with missing fee evidence remains unknown;
     // never infer it is held. Current direct mode is not custody evidence.
-    const connectedUnknown = !connected && (potentialConnected(p) || (input.directMode && !knownCustody(recorded.route)));
+    const connectedUnknown = !knownCustody(recorded.route) && (potentialConnected(p) || fee?.is_direct_transfer !== false || input.directMode);
     if (connected || connectedUnknown) connectedCount++;
     const eligible = visible(p) && p.currency === currency && fee && !duplicate.has(p.id) && knownCustody(recorded.route);
     if (p.currency !== currency || !visible(p)) {
@@ -224,9 +236,7 @@ export function summarizeRecordedFees(input: {
       if (recorded.providerProof !== 'verified') matchedVerified = false;
     }
     if (connected) {
-      const refunded = refunds.get(p.id) ?? 0;
-      const storedRefund = recordedMinor(p.refund_amount ?? 0);
-      if (unresolvedRefunds.has(p.id) || recorded.merchantGross === null || platform === null || provider === null || storedRefund !== refunded
+      if (refundUncertain || recorded.merchantGross === null || platform === null || provider === null
         || refunded > (recorded.merchantGross ?? 0)) connectedComplete = false;
       else {
         connectedGross = add(connectedGross, recorded.merchantGross);
@@ -237,7 +247,7 @@ export function summarizeRecordedFees(input: {
       if (recorded.providerProof !== 'verified') connectedVerified = false;
     }
   }
-  matchedComplete = matchedComplete && sameAllCurrency && refundsSameCurrency;
+  matchedComplete = matchedComplete && scope.revenueCurrencyCompatible && sameAllCurrency && refundsSameCurrency;
   connectedComplete = connectedComplete && connectedCurrency;
   return {
     currency, platformFees: sameAllCurrency && (allComplete || knownPlatform > 0) ? recordedMajor(allPlatform) : null,
@@ -245,7 +255,8 @@ export function summarizeRecordedFees(input: {
     allFeesComplete: allComplete && sameAllCurrency, allProviderVerified: allVerified && allComplete,
     totalRefunds: refundsSameCurrency ? recordedMajor(totalRefunds) : null, matchedRefundsOutsideRevenue: matchedComplete ? recordedMajor(matchedRefundsOutsideRevenue) : null,
     matchedPlatformFees: matchedComplete ? recordedMajor(matchedPlatform) : null,
-    matchedProviderFees: matchedComplete ? recordedMajor(matchedProvider) : null, matchedComplete, matchedRevenue: matchedComplete ? recordedMajor(scope.revenue) : null, matchedProviderVerified: matchedVerified && matchedComplete,
+    matchedProviderFees: matchedComplete ? recordedMajor(matchedProvider) : null, matchedComplete, matchedRevenue: scope.revenueAmountComplete && input.refundsRead !== false && refundComplete ? recordedMajor(scope.revenue) : null,
+    matchedRevenueCurrencyCompatible: scope.revenueCurrencyCompatible, matchedProviderVerified: matchedVerified && matchedComplete,
     connected: { hasPayments: connectedCount > 0, gross: connectedComplete ? recordedMajor(connectedGross) : null,
       platformFees: connectedComplete ? recordedMajor(connectedPlatform) : null, providerFees: connectedComplete ? recordedMajor(connectedProvider) : null,
       net: connectedComplete ? recordedMajor(connectedGross - connectedPlatform - connectedProvider - connectedRefund) : null,
@@ -261,7 +272,7 @@ export async function readMerchantRecordedFees(db: SupabaseClient, businessId: s
     readPaged<Fee>(db, 'platform_fees', `${PANEL_FEE_FIELDS},booking_id,order_id,invoice_id,reservation_id,campaign_id`, businessId).catch(() => null),
     readPaged<Booking>(db, 'bookings', 'id,status,total_amount,deposit_amount', businessId),
     readPaged<Order>(db, 'orders', 'id,status,deleted_at,total_amount', businessId),
-    readPaged<Invoice>(db, 'invoices', 'id,status,amount_paid,total_amount', businessId),
+    readPaged<Invoice>(db, 'invoices', 'id,status,currency,amount_paid,total_amount', businessId),
     readPaged<Refund>(db, 'refunds', 'id,payment_id,status,amount', businessId).catch(() => null),
     // Delivery ledger key is order_id. Alias it for the existing stable ID pager.
     readPaged<DeliveryFeeEvidence & { id: string }>(db, 'waaiio_delivery_ledger', 'id:order_id,business_id,payment_id,order_id,currency,fee_minor,gateway_fee_share_minor', businessId, 'order_id'),

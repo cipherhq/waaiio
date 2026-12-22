@@ -43,17 +43,20 @@ describe('F23: who holds the money, from the fee row', () => {
     expect(panel({ fee: direct, payment: { fee_basis: { payment_routing: 'platform' }, metadata: {} } }).route.label).toBe('Paid to shop directly (route not recorded)');
   });
 
-  it('the fee row wins over disagreeing metadata, either way', () => {
-    // Metadata says the shop's own account; the fee row says Waaiio holds it.
-    expect(panel({ fee: { is_direct_transfer: false }, payment: { fee_basis: { payment_routing: 'byo' }, metadata: { byo: true } } }).route.kind).toBe('held');
+  it('conflicting direct versus held records do not assert known custody or an allocation', () => {
+    // An explicit BYO payment disagrees with a held ledger row.
+    const conflict = panel({ fee: { is_direct_transfer: false }, payment: { fee_basis: { payment_routing: 'byo' }, metadata: { byo: true } } });
+    expect(conflict.route.kind).toBe('conflicting');
+    expect(conflict.shop_gets.amount).toBeNull();
+    expect(conflict.balance).toMatchObject({ applies: false });
     // Metadata says platform; the fee row says it went to the shop.
     expect(panel({ fee: { is_direct_transfer: true }, payment: { fee_basis: { payment_routing: 'platform' } } }).route.kind).toBe('direct_unrecorded');
   });
 
-  it('every label is one of the approved seven', () => {
+  it('preserves the seven existing labels and explicitly labels custody conflict', () => {
     expect(Object.values(ROUTE_LABELS)).toEqual([
       'Held by Waaiio — owed to shop', 'Unclassified (old record)', 'Fee not recorded', "Paid straight to shop's bank",
-      'Split by provider to shop', "Shop's own Stripe/Paystack account", 'Paid to shop directly (route not recorded)',
+      'Split by provider to shop', "Shop's own Stripe/Paystack account", 'Paid to shop directly (route not recorded)', 'Conflicting recorded custody — check',
     ]);
   });
 });

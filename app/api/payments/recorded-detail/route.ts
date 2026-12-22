@@ -15,7 +15,7 @@ export async function GET(request: NextRequest) {
     const paymentId = paymentKey.data.toLowerCase();
     const service = createServiceClient();
     const readPayment = () => service.from('payments').select(PANEL_PAYMENT_INTERNAL_FIELDS)
-      .eq('business_id', owner.business.id).eq('id', paymentId).eq('dva_sale_visible', true).is('deleted_at', null).maybeSingle<PanelPayment>();
+      .eq('business_id', owner.business.id).eq('id', paymentId).eq('status', 'success').eq('dva_sale_visible', true).is('deleted_at', null).maybeSingle<PanelPayment>();
     const initial = await readPayment();
     if (initial.error) return respond({ error: 'Unable to load payment detail' }, 503);
     const payment = initial.data;

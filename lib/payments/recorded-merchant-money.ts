@@ -9,6 +9,7 @@ export const ROUTE_LABELS = {
   split: 'Split by provider to shop',
   own_account: "Shop's own Stripe/Paystack account",
   direct_unrecorded: 'Paid to shop directly (route not recorded)',
+  conflicting: 'Conflicting recorded custody — check',
 } as const;
 export type RouteKind = keyof typeof ROUTE_LABELS;
 
@@ -67,11 +68,15 @@ export function recordedMajor(minor: number | null): number | null {
 /** Per-payment custody is an immutable recorded fact; not current shop mode. */
 export function routeOf(payment: Pick<RecordedPayment, 'gateway' | 'metadata' | 'fee_basis'>, fee: Pick<RecordedFee, 'is_direct_transfer'> | null): RouteKind {
   if (!fee) return 'not_recorded';
-  if (fee.is_direct_transfer === false) return 'held';
+  const routing = derivePaymentRouting(payment);
+  const providerSplit = isPaystackProviderSplit(payment);
+  const externalRoute = payment.gateway === 'direct' || providerSplit || routing === 'byo' || routing === 'connect';
+  // The ledger identifies custody, while explicit contradictory payment
+  // provenance means the allocation cannot safely be reported as either route.
+  if (fee.is_direct_transfer === false) return externalRoute ? 'conflicting' : 'held';
   if (fee.is_direct_transfer !== true) return 'unclassified';
   if (payment.gateway === 'direct') return 'bank';
-  if (isPaystackProviderSplit(payment)) return 'split';
-  const routing = derivePaymentRouting(payment);
+  if (providerSplit) return routing === 'byo' || routing === 'connect' ? 'conflicting' : 'split';
   if (routing === 'byo') return 'own_account';
   if (routing === 'connect') return 'split';
   return 'direct_unrecorded';
@@ -133,7 +138,7 @@ export function recordedPaymentAmounts(payment: RecordedPayment, fee: RecordedFe
       providerFee = null;
     }
   }
-  const net = refund === 0 && !fee.refunded_at && platformFee !== null && providerFee !== null
+  const net = payment.status !== 'refunded' && refund === 0 && !fee.refunded_at && platformFee !== null && providerFee !== null
     ? merchantGross - platformFee - providerFee : null;
   return { ...basis, merchantGross, platformFee, providerFee, providerProof, net, oldRounding };
 }

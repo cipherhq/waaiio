@@ -43,10 +43,11 @@ describe('actual merchant payout page accounting state', () => {
     expect(await screen.findByText('Settlement held for reconciliation')).toBeTruthy();
     expect(screen.queryByText('amount 880')).toBeNull(); expect(screen.queryByText('Available for Payout')).toBeNull();
   });
-  it('retains available label for unheld platform balances', async () => {
+  it('retains available label for unheld platform balances and truthfully shows unavailable connected projection', async () => {
     f.held = false; render(<PayoutsPage />);
     expect(await screen.findByText('Available for Payout')).toBeTruthy();
     expect(screen.queryByText('Settlement held for reconciliation')).toBeNull();
+    expect(screen.getByText(/Recorded earnings cannot be fully verified/)).toBeTruthy();
   });
   it.each([true, false])('ignores stale balance responses after switching business (old held=%s)', async oldHeld => {
     let resolveOld!: (value: unknown) => void;

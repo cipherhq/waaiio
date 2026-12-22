@@ -95,7 +95,7 @@ export function buildPaymentPanel(input: {
   const recorded = recordedPaymentAmounts(payment, fee, input.delivery);
   const refundAmount = money(payment.refund_amount);
   const refundedRow = !!fee?.refunded_at;
-  const anyRefund = refundAmount > 0 || refundedRow;
+  const anyRefund = refundAmount > 0 || refundedRow || payment.status === 'refunded';
   const fullRefund = refundAmount > 0 && refundAmount >= money(payment.amount);
 
   // Waaiio fee (F22, F25).

@@ -57,7 +57,9 @@ describe('exact merchant selected payment and report routes', () => {
     expect((await detail(req(paymentId, other))).status).toBe(403);
     expect((await detail(req('bad'))).status).toBe(400);
     f.tables.payments[0].dva_sale_visible = false; expect((await detail(req())).status).toBe(404);
-    f.tables.payments[0].dva_sale_visible = true; f.revoke = true; expect((await detail(req())).status).toBe(409);
+    f.tables.payments[0].dva_sale_visible = true;
+    for (const status of ['pending', 'failed', 'refunded']) { f.tables.payments[0].status = status; expect((await detail(req())).status).toBe(404); }
+    f.tables.payments[0].status = 'success'; f.revoke = true; expect((await detail(req())).status).toBe(409);
     f.user = ''; f.service.mockClear(); expect((await detail(req())).status).toBe(403); expect(f.service).not.toHaveBeenCalled();
   });
   it('declines ambiguous or unproved fee share and refund in progress', async () => {

@@ -139,6 +139,7 @@ function PayoutsContent() {
   const [settlementHeld, setSettlementHeld] = useState(false);
   const [balance, setBalance] = useState<Balance | null>(null);
   const [heldUnavailable, setHeldUnavailable] = useState(false);
+  const [connectedReportUnavailable, setConnectedReportUnavailable] = useState(false);
   const [connectedEarnings, setConnectedEarnings] = useState<(RecordedFeeSummary['connected'] & { currency: string }) | null>(null);
   const [recentPayouts, setRecentPayouts] = useState<PayoutRecord[]>([]);
   const [payoutMode, setPayoutMode] = useState<'direct_split' | 'platform_managed'>('platform_managed');
@@ -151,6 +152,7 @@ function PayoutsContent() {
     async function load() {
       setBalance(null);
       setConnectedEarnings(null);
+      setConnectedReportUnavailable(false);
       setHeldUnavailable(false);
       setSettlementHeld(false);
       const supabase = createClient();
@@ -187,9 +189,10 @@ function PayoutsContent() {
           setSettlementHeld(data.settlement_held === true);
           setHeldUnavailable(!res.ok);
           setConnectedEarnings(data.connected_earnings ?? null);
+          setConnectedReportUnavailable(!data.connected_earnings);
           if (res.ok) setBalance(data);
-        }
-      } catch { /* ignore */ }
+        } else if (!cancelled) setConnectedReportUnavailable(true);
+      } catch { if (!cancelled) setConnectedReportUnavailable(true); }
 
       if (cancelled) return;
       if (payoutAccount) {
@@ -668,7 +671,7 @@ function PayoutsContent() {
           </div>
         )}
 
-        {(!isPlatformManaged || connectedEarnings?.hasPayments) && <ConnectedEarnings earnings={connectedEarnings} />}
+        {(!isPlatformManaged || connectedReportUnavailable || connectedEarnings?.hasPayments || connectedEarnings?.complete === false) && <ConnectedEarnings earnings={connectedEarnings} />}
         {/* Connected account details */}
         <div className="mt-6 max-w-lg rounded-xl border border-green-200 bg-green-50 p-6">
           <div className="flex items-center gap-3">
@@ -922,7 +925,7 @@ function PayoutsContent() {
 
         {heldUnavailable && !settlementHeld && <p role="status" className="mb-4 text-sm text-amber-700">Waaiio-held balance cannot be verified at present.</p>}
         {owedNotice && <div className="mb-6">{owedNotice}</div>}
-        {(business.payout_mode === 'direct_split' || connectedEarnings?.hasPayments) && <ConnectedEarnings earnings={connectedEarnings} />}
+        {(business.payout_mode === 'direct_split' || connectedReportUnavailable || connectedEarnings?.hasPayments || connectedEarnings?.complete === false) && <ConnectedEarnings earnings={connectedEarnings} />}
 
         {/* Earnings Overview */}
         {balance && (
