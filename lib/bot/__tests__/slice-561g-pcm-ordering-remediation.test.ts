@@ -307,7 +307,9 @@ describe('561-G: capability menu labels', () => {
     expect(_FLOW_COPY_FOR_TESTS.ig['cap.waitlist']).toBe('Sonyere Ndepụta');
     expect(_FLOW_COPY_FOR_TESTS.ig['cap.queue']).toBe("Banye n'Ahịrị");
     expect(_FLOW_COPY_FOR_TESTS.yo['cap.crowdfunding']).toBe('Àtìlẹ́yìn Ìpolongo');
-    expect(_FLOW_COPY_FOR_TESTS.yo['cap.giving']).toBe('Ṣa n owo');
+    // Owner 2026-12-22 replaced "Ṣa n owo" (not a Yoruba phrase) with "Ṣe Ọrẹ" (make an offering),
+    // the word the bot already uses for giving (account.my_giving "Ọrẹ Mi").
+    expect(_FLOW_COPY_FOR_TESTS.yo['cap.giving']).toBe('Ṣe Ọrẹ'.normalize('NFC'));
     expect(_FLOW_COPY_FOR_TESTS.tw['cap.appointment.car_wash']).toBe('Hyɛ Kaa Hohoro');
     expect(_FLOW_COPY_FOR_TESTS.fr['cap.waitlist']).toBe("Liste d'attente");
   });
@@ -335,7 +337,9 @@ describe('561-G: capability menu labels', () => {
     // account.title is rendered directly via getFlowCopy, not via getCapabilityLabel
     expect(getFlowCopy('en', 'account.title')).toBe('My Account');
     expect(getFlowCopy('pcm', 'account.title')).toBe('My Account');
-    expect(_FLOW_COPY_FOR_TESTS.yo['account.title']).toBe('Àkọọ́lẹ̀ Mi');
+    // Owner 2026-12-22: one word for account across the bot — "àkáǹtì", as nav.back_to_account
+    // and the other account lines already use.
+    expect(_FLOW_COPY_FOR_TESTS.yo['account.title']).toBe('Àkáǹtì Mi'.normalize('NFC'));
     expect(_FLOW_COPY_FOR_TESTS.fr['account.title']).toBe('Mon compte');
     expect(_FLOW_COPY_FOR_TESTS.es['account.title']).toBe('Mi cuenta');
   });
