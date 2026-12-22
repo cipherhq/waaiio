@@ -3,6 +3,7 @@ import type { TaxSnapshot } from '@/lib/tax/calculation';
 import { buildReceiptTax } from '@/lib/tax/receipt';
 import { formatCurrency, type CountryCode } from '@/lib/constants';
 import { withPdfSafeText } from './pdf-safe-text';
+import { formatCalendarDate } from '@/lib/utils/calendar-date';
 
 export interface InvoicePdfData {
   businessName: string;
@@ -46,17 +47,6 @@ function collectPdfBuffer(doc: PDFDocument): Promise<Buffer> {
     doc.on('end', () => resolve(Buffer.concat(chunks)));
     doc.on('error', reject);
   });
-}
-
-function formatDate(iso: string | null): string {
-  if (!iso) return '—';
-  try {
-    const d = new Date(iso);
-    if (isNaN(d.getTime())) return iso;
-    return d.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
-  } catch {
-    return iso;
-  }
 }
 
 function fmtCurrency(amount: number, countryCode: CountryCode, currency?: string): string {
@@ -104,8 +94,8 @@ export async function generateInvoicePdf(data: InvoicePdfData): Promise<Buffer> 
   const headerRightX = pageWidth - margin - 180;
   doc.fontSize(9).font('Helvetica').fillColor('#666666');
   doc.text(`${IL.lblRef}: ${data.referenceCode}`, headerRightX, margin, { width: 180, align: 'right' });
-  doc.text(`${IL.lblIssueDate}: ${formatDate(data.issueDate)}`, headerRightX, margin + 14, { width: 180, align: 'right' });
-  doc.text(`${IL.lblDueDate}: ${formatDate(data.dueDate)}`, headerRightX, margin + 28, { width: 180, align: 'right' });
+  doc.text(`${IL.lblIssueDate}: ${formatCalendarDate(data.issueDate)}`, headerRightX, margin + 14, { width: 180, align: 'right' });
+  doc.text(`${IL.lblDueDate}: ${data.dueDate ? formatCalendarDate(data.dueDate) : '—'}`, headerRightX, margin + 28, { width: 180, align: 'right' });
 
   if (data.status === 'paid') {
     doc.fontSize(12).font('Helvetica-Bold').fillColor('#16a34a')

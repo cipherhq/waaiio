@@ -10,14 +10,14 @@ import { WAAIIO_TEMPLATES } from '@/lib/channels/provision-templates';
 import { STAGING_APP_PROJECT_ID, STAGING_SUPABASE_URL } from '@/lib/staging-test-mode';
 
 const m = vi.hoisted(() => ({
-  template: vi.fn(), text: vi.fn(), document: vi.fn(), inventory: vi.fn(), upload: vi.fn(), signedUrl: vi.fn(),
+  template: vi.fn(), text: vi.fn(), document: vi.fn(), inventory: vi.fn(), upload: vi.fn(), signedUrl: vi.fn(), pdf: vi.fn(),
   owner: 'owner', allowed: true, window: 'open', windowCheck: vi.fn(), email: vi.fn(), beforeTokenUpdate: null as (()=>void) | null,
 }));
 const originalInvoice = {
   id: 'inv-1', business_id: 'biz-1', customer_phone: '+2348012345678', customer_name: 'Ada', customer_email: 'fixture@example.invalid',
   reference_code: 'INV-1', total_amount: 1000, currency: 'NGN', invoice_items: [], status: 'draft',
   token: null as string | null, token_expires_at: null as string | null,
-  created_at: '2026-11-16T00:00:00Z', tax_snapshot: null, due_date: null,
+  created_at: '2026-11-16T00:00:00Z', issue_date: '2026-11-15', tax_snapshot: null, due_date: null,
 };
 const originalBusiness = { id: 'biz-1', name: 'Biz', owner_id: 'owner', country_code: 'NG', logo_url: null,
   subscription_tier: 'growth', status: 'active', messaging_suspended: false, assigned_channel_id: 'channel',
@@ -64,7 +64,7 @@ vi.mock('@/lib/rate-limit', () => ({ rateLimitResponseAsync: async () => null, g
 vi.mock('@/lib/logger', () => ({ logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn() } }));
 vi.mock('@/lib/bot/conversation-guard', () => ({ checkConversationLimit: async () => ({ allowed: true }) }));
 vi.mock('@/lib/platformSettings', () => ({ loadPlatformSettings: async () => ({ invoice_expiry_days: 30 }) }));
-vi.mock('@/lib/pdf/invoice-pdf-generator', () => ({ generateInvoicePdf: async () => Buffer.from('pdf') }));
+vi.mock('@/lib/pdf/invoice-pdf-generator', () => ({ generateInvoicePdf: m.pdf }));
 vi.mock('@/lib/pdf/localize-pdf', () => ({ resolvePdfLabels: async () => null }));
 vi.mock('@/lib/email/client', () => ({ sendEmail: m.email }));
 vi.mock('@/lib/email/templates', () => ({ invoiceEmail: () => ({ subject: 's', html: 'h' }) }));
@@ -97,6 +97,7 @@ beforeEach(() => {
   m.template.mockResolvedValue({ success: true, messageId: 'wamid.template' });
   m.text.mockResolvedValue({ success: true, messageId: 'wamid.text' });
   m.document.mockResolvedValue({ success: true, messageId: 'wamid.doc' });
+  m.pdf.mockResolvedValue(Buffer.from('pdf'));
   m.inventory.mockResolvedValue({ data: [approved(canonical)] });
   m.upload.mockImplementation(async (path: string) => ({ data: { path }, error: null }));
   m.signedUrl.mockResolvedValue({ data: { signedUrl: 'https://files.example.test/inv.pdf' }, error: null });
@@ -118,6 +119,7 @@ describe('#1075 invoice send categories and compatible shape', () => {
     expect(invoice.token).toMatch(/^[A-Za-z0-9]{48}$/);
     expect(m.text).not.toHaveBeenCalled();
     expect(m.document).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ messageCategory: 'service', billingPurpose: 'bill_sent', noRetry: true }));
+    expect(m.pdf).toHaveBeenCalledWith(expect.objectContaining({ issueDate: '2026-11-15', dueDate: null }));
   });
 
   it('definitive provider shape rejection allows current-window free service text and PDF', async () => {
