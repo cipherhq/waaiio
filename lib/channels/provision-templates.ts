@@ -1,4 +1,5 @@
 import { logger } from '@/lib/logger';
+import { boundedCode } from '@/lib/channels/meta-cloud';
 import type { OrderProvisionScope, OrderProvisionResult } from '@/lib/channels/order-status-provision';
 import { PROMO_TEMPLATE_CONTRACTS } from '@/lib/promotions/template-contracts';
 
@@ -129,6 +130,92 @@ export const WAAIIO_TEMPLATES: TemplateDefinition[] = [
   PROMO_TEMPLATE_CONTRACTS.promo_fulfillment_status_v1,
 ];
 
+/** What Meta tells us about a rejected create, after bounding. */
+export interface TemplateCreateFailureDetail {
+  /** Meta's `error.message`, often the bare "Invalid parameter" on its own. */
+  message?: string;
+  /** Meta's `error.error_user_title`. */
+  userTitle?: string;
+  /** Meta's `error.error_user_msg` — usually the only field that names the actual problem. */
+  userMessage?: string;
+  /** Meta's `error.code`. */
+  code?: number;
+  /** Meta's `error.error_subcode`. */
+  subcode?: number;
+  /** Meta's `error.type`. */
+  type?: string;
+  /** Meta's `error.fbtrace_id`, the reference Meta support asks for. */
+  traceId?: string;
+  /** Only when none of the fields above were present: a bounded view of the response. */
+  raw?: string;
+}
+
+/** An opaque run long enough to be a credential rather than prose. */
+const CREDENTIAL_RUN = /[A-Za-z0-9_-]{40,}/g;
+
+/**
+ * Provider text is untrusted input: control characters are dropped, credential-shaped
+ * runs are removed, whitespace is collapsed and the result is length-bounded.
+ */
+function safeProviderText(value: unknown, limit = 300): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const cleaned = value
+    .replace(/[\u0000-\u001f\u007f]/g, ' ')
+    .replace(CREDENTIAL_RUN, '[REDACTED]')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!cleaned) return undefined;
+  return cleaned.length > limit ? `${cleaned.slice(0, limit)}...` : cleaned;
+}
+
+/**
+ * Read every diagnostic field Meta returns for a rejected template create.
+ *
+ * `error.message` is frequently the bare "Invalid parameter"; the reason is carried by
+ * `error_user_title` / `error_user_msg` and the code pair, so all of them are recorded
+ * instead of only the first truthy one (issue #1343).
+ */
+export function templateCreateFailureDetail(payload: unknown): TemplateCreateFailureDetail {
+  const error = payload && typeof payload === 'object'
+    ? (payload as { error?: unknown }).error
+    : undefined;
+  const source = (error && typeof error === 'object' ? error : {}) as Record<string, unknown>;
+
+  const detail: TemplateCreateFailureDetail = {
+    message: safeProviderText(source.message),
+    userTitle: safeProviderText(source.error_user_title),
+    userMessage: safeProviderText(source.error_user_msg),
+    code: boundedCode(source.code),
+    subcode: boundedCode(source.error_subcode),
+    type: safeProviderText(source.type, 60),
+    traceId: safeProviderText(source.fbtrace_id, 60),
+  };
+
+  for (const key of Object.keys(detail) as Array<keyof TemplateCreateFailureDetail>) {
+    if (detail[key] === undefined) delete detail[key];
+  }
+
+  // An unrecognised shape would otherwise leave nothing at all to diagnose.
+  if (Object.keys(detail).length === 0) {
+    let serialized: string | undefined;
+    try { serialized = JSON.stringify(payload); } catch { serialized = undefined; }
+    const raw = safeProviderText(serialized);
+    if (raw) detail.raw = raw;
+  }
+
+  return detail;
+}
+
+/** One human-readable line that keeps the named fields, not just the first truthy one. */
+export function templateCreateFailureSummary(detail: TemplateCreateFailureDetail): string {
+  const parts = [detail.message, detail.userTitle, detail.userMessage, detail.raw].filter(Boolean) as string[];
+  const codes: string[] = [];
+  if (detail.code !== undefined) codes.push(`code ${detail.code}`);
+  if (detail.subcode !== undefined) codes.push(`subcode ${detail.subcode}`);
+  if (codes.length) parts.push(`(${codes.join(', ')})`);
+  return parts.length ? parts.join(' - ') : 'Unknown';
+}
+
 /**
  * Create all Waaiio templates on a business's WABA.
  * Skips templates that already exist. Non-blocking — failures are logged but don't block signup.
@@ -211,8 +298,9 @@ export async function provisionTemplates(
         logger.debug(`[TEMPLATES] Created ${template.name} on WABA ${wabaId}: ${createData.status}`);
       } else {
         failed++;
-        errors.push({ name: template.name, error: createData.error?.message || 'Unknown', details: createData.error || createData });
-        logger.error(`[TEMPLATES] Failed to create ${template.name}:`, createData.error?.message || JSON.stringify(createData));
+        const detail = templateCreateFailureDetail(createData);
+        errors.push({ name: template.name, error: templateCreateFailureSummary(detail), details: { httpStatus: createRes.status, ...detail } });
+        logger.error(`[TEMPLATES] Failed to create ${template.name}:`, { httpStatus: createRes.status, ...detail });
       }
     } catch (err) {
       failed++;
