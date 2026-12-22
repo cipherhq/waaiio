@@ -6,6 +6,7 @@ import { useWebCart } from '@/lib/shop/use-web-cart';
 import { cartLineKey } from '@/lib/shop/web-shop-types';
 import { checkCartStock, stockReasonText } from '@/lib/shop/cart-stock';
 import { COUNTRIES, formatCurrency, type CountryCode } from '@/lib/constants';
+import AddressAutocomplete from '@/components/ui/AddressAutocomplete';
 
 type Step = 'details' | 'verify' | 'submitting';
 
@@ -16,6 +17,7 @@ interface Shop { id: string; name: string; currency: string | null; countryCode:
 interface Quote { subtotal: number; addonsTotal: number; shipping: number; discount: number; volumeDiscount: number; tax: number; total: number; promoApplied: boolean; promoError: string | null; bankAvailable?: boolean }
 
 const NOTES_MAX = 500;
+const ADDRESS_MAX = 500;
 const DIAL_CODES = [...new Set(Object.values(COUNTRIES).map(c => c.dialingCode))];
 const inputClass = 'mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2.5 text-[15px] focus:border-purple-500 focus:ring-1 focus:ring-purple-500 dark:border-gray-700 dark:bg-gray-900';
 const primaryButton = 'flex min-h-[48px] w-full items-center justify-center rounded-full bg-purple-600 px-6 py-3 text-base font-medium text-white hover:bg-purple-700 disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-600 focus-visible:ring-offset-2';
@@ -151,6 +153,7 @@ export default function CheckoutPage() {
     if (phone.replace(/\D/g, '').length < 6) return 'Enter your phone number.';
     if (zones.length > 0 ? !zoneId : !fulfilment) return 'Choose delivery or pickup.';
     if (needsAddress && !address.trim()) return 'Enter your delivery address.';
+    if (needsAddress && address.length > ADDRESS_MAX) return `Delivery address can be up to ${ADDRESS_MAX} characters.`;
     if (notes.length > NOTES_MAX) return `Notes can be up to ${NOTES_MAX} characters.`;
     if (quote?.promoError) return quote.promoError;
     if (!quote) return quoteError || 'Checking your total…';
@@ -497,10 +500,19 @@ export default function CheckoutPage() {
             )}
 
             {needsAddress && (
-              <label className="block">
-                <span className="text-sm text-gray-600 dark:text-gray-400">Delivery address *</span>
-                <textarea required autoComplete="street-address" maxLength={500} value={address} onChange={e => setAddress(e.target.value)} rows={2} className={inputClass} />
-              </label>
+              <div className="block">
+                <label htmlFor="delivery-address" className="text-sm text-gray-600 dark:text-gray-400">Delivery address *</label>
+                <AddressAutocomplete
+                  id="delivery-address"
+                  required
+                  maxLength={ADDRESS_MAX}
+                  countryCode={shop.countryCode}
+                  defaultValue={address}
+                  onManualChange={setAddress}
+                  onSelect={result => setAddress(result.formattedAddress || result.address)}
+                  className={inputClass}
+                />
+              </div>
             )}
 
             <label className="block">

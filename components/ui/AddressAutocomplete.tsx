@@ -28,6 +28,9 @@ interface AddressAutocompleteProps {
   defaultValue?: string;
   countryCode?: string;
   className?: string;
+  id?: string;
+  required?: boolean;
+  maxLength?: number;
 }
 
 export default function AddressAutocomplete({
@@ -36,6 +39,9 @@ export default function AddressAutocomplete({
   defaultValue = '',
   countryCode,
   className = '',
+  id,
+  required,
+  maxLength,
 }: AddressAutocompleteProps) {
   const [predictions, setPredictions] = useState<NormalizedPrediction[]>([]);
   const [activeIndex, setActiveIndex] = useState(-1);
@@ -189,6 +195,9 @@ export default function AddressAutocomplete({
   return (
     <div ref={containerRef} className="relative">
       <input
+        id={id}
+        required={required}
+        maxLength={maxLength}
         type="text"
         value={value}
         onChange={handleInputChange}
