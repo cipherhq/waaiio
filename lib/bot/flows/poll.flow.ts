@@ -87,7 +87,7 @@ const pollQuestionStep: FlowStepConfig = {
 
     return [{
       type: 'list',
-      title: 'Poll',
+      title: getFlowCopy(ctx.copyLang, 'poll.title'),
       body,
       buttonLabel: 'Vote',
       items: options.map((opt, i) => ({

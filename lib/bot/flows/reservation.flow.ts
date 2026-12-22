@@ -138,7 +138,7 @@ export const reservationFlow: FlowDefinition = {
         const cc = (ctx.business.country_code || 'NG') as CountryCode;
         return [{
           type: 'list',
-          title: 'Select Option',
+          title: getFlowCopy(ctx.copyLang, 'ordering.select_option'),
           body: 'What would you like to book?',
           buttonLabel: 'Choose',
           items: bookingListRows(ctx, '_property_list_page', listings.map(p => ({
@@ -358,7 +358,7 @@ export const reservationFlow: FlowDefinition = {
         }
         messages.push({
           type: 'list',
-          title: 'Check-in Date',
+          title: getFlowCopy(ctx.copyLang, 'reservation.checkin_title'),
           body: 'When would you like to check in?',
           buttonLabel: 'Choose Date',
           items: dates,
@@ -487,7 +487,7 @@ export const reservationFlow: FlowDefinition = {
         }
         return [{
           type: 'list',
-          title: 'Check-out Date',
+          title: getFlowCopy(ctx.copyLang, 'reservation.checkout_title'),
           body: 'When would you like to check out?',
           buttonLabel: 'Choose Date',
           items: dates,
@@ -557,9 +557,9 @@ export const reservationFlow: FlowDefinition = {
             type: 'buttons',
             body: 'How many guests?',
             buttons: [
-              { id: '1', title: '1 guest' },
-              { id: '2', title: '2 guests' },
-              { id: '4', title: '4 guests' },
+              { id: '1', title: getFlowCopy(ctx.copyLang, 'reservation.one_guest') },
+              { id: '2', title: getFlowCopy(ctx.copyLang, 'reservation.two_guests') },
+              { id: '4', title: getFlowCopy(ctx.copyLang, 'reservation.four_guests') },
             ],
           },
           { type: 'text', text: 'Or type a number (1-10).' },
@@ -728,8 +728,8 @@ export const reservationFlow: FlowDefinition = {
           type: 'buttons',
           body: summary + termsLine,
           buttons: [
-            { id: 'confirm', title: requireTerms ? 'I Accept & Confirm' : 'Confirm ✓' },
-            { id: 'go_back', title: 'Cancel' },
+            { id: 'confirm', title: requireTerms ? getFlowCopy(ctx.copyLang, 'payment.accept_confirm') : getFlowCopy(ctx.copyLang, 'booking.confirm_btn') },
+            { id: 'go_back', title: getFlowCopy(ctx.copyLang, 'nav.cancel') },
           ],
         }];
       },
@@ -1088,9 +1088,9 @@ export const reservationFlow: FlowDefinition = {
                   formatBankTransferBlock(bankAccount, formatCurrency(payableAmount, cc), transferRef),
                 ].join('\n'),
                 buttons: [
-                  { id: d.payment_reference ? `i_paid_ref:${d.payment_reference}` : 'i_paid_online', title: "I've Paid Online" },
-                  { id: 'sent_transfer', title: "I've Sent Transfer" },
-                  { id: 'go_back', title: 'Cancel' },
+                  { id: d.payment_reference ? `i_paid_ref:${d.payment_reference}` : 'i_paid_online', title: getFlowCopy(ctx.copyLang, 'payment.ive_paid_online') },
+                  { id: 'sent_transfer', title: getFlowCopy(ctx.copyLang, 'payment.ive_sent_transfer') },
+                  { id: 'go_back', title: getFlowCopy(ctx.copyLang, 'nav.cancel') },
                 ],
               }];
             }
@@ -1130,8 +1130,8 @@ export const reservationFlow: FlowDefinition = {
                 `⚠️ Confirmation arrives automatically after payment.`,
               ].join('\n'),
               buttons: [
-                { id: d.payment_reference ? `i_paid_ref:${d.payment_reference}` : 'i_paid', title: "I've Paid" },
-                { id: 'go_back', title: 'Cancel' },
+                { id: d.payment_reference ? `i_paid_ref:${d.payment_reference}` : 'i_paid', title: getFlowCopy(ctx.copyLang, 'payment.ive_paid') },
+                { id: 'go_back', title: getFlowCopy(ctx.copyLang, 'nav.cancel') },
               ],
             }];
           }
@@ -1404,12 +1404,12 @@ export const reservationFlow: FlowDefinition = {
           return [await bankTransferPaymentPrompt(d, ctx.copyLang, ctx.t)];
         }
         const buttons: Array<{ id: string; title: string }> = [
-          { id: pRef ? `i_paid_ref:${pRef}` : 'i_paid', title: "I've Paid" },
+          { id: pRef ? `i_paid_ref:${pRef}` : 'i_paid', title: getFlowCopy(ctx.copyLang, 'payment.ive_paid') },
         ];
         if (!d._payment_retry_blocked) {
-          buttons.push({ id: 'retry_payment', title: 'Get New Link' });
+          buttons.push({ id: 'retry_payment', title: getFlowCopy(ctx.copyLang, 'payment.get_new_link') });
         }
-        buttons.push({ id: 'go_back', title: 'Cancel' });
+        buttons.push({ id: 'go_back', title: getFlowCopy(ctx.copyLang, 'nav.cancel') });
         return [{
           type: 'buttons',
           body: "Please complete your payment using the link sent above.\n\nYour confirmation will arrive automatically after payment.",

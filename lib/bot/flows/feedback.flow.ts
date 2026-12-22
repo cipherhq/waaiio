@@ -16,16 +16,16 @@ const feedbackRatingStep: FlowStepConfig = {
       type: 'buttons',
       body: await ctx.t(`How was your experience at ${businessName}? Rate us:`),
       buttons: [
-        { id: 'rate_5', title: '5 - Excellent' },
-        { id: 'rate_4', title: '4 - Good' },
-        { id: 'rate_3', title: '3 - Average' },
+        { id: 'rate_5', title: getFlowCopy(ctx.copyLang, 'rating.excellent') },
+        { id: 'rate_4', title: getFlowCopy(ctx.copyLang, 'rating.good') },
+        { id: 'rate_3', title: getFlowCopy(ctx.copyLang, 'rating.average') },
       ],
     }, {
       type: 'buttons',
       body: await ctx.t('Or:'),
       buttons: [
-        { id: 'rate_2', title: '2 - Poor' },
-        { id: 'rate_1', title: '1 - Terrible' },
+        { id: 'rate_2', title: getFlowCopy(ctx.copyLang, 'rating.poor') },
+        { id: 'rate_1', title: getFlowCopy(ctx.copyLang, 'rating.terrible') },
       ],
     }];
   },

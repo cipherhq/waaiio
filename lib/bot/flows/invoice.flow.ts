@@ -27,7 +27,7 @@ const invoiceListStep: FlowStepConfig = {
       return [{
         type: 'buttons',
         body: await ctx.t('You\'re all caught up — no outstanding invoices! ✅'),
-        buttons: [{ id: 'back_to_account', title: '← Back' }],
+        buttons: [{ id: 'back_to_account', title: getFlowCopy(ctx.copyLang, 'nav.back') }],
       }];
     }
 
@@ -45,7 +45,7 @@ const invoiceListStep: FlowStepConfig = {
       return [{
         type: 'buttons',
         body: await ctx.t('You\'re all caught up — no outstanding invoices! ✅'),
-        buttons: [{ id: 'back_to_account', title: '← Back' }],
+        buttons: [{ id: 'back_to_account', title: getFlowCopy(ctx.copyLang, 'nav.back') }],
       }];
     }
 
@@ -76,7 +76,7 @@ const invoiceListStep: FlowStepConfig = {
       {
         type: 'buttons',
         body: ' ',
-        buttons: [{ id: 'back_to_account', title: '← Back' }],
+        buttons: [{ id: 'back_to_account', title: getFlowCopy(ctx.copyLang, 'nav.back') }],
       },
     ];
   },

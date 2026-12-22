@@ -884,7 +884,7 @@ export const orderingFlow: FlowDefinition = {
             type: 'buttons',
             body: `Sorry, all available options for *${d.current_product_name}* are out of stock.`,
             buttons: [
-              { id: 'browse_more', title: 'Try Another' },
+              { id: 'browse_more', title: getFlowCopy(ctx.copyLang, 'ordering.try_another') },
               { id: 'cancel_order', title: getFlowCopy(ctx.copyLang, 'nav.cancel') },
             ],
           }];
@@ -2804,7 +2804,7 @@ export const orderingFlow: FlowDefinition = {
             {
               type: 'buttons',
               body: 'Add more items to meet the minimum:',
-              buttons: [{ id: 'add_more_items', title: 'Add More Items' }],
+              buttons: [{ id: 'add_more_items', title: getFlowCopy(ctx.copyLang, 'ordering.add_more_items_btn') }],
             },
           ];
         }
