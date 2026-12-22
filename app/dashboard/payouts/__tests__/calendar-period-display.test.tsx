@@ -6,7 +6,7 @@ const fixture = vi.hoisted(() => ({
   fetch: vi.fn(), mutation: vi.fn(),
   business: { id: 'fixture-business', country_code: 'US', category: 'shop', payment_gateway: 'stripe' },
 }));
-vi.mock('@/components/dashboard/DashboardProvider', () => ({ useBusiness: () => fixture.business }));
+vi.mock('@/components/dashboard/DashboardProvider', () => ({ useDashboard: () => ({ business: fixture.business, userId: 'owner-1' }), useBusiness: () => fixture.business }));
 vi.mock('@/components/dashboard/PageHelp', () => ({ PageHelp: () => null }));
 vi.mock('@/lib/countries', () => ({ getCountry: () => ({ code: 'US', currency: 'USD', currency_symbol: '$', payment_gateway: 'stripe' }) }));
 vi.mock('@/lib/supabase/client', () => ({ createClient: () => ({

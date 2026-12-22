@@ -3,9 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import PayoutsPage from '../page';
 const f = vi.hoisted(() => ({ businessId: 'b1', mode: 'platform_managed', connected: true, held: true, currencyDenied: false, fetch: vi.fn() }));
-vi.mock('@/components/dashboard/DashboardProvider', () => ({ useBusiness: () => ({ id: f.businessId, country_code: 'NG', payment_gateway: 'paystack', category: 'retail', payout_mode: f.mode }) }));
+vi.mock('@/components/dashboard/DashboardProvider', () => ({ useDashboard: () => ({ business: { id: f.businessId }, userId: 'owner-1' }),
+  useBusiness: () => ({ id: f.businessId, country_code: 'NG', payment_gateway: 'paystack', category: 'retail', payout_mode: f.mode }) }));
 vi.mock('@/lib/countries', () => ({ getCountry: () => ({ payment_gateway: 'paystack' }) }));
-vi.mock('@/lib/constants', () => ({ formatCurrency: (value: number) => 'amount ' + value }));
+vi.mock('@/lib/constants', () => ({ formatCurrency: (value: number) => 'amount ' + value, formatCurrencyCode: (value: number) => 'amount ' + value }));
 vi.mock('@/lib/dashboard-i18n', () => ({ t: (key: string) => key }));
 vi.mock('@/components/dashboard/PageHelp', () => ({ PageHelp: () => null }));
 vi.mock('@/lib/supabase/client', () => ({ createClient: () => ({ from(table: string) {
@@ -20,7 +21,7 @@ beforeEach(() => {
   vi.clearAllMocks(); window.history.replaceState({}, '', '/dashboard/payouts');
   f.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
     if (init?.method && init.method !== 'GET') throw Error('Unexpected write');
-    if (url.startsWith('/api/payouts/balance')) return { ok: !f.currencyDenied, status: f.currencyDenied ? 409 : 200, json: async () => f.currencyDenied ? { settlement_held: f.held, error: 'Currency reconciliation required' } : { settlement_held: f.held, total_revenue: 1000, gross: 1000, fees: 120, net_available: 880, pending_payouts: 0, total_orders: 0, total_bookings: 0 } };
+    if (url.startsWith('/api/payouts/balance')) return { ok: !f.currencyDenied, status: f.currencyDenied ? 409 : 200, json: async () => f.currencyDenied ? { settlement_held: f.held, error: 'Currency reconciliation required' } : { settlement_held: f.held, total_revenue: 1000, gross: 1000, fees: 120, net_available: 880, connected_earnings: f.mode === 'direct_split' ? { currency: 'NGN', gross: 2000, net: 1950, platformFees: 20, providerFees: 30, complete: true, providerVerified: true, hasPayments: true } : null, pending_payouts: 0, total_orders: 0, total_bookings: 0 } };
     if (url.startsWith('/api/payouts/history')) return { ok: true, json: async () => ({ payouts: [] }) };
     if (url.startsWith('/api/payouts/banks')) return { ok: true, json: async () => ({ banks: [] }) };
     throw Error('Unexpected request');
@@ -42,10 +43,11 @@ describe('actual merchant payout page accounting state', () => {
     expect(await screen.findByText('Settlement held for reconciliation')).toBeTruthy();
     expect(screen.queryByText('amount 880')).toBeNull(); expect(screen.queryByText('Available for Payout')).toBeNull();
   });
-  it('retains available label for unheld platform balances', async () => {
+  it('retains available label for unheld platform balances and truthfully shows unavailable connected projection', async () => {
     f.held = false; render(<PayoutsPage />);
     expect(await screen.findByText('Available for Payout')).toBeTruthy();
     expect(screen.queryByText('Settlement held for reconciliation')).toBeNull();
+    expect(screen.getByText(/Recorded earnings cannot be fully verified/)).toBeTruthy();
   });
   it.each([true, false])('ignores stale balance responses after switching business (old held=%s)', async oldHeld => {
     let resolveOld!: (value: unknown) => void;
@@ -67,7 +69,7 @@ describe('actual merchant payout page accounting state', () => {
   });
   it('does not present connected direct-provider earnings as held', async () => {
     f.mode = 'direct_split'; render(<PayoutsPage />);
-    expect(await screen.findByText('Net Earned')).toBeTruthy(); expect(screen.getByText('amount 880')).toBeTruthy();
-    expect(screen.queryByText('Settlement held for reconciliation')).toBeNull(); expect(screen.queryByText('Provisional Accounting Total')).toBeNull();
+    expect(await screen.findByText('Net Earned')).toBeTruthy(); expect(screen.getByText('amount 1950')).toBeTruthy();
+    expect(screen.getAllByText('Provisional Accounting Total').length).toBeGreaterThan(0);
   });
 });

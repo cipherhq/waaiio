@@ -14,6 +14,7 @@ import { logAdminAudit } from '@/lib/admin-audit';
 import { loadPlatformSettings } from '@/lib/platformSettings';
 import { classifyPaystackError, isEligiblePaystackAccount, type PayoutAccountRow } from '@/lib/payments/payout-classification';
 import { checkVerificationLimit } from '@/lib/payouts/verification-limit';
+import { parsePayoutClaimIdentity, parsePayoutClaimSnapshot, verifyPayoutClaimSnapshot, PAYOUT_PROVIDER_TIMEOUT_MS } from '@/lib/payouts/claim-snapshot';
 import { decideAutoPayoutOutcome } from '@/lib/payouts/auto-payout-decision';
 import { createPrecedingWeekResolver } from '@/lib/payouts/period';
 import {
@@ -85,9 +86,11 @@ async function executeAutoTransfer(
   const transferMethod = 'paystack_transfer' as const;
 
   // Atomic claim — PostgreSQL generates token and provider key
-  const { data: claimResult, error: claimErr } = await supabase.rpc('claim_payout_for_transfer', {
-    p_payout_id: payoutId,
-    p_transfer_method: transferMethod,
+  const { data: claimResult, error: claimErr } = await supabase.rpc('svc_claim_payout_for_transfer_exact', {
+    p_payout_id: payoutId, p_transfer_method: transferMethod, p_approved_by: null,
+    p_expected_account_id: payoutAccount.id, p_expected_amount: net,
+    p_expected_currency: getCurrencyCode(biz.country_code as CountryCode),
+    p_expected_country: biz.country_code, p_expected_gateway: countryGateway,
   });
 
   if (claimErr) {
@@ -96,13 +99,21 @@ async function executeAutoTransfer(
     return 'held';
   }
 
-  if (!claimResult || claimResult.length === 0) {
+  if (!claimResult) {
     logger.debug(`[AUTO-PAYOUT] Payout ${payoutId} already claimed, skipping`);
     return 'held';
   }
 
-  const claimToken: string = claimResult[0].claimed_token;
-  const providerKey: string = claimResult[0].idempotency_key;
+  const claimScope = {
+    payoutId, businessId: biz.id, accountId: payoutAccount.id, netAmount: net,
+    currency: getCurrencyCode(biz.country_code as CountryCode), transferMethod,
+    countryCode: biz.country_code, countryGateway,
+  };
+  const claimToken = parsePayoutClaimIdentity(claimResult, claimScope);
+  if (!claimToken) {
+    logger.withContext({ op: 'auto-payout.claim-response', businessId: biz.id }).error('[AUTO-PAYOUT] Claim response unverified; no transfer requested');
+    return 'held';
+  }
 
   const markFailed = async () => {
     const { data, error } = await supabase.rpc('mark_payout_transfer_failed', { p_payout_id: payoutId, p_claim_token: claimToken });
@@ -112,11 +123,26 @@ async function executeAutoTransfer(
     }
   };
   const markReview = async () => {
-    const { data, error } = await supabase.rpc('mark_payout_review_required', { p_payout_id: payoutId, p_claim_token: claimToken });
-    if (error || !data?.length) {
-      logger.withContext({ op: 'auto-payout.review-transition', businessId: biz.id, rpcError: error?.message, rows: data?.length ?? 0 })
-        .error('[AUTO-PAYOUT] Failed to mark review_required — payout may remain in processing');
+    try {
+      const { data, error } = await supabase.rpc('mark_payout_review_required', { p_payout_id: payoutId, p_claim_token: claimToken });
+      if (!error && data?.length) return;
+    } catch {
+      // An unavailable transition cannot authorize another provider request.
     }
+    logger.withContext({ op: 'auto-payout.review-transition', businessId: biz.id })
+      .error('[AUTO-PAYOUT] Review transition not confirmed — reconciliation required');
+  };
+
+  const snapshot = parsePayoutClaimSnapshot(claimResult, claimScope);
+  if (!snapshot) {
+    await markReview();
+    return 'held';
+  }
+  const providerKey = snapshot.provider_key;
+  const currentClaim = async () => {
+    if (await verifyPayoutClaimSnapshot(supabase, snapshot)) return true;
+    await markReview();
+    return false;
   };
 
   try {
@@ -124,18 +150,18 @@ async function executeAutoTransfer(
 
     if (usePaystack) {
       // ── Paystack transfer ──
-      const currency = getCurrencyCode(biz.country_code as CountryCode);
-
       // Create transfer recipient
+      if (!await currentClaim()) return 'held';
       const recipientRes = await fetch('https://api.paystack.co/transferrecipient', {
         method: 'POST',
+        signal: AbortSignal.timeout(PAYOUT_PROVIDER_TIMEOUT_MS),
         headers: { Authorization: `Bearer ${paystackSecretKey}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({
           type: 'nuban',
-          name: payoutAccount.account_name,
-          account_number: payoutAccount.account_number,
-          bank_code: payoutAccount.bank_code,
-          currency,
+          name: snapshot.account_name,
+          account_number: snapshot.account_number,
+          bank_code: snapshot.bank_code,
+          currency: snapshot.currency,
         }),
       });
 
@@ -154,13 +180,15 @@ async function executeAutoTransfer(
         return 'held';
       }
 
-      // Initiate transfer
+      // Recheck after asynchronous recipient creation, before irreversible transfer.
+      if (!await currentClaim()) return 'held';
       const transferRes = await fetch('https://api.paystack.co/transfer', {
         method: 'POST',
+        signal: AbortSignal.timeout(PAYOUT_PROVIDER_TIMEOUT_MS),
         headers: { Authorization: `Bearer ${paystackSecretKey}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({
           source: 'balance',
-          amount: Math.round(net * 100),
+          amount: snapshot.amount_minor,
           recipient: (recipientData.data as Record<string, unknown>).recipient_code,
           reference: providerKey,
           reason: `Waaiio payout: ${periodStartStr} to ${periodEndStr}`,

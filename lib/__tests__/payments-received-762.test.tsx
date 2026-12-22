@@ -10,12 +10,14 @@ const state = vi.hoisted(() => ({
   respond: vi.fn(),
   push: vi.fn(),
   params: new URLSearchParams(),
+  account: 'owner-1',
 }));
 vi.mock('next/navigation', () => ({
   useSearchParams: () => state.params,
   useRouter: () => ({ push: state.push }),
 }));
 vi.mock('@/components/dashboard/DashboardProvider', () => ({
+  useDashboard: () => ({ business: { id: 'business-fixture' }, userId: state.account }),
   useBusiness: () => ({ id: 'business-fixture', country_code: 'NG' }),
 }));
 vi.mock('@/components/dashboard/PageHelp', () => ({ PageHelp: () => null }));
@@ -73,11 +75,13 @@ function assertQuery(calls: Call[], inner = false, from = 0, to = 24) {
 }
 beforeEach(() => {
   state.queries = [];
+  state.account = 'owner-1';
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ error: 'Unavailable' }, { status: 503 })));
   state.params = new URLSearchParams();
   state.push.mockReset();
   state.respond.mockReset().mockResolvedValue(success());
 });
-afterEach(() => { cleanup(); vi.useRealTimers(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 describe('W22 Payments Received mounted page', () => {
   it('renders the outgoing booking object in the row and detail modal', async () => {
@@ -94,6 +98,34 @@ describe('W22 Payments Received mounted page', () => {
     }
     fireEvent.click(within(modal).getByRole('button', { name: 'Close payment details' }));
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('loads exact selected fees and retries a failure without replacing existing customer details', async () => {
+    const value = { paymentId: 'payment-fixture', currency: 'USD', gross: 1200, route: { kind: 'own_account', label: 'Shop own provider account' }, waaiio_fee: { amount: 12 }, provider_fee: { amount: 15, proof: 'verified' }, shop_gets: { amount: 1173, proof: 'verified' }, refunded: null, tax: null, refund_words: [] };
+    const fetchDetail = vi.fn().mockResolvedValueOnce(Response.json({ error: 'Unavailable' }, { status: 503 })).mockResolvedValueOnce(Response.json(value));
+    vi.stubGlobal('fetch', fetchDetail);
+    render(<PaymentsReceivedPage />);
+    fireEvent.click(await screen.findByRole('button', { name: /View payment from Fixture Customer/ }));
+    expect(await screen.findByText(/Unable to verify payment fees/)).toBeTruthy();
+    expect(within(screen.getByRole('dialog')).getByText('Fixture Customer')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('Shop own provider account')).toBeTruthy();
+    expect(screen.getByText('$1,173')).toBeTruthy();
+    expect(screen.getByText(/excluded from Waaiio-held payouts/)).toBeTruthy();
+    expect(fetchDetail).toHaveBeenCalledTimes(2);
+    expect(fetchDetail.mock.calls[0][0]).toContain('paymentId=payment-fixture');
+    expect(fetchDetail.mock.calls[0][1]).toMatchObject({ cache: 'no-store' });
+  });
+  it('does not display a late breakdown after the authenticated account switches', async () => {
+    let finish!: (response: Response) => void;
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(resolve => { finish = resolve; })));
+    const view = render(<PaymentsReceivedPage />);
+    fireEvent.click(await screen.findByRole('button', { name: /View payment from Fixture Customer/ }));
+    expect(await screen.findByText('Loading payment fees…')).toBeTruthy();
+    state.account = 'owner-2'; view.rerender(<PaymentsReceivedPage />);
+    await act(async () => finish(Response.json({ paymentId: 'payment-fixture', route: { label: 'Private earlier breakdown' }, waaiio_fee: {}, provider_fee: {}, shop_gets: {} })));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByText('Private earlier breakdown')).toBeNull();
   });
 
   it('keeps successful booking-less payments visible under All', async () => {

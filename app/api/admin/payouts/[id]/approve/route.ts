@@ -12,6 +12,7 @@ import { classifyPaystackError, classifyStripeError } from '@/lib/payments/payou
 import { figuresRefused, payoutFigures, type FiguresResult } from '@/lib/payouts/one-sum';
 import { logAdminAudit } from '@/lib/admin-audit';
 import { checkVerificationLimit } from '@/lib/payouts/verification-limit';
+import { parsePayoutClaimIdentity, parsePayoutClaimSnapshot, verifyPayoutClaimSnapshot, PAYOUT_PROVIDER_TIMEOUT_MS } from '@/lib/payouts/claim-snapshot';
 
 const paystackSecretKey = process.env.PAYSTACK_SECRET_KEY || '';
 const stripeSecretKey = process.env.STRIPE_SECRET_KEY || '';
@@ -231,9 +232,6 @@ export async function POST(
   }
 
   // Destination details pre-check — before step-up and claim
-  let paystackBankDetails: { bank_code: string; account_number: string; account_name: string } | null = null;
-  let stripeDestination: string | null = null;
-
   if (transfer_method === 'paystack_transfer') {
     const { data: payoutAccount } = await serviceClient
       .from('payout_accounts')
@@ -247,7 +245,6 @@ export async function POST(
     if (typeof payoutAccount.account_name !== 'string' || payoutAccount.account_name.trim().length === 0) {
       return NextResponse.json({ error: 'Payout account missing account_name for Paystack transfer' }, { status: 400 });
     }
-    paystackBankDetails = { bank_code: payoutAccount.bank_code, account_number: payoutAccount.account_number, account_name: payoutAccount.account_name };
   } else if (transfer_method === 'stripe_transfer') {
     const { data: payoutAccount } = await serviceClient
       .from('payout_accounts')
@@ -258,7 +255,6 @@ export async function POST(
     if (!payoutAccount?.stripe_account_id) {
       return NextResponse.json({ error: 'Payout account missing Stripe destination account' }, { status: 400 });
     }
-    stripeDestination = payoutAccount.stripe_account_id;
   }
 
   // SEC-005 Layer 4: Consume operation-bound step-up authorization
@@ -271,43 +267,6 @@ export async function POST(
     return NextResponse.json({ error: msg, code: 'step_up_required' }, { status: 403 });
   }
 
-  // ── Auto-link write (after step-up, race-safe + status-guarded) ──
-  if (candidateAccountId) {
-    const { data: linkResult, error: linkError } = await serviceClient
-      .from('business_payouts')
-      .update({ payout_account_id: candidateAccountId, updated_at: new Date().toISOString() })
-      .eq('id', id)
-      .is('payout_account_id', null)
-      .in('status', ['pending', 'approved', 'held'])
-      .select('id, status, payout_account_id');
-
-    if (linkError) {
-      return NextResponse.json({ error: 'Failed to link payout account.' }, { status: 500 });
-    }
-
-    if (!linkResult || linkResult.length !== 1) {
-      // Zero rows: status advanced or a different account was linked concurrently
-      const { data: reread } = await serviceClient
-        .from('business_payouts')
-        .select('payout_account_id, status')
-        .eq('id', id)
-        .single();
-
-      if (
-        reread?.payout_account_id === candidateAccountId &&
-        ['pending', 'approved', 'held'].includes(reread?.status)
-      ) {
-        // Same candidate was linked by a concurrent request, status still eligible — proceed
-      } else {
-        return NextResponse.json({
-          error: 'Cannot approve: payout account or status changed by a concurrent request.',
-        }, { status: 409 });
-      }
-    }
-
-    payout.payout_account_id = candidateAccountId;
-  }
-
   // ═══════════════════════════════════════════════════════════
   // Manual methods: no claim, no provider call
   // ═══════════════════════════════════════════════════════════
@@ -316,8 +275,9 @@ export async function POST(
     // Manual bank transfer: approve only — settlement confirmed separately
     // via /api/admin/payouts/[id]/confirm-settlement with required transfer_reference.
     // The database takes the shop lock and checks owed now (M571, F44).
-    const { data: manual, error: manualErr } = await serviceClient.rpc('svc_approve_manual_payout', {
-      p_payout_id: id, p_admin_id: admin.id, p_reference: reference || null, p_notes: notes || null,
+    const { data: manual, error: manualErr } = await serviceClient.rpc('svc_approve_manual_payout_exact', {
+      p_payout_id: id, p_admin_id: admin.id, p_expected_account_id: effectiveAccountId,
+      p_reference: reference || null, p_notes: notes || null,
     });
     if (manualErr) {
       logger.error('[PAYOUT] Manual approve failed', { payout_id: id, ...safeLogErrorContext(manualErr) });
@@ -338,7 +298,13 @@ export async function POST(
       return NextResponse.json({ error: 'Payout status has changed — cannot approve manual payout' }, { status: 409 });
     }
 
-    await logAndNotify(serviceClient, id, payout, admin, 'approved', transfer_method, null, reference);
+    // The approval and its audit have already committed. Notification failures
+    // cannot turn a committed approval into an apparent failure.
+    try {
+      await notifyPayout(serviceClient, payout, 'approved', transfer_method, reference);
+    } catch (err) {
+      logger.error('[PAYOUT] Approval notification failed', { payout_id: id, ...safeLogErrorContext(err) });
+    }
     return NextResponse.json({ success: true, status: 'approved' });
   }
 
@@ -348,11 +314,16 @@ export async function POST(
   // ═══════════════════════════════════════════════════════════
 
   const { data: claimResult, error: claimError } = await serviceClient.rpc(
-    'claim_payout_for_transfer',
+    'svc_claim_payout_for_transfer_exact',
     {
       p_payout_id: id,
       p_transfer_method: transfer_method,
       p_approved_by: admin.id,
+      p_expected_account_id: effectiveAccountId,
+      p_expected_amount: Number(payout.net_amount),
+      p_expected_currency: bizCurrency,
+      p_expected_country: bizCheck?.country_code ?? null,
+      p_expected_gateway: null,
     },
   );
 
@@ -362,7 +333,7 @@ export async function POST(
     return NextResponse.json({ error: 'Failed to claim payout for processing' }, { status: 500 });
   }
 
-  if (!claimResult || claimResult.length === 0) {
+  if (!claimResult) {
     // The claim also refuses (inside the shop lock) a payout that a refund has
     // stopped or that is more than the shop is owed now (M571, F44).
     const { data: after } = await serviceClient.from('business_payouts')
@@ -376,7 +347,7 @@ export async function POST(
     if (after && ['pending', 'approved', 'held'].includes(after.status)) {
       // Still claimable, so the claim refused it: more than the shop is owed
       // now, or the shop's figures need checking (M571).
-      return NextResponse.json({ error: 'Cannot send: the payout is more than the shop is owed now, or the shop\'s figures need checking.', code: 'claim_refused_owed_now' }, { status: 409 });
+      return NextResponse.json({ error: 'Cannot send: the current payout, verification limit, destination, or figures need checking.', code: 'claim_refused_owed_now' }, { status: 409 });
     }
     return NextResponse.json({
       error: 'Payout is already being processed or has been completed',
@@ -384,9 +355,26 @@ export async function POST(
     }, { status: 409 });
   }
 
-  // Use server-generated values
-  const claimToken: string = claimResult[0].claimed_token;
-  const providerKey: string = claimResult[0].idempotency_key;
+  const claimScope = {
+    payoutId: id, businessId: payout.business_id, accountId: effectiveAccountId!, netAmount: Number(payout.net_amount),
+    currency: bizCurrency, transferMethod: transfer_method as 'paystack_transfer' | 'stripe_transfer',
+    countryCode: bizCheck?.country_code ?? undefined,
+  };
+  const snapshot = parsePayoutClaimSnapshot(claimResult, claimScope);
+  if (!snapshot) {
+    const token = parsePayoutClaimIdentity(claimResult, claimScope);
+    if (token) await transitionReviewRequired(serviceClient, id, token, logger);
+    // Do not mutate an unrecognized claim. No provider request was made.
+    return NextResponse.json({ error: 'Payout claim could not be verified. No transfer was requested by this attempt — requires reconciliation.', code: 'claim_unverified' }, { status: 409 });
+  }
+  const claimToken = snapshot.claim_token;
+  const providerKey = snapshot.provider_key;
+  const currentClaim = async () => {
+    if (await verifyPayoutClaimSnapshot(serviceClient, snapshot)) return true;
+    await transitionReviewRequired(serviceClient, id, claimToken, logger);
+    return false;
+  };
+  const claimChanged = () => NextResponse.json({ error: 'Payout claim or destination changed. No transfer was requested by this attempt — requires review.', code: 'claim_destination_changed' }, { status: 409 });
 
   // ── Provider call — only the successful claimant reaches here ──
 
@@ -395,18 +383,20 @@ export async function POST(
 
     if (transfer_method === 'paystack_transfer') {
       // Create transfer recipient — pre-transfer step, no money movement
+      if (!await currentClaim()) return claimChanged();
       const recipientRes = await fetch('https://api.paystack.co/transferrecipient', {
         method: 'POST',
+        signal: AbortSignal.timeout(PAYOUT_PROVIDER_TIMEOUT_MS),
         headers: {
           Authorization: `Bearer ${paystackSecretKey}`,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
           type: 'nuban',
-          name: paystackBankDetails!.account_name,
-          account_number: paystackBankDetails!.account_number,
-          bank_code: paystackBankDetails!.bank_code,
-          currency: bizCurrency,
+          name: snapshot.account_name,
+          account_number: snapshot.account_number,
+          bank_code: snapshot.bank_code,
+          currency: snapshot.currency,
         }),
       });
 
@@ -431,16 +421,18 @@ export async function POST(
         return NextResponse.json({ error: 'Failed to create Paystack transfer recipient' }, { status: 400 });
       }
 
-      // Initiate transfer with server-generated idempotency reference
+      // Recheck after asynchronous recipient creation, before irreversible transfer.
+      if (!await currentClaim()) return claimChanged();
       const transferRes = await fetch('https://api.paystack.co/transfer', {
         method: 'POST',
+        signal: AbortSignal.timeout(PAYOUT_PROVIDER_TIMEOUT_MS),
         headers: {
           Authorization: `Bearer ${paystackSecretKey}`,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
           source: 'balance',
-          amount: Math.round(payout.net_amount * 100),
+          amount: snapshot.amount_minor,
           recipient: (recipientData.data as Record<string, unknown>).recipient_code,
           reference: providerKey,
           reason: `Payout for period ${payout.period_start} to ${payout.period_end}`,
@@ -471,17 +463,19 @@ export async function POST(
       gatewayTransferCode = (transferData.data as Record<string, unknown>).transfer_code as string;
 
     } else if (transfer_method === 'stripe_transfer') {
+      if (!await currentClaim()) return claimChanged();
       const stripeRes = await fetch('https://api.stripe.com/v1/transfers', {
         method: 'POST',
+        signal: AbortSignal.timeout(PAYOUT_PROVIDER_TIMEOUT_MS),
         headers: {
           Authorization: `Bearer ${stripeSecretKey}`,
           'Content-Type': 'application/x-www-form-urlencoded',
           'Idempotency-Key': providerKey,
         },
         body: new URLSearchParams({
-          amount: String(Math.round(payout.net_amount * 100)),
-          currency: bizCurrency.toLowerCase(),
-          destination: stripeDestination!,
+          amount: String(snapshot.amount_minor),
+          currency: snapshot.currency.toLowerCase(),
+          destination: snapshot.stripe_account_id!,
           description: `Payout for period ${payout.period_start} to ${payout.period_end}`,
         }),
       });
@@ -561,13 +555,16 @@ async function transitionReviewRequired(
   claimToken: string,
   log: typeof logger,
 ) {
-  const { data, error } = await client.rpc('mark_payout_review_required', {
-    p_payout_id: payoutId, p_claim_token: claimToken,
-  });
-  if (error || !data?.length) {
-    log.withContext({ op: 'payout.review-transition', payoutId })
-      .error('[PAYOUT] Failed to mark review_required — payout remains processing');
+  try {
+    const { data, error } = await client.rpc('mark_payout_review_required', {
+      p_payout_id: payoutId, p_claim_token: claimToken,
+    });
+    if (!error && data?.length) return;
+  } catch {
+    // An unavailable transition cannot authorize another provider request.
   }
+  log.withContext({ op: 'payout.review-transition', payoutId })
+    .error('[PAYOUT] Review transition not confirmed — reconciliation required');
 }
 
 /**
@@ -596,6 +593,16 @@ async function logAndNotify(
     },
   });
 
+  await notifyPayout(client, payout, finalStatus, transferMethod, reference);
+}
+
+async function notifyPayout(
+  client: ReturnType<typeof createServiceClient>,
+  payout: Record<string, unknown>,
+  finalStatus: string,
+  transferMethod: string,
+  reference?: string,
+) {
   const { data: biz } = await client
     .from('businesses')
     .select('name, owner_id, country_code')

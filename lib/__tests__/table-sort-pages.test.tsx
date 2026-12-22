@@ -20,6 +20,7 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: state.push }),
 }));
 vi.mock('@/components/dashboard/DashboardProvider', () => ({
+  useDashboard: () => ({ business: { id: 'business-fixture' }, userId: 'owner-1' }),
   useBusiness: () => ({ id: 'business-fixture', country_code: 'NG' }),
 }));
 vi.mock('@/components/dashboard/PageHelp', () => ({ PageHelp: () => null }));

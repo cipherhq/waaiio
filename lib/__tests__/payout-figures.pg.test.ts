@@ -333,6 +333,9 @@ describe('AT-17 refusals, each with its reason (F29, N7)', () => {
   async function claimable(sh: string) {
     const pending = await payout(sh, { status: 'pending', net: 1000 });
     const manual = await payout(sh, { status: 'approved', net: 1000, method: 'manual_bank', from: `${WEEK[2]}T00:00:00Z`, to: weekEnd(2) });
+    await q("UPDATE businesses SET verification_level='basic' WHERE id=$1", [sh]);
+    const [account] = await q("INSERT INTO payout_accounts(business_id,gateway,is_active,verified_at,country_code,bank_code,account_number,account_name) VALUES($1,'paystack',true,now(),'NG','TEST','0000000000','Fixture') RETURNING id", [sh]);
+    await q('UPDATE business_payouts SET payout_account_id=$1 WHERE id=$2', [account.id,pending]);
     return { pending, manual };
   }
 

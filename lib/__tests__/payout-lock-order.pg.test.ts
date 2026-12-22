@@ -69,6 +69,8 @@ async function world(o: { status: string; method?: string | null; token?: boolea
   const shop = randomUUID(), pay = randomUUID(), refund = randomUUID();
   await q(`INSERT INTO public.businesses (id, owner_id, name, slug, address, city, phone, status, subscription_tier, country_code, payout_mode)
     VALUES ($1::uuid, $2, 'Lock shop', 'lock-' || $1::text, '1 St', 'Lagos', '+2348000000571', 'active', 'free', 'NG', 'platform_managed')`, [shop, owner]);
+  await q(`UPDATE public.businesses SET verification_level='basic' WHERE id=$1`, [shop]);
+  const [account] = await q(`INSERT INTO public.payout_accounts(business_id,gateway,is_active,verified_at,country_code,bank_code,account_number,account_name) VALUES($1,'paystack',true,now(),'NG','TEST','0000000000','Fixture') RETURNING id`, [shop]);
   await q(`INSERT INTO public.payments (id, business_id, amount, currency, gateway, gateway_reference, status, paid_at, created_at, gateway_fee)
     VALUES ($1::uuid, $2, 100000, 'NGN', 'paystack', 'lock-' || $1::text, 'success', '2026-11-03T10:00:00Z', '2026-11-03T10:00:00Z', 1600)`, [pay, shop]);
   await q(`INSERT INTO public.platform_fees (business_id, payment_id, is_direct_transfer, transaction_amount, fee_percentage, fee_flat, fee_total, gateway_fee, waived, tier, created_at)
@@ -77,6 +79,7 @@ async function world(o: { status: string; method?: string | null; token?: boolea
   const [p] = await q(`INSERT INTO public.business_payouts (business_id, period_start, period_end, covered_from, covered_to, gross_amount, platform_fee, net_amount, status, currency, transfer_method, claim_token, provider_idempotency_key, processing_started_at)
     VALUES ($1, '2026-11-02', '2026-11-08', '2026-11-02T00:00:00Z', '2026-11-09T00:00:00Z', 95400, 0, 95400, $2, 'NGN', $3, $4, CASE WHEN $4::uuid IS NULL THEN NULL ELSE 'payout_' || $4::text END, CASE WHEN $4::uuid IS NULL THEN NULL ELSE now() END) RETURNING id`,
   [shop, o.status, o.method ?? null, token]);
+  await q(`UPDATE public.business_payouts SET payout_account_id=$1 WHERE id=$2`, [account.id,p.id]);
   await q(`INSERT INTO public.refunds (id, payment_id, business_id, amount, status, gateway, refund_type, initiated_by)
     VALUES ($1::uuid, $2, $3, 100000, 'pending', 'paystack', 'full', $4)`, [refund, pay, shop, owner]);
   return { shop, payout: p.id as string, refund, token };

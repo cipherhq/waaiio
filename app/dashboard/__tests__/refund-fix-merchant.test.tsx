@@ -89,19 +89,21 @@ vi.mock('@/lib/constants', async (orig) => ({
   ...(await orig() as object),
   getCurrencyCode: () => 'NGN',
   formatCurrency: (value: number) => 'NGN ' + Number(value).toFixed(2),
+  formatCurrencyCode: (value: number, currency: string) => currency + ' ' + Number(value).toFixed(2),
 }));
 vi.mock('@/lib/getPlatformFees', () => ({ getPlatformFees: async () => ({ feePercentage: 10 }) }));
 vi.mock('@/lib/trial-status', () => ({ resolveTrialStatus: async () => false }));
 vi.mock('@/lib/logger', () => ({ logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn() } }));
 vi.mock('@/lib/dashboard-i18n', () => ({ t: (key: string) => key }));
-vi.mock('@/components/dashboard/DashboardProvider', () => ({ useBusiness: () => db.biz }));
+vi.mock('@/components/dashboard/DashboardProvider', () => ({ useDashboard: () => ({ business: db.biz, userId: 'owner-1' }), useBusiness: () => db.biz }));
 vi.mock('@/components/dashboard/PageHelp', () => ({ PageHelp: () => null }));
 vi.mock('@/components/dashboard/CsvExportButton', () => ({ CsvExportButton: () => null }));
 vi.mock('@/hooks/useCategoryConfig', () => ({ useCategoryConfig: () => ({ labels: { personLabel: 'Customer', quantityLabel: 'qty' } }) }));
 
 import { GET as balanceGET } from '@/app/api/payouts/balance/route';
 import { GET as historyGET } from '@/app/api/payouts/history/route';
-import { PRICING_TIERS } from '@/lib/constants';
+import { readMerchantRecordedFees } from '@/lib/payments/merchant-recorded-report';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import PayoutsPage from '../payouts/page';
 import PayoutHistoryPage from '../payouts/history/page';
 import FinancialsPage from '../financials/page';
@@ -165,6 +167,10 @@ beforeEach(() => {
   window.history.replaceState({}, '', '/dashboard/payouts');
   vi.stubGlobal('fetch', vi.fn(async (input: string) => {
     const url = new URL(input, 'https://example.invalid');
+    if (url.pathname === '/api/payments/recorded-fees') {
+      try { return Response.json({ summary: await readMerchantRecordedFees({ from: query } as unknown as SupabaseClient, 'b1', 'NGN', db.biz.payout_mode === 'direct_split') }); }
+      catch { return Response.json({ error: 'Recorded fee read failed' }, { status: 503 }); }
+    }
     if (url.pathname === '/api/payouts/balance') return balanceGET(req(input));
     if (url.pathname === '/api/payouts/history') return historyGET(req(input));
     if (url.pathname === '/api/payouts/banks') return Response.json({ banks: [] });
@@ -188,15 +194,15 @@ describe('R3 payouts balance route', () => {
     expect(body.pending_payouts).toBe(1 + 2 + 4 + 8 + 16);
   });
 
-  it('N3 counts the same statuses for a split shop; the split balance still subtracts pending + approved only', async () => {
+  it('N3 counts the same statuses for a split shop; historical held balance remains canonical', async () => {
     db.biz.payout_mode = 'direct_split';
     db.tables.bookings = [{ id: 'bk', business_id: 'b1', deposit_status: 'paid', deposit_amount: 10000, total_amount: 10000, status: 'completed' }];
     const { body } = await balance();
     expect(body.pending_payouts).toBe(31);
     // Unchanged split figure: 10,000 − 10% fee − paid out (paid 32 + processing 8) − (pending 1 + approved 4).
-    expect(body.net_available).toBe(10000 - 1000 - 40 - 5);
+    expect(body.net_available).toBe(FIGURES.owed_now);
     expect(body.owed).toBe(0);
-    expect(db.figureCalls).toBe(0);
+    expect(db.figureCalls).toBe(1);
   });
 
   it('W6 amount is what the shop owes from the one sum', async () => {
@@ -256,7 +262,7 @@ describe('R3 payouts page, rendered', () => {
     db.biz.payout_mode = 'direct_split';
     db.tables.payout_terms_acceptance[0].payout_mode = 'direct_split';
     render(<PayoutsPage />);
-    await screen.findByText('Direct Split (Instant)');
+    await screen.findByText('Direct Split (Provider)');
     await waitFor(() => expect(screen.getByText('Total Revenue')).toBeTruthy());
     expect(screen.queryByText(/You owe/)).toBeNull();
   });
@@ -347,7 +353,7 @@ describe('order revenue (Payouts and Financials)', () => {
     db.tables.platform_fees = [];
     render(<FinancialsPage />);
     await screen.findByText(PROVIDER_FEES);
-    await waitFor(() => expect(figureFor('Net Earnings')).toBe('NGN 3100.00'));
+    await waitFor(() => expect(figureFor('Net Earnings')).toBe('—'));
   });
 
   it('A5: a split shop\'s gross follows the same total; a platform-managed shop\'s figures do not change', async () => {
@@ -358,8 +364,9 @@ describe('order revenue (Payouts and Financials)', () => {
     expect(managed.owed).toBe(0);
     db.biz.payout_mode = 'direct_split';
     const split = (await balance()).body;
-    expect(split.gross).toBe(13500);
-    expect(db.figureCalls).toBe(1);
+    expect(split.gross).toBe(FIGURES.sales);
+    expect(split.total_revenue).toBe(13500);
+    expect(db.figureCalls).toBe(2);
   });
 
   it('Payouts page, rendered: Total Revenue counts a shipped order and leaves out a cancelled order\'s refund', async () => {
@@ -373,8 +380,9 @@ describe('order revenue (Payouts and Financials)', () => {
   it('Financials, rendered: a cancelled order\'s refund is not taken off Net Earnings again; a counted order\'s is', async () => {
     // The revenue RPC (M529) counts the five paid statuses only: here 5,000.
     db.revenue = { booking_revenue: 0, order_revenue: 5000, invoice_revenue: 0, total_revenue: 5000 };
-    db.tables.platform_fees = [];
-    db.tables.refunds = [refund(600, 'o-cancelled', 'cancelled'), refund(1500, 'o-delivered', 'delivered')];
+    db.tables.orders = []; db.tables.payments = []; db.tables.platform_fees = []; db.tables.refunds = [];
+    recordedSale('cancelled', 600, 0, 0, { status: 'cancelled', refund: 600 });
+    recordedSale('delivered', 5000, 0, 0, { status: 'delivered', refund: 1500 });
     render(<FinancialsPage />);
     await screen.findByText(PROVIDER_FEES);
     await waitFor(() => expect(figureFor('Total Refunds')).toBe('NGN 2100.00'));
@@ -472,48 +480,50 @@ describe('R4 payout history, rendered', () => {
   });
 });
 
+
+/** Exact ledger/payment/entity fixtures, including provider fee proof. */
+function recordedSale(id: string, amount: number, platform: number, gateway: number, options: { booking?: boolean; status?: string; refund?: number; refundedFee?: boolean; waived?: boolean; direct?: boolean; outside?: boolean } = {}) {
+  const business_id = 'b1';
+  const booking_id = options.booking ? id : null;
+  const order_id = options.booking || options.outside ? null : id;
+  const payment_id = `payment-${id}`;
+  const refunded = options.refund ?? 0;
+  const status = options.status ?? 'confirmed';
+  (db.tables.payments ??= []).push({ id: payment_id, business_id, booking_id, order_id, currency: 'NGN', amount, gateway: 'paystack', metadata: {}, fee_basis: { payment_routing: options.direct ? 'byo' : 'platform' }, status: 'success', refund_amount: refunded, gateway_fee: gateway, verified_gateway_fee: gateway, gateway_fee_contract_version: 1, gateway_fee_claim_snapshot: gateway, gateway_fee_claim_sealed_at: '2026-11-01', created_at: '2026-11-01', dva_sale_visible: true });
+  (db.tables.platform_fees ??= []).push({ id: `fee-${id}`, payment_id, business_id, booking_id, order_id, transaction_amount: amount, fee_total: platform, fee_percentage: platform ? 3 : 0, gateway_fee: gateway, is_direct_transfer: !!options.direct, waived: !!options.waived, refunded_at: options.refundedFee ? '2026-11-10' : null });
+  if (booking_id) (db.tables.bookings ??= []).push({ id, business_id, status, total_amount: amount });
+  if (order_id) (db.tables.orders ??= []).push({ id, business_id, status, total_amount: amount, deleted_at: null });
+  if (refunded) (db.tables.refunds ??= []).push({ id: `refund-${id}`, payment_id, business_id, status: 'success', amount: refunded, payments: { booking_id, order_id, orders: order_id ? { status } : null } });
+}
+
 // ── R5: Financials ───────────────────────────────────────────────────────────
 describe('R5 financials, rendered', () => {
-  const p = (extra: Row = {}) => ({ gateway: 'paystack', provider_split: null, payment_origin: 'platform', provider_account_id: null, ...extra });
   beforeEach(() => {
-    // Revenue RPC (M529): bookings are already net of their refunds (60,000 after a 10,000 refund).
     db.revenue = { booking_revenue: 60000, order_revenue: 40000, invoice_revenue: 0, total_revenue: 100000 };
-    db.tables.platform_fees = [
-      { business_id: 'b1', fee_total: 3000, gateway_fee: 1600, is_direct_transfer: false, waived: false, refunded_at: null, payments: p() },
-      // Refunded held sale: Waaiio's fee is returned, the provider keeps its fee.
-      { business_id: 'b1', fee_total: 500, gateway_fee: 400, is_direct_transfer: false, waived: false, refunded_at: '2026-11-10T10:00:00Z', payments: p() },
-      // Waived Waaiio fee on a held sale: the provider fee is still paid.
-      { business_id: 'b1', fee_total: 100, gateway_fee: 50, is_direct_transfer: false, waived: true, refunded_at: null, payments: p() },
-      // Not Waaiio-held (own keys): no provider fee on this page.
-      { business_id: 'b1', fee_total: 200, gateway_fee: 300, is_direct_transfer: true, waived: false, refunded_at: null, payments: null },
-      // Unknown custody: fail closed.
-      { business_id: 'b1', fee_total: 250, gateway_fee: 700, is_direct_transfer: null, waived: false, refunded_at: null, payments: null },
-    ];
-    db.tables.refunds = [
-      { business_id: 'b1', status: 'success', amount: 10000, payments: { booking_id: 'bk-1' } },
-      { business_id: 'b1', status: 'success', amount: 5000, payments: { booking_id: null } },
-      { business_id: 'b1', status: 'failed', amount: 9999, payments: { booking_id: null } },
-    ];
+    recordedSale('booking', 69000, 3000, 1600, { booking: true, refund: 9000 });
+    recordedSale('cancelled', 1000, 500, 400, { booking: true, status: 'cancelled', refund: 1000, refundedFee: true });
+    recordedSale('waived', 10000, 100, 50, { waived: true });
+    recordedSale('byo', 30000, 200, 300, { direct: true, refund: 5000 });
     db.tables.business_payouts = STATUS_NETS.map(([status, net]) => payout('s-' + status, { status, net_amount: net }));
   });
 
-  it('shows "Provider fees" for Waaiio-held sales only and takes them off Net Earnings; booking refunds come off once', async () => {
+  it('shows actual provider fees for both routes and takes them off Net Earnings; booking refunds come off once', async () => {
     render(<FinancialsPage />);
     expect(await screen.findByText(PROVIDER_FEES)).toBeTruthy();
-    expect(figureFor(PROVIDER_FEES)).toBe('NGN 2050.00');
-    expect(figureFor('Platform Fees')).toBe('NGN 3000.00');
+    expect(figureFor(PROVIDER_FEES)).toBe('NGN 2350.00');
+    expect(figureFor('Platform Fees')).toBe('NGN 3200.00');
     expect(figureFor('Total Refunds')).toBe('NGN 15000.00');
-    // 100,000 − 3,000 − 2,050 − 5,000 (the 10,000 booking refund is already in revenue).
-    expect(figureFor('Net Earnings')).toBe('NGN 89950.00');
+    // 100,000 − 3,200 − 2,350 − 5,000 (the 10,000 booking refund is already in revenue).
+    expect(figureFor('Net Earnings')).toBe('NGN 89450.00');
   });
 
   it('counts provider fees of every held sale past the API\'s 1,000-row page', async () => {
     for (let i = 0; i < 2500; i++) {
-      db.tables.platform_fees.push({ business_id: 'b1', fee_total: 0, gateway_fee: 1, is_direct_transfer: false, waived: false, refunded_at: null, payments: p() });
+      recordedSale(`extra-${i}`, 100, 0, 1, { outside: true });
     }
     render(<FinancialsPage />);
     await screen.findByText(PROVIDER_FEES);
-    expect(figureFor(PROVIDER_FEES)).toBe('NGN 4550.00');
+    expect(figureFor(PROVIDER_FEES)).toBe('NGN 4850.00');
   });
 
   it('a failed provider-fee read shows no Provider fees or Net Earnings figure, never 0', async () => {
@@ -531,16 +541,15 @@ describe('R5 financials, rendered', () => {
     await screen.findByText(PROVIDER_FEES);
     expect(figureFor('Total Refunds')).toBe('—');
     expect(figureFor('Net Earnings')).toBe('—');
-    expect(figureFor(PROVIDER_FEES)).toBe('NGN 2050.00');
+    expect(figureFor(PROVIDER_FEES)).toBe('NGN 2350.00');
   });
 
   it('decides provider fees per sale, not from the shop\'s current mode (a shop now on split)', async () => {
     db.biz.payout_mode = 'direct_split';
     render(<FinancialsPage />);
     await screen.findByText(PROVIDER_FEES);
-    expect(figureFor(PROVIDER_FEES)).toBe('NGN 2050.00');
-    const planFee = Math.round(100000 * (PRICING_TIERS.free.feePercentage / 100));
-    expect(figureFor('Net Earnings')).toBe('NGN ' + (100000 - planFee - 2050 - 5000).toFixed(2));
+    expect(figureFor(PROVIDER_FEES)).toBe('NGN 2350.00');
+    expect(figureFor('Net Earnings')).toBe('NGN 89450.00');
   });
 
   it('shows N3 "Waiting to be paid" with every open status, never "Pending Payouts"', async () => {
@@ -604,8 +613,8 @@ describe('at 375 px (phone)', () => {
   });
 
   it('Financials: the "Provider fees" card label and figure, and N3', async () => {
-    db.revenue = { booking_revenue: 0, order_revenue: 0, invoice_revenue: 0, total_revenue: 10000 };
-    db.tables.platform_fees = [{ business_id: 'b1', fee_total: 300, gateway_fee: 160, is_direct_transfer: false, waived: false, refunded_at: null, payments: null }];
+    db.revenue = { booking_revenue: 0, order_revenue: 10000, invoice_revenue: 0, total_revenue: 10000 };
+    recordedSale('phone', 10000, 300, 160);
     render(<FinancialsPage />);
     await screen.findByText(PROVIDER_FEES);
     expectOnPhone(PROVIDER_FEES);

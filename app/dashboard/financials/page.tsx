@@ -1,14 +1,13 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { useBusiness } from '@/components/dashboard/DashboardProvider';
+import { useBusiness, useDashboard } from '@/components/dashboard/DashboardProvider';
 import { createClient } from '@/lib/supabase/client';
-import { formatCurrency, type CountryCode, getLocale, PRICING_TIERS, type SubscriptionTier } from '@/lib/constants';
+import { formatCurrency, formatCurrencyCode, type CountryCode, getLocale } from '@/lib/constants';
 import { useCategoryConfig } from '@/hooks/useCategoryConfig';
 import { CsvExportButton } from '@/components/dashboard/CsvExportButton';
 import { PageHelp } from '@/components/dashboard/PageHelp';
-import { hasPaystackSplitEvidence } from '@/lib/payments/provider-split';
-import { refundComesOffOrderRevenue } from '@/lib/orders/revenue-statuses';
+import type { RecordedFeeSummary } from '@/lib/payments/merchant-recorded-report';
 import { SortableTh } from '@/components/dashboard/SortableTh';
 import { sortTime, useTableSort } from '@/lib/table-sort';
 
@@ -49,6 +48,11 @@ const flowTypeStyles: Record<string, string> = {
 };
 
 export default function FinancialsPage() {
+  const { business, userId } = useDashboard();
+  return <FinancialsContent key={`${userId}:${business.id}`} />;
+}
+
+function FinancialsContent() {
   const business = useBusiness();
   const { labels } = useCategoryConfig(business.category);
   const country = (business.country_code || 'NG') as CountryCode;
@@ -56,7 +60,8 @@ export default function FinancialsPage() {
 
   const [loading, setLoading] = useState(true);
   const [txnRows, setTxnRows] = useState<TransactionRow[]>([]);
-  const [platformFees, setPlatformFees] = useState(0);
+  const [feeSummary, setFeeSummary] = useState<RecordedFeeSummary | null>(null);
+  const [revenueRead, setRevenueRead] = useState(false);
   const [pendingPayouts, setPendingPayouts] = useState(0);
   const [typeFilter, setTypeFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -65,19 +70,6 @@ export default function FinancialsPage() {
   const [dateTo, setDateTo] = useState('');
   const [page, setPage] = useState(1);
   const perPage = 20;
-
-  const [totalRefunds, setTotalRefunds] = useState(0);
-  // Refunds not already netted out of the revenue RPC (refund fix R5).
-  const [refundsOutsideRevenue, setRefundsOutsideRevenue] = useState(0);
-  const [providerFees, setProviderFees] = useState(0);
-  // A failed read shows no figure ("—") rather than 0, so Net Earnings is never overstated (refund fix PR 6b).
-  const [providerFeesUnread, setProviderFeesUnread] = useState(false);
-  const [refundsUnread, setRefundsUnread] = useState(false);
-  const isDirectSplit = business.payout_mode === 'direct_split';
-  // Direct-split checkouts charge the plan rate (Owner decision #958 rule 1),
-  // the same figure the billing page shows.
-  const planTier = (business.subscription_tier || 'free') as SubscriptionTier;
-  const platformPct = (PRICING_TIERS[planTier] ?? PRICING_TIERS.free).feePercentage;
 
   // Server-side revenue totals (same inclusion semantics as rows, no row-cap)
   const [bookingRevenue, setBookingRevenue] = useState(0);
@@ -88,114 +80,54 @@ export default function FinancialsPage() {
   const [waaiioDeliveryMinor, setWaaiioDeliveryMinor] = useState(0);
 
   useEffect(() => {
+    let active = true;
+    const controller = new AbortController();
     async function load() {
       const supabase = createClient();
-
-      // Provider fees (B23): only sales Waaiio held, decided per sale by its own
-      // fee row, never by the shop's current mode. The provider keeps its fee
-      // when a sale is refunded or Waaiio's fee is waived, so those rows count.
-      // Read in pages of 1,000 (the API's row limit), so a shop with more held
-      // sales still gets its whole total.
-      async function readProviderFeeRows() {
-        const rows: Array<{ gateway_fee: number | null; is_direct_transfer: boolean | null }> = [];
-        for (let from = 0; ; from += 1000) {
-          const { data, error } = await supabase
-            .from('platform_fees')
-            .select('gateway_fee, is_direct_transfer')
-            .eq('business_id', business.id)
-            .eq('is_direct_transfer', false)
-            .order('id')
-            .range(from, from + 999);
-          if (error || !data) return null; // unread: no partial total
-          rows.push(...(data as typeof rows));
-          if (data.length < 1000) return rows;
+      const readRecordedFees = async (): Promise<RecordedFeeSummary | null> => {
+        try {
+          const res = await fetch(`/api/payments/recorded-fees?businessId=${encodeURIComponent(business.id)}`, { cache: 'no-store', signal: controller.signal });
+          if (!res.ok) return null;
+          const { summary } = await res.json();
+          return typeof summary?.currency === 'string' && typeof summary?.matchedComplete === 'boolean' ? summary : null;
+        } catch { return null; }
+      };
+      try {
+        const [txnRes, totalsRes, payoutsRes, summary, deliveryRes] = await Promise.all([
+          supabase.rpc('get_business_transactions', { p_business_id: business.id, p_limit: 500, p_offset: 0 }),
+          supabase.rpc('get_business_revenue_totals', { p_business_id: business.id }),
+          supabase.from('business_payouts').select('net_amount').eq('business_id', business.id)
+            .in('status', ['pending', 'held', 'approved', 'processing', 'review_required']),
+          readRecordedFees(),
+          supabase.from('waaiio_delivery_orders').select('fee_minor').eq('business_id', business.id).eq('status', 'paid'),
+        ]);
+        if (!active) return;
+        setTxnRows((txnRes.data as TransactionRow[]) || []);
+        const totals = (totalsRes.data as Array<{ booking_revenue: number; order_revenue: number; invoice_revenue: number; total_revenue: number }>) || [];
+        if (!totalsRes.error && totals.length === 1 && Number.isFinite(Number(totals[0].total_revenue))) {
+          setBookingRevenue(Number(totals[0].booking_revenue || 0));
+          setOrderRevenue(Number(totals[0].order_revenue || 0));
+          setInvoiceRevenue(Number(totals[0].invoice_revenue || 0));
+          setTotalRevenue(Number(totals[0].total_revenue || 0));
+          setRevenueRead(true);
         }
+        setPendingPayouts((payoutsRes.data || []).reduce((sum, p) => sum + Number(p.net_amount || 0), 0));
+        setFeeSummary(summary);
+        setWaaiioDeliveryMinor(((deliveryRes.data || []) as Array<{ fee_minor: number }>).reduce((sum, r) => sum + Number(r.fee_minor || 0), 0));
+      } finally {
+        if (active) setLoading(false);
       }
-
-      const [txnRes, totalsRes, feesRes, payoutsRes, refundsRes, providerFeesRes] = await Promise.all([
-        // Unified transaction projection via RPC (#226)
-        supabase.rpc('get_business_transactions', {
-          p_business_id: business.id,
-          p_limit: 500,
-          p_offset: 0,
-        }),
-        // Authoritative server-side totals (#226)
-        supabase.rpc('get_business_revenue_totals', {
-          p_business_id: business.id,
-        }),
-        supabase
-          .from('platform_fees')
-          .select('fee_total, is_direct_transfer, payments(gateway, provider_split:metadata->>provider_split, payment_origin:metadata->>payment_origin, provider_account_id:metadata->>provider_account_id)')
-          .eq('business_id', business.id)
-          .eq('waived', false)
-          .is('refunded_at', null),
-        // N3 "Waiting to be paid": every open payout status.
-        supabase
-          .from('business_payouts')
-          .select('net_amount')
-          .eq('business_id', business.id)
-          .in('status', ['pending', 'held', 'approved', 'processing', 'review_required']),
-        supabase
-          .from('refunds')
-          .select('amount, status, payments(booking_id, order_id, orders!payments_order_id_fkey(status))')
-          .eq('business_id', business.id)
-          .eq('status', 'success'),
-        readProviderFeeRows(),
-      ]);
-
-      setTxnRows((txnRes.data as TransactionRow[]) || []);
-
-      // Set server-side totals
-      const totals = (totalsRes.data as Array<{ booking_revenue: number; order_revenue: number; invoice_revenue: number; total_revenue: number }>) || [];
-      if (totals.length > 0) {
-        setBookingRevenue(Number(totals[0].booking_revenue || 0));
-        setOrderRevenue(Number(totals[0].order_revenue || 0));
-        setInvoiceRevenue(Number(totals[0].invoice_revenue || 0));
-        setTotalRevenue(Number(totals[0].total_revenue || 0));
-      }
-
-      if (!isDirectSplit) {
-        // Exclude direct-transfer fees: platform never held those funds (fail-closed: null excluded).
-        // Paystack-split payments still paid Waaiio's fee, so their fee stays in the total.
-        const feeRows = (feesRes.data || []) as unknown as Array<{
-          fee_total: number; is_direct_transfer: boolean | null; payments: Parameters<typeof hasPaystackSplitEvidence>[0];
-        }>;
-        setPlatformFees(feeRows.filter(f => f.is_direct_transfer === false
-          || (f.is_direct_transfer === true && hasPaystackSplitEvidence(f.payments))).reduce((s, f) => s + Number(f.fee_total || 0), 0));
-      }
-      setPendingPayouts((payoutsRes.data || []).reduce((s, p) => s + Number(p.net_amount || 0), 0));
-      type RefundPayment = { booking_id: string | null; order_id?: string | null; orders?: { status: string | null } | Array<{ status: string | null }> | null };
-      const refundRows = (refundsRes.data || []) as unknown as Array<{ amount: number; payments: RefundPayment | RefundPayment[] | null }>;
-      setRefundsUnread(!!refundsRes.error);
-      setTotalRefunds(refundRows.reduce((s, r) => s + Number(r.amount || 0), 0));
-      // get_business_revenue_totals already takes refunds off payment-backed
-      // bookings (and leaves cancelled bookings out), so those are not subtracted again.
-      // It counts only paid order statuses, so a refund of an order it leaves out
-      // (for example refunded, then cancelled) is not subtracted either (order-revenue fix).
-      setRefundsOutsideRevenue(refundRows.filter(r => {
-        const pay = Array.isArray(r.payments) ? r.payments[0] : r.payments;
-        const order = Array.isArray(pay?.orders) ? pay?.orders[0] : pay?.orders;
-        return !pay?.booking_id && refundComesOffOrderRevenue(order, pay?.order_id);
-      }).reduce((s, r) => s + Number(r.amount || 0), 0));
-      // Paid Waaiio Delivery records of this shop (RLS: the owner reads its own fee and status only).
-      const { data: wdRows } = await supabase
-        .from('waaiio_delivery_orders')
-        .select('fee_minor')
-        .eq('business_id', business.id)
-        .eq('status', 'paid');
-      setWaaiioDeliveryMinor(((wdRows || []) as Array<{ fee_minor: number }>).reduce((s, r) => s + Number(r.fee_minor || 0), 0));
-      setProviderFeesUnread(providerFeesRes === null);
-      setProviderFees((providerFeesRes ?? []).filter(f => f.is_direct_transfer === false).reduce((s, f) => s + Number(f.gateway_fee || 0), 0));
-      setLoading(false);
     }
-    load();
-  }, [business.id, isDirectSplit]);
+    void load().catch(() => { if (active) setFeeSummary(null); });
+    return () => { active = false; controller.abort(); };
+  }, [business.id, business.payout_mode]);
 
-  const effectiveFees = isDirectSplit
-    ? Math.round(totalRevenue * (platformPct / 100))
-    : platformFees;
-  // Q2 = A: provider fees come off Net Earnings and show on their own card.
-  const netEarnings = totalRevenue - effectiveFees - providerFees - refundsOutsideRevenue;
+  const money = (amount: number | null | undefined) => typeof amount === 'number' && Number.isFinite(amount) && feeSummary?.currency
+    ? formatCurrencyCode(amount, feeSummary.currency) : '—';
+  const revenueCurrencyVerified = revenueRead && !!feeSummary?.matchedRevenueCurrencyCompatible && feeSummary.matchedRevenue === totalRevenue;
+  const netEarnings = revenueCurrencyVerified && feeSummary?.matchedComplete && feeSummary.matchedRevenue === totalRevenue && feeSummary.matchedPlatformFees !== null
+    && feeSummary.matchedProviderFees !== null && feeSummary.matchedRefundsOutsideRevenue !== null
+    ? Math.round((totalRevenue - feeSummary.matchedPlatformFees - feeSummary.matchedProviderFees - feeSummary.matchedRefundsOutsideRevenue) * 100) / 100 : null;
 
   // Map RPC rows to Transaction interface
   const transactions = useMemo(() => {
@@ -273,7 +205,7 @@ export default function FinancialsPage() {
       months.push({ label, amount: amt });
     }
     return months;
-  }, [txnRows]);
+  }, [txnRows, business.country_code]);
 
   const maxMonthly = Math.max(...monthlyRevenue.map(m => m.amount), 1);
 
@@ -298,13 +230,23 @@ export default function FinancialsPage() {
 
       {/* Metric Cards */}
       <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <MetricCard label={isGiving ? 'Total Received' : 'Total Revenue'} value={formatCurrency(totalRevenue, country)} color="blue" />
-        <MetricCard label="Platform Fees" value={formatCurrency(effectiveFees, country)} color="orange" />
-        <MetricCard label="Provider fees" value={providerFeesUnread ? '—' : formatCurrency(providerFees, country)} color="orange" />
-        <MetricCard label="Total Refunds" value={refundsUnread ? '—' : formatCurrency(totalRefunds, country)} color="red" />
-        <MetricCard label={isGiving ? 'Net Received' : 'Net Earnings'} value={providerFeesUnread || refundsUnread ? '—' : formatCurrency(netEarnings, country)} color="green" />
+        <MetricCard label={isGiving ? 'Total Received' : 'Total Revenue'} value={revenueCurrencyVerified ? money(totalRevenue) : '—'} color="blue" />
+        <MetricCard label="Platform Fees" value={money(feeSummary?.platformFees)} color="orange" />
+        <MetricCard label="Provider fees" value={money(feeSummary?.providerFees)} color="orange" />
+        <MetricCard label="Total Refunds" value={money(feeSummary?.totalRefunds)} color="red" />
+        <MetricCard label={isGiving ? 'Net Received' : 'Net Earnings'} value={money(netEarnings)} color="green" />
         <MetricCard label="Waiting to be paid" value={formatCurrency(pendingPayouts, country)} color="yellow" />
       </div>
+      {!revenueCurrencyVerified && <p role="status" className="mt-3 text-sm text-amber-700">Total revenue cannot be fully reconciled in one currency.</p>}
+      {(!feeSummary || !feeSummary.allFeesComplete || netEarnings === null) && (
+        <p role="status" className="mt-3 text-sm text-amber-700">Recorded fee totals may be incomplete. Net earnings is shown only when the fees and revenue can be reconciled.</p>
+      )}
+      {feeSummary && (feeSummary.platformFees !== feeSummary.matchedPlatformFees || feeSummary.providerFees !== feeSummary.matchedProviderFees) && (
+        <p className="mt-3 text-sm text-gray-500">Fee cards include all recorded sales. Net earnings uses fees reconciled to this revenue.</p>
+      )}
+      {feeSummary && !feeSummary.allProviderVerified && (
+        <p className="mt-3 text-sm text-gray-500">Provider fee verification is incomplete. Amounts shown use recorded ledger figures.</p>
+      )}
       {waaiioDeliveryMinor > 0 && (
         <p className="mt-3 text-sm text-gray-500 dark:text-gray-400" data-testid="waaiio-delivery-collected">
           Collected for Waaiio Delivery: {formatCurrency(waaiioDeliveryMinor / 100, country)} — paid to Waaiio, not part of your sales or Net Earnings.
@@ -314,7 +256,7 @@ export default function FinancialsPage() {
       {/* Monthly Revenue Chart */}
       <div className="mt-8 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 p-5">
         <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100">Monthly {isGiving ? 'Giving' : 'Revenue'}</h3>
-        <div className="mt-4 flex items-end gap-3" style={{ height: 160 }}>
+        {!revenueCurrencyVerified ? <p className="mt-4 text-sm text-gray-500">Monthly totals require currency reconciliation.</p> : <div className="mt-4 flex items-end gap-3" style={{ height: 160 }}>
           {monthlyRevenue.map((m, i) => (
             <div key={i} className="flex flex-1 flex-col items-center gap-1">
               <span className="text-[10px] text-gray-500 dark:text-gray-400">{m.amount > 0 ? formatCompact(m.amount) : ''}</span>
@@ -325,7 +267,7 @@ export default function FinancialsPage() {
               <span className="text-xs text-gray-500 dark:text-gray-400">{m.label}</span>
             </div>
           ))}
-        </div>
+        </div>}
       </div>
 
       {/* Filters */}

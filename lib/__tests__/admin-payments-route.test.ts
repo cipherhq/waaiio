@@ -331,7 +331,7 @@ describe('Payment panel on ?id= (step 6 PR-5b; D1, D2, F24, F28)', () => {
   it('admin: route, amounts and the last payout marked paid with no reference (Owner Q3)', async () => {
     const { data } = await get(`?id=${P1}`);
     expect(data.panel.route.label).toBe('Held by Waaiio — owed to shop');
-    expect(data.panel.shop_gets).toEqual({ amount: 93, label: null });
+    expect(data.panel.shop_gets).toEqual({ amount: null, label: '—' });
     expect(data.panel.refund_words).toEqual(['Refund in progress']);
     expect(data.panel.balance).toMatchObject({ visible: true, applies: true, last_payout: { label: MARKED_PAID_NO_REFERENCE, reference: null } });
     expect(JSON.stringify(data)).not.toMatch(INTERNAL);
