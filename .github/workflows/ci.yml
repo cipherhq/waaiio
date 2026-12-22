@@ -4783,6 +4783,7 @@ jobs:
         run: |
           set -euo pipefail
           createdb --template=waaiio_release_oracle waaiio_pre_titan_oracle
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_pre_titan_oracle -f docs/ops/674-delivery-handover-dispatch-fence-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_pre_titan_oracle -f docs/ops/673-refund-recovery-lease-fence-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_pre_titan_oracle -f docs/ops/672-titan-dva-confirmation-provenance-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_pre_titan_oracle -f docs/ops/671-titan-dva-fee-held-recovery-rollback.sql
@@ -6036,6 +6037,7 @@ jobs:
           set -euo pipefail
           test -f lib/__tests__/rider-dispatch-599.pg.test.ts
           createdb --template=waaiio_release_oracle waaiio_rider_dispatch_599_test
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_rider_dispatch_599_test -f docs/ops/674-delivery-handover-dispatch-fence-rollback.sql
           npx vitest run lib/__tests__/rider-dispatch-599.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=rider-dispatch-599.json
           node -e "const r=require('./rider-dispatch-599.json');if(r.numTotalTests!==48||r.numPassedTests!==48||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 48 passed, 0 skipped');process.exit(1)}console.log('Rider dispatch M599: 48 passed, 0 skipped')"
       - name: "Rider dispatch M599 S17 money regression: payment functions with the trigger off, failing and on (real PostgreSQL 17)"
@@ -6076,7 +6078,7 @@ jobs:
           test -f lib/__tests__/rider-dispatch-slice-c.pg.test.ts
           createdb --template=waaiio_release_oracle waaiio_rider_slice_c_test
           npx vitest run lib/__tests__/rider-dispatch-slice-c.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=rider-slice-c.json
-          node -e "const r=require('./rider-slice-c.json');if(r.numTotalTests!==26||r.numPassedTests!==26||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 26 passed, 0 skipped');process.exit(1)}console.log('Rider dispatch slice C: 26 passed, 0 skipped')"
+          node -e "const r=require('./rider-slice-c.json');if(r.numTotalTests!==31||r.numPassedTests!==31||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 31 passed, 0 skipped');process.exit(1)}console.log('Rider dispatch slice C: 31 passed, 0 skipped')"
       - name: "Rider dispatch slice D rider web (routes + platform link, real PostgreSQL 17)"
         env:
           PGHOST: localhost
@@ -7141,6 +7143,22 @@ jobs:
           path: titan-dva-confirmation-provenance-672*.json
           if-no-files-found: error
           retention-days: 7
+      - name: "M675 secure customer pickup receipt authority (real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          PROMO_PICKUP_675_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_customer_promo_pickup_675_test
+        run: bash scripts/ci-pg17-receipt.sh waaiio_customer_promo_pickup_675_test lib/__tests__/customer-promo-pickup-675.pg.test.ts customer-promo-pickup-675 22
+      - name: Upload M675 PostgreSQL receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: customer-promo-pickup-675-pg17-receipts
+          path: customer-promo-pickup-675*.json
+          if-no-files-found: error
+          retention-days: 7
       - name: "Titan M670 account-ready bot and worker contract"
         run: |
           set -euo pipefail
@@ -7421,7 +7439,7 @@ jobs:
           test -f lib/__tests__/waaiio-delivery-617.pg.test.ts
           createdb --template=waaiio_release_oracle waaiio_delivery_617_test
           npx vitest run lib/__tests__/waaiio-delivery-617.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=waaiio-delivery-617.json
-          node -e "const r=require('./waaiio-delivery-617.json');if(r.numTotalTests!==57||r.numPassedTests!==57||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 57 passed, 0 skipped');process.exit(1)}console.log('Waaiio Delivery M617: 57 passed, 0 skipped')"
+          node -e "const r=require('./waaiio-delivery-617.json');if(r.numTotalTests!==59||r.numPassedTests!==59||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 59 passed, 0 skipped');process.exit(1)}console.log('Waaiio Delivery M617: 59 passed, 0 skipped')"
           # Rollback proof. The oracle replays this branch, so it already has M617.
           # before = oracle + M624, M617 rollbacks; again = before + M617 + M617 rollback; redo = before + M617 + M617 (re-run) + M624.
           # Required: again equals before (the rollback is exact) and redo equals the oracle (M617 re-applies, and a second run changes nothing).

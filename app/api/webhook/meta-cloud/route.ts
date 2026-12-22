@@ -9,7 +9,9 @@ import { ChannelResolver } from '@/lib/channels/channel-resolver';
 import { isOwnNumber } from '@/lib/channels/channel-key';
 import { installCustomerReplyGuard } from '@/lib/messaging/customer-message-guard';
 import { installReplyTurn } from '@/lib/messaging/reply-turn';
-import { recordInboundReceipt } from '@/lib/channels/inbound-receipts';
+import { customerMessage, recordInboundReceipt } from '@/lib/channels/inbound-receipts';
+import { isPickupCommand } from '@/lib/promotions/pickup-intent';
+import type { PickupInbound } from '@/lib/promotions/customer-pickup';
 import { recordNumberChangeMessage } from '@/lib/channels/number-change-proof';
 import { handleLeftNumberMessages } from '@/lib/channels/own-number-left-inbound';
 import { advanceDeliveryWait } from '@/lib/channels/delivery-wait';
@@ -108,6 +110,7 @@ function createDeadlineGuardedSender(
     bindBusiness: inner.bindBusiness ? (id: string) => inner.bindBusiness!(id) : undefined,
     enterPlatformDiscovery: inner.enterPlatformDiscovery ? () => inner.enterPlatformDiscovery!() : undefined,
     get boundBusinessId() { return inner.boundBusinessId; },
+    matchesTransport: inner.matchesTransport ? (channelId, businessId, credential) => inner.matchesTransport!(channelId, businessId, credential) : undefined,
   };
 }
 
@@ -919,7 +922,18 @@ export async function POST(request: NextRequest) {
 
               mark('bot_enter');
               msgLog.debug('[META-WEBHOOK] Calling bot.handleMessage for ...', source.slice(-4), 'preResolvedBiz:', preResolvedBusinessId);
-              await bot.handleMessage(source, text, msgType, phoneNumberId, preResolvedBusinessId, mediaUrl, metaMsgId);
+              const originalText = msg.type === 'text' ? msg.text?.body : undefined;
+              const pickupReceipt = originalText && isPickupCommand(originalText) ? customerMessage(msg,resolved.channel.phone_number) : null;
+              const pickupInbound: PickupInbound | undefined = pickupReceipt && originalText && claimToken && resolved.channel.waba_id
+                ? { messageId: pickupReceipt.id, providerTimestamp: pickupReceipt.sentAt, claimToken, text: originalText,
+                  phone: pickupReceipt.phone, channelId: resolved.channel.id, phoneNumberId, wabaId: resolved.channel.waba_id }
+                : undefined;
+              if (pickupInbound) {
+                await bot.handleMessage(source, text, msgType, phoneNumberId, preResolvedBusinessId, mediaUrl, metaMsgId,
+                  undefined,undefined,undefined,undefined,pickupInbound);
+              } else {
+                await bot.handleMessage(source, text, msgType, phoneNumberId, preResolvedBusinessId, mediaUrl, metaMsgId);
+              }
               mark('bot_complete');
               msgLog.debug('[META-WEBHOOK] bot.handleMessage completed for ...', source.slice(-4));
 
