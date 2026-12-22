@@ -34,14 +34,17 @@ interface AutoLinkTestConfig {
   rereadData?: { payout_account_id: string | null; status: string } | null;
   /** Whether consumeStepUp should throw */
   stepUpFails?: boolean;
-  /** svc_approve_manual_payout result (refund fix PR 4: manual approval is a DB function) */
+  /** svc_approve_manual_payout_exact result (refund fix PR 4: manual approval is a DB function) */
   manualApproveResult?: Record<string, unknown> | null;
+  manualApproveError?: { message: string };
+  notificationThrows?: boolean;
 }
 
 // Track whether any update was called on business_payouts
 let updateCalls: Array<{ table: string; data: Record<string, unknown> }>;
-// Track manual approval DB-function calls (svc_approve_manual_payout)
+// Track manual approval DB-function calls (svc_approve_manual_payout_exact)
 let manualApproveCalls: Array<Record<string, unknown>>;
+let claimCalls: Array<Record<string, unknown>>;
 
 function setupMocks(config: AutoLinkTestConfig = {}) {
   const {
@@ -50,10 +53,13 @@ function setupMocks(config: AutoLinkTestConfig = {}) {
     rereadData = null,
     stepUpFails = false,
     manualApproveResult = { status: 'approved' },
+    manualApproveError,
+    notificationThrows = false,
   } = config;
 
   updateCalls = [];
   manualApproveCalls = [];
+  claimCalls = [];
 
   // Track single() call count per from('business_payouts') invocation
   let bpFromCallCount = 0;
@@ -131,6 +137,7 @@ function setupMocks(config: AutoLinkTestConfig = {}) {
     } else if (table === 'platform_fees') {
       chain.is = vi.fn().mockResolvedValue({ data: [{ transaction_amount: 1000, fee_total: 50, is_direct_transfer: false, payments: { currency: "NGN" }}] });
     } else if (table === 'profiles') {
+      if (notificationThrows) { chain.single = vi.fn().mockRejectedValue(new Error('notification lookup failed')); return chain; }
       chain.single = vi.fn().mockResolvedValue({ data: { email: 'test@test.com' } });
     } else {
       chain.single = vi.fn().mockResolvedValue({ data: null });
@@ -145,7 +152,9 @@ function setupMocks(config: AutoLinkTestConfig = {}) {
       rpc: vi.fn().mockImplementation((name: string, args: Record<string, unknown>) => {
         // Refund fix PR 4: one-sum figures read before step-up; the shop is owed more than the payout.
         if (name === 'svc_payout_figures') return Promise.resolve({ data: { owed_now: 950, owed_now_without_payout: 950 }, error: null });
-        if (name === 'svc_approve_manual_payout') { manualApproveCalls.push(args); return Promise.resolve({ data: manualApproveResult, error: null }); }
+        if (name === 'svc_approve_manual_payout_exact') { manualApproveCalls.push(args); return Promise.resolve({ data: manualApproveResult, error: manualApproveError ?? null }); }
+        if (name === 'claim_payout_for_transfer') { claimCalls.push(args); return Promise.resolve({ data: [{ claimed_id: 'p1', claimed_token: 'claim1', idempotency_key: 'fixture-ref' }], error: null }); }
+        if (name === 'mark_payout_provider_submitted') return Promise.resolve({ data: [{ id: 'p1' }], error: null });
         return Promise.resolve({ data: null, error: null });
       }),
       from: mockFrom,
@@ -189,14 +198,14 @@ function setupMocks(config: AutoLinkTestConfig = {}) {
     classifyPaystackError: vi.fn(), classifyStripeError: vi.fn(),
   }));
 
-  vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({})));
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => new Response(JSON.stringify({ status: true, data: String(url).endsWith('/transferrecipient') ? { recipient_code: 'fixture-recipient' } : { transfer_code: 'fixture-transfer' } })));
 }
 
 describe('#620 — Auto-link executable route tests', () => {
-  beforeEach(() => { vi.resetModules(); process.env.ENABLE_PAYOUTS = 'true'; });
-  afterEach(() => { vi.restoreAllMocks(); delete process.env.ENABLE_PAYOUTS; });
+  beforeEach(() => { vi.resetModules(); process.env.ENABLE_PAYOUTS = 'true'; process.env.PAYSTACK_SECRET_KEY = 'fixture-only-key'; });
+  afterEach(() => { vi.restoreAllMocks(); delete process.env.ENABLE_PAYOUTS; delete process.env.PAYSTACK_SECRET_KEY; });
 
-  it('(f) happy path: link succeeds, manual approval completes', async () => {
+  it('(f) manual candidate link and approval are one exact-account RPC', async () => {
     setupMocks({
       linkUpdateResult: [{ id: 'p1', status: 'held', payout_account_id: 'pa-candidate' }],
     });
@@ -209,11 +218,11 @@ describe('#620 — Auto-link executable route tests', () => {
 
     expect(res.status).toBe(200);
     expect(body.success).toBe(true);
-    // Verify the link update was called
-    expect(updateCalls.length).toBe(1);
-    expect(updateCalls[0].data.payout_account_id).toBe('pa-candidate');
-    // Then the manual approval DB function, once
-    expect(manualApproveCalls).toEqual([{ p_payout_id: 'p1', p_admin_id: 'admin-1', p_reference: null, p_notes: null }]);
+    expect(updateCalls).toEqual([]);
+    expect(manualApproveCalls).toEqual([{ p_payout_id: 'p1', p_admin_id: 'admin-1', p_expected_account_id: 'pa-candidate', p_reference: null, p_notes: null }]);
+    expect(claimCalls).toEqual([]);
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+    expect((await import('@/lib/admin-audit')).logAdminAudit).not.toHaveBeenCalled();
   });
 
   it('(a) status advanced to processing between read and link → 409', async () => {
@@ -223,7 +232,7 @@ describe('#620 — Auto-link executable route tests', () => {
     });
     const { POST } = await import('@/app/api/admin/payouts/[id]/approve/route');
     const req = makePostRequest('/api/admin/payouts/p1/approve', {
-      transfer_method: 'manual_bank', stepUpId: 'step1',
+      transfer_method: 'paystack_transfer', stepUpId: 'step1',
     });
     const res = await POST(req, { params: Promise.resolve({ id: 'p1' }) });
     const body = await res.json();
@@ -233,6 +242,8 @@ describe('#620 — Auto-link executable route tests', () => {
     // Only the link update should have been called, not the manual approval
     expect(updateCalls.length).toBe(1);
     expect(manualApproveCalls).toEqual([]);
+    expect(claimCalls).toEqual([]);
+    expect(globalThis.fetch).not.toHaveBeenCalled();
   });
 
   it('(b) different account linked concurrently → 409', async () => {
@@ -242,7 +253,7 @@ describe('#620 — Auto-link executable route tests', () => {
     });
     const { POST } = await import('@/app/api/admin/payouts/[id]/approve/route');
     const req = makePostRequest('/api/admin/payouts/p1/approve', {
-      transfer_method: 'manual_bank', stepUpId: 'step1',
+      transfer_method: 'paystack_transfer', stepUpId: 'step1',
     });
     const res = await POST(req, { params: Promise.resolve({ id: 'p1' }) });
     const body = await res.json();
@@ -251,6 +262,8 @@ describe('#620 — Auto-link executable route tests', () => {
     expect(body.error).toContain('changed by a concurrent request');
     expect(updateCalls.length).toBe(1);
     expect(manualApproveCalls).toEqual([]);
+    expect(claimCalls).toEqual([]);
+    expect(globalThis.fetch).not.toHaveBeenCalled();
   });
 
   it('(c) same account linked concurrently, status still eligible → proceeds', async () => {
@@ -260,16 +273,19 @@ describe('#620 — Auto-link executable route tests', () => {
     });
     const { POST } = await import('@/app/api/admin/payouts/[id]/approve/route');
     const req = makePostRequest('/api/admin/payouts/p1/approve', {
-      transfer_method: 'manual_bank', stepUpId: 'step1',
+      transfer_method: 'paystack_transfer', stepUpId: 'step1',
     });
     const res = await POST(req, { params: Promise.resolve({ id: 'p1' }) });
     const body = await res.json();
 
     expect(res.status).toBe(200);
     expect(body.success).toBe(true);
-    // Should have called link update + manual approval (DB function)
+    // Automated flow still accepts a concurrent link to the same candidate.
     expect(updateCalls.length).toBe(1);
-    expect(manualApproveCalls).toHaveLength(1);
+    expect(manualApproveCalls).toEqual([]);
+    expect(claimCalls).toHaveLength(1);
+    expect(globalThis.fetch).toHaveBeenCalledTimes(2);
+    expect((await import('@/lib/admin-audit')).logAdminAudit).toHaveBeenCalledTimes(1);
   });
 
   it('(d) link update returns DB error → 500, no claim or transfer', async () => {
@@ -279,7 +295,7 @@ describe('#620 — Auto-link executable route tests', () => {
     });
     const { POST } = await import('@/app/api/admin/payouts/[id]/approve/route');
     const req = makePostRequest('/api/admin/payouts/p1/approve', {
-      transfer_method: 'manual_bank', stepUpId: 'step1',
+      transfer_method: 'paystack_transfer', stepUpId: 'step1',
     });
     const res = await POST(req, { params: Promise.resolve({ id: 'p1' }) });
     const body = await res.json();
@@ -289,6 +305,8 @@ describe('#620 — Auto-link executable route tests', () => {
     // Only the failed link update, no manual approval
     expect(updateCalls.length).toBe(1);
     expect(manualApproveCalls).toEqual([]);
+    expect(claimCalls).toEqual([]);
+    expect(globalThis.fetch).not.toHaveBeenCalled();
   });
 
   it('(e) step-up failure → zero writes on business_payouts', async () => {
@@ -306,4 +324,34 @@ describe('#620 — Auto-link executable route tests', () => {
     expect(updateCalls.length).toBe(0);
     expect(manualApproveCalls).toEqual([]);
   });
+  it.each([
+    [{ status: 'refused', reason: 'account_unavailable' }, undefined, 409],
+    [{ status: 'refused', reason: 'business_unverified' }, undefined, 409],
+    [null, { message: 'audit insert failed' }, 500],
+    [{ status: 'already_approved' }, undefined, 200],
+  ] as const)('manual result %j / %j never links or sends a separate approval audit', async (result, error, status) => {
+    setupMocks({ manualApproveResult: result, manualApproveError: error });
+    const { POST } = await import('@/app/api/admin/payouts/[id]/approve/route');
+    const res = await POST(makePostRequest('/api/admin/payouts/p1/approve', { transfer_method: 'manual_bank', stepUpId: 'step1' }), { params: Promise.resolve({ id: 'p1' }) });
+    expect(res.status).toBe(status);
+    expect(updateCalls).toEqual([]);
+    expect(manualApproveCalls).toHaveLength(1);
+    expect(claimCalls).toEqual([]);
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+    expect((await import('@/lib/admin-audit')).logAdminAudit).not.toHaveBeenCalled();
+    expect((await import('@/lib/email/client')).sendEmail).not.toHaveBeenCalled();
+  });
+
+  it('manual committed approval remains successful when postcommit notification lookup throws', async () => {
+    setupMocks({ notificationThrows: true });
+    const { POST } = await import('@/app/api/admin/payouts/[id]/approve/route');
+    const res = await POST(makePostRequest('/api/admin/payouts/p1/approve', { transfer_method: 'manual_bank', stepUpId: 'step1' }), { params: Promise.resolve({ id: 'p1' }) });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ success: true, status: 'approved' });
+    expect(manualApproveCalls).toHaveLength(1);
+    expect(updateCalls).toEqual([]);
+    expect((await import('@/lib/admin-audit')).logAdminAudit).not.toHaveBeenCalled();
+    expect((await import('@/lib/email/client')).sendEmail).not.toHaveBeenCalled();
+  });
+
 });

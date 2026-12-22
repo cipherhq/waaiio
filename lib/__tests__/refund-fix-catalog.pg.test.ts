@@ -21,11 +21,12 @@ const one = async (text: string, values: unknown[] = []) => (await pool.query(te
 const all = async (text: string, values: unknown[] = []) => (await pool.query(text, values)).rows;
 
 const delta = JSON.parse(readFileSync('supabase/catalog-deltas/570_refund_settlement_line.json', 'utf8')) as {
-  changes: { identity: string; operation: string; after?: { body_sha256?: string } }[];
+  changes: { identity: string; operation: string; before?: { body_sha256?: string }; after?: { body_sha256?: string } }[];
 };
 const deltaBody = (identity: string) => delta.changes.find(c => c.identity === identity)?.after?.body_sha256;
 const delta571 = JSON.parse(readFileSync('supabase/catalog-deltas/571_payout_figures_and_lock_order.json', 'utf8')) as typeof delta;
 const delta571Body = (identity: string) => delta571.changes.find(c => c.identity === identity)?.after?.body_sha256;
+const delta677 = JSON.parse(readFileSync('supabase/catalog-deltas/677_manual_payout_approval_atomic.json', 'utf8')) as typeof delta;
 const delta572 = JSON.parse(readFileSync('supabase/catalog-deltas/572_payout_create_and_outside_refunds.json', 'utf8')) as typeof delta;
 const delta572Body = (identity: string) => delta572.changes.find(c => c.identity === identity)?.after?.body_sha256;
 const delta573 = JSON.parse(readFileSync('supabase/catalog-deltas/573_refund_approval_withheld_write_offs.json', 'utf8')) as typeof delta;
@@ -176,7 +177,12 @@ describe('AT-25b catalog for M571', () => {
       const f = await one(FN, [sig]);
       expect({ sig, ...f, body: undefined }).toEqual({ sig, schema: 'private', definer: true, config: ['search_path=""'], owner: 'postgres',
         service, anon: false, authenticated: false, public: false, body: undefined });
-      if (!RESTATED_BY_572.includes(sig)) expect(f.body).toBe(delta571Body(await identity(sig)));
+      if (sig === 'private.approve_manual_payout(uuid,uuid,text,text)') {
+        const id=await identity(sig);
+        const change=delta677.changes.find(c=>c.identity===id);
+        expect(change?.before?.body_sha256).toBe(delta571Body(id));
+        expect(f.body).toBe(change?.after?.body_sha256);
+      } else if (!RESTATED_BY_572.includes(sig)) expect(f.body).toBe(delta571Body(await identity(sig)));
     }
   });
 
