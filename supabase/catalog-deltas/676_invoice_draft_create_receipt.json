@@ -153,7 +153,7 @@
      }
     ],
     "arguments": "p_business_id uuid, p_request_id uuid, p_body jsonb, p_replay_only boolean",
-    "body_sha256": "5aa4c2c83e4422fd1e4ea3df6ea28854f5bf25c40e24d458b02632e17bf63b1d",
+    "body_sha256": "e24ed19ba671dbd1e82fec347de792df80423a3a02aad080079edc031511856a",
     "config": [
      "search_path=\"\""
     ],
@@ -167,7 +167,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "0054f73c4527052fd8dc8c973d207ee88870ee1dec08cbe9ee4b026362583d5f",
+   "after_sha256": "7c3ffd52bc6ed833f3d7c9f30d85a1b533c10f52679c62ab2cca85d828f2c6c9",
    "identity": "function:public.save_invoice_draft_once_676(p_business_id uuid, p_request_id uuid, p_body jsonb, p_replay_only boolean)",
    "operation": "add"
   },
@@ -248,7 +248,7 @@
   }
  ],
  "migration": "676_invoice_draft_create_receipt.sql",
- "migration_sha256": "9c9f73621f37de7d0364b187d26dc45d5b75633dd7f4ac154adc3d117877c106",
+ "migration_sha256": "182cb4cab3477439c06f98a29ff4172171e50be7c9826683c5e0013b4d825175",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1

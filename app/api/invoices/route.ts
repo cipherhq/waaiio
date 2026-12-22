@@ -13,7 +13,8 @@ function keyedCreationResult(data: unknown, businessId: string, key: string, loo
     if (!invoice || typeof invoice.id !== 'string' || !CREATE_KEY.test(invoice.id) || invoice.business_id !== businessId
       || typeof invoice.reference_code !== 'string' || !invoice.reference_code || typeof result.replayed !== 'boolean'
       || (lookup && !result.replayed)) return null;
-    return NextResponse.json({ ...invoice, creation_request_id: key, creation_outcome: 'created', replayed: result.replayed },
+    const visible = lookup ? { id: invoice.id, business_id: invoice.business_id, reference_code: invoice.reference_code, status: invoice.status } : invoice;
+    return NextResponse.json({ ...visible, creation_request_id: key, creation_outcome: 'created', replayed: result.replayed },
       { status: lookup || result.replayed ? 200 : 201, headers: { 'Cache-Control': 'no-store' } });
   }
   if (result.outcome === 'validation_rejected') return NextResponse.json({ creation_request_id: key, creation_outcome: 'validation_rejected',

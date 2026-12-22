@@ -131,8 +131,8 @@ it.each(['error','malformed','wrong_business','wrong_key'])('keyed %s remains un
 });
 it('owner-only creation lookup uses replay-only RPC and safe response; absence is unresolved',async()=>{
   const request=new NextRequest(`http://localhost/api/invoices?business_id=business&creation_request_id=${operationKey}`);
-  h.rpc.mockResolvedValue({data:creationReceipt(true),error:null});const res=await getInvoices(request);
-  expect(res.status).toBe(200);expect(await res.json()).toMatchObject({id:invoiceId,creation_outcome:'created',replayed:true});
+  const receipt=creationReceipt(true); h.rpc.mockResolvedValue({data:{...receipt,invoice:{...receipt.invoice,token:'synthetic-private',customer_name:'Synthetic hidden'}},error:null});const res=await getInvoices(request);
+  expect(res.status).toBe(200);const visible=await res.json();expect(visible).toMatchObject({id:invoiceId,creation_outcome:'created',replayed:true});expect(visible).not.toHaveProperty('token');expect(visible).not.toHaveProperty('customer_name');
   expect(h.rpc).toHaveBeenCalledExactlyOnceWith('save_invoice_draft_once_676',{p_business_id:'business',p_request_id:operationKey,p_body:null,p_replay_only:true});
   h.rpc.mockResolvedValue({data:{outcome:'unresolved',request_id:operationKey},error:null});expect(await (await getInvoices(request)).json()).toMatchObject({creation_outcome:'unresolved'});
   h.owned=false;expect((await getInvoices(request)).status).toBe(403);expect(h.rpc).toHaveBeenCalledTimes(2);

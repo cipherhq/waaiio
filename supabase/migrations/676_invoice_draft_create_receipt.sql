@@ -60,7 +60,8 @@ BEGIN
       -- Lookup only returns safe current identity, not invoice customer data.
       result:=pg_catalog.jsonb_build_object('id',inv.id,'business_id',inv.business_id,'reference_code',inv.reference_code,'status',inv.status);
     ELSE
-      result:=pg_catalog.to_jsonb(inv)||pg_catalog.jsonb_build_object('invoice_items',
+      -- The creation lane never exposes a subsequently generated payment token.
+      result:=(pg_catalog.to_jsonb(inv)-ARRAY['token','token_expires_at'])||pg_catalog.jsonb_build_object('invoice_items',
         (SELECT pg_catalog.jsonb_agg(pg_catalog.to_jsonb(i) ORDER BY i.sort_order) FROM public.invoice_items i WHERE i.invoice_id=inv.id));
     END IF;
     RETURN pg_catalog.jsonb_build_object('outcome','created','request_id',p_request_id,'invoice',result,'replayed',true);

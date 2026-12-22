@@ -113,8 +113,8 @@ describe('M676 full-replay invoice draft operation identity',()=>{
   });
   it('replay never changes an already paid invoice or creates a second invoice',async()=>{
     const f=await fixture(),key=randomUUID(),a=await issue(f,key);
-    await pool.query("UPDATE invoices SET status='paid',amount_paid=total_amount WHERE id=$1",[a.invoice.id]);
-    expect((await issue(f,key)).invoice).toMatchObject({id:a.invoice.id,status:'paid',amount_paid:20});expect(await count(f)).toEqual({invoices:1,items:1,receipts:1});
+    await pool.query("UPDATE invoices SET status='paid',amount_paid=total_amount,token='synthetic-paid-invoice-token',token_expires_at=now()+interval '1 day' WHERE id=$1",[a.invoice.id]);
+    const replay=(await issue(f,key)).invoice;expect(replay).toMatchObject({id:a.invoice.id,status:'paid',amount_paid:20});expect(replay).not.toHaveProperty('token');expect(replay).not.toHaveProperty('token_expires_at');expect(await count(f)).toEqual({invoices:1,items:1,receipts:1});
   });
   it('existing tax authority prevents moving the original invoice across businesses; replay remains exact',async()=>{
     const from=await fixture(),to=await fixture(),key=randomUUID(),a=await issue(from,key);
