@@ -49,6 +49,19 @@ import { CARD_PIN_LOG_MASK, isAwaitingCardPin } from '@/lib/bot/card-pin-guard';
 // Navigation words like "back" should NOT be intercepted on these steps.
 const FREE_TEXT_STEPS = ['collect_name', 'collect_other_name', 'collect_email', 'special_requests', 'review_text', 'enter_amount', 'collect_address', 'queue_collect_name', 'select_business_suggestion', 'enter_referral_code', 'collect_pickup_address', 'collect_dropoff_address', 'collect_package_description', 'collect_venue', 'enter_promo_code', 'save_card_pin', 'verify_card_pin', 'chat_handoff', 'chat_start'];
 
+// These saved-card PIN waits return to an informational or input prompt. A
+// genuine Back must abandon the unsubmitted PIN challenge, so re-confirming
+// can produce a fresh offer. Scheduling's separate saved_card_prompt has a
+// payment-creating predecessor and retains its existing handling.
+const SAVED_CARD_PIN_BACK: Readonly<Record<string, readonly string[]>> = {
+  process_order: ['review_order_summary'],
+  process_payment: ['confirm_amount', 'collect_name'],
+  create_reservation: ['reservation_confirmation', 'collect_name', 'collect_email'],
+  process_tickets: ['ticket_confirmation', 'collect_name'],
+  donation_payment: ['confirm_donation'],
+  invoice_pay: ['invoice_detail'],
+};
+
 // Pre-transaction text questions whose Back/Menu/Exit commands already have
 // working handlers. Keep the flow as well as the step in this allowlist:
 // collect_name, for example, also exists in the payment flow.
@@ -165,8 +178,11 @@ export class FlowExecutor {
     /** @internal Test-only seam: skip instrumentation for benchmark comparison. Production default: false. */
     _skipInstrumentation?: boolean,
     verifiedVoiceTranscript = false,
+    /** Execution-local current merchant prompt scope, rechecked at emission. */
+    merchantPromptGuard?: (session: { id: string; version: number }) => Promise<boolean>,
   ): Promise<void> {
     if (this.sharedVoiceGuard && !(await this.sharedVoiceGuard(session))) return;
+    if (merchantPromptGuard && !(await merchantPromptGuard(session))) return;
     // Waaiio Delivery (PR-2): the pin belongs to this message only, taken before any early return.
     const locationPin = this.inboundLocationPin;
     this.inboundLocationPin = null;
@@ -194,7 +210,9 @@ export class FlowExecutor {
     // Two overlapping execute() calls on the same FlowExecutor instance each
     // get their own collector-backed proxy. Private send methods accept an
     // optional sender parameter so they use the execution-local proxy.
-    const guard = this.sharedVoiceGuard;
+    const guard = merchantPromptGuard && this.sharedVoiceGuard
+      ? async (candidate: typeof session) => await this.sharedVoiceGuard!(candidate) && await merchantPromptGuard(candidate)
+      : merchantPromptGuard || this.sharedVoiceGuard;
     const guardedSender = guard ? new Proxy(this.sender, {
       get(target, property) {
         const value = Reflect.get(target, property, target);
@@ -556,6 +574,14 @@ export class FlowExecutor {
         const prevStep = history[history.length - 1];
         session.session_data._step_history = history;
         if (stepId === 'select_service') clearServiceCatalogState(session.session_data, true);
+        const data = session.session_data;
+        if (prevStep !== stepId && SAVED_CARD_PIN_BACK[stepId]?.includes(prevStep)
+          && data._awaiting_card_pin === true && typeof data._saved_method_id === 'string' && data._saved_method_id
+          && !data._saved_card_paid && !data._saved_card_indeterminate && !data._saved_card_requires_auth
+          && !data._saved_card_payment_id && !data.payment_reference && !data.bank_transfer_reference) {
+          delete data._awaiting_card_pin;
+          delete data._saved_method_id;
+        }
         session.current_step = prevStep;
         const backSaved = await this.casUpdateSession(session, {
           current_step: prevStep,
@@ -564,7 +590,7 @@ export class FlowExecutor {
         });
         if (!backSaved) return; // stale — another worker already advanced
         // Re-prompt the previous step
-        const ownPrevStep = getFlowStep(resolvedFlowType as FlowType, prevStep);
+        const ownPrevStep = getExtendedFlowDefinition(resolvedFlowType)?.steps.find(candidate => candidate.id === prevStep);
         const crossPrevStep = ownPrevStep ? null : getFlowStepAcrossFlows(prevStep);
         const prevStepDef = ownPrevStep || crossPrevStep?.step;
         if (prevStepDef) {
@@ -1061,7 +1087,7 @@ export class FlowExecutor {
 
     // ── Branch conditions: check override-based branching before default next() ──
     let nextStepId: string | null = null;
-    if (override?.branchConditions && override.branchConditions.length > 0) {
+    if (!ctx.orderCancellationTurn && override?.branchConditions && override.branchConditions.length > 0) {
       // Only jump to a real step of the flow these overrides belong to; anything
       // else falls through to step.next() instead of ending the session.
       const branchFlow = getExtendedFlowDefinition(resolvedFlowType);
@@ -1191,7 +1217,7 @@ export class FlowExecutor {
 
     // ── Step overrides for the next step ──
     let nextOverride: StepOverride | undefined;
-    if (ctx.business) {
+    if (ctx.business && !ctx.orderCancellationTurn) {
       try {
         const overrides = await loadOverrides(this.supabase, ctx.business.id, primaryFlowType);
         nextOverride = overrides.get(nextStepId);

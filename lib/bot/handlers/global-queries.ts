@@ -13,6 +13,7 @@ import { handleMyBookings } from './my-bookings';
 import { handleTransactionDocument } from './transaction-docs';
 import { handleSaveCard, handleRemoveCard } from './saved-cards';
 import { routeToMyAccountMenu } from './my-account-menu';
+import { rotateMerchantAccountSession, type AccountChannelScope } from './account-session-rotation';
 
 // ── Intent detection regex functions ────────────────────────
 
@@ -163,6 +164,8 @@ interface GlobalQueryParams {
   shopMoved?: (shop: { id: string; wa_method?: string | null }) => Promise<boolean>;
   /** Typed "save card": the shop whose chat is open (only its payments), and, with none open on a shared number, how to open the shop's PIN chat. */
   saveCard?: { openBusinessId: string | null; chooseChat?: import('@/lib/payments/saved-card-offer').ChooseCardPinChat };
+  /** Actual authenticated channel and selection, only for the merchant My Account shortcut. */
+  accountChannel?: AccountChannelScope;
 }
 
 /**
@@ -918,40 +921,47 @@ export async function handleGlobalQuery(params: GlobalQueryParams): Promise<{ ha
 
   // ── My Account — global shortcut from any step ──
   if (isMyAccountQuery(text)) {
-    if (session) {
-      await supabase.rpc('deactivate_session_atomic', { p_session_id: session.id });
-    }
     const profile = await getProfile();
     if (!profile?.id) {
       await sendText(from, "We don't have an account for this number yet. Send *Hi* to start over.");
       return { handled: true, session };
     }
 
-    const resolvedBusinessId = session?.business_id || null;
+    if (session?.business_id) {
+      const scope = params.accountChannel;
+      if (!scope || scope.businessId !== session.business_id) return { handled: true, session };
+      const rotated = await rotateMerchantAccountSession(supabase, from, profile.id, scope, session);
+      if (!rotated) return { handled: true, session };
+      // The guard runs after the async menu preparation, at the actual sender.
+      await flowExecutor.execute(from, '', rotated.session, rotated.shop, undefined, undefined, undefined, undefined, false, rotated.guard);
+      return { handled: true, session: rotated.session };
+    }
 
-    await supabase.from('bot_sessions').delete()
-      .eq('whatsapp_number', from).eq('is_active', false);
-
+    // No selected business: retain the existing cross-business account view,
+    // without displacing an in-progress picker/STOP or touching other shops.
+    if (session && (session.whatsapp_number !== from || (session.user_id && session.user_id !== profile.id)
+      || session.session_data._pending_stop || session.session_data._pending_stop_choice
+      || ['select_business_suggestion', 'directory_search', 'directory_results'].includes(session.current_step))) {
+      return { handled: true, session };
+    }
+    if (session) {
+      const retirement = supabase.from('bot_sessions')
+        .update({ is_active: false, version: session.version + 1 })
+        .eq('id', session.id).eq('whatsapp_number', from).is('business_id', null)
+        .eq('version', session.version).eq('is_active', true)
+        .eq('current_step', session.current_step).eq('session_data', JSON.stringify(session.session_data));
+      const { error, data: ended } = await (session.user_id ? retirement.eq('user_id', session.user_id)
+        : retirement.is('user_id', null)).select('id').maybeSingle();
+      if (error || ended?.id !== session.id) return { handled: true, session };
+    }
     const { data: newSession } = await supabase.from('bot_sessions').insert({
-      whatsapp_number: from, user_id: profile.id, business_id: resolvedBusinessId,
+      whatsapp_number: from, user_id: profile.id, business_id: null,
       current_step: 'my_account_menu', session_data: { active_capability: 'my_account' }, is_active: true,
       expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
     }).select().single();
 
     if (!newSession) { await sendText(from, 'Something went wrong. Try again.'); return { handled: true, session }; }
-
-    // Load business for flow context (may be null for cross-business account view)
-    let biz = null;
-    if (resolvedBusinessId) {
-      const { data } = await supabase
-        .from('businesses')
-        .select('id, name, slug, category, flow_type, subscription_tier, trial_ends_at, metadata, operating_hours, country_code, payment_gateway')
-        .eq('id', resolvedBusinessId)
-        .single();
-      biz = data;
-    }
-
-    await flowExecutor.execute(from, '', newSession as unknown as BotSession, biz as BusinessRecord | null);
+    await flowExecutor.execute(from, '', newSession as unknown as BotSession, null);
     return { handled: true, session: newSession as BotSession };
   }
 

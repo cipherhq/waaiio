@@ -70,7 +70,7 @@ describe('Production console.error allowlist (exact counts)', () => {
     // Removed: app/dashboard/capabilities/page.tsx — sort save error now uses console.warn
     'app/dashboard/contracts/page.tsx': { count: 6, client: true, reason: 'Browser error debugging for contract CRUD operations' },
     'app/dashboard/events/scan/page.tsx': { count: 1, client: true, reason: 'Browser error debugging for camera init' },
-    'app/dashboard/invoices/page.tsx': { count: 5, client: true, reason: 'Browser error debugging for invoice CRUD operations' },
+    'app/dashboard/invoices/page.tsx': { count: 4, client: true, reason: 'Browser error debugging for invoice CRUD; uncertain delivery renders a safe notice' },
     'app/dashboard/notifications/page.tsx': { count: 3, client: true, reason: 'Browser error debugging for notification operations' },
     'app/dashboard/orders/page.tsx': { count: 1, client: true, reason: 'Browser error debugging for order load failure' },
     'app/dashboard/page.tsx': { count: 1, client: true, reason: 'Browser error debugging for dashboard load failure' },
