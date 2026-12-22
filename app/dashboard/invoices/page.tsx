@@ -4,7 +4,7 @@ import { type CountryCode } from '@/lib/constants';
 
 import PlacesAutocomplete from '@/components/ui/PlacesAutocomplete';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { useBusiness, type Business } from '@/components/dashboard/DashboardProvider';
+import { useDashboard, type Business } from '@/components/dashboard/DashboardProvider';
 import { createClient } from '@/lib/supabase/client';
 import { CsvExportButton } from '@/components/dashboard/CsvExportButton';
 import EmptyState from '@/components/dashboard/EmptyState';
@@ -94,13 +94,13 @@ function getStatusBadge(status: string) {
 }
 
 export default function InvoicesPage() {
-  const business = useBusiness();
-  return <BusinessInvoices key={`${business.owner_id}:${business.id}`} business={business} />;
+  const { business, userId } = useDashboard();
+  return <BusinessInvoices key={`${userId}:${business.owner_id}:${business.id}`} business={business} userId={userId} />;
 }
 
 const CREATE_KEY = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-function BusinessInvoices({ business }: { business: Business }) {
+function BusinessInvoices({ business, userId }: { business: Business; userId: string }) {
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -139,7 +139,7 @@ function BusinessInvoices({ business }: { business: Business }) {
   const mounted = useRef(true);
   const createIntent = useRef<{ key: string; body?: string } | null>(null);
   const [createRecovery, setCreateRecovery] = useState<'checking' | 'unconfirmed' | null>(null);
-  const intentStorage = `waaiio:invoice-create:${business.owner_id}:${business.id}`;
+  const intentStorage = `waaiio:invoice-create:${userId}:${business.id}`;
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
 
   function pendingCreateKey(): string | null {
@@ -263,10 +263,10 @@ function BusinessInvoices({ business }: { business: Business }) {
   async function openCreate() {
     if (saveFlight.current) return;
     const key = pendingCreateKey();
-    if (!createIntent.current?.body || editingId) {
+    if (!createIntent.current?.body) {
       resetForm();
       if (key) rememberCreate(key);
-    }
+    } else if (editingId) resetForm();
     setShowForm(true);
     setCreateRecovery(key ? 'checking' : null);
     if (!key) return;
@@ -309,7 +309,6 @@ function BusinessInvoices({ business }: { business: Business }) {
   function openEdit(inv: Invoice) {
     if (saveFlight.current) return;
     if (inv.tax_terms_locked_at) { toast('Amounts are locked for sending. Create a new invoice to revise them.'); return; }
-    if (createIntent.current) createIntent.current.body = undefined;
     setCreateRecovery(null);
     setEditingId(inv.id);
     setInvoiceCurrency(inv.currency);
@@ -515,6 +514,9 @@ function BusinessInvoices({ business }: { business: Business }) {
     { key: 'paid', label: 'Paid' },
     { key: 'overdue', label: 'Overdue' },
   ];
+
+  const submittedCreate = !editingId ? createIntent.current?.body : undefined;
+  const priorDetails = submittedCreate ? JSON.parse(submittedCreate) as { customer_name: string; currency?: string; items: FormItem[] } : null;
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-8">
@@ -819,7 +821,13 @@ function BusinessInvoices({ business }: { business: Business }) {
                   <button type="button" disabled={saving} onClick={startSeparateInvoice} className="mt-2 block font-medium text-brand">Start a separate invoice</button>
                 </>}
               </div>}
-              <fieldset disabled={saving || createRecovery === 'checking' || (!editingId && !!createIntent.current?.body)} className="space-y-4">
+              {priorDetails ? <div className="rounded border border-gray-200 p-3 text-sm">
+                <p className="font-semibold">Previous submission</p>
+                <p>{priorDetails.customer_name}</p>
+                <ul className="mt-1 list-inside list-disc">{priorDetails.items.map((item, index) => <li key={index}>{item.quantity} × {item.description}</li>)}</ul>
+                {priorDetails.currency && <p>{priorDetails.currency}</p>}
+                <p className="mt-1 text-gray-500">Retry uses the original submitted details, including prices, tax, discounts and terms.</p>
+              </div> : <fieldset disabled={saving || createRecovery === 'checking'} className="space-y-4">
               {/* Customer */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="sm:col-span-2">
@@ -1057,7 +1065,7 @@ function BusinessInvoices({ business }: { business: Business }) {
                 </div>
               </div>}
 
-              </fieldset>
+              </fieldset>}
               {/* Actions */}
               <div className="flex gap-3 pt-2">
                 <button
@@ -1070,7 +1078,7 @@ function BusinessInvoices({ business }: { business: Business }) {
                 </button>
                 <button
                   type="submit"
-                  disabled={saving || createRecovery === 'checking' || (!createIntent.current?.body && (inheritedTaxUnresolved || !customerName || !items[0]?.description))}
+                  disabled={saving || createRecovery === 'checking' || (!submittedCreate && (inheritedTaxUnresolved || !customerName || !items[0]?.description))}
                   className="flex-1 rounded-lg bg-brand px-4 py-2.5 text-sm font-medium text-white transition hover:opacity-90 disabled:opacity-50"
                 >
                   {saving ? 'Saving...' : editingId ? 'Update Invoice' : createRecovery === 'unconfirmed' ? 'Retry invoice creation' : 'Create Invoice'}
