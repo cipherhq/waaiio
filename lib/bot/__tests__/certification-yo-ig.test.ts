@@ -43,7 +43,8 @@ const LANGS = ['yo', 'ig', 'ha'] as const;
  * (no translatable words). Kept explicit so a new English leftover fails.
  */
 const SAME_AS_ENGLISH_ALLOWED: Record<(typeof LANGS)[number], readonly string[]> = {
-  yo: [],
+  // Owner 2026-12-22: Yoruba uses the loanword "Menu" for the bot menu ("Àkójọ" means list).
+  yo: ['menu.title', 'genuine.button_menu'],
   ig: [],
   // Hausa keeps these universal/loanword labels as written (native reviewers' choice,
   // 2026-12-08 corpus): "Menu" (including Verify's same navigation label),
@@ -207,7 +208,7 @@ describe('Owner native-speaker corrections (yo, 2026-11-18)', () => {
   const yo = (k: string) => getFlowCopy('yo', k);
   it('pins the four corrected Yoruba lines', () => {
     expect(yo('payment.received_processing')).toBe(
-      '✅ A ti rí owó tí ẹ san! A ń ṣiṣẹ́ lórí ìforúkọsílẹ̀ yín.\n\nẸ óò gba ìjẹ́rìísí láìpẹ́. Bí kò bá dé, tẹ *Mo Ti San* lẹ́ẹ̀kan sí.'.normalize('NFC'),
+      '✅ A ti rí owó tí ẹ san! A ń ṣiṣẹ́ lórí àyè tí ẹ gbà.\n\nẸ óò gba ìjẹ́rìísí láìpẹ́. Bí kò bá dé, tẹ *Mo Ti San* lẹ́ẹ̀kan sí.'.normalize('NFC'),
     );
     expect(yo('ordering.order_received')).toBe('*A Ti Gba Ọjà Tí Ẹ Rà!*'.normalize('NFC'));
     expect(yo('notification.catalog_order_received')).toBe('*A Ti Gba Ọjà Tí Ẹ Rà!*'.normalize('NFC'));
@@ -243,11 +244,12 @@ describe('Owner Yoruba word choices (2026-11-18, second round)', () => {
     expect(yo('menu.how_can_help')).toBe('Báwo ni mo ṣe lè ràn yín lọ́wọ́ lónìí?'.normalize('NFC'));
     expect(yo('feedback.anything_else')).toBe('Nǹkan mìíràn tún wà tí mo lè ràn yín lọ́wọ́ sí?'.normalize('NFC'));
   });
-  it('"booking" is ìforúkọsílẹ̀ everywhere; ìfipamọ́ is gone', () => {
-    const old = yoValues.filter(([, v]) => /ìfipamọ́/i.test(v.normalize('NFC')));
+  it('"booking" is gba àyè everywhere (Owner 2026-12-22); ìforúkọsílẹ̀ and ìfipamọ́ are gone', () => {
+    // Owner 2026-12-22 replaced the 2026-11-18 choice "ìforúkọsílẹ̀" (registration) with "gba àyè".
+    const old = yoValues.filter(([, v]) => /ìfipamọ́|ìforúkọsílẹ̀/i.test(v.normalize('NFC')));
     expect(old.map(([k]) => k)).toEqual([]);
-    expect(yo('account.my_bookings')).toContain('Ìforúkọsílẹ̀'.normalize('NFC'));
-    expect(yo('post.book_again')).toContain('Ìforúkọsílẹ̀'.normalize('NFC'));
+    expect(yo('account.my_bookings')).toBe('Àwọn Àyè Tí Mo Gbà'.normalize('NFC'));
+    expect(yo('post.book_again')).toBe('Gba Àyè Míì'.normalize('NFC'));
   });
   it('"subscription" is ìsanwó lóòrèkóòrè, so it never shares the booking word', () => {
     expect(yo('account.subscriptions')).toBe('Àwọn Ìsanwó Lóòrèkóòrè'.normalize('NFC'));
