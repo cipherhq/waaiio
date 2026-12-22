@@ -86,6 +86,12 @@ export interface RefundPaymentOpts {
   connectAccountId?: string;
   /** Attempt-scoped stable idempotency key (refunds.id). Used as provider request key. */
   idempotencyKey?: string;
+  /** Only an ordinary recovered refund supplies this exact authority. */
+  recovery?: {
+    paymentAmount: number;
+    destination: string | null;
+    authorizePost: () => Promise<number | null>;
+  };
 }
 
 /** Explicit refund outcome classification (#232). */

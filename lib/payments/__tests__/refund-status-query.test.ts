@@ -308,3 +308,59 @@ describe('Square queryRefundStatus', () => {
     expect((await query({ unreadable: true })).result).toEqual({ providerStatus: 'unreadable_body', outcome: 'transport_unknown' });
   });
 });
+
+describe('M673 ordinary recovery provider emission boundary', () => {
+  const stripeProof={id:'pi_recovery',amount:5000,currency:'usd',transfer_data:{destination:'acct_recovery'}};
+  const stripeAnswer={id:'re_recovery',amount:1000,currency:'usd',payment_intent:'pi_recovery',status:'succeeded'};
+  async function stripe(guard:()=>Promise<number|null>, answer=stripeAnswer) {
+    const calls=stubFetch(url=>url.endsWith('/payment_intents/pi_recovery')?{body:stripeProof}:{body:answer});
+    const {StripeGateway}=await import('@/lib/payments/stripe');
+    const outcome=await new StripeGateway().refundPayment({gatewayReference:'pi_recovery',currency:'USD',amount:10,idempotencyKey:'synthetic-refund-id',
+      recovery:{paymentAmount:50,destination:'acct_recovery',authorizePost:guard}});
+    return {outcome,calls};
+  }
+  it('checks the destination-charge proof, authorizes immediately before POST, and keeps the platform refund and original key',async()=>{
+    const guard=vi.fn(async()=>performance.now()+60_000);
+    const {outcome,calls}=await stripe(guard);
+    expect(outcome).toMatchObject({outcome:'terminal_success',providerRefundId:'re_recovery'});
+    expect(guard).toHaveBeenCalledTimes(1);
+    expect(calls.map(c=>c.method)).toEqual(['GET','POST']);
+    expect(calls[1].headers['Idempotency-Key']).toBe('synthetic-refund-id');
+    expect(calls[1].headers['Stripe-Account']).toBeUndefined();
+  });
+  it('refuses a late guard acknowledgment or changed runtime provider key before the POST',async()=>{
+    const late=await stripe(async()=>performance.now()+19_000);
+    expect(late.outcome.outcome).toBe('transport_unknown');expect(late.calls.map(c=>c.method)).toEqual(['GET']);
+    const changed=await stripe(async()=>{process.env.STRIPE_SECRET_KEY=['different','fake','key'].join('-');return performance.now()+60_000;});
+    expect(changed.outcome.outcome).toBe('transport_unknown');expect(changed.calls.map(c=>c.method)).toEqual(['GET']);
+  });
+  it('refuses mismatched provider response amount even after the permitted send',async()=>{
+    const {outcome,calls}=await stripe(async()=>performance.now()+60_000,{...stripeAnswer,amount:2000});
+    expect(calls.map(c=>c.method)).toEqual(['GET','POST']);expect(outcome.outcome).toBe('transport_unknown');
+    expect(outcome.providerRefundId).toBeUndefined();
+  });
+  it('PayPal checks capture identity and final access-token acquisition before authorizing the same-key POST',async()=>{
+    const events:string[]=[];let wall=Date.now();const clock=vi.spyOn(Date,'now').mockImplementation(()=>wall);
+    try {
+      const calls=stubFetch(url=>{
+        if(url.endsWith('/oauth2/token')) {events.push('auth');return {body:{access_token:'synthetic-token',expires_in:3600}};}
+        if(url.endsWith('/checkout/orders/ORDER-1')) {events.push('capture-read');wall+=3700_000;return {body:{id:'ORDER-1',purchase_units:[{payments:{captures:[{id:'CAPTURE-1',amount:{value:'50.00',currency_code:'USD'}}]}}]}};}
+        events.push('refund-post');return {body:{id:'REFUND-1',status:'COMPLETED',amount:{value:'10.00',currency_code:'USD'}}};
+      });
+      const {PayPalGateway}=await import('@/lib/payments/paypal');
+      const result=await new PayPalGateway().refundPayment({gatewayReference:'ORDER-1',currency:'USD',amount:10,idempotencyKey:'synthetic-refund-id',
+        recovery:{paymentAmount:50,destination:null,authorizePost:async()=>{events.push('guard');return performance.now()+60_000;}}});
+      expect(events).toEqual(['auth','capture-read','auth','guard','refund-post']);
+      expect(result).toMatchObject({outcome:'terminal_success',providerRefundId:'REFUND-1'});
+      expect(calls.at(-1)?.url).toMatch(/CAPTURE-1\/refund$/);expect(calls.at(-1)?.headers['PayPal-Request-Id']).toBe('synthetic-refund-id');
+    }finally{clock.mockRestore();}
+  });
+  it('PayPal final denial emits no refund POST',async()=>{
+    const calls=stubFetch(url=>url.endsWith('/oauth2/token')?{body:{access_token:'synthetic-token',expires_in:3600}}:
+      {body:{id:'ORDER-1',purchase_units:[{payments:{captures:[{id:'CAPTURE-1',amount:{value:'50.00',currency_code:'USD'}}]}}]}});
+    const {PayPalGateway}=await import('@/lib/payments/paypal');
+    const result=await new PayPalGateway().refundPayment({gatewayReference:'ORDER-1',currency:'USD',amount:10,idempotencyKey:'synthetic-refund-id',
+      recovery:{paymentAmount:50,destination:null,authorizePost:async()=>null}});
+    expect(result.outcome).toBe('transport_unknown');expect(calls.filter(c=>c.url.endsWith('/refund'))).toEqual([]);
+  });
+});

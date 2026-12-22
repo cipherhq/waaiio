@@ -408,7 +408,14 @@ describe('rendered Verify merchant journeys', () => {
       await screen.findByText('validating · 41 processed');
       let release!:(rows:VerifyBatch[])=>void;
       delayedBatch={businessId:business,promise:new Promise(resolve=>{release=resolve;})};
-      captured.length=0;await poll.tick();
+      captured.length=0;
+      // The initial refresh can still be settling when its rows first render.
+      // Wait for the poll itself to consume the delayed request before clicking.
+      await waitFor(async()=>{
+        if(delayedBatch)await poll.tick();
+        expect(delayedBatch).toBeNull();
+        expect(captured.filter(c=>c.op==='batches').map(c=>c.after)).toEqual([undefined]);
+      });
       fireEvent.click(screen.getByRole('button',{name:'Load more batches'}));
       // The load-more request is queued; it cannot independently use A050.
       expect(captured.filter(c=>c.op==='batches').map(c=>c.after)).toEqual([undefined]);

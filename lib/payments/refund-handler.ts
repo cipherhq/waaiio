@@ -22,7 +22,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { createServiceClient } from '@/lib/supabase/service';
 import { getPaymentGatewayByName } from './factory';
 import type { PaymentGatewayName } from '@/lib/constants';
-import type { RefundOutcome } from './types';
+import type { RefundOutcome, RefundResult } from './types';
 import { parseTaxRefundSelection, parseTaxRefundRequestId, type TaxRefundSelection } from '@/lib/tax/refund-selection';
 import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
@@ -359,7 +359,7 @@ async function resumeExistingRefund(
 ): Promise<ProcessRefundResult> {
   const { data: existing } = await service
     .from('refunds')
-    .select('id, status, gateway, dispatched_at, amount, provider_refund_id, recovery_token, provider_connection_id, connect_account_id, gateway_response')
+    .select('id, status, gateway, dispatched_at, amount, provider_refund_id, recovery_token, recovery_dispatch_token, is_direct_split, provider_connection_id, connect_account_id, gateway_response')
     .eq('payment_id', paymentId)
     .in('status', OPEN_REFUND_STATES)
     .limit(1).maybeSingle();
@@ -385,19 +385,13 @@ async function resumeExistingRefund(
   // provider_ambiguous → Tier-1 recover+re-dispatch; Tier-2 fail closed
   if (existing.status === 'provider_ambiguous') {
     if (!isTier1) return { success: false, refundId: existing.id, isDirectSplit, errorMessage: 'Refund outcome unknown — requires manual reconciliation (non-replay-safe gateway)', state: 'provider_ambiguous' };
-    const { data: recResult } = await service.rpc('recover_ambiguous_refund', { p_refund_id: existing.id });
-    const rec = recResult as Record<string, unknown>;
-    if (!rec?.recovered) return { success: false, refundId: existing.id, isDirectSplit, errorMessage: `Recovery failed: ${rec?.reason || 'unknown'}`, state: 'provider_ambiguous' };
-    return dispatchAndFinalize(service, existing.id, rec.recovery_token as string, payment, isDirectSplit);
+    return recoverOrdinaryRefund(service, existing, payment, isDirectSplit, 'ambiguous', false);
   }
 
   // pending + dispatched (interrupted) → Tier-1 token-bound recovery; Tier-2 → ambiguous
   if (existing.status === 'pending' && existing.dispatched_at) {
     if (isTier1) {
-      const { data: recResult } = await service.rpc('recover_interrupted_dispatch', { p_refund_id: existing.id });
-      const rec = recResult as Record<string, unknown>;
-      if (!rec?.recovered) return { success: false, refundId: existing.id, isDirectSplit, errorMessage: `Interrupted recovery failed: ${rec?.reason || 'unknown'}`, state: 'provider_ambiguous' };
-      return dispatchAndFinalize(service, existing.id, rec.recovery_token as string, payment, isDirectSplit);
+      return recoverOrdinaryRefund(service, existing, payment, isDirectSplit, 'interrupted', false);
     }
     // Tier-2: mark ambiguous
     // Merged with what the provider already answered, never replaced.
@@ -416,6 +410,85 @@ async function resumeExistingRefund(
   // e.g. provider_pending without provider_refund_id — still provider_pending, not failed
   const durableState = (VALID_REFUND_STATES.has(existing.status as RefundState) ? existing.status : 'failed') as RefundState;
   return { success: false, refundId: existing.id, isDirectSplit, errorMessage: 'A refund for this payment is already being processed', state: durableState };
+}
+
+/** Resume the existing ordinary provider authority with a durable attempt fence. */
+async function recoverOrdinaryRefund(
+  service: ReturnType<typeof createServiceClient>,
+  existing: Record<string, unknown>, payment: Record<string, unknown>, isDirectSplit: boolean,
+  mode: 'interrupted' | 'ambiguous', hourly: boolean,
+): Promise<ProcessRefundResult> {
+  const refundId = existing.id as string;
+  const unchanged = async (message: string): Promise<ProcessRefundResult> => ({
+    success: false, refundId, isDirectSplit, errorMessage: message,
+    state: await readDurableRefundState(service, refundId),
+  });
+  if (existing.is_direct_split === true) {
+    const { data, error } = await service.rpc(mode === 'interrupted' ? 'recover_interrupted_dispatch' : 'recover_ambiguous_refund', { p_refund_id: refundId });
+    const rec = data as { recovered?: boolean; recovery_token?: string } | null;
+    if (error || !rec?.recovered || !rec.recovery_token) return unchanged('Refund recovery could not be claimed');
+    return dispatchAndFinalize(service, refundId, rec.recovery_token, payment, isDirectSplit);
+  }
+  const { data, error } = await service.rpc('svc_claim_refund_recovery_673', {
+    p_refund_id: refundId, p_business_id: payment.business_id, p_payment_id: payment.id,
+    p_prior: existing.recovery_dispatch_token ?? null, p_mode: mode, p_hourly: hourly,
+  });
+  const claim = data as { claimed?: boolean; token?: string; scope?: Record<string, unknown> } | null;
+  if (error || claim?.claimed !== true || !claim.token || !claim.scope) return unchanged('Refund recovery could not be claimed');
+  const token = claim.token;
+  const scope = claim.scope;
+  let authorized = false;
+  const authorizePost = async (): Promise<number | null> => {
+    const started = performance.now();
+    const guard = await service.rpc('svc_guard_refund_recovery_673', { p_refund_id: refundId, p_token: token, p_scope: scope });
+    const current = guard.data as { allowed?: boolean; remaining_ms?: number } | null;
+    if (guard.error || current?.allowed !== true || typeof current.remaining_ms !== 'number') return null;
+    const deadline = started + current.remaining_ms;
+    if (!Number.isFinite(deadline) || deadline - performance.now() < 20_000) return null;
+    authorized = true;
+    return deadline;
+  };
+  let result: RefundResult;
+  try {
+    if (!TIER1_GATEWAYS.has(scope.gateway as string) || scope.business_id !== payment.business_id || scope.payment_id !== payment.id
+        || scope.gateway_reference !== payment.gateway_reference || scope.currency !== payment.currency) {
+      return unchanged('Refund recovery payment scope changed');
+    }
+    const gateway = getPaymentGatewayByName(scope.gateway as PaymentGatewayName);
+    result = await gateway.refundPayment({
+      gatewayReference: scope.gateway_reference as string,
+      amount: Number(scope.amount), currency: scope.currency as string,
+      reason: (scope.reason as string | null) || undefined,
+      connectAccountId: (scope.destination as string | null) || undefined,
+      idempotencyKey: refundId,
+      recovery: { paymentAmount: Number(scope.payment_amount), destination: scope.destination as string | null, authorizePost },
+    });
+  } catch {
+    result = { success: false, outcome: 'transport_unknown' };
+  }
+  // A resolution/guard failure has no evidence of a provider refund outcome.
+  const { data: recorded, error: recordError } = await service.rpc('svc_record_refund_recovery_673', {
+    p_refund_id: refundId, p_token: token, p_scope: scope,
+    p_outcome: authorized ? result.outcome : 'transport_unknown',
+    p_provider_id: authorized ? result.providerRefundId ?? null : null,
+    p_provider_status: authorized ? result.providerStatus ?? null : null,
+    p_gateway_reference: authorized ? result.gatewayRefundReference ?? null : null,
+    p_response: authorized ? result.gatewayResponse ?? null : null,
+  });
+  const committed = recorded as { recorded?: boolean; state?: RefundState } | null;
+  if (recordError || committed?.recorded !== true) return unchanged('Refund recovery result requires verification');
+  if (committed.state === 'provider_success_unfinalized') return finalizeOnly(service, refundId, isDirectSplit);
+  if (committed.state === 'provider_pending') {
+    await onRefundAccepted(service, refundId);
+    return { success: false, refundId, isDirectSplit, state: 'provider_pending', errorMessage: 'Refund accepted by provider — awaiting completion' };
+  }
+  if (committed.state === 'failed') {
+    await rebuildStoppedPayouts(service, { refundId });
+    return { success: false, refundId, isDirectSplit, state: 'failed', errorMessage: result.errorMessage || 'Gateway refund failed',
+      ...(result.errorMessage ? { providerReason: true } : {}) };
+  }
+  if (committed.state === 'provider_ambiguous') return { success: false, refundId, isDirectSplit, state: 'provider_ambiguous', errorMessage: 'Refund outcome unknown' };
+  return unchanged('Refund outcome unknown');
 }
 
 /** Finalize a provider_success_unfinalized refund without calling the provider. */
@@ -797,7 +870,7 @@ const REPLAY_WINDOW_MS = 23 * 3600 * 1000;
 export async function settleCutOffApprovedRefund(refundId: string): Promise<ProcessRefundResult> {
   const service = createServiceClient();
   const { data: row, error } = await service.from('refunds')
-    .select('id, payment_id, business_id, status, gateway, approved_at, dispatched_at, provider_refund_id, gateway_response').eq('id', refundId).single();
+    .select('id, payment_id, business_id, status, gateway, approved_at, dispatched_at, provider_refund_id, recovery_dispatch_token, is_direct_split, gateway_response').eq('id', refundId).single();
   if (error || !row) return { success: false, refundId, errorMessage: 'Refund not found', state: 'pending' };
   if (row.status !== 'pending' || !row.approved_at || !row.dispatched_at) {
     return { success: false, refundId, errorMessage: 'Not a cut-off approved refund', state: row.status as RefundState };
@@ -813,13 +886,12 @@ export async function settleCutOffApprovedRefund(refundId: string): Promise<Proc
   }
   // Outcome unknown, kept with whatever the provider already answered (merged, never replaced).
   const markUnknown = async (reason: string): Promise<ProcessRefundResult> => {
-    const previous = (row.gateway_response && typeof row.gateway_response === 'object' && !Array.isArray(row.gateway_response))
-      ? row.gateway_response as Record<string, unknown> : {};
-    const { data: moved, error: upErr } = await service.from('refunds')
-      .update({ status: 'provider_ambiguous', gateway_response: { ...previous, error: reason } })
-      .eq('id', refundId).eq('status', 'pending').not('dispatched_at', 'is', null).select('id');
-    if (upErr) return { success: false, refundId, errorMessage: 'Could not record the unknown outcome', state: 'pending' };
-    if (!moved?.length) return { success: false, refundId, errorMessage: 'Refund moved meanwhile', state: await readDurableRefundState(service, refundId) };
+    const { data: moved, error: upErr } = await service.rpc('svc_mark_refund_unknown_673', {
+      p_refund_id: refundId, p_business_id: row.business_id, p_payment_id: row.payment_id,
+      p_prior: row.recovery_dispatch_token ?? null, p_provider_id: row.provider_refund_id ?? null,
+      p_reason: reason,
+    });
+    if (upErr || moved !== true) return { success: false, refundId, errorMessage: 'Refund could not be marked unknown', state: await readDurableRefundState(service, refundId) };
     return { success: false, refundId, errorMessage: 'Interrupted refund — requires manual reconciliation', state: 'provider_ambiguous' };
   };
   // The provider answered with a refund id, but saving its status failed: never sent again. It
@@ -827,18 +899,12 @@ export async function settleCutOffApprovedRefund(refundId: string): Promise<Proc
   if (row.provider_refund_id) return markUnknown('status_write_failed_after_provider_answer');
   const tier1 = TIER1_GATEWAYS.has((row.gateway as string) || '');
   if (tier1 && Date.now() - Date.parse(row.dispatched_at as string) < REPLAY_WINDOW_MS) {
-    const { data: rec, error: recErr } = await service.rpc('recover_interrupted_dispatch', { p_refund_id: refundId });
-    const r = rec as { recovered?: boolean; recovery_token?: string; reason?: string } | null;
-    if (recErr || !r?.recovered || !r.recovery_token) {
-      // Another worker holds the lease, or the database says the window has passed: nothing sent here.
-      return { success: false, refundId, errorMessage: `Not resumed: ${recErr?.message ?? r?.reason ?? 'unknown'}`, state: await readDurableRefundState(service, refundId) };
-    }
     const { data: payment, error: payErr } = await service.from('payments')
       .select('id, amount, currency, refund_amount, status, gateway, gateway_reference, booking_id, invoice_id, campaign_id, order_id, reservation_id, business_id, metadata, tax_allocation')
       .eq('id', row.payment_id).single();
     if (payErr || !payment) return { success: false, refundId, errorMessage: 'Payment not found', state: 'pending' };
     const { data: business } = await service.from('businesses').select('payout_mode').eq('id', row.business_id).single();
-    return dispatchAndFinalize(service, refundId, r.recovery_token, payment, business?.payout_mode === 'direct_split');
+    return recoverOrdinaryRefund(service, row, payment, business?.payout_mode === 'direct_split', 'interrupted', true);
   }
   return markUnknown(tier1 ? 'replay_window_expired' : 'interrupted_dispatch_tier2');
 }

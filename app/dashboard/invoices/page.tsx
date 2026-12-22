@@ -17,6 +17,7 @@ import { loadCountries } from '@/lib/countries';
 import { PhoneInput } from '@/components/auth/PhoneInput';
 import { SortableTh } from '@/components/dashboard/SortableTh';
 import { sortNumber, sortTime, useTableSort } from '@/lib/table-sort';
+import { formatCalendarDate } from '@/lib/utils/calendar-date';
 
 interface InvoiceItem extends ItemTaxFieldsValue {
   id: string;
@@ -661,7 +662,7 @@ function BusinessInvoices({ business, userId }: { business: Business; userId: st
                     {getStatusBadge(inv.status)}
                   </td>
                   <td className="whitespace-nowrap px-4 py-3 text-sm text-gray-500">
-                    {inv.due_date ? new Date(inv.due_date).toLocaleDateString() : '—'}
+                    {inv.due_date ? formatCalendarDate(inv.due_date) : '—'}
                   </td>
                   <td className="whitespace-nowrap px-4 py-3 text-right">
                     <div className="flex items-center justify-end gap-2">
