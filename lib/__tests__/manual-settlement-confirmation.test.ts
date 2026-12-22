@@ -130,12 +130,12 @@ describe('Manual payout: approve sets approved status', () => {
     });
 
     // Refund fix PR 4: the amount check reads the one-sum figures, and the
-    // manual approval is the svc_approve_manual_payout DB function (no direct UPDATE).
+    // manual approval is the svc_approve_manual_payout_exact DB function (no direct UPDATE).
     const rpcCalls: Array<[string, Record<string, unknown>]> = [];
     const rpc = vi.fn().mockImplementation((name: string, args: Record<string, unknown>) => {
       rpcCalls.push([name, args]);
       if (name === 'svc_payout_figures') return Promise.resolve({ data: { owed_now: 99999, owed_now_without_payout: 99999 }, error: null });
-      if (name === 'svc_approve_manual_payout') return Promise.resolve({ data: { status: 'approved' }, error: null });
+      if (name === 'svc_approve_manual_payout_exact') return Promise.resolve({ data: { status: 'approved' }, error: null });
       return Promise.resolve({ data: [], error: null });
     });
     vi.doMock('@/lib/supabase/service', () => ({
@@ -153,9 +153,9 @@ describe('Manual payout: approve sets approved status', () => {
 
     // Approval goes through the approve DB function only — never a direct
     // UPDATE and never a settlement/paid transition.
-    expect(rpcCalls.map(c => c[0])).toEqual(['svc_payout_figures', 'svc_approve_manual_payout']);
+    expect(rpcCalls.map(c => c[0])).toEqual(['svc_payout_figures', 'svc_approve_manual_payout_exact']);
     expect(rpcCalls[0][1]).toEqual({ p_business_id: 'b1', p_currency: 'USD', p_payout_id: 'p1' });
-    expect(rpcCalls[1][1]).toEqual({ p_payout_id: 'p1', p_admin_id: 'admin-1', p_reference: 'REF-1', p_notes: 'n' });
+    expect(rpcCalls[1][1]).toEqual({ p_payout_id: 'p1', p_admin_id: 'admin-1', p_expected_account_id: 'pa1', p_reference: 'REF-1', p_notes: 'n' });
     expect(capturedUpdatePayload).toBeNull();
   });
 
@@ -179,7 +179,7 @@ describe('Manual payout: approve sets approved status', () => {
     });
     const rpc = vi.fn().mockImplementation((name: string) => {
       if (name === 'svc_payout_figures') return Promise.resolve({ data: { owed_now: 99999, owed_now_without_payout: 99999 }, error: null });
-      if (name === 'svc_approve_manual_payout') return Promise.resolve({ data: result, error: null });
+      if (name === 'svc_approve_manual_payout_exact') return Promise.resolve({ data: result, error: null });
       return Promise.resolve({ data: null, error: null });
     });
     vi.doMock('@/lib/supabase/service', () => ({ createServiceClient: vi.fn(() => ({ from, rpc })) }));
@@ -470,9 +470,9 @@ describe('Manual payout: source contract', () => {
       source.indexOf('Manual methods') || source.indexOf('manual bank transfer'),
       source.indexOf('FIN-002: Atomic claim'),
     );
-    // Refund fix PR 4: approval is the svc_approve_manual_payout DB function
+    // Refund fix PR 4: approval is the svc_approve_manual_payout_exact DB function
     // (shop lock + owed-now check); success is reported as 'approved'.
-    expect(manualBlock).toContain("rpc('svc_approve_manual_payout'");
+    expect(manualBlock).toContain("rpc('svc_approve_manual_payout_exact'");
     expect(manualBlock).toContain("manualStatus !== 'approved'");
     expect(manualBlock).toContain("status: 'approved'");
     // No direct UPDATE of business_payouts and no paid transition in this block

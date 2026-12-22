@@ -271,8 +271,8 @@ export async function POST(
     return NextResponse.json({ error: msg, code: 'step_up_required' }, { status: 403 });
   }
 
-  // ── Auto-link write (after step-up, race-safe + status-guarded) ──
-  if (candidateAccountId) {
+  // ── Automated auto-link (manual linkage commits with approval and audit) ──
+  if (candidateAccountId && AUTOMATED_TRANSFER_METHODS.has(transfer_method)) {
     const { data: linkResult, error: linkError } = await serviceClient
       .from('business_payouts')
       .update({ payout_account_id: candidateAccountId, updated_at: new Date().toISOString() })
@@ -316,8 +316,9 @@ export async function POST(
     // Manual bank transfer: approve only — settlement confirmed separately
     // via /api/admin/payouts/[id]/confirm-settlement with required transfer_reference.
     // The database takes the shop lock and checks owed now (M571, F44).
-    const { data: manual, error: manualErr } = await serviceClient.rpc('svc_approve_manual_payout', {
-      p_payout_id: id, p_admin_id: admin.id, p_reference: reference || null, p_notes: notes || null,
+    const { data: manual, error: manualErr } = await serviceClient.rpc('svc_approve_manual_payout_exact', {
+      p_payout_id: id, p_admin_id: admin.id, p_expected_account_id: effectiveAccountId,
+      p_reference: reference || null, p_notes: notes || null,
     });
     if (manualErr) {
       logger.error('[PAYOUT] Manual approve failed', { payout_id: id, ...safeLogErrorContext(manualErr) });
@@ -338,7 +339,13 @@ export async function POST(
       return NextResponse.json({ error: 'Payout status has changed — cannot approve manual payout' }, { status: 409 });
     }
 
-    await logAndNotify(serviceClient, id, payout, admin, 'approved', transfer_method, null, reference);
+    // The approval and its audit have already committed. Notification failures
+    // cannot turn a committed approval into an apparent failure.
+    try {
+      await notifyPayout(serviceClient, payout, 'approved', transfer_method, reference);
+    } catch (err) {
+      logger.error('[PAYOUT] Approval notification failed', { payout_id: id, ...safeLogErrorContext(err) });
+    }
     return NextResponse.json({ success: true, status: 'approved' });
   }
 
@@ -596,6 +603,16 @@ async function logAndNotify(
     },
   });
 
+  await notifyPayout(client, payout, finalStatus, transferMethod, reference);
+}
+
+async function notifyPayout(
+  client: ReturnType<typeof createServiceClient>,
+  payout: Record<string, unknown>,
+  finalStatus: string,
+  transferMethod: string,
+  reference?: string,
+) {
   const { data: biz } = await client
     .from('businesses')
     .select('name, owner_id, country_code')

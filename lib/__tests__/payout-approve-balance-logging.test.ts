@@ -130,7 +130,7 @@ function setupMocks() {
           const owed = figuresMode === 'over' ? 60 : 950;
           return Promise.resolve({ data: { owed_now: owed, owed_now_without_payout: owed }, error: null });
         }
-        if (name === 'svc_approve_manual_payout') {
+        if (name === 'svc_approve_manual_payout_exact') {
           return Promise.resolve({ data: { status: 'approved' }, error: null });
         }
         if (name === 'claim_payout_for_transfer') {
@@ -291,7 +291,7 @@ describe('#601/#664: Balance-check DB errors log and fail closed', () => {
     const body = await res.json();
     expect(body.success).toBe(true);
     expect(body.status).toBe('approved');
-    expect(rpcNames).toEqual(['svc_payout_figures', 'svc_approve_manual_payout']);
+    expect(rpcNames).toEqual(['svc_payout_figures', 'svc_approve_manual_payout_exact']);
 
     // No figures/approve error logs on the happy path
     const errors = loggedErrors.filter(e =>

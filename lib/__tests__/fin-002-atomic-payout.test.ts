@@ -74,7 +74,7 @@ interface MockConfig {
   reviewResult?: unknown[] | null;
   payoutData?: Record<string, unknown> | null;
   manualUpdateResult?: unknown[] | null;
-  /** svc_approve_manual_payout result (refund fix PR 4: manual approve is a DB function). */
+  /** svc_approve_manual_payout_exact result (refund fix PR 4: manual approve is a DB function). */
   manualApproveResult?: Record<string, unknown> | null;
   /** svc_payout_figures result (refund fix PR 4: the one-sum amount check before step-up). */
   figures?: Record<string, unknown>;
@@ -182,7 +182,7 @@ function setupMocks(config: MockConfig = {}) {
         if (name === 'svc_payout_figures') {
           return Promise.resolve({ data: figures, error: null });
         }
-        if (name === 'svc_approve_manual_payout') {
+        if (name === 'svc_approve_manual_payout_exact') {
           return Promise.resolve({ data: manualApproveResult, error: null });
         }
         if (name === 'check_session_exists') {
@@ -810,7 +810,7 @@ describe('FIN-002: Manual methods', () => {
         rpc: vi.fn().mockImplementation((name: string, args: unknown) => {
           if (name === 'svc_payout_figures') return Promise.resolve({ data: OWED_FIGURES, error: null });
           // Refund fix PR 4: manual approval is one DB function (shop lock + owed-now check).
-          if (name === 'svc_approve_manual_payout') { manualCalls.push(args); return Promise.resolve({ data: { status: 'approved' }, error: null }); }
+          if (name === 'svc_approve_manual_payout_exact') { manualCalls.push(args); return Promise.resolve({ data: { status: 'approved' }, error: null }); }
           claimCalled = true; return Promise.resolve({ data: [], error: null });
         }),
         from: vi.fn().mockImplementation((table: string) => {
@@ -857,12 +857,12 @@ describe('FIN-002: Manual methods', () => {
     const res = await POST(req, { params: Promise.resolve({ id: 'p1' }) });
     expect(res.status).toBe(200);
     expect(claimCalled).toBe(false);
-    expect(manualCalls).toEqual([{ p_payout_id: 'p1', p_admin_id: 'admin-1', p_reference: null, p_notes: null }]);
+    expect(manualCalls).toEqual([{ p_payout_id: 'p1', p_admin_id: 'admin-1', p_expected_account_id: 'pa1', p_reference: null, p_notes: null }]);
     expect(fetchSpy).not.toHaveBeenCalled();
     fetchSpy.mockRestore();
   });
 
-  // Refund fix PR 4: the manual transition is svc_approve_manual_payout; a
+  // Refund fix PR 4: the manual transition is svc_approve_manual_payout_exact; a
   // result other than 'approved' (e.g. the status changed concurrently) is 409.
   it('manual completion verifies the payout transitioned', async () => {
     setupMocks({ manualApproveResult: { status: 'conflict' } });
