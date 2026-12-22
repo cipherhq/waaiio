@@ -1,3 +1,167 @@
+## 2026-12-22 — Owner Yoruba word decisions, an Igbo and Hausa review, and the package-photo Skip button
+
+**What changed:**
+
+- `lib/bot/flows/flow-localization.ts` — 84 values: 7 Yoruba (`yo`), 35 Igbo (`ig`), 40 Hausa (`ha`), and one Pidgin (`pcm`) and one Twi (`tw`) prompt that named the Skip button. No English, French or Spanish value changed.
+  - **Yoruba, three Owner decisions (2026-12-22, follow-ups to PR #1524 raised by its reviewers):** `account.title` and `cap.my_account` are now "Àkáǹtì Mi" (were "Àkọọ́lẹ̀ Mi"), so the bot uses one word for account — the "àkáǹtì" that `nav.back_to_account`, `account.no_account` and `payment.account_label` already use. `cap.giving` is "Ṣe Ọrẹ" (was "Ṣa n owo", not a Yoruba phrase); "Ọrẹ" is the word the bot already uses for giving (`account.my_giving` "Ọrẹ Mi"). The Owner approved matching Waaiio Verify's navigation buttons to the rest of the bot, which is the approval its locale copy needs: `genuine.button_menu` is "Menu", `genuine.button_skip` is "Fi sílẹ̀", `genuine.report_ask_location` names the Skip button by its new title, and `genuine.switch_hint` says "kọ EXIT" (type), not "tẹ EXIT" (tap), since EXIT is typed and there is no EXIT button.
+  - **Igbo — consistency and meaning, no new phrasing.** One word for the bot menu (`menu.title`, `genuine.button_menu` → "Menu", as the nav, chat and handoff lines already say; "Nhọrọ" means option). One word for Skip (`genuine.button_skip` → "Wụfee", as `booking.skip` says and `ordering.package_photo` already names). `error.stale_navigation` and `error.capability_unavailable` say "menu", which is what the English says, not "ndepụta" (list). Manage is "jikwaa" (`account.body`, `account.subscriptions_desc`), as `tips.subscriptions` and `recurring.cancelled_ok` already say, not "chekwaa" (save). Sign is "bịanye aka" (`account.my_contracts_desc`), as `cap.waiver` already says; "bụọ" means carry. One word for invoice — "akwụkwọ ụgwọ" (`account.my_invoices`, `invoice.my_invoices`, `cap.invoice`, `invoice.not_found`), as the receipt headers and `docs.lbl_invoice` already say. One word for cart — "nkata" (`ordering.your_cart`, `ordering.fully_added`), as `ordering.cart_info` already says. "Ntụaka:" for Ref (`confirm.lbl_ref`), as docs and every notification say. `account.subscriptions` is "Ụgwọ Ugboro Ugboro", not "Ndenye aha" (registration). Plus the counter wording in `queue.your_turn` (matching `notification.queue_your_turn`), delivery labels `confirm.lbl_shipping` and `confirm.lbl_delivery_to`, "← Nke gara aga" for Previous, one abbreviation for "e.g." ("dị ka", 8 lines), and typo/capital fixes (`confirm.lbl_deposit`, `ordering.custom_order`, `confirm.order_confirmed`, `account.my_points_desc`).
+  - **Hausa — review pass, mechanical and meaning fixes only.** `nav.no_thanks` read only "A" and is now "A'a, na gode". `error.media_unsupported` said "saɓon murya" ("voice insult") and now says "saƙon murya". `account.title` was "Asusuna Ta" (two possessives) and is now "Asusuna". `account.my_giving` / `post.my_giving` "Gudummawarwa" → "Gudummawata"; `account.instant_win` "Nasarara" → "Nasarata". `account.subscriptions` is "Biyan Kuɗi Akai-akai", not "Rijista" (registration), matching its own description. `error.pick_option` and `error.stale_navigation` no longer repeat "zaɓi zaɓi", and those two plus `error.capability_unavailable` say "menu" where the English says menu. `nav.previous_desc` means "go to the previous page", not "go behind the page"; `menu.no_promotions` means "no active promotions", not "no genuine ones"; `survey.complete` says the feedback helps us improve. `genuine.report_ask_location` names the Hausa Skip button ("Tsallake"), not the English word. 14 lines that began a sentence with a lower-case letter now start with a capital, and "e.g." is one abbreviation throughout ("misali", 11 lines).
+  - **Igbo capability menu, two further Owner decisions (2026-12-22).** `cap.ordering` is "Tụọ Ọda" (was "Nye Oda", which reads as *give an order* and lacked the mark on ọ) — the bot's own verb for placing an order, as `post.order_again` "Tụọ Ọda Ọzọ" already uses. `cap.crowdfunding` is "Kwado Mkpọ Ego" (was "Kwado Mgbasa", where *mgbasa* means spreading) — the words the rest of the Igbo bot uses for a campaign, as `crowdfunding.active_campaigns` "Mkpọ Ego Na-arụ Ọrụ" already uses. Both are cells of the Owner's 561-G matrix, so their pins in `slice-561g-pcm-ordering-remediation.test.ts` now assert the new values with the decision cited; the Owner was asked before either changed.
+  - **Left unchanged on purpose:** every other Owner-approved 561-G cell, and every Yoruba cell pinned by the 2026-11-18 Owner corrections other than the three decided above.
+  - **Pidgin and Twi, one word each, caused by the Skip fix below.** `ordering.package_photo` told the customer to "tap Skip" while that step's button now renders each language's own `booking.skip` — "Skip am" in Pidgin, "Kwa" in Twi. Both prompts now name the button the customer sees. These are the only Pidgin and Twi values this PR changes; English, French and Spanish already agreed.
+- `lib/bot/flows/ordering.flow.ts` — the delivery package-photo step's Skip button was hard-coded `title: 'Skip'`, so it showed in English in every language while its own prompt named the translated button. It now uses `getFlowCopy(ctx.copyLang, 'booking.skip')`, exactly as the other three Skip buttons in the bot do. The button id (`skip`) and the step's `validate` are unchanged.
+- `lib/bot/__tests__/certification-yo-ig.test.ts`, `lib/bot/__tests__/slice-561g-pcm-ordering-remediation.test.ts` — the pins for Yoruba `account.title` and `cap.giving` now assert the Owner's 2026-12-22 values, and "Menu" is allowed to match English for Yoruba and Igbo (it already was for Hausa), each with the decision cited in a comment.
+
+**Affects:** Yoruba, Igbo and Hausa bot replies, Waaiio Verify's buttons in those languages, and the Skip button on the delivery package-photo step in every language.
+
+**What could break:** the Skip button's title now varies by language; its postback id is unchanged, and the step accepts any text as skip, so inbound handling is unaffected. All changed titles stay inside WhatsApp's 20-character button and 24-character list limits (checked), placeholders are unchanged, and no typed command word was translated.
+
+## 2026-12-22 — Natural Yoruba bot wording, pass 2 (rest of the bot)
+
+**What changed:** 234 Yoruba (`yo`) values in `lib/bot/flows/flow-localization.ts`, plus the two tests that pin Yoruba wording (`lib/bot/__tests__/certification-yo-ig.test.ts`, `lib/bot/flows/__tests__/pre-booking-questions.test.ts`). No keys, logic, placeholders or other languages changed.
+
+- Owner-approved word choices (2026-12-22), applied everywhere:
+  - booking is now "gba àyè" (was "ìforúkọsílẹ̀", which means registration). This replaces the Owner's own 2026-11-18 choice; the Owner confirmed the reversal on 2026-12-22 and the pinning test now asserts the new word;
+  - the bot menu is "Menu" (was "Àkójọ", which means list; "àkójọ" stays where the English says list or catalog);
+  - the Skip button is "Fi sílẹ̀" (was "Fò", jump), and every hint that names the button was updated with it.
+- "Type" is "kọ" and "tap" stays "tẹ" on the lines pass 1 missed (names, addresses, PIN, numbers, search text, `*Hi*`).
+- Wrong or broken lines fixed, for example: `account.my_orders_desc` said "your order is confirmed" for "Track order status"; `reservation.cancelled`; `orders.not_found` ("pòdà"); card-locked wording; "iṣẹ́" (work) used for "business" in directory search.
+- Consistency: one spelling for ticket (tikẹ̀tì); "bí àpẹẹrẹ" for "e.g."; tone marks (láìpẹ́, ọ̀kan, Ẹ ṣeun).
+
+**Left unchanged on purpose:** all Waaiio Verify (`genuine.*`) copy, which has its own approval step (F16), so its Menu and Skip buttons keep the old words for now; the Owner's 2026-11-18 corrections that are not about the booking word (`booking.book_for_hint`, `ordering.order_received`, `notification.catalog_order_received`, `greeting.welcome_default`, "ìsanwó lóòrèkóòrè" for subscription, polite "yín" everywhere); the Owner-matrix menu labels pinned by `slice-561g-pcm-ordering-remediation.test.ts` (`account.title`, `cap.giving`, `cap.crowdfunding`); the Confirm button word "Jẹ́rìísí"; "òdà" for order.
+
+**Affects:** every Yoruba bot reply. Typed command words (`cancel`, `menu`, `skip`, `Hi` and the rest) are unchanged English tokens, so inbound handling is unaffected.
+
+**What could break:** a button or list title over WhatsApp's 20/24-character limit would be cut; all changed titles were checked against `BUTTON_TITLE_KEYS`, `LIST_TITLE_KEYS` and `FOOTER_KEYS`. Hints that name a button must match the button's new title; each was updated in the same change.
+
+## 2026-12-22 — Pidgin and Hausa: hints now name the button the customer actually sees
+
+**What changed:**
+
+- `lib/bot/flows/flow-localization.ts` — 32 values: 15 Nigerian Pidgin (`pcm`) and 17 Hausa (`ha`). No English, Yoruba, Igbo, Twi, French or Spanish value changed.
+
+  A hint told the customer to "tap *X*" using the **English** button title while the button on that step renders that language's own title, so the customer looked for a button that is not on the screen. Same defect class as the package-photo Skip button fixed in PR #1525. For each hint the step that emits it was read in the flow file and the button titles it renders were taken from that step's own `prompt`, not guessed:
+  - **Pidgin (14 of the 15):** `booking.confirm_hint` (now "*Cancel am*"), `payment.ive_paid_hint` ("*Cancel am*"), `payment.not_received` ("*Collect New Link*"), `ordering.address_hint` ("*Yes, e correct*", "*Change Address*"), `survey.start_hint` ("*Make We Start*", "*No Be Now*"), `queue.join_confirm_hint` ("*Cancel am*"), `waitlist.tap_hint` ("*Join Waiting List*", "*No, thank you*"), `crowdfunding.donate_hint` ("*Give Money Now*", "*Go Back to Campaigns*"), `crowdfunding.name_hint` ("*No Show My Name*"), `crowdfunding.confirm_hint` ("Confirm Am", "Cancel am"), `recurring.cancel_hint` ("*Yes, Cancel Am*", "*Leave Am Like That*"), `recurring.pause_hint` ("*Yes, Hold Am*", "*No, Make E Continue*"), `booking.addon_hint` and `ordering.valid_addon_hint` ("*No extra thing*").
+  - **Hausa (13 of the 17):** `booking.confirm_hint` ("*Tabbata*", "*Soke*"), `payment.ive_paid_hint` ("*Soke*"), `payment.verifying` and `payment.card_charged` ("*Na Biya*"), `ordering.address_hint` ("*I, daidai*", "*Canza adireshi*"), `survey.start_hint` ("*Fara*", "*Ba yanzu*"), `queue.join_confirm_hint` ("*Shiga Jerin*", "*Soke*"), `waitlist.tap_hint` ("*Shiga Jerin*", "*A'a, na gode*"), `crowdfunding.donate_hint` ("*Ba da Yanzu*", "*Koma Kamfen*"), `crowdfunding.name_hint` ("*Kasance Ba a Sani*"), `booking.addon_hint` and `ordering.valid_addon_hint` ("*Babu ƙari*"), `ordering.delivery_hint` ("*Isar Kaya*", "*Karɓawa*").
+  - **Three more found by this change's independent review, same defect class:** in Hausa, `rsvp.tap_hint` named the English "Yes", "Maybe" and "Can't make it" while the RSVP welcome renders "I, zan kasance!", "Watakila" and "Ba zan iya ba", and `survey.yes_no_hint` named the English "Yes" and "No" while its buttons read "I" and "A'a"; in Pidgin, `rsvp.tap_hint` named the English "Maybe" while that button reads "I Never Sure". Each now names the leading word of its own button, the convention Yoruba ("*Bẹ́ẹ̀ni*"), Igbo ("*Ee*") and Twi ("*Yiw*") already follow. Pidgin's survey hint needed nothing, because its own buttons read "Yes" and "No".
+  - **Two further Hausa bugs found while verifying the steps:** `ordering.no_addons` held **"← Kuna nan"** — the translation of `orders.you_are_here` ("← You are here") — so the "No add-ons" row in the Hausa add-ons list read "← You are here"; it is now "Babu ƙari", matching `booking.no_addons`. And `ordering.package_photo` still opened in lower case, which PR #1525's Hausa capitalisation sweep did not reach (Reviewer A's note on that PR); it now starts with a capital.
+- `lib/bot/__tests__/slice-561b-executable-runtime.test.ts` — the Pidgin `booking.confirm_hint` assertion now expects "Abeg tap *Confirm* or *Cancel am*", with the reason in a comment.
+
+**Where a hint was already right, nothing changed:** Pidgin's Verify Skip button genuinely reads "Skip", Pidgin's delivery buttons genuinely read "Delivery" and "Pickup", and the five Pidgin and Hausa hints that name the Skip button already used that language's own title.
+
+**Affects:** the error and prompt text a Pidgin- or Hausa-speaking customer sees on the booking confirm, payment, delivery address, survey, RSVP, queue, waitlist, crowdfunding, recurring-payment and add-on steps, and the "No add-ons" row of the Hausa add-ons list.
+
+**What could break:** nothing inbound. Every one of these is display text only; no button id, postback, `validate` or typed command word changed, and taps are routed by id. `booking.confirm_hint` names only the word its two possible confirm buttons share ("Confirm", "Tabbata"), because that step renders "Yes, Confirm ✓" / "Tabbata ✓" or "I Agree and Confirm" / "Na Yarda Tabbata" depending on whether terms apply — the same compromise the English copy makes. Three of the 32 change nothing a customer sees today, because no flow emits them at present: `queue.join_confirm_hint`, and the Hausa `payment.verifying` and `payment.card_charged` (the ordering flow has its own `ordering.card_charged`).
+
+## 2026-12-22 — 56 bot error messages that were English for every language now use the translated copy
+
+**What changed:**
+
+- `lib/bot/flows/` (10 files) — 56 `errorMessage` call sites stopped returning a hard-coded English string and now return `getFlowCopy(ctx.copyLang, '<key>')`. **No copy value was added or edited:** every one of the 56 was already in `FLOW_COPY`, word for word, translated into all eight locales. The literal and the key's English value are byte-identical, so English output is unchanged and Pidgin, Yoruba, Igbo and Hausa customers now see their own language where they previously saw English.
+  - `reservation.flow.ts` 16, `scheduling.flow.ts` 14, `ordering.flow.ts` 12, `queue-checkin.flow.ts` 5, `crowdfunding.flow.ts` 3, `shared/saved-card-flow.ts` 2, and one each in `feedback.flow.ts`, `invoice.flow.ts`, `poll.flow.ts`, `ticketing.flow.ts` — 56 in total.
+  - The keys reused include `payment.still_verifying` (×5), `error.generic_retry` (×5), `payment.no_bank_ref` (×3), `payment.not_received` (×3), `payment.process_error` (×3), `booking.promo_used`, `payment.invalid_name`, `error.generic`, `reservation.date_hint`, `payment.verify_failed`, `payment.ive_paid_hint`, `payment.currency_error` (×2 each), and 23 others once each.
+  - Where two keys hold the same English text, the one belonging to that flow was chosen: `poll.select_option` for `poll.flow.ts` (not `survey.select_option`), `queue.name_invalid` for `queue-checkin.flow.ts` (not `waitlist.name_invalid`).
+- Eight `async validate(input: string)` signatures gained `ctx: FlowContext`, and `getFlowCopy` was imported into `feedback.flow.ts`, `poll.flow.ts`, `queue-checkin.flow.ts` and `appointment.flow.ts`. The `FlowStepConfig.validate` interface (`lib/bot/flows/types.ts:168`) already declares `(input: string, ctx: FlowContext)` and the executor already passes `ctx` at both call sites (`executor.ts:673`, `:941`), so these signatures were narrower than the contract, not different from it.
+
+- **45 hard-coded English button titles** in the same files now read their title from the corpus too, by the same rule — each one's English was already a copy value, word for word. Without this, localizing a message at a step whose buttons are still English would leave the message naming a button in a language the button does not use, which is the defect PR #1526 was opened to remove. 30 distinct keys are involved: `nav.cancel`, `nav.back`, `nav.no_thanks`, `payment.ive_paid`, `payment.get_new_link`, `payment.try_again`, `payment.accept_confirm`, `booking.confirm_btn`, `queue.join_queue`, `queue.join_confirm`, `queue.leave_queue`, `queue.my_position`, `payment.ive_paid_online`, `payment.ive_sent_transfer`, `queue.notify_me`, `ordering.try_another`, `ordering.add_more_items_btn`, `ordering.select_option`, `poll.title`, `cap.appointment`, the five `rating.*`, and several `reservation.*`. The reservation confirm button is a conditional, so both of its titles were mapped (`payment.accept_confirm` when terms apply, `booking.confirm_btn` otherwise) — 45 lines, 46 literals.
+  - **Limits checked in all eight locales before the swap: nothing over.** Button titles are cut at 20 characters by `message-sender.ts:907` and list titles at 24 — `:857` for the header, `:874` for a row. Four locale values sit at exactly 20, which is within the inclusive limit — `payment.try_again` (yo), `queue.notify_me` (pcm), `payment.accept_confirm` (fr), `payment.get_new_link` (es) — and the longest list row is 22.
+- `lib/bot/flows/flow-localization.ts` — **registry only, no copy value changed.** Six keys this change makes render as titles were in neither title registry, so no governance test checked their length:
+  - the five `rating.*` keys → `BUTTON_TITLE_KEYS` (≤20). Longest today is 19 (`pcm.rating.terrible`), one character of slack.
+  - `cap.appointment` → `LIST_TITLE_KEYS` (≤24). Longest is 19 (`fr`). It was checked only by `certification-yo-ig.test.ts`, which runs for yo, ig and ha alone, so en, pcm, tw, fr and es had no assertion on it. `cap.` is a business-editable prefix, so a merchant can save an override for this key; the registry is what the override length check at `app/api/translations/route.ts:160` consults.
+  Without these, a later copy edit in any of the eight locales could have overflowed a title with nothing to catch it. The `lib/bot` suite grows by the 48 cases this creates (6 keys × 8 locales).
+
+**Affects:** the error text and the button titles a customer sees in a language other than English at the scheduling, ordering, reservation, queue check-in, crowdfunding, saved-card, feedback, invoice, poll and ticketing steps. English output is unchanged.
+
+**What could break:** nothing inbound. No button id, postback, `validate` branch, typed command word or copy value changed — only where the message text comes from. Each swapped site's text was verified identical to its key's English value, and the whole `lib/bot` suite passes (7498 tests — 7450 before this change, plus the 48 governance cases the registry additions below create).
+
+**Deliberately left English, with the real reason for each.** Twelve further hard-coded titles whose text already exists as a copy value were not swapped:
+  - `shared/bank-transfer.ts` (5) — these are **not** in helpers lacking a language. They are the two `@deprecated` exported constants `BANK_ONLY_BUTTONS` (:223) and `DUAL_OPTION_BUTTONS` (:241), whose localized replacements `getBankOnlyButtons(lang)` (:214) and `getDualOptionButtons(lang)` (:231) sit immediately above them and already call `getFlowCopy`. The blocker is that **seven live prompts still spread the deprecated constant** — `ordering.flow.ts:3858`, `scheduling.flow.ts:4374`, `reservation.flow.ts:1193`, `ticketing.flow.ts:819`, `invoice.flow.ts:355`, `payment.flow.ts:573`, `crowdfunding.flow.ts:595` — and each sits beside a `formatBankTransferBlock(...)` call that omits the fourth `lang` argument, so those bank-transfer prompts are English in body **and** buttons. Switching those seven to the existing helpers is a behavioural change to seven payment prompts and belongs in its own PR.
+  - `reservation.flow.ts` (5) — "Cancel" in the `datesTakenPrompt(d)` helper at :90, and "No, I'm good", "Airport pickup", "Early check-in" and "Skip" in two `async prompt()` methods that declare no parameter. Widening a `prompt()` signature is the same one-word change this PR made to eight `validate()` signatures, but those four titles sit in steps this PR does not otherwise touch, so they are left for the pass that covers that flow.
+  - `shared/terms.ts` (1) — `getTermsPrompt` takes no language argument.
+  - `executor.ts` (1) — "Payment history" was swapped and then **reverted**, see below.
+  A further 25 hard-coded titles have no copy value at all and belong with the 52 messages in the next pass.
+
+**One swap reverted, and why.** `executor.ts:1650` renders the post-completion "Payment history" row. Its text matches the key `recurring.payment_history`, but that key's English is "Payment **H**istory" with a capital H, so the swap would have changed what an English customer reads. This PR's invariant is that English output is unchanged and wording is the Owner's decision, so the swap was reverted and the literal left as it is. The same label already renders as "Payment History" from that key elsewhere in the bot, so English is inconsistent either way; which spelling wins is a one-word Owner call, after which the swap is a one-line change.
+
+**Still English, recorded for the next pass:** 52 further hard-coded `errorMessage` strings have no existing key and need new copy in all eight locales (`ordering` 12, `scheduling` 10, `reservation` 7, `crowdfunding` 6, `ticketing` 6, `invoice` 5, `appointment` 2, `payment` 2, `queue-checkin` 1, `table-reservation` 1). Also outstanding: typed localized words are still not accepted (`rsvp.flow.ts:75-79`, `survey.flow.ts:167-174` take only English synonyms), and `payment.not_received` names a "Get New Link" button that `crowdfunding.flow.ts`'s donation step never renders — wrong in every locale including English, and needing an Owner decision on whether that step should offer the button or say something else.
+
+## 2026-12-22 — Merchant payout admission
+
+- Enforce configured merchant verification limits when approving or claiming a payout, and recheck the exact current automated settlement destination before sending a provider transfer.
+
+## 2026-12-21 — Google address suggestions in web checkout
+
+- Delivery checkout reuses Waaiio’s country-aware Google address picker, supports manual edits and retains the existing 500-character delivery address limit.
+- Pickup, delivery zone pricing and the checkout API payload retain their existing behavior.
+- Tested the rendered checkout, shared Places components and provider, loader and checkout route.
+- Could break: delivery address entry or selection if the shared picker changes; manual address entry remains available when Google cannot load.
+
+## 2026-12-21 — Natural Igbo and Yoruba bot wording (native-speaker pass 1)
+
+**What changed:** Bot wording only, in `lib/bot/flows/flow-localization.ts`. No keys, placeholders, logic or other languages changed.
+
+- **Igbo (23 lines, booking and navigation):** a native Igbo speaker's edits, written the way people speak. By her rule these lines are written without under-dots (for example "i choro"), so they read naturally across dialects. Two adjustments: the add-on hint keeps the real button name (*Enweghị mgbakwunye*) and its "ma ọ bụ"; the end-date button stays short to fit WhatsApp's 20-letter limit. "Any available" is unchanged, pending her answer.
+- **Yoruba (151 lines):** Owner-requested fixes. "Type" is now "kọ" and "tap" stays "tẹ"; "Fi *Hi* ránṣẹ́" word order; "àṣàyàn" tone marks; "tó bá yá" for "later"; wrong words replaced (Ẹlóṣiṣẹ̀ → Òṣìṣẹ́, Àpérò → Àkókò Kíláàsì); "Ẹ tún káàbọ̀" for welcome back; several booking questions reworded.
+
+**Unchanged on purpose:** the Yoruba words for booking (ìforúkọsílẹ̀), menu (àkójọ) and skip (Fò) are an open Owner choice. The typed answers *fún ara mi* / *ẹlòmíràn* (PR #1127) still work.
+
+**What it affects:** what Igbo and Yoruba customers read in the WhatsApp bot. English, Pidgin, Hausa and others are identical.
+
+**What could break:** a button or list title over WhatsApp's limit would be cut, and a hint naming a button must match the button. Both were checked for every changed line (limits, placeholders, bold markers), and the wording test suites pass.
+
+## 2026-12-21 — Template creation eligibility
+
+- Keep existing delivery and promotion template records while withholding automatic submission of five templates requiring further provider copy or category review. Preserve other template provisioning and show accurate status and support guidance.
+
+## 2026-12-21 — Ordinary refund recovery reliability
+
+- Keep refund recovery attempts scoped to their existing merchant, payment, provider and original replay window. Preserve the original provider idempotency key while recording the current attempt's result safely and retaining existing payout, approval, fee and reconciliation authority.
+- Verify recovered Stripe and PayPal payment references before sending and preserve uncertain results for reconciliation. Extend the existing real PostgreSQL and adapter tests for concurrency, expiry, result identity and legacy compatibility.
+
+## 2026-12-21 — Recorded merchant payment fees
+
+- Show the recorded Waaiio and provider fees for held and connected payments across merchant financials, payment details, and Admin payment details. Mark amounts unavailable when the recorded evidence cannot establish them.
+- Separate provider-owned earnings from the existing Waaiio-held payout balance and display the two held fee categories separately.
+
+## 2026-12-21 — Merchant manual payout approval
+
+- Keep the approved merchant payout account, approval status and accounting audit together and preserve the existing confirmation step after an external transfer.
+
+## 2026-12-21 — Confirm explicit WhatsApp order cancellation before ending checkout
+
+- Verify the current order and private customer session, respect existing payment holds, and acknowledge cancellation only after the existing order cancellation authority succeeds.
+- Reuse the same outcome handling for the order cancellation button, payment-step cancellation and saved-card cancellation. Keep the checkout available on uncertain or refused cancellation and avoid issuing another payment prompt in that turn.
+- Preserve established payment, settlement, stock and cancellation automation operations. Existing payment-link warnings are shown when earlier link exposure is possible.
+- Tests cover all three entry points, ownership and session changes, existing payment-review authority, malformed or refused cancellation, link warnings, and existing checkout regressions.
+
+## 2026-12-21 — Invoice WhatsApp template compatibility
+
+- Select the current account's approved invoice template definition, preserving legacy templates and sending the full invoice link only to its intended environment. Verify current invoice, merchant and recipient authority before delivery, protect the persisted link against concurrent preparation, and report uncertain sends without automatic duplicate attempts.
+- Keep locked draft invoices available for deliberate delivery retry while preserving frozen amounts and existing payment, consent and billing rules.
+
+## 2026-12-21 — Prevent duplicate invoice drafts
+- Repeated submissions of the same invoice creation request reconcile to the existing draft, with clear recovery when the response is uncertain.
+
+## 2026-12-21 — Invoice calendar dates
+
+- Keep invoice issue and due dates consistent across the merchant dashboard, customer payment page and PDF regardless of the viewer's timezone.
+
+## 2026-12-21 — Keep WhatsApp My Account navigation on the selected shop
+
+- Retain the verified shop and WhatsApp channel when a customer opens My Account using the typed shortcut, with a fresh session for subsequent checkout.
+- Recover an eligible previous account-menu session through the existing business-selection flow. Keep other conversations and existing transactions intact.
+- Classify selection guidance under its existing business or platform messaging authority.
+- Tests cover real signed inbound messages, shared and dedicated channels, existing account and order history, and current selection and messaging boundaries.
+
+## 2026-12-21 — Delivery handover instructions
+
+- Allow approved delivery status templates to open verified customer handover instructions through Track. Preserve current service-window updates and approved legacy templates.
+- Bind customer delivery messages to the current delivery assignment and durable send record to prevent repeat messages after an uncertain provider outcome.
+
+## 2026-12-21 — Prepare secure customer-initiated promotion pickup
+
+- Prepare customer-initiated secure promotion pickup codes in the current verified WhatsApp chat using the existing pickup verification and service messaging rules. Availability requires confirmed provider support and controlled enablement.
+
 ## 2026-12-21 — Titan staging pilot administration
 
 - Add a staging-only Titan panel to Admin Finance for the authorized test certification, shop enrollment and test rollout controls, using the existing admin MFA and server authorization.
