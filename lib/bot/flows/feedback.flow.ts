@@ -5,6 +5,7 @@ import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
 import { getPoweredByFooter, getPoweredByHtml } from '@/lib/whitelabel';
 import { esc } from '@/lib/email/templates';
+import { getFlowCopy } from './flow-localization';
 
 const feedbackRatingStep: FlowStepConfig = {
   id: 'feedback_rating',
@@ -29,7 +30,7 @@ const feedbackRatingStep: FlowStepConfig = {
     }];
   },
 
-  async validate(input: string): Promise<ValidationResult> {
+  async validate(input: string, ctx: FlowContext): Promise<ValidationResult> {
     // Escape hatch: allow user to skip/cancel feedback
     const lower = input.toLowerCase().trim();
     if (lower === 'skip' || lower === 'cancel' || lower === 'exit' || lower === 'no thanks') {
@@ -48,7 +49,7 @@ const feedbackRatingStep: FlowStepConfig = {
     if (num >= 1 && num <= 5) {
       return { valid: true, data: { feedback_rating: num } };
     }
-    return { valid: false, errorMessage: 'Please select a rating from 1 to 5.' };
+    return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'survey.select_rating') };
   },
 
   async next(ctx: FlowContext) {

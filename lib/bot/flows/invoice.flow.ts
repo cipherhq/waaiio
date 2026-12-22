@@ -173,11 +173,11 @@ const invoiceDetailStep: FlowStepConfig = {
     ];
   },
 
-  async validate(input: string): Promise<ValidationResult> {
+  async validate(input: string, ctx: FlowContext): Promise<ValidationResult> {
     const lower = input.toLowerCase().trim();
     if (lower === 'pay' || lower === 'pay now') return { valid: true, data: { _invoice_action: 'pay' } };
     if (lower === 'back' || lower === 'back to list' || lower === 'go back') return { valid: true, data: { _invoice_action: 'back' } };
-    return { valid: false, errorMessage: 'Type *pay* or *back*, or tap a button above.' };
+    return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'invoice.pay_hint') };
   },
 
   async next(ctx: FlowContext) {

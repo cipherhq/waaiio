@@ -5,6 +5,7 @@ import { safeLogErrorContext } from '@/lib/errors';
 import { notifyOwnerNewQueueCheckin } from './shared/notify-owner';
 import { createNotification } from './shared/notifications';
 import { getPoweredByFooter } from '@/lib/whitelabel';
+import { getFlowCopy } from './flow-localization';
 
 const DEFAULT_AVG_SERVICE_MINUTES = 10;
 
@@ -160,7 +161,7 @@ const queueStartStep: FlowStepConfig = {
     if (normalized === 'queue_status' || normalized === 'queue status' || normalized === 'status' || normalized === 'my position') {
       return { valid: true, data: { queue_action: 'status' } };
     }
-    return { valid: false, errorMessage: 'Type *join* or *status*, or tap a button.' };
+    return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'queue.join_hint') };
   },
 
   async next(ctx: FlowContext) {
@@ -200,10 +201,10 @@ const queueCollectNameStep: FlowStepConfig = {
     return [{ type: 'text', text: await ctx.t('What name should we use for your queue entry?') }];
   },
 
-  async validate(input: string) {
+  async validate(input: string, ctx: FlowContext) {
     const name = input.trim();
     if (name.length < 2 || name.length > 50) {
-      return { valid: false, errorMessage: 'Please enter a valid name (2-50 characters).' };
+      return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'queue.name_invalid') };
     }
     return { valid: true, data: { queue_customer_name: name } };
   },
@@ -264,10 +265,10 @@ const queueConfirmCheckinStep: FlowStepConfig = {
     }
 
     if (text !== 'confirm_checkin' && text !== 'confirm') {
-      return { valid: false, errorMessage: 'Please tap *Join Queue* to confirm or *Cancel* to go back.' };
+      return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'queue.join_confirm_hint') };
     }
 
-    if (!ctx.business) return { valid: false, errorMessage: 'Something went wrong on our end. Send *Hi* to start over.' };
+    if (!ctx.business) return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'error.generic') };
 
     const customerName = ctx.session.session_data.queue_customer_name as string;
     const queueNumber = ctx.session.session_data._queue_preview_number as number ?? 1;
@@ -326,7 +327,7 @@ const queueConfirmCheckinStep: FlowStepConfig = {
 
     if (error || !entry?.id) {
       logger.withContext({ op: 'queue.insert', ...safeLogErrorContext(error) }).error('[QUEUE] Insert error');
-      return { valid: false, errorMessage: 'Something went wrong on our end. Send *Hi* to start over.' };
+      return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'error.generic') };
     }
 
     // Notify owner: email + WhatsApp
