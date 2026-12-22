@@ -85,7 +85,7 @@ type Call = { kind: 'from' | 'rpc'; name: string; filters: string[]; payload?: R
 
 const delay = () => (DELAY_MS > 0 ? new Promise(r => setTimeout(r, DELAY_MS)) : Promise.resolve());
 
-function createDb(session: Record<string, unknown> | null, channelType: 'dedicated' | 'shared' = 'dedicated', options: { businessId?: string; chatOnly?: boolean; languages?: string[]; strictServiceLookup?: boolean; sharedBinding?: boolean; sharedCheck?: () => boolean; onSessionCas?: (args:Record<string,unknown>)=>void; commerce?: 'ordering' | 'reservation'; launchSubscriber?: boolean } = {}) {
+function createDb(session: Record<string, unknown> | null, channelType: 'dedicated' | 'shared' = 'dedicated', options: { businessId?: string; chatOnly?: boolean; languages?: string[]; strictServiceLookup?: boolean; sharedBinding?: boolean; sharedCheck?: () => boolean; onSessionCas?: (args:Record<string,unknown>)=>void; commerce?: 'ordering' | 'reservation'; launchSubscriber?: boolean; verifiedPlatformIngress?: boolean } = {}) {
   const calls: Call[] = [];
   const shop = { ...business, id: options.businessId ?? BIZ,
     category: options.commerce === 'ordering' ? 'restaurant' : options.commerce === 'reservation' ? 'shortlet' : business.category,
@@ -98,7 +98,8 @@ function createDb(session: Record<string, unknown> | null, channelType: 'dedicat
     if (table === 'services') return SERVICES;
     if (table === 'whatsapp_channels') {
       return channelType === 'shared'
-        ? { id: 'ch-shared', business_id: null, country_code: 'NG', channel_type: 'shared' }
+        ? { id: 'ch-shared', business_id: null, country_code: 'NG', channel_type: 'shared',
+          ...(options.verifiedPlatformIngress ? { phone_number_id: PNID, waba_id: 'waba-shared', provider: 'meta_cloud', is_active: true, connection_status: 'active' } : {}) }
         : { id: 'ch-1', business_id: shop.id, country_code: 'NG', channel_type: 'dedicated' };
     }
     if (table === 'ai_conversation_config') return { enabled_languages: options.languages ?? ['en'] };
@@ -141,6 +142,7 @@ function createDb(session: Record<string, unknown> | null, channelType: 'dedicat
         return { data: { success: true, version: options.sharedBinding ? Number(args?.p_expected_version ?? 0)+1 : 1 }, error: null };
       }
       if (name === 'get_shared_conversation' && options.sharedBinding) return {data:{version:4,business_id:session?.business_id??null,session,moved:false},error:null};
+      if (name === 'get_shared_conversation' && options.verifiedPlatformIngress) return {data:{version:0,business_id:null,session:null,moved:false},error:null};
       if (name === 'check_shared_voice_dispatch') return {data:options.sharedCheck?.() ?? true,error:null};
       if (name === 'escalate_shared_voice') return {data:{success:true,outcome:'created',conversation_id:'shared-chat',session_version:Number(args?.p_session_version??0)+1},error:null};
       if (name === 'get_bot_context') {
@@ -164,7 +166,7 @@ function sessionAt(step: string, extra: Record<string, unknown> = {}) {
   };
 }
 
-function makeBot(db: ReturnType<typeof createDb>, sender: ReturnType<typeof createCaptureSender>, dedicatedVoice = false, businessId = BIZ, sharedVoice = false, getAlias?: () => Promise<string | null>) {
+function makeBot(db: ReturnType<typeof createDb>, sender: ReturnType<typeof createCaptureSender>, dedicatedVoice = false, businessId = BIZ, sharedVoice = false, getAlias?: () => Promise<string | null>, verifiedPlatformIngress = false) {
   const standalone = {
     loadWhatsAppConfigBundle: vi.fn().mockResolvedValue({ templates: { greeting: 'Welcome!' }, welcome_buttons: [], auto_reply_enabled: false, business_hours: null, alias: null }),
     checkTierLimitsFromBusiness: vi.fn().mockResolvedValue({ allowed: true, isWhitelabel: false }),
@@ -176,7 +178,9 @@ function makeBot(db: ReturnType<typeof createDb>, sender: ReturnType<typeof crea
     recordProfanity: vi.fn(() => ({ timeout: false, warn: false })), resetAbuse: vi.fn(),
     getHelpText: vi.fn(() => 'Help'), getPersonaGreeting: vi.fn(() => 'Hi'), getContextualHelp: vi.fn(() => 'Help'),
   } as any;
-  const bot = new BotService(db.client, sender, standalone, intelligence, undefined, dedicatedVoice ? { id: 'ch-1', channel_type: 'dedicated', business_id: businessId } : sharedVoice ? { id: 'ch-shared', channel_type: 'shared', business_id: null } : null);
+  const bot = new BotService(db.client, sender, standalone, intelligence, undefined, dedicatedVoice ? { id: 'ch-1', channel_type: 'dedicated', business_id: businessId }
+    : sharedVoice || verifiedPlatformIngress ? { id: 'ch-shared', channel_type: 'shared', business_id: null,
+      ...(verifiedPlatformIngress ? { phone_number_id: PNID, waba_id: 'waba-shared' } : {}) } : null);
   // The webhook gates suspension before handleMessage (the old code has no marker).
   (bot as unknown as { markSuspensionGated?: () => void }).markSuspensionGated?.();
   return bot;
@@ -217,15 +221,22 @@ afterAll(() => {
 
 describe('Batch 1: identical replies through BotService.handleMessage', () => {
   it.each(SCENARIOS)('$name', async (sc) => {
-    const db = createDb(sc.session, sc.channel);
+    const verifiedPlatformIngress = sc.channel === 'shared';
+    const db = createDb(sc.session, sc.channel, { verifiedPlatformIngress });
     const sender = createCaptureSender();
+    if (verifiedPlatformIngress) {
+      sender.enterPlatformDiscovery = vi.fn();
+      sender.sendPlatformText = sender.sendText;
+    }
     const t0 = performance.now();
-    await makeBot(db, sender).handleMessage(PHONE, sc.text, sc.type, PNID, sc.pre);
+    await makeBot(db, sender, false, BIZ, false, undefined, verifiedPlatformIngress).handleMessage(
+      PHONE, sc.text, sc.type, PNID, sc.pre, undefined, verifiedPlatformIngress ? 'wamid.synthetic-platform' : undefined);
     timings[sc.name] = { ms: Math.round(performance.now() - t0), dbCalls: db.calls.length };
     const replies = replyOf(sender);
     recorded[sc.name] = replies;
     expect(replies.length).toBeGreaterThan(0);
     if (!RECORD) expect(replies).toEqual(golden[sc.name]);
+    if (verifiedPlatformIngress) expect(sender.enterPlatformDiscovery).toHaveBeenCalled();
 
     if (RECORD) return;
     // The webhook already gated suspension: no second read.
