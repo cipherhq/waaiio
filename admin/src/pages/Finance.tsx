@@ -5,6 +5,7 @@ import { SortableTh } from '@/components/SortableTh';
 import { useTableSort } from '@/lib/tableSort';
 import { adminApiGet } from '@/lib/adminApi';
 import { TitanTestAdminPanel } from '@/components/TitanTestAdminPanel';
+import { ByoProviderQaPanel } from '@/components/ByoProviderQaPanel';
 import { OWED_NOW_UNREAD, w17Reason } from '@/lib/payoutWords';
 
 interface Subscription {
@@ -79,7 +80,7 @@ function group<T extends Counted>(rows: T[], keyOf: (r: T) => string) {
 
 export default function Finance() {
   // Keep the independently authorized Titan pilot available when finance figures are unavailable.
-  return <><TitanTestAdminPanel /><FinanceBody /></>;
+  return <><TitanTestAdminPanel /><ByoProviderQaPanel /><FinanceBody /></>;
 }
 
 function FinanceBody() {

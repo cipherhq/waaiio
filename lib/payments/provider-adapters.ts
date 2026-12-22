@@ -1,4 +1,5 @@
 import { isTitanDvaPayment } from './titan-dva/payment-marker';
+import { isStagingTestMode } from '@/lib/staging-test-mode';
 /**
  * Provider verification adapters — READ-ONLY.
  *
@@ -43,6 +44,8 @@ interface ResolvedCredential {
   secretKey: string;
   connectAccountId?: string;
   isByo: boolean;
+  qaSnapshot?: string;
+  qaSubaccount?: string;
 }
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -57,6 +60,7 @@ async function resolvePaystackCredential(
   supabase: SupabaseClient,
   paymentMeta: Record<string, unknown>,
   paymentBusinessId: string | null,
+  exactTestRead = false,
 ): Promise<ResolvedCredential | null> {
   const origin = resolvePaymentOrigin(paymentMeta);
 
@@ -65,14 +69,17 @@ async function resolvePaystackCredential(
     const byoBusinessId = paymentMeta.byo_business_id as string | undefined;
 
     if (!connectionId && !byoBusinessId) return null;
+    if (exactTestRead && (!paymentBusinessId || !connectionId || byoBusinessId !== paymentBusinessId || paymentMeta.payment_origin !== 'byo')) return null;
 
     // Prefer exact connection row ID (rotation-safe)
     // Fall back to business_id+gateway only for legacy BYO payments without connection ID
+    const columns = exactTestRead ? 'id,business_id,secret_key,gateway,is_active,verified_at,updated_at,created_at,public_key,platform_subaccount_code,connection_type' : 'id, business_id, secret_key, gateway';
     const query = connectionId
-      ? supabase.from('business_payment_credentials').select('id, business_id, secret_key, gateway').eq('id', connectionId).maybeSingle()
+      ? supabase.from('business_payment_credentials').select(columns).eq('id', connectionId).maybeSingle()
       : supabase.from('business_payment_credentials').select('id, business_id, secret_key, gateway').eq('business_id', byoBusinessId!).eq('gateway', 'paystack').eq('is_active', true).not('verified_at', 'is', null).maybeSingle();
 
-    const { data: cred, error } = await query;
+    const { data: row, error } = await query;
+    const cred = row as { id: string; business_id: string; secret_key: string; gateway: string; is_active?: boolean; verified_at?: string; updated_at?: string; created_at?: string; public_key?: string; platform_subaccount_code?: string; connection_type?: string } | null;
     if (error || !cred?.secret_key) return null;
 
     // Validate ownership: credential business must match payment business
@@ -82,11 +89,21 @@ async function resolvePaystackCredential(
 
     try {
       const { decryptToken } = await import('@/lib/encryption');
-      return { secretKey: decryptToken(cred.secret_key), isByo: true };
+      const secretKey = decryptToken(cred.secret_key);
+      if (exactTestRead) {
+        if (cred.id !== connectionId || cred.is_active !== true || !cred.verified_at || !cred.updated_at || !cred.created_at
+          || cred.connection_type !== 'manual' || typeof cred.public_key !== 'string' || !/^pk_test_[A-Za-z0-9]+$/.test(cred.public_key)
+          || typeof cred.platform_subaccount_code !== 'string' || !/^ACCT_[A-Za-z0-9]+$/.test(cred.platform_subaccount_code)
+          || !/^(?:sk|rk)_test_[A-Za-z0-9]+$/.test(secretKey)) return null;
+        return { secretKey, isByo: true, qaSnapshot: JSON.stringify([cred.id, cred.business_id, cred.gateway, cred.is_active, cred.verified_at, cred.updated_at, cred.created_at, cred.public_key, cred.secret_key, cred.platform_subaccount_code, cred.connection_type]), qaSubaccount: cred.platform_subaccount_code };
+      }
+      return { secretKey, isByo: true };
     } catch {
       return null;
     }
   }
+
+  if (exactTestRead) return null;
 
   if (origin === 'connect') {
     const connectAccountId = paymentMeta.connect_account_id as string | undefined;
@@ -281,6 +298,55 @@ export async function verifyWithProvider(
   }
 }
 
+// Reuse the normal provider verification transport for this detached QA branch.
+function fetchPaystackVerification(reference: string, secretKey: string): Promise<Response> {
+  return fetch(`https://api.paystack.co/transaction/verify/${encodeURIComponent(reference)}`, {
+    headers: { Authorization: `Bearer ${secretKey}` }, signal: AbortSignal.timeout(15000),
+  });
+}
+
+export type SplitQaResult = { status: 'confirmed' | 'mismatch' | 'unavailable' | 'scope_changed'; gatewayFeeMinor?: number; merchantMinor?: number; waaiioMinor?: number; subaccountMatches?: boolean; reference?: string; testMode?: true };
+
+// Only the staging route's fixed, expiring, current scope may invoke this read.
+export async function verifyPaystackSplitQa(
+  db: SupabaseClient, scope: { businessId: string; connectionId: string; reference: string; amountMinor: number; gatewayFeeMinor: number; merchantMinor: number; waaiioMinor: number },
+  current: () => Promise<boolean>,
+): Promise<SplitQaResult> {
+  try {
+    if (process.env.WAAIIO_ENVIRONMENT !== 'staging' || process.env.VERCEL_ENV !== 'production'
+      || !isStagingTestMode() || process.env.ENABLE_PAYOUTS === 'true' || !await current()) return { status: 'scope_changed' };
+    const meta = { payment_origin: 'byo', provider_connection_id: scope.connectionId, byo_business_id: scope.businessId };
+    const initial = await resolvePaystackCredential(db, meta, scope.businessId, true);
+    if (!initial?.qaSnapshot || !initial.qaSubaccount) return { status: 'unavailable' };
+    const sameCurrent = async () => {
+      const credential = await resolvePaystackCredential(db, meta, scope.businessId, true);
+      if (credential?.qaSnapshot !== initial.qaSnapshot) return false;
+      return await current();
+    };
+    if (!await sameCurrent()) return { status: 'scope_changed' };
+    const response = await fetchPaystackVerification(scope.reference, initial.secretKey);
+    const body = response.ok ? await response.json().catch(() => null) : null;
+    if (!await sameCurrent()) return { status: 'scope_changed' };
+    if (!body || body.status !== true || !body.data) return { status: 'unavailable' };
+    const data = body.data;
+    if (data.status !== 'success' || data.reference !== scope.reference || data.domain !== 'test'
+      || data.currency !== 'NGN' || data.amount !== scope.amountMinor) return { status: 'mismatch' };
+    const result: SplitQaResult = { status: 'unavailable', reference: scope.reference, testMode: true };
+    const minor = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+    if (!minor(data.fees)) return result;
+    result.gatewayFeeMinor = data.fees;
+    if (data.fees !== scope.gatewayFeeMinor) return { ...result, status: 'mismatch' };
+    const split = data.fees_split;
+    if (!split || !minor(split.paystack) || !minor(split.integration) || !minor(split.subaccount) || typeof data.subaccount?.subaccount_code !== 'string') return result;
+    result.merchantMinor = split.integration;
+    result.waaiioMinor = split.subaccount;
+    result.subaccountMatches = data.subaccount.subaccount_code === initial.qaSubaccount;
+    const matches = result.subaccountMatches && split.paystack === data.fees && split.integration === scope.merchantMinor
+      && split.subaccount === scope.waaiioMinor && split.paystack + split.integration + split.subaccount === scope.amountMinor;
+    return { ...result, status: matches ? 'confirmed' : 'mismatch' };
+  } catch { return { status: 'unavailable' }; }
+}
+
 async function verifyPaystack(
   supabase: SupabaseClient,
   reference: string,
@@ -293,12 +359,7 @@ async function verifyPaystack(
   if (!cred) return { status: 'config_error', reason: 'paystack_credential_missing' };
 
   try {
-    const headers: Record<string, string> = { Authorization: `Bearer ${cred.secretKey}` };
-
-    const response = await fetch(
-      `https://api.paystack.co/transaction/verify/${encodeURIComponent(reference)}`,
-      { headers, signal: AbortSignal.timeout(15000) },
-    );
+    const response = await fetchPaystackVerification(reference, cred.secretKey);
 
     // HTTP safety: non-2xx responses must never become not_paid (#172)
     if (!response.ok) {
