@@ -11,7 +11,7 @@ function getStripeKey(): string {
   return process.env.STRIPE_SECRET_KEY || '';
 }
 
-async function stripeRequest(path: string, body: Record<string, string>, idempotencyKey?: string): Promise<Record<string, unknown>> {
+async function stripeRequest(path: string, body: Record<string, string>, idempotencyKey?: string, recovery?: RefundPaymentOpts['recovery'], expectedKey?: string): Promise<Record<string, unknown>> {
   const key = getStripeKey();
   const headers: Record<string, string> = {
     Authorization: `Bearer ${key}`,
@@ -20,6 +20,12 @@ async function stripeRequest(path: string, body: Record<string, string>, idempot
   if (idempotencyKey) {
     headers['Idempotency-Key'] = idempotencyKey;
   }
+  if (recovery) {
+    const deadline = await recovery.authorizePost();
+    if (deadline === null || deadline - performance.now() < 20_000 || key !== expectedKey || key !== getStripeKey()) {
+      throw new Error('Refund recovery authority no longer current');
+    }
+  }
   const response = await fetch(`https://api.stripe.com/v1${path}`, {
     method: 'POST',
     headers,
@@ -27,6 +33,7 @@ async function stripeRequest(path: string, body: Record<string, string>, idempot
     signal: AbortSignal.timeout(15000),
   });
   const payload = await response.json() as Record<string, unknown>;
+  if (recovery && !response.ok && (!payload.error || payload.id)) throw new Error('Refund recovery provider answer unavailable');
   // Stripe error text can include sensitive data. Persist only safe bounded
   // request metadata that will be allowlisted before it is logged.
   if (response.ok === false && payload && typeof payload.error === 'object') {
@@ -62,12 +69,12 @@ async function createCheckoutSession(
   return stripeRequest('/checkout/sessions', original, idempotencyKey);
 }
 
-async function stripeGet(path: string): Promise<Record<string, unknown>> {
-  const key = getStripeKey();
+async function stripeGet(path: string, key = getStripeKey(), requireOk = false): Promise<Record<string, unknown>> {
   const response = await fetch(`https://api.stripe.com/v1${path}`, {
     headers: { Authorization: `Bearer ${key}` },
     signal: AbortSignal.timeout(15000),
   });
+  if (requireOk && !response.ok) throw new Error('Refund recovery provider proof unavailable');
   return response.json() as Promise<Record<string, unknown>>;
 }
 
@@ -381,8 +388,12 @@ export class StripeGateway implements PaymentGateway {
   }
 
   async refundPayment(opts: RefundPaymentOpts): Promise<RefundResult> {
-    // Mock mode
-    if (!getStripeKey() || opts.gatewayReference.startsWith('mock_')) {
+    // Mock mode only for the existing initial path, never accepted as recovery evidence.
+    const key = getStripeKey();
+    if ((!key || opts.gatewayReference.startsWith('mock_')) && opts.recovery) {
+      return { success: false, outcome: 'transport_unknown', errorMessage: 'Refund recovery provider unavailable' };
+    }
+    if (!key || opts.gatewayReference.startsWith('mock_')) {
       if (process.env.NODE_ENV === 'production') {
         throw new Error('Payment gateway not configured: missing Stripe secret key');
       }
@@ -398,13 +409,25 @@ export class StripeGateway implements PaymentGateway {
       // If reference starts with cs_, it's a checkout session — resolve to payment_intent first
       let paymentIntent = opts.gatewayReference;
       if (opts.gatewayReference.startsWith('cs_')) {
-        const session = await stripeGet(`/checkout/sessions/${encodeURIComponent(opts.gatewayReference)}`);
+        const session = await stripeGet(`/checkout/sessions/${encodeURIComponent(opts.gatewayReference)}`, key, !!opts.recovery);
+        if (opts.recovery && session.id !== opts.gatewayReference) {
+          return { success: false, outcome: 'transport_unknown', errorMessage: 'Refund recovery checkout identity unavailable' };
+        }
         paymentIntent = session.payment_intent as string;
         if (!paymentIntent) {
           return { success: false, outcome: 'terminal_failure' as const, errorMessage: 'Could not resolve checkout session to payment intent' };
         }
       }
 
+      if (opts.recovery) {
+        const intent = paymentIntent.startsWith('pi_') ? await stripeGet(`/payment_intents/${encodeURIComponent(paymentIntent)}`, key, true) : null;
+        const transfer = intent?.transfer_data as { destination?: string } | null | undefined;
+        if (!intent || intent.id !== paymentIntent || intent.currency !== opts.currency.toLowerCase()
+            || intent.amount !== Math.round(opts.recovery.paymentAmount * 100)
+            || (transfer?.destination ?? null) !== opts.recovery.destination) {
+          return { success: false, outcome: 'transport_unknown', errorMessage: 'Refund recovery payment or destination identity unavailable' };
+        }
+      }
       const refundParams: Record<string, string> = {
         payment_intent: paymentIntent,
       };
@@ -416,9 +439,13 @@ export class StripeGateway implements PaymentGateway {
       }
 
       const refundIdempotencyKey = opts.idempotencyKey || `refund_${opts.gatewayReference}_${opts.amount ?? 'full'}`;
-      const data = await stripeRequest('/refunds', refundParams, refundIdempotencyKey);
+      const data = await stripeRequest('/refunds', refundParams, refundIdempotencyKey, opts.recovery, key);
 
       if (data.id) {
+        if (opts.recovery && (data.payment_intent !== paymentIntent || data.currency !== opts.currency.toLowerCase()
+            || data.amount !== Math.round(Number(opts.amount) * 100))) {
+          return { success: false, outcome: 'transport_unknown', errorMessage: 'Refund recovery response identity unavailable' };
+        }
         // Stripe Refund lifecycle: pending, requires_action, succeeded, failed, canceled
         const providerStatus = (data.status as string) || 'unknown';
         const outcome = providerStatus === 'succeeded' ? 'terminal_success' as const

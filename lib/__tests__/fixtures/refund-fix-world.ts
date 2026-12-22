@@ -46,10 +46,20 @@ export function fetchStub() {
       }
     }
     if (u.host === 'api.stripe.com') {
+      if (u.pathname.startsWith('/v1/payment_intents/')) {
+        const id = u.pathname.slice('/v1/payment_intents/'.length);
+        const proof = (h.provider.paymentIntents as Row | undefined)?.[id];
+        if (!proof) throw new Error('missing synthetic payment intent');
+        return ok(proof);
+      }
       if (u.pathname === '/v1/refunds') {
         // The idempotency key each Stripe refund request carried (refund fix PR 7a: a resumed send reuses it).
         ((h.idempotencyKeys ??= []) as unknown[]).push(((init.headers ?? {}) as Row)['Idempotency-Key'] ?? null);
-        return ok({ id: 're_' + randomUUID().slice(0, 8), status: h.provider.refund ?? 'succeeded', object: 'refund' });
+        const body = new URLSearchParams(init.body as string);
+        const paymentIntent = body.get('payment_intent');
+        const proof = (h.provider.paymentIntents as Row | undefined)?.[String(paymentIntent)];
+        return ok({ id: 're_' + randomUUID().slice(0, 8), status: h.provider.refund ?? 'succeeded', object: 'refund',
+          payment_intent: paymentIntent, currency: proof?.currency, amount: Number(body.get('amount')) });
       }
       if (u.pathname.startsWith('/v1/refunds/')) return ok({ id: 're_q', status: 'succeeded' });
     }
@@ -103,7 +113,7 @@ export async function hostedGrants(pool: pg.Pool) {
       DO $g$ DECLARE v text; BEGIN
         SELECT string_agg(quote_ident(attname), ', ' ORDER BY attnum) INTO v FROM pg_attribute
          WHERE attrelid = 'public.refunds'::regclass AND attnum > 0 AND NOT attisdropped
-           AND attname NOT IN ('approved_at', 'approved_by', 'decision_step_up_id', 'accepted_at', 'checked_at', 'debt_rechecked_at'); -- M581: trigger / functions only
+           AND attname NOT IN ('approved_at', 'approved_by', 'decision_step_up_id', 'accepted_at', 'checked_at', 'debt_rechecked_at', 'recovery_dispatch_token'); -- Authority-only columns (M581, M673)
         REVOKE INSERT, UPDATE ON public.refunds FROM service_role;
         EXECUTE format('GRANT INSERT (%s), UPDATE (%s) ON public.refunds TO service_role', v, v);
       END $g$;`);
