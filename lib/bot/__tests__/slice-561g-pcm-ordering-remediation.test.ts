@@ -298,12 +298,18 @@ describe('561-G: capability menu labels', () => {
 
   it('11 Owner-approved flagged cells have correct cleaned values', () => {
     expect(_FLOW_COPY_FOR_TESTS.ig['cap.appointment']).toBe('Debe Oge');
-    expect(_FLOW_COPY_FOR_TESTS.ig['cap.ordering']).toBe('Nye Oda');
+    // Owner 2026-12-22 replaced "Nye Oda" (reads as "give an order", and missing the mark on
+    // ọ) with "Tụọ Ọda" — the bot's own verb for placing an order (post.order_again
+    // "Tụọ Ọda Ọzọ").
+    expect(_FLOW_COPY_FOR_TESTS.ig['cap.ordering']).toBe('Tụọ Ọda'.normalize('NFC'));
     expect(_FLOW_COPY_FOR_TESTS.ig['cap.ticketing']).toBe('Zụta Tiketi');
     // ig table_reservation and waitlist changed 2026-11-18 (yo/ig certification): the old
     // label meant "Make a Reservation" and the waitlist label was over the 20-char button limit.
     expect(_FLOW_COPY_FOR_TESTS.ig['cap.table_reservation']).toBe('Debe Tebụl / Ebe');
-    expect(_FLOW_COPY_FOR_TESTS.ig['cap.crowdfunding']).toBe('Kwado Mgbasa');
+    // Owner 2026-12-22 replaced "Kwado Mgbasa" ("mgbasa" means spreading) with
+    // "Kwado Mkpọ Ego" — the words the rest of the Igbo bot uses for a campaign
+    // (crowdfunding.active_campaigns "Mkpọ Ego Na-arụ Ọrụ").
+    expect(_FLOW_COPY_FOR_TESTS.ig['cap.crowdfunding']).toBe('Kwado Mkpọ Ego'.normalize('NFC'));
     expect(_FLOW_COPY_FOR_TESTS.ig['cap.waitlist']).toBe('Sonyere Ndepụta');
     expect(_FLOW_COPY_FOR_TESTS.ig['cap.queue']).toBe("Banye n'Ahịrị");
     expect(_FLOW_COPY_FOR_TESTS.yo['cap.crowdfunding']).toBe('Àtìlẹ́yìn Ìpolongo');
