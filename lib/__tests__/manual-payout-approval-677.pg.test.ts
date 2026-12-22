@@ -41,7 +41,7 @@ async function world(linked = false, country: 'NG' | 'US' = 'NG') {
   const currency = country === 'NG' ? 'NGN' : 'USD';
   const gateway = country === 'NG' ? 'paystack' : 'stripe';
   await q(`INSERT INTO public.businesses(id,owner_id,name,slug,address,city,phone,status,subscription_tier,country_code,payout_mode,verification_level)
-    VALUES($1::uuid,$2,'M677 fixture','m677-'||$1::uuid::text,'Test','Test','+2348000000677','active','free',$3,'platform_managed','basic')`, [shop, actor, country]);
+    VALUES($1::uuid,$2,'M677 fixture','m677-'||$1::uuid::text,'Test','Test','+2348000000677','active','free',$3,'platform_managed',$4)`, [shop, actor, country, country === 'US' ? 'full' : 'basic']);
   const [account] = await q(`INSERT INTO public.payout_accounts(business_id,gateway,is_active,verified_at,country_code)
     VALUES($1,$2,true,now(),$3) RETURNING id`, [shop, gateway, country]);
   await q(`INSERT INTO public.payments(id,business_id,amount,currency,gateway,gateway_reference,status,paid_at,created_at,gateway_fee)

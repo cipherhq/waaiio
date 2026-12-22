@@ -7191,6 +7191,22 @@ jobs:
           path: manual-payout-approval-677*.json
           if-no-files-found: error
           retention-days: 7
+      - name: "M678 atomic merchant payout admission and destination (real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_payout_admission_678_test
+        run: bash scripts/ci-pg17-receipt.sh waaiio_payout_admission_678_test lib/__tests__/payout-admission-678.pg.test.ts payout-admission-678 24
+      - name: Upload M678 PostgreSQL receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: payout-admission-678-pg17-receipts
+          path: payout-admission-678*.json
+          if-no-files-found: error
+          retention-days: 7
       - name: "Titan M670 account-ready bot and worker contract"
         run: |
           set -euo pipefail

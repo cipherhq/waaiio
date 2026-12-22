@@ -1,3 +1,4 @@
+import { fakePayoutClaimSnapshot } from './fixtures/payout-claim-snapshot';
 /**
  * #620 — Payout account auto-link: executable route-level tests
  *
@@ -153,7 +154,13 @@ function setupMocks(config: AutoLinkTestConfig = {}) {
         // Refund fix PR 4: one-sum figures read before step-up; the shop is owed more than the payout.
         if (name === 'svc_payout_figures') return Promise.resolve({ data: { owed_now: 950, owed_now_without_payout: 950 }, error: null });
         if (name === 'svc_approve_manual_payout_exact') { manualApproveCalls.push(args); return Promise.resolve({ data: manualApproveResult, error: manualApproveError ?? null }); }
-        if (name === 'claim_payout_for_transfer') { claimCalls.push(args); return Promise.resolve({ data: [{ claimed_id: 'p1', claimed_token: 'claim1', idempotency_key: 'fixture-ref' }], error: null }); }
+        if (name === 'svc_claim_payout_for_transfer_exact') {
+          claimCalls.push(args);
+          if (linkUpdateError) return Promise.resolve({ data: null, error: linkUpdateError });
+          if (rereadData && (rereadData.payout_account_id !== args.p_expected_account_id || !['pending','held','approved'].includes(rereadData.status))) return Promise.resolve({ data: null, error: null });
+          return Promise.resolve({ data: fakePayoutClaimSnapshot(args, 'b1'), error: null });
+        }
+        if (name === 'svc_verify_payout_claim_snapshot') return Promise.resolve({ data: true, error: null });
         if (name === 'mark_payout_provider_submitted') return Promise.resolve({ data: [{ id: 'p1' }], error: null });
         return Promise.resolve({ data: null, error: null });
       }),
@@ -238,11 +245,12 @@ describe('#620 — Auto-link executable route tests', () => {
     const body = await res.json();
 
     expect(res.status).toBe(409);
-    expect(body.error).toContain('changed by a concurrent request');
-    // Only the link update should have been called, not the manual approval
-    expect(updateCalls.length).toBe(1);
+    expect(body.error).toMatch(/already being processed|current payout/);
+    // The atomic claim is the sole writer; no separate account-link update.
+    expect(updateCalls.length).toBe(0);
     expect(manualApproveCalls).toEqual([]);
-    expect(claimCalls).toEqual([]);
+    expect(claimCalls).toHaveLength(1);
+    expect(claimCalls[0]).toMatchObject({ p_expected_account_id: 'pa-candidate' });
     expect(globalThis.fetch).not.toHaveBeenCalled();
   });
 
@@ -259,10 +267,11 @@ describe('#620 — Auto-link executable route tests', () => {
     const body = await res.json();
 
     expect(res.status).toBe(409);
-    expect(body.error).toContain('changed by a concurrent request');
-    expect(updateCalls.length).toBe(1);
+    expect(body.error).toMatch(/already being processed|current payout/);
+    expect(updateCalls.length).toBe(0);
     expect(manualApproveCalls).toEqual([]);
-    expect(claimCalls).toEqual([]);
+    expect(claimCalls).toHaveLength(1);
+    expect(claimCalls[0]).toMatchObject({ p_expected_account_id: 'pa-candidate' });
     expect(globalThis.fetch).not.toHaveBeenCalled();
   });
 
@@ -280,15 +289,15 @@ describe('#620 — Auto-link executable route tests', () => {
 
     expect(res.status).toBe(200);
     expect(body.success).toBe(true);
-    // Automated flow still accepts a concurrent link to the same candidate.
-    expect(updateCalls.length).toBe(1);
+    // The exact claim can accept a same-candidate current link.
+    expect(updateCalls.length).toBe(0);
     expect(manualApproveCalls).toEqual([]);
     expect(claimCalls).toHaveLength(1);
     expect(globalThis.fetch).toHaveBeenCalledTimes(2);
     expect((await import('@/lib/admin-audit')).logAdminAudit).toHaveBeenCalledTimes(1);
   });
 
-  it('(d) link update returns DB error → 500, no claim or transfer', async () => {
+  it('(d) atomic claim returns DB error → 500, no separate link or transfer', async () => {
     setupMocks({
       linkUpdateResult: null,
       linkUpdateError: { message: 'deadlock detected', code: '40P01' },
@@ -301,11 +310,12 @@ describe('#620 — Auto-link executable route tests', () => {
     const body = await res.json();
 
     expect(res.status).toBe(500);
-    expect(body.error).toContain('Failed to link payout account');
-    // Only the failed link update, no manual approval
-    expect(updateCalls.length).toBe(1);
+    expect(body.error).toContain('Failed to claim payout');
+    // Failed atomic claim leaves no independent link or manual approval.
+    expect(updateCalls.length).toBe(0);
     expect(manualApproveCalls).toEqual([]);
-    expect(claimCalls).toEqual([]);
+    expect(claimCalls).toHaveLength(1);
+    expect(claimCalls[0]).toMatchObject({ p_expected_account_id: 'pa-candidate' });
     expect(globalThis.fetch).not.toHaveBeenCalled();
   });
 
