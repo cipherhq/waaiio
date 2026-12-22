@@ -1,6 +1,6 @@
 ## 2026-12-22 — Natural Yoruba bot wording, pass 2 (rest of the bot)
 
-**What changed:** 234 Yoruba (`yo`) values in `lib/bot/flows/flow-localization.ts`, plus the two tests that pin Yoruba wording (`lib/bot/__tests__/certification-yo-ig.test.ts`, `lib/bot/flows/__tests__/pre-booking-questions.test.ts`). No keys, logic, placeholders or other languages changed.
+**What changed:** 239 Yoruba (`yo`) values in `lib/bot/flows/flow-localization.ts`, plus the two tests that pin Yoruba wording (`lib/bot/__tests__/certification-yo-ig.test.ts`, `lib/bot/flows/__tests__/pre-booking-questions.test.ts`). No keys, logic, placeholders or other languages changed.
 
 - Owner-approved word choices (2026-12-22), applied everywhere:
   - booking is now "gba àyè" (was "ìforúkọsílẹ̀", which means registration). This replaces the Owner's own 2026-11-18 choice; the Owner confirmed the reversal on 2026-12-22 and the pinning test now asserts the new word;
