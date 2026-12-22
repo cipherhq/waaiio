@@ -121,6 +121,21 @@ async function first() {
   return (await response.json()).payouts[0];
 }
 describe('W06 actual payout history read handler', () => {
+  it('labels the exact stage week-close QA paid record without exposing raw flags or claiming real funds', async () => {
+    vi.stubEnv('WAAIIO_ENVIRONMENT', 'staging');
+    vi.stubEnv('VERCEL_PROJECT_ID', 'prj_h7YmC4fvpxhn429znCy34OjLZ6se');
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://tqjvrzopvtczxfxiwmnz.supabase.co');
+    db.payouts = [payout({ status: 'paid', transfer_method: 'manual_bank', flags: [{ type: 'staging_week_close_qa', message: 'Internal fixture text' }] })];
+    try {
+      const result = await first();
+      expect(result.status).toBe('paid'); expect(result.net_amount).toBe(105);
+      expect(result.status_explanation).toBe('Sandbox test payout. Payout settlement is recorded as paid. No real bank funds moved.');
+      expect(result.recorded_context).toContain('Staging sandbox simulation of a completed week. No real bank funds moved.');
+      expect(JSON.stringify(result)).not.toContain('Internal fixture text');
+      vi.stubEnv('WAAIIO_ENVIRONMENT', 'production');
+      expect((await first()).status_explanation).toBe('Payout settlement is recorded as paid.');
+    } finally { vi.unstubAllEnvs(); }
+  });
   it('returns safe fields and masks the linked historical account instead of the active account', async () => {
     const result = await first();
     expect(result).toEqual({

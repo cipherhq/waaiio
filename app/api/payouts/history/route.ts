@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { logger } from '@/lib/logger';
+import { isStagingTestMode } from '@/lib/staging-test-mode';
 
 // hold_reason, the stop marks, withheld_at, released_at and currency (M571–M573)
 // have no column grant of their own: the owner reads them under the same
@@ -172,14 +173,18 @@ export async function GET(request: NextRequest) {
     const shopOnSplit = (biz as { payout_mode?: string | null }).payout_mode === 'direct_split';
     const payouts = records.map(p => {
       const mark = payoutMark(p, shopOnSplit);
-      const context = recordedContext(p.flags);
+      const sandbox = process.env.WAAIIO_ENVIRONMENT === 'staging' && isStagingTestMode()
+        && Array.isArray(p.flags) && p.flags.some((flag: { type?: string }) => flag?.type === 'staging_week_close_qa');
+      const context = sandbox
+        ? [...recordedContext(p.flags).filter(c => c !== NO_CONTEXT), 'Staging sandbox simulation of a completed week. No real bank funds moved.']
+        : recordedContext(p.flags);
       return {
         id: p.id, period_start: p.period_start, period_end: p.period_end,
         gross_amount: p.gross_amount, platform_fee: p.platform_fee, gateway_fee: p.gateway_fee,
         net_amount: p.net_amount, status: p.status, transfer_method: p.transfer_method,
         transfer_reference: p.transfer_reference, notes: p.notes, paid_at: p.paid_at, created_at: p.created_at,
         currency: p.currency ?? null,
-        status_explanation: statusExplanation(p.status, p.transfer_method),
+        status_explanation: sandbox ? `Sandbox test payout. ${statusExplanation(p.status, p.transfer_method)} No real bank funds moved.` : statusExplanation(p.status, p.transfer_method),
         // A marked payout has its reason in payout_mark, so it never says NO_CONTEXT.
         recorded_context: mark ? context.filter(c => c !== NO_CONTEXT) : context,
         payout_mark: mark,
