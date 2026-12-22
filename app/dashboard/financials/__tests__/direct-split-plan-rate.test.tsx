@@ -1,15 +1,14 @@
 // @vitest-environment jsdom
 /**
- * Owner decision #958 rule 1: a direct-split merchant is charged the plan rate,
- * so the financials page must show fees at the plan rate (the billing page's
- * figure) — never the legacy payout_accounts.platform_percentage.
+ * Recorded historical reporting is independent of the current fee plan.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import FinancialsPage from '../page';
 
-const f = vi.hoisted(() => ({ mode: 'direct_split', tier: 'free', tables: [] as string[], feeSelects: [] as string[], fees: [] as unknown[] }));
+const f = vi.hoisted(() => ({ mode: 'direct_split', tier: 'free', tables: [] as string[], feeSelects: [] as string[], fees: [] as unknown[], summary: {} as Record<string,unknown> }));
 vi.mock('@/components/dashboard/DashboardProvider', () => ({
+  useDashboard: () => ({ business: { id: 'b1' }, userId: 'owner-1' }),
   useBusiness: () => ({ id: 'b1', country_code: 'NG', category: 'retail', payout_mode: f.mode, subscription_tier: f.tier }),
 }));
 vi.mock('@/hooks/useCategoryConfig', () => ({ useCategoryConfig: () => ({ labels: { personLabel: 'Customer', quantityLabel: 'qty' } }) }));
@@ -34,52 +33,31 @@ vi.mock('@/lib/supabase/client', () => ({
   }),
 }));
 
-beforeEach(() => { Object.assign(f, { mode: 'direct_split', tier: 'free', tables: [], feeSelects: [], fees: [{ fee_total: 77, is_direct_transfer: false, payments: null }] }); });
-afterEach(() => cleanup());
+beforeEach(() => { vi.stubGlobal('fetch', vi.fn(async () => Response.json({ summary: f.summary }))); Object.assign(f, { summary: { currency: 'NGN', platformFees: 77, providerFees: 20, matchedComplete: true, matchedRevenue: 10000, matchedPlatformFees: 77, matchedProviderFees: 20, matchedRefundsOutsideRevenue: 0, totalRefunds: 0, allFeesComplete: true, allProviderVerified: true }, mode: 'direct_split', tier: 'free', tables: [], feeSelects: [], fees: [{ fee_total: 77, is_direct_transfer: false, payments: null }] }); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 function feeCard() {
   const label = screen.getByText('Platform Fees');
   return label.parentElement?.textContent || '';
 }
 
-describe('financials page platform fees', () => {
-  it.each([['free', '300'], ['growth', '150'], ['business', '100']])(
-    'direct split on %s shows the plan-rate fee on 10,000 revenue (%s)', async (tier, fee) => {
-      f.tier = tier;
-      render(<FinancialsPage />);
-      await screen.findByText('Platform Fees');
-      await vi.waitFor(() => expect(feeCard()).toContain(fee));
-      expect(feeCard()).not.toContain('250'); // legacy 2.5% would be 250
-      expect(f.tables).not.toContain('payout_accounts');
-    });
-
-  it('platform-managed still shows the recorded platform_fees total (unchanged)', async () => {
-    f.mode = 'platform_managed';
+describe('financials page recorded fees', () => {
+  it.each(['free', 'growth', 'business'])('preserves actual historical fee after current plan moves to %s', async tier => {
+    f.tier = tier;
     render(<FinancialsPage />);
     await screen.findByText('Platform Fees');
     await vi.waitFor(() => expect(feeCard()).toContain('77'));
+    expect(f.tables).not.toContain('payout_accounts');
+    expect(f.feeSelects).toEqual([]);
   });
-
-  it('keeps the fee of a Paystack-split payment, and still leaves out own-key and unknown-custody rows', async () => {
-    f.mode = 'platform_managed';
-    const p = (extra: object) => ({ gateway: 'paystack', provider_split: null, payment_origin: 'platform', provider_account_id: null, ...extra });
-    f.fees = [
-      { fee_total: 77, is_direct_transfer: false, payments: p({}) },
-      { fee_total: 300, is_direct_transfer: true, payments: p({ provider_split: 'paystack_subaccount' }) },
-      { fee_total: 20, is_direct_transfer: true, payments: p({ provider_account_id: 'ACCT_old' }) },
-      { fee_total: 5000, is_direct_transfer: true, payments: p({ payment_origin: 'byo' }) },
-      { fee_total: 6000, is_direct_transfer: null, payments: p({ provider_split: 'paystack_subaccount' }) },
-      { fee_total: 7000, is_direct_transfer: true, payments: null },
-    ];
+  it('platform-managed displays the same recorded fees', async () => {
+    f.mode = 'platform_managed'; render(<FinancialsPage />);
+    await vi.waitFor(() => expect(feeCard()).toContain('77'));
+  });
+  it('shows unknown if the exact recorded projection has no known amount', async () => {
+    f.summary.platformFees = null; f.summary.matchedComplete = false;
     render(<FinancialsPage />);
-    await screen.findByText('Platform Fees');
-    await vi.waitFor(() => expect(feeCard().replace(/[^\d]/g, '')).toBe('397'));
-    // Exactly these fields reach the browser, never whole payment metadata. Refund
-    // fix R5 adds a second platform_fees read for the "Provider fees" card
-    // (gateway_fee of Waaiio-held sales only); no other platform_fees select exists.
-    expect(f.feeSelects.sort()).toEqual([
-      'fee_total, is_direct_transfer, payments(gateway, provider_split:metadata->>provider_split, payment_origin:metadata->>payment_origin, provider_account_id:metadata->>provider_account_id)',
-      'gateway_fee, is_direct_transfer',
-    ]);
+    await vi.waitFor(() => expect(feeCard()).toContain('—'));
+    expect(screen.getByText(/Recorded fee totals may be incomplete/)).toBeTruthy();
   });
 });

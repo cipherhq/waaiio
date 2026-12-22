@@ -1,9 +1,9 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { useBusiness } from '@/components/dashboard/DashboardProvider';
+import { useBusiness, useDashboard } from '@/components/dashboard/DashboardProvider';
 import { createClient } from '@/lib/supabase/client';
-import { type CountryCode, formatCurrency } from '@/lib/constants';
+import { type CountryCode, formatCurrency, formatCurrencyCode } from '@/lib/constants';
 import { getCountry } from '@/lib/countries';
 import Link from 'next/link';
 import { PageHelp } from '@/components/dashboard/PageHelp';
@@ -13,6 +13,7 @@ import { t } from '@/lib/dashboard-i18n';
 import { formatCalendarDate } from '@/lib/utils/calendar-date';
 import { useSigninRouteMode } from '@/components/auth/useSigninRouteMode';
 import { useBotPasses } from '@/components/auth/BotPasses';
+import type { RecordedFeeSummary } from '@/lib/payments/merchant-recorded-report';
 
 interface Bank {
   code: string;
@@ -38,8 +39,10 @@ interface TermsAcceptance {
 interface Balance {
   settlement_held: boolean;
   total_revenue: number;  // all completed business revenue (bookings + orders + invoices)
-  gross: number;          // platform-held gross (platform_managed) or = total_revenue (direct_split)
+  gross: number;          // platform-held gross only
   fees: number;
+  platform_fees?: number;
+  gateway_fees?: number;
   net_available: number;
   paid_out: number;
   pending_payouts: number;  // N3 "Waiting to be paid": every open payout status
@@ -72,6 +75,11 @@ type SetupStep = 'idle' | 'resolving' | 'confirming' | 'creating' | 'done';
 type PageView = 'loading' | 'terms' | 'setup' | 'connected';
 
 export default function PayoutsPage() {
+  const { business, userId } = useDashboard();
+  return <PayoutsContent key={`${userId}:${business.id}`} />;
+}
+
+function PayoutsContent() {
   // #1175 F4: in route mode the payout password re-checks need a sign-in bot pass.
   const { routeMode: signinRouteMode, forwardCaptcha } = useSigninRouteMode();
   const setupPasses = useBotPasses(forwardCaptcha ? 2 : 1, signinRouteMode === true);
@@ -130,6 +138,8 @@ export default function PayoutsPage() {
   const [stripeLoading, setStripeLoading] = useState(false);
   const [settlementHeld, setSettlementHeld] = useState(false);
   const [balance, setBalance] = useState<Balance | null>(null);
+  const [heldUnavailable, setHeldUnavailable] = useState(false);
+  const [connectedEarnings, setConnectedEarnings] = useState<(RecordedFeeSummary['connected'] & { currency: string }) | null>(null);
   const [recentPayouts, setRecentPayouts] = useState<PayoutRecord[]>([]);
   const [payoutMode, setPayoutMode] = useState<'direct_split' | 'platform_managed'>('platform_managed');
   const [termsChecked, setTermsChecked] = useState(false);
@@ -140,6 +150,8 @@ export default function PayoutsPage() {
     let cancelled = false;
     async function load() {
       setBalance(null);
+      setConnectedEarnings(null);
+      setHeldUnavailable(false);
       setSettlementHeld(false);
       const supabase = createClient();
 
@@ -169,10 +181,12 @@ export default function PayoutsPage() {
       // Fetch balance in all views (not just connected) so setup view shows earnings
       try {
         const res = await fetch(`/api/payouts/balance?business_id=${business.id}`);
-        if (res.ok || res.status === 409) {
+        if (res.ok || res.status === 409 || res.status === 503) {
           const data = await res.json();
           if (cancelled) return;
           setSettlementHeld(data.settlement_held === true);
+          setHeldUnavailable(!res.ok);
+          setConnectedEarnings(data.connected_earnings ?? null);
           if (res.ok) setBalance(data);
         }
       } catch { /* ignore */ }
@@ -562,12 +576,14 @@ export default function PayoutsPage() {
           </Link>
         </div>
 
-        {settlementHeld && isPlatformManaged && (
+        {settlementHeld && (isPlatformManaged || heldUnavailable || (balance?.gross ?? 0) > 0) && (
           <div role="status" className="mt-6 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
             <p className="font-semibold">Settlement held for reconciliation</p>
             <p>Platform-held funds are not available for payout while accounting is reconciled. Any amounts shown are provisional accounting totals.</p>
           </div>
         )}
+
+        {heldUnavailable && !settlementHeld && <p role="status" className="mt-4 text-sm text-amber-700">Waaiio-held balance cannot be verified at present.</p>}
 
         {/* Earnings Stats */}
         {balance && (
@@ -577,11 +593,12 @@ export default function PayoutsPage() {
               <p className="mt-1 text-2xl font-bold text-gray-900">{formatCurrency(balance.total_revenue ?? balance.gross, country)}</p>
             </div>
             <div className="rounded-xl border border-gray-200 bg-white p-5">
-              <p className="text-xs font-medium text-gray-500">Platform Fees</p>
-              <p className="mt-1 text-2xl font-bold text-gray-900">{formatCurrency(balance.fees, country)}</p>
+              <p className="text-xs font-medium text-gray-500">{balance.platform_fees === undefined ? 'Combined fees on held funds' : 'Waaiio fees on held funds'}</p>
+              <p className="mt-1 text-2xl font-bold text-gray-900">{formatCurrency(balance.platform_fees ?? balance.fees, country)}</p>
+              {balance.gateway_fees !== undefined && <p className="mt-2 text-xs text-gray-600">Gateway fees on held funds {formatCurrency(balance.gateway_fees, country)}</p>}
             </div>
             <div className="rounded-xl border border-green-200 bg-green-50 p-5">
-              <p className="text-xs font-medium text-green-600">{isPlatformManaged ? (settlementHeld ? 'Provisional Accounting Total' : 'Available for Payout') : 'Net Earned'}</p>
+              <p className="text-xs font-medium text-green-600">{settlementHeld ? 'Provisional Accounting Total' : 'Available for Payout'}</p>
               <p className="mt-1 text-2xl font-bold text-green-700">{formatCurrency(balance.net_available, country)}</p>
             </div>
           </div>
@@ -599,12 +616,12 @@ export default function PayoutsPage() {
             <svg aria-hidden="true" className="h-3 w-3" fill="currentColor" viewBox="0 0 8 8">
               <circle cx="4" cy="4" r="3" />
             </svg>
-            {isPlatformManaged ? 'Platform Managed (Weekly)' : 'Direct Split (Instant)'}
+            {isPlatformManaged ? 'Platform Managed (Weekly)' : 'Direct Split (Provider)'}
           </span>
         </div>
 
         {/* Balance card for platform managed */}
-        {isPlatformManaged && balance && (
+        {balance && (isPlatformManaged || balance.gross > 0 || balance.pending_payouts > 0) && (
           <div className="mt-6 max-w-lg rounded-xl border border-blue-200 bg-blue-50 p-5">
             <h3 className="text-sm font-semibold text-blue-900">Payout Balance</h3>
             {balance.gross > 0 ? (
@@ -614,8 +631,9 @@ export default function PayoutsPage() {
                   <p className="text-lg font-bold text-blue-900">{formatCurrency(balance.gross, country)}</p>
                 </div>
                 <div>
-                  <p className="text-blue-600">Platform Fees</p>
-                  <p className="text-lg font-bold text-blue-900">{formatCurrency(balance.fees, country)}</p>
+                  <p className="text-blue-600">{balance.platform_fees === undefined ? 'Combined fees' : 'Waaiio fees'}</p>
+                  <p className="text-lg font-bold text-blue-900">{formatCurrency(balance.platform_fees ?? balance.fees, country)}</p>
+                  {balance.gateway_fees !== undefined && <p className="mt-1 text-xs text-blue-700">Gateway fees {formatCurrency(balance.gateway_fees, country)}</p>}
                 </div>
                 <div>
                   <p className="text-blue-600">{settlementHeld ? 'Provisional Accounting Total' : 'Available'}</p>
@@ -650,6 +668,7 @@ export default function PayoutsPage() {
           </div>
         )}
 
+        {(!isPlatformManaged || connectedEarnings?.hasPayments) && <ConnectedEarnings earnings={connectedEarnings} />}
         {/* Connected account details */}
         <div className="mt-6 max-w-lg rounded-xl border border-green-200 bg-green-50 p-6">
           <div className="flex items-center gap-3">
@@ -894,14 +913,16 @@ export default function PayoutsPage() {
       />
 
       <div className="mt-8 max-w-lg">
-        {settlementHeld && (termsAccepted?.payout_mode || business.payout_mode) !== 'direct_split' && (
+        {settlementHeld && (
           <div role="status" className="mt-6 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
             <p className="font-semibold">Settlement held for reconciliation</p>
             <p>Platform-held funds are not available for payout while accounting is reconciled. Any amounts shown are provisional accounting totals.</p>
           </div>
         )}
 
+        {heldUnavailable && !settlementHeld && <p role="status" className="mb-4 text-sm text-amber-700">Waaiio-held balance cannot be verified at present.</p>}
         {owedNotice && <div className="mb-6">{owedNotice}</div>}
+        {(business.payout_mode === 'direct_split' || connectedEarnings?.hasPayments) && <ConnectedEarnings earnings={connectedEarnings} />}
 
         {/* Earnings Overview */}
         {balance && (
@@ -915,12 +936,13 @@ export default function PayoutsPage() {
                     <p className="text-lg font-bold text-gray-900">{formatCurrency(balance.gross, country)}</p>
                   </div>
                   <div>
-                    <p className="text-gray-500">Platform Fees</p>
-                    <p className="text-lg font-bold text-gray-900">{formatCurrency(balance.fees, country)}</p>
+                    <p className="text-gray-500">{balance.platform_fees === undefined ? 'Combined fees' : 'Waaiio fees'}</p>
+                    <p className="text-lg font-bold text-gray-900">{formatCurrency(balance.platform_fees ?? balance.fees, country)}</p>
+                    {balance.gateway_fees !== undefined && <p className="mt-1 text-xs text-gray-600">Gateway fees {formatCurrency(balance.gateway_fees, country)}</p>}
                   </div>
                 </div>
                 <div className="mt-4 rounded-lg bg-green-50 px-4 py-3">
-                  <p className="text-xs text-green-700">{settlementHeld && (termsAccepted?.payout_mode || business.payout_mode) !== 'direct_split' ? 'Provisional Accounting Total' : 'Available for Payout'}</p>
+                  <p className="text-xs text-green-700">{settlementHeld ? 'Provisional Accounting Total' : 'Available for Payout'}</p>
                   <p className="text-xl font-bold text-green-800">{formatCurrency(balance.net_available, country)}</p>
                 </div>
               </>
@@ -1169,3 +1191,21 @@ export default function PayoutsPage() {
   );
 }
 
+
+function ConnectedEarnings({ earnings }: { earnings: (RecordedFeeSummary['connected'] & { currency: string }) | null }) {
+  const amount = (value: number | null | undefined) => typeof value === 'number' && earnings?.currency ? formatCurrencyCode(value, earnings.currency) : '—';
+  return (
+    <section className="mt-6 max-w-lg rounded-xl border border-gray-200 bg-white p-5" aria-label="Direct-to-account earnings">
+      <h3 className="text-sm font-semibold text-gray-900">Direct-to-account earnings</h3>
+      <p className="mt-1 text-xs text-gray-600">Payments routed to your own provider or bank are tracked separately from money Waaiio holds.</p>
+      <dl className="mt-3 grid grid-cols-2 gap-3 text-sm">
+        <div><dt className="text-gray-500">Recorded gross</dt><dd className="font-semibold">{amount(earnings?.gross)}</dd></div>
+        <div><dt className="text-gray-500">Waaiio fees</dt><dd className="font-semibold">{amount(earnings?.platformFees)}</dd></div>
+        <div><dt className="text-gray-500">Gateway fees</dt><dd className="font-semibold">{amount(earnings?.providerFees)}</dd></div>
+        <div><dt className="text-gray-500">Net Earned</dt><dd className="font-semibold text-green-700">{amount(earnings?.net)}</dd></div>
+      </dl>
+      {!earnings?.complete ? <p className="mt-2 text-xs text-amber-700">Recorded earnings cannot be fully verified for these payments.</p>
+        : !earnings.providerVerified ? <p className="mt-2 text-xs text-gray-500">Amounts use recorded fees; some provider charges are unverified.</p> : null}
+    </section>
+  );
+}

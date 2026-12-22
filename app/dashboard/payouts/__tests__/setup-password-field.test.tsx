@@ -29,6 +29,7 @@ vi.mock('next/navigation', () => ({
 
 // Mock DashboardProvider — return a NG business with terms already accepted
 vi.mock('@/components/dashboard/DashboardProvider', () => ({
+  useDashboard: () => ({ business: { id: 'biz-test' }, userId: 'owner-1' }),
   useBusiness: () => ({
     id: 'biz-test',
     name: 'Test Business',

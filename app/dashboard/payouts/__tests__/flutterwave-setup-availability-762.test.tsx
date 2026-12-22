@@ -13,7 +13,7 @@ const fixture = vi.hoisted(() => ({
   fetch: vi.fn(),
 }));
 
-vi.mock('@/components/dashboard/DashboardProvider', () => ({ useBusiness: () => fixture.business }));
+vi.mock('@/components/dashboard/DashboardProvider', () => ({ useDashboard: () => ({ business: fixture.business, userId: 'owner-1' }), useBusiness: () => fixture.business }));
 vi.mock('@/lib/countries', () => ({ getCountry: () => ({ payment_gateway: fixture.defaultGateway }) }));
 vi.mock('@/lib/constants', () => ({ formatCurrency: (value: number) => String(value) }));
 vi.mock('@/lib/dashboard-i18n', () => ({ t: (key: string) => key }));
