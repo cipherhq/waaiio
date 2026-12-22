@@ -40,7 +40,7 @@ describe('pre_booking_questions step', () => {
 
   it('Skip button title is localized like other booking buttons', async () => {
     const [msg] = await step.prompt(ctxAt(0, {}, 'yo'));
-    expect((msg as { buttons: Array<{ title: string }> }).buttons[0].title).toBe('Fò');
+    expect((msg as { buttons: Array<{ title: string }> }).buttons[0].title).toBe('Fi sílẹ̀'.normalize('NFC'));
   });
 
   it('tapping Skip moves on and stores nothing for that question', async () => {
