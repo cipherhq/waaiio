@@ -6,6 +6,7 @@ import { safeLogErrorContext } from '@/lib/errors';
 import { truncTitle } from '../utils/truncate';
 import { getPoweredByFooter, getPoweredByHtml } from '@/lib/whitelabel';
 import { esc } from '@/lib/email/templates';
+import { getFlowCopy } from './flow-localization';
 
 /**
  * Poll Flow
@@ -86,7 +87,7 @@ const pollQuestionStep: FlowStepConfig = {
 
     return [{
       type: 'list',
-      title: 'Poll',
+      title: getFlowCopy(ctx.copyLang, 'poll.title'),
       body,
       buttonLabel: 'Vote',
       items: options.map((opt, i) => ({
@@ -130,7 +131,7 @@ const pollQuestionStep: FlowStepConfig = {
     }
 
     if (resolvedIndex < 0 || resolvedIndex >= options.length) {
-      return { valid: false, errorMessage: 'Please select one of the options.' };
+      return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'poll.select_option') };
     }
 
     // Check expiration

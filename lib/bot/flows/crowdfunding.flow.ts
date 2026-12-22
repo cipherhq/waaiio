@@ -216,7 +216,7 @@ const selectCampaignStep: FlowStepConfig = {
     }
 
     if (!campaign) {
-      return { valid: false, errorMessage: 'Campaign not found. Tap an option from the list, or type the campaign name.' };
+      return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'crowdfunding.not_found') };
     }
 
     // Re-check eligibility (campaign state may have changed)
@@ -224,10 +224,10 @@ const selectCampaignStep: FlowStepConfig = {
     const allowAfterEnd = (campaign.allow_after_end_date ?? true) as boolean;
     const allowAfterGoal = (campaign.allow_after_goal_met ?? true) as boolean;
     if (campaign.end_date && (campaign.end_date as string) < todayStr && !allowAfterEnd) {
-      return { valid: false, errorMessage: 'This campaign has ended and is no longer accepting donations.' };
+      return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'crowdfunding.campaign_ended') };
     }
     if ((campaign.goal_amount as number) > 0 && (campaign.raised_amount as number) >= (campaign.goal_amount as number) && !allowAfterGoal) {
-      return { valid: false, errorMessage: 'This campaign has reached its goal and is no longer accepting donations. Thank you!' };
+      return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'crowdfunding.campaign_reached_goal') };
     }
 
     return {

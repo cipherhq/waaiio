@@ -138,7 +138,7 @@ export const reservationFlow: FlowDefinition = {
         const cc = (ctx.business.country_code || 'NG') as CountryCode;
         return [{
           type: 'list',
-          title: 'Select Option',
+          title: getFlowCopy(ctx.copyLang, 'ordering.select_option'),
           body: 'What would you like to book?',
           buttonLabel: 'Choose',
           items: bookingListRows(ctx, '_property_list_page', listings.map(p => ({
@@ -358,7 +358,7 @@ export const reservationFlow: FlowDefinition = {
         }
         messages.push({
           type: 'list',
-          title: 'Check-in Date',
+          title: getFlowCopy(ctx.copyLang, 'reservation.checkin_title'),
           body: 'When would you like to check in?',
           buttonLabel: 'Choose Date',
           items: dates,
@@ -400,7 +400,7 @@ export const reservationFlow: FlowDefinition = {
           } else {
             const parsed = new Date(input);
             if (isNaN(parsed.getTime())) {
-              return { valid: false, errorMessage: 'Please tap one of the date options.' };
+              return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'reservation.date_hint') };
             }
             dateStr = parsed.toISOString().split('T')[0];
           }
@@ -411,7 +411,7 @@ export const reservationFlow: FlowDefinition = {
         tomorrow.setDate(tomorrow.getDate() + 1);
         tomorrow.setHours(0, 0, 0, 0);
 
-        if (selected < tomorrow) return { valid: false, errorMessage: 'Check-in must be a future date.' };
+        if (selected < tomorrow) return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'reservation.future_date') };
 
         const maxDate = new Date();
         maxDate.setDate(maxDate.getDate() + 90);
@@ -428,7 +428,7 @@ export const reservationFlow: FlowDefinition = {
             .gte('date_to', dateStr)
             .limit(1);
           if (blocked && blocked.length > 0) {
-            return { valid: false, errorMessage: 'Sorry, this date is not available. Please choose another date.' };
+            return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'reservation.date_unavailable') };
           }
         }
 
@@ -487,7 +487,7 @@ export const reservationFlow: FlowDefinition = {
         }
         return [{
           type: 'list',
-          title: 'Check-out Date',
+          title: getFlowCopy(ctx.copyLang, 'reservation.checkout_title'),
           body: 'When would you like to check out?',
           buttonLabel: 'Choose Date',
           items: dates,
@@ -528,7 +528,7 @@ export const reservationFlow: FlowDefinition = {
           } else {
             const parsed = new Date(input);
             if (isNaN(parsed.getTime())) {
-              return { valid: false, errorMessage: 'Please tap one of the date options.' };
+              return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'reservation.date_hint') };
             }
             dateStr = parsed.toISOString().split('T')[0];
           }
@@ -539,7 +539,7 @@ export const reservationFlow: FlowDefinition = {
         const checkOut = new Date(dateStr + 'T00:00');
 
         if (checkOut <= checkIn) {
-          return { valid: false, errorMessage: 'Check-out must be after your check-in date.' };
+          return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'reservation.checkout_after') };
         }
 
         const nights = Math.round((checkOut.getTime() - checkIn.getTime()) / (1000 * 60 * 60 * 24));
@@ -557,9 +557,9 @@ export const reservationFlow: FlowDefinition = {
             type: 'buttons',
             body: 'How many guests?',
             buttons: [
-              { id: '1', title: '1 guest' },
-              { id: '2', title: '2 guests' },
-              { id: '4', title: '4 guests' },
+              { id: '1', title: getFlowCopy(ctx.copyLang, 'reservation.one_guest') },
+              { id: '2', title: getFlowCopy(ctx.copyLang, 'reservation.two_guests') },
+              { id: '4', title: getFlowCopy(ctx.copyLang, 'reservation.four_guests') },
             ],
           },
           { type: 'text', text: 'Or type a number (1-10).' },
@@ -728,12 +728,12 @@ export const reservationFlow: FlowDefinition = {
           type: 'buttons',
           body: summary + termsLine,
           buttons: [
-            { id: 'confirm', title: requireTerms ? 'I Accept & Confirm' : 'Confirm ✓' },
-            { id: 'go_back', title: 'Cancel' },
+            { id: 'confirm', title: requireTerms ? getFlowCopy(ctx.copyLang, 'payment.accept_confirm') : getFlowCopy(ctx.copyLang, 'booking.confirm_btn') },
+            { id: 'go_back', title: getFlowCopy(ctx.copyLang, 'nav.cancel') },
           ],
         }];
       },
-      async validate(input: string): Promise<ValidationResult> {
+      async validate(input: string, ctx: FlowContext): Promise<ValidationResult> {
         const response = input.toLowerCase();
         if ((response === 'cancel' || response === 'go_back') || response === 'no') {
           return { valid: true, data: { _action: 'cancel' } };
@@ -741,7 +741,7 @@ export const reservationFlow: FlowDefinition = {
         if (response === 'confirm' || response === 'yes') {
           return { valid: true, data: { _action: 'confirm', _terms_accepted: true } };
         }
-        return { valid: false, errorMessage: 'Please tap *Confirm* or *Cancel*.' };
+        return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'booking.confirm_hint') };
       },
       async next(ctx: FlowContext) {
         if (ctx.session.session_data._action === 'cancel') {
@@ -758,10 +758,10 @@ export const reservationFlow: FlowDefinition = {
       async prompt(): Promise<PromptMessage[]> {
         return [{ type: 'text', text: 'To complete your reservation, I need your name.\n\nPlease type your *full name*:' }];
       },
-      async validate(input: string): Promise<ValidationResult> {
+      async validate(input: string, ctx: FlowContext): Promise<ValidationResult> {
         const parts = input.trim().split(/\s+/);
         if (!parts[0] || parts[0].length < 2) {
-          return { valid: false, errorMessage: 'Please enter a valid name (first and last name):' };
+          return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'booking.invalid_name') };
         }
         return {
           valid: true,
@@ -1088,9 +1088,9 @@ export const reservationFlow: FlowDefinition = {
                   formatBankTransferBlock(bankAccount, formatCurrency(payableAmount, cc), transferRef),
                 ].join('\n'),
                 buttons: [
-                  { id: d.payment_reference ? `i_paid_ref:${d.payment_reference}` : 'i_paid_online', title: "I've Paid Online" },
-                  { id: 'sent_transfer', title: "I've Sent Transfer" },
-                  { id: 'go_back', title: 'Cancel' },
+                  { id: d.payment_reference ? `i_paid_ref:${d.payment_reference}` : 'i_paid_online', title: getFlowCopy(ctx.copyLang, 'payment.ive_paid_online') },
+                  { id: 'sent_transfer', title: getFlowCopy(ctx.copyLang, 'payment.ive_sent_transfer') },
+                  { id: 'go_back', title: getFlowCopy(ctx.copyLang, 'nav.cancel') },
                 ],
               }];
             }
@@ -1130,8 +1130,8 @@ export const reservationFlow: FlowDefinition = {
                 `⚠️ Confirmation arrives automatically after payment.`,
               ].join('\n'),
               buttons: [
-                { id: d.payment_reference ? `i_paid_ref:${d.payment_reference}` : 'i_paid', title: "I've Paid" },
-                { id: 'go_back', title: 'Cancel' },
+                { id: d.payment_reference ? `i_paid_ref:${d.payment_reference}` : 'i_paid', title: getFlowCopy(ctx.copyLang, 'payment.ive_paid') },
+                { id: 'go_back', title: getFlowCopy(ctx.copyLang, 'nav.cancel') },
               ],
             }];
           }
@@ -1404,12 +1404,12 @@ export const reservationFlow: FlowDefinition = {
           return [await bankTransferPaymentPrompt(d, ctx.copyLang, ctx.t)];
         }
         const buttons: Array<{ id: string; title: string }> = [
-          { id: pRef ? `i_paid_ref:${pRef}` : 'i_paid', title: "I've Paid" },
+          { id: pRef ? `i_paid_ref:${pRef}` : 'i_paid', title: getFlowCopy(ctx.copyLang, 'payment.ive_paid') },
         ];
         if (!d._payment_retry_blocked) {
-          buttons.push({ id: 'retry_payment', title: 'Get New Link' });
+          buttons.push({ id: 'retry_payment', title: getFlowCopy(ctx.copyLang, 'payment.get_new_link') });
         }
-        buttons.push({ id: 'go_back', title: 'Cancel' });
+        buttons.push({ id: 'go_back', title: getFlowCopy(ctx.copyLang, 'nav.cancel') });
         return [{
           type: 'buttons',
           body: "Please complete your payment using the link sent above.\n\nYour confirmation will arrive automatically after payment.",
@@ -1445,7 +1445,7 @@ export const reservationFlow: FlowDefinition = {
             return { valid: true, data: { _action: 'already_confirmed' } };
           }
           ctx.session.session_data._payment_retry_blocked = true;
-          return { valid: false, persistSessionDataOnFailure: true, errorMessage: "We're still verifying your previous payment. Tap *I've Paid* to check again." };
+          return { valid: false, persistSessionDataOnFailure: true, errorMessage: getFlowCopy(ctx.copyLang, 'payment.still_verifying') };
         }
 
         if ((text === 'cancel' || text === 'go_back')) {
@@ -1461,7 +1461,7 @@ export const reservationFlow: FlowDefinition = {
 
             if (cancelErr) {
               logger.withContext({ op: 'reservation.cancel', ...safeLogErrorContext(cancelErr) }).error('[RESERVATION] Cancel DB error');
-              return { valid: false, errorMessage: 'Something went wrong. Please try again.' };
+              return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'error.generic_retry') };
             }
 
             if (!cancelResult?.length) {
@@ -1469,7 +1469,7 @@ export const reservationFlow: FlowDefinition = {
                 .select('status, deposit_status').eq('id', reservationId).single();
               if (readErr || !res) {
                 logger.withContext({ op: 'reservation.cancel-reread', ...safeLogErrorContext(readErr) }).error('[RESERVATION] Cancel re-read error');
-                return { valid: false, errorMessage: 'Something went wrong. Please try again.' };
+                return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'error.generic_retry') };
               }
               if (res.deposit_status === 'paid' || res.status === 'confirmed') {
                 // #389 B1: Stage-3 owns customer confirmation — suppress flow-level sendText
@@ -1479,7 +1479,7 @@ export const reservationFlow: FlowDefinition = {
                 // Already cancelled — treat as established
               } else {
                 logger.warn('[RESERVATION] Cancel: reservation in unexpected non-pending state', res.status);
-                return { valid: false, errorMessage: 'Something went wrong. Please try again.' };
+                return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'error.generic_retry') };
               }
             }
 
@@ -1555,7 +1555,7 @@ export const reservationFlow: FlowDefinition = {
         // ── "I've Sent Transfer" button ──
         if (text === 'sent_transfer' || text === "i've sent transfer" || text === 'i_sent_transfer') {
           if (!d.bank_transfer_reference) {
-            return { valid: false, errorMessage: 'No bank transfer reference found. Please use the online payment link instead.' };
+            return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'payment.no_bank_ref') };
           }
           return awaitTransferProof(d);
         }
@@ -1633,19 +1633,19 @@ export const reservationFlow: FlowDefinition = {
 
           if (recovery.outcome === 'not_paid') {
             d._payment_retry_blocked = undefined;
-            return { valid: false, persistSessionDataOnFailure: true, errorMessage: "Payment not yet received. The link may have expired — tap *Get New Link* for a fresh one." };
+            return { valid: false, persistSessionDataOnFailure: true, errorMessage: getFlowCopy(ctx.copyLang, 'payment.not_received') };
           }
 
           if (recovery.outcome === 'provider_error') {
             d._payment_retry_blocked = true;
-            return { valid: false, persistSessionDataOnFailure: true, errorMessage: "We couldn't verify your payment right now. If you've already paid, tap *I've Paid* again in a moment." };
+            return { valid: false, persistSessionDataOnFailure: true, errorMessage: getFlowCopy(ctx.copyLang, 'payment.verify_failed') };
           }
 
           d._payment_retry_blocked = true;
-          return { valid: false, persistSessionDataOnFailure: true, errorMessage: 'Something went wrong. Please try again.' };
+          return { valid: false, persistSessionDataOnFailure: true, errorMessage: getFlowCopy(ctx.copyLang, 'error.generic_retry') };
         }
 
-        return { valid: false, errorMessage: "Tap *I've Paid* after completing payment, or *Cancel* to cancel." };
+        return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'payment.ive_paid_hint') };
       },
       async next(ctx: FlowContext) {
         const d = ctx.session.session_data;

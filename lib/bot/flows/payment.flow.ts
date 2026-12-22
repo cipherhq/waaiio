@@ -1185,8 +1185,8 @@ export const paymentFlow: FlowDefinition = {
               type: 'buttons',
               body: 'Failed to set up recurring plan. You can try again or cancel.',
               buttons: [
-                { id: 'retry_recurring', title: 'Try Again' },
-                { id: 'go_back', title: 'Cancel' },
+                { id: 'retry_recurring', title: getFlowCopy(ctx.copyLang, 'payment.try_again') },
+                { id: 'go_back', title: getFlowCopy(ctx.copyLang, 'nav.cancel') },
               ],
             }];
           }
@@ -1260,8 +1260,8 @@ export const paymentFlow: FlowDefinition = {
               type: 'buttons',
               body: 'Failed to set up recurring payments. You can try again or cancel.',
               buttons: [
-                { id: 'retry_recurring', title: 'Try Again' },
-                { id: 'go_back', title: 'Cancel' },
+                { id: 'retry_recurring', title: getFlowCopy(ctx.copyLang, 'payment.try_again') },
+                { id: 'go_back', title: getFlowCopy(ctx.copyLang, 'nav.cancel') },
               ],
             }];
           }
@@ -1288,8 +1288,8 @@ export const paymentFlow: FlowDefinition = {
               type: 'buttons',
               body: 'Failed to set up recurring payments. You can try again or cancel.',
               buttons: [
-                { id: 'retry_recurring', title: 'Try Again' },
-                { id: 'go_back', title: 'Cancel' },
+                { id: 'retry_recurring', title: getFlowCopy(ctx.copyLang, 'payment.try_again') },
+                { id: 'go_back', title: getFlowCopy(ctx.copyLang, 'nav.cancel') },
               ],
             }];
           }

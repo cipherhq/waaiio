@@ -5,6 +5,7 @@ import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
 import { getPoweredByFooter, getPoweredByHtml } from '@/lib/whitelabel';
 import { esc } from '@/lib/email/templates';
+import { getFlowCopy } from './flow-localization';
 
 const feedbackRatingStep: FlowStepConfig = {
   id: 'feedback_rating',
@@ -15,21 +16,21 @@ const feedbackRatingStep: FlowStepConfig = {
       type: 'buttons',
       body: await ctx.t(`How was your experience at ${businessName}? Rate us:`),
       buttons: [
-        { id: 'rate_5', title: '5 - Excellent' },
-        { id: 'rate_4', title: '4 - Good' },
-        { id: 'rate_3', title: '3 - Average' },
+        { id: 'rate_5', title: getFlowCopy(ctx.copyLang, 'rating.excellent') },
+        { id: 'rate_4', title: getFlowCopy(ctx.copyLang, 'rating.good') },
+        { id: 'rate_3', title: getFlowCopy(ctx.copyLang, 'rating.average') },
       ],
     }, {
       type: 'buttons',
       body: await ctx.t('Or:'),
       buttons: [
-        { id: 'rate_2', title: '2 - Poor' },
-        { id: 'rate_1', title: '1 - Terrible' },
+        { id: 'rate_2', title: getFlowCopy(ctx.copyLang, 'rating.poor') },
+        { id: 'rate_1', title: getFlowCopy(ctx.copyLang, 'rating.terrible') },
       ],
     }];
   },
 
-  async validate(input: string): Promise<ValidationResult> {
+  async validate(input: string, ctx: FlowContext): Promise<ValidationResult> {
     // Escape hatch: allow user to skip/cancel feedback
     const lower = input.toLowerCase().trim();
     if (lower === 'skip' || lower === 'cancel' || lower === 'exit' || lower === 'no thanks') {
@@ -48,7 +49,7 @@ const feedbackRatingStep: FlowStepConfig = {
     if (num >= 1 && num <= 5) {
       return { valid: true, data: { feedback_rating: num } };
     }
-    return { valid: false, errorMessage: 'Please select a rating from 1 to 5.' };
+    return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'survey.select_rating') };
   },
 
   async next(ctx: FlowContext) {

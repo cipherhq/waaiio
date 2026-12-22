@@ -233,7 +233,7 @@ async function chargeSavedCard(
     logger.warn('[SAVED-CARD] WhatsApp-origin charge blocked — no inbound channel');
     return {
       valid: false,
-      errorMessage: 'We could not safely process this payment right now. Please try again.',
+      errorMessage: getFlowCopy(ctx.copyLang, 'payment.process_error'),
     };
   }
 
@@ -248,7 +248,7 @@ async function chargeSavedCard(
     // correct PIN resets pin_attempts to 0). No session mutation needed.
     return {
       valid: false,
-      errorMessage: 'We could not process your payment right now. Please try again.',
+      errorMessage: getFlowCopy(ctx.copyLang, 'payment.currency_error'),
     };
   }
 
