@@ -21,7 +21,7 @@ const one = async (text: string, values: unknown[] = []) => (await pool.query(te
 const all = async (text: string, values: unknown[] = []) => (await pool.query(text, values)).rows;
 
 const delta = JSON.parse(readFileSync('supabase/catalog-deltas/570_refund_settlement_line.json', 'utf8')) as {
-  changes: { identity: string; operation: string; before?: { body_sha256?: string }; after?: { body_sha256?: string } }[];
+  changes: { identity: string; operation: string; after?: { body_sha256?: string } }[];
 };
 const deltaBody = (identity: string) => delta.changes.find(c => c.identity === identity)?.after?.body_sha256;
 const delta571 = JSON.parse(readFileSync('supabase/catalog-deltas/571_payout_figures_and_lock_order.json', 'utf8')) as typeof delta;
@@ -180,7 +180,10 @@ describe('AT-25b catalog for M571', () => {
       if (sig === 'private.approve_manual_payout(uuid,uuid,text,text)') {
         const id=await identity(sig);
         const change=delta677.changes.find(c=>c.identity===id);
-        expect(change?.before?.body_sha256).toBe(delta571Body(id));
+        const rollback=readFileSync('docs/ops/677-manual-payout-approval-atomic-rollback.sql','utf8');
+        const predecessor=rollback.match(/AS \$function\$([\s\S]*?)\$function\$;/)?.[1];
+        expect(predecessor).toBeDefined();
+        expect(createHash('sha256').update(predecessor!).digest('hex')).toBe(delta571Body(id));
         expect(f.body).toBe(change?.after?.body_sha256);
       } else if (!RESTATED_BY_572.includes(sig)) expect(f.body).toBe(delta571Body(await identity(sig)));
     }

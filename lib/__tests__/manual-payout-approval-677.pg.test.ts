@@ -80,12 +80,13 @@ async function race(first: [string, unknown[]], second: [string, unknown[]]) {
       await c.query('BEGIN'); await c.query('SET LOCAL ROLE service_role');
       await c.query("SET LOCAL statement_timeout='5s'");
     }
+    const [{ pid }] = (await b.query('SELECT pg_backend_pid() AS pid')).rows;
     const firstResult = (await a.query(...first)).rows[0];
     const pending = b.query(...second);
     // Wait for actual lock contention, not a scheduler-duration assumption.
     let blocked = false;
     for (let i = 0; i < 50; i++) {
-      const [state] = await q('SELECT cardinality(pg_blocking_pids($1)) AS count', [b.processID]);
+      const [state] = await q('SELECT cardinality(pg_blocking_pids($1)) AS count', [pid]);
       if (state.count > 0) { blocked = true; break; }
       await new Promise(resolve => setTimeout(resolve, 20));
     }
@@ -221,5 +222,17 @@ describe('M677 manual merchant approval', () => {
     for(const sig of ['private.approve_manual_payout_677(uuid,uuid,uuid,text,text)','private.approve_manual_payout(uuid,uuid,text,text)','public.svc_approve_manual_payout(uuid,uuid,text,text)','public.svc_approve_manual_payout_exact(uuid,uuid,uuid,text,text)']) {
       expect((await q(`SELECT has_function_privilege('anon',$1,'EXECUTE') AS anon,has_function_privilege('authenticated',$1,'EXECUTE') AS auth,has_function_privilege('service_role',$1,'EXECUTE') AS service`,[sig]))[0]).toEqual({anon:false,auth:false,service:true});
     }
+    const w=await world(); const before=await row(w);
+    for(const role of ['anon','authenticated']) {
+      const c=await pool.connect();
+      try {
+        await c.query('BEGIN'); await c.query(`SET LOCAL ROLE ${role}`);
+        await c.query('SAVEPOINT deny_call');
+        await expect(c.query(exactSQL,[w.payout,actor,w.account,null,null])).rejects.toMatchObject({code:'42501'});
+        await c.query('ROLLBACK TO SAVEPOINT deny_call');
+        await expect(c.query('SELECT private.approve_manual_payout_677($1,$2,$3,$4,$5)',[w.payout,actor,w.account,null,null])).rejects.toMatchObject({code:'42501'});
+      } finally { await c.query('ROLLBACK'); c.release(); }
+    }
+    await expectUnchanged(w,before);
   });
 });
