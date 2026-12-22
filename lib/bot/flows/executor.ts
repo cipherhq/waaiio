@@ -1647,7 +1647,7 @@ export class FlowExecutor {
     const shared = await isSharedConversation(this.supabase, session.session_data);
     if (cap === 'payment' || cap === 'invoice') {
       buttons = [{ id: viewOptions, title: getFlowCopy(cl, 'nav.view_options') },
-        { id: 'history', title: getFlowCopy(ctx.copyLang, 'recurring.payment_history') }];
+        { id: 'history', title: 'Payment history' }];
     }
     const listItems = [
       ...[...buttons, ...(shared ? [DIRECTORY_ACTION] : [])].map(b => ({ title: b.title, postbackText: b.id })),

@@ -1,7 +1,7 @@
 import { bookingListRows, bookingPageSelection } from './shared/booking-list-pages';
 import type { FlowDefinition, FlowStepConfig, FlowContext, PromptMessage, ValidationResult } from './types';
 import { formatCurrency, getLocale, type CountryCode } from '@/lib/constants';
-import { fillFlowCopy } from './flow-localization';
+import { fillFlowCopy, getFlowCopy } from './flow-localization';
 
 /**
  * Appointment flow: calendar-based bookings with date, time, and staff.
@@ -45,7 +45,7 @@ const selectAppointmentStep: FlowStepConfig = {
     const cc = (ctx.business.country_code || 'NG') as CountryCode;
     return [{
       type: 'list',
-      title: 'Book Appointment',
+      title: getFlowCopy(ctx.copyLang, 'cap.appointment'),
       body: `What would you like to book at ${ctx.business.name}?`,
       buttonLabel: 'View Options',
       items: bookingListRows(ctx, '_appointment_list_page', appointments.map(a => {

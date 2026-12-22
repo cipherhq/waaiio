@@ -7197,6 +7197,9 @@ export const BUTTON_TITLE_KEYS: readonly string[] = [
   'directory.search_again_button', 'directory.browse_categories_button', 'directory.view_categories',
   // Nearest to me (#1072 step 2)
   'directory.search_area_button',
+  // rendered as reply buttons by feedback.flow.ts (1-5 rating); registered so the
+  // ≤20-character governance test covers them in every locale.
+  'rating.excellent', 'rating.good', 'rating.average', 'rating.poor', 'rating.terrible',
 ];
 
 /** Keys used as WhatsApp list titles (max 24 chars). */
