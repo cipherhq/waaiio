@@ -44,7 +44,7 @@ const LANGS = ['yo', 'ig', 'ha'] as const;
  */
 const SAME_AS_ENGLISH_ALLOWED: Record<(typeof LANGS)[number], readonly string[]> = {
   // Owner 2026-12-22: Yoruba uses the loanword "Menu" for the bot menu ("Àkójọ" means list).
-  yo: ['menu.title', 'genuine.button_menu'],
+  yo: ['menu.title'],
   ig: [],
   // Hausa keeps these universal/loanword labels as written (native reviewers' choice,
   // 2026-12-08 corpus): "Menu" (including Verify's same navigation label),
