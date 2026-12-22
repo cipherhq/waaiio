@@ -1,6 +1,7 @@
 import type { createServiceClient } from '@/lib/supabase/service';
-import { derivePaymentRouting } from '@/lib/payments/payment-routing';
-import { isPaystackProviderSplit } from '@/lib/payments/provider-split';
+import { recordedPaymentAmounts, recordedMajor, routeOf, ROUTE_LABELS, type RouteKind, type FeeProof, type DeliveryFeeEvidence } from '@/lib/payments/recorded-merchant-money';
+export { routeOf, ROUTE_LABELS } from '@/lib/payments/recorded-merchant-money';
+export type { RouteKind } from '@/lib/payments/recorded-merchant-money';
 import { taxMinorToMajor } from '@/lib/tax/money';
 
 /**
@@ -19,21 +20,10 @@ import { taxMinorToMajor } from '@/lib/tax/money';
 
 export const MARKED_PAID_NO_REFERENCE = 'Marked paid — no reference recorded (check)';
 
-export const ROUTE_LABELS = {
-  held: 'Held by Waaiio — owed to shop',
-  unclassified: 'Unclassified (old record)',
-  not_recorded: 'Fee not recorded',
-  bank: "Paid straight to shop's bank",
-  split: 'Split by provider to shop',
-  own_account: "Shop's own Stripe/Paystack account",
-  direct_unrecorded: 'Paid to shop directly (route not recorded)',
-} as const;
-export type RouteKind = keyof typeof ROUTE_LABELS;
-
 /** The fee row fields the panel reads. */
-export const PANEL_FEE_FIELDS = 'id,payment_id,transaction_amount,fee_total,fee_percentage,gateway_fee,waived,is_direct_transfer,refunded_at';
+export const PANEL_FEE_FIELDS = 'id,payment_id,business_id,transaction_amount,fee_total,fee_percentage,gateway_fee,waived,is_direct_transfer,refunded_at';
 /** Server-only payment fields: read to work the panel out, never returned. */
-export const PANEL_PAYMENT_INTERNAL_FIELDS = 'id,business_id,booking_id,order_id,reservation_id,invoice_id,campaign_id,amount,refund_amount,currency,gateway,status,metadata,fee_basis,tax_allocation';
+export const PANEL_PAYMENT_INTERNAL_FIELDS = 'id,business_id,booking_id,order_id,reservation_id,invoice_id,campaign_id,amount,refund_amount,currency,gateway,status,metadata,fee_basis,tax_allocation,gateway_fee,verified_gateway_fee,gateway_fee_contract_version,gateway_fee_claim_snapshot,gateway_fee_claim_sealed_at,waaiio_delivery_amount';
 export const PANEL_REFUND_FIELDS = 'id,status,amount,created_at';
 export const PANEL_PAYOUT_FIELDS = 'id,status,transfer_reference,gateway_transfer_code,net_amount,paid_at,created_at';
 
@@ -41,8 +31,11 @@ export interface PanelPayment {
   id: string; business_id: string | null; booking_id: string | null; order_id: string | null; reservation_id: string | null;
   invoice_id?: string | null; campaign_id?: string | null; amount: number; refund_amount: number | null; currency: string | null; status?: string | null;
   gateway: string | null; metadata: unknown; fee_basis: unknown; tax_allocation: unknown;
+  gateway_fee?: number | null; verified_gateway_fee?: number | null; gateway_fee_contract_version?: number | null;
+  gateway_fee_claim_snapshot?: number | null; gateway_fee_claim_sealed_at?: string | null; waaiio_delivery_amount?: number | null;
 }
 export interface PanelFee {
+  id?: string; business_id?: string | null; payment_id?: string | null;
   transaction_amount: number; fee_total: number; fee_percentage: number; gateway_fee: number;
   waived: boolean; is_direct_transfer: boolean | null; refunded_at: string | null;
 }
@@ -62,19 +55,6 @@ const PAYOUT_NOT_PAID_WORDS: Record<string, string> = {
 
 const money = (n: unknown) => (typeof n === 'number' ? n : Number(n ?? 0)) || 0;
 
-/** F23: who holds the money, from this payment's fee row (never the shop's current setting). */
-export function routeOf(payment: Pick<PanelPayment, 'gateway' | 'metadata' | 'fee_basis'>, fee: Pick<PanelFee, 'is_direct_transfer'> | null): RouteKind {
-  if (!fee) return 'not_recorded';
-  if (fee.is_direct_transfer === false) return 'held';
-  if (fee.is_direct_transfer === null || fee.is_direct_transfer === undefined) return 'unclassified';
-  if (payment.gateway === 'direct') return 'bank';
-  if (isPaystackProviderSplit(payment)) return 'split';
-  const routing = derivePaymentRouting(payment);
-  if (routing === 'byo') return 'own_account';
-  if (routing === 'connect') return 'split';
-  return 'direct_unrecorded';
-}
-
 /** The tax recorded on the payment, in major units; null when none is recorded or it cannot be read. */
 function taxOf(payment: Pick<PanelPayment, 'tax_allocation' | 'currency'>): number | null {
   const allocation = payment.tax_allocation as { taxAmount?: unknown; currency?: unknown } | null;
@@ -87,11 +67,12 @@ function taxOf(payment: Pick<PanelPayment, 'tax_allocation' | 'currency'>): numb
 export interface PaymentPanel {
   route: { kind: RouteKind; label: string };
   received: number;
+  merchant_gross?: number;
   /** Set when the money was never collected (a pending or failed attempt): shown instead of "Received". */
   not_received: string | null;
   waaiio_fee: { amount: number | null; label: string | null; after_refund: boolean };
-  provider_fee: { amount: number | null; label: string | null };
-  shop_gets: { amount: number | null; label: string | null };
+  provider_fee: { amount: number | null; label: string | null; proof?: FeeProof };
+  shop_gets: { amount: number | null; label: string | null; proof?: FeeProof };
   refunded: { amount: number; full: boolean } | null;
   tax: number | null;
   refund_words: string[];
@@ -101,7 +82,7 @@ export interface PaymentPanel {
 }
 
 export function buildPaymentPanel(input: {
-  role: PanelRole; payment: PanelPayment; fee: PanelFee | null; refunds: Array<{ status: string }>; lastPayout: PanelPayout | null; shopId?: string | null;
+  role: PanelRole; payment: PanelPayment; fee: PanelFee | null; refunds: Array<{ status: string }>; lastPayout: PanelPayout | null; shopId?: string | null; delivery?: DeliveryFeeEvidence | null;
 }): PaymentPanel {
   const { role, payment, fee, refunds, lastPayout } = input;
   const kind = routeOf(payment, fee);
@@ -110,42 +91,40 @@ export function buildPaymentPanel(input: {
   // An uncollected attempt shows its approved status words (admin plainStatus) instead of an amount.
   const notReceived = payment.status === 'pending' ? 'Waiting for payment'
     : payment.status === 'failed' ? 'Failed' : null;
-  const received = fee ? money(fee.transaction_amount) : money(payment.amount);
+  const received = money(payment.amount);
+  const recorded = recordedPaymentAmounts(payment, fee, input.delivery);
   const refundAmount = money(payment.refund_amount);
   const refundedRow = !!fee?.refunded_at;
-  const anyRefund = refundAmount > 0 || refundedRow;
+  const anyRefund = refundAmount > 0 || refundedRow || payment.status === 'refunded';
   const fullRefund = refundAmount > 0 && refundAmount >= money(payment.amount);
 
   // Waaiio fee (F22, F25).
   let waaiioFee: PaymentPanel['waaiio_fee'];
   let oldRounding = false;
   if (!fee) waaiioFee = { amount: null, label: 'Not recorded', after_refund: false };
-  else if (fee.waived) waaiioFee = { amount: null, label: 'Waived', after_refund: anyRefund };
+  else if (fee.waived && recorded.platformFee === 0) waaiioFee = { amount: null, label: 'Waived', after_refund: anyRefund };
   else {
     oldRounding = money(fee.fee_total) === 0 && money(fee.fee_percentage) > 0 && money(fee.transaction_amount) > 0
       && !fee.refunded_at && refundAmount === 0;
     waaiioFee = oldRounding
       ? { amount: null, label: 'Recorded as 0 (old rounding) — check', after_refund: false }
-      : { amount: money(fee.fee_total), label: null, after_refund: anyRefund };
+      : recorded.platformFee === null ? { amount: null, label: 'Not recorded', after_refund: anyRefund }
+        : { amount: recordedMajor(recorded.platformFee), label: null, after_refund: anyRefund };
   }
 
-  // Provider fee (F22, F25).
-  let providerFee: PaymentPanel['provider_fee'];
-  if (!fee) providerFee = { amount: null, label: 'Not recorded' };
-  else if (kind === 'own_account') providerFee = { amount: null, label: "Charged by provider on shop's account" };
-  else if (held && payment.gateway !== 'direct' && money(fee.gateway_fee) === 0) providerFee = { amount: null, label: 'Not recorded' };
-  else providerFee = { amount: money(fee.gateway_fee), label: null };
-
-  // Shop gets from this payment (before tax, refunds and adjustments).
+  // Recorded charge amounts for either custody route. Exact provider proof
+  // is distinguished from a legacy recorded figure, never a plan estimate.
+  const providerAmount = recordedMajor(recorded.providerFee);
+  const providerFee: PaymentPanel['provider_fee'] = providerAmount === null
+    ? { amount: null, label: 'Not recorded' }
+    : { amount: providerAmount, label: null, proof: recorded.providerProof };
   let shopGets: PaymentPanel['shop_gets'];
   if (notReceived) shopGets = { amount: null, label: '—' };
   else if (fullRefund) shopGets = { amount: null, label: 'Refunded — not in shop balance' };
+  else if (refunds.some(r => REFUND_IN_PROGRESS.includes(r.status) || r.status === 'merchant_obligation')) shopGets = { amount: null, label: '—' };
   else if (anyRefund) shopGets = { amount: null, label: '—, see shop balance' };
-  else if (!held || !fee || oldRounding || providerFee.label === 'Not recorded') shopGets = { amount: null, label: '—' };
-  else {
-    const net = money(fee.transaction_amount) - (fee.waived ? 0 : money(fee.fee_total)) - money(fee.gateway_fee);
-    shopGets = { amount: Math.round(net * 100) / 100, label: null };
-  }
+  else if (recorded.net === null) shopGets = { amount: null, label: '—' };
+  else shopGets = { amount: recordedMajor(recorded.net), label: null, proof: recorded.providerProof };
 
   // F26 refund words: "Refund in progress" for admin only; "Shop to refund customer" for every role.
   const words: string[] = [];
@@ -169,6 +148,7 @@ export function buildPaymentPanel(input: {
   return {
     route: { kind, label: ROUTE_LABELS[kind] },
     received,
+    ...(recorded.delivery && recorded.merchantGross !== null ? { merchant_gross: recordedMajor(recorded.merchantGross)! } : {}),
     not_received: notReceived,
     waaiio_fee: waaiioFee,
     provider_fee: providerFee,
@@ -196,7 +176,7 @@ async function readRows<T>(query: PromiseLike<{ data: unknown; error: unknown }>
  */
 export async function feeRowFor(db: Db, payment: PanelPayment): Promise<PanelFee | null> {
   const direct = await readRows<PanelFee>(db.from('platform_fees').select(PANEL_FEE_FIELDS).eq('payment_id', payment.id).limit(2), 'fee');
-  if (direct.length) return direct[0];
+  if (direct.length) return direct.length === 1 && (direct[0].business_id == null || payment.business_id == null || direct[0].business_id === payment.business_id) ? direct[0] : null;
   const key = ENTITY_KEYS.find(k => typeof payment[k] === 'string' && payment[k]);
   if (!key) return null;
   const entity = payment[key] as string;
@@ -204,7 +184,8 @@ export async function feeRowFor(db: Db, payment: PanelPayment): Promise<PanelFee
     readRows<{ id: string }>(db.from('payments').select('id').eq(key, entity).limit(2), 'entity payments'),
     readRows<PanelFee>(db.from('platform_fees').select(PANEL_FEE_FIELDS).eq(key, entity).is('payment_id', null).limit(2), 'legacy fee'),
   ]);
-  return payments.length === 1 && payments[0].id === payment.id && legacy.length === 1 ? legacy[0] : null;
+  return payments.length === 1 && payments[0].id === payment.id && legacy.length === 1
+    && (legacy[0].business_id == null || payment.business_id == null || legacy[0].business_id === payment.business_id) ? legacy[0] : null;
 }
 
 /**
@@ -227,5 +208,15 @@ export async function loadPaymentPanel(db: Db, paymentId: string, role: PanelRol
       .order('created_at', { ascending: false }).limit(1), 'last payout');
     lastPayout = payouts[0] ?? null;
   }
-  return buildPaymentPanel({ role, payment, fee, refunds, lastPayout, shopId });
+  const delivery = await readRecordedDeliveryEvidence(db, payment);
+  return buildPaymentPanel({ role, payment, fee, refunds, lastPayout, shopId, delivery });
+}
+
+/** Read the existing delivery allocation; never run the collection RPC for display. */
+export async function readRecordedDeliveryEvidence(db: Db, payment: PanelPayment): Promise<DeliveryFeeEvidence | null> {
+  if (payment.waaiio_delivery_amount == null || !payment.business_id || !payment.order_id) return null;
+  const rows = await readRows<DeliveryFeeEvidence>(db.from('waaiio_delivery_ledger')
+    .select('business_id,payment_id,order_id,currency,fee_minor,gateway_fee_share_minor')
+    .eq('payment_id', payment.id).eq('business_id', payment.business_id).eq('order_id', payment.order_id).limit(2), 'delivery allocation');
+  return rows.length === 1 ? rows[0] : null;
 }

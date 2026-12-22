@@ -14,10 +14,11 @@ import { w17Reason } from '@/lib/payoutWords';
 export interface PaymentPanel {
   route: { kind: string; label: string };
   received: number;
+  merchant_gross?: number;
   not_received?: string | null;
   waaiio_fee: { amount: number | null; label: string | null; after_refund: boolean };
-  provider_fee: { amount: number | null; label: string | null };
-  shop_gets: { amount: number | null; label: string | null };
+  provider_fee: { amount: number | null; label: string | null; proof?: 'verified' | 'recorded' | 'unknown' };
+  shop_gets: { amount: number | null; label: string | null; proof?: 'verified' | 'recorded' | 'unknown' };
   refunded: { amount: number; full: boolean } | null;
   tax: number | null;
   refund_words: string[];
@@ -63,13 +64,15 @@ export function PaymentPanelDetails({ paymentId, panel, currency }: { paymentId:
     <section aria-label="What was paid to who" className="space-y-0.5">
       <DetailRow label="Who holds the money" value={panel.route.label} />
       <DetailRow label="Received" value={panel.not_received ?? money(panel.received, currency)} />
+      {panel.merchant_gross !== undefined && <DetailRow label="Merchant sale amount (excluding Waaiio Delivery)" value={money(panel.merchant_gross, currency)} />}
       {panel.refunded && <DetailRow label="Refunded" value={money(panel.refunded.amount, currency)} />}
       <DetailRow label={panel.waaiio_fee.after_refund ? 'Waaiio fee (after refund)' : 'Waaiio fee'} value={shown(panel.waaiio_fee, currency)} />
-      <DetailRow label="Provider fee" value={shown(panel.provider_fee, currency)} />
-      <DetailRow label="Shop gets from this payment (before tax, refunds and adjustments)" value={shown(panel.shop_gets, currency)} />
+      <DetailRow label={panel.provider_fee.proof === 'recorded' ? 'Provider fee (recorded, unverified)' : 'Provider fee'} value={shown(panel.provider_fee, currency)} />
+      <DetailRow label={panel.shop_gets.proof === 'recorded' ? 'Recorded merchant share (before tax, refunds and adjustments)' : 'Shop gets from this payment (before tax, refunds and adjustments)'} value={shown(panel.shop_gets, currency)} />
       {panel.tax !== null && <DetailRow label="Tax" value={money(panel.tax, currency)} />}
       {panel.refund_words.map(word => <DetailRow key={word} label="Refund" value={word} />)}
 
+      {['own_account', 'split', 'bank'].includes(panel.route.kind) && <p className="py-2 text-xs text-gray-500">This payment is excluded from Waaiio-held payouts.</p>}
       {!balance.visible && <DetailRow label="Shop balance" value={balance.label} />}
       {balance.visible && balance.applies && (
         <div aria-label="Shop balance (all Waaiio-held sales)" className="mt-2 rounded-lg border border-gray-200 p-3 dark:border-gray-700">

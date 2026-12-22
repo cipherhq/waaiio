@@ -43,17 +43,20 @@ describe('F23: who holds the money, from the fee row', () => {
     expect(panel({ fee: direct, payment: { fee_basis: { payment_routing: 'platform' }, metadata: {} } }).route.label).toBe('Paid to shop directly (route not recorded)');
   });
 
-  it('the fee row wins over disagreeing metadata, either way', () => {
-    // Metadata says the shop's own account; the fee row says Waaiio holds it.
-    expect(panel({ fee: { is_direct_transfer: false }, payment: { fee_basis: { payment_routing: 'byo' }, metadata: { byo: true } } }).route.kind).toBe('held');
+  it('conflicting direct versus held records do not assert known custody or an allocation', () => {
+    // An explicit BYO payment disagrees with a held ledger row.
+    const conflict = panel({ fee: { is_direct_transfer: false }, payment: { fee_basis: { payment_routing: 'byo' }, metadata: { byo: true } } });
+    expect(conflict.route.kind).toBe('conflicting');
+    expect(conflict.shop_gets.amount).toBeNull();
+    expect(conflict.balance).toMatchObject({ applies: false });
     // Metadata says platform; the fee row says it went to the shop.
     expect(panel({ fee: { is_direct_transfer: true }, payment: { fee_basis: { payment_routing: 'platform' } } }).route.kind).toBe('direct_unrecorded');
   });
 
-  it('every label is one of the approved seven', () => {
+  it('preserves the seven existing labels and explicitly labels custody conflict', () => {
     expect(Object.values(ROUTE_LABELS)).toEqual([
       'Held by Waaiio — owed to shop', 'Unclassified (old record)', 'Fee not recorded', "Paid straight to shop's bank",
-      'Split by provider to shop', "Shop's own Stripe/Paystack account", 'Paid to shop directly (route not recorded)',
+      'Split by provider to shop', "Shop's own Stripe/Paystack account", 'Paid to shop directly (route not recorded)', 'Conflicting recorded custody — check',
     ]);
   });
 });
@@ -93,8 +96,8 @@ describe('F22 amounts and F25 rules', () => {
     const p = panel();
     expect(p.received).toBe(100);
     expect(p.waaiio_fee).toEqual({ amount: 5, label: null, after_refund: false });
-    expect(p.provider_fee).toEqual({ amount: 2, label: null });
-    expect(p.shop_gets).toEqual({ amount: 93, label: null });
+    expect(p.provider_fee).toEqual({ amount: 2, label: null, proof: 'recorded' });
+    expect(p.shop_gets).toEqual({ amount: 93, label: null, proof: 'recorded' });
   });
 
   it('a waived fee counts as 0 and is not flagged', () => {
@@ -126,9 +129,9 @@ describe('F22 amounts and F25 rules', () => {
     expect(zero.shop_gets.label).toBe('—');
   });
 
-  it("the shop's own account: provider fee is charged on the shop's account", () => {
+  it("the shop's own account: recorded provider fee stays visible", () => {
     expect(panel({ fee: { is_direct_transfer: true }, payment: { fee_basis: { payment_routing: 'byo' } } }).provider_fee)
-      .toEqual({ amount: null, label: "Charged by provider on shop's account" });
+      .toEqual({ amount: 2, label: null, proof: 'recorded' });
   });
 
   it('a partial refund: refunded amount, fee after refund, Shop gets "—, see shop balance"', () => {
@@ -171,10 +174,10 @@ describe('S10: merchant-connected payments never show Waaiio-owed money', () => 
     ['connect', { fee_basis: { payment_routing: 'connect' } }],
     ['Paystack split', { gateway: 'paystack', fee_basis: null, metadata: { provider_split: 'paystack_subaccount' } }],
     ['bank transfer', { gateway: 'direct' }],
-  ] as const) it(`${name}: no "Shop gets" figure, no shop balance`, () => {
+  ] as const) it(`${name}: recorded shop allocation, never a Waaiio shop balance`, () => {
     const p = panel({ fee: { is_direct_transfer: true }, payment: over as Partial<PanelPayment>, payout: { status: 'paid', transfer_reference: 'TRF-1' } });
     expect(p.route.kind).not.toBe('held');
-    expect(p.shop_gets.amount).toBeNull();
+    expect(p.shop_gets.amount).toBe(name === 'bank transfer' ? null : 93);
     expect(p.balance).toEqual({ visible: true, applies: false, shop_id: null, currency: null, last_payout: null });
   });
 });

@@ -2,9 +2,9 @@
 
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
-import { useBusiness } from '@/components/dashboard/DashboardProvider';
+import { useBusiness, useDashboard } from '@/components/dashboard/DashboardProvider';
 import { createClient } from '@/lib/supabase/client';
-import { formatCurrency, type CountryCode } from '@/lib/constants';
+import { formatCurrency, formatCurrencyCode, type CountryCode } from '@/lib/constants';
 import EmptyState from '@/components/dashboard/EmptyState';
 import { PageHelp } from '@/components/dashboard/PageHelp';
 import { SortableTh } from '@/components/dashboard/SortableTh';
@@ -94,6 +94,11 @@ function getCustomerContact(row: PaymentRecord): string | null {
 // ── Page ──
 
 export default function PaymentsReceivedPage() {
+  const { business, userId } = useDashboard();
+  return <PaymentsReceivedContent key={`${userId}:${business.id}`} />;
+}
+
+function PaymentsReceivedContent() {
   const business = useBusiness();
   const country = (business.country_code || 'NG') as CountryCode;
   const searchParams = useSearchParams();
@@ -112,6 +117,30 @@ export default function PaymentsReceivedPage() {
   const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
 
   const [selectedPayment, setSelectedPayment] = useState<PaymentRecord | null>(null);
+  type FeePart = { amount: number | null; label: string | null; proof?: 'verified' | 'recorded' | 'unknown' };
+  type PaymentBreakdown = { paymentId: string; currency: string | null; route: { kind: string; label: string }; gross: number;
+    merchant_gross?: number; not_received?: string | null; waaiio_fee: FeePart; provider_fee: FeePart; shop_gets: FeePart;
+    refunded: { amount: number; full: boolean } | null; tax: number | null; refund_words: string[] };
+  const [breakdown, setBreakdown] = useState<{ paymentId: string; status: 'loading' | 'error' | 'ready'; value?: PaymentBreakdown } | null>(null);
+  const [detailRetry, setDetailRetry] = useState(0);
+  const selectedId = selectedPayment?.id;
+  useEffect(() => {
+    if (!selectedId) { setBreakdown(null); return; }
+    const controller = new AbortController();
+    let active = true;
+    setBreakdown({ paymentId: selectedId, status: 'loading' });
+    void (async () => {
+      try {
+        const response = await fetch(`/api/payments/recorded-detail?businessId=${encodeURIComponent(business.id)}&paymentId=${encodeURIComponent(selectedId)}`,
+          { cache: 'no-store', signal: controller.signal });
+        const value = await response.json() as PaymentBreakdown;
+        if (!response.ok || value?.paymentId !== selectedId || !value.route?.label || !value.waaiio_fee || !value.provider_fee || !value.shop_gets) throw new Error('Payment detail unavailable');
+        if (active) setBreakdown({ paymentId: selectedId, status: 'ready', value });
+      } catch { if (active) setBreakdown({ paymentId: selectedId, status: 'error' }); }
+    })();
+    return () => { active = false; controller.abort(); };
+  }, [selectedId, business.id, detailRetry]);
+
   const modalRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLElement | null>(null);
   // Debounce search to avoid firing on every keystroke
@@ -390,7 +419,7 @@ export default function PaymentsReceivedPage() {
       {/* Detail Modal */}
       {selectedPayment && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" role="dialog" aria-modal="true" aria-labelledby="payment-detail-title" onClick={closeDetail} onKeyDown={e => { if (e.key === 'Escape') closeDetail(); }}>
-          <div ref={modalRef} tabIndex={-1} className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl outline-none" onClick={e => e.stopPropagation()}>
+          <div ref={modalRef} tabIndex={-1} className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-xl bg-white p-6 shadow-xl outline-none" onClick={e => e.stopPropagation()}>
             <div className="flex items-center justify-between">
               <h3 id="payment-detail-title" className="text-lg font-semibold text-gray-900">Payment Details</h3>
               <button onClick={closeDetail} aria-label="Close payment details" className="text-gray-400 hover:text-gray-600 focus:outline-none focus:ring-2 focus:ring-brand/50 rounded">
@@ -408,6 +437,30 @@ export default function PaymentsReceivedPage() {
               {selectedPayment.gateway_reference && <div className="flex justify-between"><span className="text-gray-500">Gateway Ref</span><span className="font-mono text-xs text-gray-700">{selectedPayment.gateway_reference}</span></div>}
               <div className="flex justify-between"><span className="text-gray-500">Paid</span><span className="text-green-700">{new Date(selectedPayment.paid_at || selectedPayment.created_at).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</span></div>
               {selectedPayment.bookings?.notes && <div className="flex justify-between"><span className="text-gray-500">Note</span><span className="text-gray-700 text-right max-w-[200px]">{selectedPayment.bookings.notes}</span></div>}
+              <section aria-label="Payment fee breakdown" className="mt-4 border-t border-gray-100 pt-3 space-y-2">
+                {!breakdown || breakdown.paymentId !== selectedPayment.id || breakdown.status === 'loading' ? (
+                  <p className="text-gray-500" role="status">Loading payment fees…</p>
+                ) : breakdown.status === 'error' || !breakdown.value ? (
+                  <p className="text-amber-700" role="status">Unable to verify payment fees. <button type="button" className="underline" onClick={() => setDetailRetry(n => n + 1)}>Retry</button></p>
+                ) : (() => {
+                  const value = breakdown.value;
+                  const money = (n: number | null | undefined) => typeof n === 'number' && Number.isFinite(n) && value.currency ? formatCurrencyCode(n, value.currency) : '—';
+                  const fee = (part: FeePart) => part.label ?? money(part.amount);
+                  const row = (label: string, display: string) => <div className="flex justify-between gap-3"><span className="text-gray-500">{label}</span><span className="text-right font-medium text-gray-900">{display}</span></div>;
+                  return <>
+                    {row('Who holds the money', value.route.label)}
+                    {row('Customer gross', value.not_received ?? money(value.gross))}
+                    {value.merchant_gross !== undefined && row('Merchant sale (excluding Waaiio Delivery)', money(value.merchant_gross))}
+                    {row('Waaiio fee', fee(value.waaiio_fee))}
+                    {row(value.provider_fee.proof === 'recorded' ? 'Gateway fee (recorded, unverified)' : 'Gateway fee', fee(value.provider_fee))}
+                    {row(value.shop_gets.proof === 'recorded' ? 'Recorded merchant amount' : 'Merchant amount (before refunds/adjustments)', fee(value.shop_gets))}
+                    {value.refunded && row('Refunded', money(value.refunded.amount))}
+                    {value.tax !== null && row('Tax', money(value.tax))}
+                    {value.refund_words?.map(word => <p key={word} className="text-gray-600">{word}</p>)}
+                    {['own_account', 'split', 'bank'].includes(value.route.kind) && <p className="text-xs text-gray-500">This payment is excluded from Waaiio-held payouts.</p>}
+                  </>;
+                })()}
+              </section>
             </div>
           </div>
         </div>

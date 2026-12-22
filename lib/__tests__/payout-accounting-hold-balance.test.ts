@@ -7,6 +7,7 @@ import { getMerchantAccountingHold } from '@/lib/payouts/accounting-hold';
 // sum), after heldSaleCurrencies reads platform_fees (held only) and payments.
 const FIGURES = { sales: 1000, platform_fees: 100, gateway_fees: 20, owed_now: 880, owed_now_without_payout: 880, debt_view: 0, hold_back: 0, withheld: 0, outside_refunds: 0, lines: 0, payouts: 0 };
 const f = vi.hoisted(() => ({ user: true, owns: true, active: true as boolean | null, holdError: false, mode: 'platform_managed', currency: 'NGN' as string | null, tier: 'free', customPct: null as number | null, calls: [] as unknown[][], service: vi.fn(), figures: {} as Record<string, unknown>, rpcCalls: [] as unknown[][] }));
+vi.mock('@/lib/payments/merchant-recorded-report', () => ({ readMerchantRecordedFees: async () => ({ currency: 'NGN', connected: { hasPayments: true, gross: 1000, platformFees: 10, providerFees: 15, net: 975, complete: true, providerVerified: true } }) }));
 vi.mock('@/lib/logger', () => ({ logger: { error: vi.fn() } }));
 vi.mock('@/lib/countries', () => ({ loadCountries: vi.fn() }));
 vi.mock('@/lib/constants', () => ({ getCurrencyCode: () => 'NGN' }));
@@ -120,19 +121,20 @@ describe('actual balance handler', () => {
     expect(res.status).toBe(409); expect(body.reason).toBe('accounting_hold'); expect(body.settlement_held).toBe(true);
     for (const k of ['net_available', 'gross', 'fees', 'owed']) expect(body).not.toHaveProperty(k);
   });
-  it('preserves direct split totals while reporting business hold independently', async () => {
+  it('preserves canonical held totals and independent provider-owned earnings after a mode switch', async () => {
     f.mode = 'direct_split'; const a = await (await GET(request())).json();
     f.active = false; const b = await (await GET(request())).json();
     // Starter plan rate 3% of 1000 (not the legacy payout_accounts.platform_percentage 10)
-    expect(a.net_available).toBe(970); expect({ ...a, settlement_held: false }).toEqual(b);
+    expect(a.net_available).toBe(880); expect(a.connected_earnings.net).toBe(975); expect({ ...a, settlement_held: false }).toEqual(b);
   });
-  it.each([['free', null, 30], ['growth', null, 15], ['business', null, 10], ['free', 2, 20]])(
-    'direct split fee estimate uses the plan rate: tier %s, custom %s → fees %d (Owner decision #958 rule 1)',
-    async (tier, customPct, fees) => {
+  it.each([['free', null], ['growth', null], ['business', null], ['free', 2]])(
+    'direct split reports actual recorded fees independent of current tier %s and override %s',
+    async (tier, customPct) => {
       f.mode = 'direct_split'; f.active = false; f.tier = tier as string; f.customPct = customPct as number | null;
       const body = await (await GET(request())).json();
-      expect(body.fees).toBe(fees); expect(body.net_available).toBe(1000 - (fees as number));
-      expect(f.calls).toContainEqual(['eq', 'id', 'b1']);
+      expect(body.fees).toBe(120); expect(body.platform_fees).toBe(100); expect(body.gateway_fees).toBe(20);
+      expect(body.net_available).toBe(880); expect(body.connected_earnings).toMatchObject({ platformFees: 10, providerFees: 15, net: 975 });
+      expect(f.calls).not.toContainEqual(['table', 'businesses']);
     });
   it('exposes held state on currency reconciliation denial without inventing amounts', async () => {
     f.currency = null; const res = await GET(request()); const body = await res.json();
