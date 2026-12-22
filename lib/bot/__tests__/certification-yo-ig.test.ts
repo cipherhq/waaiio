@@ -43,9 +43,12 @@ const LANGS = ['yo', 'ig', 'ha'] as const;
  * (no translatable words). Kept explicit so a new English leftover fails.
  */
 const SAME_AS_ENGLISH_ALLOWED: Record<(typeof LANGS)[number], readonly string[]> = {
-  // Owner 2026-12-22: Yoruba uses the loanword "Menu" for the bot menu ("Àkójọ" means list).
-  yo: ['menu.title'],
-  ig: [],
+  // Owner 2026-12-22: Yoruba uses the loanword "Menu" for the bot menu and for Verify's
+  // navigation button ("Àkójọ" means list).
+  yo: ['menu.title', 'genuine.button_menu'],
+  // Owner 2026-12-22: Igbo uses the loanword "Menu" for the bot menu and for Verify's
+  // navigation button, as the nav, chat and handoff lines already do ("Nhọrọ" means option).
+  ig: ['menu.title', 'genuine.button_menu'],
   // Hausa keeps these universal/loanword labels as written (native reviewers' choice,
   // 2026-12-08 corpus): "Menu" (including Verify's same navigation label),
   // "Ref:" (x2) and "RSVP:".

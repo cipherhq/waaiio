@@ -2347,7 +2347,7 @@ export const orderingFlow: FlowDefinition = {
           type: 'buttons',
           body: getFlowCopy(ctx.copyLang, 'ordering.package_photo'),
           buttons: [
-            { id: 'skip', title: 'Skip' },
+            { id: 'skip', title: getFlowCopy(ctx.copyLang, 'booking.skip') },
           ],
         }];
       },
