@@ -19,7 +19,7 @@ import type { BillingPurpose } from '@/lib/messaging/reply-fair-use';
 import { sendPlatformMessage } from '@/lib/auth/platform-whatsapp';
 import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
-import { completeRow, processRow, LEASE_SAFETY_MS, type OutboxRow, type RowOutcome } from '@/lib/rider-dispatch/outbox';
+import { completeRow, processRow, releaseRow, LEASE_SAFETY_MS, type OutboxRow, type RowOutcome } from '@/lib/rider-dispatch/outbox';
 import { customerMayGetUpdates, windowEnd, windowOpen } from '@/lib/rider-dispatch/recipients';
 import { pickupArea, mapLink } from '@/lib/rider-dispatch/places';
 import { clockOrRelative } from '@/lib/rider-dispatch/time';
@@ -27,6 +27,8 @@ import { RIDER_WA, riderFirstName } from '@/lib/rider-dispatch/whatsapp-copy';
 import { loadItems } from '@/lib/rider-dispatch/job-view';
 import { packageText } from '@/lib/products/package';
 import { WDJ_COPY, WDJ_TEMPLATES, wdjCustomerButton, wdjRiderButton } from './copy';
+
+import { settleExpiredCustomerDispatches } from '@/lib/rider-dispatch/on-way-dispatch';
 
 const PURPOSE: BillingPurpose = 'delivery_update';
 const DONE: RowOutcome = { done: true };
@@ -51,22 +53,13 @@ export async function waaiioDeliveryOn(db: SupabaseClient): Promise<boolean> {
 
 export interface PoolDrainResult { claimed: number; done: number; retried: number; released: number }
 
-/**
- * Gives a claimed row back unstarted: the lease cleared and the attempt returned (wdj_outbox_claim counted it), so a
- * backlog never uses up a row's five attempts without a send. Fenced on (id, attempts), as step 1's sender.
- */
-async function releaseRow(db: SupabaseClient, row: OutboxRow): Promise<boolean> {
-  const { data, error } = await db.from('delivery_outbox').update({ claimed_until: null, attempts: Math.max(0, row.attempts - 1) })
-    .eq('id', row.id).eq('attempts', row.attempts).is('done_at', null).select('id');
-  return !error && (data || []).length === 1;
-}
-
 export async function drainPoolOutbox(db: SupabaseClient, opts: { limit?: number; budgetMs?: number; resolver?: ChannelResolver } = {})
   : Promise<PoolDrainResult> {
   const started = Date.now();
   const budget = opts.budgetMs ?? 20_000;
   const leaseMs = 60_000;
   const result: PoolDrainResult = { claimed: 0, done: 0, retried: 0, released: 0 };
+  result.done += await settleExpiredCustomerDispatches(db, 'pool_order', opts.limit ?? 50, started + budget);
   const resolver = opts.resolver ?? new ChannelResolver(db);
   for (let round = 0; round < 3 && Date.now() - started < budget; round++) {
     const claimedAt = Date.now();
@@ -93,7 +86,8 @@ export async function drainPoolOutbox(db: SupabaseClient, opts: { limit?: number
         logger.withContext({ op: 'waaiio_delivery.outbox_row', kind: row.kind, ...safeLogErrorContext(err) }).error('[WAAIIO-DELIVERY] Outbox row failed');
         outcome = retry('exception');
       }
-      await completeRow(db, row, outcome);
+      const completed = await completeRow(db, row, outcome);
+      if (row.kind === 'customer_on_the_way' && !completed) continue;
       if (outcome.done) result.done += 1; else result.retried += 1;
     }
   }

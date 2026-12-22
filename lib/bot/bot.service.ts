@@ -512,7 +512,7 @@ export class BotService {
       const { handleRiderDispatchInbound } = await import('@/lib/rider-dispatch/inbound');
       if (await handleRiderDispatchInbound({
         supabase: this.supabase, sender: this.messageSender, from, text, messageType,
-        channel: this.inboundChannel, tappedMessageId: this.tappedMessageId,
+        channel: this.inboundChannel, tappedMessageId: this.tappedMessageId, inboundMessageId: messageId,
       })) return;
     }
 
