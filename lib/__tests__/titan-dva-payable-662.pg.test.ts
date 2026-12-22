@@ -167,6 +167,8 @@ describe('M661 DVA authoritative payable exclusion',()=>{
     expect(await figures(s,payout.payout_id)).toMatchObject({owed_at_week_end:96.5,payable:96.5});
     expect(await figures(s)).toMatchObject({sales:300,owed_now:193.63});
     const owner=(await one('SELECT owner_id FROM public.businesses WHERE id=$1',[s.business])).owner_id;
+    await rows("UPDATE public.businesses SET verification_level='basic' WHERE id=$1",[s.business]);
+    await rows('UPDATE public.business_payouts SET payout_account_id=(SELECT id FROM public.payout_accounts WHERE business_id=$2 AND is_active=true) WHERE id=$1',[payout.payout_id,s.business]);
     expect(await service('SELECT public.svc_approve_manual_payout($1,$2) r',[payout.payout_id,owner])).toMatchObject({status:'approved'});
     expect(await scalar('SELECT private.sale_paid_out($1) r',[ordinaryId])).toBe(true);
     expect(await scalar('SELECT private.sale_paid_out($1) r',[paymentId])).toBe(false);
