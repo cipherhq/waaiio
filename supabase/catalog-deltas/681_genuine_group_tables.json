@@ -1,0 +1,2578 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:private.genuine_feed_global_681.changed_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:private.genuine_feed_global_681.changed_by",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "false",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "boolean"
+   },
+   "after_sha256": "8297533d5dfe9297714c79d7fce4b1991c9dba7a34f9ee58a3f8eada63fad6ea",
+   "identity": "column:private.genuine_feed_global_681.enabled",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "0",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "bigint"
+   },
+   "after_sha256": "e2bb5f0151bd2325b8a43f08f56d69152aeda5a25e801372b6cc6b6cbcd9e27f",
+   "identity": "column:private.genuine_feed_global_681.revision",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "boolean"
+   },
+   "after_sha256": "9a349381b5efba1919868be1a74c6f046a2f22e7d068a81531a7c2f099d471e8",
+   "identity": "column:private.genuine_feed_global_681.singleton",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:private.genuine_group_addons_681.addon",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:private.genuine_group_addons_681.business_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "false",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "boolean"
+   },
+   "after_sha256": "8297533d5dfe9297714c79d7fce4b1991c9dba7a34f9ee58a3f8eada63fad6ea",
+   "identity": "column:private.genuine_group_addons_681.enabled",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:private.genuine_group_addons_681.group_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "gen_random_uuid()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "efcf5c768bde6718ea5310aefd42725602962afe5bc7b36464b82d114617028f",
+   "identity": "column:private.genuine_group_addons_681.id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "clock_timestamp()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "eafc3f546168b8528335b06c2ae72563b55065f0f898dbb9983b2cf3e7620ef8",
+   "identity": "column:private.genuine_group_addons_681.set_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.genuine_group_addons_681.set_by",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:private.genuine_group_audit_681.action",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:private.genuine_group_audit_681.actor_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:private.genuine_group_audit_681.actor_kind",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "'{}'::uuid[]",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid[]"
+   },
+   "after_sha256": "9561225bbd07e5bbea6dcef36fe6d02d1634bcd9110ec5b9b0ab60357f8374c4",
+   "identity": "column:private.genuine_group_audit_681.business_ids",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "clock_timestamp()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "eafc3f546168b8528335b06c2ae72563b55065f0f898dbb9983b2cf3e7620ef8",
+   "identity": "column:private.genuine_group_audit_681.created_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:private.genuine_group_audit_681.group_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "gen_random_uuid()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "efcf5c768bde6718ea5310aefd42725602962afe5bc7b36464b82d114617028f",
+   "identity": "column:private.genuine_group_audit_681.id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:private.genuine_group_audit_681.target_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "clock_timestamp()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "eafc3f546168b8528335b06c2ae72563b55065f0f898dbb9983b2cf3e7620ef8",
+   "identity": "column:private.genuine_group_contracts_681.added_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.genuine_group_contracts_681.added_by",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.genuine_group_contracts_681.business_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.genuine_group_contracts_681.group_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:private.genuine_group_links_681.business_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:private.genuine_group_links_681.business_name",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:private.genuine_group_links_681.decided_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:private.genuine_group_links_681.decided_by",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "802a37c53cc07fe448a9c9e6b3bc47b6e15da4242d7db169dbe19c00e7f771a0",
+   "identity": "column:private.genuine_group_links_681.expires_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.genuine_group_links_681.group_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "gen_random_uuid()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "efcf5c768bde6718ea5310aefd42725602962afe5bc7b36464b82d114617028f",
+   "identity": "column:private.genuine_group_links_681.id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:private.genuine_group_links_681.reason",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:private.genuine_group_links_681.removed_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:private.genuine_group_links_681.removed_by",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "clock_timestamp()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "eafc3f546168b8528335b06c2ae72563b55065f0f898dbb9983b2cf3e7620ef8",
+   "identity": "column:private.genuine_group_links_681.requested_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.genuine_group_links_681.requested_by",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "'pending'::text",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "d34430a5b5f954d8cee5240ef573d872c3f5df0efcaa9d1b51e9543b2fdf0f55",
+   "identity": "column:private.genuine_group_links_681.status",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:private.genuine_group_links_681.visible_from",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:private.genuine_group_members_681.accepted_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.genuine_group_members_681.group_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "gen_random_uuid()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "efcf5c768bde6718ea5310aefd42725602962afe5bc7b36464b82d114617028f",
+   "identity": "column:private.genuine_group_members_681.id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:private.genuine_group_members_681.invite_expires_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:private.genuine_group_members_681.invite_token_hash",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "clock_timestamp()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "eafc3f546168b8528335b06c2ae72563b55065f0f898dbb9983b2cf3e7620ef8",
+   "identity": "column:private.genuine_group_members_681.invited_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.genuine_group_members_681.invited_by",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:private.genuine_group_members_681.invited_email",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:private.genuine_group_members_681.role",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:private.genuine_group_members_681.state_changed_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:private.genuine_group_members_681.state_changed_by",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "'invited'::text",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "06e5fb04691e18e7fb9a3253fd766bb92157c5cc2f436dba4eadcc1fe023f5e5",
+   "identity": "column:private.genuine_group_members_681.status",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:private.genuine_group_members_681.user_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:private.genuine_group_notices_681.addon",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:private.genuine_group_notices_681.audience",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:private.genuine_group_notices_681.business_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:private.genuine_group_notices_681.business_name",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "clock_timestamp()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "eafc3f546168b8528335b06c2ae72563b55065f0f898dbb9983b2cf3e7620ef8",
+   "identity": "column:private.genuine_group_notices_681.created_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:private.genuine_group_notices_681.dataset",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:private.genuine_group_notices_681.endpoint_host",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.genuine_group_notices_681.group_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "gen_random_uuid()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "efcf5c768bde6718ea5310aefd42725602962afe5bc7b36464b82d114617028f",
+   "identity": "column:private.genuine_group_notices_681.id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:private.genuine_group_notices_681.kind",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "date"
+   },
+   "after_sha256": "ab83b5c2a104f307305d30f64e5eb7257fbb7d06eb9ccac9b2a79aa9824532df",
+   "identity": "column:private.genuine_group_notices_681.local_date",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:private.genuine_groups_681.closed_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:private.genuine_groups_681.closed_by",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:private.genuine_groups_681.contract_ref",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "clock_timestamp()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "eafc3f546168b8528335b06c2ae72563b55065f0f898dbb9983b2cf3e7620ef8",
+   "identity": "column:private.genuine_groups_681.created_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.genuine_groups_681.created_by",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "gen_random_uuid()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "efcf5c768bde6718ea5310aefd42725602962afe5bc7b36464b82d114617028f",
+   "identity": "column:private.genuine_groups_681.id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:private.genuine_groups_681.name",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "'active'::text",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "e47f83738092a4e888e9f8a769113c0ab53196821ccc97869e5ee78dc27b6e98",
+   "identity": "column:private.genuine_groups_681.status",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (isfinite(changed_at))",
+    "validated": true
+   },
+   "after_sha256": "889d85051ba0432a80aad36ceeaf1a30ba0d29725f3dd6078f39dd39f0d76210",
+   "identity": "constraint:private.genuine_feed_global_681.genuine_feed_global_681_changed_at_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((revision = 0) = (changed_at IS NULL) AND (revision = 0) = (changed_by IS NULL))",
+    "validated": true
+   },
+   "after_sha256": "c2620964dd9d1cc2fc02322df9fb0adab7a88122846fa932ae6d977904c7bec9",
+   "identity": "constraint:private.genuine_feed_global_681.genuine_feed_global_681_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (singleton)",
+    "validated": true
+   },
+   "after_sha256": "d0e3168bf7b49c4d29e42698bafc440b8abc861b901143d9e7768878f4e4b65a",
+   "identity": "constraint:private.genuine_feed_global_681.genuine_feed_global_681_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (revision >= 0)",
+    "validated": true
+   },
+   "after_sha256": "34faec5783a339dac1cde4a0ab6408d5be15e4ec31fa030df1b31b8183b0f6aa",
+   "identity": "constraint:private.genuine_feed_global_681.genuine_feed_global_681_revision_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (singleton)",
+    "validated": true
+   },
+   "after_sha256": "22b7e980bd326d40936ee07e385887c584feea06d44cada22e124619c40f2f77",
+   "identity": "constraint:private.genuine_feed_global_681.genuine_feed_global_681_singleton_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (addon = ANY (ARRAY['group_view'::text, 'exports'::text, 'feed'::text, 'map'::text]))",
+    "validated": true
+   },
+   "after_sha256": "66e830b7b2ae2a2d8ef0989dd0baffe9050657be0fbd7b1ad6ec8071edbee413",
+   "identity": "constraint:private.genuine_group_addons_681.genuine_group_addons_681_addon_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (business_id) REFERENCES businesses(id) ON DELETE CASCADE",
+    "validated": true
+   },
+   "after_sha256": "599b555b0623c7fac3c77b88ecb6c26d33d87e0c63320beb83966ecc4cf8d1a7",
+   "identity": "constraint:private.genuine_group_addons_681.genuine_group_addons_681_business_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (num_nonnulls(group_id, business_id) = 1)",
+    "validated": true
+   },
+   "after_sha256": "46683b1bfed4601b2095176e335374cc2e4d936f6157e6648a5e4aed9a3338f5",
+   "identity": "constraint:private.genuine_group_addons_681.genuine_group_addons_681_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (group_id IS NOT NULL OR addon <> 'group_view'::text)",
+    "validated": true
+   },
+   "after_sha256": "df1f5091e4ab2e6eff63b9ac6deec8752f7cb75a7d7d6c2cb306debef675cfb5",
+   "identity": "constraint:private.genuine_group_addons_681.genuine_group_addons_681_check1",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (group_id) REFERENCES private.genuine_groups_681(id) ON DELETE CASCADE",
+    "validated": true
+   },
+   "after_sha256": "46aed65bf0e68c0dea82a4ff862c0c792834bf5db11eae48401fd92731f2107e",
+   "identity": "constraint:private.genuine_group_addons_681.genuine_group_addons_681_group_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (id)",
+    "validated": true
+   },
+   "after_sha256": "ceeed3e1b6b0f71197286468986349d099d90ea1af0bc7dc10eec8147ca0bd38",
+   "identity": "constraint:private.genuine_group_addons_681.genuine_group_addons_681_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (isfinite(set_at))",
+    "validated": true
+   },
+   "after_sha256": "dda4d25b0af231812120cadcc38a3dbcc66100c9d43631335c055730fddc8d39",
+   "identity": "constraint:private.genuine_group_addons_681.genuine_group_addons_681_set_at_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (action = ANY (ARRAY['group_created'::text, 'group_closed'::text, 'contract_added'::text, 'contract_removed'::text, 'link_requested'::text, 'link_approved'::text, 'link_declined'::text, 'link_expired'::text, 'link_removed'::text, 'member_invited'::text, 'member_accepted'::text, 'member_role_changed'::text, 'member_suspended'::text, 'member_removed'::text, 'file_downloaded'::text, 'file_backfilled'::text, 'endpoint_created'::text, 'endpoint_rotated'::text, 'endpoint_paused'::text, 'endpoint_resumed'::text, 'endpoint_disabled'::text, 'endpoint_deleted'::text, 'endpoint_tested'::text, 'delivery_redelivered'::text, 'switch_changed'::text, 'feed_global_changed'::text]))",
+    "validated": true
+   },
+   "after_sha256": "e7e517252be4f68ffd48a55b7f881f71ebb7dd6ff207440b65e403f5adb5204a",
+   "identity": "constraint:private.genuine_group_audit_681.genuine_group_audit_681_action_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (actor_kind = ANY (ARRAY['group_member'::text, 'business_owner'::text, 'business_admin'::text, 'platform_admin'::text, 'system'::text]))",
+    "validated": true
+   },
+   "after_sha256": "c31803ee97ed6ba3ac15eb3967b6d172d69bceee686cb7d7d001713c782f4a54",
+   "identity": "constraint:private.genuine_group_audit_681.genuine_group_audit_681_actor_kind_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (array_ndims(business_ids) <= 1 AND array_position(business_ids, NULL::uuid) IS NULL AND cardinality(business_ids) <= 500)",
+    "validated": true
+   },
+   "after_sha256": "d482cbde2aedac0c639dde6568ee1596458ef2343f69e084f93e4a9c0db1006d",
+   "identity": "constraint:private.genuine_group_audit_681.genuine_group_audit_681_business_ids_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((actor_kind = 'system'::text) = (actor_id IS NULL))",
+    "validated": true
+   },
+   "after_sha256": "1810361a944c50ecf30471234f33ed82f4c46041a5a5f7f916f2af9ede55feea",
+   "identity": "constraint:private.genuine_group_audit_681.genuine_group_audit_681_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (isfinite(created_at))",
+    "validated": true
+   },
+   "after_sha256": "d5c1bac232c7bfb59a78db100779187d9a3c131b61d9a897a94d487a3d5376b1",
+   "identity": "constraint:private.genuine_group_audit_681.genuine_group_audit_681_created_at_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (group_id) REFERENCES private.genuine_groups_681(id) ON DELETE CASCADE",
+    "validated": true
+   },
+   "after_sha256": "46aed65bf0e68c0dea82a4ff862c0c792834bf5db11eae48401fd92731f2107e",
+   "identity": "constraint:private.genuine_group_audit_681.genuine_group_audit_681_group_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (id)",
+    "validated": true
+   },
+   "after_sha256": "ceeed3e1b6b0f71197286468986349d099d90ea1af0bc7dc10eec8147ca0bd38",
+   "identity": "constraint:private.genuine_group_audit_681.genuine_group_audit_681_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (isfinite(added_at))",
+    "validated": true
+   },
+   "after_sha256": "44708c7f52235b77bcf6eab7cb27c3e823480a954179501f443609873e90873a",
+   "identity": "constraint:private.genuine_group_contracts_681.genuine_group_contracts_681_added_at_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (business_id) REFERENCES businesses(id) ON DELETE CASCADE",
+    "validated": true
+   },
+   "after_sha256": "599b555b0623c7fac3c77b88ecb6c26d33d87e0c63320beb83966ecc4cf8d1a7",
+   "identity": "constraint:private.genuine_group_contracts_681.genuine_group_contracts_681_business_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (group_id) REFERENCES private.genuine_groups_681(id) ON DELETE CASCADE",
+    "validated": true
+   },
+   "after_sha256": "46aed65bf0e68c0dea82a4ff862c0c792834bf5db11eae48401fd92731f2107e",
+   "identity": "constraint:private.genuine_group_contracts_681.genuine_group_contracts_681_group_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (group_id, business_id)",
+    "validated": true
+   },
+   "after_sha256": "00046b7c58cd719aceed860bdda11d597a7de91376710999bea8ce01142c5d59",
+   "identity": "constraint:private.genuine_group_contracts_681.genuine_group_contracts_681_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (business_id) REFERENCES businesses(id) ON DELETE SET NULL",
+    "validated": true
+   },
+   "after_sha256": "6737831388d4ce0e10ca94d9d492974bf6a7bef3cf758f1887a4f055d10754c9",
+   "identity": "constraint:private.genuine_group_links_681.genuine_group_links_681_business_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (length(btrim(business_name)) >= 1 AND length(btrim(business_name)) <= 200 AND business_name !~ '[[:cntrl:]]'::text)",
+    "validated": true
+   },
+   "after_sha256": "f47a6c587d95d8a4c1ed2288e2c5cf48856d4d1511810b6d926afeffcfd18123",
+   "identity": "constraint:private.genuine_group_links_681.genuine_group_links_681_business_name_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (expires_at > requested_at)",
+    "validated": true
+   },
+   "after_sha256": "32a49168299e9817228a4569f6ce622b5adedb70ae942c3a0ed9f3f8d962ac31",
+   "identity": "constraint:private.genuine_group_links_681.genuine_group_links_681_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (status <> 'active'::text OR visible_from IS NOT NULL)",
+    "validated": true
+   },
+   "after_sha256": "50b45e84cc3144f0ad730568b7cf94517921de5a937792a5e70299f29a198cf1",
+   "identity": "constraint:private.genuine_group_links_681.genuine_group_links_681_check1",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (visible_from IS NULL OR (status = ANY (ARRAY['active'::text, 'removed'::text])))",
+    "validated": true
+   },
+   "after_sha256": "7716e9f45126fa2a459fd888da3e47a8a03ce30d7f328809e9d5defaa839b241",
+   "identity": "constraint:private.genuine_group_links_681.genuine_group_links_681_check2",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (visible_from IS NULL OR visible_from >= requested_at)",
+    "validated": true
+   },
+   "after_sha256": "2a1259422b65315284ea90e212f2aa17c10bad0d55f98de3c65824b9da588a7e",
+   "identity": "constraint:private.genuine_group_links_681.genuine_group_links_681_check3",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((status <> ALL (ARRAY['active'::text, 'declined'::text])) OR decided_at IS NOT NULL)",
+    "validated": true
+   },
+   "after_sha256": "6fe0756bd10727b670e755e09352f44697aa54ab7fb88e9e3e3d7e2c69de1f52",
+   "identity": "constraint:private.genuine_group_links_681.genuine_group_links_681_check4",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((decided_at IS NULL) = (decided_by IS NULL))",
+    "validated": true
+   },
+   "after_sha256": "40bb328523badff81dca96c4f9bca4e3c60bd91f3e9951d9d02cf02a53caa9b2",
+   "identity": "constraint:private.genuine_group_links_681.genuine_group_links_681_check5",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (decided_at IS NULL OR decided_at >= requested_at)",
+    "validated": true
+   },
+   "after_sha256": "68d57d27d65f285678c2dde51126c02e5023a2259dd07dabc3f8a77c04e544b4",
+   "identity": "constraint:private.genuine_group_links_681.genuine_group_links_681_check6",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((status = 'removed'::text) = (removed_at IS NOT NULL))",
+    "validated": true
+   },
+   "after_sha256": "075de61f6bdb0bb7f2303c611ce1d5ba16538d197f3a20705fbf327ea1cfa8df",
+   "identity": "constraint:private.genuine_group_links_681.genuine_group_links_681_check7",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((removed_at IS NULL) = (removed_by IS NULL))",
+    "validated": true
+   },
+   "after_sha256": "5ea346115bb31ce861504f49e0e36b1e98d2525309a85aafc47f9502edb2364a",
+   "identity": "constraint:private.genuine_group_links_681.genuine_group_links_681_check8",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (removed_at IS NULL OR removed_at >= requested_at)",
+    "validated": true
+   },
+   "after_sha256": "06169e98fdf4519edc0bf7dafb9d3850c4addc9bba01a31b659b1112f88c5096",
+   "identity": "constraint:private.genuine_group_links_681.genuine_group_links_681_check9",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (isfinite(decided_at))",
+    "validated": true
+   },
+   "after_sha256": "f1a5264bcf902243d362e86f7ef25822a9bbf6b3fd724b3c598433f999e44f7f",
+   "identity": "constraint:private.genuine_group_links_681.genuine_group_links_681_decided_at_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (isfinite(expires_at))",
+    "validated": true
+   },
+   "after_sha256": "4e2d066809390d82846b569598ed3bb213730c1d8470e0cdc1727910ebc63ecc",
+   "identity": "constraint:private.genuine_group_links_681.genuine_group_links_681_expires_at_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (group_id) REFERENCES private.genuine_groups_681(id) ON DELETE CASCADE",
+    "validated": true
+   },
+   "after_sha256": "46aed65bf0e68c0dea82a4ff862c0c792834bf5db11eae48401fd92731f2107e",
+   "identity": "constraint:private.genuine_group_links_681.genuine_group_links_681_group_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (id)",
+    "validated": true
+   },
+   "after_sha256": "ceeed3e1b6b0f71197286468986349d099d90ea1af0bc7dc10eec8147ca0bd38",
+   "identity": "constraint:private.genuine_group_links_681.genuine_group_links_681_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (length(btrim(reason)) >= 1 AND length(btrim(reason)) <= 200 AND reason !~ '[[:cntrl:]]'::text)",
+    "validated": true
+   },
+   "after_sha256": "79d573714d013162c314858aa52a99b26924c1a19b961c38d2164e45212f66ff",
+   "identity": "constraint:private.genuine_group_links_681.genuine_group_links_681_reason_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (isfinite(removed_at))",
+    "validated": true
+   },
+   "after_sha256": "8bb0effd8959fe6e0146ca0d65eb946ac6ed917e8f28f5318732a0c99d99881c",
+   "identity": "constraint:private.genuine_group_links_681.genuine_group_links_681_removed_at_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (isfinite(requested_at))",
+    "validated": true
+   },
+   "after_sha256": "52c4501cd44044ccf7edcc72896abfa6052e41bed8f2d7bba137fb77b0637624",
+   "identity": "constraint:private.genuine_group_links_681.genuine_group_links_681_requested_at_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (status = ANY (ARRAY['pending'::text, 'active'::text, 'declined'::text, 'expired'::text, 'removed'::text]))",
+    "validated": true
+   },
+   "after_sha256": "d0dac43fb83ef3f1fd68e9f318fc266e051d8e67dd71f77884f961b291d392c7",
+   "identity": "constraint:private.genuine_group_links_681.genuine_group_links_681_status_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (isfinite(visible_from))",
+    "validated": true
+   },
+   "after_sha256": "f4fb3cd760bc5696b3cca502e3c454ca882c5c48a4e19e9850e44876e12dafb8",
+   "identity": "constraint:private.genuine_group_links_681.genuine_group_links_681_visible_from_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (isfinite(accepted_at))",
+    "validated": true
+   },
+   "after_sha256": "3913dc1e0e089be7885778deb4a6350e1069bff697843a34f61159e5df8163e0",
+   "identity": "constraint:private.genuine_group_members_681.genuine_group_members_681_accepted_at_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((status = 'invited'::text) = (invite_token_hash IS NOT NULL))",
+    "validated": true
+   },
+   "after_sha256": "8f5906a8bd4dcb75a9fe41bd62de7403bf3e179697845ad6e5ea085ac0c67bf4",
+   "identity": "constraint:private.genuine_group_members_681.genuine_group_members_681_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((invite_token_hash IS NULL) = (invite_expires_at IS NULL))",
+    "validated": true
+   },
+   "after_sha256": "5ec0c2e0cfc38be077efb091d8242bea3dc95b017bee181650678f4637c948be",
+   "identity": "constraint:private.genuine_group_members_681.genuine_group_members_681_check1",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (status <> 'active'::text OR accepted_at IS NOT NULL)",
+    "validated": true
+   },
+   "after_sha256": "5bbd9907fa857955bcca59bc841fe2997a113017a633c0b7275be298c8edb18c",
+   "identity": "constraint:private.genuine_group_members_681.genuine_group_members_681_check2",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (accepted_at IS NULL OR accepted_at >= invited_at)",
+    "validated": true
+   },
+   "after_sha256": "9cbe68e2fb707bc3a58792ff2e69e68d4b437be4f92f9f73b1c6326264f3fd47",
+   "identity": "constraint:private.genuine_group_members_681.genuine_group_members_681_check3",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((state_changed_at IS NULL) = (state_changed_by IS NULL))",
+    "validated": true
+   },
+   "after_sha256": "27389ed784a34fcb1db7de1233d419695c569e1c87adfa255081bc31d00ecacc",
+   "identity": "constraint:private.genuine_group_members_681.genuine_group_members_681_check4",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (group_id) REFERENCES private.genuine_groups_681(id) ON DELETE CASCADE",
+    "validated": true
+   },
+   "after_sha256": "46aed65bf0e68c0dea82a4ff862c0c792834bf5db11eae48401fd92731f2107e",
+   "identity": "constraint:private.genuine_group_members_681.genuine_group_members_681_group_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (isfinite(invite_expires_at))",
+    "validated": true
+   },
+   "after_sha256": "6cf371fb1f5452279c842a84c0872e50f11839ab767004785332fa6245d65bce",
+   "identity": "constraint:private.genuine_group_members_681.genuine_group_members_681_invite_expires_at_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (invite_token_hash ~ '^[0-9a-f]{64}$'::text)",
+    "validated": true
+   },
+   "after_sha256": "99d18b4e4d58a755e387c9836e6423d2bd64c168979cbd2ab83437ceb539ff06",
+   "identity": "constraint:private.genuine_group_members_681.genuine_group_members_681_invite_token_hash_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (isfinite(invited_at))",
+    "validated": true
+   },
+   "after_sha256": "b6d08bed322ba9dd9852adaaa06d82d02ee818f0fb57b53a5bd8ae245d953021",
+   "identity": "constraint:private.genuine_group_members_681.genuine_group_members_681_invited_at_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (invited_email = lower(invited_email) AND length(invited_email) >= 6 AND length(invited_email) <= 254 AND invited_email ~ '^[^[:space:][:cntrl:]@]+@[^[:space:][:cntrl:]@]+\\.[^[:space:][:cntrl:]@]+$'::text AND invited_email !~ '@phone\\.waaiio\\.com$'::text)",
+    "validated": true
+   },
+   "after_sha256": "00abff2085db71bbb5fb475192f7c9e948e2f7f637891b9b970ccd1739fda22c",
+   "identity": "constraint:private.genuine_group_members_681.genuine_group_members_681_invited_email_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (id)",
+    "validated": true
+   },
+   "after_sha256": "ceeed3e1b6b0f71197286468986349d099d90ea1af0bc7dc10eec8147ca0bd38",
+   "identity": "constraint:private.genuine_group_members_681.genuine_group_members_681_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (role = ANY (ARRAY['group_admin'::text, 'analyst'::text, 'viewer'::text]))",
+    "validated": true
+   },
+   "after_sha256": "686f17368bead2a8764c23115d0c71b4cb09b861078fbff56cb112ea733c17a1",
+   "identity": "constraint:private.genuine_group_members_681.genuine_group_members_681_role_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (isfinite(state_changed_at))",
+    "validated": true
+   },
+   "after_sha256": "76895ac88c5755eee3ef08e6c7e78076d281bde153725f8a967b3ad9e5eefa55",
+   "identity": "constraint:private.genuine_group_members_681.genuine_group_members_681_state_changed_at_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (status = ANY (ARRAY['invited'::text, 'active'::text, 'suspended'::text, 'removed'::text]))",
+    "validated": true
+   },
+   "after_sha256": "99245c817e0c1c6341a3b7bfd9de86f5c378bd6e2b105cad4d37c5b4bbce442f",
+   "identity": "constraint:private.genuine_group_members_681.genuine_group_members_681_status_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE SET NULL",
+    "validated": true
+   },
+   "after_sha256": "51faf5e016d90d8eb85a10d3a068bc4d0c7966105409fb1f7cc7e82c12776e2a",
+   "identity": "constraint:private.genuine_group_members_681.genuine_group_members_681_user_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (addon = ANY (ARRAY['group_view'::text, 'exports'::text, 'feed'::text, 'map'::text]))",
+    "validated": true
+   },
+   "after_sha256": "66e830b7b2ae2a2d8ef0989dd0baffe9050657be0fbd7b1ad6ec8071edbee413",
+   "identity": "constraint:private.genuine_group_notices_681.genuine_group_notices_681_addon_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (audience = ANY (ARRAY['group_admin'::text, 'group_admin_and_analyst'::text]))",
+    "validated": true
+   },
+   "after_sha256": "7b7e05497321281daaaaefe22969d4ce3429cafcb9da5613311377f6e1b1c197",
+   "identity": "constraint:private.genuine_group_notices_681.genuine_group_notices_681_audience_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (business_id) REFERENCES businesses(id) ON DELETE SET NULL",
+    "validated": true
+   },
+   "after_sha256": "6737831388d4ce0e10ca94d9d492974bf6a7bef3cf758f1887a4f055d10754c9",
+   "identity": "constraint:private.genuine_group_notices_681.genuine_group_notices_681_business_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (length(btrim(business_name)) >= 1 AND length(btrim(business_name)) <= 200 AND business_name !~ '[[:cntrl:]]'::text)",
+    "validated": true
+   },
+   "after_sha256": "f47a6c587d95d8a4c1ed2288e2c5cf48856d4d1511810b6d926afeffcfd18123",
+   "identity": "constraint:private.genuine_group_notices_681.genuine_group_notices_681_business_name_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((kind = ANY (ARRAY['file_ready'::text, 'file_failed'::text])) = (audience = 'group_admin_and_analyst'::text))",
+    "validated": true
+   },
+   "after_sha256": "1d3e9f73b494d4fb32f05a485841d2ff5625b57e2e94e6bfec41f0059a168813",
+   "identity": "constraint:private.genuine_group_notices_681.genuine_group_notices_681_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((kind <> ALL (ARRAY['file_ready'::text, 'file_failed'::text])) OR dataset IS NOT NULL AND local_date IS NOT NULL)",
+    "validated": true
+   },
+   "after_sha256": "5584576f1fffdb0938b39524998c2686fd7435748d81828643b8f772b057d51d",
+   "identity": "constraint:private.genuine_group_notices_681.genuine_group_notices_681_check1",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (kind <> 'addon_switched_on'::text OR (addon = ANY (ARRAY['exports'::text, 'feed'::text])))",
+    "validated": true
+   },
+   "after_sha256": "3b865b6913863c191bd8c2c40923507feab4136234c5a2b5945b20898e60ae31",
+   "identity": "constraint:private.genuine_group_notices_681.genuine_group_notices_681_check2",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (isfinite(created_at))",
+    "validated": true
+   },
+   "after_sha256": "d5c1bac232c7bfb59a78db100779187d9a3c131b61d9a897a94d487a3d5376b1",
+   "identity": "constraint:private.genuine_group_notices_681.genuine_group_notices_681_created_at_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (dataset = ANY (ARRAY['checks'::text, 'reports'::text, 'flagged_codes'::text, 'promotion_attempts'::text, 'promotion_claims'::text]))",
+    "validated": true
+   },
+   "after_sha256": "dac258a260402763d9d2d067507ae7ca83a904fe6e265b21629683aef77583e7",
+   "identity": "constraint:private.genuine_group_notices_681.genuine_group_notices_681_dataset_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (length(btrim(endpoint_host)) >= 1 AND length(btrim(endpoint_host)) <= 253 AND endpoint_host !~ '[[:cntrl:]]'::text)",
+    "validated": true
+   },
+   "after_sha256": "657c31069c73f200d7de3af3355d270cc4a0cdf412209bd339b941649c920ba0",
+   "identity": "constraint:private.genuine_group_notices_681.genuine_group_notices_681_endpoint_host_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (group_id) REFERENCES private.genuine_groups_681(id) ON DELETE CASCADE",
+    "validated": true
+   },
+   "after_sha256": "46aed65bf0e68c0dea82a4ff862c0c792834bf5db11eae48401fd92731f2107e",
+   "identity": "constraint:private.genuine_group_notices_681.genuine_group_notices_681_group_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (kind = ANY (ARRAY['file_ready'::text, 'file_failed'::text, 'endpoint_paused'::text, 'endpoint_disabled'::text, 'delivery_backlog'::text, 'link_requested'::text, 'link_approved'::text, 'link_declined'::text, 'link_expired'::text, 'link_removed'::text, 'addon_switched_on'::text, 'group_closed'::text, 'member_invited'::text, 'member_suspended'::text, 'member_removed'::text]))",
+    "validated": true
+   },
+   "after_sha256": "096225ccbf95001912518d5b4ddd6e6505cdf56155d208ee0764a411365abdc8",
+   "identity": "constraint:private.genuine_group_notices_681.genuine_group_notices_681_kind_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (id)",
+    "validated": true
+   },
+   "after_sha256": "ceeed3e1b6b0f71197286468986349d099d90ea1af0bc7dc10eec8147ca0bd38",
+   "identity": "constraint:private.genuine_group_notices_681.genuine_group_notices_681_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((status = 'closed'::text) = (closed_at IS NOT NULL))",
+    "validated": true
+   },
+   "after_sha256": "132be64d37ec53ed39355f14b45b07d92b7da6aba647b7ef45956b6b64d42eae",
+   "identity": "constraint:private.genuine_groups_681.genuine_groups_681_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((closed_at IS NULL) = (closed_by IS NULL))",
+    "validated": true
+   },
+   "after_sha256": "0912b0d025d3a26d9a1448592e70aa6c3d951192ec3f30e213f35f3a2309bb28",
+   "identity": "constraint:private.genuine_groups_681.genuine_groups_681_check1",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (closed_at IS NULL OR closed_at >= created_at)",
+    "validated": true
+   },
+   "after_sha256": "ea1c82db62da06772876ab756a841c1a683a3e1b58ae975ad7cddb265d45340c",
+   "identity": "constraint:private.genuine_groups_681.genuine_groups_681_check2",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (isfinite(closed_at))",
+    "validated": true
+   },
+   "after_sha256": "06a8abc4966bfa1f6f98fcd80895e327695914af7f4732c439cf3b9316cd18cf",
+   "identity": "constraint:private.genuine_groups_681.genuine_groups_681_closed_at_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (length(btrim(contract_ref)) >= 1 AND length(btrim(contract_ref)) <= 80 AND contract_ref !~ '[[:cntrl:]]'::text)",
+    "validated": true
+   },
+   "after_sha256": "9aa84c95f09b86fa10b4d1d622a45ee4038e67fb76b895f5dd4405e9c20171ce",
+   "identity": "constraint:private.genuine_groups_681.genuine_groups_681_contract_ref_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (isfinite(created_at))",
+    "validated": true
+   },
+   "after_sha256": "d5c1bac232c7bfb59a78db100779187d9a3c131b61d9a897a94d487a3d5376b1",
+   "identity": "constraint:private.genuine_groups_681.genuine_groups_681_created_at_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (length(btrim(name)) >= 1 AND length(btrim(name)) <= 120 AND name !~ '[[:cntrl:]]'::text)",
+    "validated": true
+   },
+   "after_sha256": "7c8d186bc3efed8b189ad4772eaf47af9d6a40e72215384efbdf469d678657a0",
+   "identity": "constraint:private.genuine_groups_681.genuine_groups_681_name_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (id)",
+    "validated": true
+   },
+   "after_sha256": "ceeed3e1b6b0f71197286468986349d099d90ea1af0bc7dc10eec8147ca0bd38",
+   "identity": "constraint:private.genuine_groups_681.genuine_groups_681_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (status = ANY (ARRAY['active'::text, 'closed'::text]))",
+    "validated": true
+   },
+   "after_sha256": "f4658853714ade2d3fae2bb7ca904c72da4212539f3c3d610df81e77e9ceff08",
+   "identity": "constraint:private.genuine_groups_681.genuine_groups_681_status_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX genuine_feed_global_681_pkey ON private.genuine_feed_global_681 USING btree (singleton)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "e7ab7a37aa1bd2d5dca5fab86b056ec7f61e57b81eca9b6b24afa452673f1796",
+   "identity": "index:private.genuine_feed_global_681.genuine_feed_global_681_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX genuine_group_addons_681_pkey ON private.genuine_group_addons_681 USING btree (id)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "a96137c4e8cbae1deaf3db57773d4db9e8c7c8394ca5a29254dac5a89a1c7cd0",
+   "identity": "index:private.genuine_group_addons_681.genuine_group_addons_681_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX genuine_group_addons_business_681 ON private.genuine_group_addons_681 USING btree (business_id, addon) WHERE (business_id IS NOT NULL)",
+    "predicate": "(business_id IS NOT NULL)",
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "4d54efada00b2a72a3ab70c7cb636b2341bc49a88f28e79acb8cc3dbe8bb7f81",
+   "identity": "index:private.genuine_group_addons_681.genuine_group_addons_business_681",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX genuine_group_addons_group_681 ON private.genuine_group_addons_681 USING btree (group_id, addon) WHERE (group_id IS NOT NULL)",
+    "predicate": "(group_id IS NOT NULL)",
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "27c31ec533da5acaaf2af80608c8ee85673ab199612b5de2e0be88b44d76735d",
+   "identity": "index:private.genuine_group_addons_681.genuine_group_addons_group_681",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX genuine_group_audit_681_pkey ON private.genuine_group_audit_681 USING btree (id)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "9e4da78c51881a6eb1e1c04e2543123e11bff4c981364cb593aeea3e720454db",
+   "identity": "index:private.genuine_group_audit_681.genuine_group_audit_681_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE INDEX genuine_group_audit_group_681 ON private.genuine_group_audit_681 USING btree (group_id, created_at, id)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": false,
+    "valid": true
+   },
+   "after_sha256": "c76000a38d640557578fcdebc05af8b928e502f6bf5be2bd2137358d5d1001f0",
+   "identity": "index:private.genuine_group_audit_681.genuine_group_audit_group_681",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX genuine_group_contracts_681_pkey ON private.genuine_group_contracts_681 USING btree (group_id, business_id)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "be759c1c88f13591f106f6d39eb32595cd6da86320b70ef82e0c6909b9aeaa1e",
+   "identity": "index:private.genuine_group_contracts_681.genuine_group_contracts_681_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE INDEX genuine_group_contracts_business_681 ON private.genuine_group_contracts_681 USING btree (business_id)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": false,
+    "valid": true
+   },
+   "after_sha256": "501500979f7715bc7eb5c0744dcfdf9c6b783d03cf04f4f6673bfc0f63fbd7a1",
+   "identity": "index:private.genuine_group_contracts_681.genuine_group_contracts_business_681",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX genuine_group_links_681_pkey ON private.genuine_group_links_681 USING btree (id)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "bf6ccff3232ab74e6b79c30468fce56c486adf21216c6c26967fdf97814f58ec",
+   "identity": "index:private.genuine_group_links_681.genuine_group_links_681_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE INDEX genuine_group_links_decided_681 ON private.genuine_group_links_681 USING btree (business_id, decided_at) WHERE ((business_id IS NOT NULL) AND (decided_at IS NOT NULL))",
+    "predicate": "((business_id IS NOT NULL) AND (decided_at IS NOT NULL))",
+    "primary": false,
+    "ready": true,
+    "unique": false,
+    "valid": true
+   },
+   "after_sha256": "abdab052fea519e722c3c0376a5d0f90d9a37d74f39df1d8baf3d9a6ed062ce2",
+   "identity": "index:private.genuine_group_links_681.genuine_group_links_decided_681",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE INDEX genuine_group_links_group_681 ON private.genuine_group_links_681 USING btree (group_id, status)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": false,
+    "valid": true
+   },
+   "after_sha256": "a9aab766f228bc40d11fdaaaf539dd8b0ecf83004777e90a0b6950fcec77dd39",
+   "identity": "index:private.genuine_group_links_681.genuine_group_links_group_681",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX genuine_group_links_live_681 ON private.genuine_group_links_681 USING btree (business_id) WHERE ((status = ANY (ARRAY['pending'::text, 'active'::text])) AND (business_id IS NOT NULL))",
+    "predicate": "((status = ANY (ARRAY['pending'::text, 'active'::text])) AND (business_id IS NOT NULL))",
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "a4db41286f27a54e79bd8be995525a76f1ea96827f365351f2fd7bc284557987",
+   "identity": "index:private.genuine_group_links_681.genuine_group_links_live_681",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX genuine_group_members_681_pkey ON private.genuine_group_members_681 USING btree (id)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "8d5f86ab4e37e5cc3d017459993c90dc286f0bfbc35f0f2f3fe1f8aa49b5a039",
+   "identity": "index:private.genuine_group_members_681.genuine_group_members_681_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX genuine_group_members_email_681 ON private.genuine_group_members_681 USING btree (group_id, invited_email) WHERE (status <> 'removed'::text)",
+    "predicate": "(status <> 'removed'::text)",
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "3aa7c7373c1c8f6f592580540c68d69268c9ac7285ded3b82d23d6c2887f0f54",
+   "identity": "index:private.genuine_group_members_681.genuine_group_members_email_681",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE INDEX genuine_group_members_lookup_681 ON private.genuine_group_members_681 USING btree (user_id, status) WHERE (user_id IS NOT NULL)",
+    "predicate": "(user_id IS NOT NULL)",
+    "primary": false,
+    "ready": true,
+    "unique": false,
+    "valid": true
+   },
+   "after_sha256": "2fbb7c753dff7797888f89478fb1f5e51373b518335fc45a06a285462ef20eeb",
+   "identity": "index:private.genuine_group_members_681.genuine_group_members_lookup_681",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX genuine_group_members_token_681 ON private.genuine_group_members_681 USING btree (invite_token_hash) WHERE (invite_token_hash IS NOT NULL)",
+    "predicate": "(invite_token_hash IS NOT NULL)",
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "aa7d0c8c39e1023513f3a4eb96a2c3bcff3eb6293dcb79eb29959f08a23cef78",
+   "identity": "index:private.genuine_group_members_681.genuine_group_members_token_681",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX genuine_group_members_user_681 ON private.genuine_group_members_681 USING btree (group_id, user_id) WHERE ((status <> 'removed'::text) AND (user_id IS NOT NULL))",
+    "predicate": "((status <> 'removed'::text) AND (user_id IS NOT NULL))",
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "e71ed823ee402b5381331296fcec5e4de3a0fc6f8055c34fcd7e854ebe7cc6c4",
+   "identity": "index:private.genuine_group_members_681.genuine_group_members_user_681",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX genuine_group_notices_681_pkey ON private.genuine_group_notices_681 USING btree (id)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "dd18192c274ac314f8ffdced807c293228310fd5ffbf5704d4305762f38d806e",
+   "identity": "index:private.genuine_group_notices_681.genuine_group_notices_681_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE INDEX genuine_group_notices_group_681 ON private.genuine_group_notices_681 USING btree (group_id, created_at, id)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": false,
+    "valid": true
+   },
+   "after_sha256": "cb76e287946ccfd47608f87f082d8d67d9c3cf25374e7bae7fb07e8115b6c93e",
+   "identity": "index:private.genuine_group_notices_681.genuine_group_notices_group_681",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX genuine_groups_681_pkey ON private.genuine_groups_681 USING btree (id)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "a0492037e1f7e95eac50fe6058437ca6a5fdf9a33fa3178fd34e2bafd343ea0c",
+   "identity": "index:private.genuine_groups_681.genuine_groups_681_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "6c3311e74432f322c967ccbd41eb56c959b738f833e7c83d4d1a31afd9d5ae3c",
+   "identity": "table:private.genuine_feed_global_681",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "6c3311e74432f322c967ccbd41eb56c959b738f833e7c83d4d1a31afd9d5ae3c",
+   "identity": "table:private.genuine_group_addons_681",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "6c3311e74432f322c967ccbd41eb56c959b738f833e7c83d4d1a31afd9d5ae3c",
+   "identity": "table:private.genuine_group_audit_681",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "6c3311e74432f322c967ccbd41eb56c959b738f833e7c83d4d1a31afd9d5ae3c",
+   "identity": "table:private.genuine_group_contracts_681",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "6c3311e74432f322c967ccbd41eb56c959b738f833e7c83d4d1a31afd9d5ae3c",
+   "identity": "table:private.genuine_group_links_681",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "6c3311e74432f322c967ccbd41eb56c959b738f833e7c83d4d1a31afd9d5ae3c",
+   "identity": "table:private.genuine_group_members_681",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "6c3311e74432f322c967ccbd41eb56c959b738f833e7c83d4d1a31afd9d5ae3c",
+   "identity": "table:private.genuine_group_notices_681",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "6c3311e74432f322c967ccbd41eb56c959b738f833e7c83d4d1a31afd9d5ae3c",
+   "identity": "table:private.genuine_groups_681",
+   "operation": "add"
+  }
+ ],
+ "migration": "681_genuine_group_tables.sql",
+ "migration_sha256": "f72f8e0efedbdba5925a95d38f1f6252273fcc266082f47ddd0d7bb878f75cde",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}

@@ -1093,3 +1093,13 @@ Owner-authorized reservations in #1465, including comment 7875699675 for M658–
 ### M670 — Titan account-ready notification authority
 
 Owner-authorized in #1465 (reservation comment 7899218213). Adds durable, service-only notification intent and dispatch authority for the Titan test pilot. Default-disabled and additive. The original account creation, consent and exact merchant channel retain authority. Pristine rollback only, using `docs/ops/670-titan-dva-account-ready-rollback.sql`. Once any notification history exists, retain the schema and keep notification dispatch disabled if rollback is necessary. Exact catalog delta, disposable PostgreSQL tests, independent reviews and environment approval required.
+
+### Reservation — Waaiio Verify enterprise group storage (#1385)
+
+| Version | Name | Branch | Status |
+|---|---|---|---|
+| 681 | genuine_group_tables | claude/verify-enterprise-addendum-517d57 | Reserved; local build; not applied |
+
+Slice A1 of the approved #1385 addendum build plan (issue comment 7978032885), under the Owner's acceptance of EQ1–EQ23 and the CTO's CQ1 = C. Number checked at reservation time against `scripts/release-v3/lock.json`, every open PR and every unmerged remote branch: `main` was at 678, 679 is the Owner's reserved card-payment number and 680 belongs to open PR #1534.
+
+Storage only: eight `private` tables for groups, the contract list, members, links, add-on switches, the global results-feed switch, the group audit trail and group notices. No function, no trigger, no route, no activation, and no change to any phase 1 or promotion object. Every privilege is revoked, `service_role` included, so later addendum migrations' versioned authority functions are the only way in (the M645/M654/M655 pattern). Requires the M649 rollout disabled and the M654/M655 scoped authority present. Rollback is pristine-only via `docs/ops/681-genuine-group-tables-rollback.sql` (refused once any group row exists). Named full-replay PostgreSQL 17 suite `lib/__tests__/genuine-group-tables-681.pg.test.ts` (17 tests, zero skips) with its own catalog-oracle step, whose body is in `scripts/ci-verify-m681-group-storage.sh` because `.github/workflows/ci.yml` is within ~2 KB of GitHub's hard 500 KB workflow-file limit, and rollback proof; generated catalog delta `supabase/catalog-deltas/681_genuine_group_tables.json`. No activation and no environment application.
