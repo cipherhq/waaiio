@@ -73,7 +73,9 @@ http_success_count() {
 
 http_result_count() {
   local file="$1"
-  jq '[.. | objects | select(has("statusCode"))] | length' "$file" 2>/dev/null || echo 0
+  # A tester that disconnected ("offline") reported nothing. Any other result counts, so one without a status
+  # code is a failure and is never left out.
+  jq '[.results[]? | select(.result.status != "offline")] | length' "$file" 2>/dev/null || echo 0
 }
 
 tls_authorized_count() {
@@ -150,9 +152,10 @@ record_dns_summary() {
   printf '| %s | %s | %s | `%s` |\n' "$label" "$noerror" "$servfail" "$exit_code" >> "$SUMMARY"
 }
 
-# Tester check. A tester that cannot open an unrelated site says nothing about Waaiio, so it is set aside for
-# this run only, by evidence and never by name. A tester that opens the unrelated site but not Waaiio still
-# counts as a failure: that is the real Nigerian DNS fault of #537. Every later measurement reuses these same
+# Tester check. A tester that opens none of the sites outside Waaiio's own domain (example.com and the two Vercel
+# controls) says nothing about Waaiio, so it is set aside for this run only, by evidence and never by name. A
+# tester that opens any of them but not Waaiio still counts as a failure: that is the real Nigerian DNS fault of
+# #537, and one failed load of one site must not hide it. Every later measurement reuses these same
 # testers (Globalping accepts a measurement ID as the location), so each one is judged by its own check.
 http_measurement tester_check https://example.com/
 tester_check_id="$(jq -r '.id // empty' "$OUT_DIR/tester_check.json" 2>/dev/null)"
@@ -192,13 +195,12 @@ TESTER_JQ='
   def tester: .probe | [.asn, .network, .city, ((.tags // []) | sort)];
   def opened: (.result.statusCode // 0) as $code | $code >= 200 and $code < 400;
 '
-set_aside="$(jq -c "$TESTER_JQ"' [.results[]?] | (map(select(opened) | tester)) as $working
+CONTROL_FILES=("$OUT_DIR/tester_check.json" "$OUT_DIR/http_prod_vercel_control.json" "$OUT_DIR/http_staging_vercel_control.json")
+set_aside="$(jq -sc "$TESTER_JQ"' [.[].results[]?] | (map(select(opened) | tester)) as $working
   | map(select(opened | not) | tester) | unique | map(select(. as $t | $working | index([$t]) | not))' \
-  "$OUT_DIR/tester_check.json" 2>/dev/null)"
+  "${CONTROL_FILES[@]}" 2>/dev/null)"
 set_aside="${set_aside:-[]}"
-working_networks="$(jq "$TESTER_JQ"' [.results[]? | select(opened) | .probe.asn] | unique | length' "$OUT_DIR/tester_check.json" 2>/dev/null)"
-working_networks="${working_networks:-0}"
-home_testers="$(jq "$TESTER_JQ"' [.results[]? | select(opened) | select((.probe.tags // []) | index("eyeball-network"))] | length' "$OUT_DIR/tester_check.json" 2>/dev/null)"
+home_testers="$(jq -s "$TESTER_JQ"' [.[].results[]? | select(opened) | select((.probe.tags // []) | index("eyeball-network")) | tester] | unique | length' "${CONTROL_FILES[@]}" 2>/dev/null)"
 home_testers="${home_testers:-0}"
 
 for json in "$OUT_DIR"/*.json; do
@@ -206,19 +208,18 @@ for json in "$OUT_DIR"/*.json; do
     "$json" > "$GATE_DIR/$(basename "$json")" 2>/dev/null
 done
 
-# Different networks among the testers that returned a result for a measurement.
+# Different networks that really reported for a measurement (see http_result_count).
 network_count() {
   local count
-  count="$(jq '[.results[]? | .probe.asn] | unique | length' "$1" 2>/dev/null)"
+  count="$(jq '[.results[]? | select(.result.status != "offline") | .probe.asn // empty] | unique | length' "$1" 2>/dev/null)"
   echo "${count:-0}"
 }
 
 printf '## Tester check\n\n' >> "$SUMMARY"
-printf 'Each tester first opens an unrelated site (`example.com`). One that cannot is set aside for this run.\n\n' >> "$SUMMARY"
-printf -- '- Networks with a working tester: **%s** (at least %s needed)\n' "$working_networks" "$MIN_NETWORKS" >> "$SUMMARY"
+printf 'A tester that opens neither `example.com` nor a Vercel control is set aside for this run.\n\n' >> "$SUMMARY"
 printf -- '- Working home/mobile testers: **%s**\n' "$home_testers" >> "$SUMMARY"
 printf -- '- Testers set aside: **%s**\n' "$(jq -r 'length' <<<"$set_aside")" >> "$SUMMARY"
-jq -r '.[] | "  - AS\(.[0]) \(.[1]), \(.[2])"' <<<"$set_aside" >> "$SUMMARY"
+jq -r '.[] | "  - AS\(.[0]) \(.[1]), \(.[2])" | gsub("[\r\n]"; " ")' <<<"$set_aside" >> "$SUMMARY"
 printf '\n' >> "$SUMMARY"
 
 printf '## HTTP/TLS verdict\n\n' >> "$SUMMARY"
@@ -311,7 +312,8 @@ else
 fi
 
 enough_testers=true
-if [[ "$working_networks" -lt "$MIN_NETWORKS" ]]; then enough_testers=false; fi
+# Without the tester check's ID, later measurements may have used other testers, so nothing can be judged.
+if [[ -z "$tester_check_id" ]]; then enough_testers=false; fi
 for name in http_prod_apex http_prod_www http_prod_vercel_control; do
   if [[ "$(network_count "$GATE_DIR/$name.json")" -lt "$MIN_NETWORKS" ]]; then enough_testers=false; fi
 done

@@ -21,8 +21,12 @@ interface Tester {
   cannotOpen?: string[];
   /** The tester's own resolver answers SERVFAIL for Waaiio. */
   servfail?: boolean;
-  /** Measurements (target host) this tester returns nothing for. */
+  /** Hosts this tester returns nothing for. */
   missingFrom?: string[];
+  /** Hosts for which this tester had disconnected: Globalping then answers "offline" with no status code. */
+  offlineFor?: string[];
+  /** Hosts for which this tester fails without any status code. */
+  noStatusCodeFor?: string[];
 }
 const WORKONLINE: Tester = { asn: 37271, network: 'Workonline', tags: ['eyeball-network', 'u-a'] };
 const SITEHUB: Tester = { asn: 214354, network: 'SiteHUB', tags: ['datacenter-network', 'u-b'] };
@@ -40,6 +44,8 @@ const { testers, noTesterCheck } = JSON.parse(process.env.STUB_CASE);
 if (noTesterCheck && host === 'example.com') { console.error('rate limit exceeded'); process.exit(1); }
 const results = testers.filter(t => !(t.missingFrom || []).includes(host)).map(t => {
   const probe = { country: 'NG', city: 'Lagos', asn: t.asn, network: t.network, tags: t.tags };
+  if ((t.offlineFor || []).includes(host)) return { probe, result: { status: 'offline', rawOutput: 'This probe is currently offline.' } };
+  if ((t.noStatusCodeFor || []).includes(host) && type === 'http') return { probe, result: { status: 'failed', rawOutput: '' } };
   if (type === 'dns') {
     const bad = t.servfail && host.endsWith('waaiio.com') && !args.includes('--resolver');
     return { probe, result: { status: 'finished', statusCode: 0, rawOutput: bad ? 'status: SERVFAIL' : 'status: NOERROR' } };
@@ -111,6 +117,20 @@ describe('Nigeria reachability gate', { timeout: 60_000 }, () => {
     expect(run.summary).toContain('**FAIL — CUSTOM DOMAIN PATH**');
   });
 
+  // One failed load of example.com must not discard a home/mobile tester that shows the #537 fault.
+  it.concurrent('fails when a tester misses only example.com, opens a Vercel control and cannot look up Waaiio', async () => {
+    const run = await gate([{ ...WORKONLINE, cannotOpen: ['example.com', 'waaiio.com', 'www.waaiio.com'], servfail: true }, SITEHUB, AFRICLOUD]);
+    expect(run.code).toBe(1);
+    expect(run.summary).toContain('**FAIL — ');
+    expect(run.summary).toContain('Testers set aside: **0**');
+  });
+
+  it.concurrent('counts a Waaiio result without a status code as a failure', async () => {
+    const run = await gate([{ ...WORKONLINE, noStatusCodeFor: ['waaiio.com'] }, SITEHUB, AFRICLOUD]);
+    expect(run.code).toBe(1);
+    expect(run.summary).toContain('| Production apex `waaiio.com` | ❌ FAIL | 2/3 |');
+  });
+
   it.concurrent('fails on SERVFAIL for Waaiio at a working home/mobile tester', async () => {
     const run = await gate([{ ...WORKONLINE, servfail: true }, SITEHUB]);
     expect(run.code).toBe(1);
@@ -122,6 +142,7 @@ describe('Nigeria reachability gate', { timeout: 60_000 }, () => {
     ['one working network is left', [WORKONLINE, DATACAMP]],
     ['the working testers share one network', [SITEHUB, { ...SITEHUB, tags: ['datacenter-network', 'u-e'] }]],
     ['working testers return nothing for www', [WORKONLINE, { ...SITEHUB, missingFrom: ['www.waaiio.com'] }]],
+    ['a tester goes offline and one network is left for apex', [WORKONLINE, { ...SITEHUB, offlineFor: ['waaiio.com'] }]],
     ['no tester answers', []],
   ])('is inconclusive, never a pass, when %s', async (_name, testers) => {
     const run = await gate(testers);
