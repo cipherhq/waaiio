@@ -92,7 +92,11 @@ export type StepUpAction =
   | 'titan_dva_refund_reserve'
   | 'titan_dva_test_authorize_held_recovery'
   | 'titan_dva_test_reconcile_held'
-  | 'titan_dva_test_repair_confirmation';
+  | 'titan_dva_test_repair_confirmation'
+  // Waaiio Verify enterprise groups (#1385 ES5, M682): both grant or end access across
+  // businesses. EQ1 A leaves no third action, because only the brand's own owner activates a link.
+  | 'genuine_group_member_invite'
+  | 'genuine_group_close';
 
 const STEP_UP_MAX_AGE_SECONDS = 300; // 5 minutes
 
