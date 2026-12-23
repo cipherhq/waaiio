@@ -26,8 +26,32 @@ only the first moves the error from `permission denied for table resellers` to
 - `supabase/migrations/679_services_anon_policy_scope.sql` (new)
 - `supabase/catalog-deltas/679_services_anon_policy_scope.json` (new, generated
   by the PostgreSQL 17 catalog oracle)
-- `lib/__tests__/service-booking-anon-679.pg.test.ts` (new, 9 tests, runs in the
-  isolated-PG job, which gives it its own database)
+- `lib/__tests__/service-booking-anon-679-db.test.ts` (new, 10 tests)
+- `.github/workflows/ci.yml` (one step in `migration-shard-a` runs that file)
+- `scripts/ci-main-app-tests.sh` (excludes it from the no-database job, as every
+  other `*-db.test.ts` is excluded)
+- `lib/__tests__/service-categories-migration.pg.test.ts` (one assertion
+  re-pinned, deliberately — see below)
+
+**One existing assertion changed, and why.** `service-categories-migration.pg.test.ts`
+pinned `expect(beforeAnon).toEqual({ code: '42501' })` — it recorded, as a fixed
+value, that an anonymous read of `public.services` fails. That is the defect
+this migration removes, so the pin had to move: it now expects the same rows an
+authenticated caller sees. The invariant that test actually guards is unchanged
+and still asserted on the next line — migration 657 must not alter anonymous
+access. The new value is commented in place, naming M679 as the reason.
+
+**Where the test runs, and why.** In `migration-shard-a`, against the fully
+migrated `waaiio_test`. Not in the isolated-PG job: that job clones each
+`*.pg.test.ts` file a database made from `security_acl_test`, which has no
+migrations applied — no `public.services`, no `public.resellers`, no
+`public.is_admin()`. This suite turns on the *real* ACL of the real
+`is_admin()`, which `374` and `439` revoke from `anon`; a hand-built stand-in
+could get that wrong, which is exactly how an earlier draft of the test passed
+while the defect was still live. `waaiio_test` is shared by around forty later
+steps in that job, so every fixture, grant and policy change the suite makes is
+inside a `BEGIN … ROLLBACK`, and its final test fingerprints the policies,
+grants and rows to prove the database is left exactly as it was found.
 
 **What it affects.** Two anonymous pages that read services and swallow the
 error into an empty list: the public booking page `app/b/[slug]/page.tsx`
@@ -43,8 +67,8 @@ Verified on a fully-migrated disposable PostgreSQL, with production's real
 `is_admin` ACL, that an anonymous read returns active services, still excludes
 inactive ones, still cannot read `businesses` or `resellers`, still cannot
 execute `is_admin()`, and cannot insert, update or delete a service; and that
-owner read/update still works. The test fails if the migration is a no-op *and*
-if only the owner policy is scoped.
+owner read/update still works. The suite fails if the migration is a no-op, and fails if only the owner
+policy is scoped — the half-fix an earlier round mistook for the fix.
 
 **Related, not fixed here.** `public.products` carries the same pattern; every
 public shop page reads products through the service client, so no customer-facing

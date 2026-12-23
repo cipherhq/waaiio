@@ -221,9 +221,18 @@ describe('M657 service categories', () => {
     expect(beforeAuthenticated).toEqual({
       visible: [active, deleted, classService, giving].sort().map(id => ({ id, is_active: true })),
     });
-    // The historical owner-policy subquery needs businesses SELECT, which the
-    // observed hosted anonymous role lacks. Preserve this pre-existing result.
-    expect(beforeAnon).toEqual({ code: '42501' });
+    // Updated deliberately by migration 679, not relaxed. This line used to
+    // pin `{ code: '42501' }`: the owner policy's businesses subquery and
+    // admin_select_services both applied to role `public`, and the hosted
+    // anonymous role has neither SELECT on businesses (M293) nor EXECUTE on
+    // is_admin() (M374, M439), so every anonymous read of public.services
+    // aborted — which is why /b/<slug> showed no services for any merchant.
+    // M679 scopes both policies to `authenticated`, leaving
+    // public_read_active_services (M149, `is_active = true`) as the only
+    // policy an anonymous request evaluates, so the active rows come back.
+    // What this test guards is unchanged and still asserted below: M657 must
+    // not alter anonymous access.
+    expect(beforeAnon).toEqual(beforeAuthenticated);
     expect(await publicRead('anon', null)).toEqual(beforeAnon);
     expect((await asRole('authenticated', ownerId, 'SELECT id FROM public.services WHERE id = $1', [inactive])).rows).toEqual([{ id: inactive }]);
     expect((await asRole('authenticated', unrelatedId, 'SELECT category FROM public.services WHERE id = $1', [active])).rows)
