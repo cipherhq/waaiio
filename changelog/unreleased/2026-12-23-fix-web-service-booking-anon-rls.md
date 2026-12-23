@@ -1,6 +1,6 @@
 ## 2026-12-23 — Public booking page can list a merchant's services again
 
-**What changed.** Migration `679_services_anon_policy_scope.sql` scopes both
+**What changed.** Migration `680_services_anon_policy_scope.sql` scopes both
 `public`-role RLS policies on `public.services` — `"Owners manage own services"`
 and `"admin_select_services"` — to the `authenticated` role. Their expressions
 are unchanged.
@@ -23,10 +23,10 @@ only the first moves the error from `permission denied for table resellers` to
 `permission denied for function is_admin`; both had to be scoped.
 
 **Files.**
-- `supabase/migrations/679_services_anon_policy_scope.sql` (new)
-- `supabase/catalog-deltas/679_services_anon_policy_scope.json` (new, generated
+- `supabase/migrations/680_services_anon_policy_scope.sql` (new)
+- `supabase/catalog-deltas/680_services_anon_policy_scope.json` (new, generated
   by the PostgreSQL 17 catalog oracle)
-- `lib/__tests__/service-booking-anon-679-db.test.ts` (new, 10 tests)
+- `lib/__tests__/service-booking-anon-680-db.test.ts` (new, 10 tests)
 - `.github/workflows/ci.yml` (one step in `migration-shard-a` runs that file)
 - `scripts/ci-main-app-tests.sh` (excludes it from the no-database job, as every
   other `*-db.test.ts` is excluded)
@@ -39,10 +39,10 @@ value, that an anonymous read of `public.services` fails. That is the defect
 this migration removes, so the pin had to move: it now expects the same rows an
 authenticated caller sees. The invariant that test actually guards is unchanged
 and still asserted on the next line — migration 657 must not alter anonymous
-access. The new value is commented in place, naming M679 as the reason.
+access. The new value is commented in place, naming M680 as the reason.
 
 The same file also expected an anonymous `UPDATE` to be rejected with 42501.
-Pre-M679 it aborted because evaluating the policies was itself denied; with
+Pre-M680 it aborted because evaluating the policies was itself denied; with
 both scoped to `authenticated` no policy matches an anonymous `UPDATE`, so RLS
 behaves normally and the statement affects no rows. The assertion now expects
 `rowCount` 0. The property it guards is unchanged — an anonymous caller still

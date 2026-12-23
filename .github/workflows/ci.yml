@@ -438,7 +438,7 @@ jobs:
           fi
           echo "✅ #1075 messaging charge tests complete — 6 passed, zero skips."
 
-      - name: "M679 anonymous service listing on /b/<slug> (real PostgreSQL)"
+      - name: "M680 anonymous service listing on /b/<slug> (real PostgreSQL)"
         env:
           TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_test
           REQUIRE_PG_TESTS: 'true'
@@ -452,27 +452,27 @@ jobs:
           # Every fixture, grant and policy change it makes is inside a
           # BEGIN .. ROLLBACK, and its last test fingerprints the database to
           # prove this shared waaiio_test is left exactly as it was found.
-          test -f lib/__tests__/service-booking-anon-679-db.test.ts
+          test -f lib/__tests__/service-booking-anon-680-db.test.ts
           set +e
-          OUTPUT=$(npx vitest run lib/__tests__/service-booking-anon-679-db.test.ts --reporter=verbose 2>&1)
+          OUTPUT=$(npx vitest run lib/__tests__/service-booking-anon-680-db.test.ts --reporter=verbose 2>&1)
           TEST_EXIT=$?
           set -e
           echo "$OUTPUT"
           if [ $TEST_EXIT -ne 0 ]; then
-            echo "❌ M679 anonymous service listing tests exited with code $TEST_EXIT."
+            echo "❌ M680 anonymous service listing tests exited with code $TEST_EXIT."
             exit 1
           fi
           # Strip ANSI colour codes before matching vitest's summary line.
           PLAIN=$(printf '%s\n' "$OUTPUT" | sed 's/\x1b\[[0-9;]*m//g')
           if echo "$PLAIN" | grep -qE '[1-9][0-9]* skipped'; then
-            echo "❌ M679 anonymous service listing tests had skipped tests. All must execute."
+            echo "❌ M680 anonymous service listing tests had skipped tests. All must execute."
             exit 1
           fi
           if ! echo "$PLAIN" | grep -qE 'Tests +10 passed \(10\)'; then
-            echo "❌ Expected 10 passed M679 anonymous service listing tests."
+            echo "❌ Expected 10 passed M680 anonymous service listing tests."
             exit 1
           fi
-          echo "✅ M679 anonymous service listing tests complete — 10 passed, zero skips."
+          echo "✅ M680 anonymous service listing tests complete — 10 passed, zero skips."
 
       - name: "Pay-link state tests (real PostgreSQL)"
         env:

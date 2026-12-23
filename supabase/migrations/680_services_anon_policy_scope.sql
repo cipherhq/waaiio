@@ -1,5 +1,5 @@
 -- ═══════════════════════════════════════════════════════
--- 679: Let anonymous visitors list a merchant's active services again
+-- 680: Let anonymous visitors list a merchant's active services again
 --
 -- Symptom: the public booking page /b/<slug> rendered "No services available
 -- at this time" for every merchant, however many active services they had.
@@ -90,7 +90,7 @@ BEGIN
       AND policyname IN ('Owners manage own services', 'admin_select_services')
       AND roles::text <> '{authenticated}'
   LOOP
-    RAISE EXCEPTION 'MIGRATION 679 VERIFICATION FAILED: policy % is not scoped to authenticated', v_roles;
+    RAISE EXCEPTION 'MIGRATION 680 VERIFICATION FAILED: policy % is not scoped to authenticated', v_roles;
   END LOOP;
 
   SELECT count(*) INTO v_unsafe
@@ -99,7 +99,7 @@ BEGIN
     AND policyname IN ('Owners manage own services', 'admin_select_services');
 
   IF v_unsafe <> 2 THEN
-    RAISE EXCEPTION 'MIGRATION 679 VERIFICATION FAILED: expected 2 scoped policies, found %', v_unsafe;
+    RAISE EXCEPTION 'MIGRATION 680 VERIFICATION FAILED: expected 2 scoped policies, found %', v_unsafe;
   END IF;
 
   -- The invariant this migration exists to hold: nothing an anonymous request
@@ -118,11 +118,11 @@ BEGIN
       RESET ROLE;
     EXCEPTION WHEN insufficient_privilege THEN
       RESET ROLE;
-      RAISE EXCEPTION 'MIGRATION 679 VERIFICATION FAILED: an anonymous read of public.services is still denied (%)', SQLERRM;
+      RAISE EXCEPTION 'MIGRATION 680 VERIFICATION FAILED: an anonymous read of public.services is still denied (%)', SQLERRM;
     END;
-    RAISE NOTICE 'MIGRATION 679 VERIFICATION: an anonymous read of public.services succeeds';
+    RAISE NOTICE 'MIGRATION 680 VERIFICATION: an anonymous read of public.services succeeds';
   ELSE
-    RAISE NOTICE 'MIGRATION 679 VERIFICATION: anon holds no SELECT grant on public.services here; behavioural check skipped, policy scoping asserted above';
+    RAISE NOTICE 'MIGRATION 680 VERIFICATION: anon holds no SELECT grant on public.services here; behavioural check skipped, policy scoping asserted above';
   END IF;
 END;
 $$;

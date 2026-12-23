@@ -1,5 +1,5 @@
 /**
- * Migration 679: anonymous visitors can list a merchant's active services
+ * Migration 680: anonymous visitors can list a merchant's active services
  * — real PostgreSQL, real migrated schema, real `public.is_admin()` ACL.
  *
  * WHY THIS FILE IS NAMED `-db.test.ts` AND NOT `.pg.test.ts`
@@ -24,8 +24,8 @@
  * SELECT/INSERT/UPDATE/DELETE privilege of `anon` and `authenticated` on
  * services, businesses and resellers, their schema USAGE and EXECUTE on
  * is_admin(), the policy count, and a row count for each table this file
- * inserts into — and requires every one unchanged from the first test to the
- * last.
+ * inserts into, directly or through a trigger — and requires every one
+ * unchanged from the first test to the last.
  *
  * THE DEFECT
  * `public.services` carried two permissive policies that applied to role
@@ -83,13 +83,13 @@ function rows(out: string): string[] {
     .filter(l => l && !['BEGIN', 'SET', 'ROLLBACK', 'COMMIT', 'RESET', 'DO'].includes(l));
 }
 
-const MIGRATION_PATH = resolve(process.cwd(), 'supabase/migrations/679_services_anon_policy_scope.sql');
+const MIGRATION_PATH = resolve(process.cwd(), 'supabase/migrations/680_services_anon_policy_scope.sql');
 const MIGRATION = readFileSync(MIGRATION_PATH, 'utf-8');
 
-const OWNER = '00000000-0000-0000-0000-000000679001';
-const BIZ = '00000000-0000-0000-0000-000000679010';
-const SVC_ON = '00000000-0000-0000-0000-000000679030';
-const SVC_OFF = '00000000-0000-0000-0000-000000679031';
+const OWNER = '00000000-0000-0000-0000-000000680001';
+const BIZ = '00000000-0000-0000-0000-000000680010';
+const SVC_ON = '00000000-0000-0000-0000-000000680030';
+const SVC_OFF = '00000000-0000-0000-0000-000000680031';
 
 /**
  * Supabase grants anon/authenticated on public tables through ALTER DEFAULT
@@ -110,15 +110,15 @@ const PRODUCTION_GRANTS = `
 const FIXTURES = `
   INSERT INTO auth.users (id) VALUES ('${OWNER}') ON CONFLICT DO NOTHING;
   INSERT INTO public.businesses (id, owner_id, name, slug, address, city, phone)
-    VALUES ('${BIZ}', '${OWNER}', 'M679 Booking Biz', 'm679-booking-biz',
-            '1 Test Street', 'Lagos', '+2348000000679');
+    VALUES ('${BIZ}', '${OWNER}', 'M680 Booking Biz', 'm680-booking-biz',
+            '1 Test Street', 'Lagos', '+2348000000680');
   INSERT INTO public.services (id, business_id, name, is_active) VALUES
-    ('${SVC_ON}',  '${BIZ}', 'M679 Visible Service', true),
-    ('${SVC_OFF}', '${BIZ}', 'M679 Retired Service', false);
+    ('${SVC_ON}',  '${BIZ}', 'M680 Visible Service', true),
+    ('${SVC_OFF}', '${BIZ}', 'M680 Retired Service', false);
 `;
 
 /** The two policies exactly as they stood before this migration: role `public`. */
-const PRE_679_OWNER_POLICY = `
+const PRE_680_OWNER_POLICY = `
   DROP POLICY IF EXISTS "Owners manage own services" ON public.services;
   CREATE POLICY "Owners manage own services" ON public.services
     FOR ALL USING (
@@ -127,7 +127,7 @@ const PRE_679_OWNER_POLICY = `
       business_id IN (SELECT businesses.id FROM public.businesses WHERE businesses.owner_id = auth.uid())
     );
 `;
-const PRE_679_ADMIN_POLICY = `
+const PRE_680_ADMIN_POLICY = `
   DROP POLICY IF EXISTS "admin_select_services" ON public.services;
   CREATE POLICY "admin_select_services" ON public.services
     FOR SELECT USING (public.is_admin());
@@ -151,7 +151,10 @@ const describeDb = !TEST_DB ? describe.skip : describe;
  * last test can prove the shared database came out exactly as it went in.
  */
 const FINGERPRINT = `
-  SELECT 'FP:' || string_agg(x, '|' ORDER BY x) FROM (
+  -- replace(chr(10)) keeps the aggregate on ONE physical line. Without it rows()
+  -- splits on newlines and fingerprint() keeps only the first, so a policy
+  -- expression containing a newline silently truncated the entire check.
+  SELECT 'FP:' || replace(string_agg(x, '|' ORDER BY x), chr(10), ' ') FROM (
     SELECT policyname || '~' || roles::text || '~' || coalesce(qual,'') || '~' || coalesce(with_check,'') AS x
       FROM pg_policies WHERE schemaname='public' AND tablename='services'
     UNION ALL
@@ -178,6 +181,10 @@ const FINGERPRINT = `
     SELECT 'rows:businesses=' || (SELECT count(*)::text FROM public.businesses WHERE id = '${BIZ}')
     UNION ALL
     SELECT 'rows:users=' || (SELECT count(*)::text FROM auth.users WHERE id = '${OWNER}')
+    UNION ALL
+    -- auth.users carries on_auth_user_created, so the insert above creates a
+    -- profiles row indirectly. Counted here so the backstop covers it too.
+    SELECT 'rows:profiles=' || (SELECT count(*)::text FROM public.profiles WHERE id = '${OWNER}')
   ) s;
 `;
 
@@ -191,7 +198,7 @@ function result(out: string): string[] {
     .map(l => l.slice('RESULT:'.length));
 }
 
-describeDb('Migration 679: anonymous service listing on the public booking page', () => {
+describeDb('Migration 680: anonymous service listing on the public booking page', () => {
   let before = '';
 
   it('runs against the real schema, with production\'s is_admin ACL', () => {
@@ -210,31 +217,31 @@ describeDb('Migration 679: anonymous service listing on the public booking page'
   });
 
   // ══ the defect, in both of its layers ══
-  it('pre-679: an anonymous read is denied through businesses/resellers', () => {
-    expect(scenario(`${PRODUCTION_GRANTS}${PRE_679_OWNER_POLICY}${PRE_679_ADMIN_POLICY}${FIXTURES}${ANON_READ}`))
+  it('pre-680: an anonymous read is denied through businesses/resellers', () => {
+    expect(scenario(`${PRODUCTION_GRANTS}${PRE_680_OWNER_POLICY}${PRE_680_ADMIN_POLICY}${FIXTURES}${ANON_READ}`))
       .toMatch(/permission denied for table (businesses|resellers)/);
   });
 
   it('scoping ONLY the owner policy is not enough — is_admin() still blocks it', () => {
-    const ownerOnly = PRE_679_OWNER_POLICY.replace('FOR ALL USING', 'FOR ALL TO authenticated USING');
-    expect(scenario(`${PRODUCTION_GRANTS}${ownerOnly}${PRE_679_ADMIN_POLICY}${FIXTURES}${ANON_READ}`))
+    const ownerOnly = PRE_680_OWNER_POLICY.replace('FOR ALL USING', 'FOR ALL TO authenticated USING');
+    expect(scenario(`${PRODUCTION_GRANTS}${ownerOnly}${PRE_680_ADMIN_POLICY}${FIXTURES}${ANON_READ}`))
       .toContain('permission denied for function is_admin');
   });
 
   // ══ the fix, applied to the broken state, end to end ══
-  it('applying migration 679 to the pre-679 state makes the anonymous read work', () => {
-    const r = scenario(`${PRODUCTION_GRANTS}${PRE_679_OWNER_POLICY}${PRE_679_ADMIN_POLICY}${FIXTURES}
+  it('applying migration 680 to the pre-680 state makes the anonymous read work', () => {
+    const r = scenario(`${PRODUCTION_GRANTS}${PRE_680_OWNER_POLICY}${PRE_680_ADMIN_POLICY}${FIXTURES}
       ${MIGRATION}
       SET LOCAL ROLE anon;
       SELECT 'RESULT:' || name FROM public.services WHERE business_id = '${BIZ}' AND is_active;
       RESET ROLE;`);
     expect(r).not.toContain('VERIFICATION FAILED');
     expect(r).not.toContain('ERROR');
-    expect(result(r)).toEqual(['M679 Visible Service']);
+    expect(result(r)).toEqual(['M680 Visible Service']);
   });
 
   it('after the migration both policies are scoped, with their expressions intact', () => {
-    const r = scenario(`${PRODUCTION_GRANTS}${PRE_679_OWNER_POLICY}${PRE_679_ADMIN_POLICY}
+    const r = scenario(`${PRODUCTION_GRANTS}${PRE_680_OWNER_POLICY}${PRE_680_ADMIN_POLICY}
       ${MIGRATION}
       SELECT 'RESULT:' || policyname || '=' || roles::text FROM pg_policies
         WHERE schemaname='public' AND tablename='services'
@@ -255,7 +262,7 @@ describeDb('Migration 679: anonymous service listing on the public booking page'
   });
 
   it('an anonymous visitor still cannot see an inactive service', () => {
-    const r = scenario(`${PRODUCTION_GRANTS}${PRE_679_OWNER_POLICY}${PRE_679_ADMIN_POLICY}${FIXTURES}
+    const r = scenario(`${PRODUCTION_GRANTS}${PRE_680_OWNER_POLICY}${PRE_680_ADMIN_POLICY}${FIXTURES}
       ${MIGRATION}
       SET LOCAL ROLE anon;
       SELECT 'RESULT:' || count(*) FROM public.services WHERE id = '${SVC_OFF}';
@@ -267,7 +274,7 @@ describeDb('Migration 679: anonymous service listing on the public booking page'
   // ══ nothing else opened up ══
   it('an anonymous visitor still cannot read businesses or resellers', () => {
     for (const table of ['businesses', 'resellers']) {
-      expect(scenario(`${PRODUCTION_GRANTS}${PRE_679_OWNER_POLICY}${PRE_679_ADMIN_POLICY}
+      expect(scenario(`${PRODUCTION_GRANTS}${PRE_680_OWNER_POLICY}${PRE_680_ADMIN_POLICY}
         ${MIGRATION}
         SET LOCAL ROLE anon; SELECT count(*) FROM public.${table};`))
         .toContain('permission denied');
@@ -275,17 +282,17 @@ describeDb('Migration 679: anonymous service listing on the public booking page'
   });
 
   it('an anonymous visitor cannot insert, update or delete a service', () => {
-    expect(scenario(`${PRODUCTION_GRANTS}${PRE_679_OWNER_POLICY}${PRE_679_ADMIN_POLICY}${FIXTURES}
+    expect(scenario(`${PRODUCTION_GRANTS}${PRE_680_OWNER_POLICY}${PRE_680_ADMIN_POLICY}${FIXTURES}
       ${MIGRATION}
       SET LOCAL ROLE anon;
       INSERT INTO public.services (id, business_id, name, is_active)
-        VALUES ('00000000-0000-0000-0000-000000679099', '${BIZ}', 'M679 Injected', true);`))
+        VALUES ('00000000-0000-0000-0000-000000680099', '${BIZ}', 'M680 Injected', true);`))
       .toMatch(/row-level security|permission denied/i);
 
-    const r = scenario(`${PRODUCTION_GRANTS}${PRE_679_OWNER_POLICY}${PRE_679_ADMIN_POLICY}${FIXTURES}
+    const r = scenario(`${PRODUCTION_GRANTS}${PRE_680_OWNER_POLICY}${PRE_680_ADMIN_POLICY}${FIXTURES}
       ${MIGRATION}
       SET LOCAL ROLE anon;
-      WITH u AS (UPDATE public.services SET name='M679 Hijacked' WHERE id='${SVC_ON}' RETURNING 1)
+      WITH u AS (UPDATE public.services SET name='M680 Hijacked' WHERE id='${SVC_ON}' RETURNING 1)
         SELECT 'RESULT:updated=' || count(*) FROM u;
       WITH d AS (DELETE FROM public.services WHERE id='${SVC_ON}' RETURNING 1)
         SELECT 'RESULT:deleted=' || count(*) FROM d;
@@ -294,12 +301,12 @@ describeDb('Migration 679: anonymous service listing on the public booking page'
   });
 
   it('the owner still reads and updates their own services', () => {
-    const r = scenario(`${PRODUCTION_GRANTS}${PRE_679_OWNER_POLICY}${PRE_679_ADMIN_POLICY}${FIXTURES}
+    const r = scenario(`${PRODUCTION_GRANTS}${PRE_680_OWNER_POLICY}${PRE_680_ADMIN_POLICY}${FIXTURES}
       ${MIGRATION}
       SET LOCAL ROLE authenticated;
       SET LOCAL request.jwt.claim.sub = '${OWNER}';
       SELECT 'RESULT:read=' || count(*) FROM public.services WHERE business_id = '${BIZ}';
-      WITH u AS (UPDATE public.services SET name='M679 Retired Service' WHERE id='${SVC_OFF}' RETURNING 1)
+      WITH u AS (UPDATE public.services SET name='M680 Retired Service' WHERE id='${SVC_OFF}' RETURNING 1)
         SELECT 'RESULT:updated=' || count(*) FROM u;
       RESET ROLE;`);
     expect(r).not.toContain('ERROR');

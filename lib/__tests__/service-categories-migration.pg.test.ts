@@ -208,8 +208,8 @@ describe('M657 service categories', () => {
     expect((await asRole('authenticated', unrelatedId, 'UPDATE public.services SET category = NULL WHERE id = $1', [active])).rowCount).toBe(0);
     await expect(asRole('authenticated', unrelatedId, "INSERT INTO public.services (business_id, name, category) VALUES ($1, 'Forbidden', 'Forbidden')", [business]))
       .rejects.toMatchObject({ code: '42501' });
-    // Updated deliberately by migration 679, not relaxed. This used to expect a
-    // 42501 rejection: pre-M679 an anonymous UPDATE aborted because evaluating
+    // Updated deliberately by migration 680, not relaxed. This used to expect a
+    // 42501 rejection: pre-M680 an anonymous UPDATE aborted because evaluating
     // the policies was itself denied — the owner policy's businesses subquery
     // (anon has no SELECT on businesses, M293) and admin_select_services'
     // is_admin() (EXECUTE revoked by M374/M439). With both scoped to
@@ -230,13 +230,13 @@ describe('M657 service categories', () => {
     expect(beforeAuthenticated).toEqual({
       visible: [active, deleted, classService, giving].sort().map(id => ({ id, is_active: true })),
     });
-    // Updated deliberately by migration 679, not relaxed. This line used to
+    // Updated deliberately by migration 680, not relaxed. This line used to
     // pin `{ code: '42501' }`: the owner policy's businesses subquery and
     // admin_select_services both applied to role `public`, and the hosted
     // anonymous role has neither SELECT on businesses (M293) nor EXECUTE on
     // is_admin() (M374, M439), so every anonymous read of public.services
     // aborted — which is why /b/<slug> showed no services for any merchant.
-    // M679 scopes both policies to `authenticated`, leaving
+    // M680 scopes both policies to `authenticated`, leaving
     // public_read_active_services (M149, `is_active = true`) as the only
     // policy an anonymous request evaluates, so the active rows come back.
     // What this test guards is unchanged and still asserted below: M657 must

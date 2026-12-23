@@ -30,8 +30,8 @@
    "operation": "modify"
   }
  ],
- "migration": "679_services_anon_policy_scope.sql",
- "migration_sha256": "f94ed1998690d22a1b71c8bbc363fc11c0bd18c2b0486e66900280b2dee1fce3",
+ "migration": "680_services_anon_policy_scope.sql",
+ "migration_sha256": "0690d298251e48c219dce6499cbd76eb0aca7e3cef524936318dbed3e6d69fe8",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1
