@@ -28,6 +28,7 @@ export function ConsentedCustomerPicker({ businessId, onSelect }: { businessId: 
       <input value={query} onChange={event => setQuery(event.target.value)} placeholder="Search name or phone" className="mt-1 w-full rounded-lg border p-2" />
     </label>
     {status && <p role="status" className="mt-1 text-xs text-gray-500">{status}</p>}
-    {customers.map(customer => <button type="button" key={customer.phone} className="block w-full p-2 text-left text-sm hover:bg-gray-50" onClick={() => { onSelect(customer); setQuery(''); setCustomers([]); }}>{customer.name || 'Customer'} · {customer.phone}</button>)}
+    {/* ph-no-capture: analytics must never record a customer's name or number. */}
+    {customers.map(customer => <button type="button" key={customer.phone} className="ph-no-capture block w-full p-2 text-left text-sm hover:bg-gray-50" onClick={() => { onSelect(customer); setQuery(''); setCustomers([]); }}>{customer.name || 'Customer'} · {customer.phone}</button>)}
   </div>;
 }

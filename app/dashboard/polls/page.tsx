@@ -216,7 +216,8 @@ export default function PollsPage() {
                 <p className="text-sm font-medium text-gray-700">Select contacts ({selectedPhones.length}/{contacts.length})</p>
                 <button onClick={() => setSelectedPhones(selectedPhones.length === contacts.length ? [] : contacts.map(c => c.phone))} className="text-xs text-blue-600">{selectedPhones.length === contacts.length ? 'Deselect all' : 'Select all'}</button>
               </div>
-              <div className="max-h-60 overflow-y-auto space-y-1">
+              {/* ph-no-capture: analytics must never record a contact's name or number. */}
+              <div className="ph-no-capture max-h-60 overflow-y-auto space-y-1">
                 {contactsLoading && <p role="status" className="text-sm text-gray-500">Loading opted-in contacts…</p>}
                 {contactsError && <p role="alert" className="text-sm text-red-600">{contactsError}</p>}
                 {contactsTruncated && <p className="text-sm text-amber-700">This list is incomplete. Showing up to 500 opted-in contacts; send only to the selected numbers.</p>}

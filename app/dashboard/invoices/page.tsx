@@ -822,7 +822,8 @@ function BusinessInvoices({ business, userId }: { business: Business; userId: st
                   <button type="button" disabled={saving} onClick={startSeparateInvoice} className="mt-2 block font-medium text-brand">Start a separate invoice</button>
                 </>}
               </div>}
-              {priorDetails ? <div className="rounded border border-gray-200 p-3 text-sm">
+              {/* ph-no-capture: analytics must never record a customer's name or address. */}
+              {priorDetails ? <div className="ph-no-capture rounded border border-gray-200 p-3 text-sm">
                 <p className="font-semibold">Previous submission</p>
                 <p>{priorDetails.customer_name}</p>
                 <ul className="mt-1 list-inside list-disc">{priorDetails.items.map((item, index) => <li key={index}>{item.quantity} × {item.description}</li>)}</ul>

@@ -279,7 +279,8 @@ export default function TicketsPage() {
                 <SortableTh {...sortProps('scanned')} scope="col" className="px-4 py-3 text-left font-medium text-gray-500">Scanned</SortableTh>
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-50">
+            {/* ph-no-capture: analytics must never record a guest's name. */}
+            <tbody className="ph-no-capture divide-y divide-gray-50">
               {sortedTickets.map(ticket => (
                 <tr
                   key={ticket.id}
