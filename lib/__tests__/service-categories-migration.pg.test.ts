@@ -208,8 +208,17 @@ describe('M657 service categories', () => {
     expect((await asRole('authenticated', unrelatedId, 'UPDATE public.services SET category = NULL WHERE id = $1', [active])).rowCount).toBe(0);
     await expect(asRole('authenticated', unrelatedId, "INSERT INTO public.services (business_id, name, category) VALUES ($1, 'Forbidden', 'Forbidden')", [business]))
       .rejects.toMatchObject({ code: '42501' });
-    await expect(asRole('anon', null, "UPDATE public.services SET category = 'Forbidden' WHERE id = $1", [active]))
-      .rejects.toMatchObject({ code: '42501' });
+    // Updated deliberately by migration 680, not relaxed. This used to expect a
+    // 42501 rejection: pre-M680 an anonymous UPDATE aborted because evaluating
+    // the policies was itself denied — the owner policy's businesses subquery
+    // (anon has no SELECT on businesses, M293) and admin_select_services'
+    // is_admin() (EXECUTE revoked by M374/M439). With both scoped to
+    // `authenticated`, no policy matches an anonymous UPDATE, so RLS does what
+    // it normally does and the statement affects no rows. The anonymous caller
+    // still cannot change a service, which is the property this test guards:
+    // the row is re-read unchanged at the end of this test. The anonymous
+    // INSERT below still raises 42501 (new row violates row-level security).
+    expect((await asRole('anon', null, "UPDATE public.services SET category = 'Forbidden' WHERE id = $1", [active])).rowCount).toBe(0);
     await expect(asRole('anon', null, "INSERT INTO public.services (business_id, name, category) VALUES ($1, 'Forbidden', 'Forbidden')", [business]))
       .rejects.toMatchObject({ code: '42501' });
     expect(await rows('SELECT category FROM public.services WHERE id = $1', [active])).toEqual([{ category: 'Hair' }]);
@@ -221,9 +230,18 @@ describe('M657 service categories', () => {
     expect(beforeAuthenticated).toEqual({
       visible: [active, deleted, classService, giving].sort().map(id => ({ id, is_active: true })),
     });
-    // The historical owner-policy subquery needs businesses SELECT, which the
-    // observed hosted anonymous role lacks. Preserve this pre-existing result.
-    expect(beforeAnon).toEqual({ code: '42501' });
+    // Updated deliberately by migration 680, not relaxed. This line used to
+    // pin `{ code: '42501' }`: the owner policy's businesses subquery and
+    // admin_select_services both applied to role `public`, and the hosted
+    // anonymous role has neither SELECT on businesses (M293) nor EXECUTE on
+    // is_admin() (M374, M439), so every anonymous read of public.services
+    // aborted — which is why /b/<slug> showed no services for any merchant.
+    // M680 scopes both policies to `authenticated`, leaving
+    // public_read_active_services (M149, `is_active = true`) as the only
+    // policy an anonymous request evaluates, so the active rows come back.
+    // What this test guards is unchanged and still asserted below: M657 must
+    // not alter anonymous access.
+    expect(beforeAnon).toEqual(beforeAuthenticated);
     expect(await publicRead('anon', null)).toEqual(beforeAnon);
     expect((await asRole('authenticated', ownerId, 'SELECT id FROM public.services WHERE id = $1', [inactive])).rows).toEqual([{ id: inactive }]);
     expect((await asRole('authenticated', unrelatedId, 'SELECT category FROM public.services WHERE id = $1', [active])).rows)
