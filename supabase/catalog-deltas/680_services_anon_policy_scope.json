@@ -1,0 +1,38 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "command": "ALL",
+    "permissive": "PERMISSIVE",
+    "roles": [
+     "authenticated"
+    ],
+    "using": "(business_id IN ( SELECT businesses.id\n   FROM businesses\n  WHERE (businesses.owner_id = auth.uid())))",
+    "with_check": "(business_id IN ( SELECT businesses.id\n   FROM businesses\n  WHERE (businesses.owner_id = auth.uid())))"
+   },
+   "after_sha256": "aecef6d43c46e8da5a897b377a41f83c58b57104bbf37480e6f0f1445077ac9e",
+   "identity": "policy:public.services.Owners manage own services",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "command": "SELECT",
+    "permissive": "PERMISSIVE",
+    "roles": [
+     "authenticated"
+    ],
+    "using": "is_admin()",
+    "with_check": null
+   },
+   "after_sha256": "696d06fc4bba884d66323e0fea12b8256a275d7769a13770629e38e01ffcd9d4",
+   "identity": "policy:public.services.admin_select_services",
+   "operation": "modify"
+  }
+ ],
+ "migration": "680_services_anon_policy_scope.sql",
+ "migration_sha256": "0690d298251e48c219dce6499cbd76eb0aca7e3cef524936318dbed3e6d69fe8",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}
