@@ -1,24 +1,24 @@
 /**
  * Migration 679: anonymous visitors can list a merchant's active services
- * — Real PostgreSQL tests.
+ * — Real PostgreSQL tests against the real, fully-migrated schema.
  *
- * Runs against a disposable Postgres instance (TEST_DATABASE_URL).
+ * Runs against a disposable Postgres instance (TEST_DATABASE_URL) that has had
+ * every migration applied (scripts/ci-bootstrap-test-db.sh).
  * Fails (not skips) when REQUIRE_PG_TESTS=true and TEST_DATABASE_URL is missing.
  *
- * Reproduces the production/staging grant layout that broke the public
- * booking page /b/<slug>:
- *   services   -> anon + authenticated
- *   businesses -> authenticated only
- *   resellers  -> authenticated only   (migration 373 granted only this role)
+ * The defect: "Owners manage own services" on public.services applied to role
+ * `public`, which includes `anon`, and its expression subqueries
+ * public.businesses. `anon` holds no grant on businesses, and evaluating the
+ * businesses policies reaches "Resellers view sub-businesses", which reads
+ * public.resellers — also ungranted to `anon`. Every anonymous SELECT on
+ * services therefore aborted with 42501. app/b/[slug]/page.tsx reads services
+ * with the anonymous server client and turns that error into an empty array,
+ * so /b/<slug> showed "No services available at this time" for every merchant.
  *
- * With the pre-679 "Owners manage own services" policy applying to role
- * `public`, an anonymous SELECT on services is forced to evaluate a subquery
- * over businesses (and through its policies, resellers), both ungranted to
- * anon, so the statement aborts with 42501. The page rendered that error as
- * "No services available at this time".
- *
- * Asserts the failure BEFORE the migration, the fix after it, and that the
- * owner authorization boundary is unchanged.
+ * Because CI applies all migrations (679 included) before tests run, the first
+ * test restores the pre-679 policy on the real table to reproduce the failure,
+ * then the migration is applied from disk and the fix is asserted. The suite
+ * leaves the database in the post-679 state.
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { execSync } from 'child_process';
@@ -43,129 +43,98 @@ function sql(query: string): string {
   }
 }
 
+/** psql echoes BEGIN / SET / ROLLBACK around a transaction; keep only data lines. */
+function rows(out: string): string[] {
+  return out
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => l && !['BEGIN', 'SET', 'ROLLBACK', 'COMMIT'].includes(l));
+}
+
+const MIGRATION = resolve(process.cwd(), 'supabase/migrations/679_reseller_policy_anon_safe.sql');
+
+const PRE_679_POLICY = `
+  DROP POLICY IF EXISTS "Owners manage own services" ON public.services;
+  CREATE POLICY "Owners manage own services" ON public.services
+    FOR ALL USING (
+      business_id IN (SELECT businesses.id FROM public.businesses WHERE businesses.owner_id = auth.uid())
+    ) WITH CHECK (
+      business_id IN (SELECT businesses.id FROM public.businesses WHERE businesses.owner_id = auth.uid())
+    );
+`;
+
 const describeDb = !TEST_DB ? describe.skip : describe;
 
-const OWNER_ID    = '00000000-0000-0000-0000-000000679001';
-const STRANGER_ID = '00000000-0000-0000-0000-000000679002';
-const RESELLER_U  = '00000000-0000-0000-0000-000000679003';
-const BIZ_ID      = '00000000-0000-0000-0000-000000679010';
-const RESELLER_ID = '00000000-0000-0000-0000-000000679020';
-const SVC_ACTIVE  = '00000000-0000-0000-0000-000000679030';
-const SVC_HIDDEN  = '00000000-0000-0000-0000-000000679031';
+const OWNER_ID   = '00000000-0000-0000-0000-000000679001';
+const BIZ_ID     = '00000000-0000-0000-0000-000000679010';
+const SVC_ACTIVE = '00000000-0000-0000-0000-000000679030';
+const SVC_HIDDEN = '00000000-0000-0000-0000-000000679031';
 
 describeDb('Migration 679: anonymous service listing on the public booking page', () => {
   beforeAll(() => {
-    sql(`
-      DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN CREATE ROLE service_role NOLOGIN BYPASSRLS; END IF; END $$;
-      DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN CREATE ROLE anon NOLOGIN; END IF; END $$;
-      DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN CREATE ROLE authenticated NOLOGIN; END IF; END $$;
+    const tables = sql(`
+      SELECT count(*) FROM information_schema.tables
+      WHERE table_schema='public' AND table_name IN ('services','businesses','resellers');
     `);
+    expect(rows(tables)).toContain('3');
 
+    // Supabase grants anon/authenticated on public tables through
+    // ALTER DEFAULT PRIVILEGES; the CI bootstrap does not reproduce that, so
+    // the production grant topology is established explicitly here:
+    //   services   -> reachable by anon      (as in production)
+    //   businesses -> NOT reachable by anon  (as in production)
+    //   resellers  -> NOT reachable by anon  (migration 373 granted authenticated only)
+    // Without this the anonymous request would fail on `services` itself and
+    // never reach the policy chain this migration is about. Undone in afterAll.
     sql(`
-      CREATE SCHEMA IF NOT EXISTS auth;
-      GRANT USAGE ON SCHEMA auth TO service_role, anon, authenticated;
-      CREATE TABLE IF NOT EXISTS auth.users (id UUID PRIMARY KEY DEFAULT gen_random_uuid());
-      CREATE OR REPLACE FUNCTION auth.uid() RETURNS UUID AS $$
-        SELECT COALESCE(
-          NULLIF(current_setting('request.jwt.claim.sub', true), ''),
-          NULLIF(current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub'
-        )::uuid;
-      $$ LANGUAGE SQL STABLE;
-      GRANT EXECUTE ON FUNCTION auth.uid() TO anon, authenticated, service_role;
-      GRANT USAGE ON SCHEMA public TO service_role, anon, authenticated;
-    `);
-
-    // ── Tables (minimal shape, matching the columns the policies use) ──
-    sql(`
-      CREATE TABLE IF NOT EXISTS public.resellers (
-        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-        user_id UUID
-      );
-      CREATE TABLE IF NOT EXISTS public.businesses (
-        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-        owner_id UUID,
-        reseller_id UUID,
-        name TEXT NOT NULL DEFAULT 'Test'
-      );
-      CREATE TABLE IF NOT EXISTS public.services (
-        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-        business_id UUID NOT NULL REFERENCES public.businesses(id) ON DELETE CASCADE,
-        name TEXT NOT NULL DEFAULT 'Service',
-        is_active BOOLEAN NOT NULL DEFAULT true
-      );
-    `);
-
-    // is_admin(): SECURITY DEFINER in production, which is why the admin
-    // policy is NOT part of this failure. Stubbed with the same properties.
-    sql(`
-      CREATE OR REPLACE FUNCTION public.is_admin() RETURNS boolean
-        LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO ''
-        AS $fn$ SELECT false $fn$;
-      GRANT EXECUTE ON FUNCTION public.is_admin() TO anon, authenticated, service_role;
-    `);
-
-    sql(`
-      ALTER TABLE public.businesses ENABLE ROW LEVEL SECURITY;
-      ALTER TABLE public.services   ENABLE ROW LEVEL SECURITY;
-      ALTER TABLE public.resellers  ENABLE ROW LEVEL SECURITY;
-    `);
-
-    // ── Policies as they stand before 679 ──
-    sql(`
-      DROP POLICY IF EXISTS "Resellers view sub-businesses" ON public.businesses;
-      CREATE POLICY "Resellers view sub-businesses" ON public.businesses
-        FOR SELECT USING (
-          reseller_id IN (SELECT id FROM public.resellers WHERE user_id = auth.uid())
-        );
-      DROP POLICY IF EXISTS "Owners view own business" ON public.businesses;
-      CREATE POLICY "Owners view own business" ON public.businesses
-        FOR SELECT USING (owner_id = auth.uid());
-
-      DROP POLICY IF EXISTS "Owners manage own services" ON public.services;
-      CREATE POLICY "Owners manage own services" ON public.services
-        FOR ALL USING (
-          business_id IN (SELECT id FROM public.businesses WHERE owner_id = auth.uid())
-        ) WITH CHECK (
-          business_id IN (SELECT id FROM public.businesses WHERE owner_id = auth.uid())
-        );
-      DROP POLICY IF EXISTS "admin_select_services" ON public.services;
-      CREATE POLICY "admin_select_services" ON public.services
-        FOR SELECT USING (is_admin());
-      DROP POLICY IF EXISTS "public_read_active_services" ON public.services;
-      CREATE POLICY "public_read_active_services" ON public.services
-        FOR SELECT TO anon, authenticated USING (is_active = true);
-    `);
-
-    // ── Grants: exactly the production/staging layout ──
-    sql(`
+      GRANT USAGE ON SCHEMA public TO anon, authenticated;
       GRANT SELECT, INSERT, UPDATE, DELETE ON public.services TO anon, authenticated;
-      GRANT SELECT, INSERT, UPDATE, DELETE ON public.businesses TO authenticated;
-      GRANT SELECT, INSERT, UPDATE ON public.resellers TO authenticated;
+      REVOKE ALL ON public.businesses FROM anon;
+      REVOKE ALL ON public.resellers  FROM anon;
+      GRANT SELECT ON public.businesses TO authenticated;
+      GRANT SELECT ON public.resellers  TO authenticated;
+      -- public.is_admin() is SECURITY DEFINER and executable by anon in
+      -- production; the admin policy on services calls it on every read.
+      GRANT EXECUTE ON FUNCTION public.is_admin() TO anon, authenticated;
     `);
 
     sql(`
-      INSERT INTO auth.users (id) VALUES ('${OWNER_ID}'), ('${STRANGER_ID}'), ('${RESELLER_U}') ON CONFLICT DO NOTHING;
-      INSERT INTO public.resellers (id, user_id) VALUES ('${RESELLER_ID}', '${RESELLER_U}') ON CONFLICT (id) DO NOTHING;
-      INSERT INTO public.businesses (id, owner_id, reseller_id, name)
-        VALUES ('${BIZ_ID}', '${OWNER_ID}', '${RESELLER_ID}', 'Booking Test Biz') ON CONFLICT (id) DO NOTHING;
+      INSERT INTO auth.users (id) VALUES ('${OWNER_ID}') ON CONFLICT DO NOTHING;
+      INSERT INTO public.businesses (id, owner_id, name, slug, address, city, phone)
+        VALUES ('${BIZ_ID}', '${OWNER_ID}', 'M679 Booking Biz', 'm679-booking-biz',
+                '1 Test Street', 'Lagos', '+2348000000679')
+        ON CONFLICT (id) DO NOTHING;
       INSERT INTO public.services (id, business_id, name, is_active) VALUES
-        ('${SVC_ACTIVE}', '${BIZ_ID}', 'Scent Consultation', true),
-        ('${SVC_HIDDEN}', '${BIZ_ID}', 'Retired Service',    false)
+        ('${SVC_ACTIVE}', '${BIZ_ID}', 'M679 Visible Service', true),
+        ('${SVC_HIDDEN}', '${BIZ_ID}', 'M679 Retired Service', false)
         ON CONFLICT (id) DO NOTHING;
     `);
+
+    const seeded = sql(`SELECT count(*) FROM public.services WHERE business_id = '${BIZ_ID}';`);
+    expect(rows(seeded)).toContain('2');
   });
 
   afterAll(() => {
+    // Remove the fixture and leave the database in the post-679 state.
     sql(`
       DELETE FROM public.services   WHERE business_id = '${BIZ_ID}';
       DELETE FROM public.businesses WHERE id = '${BIZ_ID}';
-      DELETE FROM public.resellers  WHERE id = '${RESELLER_ID}';
-      DELETE FROM auth.users WHERE id IN ('${OWNER_ID}', '${STRANGER_ID}', '${RESELLER_U}');
+      DELETE FROM auth.users        WHERE id = '${OWNER_ID}';
+    `);
+    sql(readFileSync(MIGRATION, 'utf-8'));
+    // Restore the grant topology this suite introduced, so later steps in the
+    // same CI job see the database as they would have found it.
+    sql(`
+      REVOKE ALL ON public.services FROM anon, authenticated;
+      REVOKE EXECUTE ON FUNCTION public.is_admin() FROM anon, authenticated;
     `);
   });
 
-  // ══ A. The bug, before the fix ══
-  it('pre-migration: an anonymous read of services is denied (reproduces the empty booking page)', () => {
+  // ══ The defect ══
+  it('with the pre-679 policy, an anonymous read of services is denied', () => {
+    const applied = sql(PRE_679_POLICY);
+    expect(applied).not.toContain('ERROR');
+
     const r = sql(`
       BEGIN;
       SET LOCAL ROLE anon;
@@ -176,27 +145,25 @@ describeDb('Migration 679: anonymous service listing on the public booking page'
     expect(r).toMatch(/permission denied for table (businesses|resellers)/);
   });
 
-  // ══ Apply 679 ══
-  it('applies migration 679', () => {
-    const file = resolve(process.cwd(), 'supabase/migrations/679_reseller_policy_anon_safe.sql');
-    const out = sql(readFileSync(file, 'utf-8'));
+  // ══ The fix ══
+  it('migration 679 applies cleanly and its own verification passes', () => {
+    const out = sql(readFileSync(MIGRATION, 'utf-8'));
     expect(out).not.toContain('ERROR');
     expect(out).not.toContain('VERIFICATION FAILED');
   });
 
-  // ══ B. The fix ══
-  it('post-migration: an anonymous visitor sees the merchant\'s active service', () => {
+  it('an anonymous visitor now sees the merchant\'s active service', () => {
     const r = sql(`
       BEGIN;
       SET LOCAL ROLE anon;
-      SELECT name FROM public.services WHERE business_id = '${BIZ_ID}' AND is_active ORDER BY name;
+      SELECT name FROM public.services WHERE business_id = '${BIZ_ID}' AND is_active;
       ROLLBACK;
     `);
     expect(r).not.toContain('ERROR');
-    expect(r).toContain('Scent Consultation');
+    expect(rows(r)).toContain('M679 Visible Service');
   });
 
-  it('post-migration: an anonymous visitor still cannot see an inactive service', () => {
+  it('an anonymous visitor still cannot see an inactive service', () => {
     const r = sql(`
       BEGIN;
       SET LOCAL ROLE anon;
@@ -204,46 +171,81 @@ describeDb('Migration 679: anonymous service listing on the public booking page'
       ROLLBACK;
     `);
     expect(r).not.toContain('ERROR');
-    const rows = r.split('\n').map((l) => l.trim()).filter(Boolean);
-    expect(rows).toContain('0');
-    expect(r).not.toContain('Retired Service');
+    expect(rows(r)).toContain('0');
   });
 
-  it('post-migration: an anonymous visitor still cannot read businesses or resellers', () => {
-    for (const t of ['businesses', 'resellers']) {
+  it('an anonymous visitor still cannot read businesses or resellers', () => {
+    for (const table of ['businesses', 'resellers']) {
       const r = sql(`
         BEGIN;
         SET LOCAL ROLE anon;
-        SELECT count(*) FROM public.${t};
+        SELECT count(*) FROM public.${table};
         ROLLBACK;
       `);
       expect(r).toContain('permission denied');
     }
   });
 
-  // ══ C. Owner boundary unchanged ══
-  it('post-migration: the owner still manages their own services', () => {
+  // ══ Writes stay shut ══
+  it('an anonymous visitor cannot insert, update or delete a service', () => {
+    const inserted = sql(`
+      BEGIN;
+      SET LOCAL ROLE anon;
+      INSERT INTO public.services (id, business_id, name, is_active)
+        VALUES ('00000000-0000-0000-0000-000000679099', '${BIZ_ID}', 'M679 Injected', true);
+      ROLLBACK;
+    `);
+    expect(inserted).toMatch(/row-level security|permission denied/i);
+
+    const updated = sql(`
+      BEGIN;
+      SET LOCAL ROLE anon;
+      UPDATE public.services SET name = 'M679 Hijacked' WHERE id = '${SVC_ACTIVE}';
+      ROLLBACK;
+    `);
+    expect(rows(updated)).toContain('UPDATE 0');
+
+    const deleted = sql(`
+      BEGIN;
+      SET LOCAL ROLE anon;
+      DELETE FROM public.services WHERE id = '${SVC_ACTIVE}';
+      ROLLBACK;
+    `);
+    expect(rows(deleted)).toContain('DELETE 0');
+
+    expect(rows(sql(`SELECT name FROM public.services WHERE id = '${SVC_ACTIVE}';`)))
+      .toContain('M679 Visible Service');
+  });
+
+  // ══ Owner boundary unchanged ══
+  it('the owner policy is scoped to authenticated and still owner-scoped', () => {
+    const r = sql(`
+      SELECT roles::text FROM pg_policies
+      WHERE schemaname='public' AND tablename='services'
+        AND policyname='Owners manage own services';
+    `);
+    expect(rows(r)).toContain('{authenticated}');
+
+    const expr = sql(`
+      SELECT (qual ILIKE '%owner_id%' AND with_check ILIKE '%owner_id%')::text
+      FROM pg_policies
+      WHERE schemaname='public' AND tablename='services'
+        AND policyname='Owners manage own services';
+    `);
+    expect(rows(expr)).toContain('true');
+  });
+
+  it('the owner still reads and updates their own services', () => {
     const r = sql(`
       BEGIN;
       SET LOCAL ROLE authenticated;
       SET LOCAL request.jwt.claim.sub = '${OWNER_ID}';
-      UPDATE public.services SET name = 'Scent Consultation' WHERE id = '${SVC_HIDDEN}';
       SELECT count(*) FROM public.services WHERE business_id = '${BIZ_ID}';
+      UPDATE public.services SET name = 'M679 Retired Service' WHERE id = '${SVC_HIDDEN}';
       ROLLBACK;
     `);
     expect(r).not.toContain('ERROR');
-    expect(r).toContain('2');
-  });
-
-  it('post-migration: another signed-in user cannot update this merchant\'s service', () => {
-    const r = sql(`
-      BEGIN;
-      SET LOCAL ROLE authenticated;
-      SET LOCAL request.jwt.claim.sub = '${STRANGER_ID}';
-      UPDATE public.services SET name = 'Hijacked' WHERE id = '${SVC_ACTIVE}';
-      ROLLBACK;
-    `);
-    // No error, but the owner policy matches no row for a stranger.
-    expect(sql(`SELECT name FROM public.services WHERE id = '${SVC_ACTIVE}';`)).toBe('Scent Consultation');
+    expect(rows(r)).toContain('2');
+    expect(rows(r)).toContain('UPDATE 1');
   });
 });

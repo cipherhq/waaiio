@@ -458,11 +458,11 @@ jobs:
             echo "❌ M679 anonymous service listing tests had skipped tests. All must execute."
             exit 1
           fi
-          if ! echo "$PLAIN" | grep -qE 'Tests +7 passed \(7\)'; then
-            echo "❌ Expected 7 passed M679 anonymous service listing tests."
+          if ! echo "$PLAIN" | grep -qE 'Tests +8 passed \(8\)'; then
+            echo "❌ Expected 8 passed M679 anonymous service listing tests."
             exit 1
           fi
-          echo "✅ M679 anonymous service listing tests complete — 7 passed, zero skips."
+          echo "✅ M679 anonymous service listing tests complete — 8 passed, zero skips."
 
       - name: "Pay-link state tests (real PostgreSQL)"
         env:
