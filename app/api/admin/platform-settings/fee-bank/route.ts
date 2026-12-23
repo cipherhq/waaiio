@@ -69,8 +69,10 @@ export async function PUT(request: NextRequest) {
       actorId: admin.userId,
       action: 'update_platform_fee_bank',
       entityType: 'platform_setting',
-      entityId: FEE_BANK_SETTING_KEY,
+      // entity_id is a UUID column; the setting key is recorded in details.
+      entityId: null,
       details: {
+        key: FEE_BANK_SETTING_KEY,
         bank_code: value.bank_code,
         account_name: value.account_name,
         account_number_masked: maskAccountNumber(value.account_number),
