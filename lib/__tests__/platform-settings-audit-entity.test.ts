@@ -25,6 +25,9 @@ vi.mock('@/lib/admin-auth', () => ({
   requirePlatformAdmin: async () => ({ id: 'a', userId: '00000000-0000-4000-8000-0000000000a1', role: 'admin', aal: 'aal2', email: '', bearerToken: 't', sessionId: 's' }),
 }));
 
+// The step-up itself is covered by fee-bank-step-up.test.ts.
+vi.mock('@/lib/admin-step-up', () => ({ consumeStepUp: async () => undefined, StepUpError: class extends Error {} }));
+
 vi.mock('@/lib/supabase/service', () => ({
   createServiceClient: () => ({
     from: (table: string) => {
@@ -42,6 +45,7 @@ vi.mock('@/lib/supabase/service', () => ({
       }
       if (table !== 'platform_settings') throw new Error(`Unexpected table ${table}`);
       return {
+        upsert: async (row: { key: string }) => { state.settingWrites.push({ op: 'upsert', key: row.key }); return { error: null }; },
         update: () => ({ eq: async (_c: string, key: string) => { state.settingWrites.push({ op: 'update', key }); return { error: null }; } }),
         insert: async (row: { key: string }) => { state.settingWrites.push({ op: 'insert', key: row.key }); return { error: null }; },
         delete: () => ({ eq: async (_c: string, key: string) => { state.settingWrites.push({ op: 'delete', key }); return { error: null }; } }),
@@ -51,8 +55,10 @@ vi.mock('@/lib/supabase/service', () => ({
 }));
 
 import { PUT, POST, DELETE } from '@/app/api/admin/platform-settings/route';
+import { PUT as PUT_FEE_BANK } from '@/app/api/admin/platform-settings/fee-bank/route';
 
 const KEY = 'customer_daily_reply_limit';
+const FEE_BANK = { bank_code: '058', account_number: '0123456789', account_name: 'Waaiio Ltd' };
 const req = (method: string, body: unknown) =>
   new NextRequest('http://localhost/api/admin/platform-settings', { method, body: JSON.stringify(body) });
 
@@ -91,8 +97,21 @@ describe('platform-settings audit entity_id', () => {
     });
   });
 
+  it('fee bank PUT saves and audits with entity_id null, the key in details and the account number masked', async () => {
+    const res = await PUT_FEE_BANK(req('PUT', { ...FEE_BANK, stepUpId: 'step-up-1' }));
+    expect(res.status).toBe(200);
+    expect(state.settingWrites).toEqual([{ op: 'upsert', key: 'platform_bank_ng' }]);
+    expect(state.audits).toHaveLength(1);
+    expect(state.audits[0]).toMatchObject({
+      action: 'update_platform_fee_bank', entity_type: 'platform_setting', entity_id: null,
+      details: { key: 'platform_bank_ng', bank_code: '058', account_name: 'Waaiio Ltd', account_number_masked: '******6789', step_up_id: 'step-up-1' },
+    });
+    expect(JSON.stringify(state.audits)).not.toContain(FEE_BANK.account_number);
+  });
+
   it('a failed audit write still fails the request', async () => {
     state.failAudit = true;
+    expect((await PUT_FEE_BANK(req('PUT', { ...FEE_BANK, stepUpId: 'step-up-1' }))).status).toBe(500);
     for (const [handler, method] of [[PUT, 'PUT'], [POST, 'POST'], [DELETE, 'DELETE']] as const) {
       const res = await handler(req(method, { key: KEY, value: 1 }));
       expect(res.status).toBe(500);

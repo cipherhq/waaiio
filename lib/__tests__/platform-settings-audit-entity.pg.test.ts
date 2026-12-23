@@ -30,6 +30,9 @@ vi.mock('@/lib/admin-auth', () => ({
   requirePlatformAdmin: async () => ({ id: 'admin', userId: '00000000-0000-4000-8000-0000000011a1', role: 'admin', aal: 'aal2', email: '', bearerToken: 'synthetic', sessionId: 'session' }),
 }));
 
+// The step-up itself is covered by fee-bank-step-up.test.ts.
+vi.mock('@/lib/admin-step-up', () => ({ consumeStepUp: async () => undefined, StepUpError: class extends Error {} }));
+
 // Real PostgreSQL transport for the supabase-js calls these handlers make.
 vi.mock('@/lib/supabase/service', () => ({
   createServiceClient: () => ({
@@ -47,6 +50,13 @@ vi.mock('@/lib/supabase/service', () => ({
             keys.map(k => (k === 'value' || k === 'details') && row[k] !== null ? JSON.stringify(row[k]) : row[k]),
           );
         },
+        upsert: (row: Record<string, unknown>, opts: { onConflict: string }) => {
+          const keys = Object.keys(row);
+          return exec(
+            `INSERT INTO public.${table} (${keys.map(col).join(', ')}) VALUES (${keys.map((_, i) => `$${i + 1}`).join(', ')}) ON CONFLICT (${col(opts.onConflict)}) DO UPDATE SET ${keys.map(k => `${col(k)} = EXCLUDED.${col(k)}`).join(', ')}`,
+            keys.map(k => (k === 'value' ? JSON.stringify(row[k]) : row[k])),
+          );
+        },
         update: (patch: Record<string, unknown>) => ({
           eq: (c: string, v: unknown) => {
             const keys = Object.keys(patch);
@@ -61,8 +71,10 @@ vi.mock('@/lib/supabase/service', () => ({
 }));
 
 import { PUT, POST, DELETE } from '@/app/api/admin/platform-settings/route';
+import { PUT as PUT_FEE_BANK } from '@/app/api/admin/platform-settings/fee-bank/route';
 
 const KEY = 'customer_daily_reply_limit';
+const FEE_BANK = { bank_code: '058', account_number: '0123456789', account_name: 'Waaiio Ltd' };
 const req = (method: string, body: unknown) =>
   new NextRequest('http://localhost/api/admin/platform-settings', { method, body: JSON.stringify(body) });
 
@@ -125,5 +137,21 @@ suite('platform-settings audit rows against real admin_audit_logs (PostgreSQL)',
     expect(byAction.create_platform_setting).toEqual({ action: 'create_platform_setting', entity_type: 'platform_setting', entity_id: null, details: { key: KEY, value: 50, description: 'Daily replies' } });
     expect(byAction.update_platform_setting).toEqual({ action: 'update_platform_setting', entity_type: 'platform_setting', entity_id: null, details: { key: KEY, new_value: 200 } });
     expect(byAction.delete_platform_setting).toEqual({ action: 'delete_platform_setting', entity_type: 'platform_setting', entity_id: null, details: { key: KEY } });
+  });
+
+  it('fee bank PUT succeeds, and each save writes one audit row with entity_id null and the account number masked', async () => {
+    for (const account_name of ['First Name', FEE_BANK.account_name]) {
+      const res = await PUT_FEE_BANK(req('PUT', { ...FEE_BANK, account_name, stepUpId: 'step-up-1' }));
+      expect(res.status).toBe(200);
+    }
+    expect((await f.pool!.query('SELECT value FROM public.platform_settings WHERE key = $1', ['platform_bank_ng'])).rows).toEqual([{ value: FEE_BANK }]);
+
+    const rows = await auditRows();
+    expect(rows).toHaveLength(2);
+    expect(rows).toContainEqual({
+      action: 'update_platform_fee_bank', entity_type: 'platform_setting', entity_id: null,
+      details: { key: 'platform_bank_ng', bank_code: '058', account_name: 'Waaiio Ltd', account_number_masked: '******6789', step_up_id: 'step-up-1' },
+    });
+    expect(JSON.stringify(rows)).not.toContain(FEE_BANK.account_number);
   });
 });
