@@ -106,15 +106,23 @@ BEGIN
   -- evaluates on public.services may read a table or call a function that
   -- `anon` has no privilege for. Checked behaviourally, not by text matching —
   -- a textual check passes while is_admin() still blocks the read.
-  BEGIN
-    SET LOCAL ROLE anon;
-    PERFORM 1 FROM public.services WHERE is_active LIMIT 1;
-    RESET ROLE;
-  EXCEPTION WHEN insufficient_privilege THEN
-    RESET ROLE;
-    RAISE EXCEPTION 'MIGRATION 679 VERIFICATION FAILED: an anonymous read of public.services is still denied (%)', SQLERRM;
-  END;
-
-  RAISE NOTICE 'MIGRATION 679 VERIFICATION: an anonymous read of public.services succeeds';
+  -- Only meaningful where `anon` actually holds the table grant. In production
+  -- it does, through Supabase's ALTER DEFAULT PRIVILEGES. A bare bootstrap
+  -- (scripts/ci-bootstrap-test-db.sh) does not reproduce those defaults, and
+  -- there the read would be denied on `services` itself for an unrelated
+  -- reason, which says nothing about this migration.
+  IF has_table_privilege('anon', 'public.services', 'SELECT') THEN
+    BEGIN
+      SET LOCAL ROLE anon;
+      PERFORM 1 FROM public.services WHERE is_active LIMIT 1;
+      RESET ROLE;
+    EXCEPTION WHEN insufficient_privilege THEN
+      RESET ROLE;
+      RAISE EXCEPTION 'MIGRATION 679 VERIFICATION FAILED: an anonymous read of public.services is still denied (%)', SQLERRM;
+    END;
+    RAISE NOTICE 'MIGRATION 679 VERIFICATION: an anonymous read of public.services succeeds';
+  ELSE
+    RAISE NOTICE 'MIGRATION 679 VERIFICATION: anon holds no SELECT grant on public.services here; behavioural check skipped, policy scoping asserted above';
+  END IF;
 END;
 $$;
