@@ -261,8 +261,8 @@
       "privilege": "EXECUTE"
      }
     ],
-    "arguments": "p_token_hash text, p_user uuid, p_email text",
-    "body_sha256": "2fefb112f8fb419c07fbc6db013b4e3a0e043dd6aa8ad1704a05bc3afe3c7b5d",
+    "arguments": "p_token_hash text, p_user uuid",
+    "body_sha256": "341bd021f22ed13944038633908381a7cb351a0927da058ba662157b6d49c3fc",
     "config": [
      "search_path=\"\""
     ],
@@ -276,8 +276,8 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "bfb22747cbc676e36379c232370cf5e15ab8abe808f338f9a44cd05fb96717ef",
-   "identity": "function:private.genuine_group_invite_accept_682(p_token_hash text, p_user uuid, p_email text)",
+   "after_sha256": "2101515c8252f68ea466536ef146b080c159c5860a72e0265ae61be4a2542478",
+   "identity": "function:private.genuine_group_invite_accept_682(p_token_hash text, p_user uuid)",
    "operation": "add"
   },
   {
@@ -326,7 +326,7 @@
      }
     ],
     "arguments": "p_actor uuid, p_link uuid, p_approve boolean, p_reason text",
-    "body_sha256": "0f40d9e7dd9dd4fbf5c62c7bbbf64ce127edfc5da161ee5ccf423926445b1f45",
+    "body_sha256": "15f688175398e629e6fa0204cf48f6025847037860f2f842ea38c68c0a32a4fd",
     "config": [
      "search_path=\"\""
     ],
@@ -340,7 +340,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "f3733f0fde454b1f4592c66e17fce3d195cf244310ced1329dfed522dcbe36f7",
+   "after_sha256": "cdb84facbf941ad1a5bc3ef26d5b2325702354b173e56cc71bc3e102c55d408f",
    "identity": "function:private.genuine_group_link_decide_682(p_actor uuid, p_link uuid, p_approve boolean, p_reason text)",
    "operation": "add"
   },
@@ -501,7 +501,7 @@
      }
     ],
     "arguments": "p_actor uuid, p_member uuid, p_role text, p_status text",
-    "body_sha256": "ea1a05de3a1f77cca647401952cb632ac15c5010acb5138fa3e57b9d3ae1160a",
+    "body_sha256": "ad76ea3621c5f72b938c6a9e8256873376606b326b128c10a98a12e5ff74fd27",
     "config": [
      "search_path=\"\""
     ],
@@ -515,7 +515,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "391b61f1ed64c46936e01a2d489f10f033232e88dfd9cecafc665c9beff3a88f",
+   "after_sha256": "be7ace84fa5119cd63e11ab71b756b2edb65a191a5a5085cfe8854d3cc11891b",
    "identity": "function:private.genuine_group_member_set_682(p_actor uuid, p_member uuid, p_role text, p_status text)",
    "operation": "add"
   },
@@ -803,8 +803,8 @@
       "privilege": "EXECUTE"
      }
     ],
-    "arguments": "p_token_hash text, p_user uuid, p_email text",
-    "body_sha256": "db79b045518360db2fc78657c1922b63c12edfa58011f7b26dbc2e2b206be86f",
+    "arguments": "p_token_hash text, p_user uuid",
+    "body_sha256": "b7cd2b9b7961c0bc2e2310537a44b1ec29a672c3890c9c9d6df87771b40a4551",
     "config": [
      "search_path=\"\""
     ],
@@ -818,8 +818,8 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "c62f337f6b3aa6cc38092568102c12dbfabd550ed2a1333a793581fe54e7e479",
-   "identity": "function:public.svc_genuine_group_invite_accept_682(p_token_hash text, p_user uuid, p_email text)",
+   "after_sha256": "a7bcf199ee5835c663d0b4721398f245d7d5cfc1603a87ba57519862a90b272d",
+   "identity": "function:public.svc_genuine_group_invite_accept_682(p_token_hash text, p_user uuid)",
    "operation": "add"
   },
   {
@@ -1069,7 +1069,7 @@
   }
  ],
  "migration": "682_genuine_group_authority.sql",
- "migration_sha256": "077e66790c6084734a0469ee2f636c636662a6f2cd964fca0eb7894404fee6ec",
+ "migration_sha256": "b2311ab11f3161e6f1df59efcf90a9209a26e7636061a4d0c633f87ff13dd1df",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1

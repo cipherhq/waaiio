@@ -21,7 +21,7 @@ const ACTIONS = ['genuine_group_create_682(uuid,text,text)', 'genuine_group_cont
   'genuine_group_link_request_682(uuid,uuid,uuid)', 'genuine_group_close_682(uuid,uuid)',
   'genuine_group_addon_set_682(uuid,uuid,uuid,text,boolean)', 'genuine_feed_global_set_682(uuid,boolean)',
   'genuine_group_member_invite_682(uuid,uuid,text,text,text)', 'genuine_group_member_set_682(uuid,uuid,text,text)',
-  'genuine_group_invite_accept_682(text,uuid,text)', 'genuine_group_link_decide_682(uuid,uuid,boolean,text)',
+  'genuine_group_invite_accept_682(text,uuid)', 'genuine_group_link_decide_682(uuid,uuid,boolean,text)',
   'genuine_group_link_remove_682(uuid,uuid,text)', 'genuine_group_link_expire_682(integer)',
   'genuine_group_scope_682(uuid,uuid)'] as const;
 
@@ -42,10 +42,10 @@ async function script(sql: string) {
 const toggleRollout = (enabled: boolean) =>
   value('SELECT private.genuine_set_rollout_649($1,$2,$3) r', [enabled, admin, 'disposable M682 fixtures']);
 
-async function person(role: string | null = null) {
+async function person(role: string | null = null, confirmed = true) {
   const id = randomUUID();
-  await db.query('INSERT INTO auth.users(id,email,raw_app_meta_data) VALUES($1,$2,$3::jsonb)',
-    [id, id + '@m682.test', role ? JSON.stringify({ role }) : '{}']);
+  await db.query('INSERT INTO auth.users(id,email,email_confirmed_at,raw_app_meta_data) VALUES($1,$2,$3,$4::jsonb)',
+    [id, id + '@m682.test', confirmed ? new Date() : null, role ? JSON.stringify({ role }) : '{}']);
   users.push(id);
   return id;
 }
@@ -64,6 +64,12 @@ const createGroup = async (actor = admin, name = 'Sample Drinks Group') => {
   if (id) groups.push(id);
   return id;
 };
+/** createGroup for the cases that must succeed: the id is asserted here so callers hold a string. */
+async function openGroup(actor = admin, name = 'Sample Drinks Group'): Promise<string> {
+  const id = await createGroup(actor, name);
+  expect(id).not.toBeNull();
+  return id as string;
+}
 /** A group with the brand on its contract list and a request already sent. */
 async function requested(groupId: string, business: { id: string }) {
   expect(await value<string>('SELECT private.genuine_group_contract_set_682($1,$2,$3,true) r', [admin, groupId, business.id])).toBe('added');
@@ -76,7 +82,7 @@ async function groupAdmin(groupId: string) {
   const email = (await db.query('SELECT email FROM auth.users WHERE id=$1', [user])).rows[0].email as string;
   expect(await value<string>('SELECT private.genuine_group_member_invite_682($1,$2,$3,$4,$5) r',
     [admin, groupId, email, 'group_admin', token])).toBe('invited');
-  expect(await value<string>('SELECT private.genuine_group_invite_accept_682($1,$2,$3) r', [token, user, email])).toBe('accepted');
+  expect(await value<string>('SELECT private.genuine_group_invite_accept_682($1,$2) r', [token, user])).toBe('accepted');
   return { user, email };
 }
 /** Every non-internal trigger, so M682 can be shown to add none. */
@@ -94,6 +100,9 @@ describe('M682 Waaiio Verify enterprise group authority (real PG17)', () => {
     db = new Client({ connectionString: url });
     await db.connect();
     expect(Number((await db.query('SHOW server_version_num')).rows[0].server_version_num)).toBeGreaterThanOrEqual(170000);
+    // Supabase's auth.users carries email_confirmed_at; the CI stub does not, so this suite adds it
+    // to its own disposable copy, as rider-dispatch-599, web-bank-tender-640 and web-bank-proof-644 do.
+    await db.query('ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS email_confirmed_at timestamptz');
     admin = await person('admin');
     support = await person('support');
     // Full replay: the rollback removes the authority layer exactly and the migration reinstalls it.
@@ -194,26 +203,59 @@ describe('M682 Waaiio Verify enterprise group authority (real PG17)', () => {
     await db.query('DELETE FROM public.admin_step_up_authorizations WHERE admin_user_id=$1', [admin]);
   });
 
-  it('refuses every action while the Verify rollout is off', async () => {
-    const group = await createGroup();
+  it('refuses all thirteen actions while the Verify rollout is off, and performs them once it is on', async () => {
+    // Every call below would SUCCEED with the rollout on, which is what makes the refusal evidence of
+    // the fence and not of some other guard: each is repeated after the fence is lifted.
+    const group = await openGroup();
     const shop = await brand();
+    const other = await brand('Verify M682 second brand');
+    const pendingLink = await requested(group, shop);
+    const liveLink = await requested(group, other);
+    expect(await value<string>('SELECT private.genuine_group_link_decide_682($1,$2,true,NULL) r', [other.owner, liveLink])).toBe('approved');
+    const staff = await groupAdmin(group);
+    const staffId = await value<string>('SELECT id r FROM private.genuine_group_members_681 WHERE group_id=$1 AND invited_email=$2', [group, staff.email]);
+    const guest = await person();
+    const guestEmail = (await db.query('SELECT email FROM auth.users WHERE id=$1', [guest])).rows[0].email as string;
+    const guestToken = hex();
+    expect(await value<string>('SELECT private.genuine_group_member_invite_682($1,$2,$3,$4,$5) r',
+      [admin, group, guestEmail, 'analyst', guestToken])).toBe('invited');
+    const third = await brand('Verify M682 third brand');
     await toggleRollout(false);
     try {
       expect(await createGroup()).toBeNull();
-      expect(await value<string>('SELECT private.genuine_group_contract_set_682($1,$2,$3,true) r', [admin, group, shop.id])).toBe('unavailable');
-      expect(await value<string>('SELECT private.genuine_group_link_request_682($1,$2,$3) r', [admin, group, shop.id])).toBe('unavailable');
-      expect(await value<string>('SELECT private.genuine_group_close_682($1,$2) r', [admin, group])).toBe('unavailable');
+      expect(await value<string>('SELECT private.genuine_group_contract_set_682($1,$2,$3,true) r', [admin, group, third.id])).toBe('unavailable');
+      expect(await value<string>('SELECT private.genuine_group_link_request_682($1,$2,$3) r', [admin, group, third.id])).toBe('unavailable');
       expect(await value<string>('SELECT private.genuine_feed_global_set_682($1,true) r', [admin])).toBe('unavailable');
       expect(await value<string>('SELECT private.genuine_group_addon_set_682($1,$2,NULL,$3,true) r', [admin, group, 'group_view'])).toBe('unavailable');
       expect(await value<string>('SELECT private.genuine_group_member_invite_682($1,$2,$3,$4,$5) r',
         [admin, group, 'a@company.test', 'group_admin', hex()])).toBe('unavailable');
       expect(await value<string | null>('SELECT private.genuine_group_scope_682($1,$2) r', [admin, group])).toBeNull();
       expect(await value<number>('SELECT private.genuine_group_link_expire_682(10) r')).toBe(0);
+      // The four the fence reached without any test saying so.
+      expect(await value<string>('SELECT private.genuine_group_member_set_682($1,$2,$3,NULL) r', [admin, staffId, 'viewer'])).toBe('unavailable');
+      expect(await value<string>('SELECT private.genuine_group_invite_accept_682($1,$2) r', [guestToken, guest])).toBe('unavailable');
+      expect(await value<string>('SELECT private.genuine_group_link_decide_682($1,$2,true,NULL) r', [shop.owner, pendingLink])).toBe('unavailable');
+      expect(await value<string>('SELECT private.genuine_group_link_remove_682($1,$2,NULL) r', [other.owner, liveLink])).toBe('unavailable');
+      // Nothing was written while the fence was shut.
+      expect(await value<string>('SELECT status r FROM private.genuine_group_links_681 WHERE id=$1', [pendingLink])).toBe('pending');
+      expect(await value<string>('SELECT status r FROM private.genuine_group_links_681 WHERE id=$1', [liveLink])).toBe('active');
+      expect(await value<string>('SELECT role r FROM private.genuine_group_members_681 WHERE id=$1', [staffId])).toBe('group_admin');
     } finally { await toggleRollout(true); }
+    // The same four calls, unchanged, once the fence is open: the refusal above was the rollout state.
+    expect(await value<string>('SELECT private.genuine_group_member_set_682($1,$2,$3,NULL) r', [admin, staffId, 'viewer'])).toBe('active');
+    expect(await value<string>('SELECT private.genuine_group_invite_accept_682($1,$2) r', [guestToken, guest])).toBe('accepted');
+    expect(await value<string>('SELECT private.genuine_group_link_decide_682($1,$2,true,NULL) r', [shop.owner, pendingLink])).toBe('approved');
+    expect(await value<string>('SELECT private.genuine_group_link_remove_682($1,$2,NULL) r', [other.owner, liveLink])).toBe('removed');
+    // close last, since it ends the group the others needed open.
+    await toggleRollout(false);
+    try {
+      expect(await value<string>('SELECT private.genuine_group_close_682($1,$2) r', [admin, group])).toBe('unavailable');
+    } finally { await toggleRollout(true); }
+    expect(await value<string>('SELECT private.genuine_group_close_682($1,$2) r', [admin, group])).toBe('closed');
   });
 
   it('admits only the platform admin role: support, finance, operations and strangers are refused', async () => {
-    const group = await createGroup();
+    const group = await openGroup();
     const shop = await brand();
     for (const actor of [support, await person('finance'), await person('operations'), await person(), shop.owner]) {
       expect(await createGroup(actor)).toBeNull();
@@ -225,7 +267,7 @@ describe('M682 Waaiio Verify enterprise group authority (real PG17)', () => {
   });
 
   it('writes one audit row per action it performs, and none for an action it refuses', async () => {
-    const group = await createGroup();
+    const group = await openGroup();
     const shop = await brand();
     await requested(group, shop);
     expect(await value<string>('SELECT private.genuine_group_contract_set_682($1,$2,$3,true) r', [support, group, shop.id])).toBe('unavailable');
@@ -237,7 +279,7 @@ describe('M682 Waaiio Verify enterprise group authority (real PG17)', () => {
   });
 
   it('keeps a business in one group with one live request, and refuses a brand that is not on the contract list', async () => {
-    const first = await createGroup(), second = await createGroup(admin, 'Rival Group');
+    const first = await openGroup(), second = await openGroup(admin, 'Rival Group');
     const shop = await brand();
     expect(await value<string>('SELECT private.genuine_group_link_request_682($1,$2,$3) r', [admin, first, shop.id])).toBe('not_on_contract');
     await requested(first, shop);
@@ -247,7 +289,7 @@ describe('M682 Waaiio Verify enterprise group authority (real PG17)', () => {
   });
 
   it('refuses to take a brand off the contract list while a live link holds it', async () => {
-    const group = await createGroup();
+    const group = await openGroup();
     const shop = await brand();
     const linkId = await requested(group, shop);
     expect(await value<string>('SELECT private.genuine_group_contract_set_682($1,$2,$3,false) r', [admin, group, shop.id])).toBe('linked');
@@ -257,7 +299,7 @@ describe('M682 Waaiio Verify enterprise group authority (real PG17)', () => {
   });
 
   it('lets only the brand owner approve, and sets visible-from to the moment of approval', async () => {
-    const group = await createGroup();
+    const group = await openGroup();
     const shop = await brand();
     const other = await brand();
     const linkId = await requested(group, shop);
@@ -274,7 +316,7 @@ describe('M682 Waaiio Verify enterprise group authority (real PG17)', () => {
   });
 
   it('refuses a new request for 30 days after the brand declines, whichever group asks', async () => {
-    const group = await createGroup(), rival = await createGroup(admin, 'Rival Group');
+    const group = await openGroup(), rival = await openGroup(admin, 'Rival Group');
     const shop = await brand();
     const linkId = await requested(group, shop);
     expect(await value<string>('SELECT private.genuine_group_link_decide_682($1,$2,false,$3) r', [shop.owner, linkId, 'Not this year'])).toBe('declined');
@@ -282,13 +324,48 @@ describe('M682 Waaiio Verify enterprise group authority (real PG17)', () => {
     expect(await value<string>('SELECT private.genuine_group_contract_set_682($1,$2,$3,true) r', [admin, rival, shop.id])).toBe('added');
     expect(await value<string>('SELECT private.genuine_group_link_request_682($1,$2,$3) r', [admin, rival, shop.id])).toBe('declined_recently');
     // The whole request is moved back together: A1's storage refuses a decision dated before its own request.
-    await db.query("UPDATE private.genuine_group_links_681 SET requested_at=requested_at-interval '31 days',"
-      + " expires_at=expires_at-interval '31 days', decided_at=decided_at-interval '31 days' WHERE id=$1", [linkId]);
+    // Day 29 is still inside the fence; only past day 30 does a request get through. Both sides are
+    // asserted, so shortening or lengthening the window fails here instead of passing silently.
+    const shift = async (days: number) => db.query(
+      "UPDATE private.genuine_group_links_681 SET requested_at=$2::timestamptz-interval '1 hour',"
+      + " expires_at=$2::timestamptz+interval '13 days', decided_at=$2::timestamptz WHERE id=$1",
+      [linkId, new Date(Date.now() - days * 86400000)]);
+    await shift(29);
+    expect(await value<string>('SELECT private.genuine_group_link_request_682($1,$2,$3) r', [admin, rival, shop.id])).toBe('declined_recently');
+    await shift(31);
     expect(await value<string>('SELECT private.genuine_group_link_request_682($1,$2,$3) r', [admin, rival, shop.id])).toBe('requested');
   });
 
+  it('holds the three policy durations the Owner accepted: 14 days to answer, 7 to accept an invitation, 30 after a decline', async () => {
+    const group = await openGroup();
+    const shop = await brand();
+    const linkId = await requested(group, shop);
+    // EQ1 A: a brand has 14 days to answer a request.
+    expect(await value<string>(
+      "SELECT (expires_at-requested_at)::text r FROM private.genuine_group_links_681 WHERE id=$1", [linkId])).toBe('14 days');
+    // EQ22 A: an invitation is valid for 7 days.
+    const invitee = await person();
+    const inviteeEmail = (await db.query('SELECT email FROM auth.users WHERE id=$1', [invitee])).rows[0].email as string;
+    expect(await value<string>('SELECT private.genuine_group_member_invite_682($1,$2,$3,$4,$5) r',
+      [admin, group, inviteeEmail, 'viewer', hex()])).toBe('invited');
+    expect(await value<string>(
+      "SELECT (invite_expires_at-invited_at)::text r FROM private.genuine_group_members_681"
+      + ' WHERE group_id=$1 AND invited_email=$2', [group, inviteeEmail])).toBe('7 days');
+    // A re-invitation restarts the same 7 days rather than extending the first.
+    expect(await value<string>('SELECT private.genuine_group_member_invite_682($1,$2,$3,$4,$5) r',
+      [admin, group, inviteeEmail, 'analyst', hex()])).toBe('re_invited');
+    expect(await value<string>(
+      "SELECT (invite_expires_at-invited_at)::text r FROM private.genuine_group_members_681"
+      + ' WHERE group_id=$1 AND invited_email=$2', [group, inviteeEmail])).toBe('7 days');
+    // EQ1 A: the fence after a decline is 30 days, read from the migration's own predicate.
+    expect(await value<string>(
+      "SELECT substring(pg_get_functiondef(p.oid) from 'decided_at>now_at-interval ''([0-9]+ days)''') r"
+      + " FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace"
+      + " WHERE n.nspname='private' AND p.proname='genuine_group_link_request_682'")).toBe('30 days');
+  });
+
   it('lets the brand owner, a group admin or a Waaiio admin remove a link, and nobody else', async () => {
-    const group = await createGroup();
+    const group = await openGroup();
     const staff = await groupAdmin(group);
     const removers: Array<[string, string]> = [];
     for (const actor of ['owner', 'group_admin', 'platform_admin'] as const) {
@@ -309,7 +386,7 @@ describe('M682 Waaiio Verify enterprise group authority (real PG17)', () => {
   });
 
   it('keeps the approval moment on a removed link, so nothing before it is ever reopened', async () => {
-    const group = await createGroup();
+    const group = await openGroup();
     const shop = await brand();
     const linkId = await requested(group, shop);
     expect(await value<string>('SELECT private.genuine_group_link_decide_682($1,$2,true,NULL) r', [shop.owner, linkId])).toBe('approved');
@@ -321,7 +398,7 @@ describe('M682 Waaiio Verify enterprise group authority (real PG17)', () => {
   });
 
   it('expires an unanswered request without a trigger, and records it as the system', async () => {
-    const group = await createGroup();
+    const group = await openGroup();
     const shop = await brand();
     const linkId = await requested(group, shop);
     expect(await value<number>('SELECT private.genuine_group_link_expire_682(10) r')).toBe(0);
@@ -336,22 +413,54 @@ describe('M682 Waaiio Verify enterprise group authority (real PG17)', () => {
   });
 
   it('invites group staff once per email, re-invites with a fresh single-use token, and burns it on acceptance', async () => {
-    const group = await createGroup();
+    const group = await openGroup();
     const token = hex(), second = hex();
     const user = await person();
     const email = (await db.query('SELECT email FROM auth.users WHERE id=$1', [user])).rows[0].email as string;
     expect(await value<string>('SELECT private.genuine_group_member_invite_682($1,$2,$3,$4,$5) r', [admin, group, email, 'analyst', token])).toBe('invited');
     expect(await value<string>('SELECT private.genuine_group_member_invite_682($1,$2,$3,$4,$5) r', [admin, group, email.toUpperCase(), 'viewer', second])).toBe('re_invited');
-    expect(await value<string>('SELECT private.genuine_group_invite_accept_682($1,$2,$3) r', [token, user, email])).toBe('unavailable');
-    expect(await value<string>('SELECT private.genuine_group_invite_accept_682($1,$2,$3) r', [second, user, 'someone.else@company.test'])).toBe('wrong_email');
-    expect(await value<string>('SELECT private.genuine_group_invite_accept_682($1,$2,$3) r', [second, user, email])).toBe('accepted');
-    expect(await value<string>('SELECT private.genuine_group_invite_accept_682($1,$2,$3) r', [second, user, email])).toBe('unavailable');
+    expect(await value<string>('SELECT private.genuine_group_invite_accept_682($1,$2) r', [token, user])).toBe('unavailable');
+    // The invitation binds to the ACCOUNT, not to anything the caller passes beside the token: a
+    // different signed-in account holding the same token is refused on its own address.
+    const bystander = await person();
+    expect(await value<string>('SELECT private.genuine_group_invite_accept_682($1,$2) r', [second, bystander])).toBe('wrong_email');
+    expect(await value<string>('SELECT private.genuine_group_invite_accept_682($1,$2) r', [second, user])).toBe('accepted');
+    expect(await value<string>('SELECT private.genuine_group_invite_accept_682($1,$2) r', [second, user])).toBe('unavailable');
     const row = (await db.query('SELECT role,status,invite_token_hash FROM private.genuine_group_members_681 WHERE group_id=$1', [group])).rows[0];
     expect(row).toEqual({ role: 'viewer', status: 'active', invite_token_hash: null });
   });
 
+  it('binds an invitation to the account itself: unconfirmed, mismatched and address-less accounts are refused', async () => {
+    const group = await openGroup();
+    // An account whose address is not confirmed cannot accept, however exactly the address matches.
+    const pending = await person(null, false);
+    const pendingEmail = (await db.query('SELECT email FROM auth.users WHERE id=$1', [pending])).rows[0].email as string;
+    const pendingToken = hex();
+    expect(await value<string>('SELECT private.genuine_group_member_invite_682($1,$2,$3,$4,$5) r',
+      [admin, group, pendingEmail, 'viewer', pendingToken])).toBe('invited');
+    expect(await value<string>('SELECT private.genuine_group_invite_accept_682($1,$2) r', [pendingToken, pending])).toBe('unavailable');
+    // Confirming the same address is the only thing that changes, and it is now accepted.
+    await db.query('UPDATE auth.users SET email_confirmed_at=now() WHERE id=$1', [pending]);
+    expect(await value<string>('SELECT private.genuine_group_invite_accept_682($1,$2) r', [pendingToken, pending])).toBe('accepted');
+    // An account with no address at all is refused rather than matching an empty invited address.
+    const nameless = randomUUID();
+    await db.query('INSERT INTO auth.users(id,email,email_confirmed_at) VALUES($1,NULL,now())', [nameless]);
+    users.push(nameless);
+    const namelessToken = hex();
+    expect(await value<string>('SELECT private.genuine_group_member_invite_682($1,$2,$3,$4,$5) r',
+      [admin, group, 'someone.real@company.test', 'viewer', namelessToken])).toBe('invited');
+    expect(await value<string>('SELECT private.genuine_group_invite_accept_682($1,$2) r', [namelessToken, nameless])).toBe('unavailable');
+    // Case folding still applies, against the account's own address.
+    const shouty = await person();
+    const shoutyEmail = (await db.query('SELECT email FROM auth.users WHERE id=$1', [shouty])).rows[0].email as string;
+    const shoutyToken = hex();
+    expect(await value<string>('SELECT private.genuine_group_member_invite_682($1,$2,$3,$4,$5) r',
+      [admin, group, shoutyEmail.toUpperCase(), 'viewer', shoutyToken])).toBe('invited');
+    expect(await value<string>('SELECT private.genuine_group_invite_accept_682($1,$2) r', [shoutyToken, shouty])).toBe('accepted');
+  });
+
   it('refuses an expired invitation and an email Waaiio uses for phone-only accounts', async () => {
-    const group = await createGroup();
+    const group = await openGroup();
     const token = hex();
     const user = await person();
     const email = (await db.query('SELECT email FROM auth.users WHERE id=$1', [user])).rows[0].email as string;
@@ -360,11 +469,11 @@ describe('M682 Waaiio Verify enterprise group authority (real PG17)', () => {
     expect(await value<string>('SELECT private.genuine_group_member_invite_682($1,$2,$3,$4,$5) r', [admin, group, email, 'auditor', hex()])).toBe('unavailable');
     expect(await value<string>('SELECT private.genuine_group_member_invite_682($1,$2,$3,$4,$5) r', [admin, group, email, 'viewer', token])).toBe('invited');
     await db.query("UPDATE private.genuine_group_members_681 SET invite_expires_at=clock_timestamp()-interval '1 minute' WHERE group_id=$1", [group]);
-    expect(await value<string>('SELECT private.genuine_group_invite_accept_682($1,$2,$3) r', [token, user, email])).toBe('expired');
+    expect(await value<string>('SELECT private.genuine_group_invite_accept_682($1,$2) r', [token, user])).toBe('expired');
   });
 
-  it('lets a group admin invite staff, and refuses an analyst, a viewer and a stranger', async () => {
-    const group = await createGroup();
+  it('lets a group admin invite staff, and refuses an analyst, an accepted viewer and a stranger', async () => {
+    const group = await openGroup();
     const staff = await groupAdmin(group);
     expect(await value<string>('SELECT private.genuine_group_member_invite_682($1,$2,$3,$4,$5) r',
       [staff.user, group, 'analyst.one@company.test', 'analyst', hex()])).toBe('invited');
@@ -373,15 +482,22 @@ describe('M682 Waaiio Verify enterprise group authority (real PG17)', () => {
     const analystToken = hex();
     expect(await value<string>('SELECT private.genuine_group_member_invite_682($1,$2,$3,$4,$5) r',
       [admin, group, analystEmail, 'analyst', analystToken])).toBe('invited');
-    expect(await value<string>('SELECT private.genuine_group_invite_accept_682($1,$2,$3) r', [analystToken, analyst, analystEmail])).toBe('accepted');
-    for (const actor of [analyst, await person(), support]) {
+    expect(await value<string>('SELECT private.genuine_group_invite_accept_682($1,$2) r', [analystToken, analyst])).toBe('accepted');
+    // An accepted viewer is in the group and still may not invite: EQ3 gives that to group_admin alone.
+    const viewer = await person();
+    const viewerEmail = (await db.query('SELECT email FROM auth.users WHERE id=$1', [viewer])).rows[0].email as string;
+    const viewerToken = hex();
+    expect(await value<string>('SELECT private.genuine_group_member_invite_682($1,$2,$3,$4,$5) r',
+      [admin, group, viewerEmail, 'viewer', viewerToken])).toBe('invited');
+    expect(await value<string>('SELECT private.genuine_group_invite_accept_682($1,$2) r', [viewerToken, viewer])).toBe('accepted');
+    for (const actor of [analyst, viewer, await person(), support]) {
       expect({ actor, result: await value<string>('SELECT private.genuine_group_member_invite_682($1,$2,$3,$4,$5) r',
         [actor, group, randomUUID() + '@company.test', 'viewer', hex()]) }).toEqual({ actor, result: 'unavailable' });
     }
   });
 
   it('protects the last active group admin from everyone but a Waaiio admin', async () => {
-    const group = await createGroup();
+    const group = await openGroup();
     const only = await groupAdmin(group);
     const onlyId = await value<string>('SELECT id r FROM private.genuine_group_members_681 WHERE group_id=$1 AND invited_email=$2', [group, only.email]);
     expect(await value<string>('SELECT private.genuine_group_member_set_682($1,$2,NULL,$3) r', [only.user, onlyId, 'suspended'])).toBe('last_group_admin');
@@ -394,7 +510,7 @@ describe('M682 Waaiio Verify enterprise group authority (real PG17)', () => {
   });
 
   it('lets a second group admin be suspended by the group itself', async () => {
-    const group = await createGroup();
+    const group = await openGroup();
     const first = await groupAdmin(group), second = await groupAdmin(group);
     const secondId = await value<string>('SELECT id r FROM private.genuine_group_members_681 WHERE group_id=$1 AND invited_email=$2', [group, second.email]);
     expect(await value<string>('SELECT private.genuine_group_member_set_682($1,$2,NULL,$3) r', [first.user, secondId, 'removed'])).toBe('removed');
@@ -404,7 +520,7 @@ describe('M682 Waaiio Verify enterprise group authority (real PG17)', () => {
   });
 
   it('resolves group scope for members only, never for a Waaiio admin or another group', async () => {
-    const group = await createGroup(), other = await createGroup(admin, 'Other Group');
+    const group = await openGroup(), other = await openGroup(admin, 'Other Group');
     const staff = await groupAdmin(group);
     const mine = await brand(), theirs = await brand();
     const mineLink = await requested(group, mine);
@@ -424,7 +540,7 @@ describe('M682 Waaiio Verify enterprise group authority (real PG17)', () => {
   });
 
   it('shows a pending or removed brand to nobody in the group', async () => {
-    const group = await createGroup();
+    const group = await openGroup();
     const staff = await groupAdmin(group);
     const pendingShop = await brand(), removedShop = await brand();
     await requested(group, pendingShop);
@@ -436,7 +552,7 @@ describe('M682 Waaiio Verify enterprise group authority (real PG17)', () => {
   });
 
   it('closes a group, ends its live links and shows its users the closed state', async () => {
-    const group = await createGroup();
+    const group = await openGroup();
     const staff = await groupAdmin(group);
     const active = await brand(), pending = await brand();
     const activeLink = await requested(group, active);
@@ -458,7 +574,7 @@ describe('M682 Waaiio Verify enterprise group authority (real PG17)', () => {
   });
 
   it('keeps one switch per scope, refuses group view for a single brand, and notices only a group start', async () => {
-    const group = await createGroup();
+    const group = await openGroup();
     const shop = await brand();
     expect(await value<string>('SELECT private.genuine_group_addon_set_682($1,NULL,$2,$3,true) r', [admin, shop.id, 'group_view'])).toBe('unavailable');
     expect(await value<string>('SELECT private.genuine_group_addon_set_682($1,$2,$3,$4,true) r', [admin, group, shop.id, 'exports'])).toBe('unavailable');
@@ -496,7 +612,7 @@ describe('M682 Waaiio Verify enterprise group authority (real PG17)', () => {
   });
 
   it('refuses every action against a brand that is not active', async () => {
-    const group = await createGroup();
+    const group = await openGroup();
     const shop = await brand();
     await db.query("UPDATE public.businesses SET status='suspended' WHERE id=$1", [shop.id]);
     expect(await value<string>('SELECT private.genuine_group_contract_set_682($1,$2,$3,true) r', [admin, group, shop.id])).toBe('unavailable');

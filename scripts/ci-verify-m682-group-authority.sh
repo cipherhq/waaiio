@@ -28,9 +28,9 @@ node - <<'NODE'
 const fs = require('node:fs');
 const report = JSON.parse(fs.readFileSync('genuine-group-authority-682.json', 'utf8'));
 const tests = report.testResults.flatMap(suite => suite.assertionResults || []);
-if (!report.success || tests.length !== 28 || tests.some(test => test.status !== 'passed')
+if (!report.success || tests.length !== 30 || tests.some(test => test.status !== 'passed')
     || report.numPendingTests || report.numTodoTests || report.numFailedTests) {
-  throw new Error('Expected all 28 Verify M682 PostgreSQL tests to pass without skips');
+  throw new Error('Expected all 30 Verify M682 PostgreSQL tests to pass without skips');
 }
 const receipt = { sha: process.env.TESTED_COMMIT_SHA, file: 'lib/__tests__/genuine-group-authority-682.pg.test.ts',
   passed: tests.length, skipped: 0, database: 'full migration-replayed disposable PostgreSQL 17' };

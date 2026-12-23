@@ -349,7 +349,8 @@ $$;
 -- demoted, suspended or removed only by a Waaiio admin.
 CREATE FUNCTION private.genuine_group_member_set_682(p_actor uuid,p_member uuid,p_role text,p_status text)
 RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
-DECLARE actor_kind text; m private.genuine_group_members_681%ROWTYPE; next_role text; next_status text; now_at timestamptz; loses_admin boolean;
+DECLARE actor_kind text; m private.genuine_group_members_681%ROWTYPE; next_role text; next_status text; now_at timestamptz;
+        loses_admin boolean; target_group uuid;
 BEGIN
   PERFORM private.genuine_rc_641();
   IF NOT private.genuine_rollout_locked_649() OR p_member IS NULL
@@ -358,8 +359,12 @@ BEGIN
      OR (p_status IS NOT NULL AND p_status NOT IN ('active','suspended','removed')) THEN
     RETURN 'unavailable';
   END IF;
+  -- Lock order is group, then the member row: member_invite and close open the group and then write
+  -- member rows, so locking the member first here would cycle with them.
+  SELECT i.group_id INTO target_group FROM private.genuine_group_members_681 i WHERE i.id=p_member;
+  IF NOT FOUND OR NOT private.genuine_group_open_682(target_group) THEN RETURN 'unavailable'; END IF;
   SELECT * INTO m FROM private.genuine_group_members_681 WHERE id=p_member FOR UPDATE;
-  IF NOT FOUND OR m.status='removed' OR NOT private.genuine_group_open_682(m.group_id) THEN RETURN 'unavailable'; END IF;
+  IF NOT FOUND OR m.status='removed' OR m.group_id<>target_group THEN RETURN 'unavailable'; END IF;
   actor_kind:=private.genuine_group_actor_682(m.group_id,p_actor);
   IF actor_kind IS NULL OR actor_kind NOT IN ('platform_admin','group_admin') THEN RETURN 'unavailable'; END IF;
   next_role:=COALESCE(p_role,m.role);
@@ -395,23 +400,34 @@ $$;
 
 -- ES3: accepting an invitation. The token is single-use, the email must be the invited one, and
 -- the group must still be open. Group membership never grants business membership or ownership.
-CREATE FUNCTION private.genuine_group_invite_accept_682(p_token_hash text,p_user uuid,p_email text)
+CREATE FUNCTION private.genuine_group_invite_accept_682(p_token_hash text,p_user uuid)
 RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE m private.genuine_group_members_681%ROWTYPE; now_at timestamptz; taken boolean;
+        target_group uuid; acct_email text;
 BEGIN
   PERFORM private.genuine_rc_641();
-  IF NOT private.genuine_rollout_locked_649() OR p_user IS NULL OR p_email IS NULL
+  IF NOT private.genuine_rollout_locked_649() OR p_user IS NULL
      OR p_token_hash IS NULL OR p_token_hash !~ '^[0-9a-f]{64}$' THEN
     RETURN 'unavailable';
   END IF;
+  -- Lock order is group, then the member or link row, then the brand, in every action: the group the
+  -- invitation belongs to is read unlocked and opened before the member row is locked. group_id is
+  -- never updated on a member row, so the unlocked read cannot go stale.
+  SELECT i.group_id INTO target_group FROM private.genuine_group_members_681 i
+   WHERE i.invite_token_hash=p_token_hash;
+  IF NOT FOUND OR NOT private.genuine_group_open_682(target_group) THEN RETURN 'unavailable'; END IF;
   SELECT * INTO m FROM private.genuine_group_members_681 WHERE invite_token_hash=p_token_hash FOR UPDATE;
-  IF NOT FOUND OR m.status<>'invited' THEN RETURN 'unavailable'; END IF;
+  IF NOT FOUND OR m.status<>'invited' OR m.group_id<>target_group THEN RETURN 'unavailable'; END IF;
   now_at:=clock_timestamp();
   IF m.invite_expires_at IS NULL OR m.invite_expires_at<=now_at THEN RETURN 'expired'; END IF;
-  IF lower(btrim(p_email))<>m.invited_email THEN RETURN 'wrong_email'; END IF;
-  IF NOT private.genuine_group_open_682(m.group_id) THEN RETURN 'unavailable'; END IF;
-  PERFORM u.id FROM auth.users u WHERE u.id=p_user FOR SHARE;
+  -- The signed-in account's OWN confirmed address must equal the invited address, case-folded. The
+  -- caller is trusted for the account id and nothing else: following private.web_tender_place, this
+  -- matches the auth user's own confirmed identity rather than any value passed in beside it.
+  SELECT lower(btrim(u.email)) INTO acct_email FROM auth.users u
+   WHERE u.id=p_user AND NULLIF(btrim(u.email),'') IS NOT NULL AND u.email_confirmed_at IS NOT NULL
+   FOR SHARE;
   IF NOT FOUND THEN RETURN 'unavailable'; END IF;
+  IF acct_email<>m.invited_email THEN RETURN 'wrong_email'; END IF;
   SELECT EXISTS(SELECT 1 FROM private.genuine_group_members_681 o
     WHERE o.group_id=m.group_id AND o.user_id=p_user AND o.status<>'removed' AND o.id<>m.id) INTO taken;
   IF taken THEN RETURN 'already'; END IF;
@@ -422,9 +438,9 @@ BEGIN
   PERFORM private.genuine_group_audit_682(m.group_id,'group_member',p_user,'member_accepted',m.id,'{}'::uuid[]);
   RETURN 'accepted';
 END; $$;
-CREATE FUNCTION public.svc_genuine_group_invite_accept_682(p_token_hash text,p_user uuid,p_email text)
+CREATE FUNCTION public.svc_genuine_group_invite_accept_682(p_token_hash text,p_user uuid)
 RETURNS text LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$
-  SELECT private.genuine_group_invite_accept_682(p_token_hash,p_user,p_email)
+  SELECT private.genuine_group_invite_accept_682(p_token_hash,p_user)
 $$;
 
 -- ── 5. The brand's own decisions (EF3, EF4). Only the brand's owner approves or declines, and the
@@ -434,16 +450,23 @@ $$;
 CREATE FUNCTION private.genuine_group_link_decide_682(p_actor uuid,p_link uuid,p_approve boolean,p_reason text)
 RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE l private.genuine_group_links_681%ROWTYPE; b public.businesses%ROWTYPE; now_at timestamptz; clean_reason text;
+        target_group uuid;
 BEGIN
   PERFORM private.genuine_rc_641();
   IF NOT private.genuine_rollout_locked_649() OR p_actor IS NULL OR p_link IS NULL OR p_approve IS NULL THEN
     RETURN 'unavailable';
   END IF;
+  -- Lock order is group, then the link row, then the brand, as in every other action. Taking the
+  -- link first here would cycle with a concurrent close or contract change, which open the group
+  -- and then write link rows. group_id is never updated on a link, so reading it unlocked is sound.
+  SELECT l2.group_id INTO target_group FROM private.genuine_group_links_681 l2 WHERE l2.id=p_link;
+  IF NOT FOUND OR NOT private.genuine_group_open_682(target_group) THEN RETURN 'unavailable'; END IF;
   SELECT * INTO l FROM private.genuine_group_links_681 WHERE id=p_link FOR UPDATE;
-  IF NOT FOUND OR l.status<>'pending' OR l.business_id IS NULL THEN RETURN 'unavailable'; END IF;
+  IF NOT FOUND OR l.status<>'pending' OR l.business_id IS NULL OR l.group_id<>target_group THEN
+    RETURN 'unavailable';
+  END IF;
   b:=private.genuine_lock_brand_641(l.business_id);
   IF b.id IS NULL OR b.status<>'active' OR b.owner_id IS DISTINCT FROM p_actor THEN RETURN 'unavailable'; END IF;
-  IF NOT private.genuine_group_open_682(l.group_id) THEN RETURN 'unavailable'; END IF;
   now_at:=clock_timestamp();
   IF l.expires_at<=now_at THEN RETURN 'expired'; END IF;
   clean_reason:=NULLIF(btrim(COALESCE(p_reason,'')),'');
@@ -580,7 +603,7 @@ BEGIN
     'genuine_feed_global_set_682(uuid,boolean)',
     'genuine_group_member_invite_682(uuid,uuid,text,text,text)',
     'genuine_group_member_set_682(uuid,uuid,text,text)',
-    'genuine_group_invite_accept_682(text,uuid,text)',
+    'genuine_group_invite_accept_682(text,uuid)',
     'genuine_group_link_decide_682(uuid,uuid,boolean,text)',
     'genuine_group_link_remove_682(uuid,uuid,text)',
     'genuine_group_link_expire_682(integer)',
