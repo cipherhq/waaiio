@@ -1,14 +1,12 @@
 // @vitest-environment jsdom
 //
-// Analytics autocapture records the text of whatever a user clicks, and the
-// attributes of that element's ancestors. On pages that list another person's
-// contact details that text is a customer's or guest's name, number, email or
-// address, which analytics must never receive. The convention in this codebase
-// is a `ph-no-capture` class on an ancestor of the region, as already used on
-// the intake and booking pages and on the two address suggestion dropdowns.
+// The markup convention in this codebase is a `ph-no-capture` class on an
+// ancestor of any region that renders a person's contact details, as already
+// used on the intake and booking pages and on the two address suggestion
+// dropdowns.
 //
-// These tests fail if that class is removed from a region, so a later change
-// cannot drop the suppression unnoticed.
+// These tests pin that class on each region that carries it, so a later change
+// cannot drop it unnoticed.
 import fs from 'node:fs';
 import React from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
@@ -45,9 +43,11 @@ describe('analytics autocapture suppression — rendered components', () => {
   });
 });
 
-// Each entry: the file, the exact wrapper that must carry the class, and a
-// marker proving the region it wraps still renders the personal data. If the
-// markup moves, the marker assertion fails and the region must be re-checked.
+// Each entry: the file, the exact element that must carry the class, and a
+// marker that the region still renders the data it is there for. The two
+// assertions are independent source checks, not a containment proof — only the
+// rendered-component tests above assert real DOM ancestry. If either string
+// moves, the region must be re-checked by hand.
 const REGIONS: Array<{ file: string; wrapper: string; renders: string }> = [
   {
     file: 'app/dashboard/customers/page.tsx',
