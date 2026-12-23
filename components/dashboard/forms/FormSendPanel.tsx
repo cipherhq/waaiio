@@ -137,7 +137,8 @@ export function FormSendPanel({ businessId, formId, onClose }: { businessId: str
         <input type="checkbox" checked={allPicked(list)} onChange={e => pickAll(list, e.target.checked)} />
         Select all ({list.length}){more ? ` — showing the first ${list.length}` : ''}
       </label>
-      <div className="max-h-48 overflow-y-auto rounded border border-gray-200 bg-white">
+      {/* ph-no-capture: analytics must never record a contact's name or number. */}
+      <div className="ph-no-capture max-h-48 overflow-y-auto rounded border border-gray-200 bg-white">
         {list.map(c => (
           <label key={c.phone} className="flex items-center gap-2 border-b border-gray-50 px-3 py-1.5 text-xs">
             <input type="checkbox" checked={picked.has(c.phone)} onChange={() => toggle(c.phone)} />

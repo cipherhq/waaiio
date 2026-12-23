@@ -918,7 +918,8 @@ export default function BookingsPage() {
                 <th scope="col" className="px-4 py-3 text-left font-medium text-gray-500 dark:text-gray-400">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-50 dark:divide-gray-700">
+            {/* ph-no-capture: analytics must never record a guest's name or number. */}
+            <tbody className="ph-no-capture divide-y divide-gray-50 dark:divide-gray-700">
               {pageItems.map((r) => (
                 <tr key={r.id} className={`cursor-pointer hover:bg-gray-50/50 dark:hover:bg-gray-700/50 ${selectedIds.has(r.id) ? 'bg-brand-50/30' : ''}`} onClick={() => setSelectedId(r.id)}>
                   <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={selectedIds.has(r.id)} onChange={() => toggleSelect(r.id)} className="h-4 w-4 rounded border-gray-300 dark:border-gray-600" /></td>

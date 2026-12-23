@@ -235,7 +235,8 @@ export default function GuestsPage() {
                 <SortableTh {...sortProps('lastVisit')} scope="col" className="px-4 py-3 text-left font-medium text-gray-500">Last Visit</SortableTh>
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-50">
+            {/* ph-no-capture: analytics must never record a guest's name, number or email. */}
+            <tbody className="ph-no-capture divide-y divide-gray-50">
               {sortedGuests.map((g) => (
                 <tr
                   key={g.guest_phone}

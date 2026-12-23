@@ -1054,7 +1054,8 @@ export default function ChatPage() {
           </div>
 
           {/* Conversation items */}
-          <div className="flex-1 overflow-y-auto">
+          {/* ph-no-capture: analytics must never record a customer's name or number. */}
+          <div className="ph-no-capture flex-1 overflow-y-auto">
             {sortedConversations.length === 0 ? (
               <div className="flex flex-col items-center justify-center p-8 text-center">
                 <svg
@@ -1614,7 +1615,8 @@ export default function ChatPage() {
                   className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm outline-none focus:border-brand dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200 dark:placeholder-gray-500"
                 />
                 {customerResults.length > 0 && (
-                  <div className="mt-1 rounded-lg border border-gray-200 bg-white shadow-sm dark:border-gray-700 dark:bg-gray-800">
+                  /* ph-no-capture: analytics must never record a customer's name or number. */
+                  <div className="ph-no-capture mt-1 rounded-lg border border-gray-200 bg-white shadow-sm dark:border-gray-700 dark:bg-gray-800">
                     {customerResults.map((c, i) => (
                       <button
                         key={i}
