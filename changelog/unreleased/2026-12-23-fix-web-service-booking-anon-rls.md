@@ -33,13 +33,22 @@ only the first moves the error from `permission denied for table resellers` to
 - `lib/__tests__/service-categories-migration.pg.test.ts` (one assertion
   re-pinned, deliberately — see below)
 
-**One existing assertion changed, and why.** `service-categories-migration.pg.test.ts`
+**Two existing assertions changed, and why.** `service-categories-migration.pg.test.ts`
 pinned `expect(beforeAnon).toEqual({ code: '42501' })` — it recorded, as a fixed
 value, that an anonymous read of `public.services` fails. That is the defect
 this migration removes, so the pin had to move: it now expects the same rows an
 authenticated caller sees. The invariant that test actually guards is unchanged
 and still asserted on the next line — migration 657 must not alter anonymous
 access. The new value is commented in place, naming M679 as the reason.
+
+The same file also expected an anonymous `UPDATE` to be rejected with 42501.
+Pre-M679 it aborted because evaluating the policies was itself denied; with
+both scoped to `authenticated` no policy matches an anonymous `UPDATE`, so RLS
+behaves normally and the statement affects no rows. The assertion now expects
+`rowCount` 0. The property it guards is unchanged — an anonymous caller still
+cannot alter a service, and the test re-reads the row to prove it. The
+anonymous `INSERT` in the same test still raises 42501 (new row violates
+row-level security), verified on a disposable PostgreSQL, and is untouched.
 
 **Where the test runs, and why.** In `migration-shard-a`, against the fully
 migrated `waaiio_test`. Not in the isolated-PG job: that job clones each

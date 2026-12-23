@@ -208,8 +208,17 @@ describe('M657 service categories', () => {
     expect((await asRole('authenticated', unrelatedId, 'UPDATE public.services SET category = NULL WHERE id = $1', [active])).rowCount).toBe(0);
     await expect(asRole('authenticated', unrelatedId, "INSERT INTO public.services (business_id, name, category) VALUES ($1, 'Forbidden', 'Forbidden')", [business]))
       .rejects.toMatchObject({ code: '42501' });
-    await expect(asRole('anon', null, "UPDATE public.services SET category = 'Forbidden' WHERE id = $1", [active]))
-      .rejects.toMatchObject({ code: '42501' });
+    // Updated deliberately by migration 679, not relaxed. This used to expect a
+    // 42501 rejection: pre-M679 an anonymous UPDATE aborted because evaluating
+    // the policies was itself denied — the owner policy's businesses subquery
+    // (anon has no SELECT on businesses, M293) and admin_select_services'
+    // is_admin() (EXECUTE revoked by M374/M439). With both scoped to
+    // `authenticated`, no policy matches an anonymous UPDATE, so RLS does what
+    // it normally does and the statement affects no rows. The anonymous caller
+    // still cannot change a service, which is the property this test guards:
+    // the row is re-read unchanged at the end of this test. The anonymous
+    // INSERT below still raises 42501 (new row violates row-level security).
+    expect((await asRole('anon', null, "UPDATE public.services SET category = 'Forbidden' WHERE id = $1", [active])).rowCount).toBe(0);
     await expect(asRole('anon', null, "INSERT INTO public.services (business_id, name, category) VALUES ($1, 'Forbidden', 'Forbidden')", [business]))
       .rejects.toMatchObject({ code: '42501' });
     expect(await rows('SELECT category FROM public.services WHERE id = $1', [active])).toEqual([{ category: 'Hair' }]);
