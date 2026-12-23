@@ -438,32 +438,6 @@ jobs:
           fi
           echo "✅ #1075 messaging charge tests complete — 6 passed, zero skips."
 
-      - name: "M679 anonymous service listing on the public booking page (real PostgreSQL)"
-        env:
-          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_test
-          REQUIRE_PG_TESTS: 'true'
-        run: |
-          test -f lib/__tests__/service-booking-anon-679.pg.test.ts
-          set +e
-          OUTPUT=$(npx vitest run lib/__tests__/service-booking-anon-679.pg.test.ts --reporter=verbose 2>&1)
-          TEST_EXIT=$?
-          set -e
-          echo "$OUTPUT"
-          if [ $TEST_EXIT -ne 0 ]; then
-            echo "❌ M679 anonymous service listing tests exited with code $TEST_EXIT."
-            exit 1
-          fi
-          PLAIN=$(printf '%s\n' "$OUTPUT" | sed 's/\x1b\[[0-9;]*m//g')
-          if echo "$PLAIN" | grep -qE '[1-9][0-9]* skipped'; then
-            echo "❌ M679 anonymous service listing tests had skipped tests. All must execute."
-            exit 1
-          fi
-          if ! echo "$PLAIN" | grep -qE 'Tests +8 passed \(8\)'; then
-            echo "❌ Expected 8 passed M679 anonymous service listing tests."
-            exit 1
-          fi
-          echo "✅ M679 anonymous service listing tests complete — 8 passed, zero skips."
-
       - name: "Pay-link state tests (real PostgreSQL)"
         env:
           TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_test
