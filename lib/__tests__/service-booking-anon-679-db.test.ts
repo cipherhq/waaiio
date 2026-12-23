@@ -19,8 +19,13 @@
  * migration 374 admin-helper ACL tests, which assert that `anon` cannot
  * execute `is_admin()`. DDL is transactional in PostgreSQL, so every fixture,
  * grant and policy change below lives inside a single `BEGIN … ROLLBACK`.
- * The database is left byte-identical, and `leaves the database untouched`
- * at the end of this file proves it.
+ * The transaction is the real guarantee. The final test is a second line of
+ * defence: it fingerprints the services policies and their expressions, every
+ * SELECT/INSERT/UPDATE/DELETE privilege of `anon` and `authenticated` on
+ * services, businesses and resellers, their schema USAGE and EXECUTE on
+ * is_admin(), the policy count, and a row count for each table this file
+ * inserts into — and requires every one unchanged from the first test to the
+ * last.
  *
  * THE DEFECT
  * `public.services` carried two permissive policies that applied to role
@@ -150,12 +155,29 @@ const FINGERPRINT = `
     SELECT policyname || '~' || roles::text || '~' || coalesce(qual,'') || '~' || coalesce(with_check,'') AS x
       FROM pg_policies WHERE schemaname='public' AND tablename='services'
     UNION ALL
-    SELECT 'grant:' || t || '=' || has_table_privilege('anon', t, 'SELECT')::text
-      FROM unnest(ARRAY['public.services','public.businesses','public.resellers']) AS t
+    -- Every privilege this file touches, for both roles, not just SELECT:
+    -- a leaked GRANT would otherwise go unnoticed.
+    SELECT 'grant:' || r || ':' || t || ':' || p || '=' || has_table_privilege(r, t, p)::text
+      FROM unnest(ARRAY['anon','authenticated']) AS r,
+           unnest(ARRAY['public.services','public.businesses','public.resellers']) AS t,
+           unnest(ARRAY['SELECT','INSERT','UPDATE','DELETE']) AS p
     UNION ALL
-    SELECT 'exec:is_admin=' || has_function_privilege('anon','public.is_admin()','EXECUTE')::text
+    SELECT 'usage:' || r || '=' || has_schema_privilege(r, 'public', 'USAGE')::text
+      FROM unnest(ARRAY['anon','authenticated']) AS r
     UNION ALL
-    SELECT 'rows:' || (SELECT count(*)::text FROM public.services WHERE business_id = '${BIZ}')
+    SELECT 'exec:is_admin:' || r || '=' || has_function_privilege(r,'public.is_admin()','EXECUTE')::text
+      FROM unnest(ARRAY['anon','authenticated']) AS r
+    UNION ALL
+    SELECT 'policycount:' || (SELECT count(*)::text FROM pg_policies
+                              WHERE schemaname='public' AND tablename='services')
+    UNION ALL
+    -- Every table this file inserts into, so a leaked fixture row is caught
+    -- wherever it landed.
+    SELECT 'rows:services=' || (SELECT count(*)::text FROM public.services WHERE business_id = '${BIZ}')
+    UNION ALL
+    SELECT 'rows:businesses=' || (SELECT count(*)::text FROM public.businesses WHERE id = '${BIZ}')
+    UNION ALL
+    SELECT 'rows:users=' || (SELECT count(*)::text FROM auth.users WHERE id = '${OWNER}')
   ) s;
 `;
 
