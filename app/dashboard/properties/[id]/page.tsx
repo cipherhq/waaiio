@@ -607,7 +607,8 @@ export default function PropertyDetailPage() {
                     <th scope="col" className="px-4 py-3 text-left font-medium text-gray-500">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-gray-50">
+                {/* ph-no-capture: analytics must never record a guest's name or number. */}
+                <tbody className="ph-no-capture divide-y divide-gray-50">
                   {reservationSort.sorted.map(r => {
                     const checkOutDate = r.check_out || (() => {
                       const d = new Date(r.check_in + 'T00:00');
