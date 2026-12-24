@@ -6,6 +6,7 @@ import { createClient } from '@/lib/supabase/client';
 import { formatCurrency, type CountryCode } from '@/lib/constants';
 import { useCategoryConfig } from '@/hooks/useCategoryConfig';
 import { captureProductEvent } from '@/lib/observability/product-events';
+import { allocateProductSlugs } from '@/lib/shop/product-slug';
 import { useProductGallery } from './hooks/useProductGallery';
 import type {
   Product,
@@ -507,6 +508,15 @@ export default function ProductsPage() {
     let productId = form.id;
 
     if (view === 'add') {
+      // #1550: a stable per-shop slug for the web shop URL, generated once at create.
+      try {
+        const [withSlug] = await allocateProductSlugs(supabase, business.id, [{ name: payload.name as string }]);
+        payload.slug = withSlug.slug;
+      } catch {
+        alert('This product could not be saved. Please try again.');
+        setSaving(false);
+        return;
+      }
       const { data, error } = await supabase.from('products').insert(payload).select('id').single();
       if (error) {
         // Retry without variant_options in case migration not applied

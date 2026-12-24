@@ -1,0 +1,36 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:public.products.slug",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX products_business_slug_unique ON public.products USING btree (business_id, slug)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "655967250a5fa033977ce48c01de9de06676972b0718e201b1cf9578aee97ac3",
+   "identity": "index:public.products.products_business_slug_unique",
+   "operation": "add"
+  }
+ ],
+ "migration": "685_product_slug.sql",
+ "migration_sha256": "6cbbe7926483cf9ba618ec76243286a68ab6d3f3132fb1f2457422409ab0afaf",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}

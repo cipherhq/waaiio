@@ -4,6 +4,7 @@ import { createServiceClient } from '@/lib/supabase/service';
 import { logger } from '@/lib/logger';
 import { CAPABILITY_IDS, CAPABILITY_TIER_REQUIREMENTS, type CapabilityId } from '@/lib/capabilities/types';
 import { buildAiSetupProductRow, buildAiSetupServiceRow } from '@/lib/services/payload-builders';
+import { allocateProductSlugs } from '@/lib/shop/product-slug';
 
 interface ServiceItem {
   name: string;
@@ -215,11 +216,22 @@ export async function POST(request: NextRequest) {
         let created = 0;
         let insertError: string | undefined;
         if (rows.length > 0) {
-          const { data, error } = await service.from('products').insert(rows).select('id, name');
-          if (error) logger.error('[AI-SETUP] Products insert error:', error.message);
-          created = data?.length || 0;
-          // Raw database messages stay in the server log
-          insertError = error ? 'Could not save these items. Please try again.' : undefined;
+          // #1550: a stable per-shop slug per product, deduped across this batch and the shop.
+          let toInsert = rows;
+          try {
+            toInsert = await allocateProductSlugs(service, business_id, rows);
+          } catch (e) {
+            logger.error('[AI-SETUP] Product slug allocation error:', e instanceof Error ? e.message : String(e));
+            toInsert = [];
+            insertError = 'Could not save these items. Please try again.';
+          }
+          if (toInsert.length > 0) {
+            const { data, error } = await service.from('products').insert(toInsert).select('id, name');
+            if (error) logger.error('[AI-SETUP] Products insert error:', error.message);
+            created = data?.length || 0;
+            // Raw database messages stay in the server log
+            insertError = error ? 'Could not save these items. Please try again.' : undefined;
+          }
         }
         results.products = {
           created, skipped: skippedProducts,

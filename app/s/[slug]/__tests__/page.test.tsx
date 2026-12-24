@@ -206,6 +206,24 @@ describe('Order on WhatsApp and private data', () => {
   });
 });
 
+describe('product slug URLs (#1550)', () => {
+  it('card href and ItemList JSON-LD use the product slug when it has one', async () => {
+    seed({ products: [product({ id: P1, name: 'Oud Royale', slug: 'oud-royale', price: 25000, image_url: 'https://cdn.example/a.jpg' })] });
+    await renderShop();
+    const card = screen.getByText('Oud Royale').closest('a') as HTMLElement;
+    expect(card.getAttribute('href')).toBe('/s/scent-house/oud-royale');
+    const data = JSON.parse(document.querySelector('script[type="application/ld+json"]')!.innerHTML);
+    expect(data.itemListElement[0].url).toBe('https://www.waaiio.com/s/scent-house/oud-royale');
+  });
+
+  it('falls back to the product id in the URL when it has no slug yet', async () => {
+    seed({ products: [product({ id: P1, name: 'Legacy', slug: null, price: 25000 })] });
+    await renderShop();
+    const card = screen.getByText('Legacy').closest('a') as HTMLElement;
+    expect(card.getAttribute('href')).toBe(`/s/scent-house/${P1}`);
+  });
+});
+
 describe('metadata and structured data', () => {
   it('title, canonical /s/<slug> and OpenGraph image (first product photo when there is no logo)', async () => {
     const meta = await generateMetadata({ params: Promise.resolve({ slug: 'scent-house' }) });

@@ -61,7 +61,7 @@ export const BIZ = {
 
 export function product(over: Row): Row {
   return {
-    business_id: 'biz-1', is_active: true, deleted_at: null, description: null, category: null, image_url: null,
+    business_id: 'biz-1', slug: null, is_active: true, deleted_at: null, description: null, category: null, image_url: null,
     gallery_urls: [], has_variants: false, variant_options: [], track_inventory: false, stock_quantity: null, available_days: null,
     available_from: null, available_until: null, sort_order: 0, cost_price: 999, metadata: { secret: 'x' }, ...over,
   };

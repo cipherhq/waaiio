@@ -4,6 +4,7 @@ import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
 import { productCoreError } from '@/lib/products/import-validation';
 import { CSV_SIZE_ERROR, CSV_WEIGHT_ERROR, isPackageSize, isWeightGrams } from '@/lib/products/package';
+import { allocateProductSlugs } from '@/lib/shop/product-slug';
 
 interface BulkProduct {
   name: string;
@@ -98,10 +99,19 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'No valid products to import', errors }, { status: 400 });
   }
 
+  // #1550: a stable per-shop slug for each imported product, deduped across the whole import and
+  // against what the shop already has (web shop URL /s/<store>/<slug>).
+  let toInsert: Array<{ name: string } & Record<string, unknown>>;
+  try {
+    toInsert = await allocateProductSlugs(supabase, business_id, valid as Array<{ name: string } & Record<string, unknown>>);
+  } catch {
+    return NextResponse.json({ error: 'Could not prepare products for import. Please try again.', errors }, { status: 500 });
+  }
+
   // Insert in batches of 50
   let inserted = 0;
-  for (let i = 0; i < valid.length; i += 50) {
-    const batch = valid.slice(i, i + 50);
+  for (let i = 0; i < toInsert.length; i += 50) {
+    const batch = toInsert.slice(i, i + 50);
     const { error } = await supabase.from('products').insert(batch);
     if (!error) {
       inserted += batch.length;
