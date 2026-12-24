@@ -3,7 +3,7 @@
 import { PageHelp } from '@/components/dashboard/PageHelp';
 import { useState, useMemo, useCallback, useEffect } from 'react';
 import { RIDER_DISPATCH_CAPABILITIES, useRiderDispatchOn, visibleCapabilities } from '@/lib/rider-dispatch/visibility';
-import { useBusiness } from '@/components/dashboard/DashboardProvider';
+import { useBusiness, useTierRequirements } from '@/components/dashboard/DashboardProvider';
 import { createClient } from '@/lib/supabase/client';
 import {
   CAPABILITIES,
@@ -65,6 +65,8 @@ const CAP_MAP = new Map<string, CapabilityDefinition>(
 
 export default function CapabilitiesPage() {
   const business = useBusiness();
+  // S10: server-resolved per-country tier map (inert until plan_features is set; else the constant).
+  const tierRequirements = useTierRequirements();
   const riderDispatchOn = useRiderDispatchOn();
   const tier = (business.subscription_tier || 'free') as SubscriptionTier;
   const overrides = business.capabilityOverrides || [];
@@ -139,12 +141,12 @@ export default function CapabilitiesPage() {
   const canToggle = (capId: CapabilityId) => {
     if (!isSelfServiceCapabilityId(capId)) return false;
     if (isInTrial) return true;
-    return canEnableCapability(capId, tier, overrides);
+    return canEnableCapability(capId, tier, overrides, tierRequirements);
   };
 
   // Tier badge info
   const getTierBadge = (capId: CapabilityId) => {
-    const required = getRequiredTier(capId);
+    const required = getRequiredTier(capId, tierRequirements);
     if (!required || required === 'free') return null;
     return {
       label: TIER_LABELS[required],
@@ -369,8 +371,8 @@ export default function CapabilitiesPage() {
                 const isEnabled = enabled.includes(capId);
                 const isToggleable = canToggle(capId);
                 const badge = getTierBadge(capId);
-                const requiredTier = getRequiredTier(capId);
-                const needsUpgrade = !isInTrial && !canEnableCapability(capId, tier, overrides);
+                const requiredTier = getRequiredTier(capId, tierRequirements);
+                const needsUpgrade = !isInTrial && !canEnableCapability(capId, tier, overrides, tierRequirements);
 
                 return (
                   <div
