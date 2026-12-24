@@ -578,9 +578,9 @@ const REPLY_FAIR_USE_TIERS: Array<{ key: 'free' | 'growth' | 'business'; label: 
   { key: 'business', label: 'Premium' },
 ];
 const REPLY_FAIR_USE_SCALARS: Array<{ key: string; label: string; help: string }> = [
-  { key: 'trial_free_replies', label: 'Trial free replies', help: 'Counted replies allowed during the trial.' },
-  { key: 'reply_grace_per_month', label: 'Grace replies / month', help: 'Free replies past the monthly cap before charging starts.' },
-  { key: 'payment_step_exempt_daily_cap', label: 'Payment-step exempt daily cap', help: 'Payment-step replies per day that never count.' },
+  { key: 'trial_free_replies', label: 'Trial free replies', help: 'Counted replies for a Free-tier shop during its feature trial — one total for the whole trial, not per month.' },
+  { key: 'reply_grace_per_month', label: 'Grace replies / month', help: 'Extra replies allowed per month when a shop\u2019s credit runs out mid-conversation (or for staff chat), after the normal charge fails.' },
+  { key: 'payment_step_exempt_daily_cap', label: 'Payment-step exempt daily cap', help: 'Payment-step replies per customer, per day, that never count.' },
 ];
 const REPLY_RATE_CATEGORIES = ['marketing', 'utility', 'authentication', 'service'] as const;
 
@@ -588,8 +588,25 @@ function isReplyFairUseKey(key: string): boolean {
   return key === 'reply_fair_use';
 }
 
+// Strict UTC ISO-8601 timestamp with a real calendar date, e.g. 2027-02-01T00:00:00Z.
+// Stricter than the server's ::timestamptz on purpose: counting_starts_at / soft_until
+// decide a UTC-month boundary, so a zone-less or offset time (which the two sides can read
+// differently) or a rolled-over date like 2026-02-30 must be rejected here, not silently
+// accepted and then refused by the database with an opaque error.
+export function replyFairUseTimestampOk(v: unknown): boolean {
+  if (v === null || v === undefined) return true;
+  if (typeof v !== 'string') return false;
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?Z$/.exec(v);
+  if (!m) return false;
+  const [, y, mo, d, h, mi, s] = m;
+  const dt = new Date(v);
+  if (Number.isNaN(dt.getTime())) return false;
+  return dt.getUTCFullYear() === +y && dt.getUTCMonth() + 1 === +mo && dt.getUTCDate() === +d
+    && dt.getUTCHours() === +h && dt.getUTCMinutes() === +mi && dt.getUTCSeconds() === +s;
+}
+
 // Mirror of private.reply_fair_use_problem (M598). Returns the first problem, or null.
-function replyFairUseProblem(obj: unknown): string | null {
+export function replyFairUseProblem(obj: unknown): string | null {
   if (obj === null || obj === undefined) return 'missing';
   if (typeof obj !== 'object' || Array.isArray(obj)) return 'reply_fair_use must be an object';
   const p = obj as Record<string, unknown>;
@@ -615,13 +632,8 @@ function replyFairUseProblem(obj: unknown): string | null {
     const e = whole(p[s.key], s.key);
     if (e) return e;
   }
-  const tsOk = (v: unknown): boolean => {
-    if (v === null || v === undefined) return true;
-    if (typeof v !== 'string') return false;
-    return !Number.isNaN(new Date(v).getTime());
-  };
-  if (!tsOk(p.soft_until)) return 'soft_until must be a date and time or null';
-  if (!tsOk(p.counting_starts_at)) return 'counting_starts_at must be a date and time or null';
+  if (!replyFairUseTimestampOk(p.soft_until)) return 'soft_until must be UTC ISO like 2027-02-01T00:00:00Z, or empty';
+  if (!replyFairUseTimestampOk(p.counting_starts_at)) return 'counting_starts_at must be UTC ISO like 2027-02-01T00:00:00Z, or empty';
 
   if ('meta_cost_usd_rates' in p) {
     const rates = p.meta_cost_usd_rates;
@@ -638,7 +650,7 @@ function replyFairUseProblem(obj: unknown): string | null {
   return null;
 }
 
-function hasReplyFairUseErrors(jsonStr: string): boolean {
+export function hasReplyFairUseErrors(jsonStr: string): boolean {
   let parsed: unknown;
   try { parsed = JSON.parse(jsonStr); } catch { return true; }
   return replyFairUseProblem(parsed) !== null;
@@ -653,6 +665,24 @@ interface ReplyFairUseDraft {
   soft_until: string;
   counting_starts_at: string;
   rates: ReplyRateRow[];
+}
+
+// Draft-level problems that the serialized object cannot represent on its own:
+// a rate row with values but no country (serialize would drop it silently) and two
+// rows for the same country (serialize would collapse them, last wins). Returns a
+// friendly message for the editor banner, or null. Used both to show the error and,
+// via a sentinel key in serialize, to block Save.
+function rateRowsProblem(rows: ReplyRateRow[]): string | null {
+  const seen = new Set<string>();
+  for (const r of rows) {
+    const cc = r.country.trim().toUpperCase();
+    const hasRate = (['marketing', 'utility', 'authentication', 'service'] as const).some(c => r[c].trim() !== '');
+    if (cc === '') { if (hasRate) return 'A cost-rate row has values but no country code.'; continue; }
+    if (!/^[A-Z]{2}$/.test(cc)) return `Country "${r.country.trim()}" must be a 2-letter code.`;
+    if (seen.has(cc)) return `Country ${cc} appears more than once.`;
+    seen.add(cc);
+  }
+  return null;
 }
 
 function numStr(v: unknown): string { return typeof v === 'number' ? String(v) : ''; }
@@ -682,7 +712,7 @@ function parseReplyFairUse(value: string): ReplyFairUseDraft {
   };
 }
 
-function serializeReplyFairUse(d: ReplyFairUseDraft): string {
+export function serializeReplyFairUse(d: ReplyFairUseDraft): string {
   // Empty string → null so the mirror validator flags a missing required number
   // (rather than silently emitting 0), matching the server contract.
   const num = (s: string): number | null => { const t = s.trim(); if (t === '') return null; const n = Number(t); return Number.isNaN(n) ? null : n; };
@@ -694,8 +724,14 @@ function serializeReplyFairUse(d: ReplyFairUseDraft): string {
     soft_until: d.soft_until.trim() === '' ? null : d.soft_until.trim(),
     counting_starts_at: d.counting_starts_at.trim() === '' ? null : d.counting_starts_at.trim(),
   };
-  const rateRows = d.rates.filter(r => r.country.trim() !== '');
-  if (rateRows.length > 0) {
+  // A row with a country or any rate value is "real"; a wholly blank row is ignored.
+  const rateRows = d.rates.filter(r => r.country.trim() !== '' || REPLY_RATE_CATEGORIES.some(c => r[c].trim() !== ''));
+  if (rateRowsProblem(rateRows)) {
+    // Orphan or duplicate rows can't be represented faithfully; emit an unknown key so
+    // the mirror validator (and the parent Save guard) reject the save. The editor banner
+    // shows the friendly rateRowsProblem message. This sentinel never reaches the DB.
+    obj.__rfu_rows_invalid__ = true;
+  } else if (rateRows.length > 0) {
     const m: Record<string, Record<string, number>> = {};
     for (const r of rateRows) {
       const cc = r.country.trim().toUpperCase();
@@ -742,7 +778,18 @@ function ReplyFairUseEditor({
   }
 
   const borderClass = changed ? 'border-brand bg-brand/5' : 'border-gray-200 bg-white';
-  const problem = replyFairUseProblem((() => { try { return JSON.parse(serializeReplyFairUse(draft)); } catch { return null; } })());
+  // Friendly rate-row problems first; otherwise the field-level mirror of the SQL contract.
+  const problem = rateRowsProblem(draft.rates)
+    ?? replyFairUseProblem((() => { try { return JSON.parse(serializeReplyFairUse(draft)); } catch { return null; } })());
+  const noCountingGuard = draft.counting_starts_at.trim() === '' && draft.soft_until.trim() === '';
+  const rateRowError = (idx: number): boolean => {
+    const r = draft.rates[idx];
+    const cc = r.country.trim().toUpperCase();
+    const hasRate = REPLY_RATE_CATEGORIES.some(c => r[c].trim() !== '');
+    if (cc === '') return hasRate;
+    if (!/^[A-Z]{2}$/.test(cc)) return true;
+    return draft.rates.slice(0, idx).some(o => o.country.trim().toUpperCase() === cc);
+  };
 
   const numInput = (val: string, onNum: (v: string) => void, testid: string) => (
     <input
@@ -797,7 +844,7 @@ function ReplyFairUseEditor({
                 type="text"
                 value={draft[f.key]}
                 onChange={e => update({ ...draft, [f.key]: e.target.value })}
-                placeholder="e.g. 2026-02-01T00:00:00Z"
+                placeholder="YYYY-MM-DDT00:00:00Z (UTC)"
                 className="flex-1 rounded border border-gray-200 px-2 py-1 text-sm outline-none focus:border-brand font-mono"
                 data-testid={`rfu-${f.key}`}
               />
@@ -825,9 +872,9 @@ function ReplyFairUseEditor({
             <Plus className="h-3 w-3" /> Add country
           </button>
         </div>
-        {draft.rates.length === 0 && <p className="text-[11px] text-gray-400 italic">No per-country rates — used for the over-limit price ceiling.</p>}
+        {draft.rates.length === 0 && <p className="text-[11px] text-gray-400 italic">No per-country rates. Optional record of Meta&rsquo;s USD cost per message, by country.</p>}
         {draft.rates.map((row, idx) => (
-          <div key={idx} className="rounded border border-gray-100 bg-gray-50 p-2" data-testid={`rfu-rate-${idx}`}>
+          <div key={idx} className={`rounded border p-2 ${rateRowError(idx) ? 'border-red-300 bg-red-50' : 'border-gray-100 bg-gray-50'}`} data-testid={`rfu-rate-${idx}`}>
             <div className="flex items-start gap-2">
               <div className="w-16 shrink-0">
                 <label className="block text-[10px] font-medium text-gray-500 mb-0.5">Country</label>
@@ -851,6 +898,13 @@ function ReplyFairUseEditor({
           </div>
         ))}
       </div>
+
+      {noCountingGuard && (
+        <div className="flex gap-2 rounded border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800" data-testid="reply-fair-use-counting-warning">
+          <AlertCircle className="h-3.5 w-3.5 mt-0.5 shrink-0 text-amber-500" />
+          <p>No counting start or soft-until set — shops are counted from now, so some may begin over the limit mid-month. Set the counting start to the next UTC month, or a soft-until past month end.</p>
+        </div>
+      )}
 
       <p className="text-[10px] text-gray-400">
         Whole numbers only for reply counts (0–{REPLY_FAIR_USE_MAX.toLocaleString()}). Replies are already counted wherever
