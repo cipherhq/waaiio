@@ -130,6 +130,6 @@ describe('/api/products/bulk', () => {
   it('a row without the new fields inserts exactly the old columns', async () => {
     await post([{ name: 'E', price: 1 }]);
     expect(Object.keys(inserted[0][0]).sort()).toEqual(
-      ['business_id', 'category', 'description', 'is_active', 'name', 'price', 'sort_order', 'stock_quantity']);
+      ['business_id', 'category', 'description', 'is_active', 'name', 'price', 'slug', 'sort_order', 'stock_quantity']);
   });
 });

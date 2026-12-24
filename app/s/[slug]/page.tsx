@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { cache } from 'react';
 import { createServiceClient } from '@/lib/supabase/service';
 import { serializeJsonLd } from '@/lib/utils/json-ld';
-import { loadPublicShop, NOTHING_TODAY_TEXT, type ShopProduct, type ShopResult } from '@/lib/shop/public-shop';
+import { loadPublicShop, NOTHING_TODAY_TEXT, productUrlId, type ShopProduct, type ShopResult } from '@/lib/shop/public-shop';
 import { loadShopBusiness, siteUrl, type PublicShopBusiness } from './load';
 import { Logo, MapPinIcon, NotAvailable, OrderButton, PageShell } from './shop-ui';
 import CategoryPills from './CategoryPills';
@@ -66,7 +66,7 @@ function ProductCard({ product, slug, config }: { product: ShopProduct; slug: st
   const photo = product.images[0];
   return (
     <li>
-      <a href={`/s/${slug}/${product.id}`} className="group block rounded-[14px] focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-900 dark:focus-visible:ring-white">
+      <a href={`/s/${slug}/${productUrlId(product)}`} className="group block rounded-[14px] focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-900 dark:focus-visible:ring-white">
         <div className="aspect-square overflow-hidden rounded-[14px] border border-gray-200 bg-gray-50 dark:border-gray-800 dark:bg-gray-900">
           {photo ? (
             <img src={photo} alt={product.name} loading="lazy" className="h-full w-full object-cover transition group-hover:opacity-90" />
@@ -109,7 +109,7 @@ export default async function PublicShopPage({ params }: PageProps) {
     itemListElement: products.map((p, i) => ({
       '@type': 'ListItem',
       position: i + 1,
-      url: `${url}/${p.id}`,
+      url: `${url}/${productUrlId(p)}`,
       item: {
         '@type': 'Product',
         name: p.name,
