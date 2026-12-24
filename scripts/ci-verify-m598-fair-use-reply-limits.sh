@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+set -euo pipefail
+test -f lib/__tests__/fair-use-replies-598-db.test.ts
+createdb --template=waaiio_release_oracle waaiio_m598_test
+psql -q -v ON_ERROR_STOP=1 -d waaiio_m598_test -f docs/ops/653-genuine-check-billing-purpose-rollback.sql
+npx vitest run lib/__tests__/fair-use-replies-598-db.test.ts --reporter=verbose --reporter=json --outputFile.json=fair-use-replies.json
+node -e "const r=require('./fair-use-replies.json');if(r.numTotalTests!==64||r.numPassedTests!==64||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 64 passed, 0 skipped');process.exit(1)}console.log('M598 fair-use reply limit proof: 64 passed, 0 skipped')"
+# Rollback proof. The oracle replays this branch, so it already has M598 and every later migration (M602, M603, M604, M605, M608).
+# Later migrations that restate the step-up action CHECK (M603, M605), and M604 built on M603, are rolled back first
+# and reapplied last (reverse order), because the M598 rollback restores the M588 list. M605 also depends on M603's tables.
+# M602 changes M598 objects, so redo applies it after M598.
+# before = oracle + M609, M605, M604, M603, M598 rollbacks; again = before + M598 + M598 rollback; redo = before + M598 + M602 + M603 + M604 + M605 + M608 + M609.
+# Required: again equals before (the rollback is exact) and redo equals the oracle (M598 applies cleanly after it).
+for db in m598_before m598_again m598_redo; do createdb --template=waaiio_pre_titan_oracle "$db"; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/653-genuine-check-billing-purpose-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/635-waaiio-delivery-manual-pay-hold-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/631-waaiio-delivery-manual-rider-payments-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/624-waaiio-delivery-rider-payouts-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/622-late-payment-tell-and-close-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/619-waaiio-delivery-rider-signup-switch-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/617-waaiio-delivery-desk-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/609-waaiio-delivery-money-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/605-waaiio-delivery-riders-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/604-waaiio-delivery-checkout-quotes-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/603-waaiio-delivery-settings-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/598-fair-use-replies-rollback.sql; done
+for db in m598_again m598_redo; do psql -q -v ON_ERROR_STOP=1 -d "$db" -f supabase/migrations/598_fair_use_replies.sql >/dev/null; done
+# M602 changes M598 objects after it, so the oracle (which replays M602) is matched by M598 then M602.
+psql -q -v ON_ERROR_STOP=1 -d m598_redo -f supabase/migrations/602_fair_use_warnings.sql >/dev/null
+psql -q -v ON_ERROR_STOP=1 -d m598_again -f docs/ops/598-fair-use-replies-rollback.sql
+psql -q -v ON_ERROR_STOP=1 -d m598_redo -f supabase/migrations/603_waaiio_delivery_settings.sql >/dev/null
+psql -q -v ON_ERROR_STOP=1 -d m598_redo -f supabase/migrations/604_waaiio_delivery_checkout_quotes.sql >/dev/null
+psql -q -v ON_ERROR_STOP=1 -d m598_redo -f supabase/migrations/605_waaiio_delivery_riders.sql >/dev/null
+# M608 restates M602's functions after them, so redo ends with it (its table, trigger and backfill are idempotent).
+psql -q -v ON_ERROR_STOP=1 -d m598_redo -f supabase/migrations/608_fair_use_trial_scope.sql >/dev/null
+# M609 is built on M604's delivery records: rolled back first, reapplied last.
+psql -q -v ON_ERROR_STOP=1 -d m598_redo -f supabase/migrations/609_waaiio_delivery_money.sql >/dev/null
+# M617 (the desk) is built on M604/M605/M609 and wraps M599/M613 functions: rolled back first, reapplied last.
+psql -q -v ON_ERROR_STOP=1 -d m598_redo -f supabase/migrations/617_waaiio_delivery_desk.sql >/dev/null
+# M619 replaces an M603 and an M605 function and adds an M603 settings row: rolled back first, reapplied last.
+psql -q -v ON_ERROR_STOP=1 -d m598_redo -f supabase/migrations/619_waaiio_delivery_rider_signup_switch.sql >/dev/null
+# M622 (late payment L4) restates the step-up list M609 pins: rolled back first, reapplied last.
+psql -q -v ON_ERROR_STOP=1 -d m598_redo -f supabase/migrations/622_late_payment_tell_and_close.sql >/dev/null
+# M624 (rider payouts) is built on M609/M617: rolled back first, reapplied last.
+psql -q -v ON_ERROR_STOP=1 -d m598_redo -f supabase/migrations/624_waaiio_delivery_rider_payouts.sql >/dev/null
+# M631 (manual rider payments) is built on M624: rolled back before it, reapplied after it.
+psql -q -v ON_ERROR_STOP=1 -d m598_redo -f supabase/migrations/631_waaiio_delivery_manual_rider_payments.sql >/dev/null
+psql -q -v ON_ERROR_STOP=1 -d m598_redo -f supabase/migrations/635_waaiio_delivery_manual_pay_hold.sql >/dev/null
+psql -q -v ON_ERROR_STOP=1 -d m598_redo -f supabase/migrations/653_genuine_check_billing_purpose.sql >/dev/null
+psql -q -v ON_ERROR_STOP=1 -d m598_redo -f supabase/migrations/683_reply_fair_use_release_ready.sql >/dev/null
+test "$(psql -Atd m598_before -c "SELECT to_regclass('public.business_reply_usage') IS NULL AND to_regprocedure('public.authorize_message_send(uuid,uuid,timestamptz,text)') IS NULL")" = t
+for q in \
+  "SELECT p.oid::regprocedure::text||' '||md5(pg_get_functiondef(p.oid))||' '||coalesce(p.proacl::text,'')||' '||p.proowner FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname IN ('public','private') AND p.prokind='f' ORDER BY 1" \
+  "SELECT table_schema||'.'||table_name||'.'||column_name||' '||data_type FROM information_schema.columns WHERE table_schema IN ('public','private') ORDER BY 1" \
+  "SELECT conrelid::regclass||' '||conname||' '||md5(pg_get_constraintdef(oid)) FROM pg_constraint WHERE connamespace IN ('public'::regnamespace,'private'::regnamespace) ORDER BY 1" \
+  "SELECT tgrelid::regclass||' '||tgname FROM pg_trigger WHERE NOT tgisinternal ORDER BY 1"; do
+  diff <(psql -Atd m598_before -c "$q") <(psql -Atd m598_again -c "$q")
+  diff <(psql -Atd waaiio_pre_titan_oracle -c "$q") <(psql -Atd m598_redo -c "$q")
+done
+echo "M598 rollback proof: rollback exact, M598 reapplies to the same catalog"
