@@ -128,7 +128,7 @@ export default async function DashboardLayout({
 
         const businessWithCaps = { ...impBiz, capabilities, capabilityOverrides };
         // S10: per-country tier map for the impersonated business (inert until plan_features is set).
-        const tierRequirements = await getResolvedTierRequirements(impBiz.country_code);
+        const tierRequirements = await getResolvedTierRequirements(impBiz.country_code, { useServiceClient: true });
 
         return (
           <DashboardProvider business={businessWithCaps} userId={user.id} isReseller={isReseller} isImpersonating tierRequirements={tierRequirements}>
@@ -213,7 +213,7 @@ export default async function DashboardLayout({
   // S10: per-country tier map (inert until an Owner save sets plan_features; else the built-in
   // constant). Resolved once here and used by both the enforcement policy below and the
   // DashboardProvider, so client display readers follow the same per-country resolution.
-  const tierRequirements = await getResolvedTierRequirements(business.country_code);
+  const tierRequirements = await getResolvedTierRequirements(business.country_code, { useServiceClient: true });
 
   if (capError) {
     // DB read error — fail closed with empty capabilities rather than exposing defaults

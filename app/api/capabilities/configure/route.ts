@@ -103,7 +103,7 @@ export async function POST(request: NextRequest) {
   // Feature-trial clock (set at sign-up, M525); independent of the messaging credit
   const featureTrialEndsAt = await resolveFeatureTrialEndsAt(service, business.id);
   // S10: per-country tier map (inert until an Owner save sets plan_features; else the built-in constant).
-  const tierRequirements = await getResolvedTierRequirements(business.country_code);
+  const tierRequirements = await getResolvedTierRequirements(business.country_code, { useServiceClient: true });
   const denied: Array<{ capability: string; reason: string }> = [];
   for (const cap of newlyEnabled) {
     const check = canModifyCapability({
