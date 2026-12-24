@@ -8,7 +8,11 @@ const state = vi.hoisted(() => ({
   updates: [] as unknown[],
   subscription: { status: 'active', current_period_end: '2000-01-01T00:00:00Z', amount: 100, currency: 'NGN', gateway: 'paystack' },
 }));
-vi.mock('@/components/dashboard/DashboardProvider', () => ({ useDashboard: () => ({ isImpersonating: false }), useBusiness: () => state.business, useCapabilities: () => ({ capabilities: state.business.capabilities }) }));
+vi.mock('@/components/dashboard/DashboardProvider', async () => {
+  // S10: the Settings page mounts AccountTab, which now reads useTierRequirements; return the built-in constant (inert default).
+  const { CAPABILITY_TIER_REQUIREMENTS } = await vi.importActual<typeof import('@/shared/capabilities')>('@/shared/capabilities');
+  return { useDashboard: () => ({ isImpersonating: false }), useBusiness: () => state.business, useCapabilities: () => ({ capabilities: state.business.capabilities }), useTierRequirements: () => CAPABILITY_TIER_REQUIREMENTS };
+});
 vi.mock('@/components/dashboard/PageHelp', () => ({ PageHelp: () => null }));
 vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(state.query), useRouter: () => ({ replace: vi.fn(), refresh: state.refresh }) }));
 vi.mock('@/lib/supabase/client', () => ({ createClient: () => ({ from: (table: string) => {
