@@ -5156,6 +5156,19 @@ jobs:
           test "$(psql -Atd waaiio_m683_rb -c "SELECT private.reply_fair_use_release_ready()")" = t
           psql -q -v ON_ERROR_STOP=1 -d waaiio_m683_rb -f "$RB" >/dev/null
           test "$(psql -Atd waaiio_m683_rb -c "SELECT private.reply_fair_use_release_ready()")" = f
+      - name: "Migration 686 per-country reply fair-use limits (full replay, real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_m686_test
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/nigeria-reply-limits-db.test.ts
+          createdb --template=waaiio_release_oracle waaiio_m686_test
+          npx vitest run lib/__tests__/nigeria-reply-limits-db.test.ts --reporter=verbose --reporter=json --outputFile.json=m686.json
+          node -e "const r=require('./m686.json');if(r.numTotalTests!==17||r.numPassedTests!==17||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 17 passed, 0 skipped');process.exit(1)}console.log('M686 per-country reply fair-use proof: 17 passed, 0 skipped')"
       - name: "Migration 602 fair-use warnings and price-change notice tests (full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost

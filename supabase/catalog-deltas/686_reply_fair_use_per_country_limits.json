@@ -1,0 +1,161 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business_id uuid, p_at timestamp with time zone",
+    "body_sha256": "431ae476e16854ae0723c7f2ce597ea6a2a9ee609541ef545a49de080b6e8d91",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "s"
+   },
+   "after_sha256": "4de54d70d818f399f6347a44d95de8a0bda76138d8339b032400c77d388026a0",
+   "identity": "function:private.business_reply_status(p_business_id uuid, p_at timestamp with time zone)",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_attempt_id uuid, p_config_id uuid, p_snapshot jsonb, p_decision_time timestamp with time zone",
+    "body_sha256": "da9499b42b92c6607831017e17c41de543754e2775ef1c8454619714196329f0",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "82e2a47e8b51a5dc7515c48e291cb5ab9e0bac306bcc7788131c248a53263f5e",
+   "identity": "function:private.reply_fair_use_authorize(p_attempt_id uuid, p_config_id uuid, p_snapshot jsonb, p_decision_time timestamp with time zone)",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "s jsonb, cc text",
+    "body_sha256": "a77c45f11ed7d58ff279ab44241c8b2d7bbf16afd7b9fe2ab113a686ce9eb9de",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "i"
+   },
+   "after_sha256": "d0d2089845037ca6a3d94d443bbc7d2a31b1adaa173e2b197ce9dbd2e1162d78",
+   "identity": "function:private.reply_fair_use_for_country(s jsonb, cc text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p jsonb, p_required boolean",
+    "body_sha256": "44fbe83733adcb8b89e5b458583d09b35139f331a4858017e785fa6bc4805400",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "text",
+    "strict": false,
+    "volatility": "s"
+   },
+   "after_sha256": "50329fcb32a574e31d4d0e2a89125fa8e72fd21d873de7e4062429b0de384ffb",
+   "identity": "function:private.reply_fair_use_limits_problem(p jsonb, p_required boolean)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p jsonb",
+    "body_sha256": "ba3482688070abf481260bd7a24bd190f20cfeb8432ac920fa6e39799760ad3c",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "text",
+    "strict": false,
+    "volatility": "s"
+   },
+   "after_sha256": "3682766f47c2d26fb5b993bb373f734d9408093bcca50846d9f9f66a1b6b5d68",
+   "identity": "function:private.reply_fair_use_problem(p jsonb)",
+   "operation": "modify"
+  }
+ ],
+ "migration": "686_reply_fair_use_per_country_limits.sql",
+ "migration_sha256": "6463db2752f89fa3e98ae96021d7f6c882b2a53512a4e56531d5aaf0595a66f1",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}
