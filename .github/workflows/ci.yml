@@ -5108,54 +5108,7 @@ jobs:
           PGUSER: postgres
           PGPASSWORD: postgres
           TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_m598_test
-        run: |
-          set -euo pipefail
-          test -f lib/__tests__/fair-use-replies-598-db.test.ts
-          createdb --template=waaiio_release_oracle waaiio_m598_test
-          psql -q -v ON_ERROR_STOP=1 -d waaiio_m598_test -f docs/ops/653-genuine-check-billing-purpose-rollback.sql
-          npx vitest run lib/__tests__/fair-use-replies-598-db.test.ts --reporter=verbose --reporter=json --outputFile.json=fair-use-replies.json
-          node -e "const r=require('./fair-use-replies.json');if(r.numTotalTests!==64||r.numPassedTests!==64||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 64 passed, 0 skipped');process.exit(1)}console.log('M598 fair-use reply limit proof: 64 passed, 0 skipped')"
-          # Rollback proof. The oracle replays this branch, so it already has M598 and every later migration (M602, M603, M604, M605, M608).
-          # Later migrations that restate the step-up action CHECK (M603, M605), and M604 built on M603, are rolled back first
-          # and reapplied last (reverse order), because the M598 rollback restores the M588 list. M605 also depends on M603's tables.
-          # M602 changes M598 objects, so redo applies it after M598.
-          # before = oracle + M609, M605, M604, M603, M598 rollbacks; again = before + M598 + M598 rollback; redo = before + M598 + M602 + M603 + M604 + M605 + M608 + M609.
-          # Required: again equals before (the rollback is exact) and redo equals the oracle (M598 applies cleanly after it).
-          for db in m598_before m598_again m598_redo; do createdb --template=waaiio_pre_titan_oracle "$db"; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/653-genuine-check-billing-purpose-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/635-waaiio-delivery-manual-pay-hold-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/631-waaiio-delivery-manual-rider-payments-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/624-waaiio-delivery-rider-payouts-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/622-late-payment-tell-and-close-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/619-waaiio-delivery-rider-signup-switch-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/617-waaiio-delivery-desk-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/609-waaiio-delivery-money-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/605-waaiio-delivery-riders-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/604-waaiio-delivery-checkout-quotes-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/603-waaiio-delivery-settings-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/598-fair-use-replies-rollback.sql; done
-          for db in m598_again m598_redo; do psql -q -v ON_ERROR_STOP=1 -d "$db" -f supabase/migrations/598_fair_use_replies.sql >/dev/null; done
-          # M602 changes M598 objects after it, so the oracle (which replays M602) is matched by M598 then M602.
-          psql -q -v ON_ERROR_STOP=1 -d m598_redo -f supabase/migrations/602_fair_use_warnings.sql >/dev/null
-          psql -q -v ON_ERROR_STOP=1 -d m598_again -f docs/ops/598-fair-use-replies-rollback.sql
-          psql -q -v ON_ERROR_STOP=1 -d m598_redo -f supabase/migrations/603_waaiio_delivery_settings.sql >/dev/null
-          psql -q -v ON_ERROR_STOP=1 -d m598_redo -f supabase/migrations/604_waaiio_delivery_checkout_quotes.sql >/dev/null
-          psql -q -v ON_ERROR_STOP=1 -d m598_redo -f supabase/migrations/605_waaiio_delivery_riders.sql >/dev/null
-          # M608 restates M602's functions after them, so redo ends with it (its table, trigger and backfill are idempotent).
-          psql -q -v ON_ERROR_STOP=1 -d m598_redo -f supabase/migrations/608_fair_use_trial_scope.sql >/dev/null
-          # M609 is built on M604's delivery records: rolled back first, reapplied last.
-          psql -q -v ON_ERROR_STOP=1 -d m598_redo -f supabase/migrations/609_waaiio_delivery_money.sql >/dev/null
-          # M617 (the desk) is built on M604/M605/M609 and wraps M599/M613 functions: rolled back first, reapplied last.
-          psql -q -v ON_ERROR_STOP=1 -d m598_redo -f supabase/migrations/617_waaiio_delivery_desk.sql >/dev/null
-          # M619 replaces an M603 and an M605 function and adds an M603 settings row: rolled back first, reapplied last.
-          psql -q -v ON_ERROR_STOP=1 -d m598_redo -f supabase/migrations/619_waaiio_delivery_rider_signup_switch.sql >/dev/null
-          # M622 (late payment L4) restates the step-up list M609 pins: rolled back first, reapplied last.
-          psql -q -v ON_ERROR_STOP=1 -d m598_redo -f supabase/migrations/622_late_payment_tell_and_close.sql >/dev/null
-          # M624 (rider payouts) is built on M609/M617: rolled back first, reapplied last.
-          psql -q -v ON_ERROR_STOP=1 -d m598_redo -f supabase/migrations/624_waaiio_delivery_rider_payouts.sql >/dev/null
-          # M631 (manual rider payments) is built on M624: rolled back before it, reapplied after it.
-          psql -q -v ON_ERROR_STOP=1 -d m598_redo -f supabase/migrations/631_waaiio_delivery_manual_rider_payments.sql >/dev/null
-          psql -q -v ON_ERROR_STOP=1 -d m598_redo -f supabase/migrations/635_waaiio_delivery_manual_pay_hold.sql >/dev/null
-          psql -q -v ON_ERROR_STOP=1 -d m598_redo -f supabase/migrations/653_genuine_check_billing_purpose.sql >/dev/null
-          psql -q -v ON_ERROR_STOP=1 -d m598_redo -f supabase/migrations/683_reply_fair_use_release_ready.sql >/dev/null
-          test "$(psql -Atd m598_before -c "SELECT to_regclass('public.business_reply_usage') IS NULL AND to_regprocedure('public.authorize_message_send(uuid,uuid,timestamptz,text)') IS NULL")" = t
-          for q in \
-            "SELECT p.oid::regprocedure::text||' '||md5(pg_get_functiondef(p.oid))||' '||coalesce(p.proacl::text,'')||' '||p.proowner FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname IN ('public','private') AND p.prokind='f' ORDER BY 1" \
-            "SELECT table_schema||'.'||table_name||'.'||column_name||' '||data_type FROM information_schema.columns WHERE table_schema IN ('public','private') ORDER BY 1" \
-            "SELECT conrelid::regclass||' '||conname||' '||md5(pg_get_constraintdef(oid)) FROM pg_constraint WHERE connamespace IN ('public'::regnamespace,'private'::regnamespace) ORDER BY 1" \
-            "SELECT tgrelid::regclass||' '||tgname FROM pg_trigger WHERE NOT tgisinternal ORDER BY 1"; do
-            diff <(psql -Atd m598_before -c "$q") <(psql -Atd m598_again -c "$q")
-            diff <(psql -Atd waaiio_pre_titan_oracle -c "$q") <(psql -Atd m598_redo -c "$q")
-          done
-          echo "M598 rollback proof: rollback exact, M598 reapplies to the same catalog"
+        run: bash scripts/ci-verify-m598-fair-use-reply-limits.sh
       - name: "M683 reply fair-use release-ready flip (PG17)"
         env:
           PGHOST: localhost
@@ -5185,31 +5138,7 @@ jobs:
           PGUSER: postgres
           PGPASSWORD: postgres
           TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_m602_test
-        run: |
-          set -euo pipefail
-          test -f lib/__tests__/fair-use-warnings-602-db.test.ts
-          createdb --template=waaiio_release_oracle waaiio_m602_test
-          psql -q -v ON_ERROR_STOP=1 -d waaiio_m602_test -f docs/ops/683-release-gate-rb.sql
-          psql -q -v ON_ERROR_STOP=1 -d waaiio_m602_test -f docs/ops/653-genuine-check-billing-purpose-rollback.sql
-          npx vitest run lib/__tests__/fair-use-warnings-602-db.test.ts --reporter=verbose --reporter=json --outputFile.json=fair-use-warnings.json
-          node -e "const r=require('./fair-use-warnings.json');if(r.numTotalTests!==36||r.numPassedTests!==36||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 36 passed, 0 skipped');process.exit(1)}console.log('M602 fair-use warnings proof: 36 passed, 0 skipped')"
-          # Rollback proof: again == before (rollback exact); redo == oracle (M602 reapplies cleanly, M683 on top).
-          for db in m602_before m602_again m602_redo; do createdb --template=waaiio_release_oracle "$db"; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/683-release-gate-rb.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/653-genuine-check-billing-purpose-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/602-fair-use-warnings-rollback.sql; done
-          for db in m602_again m602_redo; do psql -q -v ON_ERROR_STOP=1 -d "$db" -f supabase/migrations/602_fair_use_warnings.sql >/dev/null; done
-          psql -q -v ON_ERROR_STOP=1 -d m602_again -f docs/ops/602-fair-use-warnings-rollback.sql
-          psql -q -v ON_ERROR_STOP=1 -d m602_redo -f supabase/migrations/608_fair_use_trial_scope.sql >/dev/null
-          psql -q -v ON_ERROR_STOP=1 -d m602_redo -f supabase/migrations/653_genuine_check_billing_purpose.sql >/dev/null
-          psql -q -v ON_ERROR_STOP=1 -d m602_redo -f supabase/migrations/683_reply_fair_use_release_ready.sql >/dev/null
-          test "$(psql -Atd m602_before -c "SELECT to_regprocedure('private.business_reply_status(uuid,timestamptz)') IS NULL AND to_regprocedure('private.claim_reply_price_change(uuid,boolean)') IS NULL AND to_regprocedure('public.authorize_message_send(uuid,uuid,timestamptz,text)') IS NOT NULL")" = t
-          for q in \
-            "SELECT p.oid::regprocedure::text||' '||md5(pg_get_functiondef(p.oid))||' '||coalesce(p.proacl::text,'')||' '||p.proowner||' '||p.provolatile::text FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname IN ('public','private') AND p.prokind='f' ORDER BY 1" \
-            "SELECT table_schema||'.'||table_name||'.'||column_name||' '||data_type FROM information_schema.columns WHERE table_schema IN ('public','private') ORDER BY 1" \
-            "SELECT conrelid::regclass||' '||conname||' '||md5(pg_get_constraintdef(oid)) FROM pg_constraint WHERE connamespace IN ('public'::regnamespace,'private'::regnamespace) ORDER BY 1" \
-            "SELECT tgrelid::regclass||' '||tgname FROM pg_trigger WHERE NOT tgisinternal ORDER BY 1"; do
-            diff <(psql -Atd m602_before -c "$q") <(psql -Atd m602_again -c "$q")
-            diff <(psql -Atd waaiio_release_oracle -c "$q") <(psql -Atd m602_redo -c "$q")
-          done
-          echo "M602 rollback proof: rollback exact, M602 reapplies to the same catalog"
+        run: bash scripts/ci-verify-m602-fair-use-warnings.sh
       - name: "Migration 608 fair-use warnings follow the current trial (full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost
@@ -5217,31 +5146,7 @@ jobs:
           PGUSER: postgres
           PGPASSWORD: postgres
           TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_m608_test
-        run: |
-          set -euo pipefail
-          test -f lib/__tests__/fair-use-trial-scope-608-db.test.ts
-          createdb --template=waaiio_release_oracle waaiio_m608_test
-          psql -q -v ON_ERROR_STOP=1 -d waaiio_m608_test -f docs/ops/683-release-gate-rb.sql
-          psql -q -v ON_ERROR_STOP=1 -d waaiio_m608_test -f docs/ops/653-genuine-check-billing-purpose-rollback.sql
-          npx vitest run lib/__tests__/fair-use-trial-scope-608-db.test.ts --reporter=verbose --reporter=json --outputFile.json=fair-use-trial-scope.json
-          node -e "const r=require('./fair-use-trial-scope.json');if(r.numTotalTests!==7||r.numPassedTests!==7||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 7 passed, 0 skipped');process.exit(1)}console.log('M608 fair-use trial scope proof: 7 passed, 0 skipped')"
-          # Rollback proof: again == before (rollback exact); redo == oracle (M608 reapplies cleanly, M683 on top).
-          for db in m608_before m608_again m608_redo; do createdb --template=waaiio_release_oracle "$db"; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/683-release-gate-rb.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/653-genuine-check-billing-purpose-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/608-fair-use-trial-scope-rollback.sql; done
-          for db in m608_again m608_redo; do psql -q -v ON_ERROR_STOP=1 -d "$db" -f supabase/migrations/608_fair_use_trial_scope.sql >/dev/null; done
-          psql -q -v ON_ERROR_STOP=1 -d m608_again -f docs/ops/608-fair-use-trial-scope-rollback.sql
-          psql -q -v ON_ERROR_STOP=1 -d m608_redo -f supabase/migrations/653_genuine_check_billing_purpose.sql >/dev/null
-          psql -q -v ON_ERROR_STOP=1 -d m608_redo -f supabase/migrations/683_reply_fair_use_release_ready.sql >/dev/null
-          test "$(psql -Atd m608_before -c "SELECT to_regclass('private.feature_trial_starts') IS NULL AND to_regprocedure('private.reply_warning_floor(uuid,boolean,timestamptz,timestamptz)') IS NULL AND to_regprocedure('private.business_reply_status(uuid,timestamptz)') IS NOT NULL")" = t
-          for q in \
-            "SELECT p.oid::regprocedure::text||' '||md5(pg_get_functiondef(p.oid))||' '||coalesce(p.proacl::text,'')||' '||p.proowner||' '||p.provolatile::text FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname IN ('public','private') AND p.prokind='f' ORDER BY 1" \
-            "SELECT table_schema||'.'||table_name||'.'||column_name||' '||data_type FROM information_schema.columns WHERE table_schema IN ('public','private') ORDER BY 1" \
-            "SELECT conrelid::regclass||' '||conname||' '||md5(pg_get_constraintdef(oid)) FROM pg_constraint WHERE connamespace IN ('public'::regnamespace,'private'::regnamespace) ORDER BY 1" \
-            "SELECT c.oid::regclass::text||' '||c.relrowsecurity||' '||coalesce(c.relacl::text,'') FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname IN ('public','private') AND c.relkind='r' ORDER BY 1" \
-            "SELECT tgrelid::regclass||' '||tgname||' '||tgfoid::regproc::text FROM pg_trigger WHERE NOT tgisinternal ORDER BY 1"; do
-            diff <(psql -Atd m608_before -c "$q") <(psql -Atd m608_again -c "$q")
-            diff <(psql -Atd waaiio_release_oracle -c "$q") <(psql -Atd m608_redo -c "$q")
-          done
-          echo "M608 rollback proof: rollback exact, M608 reapplies to the same catalog"
+        run: bash scripts/ci-verify-m608-fair-use-trial-warnings.sh
       - name: "Own-number keys, resolver, health and blocked page (full replay, with and without M565, real PostgreSQL 17)"
         env:
           PGHOST: localhost
@@ -5607,28 +5512,7 @@ jobs:
           PGUSER: postgres
           PGPASSWORD: postgres
           TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_late_payments_607_test
-        run: |
-          set -euo pipefail
-          test -f lib/__tests__/late-payments-607-db.test.ts
-          createdb --template=waaiio_pre_titan_oracle waaiio_late_payments_607_test
-          npx vitest run lib/__tests__/late-payments-607-db.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=late-payments-607.json
-          node -e "const r=require('./late-payments-607.json');if(r.numTotalTests!==20||r.numPassedTests!==20||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 20 passed, 0 skipped');process.exit(1)}console.log('Late payment M607 catalog: 20 passed, 0 skipped')"
-          # Rollback proof (as M602/M608). The oracle replays this branch, so it already has M607.
-          # before = oracle + rollback; again = before + M607 + rollback; redo = before + M607.
-          # Required: again equals before (the rollback is exact) and redo equals the oracle (M607 applies cleanly after it).
-          for db in m607_before m607_again m607_redo; do createdb --template=waaiio_pre_titan_oracle "$db"; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/607-late-payment-stage2-rollback.sql; done
-          for db in m607_again m607_redo; do psql -q -v ON_ERROR_STOP=1 -d "$db" -f supabase/migrations/607_late_payment_stage2.sql >/dev/null; done
-          psql -q -v ON_ERROR_STOP=1 -d m607_again -f docs/ops/607-late-payment-stage2-rollback.sql
-          test "$(psql -Atd m607_before -c "SELECT to_regprocedure('private.record_order_payment_stage2(uuid,uuid,text,text,jsonb,text,numeric)') IS NULL AND to_regprocedure('public.svc_record_order_payment_stage2(uuid,uuid,text,text,jsonb,text,numeric)') IS NULL AND to_regprocedure('private.record_order_payment_stage1(uuid,text,text,jsonb,text,numeric,numeric,text)') IS NOT NULL")" = t
-          for q in \
-            "SELECT p.oid::regprocedure::text||' '||md5(pg_get_functiondef(p.oid))||' '||coalesce(p.proacl::text,'')||' '||p.proowner||' '||p.provolatile::text FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname IN ('public','private') AND p.prokind='f' ORDER BY 1" \
-            "SELECT table_schema||'.'||table_name||'.'||column_name||' '||data_type FROM information_schema.columns WHERE table_schema IN ('public','private') ORDER BY 1" \
-            "SELECT conrelid::regclass||' '||conname||' '||md5(pg_get_constraintdef(oid)) FROM pg_constraint WHERE connamespace IN ('public'::regnamespace,'private'::regnamespace) ORDER BY 1" \
-            "SELECT tgrelid::regclass||' '||tgname FROM pg_trigger WHERE NOT tgisinternal ORDER BY 1"; do
-            diff <(psql -Atd m607_before -c "$q") <(psql -Atd m607_again -c "$q")
-            diff <(psql -Atd waaiio_pre_titan_oracle -c "$q") <(psql -Atd m607_redo -c "$q")
-          done
-          echo "M607 rollback proof: rollback exact, M607 reapplies to the same catalog"
+        run: bash scripts/ci-verify-m607-late-payment-stage-2.sh
       - name: "Late payment payout figures unchanged (M607, full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost
@@ -5661,32 +5545,7 @@ jobs:
           PGPORT: 5432
           PGUSER: postgres
           PGPASSWORD: postgres
-        run: |
-          set -euo pipefail
-          test -f lib/__tests__/late-payment-reopen-db.test.ts
-          test -f lib/__tests__/late-payment-hand-close-db.test.ts
-          createdb --template=waaiio_release_oracle waaiio_late_payment_reopen_test
-          createdb --template=waaiio_pre_titan_oracle waaiio_late_payment_hand_close_test
-          TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5432/waaiio_late_payment_reopen_test npx vitest run lib/__tests__/late-payment-reopen-db.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=late-payment-reopen-622.json
-          node -e "const r=require('./late-payment-reopen-622.json');if(r.numTotalTests!==12||r.numPassedTests!==12||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 12 passed, 0 skipped');process.exit(1)}console.log('Late payment reopen guard M622: 12 passed, 0 skipped')"
-          TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5432/waaiio_late_payment_hand_close_test npx vitest run lib/__tests__/late-payment-hand-close-db.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=late-payment-hand-close-622.json
-          node -e "const r=require('./late-payment-hand-close-622.json');if(r.numTotalTests!==28||r.numPassedTests!==28||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 28 passed, 0 skipped');process.exit(1)}console.log('Late payment hand-close M622: 28 passed, 0 skipped')"
-          # Rollback proof (as M607). The oracle replays this branch, so it already has M622.
-          # before = oracle + rollback; again = before + M622 + rollback; redo = before + M622.
-          # Required: again equals before (the rollback is exact) and redo equals the oracle (M622 applies cleanly after it).
-          for db in m622_before m622_again m622_redo; do createdb --template=waaiio_pre_titan_oracle "$db"; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/622-late-payment-tell-and-close-rollback.sql; done
-          for db in m622_again m622_redo; do psql -q -v ON_ERROR_STOP=1 -d "$db" -f supabase/migrations/622_late_payment_tell_and_close.sql >/dev/null; done
-          psql -q -v ON_ERROR_STOP=1 -d m622_again -f docs/ops/622-late-payment-tell-and-close-rollback.sql
-          test "$(psql -Atd m622_before -c "SELECT to_regprocedure('private.late_payment_hand_close(uuid,text,text,date,text,uuid,text,uuid)') IS NULL AND to_regprocedure('public.svc_late_payment_hand_close(uuid,text,text,date,text,uuid,text,uuid)') IS NULL AND to_regprocedure('private.late_payment_claim_notice(uuid,text)') IS NOT NULL")" = t
-          for q in \
-            "SELECT p.oid::regprocedure::text||' '||md5(pg_get_functiondef(p.oid))||' '||coalesce(p.proacl::text,'')||' '||p.proowner||' '||p.provolatile::text FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname IN ('public','private') AND p.prokind='f' ORDER BY 1" \
-            "SELECT table_schema||'.'||table_name||'.'||column_name||' '||data_type FROM information_schema.columns WHERE table_schema IN ('public','private') ORDER BY 1" \
-            "SELECT conrelid::regclass||' '||conname||' '||md5(pg_get_constraintdef(oid)) FROM pg_constraint WHERE connamespace IN ('public'::regnamespace,'private'::regnamespace) ORDER BY 1" \
-            "SELECT tgrelid::regclass||' '||tgname FROM pg_trigger WHERE NOT tgisinternal ORDER BY 1"; do
-            diff <(psql -Atd m622_before -c "$q") <(psql -Atd m622_again -c "$q")
-            diff <(psql -Atd waaiio_pre_titan_oracle -c "$q") <(psql -Atd m622_redo -c "$q")
-          done
-          echo "M622 rollback proof: rollback exact, M622 reapplies to the same catalog"
+        run: bash scripts/ci-verify-m622-late-payment-reopen-guard.sh
       - name: "Late payment webhook answers and custody (S10, F15, S4; handler and unit tests)"
         run: |
           set -euo pipefail
@@ -6300,28 +6159,7 @@ jobs:
           PGUSER: postgres
           PGPASSWORD: postgres
           TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_genuine_check_627_test
-        run: |
-          set -euo pipefail
-          test -f lib/__tests__/genuine-check-tables-627.pg.test.ts
-          createdb --template=waaiio_release_oracle waaiio_genuine_check_627_test
-          # Remove the pristine M649 rollout layer before historical Verify tests.
-          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_check_627_test -f docs/ops/656-genuine-ceiling-alerts-rollback.sql
-          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_check_627_test -f docs/ops/655-genuine-dashboard-authority-rollback.sql
-          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_check_627_test -f docs/ops/654-genuine-report-authority-rollback.sql
-          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_check_627_test -f docs/ops/653-genuine-check-billing-purpose-rollback.sql
-          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_check_627_test -f docs/ops/652-genuine-verify-keyword-exclusion-rollback.sql
-          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_check_627_test -f docs/ops/649-genuine-rollout-maintenance-rollback.sql
-          # Remove the empty M648 discard layer before historical dependency rollback.
-          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_check_627_test -f docs/ops/648-genuine-invalid-record-checkpoint-rollback.sql
-          # Remove the empty M646 checkpoint layer before historical dependency rollback.
-          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_check_627_test -f docs/ops/646-genuine-worker-checkpoints-rollback.sql
-          # Remove the empty M645 app facade before historical dependency rollback.
-          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_check_627_test -f docs/ops/645-genuine-service-authority-rollback.sql
-          # Historical rollback proof: remove the empty dependent M642 and M641 layers first.
-          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_check_627_test -f docs/ops/642-genuine-check-v2-authority-rollback.sql
-          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_check_627_test -f docs/ops/641-genuine-code-batch-authority-rollback.sql
-          npx vitest run lib/__tests__/genuine-check-tables-627.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=genuine-check-tables-627.json
-          node -e "const r=require('./genuine-check-tables-627.json');if(r.numTotalTests!==18||r.numPassedTests!==18||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 18 passed, 0 skipped');process.exit(1)}console.log('Genuine check M627: 18 passed, 0 skipped')"
+        run: bash scripts/ci-verify-m627-genuine-check.sh
       - name: "Genuine check M628: check function, limits, ceiling, promo hand-off, re-run, rollback (real PostgreSQL 17)"
         env:
           PGHOST: localhost
@@ -6417,36 +6255,7 @@ jobs:
           PGUSER: postgres
           PGPASSWORD: postgres
           GENUINE_BATCH_AUTHORITY_641_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_genuine_batch_authority_641_test
-        run: |
-          set -euo pipefail
-          test -f lib/__tests__/genuine-batch-authority-641.pg.test.ts
-          export TESTED_COMMIT_SHA=$(git rev-parse HEAD)
-          createdb --template=waaiio_release_oracle waaiio_genuine_batch_authority_641_test
-          # Remove the pristine M649 rollout layer before historical Verify tests.
-          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_batch_authority_641_test -f docs/ops/656-genuine-ceiling-alerts-rollback.sql
-          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_batch_authority_641_test -f docs/ops/655-genuine-dashboard-authority-rollback.sql
-          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_batch_authority_641_test -f docs/ops/654-genuine-report-authority-rollback.sql
-          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_batch_authority_641_test -f docs/ops/653-genuine-check-billing-purpose-rollback.sql
-          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_batch_authority_641_test -f docs/ops/652-genuine-verify-keyword-exclusion-rollback.sql
-          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_batch_authority_641_test -f docs/ops/649-genuine-rollout-maintenance-rollback.sql
-          # Remove the empty M648 discard layer before historical dependency rollback.
-          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_batch_authority_641_test -f docs/ops/648-genuine-invalid-record-checkpoint-rollback.sql
-          # Remove the empty M646 checkpoint layer before historical dependency rollback.
-          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_batch_authority_641_test -f docs/ops/646-genuine-worker-checkpoints-rollback.sql
-          # Remove the empty M645 app facade before historical dependency rollback.
-          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_batch_authority_641_test -f docs/ops/645-genuine-service-authority-rollback.sql
-          # Historical M641 authority/grant/rollback proof uses its exact boundary.
-          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_batch_authority_641_test -f docs/ops/642-genuine-check-v2-authority-rollback.sql
-          npx vitest run lib/__tests__/genuine-batch-authority-641.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=genuine-batch-authority-641.json
-          node - <<'NODE'
-          const fs = require('node:fs');
-          const report = JSON.parse(fs.readFileSync('genuine-batch-authority-641.json', 'utf8'));
-          const tests = report.testResults.flatMap(suite => suite.assertionResults || []);
-          if (!report.success || tests.length !== 27 || tests.some(test => test.status !== 'passed') || report.numPendingTests || report.numTodoTests || report.numFailedTests) throw new Error('Expected all 27 Verify M641 PostgreSQL tests to pass without skips');
-          const receipt = { sha: process.env.TESTED_COMMIT_SHA, file: 'lib/__tests__/genuine-batch-authority-641.pg.test.ts', passed: tests.length, skipped: 0, database: 'full migration-replayed disposable PostgreSQL17' };
-          fs.writeFileSync('genuine-batch-authority-641.receipt.json', JSON.stringify(receipt, null, 2));
-          console.log(JSON.stringify(receipt));
-          NODE
+        run: bash scripts/ci-verify-m641-worker-quotas-export.sh
       - name: Upload Verify M641 PostgreSQL receipts
         if: always()
         uses: actions/upload-artifact@v4
@@ -6462,34 +6271,7 @@ jobs:
           PGUSER: postgres
           PGPASSWORD: postgres
           GENUINE_CHECK_V2_642_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_genuine_check_v2_642_test
-        run: |
-          set -euo pipefail
-          test -f lib/__tests__/genuine-check-v2-642.pg.test.ts
-          export TESTED_COMMIT_SHA=$(git rev-parse HEAD)
-          createdb --template=waaiio_release_oracle waaiio_genuine_check_v2_642_test
-          # Remove the pristine M649 rollout layer before historical Verify tests.
-          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_check_v2_642_test -f docs/ops/656-genuine-ceiling-alerts-rollback.sql
-          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_check_v2_642_test -f docs/ops/655-genuine-dashboard-authority-rollback.sql
-          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_check_v2_642_test -f docs/ops/654-genuine-report-authority-rollback.sql
-          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_check_v2_642_test -f docs/ops/653-genuine-check-billing-purpose-rollback.sql
-          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_check_v2_642_test -f docs/ops/652-genuine-verify-keyword-exclusion-rollback.sql
-          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_check_v2_642_test -f docs/ops/649-genuine-rollout-maintenance-rollback.sql
-          # Remove the empty M648 discard layer before historical dependency rollback.
-          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_check_v2_642_test -f docs/ops/648-genuine-invalid-record-checkpoint-rollback.sql
-          # Remove the empty M646 checkpoint layer before historical dependency rollback.
-          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_check_v2_642_test -f docs/ops/646-genuine-worker-checkpoints-rollback.sql
-          # Remove the empty M645 app facade before historical dependency rollback.
-          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_check_v2_642_test -f docs/ops/645-genuine-service-authority-rollback.sql
-          npx vitest run lib/__tests__/genuine-check-v2-642.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=genuine-check-v2-642.json
-          node - <<'NODE'
-          const fs = require('node:fs');
-          const report = JSON.parse(fs.readFileSync('genuine-check-v2-642.json', 'utf8'));
-          const tests = report.testResults.flatMap(suite => suite.assertionResults || []);
-          if (!report.success || tests.length !== 30 || tests.some(test => test.status !== 'passed') || report.numPendingTests || report.numTodoTests || report.numFailedTests) throw new Error('Expected all 30 Verify M642 PostgreSQL tests to pass without skips');
-          const receipt = { sha: process.env.TESTED_COMMIT_SHA, file: 'lib/__tests__/genuine-check-v2-642.pg.test.ts', passed: tests.length, skipped: 0, database: 'full migration-replayed disposable PostgreSQL17' };
-          fs.writeFileSync('genuine-check-v2-642.receipt.json', JSON.stringify(receipt, null, 2));
-          console.log(JSON.stringify(receipt));
-          NODE
+        run: bash scripts/ci-verify-m642-dual-domain-check.sh
       - name: Upload Verify M642 PostgreSQL receipts
         if: always()
         uses: actions/upload-artifact@v4
@@ -6505,32 +6287,7 @@ jobs:
           PGUSER: postgres
           PGPASSWORD: postgres
           GENUINE_SERVICE_645_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_genuine_service_645_test
-        run: |
-          set -euo pipefail
-          test -f lib/__tests__/genuine-service-authority-645.pg.test.ts
-          export TESTED_COMMIT_SHA=$(git rev-parse HEAD)
-          createdb --template=waaiio_release_oracle waaiio_genuine_service_645_test
-          # Remove the pristine M649 rollout layer before historical Verify tests.
-          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_service_645_test -f docs/ops/656-genuine-ceiling-alerts-rollback.sql
-          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_service_645_test -f docs/ops/655-genuine-dashboard-authority-rollback.sql
-          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_service_645_test -f docs/ops/654-genuine-report-authority-rollback.sql
-          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_service_645_test -f docs/ops/653-genuine-check-billing-purpose-rollback.sql
-          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_service_645_test -f docs/ops/652-genuine-verify-keyword-exclusion-rollback.sql
-          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_service_645_test -f docs/ops/649-genuine-rollout-maintenance-rollback.sql
-          # Remove the empty M648 discard layer before historical dependency rollback.
-          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_service_645_test -f docs/ops/648-genuine-invalid-record-checkpoint-rollback.sql
-          # Remove the empty M646 checkpoint layer before historical dependency rollback.
-          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_service_645_test -f docs/ops/646-genuine-worker-checkpoints-rollback.sql
-          npx vitest run lib/__tests__/genuine-service-authority-645.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=genuine-service-authority-645.json
-          node - <<'NODE'
-          const fs = require('node:fs');
-          const report = JSON.parse(fs.readFileSync('genuine-service-authority-645.json', 'utf8'));
-          const tests = report.testResults.flatMap(suite => suite.assertionResults || []);
-          if (!report.success || tests.length !== 19 || tests.some(test => test.status !== 'passed') || report.numPendingTests || report.numTodoTests || report.numFailedTests) throw new Error('Expected all 19 Verify M645 PostgreSQL tests to pass without skips');
-          const receipt = { sha: process.env.TESTED_COMMIT_SHA, file: 'lib/__tests__/genuine-service-authority-645.pg.test.ts', passed: tests.length, skipped: 0, database: 'full migration-replayed disposable PostgreSQL17' };
-          fs.writeFileSync('genuine-service-authority-645.receipt.json', JSON.stringify(receipt, null, 2));
-          console.log(JSON.stringify(receipt));
-          NODE
+        run: bash scripts/ci-verify-m645-scoped-service-facade.sh
       - name: Upload Verify M645 PostgreSQL receipts
         if: always()
         uses: actions/upload-artifact@v4
@@ -6691,36 +6448,7 @@ jobs:
           PGUSER: postgres
           PGPASSWORD: postgres
           GENUINE_BILLING_653_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_genuine_billing_653_test
-        run: |
-          set -euo pipefail
-          test -f lib/__tests__/genuine-check-billing-653.pg.test.ts
-          export TESTED_COMMIT_SHA=$(git rev-parse HEAD)
-          createdb --template=waaiio_release_oracle waaiio_genuine_billing_653_test
-          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_billing_653_test -f docs/ops/656-genuine-ceiling-alerts-rollback.sql
-          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_billing_653_test -f docs/ops/655-genuine-dashboard-authority-rollback.sql
-          psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_billing_653_test -f docs/ops/654-genuine-report-authority-rollback.sql
-          npx vitest run lib/__tests__/genuine-check-billing-653.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=genuine-check-billing-653.json
-          node - <<'NODE'
-          const fs = require('node:fs');
-          const report = JSON.parse(fs.readFileSync('genuine-check-billing-653.json', 'utf8'));
-          const tests = report.testResults.flatMap(suite => suite.assertionResults || []);
-          if (!report.success || tests.length !== 20 || tests.some(test => test.status !== 'passed') || report.numPendingTests || report.numTodoTests || report.numFailedTests) throw new Error('Expected 20 M653 tests passed, zero skipped');
-          const receipt = { sha: process.env.TESTED_COMMIT_SHA, file: 'lib/__tests__/genuine-check-billing-653.pg.test.ts', passed: tests.length, skipped: 0, database: 'full migration-replayed disposable PostgreSQL 17' };
-          fs.writeFileSync('genuine-check-billing-653-receipt.json', JSON.stringify(receipt, null, 2));
-          console.log(JSON.stringify(receipt));
-          NODE
-          for db in m653_before m653_again m653_redo; do createdb --template=waaiio_release_oracle "$db"; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/653-genuine-check-billing-purpose-rollback.sql; done
-          for db in m653_again m653_redo; do psql -q -v ON_ERROR_STOP=1 -d "$db" -f supabase/migrations/653_genuine_check_billing_purpose.sql >/dev/null; done
-          psql -q -v ON_ERROR_STOP=1 -d m653_again -f docs/ops/653-genuine-check-billing-purpose-rollback.sql
-          for q in \
-            "SELECT p.oid::regprocedure::text||' '||md5(pg_get_functiondef(p.oid))||' '||coalesce(p.proacl::text,'')||' '||p.proowner FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname IN ('public','private') AND p.prokind='f' ORDER BY 1" \
-            "SELECT table_schema||'.'||table_name||'.'||column_name||' '||data_type||' '||is_nullable||' '||coalesce(column_default,'') FROM information_schema.columns WHERE table_schema IN ('public','private') ORDER BY 1" \
-            "SELECT conrelid::regclass||' '||conname||' '||md5(pg_get_constraintdef(oid)) FROM pg_constraint WHERE connamespace IN ('public'::regnamespace,'private'::regnamespace) ORDER BY 1" \
-            "SELECT tgrelid::regclass||' '||tgname||' '||md5(pg_get_triggerdef(oid)) FROM pg_trigger WHERE NOT tgisinternal ORDER BY 1"; do
-            diff <(psql -Atd m653_before -c "$q") <(psql -Atd m653_again -c "$q")
-            diff <(psql -Atd waaiio_release_oracle -c "$q") <(psql -Atd m653_redo -c "$q")
-          done
-          echo "M653 rollback proof: rollback exact, M653 reapplies to the same catalog"
+        run: bash scripts/ci-verify-m653-service-billing-purpose.sh
       - name: Upload Verify M653 PostgreSQL receipts
         if: always()
         uses: actions/upload-artifact@v4
@@ -6869,32 +6597,7 @@ jobs:
           PGUSER: postgres
           PGPASSWORD: postgres
           TITAN_DVA_658_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_titan_dva_658_test
-        run: |
-          set -euo pipefail
-          test -f lib/__tests__/titan-dva-foundation-658.pg.test.ts
-          export TESTED_COMMIT_SHA=$(git rev-parse HEAD)
-          createdb --template=waaiio_release_oracle waaiio_titan_dva_658_test
-          psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_658_test -f docs/ops/673-refund-recovery-lease-fence-rollback.sql
-          psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_658_test -f docs/ops/672-titan-dva-confirmation-provenance-rollback.sql
-          psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_658_test -f docs/ops/671-titan-dva-fee-held-recovery-rollback.sql
-          psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_658_test -f docs/ops/670-titan-dva-account-ready-rollback.sql
-          psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_658_test -f docs/ops/665-titan-dva-staging-administration-rollback.sql
-          psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_658_test -f docs/ops/664-titan-dva-notice-authority-rollback.sql
-          psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_658_test -f docs/ops/663-titan-dva-refund-ledger-rollback.sql
-          psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_658_test -f docs/ops/662-titan-dva-payable-exclusion-rollback.sql
-          psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_658_test -f docs/ops/661-titan-dva-finalization-claim-rollback.sql
-          psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_658_test -f docs/ops/660-titan-dva-apply-authority-rollback.sql
-          psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_658_test -f docs/ops/659-titan-dva-verified-receipts-rollback.sql
-          npx vitest run lib/__tests__/titan-dva-foundation-658.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=titan-dva-foundation-658.json
-          node - <<'NODE'
-          const fs = require('node:fs');
-          const report = JSON.parse(fs.readFileSync('titan-dva-foundation-658.json', 'utf8'));
-          const tests = report.testResults.flatMap(suite => suite.assertionResults || []);
-          if (!report.success || tests.length !== 9 || tests.some(test => test.status !== 'passed') || report.numPendingTests || report.numTodoTests || report.numFailedTests) throw new Error('Expected all 9 Titan M658 PostgreSQL tests to pass without skips');
-          const receipt = { sha: process.env.TESTED_COMMIT_SHA, file: 'lib/__tests__/titan-dva-foundation-658.pg.test.ts', passed: tests.length, skipped: 0, database: 'full migration-replayed disposable PostgreSQL17' };
-          fs.writeFileSync('titan-dva-foundation-658.receipt.json', JSON.stringify(receipt, null, 2));
-          console.log(JSON.stringify(receipt));
-          NODE
+        run: bash scripts/ci-verify-m658-dva-foundation.sh
       - name: Upload Titan M658 PostgreSQL receipts
         if: always()
         uses: actions/upload-artifact@v4
@@ -6910,31 +6613,7 @@ jobs:
           PGUSER: postgres
           PGPASSWORD: postgres
           TITAN_DVA_659_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_titan_dva_659_test
-        run: |
-          set -euo pipefail
-          test -f lib/__tests__/titan-dva-verified-receipts-659.pg.test.ts
-          export TESTED_COMMIT_SHA=$(git rev-parse HEAD)
-          createdb --template=waaiio_release_oracle waaiio_titan_dva_659_test
-          psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_659_test -f docs/ops/673-refund-recovery-lease-fence-rollback.sql
-          psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_659_test -f docs/ops/672-titan-dva-confirmation-provenance-rollback.sql
-          psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_659_test -f docs/ops/671-titan-dva-fee-held-recovery-rollback.sql
-          psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_659_test -f docs/ops/670-titan-dva-account-ready-rollback.sql
-          psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_659_test -f docs/ops/665-titan-dva-staging-administration-rollback.sql
-          psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_659_test -f docs/ops/664-titan-dva-notice-authority-rollback.sql
-          psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_659_test -f docs/ops/663-titan-dva-refund-ledger-rollback.sql
-          psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_659_test -f docs/ops/662-titan-dva-payable-exclusion-rollback.sql
-          psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_659_test -f docs/ops/661-titan-dva-finalization-claim-rollback.sql
-          psql -q -v ON_ERROR_STOP=1 -d waaiio_titan_dva_659_test -f docs/ops/660-titan-dva-apply-authority-rollback.sql
-          npx vitest run lib/__tests__/titan-dva-verified-receipts-659.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=titan-dva-verified-receipts-659.json
-          node - <<'NODE'
-          const fs = require('node:fs');
-          const report = JSON.parse(fs.readFileSync('titan-dva-verified-receipts-659.json', 'utf8'));
-          const tests = report.testResults.flatMap(suite => suite.assertionResults || []);
-          if (!report.success || tests.length !== 15 || tests.some(test => test.status !== 'passed') || report.numPendingTests || report.numTodoTests || report.numFailedTests) throw new Error('Expected all 15 Titan M659 PostgreSQL tests to pass without skips');
-          const receipt = { sha: process.env.TESTED_COMMIT_SHA, file: 'lib/__tests__/titan-dva-verified-receipts-659.pg.test.ts', passed: tests.length, skipped: 0, database: 'full migration-replayed disposable PostgreSQL17' };
-          fs.writeFileSync('titan-dva-verified-receipts-659.receipt.json', JSON.stringify(receipt, null, 2));
-          console.log(JSON.stringify(receipt));
-          NODE
+        run: bash scripts/ci-verify-m659-dva-transfer-receipts.sh
       - name: Upload Titan M659 PostgreSQL receipts
         if: always()
         uses: actions/upload-artifact@v4
@@ -7430,41 +7109,7 @@ jobs:
           PGUSER: postgres
           PGPASSWORD: postgres
           TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_delivery_604_test
-        run: |
-          set -euo pipefail
-          test -f lib/__tests__/waaiio-delivery-604.pg.test.ts
-          createdb --template=waaiio_release_oracle waaiio_delivery_604_test
-          npx vitest run lib/__tests__/waaiio-delivery-604.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=waaiio-delivery-604.json
-          node -e "const r=require('./waaiio-delivery-604.json');if(r.numTotalTests!==25||r.numPassedTests!==25||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 25 passed, 0 skipped');process.exit(1)}console.log('Waaiio Delivery M604: 25 passed, 0 skipped')"
-          # Rollback proof. The oracle replays this branch, so it already has M604 and M609 (built on M604's delivery records).
-          # M609 is rolled back first and reapplied last.
-          # before = oracle + M609, M604 rollbacks; again = before + M604 + M604 rollback; redo = before + M604 + M609.
-          # Required: again equals before (the rollback is exact) and redo equals the oracle (M604 applies cleanly after it).
-          for db in m604_before m604_again m604_redo; do createdb --template=waaiio_pre_titan_oracle "$db"; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/635-waaiio-delivery-manual-pay-hold-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/631-waaiio-delivery-manual-rider-payments-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/624-waaiio-delivery-rider-payouts-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/622-late-payment-tell-and-close-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/617-waaiio-delivery-desk-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/609-waaiio-delivery-money-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/604-waaiio-delivery-checkout-quotes-rollback.sql; done
-          for db in m604_again m604_redo; do psql -q -v ON_ERROR_STOP=1 -d "$db" -f supabase/migrations/604_waaiio_delivery_checkout_quotes.sql >/dev/null; done
-          psql -q -v ON_ERROR_STOP=1 -d m604_again -f docs/ops/604-waaiio-delivery-checkout-quotes-rollback.sql
-          psql -q -v ON_ERROR_STOP=1 -d m604_redo -f supabase/migrations/609_waaiio_delivery_money.sql >/dev/null
-          # M617 (the desk) is built on M604/M605/M609 and wraps M599/M613 functions: rolled back first, reapplied last.
-          psql -q -v ON_ERROR_STOP=1 -d m604_redo -f supabase/migrations/617_waaiio_delivery_desk.sql >/dev/null
-          # M622 (late payment L4) restates the step-up list M609 pins: rolled back first, reapplied last.
-          psql -q -v ON_ERROR_STOP=1 -d m604_redo -f supabase/migrations/622_late_payment_tell_and_close.sql >/dev/null
-          # M624 (rider payouts) is built on M609/M617: rolled back first, reapplied last.
-          psql -q -v ON_ERROR_STOP=1 -d m604_redo -f supabase/migrations/624_waaiio_delivery_rider_payouts.sql >/dev/null
-          # M631 (manual rider payments) is built on M624: rolled back before it, reapplied after it.
-          psql -q -v ON_ERROR_STOP=1 -d m604_redo -f supabase/migrations/631_waaiio_delivery_manual_rider_payments.sql >/dev/null
-          psql -q -v ON_ERROR_STOP=1 -d m604_redo -f supabase/migrations/635_waaiio_delivery_manual_pay_hold.sql >/dev/null
-          test "$(psql -Atd m604_before -c "SELECT to_regclass('public.delivery_quotes') IS NULL AND to_regclass('public.waaiio_delivery_orders') IS NULL AND to_regprocedure('public.svc_wdq_checkout_check(uuid,text,bigint,uuid,timestamptz)') IS NULL")" = t
-          for q in \
-            "SELECT p.oid::regprocedure::text||' '||md5(pg_get_functiondef(p.oid))||' '||coalesce(p.proacl::text,'')||' '||p.proowner FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname IN ('public','private') AND p.prokind='f' ORDER BY 1" \
-            "SELECT table_schema||'.'||table_name||'.'||column_name||' '||data_type FROM information_schema.columns WHERE table_schema IN ('public','private') ORDER BY 1" \
-            "SELECT conrelid::regclass||' '||conname||' '||md5(pg_get_constraintdef(oid)) FROM pg_constraint WHERE connamespace IN ('public'::regnamespace,'private'::regnamespace) ORDER BY 1" \
-            "SELECT tgrelid::regclass||' '||tgname FROM pg_trigger WHERE NOT tgisinternal ORDER BY 1" \
-            "SELECT schemaname||'.'||tablename||' '||policyname||' '||cmd||' '||roles::text||' '||md5(coalesce(qual,'')||coalesce(with_check,'')) FROM pg_policies WHERE schemaname='public' ORDER BY 1" \
-            "SELECT c.oid::regclass::text||' '||coalesce(c.relacl::text,'')||' '||c.relrowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind='r' ORDER BY 1"; do
-            diff <(psql -Atd m604_before -c "$q") <(psql -Atd m604_again -c "$q")
-            diff <(psql -Atd waaiio_pre_titan_oracle -c "$q") <(psql -Atd m604_redo -c "$q")
-          done
-          echo "M604 rollback proof: rollback exact, M604 reapplies to the same catalog"
+        run: bash scripts/ci-waaiio-delivery-604.sh
       - name: "Waaiio Delivery PR-3 money (M609, full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost
@@ -7472,40 +7117,7 @@ jobs:
           PGUSER: postgres
           PGPASSWORD: postgres
           TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_delivery_609_test
-        run: |
-          set -euo pipefail
-          test -f lib/__tests__/waaiio-delivery-609.pg.test.ts
-          createdb --template=waaiio_release_oracle waaiio_delivery_609_test
-          npx vitest run lib/__tests__/waaiio-delivery-609.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=waaiio-delivery-609.json
-          node -e "const r=require('./waaiio-delivery-609.json');if(r.numTotalTests!==36||r.numPassedTests!==36||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 36 passed, 0 skipped');process.exit(1)}console.log('Waaiio Delivery M609: 36 passed, 0 skipped')"
-          # Rollback proof. The oracle replays this branch, so it already has M609.
-          # before = oracle + M609 rollback; again = before + M609 + M609 rollback; redo = before + M609 + M609 (re-run).
-          # Required: again equals before (the rollback is exact) and redo equals the oracle (M609 re-applies, and a second run changes nothing).
-          for db in m609_before m609_again m609_redo; do createdb --template=waaiio_pre_titan_oracle "$db"; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/635-waaiio-delivery-manual-pay-hold-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/631-waaiio-delivery-manual-rider-payments-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/624-waaiio-delivery-rider-payouts-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/622-late-payment-tell-and-close-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/617-waaiio-delivery-desk-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/609-waaiio-delivery-money-rollback.sql; done
-          for db in m609_again m609_redo; do psql -q -v ON_ERROR_STOP=1 -d "$db" -f supabase/migrations/609_waaiio_delivery_money.sql >/dev/null; done
-          psql -q -v ON_ERROR_STOP=1 -d m609_again -f docs/ops/609-waaiio-delivery-money-rollback.sql
-          psql -q -v ON_ERROR_STOP=1 -d m609_redo -f supabase/migrations/609_waaiio_delivery_money.sql >/dev/null
-          # M617 (the desk) is built on M604/M605/M609 and wraps M599/M613 functions: rolled back first, reapplied last.
-          psql -q -v ON_ERROR_STOP=1 -d m609_redo -f supabase/migrations/617_waaiio_delivery_desk.sql >/dev/null
-          # M622 (late payment L4) restates the step-up list M609 pins: rolled back first, reapplied last.
-          psql -q -v ON_ERROR_STOP=1 -d m609_redo -f supabase/migrations/622_late_payment_tell_and_close.sql >/dev/null
-          # M624 (rider payouts) is built on M609/M617: rolled back first, reapplied last.
-          psql -q -v ON_ERROR_STOP=1 -d m609_redo -f supabase/migrations/624_waaiio_delivery_rider_payouts.sql >/dev/null
-          # M631 (manual rider payments) is built on M624: rolled back before it, reapplied after it.
-          psql -q -v ON_ERROR_STOP=1 -d m609_redo -f supabase/migrations/631_waaiio_delivery_manual_rider_payments.sql >/dev/null
-          psql -q -v ON_ERROR_STOP=1 -d m609_redo -f supabase/migrations/635_waaiio_delivery_manual_pay_hold.sql >/dev/null
-          test "$(psql -Atd m609_before -c "SELECT to_regclass('public.waaiio_delivery_ledger') IS NULL AND to_regprocedure('public.svc_wdm_record_collected(uuid)') IS NULL AND NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='payments' AND column_name='waaiio_delivery_amount') AND pg_get_functiondef('public.validate_fee_basis()'::regprocedure) NOT LIKE '%waaiio_delivery_amount%'")" = t
-          for q in \
-            "SELECT p.oid::regprocedure::text||' '||md5(pg_get_functiondef(p.oid))||' '||coalesce(p.proacl::text,'')||' '||p.proowner FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname IN ('public','private') AND p.prokind='f' ORDER BY 1" \
-            "SELECT table_schema||'.'||table_name||'.'||column_name||' '||data_type FROM information_schema.columns WHERE table_schema IN ('public','private') ORDER BY 1" \
-            "SELECT conrelid::regclass||' '||conname||' '||md5(pg_get_constraintdef(oid)) FROM pg_constraint WHERE connamespace IN ('public'::regnamespace,'private'::regnamespace) ORDER BY 1" \
-            "SELECT tgrelid::regclass||' '||tgname FROM pg_trigger WHERE NOT tgisinternal ORDER BY 1" \
-            "SELECT schemaname||'.'||tablename||' '||policyname||' '||cmd||' '||roles::text||' '||md5(coalesce(qual,'')||coalesce(with_check,'')) FROM pg_policies WHERE schemaname='public' ORDER BY 1" \
-            "SELECT c.oid::regclass::text||' '||coalesce(c.relacl::text,'')||' '||c.relrowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind='r' ORDER BY 1"; do
-            diff <(psql -Atd m609_before -c "$q") <(psql -Atd m609_again -c "$q")
-            diff <(psql -Atd waaiio_pre_titan_oracle -c "$q") <(psql -Atd m609_redo -c "$q")
-          done
-          echo "M609 rollback proof: rollback exact, M609 reapplies to the same catalog"
+        run: bash scripts/ci-waaiio-delivery-609.sh
       - name: "Waaiio Delivery PR-5a desk and job lifecycle (M617, full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost
@@ -7513,39 +7125,7 @@ jobs:
           PGUSER: postgres
           PGPASSWORD: postgres
           TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_delivery_617_test
-        run: |
-          set -euo pipefail
-          test -f lib/__tests__/waaiio-delivery-617.pg.test.ts
-          createdb --template=waaiio_release_oracle waaiio_delivery_617_test
-          npx vitest run lib/__tests__/waaiio-delivery-617.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=waaiio-delivery-617.json
-          node -e "const r=require('./waaiio-delivery-617.json');if(r.numTotalTests!==59||r.numPassedTests!==59||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 59 passed, 0 skipped');process.exit(1)}console.log('Waaiio Delivery M617: 59 passed, 0 skipped')"
-          # Rollback proof. The oracle replays this branch, so it already has M617.
-          # before = oracle + M624, M617 rollbacks; again = before + M617 + M617 rollback; redo = before + M617 + M617 (re-run) + M624.
-          # Required: again equals before (the rollback is exact) and redo equals the oracle (M617 re-applies, and a second run changes nothing).
-          for db in m617_before m617_again m617_redo; do createdb --template=waaiio_pre_titan_oracle "$db"; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/635-waaiio-delivery-manual-pay-hold-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/631-waaiio-delivery-manual-rider-payments-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/624-waaiio-delivery-rider-payouts-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/622-late-payment-tell-and-close-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/617-waaiio-delivery-desk-rollback.sql; done
-          for db in m617_again m617_redo; do psql -q -v ON_ERROR_STOP=1 -d "$db" -f supabase/migrations/617_waaiio_delivery_desk.sql >/dev/null; done
-          psql -q -v ON_ERROR_STOP=1 -d m617_again -f docs/ops/617-waaiio-delivery-desk-rollback.sql
-          psql -q -v ON_ERROR_STOP=1 -d m617_redo -f supabase/migrations/617_waaiio_delivery_desk.sql >/dev/null
-          # M622 (late payment L4) restates the step-up list M617 sets: rolled back first, reapplied last.
-          psql -q -v ON_ERROR_STOP=1 -d m617_redo -f supabase/migrations/622_late_payment_tell_and_close.sql >/dev/null
-          # M624 (rider payouts) is built on M617: rolled back first in every database, reapplied last in redo.
-          psql -q -v ON_ERROR_STOP=1 -d m617_redo -f supabase/migrations/624_waaiio_delivery_rider_payouts.sql >/dev/null
-          # M631 (manual rider payments) is built on M624: rolled back before it, reapplied after it.
-          psql -q -v ON_ERROR_STOP=1 -d m617_redo -f supabase/migrations/631_waaiio_delivery_manual_rider_payments.sql >/dev/null
-          psql -q -v ON_ERROR_STOP=1 -d m617_redo -f supabase/migrations/635_waaiio_delivery_manual_pay_hold.sql >/dev/null
-          test "$(psql -Atd m617_before -c "SELECT to_regclass('public.waaiio_delivery_jobs') IS NULL AND to_regprocedure('public.svc_wdj_desk(uuid,text,uuid,uuid,text,jsonb)') IS NULL AND to_regprocedure('private.dispatch_reconcile_s1(uuid)') IS NULL AND pg_get_constraintdef((SELECT oid FROM pg_constraint WHERE conname='delivery_jobs_source_check')) NOT LIKE '%pool_order%'")" = t
-          for q in \
-            "SELECT p.oid::regprocedure::text||' '||md5(pg_get_functiondef(p.oid))||' '||coalesce(p.proacl::text,'')||' '||p.proowner FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname IN ('public','private') AND p.prokind='f' ORDER BY 1" \
-            "SELECT table_schema||'.'||table_name||'.'||column_name||' '||data_type||' '||is_nullable FROM information_schema.columns WHERE table_schema IN ('public','private') ORDER BY 1" \
-            "SELECT conrelid::regclass||' '||conname||' '||md5(pg_get_constraintdef(oid)) FROM pg_constraint WHERE connamespace IN ('public'::regnamespace,'private'::regnamespace) ORDER BY 1" \
-            "SELECT indexrelid::regclass::text||' '||md5(pg_get_indexdef(indexrelid)) FROM pg_index i JOIN pg_class c ON c.oid=i.indrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' ORDER BY 1" \
-            "SELECT tgrelid::regclass||' '||tgname FROM pg_trigger WHERE NOT tgisinternal ORDER BY 1" \
-            "SELECT schemaname||'.'||tablename||' '||policyname||' '||cmd||' '||roles::text||' '||md5(coalesce(qual,'')||coalesce(with_check,'')) FROM pg_policies WHERE schemaname='public' ORDER BY 1" \
-            "SELECT c.oid::regclass::text||' '||coalesce(c.relacl::text,'')||' '||c.relrowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind='r' ORDER BY 1"; do
-            diff <(psql -Atd m617_before -c "$q") <(psql -Atd m617_again -c "$q")
-            diff <(psql -Atd waaiio_pre_titan_oracle -c "$q") <(psql -Atd m617_redo -c "$q")
-          done
-          echo "M617 rollback proof: rollback exact, M617 reapplies to the same catalog"
+        run: bash scripts/ci-waaiio-delivery-617.sh
       - name: "Waaiio Delivery PR-6 rider payouts (M624, full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost
@@ -7553,35 +7133,7 @@ jobs:
           PGUSER: postgres
           PGPASSWORD: postgres
           TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_delivery_624_test
-        run: |
-          set -euo pipefail
-          test -f lib/__tests__/waaiio-delivery-624.pg.test.ts
-          createdb --template=waaiio_release_oracle waaiio_delivery_624_test
-          npx vitest run lib/__tests__/waaiio-delivery-624.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=waaiio-delivery-624.json
-          node -e "const r=require('./waaiio-delivery-624.json');if(r.numTotalTests!==27||r.numPassedTests!==27||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 27 passed, 0 skipped');process.exit(1)}console.log('Waaiio Delivery M624: 27 passed, 0 skipped')"
-          # Rollback proof. The oracle replays this branch, so it already has M624.
-          # before = oracle + M624 rollback; again = before + M624 + M624 rollback; redo = before + M624 + M624 (re-run).
-          # Required: again equals before (the rollback is exact) and redo equals the oracle (M624 re-applies, and a second run changes nothing).
-          for db in m624_before m624_again m624_redo; do createdb --template=waaiio_release_oracle "$db"; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/635-waaiio-delivery-manual-pay-hold-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/631-waaiio-delivery-manual-rider-payments-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/624-waaiio-delivery-rider-payouts-rollback.sql; done
-          for db in m624_again m624_redo; do psql -q -v ON_ERROR_STOP=1 -d "$db" -f supabase/migrations/624_waaiio_delivery_rider_payouts.sql >/dev/null; done
-          psql -q -v ON_ERROR_STOP=1 -d m624_again -f docs/ops/624-waaiio-delivery-rider-payouts-rollback.sql
-          psql -q -v ON_ERROR_STOP=1 -d m624_redo -f supabase/migrations/624_waaiio_delivery_rider_payouts.sql >/dev/null
-          # M631 (manual rider payments) is built on M624: rolled back before it, reapplied after it.
-          psql -q -v ON_ERROR_STOP=1 -d m624_redo -f supabase/migrations/631_waaiio_delivery_manual_rider_payments.sql >/dev/null
-          psql -q -v ON_ERROR_STOP=1 -d m624_redo -f supabase/migrations/635_waaiio_delivery_manual_pay_hold.sql >/dev/null
-          test "$(psql -Atd m624_before -c "SELECT to_regclass('public.rider_payouts') IS NULL AND to_regprocedure('public.svc_wdp_summary()') IS NULL AND NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='earnings_payout') AND NOT EXISTS (SELECT 1 FROM public.delivery_operational_settings WHERE key='payout_platform_daily_cap_minor')")" = t
-          for q in \
-            "SELECT p.oid::regprocedure::text||' '||md5(pg_get_functiondef(p.oid))||' '||coalesce(p.proacl::text,'')||' '||p.proowner FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname IN ('public','private') AND p.prokind='f' ORDER BY 1" \
-            "SELECT table_schema||'.'||table_name||'.'||column_name||' '||data_type||' '||is_nullable FROM information_schema.columns WHERE table_schema IN ('public','private') ORDER BY 1" \
-            "SELECT conrelid::regclass||' '||conname||' '||md5(pg_get_constraintdef(oid)) FROM pg_constraint WHERE connamespace IN ('public'::regnamespace,'private'::regnamespace) ORDER BY 1" \
-            "SELECT indexrelid::regclass::text||' '||md5(pg_get_indexdef(indexrelid)) FROM pg_index i JOIN pg_class c ON c.oid=i.indrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' ORDER BY 1" \
-            "SELECT tgrelid::regclass||' '||tgname FROM pg_trigger WHERE NOT tgisinternal ORDER BY 1" \
-            "SELECT schemaname||'.'||tablename||' '||policyname||' '||cmd||' '||roles::text||' '||md5(coalesce(qual,'')||coalesce(with_check,'')) FROM pg_policies WHERE schemaname='public' ORDER BY 1" \
-            "SELECT c.oid::regclass::text||' '||coalesce(c.relacl::text,'')||' '||c.relrowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind='r' ORDER BY 1"; do
-            diff <(psql -Atd m624_before -c "$q") <(psql -Atd m624_again -c "$q")
-            diff <(psql -Atd waaiio_release_oracle -c "$q") <(psql -Atd m624_redo -c "$q")
-          done
-          echo "M624 rollback proof: rollback exact, M624 reapplies to the same catalog"
+        run: bash scripts/ci-waaiio-delivery-624.sh
       - name: "Waaiio Delivery manual rider payments (M631, full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost
@@ -7589,33 +7141,7 @@ jobs:
           PGUSER: postgres
           PGPASSWORD: postgres
           TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_delivery_631_test
-        run: |
-          set -euo pipefail
-          test -f lib/__tests__/waaiio-delivery-631.pg.test.ts
-          createdb --template=waaiio_release_oracle waaiio_delivery_631_test
-          npx vitest run lib/__tests__/waaiio-delivery-631.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=waaiio-delivery-631.json
-          node -e "const r=require('./waaiio-delivery-631.json');if(r.numTotalTests!==24||r.numPassedTests!==24||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 24 passed, 0 skipped');process.exit(1)}console.log('Waaiio Delivery M631: 24 passed, 0 skipped')"
-          # Rollback proof. The oracle replays this branch, so it already has M631.
-          # before = oracle + M631 rollback; again = before + M631 + M631 rollback; redo = before + M631 + M631 (re-run).
-          # Required: again equals before (the rollback is exact) and redo equals the oracle (M631 re-applies, and a second run changes nothing).
-          for db in m631_before m631_again m631_redo; do createdb --template=waaiio_release_oracle "$db"; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/635-waaiio-delivery-manual-pay-hold-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/631-waaiio-delivery-manual-rider-payments-rollback.sql; done
-          for db in m631_again m631_redo; do psql -q -v ON_ERROR_STOP=1 -d "$db" -f supabase/migrations/631_waaiio_delivery_manual_rider_payments.sql >/dev/null; done
-          psql -q -v ON_ERROR_STOP=1 -d m631_again -f docs/ops/631-waaiio-delivery-manual-rider-payments-rollback.sql
-          psql -q -v ON_ERROR_STOP=1 -d m631_redo -f supabase/migrations/631_waaiio_delivery_manual_rider_payments.sql >/dev/null
-          psql -q -v ON_ERROR_STOP=1 -d m631_redo -f supabase/migrations/635_waaiio_delivery_manual_pay_hold.sql >/dev/null
-          test "$(psql -Atd m631_before -c "SELECT to_regclass('public.rider_manual_payments') IS NULL AND to_regprocedure('public.svc_wdmp_rider(uuid)') IS NULL AND NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='rider_payouts_status_check' AND pg_get_constraintdef(oid) LIKE '%paid_manually%')")" = t
-          for q in \
-            "SELECT p.oid::regprocedure::text||' '||md5(pg_get_functiondef(p.oid))||' '||coalesce(p.proacl::text,'')||' '||p.proowner FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname IN ('public','private') AND p.prokind='f' ORDER BY 1" \
-            "SELECT table_schema||'.'||table_name||'.'||column_name||' '||data_type||' '||is_nullable FROM information_schema.columns WHERE table_schema IN ('public','private') ORDER BY 1" \
-            "SELECT conrelid::regclass||' '||conname||' '||md5(pg_get_constraintdef(oid)) FROM pg_constraint WHERE connamespace IN ('public'::regnamespace,'private'::regnamespace) ORDER BY 1" \
-            "SELECT indexrelid::regclass::text||' '||md5(pg_get_indexdef(indexrelid)) FROM pg_index i JOIN pg_class c ON c.oid=i.indrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' ORDER BY 1" \
-            "SELECT tgrelid::regclass||' '||tgname FROM pg_trigger WHERE NOT tgisinternal ORDER BY 1" \
-            "SELECT schemaname||'.'||tablename||' '||policyname||' '||cmd||' '||roles::text||' '||md5(coalesce(qual,'')||coalesce(with_check,'')) FROM pg_policies WHERE schemaname='public' ORDER BY 1" \
-            "SELECT c.oid::regclass::text||' '||coalesce(c.relacl::text,'')||' '||c.relrowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind='r' ORDER BY 1"; do
-            diff <(psql -Atd m631_before -c "$q") <(psql -Atd m631_again -c "$q")
-            diff <(psql -Atd waaiio_release_oracle -c "$q") <(psql -Atd m631_redo -c "$q")
-          done
-          echo "M631 rollback proof: rollback exact, M631 reapplies to the same catalog"
+        run: bash scripts/ci-waaiio-delivery-631.sh
       - name: "Waaiio Delivery manual pay hold, earnings lock, bank reference case (M635, full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost
@@ -7623,32 +7149,7 @@ jobs:
           PGUSER: postgres
           PGPASSWORD: postgres
           TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_delivery_635_test
-        run: |
-          set -euo pipefail
-          test -f lib/__tests__/waaiio-delivery-635.pg.test.ts
-          createdb --template=waaiio_release_oracle waaiio_delivery_635_test
-          npx vitest run lib/__tests__/waaiio-delivery-635.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=waaiio-delivery-635.json
-          node -e "const r=require('./waaiio-delivery-635.json');if(r.numTotalTests!==20||r.numPassedTests!==20||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 20 passed, 0 skipped');process.exit(1)}console.log('Waaiio Delivery M635: '+r.numPassedTests+' passed, 0 skipped')"
-          # Rollback proof. The oracle replays this branch, so it already has M635.
-          # before = oracle + M635 rollback; again = before + M635 + M635 rollback; redo = before + M635 + M635 (re-run).
-          # Required: again equals before (the rollback is exact) and redo equals the oracle (M635 re-applies, and a second run changes nothing).
-          for db in m635_before m635_again m635_redo; do createdb --template=waaiio_release_oracle "$db"; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/635-waaiio-delivery-manual-pay-hold-rollback.sql; done
-          for db in m635_again m635_redo; do psql -q -v ON_ERROR_STOP=1 -d "$db" -f supabase/migrations/635_waaiio_delivery_manual_pay_hold.sql >/dev/null; done
-          psql -q -v ON_ERROR_STOP=1 -d m635_again -f docs/ops/635-waaiio-delivery-manual-pay-hold-rollback.sql
-          psql -q -v ON_ERROR_STOP=1 -d m635_redo -f supabase/migrations/635_waaiio_delivery_manual_pay_hold.sql >/dev/null
-          test "$(psql -Atd m635_before -c "SELECT to_regprocedure('private.wdmp_pending(uuid)') IS NULL AND to_regclass('public.rider_manual_payments_reference_ci') IS NULL AND to_regclass('public.rider_manual_payments_reference') IS NOT NULL AND NOT EXISTS (SELECT 1 FROM pg_proc WHERE prosrc LIKE '%M635%')")" = "t"
-          for q in \
-            "SELECT p.oid::regprocedure::text||' '||md5(pg_get_functiondef(p.oid))||' '||coalesce(p.proacl::text,'')||' '||p.proowner FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname IN ('public','private') AND p.prokind='f' ORDER BY 1" \
-            "SELECT table_schema||'.'||table_name||'.'||column_name||' '||data_type||' '||is_nullable FROM information_schema.columns WHERE table_schema IN ('public','private') ORDER BY 1" \
-            "SELECT conrelid::regclass||' '||conname||' '||md5(pg_get_constraintdef(oid)) FROM pg_constraint WHERE connamespace IN ('public'::regnamespace,'private'::regnamespace) ORDER BY 1" \
-            "SELECT indexrelid::regclass::text||' '||md5(pg_get_indexdef(indexrelid)) FROM pg_index i JOIN pg_class c ON c.oid=i.indrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' ORDER BY 1" \
-            "SELECT tgrelid::regclass||' '||tgname FROM pg_trigger WHERE NOT tgisinternal ORDER BY 1" \
-            "SELECT schemaname||'.'||tablename||' '||policyname||' '||cmd||' '||roles::text||' '||md5(coalesce(qual,'')||coalesce(with_check,'')) FROM pg_policies WHERE schemaname='public' ORDER BY 1" \
-            "SELECT c.oid::regclass::text||' '||coalesce(c.relacl::text,'')||' '||c.relrowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind='r' ORDER BY 1"; do
-            diff <(psql -Atd m635_before -c "$q") <(psql -Atd m635_again -c "$q")
-            diff <(psql -Atd waaiio_release_oracle -c "$q") <(psql -Atd m635_redo -c "$q")
-          done
-          echo "M635 rollback proof: rollback exact, M635 reapplies to the same catalog"
+        run: bash scripts/ci-waaiio-delivery-635.sh
       - name: "Web shop checkout codes, caps and order transaction (M636, full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost
@@ -7712,43 +7213,7 @@ jobs:
           PGUSER: postgres
           PGPASSWORD: postgres
           TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_delivery_605_test
-        run: |
-          set -euo pipefail
-          test -f lib/__tests__/waaiio-delivery-605.pg.test.ts
-          createdb --template=waaiio_release_oracle waaiio_delivery_605_test
-          npx vitest run lib/__tests__/waaiio-delivery-605.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=waaiio-delivery-605.json
-          node -e "const r=require('./waaiio-delivery-605.json');if(r.numTotalTests!==35||r.numPassedTests!==35||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 35 passed, 0 skipped');process.exit(1)}console.log('Waaiio Delivery M605: 35 passed, 0 skipped')"
-          # Rollback proof. The oracle replays this branch, so it already has M605 and every later migration. M609 restates
-          # M605's step-up action list, so M609 is rolled back first and re-applied on redo; M606, M607 and M608 touch no
-          # M605 object. before = oracle + M609 rollback + M605 rollback; again = before + M605 + M605 rollback;
-          # redo = before + M605 + M609.
-          # Required: again equals before (the rollback is exact) and redo equals the oracle (M605 applies cleanly after it).
-          for db in m605_before m605_again m605_redo; do createdb --template=waaiio_pre_titan_oracle "$db"; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/635-waaiio-delivery-manual-pay-hold-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/631-waaiio-delivery-manual-rider-payments-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/624-waaiio-delivery-rider-payouts-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/622-late-payment-tell-and-close-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/619-waaiio-delivery-rider-signup-switch-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/617-waaiio-delivery-desk-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/609-waaiio-delivery-money-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/605-waaiio-delivery-riders-rollback.sql; done
-          for db in m605_again m605_redo; do psql -q -v ON_ERROR_STOP=1 -d "$db" -f supabase/migrations/605_waaiio_delivery_riders.sql >/dev/null; done
-          psql -q -v ON_ERROR_STOP=1 -d m605_again -f docs/ops/605-waaiio-delivery-riders-rollback.sql
-          psql -q -v ON_ERROR_STOP=1 -d m605_redo -f supabase/migrations/609_waaiio_delivery_money.sql >/dev/null
-          # M617 (the desk) is built on M604/M605/M609 and wraps M599/M613 functions: rolled back first, reapplied last.
-          psql -q -v ON_ERROR_STOP=1 -d m605_redo -f supabase/migrations/617_waaiio_delivery_desk.sql >/dev/null
-          # M619 replaces an M603 and an M605 function and adds an M603 settings row: rolled back first, reapplied last.
-          psql -q -v ON_ERROR_STOP=1 -d m605_redo -f supabase/migrations/619_waaiio_delivery_rider_signup_switch.sql >/dev/null
-          # M622 (late payment L4) restates the step-up list M609 pins: rolled back first, reapplied last.
-          psql -q -v ON_ERROR_STOP=1 -d m605_redo -f supabase/migrations/622_late_payment_tell_and_close.sql >/dev/null
-          # M624 (rider payouts) is built on M609/M617: rolled back first, reapplied last.
-          psql -q -v ON_ERROR_STOP=1 -d m605_redo -f supabase/migrations/624_waaiio_delivery_rider_payouts.sql >/dev/null
-          # M631 (manual rider payments) is built on M624: rolled back before it, reapplied after it.
-          psql -q -v ON_ERROR_STOP=1 -d m605_redo -f supabase/migrations/631_waaiio_delivery_manual_rider_payments.sql >/dev/null
-          psql -q -v ON_ERROR_STOP=1 -d m605_redo -f supabase/migrations/635_waaiio_delivery_manual_pay_hold.sql >/dev/null
-          test "$(psql -Atd m605_before -c "SELECT to_regclass('public.rider_applications') IS NULL AND to_regclass('public.rider_earnings') IS NULL AND to_regprocedure('public.svc_wdr_start(text,text,uuid)') IS NULL")" = t
-          for q in \
-            "SELECT p.oid::regprocedure::text||' '||md5(pg_get_functiondef(p.oid))||' '||coalesce(p.proacl::text,'')||' '||p.proowner FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname IN ('public','private') AND p.prokind='f' ORDER BY 1" \
-            "SELECT table_schema||'.'||table_name||'.'||column_name||' '||data_type FROM information_schema.columns WHERE table_schema IN ('public','private') ORDER BY 1" \
-            "SELECT conrelid::regclass||' '||conname||' '||md5(pg_get_constraintdef(oid)) FROM pg_constraint WHERE connamespace IN ('public'::regnamespace,'private'::regnamespace) ORDER BY 1" \
-            "SELECT tgrelid::regclass||' '||tgname FROM pg_trigger WHERE NOT tgisinternal ORDER BY 1" \
-            "SELECT schemaname||'.'||tablename||' '||policyname||' '||md5(coalesce(qual,'')||coalesce(with_check,'')) FROM pg_policies WHERE schemaname IN ('public','storage') ORDER BY 1"; do
-            diff <(psql -Atd m605_before -c "$q") <(psql -Atd m605_again -c "$q")
-            diff <(psql -Atd waaiio_pre_titan_oracle -c "$q") <(psql -Atd m605_redo -c "$q")
-          done
-          echo "M605 rollback proof: rollback exact, M605 reapplies to the same catalog"
+        run: bash scripts/ci-waaiio-delivery-605.sh
       - name: "Waaiio Delivery rider sign-up only switch (M619, full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost
@@ -7756,35 +7221,7 @@ jobs:
           PGUSER: postgres
           PGPASSWORD: postgres
           TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_delivery_619_test
-        run: |
-          set -euo pipefail
-          test -f lib/__tests__/waaiio-delivery-619.pg.test.ts
-          createdb --template=waaiio_release_oracle waaiio_delivery_619_test
-          npx vitest run lib/__tests__/waaiio-delivery-619.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=waaiio-delivery-619.json
-          node -e "const r=require('./waaiio-delivery-619.json');if(r.numTotalTests!==10||r.numPassedTests!==10||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 10 passed, 0 skipped');process.exit(1)}console.log('Waaiio Delivery M619: 10 passed, 0 skipped')"
-          # Rollback proof. The oracle replays this branch, so it already has M619 (the last migration that touches its objects).
-          # M624 (rider payouts) restates the settings check M619 also restates, so it is rolled back first and reapplied last.
-          # before = oracle + M624 rollback + M619 rollback; again = before + M619 + M619 rollback; redo = before + M619 + M624.
-          # Required: again equals before (the rollback is exact) and redo equals the oracle (M619 applies cleanly after it).
-          for db in m619_before m619_again m619_redo; do createdb --template=waaiio_release_oracle "$db"; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/635-waaiio-delivery-manual-pay-hold-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/631-waaiio-delivery-manual-rider-payments-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/624-waaiio-delivery-rider-payouts-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/619-waaiio-delivery-rider-signup-switch-rollback.sql; done
-          for db in m619_again m619_redo; do psql -q -v ON_ERROR_STOP=1 -d "$db" -f supabase/migrations/619_waaiio_delivery_rider_signup_switch.sql >/dev/null; done
-          psql -q -v ON_ERROR_STOP=1 -d m619_again -f docs/ops/619-waaiio-delivery-rider-signup-switch-rollback.sql
-          psql -q -v ON_ERROR_STOP=1 -d m619_redo -f supabase/migrations/624_waaiio_delivery_rider_payouts.sql >/dev/null
-          # M631 (manual rider payments) is built on M624: rolled back before it, reapplied after it.
-          psql -q -v ON_ERROR_STOP=1 -d m619_redo -f supabase/migrations/631_waaiio_delivery_manual_rider_payments.sql >/dev/null
-          psql -q -v ON_ERROR_STOP=1 -d m619_redo -f supabase/migrations/635_waaiio_delivery_manual_pay_hold.sql >/dev/null
-          test "$(psql -Atd m619_before -c "SELECT NOT EXISTS (SELECT 1 FROM public.delivery_operational_settings WHERE key = 'waaiio_delivery_rider_signup_enabled') AND pg_get_functiondef('private.wdr_platform_on()'::regprocedure) NOT LIKE '%rider_signup%'")" = t
-          test "$(psql -Atd m619_redo -c "SELECT value FROM public.delivery_operational_settings WHERE key = 'waaiio_delivery_rider_signup_enabled'")" = false
-          for q in \
-            "SELECT p.oid::regprocedure::text||' '||md5(pg_get_functiondef(p.oid))||' '||coalesce(p.proacl::text,'')||' '||p.proowner FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname IN ('public','private') AND p.prokind='f' ORDER BY 1" \
-            "SELECT table_schema||'.'||table_name||'.'||column_name||' '||data_type FROM information_schema.columns WHERE table_schema IN ('public','private') ORDER BY 1" \
-            "SELECT conrelid::regclass||' '||conname||' '||md5(pg_get_constraintdef(oid)) FROM pg_constraint WHERE connamespace IN ('public'::regnamespace,'private'::regnamespace) ORDER BY 1" \
-            "SELECT tgrelid::regclass||' '||tgname FROM pg_trigger WHERE NOT tgisinternal ORDER BY 1" \
-            "SELECT key||' '||value::text||' '||rule FROM public.delivery_operational_settings ORDER BY 1"; do
-            diff <(psql -Atd m619_before -c "$q") <(psql -Atd m619_again -c "$q")
-            diff <(psql -Atd waaiio_release_oracle -c "$q") <(psql -Atd m619_redo -c "$q")
-          done
-          echo "M619 rollback proof: rollback exact, M619 reapplies to the same catalog"
+        run: bash scripts/ci-waaiio-delivery-619.sh
       - name: "Pay on delivery stage 1: unpaid-order protection (M606, functions, cancel callers, status routes, rollback, real PostgreSQL 17)"
         env:
           PGHOST: localhost
@@ -7793,48 +7230,7 @@ jobs:
           PGPASSWORD: postgres
           TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_pod_606_test
           ROUTES_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_pod_606_routes_test
-        run: |
-          set -euo pipefail
-          test -f lib/__tests__/pod-order-state-606.pg.test.ts
-          test -f lib/__tests__/pod-status-guard-606-routes.pg.test.ts
-          createdb --template=waaiio_release_oracle waaiio_pod_606_test
-          psql -q -v ON_ERROR_STOP=1 -d waaiio_pod_606_test -f docs/ops/673-refund-recovery-lease-fence-rollback.sql
-          createdb --template=waaiio_release_oracle waaiio_pod_606_routes_test
-          npx vitest run lib/__tests__/pod-order-state-606.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=pod-order-state-606.json
-          node -e "const r=require('./pod-order-state-606.json');if(r.numTotalTests!==17||r.numPassedTests!==17||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 17 passed, 0 skipped');process.exit(1)}console.log('Pay on delivery M606 database: 17 passed, 0 skipped')"
-          TEST_DATABASE_URL="$ROUTES_DATABASE_URL" npx vitest run lib/__tests__/pod-status-guard-606-routes.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=pod-status-guard-606-routes.json
-          node -e "const r=require('./pod-status-guard-606-routes.json');if(r.numTotalTests!==8||r.numPassedTests!==8||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 8 passed, 0 skipped');process.exit(1)}console.log('Pay on delivery M606 routes: 8 passed, 0 skipped')"
-          # Rollback proof. The oracle replays this branch, so it already has M606.
-          # before = oracle + rollback; again = before + M606 + rollback; redo = before + M606.
-          # Required: again equals before (the rollback is exact) and redo equals the oracle (M606 applies cleanly after it).
-          for db in m606_before m606_again m606_redo; do
-            createdb --template=waaiio_release_oracle "$db"
-            psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/673-refund-recovery-lease-fence-rollback.sql
-            psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/651-web-bank-provider-credential-fence-rollback.sql
-            psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/650-web-bank-proof-maintenance-rollback.sql
-            psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/647-web-bank-service-authority-rollback.sql
-            psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/644-web-bank-proof-authority-rollback.sql
-            psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/640-web-bank-tender-authority-rollback.sql
-            psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/606-pod-unpaid-order-protection-rollback.sql
-          done
-          for db in m606_again m606_redo; do psql -q -v ON_ERROR_STOP=1 -d "$db" -f supabase/migrations/606_pod_unpaid_order_protection.sql >/dev/null; done
-          psql -q -v ON_ERROR_STOP=1 -d m606_again -f docs/ops/606-pod-unpaid-order-protection-rollback.sql
-          psql -q -v ON_ERROR_STOP=1 -d m606_redo -f supabase/migrations/640_web_bank_tender_authority.sql >/dev/null
-          psql -q -v ON_ERROR_STOP=1 -d m606_redo -f supabase/migrations/644_web_bank_proof_authority.sql >/dev/null
-          psql -q -v ON_ERROR_STOP=1 -d m606_redo -f supabase/migrations/647_web_bank_service_authority.sql >/dev/null
-          psql -q -v ON_ERROR_STOP=1 -d m606_redo -f supabase/migrations/650_web_bank_proof_maintenance.sql >/dev/null
-          psql -q -v ON_ERROR_STOP=1 -d m606_redo -f supabase/migrations/651_web_bank_provider_credential_fence.sql >/dev/null
-          psql -q -v ON_ERROR_STOP=1 -d m606_redo -f supabase/migrations/673_refund_recovery_lease_fence.sql >/dev/null
-          test "$(psql -Atd m606_before -c "SELECT to_regclass('private.pod_status_marks') IS NULL AND NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'orders' AND column_name = 'payment_due')")" = t
-          for q in \
-            "SELECT p.oid::regprocedure::text||' '||md5(pg_get_functiondef(p.oid))||' '||coalesce(p.proacl::text,'')||' '||p.proowner FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname IN ('public','private') AND p.prokind='f' ORDER BY 1" \
-            "SELECT table_schema||'.'||table_name||'.'||column_name||' '||data_type FROM information_schema.columns WHERE table_schema IN ('public','private') ORDER BY 1" \
-            "SELECT conrelid::regclass||' '||conname||' '||md5(pg_get_constraintdef(oid)) FROM pg_constraint WHERE connamespace IN ('public'::regnamespace,'private'::regnamespace) ORDER BY 1" \
-            "SELECT tgrelid::regclass||' '||tgname FROM pg_trigger WHERE NOT tgisinternal ORDER BY 1"; do
-            diff <(psql -Atd m606_before -c "$q") <(psql -Atd m606_again -c "$q")
-            diff <(psql -Atd waaiio_release_oracle -c "$q") <(psql -Atd m606_redo -c "$q")
-          done
-          echo "M606 rollback proof: rollback exact, M606 reapplies to the same catalog"
+        run: bash scripts/ci-verify-m606-pay-on-delivery-stage-1.sh
       - name: "Fee-only allowance: M580 equals M573 (refund fix PR 6a, full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost
