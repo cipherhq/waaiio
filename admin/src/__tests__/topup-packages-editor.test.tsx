@@ -152,8 +152,10 @@ describe('PlatformSettings — Messaging tab / TopupPackagesEditor', () => {
   // TC2
   it('2. messaging_topup_packages renders as "Not configured" when absent', async () => {
     await navigateToMessagingTab();
-    expect(screen.getByText('Not configured')).toBeInTheDocument();
-    expect(screen.getByTestId('unconfigured-messaging_topup_packages')).toBeInTheDocument();
+    // The Messaging tab also carries reply_fair_use, so scope to this row.
+    const row = screen.getByTestId('unconfigured-messaging_topup_packages');
+    expect(row).toBeInTheDocument();
+    expect(within(row).getByText('Not configured')).toBeInTheDocument();
   });
 
   // TC3 — seeded value loads into the form

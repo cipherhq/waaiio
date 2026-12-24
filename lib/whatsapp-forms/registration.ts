@@ -9,6 +9,7 @@ import type { BotSession, BusinessRecord } from '@/lib/bot/bot-types';
 import { requireCurrentCapability } from '@/lib/bot/flows/shared/capability-guard';
 import { getConfiguredCapabilities } from '@/lib/capabilities/service';
 import { getEffectiveCapabilities } from '@/lib/capabilities/policy';
+import { getResolvedTierRequirements } from '@/lib/capabilities/tier-requirements';
 import { isSelfServiceCapabilityId } from '@/lib/capabilities/types';
 import { getLegacyDefaultCapabilities, withLegacyPublicCapabilities } from '@/lib/capabilities/legacy-defaults';
 import { resolveFeatureTrialEndsAt } from '@/lib/trial-status';
@@ -46,10 +47,13 @@ export async function continueNativeRegistration(input: {
   const configured = await getConfiguredCapabilities(db, businessId);
   const overrides = await db.from('capability_overrides').select('capability').eq('business_id', businessId);
   if (!configured.ok || overrides.error) return;
+  // S10: per-country tier map (inert until an Owner save sets plan_features; else the built-in constant).
+  const tierRequirements = await getResolvedTierRequirements(business.country_code, { useServiceClient: true });
   const capabilities = getEffectiveCapabilities({
     configuredCapabilities: withLegacyPublicCapabilities(configured.rows, getLegacyDefaultCapabilities(business.category)),
     overrides: (overrides.data || []).map(row => row.capability), tier: business.subscription_tier || 'free',
     trialEndsAt: await resolveFeatureTrialEndsAt(db, businessId),
+    tierRequirements,
   }).effective.filter(isSelfServiceCapabilityId);
   if (!capabilities.includes('ticketing')) return;
   const { data: claimed, error: claimError } = await db.rpc('claim_native_registration_591', {

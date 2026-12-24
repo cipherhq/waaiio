@@ -57,7 +57,7 @@ const GROUPS: GroupDef[] = [
   },
   {
     label: 'Messaging',
-    keys: ['messaging_topup_packages'],
+    keys: ['messaging_topup_packages', 'reply_fair_use'],
   },
   {
     label: 'Payments & Payouts',
@@ -567,6 +567,631 @@ function TopupPackagesEditor({
   );
 }
 
+// ── reply_fair_use editor ───────────────────────────────────────────────────
+// Structured editor for the reply_fair_use commercial setting. The commercial
+// release gate is open (M683 + M686 are merged on main), so the save path runs
+// today via saveCommercialViaStepUp → POST /api/admin/platform-settings/commercial.
+// private.reply_fair_use_problem — extended by M686 with per-country overrides
+// (by_country) and null-as-"no limit" (r25 S11) — is the server-side contract
+// this mirrors; the DB validator remains the final gate. A raw-JSON escape hatch
+// sits alongside the structured editor for any valid object it does not cover.
+const REPLY_FAIR_USE_MAX = 1_000_000;
+const REPLY_FAIR_USE_TIERS: Array<{ key: 'free' | 'growth' | 'business'; label: string }> = [
+  { key: 'free', label: 'Free (Starter)' },
+  { key: 'growth', label: 'Pro' },
+  { key: 'business', label: 'Premium' },
+];
+const REPLY_FAIR_USE_SCALARS: Array<{ key: string; label: string; help: string }> = [
+  { key: 'trial_free_replies', label: 'Trial free replies', help: 'Counted replies for a Free-tier shop during its feature trial — one total for the whole trial, not per month.' },
+  { key: 'reply_grace_per_month', label: 'Grace replies / month', help: 'Extra replies allowed per month when a shop\u2019s credit runs out mid-conversation (or for staff chat), after the normal charge fails.' },
+  { key: 'payment_step_exempt_daily_cap', label: 'Payment-step exempt daily cap', help: 'Payment-step replies per customer, per day, that never count.' },
+];
+const REPLY_RATE_CATEGORIES = ['marketing', 'utility', 'authentication', 'service'] as const;
+// Per-country overrides (M686 by_country) may set any subset of these limit fields. The
+// payment-step exempt daily cap is NOT per-country (enforcement reads it only from the global
+// settings), so it is absent here on purpose.
+const REPLY_COUNTRY_SCALARS: Array<{ key: 'trial_free_replies' | 'reply_grace_per_month'; label: string }> = [
+  { key: 'trial_free_replies', label: 'Trial free replies' },
+  { key: 'reply_grace_per_month', label: 'Grace replies / month' },
+];
+
+function isReplyFairUseKey(key: string): boolean {
+  return key === 'reply_fair_use';
+}
+
+// Strict UTC ISO-8601 timestamp with a real calendar date, e.g. 2027-02-01T00:00:00Z.
+// Stricter than the server's ::timestamptz on purpose: counting_starts_at / soft_until
+// decide a UTC-month boundary, so a zone-less or offset time (which the two sides can read
+// differently) or a rolled-over date like 2026-02-30 must be rejected here, not silently
+// accepted and then refused by the database with an opaque error.
+export function replyFairUseTimestampOk(v: unknown): boolean {
+  if (v === null || v === undefined) return true;
+  if (typeof v !== 'string') return false;
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?Z$/.exec(v);
+  if (!m) return false;
+  const [, y, mo, d, h, mi, s] = m;
+  const dt = new Date(v);
+  if (Number.isNaN(dt.getTime())) return false;
+  return dt.getUTCFullYear() === +y && dt.getUTCMonth() + 1 === +mo && dt.getUTCDate() === +d
+    && dt.getUTCHours() === +h && dt.getUTCMinutes() === +mi && dt.getUTCSeconds() === +s;
+}
+
+// Mirror of private.reply_fair_use_limits_problem (M686): the limit-bearing keys shared by the
+// top level (required=true: monthly tiers and the three scalars must all be present) and each
+// by_country entry (required=false: any subset). A monthly-tier value and a scalar value may each
+// be a whole number 0..MAX or null ("no limit", r25 S11).
+function replyFairUseLimitsProblem(p: Record<string, unknown>, required: boolean): string | null {
+  const whole = (v: unknown, name: string, orNull: boolean): string | null => {
+    if (v === null) return null; // null = "no limit"
+    if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v !== Math.floor(v) || v > REPLY_FAIR_USE_MAX) {
+      return `${name} must be a whole number from 0 to ${REPLY_FAIR_USE_MAX}${orNull ? ' or null' : ''}`;
+    }
+    return null;
+  };
+  if (required || 'monthly_free_replies_by_tier' in p) {
+    const tiers = p.monthly_free_replies_by_tier;
+    if (typeof tiers !== 'object' || tiers === null || Array.isArray(tiers)
+        || JSON.stringify(Object.keys(tiers as object).sort()) !== JSON.stringify(['business', 'free', 'growth'])) {
+      return 'monthly_free_replies_by_tier must have exactly free, growth and business';
+    }
+    for (const t of REPLY_FAIR_USE_TIERS) {
+      const e = whole((tiers as Record<string, unknown>)[t.key], t.key, true);
+      if (e) return e;
+    }
+  }
+  for (const sk of ['trial_free_replies', 'reply_grace_per_month', 'payment_step_exempt_daily_cap']) {
+    if (required && !(sk in p)) return `${sk} must be a whole number from 0 to ${REPLY_FAIR_USE_MAX}`;
+    if (sk in p) {
+      const e = whole(p[sk], sk, false);
+      if (e) return e;
+    }
+  }
+  return null;
+}
+
+// Mirror of private.reply_fair_use_problem (M598 + M686). Returns the first problem, or null.
+export function replyFairUseProblem(obj: unknown): string | null {
+  if (obj === null || obj === undefined) return 'missing';
+  if (typeof obj !== 'object' || Array.isArray(obj)) return 'reply_fair_use must be an object';
+  const p = obj as Record<string, unknown>;
+  const allowed = new Set(['monthly_free_replies_by_tier', 'trial_free_replies', 'reply_grace_per_month',
+    'payment_step_exempt_daily_cap', 'soft_until', 'counting_starts_at', 'meta_cost_usd_rates', 'by_country']);
+  for (const k of Object.keys(p)) if (!allowed.has(k)) return `unknown key "${k}"`;
+
+  const limits = replyFairUseLimitsProblem(p, true);
+  if (limits) return limits;
+
+  if (!replyFairUseTimestampOk(p.soft_until)) return 'soft_until must be UTC ISO like 2027-02-01T00:00:00Z, or empty';
+  if (!replyFairUseTimestampOk(p.counting_starts_at)) return 'counting_starts_at must be UTC ISO like 2027-02-01T00:00:00Z, or empty';
+
+  if ('meta_cost_usd_rates' in p) {
+    const rates = p.meta_cost_usd_rates;
+    if (typeof rates !== 'object' || rates === null || Array.isArray(rates)) return 'meta_cost_usd_rates must be an object';
+    for (const [cc, cats] of Object.entries(rates as Record<string, unknown>)) {
+      if (!/^[A-Z]{2}$/.test(cc)) return `meta_cost_usd_rates: invalid country "${cc}"`;
+      if (typeof cats !== 'object' || cats === null || Array.isArray(cats)) return `meta_cost_usd_rates[${cc}] must be an object`;
+      for (const [cat, val] of Object.entries(cats as Record<string, unknown>)) {
+        if (!(REPLY_RATE_CATEGORIES as readonly string[]).includes(cat)) return `meta_cost_usd_rates[${cc}]: unknown category "${cat}"`;
+        if (typeof val !== 'number' || !Number.isFinite(val) || val < 0) return `meta_cost_usd_rates[${cc}][${cat}] must be a number of 0 or more`;
+      }
+    }
+  }
+
+  // Per-country overrides (M686): each country (^[A-Z]{2}$) sets any subset of the limit keys.
+  if ('by_country' in p) {
+    const bc = p.by_country;
+    if (typeof bc !== 'object' || bc === null || Array.isArray(bc)) return 'by_country must be an object';
+    for (const [cc, entry] of Object.entries(bc as Record<string, unknown>)) {
+      if (!/^[A-Z]{2}$/.test(cc)) return `by_country: invalid country "${cc}"`;
+      if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return `by_country[${cc}] must be an object`;
+      for (const k of Object.keys(entry as object)) {
+        if (!['monthly_free_replies_by_tier', 'trial_free_replies', 'reply_grace_per_month'].includes(k)) {
+          return `by_country[${cc}]: unknown key "${k}"`;
+        }
+      }
+      const prob = replyFairUseLimitsProblem(entry as Record<string, unknown>, false);
+      if (prob) return `by_country[${cc}]: ${prob}`;
+    }
+  }
+  return null;
+}
+
+export function hasReplyFairUseErrors(jsonStr: string): boolean {
+  let parsed: unknown;
+  try { parsed = JSON.parse(jsonStr); } catch { return true; }
+  return replyFairUseProblem(parsed) !== null;
+}
+
+interface ReplyRateRow { country: string; marketing: string; utility: string; authentication: string; service: string }
+// A limit cell: '' = unfilled, null = explicit "no limit" (r25 S11), otherwise a numeric string.
+type LimitVal = string | null;
+interface ReplyTierVals { free: LimitVal; growth: LimitVal; business: LimitVal }
+// A per-country override (M686 by_country[cc]). Any subset of the limit keys may be set; an unset
+// field ('' and not "No limit") is omitted, so that country falls back to the global setting.
+interface ReplyCountryRow { country: string; tiers: ReplyTierVals; trial_free_replies: LimitVal; reply_grace_per_month: LimitVal }
+interface ReplyFairUseDraft {
+  tiers: ReplyTierVals;
+  trial_free_replies: LimitVal;
+  reply_grace_per_month: LimitVal;
+  payment_step_exempt_daily_cap: LimitVal;
+  soft_until: string;
+  counting_starts_at: string;
+  rates: ReplyRateRow[];
+  byCountry?: ReplyCountryRow[];
+}
+
+// Draft-level problems that the serialized object cannot represent on its own:
+// a rate row with values but no country (serialize would drop it silently) and two
+// rows for the same country (serialize would collapse them, last wins). Returns a
+// friendly message for the editor banner, or null. Used both to show the error and,
+// via a sentinel key in serialize, to block Save.
+function rateRowsProblem(rows: ReplyRateRow[]): string | null {
+  const seen = new Set<string>();
+  for (const r of rows) {
+    const cc = r.country.trim().toUpperCase();
+    const hasRate = (['marketing', 'utility', 'authentication', 'service'] as const).some(c => r[c].trim() !== '');
+    if (cc === '') { if (hasRate) return 'A cost-rate row has values but no country code.'; continue; }
+    if (!/^[A-Z]{2}$/.test(cc)) return `Country "${r.country.trim()}" must be a 2-letter code.`;
+    if (seen.has(cc)) return `Country ${cc} appears more than once.`;
+    seen.add(cc);
+  }
+  return null;
+}
+
+// A per-country override row carries any value when any limit field is set ('' means "leave to the
+// global setting", so a wholly-empty row with no country is ignored). Like orphan rate rows, a row
+// with values but no/invalid/duplicate country code blocks Save via a serialize sentinel.
+function countryRowHasValue(r: ReplyCountryRow): boolean {
+  return (['free', 'growth', 'business'] as const).some(k => r.tiers[k] !== '')
+    || r.trial_free_replies !== '' || r.reply_grace_per_month !== '';
+}
+function countryRowsProblem(rows: ReplyCountryRow[]): string | null {
+  const seen = new Set<string>();
+  for (const r of rows) {
+    const cc = r.country.trim().toUpperCase();
+    if (cc === '') { if (countryRowHasValue(r)) return 'A per-country override has values but no country code.'; continue; }
+    if (!/^[A-Z]{2}$/.test(cc)) return `Country "${r.country.trim()}" must be a 2-letter code.`;
+    if (seen.has(cc)) return `Country ${cc} appears more than once.`;
+    seen.add(cc);
+  }
+  return null;
+}
+
+function numStr(v: unknown): string { return typeof v === 'number' ? String(v) : ''; }
+// A stored limit value → draft cell: null stays null ("no limit"), a number becomes its string, an
+// existing string is kept verbatim (used when restoring carried in-progress rows), anything else
+// (a missing key) becomes '' (unfilled). This is what lets null round-trip unchanged.
+function limitCell(v: unknown): LimitVal {
+  if (v === null) return null;
+  if (typeof v === 'string') return v;
+  return typeof v === 'number' ? String(v) : '';
+}
+function parseTierVals(t: unknown): ReplyTierVals {
+  const o = (t && typeof t === 'object' && !Array.isArray(t)) ? t as Record<string, unknown> : {};
+  return { free: limitCell(o.free), growth: limitCell(o.growth), business: limitCell(o.business) };
+}
+
+export function parseReplyFairUse(value: string): ReplyFairUseDraft {
+  let o: Record<string, unknown> = {};
+  try { const p = JSON.parse(value); if (p && typeof p === 'object' && !Array.isArray(p)) o = p as Record<string, unknown>; } catch { /* start blank */ }
+  const ratesObj = (o.meta_cost_usd_rates && typeof o.meta_cost_usd_rates === 'object' && !Array.isArray(o.meta_cost_usd_rates))
+    ? o.meta_cost_usd_rates as Record<string, Record<string, unknown>> : {};
+  // In-progress rows that serialize could not represent were carried in __rfu_rows__ /
+  // __rfu_countries__; restore them verbatim so a remount keeps the row the admin was editing.
+  const savedRows = Array.isArray(o.__rfu_rows__) ? o.__rfu_rows__ as Array<Record<string, unknown>> : null;
+  const cell = (v: unknown): string => typeof v === 'string' ? v : numStr(v);
+  const rates: ReplyRateRow[] = savedRows
+    ? savedRows.map(r => ({
+        country: typeof (r || {}).country === 'string' ? (r as Record<string, unknown>).country as string : '',
+        marketing: cell((r || {}).marketing),
+        utility: cell((r || {}).utility),
+        authentication: cell((r || {}).authentication),
+        service: cell((r || {}).service),
+      }))
+    : Object.entries(ratesObj).map(([country, cats]) => ({
+        country,
+        marketing: numStr((cats || {}).marketing),
+        utility: numStr((cats || {}).utility),
+        authentication: numStr((cats || {}).authentication),
+        service: numStr((cats || {}).service),
+      }));
+
+  const bcObj = (o.by_country && typeof o.by_country === 'object' && !Array.isArray(o.by_country))
+    ? o.by_country as Record<string, Record<string, unknown>> : {};
+  const savedCountries = Array.isArray(o.__rfu_countries__) ? o.__rfu_countries__ as Array<Record<string, unknown>> : null;
+  const byCountry: ReplyCountryRow[] = savedCountries
+    ? savedCountries.map(r => ({
+        country: typeof (r || {}).country === 'string' ? (r as Record<string, unknown>).country as string : '',
+        tiers: parseTierVals((r || {}).tiers),
+        trial_free_replies: limitCell((r || {}).trial_free_replies),
+        reply_grace_per_month: limitCell((r || {}).reply_grace_per_month),
+      }))
+    : Object.entries(bcObj).map(([country, entry]) => ({
+        country,
+        tiers: parseTierVals((entry || {}).monthly_free_replies_by_tier),
+        trial_free_replies: limitCell((entry || {}).trial_free_replies),
+        reply_grace_per_month: limitCell((entry || {}).reply_grace_per_month),
+      }));
+
+  return {
+    tiers: parseTierVals(o.monthly_free_replies_by_tier),
+    trial_free_replies: limitCell(o.trial_free_replies),
+    reply_grace_per_month: limitCell(o.reply_grace_per_month),
+    payment_step_exempt_daily_cap: limitCell(o.payment_step_exempt_daily_cap),
+    soft_until: typeof o.soft_until === 'string' ? o.soft_until : '',
+    counting_starts_at: typeof o.counting_starts_at === 'string' ? o.counting_starts_at : '',
+    rates,
+    byCountry,
+  };
+}
+
+export function serializeReplyFairUse(d: ReplyFairUseDraft): string {
+  // Rate cells are decimals >= 0; an empty cell is dropped. (Used only for meta_cost_usd_rates.)
+  const num = (s: string): number | null => { const t = s.trim(); if (t === '') return null; const n = Number(t); return Number.isNaN(n) ? null : n; };
+  // A limit cell → JSON: null = "no limit" (emit JSON null), '' = unfilled (omit the key so the
+  // mirror/DB validator flags a missing required value — never a silent 0), else the number.
+  const lim = (v: LimitVal): number | null | undefined => {
+    if (v === null) return null;
+    const t = v.trim();
+    if (t === '') return undefined;
+    const n = Number(t);
+    return Number.isNaN(n) ? undefined : n;
+  };
+  const tierObj = (t: ReplyTierVals): Record<string, number | null> => {
+    const o: Record<string, number | null> = {};
+    for (const k of ['free', 'growth', 'business'] as const) { const x = lim(t[k]); if (x !== undefined) o[k] = x; }
+    return o;
+  };
+  const obj: Record<string, unknown> = {
+    monthly_free_replies_by_tier: tierObj(d.tiers),
+    soft_until: d.soft_until.trim() === '' ? null : d.soft_until.trim(),
+    counting_starts_at: d.counting_starts_at.trim() === '' ? null : d.counting_starts_at.trim(),
+  };
+  // Scalars: omit an unfilled one (the mirror then flags the missing required key), emit null / number.
+  for (const sk of ['trial_free_replies', 'reply_grace_per_month', 'payment_step_exempt_daily_cap'] as const) {
+    const x = lim(d[sk]); if (x !== undefined) obj[sk] = x;
+  }
+  // A row with a country or any rate value is "real"; a wholly blank row is ignored.
+  const rateRows = d.rates.filter(r => r.country.trim() !== '' || REPLY_RATE_CATEGORIES.some(c => r[c].trim() !== ''));
+  if (rateRowsProblem(rateRows)) {
+    // Orphan or duplicate rows can't be represented faithfully; emit an unknown key so
+    // the mirror validator (and the parent Save guard) reject the save. The editor banner
+    // shows the friendly rateRowsProblem message. This sentinel never reaches the DB.
+    // Carry the raw rows too, so a remount (parseReplyFairUse(value)) restores the
+    // in-progress rows instead of dropping them; parse ignores these keys for a clean save.
+    obj.__rfu_rows_invalid__ = true;
+    obj.__rfu_rows__ = rateRows;
+  } else if (rateRows.length > 0) {
+    const m: Record<string, Record<string, number>> = {};
+    for (const r of rateRows) {
+      const cc = r.country.trim().toUpperCase();
+      const cats: Record<string, number> = {};
+      for (const cat of REPLY_RATE_CATEGORIES) {
+        const n = num(r[cat]);
+        if (n !== null) cats[cat] = n;
+      }
+      m[cc] = cats;
+    }
+    obj.meta_cost_usd_rates = m;
+  }
+
+  // Per-country overrides (M686). A real row has a country code or any override value; a blank row
+  // is ignored. An orphan/invalid/duplicate row is carried verbatim under a sentinel so a remount
+  // keeps it and the mirror blocks Save (the sentinel never reaches the DB) — same as rate rows.
+  const countryRows = (d.byCountry ?? []).filter(r => r.country.trim() !== '' || countryRowHasValue(r));
+  if (countryRowsProblem(countryRows)) {
+    obj.__rfu_country_invalid__ = true;
+    obj.__rfu_countries__ = countryRows;
+  } else if (countryRows.length > 0) {
+    const bc: Record<string, Record<string, unknown>> = {};
+    for (const r of countryRows) {
+      const cc = r.country.trim().toUpperCase();
+      const entry: Record<string, unknown> = {};
+      const t = tierObj(r.tiers);
+      if (Object.keys(t).length > 0) entry.monthly_free_replies_by_tier = t;
+      const tr = lim(r.trial_free_replies); if (tr !== undefined) entry.trial_free_replies = tr;
+      const gr = lim(r.reply_grace_per_month); if (gr !== undefined) entry.reply_grace_per_month = gr;
+      bc[cc] = entry;
+    }
+    obj.by_country = bc;
+  }
+  return JSON.stringify(obj);
+}
+
+// Build an ISO timestamp for midnight UTC on the 1st of next month, so the admin
+// can set counting_starts_at to a safe UTC-month boundary in one click.
+function nextUtcMonthStartIso(): string {
+  const now = new Date();
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1, 0, 0, 0)).toISOString();
+}
+
+function ReplyFairUseEditor({
+  value,
+  changed,
+  onChange,
+}: {
+  value: string;
+  changed: boolean;
+  onChange: (val: string) => void;
+}) {
+  const [draft, setDraft] = useState<ReplyFairUseDraft>(() => parseReplyFairUse(value));
+  // Raw-JSON escape hatch alongside the structured editor, for any valid M686 object the
+  // structured UI does not cover. The parent Save guard runs hasReplyFairUseErrors on the raw
+  // string either way, and the DB validator remains the final gate.
+  const [jsonMode, setJsonMode] = useState(false);
+
+  // Reparse only on a genuinely external value change (a parent reset), never when
+  // value came back from our own onChange. serializeReplyFairUse is lossy for an
+  // in-progress or invalid rate/country row (it drops the row into a sentinel), so reparsing
+  // our own emit would wipe the row the user is typing; lastEmitted guards against that.
+  const lastEmitted = useRef(value);
+  const prevValue = useRef(value);
+  if (prevValue.current !== value) {
+    prevValue.current = value;
+    if (value !== lastEmitted.current) {
+      lastEmitted.current = value;
+      const reparsed = parseReplyFairUse(value);
+      if (serializeReplyFairUse(reparsed) !== serializeReplyFairUse(draft)) setDraft(reparsed);
+    }
+  }
+
+  function update(next: ReplyFairUseDraft) {
+    const serialized = serializeReplyFairUse(next);
+    lastEmitted.current = serialized;
+    setDraft(next);
+    onChange(serialized);
+  }
+
+  const borderClass = changed ? 'border-brand bg-brand/5' : 'border-gray-200 bg-white';
+  // Friendly rate-row / country-row problems first; otherwise the field-level mirror of the SQL contract.
+  const problem = rateRowsProblem(draft.rates)
+    ?? countryRowsProblem(draft.byCountry ?? [])
+    ?? replyFairUseProblem((() => { try { return JSON.parse(serializeReplyFairUse(draft)); } catch { return null; } })());
+  const noCountingGuard = draft.counting_starts_at.trim() === '' && draft.soft_until.trim() === '';
+  const rateRowError = (idx: number): boolean => {
+    const r = draft.rates[idx];
+    const cc = r.country.trim().toUpperCase();
+    const hasRate = REPLY_RATE_CATEGORIES.some(c => r[c].trim() !== '');
+    if (cc === '') return hasRate;
+    if (!/^[A-Z]{2}$/.test(cc)) return true;
+    return draft.rates.slice(0, idx).some(o => o.country.trim().toUpperCase() === cc);
+  };
+  const countryRows = draft.byCountry ?? [];
+  const countryRowError = (idx: number): boolean => {
+    const r = countryRows[idx];
+    const cc = r.country.trim().toUpperCase();
+    if (cc === '') return countryRowHasValue(r);
+    if (!/^[A-Z]{2}$/.test(cc)) return true;
+    return countryRows.slice(0, idx).some(o => o.country.trim().toUpperCase() === cc);
+  };
+
+  // A reply-limit field: a whole-number input plus a "No limit" (null) toggle. Blank = unfilled
+  // (blocks a required field); "No limit" = null (r25 S11). Disabling the input while No limit is on
+  // keeps the two states distinct.
+  const limitField = (val: LimitVal, onSet: (v: LimitVal) => void, testid: string) => {
+    const noLimit = val === null;
+    return (
+      <div className="flex items-center gap-1.5">
+        <input
+          type="number" min="0" step="1" value={val ?? ''} disabled={noLimit}
+          placeholder={noLimit ? 'No limit' : ''}
+          onChange={e => onSet(e.target.value)}
+          onKeyDown={e => { if (e.key === '.' || e.key === ',' || e.key === 'e' || e.key === 'E' || e.key === '-') e.preventDefault(); }}
+          className={`w-full rounded border border-gray-200 px-2 py-1 text-sm outline-none focus:border-brand ${noLimit ? 'bg-gray-50 text-gray-400' : ''}`}
+          data-testid={testid}
+        />
+        <label className="flex shrink-0 items-center gap-0.5 text-[10px] text-gray-500 whitespace-nowrap" title="No limit (null): unlimited free replies for this field">
+          <input type="checkbox" checked={noLimit} onChange={e => onSet(e.target.checked ? null : '')} data-testid={`${testid}-nolimit`} />
+          No&nbsp;limit
+        </label>
+      </div>
+    );
+  };
+
+  if (jsonMode) {
+    const jsonProblem = (() => { try { return replyFairUseProblem(JSON.parse(value)); } catch { return 'Invalid JSON'; } })();
+    const lines = value.split('\n').length;
+    return (
+      <div className={`rounded-lg border p-4 space-y-3 ${borderClass}`} data-testid="reply-fair-use-editor">
+        <div className="flex items-center justify-between">
+          <span className="text-xs font-semibold text-gray-700">Raw JSON</span>
+          <button type="button" data-testid="rfu-mode-toggle"
+            onClick={() => { setDraft(parseReplyFairUse(value)); lastEmitted.current = value; prevValue.current = value; setJsonMode(false); }}
+            className="rounded-md bg-gray-100 px-2 py-1 text-[11px] font-medium text-gray-600 hover:bg-gray-200">
+            Structured editor
+          </button>
+        </div>
+        {jsonProblem && (
+          <div className="flex gap-2 rounded border border-red-200 bg-red-50 p-2 text-xs text-red-700" data-testid="reply-fair-use-error">
+            <AlertCircle className="h-3.5 w-3.5 mt-0.5 shrink-0 text-red-500" />
+            <p>{jsonProblem}</p>
+          </div>
+        )}
+        <textarea
+          value={value}
+          onChange={e => { lastEmitted.current = e.target.value; onChange(e.target.value); }}
+          rows={Math.min(Math.max(6, lines), 20)}
+          data-testid="rfu-json-editor"
+          className="w-full rounded-lg border border-gray-200 px-3 py-2 font-mono text-xs outline-none focus:border-brand"
+        />
+        <p className="text-[10px] text-gray-400">Must satisfy private.reply_fair_use_problem (M686). The database validator is the final gate.</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className={`rounded-lg border p-4 space-y-5 ${borderClass}`} data-testid="reply-fair-use-editor">
+      <div className="flex items-center justify-between">
+        <span className="text-xs font-semibold text-gray-700">Fair-use reply limits</span>
+        <button type="button" data-testid="rfu-mode-toggle"
+          onClick={() => setJsonMode(true)}
+          className="rounded-md bg-gray-100 px-2 py-1 text-[11px] font-medium text-gray-600 hover:bg-gray-200">
+          Edit raw JSON
+        </button>
+      </div>
+      {problem && (
+        <div className="flex gap-2 rounded border border-red-200 bg-red-50 p-2 text-xs text-red-700" data-testid="reply-fair-use-error">
+          <AlertCircle className="h-3.5 w-3.5 mt-0.5 shrink-0 text-red-500" />
+          <p>{problem}</p>
+        </div>
+      )}
+
+      <div className="space-y-2">
+        <span className="text-xs font-semibold text-gray-700">Monthly free replies by plan</span>
+        <div className="grid grid-cols-3 gap-2">
+          {REPLY_FAIR_USE_TIERS.map(t => (
+            <div key={t.key}>
+              <label className="block text-[10px] font-medium text-gray-500 mb-0.5">{t.label}</label>
+              {limitField(draft.tiers[t.key], v => update({ ...draft, tiers: { ...draft.tiers, [t.key]: v } }), `rfu-tier-${t.key}`)}
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-3 gap-2">
+        {REPLY_FAIR_USE_SCALARS.map(s => (
+          <div key={s.key}>
+            <label className="block text-[10px] font-medium text-gray-500 mb-0.5" title={s.help}>{s.label}</label>
+            {limitField(draft[s.key as 'trial_free_replies' | 'reply_grace_per_month' | 'payment_step_exempt_daily_cap'], v => update({ ...draft, [s.key]: v }), `rfu-${s.key}`)}
+            <p className="mt-0.5 text-[10px] text-gray-400">{s.help}</p>
+          </div>
+        ))}
+      </div>
+
+      <div className="space-y-2">
+        {([
+          { key: 'counting_starts_at', label: 'Counting starts at', help: 'When counted replies begin. Set to the start of a UTC month so no shop begins over the limit.' },
+          { key: 'soft_until', label: 'Soft until (warn-only)', help: 'Until this moment, over-limit replies warn but are not charged. Leave empty for no soft window.' },
+        ] as const).map(f => (
+          <div key={f.key}>
+            <label className="block text-[10px] font-medium text-gray-500 mb-0.5">{f.label} <span className="text-gray-400">(optional)</span></label>
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                value={draft[f.key]}
+                onChange={e => update({ ...draft, [f.key]: e.target.value })}
+                placeholder="YYYY-MM-DDT00:00:00Z (UTC)"
+                className="flex-1 rounded border border-gray-200 px-2 py-1 text-sm outline-none focus:border-brand font-mono"
+                data-testid={`rfu-${f.key}`}
+              />
+              <button type="button" onClick={() => update({ ...draft, [f.key]: nextUtcMonthStartIso() })}
+                className="shrink-0 rounded-md bg-gray-100 px-2 py-1 text-[11px] font-medium text-gray-600 hover:bg-gray-200">
+                Next UTC month
+              </button>
+              {draft[f.key] !== '' && (
+                <button type="button" onClick={() => update({ ...draft, [f.key]: '' })}
+                  className="shrink-0 rounded p-1 text-gray-300 hover:bg-red-50 hover:text-red-500" title="Clear">
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+            <p className="mt-0.5 text-[10px] text-gray-400">{f.help}</p>
+          </div>
+        ))}
+      </div>
+
+      <div className="space-y-2">
+        <div className="flex items-center justify-between">
+          <span className="text-xs font-semibold text-gray-700">Meta cost (USD) per message, by country <span className="font-normal text-gray-400">(optional)</span></span>
+          <button type="button" onClick={() => update({ ...draft, rates: [...draft.rates, { country: '', marketing: '', utility: '', authentication: '', service: '' }] })}
+            className="flex items-center gap-1 rounded-md bg-gray-100 px-2 py-1 text-xs font-medium text-gray-600 hover:bg-gray-200" data-testid="rfu-add-rate">
+            <Plus className="h-3 w-3" /> Add country
+          </button>
+        </div>
+        {draft.rates.length === 0 && <p className="text-[11px] text-gray-400 italic">No per-country rates. Optional record of Meta&rsquo;s USD cost per message, by country.</p>}
+        {draft.rates.map((row, idx) => (
+          <div key={idx} className={`rounded border p-2 ${rateRowError(idx) ? 'border-red-300 bg-red-50' : 'border-gray-100 bg-gray-50'}`} data-testid={`rfu-rate-${idx}`}>
+            <div className="flex items-start gap-2">
+              <div className="w-16 shrink-0">
+                <label className="block text-[10px] font-medium text-gray-500 mb-0.5">Country</label>
+                <input type="text" maxLength={2} value={row.country}
+                  onChange={e => { const rates = draft.rates.map((r, i) => i === idx ? { ...r, country: e.target.value.toUpperCase() } : r); update({ ...draft, rates }); }}
+                  placeholder="NG" className="w-full rounded border border-gray-200 px-2 py-1 text-sm uppercase outline-none focus:border-brand" />
+              </div>
+              {REPLY_RATE_CATEGORIES.map(cat => (
+                <div key={cat} className="flex-1 min-w-0">
+                  <label className="block text-[10px] font-medium text-gray-500 mb-0.5 capitalize">{cat}</label>
+                  <input type="number" min="0" step="0.0001" value={row[cat]}
+                    onChange={e => { const rates = draft.rates.map((r, i) => i === idx ? { ...r, [cat]: e.target.value } : r); update({ ...draft, rates }); }}
+                    className="w-full rounded border border-gray-200 px-2 py-1 text-sm outline-none focus:border-brand" />
+                </div>
+              ))}
+              <button type="button" onClick={() => update({ ...draft, rates: draft.rates.filter((_, i) => i !== idx) })}
+                className="mt-5 shrink-0 rounded p-1 text-gray-300 hover:bg-red-50 hover:text-red-500" title="Remove country">
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div className="space-y-2">
+        <div className="flex items-center justify-between">
+          <span className="text-xs font-semibold text-gray-700">Per-country limit overrides <span className="font-normal text-gray-400">(optional)</span></span>
+          <button type="button" data-testid="rfu-add-country"
+            onClick={() => update({ ...draft, byCountry: [...countryRows, { country: '', tiers: { free: '', growth: '', business: '' }, trial_free_replies: '', reply_grace_per_month: '' }] })}
+            className="flex items-center gap-1 rounded-md bg-gray-100 px-2 py-1 text-xs font-medium text-gray-600 hover:bg-gray-200">
+            <Plus className="h-3 w-3" /> Add country
+          </button>
+        </div>
+        {countryRows.length === 0 && <p className="text-[11px] text-gray-400 italic">No per-country overrides. Each country uses the global limits above until one is set (e.g. by_country.NG for the Nigeria pricing model). A blank field keeps the global value; &ldquo;No&nbsp;limit&rdquo; makes it unlimited.</p>}
+        {countryRows.map((row, idx) => {
+          const setRow = (patch: Partial<ReplyCountryRow>) => update({ ...draft, byCountry: countryRows.map((r, i) => i === idx ? { ...r, ...patch } : r) });
+          return (
+            <div key={idx} className={`rounded border p-2 space-y-2 ${countryRowError(idx) ? 'border-red-300 bg-red-50' : 'border-gray-100 bg-gray-50'}`} data-testid={`rfu-country-${idx}`}>
+              <div className="flex items-center gap-2">
+                <div className="w-16 shrink-0">
+                  <label className="block text-[10px] font-medium text-gray-500 mb-0.5">Country</label>
+                  <input type="text" maxLength={2} value={row.country} aria-label="Country code"
+                    onChange={e => setRow({ country: e.target.value.toUpperCase() })}
+                    placeholder="NG" className="w-full rounded border border-gray-200 px-2 py-1 text-sm uppercase outline-none focus:border-brand" />
+                </div>
+                <span className="text-[10px] text-gray-400 self-end pb-1.5">A blank field falls back to the global limit for this country.</span>
+                <button type="button" onClick={() => update({ ...draft, byCountry: countryRows.filter((_, i) => i !== idx) })}
+                  className="ml-auto mt-4 shrink-0 rounded p-1 text-gray-300 hover:bg-red-50 hover:text-red-500" title="Remove country override">
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+              <div>
+                <label className="block text-[10px] font-medium text-gray-500 mb-0.5">Monthly free replies by plan (all three, or none)</label>
+                <div className="grid grid-cols-3 gap-2">
+                  {REPLY_FAIR_USE_TIERS.map(t => (
+                    <div key={t.key}>
+                      <label className="block text-[9px] text-gray-400 mb-0.5">{t.label}</label>
+                      {limitField(row.tiers[t.key], v => setRow({ tiers: { ...row.tiers, [t.key]: v } }), `rfu-country-${idx}-tier-${t.key}`)}
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {REPLY_COUNTRY_SCALARS.map(s => (
+                  <div key={s.key}>
+                    <label className="block text-[9px] text-gray-400 mb-0.5">{s.label}</label>
+                    {limitField(row[s.key], v => setRow({ [s.key]: v }), `rfu-country-${idx}-${s.key}`)}
+                  </div>
+                ))}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {noCountingGuard && (
+        <div className="flex gap-2 rounded border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800" data-testid="reply-fair-use-counting-warning">
+          <AlertCircle className="h-3.5 w-3.5 mt-0.5 shrink-0 text-amber-500" />
+          <p>No counting start or soft-until set — shops are counted from now, so some may begin over the limit mid-month. Set the counting start to the next UTC month, or a soft-until past month end.</p>
+        </div>
+      )}
+
+      <p className="text-[10px] text-gray-400">
+        Reply counts are whole numbers (0–{REPLY_FAIR_USE_MAX.toLocaleString()}) or &ldquo;No&nbsp;limit&rdquo; (unlimited).
+        Replies are already counted wherever messaging is live; the first save must set a counting start at a UTC-month
+        boundary (or a soft-until past month end) so no shop begins over the limit.
+      </p>
+    </div>
+  );
+}
+
 const TIER_LIMIT_FIELDS = ['maxBookings', 'maxBroadcasts', 'maxRecipients'];
 const UNLIMITED_LIMIT = 999999999;
 
@@ -631,6 +1256,17 @@ export function renderSettingEditor(
   if (isTopupPackagesKey(setting.key)) {
     return (
       <TopupPackagesEditor
+        value={currentVal}
+        changed={changed}
+        onChange={onChange}
+      />
+    );
+  }
+
+  // reply_fair_use editor (structured, replaces raw-JSON fallback)
+  if (isReplyFairUseKey(setting.key)) {
+    return (
+      <ReplyFairUseEditor
         value={currentVal}
         changed={changed}
         onChange={onChange}
@@ -998,6 +1634,7 @@ export default function PlatformSettings() {
     fraud_velocity_threshold: 'Maximum number of payment attempts per time window before flagging.',
     invoice_expiry_days: 'Number of days before an unpaid invoice expires.',
     messaging_topup_packages: 'Per-currency arrays of messaging credit top-up packages available to businesses. Each package has an amount (in major currency units) and a display label.',
+    reply_fair_use: 'Fair-use reply allowances and billing: monthly free replies per plan, trial and grace replies, the payment-step exempt daily cap, when counting starts, a soft (warn-only) window, and optional per-country Meta cost rates.',
   };
 
   // State for configuring unconfigured keys
@@ -1017,7 +1654,7 @@ export default function PlatformSettings() {
 
   // Commercial config keys — routed through save_commercial_config() RPC
   // Note: messaging_pricing, trial_credit_minor_by_currency, and
-  // 17 individually writable commercial keys → save_commercial_config() RPC
+  // 16 individually writable commercial keys → save_commercial_config() RPC
   const COMMERCIAL_KEYS = new Set([
     'pricing_tiers', 'trial_days', 'broadcast_limits', 'conversation_limits',
     'default_platform_fee_percent', 'annual_discount_percentage',
@@ -1397,7 +2034,7 @@ export default function PlatformSettings() {
                                 <>
                                   <button
                                     onClick={() => handleSave(setting.key)}
-                                    disabled={isSaving || hasTierLimitErrors(setting.key, val, setting.value) || hasFlatNumberErrors(setting.key, val, setting.value) || (isCountryAmountKey(setting.key) && hasCountryAmountErrors(setting.key, val)) || (isTopupPackagesKey(setting.key) && hasTopupPackagesErrors(val))}
+                                    disabled={isSaving || hasTierLimitErrors(setting.key, val, setting.value) || hasFlatNumberErrors(setting.key, val, setting.value) || (isCountryAmountKey(setting.key) && hasCountryAmountErrors(setting.key, val)) || (isTopupPackagesKey(setting.key) && hasTopupPackagesErrors(val)) || (isReplyFairUseKey(setting.key) && hasReplyFairUseErrors(val))}
                                     className="rounded-lg bg-brand px-3 py-1 text-xs font-semibold text-white hover:bg-brand-600 disabled:opacity-50"
                                   >
                                     {isSaving ? 'Saving...' : 'Save'}
@@ -1514,6 +2151,17 @@ export default function PlatformSettings() {
                                 />
                               </div>
                             </>
+                          ) : isReplyFairUseKey(key) ? (
+                            <div>
+                              <label className="block text-xs font-medium text-gray-700 mb-1">
+                                {KEY_DESCRIPTIONS[key] || 'Fair-use reply settings'}
+                              </label>
+                              <ReplyFairUseEditor
+                                value={configValue || '{}'}
+                                changed={false}
+                                onChange={v => setConfigValue(v)}
+                              />
+                            </div>
                           ) : (
                             <div>
                               <label className="block text-xs font-medium text-gray-700 mb-1">Value</label>
@@ -1526,7 +2174,7 @@ export default function PlatformSettings() {
                               />
                             </div>
                           )}
-                          {!isCountryAmountKey(key) && !isTopupPackagesKey(key) && (
+                          {!isCountryAmountKey(key) && !isTopupPackagesKey(key) && !isReplyFairUseKey(key) && (
                             <div>
                               <label className="block text-xs font-medium text-gray-700 mb-1">Description</label>
                               <input
@@ -1546,9 +2194,10 @@ export default function PlatformSettings() {
                               onClick={() => handleConfigure(key)}
                               disabled={
                                 isSaving ||
-                                (!isTopupPackagesKey(key) && !configValue.trim()) ||
+                                (!isTopupPackagesKey(key) && !isReplyFairUseKey(key) && !configValue.trim()) ||
                                 (isCountryAmountKey(key) && hasCountryAmountErrors(key, configValue)) ||
-                                (isTopupPackagesKey(key) && hasTopupPackagesErrors(configValue || '{}'))
+                                (isTopupPackagesKey(key) && hasTopupPackagesErrors(configValue || '{}')) ||
+                                (isReplyFairUseKey(key) && hasReplyFairUseErrors(configValue || '{}'))
                               }
                               className="rounded-lg bg-brand px-4 py-2 text-xs font-semibold text-white hover:bg-brand-600 disabled:opacity-50"
                             >
