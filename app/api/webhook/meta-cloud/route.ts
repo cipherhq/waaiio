@@ -742,7 +742,8 @@ export async function POST(request: NextRequest) {
               // rider's Accept / No thanks (wdj:) or delivery code on Waaiio's own numbers. The database decides (it
               // starts no new pool work while waaiio_delivery_enabled is off); anything that is not one of these goes
               // on unchanged. A 4-digit code is checked only with time left before the side-effect deadline.
-              if (source && msgType === 'button' && text.startsWith('wdc:')
+              // M688: W-D31 [Report a problem] list rows arrive as list replies.
+              if (source && (msgType === 'button' || msgType === 'list') && text.startsWith('wdc:')
                 && await handlePoolCustomerTap(supabase, guardedSender, source, text)) {
                 await supabase.rpc('complete_webhook_event', { p_event_id: eventId, p_claim_token: claimToken });
                 continue;

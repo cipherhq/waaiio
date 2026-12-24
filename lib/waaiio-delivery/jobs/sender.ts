@@ -8,6 +8,9 @@
  *                  as a free message inside the customer's window, else as the template waaiio_delivery_no_rider;
  *                  a customer who sent STOP, is blocked or suspended, or whose template fails, gets the Q5b default
  *                  at once and the desk is told (svc_wdj_customer_unreachable).
+ *   wd_customer_report_offer  (M688, Owner decision 2026-12-14 option A) the follow-up "Anything wrong with order {ref}?"
+ *                  with one [Report a problem] button, after the delivered message, inside the customer's window only;
+ *                  outside it nothing is sent (no template).
  *   anything else  (customer_on_the_way, customer_delivered, shop_*) the step 1 row sender, unchanged (r3.1 §6: on the
  *                  way / delivered / code are step 1's messages).
  * Runs whatever waaiio_delivery_enabled says: the outbox only holds messages of jobs that exist, and those finish after
@@ -68,7 +71,9 @@ export async function drainPoolOutbox(db: SupabaseClient, opts: { limit?: number
       logger.withContext({ op: 'waaiio_delivery.outbox_claim', ...safeLogErrorContext(error) }).error('[WAAIIO-DELIVERY] Outbox claim failed');
       return result;
     }
-    const rows = (data || []) as OutboxRow[];
+    // Oldest first (by id), so the M688 report-offer never goes before the "delivered" message it follows
+    // (the claim may return rows in any order). deliveredMessageDone is the real guard; this keeps the common case tidy.
+    const rows = ((data || []) as OutboxRow[]).slice().sort((a, b) => Number(a.id) - Number(b.id));
     if (rows.length === 0) break;
     result.claimed += rows.length;
     const startBy = Math.min(claimedAt + leaseMs - LEASE_SAFETY_MS / 2, started + budget);
@@ -183,6 +188,13 @@ async function unreachable(db: SupabaseClient, jobId: string, why: string): Prom
   return error ? retry('unreachable_failed') : { done: true, note: `customer_${why}` };
 }
 
+/** The "delivered" message for this job is finished (sent or given up), so the M688 follow-up comes after it. */
+async function deliveredMessageDone(db: SupabaseClient, jobId: string): Promise<boolean> {
+  const { data, error } = await db.from('delivery_outbox').select('id').eq('job_id', jobId).eq('kind', 'customer_delivered')
+    .is('done_at', null).limit(1);
+  return !error && (data ?? []).length === 0;
+}
+
 async function sendCustomer(db: SupabaseClient, resolver: ChannelResolver, r: PoolRender): Promise<RowOutcome> {
   const phone = r.recipient_phone!;
   const noRider = r.kind === 'wd_customer_no_rider';
@@ -223,6 +235,16 @@ async function sendCustomer(db: SupabaseClient, resolver: ChannelResolver, r: Po
           ? WDJ_COPY.pickup(Number(r.fee_minor), r.pickup_address ?? '', r.order_ref)
           : WDJ_COPY.feeBackChosen(Number(r.fee_minor), r.shop_name);
         await sender.sendText({ to: phone, text, messageCategory: 'service', billingPurpose: PURPOSE });
+        return DONE;
+      }
+      case 'wd_customer_report_offer': {
+        // M688 W-D31: after "delivered", inside the window only. The button opens the report list (inbound.ts).
+        if (!open) return { done: true, note: 'window_closed' };
+        if (!r.customer_token) return DONE;
+        if (!(await deliveredMessageDone(db, r.job_id))) return retry('waiting_delivered');
+        await sender.sendButtons({ to: phone, body: WDJ_COPY.reportOffer(r.order_ref), buttons: [
+          { id: wdjCustomerButton(r.customer_token, 'r'), title: WDJ_COPY.reportProblem },
+        ], messageCategory: 'service', billingPurpose: PURPOSE });
         return DONE;
       }
       default:

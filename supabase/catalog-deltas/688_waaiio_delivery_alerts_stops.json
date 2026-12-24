@@ -1,0 +1,3563 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.waaiio_delivery_alert_numbers.admin_user_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:public.waaiio_delivery_alert_numbers.code_hash",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:public.waaiio_delivery_alert_numbers.code_sent_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "0",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "integer"
+   },
+   "after_sha256": "b8bc4c99d1437b74d7304389a05994da672bcd4e2837a0f171fa558eb13d5ee0",
+   "identity": "column:public.waaiio_delivery_alert_numbers.code_tries",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "now()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "03644eced6a7eaaaabbff0b34a0df8e9e349831acf388a4612a095f9f9cfaf5f",
+   "identity": "column:public.waaiio_delivery_alert_numbers.created_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "false",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "boolean"
+   },
+   "after_sha256": "8297533d5dfe9297714c79d7fce4b1991c9dba7a34f9ee58a3f8eada63fad6ea",
+   "identity": "column:public.waaiio_delivery_alert_numbers.opted_in",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.waaiio_delivery_alert_numbers.phone",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "now()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "03644eced6a7eaaaabbff0b34a0df8e9e349831acf388a4612a095f9f9cfaf5f",
+   "identity": "column:public.waaiio_delivery_alert_numbers.updated_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:public.waaiio_delivery_alert_numbers.verified_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.waaiio_delivery_alert_sends.admin_user_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "bigint"
+   },
+   "after_sha256": "a621f2529bb0af7d43b5591f007b180d353e4f1200b3ef12ab4e01209c85729e",
+   "identity": "column:public.waaiio_delivery_alert_sends.alert_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "0",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "integer"
+   },
+   "after_sha256": "b8bc4c99d1437b74d7304389a05994da672bcd4e2837a0f171fa558eb13d5ee0",
+   "identity": "column:public.waaiio_delivery_alert_sends.attempts",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "now()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "03644eced6a7eaaaabbff0b34a0df8e9e349831acf388a4612a095f9f9cfaf5f",
+   "identity": "column:public.waaiio_delivery_alert_sends.created_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:public.waaiio_delivery_alert_sends.lease_until",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:public.waaiio_delivery_alert_sends.meta_message_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.waaiio_delivery_alert_sends.phone",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "'pending'::text",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "d34430a5b5f954d8cee5240ef573d872c3f5df0efcaa9d1b51e9543b2fdf0f55",
+   "identity": "column:public.waaiio_delivery_alert_sends.status",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "now()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "03644eced6a7eaaaabbff0b34a0df8e9e349831acf388a4612a095f9f9cfaf5f",
+   "identity": "column:public.waaiio_delivery_alert_sends.updated_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.waaiio_delivery_desk_alerts.city_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "now()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "03644eced6a7eaaaabbff0b34a0df8e9e349831acf388a4612a095f9f9cfaf5f",
+   "identity": "column:public.waaiio_delivery_desk_alerts.created_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.waaiio_delivery_desk_alerts.dedup_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "'{}'::jsonb",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "jsonb"
+   },
+   "after_sha256": "0c0bca4211e8bff8dac8edacf710386b0b5172224b544a42742acbb07415e85c",
+   "identity": "column:public.waaiio_delivery_desk_alerts.details",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "0",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "integer"
+   },
+   "after_sha256": "b8bc4c99d1437b74d7304389a05994da672bcd4e2837a0f171fa558eb13d5ee0",
+   "identity": "column:public.waaiio_delivery_desk_alerts.email_attempts",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:public.waaiio_delivery_desk_alerts.email_lease_until",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "'pending'::text",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "d34430a5b5f954d8cee5240ef573d872c3f5df0efcaa9d1b51e9543b2fdf0f55",
+   "identity": "column:public.waaiio_delivery_desk_alerts.email_state",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.waaiio_delivery_desk_alerts.event",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "a",
+    "notnull": true,
+    "type": "bigint"
+   },
+   "after_sha256": "fb71eff5142830a2e1e6316fadf091537d6204a0492697ce5790008e581650bd",
+   "identity": "column:public.waaiio_delivery_desk_alerts.id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.waaiio_delivery_desk_alerts.job_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.waaiio_delivery_desk_alerts.stop_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "0",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "integer"
+   },
+   "after_sha256": "b8bc4c99d1437b74d7304389a05994da672bcd4e2837a0f171fa558eb13d5ee0",
+   "identity": "column:public.waaiio_delivery_owner_reports.attempts",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "jsonb"
+   },
+   "after_sha256": "553dfbe2a96c17cad340f60b95218f4c55be49626a1eb8acdba7e25e83436074",
+   "identity": "column:public.waaiio_delivery_owner_reports.body",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:public.waaiio_delivery_owner_reports.claimed_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "now()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "03644eced6a7eaaaabbff0b34a0df8e9e349831acf388a4612a095f9f9cfaf5f",
+   "identity": "column:public.waaiio_delivery_owner_reports.created_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "date"
+   },
+   "after_sha256": "418ba098cfcaddf294a1be9a7dd3359c92ea1a38e2a8045f8bc6a220febb984a",
+   "identity": "column:public.waaiio_delivery_owner_reports.day",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:public.waaiio_delivery_owner_reports.sent_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "now()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "03644eced6a7eaaaabbff0b34a0df8e9e349831acf388a4612a095f9f9cfaf5f",
+   "identity": "column:public.waaiio_delivery_reconciliations.checked_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "'{}'::jsonb",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "jsonb"
+   },
+   "after_sha256": "0c0bca4211e8bff8dac8edacf710386b0b5172224b544a42742acbb07415e85c",
+   "identity": "column:public.waaiio_delivery_reconciliations.details",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "a",
+    "notnull": true,
+    "type": "bigint"
+   },
+   "after_sha256": "fb71eff5142830a2e1e6316fadf091537d6204a0492697ce5790008e581650bd",
+   "identity": "column:public.waaiio_delivery_reconciliations.id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "bigint"
+   },
+   "after_sha256": "a621f2529bb0af7d43b5591f007b180d353e4f1200b3ef12ab4e01209c85729e",
+   "identity": "column:public.waaiio_delivery_reconciliations.ledger_fee_minor",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "bigint"
+   },
+   "after_sha256": "a621f2529bb0af7d43b5591f007b180d353e4f1200b3ef12ab4e01209c85729e",
+   "identity": "column:public.waaiio_delivery_reconciliations.ledger_refunded_minor",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "boolean"
+   },
+   "after_sha256": "9a349381b5efba1919868be1a74c6f046a2f22e7d068a81531a7c2f099d471e8",
+   "identity": "column:public.waaiio_delivery_reconciliations.mismatch",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "bigint"
+   },
+   "after_sha256": "a621f2529bb0af7d43b5591f007b180d353e4f1200b3ef12ab4e01209c85729e",
+   "identity": "column:public.waaiio_delivery_reconciliations.payments_delivery_minor",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "bigint"
+   },
+   "after_sha256": "a621f2529bb0af7d43b5591f007b180d353e4f1200b3ef12ab4e01209c85729e",
+   "identity": "column:public.waaiio_delivery_reconciliations.refunds_success_minor",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.waaiio_delivery_reconciliations.stop_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:public.waaiio_delivery_report_settings.email",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "true",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "boolean"
+   },
+   "after_sha256": "489fd649ed31db7c41d00ca75bea95bff10cee2d9e55ccce79a3d8bfad16b07b",
+   "identity": "column:public.waaiio_delivery_report_settings.id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "integer"
+   },
+   "after_sha256": "a09b5329cddcbfcdc9114baaafe3af969fe9dd2a5c6c95037a26837a0d29795a",
+   "identity": "column:public.waaiio_delivery_report_settings.send_minute",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:public.waaiio_delivery_report_settings.timezone",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "now()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "03644eced6a7eaaaabbff0b34a0df8e9e349831acf388a4612a095f9f9cfaf5f",
+   "identity": "column:public.waaiio_delivery_report_settings.updated_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.waaiio_delivery_report_settings.updated_by",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.waaiio_delivery_stops.city_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:public.waaiio_delivery_stops.clear_reason",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.waaiio_delivery_stops.clear_step_up_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:public.waaiio_delivery_stops.cleared_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.waaiio_delivery_stops.cleared_by",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.waaiio_delivery_stops.code",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "'{}'::jsonb",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "jsonb"
+   },
+   "after_sha256": "0c0bca4211e8bff8dac8edacf710386b0b5172224b544a42742acbb07415e85c",
+   "identity": "column:public.waaiio_delivery_stops.details",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "gen_random_uuid()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "efcf5c768bde6718ea5310aefd42725602962afe5bc7b36464b82d114617028f",
+   "identity": "column:public.waaiio_delivery_stops.id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.waaiio_delivery_stops.kind",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:public.waaiio_delivery_stops.owner_ok_ref",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.waaiio_delivery_stops.reason",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "now()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "03644eced6a7eaaaabbff0b34a0df8e9e349831acf388a4612a095f9f9cfaf5f",
+   "identity": "column:public.waaiio_delivery_stops.started_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.waaiio_delivery_stops.started_by",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (action_type = ANY (ARRAY['payout_approve'::text, 'payout_reject'::text, 'payout_generate'::text, 'payout_confirm_settlement'::text, 'payout_force_settle'::text, 'provider_config'::text, 'team_grant'::text, 'team_revoke'::text, 'impersonate'::text, 'refund'::text, 'reseller_payout_approve'::text, 'reseller_payout_reject'::text, 'reseller_payout_mark_paid'::text, 'reseller_payout_generate'::text, 'commercial_config'::text, 'messaging_config'::text, 'messaging_suspension'::text, 'business_status'::text, 'channel_change_execute'::text, 'passkey_approve'::text, 'passkey_remove'::text, 'customer_suspension'::text, 'admin_broadcast'::text, 'subscription_admin_action'::text, 'signin_pause_clear'::text, 'mfa_factor_remove'::text, 'two_step_rollout'::text, 'payout_record_sent'::text, 'payout_cancel_unsent'::text, 'refund_record_outside'::text, 'refund_outside_close'::text, 'refund_debt_approve'::text, 'payout_release_withheld'::text, 'debt_writeoff_prepare'::text, 'debt_writeoff_approve'::text, 'refund_request_decide'::text, 'reply_topup'::text, 'reply_rate_set'::text, 'reply_rate_remove'::text, 'delivery_tariff_create'::text, 'delivery_setting_change'::text, 'delivery_rider_bank_approve'::text, 'delivery_rider_adjust'::text, 'delivery_rider_approve'::text, 'delivery_refund'::text, 'delivery_desk_action'::text, 'late_payment_hand_close'::text, 'late_payment_reclassify'::text, 'late_payment_custody_correct'::text, 'titan_dva_test_configure'::text, 'titan_dva_shop_enrollment'::text, 'titan_dva_test_rollout'::text, 'titan_dva_refund_reserve'::text, 'titan_dva_test_authorize_held_recovery'::text, 'titan_dva_test_reconcile_held'::text, 'titan_dva_test_repair_confirmation'::text, 'genuine_group_member_invite'::text, 'genuine_group_close'::text, 'delivery_stop_clear'::text, 'delivery_report_settings'::text]))",
+    "validated": true
+   },
+   "after_sha256": "a0529d17bb5f6e7ea0608efb1a38898e95818956d11bf5bf1f6f9bcff153afe6",
+   "identity": "constraint:public.admin_step_up_authorizations.admin_step_up_authorizations_action_type_check",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (code_hash IS NULL OR code_hash ~ '^[0-9a-f]{64}$'::text)",
+    "validated": true
+   },
+   "after_sha256": "eef3cabba10db287d6ef8f5012091bbceb3a52ee4d373994ec331fa6c4db99cb",
+   "identity": "constraint:public.waaiio_delivery_alert_numbers.waaiio_delivery_alert_numbers_code_hash_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (code_tries >= 0 AND code_tries <= 5)",
+    "validated": true
+   },
+   "after_sha256": "cc33c6f182c89f5bc3ac58e78c5414e32de4fad8774d3588474f27cb2b8cb6b0",
+   "identity": "constraint:public.waaiio_delivery_alert_numbers.waaiio_delivery_alert_numbers_code_tries_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (NOT opted_in OR verified_at IS NOT NULL)",
+    "validated": true
+   },
+   "after_sha256": "699269a465128fe9c6bfaf3d4bc970fb0f17a761b10abdd14bb78b7e964569e4",
+   "identity": "constraint:public.waaiio_delivery_alert_numbers.waaiio_delivery_alert_numbers_opt_in_verified",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (phone ~ '^[1-9][0-9]{7,14}$'::text)",
+    "validated": true
+   },
+   "after_sha256": "797ee9a4cd1704cd92486b0111f2d7e91b950691e94982cea89a09a31c3795cc",
+   "identity": "constraint:public.waaiio_delivery_alert_numbers.waaiio_delivery_alert_numbers_phone_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (admin_user_id)",
+    "validated": true
+   },
+   "after_sha256": "f51839066906568c75a248a31c2ea5451cf5f52a8b8447dd6082820a1f6f0c39",
+   "identity": "constraint:public.waaiio_delivery_alert_numbers.waaiio_delivery_alert_numbers_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (alert_id) REFERENCES waaiio_delivery_desk_alerts(id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "822d81871a433d86cf3e107d42294757f9a4b245777d66c1b2a2656accba3587",
+   "identity": "constraint:public.waaiio_delivery_alert_sends.waaiio_delivery_alert_sends_alert_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (attempts >= 0 AND attempts <= 10)",
+    "validated": true
+   },
+   "after_sha256": "c30ad92dba1e7a1c2141d555bcfceb0c51fdfc46a0a25dec0f5f7fc22e18c275",
+   "identity": "constraint:public.waaiio_delivery_alert_sends.waaiio_delivery_alert_sends_attempts_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (phone ~ '^[1-9][0-9]{7,14}$'::text)",
+    "validated": true
+   },
+   "after_sha256": "797ee9a4cd1704cd92486b0111f2d7e91b950691e94982cea89a09a31c3795cc",
+   "identity": "constraint:public.waaiio_delivery_alert_sends.waaiio_delivery_alert_sends_phone_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (alert_id, admin_user_id)",
+    "validated": true
+   },
+   "after_sha256": "06f61ff628064b208b77afc154ff5315a5f4d560ae0576f1d84b5b4fccccd365",
+   "identity": "constraint:public.waaiio_delivery_alert_sends.waaiio_delivery_alert_sends_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (status = ANY (ARRAY['pending'::text, 'sending'::text, 'sent'::text, 'failed'::text]))",
+    "validated": true
+   },
+   "after_sha256": "1b2c7481df22b97181c480257a2bda008e6adfc2616f9da30fdc4977529375ef",
+   "identity": "constraint:public.waaiio_delivery_alert_sends.waaiio_delivery_alert_sends_status_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (city_id) REFERENCES delivery_cities(id)",
+    "validated": true
+   },
+   "after_sha256": "0992f079832028ff31ca9e67a72135f8c44eaf20c159da16883ce6611109df2b",
+   "identity": "constraint:public.waaiio_delivery_desk_alerts.waaiio_delivery_desk_alerts_city_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (dedup_key ~ '^(ev|stop):[0-9a-f-]{1,40}$'::text)",
+    "validated": true
+   },
+   "after_sha256": "9dfb91858e15dbca6c3138ce4e29ff5d3764f9b7dde2eef108ce40e2fbc3d328",
+   "identity": "constraint:public.waaiio_delivery_desk_alerts.waaiio_delivery_desk_alerts_dedup_key_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (dedup_key)",
+    "validated": true
+   },
+   "after_sha256": "2533f3f714f4fca93aa55c24440a3ba1fdbc3581298aac74429b131fac9aec43",
+   "identity": "constraint:public.waaiio_delivery_desk_alerts.waaiio_delivery_desk_alerts_dedup_key_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (jsonb_typeof(details) = 'object'::text)",
+    "validated": true
+   },
+   "after_sha256": "788a7716e7b0efdd08d46c72ed505811e0749d1b7238aee435c9cae785a83204",
+   "identity": "constraint:public.waaiio_delivery_desk_alerts.waaiio_delivery_desk_alerts_details_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (email_attempts >= 0 AND email_attempts <= 10)",
+    "validated": true
+   },
+   "after_sha256": "4701e86b0ebd3fbfc9845d1301bdaa01d5b9467d4e2d7769fff92363dc9d1f95",
+   "identity": "constraint:public.waaiio_delivery_desk_alerts.waaiio_delivery_desk_alerts_email_attempts_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (email_state = ANY (ARRAY['pending'::text, 'sending'::text, 'sent'::text, 'failed'::text, 'skipped'::text]))",
+    "validated": true
+   },
+   "after_sha256": "2109e3bcda7c8a2068d41bc55f2e888248a8242eb48518f2e60bf68e24dc4920",
+   "identity": "constraint:public.waaiio_delivery_desk_alerts.waaiio_delivery_desk_alerts_email_state_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (event = ANY (ARRAY['new_job'::text, 'released'::text, 'no_rider'::text, 'rider_lost'::text, 'code_locked'::text, 'problem_reported'::text, 'pilot_paused'::text]))",
+    "validated": true
+   },
+   "after_sha256": "a325a05fc0520997e337950f36b4baae36afc8ce0fd961d9e306ba4c65d687a7",
+   "identity": "constraint:public.waaiio_delivery_desk_alerts.waaiio_delivery_desk_alerts_event_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (job_id) REFERENCES delivery_jobs(id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "c25fa3f9fd99f8658c9f5e14a9b6792e1d758b8538e70665e9c27f1eb05d6def",
+   "identity": "constraint:public.waaiio_delivery_desk_alerts.waaiio_delivery_desk_alerts_job_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (id)",
+    "validated": true
+   },
+   "after_sha256": "ceeed3e1b6b0f71197286468986349d099d90ea1af0bc7dc10eec8147ca0bd38",
+   "identity": "constraint:public.waaiio_delivery_desk_alerts.waaiio_delivery_desk_alerts_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((job_id IS NULL) <> (stop_id IS NULL))",
+    "validated": true
+   },
+   "after_sha256": "d766a2312f7694f87f2d91fb95be06f9ac93fb835eb8b5dc586d3577174a8723",
+   "identity": "constraint:public.waaiio_delivery_desk_alerts.waaiio_delivery_desk_alerts_subject",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (attempts >= 0 AND attempts <= 10)",
+    "validated": true
+   },
+   "after_sha256": "c30ad92dba1e7a1c2141d555bcfceb0c51fdfc46a0a25dec0f5f7fc22e18c275",
+   "identity": "constraint:public.waaiio_delivery_owner_reports.waaiio_delivery_owner_reports_attempts_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (jsonb_typeof(body) = 'object'::text)",
+    "validated": true
+   },
+   "after_sha256": "4971033f08f7c62b1c0c778c8a96d3a79d6c769bce6cb97c74031936c7712613",
+   "identity": "constraint:public.waaiio_delivery_owner_reports.waaiio_delivery_owner_reports_body_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (day)",
+    "validated": true
+   },
+   "after_sha256": "60555adf40bb2c2ded2d7d4a99dde21bda3f03f450f9e03cb262bf763f7153e2",
+   "identity": "constraint:public.waaiio_delivery_owner_reports.waaiio_delivery_owner_reports_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (jsonb_typeof(details) = 'object'::text)",
+    "validated": true
+   },
+   "after_sha256": "788a7716e7b0efdd08d46c72ed505811e0749d1b7238aee435c9cae785a83204",
+   "identity": "constraint:public.waaiio_delivery_reconciliations.waaiio_delivery_reconciliations_details_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (id)",
+    "validated": true
+   },
+   "after_sha256": "ceeed3e1b6b0f71197286468986349d099d90ea1af0bc7dc10eec8147ca0bd38",
+   "identity": "constraint:public.waaiio_delivery_reconciliations.waaiio_delivery_reconciliations_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (stop_id) REFERENCES waaiio_delivery_stops(id)",
+    "validated": true
+   },
+   "after_sha256": "856fc71916f7d6230221c3336cf65014a508dae034d15256a63761d58b6cef83",
+   "identity": "constraint:public.waaiio_delivery_reconciliations.waaiio_delivery_reconciliations_stop_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (email IS NULL OR length(email) >= 6 AND length(email) <= 254 AND email ~ '^[^@[:space:]]+@[^@[:space:]]+[.][^@[:space:]]+$'::text)",
+    "validated": true
+   },
+   "after_sha256": "1d9ddb910c3f04d47217360426f38959d158728ac8d96a736a2429000df06145",
+   "identity": "constraint:public.waaiio_delivery_report_settings.waaiio_delivery_report_settings_email_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (id)",
+    "validated": true
+   },
+   "after_sha256": "425c5ea19f43b44af0a6c44018192d6a4358b44551ed39bff2526f39b06c26a8",
+   "identity": "constraint:public.waaiio_delivery_report_settings.waaiio_delivery_report_settings_id_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (id)",
+    "validated": true
+   },
+   "after_sha256": "ceeed3e1b6b0f71197286468986349d099d90ea1af0bc7dc10eec8147ca0bd38",
+   "identity": "constraint:public.waaiio_delivery_report_settings.waaiio_delivery_report_settings_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (send_minute IS NULL OR send_minute >= 0 AND send_minute <= 1439)",
+    "validated": true
+   },
+   "after_sha256": "77281348ee4650bfa4032a2bace3804b8c78a8edfe034c796c22006ff97eb206",
+   "identity": "constraint:public.waaiio_delivery_report_settings.waaiio_delivery_report_settings_send_minute_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((send_minute IS NULL) = (timezone IS NULL))",
+    "validated": true
+   },
+   "after_sha256": "26258bd44e8cd05d318a645024a1f77fd9e028eba2a30c4727c41a4d635dcd9d",
+   "identity": "constraint:public.waaiio_delivery_report_settings.waaiio_delivery_report_settings_time",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (city_id) REFERENCES delivery_cities(id)",
+    "validated": true
+   },
+   "after_sha256": "0992f079832028ff31ca9e67a72135f8c44eaf20c159da16883ce6611109df2b",
+   "identity": "constraint:public.waaiio_delivery_stops.waaiio_delivery_stops_city_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (clear_reason IS NULL OR length(btrim(clear_reason)) >= 3 AND length(btrim(clear_reason)) <= 500)",
+    "validated": true
+   },
+   "after_sha256": "6704e1b42aa81fefbfeeb9e03a946719762bc41d60afe8bbd467dd6424e9d09c",
+   "identity": "constraint:public.waaiio_delivery_stops.waaiio_delivery_stops_clear_reason_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (clear_step_up_id)",
+    "validated": true
+   },
+   "after_sha256": "edb9f9aa505ae1580edefcc823d51a592ce22a4655f6004d2273d2f0082ed9f2",
+   "identity": "constraint:public.waaiio_delivery_stops.waaiio_delivery_stops_clear_step_up_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (cleared_at IS NULL AND cleared_by IS NULL AND clear_reason IS NULL AND owner_ok_ref IS NULL AND clear_step_up_id IS NULL OR cleared_at IS NOT NULL AND cleared_by IS NOT NULL AND clear_reason IS NOT NULL AND owner_ok_ref IS NOT NULL AND clear_step_up_id IS NOT NULL)",
+    "validated": true
+   },
+   "after_sha256": "440e9141bf78396002ce35f73032aaf185155ed45e846acca4c34aee91be97f5",
+   "identity": "constraint:public.waaiio_delivery_stops.waaiio_delivery_stops_cleared",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (code = ANY (ARRAY['SC1'::text, 'SC2'::text, 'SC4'::text, 'SC5'::text, 'SC6'::text, 'SC7'::text, 'SC8'::text]))",
+    "validated": true
+   },
+   "after_sha256": "01f79b9e4d411daae00c7bf3a7a93920f016f6620aa3e7d59c7fa791359c2422",
+   "identity": "constraint:public.waaiio_delivery_stops.waaiio_delivery_stops_code_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (jsonb_typeof(details) = 'object'::text)",
+    "validated": true
+   },
+   "after_sha256": "788a7716e7b0efdd08d46c72ed505811e0749d1b7238aee435c9cae785a83204",
+   "identity": "constraint:public.waaiio_delivery_stops.waaiio_delivery_stops_details_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (kind = ANY (ARRAY['automatic'::text, 'manual'::text]))",
+    "validated": true
+   },
+   "after_sha256": "d674a9b7d2a5d8e9ae6e60d5e46fcb10d6946f5bc6d5765aeaa318b487666c63",
+   "identity": "constraint:public.waaiio_delivery_stops.waaiio_delivery_stops_kind_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((kind = 'manual'::text) = (code = ANY (ARRAY['SC2'::text, 'SC7'::text, 'SC8'::text])))",
+    "validated": true
+   },
+   "after_sha256": "c8e15776b62c087289a4a42b4962e1327a0051dd80fa0ba62f936efbee19fa82",
+   "identity": "constraint:public.waaiio_delivery_stops.waaiio_delivery_stops_kind_code",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (kind = 'automatic'::text OR started_by IS NOT NULL)",
+    "validated": true
+   },
+   "after_sha256": "e478901afe8304ec7066b8cad91c186a5cbc5cb4b37d8eaa0edfcdfd0fa4cce1",
+   "identity": "constraint:public.waaiio_delivery_stops.waaiio_delivery_stops_manual_actor",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (owner_ok_ref IS NULL OR length(btrim(owner_ok_ref)) >= 3 AND length(btrim(owner_ok_ref)) <= 200)",
+    "validated": true
+   },
+   "after_sha256": "58e118aa7ab34e10c2487cc6ebd1bf71b2a289c98c33571048f8663eccec705c",
+   "identity": "constraint:public.waaiio_delivery_stops.waaiio_delivery_stops_owner_ok_ref_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (id)",
+    "validated": true
+   },
+   "after_sha256": "ceeed3e1b6b0f71197286468986349d099d90ea1af0bc7dc10eec8147ca0bd38",
+   "identity": "constraint:public.waaiio_delivery_stops.waaiio_delivery_stops_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (length(btrim(reason)) >= 3 AND length(btrim(reason)) <= 500)",
+    "validated": true
+   },
+   "after_sha256": "27620585af53b70e450bdef7d26cdd4e4aa0ce8818ffa503858a7002814e55a2",
+   "identity": "constraint:public.waaiio_delivery_stops.waaiio_delivery_stops_reason_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business_id uuid, p_at timestamp with time zone",
+    "body_sha256": "d17d63835aa4bf5f27122ad639500374ce3738c56a0af170363f67a2aed90750",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "s"
+   },
+   "after_sha256": "8e13b7c58009bb7d5a966387745da9893e856348e83e794b2d34962a0e365653",
+   "identity": "function:private.wd_quote_context(p_business_id uuid, p_at timestamp with time zone)",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_limit integer, p_lease_seconds integer",
+    "body_sha256": "349b8ad4e1e5310f0a7e5fad6e6c0b4a62735cd80c00198e54c5e0680cd3058b",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "SETOF jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "ad1ae7901864dbed732d72d6729da416771ff0a951be2d557165f6dc0755be60",
+   "identity": "function:private.wda_claim(p_limit integer, p_lease_seconds integer)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_limit integer",
+    "body_sha256": "0caaf341299f326a479609af74322d2056a11d442b62b913f3b6769f246fcde6",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "SETOF jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "d0dd2b6e4c9ba401b4f89ca97fe90765884f217ff61dbc69678b1b29193bcab1",
+   "identity": "function:private.wda_email_claim(p_limit integer)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_alert_id bigint, p_failed boolean",
+    "body_sha256": "99a0c71cdd800ec518b1091d8a36c9022f1606700a5947a3c149f7c05ba7357f",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "void",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "7edf033e80a87af5ccacfff037904e745e0ac79c167fbe4ca42d2b6528c1cf13",
+   "identity": "function:private.wda_email_record(p_alert_id bigint, p_failed boolean)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_admin_id uuid, p_code text",
+    "body_sha256": "010b9439a20bcc5dd529ae123865cda48b9c61abbd6bf555dcc7c58f92541ed2",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "425fa03445f53c9b8394e6d4089550871b6fdd4994091785f6b912b9eeefdc94",
+   "identity": "function:private.wda_number_confirm(p_admin_id uuid, p_code text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_admin_id uuid",
+    "body_sha256": "a57b903ba77d83ef089219b2d74a057bed7ecdad6f7121f08e5fd86a46fe8c90",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "s"
+   },
+   "after_sha256": "795e529c9dc2d89e3bd0731ab1699816644b5456321f311af492d2f1e2dea3bd",
+   "identity": "function:private.wda_number_get(p_admin_id uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_admin_id uuid, p_opted_in boolean",
+    "body_sha256": "0324a780a3f62c07855137107cda8aed8d2357b0de0c0577c717e1c03443b955",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "7e32e322e4212de5634a151febf9908e6782ec16eebc7d14d564f44d27f733a2",
+   "identity": "function:private.wda_number_opt(p_admin_id uuid, p_opted_in boolean)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_admin_id uuid, p_phone text, p_code text",
+    "body_sha256": "7a27b94ac96fd1c991a8ca49056145231c185ecdc5b381f6cffa698cc6294887",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "2192ca3eae06f02dce80db8536125442908d6a22f6c63097eca424e96111554b",
+   "identity": "function:private.wda_number_start(p_admin_id uuid, p_phone text, p_code text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "edb8d1a0c62052e80a158581947749d6dbdd72854a2d9c0d641beff7f353b56c",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "trigger",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "6cf67c9004439b7b6ee56139166fe1ea8f60dc58747a13a44e55c3eb285efafa",
+   "identity": "function:private.wda_on_job_event()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_event text, p_dedup text, p_job_id uuid, p_stop_id uuid, p_city_id uuid, p_details jsonb",
+    "body_sha256": "cc99d2ea310bcb536b0fc3e2e62ae5a01b71580813d865d52e215ee6486d5527",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "bigint",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "9cacac7a7f353328e374e4ada318a627f1581c280376b57d00a0e3593130fff8",
+   "identity": "function:private.wda_raise(p_event text, p_dedup text, p_job_id uuid, p_stop_id uuid, p_city_id uuid, p_details jsonb)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_alert_id bigint, p_admin_user_id uuid, p_meta_message_id text, p_failed boolean",
+    "body_sha256": "62596a6f7f686fc934ccebb3bcaf3d41766f4c46703a47e2eda81c78ba1a426b",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "void",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "b2523f8c26a1860edc42d7943c812bb62aa684e780a3f35df5ba4191c104bb42",
+   "identity": "function:private.wda_record(p_alert_id bigint, p_admin_user_id uuid, p_meta_message_id text, p_failed boolean)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_alert_id bigint",
+    "body_sha256": "e5636eed86dafee8291c26e226544b9ce27380ba838827d0230781864fb2c9a7",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "s"
+   },
+   "after_sha256": "be43aa4a5ca889cfe9f052baf2807eb880568d5bdac13fd55779da87cc2f53c9",
+   "identity": "function:private.wda_render(p_alert_id bigint)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_customer_token text, p_phone text, p_kind text",
+    "body_sha256": "1e815be682bb43fcad006d468508a35c6c2e0a54e6fde187416715be13a18906",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "b2ccf5abdcdce095751ad0397c0322e8e38928ded8bcbc80b4b9287386055aa3",
+   "identity": "function:private.wdj_customer_report(p_customer_token text, p_phone text, p_kind text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "655c02f52af42cea52238673c0abaefe0780c70a035429660b729dc00d540704",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "trigger",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "628a60656ef8fc16b9c8a4763f13766e48845ede1d893e1fdad9ed14739cc3af",
+   "identity": "function:private.wdj_report_offer_queue()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_now timestamp with time zone",
+    "body_sha256": "2094f8083f56e5b26df37e5c3815194431ca82e65e9ec5fb93010118627c07ee",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "d607c4db5ffee93062ebe3c3fd7069ac873ecd22afd5c38028056ce21d923225",
+   "identity": "function:private.wdo_report_claim(p_now timestamp with time zone)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_day date, p_failed boolean",
+    "body_sha256": "cf28898c15fc50a10a30db086b44b43bd019cfcc22410a96076faee67178e982",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "void",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "43dc4a7b8501e8bdebc5de5e660ae3f7585ce73b3e7d3d8a8e95b42600e1fb63",
+   "identity": "function:private.wdo_report_sent(p_day date, p_failed boolean)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "a5634517490e85ca5c90fd0b9e58ba8090513de0c080e3084b715ca5cadd824f",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "s"
+   },
+   "after_sha256": "28247bd422992fe2117518de8739bf16b078c87ea81aa0935142eb1df01b0448",
+   "identity": "function:private.wdo_settings_get()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_email text, p_send_minute integer, p_timezone text",
+    "body_sha256": "a93ed173969cdec6aa2d46f97226119c1d8d61f8a2632ee0cd823096237d1679",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "d2834e1e051907e4cd02d974bb57b3cb59d5fab4927f97a8aa6dc2790f3b20d8",
+   "identity": "function:private.wdo_settings_set(p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_email text, p_send_minute integer, p_timezone text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "63743fc1055cac737a266c84af68e83b54044a87d9643d09129e7ff5fb980e2c",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "text[]",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "edcd93c356c07dd8ed20076e37cfc3fd4edd4a1cbd7130f1a4c275a6d158f046",
+   "identity": "function:private.wds_check()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_stop_id uuid, p_owner_ok_ref text, p_reason text",
+    "body_sha256": "7e40c2c25c8d2c8a5045db288501adbfb06a84b48fbcfc31461bc14240f1128c",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "23f09b8b22ed9f3f7ae1b33d9ea3b0fa8104844d95107a9fc47620dedb5033b0",
+   "identity": "function:private.wds_clear(p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_stop_id uuid, p_owner_ok_ref text, p_reason text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_admin_id uuid, p_code text, p_city_id uuid, p_reason text",
+    "body_sha256": "4584639da2e5a54d33bfc471602124927a29dcf3c9f178c2ae8c378ac349ff0c",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "9db5987612020e71a46b3bc8bed148592aa19760de5b1defd10e4313f0771bf4",
+   "identity": "function:private.wds_desk_stop(p_admin_id uuid, p_code text, p_city_id uuid, p_reason text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_code text, p_kind text, p_city_id uuid, p_reason text, p_details jsonb, p_actor uuid",
+    "body_sha256": "bf85f0413cba9fa1da4ab30f1a22b0e2ce068528e228eab9cfe2f9d2efbab1ea",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "uuid",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "10d3a3f75c72c3ef2d7b671948a5e0e32cbd32ce0298b5cc156dfb1467d7bc02",
+   "identity": "function:private.wds_open(p_code text, p_kind text, p_city_id uuid, p_reason text, p_details jsonb, p_actor uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_city_id uuid",
+    "body_sha256": "02a17b0037e678a557f16045c89224296e4bccf867db288f28aa8a8dc1b262c0",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "s"
+   },
+   "after_sha256": "8fe0d64d74f9e9ac861542d6e908a9c569e3a89d4ed9dffec8e3badcec5fb7cf",
+   "identity": "function:private.wds_paused(p_city_id uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "53c48434edfcd7da467aeddf5139ab79ebbfe3523b49c47e23954314bdca5600",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "0d4dfcc813291a0b68c5d91f5fa0f5be34568348db31f5a8a460359f96c31001",
+   "identity": "function:private.wds_reconcile()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_limit integer, p_lease_seconds integer",
+    "body_sha256": "210da845d4428da8e26d751a33b3c233f29ca993585d68eda8dc8234198956bb",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "SETOF jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "02517106dd293691c05e122520247176d2a888db3a9a227cfe953dba7232ce90",
+   "identity": "function:public.svc_wda_claim(p_limit integer, p_lease_seconds integer)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_limit integer",
+    "body_sha256": "bf80b7ea45037e2202fad5707fefdb644f7ea1bb2e112937a3e4b4857d4a62a2",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "SETOF jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "09b5fd9ec455d9416295e40686664826bbc2c70ac5d352fb3885606d368d77c5",
+   "identity": "function:public.svc_wda_email_claim(p_limit integer)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_alert_id bigint, p_failed boolean",
+    "body_sha256": "7a4741900a514c534898ffe630b764443a4633f6dda0a975d157cbe91a3f807b",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "void",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "7880f81866dcd54a1a6a4aa9c9929c4f187c28fe3ca855c2d480f4e89d43a1ad",
+   "identity": "function:public.svc_wda_email_record(p_alert_id bigint, p_failed boolean)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_admin_id uuid, p_code text",
+    "body_sha256": "6ddf1eb8a69a7ccd61145ce92e25c2d4c96a54e7e8f1af28818db01dfc28b693",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "1f6dce48930d326929b77ae457bc74cf67dff5676cf47f229f3190b2697f14d6",
+   "identity": "function:public.svc_wda_number_confirm(p_admin_id uuid, p_code text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_admin_id uuid",
+    "body_sha256": "4a6e6ac00de4ef08b104eeb10248314902b575b3cfc3182e80caf2a8b110a817",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "25ed2180c5bbd69dd6a7618e60f6dfc503eb48c0d55fe38b29559b6df43c4d0d",
+   "identity": "function:public.svc_wda_number_get(p_admin_id uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_admin_id uuid, p_opted_in boolean",
+    "body_sha256": "cfebeec1a6ee68d8cbb5361bb48d32c9831dcdbb72e3ac3211296f4dfa33d5c5",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "d75bbd86a237db7692f73b9408c2a6a8b7319b06a7c415cd2efc291bc1a13277",
+   "identity": "function:public.svc_wda_number_opt(p_admin_id uuid, p_opted_in boolean)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_admin_id uuid, p_phone text, p_code text",
+    "body_sha256": "fcb6552261b8c94b957d89814b42726c6aa5e9ce36680762520c30824b8983da",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "fe0a04df9f5fb2f4aae18a13fd8e9a0f23ca83103c8d8d972a5708b6d23b529a",
+   "identity": "function:public.svc_wda_number_start(p_admin_id uuid, p_phone text, p_code text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_alert_id bigint, p_admin_user_id uuid, p_meta_message_id text, p_failed boolean",
+    "body_sha256": "5c87d230f11265ca3bcd3f3a274acd66eedb0e35ddcfd5f3d59e6c912baee6cd",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "void",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "bb4c73cb837e18b5a1e110d978162e1269de530035e5e2e5c597c76df1d94adb",
+   "identity": "function:public.svc_wda_record(p_alert_id bigint, p_admin_user_id uuid, p_meta_message_id text, p_failed boolean)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_customer_token text, p_phone text, p_kind text",
+    "body_sha256": "f5abdf6f1b91138bdd7116a13370dd343f80a2b16f18d9c05eda4f9e382a01fb",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "6ab5babb8adc0473c0f406216f7b2554e736fac9eecf08e352fc2e94f552b563",
+   "identity": "function:public.svc_wdj_customer_report(p_customer_token text, p_phone text, p_kind text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_now timestamp with time zone",
+    "body_sha256": "5772fffb8243fffea8da19d7fce7f5940a3b8134d9ca263e8a27da0158c3c2a7",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "0f87b0f14a640c3dd65d4b362c4660c99b758479891baa7e7d771a2036c71bb6",
+   "identity": "function:public.svc_wdo_report_claim(p_now timestamp with time zone)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_day date, p_failed boolean",
+    "body_sha256": "8a69849429384b3e9200d7096d6d044d121845cef023ee2fd727b63ff901feb7",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "void",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "d9c66206124fd2b643d346196a5eac34e829ba4a3f0189c962595408381d7afa",
+   "identity": "function:public.svc_wdo_report_sent(p_day date, p_failed boolean)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "9fd02e4c82ceec550d9859d1ff371382e353ccc6d64b782476e5efb7349ca2a4",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "ff97b681af17e9a7147511d5305eff5c1d5328e716eab956ce1e6870ff2f1220",
+   "identity": "function:public.svc_wdo_settings_get()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_email text, p_send_minute integer, p_timezone text",
+    "body_sha256": "9966443091f4375ea8f53e21a2ff7237a6216a24363f80db9d657e178874c474",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "5ecc19e4d90b38afe0be9c62314992934125a1f69e1c782f2e77dc619b803a88",
+   "identity": "function:public.svc_wdo_settings_set(p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_email text, p_send_minute integer, p_timezone text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "d3409385bd1e17fd78577e5a09e64b38da6c49413837b6aa648421584f7009cb",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "text[]",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "8b79b5f11be0892246d112794ef168798a55f4316e357f9b8f2cfc57abf46a4a",
+   "identity": "function:public.svc_wds_check()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_stop_id uuid, p_owner_ok_ref text, p_reason text",
+    "body_sha256": "f746113c7b5edae4859e821b84a5de2b4a91d498c2ace5427f00b3bd827ace72",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "672639e0fca9726eefde913fe66b8a830d825ab435dad0aeedcc332925209b19",
+   "identity": "function:public.svc_wds_clear(p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_stop_id uuid, p_owner_ok_ref text, p_reason text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_admin_id uuid, p_code text, p_city_id uuid, p_reason text",
+    "body_sha256": "6338297713e92d1044f567ab07f3bb58cd4e96b3345640b4f3a20af0db11519d",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "ae2d8e90b2762389aa4f1cfbfa8ddf0aab07e0ee3288511154e8de44d780822d",
+   "identity": "function:public.svc_wds_desk_stop(p_admin_id uuid, p_code text, p_city_id uuid, p_reason text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "80028094531d0ae61fc254c9d0015a59b19b7e80cbee4b7a258608e69ed00777",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "8a521ffdbb651c8550ce0b39d229b639408f0419181adcb2067e3f45df54ef65",
+   "identity": "function:public.svc_wds_reconcile()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX waaiio_delivery_alert_numbers_pkey ON public.waaiio_delivery_alert_numbers USING btree (admin_user_id)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "b41388fce9dc866459f36a6b6e4f51722c8730f2f242279f7454dee238c76e73",
+   "identity": "index:public.waaiio_delivery_alert_numbers.waaiio_delivery_alert_numbers_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE INDEX waaiio_delivery_alert_sends_due ON public.waaiio_delivery_alert_sends USING btree (created_at) WHERE (status = ANY (ARRAY['pending'::text, 'sending'::text]))",
+    "predicate": "(status = ANY (ARRAY['pending'::text, 'sending'::text]))",
+    "primary": false,
+    "ready": true,
+    "unique": false,
+    "valid": true
+   },
+   "after_sha256": "ed1bd6a637b2a3185cd330e22469704b6a1f96970f7be53389d19750ffcde827",
+   "identity": "index:public.waaiio_delivery_alert_sends.waaiio_delivery_alert_sends_due",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX waaiio_delivery_alert_sends_pkey ON public.waaiio_delivery_alert_sends USING btree (alert_id, admin_user_id)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "5873e42b3717a8c9ac5d61d3fbe8ab78f632fe01b396a9d57861641c1f3fa465",
+   "identity": "index:public.waaiio_delivery_alert_sends.waaiio_delivery_alert_sends_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX waaiio_delivery_desk_alerts_dedup_key_key ON public.waaiio_delivery_desk_alerts USING btree (dedup_key)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "bfd1822f7f1dc6f3d2cadbe741ae259ea362ded487fc7eb07d60e15047ca9e98",
+   "identity": "index:public.waaiio_delivery_desk_alerts.waaiio_delivery_desk_alerts_dedup_key_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE INDEX waaiio_delivery_desk_alerts_email ON public.waaiio_delivery_desk_alerts USING btree (id) WHERE (email_state = ANY (ARRAY['pending'::text, 'sending'::text]))",
+    "predicate": "(email_state = ANY (ARRAY['pending'::text, 'sending'::text]))",
+    "primary": false,
+    "ready": true,
+    "unique": false,
+    "valid": true
+   },
+   "after_sha256": "9712028530c7c38a9b5a9f5e93a3917637d4b27482ebe45cd62edb1d4b05c838",
+   "identity": "index:public.waaiio_delivery_desk_alerts.waaiio_delivery_desk_alerts_email",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX waaiio_delivery_desk_alerts_pkey ON public.waaiio_delivery_desk_alerts USING btree (id)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "37dc3267f22d33b85a1ea43e4984487015f24196698eb1beb91193000d330e62",
+   "identity": "index:public.waaiio_delivery_desk_alerts.waaiio_delivery_desk_alerts_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE INDEX waaiio_delivery_desk_alerts_recent ON public.waaiio_delivery_desk_alerts USING btree (created_at DESC)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": false,
+    "valid": true
+   },
+   "after_sha256": "1900e57cc59875eeb228ea0073a6082a001c1d02233a9328cf39206e8a6b6fd5",
+   "identity": "index:public.waaiio_delivery_desk_alerts.waaiio_delivery_desk_alerts_recent",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX waaiio_delivery_owner_reports_pkey ON public.waaiio_delivery_owner_reports USING btree (day)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "eb514745d51e57d66ab4d347bc0a044c194b7d8272d065ea5cc5ff11b4adaa28",
+   "identity": "index:public.waaiio_delivery_owner_reports.waaiio_delivery_owner_reports_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX waaiio_delivery_reconciliations_pkey ON public.waaiio_delivery_reconciliations USING btree (id)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "9268d06b3f6987163060f6ae6f014b48ef95c3d93515a8ffaa55dd07c552a0c2",
+   "identity": "index:public.waaiio_delivery_reconciliations.waaiio_delivery_reconciliations_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE INDEX waaiio_delivery_reconciliations_recent ON public.waaiio_delivery_reconciliations USING btree (checked_at DESC)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": false,
+    "valid": true
+   },
+   "after_sha256": "02ab85ba897f676f3946aaf99442074f325140a0e94279fe486955592d8a8224",
+   "identity": "index:public.waaiio_delivery_reconciliations.waaiio_delivery_reconciliations_recent",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX waaiio_delivery_report_settings_pkey ON public.waaiio_delivery_report_settings USING btree (id)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "8d19dc22bad229971927eb8788c71dcaf0f86ecd1a5c50b35e43f877abd1f1e5",
+   "identity": "index:public.waaiio_delivery_report_settings.waaiio_delivery_report_settings_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX waaiio_delivery_stops_clear_step_up_id_key ON public.waaiio_delivery_stops USING btree (clear_step_up_id)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "2d31bde1096f6ccd04e2b6043f7f966e52e1a62889196b5e084591b2557ff09a",
+   "identity": "index:public.waaiio_delivery_stops.waaiio_delivery_stops_clear_step_up_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX waaiio_delivery_stops_one_open ON public.waaiio_delivery_stops USING btree (code, COALESCE(city_id, '00000000-0000-0000-0000-000000000000'::uuid)) WHERE (cleared_at IS NULL)",
+    "predicate": "(cleared_at IS NULL)",
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "c270941504d1d16c37bfb6999cbd061ceb7bcfd639759b4831732402f9bb167b",
+   "identity": "index:public.waaiio_delivery_stops.waaiio_delivery_stops_one_open",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX waaiio_delivery_stops_pkey ON public.waaiio_delivery_stops USING btree (id)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "928f7d62012594d8af71a6afb3caeda16160386444f0dd487918d3323b8f4bf6",
+   "identity": "index:public.waaiio_delivery_stops.waaiio_delivery_stops_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "6c3311e74432f322c967ccbd41eb56c959b738f833e7c83d4d1a31afd9d5ae3c",
+   "identity": "table:public.waaiio_delivery_alert_numbers",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "c8b17fa0421ab69722bac36aa1e25300c6e52364d1ddfefbab62b0c60217afe0",
+   "identity": "table:public.waaiio_delivery_alert_sends",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "c8b17fa0421ab69722bac36aa1e25300c6e52364d1ddfefbab62b0c60217afe0",
+   "identity": "table:public.waaiio_delivery_desk_alerts",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "anon",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "anon",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "anon",
+      "grantor": "postgres",
+      "privilege": "USAGE"
+     },
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "USAGE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "USAGE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "USAGE"
+     }
+    ],
+    "force_rls": false,
+    "kind": "S",
+    "owner": "postgres",
+    "rls": false,
+    "view": null
+   },
+   "after_sha256": "d82b65e3c19a69ab11fb6158c8f631769fa5dd15ce29cc209d9996ffea2b2b2e",
+   "identity": "table:public.waaiio_delivery_desk_alerts_id_seq",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "c8b17fa0421ab69722bac36aa1e25300c6e52364d1ddfefbab62b0c60217afe0",
+   "identity": "table:public.waaiio_delivery_owner_reports",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "c8b17fa0421ab69722bac36aa1e25300c6e52364d1ddfefbab62b0c60217afe0",
+   "identity": "table:public.waaiio_delivery_reconciliations",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "anon",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "anon",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "anon",
+      "grantor": "postgres",
+      "privilege": "USAGE"
+     },
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "USAGE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "USAGE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "USAGE"
+     }
+    ],
+    "force_rls": false,
+    "kind": "S",
+    "owner": "postgres",
+    "rls": false,
+    "view": null
+   },
+   "after_sha256": "d82b65e3c19a69ab11fb6158c8f631769fa5dd15ce29cc209d9996ffea2b2b2e",
+   "identity": "table:public.waaiio_delivery_reconciliations_id_seq",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "c8b17fa0421ab69722bac36aa1e25300c6e52364d1ddfefbab62b0c60217afe0",
+   "identity": "table:public.waaiio_delivery_report_settings",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "c8b17fa0421ab69722bac36aa1e25300c6e52364d1ddfefbab62b0c60217afe0",
+   "identity": "table:public.waaiio_delivery_stops",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE TRIGGER delivery_outbox_wd_report_offer AFTER INSERT ON delivery_outbox FOR EACH ROW WHEN (new.kind = 'customer_delivered'::text) EXECUTE FUNCTION private.wdj_report_offer_queue()",
+    "enabled": "O"
+   },
+   "after_sha256": "705ec8494d3f6a90f4cc109f20c806d6094f8018e24c9923267384812def5eec",
+   "identity": "trigger:public.delivery_outbox.delivery_outbox_wd_report_offer",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE TRIGGER waaiio_delivery_job_events_alert AFTER INSERT ON waaiio_delivery_job_events FOR EACH ROW EXECUTE FUNCTION private.wda_on_job_event()",
+    "enabled": "O"
+   },
+   "after_sha256": "e3ebb050600114c47043b9f1139d8a34917bb00e9f98810e6f693e17bb82c188",
+   "identity": "trigger:public.waaiio_delivery_job_events.waaiio_delivery_job_events_alert",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE TRIGGER waaiio_delivery_reconciliations_frozen BEFORE DELETE OR UPDATE ON waaiio_delivery_reconciliations FOR EACH ROW EXECUTE FUNCTION private.wdj_events_frozen()",
+    "enabled": "O"
+   },
+   "after_sha256": "3617eef2a09d697e1ee3dee2370eecb953930e115431b599a8d0107f4794d68d",
+   "identity": "trigger:public.waaiio_delivery_reconciliations.waaiio_delivery_reconciliations_frozen",
+   "operation": "add"
+  }
+ ],
+ "migration": "688_waaiio_delivery_alerts_stops.sql",
+ "migration_sha256": "e2bec02b354ee30228316b6be39cc4e34e93549860f2a56627d02615ec220188",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}

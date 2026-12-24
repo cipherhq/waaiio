@@ -6,7 +6,9 @@
  *                          4-digit delivery code while their pool jobs wait for one (with several, the code picks the
  *                          job: private.wdj_rider_code). A card PIN step wins over the code (step 1 F44).
  *   handlePoolCustomerTap  on the shop's number, from the order's customer: the W-D20 answer (wdc:<token>:p|f), as a
- *                          button or as the template's quick reply.
+ *                          button or as the template's quick reply; and W-D31 (M688): the [Report a problem] button
+ *                          (wdc:<token>:r) opens the list, a list row (wdc:<token>:rnd|rdm|rwi|rot) records the report
+ *                          for the desk and thanks the customer.
  * Everything else returns false and the message goes on as before. With waaiio_delivery_enabled off these still
  * answer, so jobs that already exist finish (the delivery code, the customer's choice); the database refuses an Accept
  * (platform_off: no new pool work) and the rider is told it is too late.
@@ -17,7 +19,7 @@ import { isAwaitingCardPin } from '@/lib/bot/card-pin-guard';
 import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
 import { RIDER_WA } from '@/lib/rider-dispatch/whatsapp-copy';
-import { parseWdjCustomerTap, parseWdjRiderTap } from './copy';
+import { parseWdjCustomerTap, parseWdjReportTap, parseWdjRiderTap, WDJ_COPY, wdjReportRow, type ReportKind } from './copy';
 import { drainPoolOutbox } from './sender';
 
 export interface PoolJobInbound {
@@ -101,6 +103,8 @@ async function orderRef(db: SupabaseClient, jobId: string): Promise<string> {
 
 /** The customer's W-D20 answer. True when it was one (answered or refused); false for anything else. */
 export async function handlePoolCustomerTap(db: SupabaseClient, sender: MessageSender, from: string, text: string): Promise<boolean> {
+  const report = parseWdjReportTap((text ?? '').trim());
+  if (report) return handleReport(db, sender, from, report);
   const tap = parseWdjCustomerTap((text ?? '').trim());
   if (!tap) return false;
   try {
@@ -116,4 +120,32 @@ export async function handlePoolCustomerTap(db: SupabaseClient, sender: MessageS
   return true;
 }
 
-export const isWdjCustomerPayload = (payload: string | null | undefined) => !!payload && parseWdjCustomerTap(payload) !== null;
+export const isWdjCustomerPayload = (payload: string | null | undefined) =>
+  !!payload && (parseWdjCustomerTap(payload) !== null || parseWdjReportTap(payload) !== null);
+
+const REPORT_KINDS = Object.keys(WDJ_COPY.reportKinds) as ReportKind[];
+
+/**
+ * W-D31 (M688). The button opens the list (no database write); a list row records the report (the database checks the
+ * token, the customer's number and that the order was handed over). Not gated on the switch: a report is about a job
+ * that was already handed over, so it is part of finishing it.
+ */
+async function handleReport(db: SupabaseClient, sender: MessageSender, from: string,
+  tap: { token: string; kind: ReportKind | null }): Promise<boolean> {
+  try {
+    if (tap.kind === null) {
+      await sender.sendList({ to: from, title: WDJ_COPY.reportProblem, body: WDJ_COPY.reportProblem, buttonLabel: WDJ_COPY.reportProblem,
+        items: REPORT_KINDS.map(k => ({ title: WDJ_COPY.reportKinds[k], postbackText: wdjReportRow(tap.token, k) })),
+        messageCategory: 'service', billingPurpose: 'delivery_update' });
+      return true;
+    }
+    const { data, error } = await db.rpc('svc_wdj_customer_report', { p_customer_token: tap.token, p_phone: from, p_kind: tap.kind });
+    if (error) throw error;
+    const ok = !!(data as { ok?: boolean } | null)?.ok;
+    await sender.sendText({ to: from, text: ok ? WDJ_COPY.reportThanks : RIDER_WA.invalid, messageCategory: 'service',
+      billingPurpose: 'delivery_update' }).catch(() => undefined);
+  } catch (err) {
+    logger.withContext({ op: 'waaiio_delivery.customer_report', ...safeLogErrorContext(err) }).error('[WAAIIO-DELIVERY] Problem report failed');
+  }
+  return true;
+}
