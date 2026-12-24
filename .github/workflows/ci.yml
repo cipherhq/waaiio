@@ -7013,12 +7013,12 @@ jobs:
         run: |
           set -euo pipefail
           export TESTED_COMMIT_SHA=$(git rev-parse HEAD)
-          npx vitest run lib/payments/titan-dva/__tests__/ready-notice.test.ts lib/bot/titan-dva/__tests__/account-entry.test.ts --reporter=verbose --reporter=json --outputFile.json=titan-dva-account-ready-unit.json
+          npx vitest run lib/payments/titan-dva/__tests__/ready-notice.test.ts lib/bot/titan-dva/__tests__/account-entry.test.ts lib/payments/titan-dva/__tests__/ready-notice-qa.test.ts --reporter=verbose --reporter=json --outputFile.json=titan-dva-account-ready-unit.json
           node - <<'NODE'
           const fs = require('node:fs');
           const report = JSON.parse(fs.readFileSync('titan-dva-account-ready-unit.json', 'utf8'));
           const tests = report.testResults.flatMap(suite => suite.assertionResults || []);
-          if (!report.success || tests.length !== 43 || tests.some(test => test.status !== 'passed') || report.numPendingTests || report.numTodoTests || report.numFailedTests) throw new Error('Expected all 43 account-ready bot/worker tests to pass without skips');
+          if (!report.success || tests.length !== 78 || tests.some(test => test.status !== 'passed') || report.numPendingTests || report.numTodoTests || report.numFailedTests) throw new Error('Expected all 78 account-ready bot/worker tests to pass without skips');
           fs.writeFileSync('titan-dva-account-ready-unit.receipt.json', JSON.stringify({sha: process.env.TESTED_COMMIT_SHA, passed: tests.length, skipped: 0}, null, 2));
           NODE
       - name: Upload Titan M670 PostgreSQL receipts

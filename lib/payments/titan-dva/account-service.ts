@@ -17,7 +17,7 @@ export interface TitanDvaRpcClient {
   rpc(name: string, arguments_: RpcArguments): PromiseLike<{ data: unknown; error: unknown }>;
 }
 
-type AccountProvider = Pick<TitanDvaPaystack,
+export type AccountProvider = Pick<TitanDvaPaystack,
   'domain' | 'integrationId' | 'bankSlug' | 'checkAvailability' | 'findCustomer' |
   'createCustomer' | 'createAccount' | 'fetchCustomerAccount'>;
 
