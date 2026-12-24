@@ -1,10 +1,9 @@
 /**
  * M683: `private.reply_fair_use_release_ready()` flips from false to true — real PostgreSQL test.
  *
- * Nigeria pricing requirements §4 step 1 (r25, 2026-12-23, both independent reviewers
- * APPROVED on r24; Owner approval 2026-12-23). The flip only unlocks the
- * `reply_fair_use` save via `svc_save_commercial_config`; the first save must still
- * carry `counting_starts_at` or `soft_until` so no shop is charged by surprise.
+ * The flip only unlocks the `reply_fair_use` save via `svc_save_commercial_config`;
+ * the first save must still carry `counting_starts_at` or `soft_until` so no shop
+ * is charged by surprise.
  *
  * Runs against a database with every migration up to and including M683 applied
  * (a clone of the catalog oracle's replay). This suite FAILS, never skips, without

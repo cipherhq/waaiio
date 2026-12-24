@@ -1,17 +1,16 @@
--- M683: Unlock fair-use reply settings for the Nigeria pricing build.
+-- M683: flip `private.reply_fair_use_release_ready()` from false to true.
 --
--- Nigeria pricing requirements doc §4 step 1 (r25 at
--- ~/Documents/Waaiio-work/requirements-nigeria-pricing-build.md, two independent reviewer
--- approvals on r24, Owner approval on r25 2026-12-23).
---
--- M598 shipped `private.reply_fair_use_release_ready()` returning false, which refuses
--- the `reply_fair_use` settings save (M598:871-874). Replies are already counted without
--- settings wherever the messaging gate is on (M653:252-282), but no one is charged while
--- the save is refused. This migration flips the gate to true so an admin can save
--- `reply_fair_use` via the existing `svc_save_commercial_config` route; the FIRST save
--- must carry either `counting_starts_at` at the start of a UTC month or a `soft_until`
--- past month-end, so no shop starts over the limit (operational, enforced at save time by
--- the Owner-approved checklist; no code change here).
+-- M598 shipped the function returning false, which refuses the `reply_fair_use` save at
+-- `_save_commercial_config_impl` (M598:871-874). Replies are already counted when the
+-- messaging gate is on (M653:252-282) and no shop is charged while the save is refused.
+-- The admin-field wiring that makes this save reachable ships alongside this migration
+-- in the same PR: `admin/src/pages/PlatformSettings.tsx` adds the key to
+-- `COMMERCIAL_KEYS`, and `/api/admin/platform-settings/commercial/route.ts` adds a
+-- validation-error prefix. The save accepts only the keys `private.reply_fair_use_problem`
+-- (M598:313) already validates; no new field keys are introduced in this PR.
+-- The FIRST live save must carry `counting_starts_at` at the start of a FUTURE UTC month
+-- or a `soft_until` past month-end so no shop starts over the limit — operational
+-- control, enforced by the release checklist, not by this migration.
 --
 -- Attributes and ACL are unchanged (SECURITY INVOKER, LANGUAGE sql, STABLE,
 -- SET search_path = ''). No table, grant, trigger, view or policy change. The function
