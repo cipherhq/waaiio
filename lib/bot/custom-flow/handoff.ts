@@ -15,6 +15,7 @@ import { LEGACY_BUSINESS_FIELDS } from '@/lib/supabase/business-projection';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { logger } from '@/lib/logger';
 import { getEffectiveCapabilities } from '@/lib/capabilities/policy';
+import { getResolvedTierRequirements } from '@/lib/capabilities/tier-requirements';
 import { getConfiguredCapabilities } from '@/lib/capabilities/service';
 import { isSelfServiceCapabilityId } from '@/lib/capabilities/types';
 import { getLegacyDefaultCapabilities, withLegacyPublicCapabilities } from '@/lib/capabilities/legacy-defaults';
@@ -109,7 +110,7 @@ export async function checkHandoffRecord(
 /** Current effective capabilities, resolved the same way as the bot's session-resume revalidation. Null on any read error. */
 async function loadEffectiveCapabilities(
   supabase: SupabaseClient,
-  business: { id: string; category?: string | null; subscription_tier?: string | null },
+  business: { id: string; category?: string | null; subscription_tier?: string | null; country_code?: string | null },
 ): Promise<string[] | null> {
   const capResult = await getConfiguredCapabilities(supabase, business.id);
   if (!capResult.ok) return null;
@@ -117,11 +118,14 @@ async function loadEffectiveCapabilities(
   if (error) return null;
   const configured = withLegacyPublicCapabilities(capResult.rows, getLegacyDefaultCapabilities(business.category ?? 'other'));
   const trialEndsAt = await resolveFeatureTrialEndsAt(supabase, business.id);
+  // S10: per-country tier map (inert until an Owner save sets plan_features; else the built-in constant).
+  const tierRequirements = await getResolvedTierRequirements(business.country_code);
   return getEffectiveCapabilities({
     configuredCapabilities: configured,
     overrides: (overrideRows ?? []).map((row: { capability: string }) => row.capability),
     tier: business.subscription_tier || 'free',
     trialEndsAt,
+    tierRequirements,
   }).effective.filter(isSelfServiceCapabilityId);
 }
 

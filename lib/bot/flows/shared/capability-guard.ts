@@ -21,6 +21,7 @@ import {
 } from '@/lib/capabilities/policy';
 import { getConfiguredCapabilities } from '@/lib/capabilities/service';
 import { getLegacyDefaultCapabilities, withLegacyPublicCapabilities } from '@/lib/capabilities/legacy-defaults';
+import { getResolvedTierRequirements } from '@/lib/capabilities/tier-requirements';
 import { resolveFeatureTrialEndsAt } from '@/lib/trial-status';
 import { logger } from '@/lib/logger';
 
@@ -69,7 +70,7 @@ export async function requireCurrentCapability(
   // 1. Load CURRENT business state — always fresh from DB
   const { data: business, error: bizError } = await supabase
     .from('businesses')
-    .select('id, status, subscription_tier, trial_ends_at, category')
+    .select('id, status, subscription_tier, trial_ends_at, category, country_code')
     .eq('id', businessId)
     .single();
 
@@ -134,11 +135,14 @@ export async function requireCurrentCapability(
   const featureTrialEndsAt = await resolveFeatureTrialEndsAt(supabase, business.id, params.strictTrialRead);
 
   // 7. Resolve effective capabilities using canonical policy
+  // S10: per-country tier map (inert until an Owner save sets plan_features; else the built-in constant).
+  const tierRequirements = await getResolvedTierRequirements(business.country_code);
   const resolution = getEffectiveCapabilities({
     configuredCapabilities: configuredRows,
     overrides,
     tier: business.subscription_tier || 'free',
     trialEndsAt: featureTrialEndsAt,
+    tierRequirements,
   });
 
   // 7. Apply action semantics

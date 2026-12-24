@@ -14,12 +14,29 @@ import { describe, expect, it } from 'vitest';
 import { getEffectiveCapabilities, canModifyCapability } from '@/lib/capabilities/policy';
 import { CAPABILITY_TIER_REQUIREMENTS, resolveCapabilityTierRequirements } from '@/shared/capabilities';
 
+// Every capability gated at a threaded enforcement site. The ONLY change each site makes is to
+// pass `tierRequirements` (the map resolved from the business country); so if the gate returns an
+// identical result for that capability with the default-resolved map vs no map, the site is inert.
+// Capability → enforcement site(s):
+//   payment, ordering, scheduling, staff → api-guard.ts (requireCapability / requireCapabilityWithRole),
+//                                           lib/bot/flows/shared/capability-guard.ts, app/dashboard/layout.tsx,
+//                                           app/api/capabilities/menu-order + configure
+//   recurring            → lib/payments/recurring-offer.ts, app/api/giving/save/route.ts
+//   promo_verification   → lib/promotions/customer-pickup.ts
+//   ticketing            → lib/whatsapp-forms/registration.ts
+//   giving               → lib/bot/custom-flow/handoff.ts
+//   feedback, poll, broadcast, chat → movable/display + menu gates
 const CONFIGURED = [
   { capability: 'payment', is_enabled: true },
   { capability: 'ordering', is_enabled: true },
   { capability: 'chat', is_enabled: true },
   { capability: 'feedback', is_enabled: true },
   { capability: 'poll', is_enabled: true },
+  { capability: 'scheduling', is_enabled: true },
+  { capability: 'recurring', is_enabled: true },
+  { capability: 'promo_verification', is_enabled: true },
+  { capability: 'ticketing', is_enabled: true },
+  { capability: 'giving', is_enabled: true },
   { capability: 'broadcast', is_enabled: true },   // growth
   { capability: 'staff', is_enabled: true },        // business
 ];
@@ -52,7 +69,7 @@ describe('S10 getEffectiveCapabilities is inert with the default-resolved map', 
 });
 
 describe('S10 canModifyCapability is inert with the default-resolved map', () => {
-  for (const capabilityId of ['payment', 'ordering', 'feedback', 'poll', 'broadcast', 'staff']) {
+  for (const capabilityId of ['payment', 'ordering', 'scheduling', 'recurring', 'promo_verification', 'ticketing', 'giving', 'feedback', 'poll', 'broadcast', 'staff']) {
     for (const tier of TIERS) {
       it(`matches the no-map decision for ${capabilityId} / ${tier}`, () => {
         const params = { capabilityId, requestedState: true, tier, trialEndsAt: null, overrides: [] as string[] };

@@ -27,6 +27,7 @@ import {
 import { getConfiguredCapabilities } from '@/lib/capabilities/service';
 import { getLegacyDefaultCapabilities, withLegacyPublicCapabilities } from '@/lib/capabilities/legacy-defaults';
 import { resolveFeatureTrialEndsAt } from '@/lib/trial-status';
+import { getResolvedTierRequirements } from '@/lib/capabilities/tier-requirements';
 
 // ── Result types ──
 
@@ -67,7 +68,7 @@ export async function requireCapability(
   // 1. Verify business ownership via authenticated client (RLS-aware)
   const { data: business, error: bizError } = await supabase
     .from('businesses')
-    .select('id, status, subscription_tier, trial_ends_at, category')
+    .select('id, status, subscription_tier, trial_ends_at, category, country_code')
     .eq('id', businessId)
     .eq('owner_id', userId)
     .maybeSingle();
@@ -141,12 +142,15 @@ export async function requireCapability(
   // Feature-trial clock (set at sign-up, M525); independent of the messaging credit
   const featureTrialEndsAt = await resolveFeatureTrialEndsAt(service, business.id);
 
-  // 6. Resolve effective capabilities using the authoritative policy
+  // 6. Resolve effective capabilities using the authoritative policy.
+  // S10: per-country tier map (inert until an Owner save sets plan_features; else the built-in constant).
+  const tierRequirements = await getResolvedTierRequirements(business.country_code);
   const resolution = getEffectiveCapabilities({
     configuredCapabilities: configuredRows,
     overrides,
     tier: business.subscription_tier || 'free',
     trialEndsAt: featureTrialEndsAt,
+    tierRequirements,
   });
 
   // 7. Check action permission
@@ -211,7 +215,7 @@ export async function requireAnyCapability(
   // 1. Verify business ownership
   const { data: business, error: bizError } = await supabase
     .from('businesses')
-    .select('id, status, subscription_tier, trial_ends_at, category')
+    .select('id, status, subscription_tier, trial_ends_at, category, country_code')
     .eq('id', businessId)
     .eq('owner_id', userId)
     .maybeSingle();
@@ -253,11 +257,14 @@ export async function requireAnyCapability(
   const featureTrialEndsAt = await resolveFeatureTrialEndsAt(service, business.id);
 
   // 5. Resolve effective capabilities
+  // S10: per-country tier map (inert until an Owner save sets plan_features; else the built-in constant).
+  const tierRequirements = await getResolvedTierRequirements(business.country_code);
   const resolution = getEffectiveCapabilities({
     configuredCapabilities: configuredRows,
     overrides,
     tier: business.subscription_tier || 'free',
     trialEndsAt: featureTrialEndsAt,
+    tierRequirements,
   });
 
   // 5. Check if ANY of the listed capabilities passes the action check
@@ -341,7 +348,7 @@ export async function requireCapabilityWithRole(
   // 3. Load business (for status + capability checks) via service client
   const { data: business, error: bizError } = await service
     .from('businesses')
-    .select('id, status, subscription_tier, trial_ends_at, category')
+    .select('id, status, subscription_tier, trial_ends_at, category, country_code')
     .eq('id', businessId)
     .maybeSingle();
 
@@ -382,11 +389,14 @@ export async function requireCapabilityWithRole(
   // Feature-trial clock (set at sign-up, M525); independent of the messaging credit
   const featureTrialEndsAt = await resolveFeatureTrialEndsAt(service, business.id);
 
+  // S10: per-country tier map (inert until an Owner save sets plan_features; else the built-in constant).
+  const tierRequirements = await getResolvedTierRequirements(business.country_code);
   const resolution = getEffectiveCapabilities({
     configuredCapabilities: configuredRows,
     overrides,
     tier: business.subscription_tier || 'free',
     trialEndsAt: featureTrialEndsAt,
+    tierRequirements,
   });
 
   // 6. Check action permission (canPerformAction)
