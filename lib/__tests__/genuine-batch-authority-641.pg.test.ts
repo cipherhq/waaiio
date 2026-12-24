@@ -367,7 +367,7 @@ describe('M641 inert Verify worker and export authority (real PG17)',()=>{
     const h=await exportRequest(b,l,a.batch_id);expect(h.expected_rows).toBe(2);
     const worker=await exportClaim();expect(worker.id).toBe(q.export_id);
     const page=await exportPage(q.export_id,worker.lease_token);expect(page.rows).toHaveLength(2);
-    expect(new Set(page.rows.map((c:{item_hash:string})=>c.item_hash))).toEqual(new Set(a.codes.map(c=>c.item_hash)));
+    expect(new Set(page.rows.map((c:{item_hash:string})=>c.item_hash))).toEqual(new Set(a.codes.map((c:{item_hash:string})=>c.item_hash)));
     const end=page.rows.at(-1).item_id;
     expect(await exportPart(q.export_id,worker.lease_token,null,end,1)).toBe(false);
     expect(await exportPart(q.export_id,worker.lease_token,null,end,2)).toBe(true);

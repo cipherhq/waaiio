@@ -184,7 +184,7 @@ describe('the migration file (its own clone, column first put back to integer)',
     expect((await mp.query(COLUMN)).rows[0]).toEqual({ type: 'numeric(20,2)', notnull: true, has_default: false });
     expect((await mp.query(SNAPSHOT)).rows[0]).toEqual(before);
     expect(before.rls).toBe('true:false');
-    expect(before.policies).toMatch(/^owners_view_refund_requests:r:.* \| refund_requests_admin_select:r:/s);
+    expect(before.policies).toMatch(/^owners_view_refund_requests:r:[\s\S]* \| refund_requests_admin_select:r:/);
     const node = async () => (await mp.query(`SELECT pg_relation_filenode('public.refund_requests') AS f`)).rows[0].f;
     const first = await node();
     await mp.query(M597);
@@ -324,7 +324,7 @@ describe('admins decide a £15.50 request (real routes, M597 applied)', () => {
     const id = await request(w, sale.id, 15.5);
     const res = await approve(w, sale.id, 15.5, id);
     expect(res).toMatchObject({ http: 200, success: true, refundRequest: 'approved' });
-    expect(h.calls.filter(c => c.includes('/refund'))).toEqual([]);
+    expect(h.calls.filter((c: string) => c.includes('/refund'))).toEqual([]);
     expect(await q('SELECT amount, status, is_direct_split FROM public.refunds WHERE payment_id = $1', [sale.id])).toEqual([{ amount: 15.5, status: 'success', is_direct_split: true }]);
     expect(await requestRow(id)).toMatchObject({ status: 'approved' });
     expect(s.audits.map(a => a.action)).toContain('refund_request_approved');
@@ -338,7 +338,7 @@ describe('admins decide a £15.50 request (real routes, M597 applied)', () => {
     const res = await approve(w, sale.id, 15.5, id);
     expect(res.http).toBe(400);
     expect(res.error).toBe('Refund blocked: Paystack split this payment to the merchant. The merchant must refund the customer directly.');
-    expect(h.calls.filter(c => c.includes('/refund'))).toEqual([]);
+    expect(h.calls.filter((c: string) => c.includes('/refund'))).toEqual([]);
     expect(await requestRow(id)).toMatchObject({ status: 'pending', refund_id: null, amount: 15.5 });
   });
 

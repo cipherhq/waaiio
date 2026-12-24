@@ -12,7 +12,7 @@ describe('RefundModal', () => {
   it('shows the refusal and does not report success', async () => {
     const message = "Waaiio can't send refunds for this payment yet, because Paystack split it to your account. Please refund the customer directly.";
     const onSuccess = vi.fn();
-    const fetchMock = vi.fn(async () => ({ ok: false, json: async () => ({ error: message, state: 'failed' }) }));
+    const fetchMock = vi.fn(async (_url: unknown, _init?: unknown) => ({ ok: false, json: async () => ({ error: message, state: 'failed' }) }));
     vi.stubGlobal('fetch', fetchMock);
     render(<RefundModal open onClose={() => {}} paymentId="p" paymentAmount={5000} existingRefundAmount={0} currency="NGN"
       businessId="b" isDirectSplit={false} countryCode="NG" onSuccess={onSuccess} />);

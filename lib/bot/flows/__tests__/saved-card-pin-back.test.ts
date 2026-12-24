@@ -17,7 +17,7 @@ describe('shared saved-card PIN Back navigation', () => {
     const ctx = createMockContext();
     ctx.business!.flow_type = capability === 'crowdfunding' || capability === 'invoice' ? 'payment' : capability;
     const rpc = vi.mocked(ctx.supabase.rpc);
-    rpc.mockImplementation(async (name: string) => ({ data: name === 'update_session_cas' ? { success: true, version: 2 } : null, error: null }) as never);
+    rpc.mockImplementation((async (name: string) => ({ data: name === 'update_session_cas' ? { success: true, version: 2 } : null, error: null })) as unknown as Parameters<typeof rpc.mockImplementation>[0]);
     const session = { ...ctx.session, current_step: current, conversation_log: [], session_data: {
       active_capability: capability, capabilities: [capability], _step_history: [previous, current], _awaiting_card_pin: true,
       _saved_method_id: 'synthetic-card', amount: 5000, donation_amount: 5000, campaign_name: 'Synthetic campaign',

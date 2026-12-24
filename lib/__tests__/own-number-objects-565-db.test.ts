@@ -150,7 +150,7 @@ describe.each(['production', 'staging'] as const)('M565 on a %s-like database', 
       (SELECT count(*) FROM whatsapp_channels c WHERE c.business_id = b.id) AS channels,
       (SELECT count(*) FROM own_number_audit a WHERE a.business_id = b.id AND a.action = 'connect') AS audits
     FROM businesses b WHERE b.id = $1`, [shop.id, attempt]));
-  async function refusedConnect(shop: Shop, attempt: string, call = () => connect(attempt, shop)) {
+  async function refusedConnect(shop: Shop, attempt: string, call: () => Promise<unknown> = () => connect(attempt, shop)) {
     const before = await state(shop, attempt);
     const why = await refusal(call());
     expect(await state(shop, attempt)).toBe(before);

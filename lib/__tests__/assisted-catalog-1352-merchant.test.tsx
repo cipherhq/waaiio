@@ -42,7 +42,7 @@ describe('existing merchant catalogue surfaces after assisted preload',()=>{
   const edit=vi.fn(),remove=vi.fn();
   type Props=ComponentProps<typeof ProductList>;
   const row={id:'product_1',business_id:'tenant',name:'Imported retail item',description:'Reviewed',category:'Fixture',
-   price:42,is_active:true,image_url:null,stock_quantity:null,gallery_urls:[],available_days:[]} as Props['products'][number];
+   price:42,is_active:true,image_url:null,stock_quantity:null,gallery_urls:[],available_days:[]} as unknown as Props['products'][number];
   render(<ProductList products={[row]} filtered={[row]} filter="all" setFilter={()=>{}} setView={()=>{}}
    openAdd={()=>{}} openEdit={edit} handleDelete={remove} toggleActive={()=>{}} country="NG" curr="₦"
    labels={{personLabelPlural:'Customers'}} capabilities={['ordering']} business={{id:'tenant',subscription_tier:'free'}}

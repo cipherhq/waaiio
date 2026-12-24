@@ -39,11 +39,11 @@ export async function cleanupPasskeyDatabase(
     if (control) {
       // Only the UUID-named database created by these two suites is eligible.
       if (!/^m53[89]_[0-9a-f]{32}$/.test(database)) throw new Error('Invalid passkey fixture database');
-      await control.query({ text: "SET statement_timeout = '20s'", query_timeout: 2_000 });
+      await control.query({ text: "SET statement_timeout = '20s'", query_timeout: 2_000 } as { text: string; query_timeout: number });
       report('drop start');
       // Server timeout cancels SQL; the longer client timeout bounds a lost
       // response. finally closes the non-pipelined connection on either error.
-      await control.query({ text: `DROP DATABASE IF EXISTS ${database}`, query_timeout: 22_000 });
+      await control.query({ text: `DROP DATABASE IF EXISTS ${database}`, query_timeout: 22_000 } as { text: string; query_timeout: number });
       report('drop finished');
     }
   } catch (error) {
