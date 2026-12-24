@@ -11,3 +11,25 @@
 - Six predecessor functions are pinned by body SHA-256, definition md5, ACL, config, owner and volatility. If any of them changes, this migration refuses to apply and the oracle replay fails — which is the intent, but it means a change to the M641/M645/M649 line writers must update these pins in the same commit.
 - **The new PostgreSQL suite runs in no CI job yet.** `.github/workflows/ci.yml` is 511,878 bytes against GitHub's hard 512,000-byte cap — 122 bytes for the whole repository — and above the cap GitHub runs no job at all and reports only an annotation. The suite needs a dedicated migration-replayed database, so leaving it in either runner would fail CI; it is excluded from both and awaits a sequenced step. The migration itself is still checked on every run: the oracle bootstrap applies it under `ON_ERROR_STOP=1`, so a bad pin or a failed self-verification fails the job, and the generic catalog-delta step compares its delta.
 - **Row-level security is enabled on the new table but deliberately not forced**, matching the five phase 1 `public.genuine_*` tables. Forcing it subjects the table owner to RLS as well, and with no policies that blocks the owner's own `SECURITY DEFINER` functions — the only way into the table. This is invisible on a superuser-owned database (local and CI both run as a superuser, which bypasses forced RLS) and fails where the owner is not one. A test now pins the shape for every `public.genuine_*` table, not just this one.
+
+### Correction during review: the M627 verification chain
+
+`scripts/ci-verify-m627-genuine-check.sh` clones the release oracle and unwinds Verify
+migrations in reverse order (656 down to 641) to reach the M627 era. Migration 684 is newer
+than every migration in that chain and nothing unwound it first, so the chain reached the
+M627 era with a 684-era table still installed. `genuine_warranty_registrations` carries
+composite foreign keys to `genuine_product_lines` and `genuine_item_codes`, and
+`docs/ops/627-genuine-check-tables-rollback.sql` drops all nine phase 1 tables with no
+`CASCADE`, so the drop was refused:
+
+    ERROR:  cannot drop table genuine_item_codes because other objects depend on it
+    DETAIL:  constraint genuine_warranty_item_684 on table genuine_warranty_registrations
+             depends on table genuine_item_codes
+
+Reproduced on PostgreSQL 17.12 and fixed by rolling M684 back first, so the chain is
+strictly descending: 684, 656, 655, 654, 653, 652, 649, 648, 646, 645, 642, 641. With the
+line in place the M627 rollback drops all nine tables and none remain, which is what the
+suite asserts. Only that one rollback file drops those two tables; the 641, 642, 645, 646
+and 637 rollbacks used by the other Verify suites drop neither, so no other chain needs it.
+
+Affects CI only. No migration, application or test file changed.
