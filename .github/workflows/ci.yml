@@ -6562,6 +6562,8 @@ jobs:
           path: genuine-group-tables-681*.json
           if-no-files-found: warn
           retention-days: 7
+      - name: "Verify M682 group authority (PG17)"
+        run: bash scripts/ci-verify-m682-group-authority.sh
       - name: "Verify M657 service categories and unchanged service access (real PostgreSQL 17)"
         env:
           PGHOST: localhost
