@@ -5155,7 +5155,7 @@ jobs:
             diff <(psql -Atd waaiio_pre_titan_oracle -c "$q") <(psql -Atd m598_redo -c "$q")
           done
           echo "M598 rollback proof: rollback exact, M598 reapplies to the same catalog"
-      - name: "Migration 683 reply fair-use release-ready flip tests (real PostgreSQL 17)"
+      - name: "M683 reply fair-use release-ready flip (PG17)"
         env:
           PGHOST: localhost
           PGPORT: 5432
@@ -5164,21 +5164,15 @@ jobs:
           TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_m683_test
         run: |
           set -euo pipefail
-          test -f lib/__tests__/reply-fair-use-release-ready-683-db.test.ts
-          # The oracle replays main (M598 returns false). The test applies M683 itself and
-          # proves the flip, attribute preservation, idempotency, ACL and the drift pin.
           createdb --template=waaiio_release_oracle waaiio_m683_test
-          npx vitest run lib/__tests__/reply-fair-use-release-ready-683-db.test.ts --reporter=verbose --reporter=json --outputFile.json=reply-fair-use-release-ready.json
-          node -e "const r=require('./reply-fair-use-release-ready.json');if(r.numTotalTests!==6||r.numPassedTests!==6||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 6 passed, 0 skipped');process.exit(1)}console.log('M683 release-ready flip proof: 6 passed, 0 skipped')"
-          # Rollback proof. The oracle replays main (M598 returns false). After M683, flip is true.
-          # After the rollback, back to false. The function body is the only catalog delta either way.
-          createdb --template=waaiio_release_oracle waaiio_m683_rollback
-          test "$(psql -Atd waaiio_m683_rollback -c "SELECT private.reply_fair_use_release_ready()")" = f
-          psql -q -v ON_ERROR_STOP=1 -d waaiio_m683_rollback -f supabase/migrations/683_reply_fair_use_release_ready.sql >/dev/null
-          test "$(psql -Atd waaiio_m683_rollback -c "SELECT private.reply_fair_use_release_ready()")" = t
-          psql -q -v ON_ERROR_STOP=1 -d waaiio_m683_rollback -f docs/ops/683-reply-fair-use-release-ready-rollback.sql >/dev/null
-          test "$(psql -Atd waaiio_m683_rollback -c "SELECT private.reply_fair_use_release_ready()")" = f
-          echo "M683 rollback proof: release gate flips both ways, body is the only catalog change"
+          npx vitest run lib/__tests__/reply-fair-use-release-ready-683-db.test.ts --reporter=verbose --reporter=json --outputFile.json=m683.json
+          node -e "const r=require('./m683.json');if(r.numTotalTests!==6||r.numPassedTests!==6||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('want 6/6');process.exit(1)}"
+          createdb --template=waaiio_release_oracle waaiio_m683_rb
+          test "$(psql -Atd waaiio_m683_rb -c "SELECT private.reply_fair_use_release_ready()")" = f
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_m683_rb -f supabase/migrations/683_reply_fair_use_release_ready.sql >/dev/null
+          test "$(psql -Atd waaiio_m683_rb -c "SELECT private.reply_fair_use_release_ready()")" = t
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_m683_rb -f docs/ops/683-reply-fair-use-release-ready-rollback.sql >/dev/null
+          test "$(psql -Atd waaiio_m683_rb -c "SELECT private.reply_fair_use_release_ready()")" = f
       - name: "Migration 602 fair-use warnings and price-change notice tests (full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost
