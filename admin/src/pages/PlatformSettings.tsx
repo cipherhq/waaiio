@@ -1017,7 +1017,7 @@ export default function PlatformSettings() {
 
   // Commercial config keys — routed through save_commercial_config() RPC
   // Note: messaging_pricing, trial_credit_minor_by_currency, and
-  // 16 individually writable commercial keys → save_commercial_config() RPC
+  // 17 individually writable commercial keys → save_commercial_config() RPC
   const COMMERCIAL_KEYS = new Set([
     'pricing_tiers', 'trial_days', 'broadcast_limits', 'conversation_limits',
     'default_platform_fee_percent', 'annual_discount_percentage',
@@ -1026,6 +1026,7 @@ export default function PlatformSettings() {
     'messaging_financial_gate', 'messaging_reservation_ttl_seconds',
     'fee_policy_enabled', 'category_fee_rates',
     'messaging_topup_packages',
+    'reply_fair_use',
   ]);
 
   // 3 bundle-only messaging keys → managed atomically via save_messaging_config()

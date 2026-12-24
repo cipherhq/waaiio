@@ -16,6 +16,7 @@ const VALIDATION_ERROR_PREFIXES = [
   'messaging_reservation_ttl_seconds',
   'trial_days must be',
   'messaging_topup_packages',
+  'reply_fair_use:',
   'svc_save_commercial_config requires admin role',
 ] as const;
 
