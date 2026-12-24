@@ -429,6 +429,8 @@ describe('the Owner report and the email address (Owner decision 2026-12-14: no 
     expect(new Date(r.to).toISOString()).toBe(at(21, 7, 0));
     for (const k of ['orders', 'fees_collected_minor', 'refunds_count', 'refunds_minor', 'rider_pay_earned_minor', 'delivered', 'no_rider',
       'claims_opened', 'problems_reported', 'open_tasks', 'stops_open', 'stops_today', 'admin_money_actions']) expect(r).toHaveProperty(k);
+    // admin_money_actions is a scalar count(*), not an object: the Owner-report HTML renders it as an integer.
+    expect(Number.isInteger(r.admin_money_actions)).toBe(true);
     expect(await svc('svc_wdo_report_claim', [at(21, 7, 6)])).toBeNull(); // being sent
     await svc('svc_wdo_report_sent', ['2026-12-21', true]);
     expect(await svc('svc_wdo_report_claim', [at(21, 7, 7)])).toMatchObject({ day: '2026-12-21' }); // failed → again

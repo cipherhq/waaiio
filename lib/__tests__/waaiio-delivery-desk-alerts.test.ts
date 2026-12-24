@@ -81,8 +81,9 @@ describe('runDeskTimer', () => {
   });
 
   it('the daily report goes to the set address and is recorded; a failed send is recorded as failed', async () => {
+    // admin_money_actions is a scalar count(*) from wdo_report_claim (migration 688), not an object.
     const report = { day: '2026-12-14', email: 'owner@example.test', orders: 3, fees_collected_minor: 150000,
-      admin_money_actions: { cancel: 1, courier_booked: 2 }, stops_open: [], reconciliation: { mismatch: false } };
+      admin_money_actions: 3, stops_open: [], reconciliation: { mismatch: false } };
     await runDeskTimer(db({ svc_wds_check: [], svc_wda_claim: [], svc_wda_email_claim: [], svc_wdo_report_claim: report }), 30_000);
     expect((h.email.mock.calls[0][0] as { to: string; html: string }).to).toBe('owner@example.test');
     expect((h.email.mock.calls[0][0] as { html: string }).html).toContain('<td>Desk money actions</td><td>3</td>');

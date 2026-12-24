@@ -148,7 +148,7 @@ export function ownerReportHtml(b: Record<string, unknown>): string {
     ['No rider', String(n('no_rider'))],
     ['Claims opened', String(n('claims_opened'))],
     ['Problems reported', String(n('problems_reported'))],
-    ['Desk money actions', String(Object.values((b.admin_money_actions as Record<string, number> | undefined) ?? {}).reduce((t, v) => t + Number(v || 0), 0))],
+    ['Desk money actions', String(n('admin_money_actions'))],
     ['Open desk tasks', String(n('open_tasks'))],
     ['Reconciliation', rec ? (rec.mismatch ? 'MISMATCH' : 'matches') : 'not run'],
     ['Stops open', stops.length ? stops.map(s => `${s.code}: ${s.reason}`).join('; ') : 'none'],
