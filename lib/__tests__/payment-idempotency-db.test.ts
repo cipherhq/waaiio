@@ -10,6 +10,13 @@ import { execSync } from 'child_process';
 import * as path from 'path';
 
 const dbUrl = process.env.TEST_DATABASE_URL;
+
+// Fail (do not skip) in CI: a missing database must never let this payment
+// suite pass without running. Local dev still skips when TEST_DATABASE_URL is unset.
+if (!dbUrl && process.env.REQUIRE_PG_TESTS === 'true') {
+  throw new Error('TEST_DATABASE_URL is required — cannot skip DB tests (REQUIRE_PG_TESTS=true)');
+}
+
 const BIZ1 = '00000000-0000-0000-0000-000000000001';
 const BIZ2 = '00000000-0000-0000-0000-000000000002';
 
