@@ -45,7 +45,9 @@ function makeDb(extra: Record<string, unknown[]> = {}) {
     if (name === 'svc_claim_merchant_alert') return { data: { id: 'd-1', claim_token: 'c' }, error: null };
     return { data: null, error: null };
   });
-  return { from: vi.fn(builder), rpc };
+  // Supabase stand-in: typed `any` like makeSender() below, so it is both accepted where the
+  // notify-owner functions want a SupabaseClient and inspectable as a mock (db.rpc.mock.calls).
+  return { from: vi.fn(builder), rpc } as any;
 }
 function makeSender() {
   return { sendText: vi.fn(async () => ({})), sendImage: vi.fn(async () => ({})), sendTemplate: vi.fn(async () => ({})) } as any;

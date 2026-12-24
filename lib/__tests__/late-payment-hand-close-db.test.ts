@@ -346,7 +346,7 @@ describe('acknowledge (F38)', () => {
 });
 
 describe('customer notice claim (F16, S11): once, retried once, never after 24 hours', () => {
-  const claim = async (id: string) => ((await as('service_role', CLAIM, [id])) as { rows: Array<{ r: Record<string, unknown> }> }).rows[0].r;
+  const claim = async (id: string) => ((await as('service_role', CLAIM, [id])) as unknown as { rows: Array<{ r: Record<string, unknown> }> }).rows[0].r;
 
   it('claimed, in progress, one reclaim after an hour, then not told; a stamp ends it', async () => {
     const { id } = await lateCase();

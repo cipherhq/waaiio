@@ -36,6 +36,9 @@ psql -q -v ON_ERROR_STOP=1 -d m598_redo -f supabase/migrations/631_waaiio_delive
 psql -q -v ON_ERROR_STOP=1 -d m598_redo -f supabase/migrations/635_waaiio_delivery_manual_pay_hold.sql >/dev/null
 psql -q -v ON_ERROR_STOP=1 -d m598_redo -f supabase/migrations/653_genuine_check_billing_purpose.sql >/dev/null
 psql -q -v ON_ERROR_STOP=1 -d m598_redo -f supabase/migrations/683_reply_fair_use_release_ready.sql >/dev/null
+# M686 restates the M598/M602/M608 fair-use functions (reply_fair_use_problem, reply_fair_use_authorize,
+# business_reply_status) with per-country resolution: like M602/M608/M683 it is applied last so redo matches the oracle.
+psql -q -v ON_ERROR_STOP=1 -d m598_redo -f supabase/migrations/686_reply_fair_use_per_country_limits.sql >/dev/null
 test "$(psql -Atd m598_before -c "SELECT to_regclass('public.business_reply_usage') IS NULL AND to_regprocedure('public.authorize_message_send(uuid,uuid,timestamptz,text)') IS NULL")" = t
 for q in \
   "SELECT p.oid::regprocedure::text||' '||md5(pg_get_functiondef(p.oid))||' '||coalesce(p.proacl::text,'')||' '||p.proowner FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname IN ('public','private') AND p.prokind='f' ORDER BY 1" \

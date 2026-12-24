@@ -258,10 +258,10 @@ describe('T-H4 one warning email per claim', () => {
 
 describe('O3 price-change email (Owner-approved 2026-12-08)', () => {
   it('the approved words, with and without an end date; never a reason', () => {
-    expect(replyPriceLines({ currency: 'NGN', price_minor: 700, starts_at: '2027-01-05T09:00:00Z' })).toEqual([
+    expect(replyPriceLines({ due: true, currency: 'NGN', price_minor: 700, starts_at: '2027-01-05T09:00:00Z' })).toEqual([
       "From 5 January 2027, each extra WhatsApp reply over your plan's free replies costs ₦7.00 from your messaging credit.",
     ]);
-    expect(replyPriceLines({ currency: 'NGN', price_minor: 700, starts_at: '2027-01-05T09:00:00Z', ends_at: '2027-01-31T00:00:00Z', next_price_minor: 1300 })).toEqual([
+    expect(replyPriceLines({ due: true, currency: 'NGN', price_minor: 700, starts_at: '2027-01-05T09:00:00Z', ends_at: '2027-01-31T00:00:00Z', next_price_minor: 1300 })).toEqual([
       "From 5 January 2027, each extra WhatsApp reply over your plan's free replies costs ₦7.00 from your messaging credit.",
       'This price lasts until 31 January 2027. After that, each extra reply costs ₦13.00.',
     ]);

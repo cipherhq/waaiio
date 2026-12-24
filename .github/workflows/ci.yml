@@ -76,6 +76,31 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=6144
         run: npx next build
 
+  # ── Whole-project TypeScript check (test files included) ──
+  # `next build` only type-checks the app import graph; test files are inside tsconfig but
+  # never checked, so type errors in them pass CI green. This job runs tsc over everything
+  # tsconfig includes. Body in scripts/ci-typecheck.sh to keep this file lean.
+  typecheck:
+    name: Typecheck (whole project)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.11.1
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck (tsc --noEmit, includes test files)
+        run: bash scripts/ci-typecheck.sh
+
   # ── Release Gate V2 ──
   release-gate:
     name: "Release Gate V2 Phase 1 — Tooling Self-Test"
@@ -5131,6 +5156,19 @@ jobs:
           test "$(psql -Atd waaiio_m683_rb -c "SELECT private.reply_fair_use_release_ready()")" = t
           psql -q -v ON_ERROR_STOP=1 -d waaiio_m683_rb -f "$RB" >/dev/null
           test "$(psql -Atd waaiio_m683_rb -c "SELECT private.reply_fair_use_release_ready()")" = f
+      - name: "Migration 686 per-country reply fair-use limits (full replay, real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_m686_test
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/nigeria-reply-limits-db.test.ts
+          createdb --template=waaiio_release_oracle waaiio_m686_test
+          npx vitest run lib/__tests__/nigeria-reply-limits-db.test.ts --reporter=verbose --reporter=json --outputFile.json=m686.json
+          node -e "const r=require('./m686.json');if(r.numTotalTests!==17||r.numPassedTests!==17||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 17 passed, 0 skipped');process.exit(1)}console.log('M686 per-country reply fair-use proof: 17 passed, 0 skipped')"
       - name: "Migration 602 fair-use warnings and price-change notice tests (full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost
@@ -6552,6 +6590,8 @@ jobs:
           retention-days: 7
       - name: "Verify M681 enterprise group storage (real PostgreSQL 17)"
         run: bash scripts/ci-verify-m681-group-storage.sh
+      - name: "Verify M684 Waaiio Verify warranty storage (real PostgreSQL 17)"
+        run: bash scripts/ci-verify-m684-warranty-storage.sh
       - name: Upload Verify M681 PostgreSQL receipts
         if: always()
         uses: actions/upload-artifact@v4

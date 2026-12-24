@@ -368,7 +368,7 @@ describe('M595 non-order expiry and the held list', () => {
     expect(await expire(await transferNonOrder(s, { status: 'confirmed' }))).toEqual({ expired: false, reason: 'status_confirmed' });
     const o = await order(s, { marker: 'bank_transfer' });
     expect(await expire(o.transferId!)).toEqual({ expired: false, reason: 'order_linked' });
-    expect((await state(o)).transfer.status).toBe('pending');
+    expect((await state(o)).transfer!.status).toBe('pending');
   });
 
   it('svc_own_number_held_transfers: held pending transfers only, by shop, transfer or booking; no filter → nothing', async () => {

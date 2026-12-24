@@ -306,7 +306,7 @@ describe('processRefund', () => {
   it('a lost recovered claim acknowledgment fails closed without another provider send', async () => {
     const {supabase,mockRefundPayment}=setupMocks({insertError:{code:'23505'},existingNonTerminal:{id:'ref-recover-lost-claim',status:'pending',gateway:'stripe',dispatched_at:new Date().toISOString()}});
     const rpc=mockServiceClient.rpc as ReturnType<typeof vi.fn>;
-    const inner=rpc.getMockImplementation()!;
+    const inner=rpc.getMockImplementation()! as (name: string, args: Record<string, unknown>) => unknown;
     rpc.mockImplementation((name:string,args:Record<string,unknown>)=>name==='svc_claim_refund_recovery_673'
       ? Promise.resolve({data:null,error:{message:'connection reset'}}):inner(name,args));
     const outcome=await processRefund({supabase:supabase as any,paymentId:'p',businessId:'biz-1',amount:5000,initiatedBy:'u',initiatedByRole:'admin'});
@@ -318,7 +318,7 @@ describe('processRefund', () => {
   it('a lost recovered result acknowledgment retains durable state and never falls back to direct status or finalization writes',async()=>{
     const {supabase,mockRefundPayment}=setupMocks({insertError:{code:'23505'},existingNonTerminal:{id:'ref-recover-lost-result',status:'pending',gateway:'stripe',dispatched_at:new Date().toISOString()}});
     const rpc=mockServiceClient.rpc as ReturnType<typeof vi.fn>;
-    const inner=rpc.getMockImplementation()!;
+    const inner=rpc.getMockImplementation()! as (name: string, args: Record<string, unknown>) => unknown;
     rpc.mockImplementation((name:string,args:Record<string,unknown>)=>name==='svc_record_refund_recovery_673'
       ? Promise.resolve({data:null,error:{message:'connection reset'}}):inner(name,args));
     const outcome=await processRefund({supabase:supabase as any,paymentId:'p',businessId:'biz-1',amount:5000,initiatedBy:'u',initiatedByRole:'admin'});
