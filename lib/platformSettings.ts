@@ -8,6 +8,7 @@ import {
   BOOKING_DEFAULTS,
   type SubscriptionTier,
 } from '@/lib/constants';
+import type { PlanFeaturesConfig } from '@/shared/capabilities';
 
 // ── Types ──
 
@@ -75,6 +76,8 @@ export interface PlatformSettings {
   customer_repeat_message_limit: number;
   /** #1175 S21: when merchants with an authenticator start being asked for the code (ISO time). Null = not set, so the code step is off. */
   two_step_start_date: string | null;
+  /** S10: per-country plan-feature overrides (capability -> tier). Null = none set, so built-in CAPABILITY_TIER_REQUIREMENTS apply unchanged. */
+  plan_features: PlanFeaturesConfig | null;
 }
 
 // ── Sentinel Utility ──
@@ -137,6 +140,7 @@ function buildFallback(): PlatformSettings {
     customer_daily_reply_limit_max: 500,
     customer_repeat_message_limit: 3,
     two_step_start_date: null,
+    plan_features: null,
   };
 }
 
@@ -222,6 +226,7 @@ export async function loadPlatformSettings(
         'contract_signing_hours', 'abuse_cooldown_soft_minutes', 'abuse_cooldown_hard_minutes',
         'payout_verification_limits', 'minimum_bank_transfer', 'signup_open',
         'customer_daily_reply_limit', 'customer_daily_reply_limit_max', 'customer_repeat_message_limit',
+        'plan_features',
         TWO_STEP_START_KEY,
       ]);
 
@@ -306,6 +311,9 @@ export async function loadPlatformSettings(
       two_step_start_date: typeof map.get(TWO_STEP_START_KEY) === 'string'
         ? (map.get(TWO_STEP_START_KEY) as string)
         : fallback.two_step_start_date,
+      plan_features: map.has('plan_features')
+        ? (map.get('plan_features') as PlanFeaturesConfig)
+        : fallback.plan_features,
     };
     cacheTime = Date.now();
     return cache;
