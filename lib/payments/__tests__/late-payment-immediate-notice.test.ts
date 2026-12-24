@@ -87,7 +87,7 @@ beforeEach(() => { emails.length = 0; alerts.length = 0; sendOk = true; });
 describe('sendLatePaymentNoticesNow — dispatch (off the hot path, never throws)', () => {
   it('defers the send to a microtask and fires it once for a late case', async () => {
     const svc = {} as SvcArg;
-    const send = vi.fn(async () => ({ shop: 'sent' as const, admin: 'sent' as const }));
+    const send = vi.fn(async () => ({ shop: 'sent' as const, admin: 'sent' as const, customer: 'sent' as const }));
     sendLatePaymentNoticesNow(svc, { kind: 'late', recordId: 'lp-9' }, send);
     expect(send).not.toHaveBeenCalled(); // deferred — not run synchronously on the payment path
     await Promise.resolve(); await Promise.resolve();
@@ -96,7 +96,7 @@ describe('sendLatePaymentNoticesNow — dispatch (off the hot path, never throws
   });
 
   it('fires for payment_review but never for internal_review (admin-list-only, r6.1 §4)', async () => {
-    const send = vi.fn(async () => ({ shop: 'n/a' as const, admin: 'n/a' as const }));
+    const send = vi.fn(async (_svc: SvcArg, _id: string) => ({ shop: 'n/a' as const, admin: 'n/a' as const, customer: 'n/a' as const }));
     sendLatePaymentNoticesNow({} as SvcArg, { kind: 'payment_review', recordId: 'r1' }, send);
     sendLatePaymentNoticesNow({} as SvcArg, { kind: 'internal_review', recordId: 'r2' }, send);
     await Promise.resolve(); await Promise.resolve();

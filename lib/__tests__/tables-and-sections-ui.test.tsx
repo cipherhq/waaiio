@@ -11,7 +11,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 
 type Row = Record<string, unknown>;
 const state = vi.hoisted(() => ({
-  business: { id: 'own', bot_code: '', metadata: { onboarding_checklist: { skipped: { alerts: 'x', address: 'x', plan: 'x', features: 'x', greeting: 'x' } } } },
+  business: { id: 'own', bot_code: '', category: '' as string | null | undefined, metadata: { onboarding_checklist: { skipped: { alerts: 'x', address: 'x', plan: 'x', features: 'x', greeting: 'x' } } } },
   capabilities: [] as string[],
   rows: {} as Record<string, Row[]>,
   errors: new Set<string>(),

@@ -192,7 +192,7 @@ describe('Auth callback GET() — executable route tests (#437)', () => {
     mockVerifyOtp.mockResolvedValue({ data: { session: {} }, error: null });
 
     for (const params of [{ code: 'valid', next }, { token_hash: 'valid', type: 'signup', next }]) {
-      const dest = redirectUrl(await GET(makeRequest(params as Record<string, string>)));
+      const dest = redirectUrl(await GET(makeRequest(params as unknown as Record<string, string>)));
       expect(dest.origin).toBe('https://staging.waaiio.com');
       expect(dest.pathname).toBe('/get-started');
     }
