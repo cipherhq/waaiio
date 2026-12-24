@@ -4,7 +4,8 @@ import React from 'react';
 import {
   formatCurrency,
 } from '@/lib/constants';
-import { CAPABILITY_TIER_REQUIREMENTS, getOnboardingDefaultCapabilities, type CapabilityId } from '@/lib/capabilities/types';
+import { getOnboardingDefaultCapabilities, type CapabilityId } from '@/lib/capabilities/types';
+import { preBusinessTierRequirements } from '@/shared/capabilities';
 import type { StepFeaturesProps } from './types';
 
 export function StepFeatures({
@@ -17,6 +18,8 @@ export function StepFeatures({
   localTiers,
   setStep,
 }: StepFeaturesProps) {
+  // S10: pre-business surface (no business country) — global-default tier map, inert today. See TODO.
+  const tierRequirements = preBusinessTierRequirements();
   return (
     <div>
       <button type="button" onClick={() => setStep('category')} className="mb-4 flex items-center gap-1 text-sm text-gray-500 hover:text-brand">
@@ -179,7 +182,7 @@ export function StepFeatures({
           },
         ] as const).map(feat => {
           const isSelected = selectedCapabilities.includes(feat.id);
-          const tier = CAPABILITY_TIER_REQUIREMENTS[feat.id] || 'free';
+          const tier = tierRequirements[feat.id] || 'free';
           const tierLabel = tier === 'free' ? null : tier === 'growth' ? 'Pro' : 'Premium';
           const tierColor = tier === 'growth' ? 'bg-blue-100 text-blue-700' : tier === 'business' ? 'bg-brand-100 text-brand-700' : '';
           // Disable if capability requires a higher plan than selected
@@ -267,7 +270,7 @@ export function StepFeatures({
             { id: 'waitlist' as CapabilityId, title: 'Waitlist', desc: 'Automatically manage waitlists when fully booked' },
           ] as const).map(feat => {
             const isSelected = selectedCapabilities.includes(feat.id);
-            const tier = CAPABILITY_TIER_REQUIREMENTS[feat.id] || 'free';
+            const tier = tierRequirements[feat.id] || 'free';
             const tierLabel = tier === 'free' ? null : tier === 'growth' ? 'Pro' : 'Premium';
             const tierColor = tier === 'growth' ? 'bg-blue-100 text-blue-700' : tier === 'business' ? 'bg-brand-100 text-brand-700' : '';
             return (

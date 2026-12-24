@@ -127,9 +127,11 @@ export default async function DashboardLayout({
         ).filter(isSelfServiceCapabilityId);
 
         const businessWithCaps = { ...impBiz, capabilities, capabilityOverrides };
+        // S10: per-country tier map for the impersonated business (inert until plan_features is set).
+        const tierRequirements = await getResolvedTierRequirements(impBiz.country_code, { useServiceClient: true });
 
         return (
-          <DashboardProvider business={businessWithCaps} userId={user.id} isReseller={isReseller} isImpersonating>
+          <DashboardProvider business={businessWithCaps} userId={user.id} isReseller={isReseller} isImpersonating tierRequirements={tierRequirements}>
             <div data-dashboard className="flex h-screen overflow-hidden bg-gray-50 dark:bg-gray-900">
               <a href="#main-content" className="skip-link">Skip to content</a>
               <Sidebar />
@@ -208,6 +210,11 @@ export default async function DashboardLayout({
   // Feature-trial clock (set at sign-up, M525); independent of the messaging credit
   const featureTrialEndsAt = await resolveFeatureTrialEndsAt(supabase, business.id);
 
+  // S10: per-country tier map (inert until an Owner save sets plan_features; else the built-in
+  // constant). Resolved once here and used by both the enforcement policy below and the
+  // DashboardProvider, so client display readers follow the same per-country resolution.
+  const tierRequirements = await getResolvedTierRequirements(business.country_code, { useServiceClient: true });
+
   if (capError) {
     // DB read error — fail closed with empty capabilities rather than exposing defaults
     console.warn('[DASHBOARD] Capability read failed:', capError.message);
@@ -215,8 +222,6 @@ export default async function DashboardLayout({
   } else {
     const legacyDefaults = CATEGORY_DEFAULT_CAPABILITIES[business.category] ||
       [business.flow_type as CapabilityId] || ['scheduling'];
-    // S10: per-country tier map (inert until an Owner save sets plan_features; else the built-in constant).
-    const tierRequirements = await getResolvedTierRequirements(business.country_code, { useServiceClient: true });
     const policyResult = getEffectiveCapabilities({
       configuredCapabilities: withLegacyPublicCapabilities(capRows || [], legacyDefaults),
       overrides: overrideError ? [] : capabilityOverrides,
@@ -252,7 +257,7 @@ export default async function DashboardLayout({
   }));
 
   return (
-    <DashboardProvider business={businessWithCaps} userId={user.id} allBusinesses={allBusinessesList} isReseller={isReseller}>
+    <DashboardProvider business={businessWithCaps} userId={user.id} allBusinesses={allBusinessesList} isReseller={isReseller} tierRequirements={tierRequirements}>
       <div data-dashboard className="flex h-screen overflow-hidden bg-gray-50 dark:bg-gray-900">
               <a href="#main-content" className="skip-link">Skip to content</a>
         <Sidebar verifyAccess={!!verifyAccess} showSupport />

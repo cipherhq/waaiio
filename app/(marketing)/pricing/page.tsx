@@ -7,7 +7,8 @@ import { useOwnNumberOpen } from '@/hooks/useOwnNumberOpen';
 import { MESSAGING_CREDIT_CHARGES, META_BILLS_YOU } from '@/lib/own-number-words';
 import AnimatedSection from '@/components/marketing/AnimatedSection';
 import { formatCurrency, TIER_FEATURES, TIER_TRANSACTION_LIMITS, type CountryCode, type SubscriptionTier } from '@/lib/constants';
-import { CAPABILITIES, CAPABILITY_TIER_REQUIREMENTS } from '@/lib/capabilities/types';
+import { CAPABILITIES } from '@/lib/capabilities/types';
+import { preBusinessTierRequirements } from '@/shared/capabilities';
 import { useRiderDispatchOn, visibleCapabilities } from '@/lib/rider-dispatch/visibility';
 
 /** DTO shape returned by /api/public/pricing */
@@ -40,6 +41,8 @@ interface PricingProjection {
 }
 
 export default function PricingPage() {
+  // S10: pre-business surface (no business country) — global-default tier map, inert today. See TODO.
+  const tierRequirements = preBusinessTierRequirements();
   const [country, setCountry] = useState<CountryCode>('NG');
   const [projection, setProjection] = useState<PricingProjection | null>(null);
   const [loadError, setLoadError] = useState(false);
@@ -250,7 +253,7 @@ export default function PricingPage() {
                     </td>
                   </tr>
                   {visibleCapabilities(CAPABILITIES, riderDispatchOn).map(cap => {
-                    const req = CAPABILITY_TIER_REQUIREMENTS[cap.id];
+                    const req = tierRequirements[cap.id];
                     const tierRank: Record<string, number> = { free: 0, growth: 1, business: 2 };
                     return (
                       <CompareRow

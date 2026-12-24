@@ -11,7 +11,11 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 const mocks = vi.hoisted(() => ({ setSession: vi.fn(), updateUser: vi.fn(), unenroll: vi.fn() }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }), useSearchParams: () => new URLSearchParams() }));
 vi.mock('next/link', () => ({ default: ({ children }: { children: ReactNode }) => <>{children}</> }));
-vi.mock('@/components/dashboard/DashboardProvider', () => ({ useCapabilities: () => ({}) }));
+vi.mock('@/components/dashboard/DashboardProvider', async () => {
+  // S10: AccountTab now reads useTierRequirements; return the built-in constant (inert default).
+  const { CAPABILITY_TIER_REQUIREMENTS } = await vi.importActual<typeof import('@/shared/capabilities')>('@/shared/capabilities');
+  return { useCapabilities: () => ({}), useTierRequirements: () => CAPABILITY_TIER_REQUIREMENTS };
+});
 vi.mock('@/components/dashboard/ReAuthModal', () => ({ ReAuthModal: () => null }));
 vi.mock('@/lib/supabase/client', () => ({
   createClient: () => ({

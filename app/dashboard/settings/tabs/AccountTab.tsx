@@ -4,12 +4,11 @@ import { useEffect, useRef, useState } from 'react';
 import { useRiderDispatchOn, visibleCapabilities } from '@/lib/rider-dispatch/visibility';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useCapabilities } from '@/components/dashboard/DashboardProvider';
+import { useCapabilities, useTierRequirements } from '@/components/dashboard/DashboardProvider';
 import { PRICING_TIERS, getPricingTiers, formatCurrency, type SubscriptionTier } from '@/lib/constants';
 import { createClient } from '@/lib/supabase/client';
 import {
   CAPABILITIES,
-  CAPABILITY_TIER_REQUIREMENTS,
   type CapabilityId,
   TIER_LABELS,
 } from '@/lib/capabilities/types';
@@ -40,6 +39,8 @@ export function AccountTab({ business, capabilities, country, curr, saving, setS
   const riderDispatchOn = useRiderDispatchOn();
   const router = useRouter();
   const searchParams = useSearchParams();
+  // S10: server-resolved per-country tier map (inert until plan_features is set; else the constant).
+  const tierRequirements = useTierRequirements();
   const tier = PRICING_TIERS[business.subscription_tier as keyof typeof PRICING_TIERS];
   const localTiers = getPricingTiers(country);
 
@@ -178,7 +179,7 @@ export function AccountTab({ business, capabilities, country, curr, saving, setS
           const tierRank: Record<string, number> = { free: 0, growth: 1, business: 2 };
 
           const newlyUnlocked = visibleCapabilities(CAPABILITIES, riderDispatchOn).filter(cap => {
-            const reqTier = CAPABILITY_TIER_REQUIREMENTS[cap.id];
+            const reqTier = tierRequirements[cap.id];
             const wasAvailable = tierRank[previousTier] >= tierRank[reqTier];
             const nowAvailable = tierRank[newTier] >= tierRank[reqTier];
             return nowAvailable && !wasAvailable;
@@ -1376,7 +1377,7 @@ export function AccountTab({ business, capabilities, country, curr, saving, setS
                 const tierRank: Record<string, number> = { free: 0, growth: 1, business: 2 };
 
                 return visibleCapabilities(CAPABILITIES, riderDispatchOn).filter(cap => {
-                  const reqTier = CAPABILITY_TIER_REQUIREMENTS[cap.id];
+                  const reqTier = tierRequirements[cap.id];
                   const wasAvailable = tierRank[previousTier] >= tierRank[reqTier];
                   const nowAvailable = tierRank[upgradedTier] >= tierRank[reqTier];
                   return nowAvailable && !wasAvailable;

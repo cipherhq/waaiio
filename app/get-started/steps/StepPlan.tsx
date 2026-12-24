@@ -2,7 +2,8 @@
 
 import React from 'react';
 import { formatCurrency } from '@/lib/constants';
-import { CAPABILITY_TIER_REQUIREMENTS, isSelfServiceCapabilityId } from '@/lib/capabilities/types';
+import { isSelfServiceCapabilityId } from '@/lib/capabilities/types';
+import { preBusinessTierRequirements } from '@/shared/capabilities';
 import type { StepPlanProps } from './types';
 
 export function StepPlan({
@@ -16,8 +17,10 @@ export function StepPlan({
   setStep,
 }: StepPlanProps) {
   const planOrder = ['free', 'growth', 'business'] as const;
+  // S10: pre-business surface (no business country) — global-default tier map, inert today. See TODO.
+  const tierRequirements = preBusinessTierRequirements();
   const eligibleCapabilities = selectedCapabilities.filter(capability =>
-    isSelfServiceCapabilityId(capability) && planOrder.indexOf(CAPABILITY_TIER_REQUIREMENTS[capability] || 'free') <= planOrder.indexOf(selectedPlan));
+    isSelfServiceCapabilityId(capability) && planOrder.indexOf(tierRequirements[capability] || 'free') <= planOrder.indexOf(selectedPlan));
   const omittedCount = selectedCapabilities.length - eligibleCapabilities.length;
   const feeLabel = (tier: typeof planOrder[number]) => {
     const pricing = localTiers[tier];

@@ -18,7 +18,11 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock('next/link', () => ({ default: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
-vi.mock('@/components/dashboard/DashboardProvider', () => ({ useCapabilities: () => [] }));
+vi.mock('@/components/dashboard/DashboardProvider', async () => {
+  // S10: AccountTab now reads useTierRequirements; return the built-in constant (inert default).
+  const { CAPABILITY_TIER_REQUIREMENTS } = await vi.importActual<typeof import('@/shared/capabilities')>('@/shared/capabilities');
+  return { useCapabilities: () => [], useTierRequirements: () => CAPABILITY_TIER_REQUIREMENTS };
+});
 vi.mock('@/components/dashboard/ReAuthModal', () => ({ ReAuthModal: () => null }));
 vi.mock('@/lib/supabase/client', () => ({
   createClient: () => ({
