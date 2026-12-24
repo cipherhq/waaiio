@@ -15,31 +15,33 @@
  *     token (never the body), error mapping and lock retry; plus lateAdminDbError and
  *     withLockRetry directly.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { NextRequest } from 'next/server';
 
 type Op = { m: string; a: unknown[] };
 type Res = { data: unknown; error: { code?: string; message?: string } | null };
 type Call = { table: string; ops: Op[] };
+/** A callable mock stand-in: `ReturnType<typeof vi.fn>` widens to `Mock<Procedure | Constructable>`, which TS will not let you call. */
+type FnMock = Mock<(...args: any[]) => any>;
 
 const h = vi.hoisted(() => ({
   db: null as unknown,
   calls: [] as { table: string; ops: { m: string; a: unknown[] }[] }[],
   handler: (() => ({ data: null, error: null })) as (table: string, ops: { m: string; a: unknown[] }[]) => { data: unknown; error: unknown },
-  rpc: null as unknown as ReturnType<typeof vi.fn>,
+  rpc: null as unknown as FnMock,
   user: { id: 'user-1' } as { id: string } | null,
   guard: { allowed: true } as Record<string, unknown>,
   admin: { userId: 'admin-1', sessionId: 'sess-1', role: 'admin' } as Record<string, unknown> | null,
   requiredRoles: [] as unknown[],
-  sendTemplate: null as unknown as ReturnType<typeof vi.fn>,
-  sendText: null as unknown as ReturnType<typeof vi.fn>,
-  resolve: null as unknown as ReturnType<typeof vi.fn>,
+  sendTemplate: null as unknown as FnMock,
+  sendText: null as unknown as FnMock,
+  resolve: null as unknown as FnMock,
   resolverBuilt: 0,
   fireOrderStatusAutomation: vi.fn(),
-  sendOrEmail: null as unknown as ReturnType<typeof vi.fn>,
-  findCustomerEmail: null as unknown as ReturnType<typeof vi.fn>,
+  sendOrEmail: null as unknown as FnMock,
+  findCustomerEmail: null as unknown as FnMock,
   sendEmail: vi.fn(),
-  initializePayment: null as unknown as ReturnType<typeof vi.fn>,
+  initializePayment: null as unknown as FnMock,
 }));
 
 function makeDb() {
@@ -127,6 +129,13 @@ const updates = (table = 'orders') => h.calls.filter(c => c.table === table && i
 
 function post(url: string, body: unknown) {
   return new NextRequest(`https://app.test${url}`, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } });
+}
+
+/** Route handlers always return a response; narrows the inferred `| undefined` away so a
+ *  missing response fails loudly here instead of surfacing as `.status` of undefined. */
+function must<T>(value: T | undefined): T {
+  if (value === undefined) throw new Error('route handler returned no response');
+  return value;
 }
 
 function noMessageSent() {
@@ -577,7 +586,7 @@ describe('/api/orders/[id]/late-payment — shop panel and Acknowledge', () => {
       return { data: null, error: null };
     };
   };
-  const get = (biz = 'biz-1') => panelGet(new NextRequest(`https://app.test/api/orders/${ORDER}/late-payment?businessId=${biz}`), params);
+  const get = async (biz = 'biz-1') => must(await panelGet(new NextRequest(`https://app.test/api/orders/${ORDER}/late-payment?businessId=${biz}`), params));
   const expectedText = (kind: 'late' | 'payment_review', reason: string, custody: string) =>
     orderPanelText(kind, reason as never, custody as never, { amount: formatCurrencyCode(5000, 'NGN', 'en-NG'), date: lateDueDate(base.created_at) });
 
@@ -598,7 +607,7 @@ describe('/api/orders/[id]/late-payment — shop panel and Acknowledge', () => {
   });
 
   it('GET without businessId → 400', async () => {
-    const res = await panelGet(new NextRequest(`https://app.test/api/orders/${ORDER}/late-payment`), params);
+    const res = must(await panelGet(new NextRequest(`https://app.test/api/orders/${ORDER}/late-payment`), params));
     expect(res.status).toBe(400);
   });
 
@@ -682,7 +691,7 @@ describe('/api/orders/[id]/late-payment — shop panel and Acknowledge', () => {
     expect((await get()).status).toBe(500);
   });
 
-  const ack = (body: unknown) => panelPost(post(`/api/orders/${ORDER}/late-payment`, body), params);
+  const ack = async (body: unknown) => must(await panelPost(post(`/api/orders/${ORDER}/late-payment`, body), params));
 
   it('POST calls svc_late_payment_acknowledge as the shop, with the user and the body business', async () => {
     script(base);

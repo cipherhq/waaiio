@@ -44,7 +44,7 @@ class Database {
     auth: { getUser: async () => ({ data: { user: this.user ? { id: this.user } : null } }) },
     from: (table: string) => new Query(this, table),
   };
-  rows(table: string) {
+  rows(table: string): Row[] {
     if (table === 'businesses') return this.businesses;
     if (table === 'business_payouts') return this.payouts;
     // account_number_last4 as M549's generated column computes it.

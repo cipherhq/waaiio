@@ -151,7 +151,7 @@ describe('#1193 checklist route (server-side skip state, Q9b = A)', () => {
 
   it('stores a skip in businesses.metadata.onboarding_checklist, keeping the rest of metadata', async () => {
     expect((await checklistRoute(req({ business_id: biz, item: 'address', action: 'skip' }))).status).toBe(200);
-    const [, update] = h.updates.find(([t]) => t === 'businesses') as [string, { metadata: any }];
+    const [, update] = (h.updates as Array<[string, { metadata: any }]>).find(([t]) => t === 'businesses')!;
     expect(update.metadata.other).toBe(1);
     expect(update.metadata.onboarding_checklist.skipped.address).toEqual(expect.any(String));
   });

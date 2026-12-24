@@ -76,6 +76,31 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=6144
         run: npx next build
 
+  # ── Whole-project TypeScript check (test files included) ──
+  # `next build` only type-checks the app import graph; test files are inside tsconfig but
+  # never checked, so type errors in them pass CI green. This job runs tsc over everything
+  # tsconfig includes. Body in scripts/ci-typecheck.sh to keep this file lean.
+  typecheck:
+    name: Typecheck (whole project)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.11.1
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck (tsc --noEmit, includes test files)
+        run: bash scripts/ci-typecheck.sh
+
   # ── Release Gate V2 ──
   release-gate:
     name: "Release Gate V2 Phase 1 — Tooling Self-Test"
