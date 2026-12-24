@@ -12,6 +12,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { getEffectiveCapabilities, canModifyCapability } from '@/lib/capabilities/policy';
+import { getUserFacingCapabilities } from '@/lib/bot/handlers/flow-routing';
 import { CAPABILITY_TIER_REQUIREMENTS, resolveCapabilityTierRequirements } from '@/shared/capabilities';
 
 // Every capability gated at a threaded enforcement site. The ONLY change each site makes is to
@@ -66,6 +67,27 @@ describe('S10 getEffectiveCapabilities is inert with the default-resolved map', 
     expect(getEffectiveCapabilities({ ...params, tierRequirements: DEFAULT_MAP }))
       .toEqual(getEffectiveCapabilities(params));
   });
+});
+
+// The WhatsApp bot authoritative sites all resolve the same policy and then project it:
+//   lib/bot/bot.service.ts :2785 (new-conversation menu/routing), :1802 (session-resume + CAS-007
+//   revocation), :6287 (Verify/genuine_check path), and lib/bot/dedicated-voice.ts (voice-provider +
+//   chat-media eligibility). Each now passes `tierRequirements` into getEffectiveCapabilities and the
+//   menu/voice paths read getUserFacingCapabilities(effective). The inertness claim for those sites:
+//   with the default-resolved map, BOTH the full effective set AND its user-facing projection are
+//   byte-identical to the no-map result — so the bot menu, revocation and voice are unchanged.
+describe('S10 bot.service + dedicated-voice sites are inert with the default-resolved map', () => {
+  for (const tier of TIERS) {
+    for (const [label, trialEndsAt] of [['no trial', null], ['active trial', FUTURE], ['expired trial', PAST]] as const) {
+      it(`effective set and user-facing projection match the no-map result for ${tier} / ${label}`, () => {
+        const params = { configuredCapabilities: CONFIGURED, overrides: [], tier, trialEndsAt };
+        const noMap = getEffectiveCapabilities(params).effective;
+        const withDefaultMap = getEffectiveCapabilities({ ...params, tierRequirements: DEFAULT_MAP }).effective;
+        expect(withDefaultMap).toEqual(noMap); // full set (menu/routing + CAS-007 revocation)
+        expect(getUserFacingCapabilities(withDefaultMap)).toEqual(getUserFacingCapabilities(noMap)); // menu + voice
+      });
+    }
+  }
 });
 
 describe('S10 canModifyCapability is inert with the default-resolved map', () => {

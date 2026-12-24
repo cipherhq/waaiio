@@ -26,6 +26,7 @@ import { getLocale, formatCurrency, type BusinessCategoryKey, type FlowType, typ
 import { loadCountries } from '@/lib/countries';
 import { getConfiguredCapabilities } from '@/lib/capabilities/service';
 import { getEffectiveCapabilities as resolveEffectiveCaps } from '@/lib/capabilities/policy';
+import { getResolvedTierRequirements } from '@/lib/capabilities/tier-requirements';
 import { resolveFeatureTrialEndsAt } from '@/lib/trial-status';
 import { trackInboundMessage } from '@/lib/bot/conversation-guard';
 import { getCategoryLabels } from '@/lib/categoryConfig';
@@ -1799,11 +1800,15 @@ export class BotService {
 
           // Feature-trial clock (set at sign-up, M525); independent of the messaging credit
           const featureTrialEndsAt = await resolveFeatureTrialEndsAt(this.supabase, currentBiz.id as string);
+          // S10: per-country tier map (inert until plan_features is set; else the built-in constant).
+          // Authoritative: this drives the session's refreshed capability set and CAS-007 revocation.
+          const tierRequirements = await getResolvedTierRequirements(currentBiz.country_code as string | null);
           const policyResult = resolveEffectiveCaps({
             configuredCapabilities: configuredRows,
             overrides,
             tier: (currentBiz.subscription_tier as string) || 'free',
             trialEndsAt: featureTrialEndsAt,
+            tierRequirements,
           });
 
           // Refresh the session's capabilities array with CURRENT effective set
@@ -2782,11 +2787,15 @@ export class BotService {
 
         // Feature-trial clock (set at sign-up, M525); independent of the messaging credit
         const featureTrialEndsAt = await resolveFeatureTrialEndsAt(this.supabase, business.id);
+        // S10: per-country tier map (inert until plan_features is set; else the built-in constant).
+        // Authoritative: this drives the new-conversation bot menu/routing capability set.
+        const tierRequirements = await getResolvedTierRequirements(business.country_code);
         const policyResult = resolveEffectiveCaps({
           configuredCapabilities: withLegacyPublicCapabilities(capResult.rows, getLegacyDefaultCapabilities(business.category)),
           overrides,
           tier: business.subscription_tier,
           trialEndsAt: featureTrialEndsAt,
+          tierRequirements,
         });
         // Verify application routing is introduced only in the later approved PR.
         capabilities = await resolveCustomerBotCapabilities(this.supabase, policyResult.effective);
@@ -6257,7 +6266,7 @@ export class BotService {
     // Fetch the selected/fixed business only. The same status, block and
     // moved-own-number guards as ordinary session creation apply to this route.
     const { data: shop, error: shopError } = await this.supabase.from('businesses')
-      .select(`id,name,status,metadata,messaging_suspended,bot_code,wa_method,assigned_channel_id,whatsapp_channel_id,subscription_tier,category,flow_type,trial_ends_at,timezone,is_whitelabel,${VISIT_AUTOMATION_EMBED}`)
+      .select(`id,name,status,metadata,messaging_suspended,bot_code,wa_method,assigned_channel_id,whatsapp_channel_id,subscription_tier,category,flow_type,trial_ends_at,timezone,is_whitelabel,country_code,${VISIT_AUTOMATION_EMBED}`)
       .eq('id', businessId).maybeSingle();
     if (shopError || !shop) return prefill || !!existingState || messageType !== 'text';
     if (shop.status !== 'active') {
@@ -6284,8 +6293,10 @@ export class BotService {
       && (overrides.data || []).some(c => c.capability === 'genuine_check');
     if (!prefill && !displayedVerifySelection && !existingState && messageType === 'text' && !granted) return false;
     const featureTrial = await resolveFeatureTrialEndsAt(this.supabase, businessId);
+    // S10: per-country tier map (inert until plan_features is set; else the built-in constant).
+    const tierRequirements = await getResolvedTierRequirements((shop as { country_code?: string | null }).country_code);
     const policy = resolveEffectiveCaps({ configuredCapabilities: withLegacyPublicCapabilities(configured.ok ? configured.rows : [], getLegacyDefaultCapabilities(shop.category)),
-      overrides: (overrides.data || []).map(r => r.capability), tier: shop.subscription_tier, trialEndsAt: featureTrial });
+      overrides: (overrides.data || []).map(r => r.capability), tier: shop.subscription_tier, trialEndsAt: featureTrial, tierRequirements });
     const replyBase = { businessName: shop.name, language: session?.business_id === businessId ? language : undefined, timezone: shop.timezone, subscriptionTier: shop.subscription_tier,
       isWhitelabel: shop.is_whitelabel, liveChat: policy.effective.includes('chat') };
     if (!granted && !prefill) {

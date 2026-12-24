@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { getConfiguredCapabilities } from '@/lib/capabilities/service';
 import { getLegacyDefaultCapabilities, withLegacyPublicCapabilities } from '@/lib/capabilities/legacy-defaults';
 import { getEffectiveCapabilities as resolveEffectiveCaps } from '@/lib/capabilities/policy';
+import { getResolvedTierRequirements } from '@/lib/capabilities/tier-requirements';
 import { getUserFacingCapabilities } from './handlers/flow-routing';
 import { chatAudioType, newObjectName, PRIVATE_UPLOADS_BUCKET, PRIVATE_UPLOADS_MAX_BYTES } from '@/lib/storage/private-uploads';
 import { getVoiceNotSupportedMessage } from './ai-tier-guard';
@@ -75,15 +76,19 @@ export function voiceRequiresTypedInput(text: string, step: string | null): bool
 /** The same configured/legacy/override/tier policy used by the ordinary bot. */
 export async function voiceChatCapabilities(db: SupabaseClient, businessId: string) {
   const [business, configured, overrides] = await Promise.all([
-    db.from('businesses').select('category, subscription_tier, feature_trial_ends_at').eq('id', businessId).single(),
+    db.from('businesses').select('category, subscription_tier, feature_trial_ends_at, country_code').eq('id', businessId).single(),
     getConfiguredCapabilities(db, businessId),
     db.from('capability_overrides').select('capability').eq('business_id', businessId),
   ]);
   if (business.error || !business.data || !configured.ok || overrides.error) return null;
   const rows = withLegacyPublicCapabilities(configured.rows, getLegacyDefaultCapabilities(business.data.category));
+  // S10: per-country tier map (inert until plan_features is set; else the built-in constant).
+  // The returned set gates voice-provider eligibility and chat-media handling downstream.
+  const tierRequirements = await getResolvedTierRequirements((business.data as { country_code?: string | null }).country_code);
   return getUserFacingCapabilities(resolveEffectiveCaps({
     configuredCapabilities: rows, overrides: (overrides.data ?? []).map(row => row.capability),
     tier: business.data.subscription_tier ?? 'free', trialEndsAt: business.data.feature_trial_ends_at,
+    tierRequirements,
   }).effective);
 }
 
