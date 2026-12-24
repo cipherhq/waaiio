@@ -18,6 +18,7 @@ import {
   replyFairUseProblem,
   replyFairUseTimestampOk,
   serializeReplyFairUse,
+  parseReplyFairUse,
   hasReplyFairUseErrors,
 } from '../pages/PlatformSettings';
 
@@ -143,6 +144,43 @@ describe('serializeReplyFairUse + hasReplyFairUseErrors', () => {
       { country: 'GH', marketing: '0.06', utility: '', authentication: '', service: '' },
     ] };
     expect(hasReplyFairUseErrors(serializeReplyFairUse(draft))).toBe(false);
+  });
+
+  // Remount = parseReplyFairUse(value). An in-progress/invalid row must survive the
+  // round-trip, not be dropped (which would later let a save silently delete rates).
+  it('preserves an orphan row through serialize → parse (remount), still blocking', () => {
+    const draft = { ...FULL_DRAFT, rates: [{ country: '', marketing: '0.05', utility: '', authentication: '', service: '' }] };
+    const back = parseReplyFairUse(serializeReplyFairUse(draft));
+    expect(back.rates).toHaveLength(1);
+    expect(back.rates[0].marketing).toBe('0.05');
+    expect(hasReplyFairUseErrors(serializeReplyFairUse(back))).toBe(true);
+  });
+
+  it('preserves a one-letter in-progress country through remount', () => {
+    const draft = { ...FULL_DRAFT, rates: [{ country: 'N', marketing: '', utility: '', authentication: '', service: '' }] };
+    const back = parseReplyFairUse(serializeReplyFairUse(draft));
+    expect(back.rates).toHaveLength(1);
+    expect(back.rates[0].country).toBe('N');
+  });
+
+  it('preserves both duplicate-country rows through remount (no collapse)', () => {
+    const draft = { ...FULL_DRAFT, rates: [
+      { country: 'NG', marketing: '0.05', utility: '', authentication: '', service: '' },
+      { country: 'NG', marketing: '0.06', utility: '', authentication: '', service: '' },
+    ] };
+    const back = parseReplyFairUse(serializeReplyFairUse(draft));
+    expect(back.rates).toHaveLength(2);
+    expect(hasReplyFairUseErrors(serializeReplyFairUse(back))).toBe(true);
+  });
+
+  it('a clean save carries no sentinel or __rfu_rows__ and round-trips losslessly', () => {
+    const draft = { ...FULL_DRAFT, rates: [{ country: 'NG', marketing: '0.05', utility: '', authentication: '', service: '' }] };
+    const s = serializeReplyFairUse(draft);
+    expect(JSON.parse(s)).not.toHaveProperty('__rfu_rows__');
+    expect(JSON.parse(s)).not.toHaveProperty('__rfu_rows_invalid__');
+    const back = parseReplyFairUse(s);
+    expect(back.rates).toEqual([{ country: 'NG', marketing: '0.05', utility: '', authentication: '', service: '' }]);
+    expect(hasReplyFairUseErrors(serializeReplyFairUse(back))).toBe(false);
   });
 });
 

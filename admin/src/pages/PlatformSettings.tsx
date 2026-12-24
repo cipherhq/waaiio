@@ -687,20 +687,32 @@ function rateRowsProblem(rows: ReplyRateRow[]): string | null {
 
 function numStr(v: unknown): string { return typeof v === 'number' ? String(v) : ''; }
 
-function parseReplyFairUse(value: string): ReplyFairUseDraft {
+export function parseReplyFairUse(value: string): ReplyFairUseDraft {
   let o: Record<string, unknown> = {};
   try { const p = JSON.parse(value); if (p && typeof p === 'object' && !Array.isArray(p)) o = p as Record<string, unknown>; } catch { /* start blank */ }
   const tiers = (o.monthly_free_replies_by_tier && typeof o.monthly_free_replies_by_tier === 'object')
     ? o.monthly_free_replies_by_tier as Record<string, unknown> : {};
   const ratesObj = (o.meta_cost_usd_rates && typeof o.meta_cost_usd_rates === 'object' && !Array.isArray(o.meta_cost_usd_rates))
     ? o.meta_cost_usd_rates as Record<string, Record<string, unknown>> : {};
-  const rates: ReplyRateRow[] = Object.entries(ratesObj).map(([country, cats]) => ({
-    country,
-    marketing: numStr((cats || {}).marketing),
-    utility: numStr((cats || {}).utility),
-    authentication: numStr((cats || {}).authentication),
-    service: numStr((cats || {}).service),
-  }));
+  // In-progress rows that serialize could not represent were carried in __rfu_rows__;
+  // restore them verbatim so a remount keeps the row the admin was editing.
+  const savedRows = Array.isArray(o.__rfu_rows__) ? o.__rfu_rows__ as Array<Record<string, unknown>> : null;
+  const cell = (v: unknown): string => typeof v === 'string' ? v : numStr(v);
+  const rates: ReplyRateRow[] = savedRows
+    ? savedRows.map(r => ({
+        country: typeof (r || {}).country === 'string' ? (r as Record<string, unknown>).country as string : '',
+        marketing: cell((r || {}).marketing),
+        utility: cell((r || {}).utility),
+        authentication: cell((r || {}).authentication),
+        service: cell((r || {}).service),
+      }))
+    : Object.entries(ratesObj).map(([country, cats]) => ({
+        country,
+        marketing: numStr((cats || {}).marketing),
+        utility: numStr((cats || {}).utility),
+        authentication: numStr((cats || {}).authentication),
+        service: numStr((cats || {}).service),
+      }));
   return {
     tiers: { free: numStr(tiers.free), growth: numStr(tiers.growth), business: numStr(tiers.business) },
     trial_free_replies: numStr(o.trial_free_replies),
@@ -730,7 +742,10 @@ export function serializeReplyFairUse(d: ReplyFairUseDraft): string {
     // Orphan or duplicate rows can't be represented faithfully; emit an unknown key so
     // the mirror validator (and the parent Save guard) reject the save. The editor banner
     // shows the friendly rateRowsProblem message. This sentinel never reaches the DB.
+    // Carry the raw rows too, so a remount (parseReplyFairUse(value)) restores the
+    // in-progress rows instead of dropping them; parse ignores these keys for a clean save.
     obj.__rfu_rows_invalid__ = true;
+    obj.__rfu_rows__ = rateRows;
   } else if (rateRows.length > 0) {
     const m: Record<string, Record<string, number>> = {};
     for (const r of rateRows) {
