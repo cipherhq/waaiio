@@ -184,6 +184,144 @@ describe('serializeReplyFairUse + hasReplyFairUseErrors', () => {
   });
 });
 
+// ── M686: per-country overrides (by_country) + null = "no limit" ──────────────
+
+describe('replyFairUseProblem — M686 by_country + null-as-no-limit', () => {
+  it('accepts null as "no limit" for every tier value and every scalar', () => {
+    expect(replyFairUseProblem({
+      monthly_free_replies_by_tier: { free: null, growth: null, business: null },
+      trial_free_replies: null, reply_grace_per_month: null, payment_step_exempt_daily_cap: null,
+      soft_until: null, counting_starts_at: null,
+    })).toBeNull();
+  });
+
+  it('accepts global tiers null + a by_country.NG override (the Nigeria activation shape)', () => {
+    expect(replyFairUseProblem({
+      monthly_free_replies_by_tier: { free: null, growth: null, business: null },
+      trial_free_replies: null, reply_grace_per_month: null, payment_step_exempt_daily_cap: 30,
+      soft_until: null, counting_starts_at: null,
+      by_country: { NG: { monthly_free_replies_by_tier: { free: 60, growth: 700, business: 2000 }, trial_free_replies: 150 } },
+    })).toBeNull();
+  });
+
+  it('accepts a by_country entry that overrides only a subset (one scalar)', () => {
+    expect(replyFairUseProblem({ ...VALID, by_country: { NG: { reply_grace_per_month: 5 } } })).toBeNull();
+    expect(replyFairUseProblem({ ...VALID, by_country: { NG: {} } })).toBeNull(); // empty override is a no-op
+  });
+
+  it('rejects an invalid country code in by_country', () => {
+    expect(replyFairUseProblem({ ...VALID, by_country: { NGA: { trial_free_replies: 1 } } })).toBeTruthy();
+    expect(replyFairUseProblem({ ...VALID, by_country: { ng: { trial_free_replies: 1 } } })).toBeTruthy();
+  });
+
+  it('rejects an unknown key inside a by_country entry (payment_step cap is not per-country)', () => {
+    expect(replyFairUseProblem({ ...VALID, by_country: { NG: { payment_step_exempt_daily_cap: 10 } } })).toBeTruthy();
+    expect(replyFairUseProblem({ ...VALID, by_country: { NG: { surprise: 1 } } })).toBeTruthy();
+  });
+
+  it('rejects a partial tier override inside by_country (must have all three)', () => {
+    expect(replyFairUseProblem({ ...VALID, by_country: { NG: { monthly_free_replies_by_tier: { free: 60 } } } })).toBeTruthy();
+  });
+
+  it('rejects an out-of-range value inside a by_country entry', () => {
+    expect(replyFairUseProblem({ ...VALID, by_country: { NG: { trial_free_replies: 1_000_001 } } })).toBeTruthy();
+    expect(replyFairUseProblem({ ...VALID, by_country: { NG: { reply_grace_per_month: -1 } } })).toBeTruthy();
+  });
+
+  it('rejects a non-object by_country', () => {
+    expect(replyFairUseProblem({ ...VALID, by_country: [] })).toBeTruthy();
+    expect(replyFairUseProblem({ ...VALID, by_country: 5 })).toBeTruthy();
+  });
+});
+
+describe('serialize/parse round-trip — by_country and null (M686)', () => {
+  // (a) A by_country-bearing object survives load → edit → save without loss.
+  it('round-trips a by_country.NG object (global null tiers + NG numbers) losslessly', () => {
+    const obj = {
+      monthly_free_replies_by_tier: { free: null, growth: null, business: null },
+      soft_until: null, counting_starts_at: null,
+      trial_free_replies: null, reply_grace_per_month: null, payment_step_exempt_daily_cap: 30,
+      by_country: { NG: { monthly_free_replies_by_tier: { free: 60, growth: 700, business: 2000 }, trial_free_replies: 150 } },
+    };
+    const draft = parseReplyFairUse(JSON.stringify(obj));
+    const back = JSON.parse(serializeReplyFairUse(draft));
+    expect(back).toEqual(obj);                // deep-equal: nothing dropped, null preserved
+    expect(hasReplyFairUseErrors(serializeReplyFairUse(draft))).toBe(false);
+    // Idempotent: serialize ∘ parse is stable (so a remount never drifts).
+    expect(serializeReplyFairUse(parseReplyFairUse(serializeReplyFairUse(draft)))).toBe(serializeReplyFairUse(draft));
+  });
+
+  it('round-trips multiple by_country entries and a per-country "No limit" (null)', () => {
+    const obj = {
+      monthly_free_replies_by_tier: { free: 60, growth: 700, business: 2000 },
+      soft_until: null, counting_starts_at: null,
+      trial_free_replies: 150, reply_grace_per_month: 20, payment_step_exempt_daily_cap: 30,
+      by_country: {
+        NG: { monthly_free_replies_by_tier: { free: 60, growth: 700, business: 2000 }, trial_free_replies: 150 },
+        GH: { reply_grace_per_month: null },   // GH: grace explicitly unlimited
+      },
+    };
+    const back = JSON.parse(serializeReplyFairUse(parseReplyFairUse(JSON.stringify(obj))));
+    expect(back).toEqual(obj);
+  });
+
+  // (b) A null tier value and a null scalar survive load → edit → save as null (not 0, not dropped).
+  it('round-trips a null tier value and a null scalar as null (not 0, not dropped)', () => {
+    const obj = {
+      monthly_free_replies_by_tier: { free: null, growth: 700, business: 2000 },
+      soft_until: null, counting_starts_at: null,
+      trial_free_replies: null, reply_grace_per_month: 20, payment_step_exempt_daily_cap: 30,
+    };
+    const back = JSON.parse(serializeReplyFairUse(parseReplyFairUse(JSON.stringify(obj))));
+    expect(back.monthly_free_replies_by_tier.free).toBeNull();
+    expect(back.trial_free_replies).toBeNull();
+    expect(back).toEqual(obj);
+    expect(hasReplyFairUseErrors(JSON.stringify(obj))).toBe(false);
+  });
+
+  it('an empty required field stays blocked (unfilled ≠ No limit)', () => {
+    // free unfilled ('') is omitted → mirror blocks; it must NOT become null ("No limit").
+    const draft = {
+      tiers: { free: '', growth: '700', business: '2000' },
+      trial_free_replies: '150', reply_grace_per_month: '20', payment_step_exempt_daily_cap: '30',
+      soft_until: '', counting_starts_at: '', rates: [], byCountry: [],
+    };
+    expect(hasReplyFairUseErrors(serializeReplyFairUse(draft))).toBe(true);
+    expect(JSON.parse(serializeReplyFairUse(draft)).monthly_free_replies_by_tier).not.toHaveProperty('free');
+  });
+
+  it('blocks an orphan/invalid country override and preserves it through a remount', () => {
+    const draft = {
+      tiers: { free: '60', growth: '700', business: '2000' },
+      trial_free_replies: '150', reply_grace_per_month: '20', payment_step_exempt_daily_cap: '30',
+      soft_until: '', counting_starts_at: '', rates: [],
+      byCountry: [{ country: '', tiers: { free: '60', growth: '700', business: '2000' }, trial_free_replies: '', reply_grace_per_month: '' }],
+    };
+    const s = serializeReplyFairUse(draft);
+    expect(hasReplyFairUseErrors(s)).toBe(true);           // no country code → blocked
+    const back = parseReplyFairUse(s);
+    expect(back.byCountry).toHaveLength(1);                 // the in-progress row survived the remount
+    expect(back.byCountry?.[0].tiers.free).toBe('60');
+    expect(hasReplyFairUseErrors(serializeReplyFairUse(back))).toBe(true);
+    // Carried under the sentinel, never emitted as a (partial) by_country object.
+    expect(JSON.parse(s)).toHaveProperty('__rfu_countries__');
+    expect(JSON.parse(s)).not.toHaveProperty('by_country');
+  });
+
+  it('a clean by_country save carries no sentinel keys', () => {
+    const draft = {
+      tiers: { free: '60', growth: '700', business: '2000' },
+      trial_free_replies: '150', reply_grace_per_month: '20', payment_step_exempt_daily_cap: '30',
+      soft_until: '', counting_starts_at: '', rates: [],
+      byCountry: [{ country: 'NG', tiers: { free: '60', growth: '700', business: '2000' }, trial_free_replies: '150', reply_grace_per_month: '' }],
+    };
+    const parsed = JSON.parse(serializeReplyFairUse(draft));
+    expect(parsed).not.toHaveProperty('__rfu_countries__');
+    expect(parsed).not.toHaveProperty('__rfu_country_invalid__');
+    expect(parsed.by_country.NG).toEqual({ monthly_free_replies_by_tier: { free: 60, growth: 700, business: 2000 }, trial_free_replies: 150 });
+  });
+});
+
 // ── Rendered editor ──────────────────────────────────────────────────────────
 
 const { mockSettings, mockAdminDb, mockSupabase } = vi.hoisted(() => {
@@ -286,5 +424,33 @@ describe('PlatformSettings — reply_fair_use structured editor (rendered)', () 
     expect(screen.getByTestId('rfu-rate-0')).toBeInTheDocument();
     expect(screen.getByTestId('reply-fair-use-error')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Create Setting/i })).toBeDisabled();
+  });
+
+  it('adds a per-country override block with tier + scalar fields', async () => {
+    await openEditor();
+    await user.click(screen.getByTestId('rfu-add-country'));
+    const block = screen.getByTestId('rfu-country-0');
+    expect(block).toBeInTheDocument();
+    expect(within(block).getByTestId('rfu-country-0-tier-free')).toBeInTheDocument();
+    expect(within(block).getByTestId('rfu-country-0-trial_free_replies')).toBeInTheDocument();
+    // The payment-step cap is NOT per-country.
+    expect(within(block).queryByTestId('rfu-country-0-payment_step_exempt_daily_cap')).toBeNull();
+  });
+
+  it('a "No limit" toggle sets a tier to null and disables its number input', async () => {
+    await openEditor();
+    const noLimit = screen.getByTestId('rfu-tier-free-nolimit');
+    await user.click(noLimit);
+    expect(screen.getByTestId('rfu-tier-free')).toBeDisabled();
+  });
+
+  it('offers a raw-JSON escape hatch and returns to the structured editor', async () => {
+    await openEditor();
+    await user.click(screen.getByTestId('rfu-mode-toggle'));           // → raw JSON
+    expect(screen.getByTestId('rfu-json-editor')).toBeInTheDocument();
+    expect(screen.queryByTestId('rfu-tier-free')).toBeNull();
+    await user.click(screen.getByTestId('rfu-mode-toggle'));           // → structured
+    expect(screen.getByTestId('rfu-tier-free')).toBeInTheDocument();
+    expect(screen.queryByTestId('rfu-json-editor')).toBeNull();
   });
 });
