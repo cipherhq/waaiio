@@ -7079,12 +7079,32 @@ export class BotService {
     const { LANGUAGE_CATALOG } = await import('@/lib/bot/languages');
 
     const catalog = LANGUAGE_CATALOG as ReadonlyArray<{ code: string; displayName: string; nativeName: string; certified: boolean }>;
+
+    // Flag emoji per language, shown on each option so the picker is easier
+    // to scan at a glance (Owner 2026-12-23: picker felt bland and text-heavy).
+    // A shared flag between Nigerian languages is fine — the native name next
+    // to it still differentiates.
+    const flagFor = (code: string): string => {
+      switch (code) {
+        case 'en': return '🇬🇧';
+        case 'pcm': return '🇳🇬';
+        case 'yo': return '🇳🇬';
+        case 'ig': return '🇳🇬';
+        case 'ha': return '🇳🇬';
+        case 'tw': return '🇬🇭';
+        case 'fr': return '🇫🇷';
+        case 'es': return '🇪🇸';
+        default: return '🌐';
+      }
+    };
+
     const rows = allowedLanguages
       .filter(code => code !== 'en') // English is the default, show others
       .map(code => {
         const entry = catalog.find(l => l.code === code);
+        const name = entry?.nativeName || entry?.displayName || code;
         return {
-          title: entry?.nativeName || entry?.displayName || code,
+          title: `${flagFor(code)} ${name}`,
           description: entry?.displayName || '',
           postbackText: `lang_pick_${code}`,
         };
@@ -7092,7 +7112,7 @@ export class BotService {
 
     // Always include English as the last option
     rows.push({
-      title: 'English',
+      title: `${flagFor('en')} English`,
       description: '',
       postbackText: 'lang_pick_en',
     });
@@ -7101,23 +7121,26 @@ export class BotService {
 
     const { getFlowCopy } = await import('@/lib/bot/flows/flow-localization');
 
-    // Build multilingual body: English line + one line per non-English offered language
-    const bodyLines: string[] = [getFlowCopy('en', 'lang.picker_body')];
+    // Build multilingual body: English line + one line per non-English offered
+    // language. Each line gets a 🌐 prefix and lines are separated by a blank
+    // line, so the picker reads cleanly instead of as a wall of text
+    // (Owner 2026-12-23).
+    const bodyLines: string[] = [`🌐 ${getFlowCopy('en', 'lang.picker_body')}`];
     for (const code of allowedLanguages) {
       if (code === 'en') continue;
       const localizedLine = getFlowCopy(code, 'lang.picker_body');
       // Only add if it differs from the English line (has a real translation)
-      if (localizedLine && localizedLine !== bodyLines[0]) {
+      if (localizedLine && localizedLine !== getFlowCopy('en', 'lang.picker_body')) {
         const entry = catalog.find(l => l.code === code);
         const tag = entry?.nativeName ? ` (${entry.nativeName})` : '';
-        bodyLines.push(`${localizedLine}${tag}`);
+        bodyLines.push(`🌐 ${localizedLine}${tag}`);
       }
     }
 
     await sender.sendList({
       to: from,
       title: business.name,
-      body: bodyLines.join('\n'),
+      body: bodyLines.join('\n\n'),
       buttonLabel: getFlowCopy('en', 'lang.picker_button'),
       items: rows,
     });
