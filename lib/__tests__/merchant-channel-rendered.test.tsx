@@ -11,7 +11,11 @@ import type { SettingsTabProps } from '@/app/dashboard/settings/tabs/types';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }), useSearchParams: () => new URLSearchParams() }));
 vi.mock('next/link', () => ({ default: ({ children, href, className }: { children: ReactNode; href: string; className?: string }) => <a href={href} className={className}>{children}</a> }));
-vi.mock('@/components/dashboard/DashboardProvider', () => ({ useCapabilities: () => ({}), useBusiness: () => ({ id: 'business', country_code: 'NG' }) }));
+vi.mock('@/components/dashboard/DashboardProvider', async () => {
+  // S10: AccountTab now reads useTierRequirements; return the built-in constant (inert default).
+  const { CAPABILITY_TIER_REQUIREMENTS } = await vi.importActual<typeof import('@/shared/capabilities')>('@/shared/capabilities');
+  return { useCapabilities: () => ({}), useBusiness: () => ({ id: 'business', country_code: 'NG' }), useTierRequirements: () => CAPABILITY_TIER_REQUIREMENTS };
+});
 vi.mock('@/components/dashboard/ReAuthModal', () => ({ ReAuthModal: () => null }));
 vi.mock('@/lib/supabase/client', () => ({ createClient: () => ({ auth: { setSession: vi.fn(), getUser: async () => ({ data: { user: null } }),
   mfa: { listFactors: async () => ({ data: { totp: [] }, error: null }) },

@@ -5,7 +5,11 @@ import type { ReactNode } from 'react';
 const f=vi.hoisted(()=>({from:vi.fn(),cancel:vi.fn(),bodies:[] as any[]}));
 vi.mock('next/navigation',()=>({useRouter:()=>({push:vi.fn()}),useSearchParams:()=>new URLSearchParams()}));
 vi.mock('next/link',()=>({default:({children}:{children:ReactNode})=><>{children}</>}));
-vi.mock('@/components/dashboard/DashboardProvider',()=>({useCapabilities:()=>({})}));
+vi.mock('@/components/dashboard/DashboardProvider', async () => {
+  // S10: AccountTab now reads useTierRequirements; return the built-in constant (inert default).
+  const { CAPABILITY_TIER_REQUIREMENTS } = await vi.importActual<typeof import('@/shared/capabilities')>('@/shared/capabilities');
+  return { useCapabilities: () => ({}), useTierRequirements: () => CAPABILITY_TIER_REQUIREMENTS };
+});
 // Re-authentication itself is unchanged; this fixture represents its successful callback.
 vi.mock('@/components/dashboard/ReAuthModal',()=>({ReAuthModal:({open,onConfirm,onClose}:any)=>open?<button onClick={async()=>{await onConfirm();onClose();}}>Password verified</button>:null}));
 vi.mock('@/lib/supabase/client',()=>({createClient:()=>({from:f.from,auth:{mfa:{listFactors:async()=>({data:{totp:[]},error:null})}}})}));

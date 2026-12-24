@@ -16,7 +16,11 @@ const m = vi.hoisted(() => ({
 }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }), useSearchParams: () => new URLSearchParams() }));
 vi.mock('next/link', () => ({ default: ({ children }: { children: ReactNode }) => <>{children}</> }));
-vi.mock('@/components/dashboard/DashboardProvider', () => ({ useCapabilities: () => ({}) }));
+vi.mock('@/components/dashboard/DashboardProvider', async () => {
+  // S10: AccountTab now reads useTierRequirements; return the built-in constant (inert default).
+  const { CAPABILITY_TIER_REQUIREMENTS } = await vi.importActual<typeof import('@/shared/capabilities')>('@/shared/capabilities');
+  return { useCapabilities: () => ({}), useTierRequirements: () => CAPABILITY_TIER_REQUIREMENTS };
+});
 vi.mock('@/components/dashboard/ReAuthModal', () => ({ ReAuthModal: () => null }));
 vi.mock('@/components/auth/useSigninRouteMode', () => ({ useSigninRouteMode: () => ({ routeMode: m.routeMode, forwardCaptcha: false }) }));
 vi.mock('@/components/auth/BotPasses', () => ({ useBotPasses: () => ({ ready: true, take: () => ['pass'], checks: null }) }));
