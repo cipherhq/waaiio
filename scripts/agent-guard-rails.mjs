@@ -9,7 +9,7 @@
  *   node scripts/agent-guard-rails.mjs commit-msg <message-file>
  *   node scripts/agent-guard-rails.mjs staged            (paths on stdin, one per line)
  *   node scripts/agent-guard-rails.mjs pre-push <remote-name> (git's pre-push lines on stdin)
- *   node scripts/agent-guard-rails.mjs rulebook          (AGENTS.md size, CLAUDE.md import)
+ *   node scripts/agent-guard-rails.mjs rulebook          (AGENTS.md size, CLAUDE.md import, ci.yml size)
  *   node scripts/agent-guard-rails.mjs range <base> <head>  (every commit in base..head)
  *
  * Exit 0 = allowed, 1 = refused (each reason printed), 2 = the check could not run.
@@ -51,6 +51,21 @@ const MACHINE_ONLY_EXACT = ['.claude/settings.local.json', '.mcp.json'];
 
 /** Owner 2026-12-17: Codex is set to read 65,536 bytes (project_doc_max_bytes); keep headroom. */
 const AGENTS_MD_MAX_BYTES = 60000;
+
+/**
+ * GitHub refuses a workflow file over 512,000 bytes and then runs NO job at all: the run is
+ * marked failed with zero jobs, so it reads as a mysterious whole-run failure rather than a size
+ * error. ci.yml reached 511,878 bytes with 122 bytes to spare before PR #1545 moved 21 inline
+ * step bodies into scripts/ and brought it back to 432,912.
+ *
+ * Refuse at 500,000 rather than at the cap, so there is still ~12 KB of room to move another
+ * body out instead of a branch whose CI cannot start. Sizes are measured in BYTES
+ * (statSync().size): ci.yml holds multi-byte UTF-8, so a character count reads ~1.4 KB small
+ * and would make this guard quietly too generous.
+ */
+const CI_WORKFLOW = '.github/workflows/ci.yml';
+const CI_WORKFLOW_MAX_BYTES = 500000;
+const GITHUB_WORKFLOW_CAP_BYTES = 512000;
 
 /**
  * Attribution lines in commits made before the rule was enforced stay in history
@@ -176,6 +191,22 @@ function checkRulebook() {
     const imports = readFileSync('CLAUDE.md', 'utf8').split('\n').some((l) => l.trim() === '@AGENTS.md');
     if (!imports) problems.push('CLAUDE.md does not import the shared rulebook (a line that is exactly "@AGENTS.md").');
     else console.log('PASS: CLAUDE.md imports @AGENTS.md.');
+  }
+  if (!existsSync(CI_WORKFLOW)) {
+    problems.push(`${CI_WORKFLOW} is missing.`);
+  } else {
+    const size = statSync(CI_WORKFLOW).size;
+    if (size > CI_WORKFLOW_MAX_BYTES) {
+      problems.push(
+        `${CI_WORKFLOW} is ${size} bytes; the limit is ${CI_WORKFLOW_MAX_BYTES} and GitHub's hard cap is ` +
+          `${GITHUB_WORKFLOW_CAP_BYTES}, above which GitHub runs no job at all and reports a bare failure ` +
+          'with zero jobs. Move a large inline "run:" body into scripts/ and call it with ' +
+          '"run: bash scripts/<name>.sh" (see scripts/ci-waaiio-delivery-603.sh), keeping the body verbatim ' +
+          'and the step\'s own env:.',
+      );
+    } else {
+      console.log(`PASS: ${CI_WORKFLOW} is ${size} bytes (limit ${CI_WORKFLOW_MAX_BYTES}, GitHub cap ${GITHUB_WORKFLOW_CAP_BYTES}).`);
+    }
   }
   if (problems.length) {
     refuse('the shared rulebook check failed.', problems);
