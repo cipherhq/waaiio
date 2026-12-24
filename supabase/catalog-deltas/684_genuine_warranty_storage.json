@@ -1,0 +1,730 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [],
+    "default": "false",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "boolean"
+   },
+   "after_sha256": "8297533d5dfe9297714c79d7fce4b1991c9dba7a34f9ee58a3f8eada63fad6ea",
+   "identity": "column:public.genuine_product_lines.warranty_enabled",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "integer"
+   },
+   "after_sha256": "a09b5329cddcbfcdc9114baaafe3af969fe9dd2a5c6c95037a26837a0d29795a",
+   "identity": "column:public.genuine_product_lines.warranty_months",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:public.genuine_product_lines.warranty_privacy_url",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.genuine_warranty_registrations.business_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:public.genuine_warranty_registrations.cleared_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "clock_timestamp()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "eafc3f546168b8528335b06c2ae72563b55065f0f898dbb9983b2cf3e7620ef8",
+   "identity": "column:public.genuine_warranty_registrations.created_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "date"
+   },
+   "after_sha256": "418ba098cfcaddf294a1be9a7dd3359c92ea1a38e2a8045f8bc6a220febb984a",
+   "identity": "column:public.genuine_warranty_registrations.expires_on",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:public.genuine_warranty_registrations.holder_email",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:public.genuine_warranty_registrations.holder_name",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:public.genuine_warranty_registrations.holder_phone",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "gen_random_uuid()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "efcf5c768bde6718ea5310aefd42725602962afe5bc7b36464b82d114617028f",
+   "identity": "column:public.genuine_warranty_registrations.id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.genuine_warranty_registrations.item_code_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.genuine_warranty_registrations.phone_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.genuine_warranty_registrations.product_line_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "date"
+   },
+   "after_sha256": "418ba098cfcaddf294a1be9a7dd3359c92ea1a38e2a8045f8bc6a220febb984a",
+   "identity": "column:public.genuine_warranty_registrations.purchased_on",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:public.genuine_warranty_registrations.shop_text",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((NOT warranty_enabled OR warranty_months IS NOT NULL) AND (warranty_months IS NULL OR warranty_months >= 1 AND warranty_months <= 120) AND (warranty_privacy_url IS NULL OR warranty_privacy_url ~~ 'https://%'::text AND length(warranty_privacy_url) <= 300 AND warranty_privacy_url !~ '[[:cntrl:][:space:]]'::text))",
+    "validated": true
+   },
+   "after_sha256": "0395859f234fd4a1120bf1710aa5da676ef9e9d20e6dc29ab0396dad564cd148",
+   "identity": "constraint:public.genuine_product_lines.genuine_line_warranty_684",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (cleared_at IS NULL OR holder_email IS NULL)",
+    "validated": true
+   },
+   "after_sha256": "1fc4e7119a7f75af9ec811c27decc1f3b6c322fe1de0bd0f01149a64254473ad",
+   "identity": "constraint:public.genuine_warranty_registrations.genuine_warranty_cleared_email_684",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (cleared_at IS NULL OR holder_name IS NULL)",
+    "validated": true
+   },
+   "after_sha256": "822cf5fe250f50df4462412be810bd79d44c2d5e1b6f126b6c46b7282666515a",
+   "identity": "constraint:public.genuine_warranty_registrations.genuine_warranty_cleared_name_684",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (expires_on >= purchased_on)",
+    "validated": true
+   },
+   "after_sha256": "ba8d709fa368ba2f46ff88bd644cee2357a0fdffe2aafb986d47b082de94beae",
+   "identity": "constraint:public.genuine_warranty_registrations.genuine_warranty_expiry_order_684",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (business_id, item_code_id) REFERENCES genuine_item_codes(business_id, id)",
+    "validated": true
+   },
+   "after_sha256": "516027c1065c6b9a23e581379e8da0d93e79b9910aa0acc347c4c3770c6c88d4",
+   "identity": "constraint:public.genuine_warranty_registrations.genuine_warranty_item_684",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (business_id, product_line_id) REFERENCES genuine_product_lines(business_id, id)",
+    "validated": true
+   },
+   "after_sha256": "015a536772024668c4a4f7834bd6ff2aaea24ba3b54907888d94c721b060f269",
+   "identity": "constraint:public.genuine_warranty_registrations.genuine_warranty_line_684",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (business_id, item_code_id)",
+    "validated": true
+   },
+   "after_sha256": "10b6a2d35dfdc4f26aac2e751b5fc55652c4b2a3c493fbc08b97574985feecba",
+   "identity": "constraint:public.genuine_warranty_registrations.genuine_warranty_one_per_code_684",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((cleared_at IS NULL) = (holder_phone IS NOT NULL))",
+    "validated": true
+   },
+   "after_sha256": "8fb9f750a5c68c4761b0b868146d9e411c79e207b58d2208b28a4992ad438b69",
+   "identity": "constraint:public.genuine_warranty_registrations.genuine_warranty_phone_until_cleared_684",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (business_id) REFERENCES businesses(id) ON DELETE CASCADE",
+    "validated": true
+   },
+   "after_sha256": "599b555b0623c7fac3c77b88ecb6c26d33d87e0c63320beb83966ecc4cf8d1a7",
+   "identity": "constraint:public.genuine_warranty_registrations.genuine_warranty_registrations_business_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (cleared_at IS NULL OR isfinite(cleared_at))",
+    "validated": true
+   },
+   "after_sha256": "6d74efc2a81001e5815229fe56a564d1f1dd8ae2fc5200d8a3f4737e53aeea45",
+   "identity": "constraint:public.genuine_warranty_registrations.genuine_warranty_registrations_cleared_at_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (isfinite(created_at))",
+    "validated": true
+   },
+   "after_sha256": "d5c1bac232c7bfb59a78db100779187d9a3c131b61d9a897a94d487a3d5376b1",
+   "identity": "constraint:public.genuine_warranty_registrations.genuine_warranty_registrations_created_at_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (holder_email IS NULL OR holder_email = lower(holder_email) AND length(holder_email) >= 6 AND length(holder_email) <= 254 AND holder_email ~ '^[^[:space:][:cntrl:]@]+@[^[:space:][:cntrl:]@]+\\.[^[:space:][:cntrl:]@]+$'::text)",
+    "validated": true
+   },
+   "after_sha256": "7b55243cb1c68de619f70a967fd21e9c4e3caf485f244d782b892466c50970a6",
+   "identity": "constraint:public.genuine_warranty_registrations.genuine_warranty_registrations_holder_email_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (holder_name IS NULL OR length(btrim(holder_name)) >= 1 AND length(btrim(holder_name)) <= 120 AND holder_name !~ '[[:cntrl:]]'::text)",
+    "validated": true
+   },
+   "after_sha256": "5352ea64aa527264e8a2b7be924075886fe3df960d8687a2b933e687f7a21e65",
+   "identity": "constraint:public.genuine_warranty_registrations.genuine_warranty_registrations_holder_name_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (holder_phone IS NULL OR length(holder_phone) >= 6 AND length(holder_phone) <= 20 AND holder_phone ~ '^\\+[0-9]+$'::text)",
+    "validated": true
+   },
+   "after_sha256": "18305e81053b8839e231f5f34d78c2fa488dbbafad38d1a7ba4ce3b57a9af8b4",
+   "identity": "constraint:public.genuine_warranty_registrations.genuine_warranty_registrations_holder_phone_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (phone_key ~ '^[0-9a-f]{64}$'::text)",
+    "validated": true
+   },
+   "after_sha256": "fef0576a61690ce08812f5269e37d3fd0f51da27dab53d0f6aa48657903124ea",
+   "identity": "constraint:public.genuine_warranty_registrations.genuine_warranty_registrations_phone_key_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (id)",
+    "validated": true
+   },
+   "after_sha256": "ceeed3e1b6b0f71197286468986349d099d90ea1af0bc7dc10eec8147ca0bd38",
+   "identity": "constraint:public.genuine_warranty_registrations.genuine_warranty_registrations_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (shop_text IS NULL OR length(btrim(shop_text)) >= 1 AND length(btrim(shop_text)) <= 160 AND shop_text !~ '[[:cntrl:]]'::text)",
+    "validated": true
+   },
+   "after_sha256": "592fc962c4ae8e2d3cc25e14a6aaa7d49d9f03fbabf0592a35df0ec121e0943c",
+   "identity": "constraint:public.genuine_warranty_registrations.genuine_warranty_registrations_shop_text_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business_id uuid, p_actor uuid, p_name text, p_batch text, p_made_on date, p_made_at text, p_best_before date, p_precision text, p_note text, p_placement text, p_threshold integer, p_age boolean, p_warranty_enabled boolean, p_warranty_months integer, p_warranty_privacy_url text",
+    "body_sha256": "fc5f207f41a076e551f903b094f5431b40d04304694782a56cc00bf226525b9c",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "uuid",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "310384a0640d4ca355ccbc1fd349f10ad56343d980d749dd89f27fa70c122e81",
+   "identity": "function:private.genuine_create_line_684(p_business_id uuid, p_actor uuid, p_name text, p_batch text, p_made_on date, p_made_at text, p_best_before date, p_precision text, p_note text, p_placement text, p_threshold integer, p_age boolean, p_warranty_enabled boolean, p_warranty_months integer, p_warranty_privacy_url text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business_id uuid, p_line_id uuid, p_actor uuid, p_name text, p_batch text, p_made_on date, p_made_at text, p_best_before date, p_precision text, p_note text, p_placement text, p_threshold integer, p_age boolean, p_warranty_enabled boolean, p_warranty_months integer, p_warranty_privacy_url text",
+    "body_sha256": "d9c4ee573c682709b1459fbf08f015487e8503f5ad972600519166bc728e0fbb",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "81609b73103d1a2f71487460454699e30fdb4ed6dc6e0c286168b6dabfd542b8",
+   "identity": "function:private.genuine_edit_line_684(p_business_id uuid, p_line_id uuid, p_actor uuid, p_name text, p_batch text, p_made_on date, p_made_at text, p_best_before date, p_precision text, p_note text, p_placement text, p_threshold integer, p_age boolean, p_warranty_enabled boolean, p_warranty_months integer, p_warranty_privacy_url text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business_id uuid, p_actor uuid, p_name text, p_batch text, p_made_on date, p_made_at text, p_best_before date, p_precision text, p_note text, p_placement text, p_threshold integer, p_age boolean, p_warranty_enabled boolean, p_warranty_months integer, p_warranty_privacy_url text",
+    "body_sha256": "6ca8db7a6fd754531337692715786e2a50d750187721fb3dd70c01c1ee881711",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "uuid",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "c0c4a56f2abc70af074a59b2e7a5b2d86d79f24917b25b070d55ffdabea4988f",
+   "identity": "function:private.genuine_service_create_line_684(p_business_id uuid, p_actor uuid, p_name text, p_batch text, p_made_on date, p_made_at text, p_best_before date, p_precision text, p_note text, p_placement text, p_threshold integer, p_age boolean, p_warranty_enabled boolean, p_warranty_months integer, p_warranty_privacy_url text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business_id uuid, p_line_id uuid, p_actor uuid, p_name text, p_batch text, p_made_on date, p_made_at text, p_best_before date, p_precision text, p_note text, p_placement text, p_threshold integer, p_age boolean, p_warranty_enabled boolean, p_warranty_months integer, p_warranty_privacy_url text",
+    "body_sha256": "2131dcd27fac61310c9d848620aa85eb67b82b2a050289526f4d75ac204f8728",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "e6767ec89007ba5a70079f5f3ea1c857a5e7dc06f341f5235c081cffa3cc4ae3",
+   "identity": "function:private.genuine_service_edit_line_684(p_business_id uuid, p_line_id uuid, p_actor uuid, p_name text, p_batch text, p_made_on date, p_made_at text, p_best_before date, p_precision text, p_note text, p_placement text, p_threshold integer, p_age boolean, p_warranty_enabled boolean, p_warranty_months integer, p_warranty_privacy_url text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business_id uuid, p_actor uuid, p_name text, p_batch text, p_made_on date, p_made_at text, p_best_before date, p_precision text, p_note text, p_placement text, p_threshold integer, p_age boolean, p_warranty_enabled boolean, p_warranty_months integer, p_warranty_privacy_url text",
+    "body_sha256": "ddfc178da1ee3fe9c39aec1f6a44527d6cb828528d664f3986406d8120b9bc61",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "uuid",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "497976424eed1899555be58d8029d32ee68e73b1dddf5c3541df080d62a188e5",
+   "identity": "function:public.svc_genuine_create_line_684(p_business_id uuid, p_actor uuid, p_name text, p_batch text, p_made_on date, p_made_at text, p_best_before date, p_precision text, p_note text, p_placement text, p_threshold integer, p_age boolean, p_warranty_enabled boolean, p_warranty_months integer, p_warranty_privacy_url text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business_id uuid, p_line_id uuid, p_actor uuid, p_name text, p_batch text, p_made_on date, p_made_at text, p_best_before date, p_precision text, p_note text, p_placement text, p_threshold integer, p_age boolean, p_warranty_enabled boolean, p_warranty_months integer, p_warranty_privacy_url text",
+    "body_sha256": "f27dc2012d88c2aa4d92a2beb219c375cae6eac6c86b5dec944b9137a4adef38",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "6565cd36b4882c7ff68aaea4ff409f8469dd9ef506f2568052090dbac549e66b",
+   "identity": "function:public.svc_genuine_edit_line_684(p_business_id uuid, p_line_id uuid, p_actor uuid, p_name text, p_batch text, p_made_on date, p_made_at text, p_best_before date, p_precision text, p_note text, p_placement text, p_threshold integer, p_age boolean, p_warranty_enabled boolean, p_warranty_months integer, p_warranty_privacy_url text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE INDEX genuine_warranty_business_created_684 ON public.genuine_warranty_registrations USING btree (business_id, created_at)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": false,
+    "valid": true
+   },
+   "after_sha256": "eb7cc4eeeefffee661df1ee280852d62e991b5fc60fea1f1b3c52bbef7d86904",
+   "identity": "index:public.genuine_warranty_registrations.genuine_warranty_business_created_684",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE INDEX genuine_warranty_expiry_684 ON public.genuine_warranty_registrations USING btree (expires_on) WHERE (cleared_at IS NULL)",
+    "predicate": "(cleared_at IS NULL)",
+    "primary": false,
+    "ready": true,
+    "unique": false,
+    "valid": true
+   },
+   "after_sha256": "ef56be7b8e0b8d93c0fa13fff8e9fdc49bb5e2ba8d0c848e4bf738a2de8aad7b",
+   "identity": "index:public.genuine_warranty_registrations.genuine_warranty_expiry_684",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX genuine_warranty_one_per_code_684 ON public.genuine_warranty_registrations USING btree (business_id, item_code_id)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "2aae08fc744f019e74a87c450a3a294fe9b0f195605644521278c62e72311177",
+   "identity": "index:public.genuine_warranty_registrations.genuine_warranty_one_per_code_684",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE INDEX genuine_warranty_phone_684 ON public.genuine_warranty_registrations USING btree (business_id, phone_key)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": false,
+    "valid": true
+   },
+   "after_sha256": "4bcb300954fb4e31367f12b6deea7778b91b7f001c06dfb608f0c7cddbc33e42",
+   "identity": "index:public.genuine_warranty_registrations.genuine_warranty_phone_684",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX genuine_warranty_registrations_pkey ON public.genuine_warranty_registrations USING btree (id)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "73c7109ccdd3401995905304b8c94ab2bdcefa7474e6cf15a65ec672ba61b33d",
+   "identity": "index:public.genuine_warranty_registrations.genuine_warranty_registrations_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "6c3311e74432f322c967ccbd41eb56c959b738f833e7c83d4d1a31afd9d5ae3c",
+   "identity": "table:public.genuine_warranty_registrations",
+   "operation": "add"
+  }
+ ],
+ "migration": "684_genuine_warranty_storage.sql",
+ "migration_sha256": "ceaa2c8bab71371da63ea2d626d3640d209850a593268a2e00491205ac5efba1",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}
