@@ -1,0 +1,115 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_payout_id uuid, p_admin_id uuid, p_reference text DEFAULT NULL::text, p_notes text DEFAULT NULL::text",
+    "body_sha256": "ded277912fd494ba2af7a9355191bd5cce9d79fad70e03769b2083c26e95173d",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "5092c5d0f80c85214ad0ee08d3a45874cdc1f5d0fc1a68e76bfdf998ce4a05e4",
+   "identity": "function:private.approve_manual_payout(p_payout_id uuid, p_admin_id uuid, p_reference text, p_notes text)",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_payout_id uuid, p_admin_id uuid, p_expected_account_id uuid, p_reference text, p_notes text",
+    "body_sha256": "512f4f97f4ef353e2677e7644cf5ec156abc537a39918519f9bfc351ef352ee5",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "480df2fae648f2185f204905aa524b3d009f82117b6d4838d1a40f0ff96dd538",
+   "identity": "function:private.approve_manual_payout_677(p_payout_id uuid, p_admin_id uuid, p_expected_account_id uuid, p_reference text, p_notes text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_payout_id uuid, p_admin_id uuid, p_expected_account_id uuid, p_reference text DEFAULT NULL::text, p_notes text DEFAULT NULL::text",
+    "body_sha256": "65b3c821428b44b7453a38a12d9a2c2c7d9641ca78afdf7af13255ac763f6c2a",
+    "config": [
+     "search_path=public, pg_temp"
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "9278c2b1aac7e03dafc52e3dac8000c14cbf41563eaf9fb6c2329e219341f297",
+   "identity": "function:public.svc_approve_manual_payout_exact(p_payout_id uuid, p_admin_id uuid, p_expected_account_id uuid, p_reference text, p_notes text)",
+   "operation": "add"
+  }
+ ],
+ "migration": "677_manual_payout_approval_atomic.sql",
+ "migration_sha256": "6949cd682182e1b7b1733b657bb2e5ae4f53e6aa9e6db0bd8f583cd3d0a1c16b",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}

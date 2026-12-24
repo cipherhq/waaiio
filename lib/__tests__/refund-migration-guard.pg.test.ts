@@ -56,6 +56,10 @@ const M617 = readFileSync('supabase/migrations/617_waaiio_delivery_desk.sql', 'u
 // before the historical replay, then reapply M662 so the comparison uses the current authority.
 const ROLLBACK_662 = readFileSync('docs/ops/662-titan-dva-payable-exclusion-rollback.sql', 'utf8').replace(/^BEGIN;$/m, '').replace(/^COMMIT;$/m, '');
 const M662 = readFileSync('supabase/migrations/662_titan_dva_payable_exclusion.sql', 'utf8').replace(/^BEGIN;$/m, '').replace(/^COMMIT;$/m, '');
+// M673 restates both the M571 dispatch and M609 gated dispatch; restore their predecessor
+// bodies only inside the historical replay, then reapply M673 before comparing the current catalog.
+const ROLLBACK_673 = readFileSync('docs/ops/673-refund-recovery-lease-fence-rollback.sql', 'utf8').replace(/^BEGIN;$/m, '').replace(/^COMMIT;$/m, '');
+const M673 = readFileSync('supabase/migrations/673_refund_recovery_lease_fence.sql', 'utf8').replace(/^BEGIN;$/m, '').replace(/^COMMIT;$/m, '');
 // M573's own create_payout definition, to put the database back to M573's state inside a rolled-back re-run.
 const CREATE_PAYOUT_573 = (() => {
   const start = M573.indexOf('CREATE OR REPLACE FUNCTION private.create_payout(p jsonb)');
@@ -188,13 +192,13 @@ describe('AT-26 refusal check', () => {
 });
 
 describe('AT-26 a second run changes nothing', () => {
-  it('re-running the whole file leaves the catalog as it was (followed by M573, which replaces its one-source check, M579, M580, M581, M585, M609, M617 and M662)', () => {
+  it('re-running the whole file leaves the catalog as it was (followed by M573, which replaces its one-source check, M579, M580, M581, M585, M609, M617, M662 and M673)', () => {
     const before = psql(SNAPSHOT);
     const payoutBefore = psql(`SELECT md5(prosrc) FROM pg_proc WHERE oid = 'private.create_payout(jsonb)'::regprocedure;`);
     // From M573's state (its create_payout, as before M579): M570, M573, M579, M580, M581 and M585 again change nothing.
     // M573's state also means its own 4-argument mark claim (M580 replaces it with a 5-argument one).
     const CLAIM_573 = 'DROP FUNCTION public.svc_claim_email_mark(text,uuid,uuid,text,uuid); DROP FUNCTION private.claim_email_mark(text,uuid,uuid,text,uuid);';
-    const out = psql(`BEGIN; ${ROLLBACK_662}\n${ROLLBACK_617}\n${CREATE_PAYOUT_573}\n${CLAIM_573}\n${M570}\n${M573}\n${M579}\n${M580}\n${M581}\n${M585}\n${M609}\n${M617}\n${M662}\n${SNAPSHOT}
+    const out = psql(`BEGIN; ${ROLLBACK_673}\n${ROLLBACK_662}\n${ROLLBACK_617}\n${CREATE_PAYOUT_573}\n${CLAIM_573}\n${M570}\n${M573}\n${M579}\n${M580}\n${M581}\n${M585}\n${M609}\n${M617}\n${M662}\n${M673}\n${SNAPSHOT}
       SELECT md5(prosrc) FROM pg_proc WHERE oid = 'private.create_payout(jsonb)'::regprocedure; ROLLBACK;`).split('\n').filter(Boolean);
     expect(JSON.parse(out.at(-2)!)).toEqual(JSON.parse(before));
     expect(out.at(-1)).toBe(payoutBefore);

@@ -28,7 +28,7 @@ const loyaltyMenuStep: FlowStepConfig = {
       return [{
         type: 'buttons',
         body: await ctx.t("You don't have any loyalty points yet. Start using our services to earn rewards!"),
-        buttons: [{ id: 'back_to_account', title: '← Back' }],
+        buttons: [{ id: 'back_to_account', title: getFlowCopy(ctx.copyLang, 'nav.back') }],
       }];
     }
 
@@ -44,7 +44,7 @@ const loyaltyMenuStep: FlowStepConfig = {
       return [{
         type: 'buttons',
         body: await ctx.t("You don't have any loyalty points yet. Start using our services to earn rewards!"),
-        buttons: [{ id: 'back_to_account', title: '← Back' }],
+        buttons: [{ id: 'back_to_account', title: getFlowCopy(ctx.copyLang, 'nav.back') }],
       }];
     }
 

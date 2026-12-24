@@ -1,3 +1,4 @@
+import { fakePayoutClaimSnapshot, PAYOUT_CLAIM_TOKEN_FIXTURE } from './fixtures/payout-claim-snapshot';
 /**
  * FIN-002: Atomic payout execution and provider idempotency tests
  *
@@ -66,15 +67,17 @@ function figuresThen(onOther: (name: string) => unknown) {
 }
 
 interface MockConfig {
-  claimResult?: unknown[] | null;
+  claimResult?: Record<string, unknown> | null;
+  proofResults?: boolean[];
   claimError?: unknown;
   submitResult?: unknown[] | null;
   submitError?: unknown;
   failResult?: unknown[] | null;
   reviewResult?: unknown[] | null;
+  reviewThrows?: boolean;
   payoutData?: Record<string, unknown> | null;
   manualUpdateResult?: unknown[] | null;
-  /** svc_approve_manual_payout result (refund fix PR 4: manual approve is a DB function). */
+  /** svc_approve_manual_payout_exact result (refund fix PR 4: manual approve is a DB function). */
   manualApproveResult?: Record<string, unknown> | null;
   /** svc_payout_figures result (refund fix PR 4: the one-sum amount check before step-up). */
   figures?: Record<string, unknown>;
@@ -87,12 +90,14 @@ interface MockConfig {
 
 function setupMocks(config: MockConfig = {}) {
   const {
-    claimResult = [{ claimed_id: 'p1', claimed_token: 'server-tok-uuid', idempotency_key: 'payout_p1' }],
+    claimResult,
+    proofResults = [true,true],
     claimError = null,
     submitResult = [{ submitted_id: 'p1' }],
     submitError = null,
     failResult = [{ failed_id: 'p1' }],
     reviewResult = [{ review_id: 'p1' }],
+    reviewThrows = false,
     payoutData = {
       id: 'p1', business_id: 'b1', status: 'pending',
       net_amount: 100, currency: 'NGN', payout_account_id: 'pa1',
@@ -164,11 +169,12 @@ function setupMocks(config: MockConfig = {}) {
 
   vi.doMock('@/lib/supabase/service', () => ({
     createServiceClient: vi.fn().mockReturnValue({
-      rpc: vi.fn().mockImplementation((name: string) => {
-        if (name === 'claim_payout_for_transfer') {
+      rpc: vi.fn().mockImplementation((name: string, args: Record<string, unknown>) => {
+        if (name === 'svc_claim_payout_for_transfer_exact') {
           if (claimError) return Promise.resolve({ data: null, error: claimError });
-          return Promise.resolve({ data: claimResult, error: null });
+          return Promise.resolve({ data: claimResult === undefined ? fakePayoutClaimSnapshot(args) : claimResult, error: null });
         }
+        if (name === 'svc_verify_payout_claim_snapshot') return Promise.resolve({ data: proofResults.shift() ?? false, error: null });
         if (name === 'mark_payout_provider_submitted') {
           if (submitError) return Promise.resolve({ data: null, error: submitError });
           return Promise.resolve({ data: submitResult, error: null });
@@ -177,12 +183,13 @@ function setupMocks(config: MockConfig = {}) {
           return Promise.resolve({ data: failResult, error: null });
         }
         if (name === 'mark_payout_review_required') {
+          if (reviewThrows) return Promise.reject(new Error('synthetic unavailable CAS'));
           return Promise.resolve({ data: reviewResult, error: null });
         }
         if (name === 'svc_payout_figures') {
           return Promise.resolve({ data: figures, error: null });
         }
-        if (name === 'svc_approve_manual_payout') {
+        if (name === 'svc_approve_manual_payout_exact') {
           return Promise.resolve({ data: manualApproveResult, error: null });
         }
         if (name === 'check_session_exists') {
@@ -272,7 +279,7 @@ describe('FIN-002: Atomic payout claim', () => {
   });
 
   it('second concurrent request returns 409 when claim returns empty', async () => {
-    setupMocks({ claimResult: [] });
+    setupMocks({ claimResult: null });
     const { POST } = await import('@/app/api/admin/payouts/[id]/approve/route');
     const req = makePostRequest('/api/admin/payouts/p1/approve', { transfer_method: 'paystack_transfer' });
     const res = await POST(req, { params: Promise.resolve({ id: 'p1' }) });
@@ -296,7 +303,7 @@ describe('FIN-002: Atomic payout claim', () => {
     ['rejected by an admin', { status: 'rejected', stopped_by_refund_id: null, stopped_by_outside_event_id: null }, 'payout_rejected'],
     ['still claimable (over owed now or figures refused)', { status: 'pending', stopped_by_refund_id: null, stopped_by_outside_event_id: null }, 'claim_refused_owed_now'],
   ] as const)('a claim refused because the payout was %s answers 409 %s', async (_label, afterClaim, code) => {
-    setupMocks({ claimResult: [], afterClaim: { ...afterClaim } });
+    setupMocks({ claimResult: null, afterClaim: { ...afterClaim } });
     const { POST } = await import('@/app/api/admin/payouts/[id]/approve/route');
     const res = await POST(makePostRequest('/api/admin/payouts/p1/approve', { transfer_method: 'paystack_transfer' }), { params: Promise.resolve({ id: 'p1' }) });
     expect(res.status).toBe(409);
@@ -305,7 +312,7 @@ describe('FIN-002: Atomic payout claim', () => {
   });
 
   it('a claim refused because the payout is already being sent says so (no stop or refusal code)', async () => {
-    setupMocks({ claimResult: [], afterClaim: { status: 'processing', stopped_by_refund_id: null, stopped_by_outside_event_id: null } });
+    setupMocks({ claimResult: null, afterClaim: { status: 'processing', stopped_by_refund_id: null, stopped_by_outside_event_id: null } });
     const { POST } = await import('@/app/api/admin/payouts/[id]/approve/route');
     const res = await POST(makePostRequest('/api/admin/payouts/p1/approve', { transfer_method: 'paystack_transfer' }), { params: Promise.resolve({ id: 'p1' }) });
     expect(res.status).toBe(409);
@@ -368,6 +375,63 @@ describe('FIN-002: Provider idempotency keys (server-generated)', () => {
     const stripeCall = capturedFetchCalls.find(c => c.url.includes('stripe.com'));
     expect(stripeCall).toBeTruthy();
     expect(stripeCall!.headers?.['Idempotency-Key']).toBe('payout_p1');
+  });
+});
+
+describe('M678 final provider boundary', () => {
+  beforeEach(() => {
+    capturedLogs = []; capturedFetchCalls = []; vi.restoreAllMocks(); vi.resetModules();
+    process.env.ENABLE_PAYOUTS = 'true'; process.env.PAYSTACK_SECRET_KEY = ['test','paystack','key'].join('_'); process.env.STRIPE_SECRET_KEY = ['test','stripe','key'].join('_');
+  });
+  afterEach(() => {
+    delete process.env.ENABLE_PAYOUTS; delete process.env.PAYSTACK_SECRET_KEY; delete process.env.STRIPE_SECRET_KEY; vi.restoreAllMocks();
+  });
+  it.each([[false], [true, false]])('rejects lost current proof without a Paystack transfer', async (...proofResults: boolean[]) => {
+    setupMocks({ proofResults });
+    const { POST } = await import('@/app/api/admin/payouts/[id]/approve/route');
+    const res = await POST(makePostRequest('/api/admin/payouts/p1/approve', { transfer_method: 'paystack_transfer' }), { params: Promise.resolve({ id: 'p1' }) });
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe('claim_destination_changed');
+    expect(capturedFetchCalls.filter(c => c.url.endsWith('/transfer'))).toEqual([]);
+    const { createServiceClient } = await import('@/lib/supabase/service');
+    expect(createServiceClient().rpc).toHaveBeenCalledWith('mark_payout_review_required', { p_payout_id: 'p1', p_claim_token: PAYOUT_CLAIM_TOKEN_FIXTURE });
+  });
+  it('refuses Stripe money POST when the final proof is lost', async () => {
+    setupMocks({ payoutAccountGateway: 'stripe', proofResults: [false] });
+    const { POST } = await import('@/app/api/admin/payouts/[id]/approve/route');
+    const res = await POST(makePostRequest('/api/admin/payouts/p1/approve', { transfer_method: 'stripe_transfer' }), { params: Promise.resolve({ id: 'p1' }) });
+    expect(res.status).toBe(409); expect(capturedFetchCalls).toEqual([]);
+  });
+  it.each([
+    [{account_number:null},true],
+    [{claim_token:'invalid-token',account_number:null},false],
+    [{claim_token:null,account_number:null},false],
+    [{business_id:'another',account_number:null},false],
+    [{account_id:'another',account_number:null},false],
+  ] as const)('malformed claim may mark review only with its recognizable exact identity', async (patch, expectedReview)=>{
+    const fixture=fakePayoutClaimSnapshot({p_payout_id:'p1',p_expected_account_id:'pa1',p_expected_amount:100,p_expected_currency:'NGN',p_transfer_method:'paystack_transfer',p_expected_country:'NG'});
+    setupMocks({claimResult:{...fixture,...patch}});
+    const { POST }=await import('@/app/api/admin/payouts/[id]/approve/route');
+    const res=await POST(makePostRequest('/api/admin/payouts/p1/approve',{transfer_method:'paystack_transfer'}),{params:Promise.resolve({id:'p1'})});
+    expect(res.status).toBe(409);expect((await res.json()).code).toBe('claim_unverified');expect(capturedFetchCalls).toEqual([]);
+    const {createServiceClient}=await import('@/lib/supabase/service');const rpc=createServiceClient().rpc;
+    if(expectedReview)expect(rpc).toHaveBeenCalledWith('mark_payout_review_required',{p_payout_id:'p1',p_claim_token:PAYOUT_CLAIM_TOKEN_FIXTURE});
+    else expect(rpc).not.toHaveBeenCalledWith('mark_payout_review_required',expect.anything());
+  });
+  it('unavailable review CAS still reports no transfer and requires reconciliation', async()=>{
+    const fixture=fakePayoutClaimSnapshot({p_payout_id:'p1',p_expected_account_id:'pa1',p_expected_amount:100,p_expected_currency:'NGN',p_transfer_method:'paystack_transfer',p_expected_country:'NG'});
+    setupMocks({claimResult:{...fixture,account_name:null},reviewThrows:true});
+    const {POST}=await import('@/app/api/admin/payouts/[id]/approve/route');
+    const res=await POST(makePostRequest('/api/admin/payouts/p1/approve',{transfer_method:'paystack_transfer'}),{params:Promise.resolve({id:'p1'})});
+    expect(res.status).toBe(409);expect((await res.json()).error).toContain('No transfer was requested');expect(capturedFetchCalls).toEqual([]);
+  });
+  it('uses locked exact destination, amount and original key instead of stale preflight fields', async () => {
+    setupMocks();
+    const { POST } = await import('@/app/api/admin/payouts/[id]/approve/route');
+    const res = await POST(makePostRequest('/api/admin/payouts/p1/approve', { transfer_method: 'paystack_transfer' }), { params: Promise.resolve({ id: 'p1' }) });
+    expect(res.status).toBe(200);
+    expect(JSON.parse(capturedFetchCalls.find(c => c.url.endsWith('/transferrecipient'))!.body || '{}')).toMatchObject({ account_number:'0000000000', name:'Fixture', currency:'NGN' });
+    expect(JSON.parse(capturedFetchCalls.find(c => c.url.endsWith('/transfer'))!.body || '{}')).toMatchObject({amount:10000, reference:'payout_p1'});
   });
 });
 
@@ -483,11 +547,12 @@ describe('FIN-002: Timeout → review_required', () => {
     vi.doMock('@/lib/supabase/server', () => ({ createClient: vi.fn().mockResolvedValue({ from: mockFrom }) }));
     vi.doMock('@/lib/supabase/service', () => ({
       createServiceClient: vi.fn().mockReturnValue({
-        rpc: vi.fn().mockImplementation((name: string) => {
+        rpc: vi.fn().mockImplementation((name: string, args: Record<string, unknown>) => {
           if (name === 'svc_payout_figures') return Promise.resolve({ data: OWED_FIGURES, error: null });
-          if (name === 'claim_payout_for_transfer') {
-            return Promise.resolve({ data: [{ claimed_id: 'p1', claimed_token: 'tok', idempotency_key: 'payout_p1' }], error: null });
+          if (name === 'svc_claim_payout_for_transfer_exact') {
+            return Promise.resolve({ data: fakePayoutClaimSnapshot(args, 'b1'), error: null });
           }
+          if (name === 'svc_verify_payout_claim_snapshot') return Promise.resolve({ data: true, error: null });
           if (name === 'mark_payout_review_required') {
             reviewCalled = true;
             return Promise.resolve({ data: [{ review_id: 'p1' }], error: null });
@@ -579,16 +644,18 @@ describe('FIN-002: Provider response classification', () => {
     }));
     vi.doMock('@/lib/supabase/service', () => ({
       createServiceClient: vi.fn().mockReturnValue({
-        rpc: vi.fn().mockImplementation((name: string) => {
+        rpc: vi.fn().mockImplementation((name: string, args: Record<string, unknown>) => {
           if (name === 'svc_payout_figures') return Promise.resolve({ data: OWED_FIGURES, error: null });
-          if (name === 'claim_payout_for_transfer') {
+          if (name === 'svc_claim_payout_for_transfer_exact') {
             return Promise.resolve({
-              data: [{ claimed_id: 'p1', claimed_token: 'tok', idempotency_key: 'payout_p1' }],
+              data: fakePayoutClaimSnapshot(args, 'b1'),
               error: null,
             });
           }
           if (name === 'mark_payout_transfer_failed') { lastTransition = 'failed'; }
+          if (name === 'svc_verify_payout_claim_snapshot') return Promise.resolve({ data: true, error: null });
           if (name === 'mark_payout_review_required') { lastTransition = 'review_required'; }
+          if (name === 'svc_verify_payout_claim_snapshot') return Promise.resolve({ data: true, error: null });
           if (name === 'mark_payout_provider_submitted') { lastTransition = 'submitted'; }
           return Promise.resolve({ data: [{ id: 'p1' }], error: null });
         }),
@@ -810,7 +877,7 @@ describe('FIN-002: Manual methods', () => {
         rpc: vi.fn().mockImplementation((name: string, args: unknown) => {
           if (name === 'svc_payout_figures') return Promise.resolve({ data: OWED_FIGURES, error: null });
           // Refund fix PR 4: manual approval is one DB function (shop lock + owed-now check).
-          if (name === 'svc_approve_manual_payout') { manualCalls.push(args); return Promise.resolve({ data: { status: 'approved' }, error: null }); }
+          if (name === 'svc_approve_manual_payout_exact') { manualCalls.push(args); return Promise.resolve({ data: { status: 'approved' }, error: null }); }
           claimCalled = true; return Promise.resolve({ data: [], error: null });
         }),
         from: vi.fn().mockImplementation((table: string) => {
@@ -857,12 +924,12 @@ describe('FIN-002: Manual methods', () => {
     const res = await POST(req, { params: Promise.resolve({ id: 'p1' }) });
     expect(res.status).toBe(200);
     expect(claimCalled).toBe(false);
-    expect(manualCalls).toEqual([{ p_payout_id: 'p1', p_admin_id: 'admin-1', p_reference: null, p_notes: null }]);
+    expect(manualCalls).toEqual([{ p_payout_id: 'p1', p_admin_id: 'admin-1', p_expected_account_id: 'pa1', p_reference: null, p_notes: null }]);
     expect(fetchSpy).not.toHaveBeenCalled();
     fetchSpy.mockRestore();
   });
 
-  // Refund fix PR 4: the manual transition is svc_approve_manual_payout; a
+  // Refund fix PR 4: the manual transition is svc_approve_manual_payout_exact; a
   // result other than 'approved' (e.g. the status changed concurrently) is 409.
   it('manual completion verifies the payout transitioned', async () => {
     setupMocks({ manualApproveResult: { status: 'conflict' } });
@@ -942,18 +1009,15 @@ describe('FIN-002: Feature gate blocks everything', () => {
 // ═══════════════════════════════════════════════════════════
 
 describe('FIN-002: Balance reservation includes review_required', () => {
-  it('approve route source includes review_required in balance check', async () => {
+  it('the approve route reuses the canonical balance sum that reserves review_required', async () => {
     const fs = await import('fs');
     const path = await import('path');
-    const source = fs.readFileSync(
-      path.resolve('app/api/admin/payouts/[id]/approve/route.ts'), 'utf-8',
-    );
-    // Balance check should include review_required
-    const balanceSection = source.slice(
-      source.indexOf('.in(\'status\''),
-      source.indexOf('.neq(\'id\''),
-    );
-    expect(balanceSection).toContain('review_required');
+    const source = fs.readFileSync(path.resolve('app/api/admin/payouts/[id]/approve/route.ts'), 'utf-8');
+    const sql = fs.readFileSync(path.resolve('supabase/migrations/662_titan_dva_payable_exclusion.sql'), 'utf-8');
+    expect(source.indexOf('figures = await payoutFigures')).toBeGreaterThan(0);
+    expect(source.indexOf('figures = await payoutFigures')).toBeLessThan(source.indexOf("'svc_claim_payout_for_transfer_exact'"));
+    const balanceSection = sql.slice(sql.indexOf('INTO v_commit FROM public.business_payouts'), sql.indexOf('v_owed := v_sales'));
+    expect(balanceSection).toContain("'review_required'");
   });
 });
 
@@ -969,7 +1033,7 @@ describe('FIN-002: Destination details validated before claim', () => {
       path.resolve('app/api/admin/payouts/[id]/approve/route.ts'), 'utf-8',
     );
     const bankCheckPos = source.indexOf('bank_code');
-    const claimPos = source.indexOf("'claim_payout_for_transfer'");
+    const claimPos = source.indexOf("'svc_claim_payout_for_transfer_exact'");
     // First bank_code reference should be the validation check, before claim
     expect(bankCheckPos).toBeLessThan(claimPos);
   });
@@ -981,7 +1045,7 @@ describe('FIN-002: Destination details validated before claim', () => {
       path.resolve('app/api/admin/payouts/[id]/approve/route.ts'), 'utf-8',
     );
     const stripeDestPos = source.indexOf('stripe_account_id');
-    const claimPos = source.indexOf("'claim_payout_for_transfer'");
+    const claimPos = source.indexOf("'svc_claim_payout_for_transfer_exact'");
     expect(stripeDestPos).toBeLessThan(claimPos);
   });
 });
@@ -997,7 +1061,7 @@ describe('FIN-002: Structural verification', () => {
     const source = fs.readFileSync(
       path.resolve('app/api/admin/payouts/[id]/approve/route.ts'), 'utf-8',
     );
-    const claimPos = source.indexOf("'claim_payout_for_transfer'");
+    const claimPos = source.indexOf("'svc_claim_payout_for_transfer_exact'");
     const paystackPos = source.indexOf('api.paystack.co');
     const stripePos = source.indexOf('api.stripe.com');
     expect(claimPos).toBeGreaterThan(0);
@@ -1011,7 +1075,7 @@ describe('FIN-002: Structural verification', () => {
     const source = fs.readFileSync(
       path.resolve('app/api/cron/auto-payout/route.ts'), 'utf-8',
     );
-    expect(source).toContain("'claim_payout_for_transfer'");
+    expect(source).toContain("'svc_claim_payout_for_transfer_exact'");
     expect(source).toContain("'mark_payout_provider_submitted'");
     expect(source).toContain("'mark_payout_transfer_failed'");
     expect(source).toContain("'mark_payout_review_required'");
@@ -1059,7 +1123,7 @@ describe('FIN-002: Structural verification', () => {
     // Caller does NOT supply p_claim_token or p_idempotency_key
     const claimSig = source.slice(
       source.indexOf('FUNCTION public.claim_payout_for_transfer'),
-      source.indexOf('RETURNS TABLE', source.indexOf('claim_payout_for_transfer')),
+      source.indexOf('RETURNS TABLE', source.indexOf('svc_claim_payout_for_transfer_exact')),
     );
     expect(claimSig).not.toContain('p_claim_token');
     expect(claimSig).not.toContain('p_idempotency_key');
@@ -1229,7 +1293,7 @@ describe('FIN-002: Payout account eligibility', () => {
     // Transfer is guarded by hasEligibleProvider in the main loop
     expect(source).toContain('hasEligibleProvider');
     // The executeAutoTransfer helper uses the claim RPC
-    expect(source).toContain("'claim_payout_for_transfer'");
+    expect(source).toContain("'svc_claim_payout_for_transfer_exact'");
     // Eligibility is checked BEFORE executeAutoTransfer is called
     const mainLoop = source.slice(source.indexOf('export async function GET'));
     const eligPos = mainLoop.indexOf('hasEligibleProvider');
@@ -1258,16 +1322,13 @@ describe('FIN-002: Payout account eligibility', () => {
     // on markFailed and markReview transitions
     expect(source).toContain('mark_payout_transfer_failed');
     expect(source).toContain('mark_payout_review_required');
-    // Both helpers check error AND row count (data?.length)
-    const helperBlock = source.slice(
-      source.indexOf('const markFailed'),
-      source.indexOf('try {', source.indexOf('const markReview') + 20),
-    );
-    // markFailed checks data?.length
-    expect(helperBlock).toContain("data?.length");
-    // Both check error
-    const errorChecks = (helperBlock.match(/if \(error \|\| !data/g) || []).length;
-    expect(errorChecks).toBe(2); // one for markFailed, one for markReview
+    // Both transitions require a successful RPC and an actual returned row.
+    const markFailed = source.slice(source.indexOf('const markFailed'), source.indexOf('const markReview'));
+    const markReview = source.slice(source.indexOf('const markReview'), source.indexOf('const snapshot = parsePayoutClaimSnapshot'));
+    expect(markFailed).toContain('if (error || !data?.length)');
+    expect(markReview).toContain('if (!error && data?.length) return;');
+    expect(markReview).toContain('catch');
+    expect(markReview).toContain('reconciliation required');
   });
 });
 

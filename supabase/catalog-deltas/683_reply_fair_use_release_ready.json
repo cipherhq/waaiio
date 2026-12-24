@@ -1,0 +1,39 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "2fb8df147716589d768e113780faac103ca05619fad609a3924404bad7894f1c",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "s"
+   },
+   "after_sha256": "49c369d59cd94ca65247f09c536d95c06a0272d2f730b848c67b01cb73f4a76b",
+   "identity": "function:private.reply_fair_use_release_ready()",
+   "operation": "modify"
+  }
+ ],
+ "migration": "683_reply_fair_use_release_ready.sql",
+ "migration_sha256": "0eed674749faaf217087e0f9aa170d3a5447e14a4d913d9ec12418a957e087b4",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}

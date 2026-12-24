@@ -3,10 +3,10 @@ import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { getMerchantAccountingHold } from '@/lib/payouts/accounting-hold';
 import { logger } from '@/lib/logger';
-import { getPlatformFees } from '@/lib/getPlatformFees';
-import { resolveTrialStatus } from '@/lib/trial-status';
+import { readMerchantRecordedFees } from '@/lib/payments/merchant-recorded-report';
+import { currentMerchantReportOwner } from '@/lib/payments/merchant-report-owner';
 import { figuresRefused, heldSaleCurrencies, payoutFigures } from '@/lib/payouts/one-sum';
-import { getCurrencyCode, type CountryCode, type SubscriptionTier } from '@/lib/constants';
+import { getCurrencyCode, type CountryCode } from '@/lib/constants';
 import { loadCountries } from '@/lib/countries';
 import { REVENUE_ORDER_STATUSES, refundComesOffOrderRevenue } from '@/lib/orders/revenue-statuses';
 
@@ -41,6 +41,21 @@ export async function GET(request: NextRequest) {
     // The hold table is service-only; ownership must be established before this read.
     const settlementHeld = await getMerchantAccountingHold(createServiceClient(), businessId);
     await loadCountries();
+    const service = createServiceClient();
+    let homeCurrency: string;
+    try { homeCurrency = getCurrencyCode((biz.country_code || '') as CountryCode); } catch {
+      return NextResponse.json({ error: 'Currency reconciliation required. Available balance cannot safely be represented as one currency.', settlement_held: settlementHeld }, { status: 409 });
+    }
+    // Provider-owned recorded earnings are independent of held funds. A fee
+    // evidence/read gap cannot prevent the canonical held balance from loading.
+    const recorded = await readMerchantRecordedFees(service, businessId, homeCurrency, biz.payout_mode === 'direct_split').catch(() => null);
+    const connected_earnings = recorded ? { currency: recorded.currency, ...recorded.connected } : null;
+    const respondWithReport = async (body: Record<string, unknown>, status = 200) => {
+      if (!await currentMerchantReportOwner({ client: supabase, userId: user.id, business: biz })) {
+        return NextResponse.json({ error: 'Business access changed' }, { status: 403 });
+      }
+      return NextResponse.json({ ...body, connected_earnings }, { status, headers: { 'Cache-Control': 'private, no-store' } });
+    };
     // Total business revenue from completed bookings/orders/invoices (display metric — all modes)
     const [{ data: bookingPayments }, { data: orderPayments }, { data: invoicePayments }] = await Promise.all([
       supabase
@@ -130,82 +145,39 @@ export async function GET(request: NextRequest) {
     ]);
 
     if (paidError || pendingError || adjustmentsError || pendingAdjustmentsError) {
-      return NextResponse.json({ error: 'Unable to verify payout and adjustment balances' }, { status: 503 });
+      return respondWithReport({ error: 'Unable to verify payout and adjustment balances', settlement_held: settlementHeld }, 503);
     }
 
     let paidOut = (payouts || []).reduce((sum, p) => sum + Number(p.net_amount || 0), 0);
-    // What the split balance subtracts stays pending + approved (unchanged figure);
-    // the shown "Waiting to be paid" counts every open status.
-    let pending = (pendingPayouts || []).reduce((sum, p) => sum + Number(p.net_amount || 0), 0);
-    const splitDeducted = (pendingPayouts || []).filter(p => p.status === 'pending' || p.status === 'approved')
-      .reduce((sum, p) => sum + Number(p.net_amount || 0), 0);
-    const allAdjustmentSum = (allAdjustments || []).reduce((sum, a) => sum + Number(a.amount || 0), 0);
     let pendingAdjustments = (pendingAdjustmentRows || []).reduce((sum, a) => sum + Number(a.amount || 0), 0);
 
-    // Payout-basis gross, fees, and net — derived from platform_fees custody classification
-    let gross: number;
-    let totalFees: number;
-    let netAvailable: number;
-    let owed = 0; // W6: what the shop owes Waaiio from refunds (platform_managed only; 0 for split)
-
-    if (biz.payout_mode === 'direct_split') {
-      // For direct_split, Paystack deducts the fee at gateway level.
-      // Use total_revenue as gross and the business's plan rate (the rate checkout
-      // charges, Owner decision #958 rule 1) as the fee estimate. Ownership is
-      // already established above; fee columns are read with the service client.
-      gross = total_revenue;
-      const feeService = createServiceClient();
-      const { data: feeBiz, error: feeBizError } = await feeService
-        .from('businesses')
-        .select('subscription_tier, custom_fee_percentage, custom_fee_flat')
-        .eq('id', businessId)
-        .single();
-      if (feeBizError || !feeBiz) {
-        return NextResponse.json({ error: 'Unable to verify fee rate' }, { status: 503 });
-      }
-      const feeTier = (feeBiz.subscription_tier || 'free') as SubscriptionTier;
-      const inTrial = await resolveTrialStatus(feeService, businessId, feeTier);
-      const { feePercentage: pct } = await getPlatformFees(gross, feeTier, inTrial, {
-        feePercentage: feeBiz.custom_fee_percentage != null ? Number(feeBiz.custom_fee_percentage) : null,
-        feeFlat: feeBiz.custom_fee_flat != null ? Number(feeBiz.custom_fee_flat) : null,
-      });
-      totalFees = Math.round(gross * (pct / 100));
-      netAvailable = Math.max(0, gross - totalFees - paidOut - splitDeducted + allAdjustmentSum);
-    } else {
-      // platform_managed: the one sum (refund fix PR 4). The figures come from
-      // the database (private.payout_figures), the same function every payout
-      // step uses; ownership is established above, so the service client reads them.
-      const service = createServiceClient();
-      let homeCurrency: string | undefined;
-      try { homeCurrency = getCurrencyCode((biz.country_code || '') as CountryCode); } catch { /* unknown country */ }
-      // A scalar balance must never silently mix or omit monetary currencies (M468).
-      const heldCurrencies = [...(await heldSaleCurrencies(service, businessId)).keys()];
-      if (!homeCurrency || heldCurrencies.some(c => c !== homeCurrency)) {
-        return NextResponse.json({ error: 'Currency reconciliation required. Available balance cannot safely be represented as one currency.', settlement_held: settlementHeld }, { status: 409 });
-      }
-      const figures = await payoutFigures(service, businessId, homeCurrency);
-      if (figuresRefused(figures)) {
-        return NextResponse.json({ error: 'The payout figures for this shop need checking.', reason: figures.refused, settlement_held: settlementHeld }, { status: 409 });
-      }
-      const { data: openPayouts, error: openError } = await supabase
-        .from('business_payouts').select('net_amount, status, transfer_method')
-        .eq('business_id', businessId).eq('currency', homeCurrency).in('status', OPEN_PAYOUT_STATUSES);
-      if (openError) {
-        return NextResponse.json({ error: 'Unable to verify payout and adjustment balances' }, { status: 503 });
-      }
-      paidOut = (payouts || []).filter(p => p.currency === homeCurrency).reduce((sum, p) => sum + Number(p.net_amount || 0), 0);
-      pending = (openPayouts || []).reduce((sum, p) => sum + Number(p.net_amount || 0), 0);
-      pendingAdjustments = (pendingAdjustmentRows || []).filter(a => a.currency === homeCurrency).reduce((sum, a) => sum + Number(a.amount || 0), 0);
-      gross = figures.sales;
-      totalFees = figures.platform_fees + figures.gateway_fees;
-      netAvailable = Math.max(0, figures.owed_now);
-      // W6: what the shop owes from refunds. Not shown when the debt exists only
-      // because approved manual-bank payouts are counted (the unanswered W16 case).
-      const approvedManualBank = (openPayouts || [])
-        .filter(p => p.status === 'approved' && p.transfer_method === 'manual_bank')
-        .reduce((sum, p) => sum + Number(p.net_amount || 0), 0);
-      owed = figures.debt_view < 0 && figures.debt_view + approvedManualBank < 0 ? Math.max(0, -figures.debt_view) : 0;
+    // Held money is always the existing canonical one sum, even if this shop
+    // now routes its new sales directly. Never mix it with connected earnings.
+    const heldCurrencies = [...(await heldSaleCurrencies(service, businessId)).keys()];
+    if (heldCurrencies.some(c => c !== homeCurrency)) {
+      return respondWithReport({ error: 'Currency reconciliation required. Available balance cannot safely be represented as one currency.', settlement_held: settlementHeld }, 409);
     }
+    const figures = await payoutFigures(service, businessId, homeCurrency);
+    if (figuresRefused(figures)) {
+      return respondWithReport({ error: 'The payout figures for this shop need checking.', reason: figures.refused, settlement_held: settlementHeld }, 409);
+    }
+    const { data: openPayouts, error: openError } = await supabase
+      .from('business_payouts').select('net_amount, status, transfer_method')
+      .eq('business_id', businessId).eq('currency', homeCurrency).in('status', OPEN_PAYOUT_STATUSES);
+    if (openError) {
+      return respondWithReport({ error: 'Unable to verify payout and adjustment balances', settlement_held: settlementHeld }, 503);
+    }
+    paidOut = (payouts || []).filter(p => p.currency === homeCurrency).reduce((sum, p) => sum + Number(p.net_amount || 0), 0);
+    const pending = (openPayouts || []).reduce((sum, p) => sum + Number(p.net_amount || 0), 0);
+    pendingAdjustments = (pendingAdjustmentRows || []).filter(a => a.currency === homeCurrency).reduce((sum, a) => sum + Number(a.amount || 0), 0);
+    const gross = figures.sales;
+    const totalFees = figures.platform_fees + figures.gateway_fees;
+    const netAvailable = Math.max(0, figures.owed_now);
+    // Existing refund debt rule (W6); no amount from external sales is folded in.
+    const approvedManualBank = (openPayouts || [])
+      .filter(p => p.status === 'approved' && p.transfer_method === 'manual_bank')
+      .reduce((sum, p) => sum + Number(p.net_amount || 0), 0);
+    const owed = figures.debt_view < 0 && figures.debt_view + approvedManualBank < 0 ? Math.max(0, -figures.debt_view) : 0;
 
     // Get pending revenue from orders (confirmed but not yet paid)
     const { data: pendingOrders } = await supabase
@@ -238,11 +210,13 @@ export async function GET(request: NextRequest) {
       .eq('business_id', businessId)
       .eq('status', 'confirmed');
 
-    return NextResponse.json({
+    return respondWithReport({
       settlement_held: settlementHeld,
       total_revenue,      // all completed business revenue (bookings + orders + invoices − refunds)
-      gross,              // platform-held gross from platform_fees (platform_managed) or = total_revenue (direct_split)
-      fees: totalFees,
+      gross,              // platform-held gross only; independent of current payout mode
+      fees: totalFees,    // legacy combined fee total, retained for existing API consumers
+      platform_fees: figures.platform_fees,
+      gateway_fees: figures.gateway_fees,
       net_available: netAvailable,
       owed,
       paid_out: paidOut,

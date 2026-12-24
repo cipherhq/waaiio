@@ -884,7 +884,7 @@ export const orderingFlow: FlowDefinition = {
             type: 'buttons',
             body: `Sorry, all available options for *${d.current_product_name}* are out of stock.`,
             buttons: [
-              { id: 'browse_more', title: 'Try Another' },
+              { id: 'browse_more', title: getFlowCopy(ctx.copyLang, 'ordering.try_another') },
               { id: 'cancel_order', title: getFlowCopy(ctx.copyLang, 'nav.cancel') },
             ],
           }];
@@ -1556,7 +1556,7 @@ export const orderingFlow: FlowDefinition = {
       },
       async validate(input: string, ctx: FlowContext): Promise<ValidationResult> {
         const qty = parseInt(input, 10);
-        if (isNaN(qty) || qty < 1) return { valid: false, errorMessage: 'Please enter a valid number.' };
+        if (isNaN(qty) || qty < 1) return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'ordering.invalid_number') };
 
         const addon = ctx.session.session_data._selected_addon as AddonRecord;
         if (addon.min_quantity && qty < addon.min_quantity) {
@@ -1912,7 +1912,7 @@ export const orderingFlow: FlowDefinition = {
           });
           if (!eligibility.ok) return { valid: false, errorMessage: eligibility.reason };
           if (promo.max_uses && promo.current_uses >= promo.max_uses) return { valid: false, errorMessage: 'This promo code has been fully redeemed.' };
-          if (promo.valid_until && new Date(promo.valid_until) < new Date()) return { valid: false, errorMessage: 'This promo code has expired.' };
+          if (promo.valid_until && new Date(promo.valid_until) < new Date()) return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'booking.promo_expired') };
 
           // Check if this customer already used this promo code
           const promoPhone = ctx.from.startsWith('+') ? ctx.from : `+${ctx.from}`;
@@ -1924,7 +1924,7 @@ export const orderingFlow: FlowDefinition = {
             .not('status', 'eq', 'cancelled')
             .eq('promo_code_id', promo.id);
           if ((priorPromoUses || 0) > 0) {
-            return { valid: false, errorMessage: 'You have already used this promo code.' };
+            return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'booking.promo_used') };
           }
 
           const cart = (ctx.session.session_data.cart as CartItem[]) || [];
@@ -1998,7 +1998,7 @@ export const orderingFlow: FlowDefinition = {
           .not('status', 'eq', 'cancelled')
           .eq('promo_code_id', promo.id);
         if ((priorPromoUses2 || 0) > 0) {
-          return { valid: false, errorMessage: 'You have already used this promo code.' };
+          return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'booking.promo_used') };
         }
 
         const cart = (ctx.session.session_data.cart as CartItem[]) || [];
@@ -2347,7 +2347,7 @@ export const orderingFlow: FlowDefinition = {
           type: 'buttons',
           body: getFlowCopy(ctx.copyLang, 'ordering.package_photo'),
           buttons: [
-            { id: 'skip', title: 'Skip' },
+            { id: 'skip', title: getFlowCopy(ctx.copyLang, 'booking.skip') },
           ],
         }];
       },
@@ -2449,10 +2449,10 @@ export const orderingFlow: FlowDefinition = {
           ],
         }];
       },
-      async validate(input: string): Promise<ValidationResult> {
+      async validate(input: string, ctx: FlowContext): Promise<ValidationResult> {
         if (input === 'enter_code') return { valid: true, data: { _referral_action: 'enter' } };
         if (input === 'skip' || input.toLowerCase() === 'skip') return { valid: true, data: { _referral_action: 'skip' } };
-        return { valid: false, errorMessage: 'Tap one of the buttons above to continue.' };
+        return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'loyalty.redeem_hint') };
       },
       async next(ctx: FlowContext) {
         if (ctx.session.session_data._referral_action === 'enter') return 'enter_referral_code';
@@ -2804,7 +2804,7 @@ export const orderingFlow: FlowDefinition = {
             {
               type: 'buttons',
               body: 'Add more items to meet the minimum:',
-              buttons: [{ id: 'add_more_items', title: 'Add More Items' }],
+              buttons: [{ id: 'add_more_items', title: getFlowCopy(ctx.copyLang, 'ordering.add_more_items_btn') }],
             },
           ];
         }
@@ -3065,10 +3065,10 @@ export const orderingFlow: FlowDefinition = {
         const d = ctx.session.session_data;
         return [{ type: 'text', text: `Current name: *${d.first_name || ''} ${d.last_name || ''}*\n\nType your new name:` }];
       },
-      async validate(input: string): Promise<ValidationResult> {
+      async validate(input: string, ctx: FlowContext): Promise<ValidationResult> {
         const parts = input.trim().split(/\s+/);
         if (!parts[0] || parts[0].length < 2) {
-          return { valid: false, errorMessage: 'Please enter a valid name.' };
+          return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'payment.invalid_name') };
         }
         return { valid: true, data: { first_name: parts[0], last_name: parts.slice(1).join(' ') || '' } };
       },
@@ -3086,7 +3086,7 @@ export const orderingFlow: FlowDefinition = {
         // Waaiio Delivery: the address comes only from a quote (edit_order_menu sends the customer to the drop-off step).
         if (ctx.session.session_data._wd_chosen) return { valid: false, errorMessage: WD_COPY.error };
         if (input.trim().length < 5) {
-          return { valid: false, errorMessage: 'Please enter a valid address.' };
+          return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'ordering.invalid_address') };
         }
         return { valid: true, data: { delivery_address: input.trim() } };
       },
@@ -4078,7 +4078,7 @@ export const orderingFlow: FlowDefinition = {
         }
 
         if (text === 'retry_payment' && d._late_payment_recorded) {
-          return { valid: false, persistSessionDataOnFailure: true, errorMessage: "We're still verifying your previous payment. Tap *I've Paid* to check again." };
+          return { valid: false, persistSessionDataOnFailure: true, errorMessage: getFlowCopy(ctx.copyLang, 'payment.still_verifying') };
         }
         if (text === 'retry_payment') {
           // #375: If session has a saved-card payment ID, use centralized recovery first
@@ -4157,7 +4157,7 @@ export const orderingFlow: FlowDefinition = {
         // ── "I've Sent Transfer" button ──
         if (text === 'sent_transfer' || text === "i've sent transfer" || text === 'i_sent_transfer') {
           if (!d.bank_transfer_reference) {
-            return { valid: false, errorMessage: 'No bank transfer reference found. Please use the online payment link instead.' };
+            return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'payment.no_bank_ref') };
           }
           return awaitTransferProof(d);
         }
@@ -4283,7 +4283,7 @@ export const orderingFlow: FlowDefinition = {
             if (lateAnswer) {
               return { valid: false, persistSessionDataOnFailure: true, errorMessage: lateIvePaidMessage(lateAnswer) };
             }
-            return { valid: false, persistSessionDataOnFailure: true, errorMessage: "We're still verifying your previous payment. Tap *I've Paid* to check again." };
+            return { valid: false, persistSessionDataOnFailure: true, errorMessage: getFlowCopy(ctx.copyLang, 'payment.still_verifying') };
           }
 
           // Card reconciliation may legitimately return not_paid even
@@ -4291,9 +4291,9 @@ export const orderingFlow: FlowDefinition = {
           const dvaMessage = await currentDvaPaymentMessage(ctx, paymentRow.id);
           if (dvaMessage) return blockDvaRetry(ctx, dvaMessage);
           if (ctx.session.session_data._late_payment_recorded) {
-            return { valid: false, persistSessionDataOnFailure: true, errorMessage: "We're still verifying your previous payment. Tap *I've Paid* to check again." };
+            return { valid: false, persistSessionDataOnFailure: true, errorMessage: getFlowCopy(ctx.copyLang, 'payment.still_verifying') };
           }
-          return { valid: false, errorMessage: "Payment not yet received. The link may have expired — tap *Get New Link* for a fresh one." };
+          return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'payment.not_received') };
         }
 
         return { valid: false, errorMessage: "Tap *I've Paid* or *Cancel*." };

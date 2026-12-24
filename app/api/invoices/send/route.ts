@@ -194,7 +194,7 @@ export async function POST(request: NextRequest) {
           const pdfData: InvoicePdfData = {
             businessName: biz.name,
             referenceCode: invoice.reference_code,
-            issueDate: invoice.created_at,
+            issueDate: invoice.issue_date,
             dueDate: invoice.due_date,
             customerName: invoice.customer_name,
             customerPhone: invoice.customer_phone,

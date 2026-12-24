@@ -29,6 +29,19 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: H.push, replace: vi.fn() }),
 }));
 
+const places = vi.hoisted(() => ({
+  load: vi.fn(),
+  create: vi.fn(),
+  predictions: vi.fn(),
+  details: vi.fn(),
+  reset: vi.fn(),
+}));
+vi.mock('@/lib/google-places-loader', () => ({ loadGooglePlaces: places.load }));
+vi.mock('@/lib/places-provider', () => ({
+  isNewApiAvailable: () => true,
+  createPlacesSession: places.create,
+}));
+
 import CheckoutPage from '@/app/s/[slug]/checkout/page';
 
 const shopReply = (zones: unknown[] = []): Reply => ({
@@ -53,6 +66,13 @@ beforeEach(() => {
   localStorage.clear();
   H.calls = [];
   H.push.mockReset();
+  places.load.mockReset().mockRejectedValue(new Error('Places not configured'));
+  places.create.mockReset().mockReturnValue({
+    fetchPredictions: places.predictions, fetchPlaceDetails: places.details, reset: places.reset,
+  });
+  places.predictions.mockReset();
+  places.details.mockReset();
+  places.reset.mockReset();
   H.replies = {
     zones: shopReply(),
     '/api/web-shop/checkout/quote': quoteReply,
@@ -97,7 +117,9 @@ describe('web checkout page', () => {
     expect(screen.queryByLabelText('Delivery address *')).toBeNull();
 
     fireEvent.click(delivery);
-    const address = await screen.findByLabelText('Delivery address *');
+    const address = await screen.findByRole('combobox', { name: 'Delivery address *' });
+    expect(address.hasAttribute('required')).toBe(true);
+    expect(address.getAttribute('maxlength')).toBe('500');
     fireEvent.change(address, { target: { value: '12 Allen Ave' } });
     await fillDetails();
     await continueToVerifyAndPay();
@@ -110,6 +132,48 @@ describe('web checkout page', () => {
     await waitFor(() => expect(H.push).toHaveBeenCalledWith(`/order/${ORDER}`));
     expect(localStorage.getItem(CART_KEY)).toBeNull();
     expect(JSON.parse(localStorage.getItem(PENDING_KEY)!)).toEqual({ orderId: ORDER, url: `/order/${ORDER}` });
+  });
+
+  it('reuses country-scoped Google suggestions for a delivery zone and submits the selected full address', async () => {
+    setCart();
+    const zoneId = '55555555-5555-4555-8555-555555555555';
+    H.replies.zones = shopReply([{ id: zoneId, name: 'Lagos delivery', price: 0, estimatedTime: null, isPickup: false }]);
+    places.load.mockResolvedValue(undefined);
+    const prediction = { placeId: 'place-1', description: '12 Allen Ave, Ikeja', mainText: '12 Allen Ave', secondaryText: 'Ikeja' };
+    places.predictions.mockResolvedValue([prediction]);
+    places.details.mockResolvedValue({
+      formattedAddress: '12 Allen Avenue, Ikeja, Lagos, Nigeria',
+      components: { streetNumber: '12', route: 'Allen Avenue', city: 'Ikeja', state: 'Lagos', postalCode: '', country: 'NG' },
+      lat: 6.6, lng: 3.3, placeId: prediction.placeId,
+    });
+    render(<CheckoutPage />);
+    fireEvent.change(await screen.findByLabelText('Delivery or pickup *'), { target: { value: zoneId } });
+    const address = await screen.findByRole('combobox', { name: 'Delivery address *' });
+    await waitFor(() => expect(places.create).toHaveBeenCalledTimes(1));
+    fireEvent.change(address, { target: { value: '12 Allen' } });
+    const option = await screen.findByRole('option', { name: /12 Allen Ave/ });
+    expect(places.predictions).toHaveBeenCalledWith({ input: '12 Allen', includedRegionCodes: ['ng'] });
+    fireEvent.click(option);
+    await waitFor(() => expect((address as HTMLInputElement).value).toBe('12 Allen Avenue, Ikeja, Lagos, Nigeria'));
+    await fillDetails();
+    await continueToVerifyAndPay();
+    await waitFor(() => expect(sent('/api/web-shop/checkout')).toHaveLength(1));
+    expect(sent('/api/web-shop/checkout')[0].body).toMatchObject({
+      zoneId, fulfilment: null, address: '12 Allen Avenue, Ikeja, Lagos, Nigeria', expectedTotal: 5000,
+    });
+  });
+
+  it('does not request verification for a delivery address over the existing 500-character limit', async () => {
+    setCart();
+    render(<CheckoutPage />);
+    fireEvent.click(await screen.findByRole('radio', { name: 'Delivery' }));
+    const address = await screen.findByRole('combobox', { name: 'Delivery address *' });
+    fireEvent.change(address, { target: { value: 'A'.repeat(501) } });
+    await fillDetails();
+    await screen.findByText('Total');
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(await screen.findByRole('alert')).toHaveProperty('textContent', 'Delivery address can be up to 500 characters.');
+    expect(sent('/api/web-shop/verify/send')).toHaveLength(0);
   });
 
   it('the price check refuses an item before the code step: it is named with Remove (WS-C5)', async () => {

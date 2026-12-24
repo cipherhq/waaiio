@@ -576,7 +576,8 @@ export default function CustomersPage() {
                 <SortableTh {...sortProps('tags')} scope="col" className="hidden lg:table-cell px-4 py-3 text-left font-medium text-gray-500 dark:text-gray-400">Tags</SortableTh>
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-50 dark:divide-gray-700">
+            {/* ph-no-capture: analytics must never record a customer's name, number or address. */}
+            <tbody className="ph-no-capture divide-y divide-gray-50 dark:divide-gray-700">
               {pageItems.map((c) => (
                 <tr
                   key={c.id}

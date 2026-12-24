@@ -30,8 +30,8 @@ function db(rows: Array<{ id: number; attempts: number }>, fenced: Set<number> =
     };
     return q;
   };
-  const rpc = vi.fn(async () => ({
-    data: rows.map(r => ({ ...r, business_id: 'b', order_id: 'o', job_id: 'j', kind: 'wd_rider_job', recipient_phone: '234', step: 'v1', payload: {} })),
+  const rpc = vi.fn(async (name: string) => ({
+    data: name === 'svc_dispatch_customer_on_way_expired' ? [] : rows.map(r => ({ ...r, business_id: 'b', order_id: 'o', job_id: 'j', kind: 'wd_rider_job', recipient_phone: '234', step: 'v1', payload: {} })),
     error: null,
   }));
   return { client: { rpc, from } as any, updates, rpc };
@@ -41,9 +41,9 @@ afterEach(() => { vi.restoreAllMocks(); });
 
 describe('drainPoolOutbox: out of time', () => {
   it('gives every unstarted row back with its attempt, fenced on id, attempts and not done', async () => {
-    // started, the round check and the claim time are "now"; by the first row the run is out of time.
+    // started, the expired-claim scan, the round check and the claim time are "now"; by the first row the run is out of time.
     let calls = 0;
-    vi.spyOn(Date, 'now').mockImplementation(() => (++calls <= 3 ? 1_000 : 1_000_000_000));
+    vi.spyOn(Date, 'now').mockImplementation(() => (++calls <= 4 ? 1_000 : 1_000_000_000));
     const d = db([{ id: 1, attempts: 1 }, { id: 2, attempts: 3 }, { id: 3, attempts: 0 }], new Set([3]));
     const out = await drainPoolOutbox(d.client, { resolver: {} as any });
     expect(out).toEqual({ claimed: 3, done: 0, retried: 0, released: 2 });

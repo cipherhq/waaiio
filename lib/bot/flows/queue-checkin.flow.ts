@@ -5,6 +5,7 @@ import { safeLogErrorContext } from '@/lib/errors';
 import { notifyOwnerNewQueueCheckin } from './shared/notify-owner';
 import { createNotification } from './shared/notifications';
 import { getPoweredByFooter } from '@/lib/whitelabel';
+import { getFlowCopy } from './flow-localization';
 
 const DEFAULT_AVG_SERVICE_MINUTES = 10;
 
@@ -30,8 +31,8 @@ const queueStartStep: FlowStepConfig = {
         type: 'buttons',
         body: await ctx.t('The queue is currently closed. Would you like to be notified when it reopens?'),
         buttons: [
-          { id: 'notify_reopen', title: 'Notify Me' },
-          { id: 'no_thanks', title: 'No Thanks' },
+          { id: 'notify_reopen', title: getFlowCopy(ctx.copyLang, 'queue.notify_me') },
+          { id: 'no_thanks', title: getFlowCopy(ctx.copyLang, 'nav.no_thanks') },
         ],
       }];
     }
@@ -81,7 +82,7 @@ const queueStartStep: FlowStepConfig = {
         type: 'buttons',
         body: await ctx.t(`You're already in the queue! You're *#${existingEntry.queue_number}*.\n\n${ahead} ${ahead === 1 ? 'person' : 'people'} ahead of you. ${waitText}\n\nWe'll message you when it's your turn!\n\nTap Leave Queue or type *leave queue* to leave the queue.`),
         buttons: [
-          { id: 'leave_queue', title: 'Leave Queue' },
+          { id: 'leave_queue', title: getFlowCopy(ctx.copyLang, 'queue.leave_queue') },
         ],
       }];
     }
@@ -90,8 +91,8 @@ const queueStartStep: FlowStepConfig = {
       type: 'buttons',
       body: await ctx.t(`📋 Welcome to ${ctx.business.name}! Would you like to join the queue or check your position?`),
       buttons: [
-        { id: 'queue_checkin', title: 'Join Queue' },
-        { id: 'queue_status', title: 'My Position' },
+        { id: 'queue_checkin', title: getFlowCopy(ctx.copyLang, 'queue.join_queue') },
+        { id: 'queue_status', title: getFlowCopy(ctx.copyLang, 'queue.my_position') },
       ],
     }];
   },
@@ -160,7 +161,7 @@ const queueStartStep: FlowStepConfig = {
     if (normalized === 'queue_status' || normalized === 'queue status' || normalized === 'status' || normalized === 'my position') {
       return { valid: true, data: { queue_action: 'status' } };
     }
-    return { valid: false, errorMessage: 'Type *join* or *status*, or tap a button.' };
+    return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'queue.join_hint') };
   },
 
   async next(ctx: FlowContext) {
@@ -200,10 +201,10 @@ const queueCollectNameStep: FlowStepConfig = {
     return [{ type: 'text', text: await ctx.t('What name should we use for your queue entry?') }];
   },
 
-  async validate(input: string) {
+  async validate(input: string, ctx: FlowContext) {
     const name = input.trim();
     if (name.length < 2 || name.length > 50) {
-      return { valid: false, errorMessage: 'Please enter a valid name (2-50 characters).' };
+      return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'queue.name_invalid') };
     }
     return { valid: true, data: { queue_customer_name: name } };
   },
@@ -251,8 +252,8 @@ const queueConfirmCheckinStep: FlowStepConfig = {
       type: 'buttons',
       body: await ctx.t(`Ready to join the queue, ${customerName}?\n\nYou'll be *#${queueNumber}* in line. ${waitText}`),
       buttons: [
-        { id: 'confirm_checkin', title: 'Join Queue ✓' },
-        { id: 'cancel_checkin', title: 'Cancel' },
+        { id: 'confirm_checkin', title: getFlowCopy(ctx.copyLang, 'queue.join_confirm') },
+        { id: 'cancel_checkin', title: getFlowCopy(ctx.copyLang, 'nav.cancel') },
       ],
     }];
   },
@@ -264,10 +265,10 @@ const queueConfirmCheckinStep: FlowStepConfig = {
     }
 
     if (text !== 'confirm_checkin' && text !== 'confirm') {
-      return { valid: false, errorMessage: 'Please tap *Join Queue* to confirm or *Cancel* to go back.' };
+      return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'queue.join_confirm_hint') };
     }
 
-    if (!ctx.business) return { valid: false, errorMessage: 'Something went wrong on our end. Send *Hi* to start over.' };
+    if (!ctx.business) return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'error.generic') };
 
     const customerName = ctx.session.session_data.queue_customer_name as string;
     const queueNumber = ctx.session.session_data._queue_preview_number as number ?? 1;
@@ -326,7 +327,7 @@ const queueConfirmCheckinStep: FlowStepConfig = {
 
     if (error || !entry?.id) {
       logger.withContext({ op: 'queue.insert', ...safeLogErrorContext(error) }).error('[QUEUE] Insert error');
-      return { valid: false, errorMessage: 'Something went wrong on our end. Send *Hi* to start over.' };
+      return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'error.generic') };
     }
 
     // Notify owner: email + WhatsApp
@@ -394,7 +395,7 @@ const queueCheckStatusStep: FlowStepConfig = {
       return [{
         type: 'buttons',
         body: await ctx.t("You don't have an active queue entry for today. Would you like to join the queue?"),
-        buttons: [{ id: 'queue_checkin', title: 'Join Queue' }],
+        buttons: [{ id: 'queue_checkin', title: getFlowCopy(ctx.copyLang, 'queue.join_queue') }],
       }];
     }
 
@@ -418,7 +419,7 @@ const queueCheckStatusStep: FlowStepConfig = {
       type: 'buttons',
       body: await ctx.t(`You're *#${entry.queue_number}* in the queue.\n\n${ahead} ${ahead === 1 ? 'person' : 'people'} ahead of you. Estimated wait: ~${estimatedWait} minutes.\n\nTap Leave Queue or type *leave queue* to leave the queue.`),
       buttons: [
-        { id: 'leave_queue', title: 'Leave Queue' },
+        { id: 'leave_queue', title: getFlowCopy(ctx.copyLang, 'queue.leave_queue') },
       ],
     }];
   },

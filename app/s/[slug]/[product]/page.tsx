@@ -1,8 +1,9 @@
 import type { Metadata } from 'next';
 import { cache } from 'react';
+import { permanentRedirect } from 'next/navigation';
 import { createServiceClient } from '@/lib/supabase/service';
 import { serializeJsonLd } from '@/lib/utils/json-ld';
-import { loadPublicProduct, type ProductResult } from '@/lib/shop/public-shop';
+import { loadPublicProduct, productUrlId, type ProductResult } from '@/lib/shop/public-shop';
 import { loadShopBusiness, siteUrl, type PublicShopBusiness } from '../load';
 import { NotAvailable, OrderButton, PageShell } from '../shop-ui';
 import PhotoCarousel from './PhotoCarousel';
@@ -47,7 +48,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   if (!page) return { title: 'Business Not Found | Waaiio' };
 
   const { business, result: { product } } = page;
-  const url = `${siteUrl()}/s/${slug}/${product.id}`;
+  const url = `${siteUrl()}/s/${slug}/${productUrlId(product)}`;
   const desc = product.description || `${product.name} from ${business.name}. Order on WhatsApp.`;
   const image = product.images[0] || business.logo_url || `${siteUrl()}/opengraph-image`;
   return {
@@ -64,13 +65,19 @@ export default async function PublicProductPage({ params }: PageProps) {
   if (!page) return <NotAvailable />;
 
   const { business, webConfig, result: { product, orderUrl, whiteLabel } } = page;
+
+  // One canonical URL per product: an old or bookmarked UUID link (or any non-slug form) is sent
+  // to the product's slug URL with a permanent redirect (#1550). A product with no slug yet keeps
+  // rendering at its id.
+  const canonicalId = productUrlId(product);
+  if (productId !== canonicalId) permanentRedirect(`/s/${slug}/${canonicalId}`);
   const showPicker = !!webConfig && product.cart.mode !== 'whatsapp';
 
   const jsonLd = {
     '@context': 'https://schema.org',
     '@type': 'Product',
     name: product.name,
-    url: `${siteUrl()}/s/${slug}/${product.id}`,
+    url: `${siteUrl()}/s/${slug}/${canonicalId}`,
     ...(product.description ? { description: product.description } : {}),
     ...(product.images.length > 0 ? { image: product.images } : {}),
     ...(product.category ? { category: product.category } : {}),

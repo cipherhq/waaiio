@@ -32,7 +32,7 @@ const resolved = {
   channel: { channel_type: 'shared' },
   sender: {
     sendText: vi.fn(async () => ({ success: true, messageId: 'm-text' })),
-    sendButtons: vi.fn(async () => ({ success: true, messageId: 'm-btn' })),
+    sendButtons: vi.fn(async (_msg: Record<string, unknown>) => ({ success: true, messageId: 'm-btn' })),
   },
 };
 const resolveByChannelIdForBusiness = vi.fn(async () => resolved);

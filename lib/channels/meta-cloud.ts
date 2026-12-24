@@ -109,6 +109,14 @@ export interface CreateTemplateInput {
   allow_category_change?: boolean;
 }
 
+/**
+ * A Meta numeric error code or subcode, bounded so an arbitrary provider value is
+ * never carried into an error or a log line verbatim.
+ */
+export function boundedCode(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0 && value <= 10_000_000 ? value : undefined;
+}
+
 /** Safe structured template creation rejection for callers that must distinguish uncertainty. */
 export class TemplateCreateError extends Error {
   constructor(readonly httpStatus: number, readonly code?: number, readonly subcode?: number) {
@@ -777,7 +785,6 @@ export class MetaCloudService {
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
       if (options?.safeErrors) {
-        const boundedCode = (value: unknown): number | undefined => typeof value === 'number' && Number.isInteger(value) && value > 0 && value <= 10_000_000 ? value : undefined;
         throw new TemplateCreateError(res.status, boundedCode(err?.error?.code), boundedCode(err?.error?.error_subcode));
       }
       throw new Error(err?.error?.message || `Failed to create template: ${res.status}`);

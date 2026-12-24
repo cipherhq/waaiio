@@ -1560,7 +1560,7 @@ export const schedulingFlow: FlowDefinition = {
             return { valid: true, data: { staff_id: nameMatch.id, staff_name: nameMatch.name, _staff_any: false } };
           }
         }
-        return { valid: false, errorMessage: 'Try typing a name like *Mike*, or tap an option above.' };
+        return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'booking.staff_not_found') };
       },
       async next(ctx: FlowContext) {
         const d = ctx.session.session_data;
@@ -2088,7 +2088,7 @@ export const schedulingFlow: FlowDefinition = {
         }
         const timeMatch = /^(\d{1,2}):(\d{2})$/.exec(normalizedTime);
         if (!timeMatch) {
-          return { valid: false, errorMessage: 'Try typing a time like *10am*, *2:30pm*, or tap an option.' };
+          return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'booking.time_hint') };
         }
         input = normalizedTime;
 
@@ -2859,7 +2859,7 @@ export const schedulingFlow: FlowDefinition = {
         const answer = input.trim();
         const isSkip = answer === PBQ_SKIP_ID || answer.toLowerCase() === 'skip';
         if ((!answer || isSkip) && isRequiredPreBookingQuestion(q)) {
-          return { valid: false, errorMessage: 'Please answer this question to continue.' };
+          return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'booking.answer_question') };
         }
         // Store answer (a skipped question stores nothing)
         const answers = (ctx.session.session_data._pbq_answers as Record<string, string>) || {};
@@ -3128,9 +3128,9 @@ export const schedulingFlow: FlowDefinition = {
       async prompt(): Promise<PromptMessage[]> {
         return [{ type: 'text', text: "What's the guest's name?" }];
       },
-      async validate(input: string): Promise<ValidationResult> {
+      async validate(input: string, ctx: FlowContext): Promise<ValidationResult> {
         if (!input.trim() || input.trim().length < 2) {
-          return { valid: false, errorMessage: 'Please enter a valid name.' };
+          return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'payment.invalid_name') };
         }
         return { valid: true, data: { other_name: input.trim() } };
       },
@@ -4707,7 +4707,7 @@ export const schedulingFlow: FlowDefinition = {
           const { resolveAuthoritativeCurrency, getSavedCardInboundChannel } = await import('./shared/saved-card-flow');
           const inboundChannelId = getSavedCardInboundChannel(ctx);
           if (!inboundChannelId) {
-            return { valid: false, errorMessage: 'We could not safely process this payment right now. Please try again.' };
+            return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'payment.process_error') };
           }
 
           // #373: Resolve currency authoritatively from DB — no module-global cache dependency
@@ -4764,7 +4764,7 @@ export const schedulingFlow: FlowDefinition = {
           const { resolveAuthoritativeCurrency: resolveAuthCurr, getSavedCardInboundChannel: getInboundChannel } = await import('./shared/saved-card-flow');
           const inboundChannelId = getInboundChannel(ctx);
           if (!inboundChannelId) {
-            return { valid: false, errorMessage: 'We could not safely process this payment right now. Please try again.' };
+            return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'payment.process_error') };
           }
 
           // #373: Resolve currency authoritatively from DB — no module-global cache dependency
@@ -4777,7 +4777,7 @@ export const schedulingFlow: FlowDefinition = {
             // No persistSessionDataOnFailure needed — no session mutation.
             return {
               valid: false,
-              errorMessage: 'We could not process your payment right now. Please try again.',
+              errorMessage: getFlowCopy(ctx.copyLang, 'payment.currency_error'),
             };
           }
 
@@ -4899,7 +4899,7 @@ export const schedulingFlow: FlowDefinition = {
         if (input === 'retry_payment') {
           const ref = ctx.session.session_data.payment_reference as string;
           if (!ref) {
-            return { valid: false, errorMessage: "If you've already paid, tap *I've Paid*. Otherwise, type *Hi* to start a new booking." };
+            return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'payment.already_paid_hint') };
           }
           // #375: If session has a saved-card payment ID, use centralized recovery first
           const scPaymentId = ctx.session.session_data._saved_card_payment_id as string | undefined;
@@ -4921,7 +4921,7 @@ export const schedulingFlow: FlowDefinition = {
             return { valid: true, data: { _action: 'payment_confirmed' } };
           }
           ctx.session.session_data._payment_retry_blocked = true;
-          return { valid: false, persistSessionDataOnFailure: true, errorMessage: "We're still verifying your previous payment. Tap *I've Paid* to check again." };
+          return { valid: false, persistSessionDataOnFailure: true, errorMessage: getFlowCopy(ctx.copyLang, 'payment.still_verifying') };
         }
         const text = input.toLowerCase();
         const d = ctx.session.session_data;
@@ -5036,7 +5036,7 @@ export const schedulingFlow: FlowDefinition = {
         // ── "I've Sent Transfer" button ──
         if (text === 'sent_transfer' || text === "i've sent transfer" || text === 'i_sent_transfer') {
           if (!d.bank_transfer_reference) {
-            return { valid: false, errorMessage: 'No bank transfer reference found. Please use the online payment link instead.' };
+            return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'payment.no_bank_ref') };
           }
           return awaitTransferProof(d);
         }
@@ -5118,19 +5118,19 @@ export const schedulingFlow: FlowDefinition = {
 
           if (recovery.outcome === 'not_paid') {
             d._payment_retry_blocked = undefined;
-            return { valid: false, persistSessionDataOnFailure: true, errorMessage: "Payment not yet received. The link may have expired — tap *Get New Link* for a fresh one." };
+            return { valid: false, persistSessionDataOnFailure: true, errorMessage: getFlowCopy(ctx.copyLang, 'payment.not_received') };
           }
 
           if (recovery.outcome === 'provider_error') {
             d._payment_retry_blocked = true;
-            return { valid: false, persistSessionDataOnFailure: true, errorMessage: "We couldn't verify your payment right now. If you've already paid, tap *I've Paid* again in a moment." };
+            return { valid: false, persistSessionDataOnFailure: true, errorMessage: getFlowCopy(ctx.copyLang, 'payment.verify_failed') };
           }
 
           d._payment_retry_blocked = true;
-          return { valid: false, persistSessionDataOnFailure: true, errorMessage: 'Something went wrong. Please try again.' };
+          return { valid: false, persistSessionDataOnFailure: true, errorMessage: getFlowCopy(ctx.copyLang, 'error.generic_retry') };
         }
 
-        return { valid: false, errorMessage: "Tap *I've Paid* after completing payment, or *Cancel* to cancel." };
+        return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'payment.ive_paid_hint') };
       },
       async next(ctx: FlowContext) {
         const d = ctx.session.session_data;

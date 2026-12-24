@@ -12,6 +12,12 @@ vi.mock('@/lib/supabase/server', async () => ({ createClient: async () => ({ fro
 vi.mock('@/lib/supabase/service', async () => { const { query } = await import('../../__tests__/fake-db'); return { createServiceClient: () => ({ from: query }) }; });
 vi.mock('@/lib/supabase/safe-view-query', async () => ({ queryBusinessesPublic: (await import('../../__tests__/fake-db')).queryBusinessesPublic }));
 
+// #1550: permanentRedirect throws in Next to halt rendering; the mock records the target and throws the same way.
+const { redirectSpy } = vi.hoisted(() => ({ redirectSpy: vi.fn() }));
+vi.mock('next/navigation', () => ({
+  permanentRedirect: (url: string) => { redirectSpy(url); throw new Error('NEXT_REDIRECT'); },
+}));
+
 import PublicProductPage, { generateMetadata } from '../page';
 import { PUBLIC_PRODUCT_COLUMNS, PUBLIC_VARIANT_COLUMNS } from '@/lib/shop/public-shop';
 
@@ -36,7 +42,7 @@ function seedRose(variantOptions: unknown = [{ name: 'Size', values: ['50ml', '1
 }
 
 beforeEach(() => {
-  db.selects = []; db.failTable = null; seed();
+  db.selects = []; db.failTable = null; redirectSpy.mockClear(); seed();
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date('2026-12-15T10:00:00Z')); // Tuesday in Lagos
 });
@@ -138,6 +144,42 @@ describe('unavailable', () => {
     expect(screen.getByText(NOT_FOUND)).toBeTruthy();
     cleanup();
     await renderProduct('12345678-1234-4234-8234-123456789012');
+    expect(screen.getByText(NOT_FOUND)).toBeTruthy();
+  });
+});
+
+describe('slug URLs (#1550)', () => {
+  it('resolves a product by its per-shop slug, with canonical, OG and JSON-LD on the slug URL', async () => {
+    seed({ products: [product({ id: P1, slug: 'rose-oud', name: 'Rose Oud', price: 25000, description: 'A soft rose.', image_url: 'https://cdn.example/a.jpg' })] });
+    await renderProduct('rose-oud');
+    expect(redirectSpy).not.toHaveBeenCalled();
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Rose Oud');
+    const jsonLd = JSON.parse(document.querySelector('script[type="application/ld+json"]')!.innerHTML);
+    expect(jsonLd.url).toBe('https://www.waaiio.com/s/scent-house/rose-oud');
+
+    const meta = await generateMetadata(params('rose-oud'));
+    expect(meta.alternates?.canonical).toBe('https://www.waaiio.com/s/scent-house/rose-oud');
+    expect((meta.openGraph as { url?: string }).url).toBe('https://www.waaiio.com/s/scent-house/rose-oud');
+  });
+
+  it('an old UUID link permanently redirects to the slug URL', async () => {
+    seed({ products: [product({ id: P1, slug: 'rose-oud', name: 'Rose Oud', price: 25000 })] });
+    await expect(renderProduct(P1)).rejects.toThrow('NEXT_REDIRECT');
+    expect(redirectSpy).toHaveBeenCalledWith('/s/scent-house/rose-oud');
+  });
+
+  it('a product with no slug yet still renders at its id, with no redirect', async () => {
+    seed({ products: [product({ id: P1, slug: null, name: 'Legacy', price: 25000 })] });
+    await renderProduct(P1);
+    expect(redirectSpy).not.toHaveBeenCalled();
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Legacy');
+    expect((await generateMetadata(params(P1))).alternates?.canonical).toBe(`https://www.waaiio.com/s/scent-house/${P1}`);
+  });
+
+  it("a slug that belongs to another shop's product is unavailable under this slug", async () => {
+    seed({ products: [product({ id: P1, slug: 'rose-oud', name: 'Rose Oud', price: 100 })] });
+    await renderProduct('foreign-musk'); // not a product of scent-house
+    expect(redirectSpy).not.toHaveBeenCalled();
     expect(screen.getByText(NOT_FOUND)).toBeTruthy();
   });
 });

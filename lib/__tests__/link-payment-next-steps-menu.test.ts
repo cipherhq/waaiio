@@ -11,7 +11,7 @@ const mockTransportSend = vi.fn().mockResolvedValue({ success: true, messageId: 
 const mockButtons = vi.fn().mockResolvedValue({ success: true, messageId: 'wamid-menu' });
 let channelType = 'dedicated';
 const mockCalLinks = vi.fn().mockReturnValue('');
-const mockProactiveResolve = vi.fn<any[], Promise<any>>();
+const mockProactiveResolve = vi.fn<(...args: any[]) => Promise<any>>();
 
 const mockLogError = vi.fn();
 const mockLogWarn = vi.fn();

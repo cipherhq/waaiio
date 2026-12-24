@@ -1,12 +1,20 @@
 #!/usr/bin/env bash
 set -uo pipefail
 
-LOCATION="${GLOBALPING_LOCATION:-Nigeria}"
-PROBES="${GLOBALPING_PROBES:-2}"
+# Home/mobile ("eyeball") testers first when any are online, then any Nigerian tester.
+LOCATION="${GLOBALPING_LOCATION:-Nigeria+eyeball-network,Nigeria}"
+PROBES="${GLOBALPING_PROBES:-5}"
 TIMEOUT="${GLOBALPING_TIMEOUT:-20}"
 OUT_DIR="${GLOBALPING_OUT_DIR:-artifacts/nigeria-reachability}"
 
-mkdir -p "$OUT_DIR"
+# A verdict needs working testers on at least this many different networks.
+MIN_NETWORKS=2
+# Copies of the results without the testers set aside below. The verdict reads these; OUT_DIR keeps the raw results.
+GATE_DIR="$OUT_DIR/gate"
+# Where measurements run from: the location filter, then the tester check's own testers.
+FROM="$LOCATION"
+
+mkdir -p "$OUT_DIR" "$GATE_DIR"
 SUMMARY="$OUT_DIR/summary.md"
 : > "$SUMMARY"
 
@@ -25,7 +33,7 @@ measurement() {
   local rc=0
 
   echo "::group::${name}"
-  globalping "$@" from "$LOCATION" \
+  globalping "$@" from "$FROM" \
     --limit "$PROBES" \
     --timeout "$TIMEOUT" \
     --ci \
@@ -65,7 +73,9 @@ http_success_count() {
 
 http_result_count() {
   local file="$1"
-  jq '[.. | objects | select(has("statusCode"))] | length' "$file" 2>/dev/null || echo 0
+  # A tester that disconnected ("offline") reported nothing. Any other result counts, so one without a status
+  # code is a failure and is never left out.
+  jq '[.results[]? | select(.result.status != "offline")] | length' "$file" 2>/dev/null || echo 0
 }
 
 tls_authorized_count() {
@@ -102,7 +112,7 @@ record_http_summary() {
   local label="$1"
   local name="$2"
   local required="$3"
-  local json="$OUT_DIR/${name}.json"
+  local json="$GATE_DIR/${name}.json"
   local exit_code=1
   local total=0
   local good=0
@@ -128,7 +138,7 @@ record_http_summary() {
 record_dns_summary() {
   local label="$1"
   local name="$2"
-  local json="$OUT_DIR/${name}.json"
+  local json="$GATE_DIR/${name}.json"
   local exit_code=1
   local noerror=0
   local servfail=0
@@ -141,6 +151,15 @@ record_dns_summary() {
 
   printf '| %s | %s | %s | `%s` |\n' "$label" "$noerror" "$servfail" "$exit_code" >> "$SUMMARY"
 }
+
+# Tester check. A tester that opens none of the sites outside Waaiio's own domain (example.com and the two Vercel
+# controls) says nothing about Waaiio, so it is set aside for this run only, by evidence and never by name. A
+# tester that opens any of them but not Waaiio still counts as a failure: that is the real Nigerian DNS fault of
+# #537, and one failed load of one site must not hide it. Every later measurement reuses these same
+# testers (Globalping accepts a measurement ID as the location), so each one is judged by its own check.
+http_measurement tester_check https://example.com/
+tester_check_id="$(jq -r '.id // empty' "$OUT_DIR/tester_check.json" 2>/dev/null)"
+[[ -n "$tester_check_id" ]] && FROM="$tester_check_id"
 
 # Custom-domain DNS using the probe's ISP/default resolver.
 for host in waaiio.com www.waaiio.com staging.waaiio.com; do
@@ -171,6 +190,38 @@ measurement http_prod_apex_ipv6 http https://waaiio.com/ --method HEAD --full --
 # many networks intentionally filter ICMP/UDP hops.
 measurement traceroute_prod_www traceroute www.waaiio.com
 
+# Which testers are set aside. Two testers with the same identity where only one failed are both kept.
+TESTER_JQ='
+  def tester: .probe | [.asn, .network, .city, ((.tags // []) | sort)];
+  def opened: (.result.statusCode // 0) as $code | $code >= 200 and $code < 400;
+'
+CONTROL_FILES=("$OUT_DIR/tester_check.json" "$OUT_DIR/http_prod_vercel_control.json" "$OUT_DIR/http_staging_vercel_control.json")
+set_aside="$(jq -sc "$TESTER_JQ"' [.[].results[]?] | (map(select(opened) | tester)) as $working
+  | map(select(opened | not) | tester) | unique | map(select(. as $t | $working | index([$t]) | not))' \
+  "${CONTROL_FILES[@]}" 2>/dev/null)"
+set_aside="${set_aside:-[]}"
+home_testers="$(jq -s "$TESTER_JQ"' [.[].results[]? | select(opened) | select((.probe.tags // []) | index("eyeball-network")) | tester] | unique | length' "${CONTROL_FILES[@]}" 2>/dev/null)"
+home_testers="${home_testers:-0}"
+
+for json in "$OUT_DIR"/*.json; do
+  jq --argjson aside "$set_aside" "$TESTER_JQ"' .results |= map(select(tester as $t | $aside | index([$t]) | not))' \
+    "$json" > "$GATE_DIR/$(basename "$json")" 2>/dev/null
+done
+
+# Different networks that really reported for a measurement (see http_result_count).
+network_count() {
+  local count
+  count="$(jq '[.results[]? | select(.result.status != "offline") | .probe.asn // empty] | unique | length' "$1" 2>/dev/null)"
+  echo "${count:-0}"
+}
+
+printf '## Tester check\n\n' >> "$SUMMARY"
+printf 'A tester that opens neither `example.com` nor a Vercel control is set aside for this run.\n\n' >> "$SUMMARY"
+printf -- '- Working home/mobile testers: **%s**\n' "$home_testers" >> "$SUMMARY"
+printf -- '- Testers set aside: **%s**\n' "$(jq -r 'length' <<<"$set_aside")" >> "$SUMMARY"
+jq -r '.[] | "  - AS\(.[0]) \(.[1]), \(.[2])" | gsub("[\r\n]"; " ")' <<<"$set_aside" >> "$SUMMARY"
+printf '\n' >> "$SUMMARY"
+
 printf '## HTTP/TLS verdict\n\n' >> "$SUMMARY"
 printf '| Target | Verdict | Successful HTTP probes | TLS authorized markers | CLI exit |\n' >> "$SUMMARY"
 printf '|---|---:|---:|---:|---:|\n' >> "$SUMMARY"
@@ -194,24 +245,26 @@ for host in waaiio.com www.waaiio.com staging.waaiio.com; do
 done
 
 # Launch decision:
+# - working testers on at least MIN_NETWORKS networks must report on production apex,
+#   www and the Vercel control, or the run is inconclusive;
 # - production apex/www and the production Vercel control must succeed from every
-#   returned probe;
+#   returned probe that passed the tester check;
 # - explicit public-resolver production A queries must be healthy;
 # - default-resolver SERVFAIL is a hard failure if it appears on any non-datacenter
 #   probe or spans >=2 independent ASNs;
 # - an anomaly isolated to one datacenter ASN is reported as a warning rather than
 #   a launch blocker when customer-facing HTTP/TLS and public DNS remain healthy.
-prod_apex_total="$(http_result_count "$OUT_DIR/http_prod_apex.json")"
-prod_apex_good="$(http_success_count "$OUT_DIR/http_prod_apex.json")"
-prod_www_total="$(http_result_count "$OUT_DIR/http_prod_www.json")"
-prod_www_good="$(http_success_count "$OUT_DIR/http_prod_www.json")"
-control_total="$(http_result_count "$OUT_DIR/http_prod_vercel_control.json")"
-control_good="$(http_success_count "$OUT_DIR/http_prod_vercel_control.json")"
+prod_apex_total="$(http_result_count "$GATE_DIR/http_prod_apex.json")"
+prod_apex_good="$(http_success_count "$GATE_DIR/http_prod_apex.json")"
+prod_www_total="$(http_result_count "$GATE_DIR/http_prod_www.json")"
+prod_www_good="$(http_success_count "$GATE_DIR/http_prod_www.json")"
+control_total="$(http_result_count "$GATE_DIR/http_prod_vercel_control.json")"
+control_good="$(http_success_count "$GATE_DIR/http_prod_vercel_control.json")"
 
 prod_apex_public_name='dns_waaiio_com_a_cloudflare'
 prod_www_public_name='dns_www_waaiio_com_a_cloudflare'
-prod_apex_public_file="$OUT_DIR/${prod_apex_public_name}.json"
-prod_www_public_file="$OUT_DIR/${prod_www_public_name}.json"
+prod_apex_public_file="$GATE_DIR/${prod_apex_public_name}.json"
+prod_www_public_file="$GATE_DIR/${prod_www_public_name}.json"
 prod_apex_public_total="$(dns_result_count "$prod_apex_public_file")"
 prod_apex_public_noerror="$(dns_noerror_count "$prod_apex_public_file")"
 prod_apex_public_servfail="$(dns_servfail_count "$prod_apex_public_file")"
@@ -222,8 +275,8 @@ prod_www_public_servfail="$(dns_servfail_count "$prod_www_public_file")"
 prod_www_public_exit="$(dns_exit_code "$prod_www_public_name")"
 
 prod_default_dns_files=(
-  "$OUT_DIR/dns_waaiio_com_a_isp.json"
-  "$OUT_DIR/dns_www_waaiio_com_a_isp.json"
+  "$GATE_DIR/dns_waaiio_com_a_isp.json"
+  "$GATE_DIR/dns_www_waaiio_com_a_isp.json"
 )
 
 prod_dns_servfail_total="$(jq -s '[.[] | .results[]? | select((.result.rawOutput? // "") | test("SERVFAIL"; "i"))] | length' "${prod_default_dns_files[@]}" 2>/dev/null || echo 0)"
@@ -258,7 +311,15 @@ else
   printf -- '- Classification: ✅ **NO PRODUCTION DEFAULT-RESOLVER SERVFAIL OBSERVED**.\n' >> "$SUMMARY"
 fi
 
+enough_testers=true
+# Without the tester check's ID, later measurements may have used other testers, so nothing can be judged.
+if [[ -z "$tester_check_id" ]]; then enough_testers=false; fi
+for name in http_prod_apex http_prod_www http_prod_vercel_control; do
+  if [[ "$(network_count "$GATE_DIR/$name.json")" -lt "$MIN_NETWORKS" ]]; then enough_testers=false; fi
+done
+
 launch_pass=true
+if [[ "$enough_testers" != "true" ]]; then launch_pass=false; fi
 if [[ "$prod_apex_total" -le 0 || "$prod_apex_good" -ne "$prod_apex_total" ]]; then launch_pass=false; fi
 if [[ "$prod_www_total" -le 0 || "$prod_www_good" -ne "$prod_www_total" ]]; then launch_pass=false; fi
 if [[ "$control_total" -le 0 || "$control_good" -ne "$control_total" ]]; then launch_pass=false; fi
@@ -276,7 +337,9 @@ if [[ "$launch_pass" == "true" ]]; then
   exit 0
 fi
 
-if [[ "$control_total" -gt 0 && "$control_good" -eq "$control_total" ]]; then
+if [[ "$enough_testers" != "true" ]]; then
+  printf '❌ **INCONCLUSIVE / FAIL CLOSED** — working testers on fewer than %s Nigerian networks reported, so this run cannot say whether Waaiio is reachable. Re-run it; if it repeats, check the testers and the Globalping limits.\n' "$MIN_NETWORKS" >> "$SUMMARY"
+elif [[ "$control_total" -gt 0 && "$control_good" -eq "$control_total" ]]; then
   if [[ "$public_dns_pass" != "true" ]]; then
     printf '❌ **FAIL — PUBLIC DNS / CUSTOM DOMAIN PATH** — the production Vercel control succeeded, but explicit 1.1.1.1 production A-resolution did not succeed cleanly for every returned result. Investigate authoritative/public DNS before launch.\n' >> "$SUMMARY"
   elif [[ "$resolver_hard_fail" == "true" ]]; then

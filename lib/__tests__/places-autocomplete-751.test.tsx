@@ -379,4 +379,24 @@ describe('#751 structured Address input (New API)', () => {
     fireEvent.change(screen.getByRole('combobox'), { target: { value: '' } });
     expect(sessionMock.reset).toHaveBeenCalled();
   });
+
+  // The suggestion rows carry an address, so the dropdown stays out of analytics
+  // capture. Same contract as the intake and booking pages.
+  it('AddressAutocomplete keeps the suggestion dropdown out of analytics capture', async () => {
+    sessionMock.fetchPredictions.mockResolvedValue([prediction]);
+    render(<AddressAutocomplete countryCode="NG" onSelect={vi.fn()} />); await ready();
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'Main' } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+    const list = screen.getByRole('listbox');
+    expect(list.closest('.ph-no-capture')).not.toBeNull();
+    expect(screen.getByRole('option').closest('.ph-no-capture')).not.toBeNull();
+  });
+
+  it('PlacesAutocomplete keeps the suggestion dropdown out of analytics capture', async () => {
+    render(<Controlled />); await ready();
+    await type('Main');
+    const list = screen.getByRole('listbox');
+    expect(list.closest('.ph-no-capture')).not.toBeNull();
+    expect(screen.getByRole('option').closest('.ph-no-capture')).not.toBeNull();
+  });
 });

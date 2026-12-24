@@ -164,7 +164,7 @@ describe('M622 reopen guard concurrency', () => {
       await a.query('COMMIT');
       const out = await recording;
       expect(out.ok).toBe(true);
-      expect((out as { rows: Array<{ r: { outcome: string } }> }).rows[0].r.outcome).not.toBe('late');
+      expect((out as unknown as { rows: Array<{ r: { outcome: string } }> }).rows[0].r.outcome).not.toBe('late');
       expect(await record(p)).toBeUndefined();
     } finally { a.release(); }
   });

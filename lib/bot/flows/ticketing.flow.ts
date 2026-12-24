@@ -281,7 +281,7 @@ export const ticketingFlow: FlowDefinition = {
         }
 
         const selected = matched;
-        if (!selected) return { valid: false, errorMessage: 'I didn\'t find that ticket type. Try typing the name (e.g. *VIP*, *Regular*) or tap an option.' };
+        if (!selected) return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'ticketing.type_not_found') };
 
         const available = selected.total_tickets - selected.tickets_sold;
         if (available <= 0) return { valid: false, errorMessage: `Sorry, ${selected.name} tickets are sold out.` };

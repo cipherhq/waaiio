@@ -23,17 +23,26 @@ export {
   CAPABILITY_DEPENDENCIES,
   PLAN_LABELS,
   tierMeetsRequirement,
+  type CapabilityTierRequirements,
+  type PlanFeaturesConfig,
+  resolveCapabilityTierRequirements,
+  resolveRequiredTier,
 } from '@/shared/capabilities';
 
 // Re-export for backward compatibility
-import type { CapabilityId, SubscriptionTier } from '@/shared/capabilities';
+import type { CapabilityId, SubscriptionTier, CapabilityTierRequirements } from '@/shared/capabilities';
 import { CAPABILITY_TIER_REQUIREMENTS, tierMeetsRequirement, isSelfServiceCapabilityId } from '@/shared/capabilities';
 
 /**
- * Get the minimum tier required for a capability.
+ * Get the minimum tier required for a capability, against a resolved tier-requirement map.
+ * Defaults to the built-in CAPABILITY_TIER_REQUIREMENTS, so callers without a per-country
+ * resolved map behave exactly as before; S10 readers pass the resolved map instead.
  */
-export function getRequiredTier(capId: CapabilityId): SubscriptionTier | undefined {
-  return CAPABILITY_TIER_REQUIREMENTS[capId];
+export function getRequiredTier(
+  capId: CapabilityId,
+  tiers: CapabilityTierRequirements = CAPABILITY_TIER_REQUIREMENTS,
+): SubscriptionTier | undefined {
+  return isSelfServiceCapabilityId(capId) ? tiers[capId] : undefined;
 }
 
 /**
@@ -58,10 +67,11 @@ export function canEnableCapability(
   capId: CapabilityId,
   currentTier: SubscriptionTier,
   overrides?: CapabilityId[],
+  tiers: CapabilityTierRequirements = CAPABILITY_TIER_REQUIREMENTS,
 ): boolean {
   if (!isSelfServiceCapabilityId(capId)) return false;
   if (overrides?.includes(capId)) return true;
-  return tierMeetsRequirement(currentTier, CAPABILITY_TIER_REQUIREMENTS[capId]);
+  return tierMeetsRequirement(currentTier, tiers[capId]);
 }
 
 /** Human-readable tier label */

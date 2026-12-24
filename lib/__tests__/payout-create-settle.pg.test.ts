@@ -154,6 +154,12 @@ describe('AT-12a create a payout from the one sum', () => {
 
   /** Claim a payout for a provider transfer (being sent); for Paystack, its success event then marks it paid. All through the real functions. */
   async function sendAndPay(payout: string, provider: 'paystack' | 'stripe') {
+    // Supply the real eligible account and tier expected by the current claim; the financial reversal assertions are unchanged.
+    const [{business_id}] = await q('SELECT business_id FROM business_payouts WHERE id=$1',[payout]);
+    await q("UPDATE businesses SET verification_level='full' WHERE id=$1",[business_id]);
+    const [account] = await q(`INSERT INTO payout_accounts(business_id,gateway,is_active,verified_at,country_code,bank_code,account_number,account_name,stripe_account_id) VALUES($1,$2,true,now(),'NG',$3,$4,$5,$6) RETURNING id`,
+      [business_id,provider,provider === 'paystack' ? 'TEST' : null,provider === 'paystack' ? '0000000000' : null,provider === 'paystack' ? 'Fixture' : null,provider === 'stripe' ? 'acct_fixture' : null]);
+    await q('UPDATE business_payouts SET payout_account_id=$1 WHERE id=$2',[account.id,payout]);
     const [c] = await asService(`SELECT * FROM public.claim_payout_for_transfer($1, $2, NULL)`, [payout, provider === 'paystack' ? 'paystack_transfer' : 'stripe_transfer']);
     expect(c).toBeTruthy();
     if (provider === 'paystack') {

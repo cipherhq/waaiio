@@ -26,6 +26,7 @@ import { getLocale, formatCurrency, type BusinessCategoryKey, type FlowType, typ
 import { loadCountries } from '@/lib/countries';
 import { getConfiguredCapabilities } from '@/lib/capabilities/service';
 import { getEffectiveCapabilities as resolveEffectiveCaps } from '@/lib/capabilities/policy';
+import { getResolvedTierRequirements } from '@/lib/capabilities/tier-requirements';
 import { resolveFeatureTrialEndsAt } from '@/lib/trial-status';
 import { trackInboundMessage } from '@/lib/bot/conversation-guard';
 import { getCategoryLabels } from '@/lib/categoryConfig';
@@ -76,6 +77,7 @@ import { deriveReentryProvenance } from './reentry-context';
 
 import { HOME_PATTERN, handleEscapeHatch as _handleEscapeHatch } from './handlers/escape-hatches';
 import { handlePromoVerification as _handlePromoVerification } from './handlers/promo-verification';
+import type { PickupInbound } from '@/lib/promotions/customer-pickup';
 import { handleGlobalQuery, isOrdersQuery } from './handlers/global-queries';
 import { currentAccountChannel, currentMerchantSession, isLegacyUnboundAccountSession, retireLegacyUnboundAccountSession, type AccountChannelScope } from './handlers/account-session-rotation';
 import { ConversationOrchestrator } from './conversation-orchestrator';
@@ -235,6 +237,8 @@ export class BotService {
     _internalRestart?: boolean,
     /** Accounting only: a displayed menu number redispatched as its existing postback. */
     _menuPostbackRedispatch?: boolean,
+    /** Exact original signed typed PICKUP context. Internal calls never forward it. */
+    pickupInbound?: PickupInbound,
   ): Promise<void> {
     try {
     // Recursive intent handling cannot leave the authorized merchant while handling a voice note.
@@ -516,7 +520,7 @@ export class BotService {
       const { handleRiderDispatchInbound } = await import('@/lib/rider-dispatch/inbound');
       if (await handleRiderDispatchInbound({
         supabase: this.supabase, sender: this.messageSender, from, text, messageType,
-        channel: this.inboundChannel, tappedMessageId: this.tappedMessageId,
+        channel: this.inboundChannel, tappedMessageId: this.tappedMessageId, inboundMessageId: messageId,
       })) return;
     }
 
@@ -1796,11 +1800,15 @@ export class BotService {
 
           // Feature-trial clock (set at sign-up, M525); independent of the messaging credit
           const featureTrialEndsAt = await resolveFeatureTrialEndsAt(this.supabase, currentBiz.id as string);
+          // S10: per-country tier map (inert until plan_features is set; else the built-in constant).
+          // Authoritative: this drives the session's refreshed capability set and CAS-007 revocation.
+          const tierRequirements = await getResolvedTierRequirements(currentBiz.country_code as string | null, { useServiceClient: true });
           const policyResult = resolveEffectiveCaps({
             configuredCapabilities: configuredRows,
             overrides,
             tier: (currentBiz.subscription_tier as string) || 'free',
             trialEndsAt: featureTrialEndsAt,
+            tierRequirements,
           });
 
           // Refresh the session's capabilities array with CURRENT effective set
@@ -2779,11 +2787,15 @@ export class BotService {
 
         // Feature-trial clock (set at sign-up, M525); independent of the messaging credit
         const featureTrialEndsAt = await resolveFeatureTrialEndsAt(this.supabase, business.id);
+        // S10: per-country tier map (inert until plan_features is set; else the built-in constant).
+        // Authoritative: this drives the new-conversation bot menu/routing capability set.
+        const tierRequirements = await getResolvedTierRequirements(business.country_code, { useServiceClient: true });
         const policyResult = resolveEffectiveCaps({
           configuredCapabilities: withLegacyPublicCapabilities(capResult.rows, getLegacyDefaultCapabilities(business.category)),
           overrides,
           tier: business.subscription_tier,
           trialEndsAt: featureTrialEndsAt,
+          tierRequirements,
         });
         // Verify application routing is introduced only in the later approved PR.
         capabilities = await resolveCustomerBotCapabilities(this.supabase, policyResult.effective);
@@ -4687,6 +4699,10 @@ export class BotService {
         sessionCapabilities,
         sessionProvenance, // Original authoritative provenance from session creation
         messageType, // Interactive button/list replies are never promo codes
+        pickupInbound && messageId === pickupInbound.messageId && this.inboundChannel?.id === pickupInbound.channelId
+          && (this.inboundChannel.channel_type === 'dedicated' || sharedConversation?.channelId === pickupInbound.channelId)
+          ? { inbound: pickupInbound, session, bindingVersion: sharedConversation?.version ?? null, guardSender: this.guardNativeSender }
+          : undefined,
       );
       if (promoResult.handled) return;
     }
@@ -6250,7 +6266,7 @@ export class BotService {
     // Fetch the selected/fixed business only. The same status, block and
     // moved-own-number guards as ordinary session creation apply to this route.
     const { data: shop, error: shopError } = await this.supabase.from('businesses')
-      .select(`id,name,status,metadata,messaging_suspended,bot_code,wa_method,assigned_channel_id,whatsapp_channel_id,subscription_tier,category,flow_type,trial_ends_at,timezone,is_whitelabel,${VISIT_AUTOMATION_EMBED}`)
+      .select(`id,name,status,metadata,messaging_suspended,bot_code,wa_method,assigned_channel_id,whatsapp_channel_id,subscription_tier,category,flow_type,trial_ends_at,timezone,is_whitelabel,country_code,${VISIT_AUTOMATION_EMBED}`)
       .eq('id', businessId).maybeSingle();
     if (shopError || !shop) return prefill || !!existingState || messageType !== 'text';
     if (shop.status !== 'active') {
@@ -6277,8 +6293,10 @@ export class BotService {
       && (overrides.data || []).some(c => c.capability === 'genuine_check');
     if (!prefill && !displayedVerifySelection && !existingState && messageType === 'text' && !granted) return false;
     const featureTrial = await resolveFeatureTrialEndsAt(this.supabase, businessId);
+    // S10: per-country tier map (inert until plan_features is set; else the built-in constant).
+    const tierRequirements = await getResolvedTierRequirements((shop as { country_code?: string | null }).country_code, { useServiceClient: true });
     const policy = resolveEffectiveCaps({ configuredCapabilities: withLegacyPublicCapabilities(configured.ok ? configured.rows : [], getLegacyDefaultCapabilities(shop.category)),
-      overrides: (overrides.data || []).map(r => r.capability), tier: shop.subscription_tier, trialEndsAt: featureTrial });
+      overrides: (overrides.data || []).map(r => r.capability), tier: shop.subscription_tier, trialEndsAt: featureTrial, tierRequirements });
     const replyBase = { businessName: shop.name, language: session?.business_id === businessId ? language : undefined, timezone: shop.timezone, subscriptionTier: shop.subscription_tier,
       isWhitelabel: shop.is_whitelabel, liveChat: policy.effective.includes('chat') };
     if (!granted && !prefill) {
@@ -7072,12 +7090,32 @@ export class BotService {
     const { LANGUAGE_CATALOG } = await import('@/lib/bot/languages');
 
     const catalog = LANGUAGE_CATALOG as ReadonlyArray<{ code: string; displayName: string; nativeName: string; certified: boolean }>;
+
+    // Flag emoji per language, shown on each option so the picker is easier
+    // to scan at a glance (Owner 2026-12-23: picker felt bland and text-heavy).
+    // A shared flag between Nigerian languages is fine — the native name next
+    // to it still differentiates.
+    const flagFor = (code: string): string => {
+      switch (code) {
+        case 'en': return '🇬🇧';
+        case 'pcm': return '🇳🇬';
+        case 'yo': return '🇳🇬';
+        case 'ig': return '🇳🇬';
+        case 'ha': return '🇳🇬';
+        case 'tw': return '🇬🇭';
+        case 'fr': return '🇫🇷';
+        case 'es': return '🇪🇸';
+        default: return '🌐';
+      }
+    };
+
     const rows = allowedLanguages
       .filter(code => code !== 'en') // English is the default, show others
       .map(code => {
         const entry = catalog.find(l => l.code === code);
+        const name = entry?.nativeName || entry?.displayName || code;
         return {
-          title: entry?.nativeName || entry?.displayName || code,
+          title: `${flagFor(code)} ${name}`,
           description: entry?.displayName || '',
           postbackText: `lang_pick_${code}`,
         };
@@ -7085,7 +7123,7 @@ export class BotService {
 
     // Always include English as the last option
     rows.push({
-      title: 'English',
+      title: `${flagFor('en')} English`,
       description: '',
       postbackText: 'lang_pick_en',
     });
@@ -7094,23 +7132,26 @@ export class BotService {
 
     const { getFlowCopy } = await import('@/lib/bot/flows/flow-localization');
 
-    // Build multilingual body: English line + one line per non-English offered language
-    const bodyLines: string[] = [getFlowCopy('en', 'lang.picker_body')];
+    // Build multilingual body: English line + one line per non-English offered
+    // language. Each line gets a 🌐 prefix and lines are separated by a blank
+    // line, so the picker reads cleanly instead of as a wall of text
+    // (Owner 2026-12-23).
+    const bodyLines: string[] = [`🌐 ${getFlowCopy('en', 'lang.picker_body')}`];
     for (const code of allowedLanguages) {
       if (code === 'en') continue;
       const localizedLine = getFlowCopy(code, 'lang.picker_body');
       // Only add if it differs from the English line (has a real translation)
-      if (localizedLine && localizedLine !== bodyLines[0]) {
+      if (localizedLine && localizedLine !== getFlowCopy('en', 'lang.picker_body')) {
         const entry = catalog.find(l => l.code === code);
         const tag = entry?.nativeName ? ` (${entry.nativeName})` : '';
-        bodyLines.push(`${localizedLine}${tag}`);
+        bodyLines.push(`🌐 ${localizedLine}${tag}`);
       }
     }
 
     await sender.sendList({
       to: from,
       title: business.name,
-      body: bodyLines.join('\n'),
+      body: bodyLines.join('\n\n'),
       buttonLabel: getFlowCopy('en', 'lang.picker_button'),
       items: rows,
     });

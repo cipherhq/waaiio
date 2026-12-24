@@ -376,7 +376,9 @@ describe('561-B: payment flow returns localized deterministic chrome', () => {
     const ctx = buildMockCtx({ copyLang: 'pcm', sessionData: { amount: 5000, service_name: 'Test' } });
     const result = await step.validate('invalid_input', ctx as never);
     expect(result.valid).toBe(false);
-    expect(result.errorMessage).toContain('Abeg tap *Confirm* or *Cancel*');
+    // nav.cancel in Pidgin is "Cancel am", which the hint now names (2026-12-22); the confirm
+    // button is "Yes, Confirm ✓" or "I Agree and Confirm" by terms, so only "Confirm" is shared.
+    expect(result.errorMessage).toContain('Abeg tap *Confirm* or *Cancel am*');
   });
 
   it('collect_name validate returns English error', async () => {

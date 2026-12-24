@@ -67,7 +67,7 @@ function client() {
         s.inserts.push({ table: 'business_payouts', sent: args.p });
         return { data: { payout_id: 'new', status: args.p.status, hold_reason: null, net_amount: owed, gross_amount: sales, platform_fee: fees, gateway_fee: gw }, error: null };
       }
-      if (name === 'svc_approve_manual_payout') return { data: { status: 'approved' }, error: null };
+      if (name === 'svc_approve_manual_payout_exact') return { data: { status: 'approved' }, error: null };
       return { data: [], error: null };
     },
   } as any;

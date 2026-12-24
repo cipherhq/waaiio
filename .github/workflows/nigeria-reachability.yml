@@ -11,12 +11,12 @@ on:
       location:
         description: 'Globalping location filter (for example Nigeria or Lagos+Nigeria)'
         required: false
-        default: 'Nigeria'
+        default: 'Nigeria+eyeball-network,Nigeria'
         type: string
       probes:
         description: 'Number of probes per measurement'
         required: false
-        default: 2
+        default: 5
         type: number
   pull_request:
     branches: [main]
@@ -42,8 +42,8 @@ jobs:
     timeout-minutes: 15
 
     env:
-      GLOBALPING_LOCATION: ${{ inputs.location || 'Nigeria' }}
-      GLOBALPING_PROBES: ${{ inputs.probes || 2 }}
+      GLOBALPING_LOCATION: ${{ inputs.location || 'Nigeria+eyeball-network,Nigeria' }}
+      GLOBALPING_PROBES: ${{ inputs.probes || 5 }}
       GLOBALPING_TIMEOUT: '20'
       # Optional. The workflow works without it; a free Globalping token raises
       # measurement limits if GLOBALPING_TOKEN is later configured in GitHub.

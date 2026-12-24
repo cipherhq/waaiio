@@ -4,6 +4,8 @@ import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { requireCapability } from '@/lib/capabilities/api-guard';
 import { generatePickupOtp, hashPickupToken } from '@/lib/promotions/crypto';
+import { customerPickupEnabled } from '@/lib/promotions/pickup-intent';
+import { buildShortMerchantLink } from '@/lib/url';
 import { ChannelResolver } from '@/lib/channels/channel-resolver';
 import { stripPlus } from '@/lib/utils/phone';
 import { MetaApiError } from '@/lib/channels/meta-api-error';
@@ -44,7 +46,7 @@ export async function POST(request: NextRequest) {
   // Read redemption phone + prize info server-side (never accept from browser)
   const { data: redemption } = await service
     .from('promo_redemptions')
-    .select('phone_e164, promo_code_id')
+    .select('phone_e164, promo_code_id, claim_reference')
     .eq('id', redemptionId)
     .eq('business_id', businessId)
     .maybeSingle();
@@ -75,7 +77,7 @@ export async function POST(request: NextRequest) {
   // Fetch business name for template personalization
   const { data: bizRecord } = await service
     .from('businesses')
-    .select('name')
+    .select('name, bot_code')
     .eq('id', businessId)
     .maybeSingle();
   const businessName = bizRecord?.name || 'Business';
@@ -110,6 +112,9 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       error: 'template_not_ready',
       detail: `promo_pickup_verification_v2 is ${v2Template?.status || 'missing'} on this WABA`,
+      ...(customerPickupEnabled() && redemption.claim_reference ? {
+        pickup_guidance: `WhatsApp template delivery is unavailable. Ask the winner to open ${buildShortMerchantLink(bizRecord?.bot_code,businessId)} and type PICKUP ${redemption.claim_reference} after entering the shop chat. The code goes directly to their verified WhatsApp number.`,
+      } : {}),
     }, { status: 503 });
   }
 

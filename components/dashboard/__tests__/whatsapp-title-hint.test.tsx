@@ -78,7 +78,7 @@ describe('product category field', () => {
 describe('ticket type edit form', () => {
   it('editing the name shows the hint and Save stays enabled when over', () => {
     function Harness() {
-      const [draft, setDraft] = useState({ id: 't1', name: 'VIP', price: 0, total_tickets: 10, sort_order: 0, is_active: true } as never);
+      const [draft, setDraft] = useState<React.ComponentProps<typeof TicketTypeEditForm>['draft']>({ id: 't1', name: 'VIP', price: 0, total_tickets: 10, sort_order: 0, is_active: true } as never);
       return <TicketTypeEditForm draft={draft} onChange={setDraft} onSave={() => {}} onCancel={() => {}} saved={false} minCapacity={0} busy={false} error={null} />;
     }
     render(<Harness />);

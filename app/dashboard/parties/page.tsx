@@ -1597,7 +1597,8 @@ function PartySeatingEditor({ partyId, revision, onSaved }: {
           </div>
           <button type="button" disabled={!groupName.trim()} className="rounded bg-brand px-3 py-2 text-sm text-white disabled:opacity-50"
             onClick={() => run({ op: 'save_group', id: groupId, name: groupName, table_ids: allowed })}>Save group</button>
-          <div className="space-y-2">
+          {/* ph-no-capture: analytics must never record a guest's name. */}
+          <div className="ph-no-capture space-y-2">
             {snapshot.guests.map(g => <div key={g.id} className="flex flex-wrap items-center gap-2 rounded border p-2 text-sm">
               <span>{g.guest_name || 'Unnamed guest'} · {1 + g.plus_ones} seat{g.plus_ones ? 's' : ''} · {tableName(g.table_id)}{g.seating_pinned ? ' · Pinned' : ''}</span>
               <select aria-label={'Seating group for ' + (g.guest_name || g.id)} value={g.seating_group_id || ''}

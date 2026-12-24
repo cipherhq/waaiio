@@ -219,7 +219,8 @@ export default function QuotesPage() {
           </p>
         </div>
       ) : (
-        <div className="mt-5 space-y-3">
+        /* ph-no-capture: analytics must never record a customer's name or number. */
+        <div className="ph-no-capture mt-5 space-y-3">
           {quotes.map(quote => (
             <div
               key={quote.id}

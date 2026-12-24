@@ -94,6 +94,26 @@ for (const role of ['support', 'operations']) it(`${role}: the panel, "Admins an
   expect(h.figures).toEqual([]);
 });
 
+it('shows connected verified fee and merchant allocation without calling the payout balance', async () => {
+  h.role = 'admin';
+  const base = h.get.getMockImplementation()!;
+  h.get.mockImplementation(async (path: string) => {
+    if (path.startsWith('/api/admin/payments?id=')) return reply({ data: { ...row(P1, 'x'), customer: { name: 'Guest One' }, panel: {
+      ...heldPanel('admin'), route: { kind: 'own_account', label: 'Shop own account' }, received: 1000,
+      waaiio_fee: { amount: 10, label: null, after_refund: false }, provider_fee: { amount: 15, label: null, proof: 'verified' }, shop_gets: { amount: 975, label: null, proof: 'verified' },
+      tax: null, refund_words: [], balance: { visible: true, applies: false, shop_id: null, currency: null, last_payout: null },
+    } } });
+    return base(path);
+  });
+  render(<MemoryRouter><Payments /></MemoryRouter>);
+  const panel = await open('WA-BK-1');
+  expect(within(panel).getByText('Shop own account')).toBeInTheDocument();
+  expect(within(panel).getByText(/£975/)).toBeInTheDocument();
+  expect(within(panel).getByText(/£15/)).toBeInTheDocument();
+  expect(within(panel).getByText('This payment is excluded from Waaiio-held payouts.')).toBeInTheDocument();
+  expect(h.figures).toEqual([]);
+});
+
 it('the list makes no figures call; only opening a panel does', async () => {
   h.role = 'admin';
   render(<MemoryRouter><Payments /></MemoryRouter>);

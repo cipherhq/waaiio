@@ -5,6 +5,7 @@
 
 import {
   type CapabilityId,
+  type CapabilityTierRequirements,
   ALL_CAPABILITY_IDS,
   isAdminManagedCapabilityId,
   CAPABILITY_TIER_REQUIREMENTS,
@@ -91,6 +92,8 @@ export interface GetEffectiveCapabilitiesParams {
   tier: string;
   /** businesses.feature_trial_ends_at */
   trialEndsAt: string | Date | null;
+  /** S10: per-country resolved tier map. Omitted = built-in defaults (unchanged behaviour). */
+  tierRequirements?: CapabilityTierRequirements;
 }
 
 export interface BlockedCapability {
@@ -126,6 +129,7 @@ export function getEffectiveCapabilities(
   params: GetEffectiveCapabilitiesParams,
 ): GetEffectiveCapabilitiesResult {
   const { configuredCapabilities, overrides, tier, trialEndsAt } = params;
+  const tierRequirements = params.tierRequirements ?? CAPABILITY_TIER_REQUIREMENTS;
 
   const safeTier = (
     tier === 'free' || tier === 'growth' || tier === 'business'
@@ -162,7 +166,7 @@ export function getEffectiveCapabilities(
       else blocked.push({ capability: capId, reason: 'admin_grant_required' });
       continue;
     }
-    const required = CAPABILITY_TIER_REQUIREMENTS[capId];
+    const required = tierRequirements[capId];
     const tierAllows = isTierSufficient(safeTier, required);
 
     if (tierAllows || hasOverride || trialActive) {
@@ -189,6 +193,8 @@ export interface CanModifyCapabilityParams {
   /** businesses.feature_trial_ends_at */
   trialEndsAt: string | Date | null;
   overrides: string[];
+  /** S10: per-country resolved tier map. Omitted = built-in defaults (unchanged behaviour). */
+  tierRequirements?: CapabilityTierRequirements;
 }
 
 export interface CanModifyCapabilityResult {
@@ -217,7 +223,7 @@ export function canModifyCapability(
   }
 
   const capId = capabilityId as CapabilityId;
-  const required = CAPABILITY_TIER_REQUIREMENTS[capId];
+  const required = (params.tierRequirements ?? CAPABILITY_TIER_REQUIREMENTS)[capId];
 
   if (required === 'free') {
     return { allowed: true };

@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'child_process';
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'fs';
+import { mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join, resolve } from 'path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -135,6 +135,86 @@ describe('rulebook (CI)', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  /**
+   * The workflow-size guard (Owner-approved follow-up to PR #1545). GitHub refuses a workflow
+   * file over 512,000 bytes and then runs no job at all, so the failure reads as a whole-run
+   * failure with zero jobs rather than a size error. The guard refuses above 500,000 to leave
+   * room to act.
+   */
+  describe('ci.yml size', () => {
+    /** A fixture where only the workflow's size is in question. `bytes` is written as raw bytes. */
+    const withWorkflow = (contents: string | Buffer) => {
+      const dir = realpathSync(mkdtempSync(join(tmpdir(), 'wf-size-')));
+      writeFileSync(join(dir, 'AGENTS.md'), '# A\n');
+      writeFileSync(join(dir, 'CLAUDE.md'), '# C\n\n@AGENTS.md\n');
+      execFileSync('mkdir', ['-p', join(dir, '.github', 'workflows')]);
+      writeFileSync(join(dir, '.github', 'workflows', 'ci.yml'), contents);
+      return dir;
+    };
+    const atSize = (n: number) => {
+      const dir = withWorkflow('x'.repeat(n));
+      try { return run(['rulebook'], '', dir); } finally { rmSync(dir, { recursive: true, force: true }); }
+    };
+
+    it('passes on this repository and reports the size in bytes', () => {
+      const r = run(['rulebook'], '', process.cwd());
+      expect(r.code).toBe(0);
+      expect(r.out).toMatch(/PASS: \.github\/workflows\/ci\.yml is \d+ bytes \(limit 500000, GitHub cap 512000\)/);
+      const size = Number(/ci\.yml is (\d+) bytes/.exec(r.out)![1]);
+      expect(size).toBe(statSync('.github/workflows/ci.yml').size);
+      expect(size).toBeLessThanOrEqual(500000);
+    });
+
+    it('allows exactly the limit and refuses one byte more', () => {
+      expect(atSize(500000).code).toBe(0);
+      const over = atSize(500001);
+      expect(over.code).toBe(1);
+      expect(over.out).toContain('500001 bytes');
+      expect(over.out).toContain('the limit is 500000');
+      expect(over.out).toContain("512000");
+    });
+
+    it('names the hard cap and the way out, so whoever trips it does not have to work it out', () => {
+      const r = atSize(500001);
+      expect(r.out).toContain('runs no job at all');
+      expect(r.out).toContain('zero jobs');
+      expect(r.out).toContain('run: bash scripts/<name>.sh');
+    });
+
+    /**
+     * The trap this guard exists to avoid: ci.yml holds multi-byte UTF-8 (em-dashes, emoji in
+     * echo strings), so a character count reads smaller than the file is. 499,998 characters
+     * here are 500,002 bytes and must be refused.
+     */
+    it('measures bytes, not characters', () => {
+      const text = '\u2014'.repeat(2) + 'x'.repeat(499996);
+      expect(text.length).toBe(499998);
+      const buf = Buffer.from(text, 'utf8');
+      expect(buf.byteLength).toBe(500002);
+      const dir = withWorkflow(buf);
+      try {
+        const r = run(['rulebook'], '', dir);
+        expect(r.code).toBe(1);
+        expect(r.out).toContain('500002 bytes');
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it('refuses a missing workflow file', () => {
+      const dir = realpathSync(mkdtempSync(join(tmpdir(), 'wf-missing-')));
+      try {
+        writeFileSync(join(dir, 'AGENTS.md'), '# A\n');
+        writeFileSync(join(dir, 'CLAUDE.md'), '# C\n\n@AGENTS.md\n');
+        const r = run(['rulebook'], '', dir);
+        expect(r.code).toBe(1);
+        expect(r.out).toContain('.github/workflows/ci.yml is missing');
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
   });
 });
 

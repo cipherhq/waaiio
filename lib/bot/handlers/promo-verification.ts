@@ -16,6 +16,8 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { logger } from '@/lib/logger';
 import { createServiceClient } from '@/lib/supabase/service';
 import { verifyPromoCode, looksLikePromoCode, hasActiveBareCodeCampaign, hasActiveKeywordCampaign } from '@/lib/promotions/verify';
+import { canRequestPickup, customerPickupEnabled, isPickupCommand } from '@/lib/promotions/pickup-intent';
+import type { PickupContext } from '@/lib/promotions/customer-pickup';
 
 interface PromoHandlerResult {
   handled: boolean;
@@ -43,6 +45,7 @@ export async function handlePromoVerification(
   effectiveCapabilities?: string[],
   bizResolution?: string, // ACC-204: trusted provenance for CLAIM/STATUS self-service
   messageType?: string, // Interactive reply type — 'button'/'list' replies are machine postback IDs, never promo codes
+  pickupContext?: PickupContext,
 ): Promise<PromoHandlerResult> {
   const text = messageText.trim();
 
@@ -58,6 +61,12 @@ export async function handlePromoVerification(
   }
 
   const service = createServiceClient();
+
+  if (messageType === 'text' && isPickupCommand(text)) {
+    const { handleCustomerPickup } = await import('@/lib/promotions/customer-pickup');
+    await handleCustomerPickup(_supabase, from, text, businessId, pickupContext, sendText);
+    return { handled: true };
+  }
 
   // 1.5. CLAIM/STATUS self-service commands (ACC-204)
   const claimMatch = text.match(/^CLAIM\s+(WAA-[A-Z0-9-]+)$/i);
@@ -132,6 +141,9 @@ export async function handlePromoVerification(
         lines.push('✅ Verification: Complete');
       } else {
         lines.push('🔐 Verification: Pending (OTP required at pickup)');
+        if (customerPickupEnabled() && canRequestPickup(redemption)) {
+          lines.push(`When you are ready to collect your prize, type *PICKUP ${redemption.claim_reference}* in this chat.`);
+        }
       }
     }
 

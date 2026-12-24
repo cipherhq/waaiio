@@ -10,7 +10,7 @@ const fixture = vi.hoisted(() => ({
   fetch: vi.fn(),
   unexpected: [] as string[],
 }));
-vi.mock('@/components/dashboard/DashboardProvider', () => ({ useBusiness: () => fixture.business }));
+vi.mock('@/components/dashboard/DashboardProvider', () => ({ useDashboard: () => ({ business: fixture.business, userId: 'owner-1' }), useBusiness: () => fixture.business }));
 vi.mock('@/lib/countries', () => ({ getCountry: () => ({ payment_gateway: 'paystack' }) }));
 vi.mock('@/lib/constants', () => ({ formatCurrency: (value: number) => 'amount ' + value }));
 vi.mock('@/lib/dashboard-i18n', () => ({ t: (key: string) => key }));
