@@ -2,6 +2,11 @@
 set -euo pipefail
 test -f lib/__tests__/genuine-check-tables-627.pg.test.ts
 createdb --template=waaiio_release_oracle waaiio_genuine_check_627_test
+# M684 added public.genuine_warranty_registrations, whose composite foreign keys reference
+# genuine_product_lines and genuine_item_codes. The M627 suite drops all nine phase 1 tables,
+# and DROP TABLE without CASCADE is refused while a dependent foreign key exists, so M684 is
+# rolled back first -- it is newer than every migration unwound below, so it unwinds first.
+psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_check_627_test -f docs/ops/684-genuine-warranty-storage-rollback.sql
 # Remove the pristine M649 rollout layer before historical Verify tests.
 psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_check_627_test -f docs/ops/656-genuine-ceiling-alerts-rollback.sql
 psql -q -v ON_ERROR_STOP=1 -d waaiio_genuine_check_627_test -f docs/ops/655-genuine-dashboard-authority-rollback.sql
