@@ -163,6 +163,58 @@ export function tierMeetsRequirement(businessTier: SubscriptionTier, requiredTie
   return requiredTier !== undefined && TIER_RANK[businessTier] >= TIER_RANK[requiredTier];
 }
 
+// ── Per-country plan features (S10) ──
+// An authorized commercial-config save may move a SELF-SERVICE capability (e.g. feedback, poll)
+// to a different subscription tier, globally (`default`) and/or per country (`by_country`). This
+// mirrors the SQL `plan_features` config key and `private.plan_feature_tier_for_country`; the
+// server resolves the map and the browser only displays it. Admin-managed capabilities
+// (genuine_check) can never be moved. With no config (the state on merge) resolution returns the
+// built-in CAPABILITY_TIER_REQUIREMENTS unchanged — so this is inert until an Owner save sets a value.
+
+export type CapabilityTierRequirements = typeof CAPABILITY_TIER_REQUIREMENTS;
+
+export interface PlanFeaturesConfig {
+  default?: Partial<Record<string, SubscriptionTier>>;
+  by_country?: Record<string, Partial<Record<string, SubscriptionTier>>>;
+}
+
+const SUBSCRIPTION_TIERS: readonly SubscriptionTier[] = ['free', 'growth', 'business'];
+
+function isSubscriptionTier(value: unknown): value is SubscriptionTier {
+  return typeof value === 'string' && (SUBSCRIPTION_TIERS as readonly string[]).includes(value);
+}
+
+/**
+ * The resolved capability tier-requirement map for a business's country: the built-in map with the
+ * config's global `default` overrides applied, then its `by_country[country]` overrides. Only
+ * self-service capabilities with a valid tier value are moved. The one shared TypeScript lookup.
+ */
+export function resolveCapabilityTierRequirements(
+  country?: string | null,
+  planFeatures?: PlanFeaturesConfig | null,
+): CapabilityTierRequirements {
+  const resolved = { ...CAPABILITY_TIER_REQUIREMENTS } as CapabilityTierRequirements;
+  const apply = (block?: Partial<Record<string, SubscriptionTier>>): void => {
+    if (!block) return;
+    for (const [capId, tier] of Object.entries(block)) {
+      if (isSelfServiceCapabilityId(capId) && isSubscriptionTier(tier)) resolved[capId] = tier;
+    }
+  };
+  apply(planFeatures?.default);
+  if (country) apply(planFeatures?.by_country?.[country]);
+  return resolved;
+}
+
+/** The resolved required tier for one capability in one country. Admin-managed caps are unaffected. */
+export function resolveRequiredTier(
+  capId: CapabilityId,
+  country?: string | null,
+  planFeatures?: PlanFeaturesConfig | null,
+): SubscriptionTier | undefined {
+  if (!isSelfServiceCapabilityId(capId)) return undefined;
+  return resolveCapabilityTierRequirements(country, planFeatures)[capId];
+}
+
 // ── Dependencies ──
 
 export const CAPABILITY_DEPENDENCIES: Partial<Record<CapabilityId, CapabilityId[]>> = {
