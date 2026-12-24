@@ -63,7 +63,7 @@ describe('M683 flips the fair-use release gate', () => {
     expect(row.prosecdef).toBe(false);
     expect(row.provolatile).toBe('s');
     expect(row.lanname).toBe('sql');
-    expect(row.proconfig).toContain('search_path=');
+    expect(row.proconfig).toContain('search_path=""');
   });
 
   it('the function stays in the private schema with no app-role EXECUTE', async () => {

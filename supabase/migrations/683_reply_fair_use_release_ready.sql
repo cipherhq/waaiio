@@ -33,14 +33,15 @@ BEGIN
   END IF;
 
   -- Confirm attributes match M598 before we replace. SECURITY INVOKER, LANGUAGE sql,
-  -- STABLE (provolatile='s'), search_path = ''.
+  -- STABLE (provolatile='s'), SET search_path = '' (stored as `search_path=""` in proconfig;
+  -- see M598:1246, M602:657, M418:368 comment).
   IF NOT EXISTS (
     SELECT 1 FROM pg_proc p
     WHERE p.oid = 'private.reply_fair_use_release_ready()'::regprocedure
       AND p.prosecdef = false
       AND p.prolang = (SELECT oid FROM pg_language WHERE lanname = 'sql')
       AND p.provolatile = 's'
-      AND 'search_path='::text = ANY(COALESCE(p.proconfig, ARRAY[]::text[]))
+      AND 'search_path=""'::text = ANY(COALESCE(p.proconfig, ARRAY[]::text[]))
   ) THEN
     RAISE EXCEPTION 'M683: private.reply_fair_use_release_ready() attributes have drifted from M598; refusing to apply';
   END IF;
@@ -65,14 +66,14 @@ BEGIN
     RAISE EXCEPTION 'M683: post-flip body md5 drift';
   END IF;
 
-  -- Attributes preserved.
+  -- Attributes preserved. proconfig stores `SET search_path = ''` as `search_path=""`.
   IF NOT EXISTS (
     SELECT 1 FROM pg_proc p
     WHERE p.oid = 'private.reply_fair_use_release_ready()'::regprocedure
       AND p.prosecdef = false
       AND p.prolang = (SELECT oid FROM pg_language WHERE lanname = 'sql')
       AND p.provolatile = 's'
-      AND 'search_path='::text = ANY(COALESCE(p.proconfig, ARRAY[]::text[]))
+      AND 'search_path=""'::text = ANY(COALESCE(p.proconfig, ARRAY[]::text[]))
   ) THEN
     RAISE EXCEPTION 'M683: attributes changed after replace';
   END IF;
