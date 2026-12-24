@@ -12,7 +12,7 @@ const ID = '7a1c2b3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d';
 
 function product(over: Partial<ShopProduct['cart']> = {}, id = 'p1'): ShopProduct {
   return {
-    id, name: 'Jollof rice', category: null, description: null, price: '₦2,500', rawPrice: 2500,
+    id, slug: null, name: 'Jollof rice', category: null, description: null, price: '₦2,500', rawPrice: 2500,
     hasOptions: false, optionsHeading: 'Options', images: ['https://img/j.jpg'], options: [],
     cart: { mode: 'quick', basePrice: 2500, minOrderQty: 1, variants: [], addons: [], ...over },
   };
