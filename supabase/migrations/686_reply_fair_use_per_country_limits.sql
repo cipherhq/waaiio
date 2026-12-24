@@ -10,7 +10,8 @@
 -- key (no new key, no allowlist change, no table/grant/RLS change):
 --   * `reply_fair_use_problem` additionally accepts an optional `by_country` object; each country
 --     (`^[A-Z]{2}$`) may override monthly_free_replies_by_tier / trial_free_replies /
---     reply_grace_per_month / payment_step_exempt_daily_cap. A per-tier value of `null` means
+--     reply_grace_per_month. (payment_step_exempt_daily_cap is NOT per-country — enforcement reads
+--     it only from the global settings, so by_country rejects it; see below.) A per-tier value of `null` means
 --     "no limit" explicitly (r25 S11), so the Owner can set the global tiers to null (no limit
 --     anywhere) and set only `by_country.NG`.
 --   * `reply_fair_use_for_country(s, cc)` shallow-merges by_country[cc] over the global settings.
@@ -126,7 +127,7 @@ BEGIN
       IF c !~ '^[A-Z]{2}$' THEN RETURN format('by_country: invalid country "%s"', c); END IF;
       IF jsonb_typeof(cv) <> 'object' THEN RETURN format('by_country[%s] must be an object', c); END IF;
       FOR k IN SELECT jsonb_object_keys(cv) LOOP
-        IF k NOT IN ('monthly_free_replies_by_tier', 'trial_free_replies', 'reply_grace_per_month', 'payment_step_exempt_daily_cap') THEN
+        IF k NOT IN ('monthly_free_replies_by_tier', 'trial_free_replies', 'reply_grace_per_month') THEN
           RETURN format('by_country[%s]: unknown key "%s"', c, k);
         END IF;
       END LOOP;

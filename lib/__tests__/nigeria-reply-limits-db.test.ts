@@ -206,4 +206,10 @@ describe('M686 config validator accepts by_country and rejects malformed entries
     expect(await problem({ ...GLOBAL, by_country: { NG: { reply_grace_per_month: -1 } } }))
       .toContain('reply_grace_per_month must be a whole number from 0 to 1000000');
   });
+  it('rejects payment_step_exempt_daily_cap inside a by_country entry (it stays global-only)', async () => {
+    // Enforcement reads payment_step_exempt_daily_cap only from the global settings, so a
+    // per-country value would validate and silently do nothing. by_country must reject it.
+    expect(await problem({ ...GLOBAL, by_country: { NG: { ...NG, payment_step_exempt_daily_cap: 5 } } }))
+      .toContain('unknown key "payment_step_exempt_daily_cap"');
+  });
 });

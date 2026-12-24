@@ -134,7 +134,7 @@
      }
     ],
     "arguments": "p jsonb",
-    "body_sha256": "6121b4a02af912fc08ab20fe8ae0892cf9184de79ecb1299b72d88f134713761",
+    "body_sha256": "ba3482688070abf481260bd7a24bd190f20cfeb8432ac920fa6e39799760ad3c",
     "config": [
      "search_path=\"\""
     ],
@@ -148,13 +148,13 @@
     "strict": false,
     "volatility": "s"
    },
-   "after_sha256": "d544ed41721f0258245ebb615f7ebf47883f713fd6c4601501f1cd48b2e008d0",
+   "after_sha256": "3682766f47c2d26fb5b993bb373f734d9408093bcca50846d9f9f66a1b6b5d68",
    "identity": "function:private.reply_fair_use_problem(p jsonb)",
    "operation": "modify"
   }
  ],
  "migration": "686_reply_fair_use_per_country_limits.sql",
- "migration_sha256": "8053a0e18b62837a9bedd87e623c08f8cf69d40120b2dbfe306b5308846af754",
+ "migration_sha256": "6463db2752f89fa3e98ae96021d7f6c882b2a53512a4e56531d5aaf0595a66f1",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1
