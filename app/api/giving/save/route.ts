@@ -3,6 +3,7 @@ import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { getConfiguredCapabilities } from '@/lib/capabilities/service';
 import { getEffectiveCapabilities } from '@/lib/capabilities/policy';
+import { getResolvedTierRequirements } from '@/lib/capabilities/tier-requirements';
 import { getLegacyDefaultCapabilities, withLegacyPublicCapabilities } from '@/lib/capabilities/legacy-defaults';
 import { resolveFeatureTrialEndsAt } from '@/lib/trial-status';
 import { buildGivingServicePayload, type GivingServiceInput } from '@/lib/services/payload-builders';
@@ -58,7 +59,7 @@ export async function POST(request: NextRequest) {
   // instead of a PGRST116 error that would be misclassified as a 500.
   const { data: business, error: bizError } = await supabase
     .from('businesses')
-    .select('id, owner_id, recurring_enabled, subscription_tier, trial_ends_at, category')
+    .select('id, owner_id, recurring_enabled, subscription_tier, trial_ends_at, category, country_code')
     .eq('id', businessId)
     .maybeSingle();
 
@@ -117,11 +118,14 @@ export async function POST(request: NextRequest) {
 
     // Feature-trial clock (set at sign-up, M525); independent of the messaging credit
     const featureTrialEndsAt = await resolveFeatureTrialEndsAt(service, businessId);
+    // S10: per-country tier map (inert until an Owner save sets plan_features; else the built-in constant).
+    const tierRequirements = await getResolvedTierRequirements(business.country_code, { useServiceClient: true });
     const effectiveCaps = getEffectiveCapabilities({
       configuredCapabilities: configuredRows,
       tier: business.subscription_tier || 'free',
       trialEndsAt: featureTrialEndsAt,
       overrides,
+      tierRequirements,
     });
 
     if (!effectiveCaps.effective.includes('recurring')) {

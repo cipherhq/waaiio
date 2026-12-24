@@ -15,7 +15,7 @@ let consentDb: MemoryDb;
 let lifecycleEvents: string[] = [];
 let channelType = 'dedicated';
 const mockCalLinks = vi.fn().mockReturnValue('');
-const mockProactiveResolve = vi.fn<any[], Promise<any>>();
+const mockProactiveResolve = vi.fn<(...args: any[]) => Promise<any>>();
 
 const mockLogError = vi.fn();
 const mockLogWarn = vi.fn();

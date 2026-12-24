@@ -558,18 +558,18 @@ describe('#1396 AT19: proactive Rules messages go out as a free service reply (O
 describe('Payment Failed (Owner Q2)', () => {
   beforeEach(() => {
     // Awaiting payment: Payment Failed only fires while the order or booking is still pending.
-    m.tables.orders.find(o => o.id === 'or-1').status = 'pending';
-    m.tables.bookings.find(b => b.id === 'bk-1').status = 'pending';
+    m.tables.orders.find(o => o.id === 'or-1')!.status = 'pending';
+    m.tables.bookings.find(b => b.id === 'bk-1')!.status = 'pending';
   });
 
   it('a stale attempt never fires: the order is no longer pending, or it already has a success payment (review B P1-3)', async () => {
     m.tables.bot_rules.push(rule('payment_failed', 'Payment for {{reference_code}} failed'));
-    m.tables.orders.find(o => o.id === 'or-1').status = 'confirmed';
+    m.tables.orders.find(o => o.id === 'or-1')!.status = 'confirmed';
     await firePaymentFailedAutomation(db as any, 'pay-or', 'expired');
-    m.tables.orders.find(o => o.id === 'or-1').status = 'pending';
+    m.tables.orders.find(o => o.id === 'or-1')!.status = 'pending';
     m.tables.payments.push({ id: 'pay-or-new', business_id: BIZ, order_id: 'or-1', booking_id: null, amount: 5000, status: 'success' });
     await firePaymentFailedAutomation(db as any, 'pay-or', 'expired');
-    m.tables.bookings.find(b => b.id === 'bk-1').status = 'confirmed';
+    m.tables.bookings.find(b => b.id === 'bk-1')!.status = 'confirmed';
     await firePaymentFailedAutomation(db as any, 'pay-bk', 'expired');
     expect(m.sends).toHaveLength(0);
     // Still pending and no success: it fires.

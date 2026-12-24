@@ -16,7 +16,7 @@ if (!URL_DB) throw new Error('TEST_DATABASE_URL is required for the S6a receipt-
 type Row = Record<string, any>;
 const m = vi.hoisted(() => {
   process.env.TOKEN_ENCRYPTION_KEY = 'cd'.repeat(32);
-  return { service: null as unknown, mails: [] as { to: string; subject: string; html: string }[], mailOk: (_to: string) => true };
+  return { service: null as unknown, mails: [] as { to: string; subject: string; html: string }[], mailOk: (_to: string): boolean => true };
 });
 vi.mock('@/lib/supabase/service', () => ({ createServiceClient: () => m.service }));
 vi.mock('@/lib/observability/report-failure', () => ({ reportFailure: () => {} }));

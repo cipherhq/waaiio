@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
 
 const f = vi.hoisted(() => ({
   role: 'admin', aal: 'aal2', valid: true, fail: '' as string,
-  reads: [] as Array<{ table: string; columns: string; filters: Array<[string, string, unknown]> }>,
+  reads: [] as Array<{ table: string; columns: string; filters: Array<[string, string, unknown]>; limit?: number; order?: string }>,
   tables: {} as Record<string, any[]>,
   logs: [] as unknown[],
   authClient: vi.fn(),

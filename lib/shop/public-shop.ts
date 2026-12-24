@@ -26,7 +26,7 @@ import { isShopEligible } from './shop-eligibility';
 
 /** The only product columns this page reads. */
 export const PUBLIC_PRODUCT_COLUMNS =
-  'id, name, description, price, category, image_url, gallery_urls, has_variants, variant_options, track_inventory, stock_quantity, available_days, available_from, available_until, min_order_qty';
+  'id, slug, name, description, price, category, image_url, gallery_urls, has_variants, variant_options, track_inventory, stock_quantity, available_days, available_from, available_until, min_order_qty';
 /** The only variant columns this page reads. */
 export const PUBLIC_VARIANT_COLUMNS = 'id, product_id, label, price, stock_quantity, is_active';
 /** The only add-on columns this page reads (same table and fields as the bot's select_addons step). */
@@ -38,6 +38,8 @@ export const MAX_ADDONS_PER_PRODUCT = 9;
 const PRODUCT_LIMIT = 100;
 const MAX_GALLERY = 3;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** A product slug: lowercase letters, digits and single hyphens (never a path, never empty). */
+const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 /** Customer-facing words (Owner-approved via the coordinator, 2026-12-15, #1201 step 1). */
 export const ORDER_BUTTON_LABEL = 'Order on WhatsApp';
@@ -89,8 +91,10 @@ export interface ShopCartFacts {
 }
 
 export interface ShopProduct {
-  /** The product page address: /s/<slug>/<id>. */
+  /** The product's stable id (still the fallback URL segment when it has no slug yet). */
   id: string;
+  /** The product's per-shop URL slug; null for a product created before slugs existed. */
+  slug: string | null;
   name: string;
   /** The product's own category, or null (the shop groups those under "Other items"). */
   category: string | null;
@@ -114,6 +118,7 @@ export type ShopResult =
 
 interface ProductRow {
   id: string;
+  slug: string | null;
   name: string;
   description: string | null;
   price: number;
@@ -133,6 +138,15 @@ interface VariantRow { id: string; product_id: string; label: string; price: num
 export interface AddonRow {
   id: string; product_id: string; name: string; price: number; price_type: string; unit_label: string | null;
   min_quantity: number | null; max_quantity: number | null; is_required: boolean | null; is_negotiable: boolean | null;
+}
+
+/**
+ * The URL segment for a product page /s/<store>/<segment>: its stable per-shop slug, or its id as
+ * a fallback for a product that has no slug yet (#1550). Used by every product link, canonical and
+ * OpenGraph URL so they all point at the same address.
+ */
+export function productUrlId(p: Pick<ShopProduct, 'id' | 'slug'>): string {
+  return p.slug || p.id;
 }
 
 /** "Order on WhatsApp": the business's waaiio.com order link (#1201 B4). Never wa.me, never a query string. */
@@ -223,6 +237,7 @@ function toShopProduct(p: ProductRow, variants: VariantRow[], cc: CountryCode, a
     .filter((u): u is string => typeof u === 'string' && /^https:\/\//i.test(u));
   return {
     id: p.id,
+    slug: p.slug || null,
     name: p.name,
     category: p.category || null,
     description: p.description || null,
@@ -336,19 +351,21 @@ export type ProductResult =
   | { kind: 'ok'; product: ShopProduct; orderUrl: string; whiteLabel: boolean };
 
 /**
- * One product for /s/<slug>/<productId>: shown only when it is in this business's shop list today,
- * so another business's product, an inactive or deleted one, or one not on sale today is unavailable.
+ * One product for /s/<slug>/<identifier>, where identifier is the product's per-shop slug (#1550)
+ * or, for an old or bookmarked link, its UUID. Shown only when it is in this business's shop list
+ * today, so another business's product, an inactive or deleted one, or one not on sale today is
+ * unavailable. Anything that is neither a slug nor a UUID (a path, say) is unavailable without a read.
  */
 export async function loadPublicProduct(
   service: SupabaseClient,
   business: ShopBusiness,
-  productId: string,
+  identifier: string,
   now: Date = new Date(),
 ): Promise<ProductResult> {
-  if (!UUID_RE.test(productId)) return { kind: 'unavailable' };
+  if (!UUID_RE.test(identifier) && !SLUG_RE.test(identifier)) return { kind: 'unavailable' };
   const shop = await loadPublicShop(service, business, now);
   if (shop.kind !== 'ok') return { kind: 'unavailable' };
-  const product = shop.sections.flatMap(s => s.products).find(p => p.id === productId);
+  const product = shop.sections.flatMap(s => s.products).find(p => p.slug === identifier || p.id === identifier);
   if (!product) return { kind: 'unavailable' };
   return { kind: 'ok', product, orderUrl: shop.orderUrl, whiteLabel: shop.whiteLabel };
 }

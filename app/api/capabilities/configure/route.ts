@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { canModifyCapability } from '@/lib/capabilities/policy';
+import { getResolvedTierRequirements } from '@/lib/capabilities/tier-requirements';
 import { resolveFeatureTrialEndsAt } from '@/lib/trial-status';
 import { CAPABILITIES, isAdminManagedCapabilityId } from '@/lib/capabilities/types';
 import { getMissingDependencies } from '@/lib/capabilities/dependencies';
@@ -51,7 +52,7 @@ export async function POST(request: NextRequest) {
   // Verify business ownership and status
   const { data: business, error: bizError } = await supabase
     .from('businesses')
-    .select('id, owner_id, subscription_tier, trial_ends_at, status')
+    .select('id, owner_id, subscription_tier, trial_ends_at, status, country_code')
     .eq('id', businessId)
     .eq('owner_id', user.id)
     .maybeSingle();
@@ -101,6 +102,8 @@ export async function POST(request: NextRequest) {
 
   // Feature-trial clock (set at sign-up, M525); independent of the messaging credit
   const featureTrialEndsAt = await resolveFeatureTrialEndsAt(service, business.id);
+  // S10: per-country tier map (inert until an Owner save sets plan_features; else the built-in constant).
+  const tierRequirements = await getResolvedTierRequirements(business.country_code, { useServiceClient: true });
   const denied: Array<{ capability: string; reason: string }> = [];
   for (const cap of newlyEnabled) {
     const check = canModifyCapability({
@@ -109,6 +112,7 @@ export async function POST(request: NextRequest) {
       tier: business.subscription_tier,
       trialEndsAt: featureTrialEndsAt,
       overrides,
+      tierRequirements,
     });
     if (!check.allowed) {
       denied.push({ capability: cap, reason: check.reason || 'tier_required' });
