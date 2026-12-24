@@ -49,7 +49,7 @@ describe('process_order F19 re-entry guard', () => {
   it('payment_review → tells the customer it is being checked (LW18), no link/cancel', async () => {
     const { db } = dbWithLate([rec({ kind: 'payment_review', reason: 'two_orders' })]);
     const msgs = await step.prompt(ctxWith(db, { order_id: ORDER, reference_code: 'WA-OR-7777', cart: [{ product_id: 'p1', name: 'X', quantity: 1, price: 1000 }] }));
-    const t = textOf(msgs as Array<Record<string, unknown>>);
+    const t = textOf(msgs as unknown as Array<Record<string, unknown>>);
     expect(t).toContain('being checked by a person');
     expect(t).toContain('*WA-OR-7777*');
     expect(t).not.toContain('Continue');
@@ -59,7 +59,7 @@ describe('process_order F19 re-entry guard', () => {
   it('late closed order → LW3 closed text, stops', async () => {
     const { db } = dbWithLate([rec({ kind: 'late', reason: 'order_closed' })]);
     const msgs = await step.prompt(ctxWith(db, { order_id: ORDER, reference_code: 'WA-OR-7777', cart: [{ product_id: 'p1', name: 'X', quantity: 1, price: 1000 }] }));
-    const t = textOf(msgs as Array<Record<string, unknown>>);
+    const t = textOf(msgs as unknown as Array<Record<string, unknown>>);
     expect(t).toContain('this order is closed');
     expect(t).toContain('Order *WA-OR-7777* was not confirmed.');
     expect(t).toContain('Thursday 17 December'); // B13 due date
@@ -69,7 +69,7 @@ describe('process_order F19 re-entry guard', () => {
     const { db } = dbWithLate([rec()]);
     db.failReads.add('late_payments');
     const msgs = await step.prompt(ctxWith(db, { order_id: ORDER, reference_code: 'WA-OR-7777', cart: [{ product_id: 'p1', name: 'X', quantity: 1, price: 1000 }] }));
-    expect(textOf(msgs as Array<Record<string, unknown>>)).toContain('Something went wrong. Please try again.');
+    expect(textOf(msgs as unknown as Array<Record<string, unknown>>)).toContain('Something went wrong. Please try again.');
   });
 
   it('a fresh order (no order_id) is never looked up in late_payments', async () => {
@@ -99,7 +99,7 @@ describe('process_order F19 re-entry matrix (r6.1 §11)', () => {
   async function run(records: Array<Record<string, unknown>>) {
     const { db, tablesRead } = dbWithLate(records);
     let text = '';
-    try { text = textOf(await step.prompt(ctxWith(db, DATA)) as Array<Record<string, unknown>>); }
+    try { text = textOf(await step.prompt(ctxWith(db, DATA)) as unknown as Array<Record<string, unknown>>); }
     catch { /* a non-blocking re-entry falls through to order processing, which needs more seed */ }
     return { tablesRead, text };
   }

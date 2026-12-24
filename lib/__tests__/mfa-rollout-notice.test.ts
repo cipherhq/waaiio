@@ -22,7 +22,7 @@ const m = vi.hoisted(() => ({
   requireAdmin: vi.fn(),
   consume: vi.fn(async () => true),
   sendEmail: vi.fn(async () => ({ success: true })),
-  sendTemplate: vi.fn(async () => true),
+  sendTemplate: vi.fn(async (_phone: string, ..._rest: unknown[]) => true),
   auditFails: false,
 }));
 

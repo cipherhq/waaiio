@@ -119,7 +119,7 @@ describe('M675 exact customer pickup authority on full replay',()=>{
     await pool.query("UPDATE processed_webhook_events SET last_attempted_at=clock_timestamp()-interval '2 minutes' WHERE event_id=$1",[`meta-${r.message}`]);
     const reclaimed=await asService<{claimed:boolean;claim_token:string}>('SELECT public.claim_webhook_event($1,$2,$3) result',[`meta-${r.message}`,'meta_cloud','text']);
     expect(reclaimed.claimed).toBe(true);
-    const replay={...r,token:reclaimed.claim_token};
+    const replay={...r,token:reclaimed.claim_token as `${string}-${string}-${string}-${string}-${string}`};
     expect((await issue(next,replay)).success).toBe(false);expect((await marker(next,replay)).promo_pickup_claimed_at).toBeNull();
   });
   it('rechecks first event lease after waiting on canonical redemption lock',async()=>{
