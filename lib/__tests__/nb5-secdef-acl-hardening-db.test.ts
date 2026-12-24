@@ -14,6 +14,12 @@ import { describe, it, expect } from 'vitest';
 const dbUrl = process.env.TEST_DATABASE_URL || '';
 const canRunDb = dbUrl.length > 0;
 
+// Fail (do not skip) in CI: a missing database must never let this security
+// suite pass without running. Local dev still skips when TEST_DATABASE_URL is unset.
+if (!canRunDb && process.env.REQUIRE_PG_TESTS === 'true') {
+  throw new Error('TEST_DATABASE_URL is required — cannot skip DB tests (REQUIRE_PG_TESTS=true)');
+}
+
 function psql(sql: string): string {
   return execSync(`psql "${dbUrl}" -tAXq -v ON_ERROR_STOP=1`, {
     input: sql, encoding: 'utf-8', timeout: 30000,

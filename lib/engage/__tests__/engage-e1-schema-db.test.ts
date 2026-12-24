@@ -13,6 +13,12 @@ import { execSync } from 'child_process';
 
 const dbUrl = process.env.TEST_DATABASE_URL;
 
+// Fail (do not skip) in CI: a missing database must never let this suite pass
+// without running. Local dev still skips when TEST_DATABASE_URL is unset.
+if (!dbUrl && process.env.REQUIRE_PG_TESTS === 'true') {
+  throw new Error('TEST_DATABASE_URL is required — cannot skip DB tests (REQUIRE_PG_TESTS=true)');
+}
+
 if (!dbUrl) {
   describe.skip('E1 schema contract (TEST_DATABASE_URL not set)', () => {
     it('skipped — set TEST_DATABASE_URL to enable', () => {});

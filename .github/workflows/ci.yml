@@ -7770,6 +7770,53 @@ jobs:
           fi
           echo "✅ All .pg.test.ts tests executed (zero skipped, per-database isolation)"
 
+  orphan-db-tests:
+    name: Orphaned DB safety suites (disposable PG)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.11.1
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Bootstrap fully migrated template database
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+        run: |
+          set -euo pipefail
+          createdb -h localhost -U postgres waaiio_orphan_src
+          scripts/ci-bootstrap-test-db.sh postgresql://postgres:postgres@localhost:5432/waaiio_orphan_src
+          psql -d postgres -v ON_ERROR_STOP=1 -c "ALTER DATABASE waaiio_orphan_src WITH is_template = true;"
+      - name: Run orphaned -db.test.ts suites against isolated migrated clones (fail, never skip)
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          REQUIRE_PG_TESTS: 'true'
+        run: bash scripts/ci-orphan-db-tests.sh
+
   engage-acl-tests:
     name: Engage segments ACL tests (disposable PG)
     runs-on: ubuntu-latest
