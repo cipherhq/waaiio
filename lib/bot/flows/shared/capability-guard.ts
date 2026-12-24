@@ -136,7 +136,7 @@ export async function requireCurrentCapability(
 
   // 7. Resolve effective capabilities using canonical policy
   // S10: per-country tier map (inert until an Owner save sets plan_features; else the built-in constant).
-  const tierRequirements = await getResolvedTierRequirements(business.country_code);
+  const tierRequirements = await getResolvedTierRequirements(business.country_code, { useServiceClient: true });
   const resolution = getEffectiveCapabilities({
     configuredCapabilities: configuredRows,
     overrides,

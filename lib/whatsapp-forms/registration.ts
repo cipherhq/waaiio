@@ -48,7 +48,7 @@ export async function continueNativeRegistration(input: {
   const overrides = await db.from('capability_overrides').select('capability').eq('business_id', businessId);
   if (!configured.ok || overrides.error) return;
   // S10: per-country tier map (inert until an Owner save sets plan_features; else the built-in constant).
-  const tierRequirements = await getResolvedTierRequirements(business.country_code);
+  const tierRequirements = await getResolvedTierRequirements(business.country_code, { useServiceClient: true });
   const capabilities = getEffectiveCapabilities({
     configuredCapabilities: withLegacyPublicCapabilities(configured.rows, getLegacyDefaultCapabilities(business.category)),
     overrides: (overrides.data || []).map(row => row.capability), tier: business.subscription_tier || 'free',

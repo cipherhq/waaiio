@@ -119,7 +119,7 @@ async function loadEffectiveCapabilities(
   const configured = withLegacyPublicCapabilities(capResult.rows, getLegacyDefaultCapabilities(business.category ?? 'other'));
   const trialEndsAt = await resolveFeatureTrialEndsAt(supabase, business.id);
   // S10: per-country tier map (inert until an Owner save sets plan_features; else the built-in constant).
-  const tierRequirements = await getResolvedTierRequirements(business.country_code);
+  const tierRequirements = await getResolvedTierRequirements(business.country_code, { useServiceClient: true });
   return getEffectiveCapabilities({
     configuredCapabilities: configured,
     overrides: (overrideRows ?? []).map((row: { capability: string }) => row.capability),

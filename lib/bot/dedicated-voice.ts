@@ -84,7 +84,7 @@ export async function voiceChatCapabilities(db: SupabaseClient, businessId: stri
   const rows = withLegacyPublicCapabilities(configured.rows, getLegacyDefaultCapabilities(business.data.category));
   // S10: per-country tier map (inert until plan_features is set; else the built-in constant).
   // The returned set gates voice-provider eligibility and chat-media handling downstream.
-  const tierRequirements = await getResolvedTierRequirements((business.data as { country_code?: string | null }).country_code);
+  const tierRequirements = await getResolvedTierRequirements((business.data as { country_code?: string | null }).country_code, { useServiceClient: true });
   return getUserFacingCapabilities(resolveEffectiveCaps({
     configuredCapabilities: rows, overrides: (overrides.data ?? []).map(row => row.capability),
     tier: business.data.subscription_tier ?? 'free', trialEndsAt: business.data.feature_trial_ends_at,

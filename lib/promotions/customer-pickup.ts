@@ -114,7 +114,7 @@ async function currentSender(db: SupabaseClient, context: PickupContext, busines
   if (await isPhoneBlockedByShop(db,inbound.phone,shop.data)) return null;
   const trial = await resolveFeatureTrialEndsAt(db,businessId,true);
   // S10: per-country tier map (inert until an Owner save sets plan_features; else the built-in constant).
-  const tierRequirements = await getResolvedTierRequirements(shop.data.country_code);
+  const tierRequirements = await getResolvedTierRequirements(shop.data.country_code, { useServiceClient: true });
   const policy = getEffectiveCapabilities({configuredCapabilities:withLegacyPublicCapabilities(configured.rows,getLegacyDefaultCapabilities(shop.data.category)),
     overrides:(overrides.data || []).map(item=>item.capability),tier:shop.data.subscription_tier,trialEndsAt:trial,tierRequirements});
   if (!policy.effective.includes('promo_verification')

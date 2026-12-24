@@ -1802,7 +1802,7 @@ export class BotService {
           const featureTrialEndsAt = await resolveFeatureTrialEndsAt(this.supabase, currentBiz.id as string);
           // S10: per-country tier map (inert until plan_features is set; else the built-in constant).
           // Authoritative: this drives the session's refreshed capability set and CAS-007 revocation.
-          const tierRequirements = await getResolvedTierRequirements(currentBiz.country_code as string | null);
+          const tierRequirements = await getResolvedTierRequirements(currentBiz.country_code as string | null, { useServiceClient: true });
           const policyResult = resolveEffectiveCaps({
             configuredCapabilities: configuredRows,
             overrides,
@@ -2789,7 +2789,7 @@ export class BotService {
         const featureTrialEndsAt = await resolveFeatureTrialEndsAt(this.supabase, business.id);
         // S10: per-country tier map (inert until plan_features is set; else the built-in constant).
         // Authoritative: this drives the new-conversation bot menu/routing capability set.
-        const tierRequirements = await getResolvedTierRequirements(business.country_code);
+        const tierRequirements = await getResolvedTierRequirements(business.country_code, { useServiceClient: true });
         const policyResult = resolveEffectiveCaps({
           configuredCapabilities: withLegacyPublicCapabilities(capResult.rows, getLegacyDefaultCapabilities(business.category)),
           overrides,
@@ -6294,7 +6294,7 @@ export class BotService {
     if (!prefill && !displayedVerifySelection && !existingState && messageType === 'text' && !granted) return false;
     const featureTrial = await resolveFeatureTrialEndsAt(this.supabase, businessId);
     // S10: per-country tier map (inert until plan_features is set; else the built-in constant).
-    const tierRequirements = await getResolvedTierRequirements((shop as { country_code?: string | null }).country_code);
+    const tierRequirements = await getResolvedTierRequirements((shop as { country_code?: string | null }).country_code, { useServiceClient: true });
     const policy = resolveEffectiveCaps({ configuredCapabilities: withLegacyPublicCapabilities(configured.ok ? configured.rows : [], getLegacyDefaultCapabilities(shop.category)),
       overrides: (overrides.data || []).map(r => r.capability), tier: shop.subscription_tier, trialEndsAt: featureTrial, tierRequirements });
     const replyBase = { businessName: shop.name, language: session?.business_id === businessId ? language : undefined, timezone: shop.timezone, subscriptionTier: shop.subscription_tier,

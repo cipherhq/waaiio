@@ -147,7 +147,7 @@ export async function prepareRecurringOffer(
     // Feature-trial clock (set at sign-up, M525); independent of the messaging credit
     const featureTrialEndsAt = await resolveFeatureTrialEndsAt(serviceClient, businessId);
     // S10: per-country tier map (inert until an Owner save sets plan_features; else the built-in constant).
-    const tierRequirements = await getResolvedTierRequirements(business.country_code);
+    const tierRequirements = await getResolvedTierRequirements(business.country_code, { useServiceClient: true });
     const effectiveCaps = getEffectiveCapabilities({
       configuredCapabilities: configuredRows,
       tier: business.subscription_tier || 'free',

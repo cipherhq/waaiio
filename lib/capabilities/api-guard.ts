@@ -144,7 +144,7 @@ export async function requireCapability(
 
   // 6. Resolve effective capabilities using the authoritative policy.
   // S10: per-country tier map (inert until an Owner save sets plan_features; else the built-in constant).
-  const tierRequirements = await getResolvedTierRequirements(business.country_code);
+  const tierRequirements = await getResolvedTierRequirements(business.country_code, { useServiceClient: true });
   const resolution = getEffectiveCapabilities({
     configuredCapabilities: configuredRows,
     overrides,
@@ -258,7 +258,7 @@ export async function requireAnyCapability(
 
   // 5. Resolve effective capabilities
   // S10: per-country tier map (inert until an Owner save sets plan_features; else the built-in constant).
-  const tierRequirements = await getResolvedTierRequirements(business.country_code);
+  const tierRequirements = await getResolvedTierRequirements(business.country_code, { useServiceClient: true });
   const resolution = getEffectiveCapabilities({
     configuredCapabilities: configuredRows,
     overrides,
@@ -390,7 +390,7 @@ export async function requireCapabilityWithRole(
   const featureTrialEndsAt = await resolveFeatureTrialEndsAt(service, business.id);
 
   // S10: per-country tier map (inert until an Owner save sets plan_features; else the built-in constant).
-  const tierRequirements = await getResolvedTierRequirements(business.country_code);
+  const tierRequirements = await getResolvedTierRequirements(business.country_code, { useServiceClient: true });
   const resolution = getEffectiveCapabilities({
     configuredCapabilities: configuredRows,
     overrides,

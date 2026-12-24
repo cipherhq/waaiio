@@ -47,7 +47,7 @@ async function handle(request: NextRequest, write: boolean) {
     ]);
     if (!configured.ok || overrides.error) throw new Error('Capability settings unavailable.');
     // S10: per-country tier map (inert until an Owner save sets plan_features; else the built-in constant).
-    const tierRequirements = await getResolvedTierRequirements(business.country_code);
+    const tierRequirements = await getResolvedTierRequirements(business.country_code, { useServiceClient: true });
     const { effective } = getEffectiveCapabilities({
       configuredCapabilities: withLegacyPublicCapabilities(configured.rows, getLegacyDefaultCapabilities(business.category)),
       overrides: (overrides.data ?? []).map(row => row.capability),
