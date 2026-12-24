@@ -17,6 +17,7 @@ import { IdleTimeout } from '@/components/dashboard/IdleTimeout';
 import { CATEGORY_DEFAULT_CAPABILITIES, isSelfServiceCapabilityId } from '@/lib/capabilities/types';
 import { withLegacyPublicCapabilities } from '@/lib/capabilities/legacy-defaults';
 import { getEffectiveCapabilities } from '@/lib/capabilities/policy';
+import { getResolvedTierRequirements } from '@/lib/capabilities/tier-requirements';
 import { resolveFeatureTrialEndsAt } from '@/lib/trial-status';
 import type { CapabilityId } from '@/lib/capabilities/types';
 import { logger } from '@/lib/logger';
@@ -214,11 +215,14 @@ export default async function DashboardLayout({
   } else {
     const legacyDefaults = CATEGORY_DEFAULT_CAPABILITIES[business.category] ||
       [business.flow_type as CapabilityId] || ['scheduling'];
+    // S10: per-country tier map (inert until an Owner save sets plan_features; else the built-in constant).
+    const tierRequirements = await getResolvedTierRequirements(business.country_code, { useServiceClient: true });
     const policyResult = getEffectiveCapabilities({
       configuredCapabilities: withLegacyPublicCapabilities(capRows || [], legacyDefaults),
       overrides: overrideError ? [] : capabilityOverrides,
       tier: business.subscription_tier,
       trialEndsAt: featureTrialEndsAt,
+      tierRequirements,
     });
     // The real Verify dashboard is introduced in PR6, not a dead link here.
     capabilities = policyResult.effective.filter(isSelfServiceCapabilityId);

@@ -7,6 +7,7 @@ import { isPhoneBlockedByShop } from '@/lib/bot/card-pin-guard';
 import { customerSuspensionStatus } from '@/lib/customer-suspension';
 import { getConfiguredCapabilities } from '@/lib/capabilities/service';
 import { getEffectiveCapabilities } from '@/lib/capabilities/policy';
+import { getResolvedTierRequirements } from '@/lib/capabilities/tier-requirements';
 import { getLegacyDefaultCapabilities, withLegacyPublicCapabilities } from '@/lib/capabilities/legacy-defaults';
 import { resolveFeatureTrialEndsAt } from '@/lib/trial-status';
 import { generatePickupOtp, hashPickupToken } from '@/lib/promotions/crypto';
@@ -86,7 +87,7 @@ async function currentSender(db: SupabaseClient, context: PickupContext, busines
     || (shared && (scope.data?.business_id !== businessId || Number(scope.data?.version) !== bindingVersion))) return null;
 
   const [shop, configured, overrides, optedOut, suspended, event, receipt, tenantless] = await Promise.all([
-    db.from('businesses').select('id,status,messaging_suspended,metadata,category,subscription_tier').eq('id',businessId).maybeSingle(),
+    db.from('businesses').select('id,status,messaging_suspended,metadata,category,subscription_tier,country_code').eq('id',businessId).maybeSingle(),
     getConfiguredCapabilities(db,businessId),
     db.from('capability_overrides').select('capability').eq('business_id',businessId),
     db.from('messaging_opt_outs').select('id',{count:'exact',head:true}).in('phone',[inbound.phone,`+${inbound.phone}`])
@@ -112,8 +113,10 @@ async function currentSender(db: SupabaseClient, context: PickupContext, busines
     || Date.parse(receipt.data?.provider_timestamp || '') !== Date.parse(inbound.providerTimestamp)) return null;
   if (await isPhoneBlockedByShop(db,inbound.phone,shop.data)) return null;
   const trial = await resolveFeatureTrialEndsAt(db,businessId,true);
+  // S10: per-country tier map (inert until an Owner save sets plan_features; else the built-in constant).
+  const tierRequirements = await getResolvedTierRequirements(shop.data.country_code, { useServiceClient: true });
   const policy = getEffectiveCapabilities({configuredCapabilities:withLegacyPublicCapabilities(configured.rows,getLegacyDefaultCapabilities(shop.data.category)),
-    overrides:(overrides.data || []).map(item=>item.capability),tier:shop.data.subscription_tier,trialEndsAt:trial});
+    overrides:(overrides.data || []).map(item=>item.capability),tier:shop.data.subscription_tier,trialEndsAt:trial,tierRequirements});
   if (!policy.effective.includes('promo_verification')
     || await businessChatWindowState(db,businessId,binding.channel,inbound.phone) !== 'open') return null;
   // The capability/window reads may await network. Pin the exact live sender

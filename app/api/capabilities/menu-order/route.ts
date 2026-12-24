@@ -4,6 +4,7 @@ import { authenticateRequest } from '@/lib/api-auth';
 import { getConfiguredCapabilities } from '@/lib/capabilities/service';
 import { getLegacyDefaultCapabilities, withLegacyPublicCapabilities } from '@/lib/capabilities/legacy-defaults';
 import { getEffectiveCapabilities } from '@/lib/capabilities/policy';
+import { getResolvedTierRequirements } from '@/lib/capabilities/tier-requirements';
 import { getCapabilityLabel } from '@/lib/capabilities/labels';
 import { isSelfServiceCapabilityId } from '@/lib/capabilities/types';
 import { resolveFeatureTrialEndsAt } from '@/lib/trial-status';
@@ -45,11 +46,14 @@ async function handle(request: NextRequest, write: boolean) {
       resolveFeatureTrialEndsAt(service, businessId, true),
     ]);
     if (!configured.ok || overrides.error) throw new Error('Capability settings unavailable.');
+    // S10: per-country tier map (inert until an Owner save sets plan_features; else the built-in constant).
+    const tierRequirements = await getResolvedTierRequirements(business.country_code, { useServiceClient: true });
     const { effective } = getEffectiveCapabilities({
       configuredCapabilities: withLegacyPublicCapabilities(configured.rows, getLegacyDefaultCapabilities(business.category)),
       overrides: (overrides.data ?? []).map(row => row.capability),
       tier: business.subscription_tier,
       trialEndsAt,
+      tierRequirements,
     });
     const capabilities = await resolveCustomerBotCapabilities(service, effective);
     const { userFacing, customLabels, customFlows, unavailable } = await loadCapabilityMenuData(service, capabilities, businessId, business.country_code, true);
