@@ -37,6 +37,9 @@ const NEW_ACTIONS = ['payout_record_sent', 'payout_cancel_unsent', 'refund_recor
 const DVA_ACTIONS = ['titan_dva_test_configure', 'titan_dva_shop_enrollment', 'titan_dva_test_rollout', 'titan_dva_refund_reserve'] as const;
 const RECOVERY_ACTIONS = ['titan_dva_test_authorize_held_recovery', 'titan_dva_test_reconcile_held'] as const;
 const REPAIR_ACTIONS = ['titan_dva_test_repair_confirmation'] as const;
+// M688 (Waaiio Delivery PR-5b) added these two to the prepare route's VALID_ACTIONS and the DB CHECK,
+// alongside the existing delivery_desk_action. They are prepared through the generic prepare route.
+const DELIVERY_ACTIONS = ['delivery_stop_clear', 'delivery_report_settings'] as const;
 const CHECKED_ACTIONS = [...NEW_ACTIONS, ...DVA_ACTIONS, ...RECOVERY_ACTIONS, ...REPAIR_ACTIONS];
 const admin = { id: 'a1', userId: 'u1', role: 'admin', aal: 'aal2', sessionId: 's1' } as never;
 
@@ -83,7 +86,7 @@ describe('AT-32 refund and payout fix step-up actions', () => {
     const route = readFileSync('app/api/admin/step-up/prepare/route.ts', 'utf8');
     const list = route.slice(route.indexOf('const VALID_ACTIONS'), route.indexOf('];', route.indexOf('const VALID_ACTIONS')));
     const tsActions = [...list.matchAll(/'([a-z_]+)'/g)].map(m => m[1]).sort();
-    expect(tsActions).toEqual(dbActions);
+    expect(tsActions).toEqual([...dbActions, ...DELIVERY_ACTIONS].sort());
     for (const a of CHECKED_ACTIONS) expect(dbActions).toContain(a);
   });
 });
