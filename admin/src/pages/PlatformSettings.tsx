@@ -765,16 +765,26 @@ function ReplyFairUseEditor({
 }) {
   const [draft, setDraft] = useState<ReplyFairUseDraft>(() => parseReplyFairUse(value));
 
+  // Reparse only on a genuinely external value change (a parent reset), never when
+  // value came back from our own onChange. serializeReplyFairUse is lossy for an
+  // in-progress or invalid rate row (it drops the row into a sentinel), so reparsing
+  // our own emit would wipe the row the user is typing; lastEmitted guards against that.
+  const lastEmitted = useRef(value);
   const prevValue = useRef(value);
   if (prevValue.current !== value) {
     prevValue.current = value;
-    const reparsed = parseReplyFairUse(value);
-    if (serializeReplyFairUse(reparsed) !== serializeReplyFairUse(draft)) setDraft(reparsed);
+    if (value !== lastEmitted.current) {
+      lastEmitted.current = value;
+      const reparsed = parseReplyFairUse(value);
+      if (serializeReplyFairUse(reparsed) !== serializeReplyFairUse(draft)) setDraft(reparsed);
+    }
   }
 
   function update(next: ReplyFairUseDraft) {
+    const serialized = serializeReplyFairUse(next);
+    lastEmitted.current = serialized;
     setDraft(next);
-    onChange(serializeReplyFairUse(next));
+    onChange(serialized);
   }
 
   const borderClass = changed ? 'border-brand bg-brand/5' : 'border-gray-200 bg-white';

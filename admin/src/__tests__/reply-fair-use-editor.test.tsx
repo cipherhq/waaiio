@@ -218,4 +218,35 @@ describe('PlatformSettings — reply_fair_use structured editor (rendered)', () 
 
     expect(screen.getByRole('button', { name: /Create Setting/i })).not.toBeDisabled();
   });
+
+  it('keeps a rate row while the country is being typed (no round-trip wipe)', async () => {
+    await openEditor();
+    await user.click(screen.getByTestId('rfu-add-rate'));
+    const row = screen.getByTestId('rfu-rate-0');
+    const countryInput = within(row).getByRole('textbox');
+    await user.type(countryInput, 'NG');
+    // The row must survive each keystroke (a one-letter country is briefly invalid).
+    expect(screen.getByTestId('rfu-rate-0')).toBeInTheDocument();
+    expect(within(screen.getByTestId('rfu-rate-0')).getByRole('textbox')).toHaveValue('NG');
+  });
+
+  it('keeps a rate row entered value-first and blocks Save until a country is given', async () => {
+    await openEditor();
+    await user.type(screen.getByTestId('rfu-tier-free'), '60');
+    await user.type(screen.getByTestId('rfu-tier-growth'), '700');
+    await user.type(screen.getByTestId('rfu-tier-business'), '2000');
+    await user.type(screen.getByTestId('rfu-trial_free_replies'), '2000');
+    await user.type(screen.getByTestId('rfu-reply_grace_per_month'), '20');
+    await user.type(screen.getByTestId('rfu-payment_step_exempt_daily_cap'), '30');
+    // Base object is valid → Create enabled.
+    expect(screen.getByRole('button', { name: /Create Setting/i })).not.toBeDisabled();
+
+    await user.click(screen.getByTestId('rfu-add-rate'));
+    const row = screen.getByTestId('rfu-rate-0');
+    await user.type(within(row).getAllByRole('spinbutton')[0], '0.05'); // a rate before any country
+    // Row persists, a reason is shown, and Save is blocked (not a silent drop).
+    expect(screen.getByTestId('rfu-rate-0')).toBeInTheDocument();
+    expect(screen.getByTestId('reply-fair-use-error')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Create Setting/i })).toBeDisabled();
+  });
 });
