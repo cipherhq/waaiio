@@ -22,9 +22,13 @@ global-only — enforcement reads it only from the global settings, so `by_count
 - `.github/workflows/ci.yml` — runs this DB test on disposable PG17 (full migration replay),
   asserting 17 passed / 0 skipped; `scripts/ci-main-app-tests.sh` excludes it from the no-database
   Main App job (like the sibling `-db.test.ts` suites).
-- `scripts/ci-verify-m598-fair-use-reply-limits.sh` — the M598 rollback/redo proof now applies
-  migration 686 last in its redo chain, so the reconstructed catalog matches the oracle after 686
-  restates the three fair-use functions.
+- `scripts/ci-verify-m598-fair-use-reply-limits.sh`, `ci-verify-m602-fair-use-warnings.sh`,
+  `ci-verify-m608-fair-use-trial-warnings.sh`, `ci-verify-m653-service-billing-purpose.sh` — each
+  rollback/redo proof whose redo chain reapplies a fair-use migration now applies migration 686
+  last, so the reconstructed catalog matches the oracle after 686 restates the three fair-use
+  functions (business_reply_status, reply_fair_use_authorize, reply_fair_use_problem). The other
+  full-function-diff verify scripts (m606/m607/m622/m681/m682/m684) neither roll back nor reapply
+  those migrations, so they keep the oracle's post-686 definitions and need no change.
 
 **What it affects:** Reply fair-use metering and the config admin schema. Existing global
 behaviour is unchanged for every country without a `by_country` entry.

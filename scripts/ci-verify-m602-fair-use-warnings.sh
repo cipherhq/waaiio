@@ -13,6 +13,9 @@ psql -q -v ON_ERROR_STOP=1 -d m602_again -f docs/ops/602-fair-use-warnings-rollb
 psql -q -v ON_ERROR_STOP=1 -d m602_redo -f supabase/migrations/608_fair_use_trial_scope.sql >/dev/null
 psql -q -v ON_ERROR_STOP=1 -d m602_redo -f supabase/migrations/653_genuine_check_billing_purpose.sql >/dev/null
 psql -q -v ON_ERROR_STOP=1 -d m602_redo -f supabase/migrations/683_reply_fair_use_release_ready.sql >/dev/null
+# M686 restates the three fair-use functions (business_reply_status, reply_fair_use_authorize,
+# reply_fair_use_problem) after M683; apply it last so redo matches the oracle.
+psql -q -v ON_ERROR_STOP=1 -d m602_redo -f supabase/migrations/686_reply_fair_use_per_country_limits.sql >/dev/null
 test "$(psql -Atd m602_before -c "SELECT to_regprocedure('private.business_reply_status(uuid,timestamptz)') IS NULL AND to_regprocedure('private.claim_reply_price_change(uuid,boolean)') IS NULL AND to_regprocedure('public.authorize_message_send(uuid,uuid,timestamptz,text)') IS NOT NULL")" = t
 for q in \
   "SELECT p.oid::regprocedure::text||' '||md5(pg_get_functiondef(p.oid))||' '||coalesce(p.proacl::text,'')||' '||p.proowner||' '||p.provolatile::text FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname IN ('public','private') AND p.prokind='f' ORDER BY 1" \
