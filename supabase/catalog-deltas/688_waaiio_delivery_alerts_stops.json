@@ -1738,36 +1738,7 @@
     "volatility": "v"
    },
    "after_sha256": "b2ccf5abdcdce095751ad0397c0322e8e38928ded8bcbc80b4b9287386055aa3",
-   "identity": "function:private.wdj_customer_report(p_customer_token text, p_phone text, p_kind text)",
-   "operation": "add"
-  },
-  {
-   "after": {
-    "acl": [
-     {
-      "grantable": false,
-      "grantee": "postgres",
-      "grantor": "postgres",
-      "privilege": "EXECUTE"
-     }
-    ],
-    "arguments": "",
-    "body_sha256": "655c02f52af42cea52238673c0abaefe0780c70a035429660b729dc00d540704",
-    "config": [
-     "search_path=\"\""
-    ],
-    "definer": false,
-    "kind": "f",
-    "language": "plpgsql",
-    "leakproof": false,
-    "owner": "postgres",
-    "parallel": "u",
-    "returns": "trigger",
-    "strict": false,
-    "volatility": "v"
-   },
-   "after_sha256": "628a60656ef8fc16b9c8a4763f13766e48845ede1d893e1fdad9ed14739cc3af",
-   "identity": "function:private.wdj_report_offer_queue()",
+   "identity": "function:private.wdo_customer_report(p_customer_token text, p_phone text, p_kind text)",
    "operation": "add"
   },
   {
@@ -1803,6 +1774,35 @@
    },
    "after_sha256": "d607c4db5ffee93062ebe3c3fd7069ac873ecd22afd5c38028056ce21d923225",
    "identity": "function:private.wdo_report_claim(p_now timestamp with time zone)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "655c02f52af42cea52238673c0abaefe0780c70a035429660b729dc00d540704",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "trigger",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "628a60656ef8fc16b9c8a4763f13766e48845ede1d893e1fdad9ed14739cc3af",
+   "identity": "function:private.wdo_report_offer_queue()",
    "operation": "add"
   },
   {
@@ -2405,7 +2405,7 @@
      }
     ],
     "arguments": "p_customer_token text, p_phone text, p_kind text",
-    "body_sha256": "f5abdf6f1b91138bdd7116a13370dd343f80a2b16f18d9c05eda4f9e382a01fb",
+    "body_sha256": "ba3eaf6b30d28ba79e7756bbbf18e581042d4550404184be384675f363bb8ced",
     "config": [
      "search_path=\"\""
     ],
@@ -2419,8 +2419,8 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "6ab5babb8adc0473c0f406216f7b2554e736fac9eecf08e352fc2e94f552b563",
-   "identity": "function:public.svc_wdj_customer_report(p_customer_token text, p_phone text, p_kind text)",
+   "after_sha256": "9479a7764567b4ae5e74dab3241fbac907aa31c18d96d1c64452f15e2cb97b5e",
+   "identity": "function:public.svc_wdo_customer_report(p_customer_token text, p_phone text, p_kind text)",
    "operation": "add"
   },
   {
@@ -3529,10 +3529,10 @@
   },
   {
    "after": {
-    "definition": "CREATE TRIGGER delivery_outbox_wd_report_offer AFTER INSERT ON delivery_outbox FOR EACH ROW WHEN (new.kind = 'customer_delivered'::text) EXECUTE FUNCTION private.wdj_report_offer_queue()",
+    "definition": "CREATE TRIGGER delivery_outbox_wd_report_offer AFTER INSERT ON delivery_outbox FOR EACH ROW WHEN (new.kind = 'customer_delivered'::text) EXECUTE FUNCTION private.wdo_report_offer_queue()",
     "enabled": "O"
    },
-   "after_sha256": "705ec8494d3f6a90f4cc109f20c806d6094f8018e24c9923267384812def5eec",
+   "after_sha256": "eb100f69de69276a39c719494c0c1ab1cfa1030a65a92b9add2506e7f61313d2",
    "identity": "trigger:public.delivery_outbox.delivery_outbox_wd_report_offer",
    "operation": "add"
   },
@@ -3556,7 +3556,7 @@
   }
  ],
  "migration": "688_waaiio_delivery_alerts_stops.sql",
- "migration_sha256": "e2bec02b354ee30228316b6be39cc4e34e93549860f2a56627d02615ec220188",
+ "migration_sha256": "dfde09bcad46fe946e45fd034255065501e44133cb0f72a8da6f0ad10a18fc34",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1

@@ -2,7 +2,7 @@
 -- migration: copy into a new, reviewed migration with its own number, catalog delta and Owner approval.
 --
 -- READ FIRST:
---   * Revert the app first: it calls the public.svc_wda_* / svc_wds_* / svc_wdo_* / svc_wdj_customer_report functions.
+--   * Revert the app first: it calls the public.svc_wda_* / svc_wds_* / svc_wdo_* / svc_wdo_customer_report functions.
 --   * Refused while a stop is open (a rollback must not quietly restart Waaiio Delivery) or while a
 --     delivery_stop_clear / delivery_report_settings step-up row exists. The seven M688 tables are dropped (take a
 --     copy first: alerts, stops and reconciliations are records).
@@ -34,7 +34,7 @@ DROP FUNCTION IF EXISTS public.svc_wda_claim(integer, integer), public.svc_wda_r
   public.svc_wda_number_start(uuid, text, text), public.svc_wda_number_confirm(uuid, text),
   public.svc_wda_number_opt(uuid, boolean), public.svc_wda_number_get(uuid), public.svc_wds_check(),
   public.svc_wds_desk_stop(uuid, text, uuid, text), public.svc_wds_clear(uuid, text, uuid, uuid, text, text),
-  public.svc_wdj_customer_report(text, text, text), public.svc_wds_reconcile(), public.svc_wdo_report_claim(timestamptz),
+  public.svc_wdo_customer_report(text, text, text), public.svc_wds_reconcile(), public.svc_wdo_report_claim(timestamptz),
   public.svc_wdo_report_sent(date, boolean), public.svc_wdo_settings_set(uuid, text, uuid, text, integer, text),
   public.svc_wdo_settings_get();
 DROP FUNCTION IF EXISTS private.wda_claim(integer, integer), private.wda_record(bigint, uuid, text, boolean),
@@ -42,9 +42,9 @@ DROP FUNCTION IF EXISTS private.wda_claim(integer, integer), private.wda_record(
   private.wda_number_start(uuid, text, text), private.wda_number_confirm(uuid, text),
   private.wda_number_opt(uuid, boolean), private.wda_number_get(uuid), private.wds_check(),
   private.wds_desk_stop(uuid, text, uuid, text), private.wds_clear(uuid, text, uuid, uuid, text, text),
-  private.wdj_customer_report(text, text, text), private.wds_reconcile(), private.wdo_report_claim(timestamptz),
+  private.wdo_customer_report(text, text, text), private.wds_reconcile(), private.wdo_report_claim(timestamptz),
   private.wdo_report_sent(date, boolean), private.wdo_settings_set(uuid, text, uuid, text, integer, text),
-  private.wdo_settings_get(), private.wda_on_job_event(), private.wdj_report_offer_queue();
+  private.wdo_settings_get(), private.wda_on_job_event(), private.wdo_report_offer_queue();
 
 -- M603's quote context, before the helpers it no longer calls are dropped.
 CREATE OR REPLACE FUNCTION private.wd_quote_context(p_business_id uuid, p_at timestamptz) RETURNS jsonb

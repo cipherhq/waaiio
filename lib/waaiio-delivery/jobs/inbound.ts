@@ -139,7 +139,7 @@ async function handleReport(db: SupabaseClient, sender: MessageSender, from: str
         messageCategory: 'service', billingPurpose: 'delivery_update' });
       return true;
     }
-    const { data, error } = await db.rpc('svc_wdj_customer_report', { p_customer_token: tap.token, p_phone: from, p_kind: tap.kind });
+    const { data, error } = await db.rpc('svc_wdo_customer_report', { p_customer_token: tap.token, p_phone: from, p_kind: tap.kind });
     if (error) throw error;
     const ok = !!(data as { ok?: boolean } | null)?.ok;
     await sender.sendText({ to: from, text: ok ? WDJ_COPY.reportThanks : RIDER_WA.invalid, messageCategory: 'service',

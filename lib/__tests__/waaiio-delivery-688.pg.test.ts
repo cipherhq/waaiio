@@ -290,11 +290,11 @@ describe('catalog', () => {
 
   it('every new definer is in private with an empty search_path; the helpers are not callable by service_role', async () => {
     const rows = await q(`SELECT p.proname, p.prosecdef, p.proconfig::text AS cfg FROM pg_proc p
-      WHERE p.pronamespace = 'private'::regnamespace AND p.proname ~ '^(wda_|wds_|wdo_|wdj_customer_report|wdj_report_offer_queue)'`);
+      WHERE p.pronamespace = 'private'::regnamespace AND p.proname ~ '^(wda_|wds_|wdo_|wdo_customer_report|wdo_report_offer_queue)'`);
     expect(rows.length).toBeGreaterThanOrEqual(22);
     for (const r of rows) expect({ f: r.proname, cfg: r.cfg }).toEqual({ f: r.proname, cfg: '{"search_path=\\"\\""}' });
     const pub = await q(`SELECT p.proname FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace
-      AND p.proname ~ '^svc_(wda_|wds_|wdo_|wdj_customer_report)' AND p.prosecdef`);
+      AND p.proname ~ '^svc_(wda_|wds_|wdo_|wdo_customer_report)' AND p.prosecdef`);
     expect(pub).toEqual([]);
     for (const f of ['wda_raise(text,text,uuid,uuid,uuid,jsonb)', 'wds_open(text,text,uuid,text,jsonb,uuid)', 'wds_paused(uuid)']) {
       expect((await one(`SELECT has_function_privilege('service_role', $1, 'EXECUTE') AS x`, [`private.${f}`])).x).toBe(false);
@@ -564,16 +564,16 @@ describe('"Report a problem" (W-D31, WD-F38; AT-18 desk part; Owner decision 202
     const ob = await q(`SELECT recipient_phone, step FROM public.delivery_outbox WHERE job_id = $1 AND kind = 'wd_customer_report_offer'`, [o.jobId]);
     expect(ob).toEqual([{ recipient_phone: o.customer, step: 'report' }]);
     const token = (await one(`SELECT customer_token FROM public.delivery_job_secrets WHERE job_id = $1`, [o.jobId])).customer_token;
-    expect(await svc('svc_wdj_customer_report', [token, '2348000000000', 'damaged'])).toEqual({ ok: false, reply: 'invalid' });
-    expect(await svc('svc_wdj_customer_report', [token, o.customer, 'broken'])).toEqual({ ok: false, reply: 'invalid' });
-    expect(await svc('svc_wdj_customer_report', [token, o.customer, 'damaged'])).toEqual({ ok: true, reply: 'reported' });
-    expect(await svc('svc_wdj_customer_report', [token, o.customer, 'other'])).toEqual({ ok: true, reply: 'already_reported' });
+    expect(await svc('svc_wdo_customer_report', [token, '2348000000000', 'damaged'])).toEqual({ ok: false, reply: 'invalid' });
+    expect(await svc('svc_wdo_customer_report', [token, o.customer, 'broken'])).toEqual({ ok: false, reply: 'invalid' });
+    expect(await svc('svc_wdo_customer_report', [token, o.customer, 'damaged'])).toEqual({ ok: true, reply: 'reported' });
+    expect(await svc('svc_wdo_customer_report', [token, o.customer, 'other'])).toEqual({ ok: true, reply: 'already_reported' });
     expect(await tasks(o.jobId)).toEqual(['claim']);
     expect((await alertsFor(o.jobId)).map(a => a.event)).toContain('problem_reported');
     // Before pickup there is nothing to report.
     const p = await released();
     const t2 = (await one(`SELECT customer_token FROM public.delivery_job_secrets WHERE job_id = $1`, [p.jobId])).customer_token;
-    expect(await svc('svc_wdj_customer_report', [t2, p.customer, 'damaged'])).toEqual({ ok: false, reply: 'invalid' });
+    expect(await svc('svc_wdo_customer_report', [t2, p.customer, 'damaged'])).toEqual({ ok: false, reply: 'invalid' });
     expect(await outbox(p.jobId, 'wd_customer_report_offer')).toBe(0);
   });
 });
@@ -583,8 +583,8 @@ describe('rollback and re-run (Release Gate V2 §2)', () => {
     const strip = (f: string) => read(f).replace(/^(BEGIN|COMMIT);$/gm, '');
     const shape = `SELECT
       (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-        WHERE (n.nspname = 'private' AND p.proname ~ '^(wda_|wds_|wdo_|wdj_customer_report|wdj_report_offer_queue)')
-           OR (n.nspname = 'public' AND p.proname ~ '^svc_(wda_|wds_|wdo_|wdj_customer_report)'))::int AS fns,
+        WHERE (n.nspname = 'private' AND p.proname ~ '^(wda_|wds_|wdo_|wdo_customer_report|wdo_report_offer_queue)')
+           OR (n.nspname = 'public' AND p.proname ~ '^svc_(wda_|wds_|wdo_|wdo_customer_report)'))::int AS fns,
       (SELECT count(*) FROM pg_tables WHERE schemaname = 'public' AND tablename = ANY($1::text[]))::int AS tables,
       (SELECT count(*) FROM pg_trigger WHERE NOT tgisinternal AND tgname IN ('waaiio_delivery_job_events_alert',
         'delivery_outbox_wd_report_offer', 'waaiio_delivery_reconciliations_frozen'))::int AS triggers,

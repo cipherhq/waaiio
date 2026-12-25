@@ -616,7 +616,7 @@ $$;
 -- ════════════════════════════════════════════════════════════════════════════
 -- §5. The customer's "Report a problem" (W-D31, WD-F38): the desk decides; this only records and alerts.
 -- ════════════════════════════════════════════════════════════════════════════
-CREATE OR REPLACE FUNCTION private.wdj_customer_report(p_customer_token text, p_phone text, p_kind text)
+CREATE OR REPLACE FUNCTION private.wdo_customer_report(p_customer_token text, p_phone text, p_kind text)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE v_job uuid; j public.delivery_jobs%ROWTYPE;
 BEGIN
@@ -642,7 +642,7 @@ END;
 $$;
 
 -- The follow-up row, queued right after a pool job's "delivered" message (same job, step 'report'; once per job).
-CREATE OR REPLACE FUNCTION private.wdj_report_offer_queue() RETURNS trigger
+CREATE OR REPLACE FUNCTION private.wdo_report_offer_queue() RETURNS trigger
 LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $$
 BEGIN
   IF NEW.kind = 'customer_delivered' AND NEW.job_id IS NOT NULL
@@ -655,7 +655,7 @@ END;
 $$;
 DROP TRIGGER IF EXISTS delivery_outbox_wd_report_offer ON public.delivery_outbox;
 CREATE TRIGGER delivery_outbox_wd_report_offer AFTER INSERT ON public.delivery_outbox
-  FOR EACH ROW WHEN (NEW.kind = 'customer_delivered') EXECUTE FUNCTION private.wdj_report_offer_queue();
+  FOR EACH ROW WHEN (NEW.kind = 'customer_delivered') EXECUTE FUNCTION private.wdo_report_offer_queue();
 
 -- ════════════════════════════════════════════════════════════════════════════
 -- §6. Reconciliation (SC1) and the Owner report
@@ -817,14 +817,14 @@ $$;
 -- Grants and service wrappers
 -- ════════════════════════════════════════════════════════════════════════════
 REVOKE ALL ON FUNCTION private.wda_raise(text, text, uuid, uuid, uuid, jsonb), private.wda_on_job_event(), private.wda_render(bigint),
-  private.wds_open(text, text, uuid, text, jsonb, uuid), private.wds_paused(uuid), private.wdj_report_offer_queue()
+  private.wds_open(text, text, uuid, text, jsonb, uuid), private.wds_paused(uuid), private.wdo_report_offer_queue()
   FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION private.wda_claim(integer, integer), private.wda_record(bigint, uuid, text, boolean),
   private.wda_email_claim(integer), private.wda_email_record(bigint, boolean),
   private.wda_number_start(uuid, text, text), private.wda_number_confirm(uuid, text), private.wda_number_opt(uuid, boolean),
   private.wda_number_get(uuid), private.wds_check(), private.wds_desk_stop(uuid, text, uuid, text),
   private.wds_clear(uuid, text, uuid, uuid, text, text), private.wd_quote_context(uuid, timestamptz),
-  private.wdj_customer_report(text, text, text), private.wds_reconcile(), private.wdo_report_claim(timestamptz),
+  private.wdo_customer_report(text, text, text), private.wds_reconcile(), private.wdo_report_claim(timestamptz),
   private.wdo_report_sent(date, boolean), private.wdo_settings_set(uuid, text, uuid, text, integer, text), private.wdo_settings_get()
   FROM PUBLIC, anon, authenticated;
 -- wd_quote_context keeps M603's grants (service_role through svc_wd_quote_context); the wrappers below are INVOKER.
@@ -832,7 +832,7 @@ GRANT EXECUTE ON FUNCTION private.wda_claim(integer, integer), private.wda_recor
   private.wda_email_claim(integer), private.wda_email_record(bigint, boolean),
   private.wda_number_start(uuid, text, text), private.wda_number_confirm(uuid, text), private.wda_number_opt(uuid, boolean),
   private.wda_number_get(uuid), private.wds_check(), private.wds_desk_stop(uuid, text, uuid, text),
-  private.wds_clear(uuid, text, uuid, uuid, text, text), private.wdj_customer_report(text, text, text), private.wds_reconcile(),
+  private.wds_clear(uuid, text, uuid, uuid, text, text), private.wdo_customer_report(text, text, text), private.wds_reconcile(),
   private.wdo_report_claim(timestamptz), private.wdo_report_sent(date, boolean),
   private.wdo_settings_set(uuid, text, uuid, text, integer, text), private.wdo_settings_get()
   TO service_role;
@@ -860,8 +860,8 @@ LANGUAGE sql SECURITY INVOKER SET search_path = '' AS $$ SELECT private.wds_desk
 CREATE OR REPLACE FUNCTION public.svc_wds_clear(p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_stop_id uuid,
   p_owner_ok_ref text, p_reason text) RETURNS jsonb
 LANGUAGE sql SECURITY INVOKER SET search_path = '' AS $$ SELECT private.wds_clear(p_admin_id, p_session_id, p_step_up_id, p_stop_id, p_owner_ok_ref, p_reason); $$;
-CREATE OR REPLACE FUNCTION public.svc_wdj_customer_report(p_customer_token text, p_phone text, p_kind text) RETURNS jsonb
-LANGUAGE sql SECURITY INVOKER SET search_path = '' AS $$ SELECT private.wdj_customer_report(p_customer_token, p_phone, p_kind); $$;
+CREATE OR REPLACE FUNCTION public.svc_wdo_customer_report(p_customer_token text, p_phone text, p_kind text) RETURNS jsonb
+LANGUAGE sql SECURITY INVOKER SET search_path = '' AS $$ SELECT private.wdo_customer_report(p_customer_token, p_phone, p_kind); $$;
 CREATE OR REPLACE FUNCTION public.svc_wds_reconcile() RETURNS jsonb
 LANGUAGE sql SECURITY INVOKER SET search_path = '' AS $$ SELECT private.wds_reconcile(); $$;
 CREATE OR REPLACE FUNCTION public.svc_wdo_report_claim(p_now timestamptz) RETURNS jsonb
@@ -877,7 +877,7 @@ REVOKE ALL ON FUNCTION public.svc_wda_claim(integer, integer), public.svc_wda_re
   public.svc_wda_email_claim(integer), public.svc_wda_email_record(bigint, boolean),
   public.svc_wda_number_start(uuid, text, text), public.svc_wda_number_confirm(uuid, text), public.svc_wda_number_opt(uuid, boolean),
   public.svc_wda_number_get(uuid), public.svc_wds_check(), public.svc_wds_desk_stop(uuid, text, uuid, text),
-  public.svc_wds_clear(uuid, text, uuid, uuid, text, text), public.svc_wdj_customer_report(text, text, text),
+  public.svc_wds_clear(uuid, text, uuid, uuid, text, text), public.svc_wdo_customer_report(text, text, text),
   public.svc_wds_reconcile(), public.svc_wdo_report_claim(timestamptz), public.svc_wdo_report_sent(date, boolean),
   public.svc_wdo_settings_set(uuid, text, uuid, text, integer, text), public.svc_wdo_settings_get()
   FROM PUBLIC, anon, authenticated;
@@ -885,7 +885,7 @@ GRANT EXECUTE ON FUNCTION public.svc_wda_claim(integer, integer), public.svc_wda
   public.svc_wda_email_claim(integer), public.svc_wda_email_record(bigint, boolean),
   public.svc_wda_number_start(uuid, text, text), public.svc_wda_number_confirm(uuid, text), public.svc_wda_number_opt(uuid, boolean),
   public.svc_wda_number_get(uuid), public.svc_wds_check(), public.svc_wds_desk_stop(uuid, text, uuid, text),
-  public.svc_wds_clear(uuid, text, uuid, uuid, text, text), public.svc_wdj_customer_report(text, text, text),
+  public.svc_wds_clear(uuid, text, uuid, uuid, text, text), public.svc_wdo_customer_report(text, text, text),
   public.svc_wds_reconcile(), public.svc_wdo_report_claim(timestamptz), public.svc_wdo_report_sent(date, boolean),
   public.svc_wdo_settings_set(uuid, text, uuid, text, integer, text), public.svc_wdo_settings_get()
   TO service_role;
@@ -897,8 +897,8 @@ DO $m618_verify$
 DECLARE r record;
   v_definers text[] := ARRAY['wda_claim', 'wda_record', 'wda_email_claim', 'wda_email_record', 'wda_number_start',
     'wda_number_confirm', 'wda_number_opt', 'wda_number_get', 'wds_check', 'wds_desk_stop', 'wds_clear', 'wds_reconcile',
-    'wdo_report_claim', 'wdo_report_sent', 'wdo_settings_set', 'wdo_settings_get', 'wdj_customer_report', 'wd_quote_context'];
-  v_helpers text[] := ARRAY['wda_raise', 'wda_on_job_event', 'wda_render', 'wds_open', 'wds_paused', 'wdj_report_offer_queue'];
+    'wdo_report_claim', 'wdo_report_sent', 'wdo_settings_set', 'wdo_settings_get', 'wdo_customer_report', 'wd_quote_context'];
+  v_helpers text[] := ARRAY['wda_raise', 'wda_on_job_event', 'wda_render', 'wds_open', 'wds_paused', 'wdo_report_offer_queue'];
 BEGIN
   FOR r IN SELECT p.oid::regprocedure AS sig, p.proname, p.prosecdef, p.proconfig FROM pg_proc p
             WHERE p.pronamespace = 'private'::regnamespace AND p.proname = ANY (v_definers || v_helpers) LOOP
