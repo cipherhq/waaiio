@@ -32,7 +32,7 @@ Read and follow both documents before any substantive work. The Operating Order 
 
 ## Standing safety rules
 
-- `main` is protected by the ruleset **protect-main** (PR plus 11 passing checks). If GitHub rejects a push or merge, stop and report it. Never attempt a workaround.
+- `main` is protected by the ruleset **protect-main** (PR plus 12 passing checks). If GitHub rejects a push or merge, stop and report it. Never attempt a workaround.
 - If any tool or credential returns a permission error, stop and report it. Never retry with a different credential or tool.
 - Never create worktrees in `/tmp` or `/private/tmp`. Use `.claude/worktrees`.
 - Never write Waaiio files to `~/Desktop` (Owner, 2026-12-01). Private reports, reviews and plans go in `~/Documents/Waaiio-work` (owner-only access).
