@@ -10,9 +10,12 @@
 --     (F11) and the later quarterly-display wiring have a configured default to read. Like
 --     `annual_discount_percentage`, it is classified as a commercial key here — added to
 --     `v_commercial_keys` in every config writer — so it can be written only through the versioned,
---     step-up-protected save, never the generic admin route or a stray direct write; and the
---     `guard_commercial_settings` trigger enforces its integer 0–100 range on every write path
---     (a direct write of a bad value is refused, not just the versioned save).
+--     step-up-protected save, never the generic admin route or a stray direct write (the
+--     `guard_commercial_settings` ownership gate refuses any direct write of a commercial key). On
+--     that versioned path, `_save_commercial_config_impl` validates its integer 0–100 range — exactly
+--     as it validates `country_discount` — so an out-of-range value can never be persisted.
+--     (`annual_discount_percentage` has no such 0–100 guard yet; that is deferred to the
+--     interval-charging slice, with its own test and activation-checklist entry.)
 --
 -- (2) Add an optional `country_discount` key to the versioned commercial config. It lets an
 --     authorized config save override, per interval, either discount scalar — globally (`default`)
@@ -37,10 +40,12 @@
 -- readers. It only (1) seeds the scalar, (2) validates the new key and (3) carries it through the
 -- config-snapshot writers.
 --
--- DB invariants: the two new validators are SECURITY INVOKER with an empty search_path and are
--- REVOKEd from PUBLIC/anon/authenticated/service_role (no new SECURITY DEFINER surface; DB-001/
--- DB-002/DB-006 unaffected). The config-writer functions are rewritten in place, preserving
--- namespace, security, config, owner and ACL (asserted), exactly as M598/M687/M689/M691 did.
+-- DB invariants: the three new validators are SECURITY INVOKER with an empty search_path and are
+-- REVOKEd from PUBLIC/anon/authenticated/service_role. Each is called only from an owner-context
+-- SECURITY DEFINER config writer (_save_commercial_config_impl), so the revoke costs no caller an
+-- EXECUTE it needs, and there is no new SECURITY DEFINER surface (DB-001/DB-002/DB-006 unaffected).
+-- The config-writer functions are rewritten in place, preserving namespace, security, config, owner
+-- and ACL (asserted), exactly as M598/M687/M689/M691 did.
 -- ════════════════════════════════════════════════════════════════════════════
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -109,8 +114,9 @@ REVOKE ALL ON FUNCTION private.country_discount_block_problem(jsonb) FROM PUBLIC
 REVOKE ALL ON FUNCTION private.country_discount_problem(jsonb) FROM PUBLIC, anon, authenticated, service_role;
 
 -- A discount-percentage scalar (the `quarterly_discount_percentage` platform setting): a whole integer
--- 0–100 (0 = no discount). NULL when valid, else the first problem. The guard trigger below calls this
--- on every write of the scalar, so a bad value is refused on the versioned save AND a direct write.
+-- 0–100 (0 = no discount). NULL when valid, else the first problem. `_save_commercial_config_impl`
+-- calls this on the versioned save of the scalar; a direct write is already refused by the guard's
+-- ownership gate (quarterly_discount_percentage is a commercial key), so a bad value can never persist.
 CREATE OR REPLACE FUNCTION private.discount_percentage_problem(v jsonb) RETURNS text
 LANGUAGE plpgsql IMMUTABLE SECURITY INVOKER SET search_path = '' AS $$
 DECLARE n numeric;
@@ -127,8 +133,9 @@ REVOKE ALL ON FUNCTION private.discount_percentage_problem(jsonb) FROM PUBLIC, a
 -- ── 2. Carry `country_discount` through every config-snapshot writer + validate on save ────────────
 -- Same in-place, attribute-preserving, idempotent rewrite M598/M687/M689/M691 used. Each allowlist now
 -- ends in 'country_plan_price' /* M691: per-country plan price */ (exactly once per function); append
--- the new key after it. _save_commercial_config_impl also gains validation, prepended before M691's
--- country_plan_price validation block.
+-- the new key after it. _save_commercial_config_impl also gains `country_discount` and
+-- `quarterly_discount_percentage` 0–100 validation, prepended before M691's country_plan_price
+-- validation block.
 DO $m692_config$
 DECLARE
   r record;
@@ -152,6 +159,9 @@ BEGIN
      'IF p_key = ''country_discount'' AND private.country_discount_problem(p_value) IS NOT NULL THEN
     RAISE EXCEPTION ''country_discount: %'', private.country_discount_problem(p_value); /* M692: validated */
   END IF;
+  IF p_key = ''quarterly_discount_percentage'' AND private.discount_percentage_problem(p_value) IS NOT NULL THEN
+    RAISE EXCEPTION ''quarterly_discount_percentage: %'', private.discount_percentage_problem(p_value); /* M692: validated */
+  END IF;
   IF p_key = ''country_plan_price'' AND private.country_plan_price_problem',
      'M692: validated'),
     ('public._save_messaging_config_impl(uuid,jsonb,jsonb,jsonb,uuid,text)',
@@ -165,19 +175,7 @@ BEGIN
     ('public.save_provider_plan_refs(text,jsonb,uuid,uuid,jsonb)',
      '''country_plan_price'' /\* M691: per-country plan price \*/',
      '''country_plan_price'' /* M691: per-country plan price */, ''country_discount'' /* M692: per-country billing discount */, ''quarterly_discount_percentage'' /* M692: quarterly discount scalar */',
-     'M692: per-country billing discount'),
-    -- The guard trigger enforces quarterly_discount_percentage's integer 0–100 range on EVERY write
-    -- (versioned save and direct) — it fires BEFORE INSERT/UPDATE on platform_settings, so a direct
-    -- service_role write of a bad value is refused too, not just the versioned save. Inserted before
-    -- the trigger's final RETURN; single-match on that line.
-    ('public.guard_commercial_settings()',
-     'IF TG_OP = ''DELETE'' THEN RETURN OLD; ELSE RETURN NEW; END IF;',
-     'IF TG_OP IN (''INSERT'', ''UPDATE'') AND NEW.key = ''quarterly_discount_percentage''
-     AND private.discount_percentage_problem(NEW.value) IS NOT NULL THEN
-    RAISE EXCEPTION ''quarterly_discount_percentage: %'', private.discount_percentage_problem(NEW.value); /* M692: quarterly 0-100 guard */
-  END IF;
-  IF TG_OP = ''DELETE'' THEN RETURN OLD; ELSE RETURN NEW; END IF;',
-     'M692: quarterly 0-100 guard')
+     'M692: per-country billing discount')
   ) AS t(sig, pattern, replacement, marker) LOOP
     v_oid := to_regprocedure(r.sig);
     IF v_oid IS NULL THEN RAISE EXCEPTION 'M692: % is missing', r.sig; END IF;

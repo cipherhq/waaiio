@@ -99,7 +99,7 @@
      }
     ],
     "arguments": "p_actor_id uuid, p_key text, p_value jsonb, p_description text, p_expected_version_id uuid",
-    "body_sha256": "81e3f5802580343677fb0ea618b226a502423ce5caf3df5e3b3164b3a3222ff3",
+    "body_sha256": "1cc0048a574e0819353663b2a9585398955c5e93c2c00e0b21d0033d2b62edd6",
     "config": [
      "search_path=public, extensions, pg_temp"
     ],
@@ -113,7 +113,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "3520d7e9e79ef62141744f27cd2b53144064a71ee635bc872dfdd6e69f625988",
+   "after_sha256": "e8f66b16af9ada6f52ddb8340e65e798aff4a86a05945c094e93b6d6e193c726",
    "identity": "function:public._save_commercial_config_impl(p_actor_id uuid, p_key text, p_value jsonb, p_description text, p_expected_version_id uuid)",
    "operation": "modify"
   },
@@ -163,7 +163,7 @@
      }
     ],
     "arguments": "",
-    "body_sha256": "b986060f87fd91a2e45dceed50299e469af882e26049206e72ce153a1ca04c6c",
+    "body_sha256": "620e4013017fba60abae29f4e9251faa363e973f9350b7b77173819806f7e7ab",
     "config": null,
     "definer": false,
     "kind": "f",
@@ -175,7 +175,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "db6a79b6e471b8fad200518ef9cfacd0a69032f739951b0d5e69e133799cb180",
+   "after_sha256": "37e2f36a15d5cf560c3eb2d00b5e3f3abbe536a0147295a45a342f425c31acee",
    "identity": "function:public.guard_commercial_settings()",
    "operation": "modify"
   },
@@ -251,7 +251,7 @@
   }
  ],
  "migration": "692_country_billing_discount.sql",
- "migration_sha256": "ce217f5573e4ba48e6f37999485436ec06419a12f85732ced6e3bae1eab48337",
+ "migration_sha256": "f80808e9d204dca228967ad71a0ca21cf587a082bf43db1bd6bdc4f85255ae91",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1
