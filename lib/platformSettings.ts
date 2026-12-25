@@ -11,6 +11,7 @@ import {
 import type { PlanFeaturesConfig } from '@/shared/capabilities';
 import type { CountryFeeConfig } from '@/lib/payments/calculateFee';
 import type { CountryPlanPriceConfig } from '@/lib/payments/planPrice';
+import type { CountryIntervalsConfig } from '@/lib/payments/billingInterval';
 
 // ── Types ──
 
@@ -84,6 +85,8 @@ export interface PlatformSettings {
   country_fee: CountryFeeConfig | null;
   /** F1 (M691): per-country plan-price overrides (tier -> { price, provider_plan_refs? }). Null = none set, so countries.pricing applies unchanged. */
   country_plan_price: CountryPlanPriceConfig | null;
+  /** F18/S12 (M693): per-country enabled billing intervals (gate for new purchases). Null = none set, so every country is month-only. */
+  country_intervals: CountryIntervalsConfig | null;
 }
 
 // ── Sentinel Utility ──
@@ -149,6 +152,7 @@ function buildFallback(): PlatformSettings {
     plan_features: null,
     country_fee: null,
     country_plan_price: null,
+    country_intervals: null,
   };
 }
 
@@ -234,7 +238,7 @@ export async function loadPlatformSettings(
         'contract_signing_hours', 'abuse_cooldown_soft_minutes', 'abuse_cooldown_hard_minutes',
         'payout_verification_limits', 'minimum_bank_transfer', 'signup_open',
         'customer_daily_reply_limit', 'customer_daily_reply_limit_max', 'customer_repeat_message_limit',
-        'plan_features', 'country_fee', 'country_plan_price',
+        'plan_features', 'country_fee', 'country_plan_price', 'country_intervals',
         TWO_STEP_START_KEY,
       ]);
 
@@ -328,6 +332,9 @@ export async function loadPlatformSettings(
       country_plan_price: map.has('country_plan_price')
         ? (map.get('country_plan_price') as CountryPlanPriceConfig)
         : fallback.country_plan_price,
+      country_intervals: map.has('country_intervals')
+        ? (map.get('country_intervals') as CountryIntervalsConfig)
+        : fallback.country_intervals,
     };
     cacheTime = Date.now();
     return cache;
