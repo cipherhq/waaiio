@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { resolveCountryPlanPrice, type CountryPlanPriceConfig } from '@/lib/payments/planPrice';
+import { resolveCountryDiscount, type CountryDiscountConfig } from '@/lib/payments/billingDiscount';
 
 /**
  * Public-safe pricing projection — #270
@@ -93,16 +94,22 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const annualDiscountPercentage = typeof snapshot.annual_discount_percentage === 'number'
+    const baseAnnualDiscount = typeof snapshot.annual_discount_percentage === 'number'
       ? snapshot.annual_discount_percentage
       : null;
-    if (annualDiscountPercentage === null) {
+    if (baseAnnualDiscount === null) {
       console.error('[public/pricing] annual_discount_percentage missing or invalid in config snapshot');
       return NextResponse.json(
         { error: 'pricing_unavailable', message: 'Pricing configuration is incomplete.' },
         { status: 503 },
       );
     }
+    // F18/S12 (M692): a per-country billing-discount override in the config snapshot wins when set,
+    // so another country can differ later without code (B5). Inert by default — absent key →
+    // resolveCountryDiscount returns null → the base annual_discount_percentage scalar is shown unchanged.
+    const discountConfig = (snapshot.country_discount ?? null) as CountryDiscountConfig | null;
+    const annualDiscountPercentage =
+      resolveCountryDiscount(discountConfig, countryCode, 'annual') ?? baseAnnualDiscount;
 
     // Extract tier fee presentation from snapshot.pricing_tiers
     const snapshotTiers = snapshot.pricing_tiers as Record<string, Record<string, unknown>> | undefined;
