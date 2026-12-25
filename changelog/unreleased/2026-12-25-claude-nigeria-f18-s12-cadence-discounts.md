@@ -1,9 +1,10 @@
-## 2026-12-25 — Nigeria pricing F18/S12: quarterly discount scalar + per-country billing-discount mechanism (inert)
+## 2026-12-25 — Nigeria pricing F18/S12 (slice 1): quarterly discount scalar + per-country billing-discount mechanism (inert)
 
 Adds the inert configuration mechanism for prepaid-plan (quarterly/annual) billing discounts, mirroring
-the F1 per-country plan-price pattern (#1561) and the S2 per-country fee engine (#1560). Mechanism only —
-no values are set, no behaviour changes on merge; billing-cadence activation and the behavioural lifting
-of the month-only subscription rule remain downstream, Owner-gated steps.
+the F1 per-country plan-price pattern (#1561) and the S2 per-country fee engine (#1560). This is **slice 1
+of F18/S12** — mechanism only, no values set, no behaviour change on merge. The remaining billing-cadence
+behaviour (interval acceptance, provider plan codes, webhooks, cancel refund, UI) is built in later slices
+of this same pricing build; only activation (live plan codes, NG values, switching it on) is Owner-gated.
 
 **What changed**
 - **New migration `supabase/migrations/692_country_billing_discount.sql`** — two jobs, both inert:
@@ -42,8 +43,12 @@ namespace/security/config/owner/ACL are preserved and that every snapshot writer
 CI rollback proof asserts the rewrite reverses exactly. If a future migration rewrites the same writers,
 it must append after `country_discount` and roll back before it, as M692 does relative to M691.
 
-**Out of scope (downstream, not this PR)** — lowering the seeded annual discount for activation; adding
-`quarterly_discount_percentage` to the config-snapshot scalar allowlist (quarterly is not displayed yet,
-month-only rule still in force); the `quarter` billing-interval CHECK, Paystack per-interval plan codes,
-amount/expiry/renewal-by-interval, cancel-refund step-up and admin cadence display. The carried-forward
-F1 activation-checklist items (Stripe override-ref gap; existing-subscriber renewal read) are unchanged.
+**Not built in this slice (later slices of F18/S12 — in scope for this build, NOT deferred; only activation
+is Owner-gated)** — the `quarter` billing-interval CHECK; subscribe/verify month-only guards; Paystack
+per-plan-and-interval plan codes; both webhooks; `activate_paid_subscription`; amount/expiry/renewal/
+price-lock by interval; monthly granting of credit, limits and agent pay on longer cadences; the
+cancel-refund path (incl. the past-180-day case); and the cadence/discount UI (pricing, checkout, admin).
+Each later slice keeps non-monthly intervals refused server-side until activation. **Activation-only
+(Owner-gated):** lowering the seeded annual discount, setting NG values and live plan codes, any staging/
+production write, switching it on. The carried-forward F1 activation-checklist items (Stripe override-ref
+gap; existing-subscriber renewal read) are unchanged.
