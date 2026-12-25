@@ -65,7 +65,8 @@ describe('who gets a shop page', () => {
     ['pending (not yet active)', { status: 'pending' }],
     ['messaging suspended', { messaging_suspended: true }],
     ['no bot code', { bot_code: null }],
-    ['web shop switched off by the shop', { metadata: { web_shop_enabled: false } }],
+    // NB (#1557): "web shop switched off" no longer maps here — it now renders the WhatsApp-only
+    // landing (Owner 2026-12-24), asserted in ./off-state.test.tsx, not the not-available page.
   ])('%s → the neutral not-available page', async (_l, biz) => {
     seed({ biz });
     await renderShop();

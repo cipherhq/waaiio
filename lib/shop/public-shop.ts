@@ -22,7 +22,7 @@ import { isProductAvailable, computeVariantAvailability } from '@/lib/bot/flows/
 import { getEnabledCapabilities } from '@/lib/capabilities/service';
 import { getPoweredByInteractiveFooter } from '@/lib/whitelabel';
 import { buildShortMerchantLink } from '@/lib/url';
-import { isShopEligible } from './shop-eligibility';
+import { isShopEligible, isWebShopOff } from './shop-eligibility';
 
 /** The only product columns this page reads. */
 export const PUBLIC_PRODUCT_COLUMNS =
@@ -114,6 +114,7 @@ export interface ShopSection { title: string; todaysMenu: boolean; products: Sho
 
 export type ShopResult =
   | { kind: 'unavailable' }
+  | { kind: 'off'; orderUrl: string }
   | { kind: 'ok'; sections: ShopSection[]; orderUrl: string; whiteLabel: boolean };
 
 interface ProductRow {
@@ -156,14 +157,17 @@ export function shopOrderUrl(business: { id: string; bot_code: string | null }):
 
 /**
  * Who gets a shop: an active business (the public view only returns active ones) with a bot code,
- * messaging not suspended, ordering switched on, the shop's own web shop switch not off
- * (businesses.metadata.web_shop_enabled; missing = on). The rule is isShopEligible (shared with the
- * dashboard). A shop with no products still gets its page, showing NOTHING_TODAY_TEXT.
- * Returns the plan tier for the white-label footer rule, or null when not eligible.
+ * messaging not suspended and ordering switched on. Such a business is then split by its own web
+ * storefront switch (businesses.metadata.web_shop_enabled; missing = on): switch on → the live
+ * shop (its plan tier, for the white-label footer rule); switch off → `{ off: true }`, the
+ * WhatsApp-only landing (#1557). A business that would never get a /s/ page anyway (no bot code,
+ * inactive, suspended or no ordering) returns null regardless of the switch, so it keeps its
+ * existing Not-Found handling and never leaks a name or logo through the off landing.
+ * A shop with no products still gets its page, showing NOTHING_TODAY_TEXT.
  */
 async function eligibleTier(
   service: SupabaseClient, business: ShopBusiness,
-): Promise<{ tier: string | null; isWhitelabel: boolean | null } | null> {
+): Promise<{ tier: string | null; isWhitelabel: boolean | null } | { off: true } | null> {
   if (!business.bot_code || !String(business.bot_code).trim()) return null;
   const { data, error } = await service
     .from('businesses')
@@ -175,11 +179,14 @@ async function eligibleTier(
     status: string; messaging_suspended: boolean | null; category: string | null;
     subscription_tier: string | null; is_whitelabel: boolean | null; web_shop_enabled?: unknown;
   };
-  // Cheap checks first; capabilities only when the rest passes.
-  if (!isShopEligible({ ...row, bot_code: business.bot_code, hasOrdering: true })) return null;
+  // Base eligibility as if the switch were on (hence web_shop_enabled forced undefined); the switch
+  // decides live-shop vs off landing only after the base passes. Cheap checks before capabilities.
+  const base = { ...row, web_shop_enabled: undefined, bot_code: business.bot_code };
+  if (!isShopEligible({ ...base, hasOrdering: true })) return null;
   const caps = await getEnabledCapabilities(service, business.id, row.category ?? undefined);
-  return isShopEligible({ ...row, bot_code: business.bot_code, hasOrdering: caps.includes('ordering') })
-    ? { tier: row.subscription_tier, isWhitelabel: row.is_whitelabel } : null;
+  if (!isShopEligible({ ...base, hasOrdering: caps.includes('ordering') })) return null;
+  if (isWebShopOff(row)) return { off: true };
+  return { tier: row.subscription_tier, isWhitelabel: row.is_whitelabel };
 }
 
 function optionsHeading(p: ProductRow): string {
@@ -277,6 +284,8 @@ export async function loadPublicShop(
   try {
     const eligible = await eligibleTier(service, business);
     if (!eligible) return { kind: 'unavailable' };
+    // Storefront switch off: the WhatsApp-only landing, with the direct order link (#1557).
+    if ('off' in eligible) return { kind: 'off', orderUrl: shopOrderUrl(business) };
 
     const { data: rows, error } = await service
       .from('products')

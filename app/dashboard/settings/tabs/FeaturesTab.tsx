@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { useOwnNumberInUse } from '@/hooks/useOwnNumberInUse';
 import { saveBusinessMetadata } from '@/lib/business-metadata/save';
+import { publicShopUrl } from '@/lib/shop/shop-url';
 import type { SettingsTabProps } from './types';
 
 const DAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'] as const;
@@ -31,6 +32,10 @@ export function FeaturesTab({ business, capabilities, country, curr, saving, set
   const [logisticsMode, setLogisticsMode] = useState<boolean>((meta.logistics_mode as boolean) || false);
   // #1201: web shop page (/s/<slug>) on by default; only an explicit false turns it off.
   const [webShopEnabled, setWebShopEnabled] = useState<boolean>(meta.web_shop_enabled !== false);
+  // #1557 F7: the storefront URL, built from the shared shop-URL helper so it follows the
+  // waaiio.shop domain move automatically (same resolver the public pages use).
+  const storefrontUrl = publicShopUrl(business.slug);
+  const [storefrontUrlCopied, setStorefrontUrlCopied] = useState(false);
 
   // Custom order settings from business.metadata
   const customConfig = (meta.custom_order_config || {}) as Record<string, unknown>;
@@ -341,19 +346,20 @@ export function FeaturesTab({ business, capabilities, country, curr, saving, set
                 </details>
               </div>
 
-              {/* Web shop page toggle (#1201): on by default */}
+              {/* Web storefront toggle (#1201/#1557): on by default; off invites buy/book/reserve on WhatsApp */}
               <div>
                 <div className="flex items-center justify-between">
                   <div className="pr-8">
-                    <p className="text-sm font-medium text-gray-700">Web shop page</p>
+                    <p className="text-sm font-medium text-gray-700">Web storefront</p>
                     <p className="mt-0.5 text-xs text-gray-400">
-                      Show your products on your Waaiio web page, waaiio.com/s/{business.slug}.
+                      Let customers buy, book and reserve on your Waaiio web page. When off, the page
+                      invites customers to do it on WhatsApp instead — your WhatsApp bot keeps working.
                     </p>
                   </div>
                   <button
                     role="switch"
                     aria-checked={webShopEnabled}
-                    aria-label="Web shop page"
+                    aria-label="Web storefront"
                     onClick={() => setWebShopEnabled(!webShopEnabled)}
                     className={`relative h-6 w-11 shrink-0 rounded-full transition focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 ${webShopEnabled ? 'bg-brand' : 'bg-gray-200'}`}
                   >
@@ -361,6 +367,32 @@ export function FeaturesTab({ business, capabilities, country, curr, saving, set
                       className="absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition"
                       style={{ left: webShopEnabled ? '22px' : '2px' }}
                     />
+                  </button>
+                </div>
+                {/* #1557 F7: show the storefront URL with a copy/share action (canonical origin). */}
+                <div className="mt-2 flex items-center gap-2">
+                  <a
+                    href={storefrontUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="min-w-0 flex-1 truncate rounded-md border border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-600 hover:underline"
+                  >
+                    {storefrontUrl}
+                  </a>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(storefrontUrl);
+                        setStorefrontUrlCopied(true);
+                        setTimeout(() => setStorefrontUrlCopied(false), 2000);
+                      } catch {
+                        /* clipboard unavailable: the link stays visible to copy manually */
+                      }
+                    }}
+                    className="shrink-0 rounded-md border border-gray-200 px-3 py-2 text-xs font-medium text-gray-700 hover:bg-gray-50"
+                  >
+                    {storefrontUrlCopied ? 'Copied' : 'Copy link'}
                   </button>
                 </div>
               </div>

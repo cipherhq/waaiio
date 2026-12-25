@@ -133,19 +133,21 @@ describe('Settings → Features', () => {
     expect(Object.keys(body.set as object).sort()).toEqual(['custom_order_config', 'custom_order_mode', 'logistics_mode', 'ordering_browse_by_category', 'ordering_quick_add', 'web_shop_enabled']);
   });
 
-  it('#1201 web shop page switch: on by default, saved as web_shop_enabled', async () => {
+  // #1557: the switch was renamed "Web shop page" → "Web storefront" (Owner 2026-12-24); the stored
+  // key (web_shop_enabled) and default-on behaviour are unchanged.
+  it('#1201/#1557 web storefront switch: on by default, saved as web_shop_enabled', async () => {
     render(<FeaturesTab {...tabProps(['ordering'], ['ordering'])} />);
-    const sw = screen.getByRole('switch', { name: 'Web shop page' });
+    const sw = screen.getByRole('switch', { name: 'Web storefront' });
     expect(sw.getAttribute('aria-checked')).toBe('true');
     fireEvent.click(sw);
     fireEvent.click(screen.getByRole('button', { name: 'Save Ordering Settings' }));
     expect((await onlySave()).set).toMatchObject({ web_shop_enabled: false });
   });
 
-  it('#1201 web shop page switch: an explicit false loads as off', async () => {
+  it('#1201/#1557 web storefront switch: an explicit false loads as off', async () => {
     state.business = makeBusiness({ metadata: { ...structuredClone(PAGE_LOAD_METADATA), web_shop_enabled: false } });
     render(<FeaturesTab {...tabProps(['ordering'], ['ordering'])} />);
-    expect(screen.getByRole('switch', { name: 'Web shop page' }).getAttribute('aria-checked')).toBe('false');
+    expect(screen.getByRole('switch', { name: 'Web storefront' }).getAttribute('aria-checked')).toBe('false');
   });
 
   it('daily reply limit: a number sets only that key', async () => {

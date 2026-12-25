@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/service';
+import { webBookingDisabled } from '@/lib/bookings/web-booking-gate';
 import { generateTimeSlots, isStaffAvailable } from '@/lib/constants';
 import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
 
@@ -61,12 +62,17 @@ export async function GET(request: NextRequest) {
     // Fetch business operating hours
     const { data: business, error: bizError } = await supabase
       .from('businesses')
-      .select('operating_hours, metadata')
+      .select('operating_hours, metadata, status, messaging_suspended')
       .eq('id', businessId)
       .single();
 
     if (bizError || !business) {
       return NextResponse.json({ error: 'Business not found' }, { status: 404 });
+    }
+
+    // #1557 F6: no slots when the merchant turned the web storefront off (fail closed).
+    if (webBookingDisabled(business)) {
+      return NextResponse.json({ error: 'Online booking is turned off for this business' }, { status: 403 });
     }
 
     // Fetch bookable item details — service or appointment

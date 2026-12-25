@@ -6,6 +6,7 @@ import { loadPublicShop, NOTHING_TODAY_TEXT, productUrlId, type ShopProduct, typ
 import { loadShopBusiness, siteUrl, type PublicShopBusiness } from './load';
 import { publicShopUrl } from '@/lib/shop/shop-url';
 import { Logo, MapPinIcon, NotAvailable, OrderButton, PageShell } from './shop-ui';
+import { WhatsappOnlyNotice } from '@/components/storefront/WhatsappOnlyNotice';
 import CategoryPills from './CategoryPills';
 import { CartFloatingButton, ShopCardCartAction, type CartProduct } from './web-cart-ui';
 import { loadWebShopConfig } from '@/lib/shop/web-shop-config';
@@ -23,19 +24,26 @@ interface PageProps {
   params: Promise<{ slug: string }>;
 }
 
-const loadShopPage = cache(async (slug: string): Promise<{
-  business: PublicShopBusiness;
-  shop: ShopResult & { kind: 'ok' };
-  webConfig: WebShopConfig | null;
-} | null> => {
+/** The storefront OFF landing copy for /s/ (Owner-approved wording, #1557 F3/F5). */
+const SHOP_OFF_MESSAGE = 'This shop is currently accepting orders on WhatsApp only.';
+const SHOP_OFF_BUTTON = 'Order on WhatsApp';
+
+type ShopPage =
+  | { kind: 'ok'; business: PublicShopBusiness; shop: ShopResult & { kind: 'ok' }; webConfig: WebShopConfig | null }
+  | { kind: 'off'; business: PublicShopBusiness; orderUrl: string }
+  | null;
+
+const loadShopPage = cache(async (slug: string): Promise<ShopPage> => {
   const business = await loadShopBusiness(slug);
   if (!business) return null;
   const service = createServiceClient();
   try {
     const shop = await loadPublicShop(service, business);
+    // Merchant turned the storefront off: WhatsApp-only landing, not "Not Found" (#1557 F3).
+    if (shop.kind === 'off') return { kind: 'off', business, orderUrl: shop.orderUrl };
     if (shop.kind !== 'ok') return null;
     const webConfig = await loadWebShopConfig(service, business, slug, shop.orderUrl);
-    return { business, shop, webConfig };
+    return { kind: 'ok', business, shop, webConfig };
   } catch {
     return null;
   }
@@ -45,6 +53,13 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   const { slug } = await params;
   const page = await loadShopPage(slug);
   if (!page) return { title: 'Business Not Found | Waaiio' };
+  if (page.kind === 'off') {
+    return {
+      title: `${page.business.name} — Shop | Waaiio`,
+      description: `${page.business.name} is accepting orders on WhatsApp.`,
+      alternates: { canonical: publicShopUrl(slug) },
+    };
+  }
 
   const { business, shop } = page;
   const url = publicShopUrl(slug);
@@ -95,6 +110,17 @@ export default async function PublicShopPage({ params }: PageProps) {
   const { slug } = await params;
   const page = await loadShopPage(slug);
   if (!page) return <NotAvailable />;
+  if (page.kind === 'off') {
+    return (
+      <WhatsappOnlyNotice
+        businessName={page.business.name}
+        logoUrl={page.business.logo_url}
+        message={SHOP_OFF_MESSAGE}
+        buttonLabel={SHOP_OFF_BUTTON}
+        whatsappUrl={page.orderUrl}
+      />
+    );
+  }
 
   const { business, shop, webConfig } = page;
   const products = shop.sections.flatMap(s => s.products);
