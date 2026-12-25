@@ -119,8 +119,8 @@ describe('M692 per-country billing discount (real PostgreSQL, full migration his
       expect(problem(`{"default":{"monthly":5}}`)).toContain('one of annual, quarterly');
     });
     it('rejects an unknown country code and an unknown top-level key', () => {
-      expect(problem(`{"by_country":{"Nigeria":{"annual":10}}}`)).toContain('invalid country');
-      expect(problem(`{"nope":{"annual":10}}`)).toContain('unknown key');
+      expect(problem(`{"by_country":{"Nigeria":{"annual":40}}}`)).toContain('invalid country');
+      expect(problem(`{"nope":{"annual":40}}`)).toContain('unknown key');
     });
   });
 

@@ -197,22 +197,22 @@ describe('Public Pricing Projection — runtime proofs', () => {
         country_discount,
       } };
     }
-    async function annualFor(country_discount: unknown, country = 'NG') {
+    async function annualFor(country_discount: unknown, country = 'XX') {
       activeMock._resetCallIndex();
       activeMock._setVersionData(snapshotWith(country_discount));
       return (await (await callGET(country)).json()).annualDiscountPercentage;
     }
     it('a per-country override wins over the scalar', async () => {
-      expect(await annualFor({ by_country: { NG: { annual: 30 } } })).toBe(30);
+      expect(await annualFor({ by_country: { XX: { annual: 30 } } })).toBe(30);
     });
     it('falls back to the global default when there is no per-country entry', async () => {
       expect(await annualFor({ default: { annual: 35 } })).toBe(35);
     });
     it('falls back to the scalar when neither per-country nor default is set', async () => {
-      expect(await annualFor({ by_country: { XX: { annual: 40 } } })).toBe(20);
+      expect(await annualFor({ by_country: { ZZ: { annual: 40 } } })).toBe(20);
     });
     it('honours a 0 override (no discount), not the scalar', async () => {
-      expect(await annualFor({ by_country: { NG: { annual: 0 } } })).toBe(0);
+      expect(await annualFor({ by_country: { XX: { annual: 0 } } })).toBe(0);
     });
   });
 
