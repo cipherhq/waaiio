@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import Script from 'next/script';
 import Navbar from '@/components/marketing/Navbar';
 import Footer from '@/components/marketing/Footer';
 import SiteAnnouncement from '@/components/marketing/SiteAnnouncement';
@@ -37,6 +38,14 @@ export default function MarketingLayout({
   return (
     <>
       <a href="#main-content" className="skip-link">Skip to content</a>
+      {/* Ahrefs Web Analytics (marketing pages only): cookie-less page-view counting.
+          The data-key is a public site identifier, not a secret. Loaded after hydration,
+          so it adds nothing to the critical path and never runs on dashboard/admin pages. */}
+      <Script
+        src="https://analytics.ahrefs.com/analytics.js"
+        data-key="1YS3b6kwXeow9ysEBVgVRg"
+        strategy="afterInteractive"
+      />
       <SiteAnnouncement />
       <Navbar />
       <main id="main-content" style={{ overflowX: 'clip' }}>{children}</main>
