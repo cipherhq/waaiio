@@ -194,9 +194,9 @@ describe('an invoice paid by a confirmed bank transfer', () => {
   });
 
   it('records the money on a sent invoice whose tax terms are locked', async () => {
-    // trg_guard_fee_policy_immutability is switched off inside this rolled-back transaction, because it stops a taxed
-    // confirmation before the invoice step. This proves the locked invoice accepts the amount. It is not evidence
-    // that a taxed transfer can be confirmed end to end.
+    // trg_guard_fee_policy_immutability is switched off inside this rolled-back transaction: until M701 it stopped a taxed
+    // confirmation before the invoice step. This proves the locked invoice accepts the amount. Taxed transfers are
+    // confirmed end to end in taxed-transfer-confirm-db.test.ts.
     const x = await savedInvoice('NG');
     const [locked] = await q('SELECT tax_terms_locked_at IS NOT NULL AS yes FROM public.invoices WHERE id = $1', [x.id]);
     expect([x.taxed, locked.yes]).toEqual([true, true]);

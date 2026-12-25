@@ -1151,3 +1151,11 @@ Reserved by the coordinator 2026-12-25 (692 and 693 belong to PRs #1564 and #156
 | 700 | invoice_transfer_amount_received | claude/invoice-transfer-amount-received | Reserved; not applied |
 
 Reserved by the coordinator 2026-12-25, above the pricing work's 695 to 699. Checked the same day against `main` through M694 (c4aeb0073) and the open PRs: no 700 file. Re-declares `public.confirm_nonorder_transfer_atomic(uuid,uuid,uuid,boolean)` from its exact M694 definition (drift guard on the `pg_get_functiondef` md5). Five lines are added after the invoice is marked paid: they call the existing `public.apply_invoice_payment(uuid,uuid)`, which records the payment in `invoice_payment_applications` and sets `invoices.amount_paid`, and they undo the confirmation if the payment was not counted. `apply_invoice_payment` itself, the payment row, the 0% fee row, the signature, the returned object, `SECURITY DEFINER`, `search_path=public`, owner and grants are unchanged. Existing rows are not changed. Rollback: `docs/ops/700-invoice-transfer-amount-received-rollback.sql`; run it before M694's.
+
+### Reservation — a shop can confirm a bank transfer for a sale that has a tax record
+
+| Version | Name | Branch | Status |
+|---|---|---|---|
+| 701 | taxed_bank_transfer_confirm | claude/taxed-transfer-confirm | Reserved; not applied |
+
+Reserved by the coordinator 2026-12-25, above 700. Checked the same day against `main` through M700 (21d1cba54) and the open PRs: no 701 file. Re-declares `private.record_direct_tax_payment_980(jsonb)` from its exact M532 definition, its only other declaration (drift guard on the `pg_get_functiondef` md5, `360ff3aee3a722f36246b072203bb4ed`). One line is added after the fee is bound: the payment steps to `dispatched`, so the existing update to `provider_confirmed` follows the state order that `guard_fee_policy_immutability` (M644) requires. The next writer of this function starts from fingerprint `83ccd3e052c7f7bcc4d340e754a98b3f`. The state rule, the signature, `SECURITY DEFINER`, `search_path=''`, owner and the closed access (no app role may execute it) are unchanged. Existing rows are not changed. Apply it before any app version that closes an unpaid payment link and then confirms. Rollback: `docs/ops/701-taxed-bank-transfer-confirm-rollback.sql`; not while such an app version is live.
