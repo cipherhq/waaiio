@@ -57,7 +57,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     return {
       title: `${page.business.name} — Shop | Waaiio`,
       description: `${page.business.name} is accepting orders on WhatsApp.`,
-      alternates: { canonical: `${siteUrl()}/s/${slug}` },
+      alternates: { canonical: publicShopUrl(slug) },
     };
   }
 

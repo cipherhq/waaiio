@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { useOwnNumberInUse } from '@/hooks/useOwnNumberInUse';
 import { saveBusinessMetadata } from '@/lib/business-metadata/save';
-import { canonicalPublicOrigin } from '@/lib/url';
+import { publicShopUrl } from '@/lib/shop/shop-url';
 import type { SettingsTabProps } from './types';
 
 const DAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'] as const;
@@ -32,8 +32,9 @@ export function FeaturesTab({ business, capabilities, country, curr, saving, set
   const [logisticsMode, setLogisticsMode] = useState<boolean>((meta.logistics_mode as boolean) || false);
   // #1201: web shop page (/s/<slug>) on by default; only an explicit false turns it off.
   const [webShopEnabled, setWebShopEnabled] = useState<boolean>(meta.web_shop_enabled !== false);
-  // #1557 F7: the storefront URL, built from the canonical origin so it follows the domain move.
-  const storefrontUrl = `${canonicalPublicOrigin()}/s/${business.slug}`;
+  // #1557 F7: the storefront URL, built from the shared shop-URL helper so it follows the
+  // waaiio.shop domain move automatically (same resolver the public pages use).
+  const storefrontUrl = publicShopUrl(business.slug);
   const [storefrontUrlCopied, setStorefrontUrlCopied] = useState(false);
 
   // Custom order settings from business.metadata
