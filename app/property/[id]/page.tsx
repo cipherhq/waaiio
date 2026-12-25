@@ -4,6 +4,39 @@ import Link from 'next/link';
 import { createServiceClient } from '@/lib/supabase/service';
 import { formatCurrency, type CountryCode } from '@/lib/constants';
 import { notFound } from 'next/navigation';
+import { webBookingDisabled } from '@/lib/bookings/web-booking-gate';
+import { WhatsappOnlyNotice } from '@/components/storefront/WhatsappOnlyNotice';
+import { buildShortMerchantLink } from '@/lib/url';
+
+/** The storefront OFF landing copy for /property (Owner-approved wording, #1557 F9). */
+const RESERVATION_OFF_MESSAGE = 'This shop is currently accepting reservations on WhatsApp only.';
+const RESERVATION_OFF_BUTTON = 'Book on WhatsApp';
+
+/**
+ * The joined business fields the property page reads. status/messaging_suspended close a
+ * pre-existing leak (a suspended or inactive business's property page used to still render its
+ * name/logo); metadata/bot_code drive the #1557 F9 OFF landing.
+ */
+interface PropertyBusiness {
+  id: string;
+  name: string;
+  slug: string;
+  logo_url: string | null;
+  country_code?: string;
+  phone?: string;
+  whatsapp_number?: string;
+  assigned_channel_id?: string;
+  whatsapp_channel_id?: string;
+  status?: string | null;
+  messaging_suspended?: boolean | null;
+  metadata?: unknown;
+  bot_code?: string | null;
+}
+
+/** A reachable business: active and not messaging-suspended. Others get notFound() (no name/logo leak). */
+function businessReachable(biz: PropertyBusiness | null): biz is PropertyBusiness {
+  return !!biz && biz.status === 'active' && biz.messaging_suspended !== true;
+}
 
 export const revalidate = 60; // ISR: regenerate every 60 seconds
 
@@ -21,7 +54,8 @@ async function getProperty(id: string) {
       max_guests, bedrooms, bathrooms, amenities, photos, address,
       is_active, business_id,
       businesses:business_id (
-        id, name, slug, logo_url, country_code, phone, whatsapp_number, assigned_channel_id, whatsapp_channel_id
+        id, name, slug, logo_url, country_code, phone, whatsapp_number, assigned_channel_id, whatsapp_channel_id,
+        status, messaging_suspended, bot_code, metadata
       )
     `)
     .eq('id', id)
@@ -65,7 +99,11 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     return { title: 'Property Not Found | Waaiio' };
   }
 
-  const biz = property.businesses as unknown as { name: string; country_code?: string } | null;
+  const biz = property.businesses as unknown as PropertyBusiness | null;
+  // Suspended, inactive or missing business → not found, no name/logo leak (closes a prior leak).
+  if (!businessReachable(biz)) {
+    return { title: 'Property Not Found | Waaiio' };
+  }
   const cc = (biz?.country_code || 'NG') as CountryCode;
   const baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://www.waaiio.com';
   const photos = (property.photos as string[]) || [];
@@ -99,17 +137,24 @@ export default async function PublicPropertyPage({ params }: PageProps) {
     notFound();
   }
 
-  const biz = property.businesses as unknown as {
-    id: string;
-    name: string;
-    slug: string;
-    logo_url: string | null;
-    country_code?: string;
-    phone?: string;
-    whatsapp_number?: string;
-    assigned_channel_id?: string;
-    whatsapp_channel_id?: string;
-  } | null;
+  const biz = property.businesses as unknown as PropertyBusiness | null;
+  // Suspended, inactive or missing business → not found, and no name/logo leak (closes a prior leak).
+  if (!businessReachable(biz)) {
+    notFound();
+  }
+
+  // #1557 F9: storefront switched off → WhatsApp-only landing instead of the full listing.
+  if (webBookingDisabled(biz)) {
+    return (
+      <WhatsappOnlyNotice
+        businessName={biz.name}
+        logoUrl={biz.logo_url}
+        message={RESERVATION_OFF_MESSAGE}
+        buttonLabel={RESERVATION_OFF_BUTTON}
+        whatsappUrl={buildShortMerchantLink(biz.bot_code ?? null, biz.id)}
+      />
+    );
+  }
 
   const cc = (biz?.country_code || 'NG') as CountryCode;
   const photos = (property.photos as string[]) || [];

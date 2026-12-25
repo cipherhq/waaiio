@@ -6,6 +6,34 @@ import { publicPreBookingQuestions, type PublicPreBookingQuestion } from '@/lib/
 import BookingForm from './BookingForm';
 import { serializeJsonLd } from '@/lib/utils/json-ld';
 import { loadPublicShop, SHOP_LINK_TEXT } from '@/lib/shop/public-shop';
+import { isWebShopOff } from '@/lib/shop/shop-eligibility';
+import { WhatsappOnlyNotice } from '@/components/storefront/WhatsappOnlyNotice';
+import { buildShortMerchantLink } from '@/lib/url';
+
+/** The storefront OFF landing copy for /b/ (Owner-approved wording, #1557 F4). */
+const BOOKING_OFF_MESSAGE = 'This shop is currently accepting bookings on WhatsApp only.';
+const BOOKING_OFF_BUTTON = 'Book on WhatsApp';
+
+/**
+ * #1557 F4: has this active business turned its web storefront off? Service-role read of the
+ * single flag (businesses.metadata->web_shop_enabled; missing = on), decoupled from the ordering
+ * capability via isWebShopOff so a scheduling-only merchant with the switch on is never caught.
+ * Any read failure returns false (booking page shows as normal); the server submission gate
+ * (/api/bookings/public/*) is the enforcement layer that fails closed.
+ */
+async function webStorefrontOff(businessId: string): Promise<boolean> {
+  try {
+    const { data, error } = await createServiceClient()
+      .from('businesses')
+      .select('status, messaging_suspended, web_shop_enabled:metadata->web_shop_enabled')
+      .eq('id', businessId)
+      .maybeSingle();
+    if (error || !data) return false;
+    return isWebShopOff(data as { status: string; messaging_suspended: boolean | null; web_shop_enabled?: unknown });
+  } catch {
+    return false;
+  }
+}
 
 export const revalidate = 30; // ISR: regenerate every 30 seconds
 
@@ -93,6 +121,19 @@ export default async function PublicBookingPage({ params }: PageProps) {
           </p>
         </div>
       </div>
+    );
+  }
+
+  // #1557 F4: storefront switched off → WhatsApp-only landing (no booking form, no slot picker).
+  if (await webStorefrontOff(business.id)) {
+    return (
+      <WhatsappOnlyNotice
+        businessName={business.name}
+        logoUrl={business.logo_url}
+        message={BOOKING_OFF_MESSAGE}
+        buttonLabel={BOOKING_OFF_BUTTON}
+        whatsappUrl={buildShortMerchantLink(business.bot_code, business.id)}
+      />
     );
   }
 

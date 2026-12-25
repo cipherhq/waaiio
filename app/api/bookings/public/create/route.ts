@@ -11,6 +11,7 @@ import { webCheckoutBlocked, customerBlockedResponse } from '@/lib/customer-bloc
 import { markBookingEmailVerified } from '@/lib/customer-email-proof';
 import { checkWebPreBookingAnswers, preBookingTypeForWebItem, PRE_BOOKING_ANSWER_REQUIRED_ERROR, PRE_BOOKING_ANSWER_TOO_LONG_ERROR } from '@/lib/bookings/pre-booking-answers';
 import { mergeBookingMetadata } from '@/lib/bot/flows/shared/post-completion';
+import { webBookingDisabled } from '@/lib/bookings/web-booking-gate';
 
 /**
  * POST /api/bookings/public/create
@@ -116,13 +117,19 @@ export async function POST(request: NextRequest) {
     // Fetch business
     const { data: business, error: bizError } = await supabase
       .from('businesses')
-      .select('id, name, slug, country_code, operating_hours, payment_gateway, subscription_tier, metadata, owner_id')
+      .select('id, name, slug, status, messaging_suspended, country_code, operating_hours, payment_gateway, subscription_tier, metadata, owner_id')
       .eq('slug', businessSlug)
       .eq('status', 'active')
       .single();
 
     if (bizError || !business) {
       return NextResponse.json({ error: 'Business not found' }, { status: 404 });
+    }
+
+    // #1557 F6: refuse web booking when the merchant turned the web storefront off (fail closed,
+    // before any side effect). Decoupled from ordering, so scheduling-only merchants still book.
+    if (webBookingDisabled(business)) {
+      return NextResponse.json({ error: 'Online booking is turned off for this business' }, { status: 403 });
     }
 
     // #1166: a blocked phone or email is refused before anything is created or charged.
