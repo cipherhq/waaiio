@@ -6,14 +6,14 @@ in subscribe/verify/webhooks and `activate_paid_subscription` (M418) are untouch
 new gate.
 
 What changed:
-- `supabase/migrations/693_country_billing_intervals.sql` (new, M693):
+- `supabase/migrations/705_country_billing_intervals.sql` (new, M705):
   (0) widens `subscriptions.billing_interval` CHECK from `('month','year')` (M215) to add `'quarter'`;
   (1) two validators (`private.country_intervals_problem` / `_list_problem`), SECURITY INVOKER,
       `search_path` pinned, REVOKEd from PUBLIC/anon/authenticated/service_role;
   (2) threads an optional `country_intervals` key through the five commercial-config writers (M691-style
       attribute-preserving in-place rewrite), validated on save. Anchored on M691's `country_plan_price`
       entry, so it is independent of M692's (slice 1) merge order.
-- `docs/ops/693-country-billing-intervals-rollback.sql` (new): reverses the writer rewrites, drops the
+- `docs/ops/705-country-billing-intervals-rollback.sql` (new): reverses the writer rewrites, drops the
   validators, and restores the M215 CHECK; wired into the M598 rollback/reapply catalog proof.
 - `lib/payments/billingInterval.ts` (new): `resolveCountryIntervals(config, country)` /
   `isIntervalEnabled`. `'month'` is always allowed; a missing/malformed/unreadable config, or a country

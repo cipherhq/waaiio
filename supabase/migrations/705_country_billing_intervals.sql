@@ -1,5 +1,5 @@
 -- ════════════════════════════════════════════════════════════════════════════
--- M693 — billing-interval foundation + per-country interval gate (Nigeria pricing build, F18/S12 slice 2)
+-- M705 — billing-interval foundation + per-country interval gate (Nigeria pricing build, F18/S12 slice 2)
 --
 -- Three jobs, all inert on merge:
 --
@@ -103,7 +103,7 @@ REVOKE ALL ON FUNCTION private.country_intervals_problem(jsonb) FROM PUBLIC, ano
 -- the new key after it. Anchoring on the M691 entry (not M692's country_discount) keeps this slice
 -- independent of M692's merge order. _save_commercial_config_impl also gains validation, prepended
 -- before M691's country_plan_price validation block.
-DO $m693_config$
+DO $m705_config$
 DECLARE
   r record;
   v_oid oid;
@@ -115,44 +115,44 @@ BEGIN
   FOR r IN SELECT * FROM (VALUES
     ('public.guard_commercial_settings()',
      '''country_plan_price'' /\* M691: per-country plan price \*/',
-     '''country_plan_price'' /* M691: per-country plan price */, ''country_intervals'' /* M693: per-country enabled billing intervals */',
-     'M693: per-country enabled billing intervals'),
+     '''country_plan_price'' /* M691: per-country plan price */, ''country_intervals'' /* M705: per-country enabled billing intervals */',
+     'M705: per-country enabled billing intervals'),
     ('public._save_commercial_config_impl(uuid,text,jsonb,text,uuid)',
      '''country_plan_price'' /\* M691: per-country plan price \*/',
-     '''country_plan_price'' /* M691: per-country plan price */, ''country_intervals'' /* M693: per-country enabled billing intervals */',
-     'M693: per-country enabled billing intervals'),
+     '''country_plan_price'' /* M691: per-country plan price */, ''country_intervals'' /* M705: per-country enabled billing intervals */',
+     'M705: per-country enabled billing intervals'),
     ('public._save_commercial_config_impl(uuid,text,jsonb,text,uuid)',
      'IF p_key = ''country_plan_price'' AND private\.country_plan_price_problem',
      'IF p_key = ''country_intervals'' AND private.country_intervals_problem(p_value) IS NOT NULL THEN
-    RAISE EXCEPTION ''country_intervals: %'', private.country_intervals_problem(p_value); /* M693: validated */
+    RAISE EXCEPTION ''country_intervals: %'', private.country_intervals_problem(p_value); /* M705: validated */
   END IF;
   IF p_key = ''country_plan_price'' AND private.country_plan_price_problem',
-     'M693: validated'),
+     'M705: validated'),
     ('public._save_messaging_config_impl(uuid,jsonb,jsonb,jsonb,uuid,text)',
      '''country_plan_price'' /\* M691: per-country plan price \*/',
-     '''country_plan_price'' /* M691: per-country plan price */, ''country_intervals'' /* M693: per-country enabled billing intervals */',
-     'M693: per-country enabled billing intervals'),
+     '''country_plan_price'' /* M691: per-country plan price */, ''country_intervals'' /* M705: per-country enabled billing intervals */',
+     'M705: per-country enabled billing intervals'),
     ('public.switch_country_provider(text,text,uuid,uuid)',
      '''country_plan_price'' /\* M691: per-country plan price \*/',
-     '''country_plan_price'' /* M691: per-country plan price */, ''country_intervals'' /* M693: per-country enabled billing intervals */',
-     'M693: per-country enabled billing intervals'),
+     '''country_plan_price'' /* M691: per-country plan price */, ''country_intervals'' /* M705: per-country enabled billing intervals */',
+     'M705: per-country enabled billing intervals'),
     ('public.save_provider_plan_refs(text,jsonb,uuid,uuid,jsonb)',
      '''country_plan_price'' /\* M691: per-country plan price \*/',
-     '''country_plan_price'' /* M691: per-country plan price */, ''country_intervals'' /* M693: per-country enabled billing intervals */',
-     'M693: per-country enabled billing intervals')
+     '''country_plan_price'' /* M691: per-country plan price */, ''country_intervals'' /* M705: per-country enabled billing intervals */',
+     'M705: per-country enabled billing intervals')
   ) AS t(sig, pattern, replacement, marker) LOOP
     v_oid := to_regprocedure(r.sig);
-    IF v_oid IS NULL THEN RAISE EXCEPTION 'M693: % is missing', r.sig; END IF;
+    IF v_oid IS NULL THEN RAISE EXCEPTION 'M705: % is missing', r.sig; END IF;
     IF (SELECT prosrc FROM pg_proc WHERE oid = v_oid) LIKE '%' || r.marker || '%' THEN CONTINUE; END IF;
     SELECT count(*) INTO v_count FROM regexp_matches((SELECT prosrc FROM pg_proc WHERE oid = v_oid), r.pattern, 'g');
-    IF v_count <> 1 THEN RAISE EXCEPTION 'M693: % matches % times, expected exactly 1', r.sig, v_count; END IF;
+    IF v_count <> 1 THEN RAISE EXCEPTION 'M705: % matches % times, expected exactly 1', r.sig, v_count; END IF;
     SELECT pronamespace, prosecdef, proconfig, proowner, proacl::text AS acl INTO v_before FROM pg_proc WHERE oid = v_oid;
     v_def := regexp_replace(pg_get_functiondef(v_oid), r.pattern, r.replacement);
     EXECUTE v_def;
     SELECT pronamespace, prosecdef, proconfig, proowner, proacl::text AS acl INTO v_after FROM pg_proc WHERE oid = v_oid;
     IF (v_after.pronamespace, v_after.prosecdef, v_after.proconfig, v_after.proowner, v_after.acl)
        IS DISTINCT FROM (v_before.pronamespace, v_before.prosecdef, v_before.proconfig, v_before.proowner, v_before.acl) THEN
-      RAISE EXCEPTION 'M693: % lost an attribute on rewrite', r.sig;
+      RAISE EXCEPTION 'M705: % lost an attribute on rewrite', r.sig;
     END IF;
   END LOOP;
 
@@ -160,9 +160,9 @@ BEGIN
   FOR r IN SELECT p.oid::regprocedure AS sig, p.prosrc FROM pg_proc p
             WHERE p.prosrc ~ 'INSERT\s+INTO\s+(public\.)?platform_config_versions' LOOP
     IF r.prosrc NOT LIKE '%''country_intervals''%' THEN
-      RAISE EXCEPTION 'M693: % writes a config snapshot without country_intervals', r.sig;
+      RAISE EXCEPTION 'M705: % writes a config snapshot without country_intervals', r.sig;
     END IF;
   END LOOP;
-END $m693_config$;
+END $m705_config$;
 
 COMMIT;

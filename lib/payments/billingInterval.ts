@@ -2,7 +2,7 @@
  * Shared per-country billing-interval gate (Nigeria pricing build, requirements F18/S12).
  *
  * Which billing intervals a country may START a new purchase on. By default every country is
- * month-only. M693 adds an optional `country_intervals` key to the versioned commercial config that
+ * month-only. M705 adds an optional `country_intervals` key to the versioned commercial config that
  * enables longer cadences — globally (`default`) and/or per country (`by_country`) — so a country can
  * be switched on later without code. Shape:
  *   { default?: ["month", ...], by_country?: { "NG": ["month","quarter","year"], ... } }

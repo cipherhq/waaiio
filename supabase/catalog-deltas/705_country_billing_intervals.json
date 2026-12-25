@@ -81,7 +81,7 @@
      }
     ],
     "arguments": "p_actor_id uuid, p_key text, p_value jsonb, p_description text, p_expected_version_id uuid",
-    "body_sha256": "6c26cfccc1079c8432d503b6f89ecab6997ca4752d036bd6e2cd318e22efd7be",
+    "body_sha256": "154f31ae5e0108d4be3b82c91122f7e50725c4b96505631770003528a5bad0e1",
     "config": [
      "search_path=public, extensions, pg_temp"
     ],
@@ -95,7 +95,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "8441c1f51b67e99bf1bd68e8354a9627210a3fbace722e28d9977fd374e3502e",
+   "after_sha256": "42bf0f515479feedddab0c9cf201519ab7b2a42113a867b7a7e45b39482b85ee",
    "identity": "function:public._save_commercial_config_impl(p_actor_id uuid, p_key text, p_value jsonb, p_description text, p_expected_version_id uuid)",
    "operation": "modify"
   },
@@ -110,7 +110,7 @@
      }
     ],
     "arguments": "p_actor_id uuid, p_messaging_pricing jsonb, p_trial_credit_minor_by_currency jsonb, p_subscription_included_minor_by_tier_currency jsonb, p_expected_version_id uuid, p_description text",
-    "body_sha256": "a06c873b84e0821acff2b90c4a464fbbc06c4412707fb04f2f686e07bc8511a8",
+    "body_sha256": "4ba324115b34e9884e984ca416ad5697590f3f22fcdc75ca8a2b2bff37a53526",
     "config": [
      "search_path=public, extensions, pg_temp"
     ],
@@ -124,7 +124,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "3a8d99504957c8409fcd4ed4a9b630dfc74545686f704643ea67ba6f6d18ea6d",
+   "after_sha256": "4724babed20235a723e95364ca20e4462c64e9250b790596a028c0b39d8952b2",
    "identity": "function:public._save_messaging_config_impl(p_actor_id uuid, p_messaging_pricing jsonb, p_trial_credit_minor_by_currency jsonb, p_subscription_included_minor_by_tier_currency jsonb, p_expected_version_id uuid, p_description text)",
    "operation": "modify"
   },
@@ -145,7 +145,7 @@
      }
     ],
     "arguments": "",
-    "body_sha256": "a38050a993a731f42f853022585cf88121094c2f1b7409a53667c09880624e93",
+    "body_sha256": "6bd5d8f464183bba7dd946ae44d299e6b6dd1074da36e7edf535fdb9e5bb3075",
     "config": null,
     "definer": false,
     "kind": "f",
@@ -157,7 +157,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "bdca43cd55d36634aca10ee06105de59b4e00fb5c12370b6a10dcf588a623919",
+   "after_sha256": "e0288c96c81e177c5d5b48fbdbc792d79dd4af167b7e0e73fa6abce764160806",
    "identity": "function:public.guard_commercial_settings()",
    "operation": "modify"
   },
@@ -178,7 +178,7 @@
      }
     ],
     "arguments": "p_country_code text, p_plan_refs jsonb, p_expected_version_id uuid, p_actor_id uuid DEFAULT NULL::uuid, p_tier_prices jsonb DEFAULT NULL::jsonb",
-    "body_sha256": "6ab99b8d075231ad0ef2b48a0304f76232b422a6503e73f6158bef66a118b770",
+    "body_sha256": "39b50ac7c3740c3d172bf3386680070e653567c57455bbc8856c7cc5cee64426",
     "config": [
      "search_path=public, extensions, pg_temp"
     ],
@@ -192,7 +192,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "af92f2b75f58c19d611eb146a9ac75b00881e060e45837a8d854b296924a3b84",
+   "after_sha256": "3dd70c09e5ee0be68284b204c2771abd7ca32a1a12932c1c96ef3640ecb29557",
    "identity": "function:public.save_provider_plan_refs(p_country_code text, p_plan_refs jsonb, p_expected_version_id uuid, p_actor_id uuid, p_tier_prices jsonb)",
    "operation": "modify"
   },
@@ -213,7 +213,7 @@
      }
     ],
     "arguments": "p_country_code text, p_new_gateway text, p_expected_version_id uuid, p_actor_id uuid DEFAULT NULL::uuid",
-    "body_sha256": "15ce79633a71a5589de4578c0bfcb9bfe15c23728c62143a4180b216648a4f6e",
+    "body_sha256": "b788a8d31d4ac97320a1151c58ece9978c1d71b38c6f30523a232b5e9a562597",
     "config": [
      "search_path=public, pg_temp"
     ],
@@ -227,13 +227,13 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "7ad03a2bf7d6382882c65b0fbfa501ebafbdbec69940d2458c756100663d6058",
+   "after_sha256": "88717577f8e261d1a0f4b44cf877ce81f72bcb33c1599c8f5dc3f36144e541b0",
    "identity": "function:public.switch_country_provider(p_country_code text, p_new_gateway text, p_expected_version_id uuid, p_actor_id uuid)",
    "operation": "modify"
   }
  ],
- "migration": "693_country_billing_intervals.sql",
- "migration_sha256": "977fd5bc5cd2a9322bb884c1343f93a544047472f96b0ac4276e627b900605ac",
+ "migration": "705_country_billing_intervals.sql",
+ "migration_sha256": "0c968fd199050c44ddd0c06f9ca331067b2048720adb9d5ea3f807227246c373",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1

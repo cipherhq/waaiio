@@ -1,10 +1,10 @@
 /**
- * M693 — billing-interval foundation + per-country interval gate (F18/S12 slice 2), real PostgreSQL 17
+ * M705 — billing-interval foundation + per-country interval gate (F18/S12 slice 2), real PostgreSQL 17
  * on the full migration replay (catalog-oracle clone, applied by scripts/ci-bootstrap-test-db.sh).
  * FAILS, never skips, when TEST_DATABASE_URL is missing.
  *
  * Interval enablement is read only in TypeScript (resolveCountryIntervals, covered by
- * country-billing-intervals.test.ts), so M693 adds no SQL resolver and touches no fee/activation
+ * country-billing-intervals.test.ts), so M705 adds no SQL resolver and touches no fee/activation
  * function. This proves the migration's jobs against the live chain:
  *  - catalog: the two validators exist with the right namespace, security, search_path and grants;
  *    every config-snapshot writer carries the new `country_intervals` key; attributes are preserved;
@@ -12,7 +12,7 @@
  *  - validator semantics: a well-formed value passes; each malformed shape is rejected with a reason.
  *  - functional save: a real admin save through svc_save_commercial_config persists the key in the
  *    config snapshot (inert by default, it is simply absent), and a malformed value is refused there.
- *  - re-running M693 is a no-op on the writer bodies (idempotent).
+ *  - re-running M705 is a no-op on the writer bodies (idempotent).
  */
 import { describe, it, expect } from 'vitest';
 import { execFileSync } from 'node:child_process';
@@ -20,10 +20,10 @@ import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 
 const url = process.env.TEST_DATABASE_URL;
-if (!url) throw new Error('Disposable PostgreSQL required for M693 (TEST_DATABASE_URL)');
+if (!url) throw new Error('Disposable PostgreSQL required for M705 (TEST_DATABASE_URL)');
 if (!['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname)) throw new Error('Disposable local PostgreSQL required');
 
-const m693 = readFileSync('supabase/migrations/693_country_billing_intervals.sql', 'utf8');
+const m705 = readFileSync('supabase/migrations/705_country_billing_intervals.sql', 'utf8');
 
 function sql(statement: string): string {
   return execFileSync('psql', [url!, '-X', '-q', '-t', '-A', '-v', 'ON_ERROR_STOP=1'], {
@@ -55,7 +55,7 @@ function attrs(sig: string) {
 }
 const canExec = (role: string, sig: string) => sql(`SELECT has_function_privilege('${role}', '${sig}'::regprocedure, 'EXECUTE')`);
 
-describe('M693 billing-interval foundation + per-country gate (real PostgreSQL, full migration history)', () => {
+describe('M705 billing-interval foundation + per-country gate (real PostgreSQL, full migration history)', () => {
   describe('1. catalog final state', () => {
     it('the two validators exist, SECURITY INVOKER, search_path pinned, no browser/service grant', () => {
       for (const sig of VALIDATORS) {
@@ -79,9 +79,9 @@ describe('M693 billing-interval foundation + per-country gate (real PostgreSQL, 
         AND prosrc NOT LIKE '%country_intervals%'`)).toBe('0');
     });
 
-    it('M693 adds no SQL resolver and touches no fee or activation function (TS-only reader)', () => {
+    it('M705 adds no SQL resolver and touches no fee or activation function (TS-only reader)', () => {
       expect(sql(`SELECT count(*) FROM pg_proc WHERE proname LIKE 'country_intervals_for%'`)).toBe('0');
-      // validate_fee_basis and activate_paid_subscription are untouched by M693.
+      // validate_fee_basis and activate_paid_subscription are untouched by M705.
       expect(sql(`SELECT prosrc LIKE '%country_intervals%' FROM pg_proc WHERE proname = 'validate_fee_basis'`)).toBe('f');
       expect(sql(`SELECT bool_or(prosrc LIKE '%country_intervals%') FROM pg_proc WHERE proname = 'activate_paid_subscription'`)).toBe('f');
     });
@@ -164,9 +164,9 @@ describe('M693 billing-interval foundation + per-country gate (real PostgreSQL, 
       encode(sha256(convert_to(pg_get_functiondef(oid),'UTF8')),'hex') AS body
       FROM pg_proc WHERE oid = ANY (ARRAY[${WRITERS.map(s => `'${s}'::regprocedure`).join(',')}])) p;`;
     const bodyOnly = (m: string) => m.replace(/^\s*BEGIN;\s*$/m, '').replace(/^\s*COMMIT;\s*$/m, '');
-    it('re-running M693 changes no writer body', () => {
+    it('re-running M705 changes no writer body', () => {
       const before = sql(snap);
-      const after = sql(`BEGIN;\n${bodyOnly(m693)}\n${snap}\nROLLBACK;`).split('\n').filter(Boolean).at(-1)!;
+      const after = sql(`BEGIN;\n${bodyOnly(m705)}\n${snap}\nROLLBACK;`).split('\n').filter(Boolean).at(-1)!;
       expect(after).toBe(before);
     });
   });

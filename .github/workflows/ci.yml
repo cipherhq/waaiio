@@ -5384,7 +5384,7 @@ jobs:
           createdb --template=waaiio_release_oracle waaiio_country_discount_test
           npx vitest run lib/__tests__/country-billing-discount-db.test.ts --testTimeout=30000 --reporter=verbose --reporter=json --outputFile.json=country-billing-discount-db.json
           node -e "const r=require('./country-billing-discount-db.json');if(r.numTotalTests!==18||r.numPassedTests!==18||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 18 passed, 0 skipped');process.exit(1)}console.log('M692 country billing discount proof: 18 passed, 0 skipped')"
-      - name: "Billing interval foundation M693 (full replay, real PostgreSQL 17)"
+      - name: "Billing interval foundation M705 (full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost
           PGPORT: 5432
@@ -5396,7 +5396,7 @@ jobs:
           test -f lib/__tests__/country-billing-intervals-db.test.ts
           createdb --template=waaiio_release_oracle waaiio_billing_intervals_test
           npx vitest run lib/__tests__/country-billing-intervals-db.test.ts --testTimeout=30000 --reporter=verbose --reporter=json --outputFile.json=country-billing-intervals-db.json
-          node -e "const r=require('./country-billing-intervals-db.json');if(r.numTotalTests!==13||r.numPassedTests!==13||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 13 passed, 0 skipped');process.exit(1)}console.log('M693 billing interval foundation proof: 13 passed, 0 skipped')"
+          node -e "const r=require('./country-billing-intervals-db.json');if(r.numTotalTests!==13||r.numPassedTests!==13||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 13 passed, 0 skipped');process.exit(1)}console.log('M705 billing interval foundation proof: 13 passed, 0 skipped')"
       - name: "Migration 568 own-number emailed code tests (full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost

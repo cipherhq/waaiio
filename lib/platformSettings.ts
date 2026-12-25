@@ -90,7 +90,7 @@ export interface PlatformSettings {
   country_plan_price: CountryPlanPriceConfig | null;
   /** F18/S12 (M692): per-country billing-discount overrides (interval -> pct). Null = none set, so the annual/quarterly scalars apply unchanged. */
   country_discount: CountryDiscountConfig | null;
-  /** F18/S12 (M693): per-country enabled billing intervals (gate for new purchases). Null = none set, so every country is month-only. */
+  /** F18/S12 (M705): per-country enabled billing intervals (gate for new purchases). Null = none set, so every country is month-only. */
   country_intervals: CountryIntervalsConfig | null;
 }
 

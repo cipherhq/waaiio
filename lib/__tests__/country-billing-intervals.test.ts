@@ -1,5 +1,5 @@
 /**
- * Unit tests for resolveCountryIntervals / isIntervalEnabled (F18/S12 slice 2, M693).
+ * Unit tests for resolveCountryIntervals / isIntervalEnabled (F18/S12 slice 2, M705).
  *
  * The gate decides which billing intervals a country may START a new purchase on. 'month' is always
  * allowed; a missing/malformed config, or a country with no valid list and no valid default, is
