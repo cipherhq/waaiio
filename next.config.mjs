@@ -1,4 +1,5 @@
 import { withSentryConfig } from '@sentry/nextjs/config';
+import { buildShopRedirects, buildShopRewrites } from './lib/shop/shop-domain-routing.mjs';
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
@@ -44,6 +45,14 @@ const nextConfig = {
       '/api/cron/retry-failed-charges': ['./node_modules/pdfkit/js/data/**/*'],
       '/api/dashboard/pending-transfers/[id]': ['./node_modules/pdfkit/js/data/**/*'],
     },
+  },
+  // Web storefront domain, waaiio.shop (Owner 2026-12-24). Inert until
+  // NEXT_PUBLIC_SHOP_URL is set — see lib/shop/shop-domain-routing.mjs.
+  async redirects() {
+    return buildShopRedirects();
+  },
+  async rewrites() {
+    return buildShopRewrites();
   },
   async headers() {
     return [
