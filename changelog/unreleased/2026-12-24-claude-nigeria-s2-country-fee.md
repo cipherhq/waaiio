@@ -20,6 +20,14 @@ configuration change.
 - `supabase/migrations/690_country_fee_recurring_finalisers.sql` — threads the resolver into the
   three recurring-subscription finalisers (`finalize_token/stripe/paystack_recurring_charge`):
   the business country is added to each fee lookup and the resolved percentage is applied when set.
+- `docs/ops/689-country-fee-rollback.sql` — rollback for M689 (reverses the five config-writer
+  rewrites, the two `validate_fee_basis` additions and the `bind_merchant_tax_fee_980` threading, and
+  drops the three helpers), mirroring the M598/M687 rollback style. Wired into the existing
+  rollback/reapply proofs that reapply a migration M689 also rewrites: `ci-verify-m598-*` (rolls M689
+  back first and reapplies it last, so M598's writer anchors resolve), and
+  `ci-waaiio-delivery-603/604/605/609` (reapply M689 last so `validate_fee_basis`, reverted by their
+  M609 reapply, matches the oracle). M690's finalisers are reapplied by no full-catalog proof, so they
+  need no wiring.
 - `lib/payments/calculateFee.ts`, `lib/getPlatformFees.ts`, `lib/platformSettings.ts` — the shared
   TS resolver `resolveCountryFee`, the `country_fee` config shape, and `country` on the fee basis.
 - `lib/bot/flows/shared/payment.ts`, `lib/payments/charge-saved.ts`,
