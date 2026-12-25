@@ -5319,6 +5319,19 @@ jobs:
           createdb --template=waaiio_release_oracle waaiio_m566_test
           npx vitest run lib/__tests__/recurring-record-writes-566-db.test.ts --testTimeout=30000 --reporter=verbose --reporter=json --outputFile.json=recurring-record-566.json
           node -e "const r=require('./recurring-record-566.json');if(r.numTotalTests!==11||r.numPassedTests!==11||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 11 passed, 0 skipped');process.exit(1)}console.log('M566 recurring record access proof: 11 passed, 0 skipped')"
+      - name: "Bank-transfer sale units M694 (full replay, real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_transfer_fee_units_test
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/transfer-fee-units-db.test.ts
+          createdb --template=waaiio_release_oracle waaiio_transfer_fee_units_test
+          npx vitest run lib/__tests__/transfer-fee-units-db.test.ts --testTimeout=30000 --reporter=verbose --reporter=json --outputFile.json=transfer-fee-units-db.json
+          node -e "const r=require('./transfer-fee-units-db.json');if(r.numTotalTests!==11||r.numPassedTests!==11||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 11 passed, 0 skipped');process.exit(1)}console.log('M694 bank-transfer sale units proof: 11 passed, 0 skipped')"
       - name: "Country fee engine M689/M690 (full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost

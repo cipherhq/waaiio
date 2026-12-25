@@ -560,6 +560,48 @@ describe('R5 financials, rendered', () => {
   });
 });
 
+// ── Bank transfers (M694) ────────────────────────────────────────────────────
+describe('a confirmed 5,000 naira bank transfer, rendered', () => {
+  function bankSale(recordedAmount: number) {
+    recordedSale('bank', 5000, 0, 0, { booking: true, direct: true });
+    Object.assign(db.tables.payments[0], { gateway: 'direct', payment_method: 'bank_transfer' });
+    Object.assign(db.tables.platform_fees[0], { transaction_amount: recordedAmount });
+    db.revenue = { booking_revenue: 5000, order_revenue: 0, invoice_revenue: 0, total_revenue: 5000 };
+  }
+  const INCOMPLETE = /Recorded fee totals may be incomplete/;
+  const UNVERIFIED = 'Recorded earnings cannot be fully verified for these payments.';
+
+  it('Financials and Payouts show its fee and earnings', async () => {
+    bankSale(5000);
+    const view = render(<FinancialsPage />);
+    await waitFor(() => expect(figureFor('Net Earnings')).toBe('NGN 5000.00'));
+    expect(figureFor('Total Revenue')).toBe('NGN 5000.00');
+    expect(figureFor('Platform Fees')).toBe('NGN 0.00');
+    expect(screen.queryByText(INCOMPLETE)).toBeNull();
+    view.unmount();
+
+    render(<PayoutsPage />);
+    const card = () => screen.getByRole('region', { name: 'Direct-to-account earnings' }).textContent;
+    await waitFor(() => expect(card()).toContain('Recorded grossNGN 5000.00'));
+    expect(card()).toContain('Waaiio feesNGN 0.00');
+    expect(card()).toContain('Net EarnedNGN 5000.00');
+    expect(screen.queryByText(UNVERIFIED)).toBeNull();
+  });
+
+  it('a sale recorded in kobo does not match its payment, so neither page guesses', async () => {
+    bankSale(500000);
+    const view = render(<FinancialsPage />);
+    expect(await screen.findByText(INCOMPLETE)).toBeTruthy();
+    expect(figureFor('Platform Fees')).toBe('—');
+    expect(figureFor('Net Earnings')).toBe('—');
+    view.unmount();
+
+    render(<PayoutsPage />);
+    expect(await screen.findByText(UNVERIFIED)).toBeTruthy();
+    expect(figureFor('Net Earned')).toBe('—');
+  });
+});
+
 // ── 375 px ───────────────────────────────────────────────────────────────────
 describe('at 375 px (phone)', () => {
   /*

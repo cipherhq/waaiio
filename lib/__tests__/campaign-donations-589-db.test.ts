@@ -36,6 +36,8 @@ if (!['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname)) throw 
 
 const m589 = readFileSync('supabase/migrations/589_bank_transfer_campaign_donations.sql', 'utf8');
 const m532 = readFileSync('supabase/migrations/532_merchant_tax_payment_refund_authority.sql', 'utf8');
+// M694 changes one value and its comment in the same function, after M589.
+const m694 = readFileSync('supabase/migrations/694_bank_transfer_sale_major_units.sql', 'utf8');
 const SIG = 'public.confirm_nonorder_transfer_atomic(uuid,uuid,uuid,boolean)';
 
 function sql(statement: string): string {
@@ -132,6 +134,7 @@ describe('M589 catalog', () => {
     const after = sql(`BEGIN;
       ${m532Definition()}
       ${m589}
+      ${m694}
       SELECT md5(pg_get_functiondef('${SIG}'::regprocedure));
       ROLLBACK;`).split('\n').pop();
     expect(after).toBe(before);
@@ -146,7 +149,10 @@ describe('M589 catalog', () => {
     const removeAdded = current
       .replace(/\n  v_donor_phone text;\n  v_intent jsonb;\n  v_apply jsonb;/, '')
       .replace(/\n  ELSIF v_entity_type = 'campaign' THEN\n[\s\S]*?"reason":"paid_online"[\s\S]*?\n    END IF;/, '')
-      .replace(/  -- M589: a merchant-confirmed[\s\S]*?  -- standalone: no entity update needed\n/, '  -- campaign/standalone: no entity update needed\n');
+      .replace(/  -- M589: a merchant-confirmed[\s\S]*?  -- standalone: no entity update needed\n/, '  -- campaign/standalone: no entity update needed\n')
+      // M694's two lines, back to M532's.
+      .replace('(major units for transaction_amount)', '(minor units for transaction_amount)')
+      .replace('\n    v_payment_amount, 0, 0, 0, 0,', '\n    CASE WHEN v_tax_source IS NOT NULL THEN v_payment_amount ELSE v_transfer.expected_amount END, 0, 0, 0, 0,');
     // pg_get_functiondef ends at `$function$`; the migration statement adds the `;`.
     expect(removeAdded.trim()).toBe(m532Definition().trim().replace(/;$/, ''));
   });

@@ -1,18 +1,23 @@
 /**
- * A confirmed bank transfer must record the sale in the same unit as every
+ * M694: a confirmed bank transfer must record the sale in the same unit as every
  * other sale: platform_fees.transaction_amount is MAJOR units (naira), because
  * get_business_revenue adds the column up and the shop home page shows it as is.
  *
- * Real PostgreSQL with every repo migration applied (scripts/ci-bootstrap-test-db.sh).
+ * Real PostgreSQL with every repo migration applied.
  * The transfer is created by the bot's own createPendingTransfer (which stores
  * kobo), confirmed by the real database function the dashboard route calls, and
  * read back through get_business_revenue as the signed-in owner. Order transfers
  * go through the real processSuccessfulPayment, which writes their fee row.
+ * The last block checks the migration itself: its drift guard, that only two
+ * lines of the function differ, its attributes and grants, and its rollback.
  *
+ * Runs in CI in "Bank-transfer sale units M694 (full replay, real PostgreSQL 17)".
  * Fails, never skips, without a disposable local database.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import type { PoolClient } from 'pg';
 import { supabaseOverPg } from './helpers/supabase-over-pg';
 import { as, pool, q, user } from './fixtures/late-payment-world';
 
@@ -55,7 +60,7 @@ async function shop(): Promise<string> {
   return id;
 }
 
-type Kind = 'booking' | 'reservation' | 'invoice' | 'campaign' | 'standalone';
+type Kind = 'booking' | 'reservation' | 'invoice' | 'campaign';
 async function entity(kind: Kind, biz: string): Promise<Record<string, string>> {
   const id = randomUUID();
   const ref = id.replace(/-/g, '').slice(0, 10).toUpperCase();
@@ -76,21 +81,28 @@ async function entity(kind: Kind, biz: string): Promise<Record<string, string>> 
       VALUES ($1, $2, 'Ada', 'sent', $3, 0, 0, 0, 0, $3, 0, 'NGN', now(), now() + interval '30 days')`, [id, biz, NAIRA]);
     return { invoice_id: id };
   }
-  if (kind === 'campaign') {
-    await q(`INSERT INTO public.campaigns (id, business_id, title) VALUES ($1, $2, 'Roof fund')`, [id, biz]);
-    return { campaign_id: id };
-  }
-  return {};
+  await q(`INSERT INTO public.campaigns (id, business_id, title) VALUES ($1, $2, 'Roof fund')`, [id, biz]);
+  return { campaign_id: id };
 }
 
-async function botTransfer(biz: string, entityId: Record<string, string>): Promise<{ id: string; expected_amount: number; expires_at: Date }> {
+type Transfer = { id: string; expected_amount: number };
+async function botTransfer(biz: string, entityId: Record<string, string>): Promise<Transfer> {
   const ref = await createPendingTransfer(db, {
     businessId: biz, entityId, customerPhone: '2348012345678', customerName: 'Ada',
     amount: NAIRA, countryCode: 'NG', transferExpiryHours: 24,
   });
-  const [row] = await q(`SELECT id, expected_amount, expires_at FROM public.pending_transfers WHERE business_id = $1 AND reference_code = $2`, [biz, ref]);
+  const [row] = await q(`SELECT id, expected_amount FROM public.pending_transfers WHERE business_id = $1 AND reference_code = $2`, [biz, ref]);
   return row as never;
 }
+/** Linked to nothing: the function accepts it, but no bot flow creates one, so the row is written directly. */
+async function standaloneTransfer(biz: string): Promise<Transfer> {
+  const [row] = await q(`INSERT INTO public.pending_transfers (business_id, customer_phone, customer_name, expected_amount, currency, reference_code, status, expires_at)
+    VALUES ($1, '2348012345678', 'Ada', $2, 'NGN', 'TRF-' || left(gen_random_uuid()::text, 8), 'pending', now() + interval '1 day') RETURNING id, expected_amount`, [biz, NAIRA * 100]);
+  return row as never;
+}
+const confirm = async (transferId: string, biz: string) => (await db.rpc('confirm_nonorder_transfer_atomic', {
+  p_transfer_id: transferId, p_business_id: biz, p_confirmed_by: owner, p_approve_fulfillment: true,
+})).data;
 
 /** What the shop home page asks for: the RPC, as the signed-in owner. */
 async function homePageRevenue(biz: string): Promise<number> {
@@ -107,27 +119,25 @@ const rows = async (paymentId: string) => {
 
 describe('untaxed non-order bank transfer of 5,000 naira', () => {
   for (const kind of ['booking', 'reservation', 'invoice', 'campaign', 'standalone'] as const) {
-    it(`${kind}: the recorded sale and the home page revenue are 5,000`, async () => {
+    it(`${kind}: the recorded sale and the home page revenue are 5,000, once, even when Confirm is pressed twice`, async () => {
       const biz = await shop();
-      const transfer = await botTransfer(biz, await entity(kind, biz));
+      const transfer = kind === 'standalone' ? await standaloneTransfer(biz) : await botTransfer(biz, await entity(kind, biz));
       expect(Number(transfer.expected_amount)).toBe(NAIRA * 100); // kobo, as the bot stores it
 
-      const { data } = await db.rpc('confirm_nonorder_transfer_atomic', {
-        p_transfer_id: transfer.id, p_business_id: biz, p_confirmed_by: owner, p_approve_fulfillment: true,
-      });
-      expect(data).toMatchObject({ confirmed: true, entity_type: kind === 'standalone' ? 'none' : kind });
+      const answers = await Promise.all([confirm(transfer.id, biz), confirm(transfer.id, biz)]);
+      const data = answers.find(answer => answer.confirmed);
+      expect(data).toMatchObject({ confirmed: true, entity_type: kind === 'standalone' ? 'none' : kind, amount_major: NAIRA });
+      expect(answers.find(answer => !answer.confirmed)).toEqual({ confirmed: false, reason: 'status_confirmed' });
+      expect(await q(`SELECT id FROM public.payments WHERE business_id = $1`, [biz])).toEqual([{ id: data.payment_id }]);
 
       const { payment, fee } = await rows(data.payment_id);
-      const revenue = await homePageRevenue(biz);
       const report = recordedPaymentAmounts(payment as never, fee as never);
-      console.log(`[units] ${kind}: transfer=${transfer.expected_amount} payment.amount=${payment.amount} fee.transaction_amount=${fee.transaction_amount} fee_total=${fee.fee_total} direct=${fee.is_direct_transfer} reseller_id=${fee.reseller_id} get_business_revenue=${revenue} report.route=${report.route} report.merchantGross=${report.merchantGross} report.platformFee=${report.platformFee}`);
-
       expect(payment.amount).toBe(NAIRA);
-      expect.soft(fee.transaction_amount).toBe(NAIRA);
-      expect.soft(revenue).toBe(NAIRA);
+      expect(fee).toMatchObject({ transaction_amount: NAIRA, fee_total: 0, fee_percentage: 0, fee_flat: 0, gateway_fee: 0, tier: 'growth', is_direct_transfer: true });
+      expect(await homePageRevenue(biz)).toBe(NAIRA);
       // The money report compares the fee row with the payment and drops the sale when they differ.
-      expect.soft(report.merchantGross).toBe(NAIRA * 100); // this helper works in kobo
-      expect.soft(report.platformFee).toBe(0);
+      expect(report.merchantGross).toBe(NAIRA * 100); // this helper works in kobo
+      expect(report.platformFee).toBe(0);
     });
   }
 });
@@ -136,9 +146,7 @@ describe('what the shop reads after one confirmed 5,000 naira booking transfer',
   it('Financials, Payouts and the payment detail can all read the sale', async () => {
     const biz = await shop();
     const transfer = await botTransfer(biz, await entity('booking', biz));
-    const { data } = await db.rpc('confirm_nonorder_transfer_atomic', {
-      p_transfer_id: transfer.id, p_business_id: biz, p_confirmed_by: owner, p_approve_fulfillment: true,
-    });
+    const data = await confirm(transfer.id, biz);
     const { payment, fee } = await rows(data.payment_id);
     const all = (table: string) => q(`SELECT * FROM public.${table} WHERE business_id = $1`, [biz]);
     const report = summarizeRecordedFees({
@@ -146,15 +154,14 @@ describe('what the shop reads after one confirmed 5,000 naira booking transfer',
       bookings: await all('bookings') as never, orders: [], invoices: [], refunds: [], deliveries: [],
     });
     const panel = buildPaymentPanel({ role: 'support', payment: payment as never, fee: fee as never, refunds: [], lastPayout: null });
-    console.log(`[units] report: matchedRevenue=${report.matchedRevenue} platformFees=${report.platformFees} allFeesComplete=${report.allFeesComplete} matchedComplete=${report.matchedComplete} connected.gross=${report.connected.gross} connected.net=${report.connected.net} connected.complete=${report.connected.complete} | panel: waaiio_fee=${JSON.stringify(panel.waaiio_fee)} shop_gets=${JSON.stringify(panel.shop_gets)}`);
 
     // Financials page: net earnings needs matchedComplete.
-    expect.soft(report).toMatchObject({ matchedRevenue: NAIRA, platformFees: 0, allFeesComplete: true, matchedComplete: true });
+    expect(report).toMatchObject({ matchedRevenue: NAIRA, platformFees: 0, allFeesComplete: true, matchedComplete: true });
     // Payouts page, "Direct-to-account earnings".
-    expect.soft(report.connected).toMatchObject({ gross: NAIRA, platformFees: 0, providerFees: 0, net: NAIRA, complete: true });
+    expect(report.connected).toMatchObject({ gross: NAIRA, platformFees: 0, providerFees: 0, net: NAIRA, complete: true });
     // Payment detail panel (shop and admin).
-    expect.soft(panel.waaiio_fee.amount).toBe(0);
-    expect.soft(panel.shop_gets.amount).toBe(NAIRA);
+    expect(panel.waaiio_fee.amount).toBe(0);
+    expect(panel.shop_gets.amount).toBe(NAIRA);
   });
 });
 
@@ -176,10 +183,90 @@ describe('order bank transfer of 5,000 naira', () => {
     await processSuccessfulPayment(db, paid as never);
 
     const { payment, fee } = await rows(data.payment_id);
-    const revenue = await homePageRevenue(biz);
-    console.log(`[units] order: transfer=${transfer.expected_amount} payment.amount=${payment.amount} fee.transaction_amount=${fee.transaction_amount} direct=${fee.is_direct_transfer} reseller_id=${fee.reseller_id} get_business_revenue=${revenue}`);
     expect(payment.amount).toBe(NAIRA);
     expect(fee.transaction_amount).toBe(NAIRA);
-    expect(revenue).toBe(NAIRA);
+    expect(await homePageRevenue(biz)).toBe(NAIRA);
+  });
+});
+
+const SIG = 'public.confirm_nonorder_transfer_atomic(uuid,uuid,uuid,boolean)';
+const M589_MD5 = 'abab2d74175e6cae9a2be449731d1c56';
+const m694 = readFileSync('supabase/migrations/694_bank_transfer_sale_major_units.sql', 'utf8');
+const rollback = readFileSync('docs/ops/694-bank-transfer-sale-major-units-rollback.sql', 'utf8');
+const rollbackInTransaction = rollback.replace(/^BEGIN;$/m, '').replace(/^COMMIT;$/m, '');
+
+/** Everything `work` does is undone, whatever happens. */
+async function undone<T>(work: (c: PoolClient) => Promise<T>): Promise<T> {
+  const c = await pool.connect();
+  try { await c.query('BEGIN'); return await work(c); } finally { await c.query('ROLLBACK'); c.release(); }
+}
+const definition = async (c: Pick<PoolClient, 'query'>): Promise<string> =>
+  (await c.query(`SELECT pg_get_functiondef('${SIG}'::regprocedure) AS d`)).rows[0].d;
+/** Definition fingerprint, SECURITY DEFINER, search_path, owner and exact grants. */
+const attributes = async (c: Pick<PoolClient, 'query'>) => (await c.query(`SELECT md5(pg_get_functiondef(oid)) AS md5, prosecdef AS definer,
+  proconfig::text AS config, pg_get_userbyid(proowner) AS owner, proacl::text AS acl FROM pg_proc WHERE oid = '${SIG}'::regprocedure`)).rows[0];
+const KEPT = { definer: true, config: '{search_path=public}', owner: 'postgres', acl: '{postgres=X/postgres,service_role=X/postgres}' };
+
+describe('migration 694', () => {
+  it('changes two lines of the M589 function, the value and its comment, and keeps its attributes and grants', async () => {
+    const after = await definition(pool);
+    const before = await undone(async c => { await c.query(rollbackInTransaction); return definition(c); });
+    const [was, is] = [before.split('\n'), after.split('\n')];
+    expect(is).toHaveLength(was.length);
+    expect(was.flatMap((line, i) => (line === is[i] ? [] : [[line.trim(), is[i].trim()]]))).toEqual([
+      ['-- 7. Zero-fee platform record (minor units for transaction_amount)', '-- 7. Zero-fee platform record (major units for transaction_amount)'],
+      ['CASE WHEN v_tax_source IS NOT NULL THEN v_payment_amount ELSE v_transfer.expected_amount END, 0, 0, 0, 0,', 'v_payment_amount, 0, 0, 0, 0,'],
+    ]);
+    expect(await attributes(pool)).toMatchObject(KEPT);
+  });
+
+  it('refuses to replace any other definition, itself included', async () => {
+    await expect(undone(c => c.query(m694))).rejects.toThrow('M694 confirm_nonorder_transfer_atomic source drift');
+    await expect(undone(async c => {
+      await c.query(rollbackInTransaction);
+      await c.query((await definition(c)).replace('-- 1. Lock + validate transfer', '-- 1. Lock and validate transfer'));
+      await c.query(m694);
+    })).rejects.toThrow('M694 confirm_nonorder_transfer_atomic source drift');
+  });
+
+  it('writes the same value as before for a taxed transfer; only the untaxed value changes', async () => {
+    // trg_guard_fee_policy_immutability is switched off inside each rolled-back transaction, because it
+    // stops a taxed confirmation before the fee row. So this compares the value the two versions of the
+    // function write. It is not evidence that a taxed transfer can be confirmed end to end.
+    const biz = await shop();
+    const recorded = (version: 'M589' | 'M694', taxed: boolean) => undone(async c => {
+      if (version === 'M589') await c.query(rollbackInTransaction);
+      await c.query('ALTER TABLE public.payments DISABLE TRIGGER trg_guard_fee_policy_immutability');
+      const [booking, transfer] = [randomUUID(), randomUUID()];
+      const total = taxed ? 5375 : NAIRA; // 7.5% VAT
+      const [{ snapshot }] = (await c.query(`SELECT CASE WHEN $1 THEN public.calculate_merchant_tax_quote_980(
+        '{"enabled":true,"label":"VAT","rateBps":750,"priceMode":"exclusive"}'::jsonb, 'NGN',
+        '[{"id":"l1","description":"Haircut","quantity":1,"unitAmount":500000,"lineDiscountAmount":0,"tax":{"treatment":"inherit"}}]'::jsonb, 0) END AS snapshot`, [taxed])).rows;
+      await c.query(`INSERT INTO public.bookings (id, business_id, user_id, guest_phone, status, deposit_status, total_amount, reference_code, flow_type, date, time, party_size, tax_snapshot)
+        VALUES ($1, $2, $3, '+2348012345678', 'pending', 'none', $4, $5, 'scheduling', CURRENT_DATE, '10:00', 1, $6)`, [booking, biz, owner, total, booking.slice(0, 8), snapshot]);
+      await c.query(`INSERT INTO public.pending_transfers (id, business_id, booking_id, customer_phone, expected_amount, currency, reference_code, status, expires_at)
+        VALUES ($1, $2, $3, '2348012345678', $4, 'NGN', $5, 'pending', now() + interval '1 day')`, [transfer, biz, booking, total * 100, `TX-${transfer.slice(0, 8)}`]);
+      const { confirmed } = (await c.query('SELECT public.confirm_nonorder_transfer_atomic($1, $2, $3, true) AS r', [transfer, biz, owner])).rows[0].r;
+      const [row] = (await c.query(`SELECT p.amount AS paid, f.transaction_amount AS sale, f.fee_total AS fee
+        FROM public.payments p JOIN public.platform_fees f ON f.payment_id = p.id WHERE p.business_id = $1`, [biz])).rows;
+      return { confirmed, ...row };
+    });
+    expect(await recorded('M589', true)).toEqual({ confirmed: true, paid: 5375, sale: 5375, fee: 0 });
+    expect(await recorded('M694', true)).toEqual({ confirmed: true, paid: 5375, sale: 5375, fee: 0 });
+    expect(await recorded('M589', false)).toEqual({ confirmed: true, paid: NAIRA, sale: NAIRA * 100, fee: 0 }); // the defect
+    expect(await recorded('M694', false)).toEqual({ confirmed: true, paid: NAIRA, sale: NAIRA, fee: 0 });
+  });
+
+  it('the rollback file restores the exact M589 function, refuses a second run, and the migration reapplies', async () => {
+    const live = await attributes(pool);
+    const c = await pool.connect();
+    try {
+      await c.query(rollback); // as shipped, with its own BEGIN and COMMIT
+      expect(await attributes(c)).toEqual({ md5: M589_MD5, ...KEPT });
+      await expect(c.query(rollback)).rejects.toThrow('M694 rollback: confirm_nonorder_transfer_atomic is not the M694 definition');
+      await c.query('ROLLBACK');
+      await c.query(m694);
+      expect(await attributes(c)).toEqual(live);
+    } finally { c.release(); }
   });
 });
