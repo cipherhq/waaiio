@@ -3,6 +3,7 @@
 import { createContext, useContext, useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import type { CapabilityId } from '@/lib/capabilities/types';
+import { CAPABILITY_TIER_REQUIREMENTS, type CapabilityTierRequirements } from '@/shared/capabilities';
 import { loadCountries } from '@/lib/countries';
 import { allowDashboardNavigation } from './dirty-navigation';
 
@@ -75,6 +76,13 @@ interface DashboardContextType {
   switchBusiness: (businessId: string) => Promise<void>;
   isReseller: boolean;
   isImpersonating: boolean;
+  /**
+   * S10: the capability→required-tier map already resolved on the server for this business's
+   * country (inert until an Owner save sets plan_features; otherwise the built-in constant).
+   * Display readers use this instead of CAPABILITY_TIER_REQUIREMENTS so shown tiers follow the
+   * same per-country resolution the enforcement gates use.
+   */
+  tierRequirements: CapabilityTierRequirements;
 }
 
 const DashboardContext = createContext<DashboardContextType | null>(null);
@@ -85,6 +93,7 @@ export function DashboardProvider({
   allBusinesses = [],
   isReseller = false,
   isImpersonating = false,
+  tierRequirements = CAPABILITY_TIER_REQUIREMENTS,
   children,
 }: {
   business: Business;
@@ -92,6 +101,7 @@ export function DashboardProvider({
   allBusinesses?: BusinessSummary[];
   isReseller?: boolean;
   isImpersonating?: boolean;
+  tierRequirements?: CapabilityTierRequirements;
   children: ReactNode;
 }) {
   const router = useRouter();
@@ -124,7 +134,7 @@ export function DashboardProvider({
   }, [business.id, router]);
 
   return (
-    <DashboardContext.Provider value={{ business, userId, allBusinesses, switchingBusiness, switchBusiness, isReseller, isImpersonating }}>
+    <DashboardContext.Provider value={{ business, userId, allBusinesses, switchingBusiness, switchBusiness, isReseller, isImpersonating, tierRequirements }}>
       {children}
     </DashboardContext.Provider>
   );
@@ -140,6 +150,17 @@ export function useDashboard() {
   const ctx = useContext(DashboardContext);
   if (!ctx) throw new Error('useDashboard must be used within DashboardProvider');
   return ctx;
+}
+
+/**
+ * S10: the server-resolved, per-country capability→required-tier map for this business.
+ * Inert until an Owner save sets plan_features (otherwise the built-in constant). Display
+ * readers use this so shown tiers match the enforcement gates' per-country resolution.
+ */
+export function useTierRequirements() {
+  const ctx = useContext(DashboardContext);
+  if (!ctx) throw new Error('useTierRequirements must be used within DashboardProvider');
+  return ctx.tierRequirements;
 }
 
 /** Check if the business has a specific capability enabled */

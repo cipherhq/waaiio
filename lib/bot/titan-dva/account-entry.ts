@@ -8,6 +8,7 @@ import { normaliseEmail, normalisePhone } from '@/lib/shop/web-checkout-code';
 import { TitanDvaAccountService, type TitanDvaAccountResult, type TitanDvaCustomerScope } from '@/lib/payments/titan-dva/account-service';
 import { titanDvaEntryEnabled, titanDvaStagingConfig } from '@/lib/payments/titan-dva/config';
 import { TitanDvaPaystack } from '@/lib/payments/titan-dva/paystack';
+import { withDvaReadyQaLostResponse } from '@/lib/payments/titan-dva/ready-notice-qa';
 import { authorizeDvaInlineReady, completeDvaPendingPrompt, completeDvaReadyAttempt, DVA_PENDING_CHECK, DVA_PENDING_PROMISE, DVA_REVIEW_CHECK, prepareDvaInlineReady, prepareDvaReadyPrompt } from '@/lib/payments/titan-dva/ready-notice';
 
 const DRAFT_KEY = '_titan_dva';
@@ -60,12 +61,23 @@ function unsealDraft(session: BotSession, scope: TitanDvaCustomerScope): Draft |
   } catch { return null; }
 }
 
-function makeService(db: SupabaseClient): Service | null {
+function makeService(db: SupabaseClient, scope: TitanDvaCustomerScope, currentSession: () => Promise<boolean>): Service | null {
   if (!titanDvaEntryEnabled()) return null;
   const config = titanDvaStagingConfig();
   if (!config) return null;
   try {
-    return new TitanDvaAccountService(db, new TitanDvaPaystack(config.provider), config.emailHmacSecret);
+    const provider = new TitanDvaPaystack(config.provider);
+    const accountProvider = withDvaReadyQaLostResponse(provider, config, scope, async () => {
+      if (!await currentSession()) return false;
+      // The established private account read reasserts the verified phone,
+      // tenant, rollout and current pending account before the QA fault.
+      const { data, error } = await db.rpc('svc_dva_read_account', {
+        p_business_id: scope.businessId, p_customer_id: scope.customerId, p_phone: scope.phone,
+      });
+      return !error && data?.status === 'pending' && typeof data.account_id === 'string'
+        && await currentSession();
+    });
+    return new TitanDvaAccountService(db, accountProvider, config.emailHmacSecret);
   } catch { return null; }
 }
 
@@ -339,7 +351,7 @@ export async function handleDvaAccountEntry(req: DvaEntryRequest): Promise<void>
 
   const detectedLanguage = session.session_data._detected_language;
   const canEnroll = detectedLanguage == null || detectedLanguage === 'en';
-  const service = makeService(db);
+  const service = makeService(db, scope, canSend);
   if (!service || !await req.allowed()) {
     if (hasDvaEntryDraft(session)) await claim(null);
     return;

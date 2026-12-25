@@ -215,6 +215,24 @@ export function resolveRequiredTier(
   return resolveCapabilityTierRequirements(country, planFeatures)[capId];
 }
 
+/**
+ * S10: the tier map for pre-business / anonymous display surfaces (marketing pricing, onboarding),
+ * which run on the client and have NO business country. Resolves the GLOBAL-DEFAULT map only.
+ *
+ * It is the single activation seam for those surfaces. Today it returns the built-in constant
+ * (no plan_features is wired to the client), so these surfaces are inert.
+ *
+ * TODO(S10 activation): the Owner decides this surface's country-source — viewer geo vs
+ * onboarding-selected country vs global-default — AND how the global `plan_features` block
+ * reaches the client (e.g. a server-delivered prop). Until that decision, pass nothing here so
+ * the built-in defaults show. Dashboard surfaces already use the server-resolved per-country map.
+ */
+export function preBusinessTierRequirements(
+  planFeatures?: PlanFeaturesConfig | null,
+): CapabilityTierRequirements {
+  return resolveCapabilityTierRequirements(undefined, planFeatures);
+}
+
 // ── Dependencies ──
 
 export const CAPABILITY_DEPENDENCIES: Partial<Record<CapabilityId, CapabilityId[]>> = {

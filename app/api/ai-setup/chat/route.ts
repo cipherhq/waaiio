@@ -4,7 +4,8 @@ import { createServiceClient } from '@/lib/supabase/service';
 import Anthropic from '@anthropic-ai/sdk';
 import { rateLimitResponseAsync } from '@/lib/rate-limit';
 import { logger } from '@/lib/logger';
-import { CAPABILITY_IDS, CAPABILITY_TIER_REQUIREMENTS, type CapabilityId } from '@/lib/capabilities/types';
+import { CAPABILITY_IDS, type CapabilityId } from '@/lib/capabilities/types';
+import { getResolvedTierRequirements } from '@/lib/capabilities/tier-requirements';
 import { consumeAceSetupRequest } from '@/lib/bot/ai-tier-guard';
 
 export const maxDuration = 60;
@@ -201,8 +202,11 @@ export async function POST(request: NextRequest) {
   const tier = (biz.subscription_tier || 'free') as 'free' | 'growth' | 'business';
 
   const tierRank: Record<string, number> = { free: 0, growth: 1, business: 2 };
+  // S10: business-scoped reader — resolve the per-country tier map from this business's country.
+  // Inert until an Owner save sets plan_features (else the built-in constant).
+  const tierRequirements = await getResolvedTierRequirements(biz.country_code, { useServiceClient: true });
   const allowedCapabilities: string[] = CAPABILITY_IDS
-    .filter(capId => tierRank[tier] >= tierRank[CAPABILITY_TIER_REQUIREMENTS[capId]]);
+    .filter(capId => tierRank[tier] >= tierRank[tierRequirements[capId]]);
 
   try {
     const anthropic = getClient();

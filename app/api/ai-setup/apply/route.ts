@@ -2,7 +2,8 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { logger } from '@/lib/logger';
-import { CAPABILITY_IDS, CAPABILITY_TIER_REQUIREMENTS, type CapabilityId } from '@/lib/capabilities/types';
+import { CAPABILITY_IDS, type CapabilityId } from '@/lib/capabilities/types';
+import { getResolvedTierRequirements } from '@/lib/capabilities/tier-requirements';
 import { buildAiSetupProductRow, buildAiSetupServiceRow } from '@/lib/services/payload-builders';
 import { allocateProductSlugs } from '@/lib/shop/product-slug';
 
@@ -120,7 +121,7 @@ export async function POST(request: NextRequest) {
   // Verify ownership + get tier
   const { data: biz } = await supabase
     .from('businesses')
-    .select('id, subscription_tier')
+    .select('id, subscription_tier, country_code')
     .eq('id', business_id)
     .eq('owner_id', user.id)
     .single();
@@ -129,8 +130,11 @@ export async function POST(request: NextRequest) {
   // Determine allowed capabilities for this tier
   const tier = (biz.subscription_tier || 'free') as 'free' | 'growth' | 'business';
   const tierRank: Record<string, number> = { free: 0, growth: 1, business: 2 };
+  // S10: business-scoped reader — resolve the per-country tier map from this business's country.
+  // Inert until an Owner save sets plan_features (else the built-in constant).
+  const tierRequirements = await getResolvedTierRequirements(biz.country_code, { useServiceClient: true });
   const allowedCapabilities: string[] = CAPABILITY_IDS
-    .filter(capId => tierRank[tier] >= tierRank[CAPABILITY_TIER_REQUIREMENTS[capId]]);
+    .filter(capId => tierRank[tier] >= tierRank[tierRequirements[capId]]);
 
   const service = createServiceClient();
   const results: Record<string, unknown> = {};

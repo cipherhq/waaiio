@@ -3,7 +3,12 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { CAPABILITIES } from '@/lib/capabilities/types';
 const m = vi.hoisted(() => ({ business: { id: 'tenant-a', subscription_tier: 'business', capabilities: ['chat'], selectedCapabilities: ['chat'], capabilityOverrides: [], feature_trial_ends_at: null }, fetch: vi.fn() }));
-vi.mock('@/components/dashboard/DashboardProvider', () => ({ useBusiness: () => m.business }));
+vi.mock('@/components/dashboard/DashboardProvider', async () => {
+  // useTierRequirements returns the built-in constant (S10 inert default): the page behaves exactly as
+  // before the display-reader change, which read CAPABILITY_TIER_REQUIREMENTS directly.
+  const caps = await vi.importActual<typeof import('@/shared/capabilities')>('@/shared/capabilities');
+  return { useBusiness: () => m.business, useTierRequirements: () => caps.CAPABILITY_TIER_REQUIREMENTS };
+});
 vi.mock('@/lib/supabase/client', () => ({ createClient: vi.fn() }));
 // Rider dispatch is switched off: its capabilities have no card (decision 2026-12-08, own test in rider-dispatch-slice-b-hidden-while-off).
 vi.mock('@/lib/rider-dispatch/visibility', async (orig) => ({ ...(await orig<typeof import('@/lib/rider-dispatch/visibility')>()), useRiderDispatchOn: () => false }));

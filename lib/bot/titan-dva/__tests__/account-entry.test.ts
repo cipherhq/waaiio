@@ -32,6 +32,7 @@ vi.mock('resend', () => ({
   Resend: class { emails = { send: mocks.email }; },
 }));
 import * as readyNotice from '@/lib/payments/titan-dva/ready-notice';
+import * as readyQa from '@/lib/payments/titan-dva/ready-notice-qa';
 import { dvaAccountMenuRow, dvaPaidOrderOffer, dvaCheckoutHint, handleDvaAccountEntry } from '../account-entry';
 
 const shopId = '11111111-1111-4111-8111-111111111111';
@@ -123,6 +124,23 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks();vi.unstubAllEnvs(); });
 
 describe('Titan private account entry', () => {
+  it('passes the authenticated tenant and fresh private pending-account guard to the QA provider seam', async () => {
+    const f = setup();
+    const wrap = vi.spyOn(readyQa, 'withDvaReadyQaLostResponse');
+    await f.open();
+    expect(wrap).toHaveBeenCalledTimes(1);
+    const [, , actualScope, currentPrivateScope] = wrap.mock.calls[0];
+    expect(actualScope).toEqual(scope);
+    const original = f.reads.getMockImplementation()!;
+    f.reads.mockImplementation(name => name === 'svc_dva_read_account'
+      ? {data:{status:'pending',account_id:orderId},error:null} : original(name));
+    await expect(currentPrivateScope()).resolves.toBe(true);
+    expect(f.rpc).toHaveBeenCalledWith('svc_dva_read_account', {
+      p_business_id:shopId, p_customer_id:customerId, p_phone:scope.phone,
+    });
+    f.setBinding(2);
+    await expect(currentPrivateScope()).resolves.toBe(false);
+  });
   it('keeps management for an existing active account when fee authority is unavailable and omits transfer instructions', async()=>{
     const f=setup();
     f.setFeeReady(false);

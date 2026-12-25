@@ -9,6 +9,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   CAPABILITY_TIER_REQUIREMENTS,
+  preBusinessTierRequirements,
   resolveCapabilityTierRequirements,
   resolveRequiredTier,
   type PlanFeaturesConfig,
@@ -19,6 +20,15 @@ describe('resolveCapabilityTierRequirements', () => {
     expect(resolveCapabilityTierRequirements()).toEqual(CAPABILITY_TIER_REQUIREMENTS);
     expect(resolveCapabilityTierRequirements('NG', null)).toEqual(CAPABILITY_TIER_REQUIREMENTS);
     expect(resolveCapabilityTierRequirements('NG', {})).toEqual(CAPABILITY_TIER_REQUIREMENTS);
+  });
+
+  it('preBusinessTierRequirements (the client pre-business display seam) is inert today', () => {
+    // No plan_features reaches the client yet, so pre-business surfaces show the built-in defaults.
+    expect(preBusinessTierRequirements()).toEqual(CAPABILITY_TIER_REQUIREMENTS);
+    expect(preBusinessTierRequirements(null)).toEqual(CAPABILITY_TIER_REQUIREMENTS);
+    // When a global default is supplied it applies it, with NO country dimension (global-default only).
+    const pf: PlanFeaturesConfig = { default: { feedback: 'growth' }, by_country: { NG: { feedback: 'business' } } };
+    expect(preBusinessTierRequirements(pf).feedback).toBe('growth'); // default applied, by_country ignored
   });
 
   it('applies the global default override to every country', () => {
