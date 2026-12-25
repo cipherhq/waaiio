@@ -185,6 +185,37 @@ describe('Public Pricing Projection — runtime proofs', () => {
     expect(body.categoryFees.scheduling.feePercentage).toBe(5.0);
   });
 
+  // F18/S12 (M692): the public pricing reader applies a per-country billing-discount override from the
+  // config snapshot, falling back to the global default then the annual_discount_percentage scalar, and
+  // honouring a 0 override. These assertions fail against main's route (which ignores country_discount).
+  describe('M692: per-country annual billing-discount override in public pricing', () => {
+    function snapshotWith(country_discount: unknown) {
+      return { id: 'v-cd', config_snapshot: {
+        trial_days: 14,
+        annual_discount_percentage: 20,
+        pricing_tiers: { free: { feePercentage: 3 }, growth: { feePercentage: 1.5 }, business: { feePercentage: 1 } },
+        country_discount,
+      } };
+    }
+    async function annualFor(country_discount: unknown, country = 'NG') {
+      activeMock._resetCallIndex();
+      activeMock._setVersionData(snapshotWith(country_discount));
+      return (await (await callGET(country)).json()).annualDiscountPercentage;
+    }
+    it('a per-country override wins over the scalar', async () => {
+      expect(await annualFor({ by_country: { NG: { annual: 30 } } })).toBe(30);
+    });
+    it('falls back to the global default when there is no per-country entry', async () => {
+      expect(await annualFor({ default: { annual: 35 } })).toBe(35);
+    });
+    it('falls back to the scalar when neither per-country nor default is set', async () => {
+      expect(await annualFor({ by_country: { XX: { annual: 40 } } })).toBe(20);
+    });
+    it('honours a 0 override (no discount), not the scalar', async () => {
+      expect(await annualFor({ by_country: { NG: { annual: 0 } } })).toBe(0);
+    });
+  });
+
   it('D9: country pricing reflects DB fixture values', async () => {
     const res = await callGET();
     const body = await res.json();

@@ -8,7 +8,7 @@
  * per interval, either scalar — globally (`default`) and/or per country (`by_country`) — so another
  * country can differ later without code (B5). Shape:
  *   { default?: { annual?: <0-100>, quarterly?: <0-100> },
- *     by_country?: { "NG": { "annual": 10, "quarterly": 5 }, ... } }
+ *     by_country?: { "XX": { "annual": <0-100>, "quarterly": <0-100> }, ... } }  // XX + values illustrative only
  *
  * Resolution: for (country, interval) take the per-country value if set and valid, else the global
  * `default` value if set and valid, else NULL. NULL means "no override — use the platform_settings

@@ -373,18 +373,28 @@ export async function getAnnualDiscount(opts?: { useServiceClient?: boolean }): 
 }
 
 /**
+ * Fail safe for the quarterly discount reader: a bad stored value (negative, > 100, non-integer, NaN,
+ * non-number) must never yield a negative or NaN multiplier. Clamp to a whole integer in [0, 100];
+ * anything unusable falls back to 0 (no discount). The DB guard (M692) refuses bad writes, so this is
+ * defence in depth for already-stored or externally-written values.
+ */
+function clampDiscountPct(v: unknown): number {
+  return typeof v === 'number' && Number.isFinite(v) ? Math.min(100, Math.max(0, Math.trunc(v))) : 0;
+}
+
+/**
  * Get quarterly (every-3-months) discount multiplier (e.g., 0.95 for 5% off). F18/S12 (M692).
  * Reads from platform_settings (admin-configurable). Use sync version for client-side, async for server-side.
  */
 export function getQuarterlyDiscountSync(): { multiplier: number; percentage: number } {
   const settings = getPlatformSettingsSync();
-  const pct = settings.quarterly_discount_percentage;
+  const pct = clampDiscountPct(settings.quarterly_discount_percentage);
   return { multiplier: (100 - pct) / 100, percentage: pct };
 }
 
 export async function getQuarterlyDiscount(opts?: { useServiceClient?: boolean }): Promise<{ multiplier: number; percentage: number }> {
   const settings = await loadPlatformSettings(opts);
-  const pct = settings.quarterly_discount_percentage;
+  const pct = clampDiscountPct(settings.quarterly_discount_percentage);
   return { multiplier: (100 - pct) / 100, percentage: pct };
 }
 

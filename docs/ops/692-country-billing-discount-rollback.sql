@@ -2,12 +2,21 @@
 -- Rollback for M692 (quarterly discount scalar + per-country billing discount).
 --
 -- Reverses, in place and attribute-preserving, every M692 rewrite:
---   • the five commercial-config writer rewrites (strips the `country_discount` allowlist entry,
---     and the save-path validation block from _save_commercial_config_impl),
--- then drops the two validator functions and removes the seeded quarterly scalar. Idempotent and
+--   • the five commercial-config writer rewrites (strips the `country_discount` AND the
+--     `quarterly_discount_percentage` allowlist entries; the save-path `country_discount` validation
+--     block from _save_commercial_config_impl; and the quarterly 0-100 guard block from
+--     guard_commercial_settings),
+-- then drops the three validator functions and removes the seeded quarterly scalar. Idempotent and
 -- attribute-preserving, mirroring the M691 rollback style. M692 only APPENDED deterministic text to
--- existing anchors (after M691's `country_plan_price` entry), so removing exactly that text returns
--- each function to its pre-M692 form.
+-- existing anchors (after M691's `country_plan_price` entry, and before the guard's final RETURN), so
+-- removing exactly that text returns each function to its pre-M692 form.
+--
+-- NOTE — data this rollback does NOT touch: a `country_discount` value written by an activation save
+-- lives in historical `platform_config_versions` snapshot rows, which this file does not delete (it only
+-- reverses catalog objects and removes the quarterly seed row). After rollback nothing reads
+-- `country_discount` from new snapshots, and those historical rows are inert JSON. If an operator needs
+-- them gone (e.g. the key was set in error before rollback), delete/supersede them deliberately with a
+-- fresh authorized commercial save or a reviewed data migration — never by editing snapshot rows by hand.
 --
 -- M692 adds no SQL resolver, does not touch validate_fee_basis, and threads nothing into the fee
 -- readers, so there is nothing else to reverse. It is safe to DROP the validators here: no function
@@ -47,6 +56,14 @@ BEGIN
     IF (SELECT prosrc FROM pg_proc WHERE oid = r.sig::regprocedure) NOT LIKE '%M692%' THEN CONTINUE; END IF;
     v_def := replace(pg_get_functiondef(r.sig::regprocedure),
                      ', ''country_discount'' /* M692: per-country billing discount */', '');
+    v_def := replace(v_def,
+                     ', ''quarterly_discount_percentage'' /* M692: quarterly discount scalar */', '');
+    IF r.sig = 'public.guard_commercial_settings()' THEN
+      -- Strip the quarterly 0-100 guard block M692 inserted before the trigger's final RETURN.
+      v_def := replace(v_def,
+        E'IF TG_OP IN (''INSERT'', ''UPDATE'') AND NEW.key = ''quarterly_discount_percentage''\n     AND private.discount_percentage_problem(NEW.value) IS NOT NULL THEN\n    RAISE EXCEPTION ''quarterly_discount_percentage: %'', private.discount_percentage_problem(NEW.value); /* M692: quarterly 0-100 guard */\n  END IF;\n  ',
+        '');
+    END IF;
     IF r.sig LIKE 'public._save_commercial_config_impl%' THEN
       v_def := replace(v_def,
         E'IF p_key = ''country_discount'' AND private.country_discount_problem(p_value) IS NOT NULL THEN\n    RAISE EXCEPTION ''country_discount: %'', private.country_discount_problem(p_value); /* M692: validated */\n  END IF;\n  ',
@@ -57,9 +74,10 @@ BEGIN
   END LOOP;
 END $rb692w$;
 
--- 2. Drop the two validator functions (leaf helpers).
+-- 2. Drop the three validator functions (leaf helpers).
 DROP FUNCTION IF EXISTS private.country_discount_problem(jsonb);
 DROP FUNCTION IF EXISTS private.country_discount_block_problem(jsonb);
+DROP FUNCTION IF EXISTS private.discount_percentage_problem(jsonb);
 
 -- 3. Remove the seeded quarterly scalar (data row; no catalog proof depends on it).
 DELETE FROM public.platform_settings WHERE key = 'quarterly_discount_percentage';

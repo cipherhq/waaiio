@@ -8,8 +8,12 @@ of this same pricing build; only activation (live plan codes, NG values, switchi
 
 **What changed**
 - **New migration `supabase/migrations/692_country_billing_discount.sql`** — two jobs, both inert:
-  (1) seeds a new `quarterly_discount_percentage` platform setting (default 5, integer 0–100), mirroring
-  `annual_discount_percentage` (M216); (2) adds an optional `country_discount` key to the versioned
+  (1) seeds a new `quarterly_discount_percentage` platform setting (default 5, integer 0–100) and
+  classifies it as a commercial key — added to `v_commercial_keys` in every config writer and to both
+  admin COMMERCIAL_KEYS lists — so it is writable only through the versioned, step-up-protected save, with
+  the `guard_commercial_settings` trigger enforcing its integer 0–100 range on every write path (a direct
+  write of a bad value is refused too, via the new `private.discount_percentage_problem` validator);
+  (2) adds an optional `country_discount` key to the versioned
   commercial config with two SECURITY INVOKER validators (`private.country_discount_problem`,
   `private.country_discount_block_problem`; `search_path=''`, REVOKEd from PUBLIC/anon/authenticated/
   service_role), threaded through the five config-snapshot writers (`guard_commercial_settings`,
@@ -29,14 +33,22 @@ of this same pricing build; only activation (live plan codes, NG values, switchi
 - **`app/api/public/pricing/route.ts`** — threads `resolveCountryDiscount` for the annual discount
   display: the per-country override wins when set, defaulting to the snapshot's `annual_discount_percentage`.
 - Tests: `lib/__tests__/country-billing-discount.test.ts` (unit) and
-  `lib/__tests__/country-billing-discount-db.test.ts` (full-replay PG17, 13 tests, pinned in
-  `.github/workflows/ci.yml`; added to the `scripts/ci-main-app-tests.sh` exclude list).
+  `lib/__tests__/country-billing-discount-db.test.ts` (full-replay PG17, 18 tests, pinned in
+  `.github/workflows/ci.yml`; added to the `scripts/ci-main-app-tests.sh` exclude list) — the latter now
+  also proves quarterly is classified commercial in every writer and that its 0–100 range is enforced on
+  the versioned save and on a direct write. `issue-509` asserts the generic admin route refuses quarterly;
+  `public-pricing-projection` adds a handler test for the override → default → scalar → 0 chain.
 - `supabase/catalog-deltas/692_country_billing_discount.json` (oracle-generated).
 
-**What it affects** — nothing at runtime on merge. No `country_discount` value is written, so
-`resolveCountryDiscount` returns `null` on every path and the public pricing reader shows today's
-`annual_discount_percentage` (20) unchanged; the seeded quarterly 5 has no live reader yet. The admin
-tunables page (F11) and the later quarterly-display wiring will read the seeded scalar.
+**What it affects** — no pricing or displayed behaviour changes on merge. The migration does write one
+new `platform_settings` row (the `quarterly_discount_percentage` seed) and adds the commercial-key
+protection above, so from merge that key is writable only through the versioned save and bad values are
+refused on every write path. No `country_discount` value is written, so `resolveCountryDiscount` returns
+`null` on every path and the public pricing reader shows today's `annual_discount_percentage` unchanged;
+the seeded quarterly value has no live reader yet. The admin tunables page (F11) and the later
+quarterly-display wiring will read the seeded scalar. (Asymmetry, by design: `annual_discount_percentage`
+has no equivalent integer 0–100 guard yet — adding one is a stated precondition of the interval-charging
+slice, with its own test and activation-checklist entry.)
 
 **What could break** — the five config-snapshot writers are rewritten in place; the migration asserts
 namespace/security/config/owner/ACL are preserved and that every snapshot writer carries the key, and the

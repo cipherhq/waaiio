@@ -6,26 +6,30 @@
 -- (1) SEED the new `quarterly_discount_percentage` platform setting (default 5), mirroring
 --     `annual_discount_percentage` (M216, seeded 20). Integer 0–100. It is read only through the
 --     new TypeScript getters (`getQuarterlyDiscount`/`getQuarterlyDiscountSync`), which have no live
---     caller yet, so seeding it changes nothing at runtime; it exists so the admin tunables page
---     (F11) and the later quarterly-display wiring have a configured default to read. Unlike
---     `annual_discount_percentage`, it is NOT added to the config-snapshot scalar allowlist here:
---     quarterly billing is not displayed yet (month-only rule still in force), so nothing reads it
---     from the snapshot. That threading belongs to the later quarterly-display piece, not this one.
+--     caller yet, so seeding it changes no pricing at runtime; it exists so the admin tunables page
+--     (F11) and the later quarterly-display wiring have a configured default to read. Like
+--     `annual_discount_percentage`, it is classified as a commercial key here — added to
+--     `v_commercial_keys` in every config writer — so it can be written only through the versioned,
+--     step-up-protected save, never the generic admin route or a stray direct write; and the
+--     `guard_commercial_settings` trigger enforces its integer 0–100 range on every write path
+--     (a direct write of a bad value is refused, not just the versioned save).
 --
 -- (2) Add an optional `country_discount` key to the versioned commercial config. It lets an
 --     authorized config save override, per interval, either discount scalar — globally (`default`)
 --     and/or per country (`by_country`) — so another country can differ later without code (B5).
 --     Shape:
 --       { default?: { annual?: <0-100>, quarterly?: <0-100> },
---         by_country?: { "NG": { "annual": 10, "quarterly": 5 }, ... } }
+--         by_country?: { "XX": { "annual": <0-100>, "quarterly": <0-100> }, ... } }  -- XX + values illustrative only
 --     Resolution (TypeScript `resolveCountryDiscount`, used by the public pricing reader): for
 --     (country, interval) take the per-country value if set, else the global `default`, else NULL —
 --     and NULL means "no override, use the platform_settings scalar for that interval exactly".
 --
--- ACTIVATION GATE: this migration changes NOTHING on merge. No `country_discount` value is written,
--- so every path keeps today's annual_discount_percentage (20) and the seeded quarterly 5 is read by
--- nobody live. The Nigeria activation step lowers the annual scalar to 10 and sets any country
--- override — the same discipline M687 (plan_features), M689 (country_fee) and M691 (country_plan_price)
+-- ACTIVATION GATE: on merge this migration writes one new platform_settings row (the
+-- `quarterly_discount_percentage` seed) and adds the commercial-key protection described above; it
+-- changes NO pricing or displayed behaviour. No `country_discount` value is written, so every reader
+-- path keeps today's annual_discount_percentage and the seeded quarterly value is read by nobody live.
+-- Activation (Owner-gated) lowers the annual scalar and sets any country override to the planned
+-- values — the same discipline M687 (plan_features), M689 (country_fee) and M691 (country_plan_price)
 -- used. The seed is idempotent (ON CONFLICT DO NOTHING).
 --
 -- Billing discount is read only in TypeScript (no SQL function computes it), so like M691 this
@@ -104,6 +108,22 @@ $$;
 REVOKE ALL ON FUNCTION private.country_discount_block_problem(jsonb) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION private.country_discount_problem(jsonb) FROM PUBLIC, anon, authenticated, service_role;
 
+-- A discount-percentage scalar (the `quarterly_discount_percentage` platform setting): a whole integer
+-- 0–100 (0 = no discount). NULL when valid, else the first problem. The guard trigger below calls this
+-- on every write of the scalar, so a bad value is refused on the versioned save AND a direct write.
+CREATE OR REPLACE FUNCTION private.discount_percentage_problem(v jsonb) RETURNS text
+LANGUAGE plpgsql IMMUTABLE SECURITY INVOKER SET search_path = '' AS $$
+DECLARE n numeric;
+BEGIN
+  IF v IS NULL OR jsonb_typeof(v) IS DISTINCT FROM 'number' THEN RETURN 'must be a number'; END IF;
+  n := (v #>> '{}')::numeric;
+  IF n <> trunc(n) THEN RETURN 'must be a whole number'; END IF;
+  IF n < 0 OR n > 100 THEN RETURN 'must be between 0 and 100'; END IF;
+  RETURN NULL;
+END;
+$$;
+REVOKE ALL ON FUNCTION private.discount_percentage_problem(jsonb) FROM PUBLIC, anon, authenticated, service_role;
+
 -- ── 2. Carry `country_discount` through every config-snapshot writer + validate on save ────────────
 -- Same in-place, attribute-preserving, idempotent rewrite M598/M687/M689/M691 used. Each allowlist now
 -- ends in 'country_plan_price' /* M691: per-country plan price */ (exactly once per function); append
@@ -121,11 +141,11 @@ BEGIN
   FOR r IN SELECT * FROM (VALUES
     ('public.guard_commercial_settings()',
      '''country_plan_price'' /\* M691: per-country plan price \*/',
-     '''country_plan_price'' /* M691: per-country plan price */, ''country_discount'' /* M692: per-country billing discount */',
+     '''country_plan_price'' /* M691: per-country plan price */, ''country_discount'' /* M692: per-country billing discount */, ''quarterly_discount_percentage'' /* M692: quarterly discount scalar */',
      'M692: per-country billing discount'),
     ('public._save_commercial_config_impl(uuid,text,jsonb,text,uuid)',
      '''country_plan_price'' /\* M691: per-country plan price \*/',
-     '''country_plan_price'' /* M691: per-country plan price */, ''country_discount'' /* M692: per-country billing discount */',
+     '''country_plan_price'' /* M691: per-country plan price */, ''country_discount'' /* M692: per-country billing discount */, ''quarterly_discount_percentage'' /* M692: quarterly discount scalar */',
      'M692: per-country billing discount'),
     ('public._save_commercial_config_impl(uuid,text,jsonb,text,uuid)',
      'IF p_key = ''country_plan_price'' AND private\.country_plan_price_problem',
@@ -136,16 +156,28 @@ BEGIN
      'M692: validated'),
     ('public._save_messaging_config_impl(uuid,jsonb,jsonb,jsonb,uuid,text)',
      '''country_plan_price'' /\* M691: per-country plan price \*/',
-     '''country_plan_price'' /* M691: per-country plan price */, ''country_discount'' /* M692: per-country billing discount */',
+     '''country_plan_price'' /* M691: per-country plan price */, ''country_discount'' /* M692: per-country billing discount */, ''quarterly_discount_percentage'' /* M692: quarterly discount scalar */',
      'M692: per-country billing discount'),
     ('public.switch_country_provider(text,text,uuid,uuid)',
      '''country_plan_price'' /\* M691: per-country plan price \*/',
-     '''country_plan_price'' /* M691: per-country plan price */, ''country_discount'' /* M692: per-country billing discount */',
+     '''country_plan_price'' /* M691: per-country plan price */, ''country_discount'' /* M692: per-country billing discount */, ''quarterly_discount_percentage'' /* M692: quarterly discount scalar */',
      'M692: per-country billing discount'),
     ('public.save_provider_plan_refs(text,jsonb,uuid,uuid,jsonb)',
      '''country_plan_price'' /\* M691: per-country plan price \*/',
-     '''country_plan_price'' /* M691: per-country plan price */, ''country_discount'' /* M692: per-country billing discount */',
-     'M692: per-country billing discount')
+     '''country_plan_price'' /* M691: per-country plan price */, ''country_discount'' /* M692: per-country billing discount */, ''quarterly_discount_percentage'' /* M692: quarterly discount scalar */',
+     'M692: per-country billing discount'),
+    -- The guard trigger enforces quarterly_discount_percentage's integer 0–100 range on EVERY write
+    -- (versioned save and direct) — it fires BEFORE INSERT/UPDATE on platform_settings, so a direct
+    -- service_role write of a bad value is refused too, not just the versioned save. Inserted before
+    -- the trigger's final RETURN; single-match on that line.
+    ('public.guard_commercial_settings()',
+     'IF TG_OP = ''DELETE'' THEN RETURN OLD; ELSE RETURN NEW; END IF;',
+     'IF TG_OP IN (''INSERT'', ''UPDATE'') AND NEW.key = ''quarterly_discount_percentage''
+     AND private.discount_percentage_problem(NEW.value) IS NOT NULL THEN
+    RAISE EXCEPTION ''quarterly_discount_percentage: %'', private.discount_percentage_problem(NEW.value); /* M692: quarterly 0-100 guard */
+  END IF;
+  IF TG_OP = ''DELETE'' THEN RETURN OLD; ELSE RETURN NEW; END IF;',
+     'M692: quarterly 0-100 guard')
   ) AS t(sig, pattern, replacement, marker) LOOP
     v_oid := to_regprocedure(r.sig);
     IF v_oid IS NULL THEN RAISE EXCEPTION 'M692: % is missing', r.sig; END IF;
@@ -167,6 +199,9 @@ BEGIN
             WHERE p.prosrc ~ 'INSERT\s+INTO\s+(public\.)?platform_config_versions' LOOP
     IF r.prosrc NOT LIKE '%''country_discount''%' THEN
       RAISE EXCEPTION 'M692: % writes a config snapshot without country_discount', r.sig;
+    END IF;
+    IF r.prosrc NOT LIKE '%''quarterly_discount_percentage''%' THEN
+      RAISE EXCEPTION 'M692: % writes a config snapshot without quarterly_discount_percentage', r.sig;
     END IF;
   END LOOP;
 END $m692_config$;

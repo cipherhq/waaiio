@@ -38,6 +38,7 @@ function sqlMayFail(statement: string): string {
 const VALIDATORS = [
   'private.country_discount_problem(jsonb)',
   'private.country_discount_block_problem(jsonb)',
+  'private.discount_percentage_problem(jsonb)',
 ] as const;
 const WRITERS = [
   'public.guard_commercial_settings()',
@@ -58,7 +59,7 @@ const canExec = (role: string, sig: string) => sql(`SELECT has_function_privileg
 
 describe('M692 per-country billing discount (real PostgreSQL, full migration history)', () => {
   describe('1. catalog final state', () => {
-    it('the two validators exist, SECURITY INVOKER, search_path pinned, no browser/service grant', () => {
+    it('the validators exist, SECURITY INVOKER, search_path pinned, no browser/service grant', () => {
       for (const sig of VALIDATORS) {
         const a = attrs(sig);
         expect(a.schema).toBe('private');
@@ -80,6 +81,12 @@ describe('M692 per-country billing discount (real PostgreSQL, full migration his
         AND prosrc NOT LIKE '%country_discount%'`)).toBe('0');
     });
 
+    it('quarterly_discount_percentage is classified commercial in every writer v_commercial_keys', () => {
+      for (const sig of WRITERS) {
+        expect(sql(`SELECT prosrc LIKE '%quarterly_discount_percentage%' FROM pg_proc WHERE oid = '${sig}'::regprocedure`)).toBe('t');
+      }
+    });
+
     it('M692 adds no SQL resolver and touches no fee function (TS-only reader)', () => {
       expect(sql(`SELECT count(*) FROM pg_proc WHERE proname LIKE 'country_discount_for%'`)).toBe('0');
       // validate_fee_basis is untouched by M692.
@@ -94,7 +101,7 @@ describe('M692 per-country billing discount (real PostgreSQL, full migration his
   describe('2. validator semantics', () => {
     const problem = (v: string) => sql(`SELECT COALESCE(private.country_discount_problem('${v}'::jsonb), 'NULL')`);
     it('accepts well-formed values (by_country, default, 0, empty)', () => {
-      expect(problem(`{"by_country":{"NG":{"annual":10,"quarterly":5}},"default":{"annual":15}}`)).toBe('NULL');
+      expect(problem(`{"by_country":{"XX":{"annual":40,"quarterly":10}},"default":{"annual":25}}`)).toBe('NULL');
       expect(problem(`{"by_country":{"GB":{"quarterly":0}}}`)).toBe('NULL');
       expect(problem(`{}`)).toBe('NULL');
     });
@@ -141,12 +148,54 @@ describe('M692 per-country billing discount (real PostgreSQL, full migration his
         ROLLBACK;`);
     }
 
-    it('a well-formed country_discount persists in the config snapshot', () => {
-      const back = saveAndReadBack(`{"by_country":{"NG":{"annual":10,"quarterly":5}}}`);
-      expect(back).toContain('10');
+    it('a well-formed country_discount persists in the config snapshot with the exact saved structure', () => {
+      const back = saveAndReadBack(`{"by_country":{"XX":{"annual":40,"quarterly":10}},"default":{"quarterly":0}}`);
+      expect(JSON.parse(back)).toEqual({ by_country: { XX: { annual: 40, quarterly: 10 } }, default: { quarterly: 0 } });
     });
     it('a malformed country_discount is refused on the real save path', () => {
-      expect(saveExpectFail(`{"by_country":{"NG":{"annual":150}}}`)).toContain('country_discount');
+      expect(saveExpectFail(`{"by_country":{"XX":{"annual":150}}}`)).toContain('country_discount');
+    });
+  });
+
+  describe('5. quarterly_discount_percentage integer 0-100 enforced on every write path', () => {
+    const admin = randomUUID();
+    const seed = `INSERT INTO auth.users (id, email, raw_app_meta_data) VALUES ('${admin}', '${admin}@test.local', '{"role":"admin"}'::jsonb)
+        ON CONFLICT (id) DO UPDATE SET raw_app_meta_data = EXCLUDED.raw_app_meta_data;
+      INSERT INTO public.profiles (id, email) VALUES ('${admin}', '${admin}@test.local') ON CONFLICT DO NOTHING;`;
+    /** Save a scalar key through the versioned (step-up-protected) save; throws on DB error. */
+    function saveScalar(key: string, value: string): string {
+      return sql(`BEGIN;
+        ${seed}
+        SET LOCAL ROLE service_role;
+        SELECT svc_save_commercial_config('${admin}'::uuid, '${key}', '${value}'::jsonb, 'test', public.get_effective_config_version_id());
+        RESET ROLE;
+        ROLLBACK;`);
+    }
+    function saveScalarMayFail(key: string, value: string): string {
+      return sqlMayFail(`BEGIN;
+        ${seed}
+        SET LOCAL ROLE service_role;
+        SELECT svc_save_commercial_config('${admin}'::uuid, '${key}', '${value}'::jsonb, 'test', public.get_effective_config_version_id());
+        ROLLBACK;`);
+    }
+
+    it('the versioned save accepts 0, 5 and 100', () => {
+      for (const v of ['0', '5', '100']) expect(() => saveScalar('quarterly_discount_percentage', v)).not.toThrow();
+    });
+    it('the versioned save refuses -1, 101, 7.5, text and null', () => {
+      for (const bad of ['-1', '101', '7.5', '"5"', 'null']) {
+        expect(saveScalarMayFail('quarterly_discount_percentage', bad)).toContain('quarterly_discount_percentage');
+      }
+    });
+    it('a direct (non-versioned) write of a bad value is refused by the guard trigger', () => {
+      const err = sqlMayFail(`BEGIN;
+        SET LOCAL ROLE service_role;
+        UPDATE public.platform_settings SET value = '999'::jsonb WHERE key = 'quarterly_discount_percentage';
+        ROLLBACK;`);
+      expect(err.toLowerCase()).toMatch(/quarterly_discount_percentage|commercial key/);
+    });
+    it('saving an annual_discount_percentage value still works exactly as before', () => {
+      expect(() => saveScalar('annual_discount_percentage', '25')).not.toThrow();
     });
   });
 
