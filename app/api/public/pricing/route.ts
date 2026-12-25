@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/service';
+import { resolveCountryPlanPrice, type CountryPlanPriceConfig } from '@/lib/payments/planPrice';
 
 /**
  * Public-safe pricing projection — #270
@@ -136,14 +137,20 @@ export async function GET(request: NextRequest) {
       }
     }
 
+    // F1 (M691): a per-country plan-price override in the config snapshot wins for display when set,
+    // so the pricing page shows exactly what checkout will charge. Inert by default — absent key →
+    // resolveCountryPlanPrice returns null → the countries.pricing price is shown unchanged.
+    const planPriceConfig = (snapshot.country_plan_price ?? null) as CountryPlanPriceConfig | null;
+
     // 6. Build safe country pricing projection — all 3 tiers required
     const countryPricing = (countryRow.pricing as Record<string, Record<string, unknown>>) || {};
     const safeCountryPricing: Record<string, { price: number; feeFlat: number; feePercentage: number }> = {};
     for (const tier of ['free', 'growth', 'business'] as const) {
       const tp = countryPricing[tier];
       if (tp && typeof tp.price === 'number' && typeof tp.feeFlat === 'number' && typeof tp.feePercentage === 'number') {
+        const ov = resolveCountryPlanPrice(planPriceConfig, countryRow.code as string, tier);
         safeCountryPricing[tier] = {
-          price: tp.price,
+          price: ov ? ov.price : tp.price,
           feeFlat: tp.feeFlat,
           feePercentage: tp.feePercentage,
         };
@@ -167,7 +174,8 @@ export async function GET(request: NextRequest) {
         for (const tier of ['free', 'growth', 'business'] as const) {
           const tp = p[tier];
           if (tp && typeof tp.price === 'number' && typeof tp.feeFlat === 'number' && typeof tp.feePercentage === 'number') {
-            pricing[tier] = { price: tp.price, feeFlat: tp.feeFlat, feePercentage: tp.feePercentage };
+            const ov = resolveCountryPlanPrice(planPriceConfig, c.code as string, tier);
+            pricing[tier] = { price: ov ? ov.price : tp.price, feeFlat: tp.feeFlat, feePercentage: tp.feePercentage };
           }
         }
         // Only include countries with complete tier pricing

@@ -2,6 +2,8 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { formatCurrency, type SubscriptionTier, type CountryCode } from '@/lib/constants';
+import { resolveCountryPlanPrice } from '@/lib/payments/planPrice';
+import { loadPlatformSettings } from '@/lib/platformSettings';
 
 const VALID_PLANS: SubscriptionTier[] = ['growth', 'business'];
 
@@ -98,7 +100,12 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const monthlyPrice = tierPricing.price;
+    // F1 (M691): a per-country plan-price override wins when set, replacing both the price and —
+    // because Paystack takes the charge amount from the plan code — the provider plan refs. Inert by
+    // default: null unless a country_plan_price value is set, then today's countries.pricing applies.
+    const settings = await loadPlatformSettings({ useServiceClient: true });
+    const planOverride = resolveCountryPlanPrice(settings.country_plan_price, countryCode, plan as string);
+    const monthlyPrice = planOverride ? planOverride.price : tierPricing.price;
 
     const { data: profile } = await supabase
       .from('profiles')
@@ -112,8 +119,10 @@ export async function POST(request: NextRequest) {
       ? `${appUrl}${callback}`
       : `${appUrl}/get-started?step=success&business_id=${business_id}`;
 
-    // Provider-neutral plan ref resolution
-    const providerRefs = (tierPricing as Record<string, unknown>).provider_plan_refs as Record<string, string> | undefined;
+    // Provider-neutral plan ref resolution. F1 (M691): an override's refs win so the Paystack plan
+    // code matches the overridden amount; absent → today's countries.pricing refs.
+    const providerRefs = (planOverride?.provider_plan_refs
+      ?? (tierPricing as Record<string, unknown>).provider_plan_refs) as Record<string, string> | undefined;
 
     // Paystack path
     if (gateway === 'paystack') {
