@@ -10,34 +10,34 @@ import { describe, it, expect } from 'vitest';
 import { resolveCountryDiscount, type CountryDiscountConfig } from '@/lib/payments/billingDiscount';
 
 const CFG: CountryDiscountConfig = {
-  default: { annual: 15 },
+  default: { annual: 25 },
   by_country: {
-    NG: { annual: 10, quarterly: 5 },
+    XX: { annual: 40, quarterly: 10 },
     GB: { quarterly: 0 },
   },
 };
 
 describe('resolveCountryDiscount', () => {
   it('is inert when no config is set (null/undefined/empty)', () => {
-    expect(resolveCountryDiscount(null, 'NG', 'annual')).toBeNull();
-    expect(resolveCountryDiscount(undefined, 'NG', 'quarterly')).toBeNull();
-    expect(resolveCountryDiscount({}, 'NG', 'annual')).toBeNull();
+    expect(resolveCountryDiscount(null, 'XX', 'annual')).toBeNull();
+    expect(resolveCountryDiscount(undefined, 'XX', 'quarterly')).toBeNull();
+    expect(resolveCountryDiscount({}, 'XX', 'annual')).toBeNull();
   });
 
   it('returns the per-country value when set', () => {
-    expect(resolveCountryDiscount(CFG, 'NG', 'annual')).toBe(10);
-    expect(resolveCountryDiscount(CFG, 'NG', 'quarterly')).toBe(5);
+    expect(resolveCountryDiscount(CFG, 'XX', 'annual')).toBe(40);
+    expect(resolveCountryDiscount(CFG, 'XX', 'quarterly')).toBe(10);
   });
 
   it('per-country wins over default for the same interval', () => {
-    // default.annual is 15, NG overrides to 10
-    expect(resolveCountryDiscount(CFG, 'NG', 'annual')).toBe(10);
+    // default.annual is 25, XX overrides to 40
+    expect(resolveCountryDiscount(CFG, 'XX', 'annual')).toBe(40);
   });
 
   it('falls back to default when the country has no value for that interval', () => {
-    // GB has no annual entry, so default.annual (15) applies
-    expect(resolveCountryDiscount(CFG, 'GB', 'annual')).toBe(15);
-    // no default.quarterly and NG-only quarterly → an unlisted country gets null
+    // GB has no annual entry, so default.annual (25) applies
+    expect(resolveCountryDiscount(CFG, 'GB', 'annual')).toBe(25);
+    // no default.quarterly and XX-only quarterly → an unlisted country gets null
     expect(resolveCountryDiscount(CFG, 'US', 'quarterly')).toBeNull();
   });
 
@@ -46,13 +46,13 @@ describe('resolveCountryDiscount', () => {
   });
 
   it('returns null for an interval with no per-country and no default value', () => {
-    expect(resolveCountryDiscount({ by_country: { NG: { annual: 10 } } }, 'NG', 'quarterly')).toBeNull();
+    expect(resolveCountryDiscount({ by_country: { XX: { annual: 40 } } }, 'XX', 'quarterly')).toBeNull();
   });
 
   it('ignores an out-of-range, non-integer or non-number value (fails closed to the scalar)', () => {
     const bad: CountryDiscountConfig = {
       by_country: {
-        NG: {
+        XX: {
           annual: 150, // > 100
           // @ts-expect-error intentionally malformed for the guard
           quarterly: 'x',
@@ -61,14 +61,14 @@ describe('resolveCountryDiscount', () => {
         FR: { annual: 7.5 }, // fractional, not an integer — rejected at runtime
       },
     };
-    expect(resolveCountryDiscount(bad, 'NG', 'annual')).toBeNull();
-    expect(resolveCountryDiscount(bad, 'NG', 'quarterly')).toBeNull();
+    expect(resolveCountryDiscount(bad, 'XX', 'annual')).toBeNull();
+    expect(resolveCountryDiscount(bad, 'XX', 'quarterly')).toBeNull();
     expect(resolveCountryDiscount(bad, 'GB', 'annual')).toBeNull();
     expect(resolveCountryDiscount(bad, 'FR', 'annual')).toBeNull();
   });
 
   it('treats a null country as "no per-country value" and uses default only', () => {
-    expect(resolveCountryDiscount(CFG, null, 'annual')).toBe(15);
+    expect(resolveCountryDiscount(CFG, null, 'annual')).toBe(25);
     expect(resolveCountryDiscount(CFG, undefined, 'quarterly')).toBeNull();
   });
 });
