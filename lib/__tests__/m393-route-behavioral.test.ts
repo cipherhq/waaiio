@@ -47,7 +47,7 @@ vi.mock('@/lib/constants', () => ({
 // Create a chainable mock for supabase .from()
 function chain(resolveData: any = null) {
   const c: any = {};
-  for (const m of ['select', 'insert', 'update', 'delete', 'eq', 'neq', 'lt', 'in', 'is', 'or', 'order', 'limit']) {
+  for (const m of ['select', 'insert', 'update', 'delete', 'eq', 'neq', 'not', 'lt', 'in', 'is', 'or', 'order', 'limit']) {
     c[m] = vi.fn(() => c);
   }
   c.single = vi.fn().mockResolvedValue({ data: resolveData, error: null });
