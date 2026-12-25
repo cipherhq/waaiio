@@ -16,11 +16,11 @@ vi.mock('framer-motion', () => ({
   useScroll: () => ({ scrollYProgress: 0 }), useTransform: () => 0, useReducedMotion: () => true, useInView: () => true,
 }));
 vi.mock('@/components/marketing/LiveBotDemo', () => ({ default: () => null }));
-vi.mock('@/components/marketing/HeroAutomationFlow', () => ({ default: () => null }));
 vi.mock('@/components/dashboard/DashboardProvider', () => ({ useDashboard: () => ({ business: { id: 'reseller-biz' }, switchBusiness: vi.fn() }) }));
 vi.mock('@/components/marketing/AnimatedSection', () => ({ default: ({ children }: { children?: React.ReactNode }) => <div>{children}</div> }));
 
 import AboutPage from '@/app/(marketing)/about/page';
+import FaqPage from '@/app/(marketing)/faq/page';
 import FeaturesPage from '@/app/(marketing)/features/page';
 import HelpPage from '@/app/(marketing)/help/page';
 import HomePage from '@/app/(marketing)/page';
@@ -56,13 +56,20 @@ describe('Ghana shows as "Coming soon" on the public website', () => {
     expect(text()).not.toMatch(/5 countries|\(Nigeria, Ghana\)/);
   });
 
-  it('home: the payments FAQ and its Google data say "Ghana coming soon"', async () => {
+  it('home: the payments list says Ghana is coming soon and names a provider for the four live countries', async () => {
     render(await HomePage());
+    const list = [...document.querySelectorAll('dl > div')].map((row) => [...row.children].map((c) => c.textContent));
+    expect(list).toEqual([['Nigeria', 'Paystack'], ['United States', 'Stripe'], ['United Kingdom', 'Stripe'], ['Canada', 'Stripe'], ['Ghana', 'Coming soon']]);
+    expect(text()).not.toMatch(/Nigeria, Ghana/);
+  });
+
+  it('/faq: the countries answer and its Google data say Ghana is coming soon', async () => {
+    render(await FaqPage());
+    const answer = 'Nigeria, the United States, the United Kingdom and Canada. Ghana is coming soon.';
     const faq = [...document.querySelectorAll('script[type="application/ld+json"]')]
       .map((s) => JSON.parse(s.textContent!)).find((d) => d['@type'] === 'FAQPage').mainEntity;
-    const payments = faq.find((e: { name: string }) => e.name === 'How do payments work?').acceptedAnswer.text;
-    expect(payments).toContain('We support Paystack (Nigeria; Ghana coming soon), Stripe (US, UK, Canada)');
-    expect(text()).not.toMatch(/Nigeria, Ghana/);
+    expect(faq.find((e: { name: string }) => e.name === 'Which countries can use it?').acceptedAnswer.text).toBe(answer);
+    expect(screen.getByText('Which countries can use it?').closest('details')!.textContent).toContain(answer);
   });
 
   it('/features: the Paystack card says Nigeria; Ghana coming soon', () => {

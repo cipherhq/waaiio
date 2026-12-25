@@ -11,7 +11,21 @@ test.describe('Marketing Pages', () => {
     await expect(page.locator('a[href*="get-started"]').first()).toBeAttached();
 
     // FAQ section
-    await expect(page.getByText('Frequently Asked Questions')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Before you start' })).toBeVisible();
+  });
+
+  test('homepage test chat can be used', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('link', { name: 'Try the chat' }).click();
+    await page.getByTestId('demo-options').getByRole('button', { name: 'Manicure' }).click();
+    await expect(page.getByRole('log')).toContainText('Choose a date for your appointment.');
+  });
+
+  test('FAQ page answers a search and opens from the header', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'FAQ' }).click();
+    await page.getByRole('searchbox', { name: 'Search the questions' }).fill('Ghana');
+    await expect(page.getByText('Ghana is coming soon.')).toBeVisible();
   });
 
   test('pricing page loads', async ({ page }) => {
@@ -111,10 +125,10 @@ test.describe('Launch banner — mocked API integration', () => {
     const announcement = page.waitForResponse('**/api/site-announcement');
     await page.goto('/');
     await announcement;
-    await expect(page.getByRole('heading', { level: 1 })).toContainText('Your business');
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('WhatsApp');
     await expect(page.locator('[data-testid="launch-strip"]')).toHaveCount(0);
     await expect(page.locator('[data-testid="launch-modal"]')).toHaveCount(0);
-    await expect(page.getByRole('link', { name: 'Get Started', exact: true }).first()).toHaveAttribute('href', '/get-started');
+    await expect(page.getByRole('main').getByRole('link', { name: 'Start free', exact: true }).first()).toHaveAttribute('href', '/get-started');
     await expect(page.getByRole('link', { name: /Get (Launch )?Updates/i })).toHaveCount(0);
   });
 

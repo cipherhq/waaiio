@@ -361,7 +361,7 @@ export default function LiveBotDemo() {
                       style={from === 'user' ? { backgroundColor: '#DCF8C6' } : undefined}
                     >
                       {text.split(/(\*[^*]+\*)/g).map((part, index) => part.startsWith('*') && part.endsWith('*') ? <strong key={index}>{part.slice(1, -1)}</strong> : part)}
-                      <div aria-hidden="true" className="mt-1 text-right text-[10px] text-gray-400">12:{String(30 + i).padStart(2, '0')} {from === 'user' && <span className="ml-1 text-sky-600">✓✓</span>}</div>
+                      <div aria-hidden="true" className="mt-1 text-right text-[10px] text-gray-600">12:{String(30 + i).padStart(2, '0')} {from === 'user' && <span className="ml-1 text-sky-600">✓✓</span>}</div>
                     </div>
                     {/* Tappable options — shown only on the last bot message while waiting */}
                     {isLastBotMsg && waitingForInput && opts && (
@@ -421,7 +421,7 @@ export default function LiveBotDemo() {
           </button>
         </div>
       </div>
-      <p className="mt-3 text-center text-xs text-gray-400">
+      <p className="mt-3 text-center text-xs text-gray-600">
         Interactive simulation · Example businesses and prices. No messages, bookings, or payments are sent. Actual steps depend on the merchant’s settings.
       </p>
     </div>

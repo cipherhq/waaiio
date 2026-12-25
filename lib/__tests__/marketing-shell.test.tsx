@@ -32,7 +32,7 @@ describe('header', () => {
     const h = await header();
     const links = within(h.getByRole('navigation', { name: 'Main' })).getAllByRole('link');
     expect(links.map((l) => [l.textContent, l.getAttribute('href')])).toEqual([
-      ['Features', '/features'], ['Pricing', '/pricing'], ['FAQ', '/#faq'], ['Help', '/help'],
+      ['Features', '/features'], ['Pricing', '/pricing'], ['FAQ', '/faq'], ['Help', '/help'],
     ]);
     expect(h.getByRole('link', { name: 'Start free' }).getAttribute('href')).toBe('/get-started');
     expect(h.getByRole('link', { name: 'Log in' }).getAttribute('href')).toBe('/login');
@@ -69,6 +69,8 @@ describe('phone menu', () => {
     expect(phoneMenu()?.id).toBe(menuButton().getAttribute('aria-controls'));
     fireEvent.click(menuButton());
     expect(phoneMenu()).toBeNull();
+    // Never point a screen reader at a menu that is not on the page.
+    expect(menuButton().hasAttribute('aria-controls')).toBe(false);
   });
 
   it('lists the same links as the header, plus log-in', async () => {
@@ -117,8 +119,8 @@ describe('no dead links', () => {
     }
   });
 
-  it('the FAQ link has somewhere to land', () => {
-    expect(readFileSync('app/(marketing)/HomeClient.tsx', 'utf-8')).toContain('id="faq"');
+  it('older links to /#faq still land on the questions', () => {
+    expect(readFileSync('app/(marketing)/page.tsx', 'utf-8')).toContain('id="faq"');
   });
 
   it('keeps Directory and White Label reachable from the footer', () => {

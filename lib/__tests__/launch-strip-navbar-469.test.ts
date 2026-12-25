@@ -24,8 +24,8 @@ const navbarSource = readFileSync(
   'utf-8'
 );
 
-const homeClientSource = readFileSync(
-  resolve(__dirname, '../../app/(marketing)/HomeClient.tsx'),
+const homeSource = readFileSync(
+  resolve(__dirname, '../../app/(marketing)/page.tsx'),
   'utf-8'
 );
 
@@ -97,16 +97,10 @@ describe('#469 /launch suppression preserved', () => {
 });
 
 describe('#469 Meta Partner trust badge', () => {
-  it('homepage trust section includes Meta Partner badge with official SVG', () => {
-    expect(homeClientSource).toContain('meta-business-partner.svg');
-    expect(homeClientSource).toContain('alt="Meta Business Partner"');
-    expect(homeClientSource).toContain('data-testid="meta-partner-badge"');
-  });
-
-  it('trust section still includes WhatsApp, Stripe, and Paystack', () => {
-    expect(homeClientSource).toContain('Built on WhatsApp Business Platform');
-    expect(homeClientSource).toContain('Stripe');
-    expect(homeClientSource).toContain('Paystack');
+  // Meta and WhatsApp are named in the footer of every page (hero-trust-social-481.test.ts).
+  it('homepage names Stripe and Paystack', () => {
+    expect(homeSource).toContain('Stripe');
+    expect(homeSource).toContain('Paystack');
   });
 
   it('meta partner SVG asset exists in public directory', () => {
