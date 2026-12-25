@@ -1,13 +1,13 @@
 'use client';
 
-export default function PrivacyChoicesButton() {
+export default function PrivacyChoicesButton({ className }: { className?: string }) {
   return (
     <button
       onClick={() => {
         localStorage.removeItem('waaiio_cookie_consent');
         window.location.reload();
       }}
-      className="text-sm text-gray-400 hover:text-white transition"
+      className={className}
     >
       Your Privacy Choices
     </button>
