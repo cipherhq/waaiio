@@ -96,7 +96,10 @@ export type StepUpAction =
   // Waaiio Verify enterprise groups (#1385 ES5, M682): both grant or end access across
   // businesses. EQ1 A leaves no third action, because only the brand's own owner activates a link.
   | 'genuine_group_member_invite'
-  | 'genuine_group_close';
+  | 'genuine_group_close'
+  // Waaiio Delivery stops and Owner report (M688): consumed inside private.wds_clear / private.wdo_settings_set; never passkey-waivable
+  | 'delivery_stop_clear'
+  | 'delivery_report_settings';
 
 const STEP_UP_MAX_AGE_SECONDS = 300; // 5 minutes
 

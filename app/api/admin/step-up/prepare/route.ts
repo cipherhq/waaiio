@@ -24,6 +24,7 @@ const VALID_ACTIONS: StepUpAction[] = [
   'late_payment_hand_close', 'late_payment_reclassify', 'late_payment_custody_correct',
   'titan_dva_test_authorize_held_recovery', 'titan_dva_test_reconcile_held', 'titan_dva_test_repair_confirmation',
   'titan_dva_test_configure', 'titan_dva_shop_enrollment', 'titan_dva_test_rollout', 'titan_dva_refund_reserve',
+  'delivery_stop_clear', 'delivery_report_settings',
 ];
 
 export async function OPTIONS(request: NextRequest) {

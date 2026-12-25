@@ -42,8 +42,18 @@ NODE
 # before = oracle + rollback; again = before + M682 + rollback; redo = before + M682.
 # Required: again equals before (the rollback is exact, step-up CHECK included) and redo equals
 # the oracle (M682 reapplies cleanly on top of its own rollback).
+#
+# M688 (Waaiio Delivery PR-5b) sits above M682 and rewrites the same single
+# admin_step_up_authorizations_action_type_check constraint, adding two delivery actions. M682's
+# reapply restates that constraint to its own (pre-M688) list, so redo can never match an oracle
+# that still carries M688's actions. Exclude M688 from this proof — exactly as the titan verifies
+# use waaiio_pre_titan_oracle — by rolling it back on every proof database and on a comparison
+# baseline, so M682 is measured against the catalog as it stood before M688.
+createdb --template=waaiio_release_oracle m682_oracle_base
+psql -q -v ON_ERROR_STOP=1 -d m682_oracle_base -f docs/ops/688-waaiio-delivery-alerts-stops-rollback.sql
 for db in m682_before m682_again m682_redo; do
   createdb --template=waaiio_release_oracle "$db"
+  psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/688-waaiio-delivery-alerts-stops-rollback.sql
   psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/682-genuine-group-authority-rollback.sql
 done
 for db in m682_again m682_redo; do
@@ -57,6 +67,6 @@ for q in \
   "SELECT conrelid::regclass||' '||conname||' '||md5(pg_get_constraintdef(oid)) FROM pg_constraint WHERE connamespace IN ('public'::regnamespace,'private'::regnamespace) ORDER BY 1" \
   "SELECT tgrelid::regclass||' '||tgname||' '||md5(pg_get_triggerdef(oid)) FROM pg_trigger WHERE NOT tgisinternal ORDER BY 1"; do
   diff <(psql -Atd m682_before -c "$q") <(psql -Atd m682_again -c "$q")
-  diff <(psql -Atd waaiio_release_oracle -c "$q") <(psql -Atd m682_redo -c "$q")
+  diff <(psql -Atd m682_oracle_base -c "$q") <(psql -Atd m682_redo -c "$q")
 done
 echo "M682 rollback proof: rollback exact, M682 reapplies to the same catalog"

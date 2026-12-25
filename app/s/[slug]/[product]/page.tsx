@@ -5,6 +5,7 @@ import { createServiceClient } from '@/lib/supabase/service';
 import { serializeJsonLd } from '@/lib/utils/json-ld';
 import { loadPublicProduct, productUrlId, type ProductResult } from '@/lib/shop/public-shop';
 import { loadShopBusiness, siteUrl, type PublicShopBusiness } from '../load';
+import { publicShopUrl } from '@/lib/shop/shop-url';
 import { NotAvailable, OrderButton, PageShell } from '../shop-ui';
 import PhotoCarousel from './PhotoCarousel';
 import { CartFloatingButton, ProductCartPicker } from '../web-cart-ui';
@@ -48,7 +49,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   if (!page) return { title: 'Business Not Found | Waaiio' };
 
   const { business, result: { product } } = page;
-  const url = `${siteUrl()}/s/${slug}/${productUrlId(product)}`;
+  const url = publicShopUrl(slug, productUrlId(product));
   const desc = product.description || `${product.name} from ${business.name}. Order on WhatsApp.`;
   const image = product.images[0] || business.logo_url || `${siteUrl()}/opengraph-image`;
   return {
@@ -77,7 +78,7 @@ export default async function PublicProductPage({ params }: PageProps) {
     '@context': 'https://schema.org',
     '@type': 'Product',
     name: product.name,
-    url: `${siteUrl()}/s/${slug}/${canonicalId}`,
+    url: publicShopUrl(slug, canonicalId),
     ...(product.description ? { description: product.description } : {}),
     ...(product.images.length > 0 ? { image: product.images } : {}),
     ...(product.category ? { category: product.category } : {}),

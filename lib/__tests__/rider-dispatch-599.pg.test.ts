@@ -1230,6 +1230,9 @@ describe('rollback and re-run (Release Gate V2 §2)', () => {
     const ROLLBACK_631 = strip('docs/ops/631-waaiio-delivery-manual-rider-payments-rollback.sql');
     // M635 (manual pay hold) replaces M624/M631 functions: rolled back before M631.
     const ROLLBACK_635 = strip('docs/ops/635-waaiio-delivery-manual-pay-hold-rollback.sql');
+    // M688 (Waaiio Delivery PR-5b) desk alerts/stops FK-depend on M617's delivery_jobs and M603's delivery_cities:
+    // rolled back first of all. Its objects are outside the shape counted below, so the measurements are unchanged.
+    const ROLLBACK_688 = strip('docs/ops/688-waaiio-delivery-alerts-stops-rollback.sql');
     const shape = `SELECT
       (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
         WHERE (n.nspname = 'private' AND p.proname ~ '^(dispatch_|rider_|handover_)')
@@ -1245,6 +1248,7 @@ describe('rollback and re-run (Release Gate V2 §2)', () => {
     const c = await pool.connect();
     try {
       await c.query('BEGIN');
+      await c.query(ROLLBACK_688);
       await c.query(ROLLBACK_635);
       await c.query(ROLLBACK_631);
       await c.query(ROLLBACK_624);
