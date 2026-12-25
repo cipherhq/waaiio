@@ -191,14 +191,18 @@ describe('order bank transfer of 5,000 naira', () => {
 
 const SIG = 'public.confirm_nonorder_transfer_atomic(uuid,uuid,uuid,boolean)';
 const M589_MD5 = 'abab2d74175e6cae9a2be449731d1c56';
+const inTransaction = (file: string) => readFileSync(file, 'utf8').replace(/^BEGIN;$/m, '').replace(/^COMMIT;$/m, '');
+// M700 re-declares the same function after M694, so each check below rolls M700 back first and reapplies it last.
+const m700 = readFileSync('supabase/migrations/700_invoice_transfer_amount_received.sql', 'utf8');
+const rollbackM700 = inTransaction('docs/ops/700-invoice-transfer-amount-received-rollback.sql');
 const m694 = readFileSync('supabase/migrations/694_bank_transfer_sale_major_units.sql', 'utf8');
 const rollback = readFileSync('docs/ops/694-bank-transfer-sale-major-units-rollback.sql', 'utf8');
-const rollbackInTransaction = rollback.replace(/^BEGIN;$/m, '').replace(/^COMMIT;$/m, '');
+const rollbackInTransaction = inTransaction('docs/ops/694-bank-transfer-sale-major-units-rollback.sql');
 
-/** Everything `work` does is undone, whatever happens. */
+/** `work` starts from M694's own function. Everything it does is undone, whatever happens. */
 async function undone<T>(work: (c: PoolClient) => Promise<T>): Promise<T> {
   const c = await pool.connect();
-  try { await c.query('BEGIN'); return await work(c); } finally { await c.query('ROLLBACK'); c.release(); }
+  try { await c.query('BEGIN'); await c.query(rollbackM700); return await work(c); } finally { await c.query('ROLLBACK'); c.release(); }
 }
 const definition = async (c: Pick<PoolClient, 'query'>): Promise<string> =>
   (await c.query(`SELECT pg_get_functiondef('${SIG}'::regprocedure) AS d`)).rows[0].d;
@@ -209,7 +213,7 @@ const KEPT = { definer: true, config: '{search_path=public}', owner: 'postgres',
 
 describe('migration 694', () => {
   it('changes two lines of the M589 function, the value and its comment, and keeps its attributes and grants', async () => {
-    const after = await definition(pool);
+    const after = await undone(definition);
     const before = await undone(async c => { await c.query(rollbackInTransaction); return definition(c); });
     const [was, is] = [before.split('\n'), after.split('\n')];
     expect(is).toHaveLength(was.length);
@@ -217,7 +221,7 @@ describe('migration 694', () => {
       ['-- 7. Zero-fee platform record (minor units for transaction_amount)', '-- 7. Zero-fee platform record (major units for transaction_amount)'],
       ['CASE WHEN v_tax_source IS NOT NULL THEN v_payment_amount ELSE v_transfer.expected_amount END, 0, 0, 0, 0,', 'v_payment_amount, 0, 0, 0, 0,'],
     ]);
-    expect(await attributes(pool)).toMatchObject(KEPT);
+    expect(await undone(attributes)).toMatchObject(KEPT);
   });
 
   it('refuses to replace any other definition, itself included', async () => {
@@ -261,11 +265,15 @@ describe('migration 694', () => {
     const live = await attributes(pool);
     const c = await pool.connect();
     try {
+      await c.query(rollbackM700);
+      const own = await attributes(c);
       await c.query(rollback); // as shipped, with its own BEGIN and COMMIT
       expect(await attributes(c)).toEqual({ md5: M589_MD5, ...KEPT });
       await expect(c.query(rollback)).rejects.toThrow('M694 rollback: confirm_nonorder_transfer_atomic is not the M694 definition');
       await c.query('ROLLBACK');
       await c.query(m694);
+      expect(await attributes(c)).toEqual(own);
+      await c.query(m700);
       expect(await attributes(c)).toEqual(live);
     } finally { c.release(); }
   });
