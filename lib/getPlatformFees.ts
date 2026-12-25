@@ -1,4 +1,5 @@
 import { loadPlatformSettings } from '@/lib/platformSettings';
+import { resolveCountryFee } from '@/lib/payments/calculateFee';
 import type { SubscriptionTier } from '@/lib/constants';
 
 /**
@@ -19,12 +20,20 @@ export async function getPlatformFees(
   tier: SubscriptionTier,
   _isInTrial: boolean,
   overrides?: { feePercentage?: number | null; feeFlat?: number | null },
+  /** M689 (S2): the business's country. Resolves a per-country fee override; null/absent → inert (today's tier default). */
+  country?: string | null,
 ): Promise<{ feePercentage: number; feeFlat: number; feeTotal: number }> {
   const settings = await loadPlatformSettings({ useServiceClient: true });
   const tierConfig = settings.pricing_tiers[tier];
 
-  // Use per-business custom overrides if provided, otherwise fall back to tier defaults
-  const feePercentage = typeof overrides?.feePercentage === 'number' ? overrides.feePercentage : tierConfig.feePercentage;
+  // M689 (S2): per-country override beats the tier default but never a per-business custom override.
+  // Null unless a country_fee value is set, so this is inert by default.
+  const countryFee = resolveCountryFee(settings.country_fee, country, tier);
+
+  // Use per-business custom overrides if provided, else a country fee if set, otherwise tier defaults
+  const feePercentage = typeof overrides?.feePercentage === 'number'
+    ? overrides.feePercentage
+    : (countryFee !== null ? countryFee : tierConfig.feePercentage);
   const feeFlat = typeof overrides?.feeFlat === 'number' ? overrides.feeFlat : tierConfig.feeFlat;
 
   // Waive flat fee on micro-transactions to protect small merchants
