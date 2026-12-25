@@ -1,0 +1,115 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_attempt_id uuid, p_provider_amount_minor integer, p_provider_currency text DEFAULT 'NGN'::text, p_provider_transaction_id text DEFAULT NULL::text, p_provider_invoice_code text DEFAULT NULL::text",
+    "body_sha256": "cffe09c2947427ed2896afe86b7346529ee217de7a3b2357866bd4eae109a4b4",
+    "config": [
+     "search_path=public"
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "a22b4f506f47f187fef0e2bef66e35e6d02500c1429cdfa6ee738e8c43dcb6d7",
+   "identity": "function:public.finalize_paystack_recurring_charge(p_attempt_id uuid, p_provider_amount_minor integer, p_provider_currency text, p_provider_transaction_id text, p_provider_invoice_code text)",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_subscription_id uuid, p_stripe_invoice_id text, p_stripe_subscription_code text, p_amount_cents integer, p_currency text DEFAULT 'USD'::text, p_payment_intent_id text DEFAULT NULL::text",
+    "body_sha256": "66e0a42378e8042a577a8175f78698dc4cbc4acbd150c7b4e1ee3846533da257",
+    "config": [
+     "search_path=public"
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "5bff25590bfeea9bf856d290a2e4c4ac0bc816277ee4dfa1050237670c096377",
+   "identity": "function:public.finalize_stripe_recurring_charge(p_subscription_id uuid, p_stripe_invoice_id text, p_stripe_subscription_code text, p_amount_cents integer, p_currency text, p_payment_intent_id text)",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_stable_ref text, p_subscription_id uuid, p_verified_amount numeric, p_verified_currency text DEFAULT 'NGN'::text, p_gateway text DEFAULT 'flutterwave'::text, p_provider_attempt_ref text DEFAULT NULL::text",
+    "body_sha256": "2c25aa462cae41c90cf5bf530e04a4998515c21cc5af1913b2e6210fe3a8a328",
+    "config": [
+     "search_path=public"
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "f5eaffa8fde50ac4a0af51b4bc4c680b2b84ae9267b0b60ccf9b2062e26f2456",
+   "identity": "function:public.finalize_token_recurring_charge(p_stable_ref text, p_subscription_id uuid, p_verified_amount numeric, p_verified_currency text, p_gateway text, p_provider_attempt_ref text)",
+   "operation": "modify"
+  }
+ ],
+ "migration": "690_country_fee_recurring_finalisers.sql",
+ "migration_sha256": "4337c4fcd691e063e9fbe248031f25998e8b35c3776f3f444cc2bb8b9d4f723a",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}
