@@ -14,6 +14,8 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { resolveCountryGateway } from '@/lib/payments/gateway-resolver';
+import { resolveCountryPlanPrice } from '@/lib/payments/planPrice';
+import { loadPlatformSettings } from '@/lib/platformSettings';
 
 export type ExpectedPlanPrice =
   | { ok: true; amountMinor: number; currency: string }
@@ -58,10 +60,17 @@ export async function resolveExpectedPlanPrice(
     return { ok: false, reason: 'plan_pricing_unavailable' };
   }
 
+  // F1 (M691): a per-country plan-price override wins when set, so the checked amount matches what
+  // subscribe charges. Inert by default — null unless a country_plan_price value is set, then it
+  // falls straight through to the countries.pricing price.
+  const settings = await loadPlatformSettings({ useServiceClient: true });
+  const override = resolveCountryPlanPrice(settings.country_plan_price, countryCode, plan);
+  const effectivePrice = override ? override.price : tierPricing.price;
+
   return {
     ok: true,
     // Subscribe sends `price * 100` to the provider; round to whole minor units.
-    amountMinor: Math.round(tierPricing.price * 100),
+    amountMinor: Math.round(effectivePrice * 100),
     currency: gatewayResult.currency.toUpperCase(),
   };
 }
