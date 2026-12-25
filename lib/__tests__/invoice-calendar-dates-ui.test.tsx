@@ -34,6 +34,19 @@ it('renders the actual issue and due calendar dates on the customer invoice', as
   expect(screen.getByText(/Due:/).closest('span')?.parentElement?.textContent).toContain('23 Dec 2026');
 });
 
+it('shows no Balance Due on a paid invoice once a bank transfer is counted with the part paid online (M700)', async () => {
+  const show = async (amount_paid: number) => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ ...invoice, status: 'paid', amount_paid }))));
+    render(<InvoicePage />);
+    await screen.findByText('TEST-INVOICE');
+    const shown = screen.queryByText('Balance Due') !== null;
+    cleanup();
+    return shown;
+  };
+  expect(await show(400)).toBe(true); // before M700: only the part paid online was recorded
+  expect(await show(1000)).toBe(false);
+});
+
 it('renders the due calendar date and retains the existing created timestamp display on the merchant list', async () => {
   vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ invoices: [invoice] }))));
   render(<InvoicesPage />);
