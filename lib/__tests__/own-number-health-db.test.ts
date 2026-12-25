@@ -140,7 +140,7 @@ function database(url: string) {
   async function makeShop(over: Row = {}) {
     const id = randomUUID(), owner = randomUUID(), email = over.email ?? `${owner}@test.example`;
     await q('INSERT INTO auth.users (id, email) VALUES ($1, $2)', [owner, email]);
-    const row: Row = { id, name: "Ada's <b>Shop</b>", slug: `s3-${id}`, bot_code: `S3${id.slice(0, 8).toUpperCase()}`, owner_id: owner, country_code: 'NG', address: '1 Test', city: 'T',
+    const row: Row = { id, name: "Ada's <b>Shop</b>", slug: `s3-${id}`, bot_code: `S3${id.replace(/-/g, '').slice(0, 18).toUpperCase()}`, owner_id: owner, country_code: 'NG', address: '1 Test', city: 'T',
       neighborhood: 'T', phone: '+1', status: 'active', wa_method: 'transfer', ...over };
     delete row.email;
     await q(`INSERT INTO businesses (${Object.keys(row).join(',')}) VALUES (${Object.keys(row).map((_, i) => `$${i + 1}`).join(',')})`, Object.values(row));
