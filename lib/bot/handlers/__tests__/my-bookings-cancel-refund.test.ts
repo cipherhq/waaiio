@@ -90,7 +90,6 @@ function makeChain(result: ChainResult) {
   }
   chain.maybeSingle = vi.fn().mockResolvedValue(result);
   chain.single = vi.fn().mockResolvedValue(result);
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   chain.then = (resolve: (v: ChainResult) => unknown, reject?: (e: unknown) => unknown) =>
     Promise.resolve(result).then(resolve, reject);
   return chain;
