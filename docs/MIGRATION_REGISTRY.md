@@ -1143,3 +1143,11 @@ No route, no activation, no customer-facing or merchant-facing behaviour, no cha
 | 694 | bank_transfer_sale_major_units | claude/serene-liskov-d6e584 | Reserved; not applied |
 
 Reserved by the coordinator 2026-12-25 (692 and 693 belong to PRs #1564 and #1565; the pricing work continues from 695). Checked the same day against `main` through M692 (31ea0b4cb), every remote branch and the open PRs: no 694 file. Re-declares `public.confirm_nonorder_transfer_atomic(uuid,uuid,uuid,boolean)` from its exact M589 definition (drift guard on the `pg_get_functiondef` md5). Two lines differ: step 7 writes the payment's amount in major units as `platform_fees.transaction_amount` for every transfer, and the comment above it says so. Signature, returned object, 0% fee, `SECURITY DEFINER`, `search_path=public`, owner and grants are unchanged and checked at the end. Existing rows are not changed. Rollback: `docs/ops/694-bank-transfer-sale-major-units-rollback.sql`.
+
+### Reservation — an invoice paid by bank transfer shows the money received
+
+| Version | Name | Branch | Status |
+|---|---|---|---|
+| 700 | invoice_transfer_amount_received | claude/invoice-transfer-amount-received | Reserved; not applied |
+
+Reserved by the coordinator 2026-12-25, above the pricing work's 695 to 699. Checked the same day against `main` through M694 (c4aeb0073) and the open PRs: no 700 file. Re-declares `public.confirm_nonorder_transfer_atomic(uuid,uuid,uuid,boolean)` from its exact M694 definition (drift guard on the `pg_get_functiondef` md5). Five lines are added after the invoice is marked paid: they call the existing `public.apply_invoice_payment(uuid,uuid)`, which records the payment in `invoice_payment_applications` and sets `invoices.amount_paid`, and they undo the confirmation if the payment was not counted. `apply_invoice_payment` itself, the payment row, the 0% fee row, the signature, the returned object, `SECURITY DEFINER`, `search_path=public`, owner and grants are unchanged. Existing rows are not changed. Rollback: `docs/ops/700-invoice-transfer-amount-received-rollback.sql`; run it before M694's.
