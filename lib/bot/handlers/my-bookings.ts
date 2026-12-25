@@ -12,10 +12,6 @@ import { bookingHistoryStatus, bookingHistoryPages, mergeBookingHistory } from '
 import { clearPreBookingQuestionState } from '../flows/shared/capability-transition';
 import { preBookingTypeFromBooking } from '@/lib/bookings/pre-booking-answers';
 import { createAlert } from '@/lib/alerts/create-alert';
-import { queueMerchantAlert } from '@/lib/merchant-notifications/alerts';
-import { notifyOwnerGeneric } from '../flows/shared/notify-owner';
-import { esc } from '@/lib/email/templates';
-import { getPoweredByHtml } from '@/lib/whitelabel';
 import { formatCurrency } from '@/lib/constants';
 
 /**
@@ -272,6 +268,14 @@ export async function handleMyBookings(
         let whatsappQueued = 0;
 
         if (cancelledRes.business_id) {
+          // Loaded here, not at module top: the notification graph (merchant-alert delivery,
+          // owner email) is heavy and only this rare branch needs it.
+          const [{ queueMerchantAlert }, { notifyOwnerGeneric }, { esc }, { getPoweredByHtml }] = await Promise.all([
+            import('@/lib/merchant-notifications/alerts'),
+            import('../flows/shared/notify-owner'),
+            import('@/lib/email/templates'),
+            import('@/lib/whitelabel'),
+          ]);
           const amount = cancelledRes.deposit_amount || cancelledRes.total_amount || 0;
           const guestFirstName = (cancelledRes.guest_name || '').trim().split(/\s+/)[0] || 'A guest';
 
