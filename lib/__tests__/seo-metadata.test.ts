@@ -10,7 +10,10 @@ import { join } from 'path';
 
 vi.mock('@/lib/channels/own-number-open', () => ({ ownNumberOpenToEveryone: async () => false }));
 // next/font only works inside the Next compiler.
-vi.mock('next/font/google', () => ({ Inter: () => ({ variable: '', className: '' }) }));
+vi.mock('next/font/google', () => ({
+  Inter: () => ({ variable: '', className: '' }),
+  Mona_Sans: () => ({ className: '' }),
+}));
 
 type Loader = () => Promise<{ metadata: Metadata }>;
 

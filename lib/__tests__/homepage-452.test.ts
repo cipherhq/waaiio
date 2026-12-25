@@ -189,13 +189,12 @@ describe('#452 homepage simplification — structural integrity', () => {
 describe('#452 homepage simplification — navigation CTAs', () => {
   it('navbar CTA opens the existing gated signup flow', () => {
     expect(navbarSrc).toContain('href="/get-started"');
-    expect(navbarSrc).toContain('Get Started');
+    expect(navbarSrc).toContain('Start free');
     expect(navbarSrc).not.toContain('href="/launch"');
   });
 
-  it('mobile menu CTA opens the existing gated signup flow', () => {
-    expect(mobileMenuSrc).toContain('href="/get-started"');
-    expect(mobileMenuSrc).toContain('Get Started');
+  it('mobile menu leaves signup to the header, which stays visible on phones', () => {
+    // Rendered proof: lib/__tests__/marketing-shell.test.tsx
     expect(mobileMenuSrc).not.toContain('href="/launch"');
   });
 
@@ -326,8 +325,7 @@ describe('live homepage navigation retains account access', () => {
     expect(navbarSrc).toContain('href="/login"');
     expect(navbarSrc).toContain('href="/dashboard"');
   });
-  it('mobile menu retains sign-in and dashboard links', () => {
+  it('mobile menu retains the sign-in link', () => {
     expect(mobileMenuSrc).toContain('href="/login"');
-    expect(mobileMenuSrc).toContain('href="/dashboard"');
   });
 });

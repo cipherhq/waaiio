@@ -47,6 +47,14 @@ const config: Config = {
           500: '#F59E0B',
           600: '#D97706',
         },
+        // Public website only (header, footer, marketing pages).
+        site: {
+          purple: '#6933C8',
+          yellow: '#FFC42E',
+          'yellow-light': '#FFD566',
+          ink: '#1B1430',
+          'ink-warm': '#231400',
+        },
         whatsapp: '#25D366',
         background: "var(--background)",
         foreground: "var(--foreground)",
