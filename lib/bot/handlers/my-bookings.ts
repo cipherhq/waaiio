@@ -11,6 +11,12 @@ import { formatDisplayDate } from '@/lib/bot/format-date';
 import { bookingHistoryStatus, bookingHistoryPages, mergeBookingHistory } from '../booking-history-status';
 import { clearPreBookingQuestionState } from '../flows/shared/capability-transition';
 import { preBookingTypeFromBooking } from '@/lib/bookings/pre-booking-answers';
+import { createAlert } from '@/lib/alerts/create-alert';
+import { queueMerchantAlert } from '@/lib/merchant-notifications/alerts';
+import { notifyOwnerGeneric } from '../flows/shared/notify-owner';
+import { esc } from '@/lib/email/templates';
+import { getPoweredByHtml } from '@/lib/whitelabel';
+import { formatCurrency } from '@/lib/constants';
 
 /**
  * Show and navigate the user's bookings, tickets, and reservations.
@@ -249,7 +255,7 @@ export async function handleMyBookings(
         .eq('id', reservationId)
         .or(`guest_phone.eq.${sanitizeFilterValue(phoneP)},guest_phone.eq.${sanitizeFilterValue(phoneN)}`)
         .in('status', ['pending', 'confirmed'])
-        .select('id, deposit_status, business_id, reference_code, deposit_amount, total_amount');
+        .select('id, deposit_status, business_id, reference_code, deposit_amount, total_amount, guest_name');
 
       // If zero rows matched, the reservation doesn't belong to this user or is not cancellable — bail out
       const cancelledRes = updatedRows?.[0];
@@ -260,37 +266,87 @@ export async function handleMyBookings(
       }
 
       if (cancelledRes?.deposit_status === 'paid') {
-        // Find the payment record and create a refund request notification for the business owner
-        const { data: relatedPayment } = await supabase
-          .from('payments')
-          .select('id')
-          .eq('reservation_id', reservationId)
-          .eq('status', 'success')
-          .maybeSingle();
+        // #1569 F2–F6: the guest is told a refund is coming, so the shop must actually be told.
+        // Notify on deposit_status alone; a missing payments row only drops payment_id metadata.
+        let dashboardAlertOk = false;
+        let whatsappQueued = 0;
 
-        if (relatedPayment && cancelledRes.business_id) {
-          // Create a notification so business owner can approve refund from dashboard
-          await supabase.from('notifications').insert({
-            business_id: cancelledRes.business_id,
-            type: 'refund_requested',
-            channel: 'system',
-            body: `Guest cancelled reservation ${cancelledRes.reference_code} (deposit paid). Review in Properties to issue refund.`,
-            metadata: {
-              reservation_id: reservationId,
-              payment_id: relatedPayment.id,
-              amount: cancelledRes.deposit_amount || cancelledRes.total_amount,
-            },
+        if (cancelledRes.business_id) {
+          const amount = cancelledRes.deposit_amount || cancelledRes.total_amount || 0;
+          const guestFirstName = (cancelledRes.guest_name || '').trim().split(/\s+/)[0] || 'A guest';
+
+          const { data: business } = await supabase
+            .from('businesses')
+            .select('name, country_code')
+            .eq('id', cancelledRes.business_id)
+            .maybeSingle();
+          const amountDisplay = formatCurrency(amount, business?.country_code || 'NG');
+
+          // Looked up only to carry payment_id in the dashboard alert metadata.
+          const { data: relatedPayment } = await supabase
+            .from('payments')
+            .select('id')
+            .eq('reservation_id', reservationId)
+            .eq('status', 'success')
+            .maybeSingle();
+
+          const metadata: Record<string, unknown> = { reservation_id: reservationId, amount };
+          if (relatedPayment?.id) metadata.payment_id = relatedPayment.id;
+
+          const { error: alertError } = await createAlert(supabase, {
+            businessId: cancelledRes.business_id,
+            type: 'refund_request',
+            severity: 'warning',
+            title: `Refund needed — reservation ${cancelledRes.reference_code} cancelled`,
+            message: `${guestFirstName} cancelled reservation ${cancelledRes.reference_code} after paying ${amountDisplay}. A refund is needed.`,
+            metadata,
           });
+          if (alertError) {
+            logger.error('[MY-BOOKINGS] Cancel refund dashboard alert failed:', alertError.message);
+          }
+          dashboardAlertOk = !alertError;
+
+          // Paid WhatsApp alert through the merchant-alerts queue; the every-minute dispatcher
+          // sends it, so the guest's reply never waits on Meta. Idempotent per reservation.
+          whatsappQueued = await queueMerchantAlert(supabase, {
+            businessId: cancelledRes.business_id,
+            kind: 'refund_request',
+            eventKey: `resv-cancel:${reservationId}`,
+            title: 'Booking cancelled — refund needed',
+            reference: guestFirstName,
+            detail: `${guestFirstName} cancelled ${cancelledRes.reference_code} after paying ${amountDisplay}. A refund is needed. Review it in your dashboard.`,
+          }, { deliverNow: false });
+
+          // Owner email only: the WhatsApp alert is already queued above (#1569 F4).
+          notifyOwnerGeneric({
+            supabase,
+            businessId: cancelledRes.business_id,
+            subject: 'Booking cancelled — refund needed',
+            emailHtml: `<p><strong>${esc(guestFirstName)}</strong> cancelled reservation <strong>${esc(cancelledRes.reference_code || '')}</strong> after paying ${esc(amountDisplay)}. A refund is needed.</p><p>Review it in your dashboard.</p>${getPoweredByHtml(null)}`,
+            whatsappText: '',
+          }).catch(err => logger.error('[MY-BOOKINGS] Cancel refund owner email failed:', err));
+        } else {
+          logger.error('[MY-BOOKINGS] Cancelled paid reservation has no business_id; owner not notified:', reservationId);
         }
 
-        await sendText(from, [
-          '❌ *Reservation Cancelled*',
-          '',
-          'Your reservation has been cancelled.',
-          'Since you had already paid, the business has been notified to process your refund.',
-          '',
-          'Send *Hi* to start over.',
-        ].join('\n'));
+        const notified = dashboardAlertOk || whatsappQueued > 0;
+        await sendText(from, notified
+          ? [
+              '❌ *Reservation Cancelled*',
+              '',
+              'Your reservation has been cancelled.',
+              'Since you had already paid, the business has been notified to process your refund.',
+              '',
+              'Send *Hi* to start over.',
+            ].join('\n')
+          : [
+              '❌ *Reservation Cancelled*',
+              '',
+              'Your reservation has been cancelled.',
+              'We could not notify the business automatically. Please contact them directly about your refund.',
+              '',
+              'Send *Hi* to start over.',
+            ].join('\n'));
       } else {
         await sendText(from, [
           '❌ *Reservation Cancelled*',
