@@ -39,6 +39,7 @@ export interface StripeRoutingAuthority {
     is_in_trial: boolean;
     custom_fee_percentage: number | null;
     custom_fee_flat: number | null;
+    country?: string | null;
   } | null;
 }
 
@@ -87,7 +88,7 @@ export async function resolvePaymentRoutingAuthority(
     const resolveFee = async (): Promise<number> => {
       const { data: business, error: bizError } = await supabase
         .from('businesses')
-        .select('subscription_tier, trial_ends_at, custom_fee_percentage, custom_fee_flat')
+        .select('subscription_tier, trial_ends_at, custom_fee_percentage, custom_fee_flat, country_code')
         .eq('id', businessId)
         .single();
 
@@ -103,7 +104,7 @@ export async function resolvePaymentRoutingAuthority(
         const feeResult = await getPlatformFees(amount, tier, isInTrial, {
           feePercentage: business.custom_fee_percentage ?? undefined,
           feeFlat: business.custom_fee_flat ?? undefined,
-        });
+        }, business.country_code ?? null);
 
         result.feeBasis = {
           payment_routing: result.paymentOrigin,
@@ -111,6 +112,8 @@ export async function resolvePaymentRoutingAuthority(
           is_in_trial: isInTrial,
           custom_fee_percentage: business.custom_fee_percentage != null ? Number(business.custom_fee_percentage) : null,
           custom_fee_flat: business.custom_fee_flat != null ? Number(business.custom_fee_flat) : null,
+          // M689: country pinned with the basis so completion resolves the same per-country fee (inert until a country_fee value is set).
+          country: business.country_code ?? null,
         };
 
         return feeResult.feeTotal;

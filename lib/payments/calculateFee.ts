@@ -12,6 +12,42 @@ export interface FeeConfigSnapshot {
   category_fee_rates?: Record<string, {
     feePercentage: number;
   }>;
+  /**
+   * M689 (S2): optional per-country merchant-sales fee override. Absent by default (inert):
+   * when missing, fee resolution is byte-identical to before. When present, a resolved
+   * percentage for (country, tier) wins over category_fee_rates and the tier default, but
+   * never over a per-business custom override. Separate from countries.pricing.feePercentage.
+   */
+  country_fee?: CountryFeeConfig;
+}
+
+/**
+ * M689 (S2) country-fee shape: `by_country[country][tier]` else `default[tier]` else none.
+ * Values are percentages (0–100). Keyed by SubscriptionTier (free | growth | business).
+ */
+export interface CountryFeeConfig {
+  default?: Partial<Record<string, number>>;
+  by_country?: Record<string, Partial<Record<string, number>>>;
+}
+
+/**
+ * Shared country-fee resolver (mirrors the SQL `private.country_fee_for_country`): the override
+ * percentage for one country + tier, or null for "no override, use the existing precedence".
+ * Pure; a missing config / country / tier all resolve to null, so callers stay inert by default.
+ */
+export function resolveCountryFee(
+  countryFee: CountryFeeConfig | null | undefined,
+  country: string | null | undefined,
+  tier: string,
+): number | null {
+  if (!countryFee || typeof countryFee !== 'object') return null;
+  if (country) {
+    const perCountry = countryFee.by_country?.[country]?.[tier];
+    if (typeof perCountry === 'number') return perCountry;
+  }
+  const dflt = countryFee.default?.[tier];
+  if (typeof dflt === 'number') return dflt;
+  return null;
 }
 
 /**
@@ -26,6 +62,12 @@ export interface FeeBasis {
   is_in_trial: boolean;
   custom_fee_percentage: number | null;
   custom_fee_flat: number | null;
+  /**
+   * M689 (S2): the business's country, pinned with the basis at initiation so completion resolves
+   * the same (country, tier) country-fee override. Optional and absent by default (inert): a basis
+   * without it resolves no country override, exactly as before this key existed.
+   */
+  country?: string | null;
 }
 
 export interface FeeResult {
@@ -75,9 +117,16 @@ export function calculateFee(
   // No routing or trial waiver (Owner 2026-11-08).
   let feePercentage: number;
 
+  // M689 (S2): per-country override, resolved from the pinned snapshot by (basis.country, tier).
+  // Null unless a country_fee value is set (inert), and it never beats a per-business custom override.
+  const countryFee = configSnapshot ? resolveCountryFee(configSnapshot.country_fee, basis.country, basis.tier) : null;
+
   if (typeof basis.custom_fee_percentage === 'number') {
     // Per-business custom override (highest non-zero precedence)
     feePercentage = basis.custom_fee_percentage;
+  } else if (countryFee !== null) {
+    // Country fee (M689): wins over category and the tier default; absent by default → inert.
+    feePercentage = countryFee;
   } else if (configSnapshot && category) {
     // Category rate from pinned snapshot (percentage-only)
     const categoryRate = configSnapshot.category_fee_rates?.[category];

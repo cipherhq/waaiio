@@ -742,7 +742,7 @@ export async function recordPlatformFee(
       throw new Error(`V1 fee policy: missing authority fields (${missing}) — cannot record fee`);
     }
     const { calculateFee, validateV1Snapshot } = await import('@/lib/payments/calculateFee');
-    const feeBasis = opts.feeBasis as { payment_routing: 'platform' | 'byo' | 'connect'; tier: string; is_in_trial: boolean; custom_fee_percentage: number | null; custom_fee_flat: number | null };
+    const feeBasis = opts.feeBasis as { payment_routing: 'platform' | 'byo' | 'connect'; tier: string; is_in_trial: boolean; custom_fee_percentage: number | null; custom_fee_flat: number | null; country?: string | null };
 
     // Load pinned config snapshot
     const { data: configRow } = await supabase
@@ -828,7 +828,7 @@ export async function recordPlatformFee(
 
   const { data: business } = await supabase
     .from('businesses')
-    .select('subscription_tier, trial_ends_at, payout_mode, custom_fee_percentage, custom_fee_flat, reseller_id')
+    .select('subscription_tier, trial_ends_at, payout_mode, custom_fee_percentage, custom_fee_flat, reseller_id, country_code')
     .eq('id', businessId)
     .single();
 
@@ -841,7 +841,7 @@ export async function recordPlatformFee(
   const { feePercentage, feeFlat, feeTotal } = pinnedTaxFee ?? await getPlatformFees(transactionAmount, tier, isInTrial, {
     feePercentage: business.custom_fee_percentage != null ? Number(business.custom_fee_percentage) : null,
     feeFlat: business.custom_fee_flat != null ? Number(business.custom_fee_flat) : null,
-  });
+  }, business.country_code ?? null);
 
   // Calculate reseller commission if this business belongs to a reseller
   let resellerId: string | null = business.reseller_id || null;

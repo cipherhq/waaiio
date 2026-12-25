@@ -9,6 +9,7 @@ import {
   type SubscriptionTier,
 } from '@/lib/constants';
 import type { PlanFeaturesConfig } from '@/shared/capabilities';
+import type { CountryFeeConfig } from '@/lib/payments/calculateFee';
 
 // ── Types ──
 
@@ -78,6 +79,8 @@ export interface PlatformSettings {
   two_step_start_date: string | null;
   /** S10: per-country plan-feature overrides (capability -> tier). Null = none set, so built-in CAPABILITY_TIER_REQUIREMENTS apply unchanged. */
   plan_features: PlanFeaturesConfig | null;
+  /** S2 (M689): per-country merchant-sales fee overrides (tier -> pct). Null = none set, so today's fee precedence applies unchanged. */
+  country_fee: CountryFeeConfig | null;
 }
 
 // ── Sentinel Utility ──
@@ -141,6 +144,7 @@ function buildFallback(): PlatformSettings {
     customer_repeat_message_limit: 3,
     two_step_start_date: null,
     plan_features: null,
+    country_fee: null,
   };
 }
 
@@ -226,7 +230,7 @@ export async function loadPlatformSettings(
         'contract_signing_hours', 'abuse_cooldown_soft_minutes', 'abuse_cooldown_hard_minutes',
         'payout_verification_limits', 'minimum_bank_transfer', 'signup_open',
         'customer_daily_reply_limit', 'customer_daily_reply_limit_max', 'customer_repeat_message_limit',
-        'plan_features',
+        'plan_features', 'country_fee',
         TWO_STEP_START_KEY,
       ]);
 
@@ -314,6 +318,9 @@ export async function loadPlatformSettings(
       plan_features: map.has('plan_features')
         ? (map.get('plan_features') as PlanFeaturesConfig)
         : fallback.plan_features,
+      country_fee: map.has('country_fee')
+        ? (map.get('country_fee') as CountryFeeConfig)
+        : fallback.country_fee,
     };
     cacheTime = Date.now();
     return cache;

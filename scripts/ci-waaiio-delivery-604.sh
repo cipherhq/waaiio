@@ -21,6 +21,10 @@ psql -q -v ON_ERROR_STOP=1 -d m604_redo -f supabase/migrations/624_waaiio_delive
 # M631 (manual rider payments) is built on M624: rolled back before it, reapplied after it.
 psql -q -v ON_ERROR_STOP=1 -d m604_redo -f supabase/migrations/631_waaiio_delivery_manual_rider_payments.sql >/dev/null
 psql -q -v ON_ERROR_STOP=1 -d m604_redo -f supabase/migrations/635_waaiio_delivery_manual_pay_hold.sql >/dev/null
+# M689 rewrites validate_fee_basis (and the five config writers) in place after M609. This redo reapplies
+# M609 but not M689, so reapply M689 last to restore validate_fee_basis to the oracle form (the writers and
+# bind are never rolled back here, so M689's marker-guarded rewrite skips them).
+psql -q -v ON_ERROR_STOP=1 -d m604_redo -f supabase/migrations/689_country_fee_per_country.sql >/dev/null
 test "$(psql -Atd m604_before -c "SELECT to_regclass('public.delivery_quotes') IS NULL AND to_regclass('public.waaiio_delivery_orders') IS NULL AND to_regprocedure('public.svc_wdq_checkout_check(uuid,text,bigint,uuid,timestamptz)') IS NULL")" = t
 for q in \
   "SELECT p.oid::regprocedure::text||' '||md5(pg_get_functiondef(p.oid))||' '||coalesce(p.proacl::text,'')||' '||p.proowner FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname IN ('public','private') AND p.prokind='f' ORDER BY 1" \

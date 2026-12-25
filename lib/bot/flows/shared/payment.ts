@@ -439,7 +439,7 @@ export async function initializePayment(
           // Resolve fee basis — fail closed on any error
           const { data: bizForFee, error: bizErr } = await supabase
             .from('businesses')
-            .select('subscription_tier, trial_ends_at, custom_fee_percentage, custom_fee_flat')
+            .select('subscription_tier, trial_ends_at, custom_fee_percentage, custom_fee_flat, country_code')
             .eq('id', opts.businessId)
             .single();
 
@@ -467,6 +467,8 @@ export async function initializePayment(
             is_in_trial: isInTrial,
             custom_fee_percentage: bizForFee.custom_fee_percentage != null ? Number(bizForFee.custom_fee_percentage) : null,
             custom_fee_flat: bizForFee.custom_fee_flat != null ? Number(bizForFee.custom_fee_flat) : null,
+            // M689: country pinned with the basis so completion resolves the same per-country fee (inert until a country_fee value is set).
+            country: bizForFee.country_code ?? null,
             // M609: the delivery part, pinned with the fee basis; the fee is charged on the goods only (WD-M3).
             ...(wdDeliveryAmount != null && { waaiio_delivery_amount: wdDeliveryAmount }),
           };
@@ -863,7 +865,7 @@ export async function recordPlatformFee(
   // Skip fee for direct_split businesses — gateway already collected the fee
   const { data: biz } = await supabase
     .from('businesses')
-    .select('payout_mode, custom_fee_percentage, custom_fee_flat')
+    .select('payout_mode, custom_fee_percentage, custom_fee_flat, country_code')
     .eq('id', opts.businessId)
     .single();
   if (biz?.payout_mode === 'direct_split') return;
@@ -873,7 +875,7 @@ export async function recordPlatformFee(
   if (biz && (biz.custom_fee_percentage != null || biz.custom_fee_flat != null)) {
     overrides = { feePercentage: biz.custom_fee_percentage, feeFlat: biz.custom_fee_flat };
   }
-  const fee = await getPlatformFees(opts.transactionAmount, opts.tier, opts.isInTrial, overrides);
+  const fee = await getPlatformFees(opts.transactionAmount, opts.tier, opts.isInTrial, overrides, biz?.country_code ?? null);
 
   await supabase.from('platform_fees').insert({
     business_id: opts.businessId,

@@ -43,7 +43,7 @@ export async function resolveGatewaySplit(
 ): Promise<SplitResult> {
   const { data: biz, error: bizErr } = await supabase
     .from('businesses')
-    .select('payout_mode, subscription_tier, trial_ends_at, custom_fee_percentage, custom_fee_flat')
+    .select('payout_mode, subscription_tier, trial_ends_at, custom_fee_percentage, custom_fee_flat, country_code')
     .eq('id', businessId)
     .single();
 
@@ -82,7 +82,7 @@ export async function resolveGatewaySplit(
   const feeResult = await getPlatformFees(amount, tier, isInTrial, {
     feePercentage: biz.custom_fee_percentage ?? undefined,
     feeFlat: biz.custom_fee_flat ?? undefined,
-  });
+  }, biz.country_code ?? null);
 
   const feeTotal = feeResult.feeTotal;
 
@@ -486,7 +486,7 @@ async function chargePaystackAuthorization(
         // V1: resolve subaccount identity WITHOUT live fee, then pinned fee from snapshot
         const { data: bizForFee, error: bizErr } = await supabase
           .from('businesses')
-          .select('subscription_tier, trial_ends_at, custom_fee_percentage, custom_fee_flat, payout_mode')
+          .select('subscription_tier, trial_ends_at, custom_fee_percentage, custom_fee_flat, payout_mode, country_code')
           .eq('id', opts.businessId)
           .single();
 
@@ -530,6 +530,8 @@ async function chargePaystackAuthorization(
           is_in_trial: scTrial,
           custom_fee_percentage: bizForFee.custom_fee_percentage != null ? Number(bizForFee.custom_fee_percentage) : null,
           custom_fee_flat: bizForFee.custom_fee_flat != null ? Number(bizForFee.custom_fee_flat) : null,
+          // M689: country pinned with the basis so completion resolves the same per-country fee (inert until a country_fee value is set).
+          country: bizForFee.country_code ?? null,
           ...(wdDeliveryAmount != null && { waaiio_delivery_amount: wdDeliveryAmount }),
         };
 
