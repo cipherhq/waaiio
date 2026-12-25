@@ -218,6 +218,10 @@
       "schedule": "* * * * *"
     },
     {
+      "path": "/api/cron/waaiio-delivery-desk",
+      "schedule": "* * * * *"
+    },
+    {
       "path": "/api/cron/waaiio-delivery-payouts",
       "schedule": "* * * * *"
     }

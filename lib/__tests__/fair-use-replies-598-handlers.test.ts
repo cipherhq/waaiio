@@ -273,6 +273,7 @@ describe('T-H2 / T-H10 source allowlist of purposes', () => {
       'lib/channels/invoice-template.ts', // exact invoice-only template and service reply payloads
     ],
     delivery_update: ['lib/rider-dispatch/customer-updates.ts', // rider dispatch slice C: customer delivery updates (X5)
+      'lib/waaiio-delivery/jobs/inbound.ts', // M688 PR-5b: customer "Report a problem" reply + thanks (W-D31)
       'lib/waaiio-delivery/jobs/sender.ts'], // M617: Waaiio Delivery customer updates W-D11, W-D20–W-D22 (WD-S13)
     genuine_check: [
       'lib/bot/bot.service.ts', // Verify result and service reply dispatch
