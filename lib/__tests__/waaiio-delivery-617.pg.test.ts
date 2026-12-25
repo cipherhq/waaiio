@@ -1179,7 +1179,8 @@ describe('round 2 review fixes (PR #1366)', () => {
       kinds.add(row.kind);
     }
     expect([...kinds].sort()).toEqual(['wd_customer_accepted', 'wd_customer_fee_back', 'wd_customer_no_rider', 'wd_customer_pickup',
-      'wd_rider_delivered', 'wd_rider_job', 'wd_rider_job_closed', 'wd_rider_moved', 'wd_rider_offer', 'wd_rider_picked_up']);
+      'wd_customer_report_offer', 'wd_rider_delivered', 'wd_rider_job', 'wd_rider_job_closed', 'wd_rider_moved', 'wd_rider_offer',
+      'wd_rider_picked_up']);
   });
 });
 

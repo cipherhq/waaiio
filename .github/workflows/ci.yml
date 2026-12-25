@@ -4844,6 +4844,9 @@ jobs:
         run: |
           set -euo pipefail
           createdb --template=waaiio_release_oracle waaiio_pre_titan_oracle
+          # M688 (Waaiio Delivery PR-5b) is the newest migration, above this rolled-back block. Its tables FK-depend on
+          # M603's delivery_cities, so it must be rolled back first for the pre-titan delivery rollback chains to reach M603.
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_pre_titan_oracle -f docs/ops/688-waaiio-delivery-alerts-stops-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_pre_titan_oracle -f docs/ops/674-delivery-handover-dispatch-fence-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_pre_titan_oracle -f docs/ops/673-refund-recovery-lease-fence-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_pre_titan_oracle -f docs/ops/672-titan-dva-confirmation-provenance-rollback.sql
@@ -7205,6 +7208,14 @@ jobs:
           PGPASSWORD: postgres
           TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_delivery_635_test
         run: bash scripts/ci-waaiio-delivery-635.sh
+      - name: "Waaiio Delivery PR-5b desk alerts, stops, reconciliation, report (M688, full replay, real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_delivery_688_test
+        run: bash scripts/ci-waaiio-delivery-688.sh
       - name: "Web shop checkout codes, caps and order transaction (M636, full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost

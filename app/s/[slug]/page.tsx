@@ -4,6 +4,7 @@ import { createServiceClient } from '@/lib/supabase/service';
 import { serializeJsonLd } from '@/lib/utils/json-ld';
 import { loadPublicShop, NOTHING_TODAY_TEXT, productUrlId, type ShopProduct, type ShopResult } from '@/lib/shop/public-shop';
 import { loadShopBusiness, siteUrl, type PublicShopBusiness } from './load';
+import { publicShopUrl } from '@/lib/shop/shop-url';
 import { Logo, MapPinIcon, NotAvailable, OrderButton, PageShell } from './shop-ui';
 import { WhatsappOnlyNotice } from '@/components/storefront/WhatsappOnlyNotice';
 import CategoryPills from './CategoryPills';
@@ -61,7 +62,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   }
 
   const { business, shop } = page;
-  const url = `${siteUrl()}/s/${slug}`;
+  const url = publicShopUrl(slug);
   const desc = business.description || `See products and prices from ${business.name}, and order on WhatsApp.`;
   const firstPhoto = shop.sections.flatMap(s => s.products).find(p => p.images.length > 0)?.images[0];
   const image = business.logo_url || firstPhoto || `${siteUrl()}/opengraph-image`;
@@ -123,7 +124,7 @@ export default async function PublicShopPage({ params }: PageProps) {
 
   const { business, shop, webConfig } = page;
   const products = shop.sections.flatMap(s => s.products);
-  const url = `${siteUrl()}/s/${slug}`;
+  const url = publicShopUrl(slug);
   const pills = shop.sections.map((s, i) => ({ id: `section-${i + 1}`, title: s.title }));
 
   const jsonLd = {
