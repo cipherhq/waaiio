@@ -68,6 +68,15 @@ describe('exact merchant selected payment and report routes', () => {
     f.tables.platform_fees.pop(); f.tables.refunds.push({ business_id: shop, payment_id: paymentId, status: 'provider_pending' });
     expect(await (await detail(req())).json()).toMatchObject({ shop_gets: { amount: null } });
   });
+  it('matches a bank transfer recorded in naira, and not one recorded in kobo (M694)', async () => {
+    Object.assign(f.tables.payments[0], { gateway: 'direct', payment_method: 'bank_transfer', gateway_fee: 0, fee_basis: null });
+    Object.assign(f.tables.platform_fees[0], { is_direct_transfer: true, fee_total: 0, fee_percentage: 0, gateway_fee: 0 });
+    const summary = async () => (await (await totals(req())).json()).summary;
+    expect(await summary()).toMatchObject({ matchedRevenue: 1000, platformFees: 0, allFeesComplete: true, matchedComplete: true,
+      connected: { gross: 1000, platformFees: 0, providerFees: 0, net: 1000, complete: true } });
+    f.tables.platform_fees[0].transaction_amount = 100000;
+    expect(await summary()).toMatchObject({ platformFees: null, matchedComplete: false, connected: { net: null, complete: false } });
+  });
   it('aggregate reads exact owner and returns no payment identifiers or raw metadata', async () => {
     const res = await totals(req()); expect(res.status).toBe(200); const body = await res.json();
     expect(body.summary).toMatchObject({ currency: 'NGN', platformFees: 30, providerFees: 15, matchedRevenue: 1000, matchedComplete: true });

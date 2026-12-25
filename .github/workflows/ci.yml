@@ -5319,6 +5319,32 @@ jobs:
           createdb --template=waaiio_release_oracle waaiio_m566_test
           npx vitest run lib/__tests__/recurring-record-writes-566-db.test.ts --testTimeout=30000 --reporter=verbose --reporter=json --outputFile.json=recurring-record-566.json
           node -e "const r=require('./recurring-record-566.json');if(r.numTotalTests!==11||r.numPassedTests!==11||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 11 passed, 0 skipped');process.exit(1)}console.log('M566 recurring record access proof: 11 passed, 0 skipped')"
+      - name: "Bank-transfer sale units M694 (full replay, real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_transfer_fee_units_test
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/transfer-fee-units-db.test.ts
+          createdb --template=waaiio_release_oracle waaiio_transfer_fee_units_test
+          npx vitest run lib/__tests__/transfer-fee-units-db.test.ts --testTimeout=30000 --reporter=verbose --reporter=json --outputFile.json=transfer-fee-units-db.json
+          node -e "const r=require('./transfer-fee-units-db.json');if(r.numTotalTests!==11||r.numPassedTests!==11||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 11 passed, 0 skipped');process.exit(1)}console.log('M694 bank-transfer sale units proof: 11 passed, 0 skipped')"
+      - name: "Invoice transfer amount received M700 (full replay, real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_m700_test
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/invoice-transfer-amount-received-db.test.ts
+          createdb --template=waaiio_release_oracle waaiio_m700_test
+          npx vitest run lib/__tests__/invoice-transfer-amount-received-db.test.ts --testTimeout=30000 --reporter=verbose --reporter=json --outputFile.json=m700.json
+          node -e "const r=require('./m700.json');if(r.numTotalTests!==20||r.numPassedTests!==20||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 20 passed, 0 skipped');process.exit(1)}console.log('M700 invoice transfer amount received proof: 20 passed, 0 skipped')"
       - name: "Country fee engine M689/M690 (full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost
@@ -5345,6 +5371,19 @@ jobs:
           createdb --template=waaiio_release_oracle waaiio_country_plan_price_test
           npx vitest run lib/__tests__/country-plan-price-db.test.ts --testTimeout=30000 --reporter=verbose --reporter=json --outputFile.json=country-plan-price-db.json
           node -e "const r=require('./country-plan-price-db.json');if(r.numTotalTests!==12||r.numPassedTests!==12||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 12 passed, 0 skipped');process.exit(1)}console.log('M691 country plan price proof: 12 passed, 0 skipped')"
+      - name: "Country billing discount M692 (full replay, real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_country_discount_test
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/country-billing-discount-db.test.ts
+          createdb --template=waaiio_release_oracle waaiio_country_discount_test
+          npx vitest run lib/__tests__/country-billing-discount-db.test.ts --testTimeout=30000 --reporter=verbose --reporter=json --outputFile.json=country-billing-discount-db.json
+          node -e "const r=require('./country-billing-discount-db.json');if(r.numTotalTests!==18||r.numPassedTests!==18||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 18 passed, 0 skipped');process.exit(1)}console.log('M692 country billing discount proof: 18 passed, 0 skipped')"
       - name: "Billing interval foundation M693 (full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost

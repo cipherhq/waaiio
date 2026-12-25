@@ -99,7 +99,7 @@ export default async function PrivacyPolicyPage() {
 
               <h3 className="mt-6 text-lg font-medium text-gray-900">1.4 Information Collected Automatically</h3>
               <ul className="mt-3 list-disc space-y-1.5 pl-5">
-                <li><strong>Analytics data:</strong> We use PostHog to collect anonymized usage events, page views, and feature interactions.</li>
+                <li><strong>Analytics data:</strong> We use PostHog and Ahrefs Web Analytics to understand how our website and product are used. PostHog collects anonymized usage events, page views, and feature interactions. Ahrefs counts visits to our public website pages — no cookies, no personal data; we see page counts, not individual visitors.</li>
                 <li><strong>Error monitoring:</strong> Sentry captures error logs, stack traces, and performance metrics. These may include request metadata but not message content.</li>
                 <li><strong>AI processing logs:</strong> When our AI features (powered by Anthropic Claude) process messages for intent detection or language translation, we log usage metrics (token counts, costs) but do not store the raw message content in AI provider systems beyond the processing window.</li>
               </ul>
@@ -116,7 +116,7 @@ export default async function PrivacyPolicyPage() {
                 <li><strong>Payment processing:</strong> Facilitating transactions through Stripe, Paystack, Flutterwave, Square, and PayPal.</li>
                 <li><strong>Account management:</strong> Authentication, authorization, and account security.</li>
                 <li><strong>Communications:</strong> Sending transactional emails (booking confirmations, payment receipts, password resets) via Resend.</li>
-                <li><strong>Analytics and improvement:</strong> Understanding usage patterns to improve our Services (via PostHog).</li>
+                <li><strong>Analytics and improvement:</strong> Understanding usage patterns to improve our Services (via PostHog and Ahrefs Web Analytics).</li>
                 <li><strong>Error monitoring and debugging:</strong> Identifying and resolving technical issues (via Sentry).</li>
                 <li><strong>Legal compliance:</strong> Meeting our obligations under applicable laws and regulations.</li>
                 <li><strong>Fraud prevention:</strong> Detecting and preventing fraudulent activity, abuse, and security incidents.</li>
@@ -203,6 +203,11 @@ export default async function PrivacyPolicyPage() {
                       <td className="py-2 pr-4">PostHog</td>
                       <td className="py-2 pr-4">Product analytics</td>
                       <td className="py-2">Anonymized usage events, page views</td>
+                    </tr>
+                    <tr>
+                      <td className="py-2 pr-4">Ahrefs (Web Analytics)</td>
+                      <td className="py-2 pr-4">Counts visits to our public website pages</td>
+                      <td className="py-2">No cookies, no personal data; we see page counts, not individual visitors</td>
                     </tr>
                     <tr>
                       <td className="py-2 pr-4">Anthropic</td>

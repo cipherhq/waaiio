@@ -11,6 +11,7 @@ import {
 import type { PlanFeaturesConfig } from '@/shared/capabilities';
 import type { CountryFeeConfig } from '@/lib/payments/calculateFee';
 import type { CountryPlanPriceConfig } from '@/lib/payments/planPrice';
+import type { CountryDiscountConfig } from '@/lib/payments/billingDiscount';
 import type { CountryIntervalsConfig } from '@/lib/payments/billingInterval';
 
 // ── Types ──
@@ -41,6 +42,8 @@ export interface PlatformSettings {
   booking_defaults: BookingDefaultsConfig;
   /** Annual billing discount percentage (e.g., 20 = 20% off). Admin-configurable. */
   annual_discount_percentage: number;
+  /** F18/S12 (M692): quarterly (every-3-months) billing discount percentage (e.g., 5 = 5% off). Admin-configurable, integer 0–100. */
+  quarterly_discount_percentage: number;
   /** Hours before a pending bank transfer expires (default: 24) */
   transfer_expiry_hours: number;
   /** Days a new business must wait before payouts are eligible (default: 7) */
@@ -85,6 +88,8 @@ export interface PlatformSettings {
   country_fee: CountryFeeConfig | null;
   /** F1 (M691): per-country plan-price overrides (tier -> { price, provider_plan_refs? }). Null = none set, so countries.pricing applies unchanged. */
   country_plan_price: CountryPlanPriceConfig | null;
+  /** F18/S12 (M692): per-country billing-discount overrides (interval -> pct). Null = none set, so the annual/quarterly scalars apply unchanged. */
+  country_discount: CountryDiscountConfig | null;
   /** F18/S12 (M693): per-country enabled billing intervals (gate for new purchases). Null = none set, so every country is month-only. */
   country_intervals: CountryIntervalsConfig | null;
 }
@@ -130,6 +135,7 @@ function buildFallback(): PlatformSettings {
     trial_days: TRIAL_DAYS,
     booking_defaults: { ...BOOKING_DEFAULTS, reminderHours: [...BOOKING_DEFAULTS.reminderHours] },
     annual_discount_percentage: 20,
+    quarterly_discount_percentage: 5,
     transfer_expiry_hours: 24,
     payout_cooling_period_days: 7,
     minimum_payout: { NG: 5000, US: 25, GB: 20, CA: 25, GH: 50 },
@@ -152,6 +158,7 @@ function buildFallback(): PlatformSettings {
     plan_features: null,
     country_fee: null,
     country_plan_price: null,
+    country_discount: null,
     country_intervals: null,
   };
 }
@@ -231,14 +238,14 @@ export async function loadPlatformSettings(
       .select('key, value')
       .in('key', [
         'pricing_tiers', 'broadcast_limits', 'conversation_limits', 'trial_days',
-        'booking_defaults', 'annual_discount_percentage',
+        'booking_defaults', 'annual_discount_percentage', 'quarterly_discount_percentage',
         'transfer_expiry_hours', 'payout_cooling_period_days', 'minimum_payout',
         'fraud_velocity_threshold', 'default_platform_fee_percent', 'bot_rate_limit_per_minute',
         'max_businesses_per_user', 'ocr_confidence_threshold', 'invoice_expiry_days',
         'contract_signing_hours', 'abuse_cooldown_soft_minutes', 'abuse_cooldown_hard_minutes',
         'payout_verification_limits', 'minimum_bank_transfer', 'signup_open',
         'customer_daily_reply_limit', 'customer_daily_reply_limit_max', 'customer_repeat_message_limit',
-        'plan_features', 'country_fee', 'country_plan_price', 'country_intervals',
+        'plan_features', 'country_fee', 'country_plan_price', 'country_discount', 'country_intervals',
         TWO_STEP_START_KEY,
       ]);
 
@@ -266,6 +273,9 @@ export async function loadPlatformSettings(
       annual_discount_percentage: map.has('annual_discount_percentage')
         ? (map.get('annual_discount_percentage') as number)
         : fallback.annual_discount_percentage,
+      quarterly_discount_percentage: map.has('quarterly_discount_percentage')
+        ? (map.get('quarterly_discount_percentage') as number)
+        : fallback.quarterly_discount_percentage,
       transfer_expiry_hours: map.has('transfer_expiry_hours')
         ? (map.get('transfer_expiry_hours') as number)
         : fallback.transfer_expiry_hours,
@@ -332,6 +342,9 @@ export async function loadPlatformSettings(
       country_plan_price: map.has('country_plan_price')
         ? (map.get('country_plan_price') as CountryPlanPriceConfig)
         : fallback.country_plan_price,
+      country_discount: map.has('country_discount')
+        ? (map.get('country_discount') as CountryDiscountConfig)
+        : fallback.country_discount,
       country_intervals: map.has('country_intervals')
         ? (map.get('country_intervals') as CountryIntervalsConfig)
         : fallback.country_intervals,
@@ -363,6 +376,32 @@ export function getAnnualDiscountSync(): { multiplier: number; percentage: numbe
 export async function getAnnualDiscount(opts?: { useServiceClient?: boolean }): Promise<{ multiplier: number; percentage: number }> {
   const settings = await loadPlatformSettings(opts);
   const pct = settings.annual_discount_percentage;
+  return { multiplier: (100 - pct) / 100, percentage: pct };
+}
+
+/**
+ * Fail safe for the quarterly discount reader: a bad stored value (negative, > 100, non-integer, NaN,
+ * non-number) must never yield a negative or NaN multiplier. Clamp to a whole integer in [0, 100];
+ * anything unusable falls back to 0 (no discount). The DB guard (M692) refuses bad writes, so this is
+ * defence in depth for already-stored or externally-written values.
+ */
+function clampDiscountPct(v: unknown): number {
+  return typeof v === 'number' && Number.isFinite(v) ? Math.min(100, Math.max(0, Math.trunc(v))) : 0;
+}
+
+/**
+ * Get quarterly (every-3-months) discount multiplier (e.g., 0.95 for 5% off). F18/S12 (M692).
+ * Reads from platform_settings (admin-configurable). Use sync version for client-side, async for server-side.
+ */
+export function getQuarterlyDiscountSync(): { multiplier: number; percentage: number } {
+  const settings = getPlatformSettingsSync();
+  const pct = clampDiscountPct(settings.quarterly_discount_percentage);
+  return { multiplier: (100 - pct) / 100, percentage: pct };
+}
+
+export async function getQuarterlyDiscount(opts?: { useServiceClient?: boolean }): Promise<{ multiplier: number; percentage: number }> {
+  const settings = await loadPlatformSettings(opts);
+  const pct = clampDiscountPct(settings.quarterly_discount_percentage);
   return { multiplier: (100 - pct) / 100, percentage: pct };
 }
 

@@ -510,7 +510,7 @@ describe('Admin platform-settings route: commercial key rejection', () => {
 
   const COMMERCIAL_KEYS = [
     'pricing_tiers', 'trial_days', 'broadcast_limits', 'conversation_limits',
-    'default_platform_fee_percent', 'annual_discount_percentage',
+    'default_platform_fee_percent', 'annual_discount_percentage', 'quarterly_discount_percentage',
     'payout_cooling_period_days', 'minimum_payout',
     'transfer_expiry_hours', 'minimum_bank_transfer',
     'messaging_financial_gate', 'messaging_reservation_ttl_seconds',

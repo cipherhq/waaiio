@@ -11,7 +11,7 @@ node -e "const r=require('./fair-use-replies.json');if(r.numTotalTests!==64||r.n
 # M602 changes M598 objects, so redo applies it after M598.
 # before = oracle + M609, M605, M604, M603, M598 rollbacks; again = before + M598 + M598 rollback; redo = before + M598 + M602 + M603 + M604 + M605 + M608 + M609.
 # Required: again equals before (the rollback is exact) and redo equals the oracle (M598 applies cleanly after it).
-for db in m598_before m598_again m598_redo; do createdb --template=waaiio_pre_titan_oracle "$db"; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/693-country-billing-intervals-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/691-country-plan-price-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/689-country-fee-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/687-plan-features-per-country-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/653-genuine-check-billing-purpose-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/635-waaiio-delivery-manual-pay-hold-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/631-waaiio-delivery-manual-rider-payments-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/624-waaiio-delivery-rider-payouts-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/622-late-payment-tell-and-close-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/619-waaiio-delivery-rider-signup-switch-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/617-waaiio-delivery-desk-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/609-waaiio-delivery-money-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/605-waaiio-delivery-riders-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/604-waaiio-delivery-checkout-quotes-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/603-waaiio-delivery-settings-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/598-fair-use-replies-rollback.sql; done
+for db in m598_before m598_again m598_redo; do createdb --template=waaiio_pre_titan_oracle "$db"; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/693-country-billing-intervals-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/692-country-billing-discount-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/691-country-plan-price-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/689-country-fee-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/687-plan-features-per-country-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/653-genuine-check-billing-purpose-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/635-waaiio-delivery-manual-pay-hold-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/631-waaiio-delivery-manual-rider-payments-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/624-waaiio-delivery-rider-payouts-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/622-late-payment-tell-and-close-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/619-waaiio-delivery-rider-signup-switch-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/617-waaiio-delivery-desk-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/609-waaiio-delivery-money-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/605-waaiio-delivery-riders-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/604-waaiio-delivery-checkout-quotes-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/603-waaiio-delivery-settings-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/598-fair-use-replies-rollback.sql; done
 for db in m598_again m598_redo; do psql -q -v ON_ERROR_STOP=1 -d "$db" -f supabase/migrations/598_fair_use_replies.sql >/dev/null; done
 # M602 changes M598 objects after it, so the oracle (which replays M602) is matched by M598 then M602.
 psql -q -v ON_ERROR_STOP=1 -d m598_redo -f supabase/migrations/602_fair_use_warnings.sql >/dev/null
@@ -54,11 +54,18 @@ psql -q -v ON_ERROR_STOP=1 -d m598_redo -f supabase/migrations/689_country_fee_p
 # the loop above (before M689) to restore the M598 anchor, and reapplied LAST here so redo matches the
 # oracle. before/again never reapply it, so they stay equal with M691 rolled back.
 psql -q -v ON_ERROR_STOP=1 -d m598_redo -f supabase/migrations/691_country_plan_price_per_country.sql >/dev/null
-# M693 regexp-rewrites the same five commercial-config writers (appends `country_intervals` after
-# M691's `country_plan_price`) and widens the billing_interval CHECK to allow 'quarter'. The oracle
-# (and so pre_titan) has it applied, so it is rolled back FIRST in the loop above (before M691) to
-# restore the M598 anchor and the pre-M693 CHECK, and reapplied LAST here so redo matches the oracle.
-# before/again never reapply it, so they stay equal with M693 rolled back.
+# M692 regexp-rewrites the same five commercial-config writers (appends `country_discount` after
+# M691's `country_plan_price`) and seeds the quarterly_discount_percentage scalar. The oracle (and so
+# pre_titan) has it applied, so it is rolled back FIRST in the loop above (before M691) to restore the
+# M598 anchor, and reapplied LAST here so redo matches the oracle. before/again never reapply it, so
+# they stay equal with M692 rolled back.
+psql -q -v ON_ERROR_STOP=1 -d m598_redo -f supabase/migrations/692_country_billing_discount.sql >/dev/null
+# M693 regexp-rewrites the same five commercial-config writers (appends `country_intervals` after the
+# same M691 `country_plan_price` anchor M692 uses, so it is independent of M692's merge order) and
+# widens the billing_interval CHECK to allow 'quarter'. The oracle (and so pre_titan) has it applied,
+# so it is rolled back FIRST in the loop above (before M692) to restore the M598 anchor and the pre-M693
+# CHECK, and reapplied LAST here so redo matches the oracle. before/again never reapply it, so they
+# stay equal with M693 rolled back.
 psql -q -v ON_ERROR_STOP=1 -d m598_redo -f supabase/migrations/693_country_billing_intervals.sql >/dev/null
 test "$(psql -Atd m598_before -c "SELECT to_regclass('public.business_reply_usage') IS NULL AND to_regprocedure('public.authorize_message_send(uuid,uuid,timestamptz,text)') IS NULL")" = t
 for q in \
