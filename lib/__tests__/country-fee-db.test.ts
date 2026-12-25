@@ -6,11 +6,12 @@
  * Proves, against the live chain (so after M525's trial neutralisation and M550's cent rounding):
  *  - catalog: the resolver + two validators exist with the right namespace, security, search_path
  *    and grants; every config-snapshot writer and validate_fee_basis carry the new keys; the three
- *    recurring finalisers and both snapshot readers (web_bank_fee_647, bind_merchant_tax_fee_980)
- *    call private.country_fee_for_country; attributes are preserved.
+ *    recurring finalisers and the merchant-tax snapshot reader (bind_merchant_tax_fee_980)
+ *    call private.country_fee_for_country; attributes are preserved. (web_bank_fee_647 is NOT
+ *    threaded — deferred; see the note on READERS below.)
  *  - resolver semantics: by_country wins, default fallback, NULL when unset/absent (inert).
- *  - functional override + inertness on web_bank_fee_647 (v0 and v1) and on the Stripe recurring
- *    finaliser, with the fee precedence custom > country > category > tier, percentage only.
+ *  - functional override + inertness on the Stripe recurring finaliser,
+ *    with the fee precedence custom > country > category > tier, percentage only.
  *  - direct_split writes no finaliser fee row; a 0% country fee writes a row with fee_total 0.
  *  - re-running M689 then M690 is a no-op (idempotent).
  *
@@ -45,7 +46,10 @@ const FINALISERS = [
   'public.finalize_stripe_recurring_charge(uuid,text,text,integer,text,text)',
   'public.finalize_paystack_recurring_charge(uuid,integer,text,text,text)',
 ] as const;
-const READERS = ['private.web_bank_fee_647(uuid,numeric,text)', 'public.bind_merchant_tax_fee_980(uuid)'] as const;
+// web_bank_fee_647 (M647) is NOT threaded by M689 — it belongs to the inert, unreleased managed-web-bank
+// facade protected by M647's rollback/re-apply catalog-immutability guard; the country fee is deferred to
+// that subsystem's own activation migration (Owner-approved deviation via coordinator 2026-12-25, Option A).
+const READERS = ['public.bind_merchant_tax_fee_980(uuid)'] as const;
 // The config-snapshot writers M689 threads the key through (same set M687 patched for plan_features).
 const WRITERS = [
   'public.guard_commercial_settings()',
@@ -100,17 +104,12 @@ describe('M689/M690 per-country fee (real PostgreSQL, full migration history)', 
       }
     });
 
-    it('both snapshot readers call the resolver and keep their namespace, SECURITY DEFINER and empty search_path', () => {
-      const web = attrs(READERS[0]);
-      const bind = attrs(READERS[1]);
-      expect(web.src_has_resolver).toBe(true);
+    it('the merchant-tax snapshot reader calls the resolver and keeps its namespace, SECURITY DEFINER and empty search_path', () => {
+      const bind = attrs(READERS[0]);
       expect(bind.src_has_resolver).toBe(true);
-      expect(web.schema).toBe('private');
       expect(bind.schema).toBe('public');
-      for (const a of [web, bind]) {
-        expect(a.secdef).toBe(true);
-        expect(a.config).toEqual(['search_path=""']); // SET search_path='' renders with the quoted empty string
-      }
+      expect(bind.secdef).toBe(true);
+      expect(bind.config).toEqual(['search_path=""']); // SET search_path='' renders with the quoted empty string
       expect(canExec('anon', READERS[0])).toBe('f');
       expect(canExec('authenticated', READERS[0])).toBe('f');
     });
@@ -139,52 +138,7 @@ describe('M689/M690 per-country fee (real PostgreSQL, full migration history)', 
     });
   });
 
-  describe('3. web_bank_fee_647 — functional override and inertness', () => {
-    const owner = randomUUID();
-    let ng: string, gb: string, custom: string;
-
-    // A controlled pinned config snapshot: free 3% tier, ordering category 2%, and (when set) NG country fee.
-    function snapshot(countryFee: string | null): string {
-      const base = `"fee_policy_enabled":true,"pricing_tiers":{"free":{"feePercentage":3,"feeFlat":0},"growth":{"feePercentage":2,"feeFlat":0},"business":{"feePercentage":1,"feeFlat":0}},"category_fee_rates":{"ordering":{"feePercentage":2}}`;
-      return countryFee ? `{${base},"country_fee":${countryFee}}` : `{${base}}`;
-    }
-    /** Pin a snapshot as the latest active config, call web_bank_fee_647, return fee_total, roll back. */
-    function fee(business: string, amount: number, countryFee: string | null): string {
-      return sql(`BEGIN;
-        INSERT INTO public.platform_config_versions (config_snapshot, effective_from)
-          VALUES ('${snapshot(countryFee)}'::jsonb, clock_timestamp());
-        SELECT COALESCE((private.web_bank_fee_647('${business}', ${amount}, 'web') ->> 'fee_total'), 'NULL');
-        ROLLBACK;`).split('\n').filter(Boolean).at(-1)!;
-    }
-
-    beforeAll(() => {
-      ng = randomUUID(); gb = randomUUID(); custom = randomUUID();
-      sql(`ALTER TABLE auth.users DISABLE TRIGGER ALL;
-        INSERT INTO auth.users (id) VALUES ('${owner}') ON CONFLICT DO NOTHING;
-        ALTER TABLE auth.users ENABLE TRIGGER ALL;
-        INSERT INTO public.profiles (id, first_name, last_name, email) VALUES ('${owner}','CF','Owner','cf-${owner}@test.local') ON CONFLICT DO NOTHING;
-        INSERT INTO public.businesses (id, owner_id, name, slug, address, city, phone, status, subscription_tier, country_code, payout_mode, custom_fee_percentage) VALUES
-          ('${ng}', '${owner}', 'CF NG', 'cf-ng-${ng}', '1 St', 'Lagos', '+2348000000101', 'active', 'free', 'NG', 'platform', NULL),
-          ('${gb}', '${owner}', 'CF GB', 'cf-gb-${gb}', '1 St', 'London', '+4470000000102', 'active', 'free', 'GB', 'platform', NULL),
-          ('${custom}', '${owner}', 'CF custom', 'cf-cu-${custom}', '1 St', 'Lagos', '+2348000000103', 'active', 'free', 'NG', 'platform', 5);`);
-    });
-
-    const NGFEE = `{"by_country":{"NG":{"free":3.5,"growth":0,"business":0}}}`;
-    it('inert: with no country_fee, the NG free fee is the ordering category 2% (today\u2019s behaviour)', () => {
-      expect(fee(ng, 100, null)).toBe('2.00');
-    });
-    it('NG free 3.5% wins over the 2% category rate', () => {
-      expect(fee(ng, 100, NGFEE)).toBe('3.50');
-    });
-    it('a custom per-business fee still wins over the country fee', () => {
-      expect(fee(custom, 100, NGFEE)).toBe('5.00'); // custom 5% beats NG 3.5%
-    });
-    it('a country without a block is untouched (GB still the 2% category)', () => {
-      expect(fee(gb, 100, NGFEE)).toBe('2.00');
-    });
-  });
-
-  describe('4. Stripe recurring finaliser — functional override on the v0 platform_settings path', () => {
+  describe('3. Stripe recurring finaliser — functional override on the v0 platform_settings path', () => {
     const owner = randomUUID();
     /** A due Stripe subscription, finalised inside a rolled-back txn; returns the platform_fees row (pct|total|count). */
     // A known tier table, pinned in the rolled-back txn, so the inert fee is deterministic
@@ -230,7 +184,7 @@ describe('M689/M690 per-country fee (real PostgreSQL, full migration history)', 
     });
   });
 
-  describe('5. idempotency', () => {
+  describe('4. idempotency', () => {
     const snap = `SELECT json_object_agg(sig, body) FROM (SELECT oid::regprocedure::text AS sig,
       encode(sha256(convert_to(pg_get_functiondef(oid),'UTF8')),'hex') AS body
       FROM pg_proc WHERE oid = ANY (ARRAY[${[...FINALISERS, ...READERS, ...WRITERS].map(s => `'${s}'::regprocedure`).join(',')}])) p;`;

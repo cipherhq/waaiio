@@ -98,35 +98,6 @@
       "privilege": "EXECUTE"
      }
     ],
-    "arguments": "p_business uuid, p_amount numeric, p_origin text",
-    "body_sha256": "1fe9675d210433552a0354d5ab1a65c537ef67810d73ea63a3c899a0b67f7f34",
-    "config": [
-     "search_path=\"\""
-    ],
-    "definer": true,
-    "kind": "f",
-    "language": "plpgsql",
-    "leakproof": false,
-    "owner": "postgres",
-    "parallel": "u",
-    "returns": "jsonb",
-    "strict": false,
-    "volatility": "v"
-   },
-   "after_sha256": "84621217d26d363a46c9fda3d63be85e8b2580abf0f1b723696d8a7eaa493b2e",
-   "identity": "function:private.web_bank_fee_647(p_business uuid, p_amount numeric, p_origin text)",
-   "operation": "modify"
-  },
-  {
-   "after": {
-    "acl": [
-     {
-      "grantable": false,
-      "grantee": "postgres",
-      "grantor": "postgres",
-      "privilege": "EXECUTE"
-     }
-    ],
     "arguments": "p_actor_id uuid, p_key text, p_value jsonb, p_description text, p_expected_version_id uuid",
     "body_sha256": "b7f8f0dfdfae14f989ab499b968e2e2af3d61e94ac84b1cfe522aa1324c45e65",
     "config": [
@@ -348,7 +319,7 @@
   }
  ],
  "migration": "689_country_fee_per_country.sql",
- "migration_sha256": "05dd8441f8362a8602c3622ae3080ff0016a0d3f1dbebf79bb7084fa64c80adb",
+ "migration_sha256": "5a3a2e4c3d00205b2025c4445adf292d326822b0d70387825aab709bdb1e42b5",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1

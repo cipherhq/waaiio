@@ -217,15 +217,22 @@ BEGIN
   END LOOP;
 END $m689_basis$;
 
--- ── 5. Thread the country override into the two pinned-snapshot fee readers ──────────────────────
--- web_bank_fee_647 and bind_merchant_tax_fee_980 compute the fee from the pinned config snapshot
--- (v1) or legacy platform_settings (v0). Insert the per-country override into the percentage
--- COALESCE, AFTER the per-business custom override and BEFORE category/tier — exactly the TS
--- precedence (custom > country_fee > category > tier). Percentage only; the flat is unchanged.
--- Inert: country_fee_for_country returns NULL until a value is set, so COALESCE falls straight
--- through to today's category/tier result. The three recurring-subscription finalisers (structurally
--- a larger change: a new record field + a nested block) are threaded in M690. Same attribute-
--- preserving, idempotent, exactly-once in-place rewrite as sections 3–4.
+-- ── 5. Thread the country override into the pinned-snapshot merchant-tax fee reader ───────────────
+-- bind_merchant_tax_fee_980 computes the fee from the pinned config snapshot (v1) or legacy
+-- platform_settings (v0). Insert the per-country override into the percentage COALESCE, AFTER the
+-- per-business custom override and BEFORE category/tier — exactly the TS precedence
+-- (custom > country_fee > category > tier). Percentage only; the flat is unchanged. Inert:
+-- country_fee_for_country returns NULL until a value is set, so COALESCE falls straight through to
+-- today's result. The three recurring-subscription finalisers (structurally a larger change) are
+-- threaded in M690. Same attribute-preserving, idempotent, exactly-once in-place rewrite as 3–4.
+--
+-- DEVIATION from approved S2 (Owner-approved via coordinator 2026-12-25, Option A): S2 listed
+-- web_bank_fee_647 (M647) as a reader to thread, but that function belongs to the inert, not-yet-
+-- released "managed web-bank" facade (M640/644/647) and is protected by M647's rollback/re-apply
+-- catalog-immutability guard; an in-place rewrite here breaks that guard. It is deferred to the
+-- managed-web-bank subsystem's own future activation migration, which re-owns the function. No live
+-- impact: the facade is inert/unreleased, and the live bank-transfer path is 0%-by-design
+-- (Pro/Premium) through the threaded getPlatformFees.
 DO $m689_readers$
 DECLARE
   r record;
@@ -236,16 +243,6 @@ DECLARE
   v_after record;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-    -- web_bank_fee_647, v1 (pinned snapshot in scope as `snapshot`, country from the full business row)
-    ('private.web_bank_fee_647(uuid,numeric,text)',
-     'pct:=COALESCE\(b\.custom_fee_percentage,\(snapshot->''category_fee_rates''',
-     'pct:=COALESCE(b.custom_fee_percentage,private.country_fee_for_country(snapshot,b.country_code,tier),(snapshot->''category_fee_rates''',
-     'country_fee_for_country(snapshot,'),
-    -- web_bank_fee_647, v0 (legacy platform_settings; wrap the country_fee row as a snapshot fragment)
-    ('private.web_bank_fee_647(uuid,numeric,text)',
-     'pct:=COALESCE\(b\.custom_fee_percentage,\(tier_config->>''feePercentage''\)::numeric\);',
-     'pct:=COALESCE(b.custom_fee_percentage,private.country_fee_for_country(jsonb_build_object(''country_fee'',(SELECT value::jsonb FROM public.platform_settings WHERE key=''country_fee'')),b.country_code,tier),(tier_config->>''feePercentage'')::numeric);',
-     'country_fee_for_country(jsonb_build_object'),
     -- bind_merchant_tax_fee_980, v0 legacy branch: add country_code to the business lookup
     ('public.bind_merchant_tax_fee_980(uuid)',
      'SELECT subscription_tier,custom_fee_percentage,custom_fee_flat INTO b FROM public\.businesses',
