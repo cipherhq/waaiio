@@ -22,7 +22,7 @@ export default function RefundPolicyPage() {
 
       <AnimatedSection>
         <div className="mx-auto max-w-3xl px-4 py-16">
-          <p className="mt-2 text-sm text-gray-400">Last updated: May 23, 2026</p>
+          <p className="mt-2 text-sm text-gray-400">Last updated: December 25, 2026</p>
 
           <div className="prose-pages mt-10 space-y-8 text-gray-700">
 
@@ -91,8 +91,8 @@ export default function RefundPolicyPage() {
             <section>
               <h2 className="text-xl font-semibold text-gray-900">3. Gateway Processing Fees</h2>
               <p className="mt-2 leading-relaxed">
-                Payment gateway processing fees charged by third-party providers (Stripe, Paystack,
-                Flutterwave, Square, and PayPal) are <strong>non-refundable</strong>. These fees are
+                Payment gateway processing fees charged by third-party providers (Stripe and
+                Paystack) are <strong>non-refundable</strong>. These fees are
                 charged by the gateway at the time of payment and are not returned when a refund is
                 processed. This is a policy of the gateway providers, not Waaiio.
               </p>
@@ -133,9 +133,6 @@ export default function RefundPolicyPage() {
               <ul className="mt-3 list-disc space-y-1.5 pl-5">
                 <li><strong>Stripe (US, UK, CA):</strong> 5-10 business days to the original card or bank account.</li>
                 <li><strong>Paystack (Nigeria, Ghana):</strong> 5-10 business days to the original payment source.</li>
-                <li><strong>Flutterwave:</strong> 5-10 business days depending on the payment channel.</li>
-                <li><strong>Square:</strong> 5-10 business days to the original card.</li>
-                <li><strong>PayPal:</strong> 3-5 business days to the PayPal account balance or linked funding source.</li>
               </ul>
             </section>
 

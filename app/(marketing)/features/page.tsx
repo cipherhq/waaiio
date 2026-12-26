@@ -183,19 +183,16 @@ export default function FeaturesPage() {
             <SectionHeading
               tag="Payments & Commerce"
               title="Accept payments everywhere"
-              desc="5 payment gateways covering 4 countries, with Ghana coming soon. Collect payments, process orders, and sell tickets — all inside WhatsApp."
+              desc="2 payment gateways covering 4 countries, with Ghana coming soon. Collect payments, process orders, and sell tickets — all inside WhatsApp."
             />
           </AnimatedSection>
 
           {/* Gateway callout */}
           <AnimatedSection delay={0.2} direction="left">
-            <div className="mx-auto mt-10 grid max-w-4xl gap-3 sm:grid-cols-3 lg:grid-cols-5">
+            <div className="mx-auto mt-10 grid max-w-2xl gap-3 sm:grid-cols-2">
               {[
                 { name: 'Paystack', region: 'Nigeria; Ghana coming soon', color: 'border-blue-200 bg-blue-50/50' },
                 { name: 'Stripe', region: 'US, UK, Canada', color: 'border-purple-200 bg-purple-50/50' },
-                { name: 'Square', region: 'United States', color: 'border-green-200 bg-green-50/50' },
-                { name: 'PayPal', region: 'US, UK, Canada', color: 'border-indigo-200 bg-indigo-50/50' },
-                { name: 'Flutterwave', region: 'Africa (alt)', color: 'border-amber-200 bg-amber-50/50' },
               ].map((gw) => (
                 <div key={gw.name} className={`rounded-xl border ${gw.color} p-4 text-center`}>
                   <p className="text-sm font-semibold text-gray-900">{gw.name}</p>

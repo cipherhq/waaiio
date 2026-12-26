@@ -28,7 +28,7 @@ export default async function TermsOfServicePage() {
 
       <AnimatedSection>
         <div className="mx-auto max-w-3xl px-4 py-16">
-          <p className="mt-2 text-sm text-gray-400">Last updated: December 16, 2026</p>
+          <p className="mt-2 text-sm text-gray-400">Last updated: December 25, 2026</p>
 
           <div className="prose-pages mt-10 space-y-8 text-gray-700">
 
@@ -118,8 +118,7 @@ export default async function TermsOfServicePage() {
               <p className="mt-2 leading-relaxed">
                 Waaiio charges a percentage-based platform fee on transactions processed through our
                 Services. The applicable rate depends on your subscription plan. These fees are in
-                addition to any fees charged by payment gateway providers (Stripe, Paystack,
-                Flutterwave, Square, or PayPal).
+                addition to any fees charged by payment gateway providers (Stripe or Paystack).
               </p>
 
               <h3 className="mt-4 text-lg font-medium text-gray-900">5.3 Billing and Renewal</h3>
