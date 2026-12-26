@@ -543,7 +543,7 @@
   }
  ],
  "migration": "706_customer_fee_shop_switch.sql",
- "migration_sha256": "8bf2b2bfa255b090a28fa4870eda7beaccc1eb6d981389e43d7482ce126a9edc",
+ "migration_sha256": "5666947b2819d4673b32f176cb96dc51091cb75ccb2c3cc0a3b60f0eda84d1e2",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1
