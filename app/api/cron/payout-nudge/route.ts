@@ -151,9 +151,12 @@ export async function GET(request: NextRequest) {
       });
       if (recordError) continue;
 
-      // Send email
+      // Send email. sendEmail resolves `{ success: false }` for a provider rejection
+      // and for exhausted retries (lib/email/client.ts) and only throws for an error
+      // outside its own retry loop, so the returned value has to be inspected too or
+      // the reminder is suppressed for seven days with nothing reported (#1573 F9).
       try {
-        await sendEmail({
+        const mail = await sendEmail({
           to: profile.email,
           subject,
           html: wrap(`<div style="font-family:system-ui,sans-serif;max-width:500px;margin:0 auto">
@@ -163,6 +166,11 @@ export async function GET(request: NextRequest) {
             <p style="color:#9CA3AF;font-size:12px;margin-top:24px">You're receiving this because you have unclaimed payments on Waaiio.</p>
           </div>`),
         });
+        if (!mail?.success) {
+          const err = new Error(`payout nudge email refused: ${String((mail as { error?: unknown })?.error ?? 'unknown')}`);
+          logger.error(`[PAYOUT-NUDGE] Email refused for ${biz.name}:`, err, { business_id: biz.id });
+          reportFailure(err, { area: 'cron', op: 'nudge_email', job: 'payout-nudge', businessId: biz.id });
+        }
       } catch (err) {
         logger.error(`[PAYOUT-NUDGE] Email failed for ${biz.name}:`, err, { business_id: biz.id });
         reportFailure(err, { area: 'cron', op: 'nudge_email', job: 'payout-nudge', businessId: biz.id });
@@ -173,7 +181,7 @@ export async function GET(request: NextRequest) {
         try {
           // #257: production orchestration module
           const { executePayoutNudgeSend } = await import('@/lib/channels/payout-nudge-orchestrator');
-          await executePayoutNudgeSend({
+          const wa = await executePayoutNudgeSend({
             supabase,
             businessId: biz.id,
             recipientPhone: profile.phone,
@@ -182,6 +190,12 @@ export async function GET(request: NextRequest) {
             messageBody: `💰 ${biz.name}: You have ${formattedBalance} from ${paymentCount} payments waiting!\n\n${stripeHeld ? N11 : 'Set up your bank account to get paid automatically:'}\n${appUrl}/dashboard/payouts`,
             authorizationCheck: () => assertMessagingAllowed(biz.id),
           });
+          if (!wa.sent) {
+            // Not a suspension: that is rethrown by direct-route-attempt.ts and handled below.
+            const err = new Error('payout nudge WhatsApp not sent (provider refused or no credentials)');
+            logger.error(`[PAYOUT-NUDGE] WhatsApp not sent for ${biz.name}:`, err, { business_id: biz.id });
+            reportFailure(err, { area: 'cron', op: 'nudge_whatsapp', job: 'payout-nudge', businessId: biz.id });
+          }
         } catch (err) {
           if (err instanceof MessagingSuspendedError) {
             logger.warn(`[PAYOUT-NUDGE] Messaging suspended for ${biz.name}, skipping WhatsApp nudge`);

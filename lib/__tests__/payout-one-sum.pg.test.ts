@@ -605,7 +605,10 @@ describe('#1573 payout reminder record and weekly throttle', () => {
     const Sentry = await import('@sentry/nextjs');
     vi.mocked(Sentry.captureException).mockClear();
     const { sendEmail } = await import('@/lib/email/client');
-    vi.mocked(sendEmail).mockRejectedValueOnce(new Error('provider down'));
+    // The real contract: sendEmail resolves `{ success: false }` for a provider rejection
+    // and for exhausted retries, and does not throw (lib/email/client.ts). A rejected
+    // promise would not exercise the path the job actually meets.
+    vi.mocked(sendEmail).mockResolvedValueOnce({ success: false, error: 'provider refused' } as never);
     s.mails.length = 0;
     expect((await nudge()).http).toBe(200);
 
@@ -619,6 +622,20 @@ describe('#1573 payout reminder record and weekly throttle', () => {
     s.mails.length = 0;
     expect((await nudge()).sent).toBe(0);
     expect(await rowsFor(w.biz)).toHaveLength(1);
+  }, 120_000);
+
+  it('AT-11, AT-15 (F9): a thrown send is reported too, not only a refused one', async () => {
+    const w = await eligible('n1573-at11b');
+    const Sentry = await import('@sentry/nextjs');
+    vi.mocked(Sentry.captureException).mockClear();
+    const { sendEmail } = await import('@/lib/email/client');
+    vi.mocked(sendEmail).mockRejectedValueOnce(new Error('provider down'));
+    s.mails.length = 0;
+    expect((await nudge()).http).toBe(200);
+
+    expect(await rowsFor(w.biz)).toHaveLength(1);
+    const tags = vi.mocked(Sentry.captureException).mock.calls.map(c => (c[1] as { tags?: Record<string, string> })?.tags ?? {});
+    expect(tags.some(t => t.businessId === w.biz.toLowerCase() && t.job === 'payout-nudge')).toBe(true);
   }, 120_000);
 
   it('AT-13 (S2a): the broadcast-history pair is never written', async () => {
