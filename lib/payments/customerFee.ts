@@ -17,9 +17,17 @@
  *   shop keeps     T − G(T) − P  ≥  goods    ⟺  line ≥ G(goods + line) + P
  *
  * So the answer is the least multiple of the rounding unit that is a fixed point of
- * `line ≥ G(goods + line) + P`. `G` never grows faster than the line itself (its percentage is
- * below 100), so iterating from `G(goods) + P` upwards converges in a few steps, and the result
- * is checked for minimality before it is returned.
+ * `line ≥ G(goods + line) + P`. Iterating upwards from `G(goods) + P` reaches that fixed point
+ * from below, and because `G` is non-decreasing the two neighbour checks at the end establish
+ * minimality over every multiple of the unit, not just the neighbours.
+ *
+ * How fast it converges depends on the gateway's percentage, and NOT every percentage under 100
+ * converges inside the iteration budget: the closer the percentage gets to 100, the more steps
+ * the fixed point needs, and from roughly 88% upwards it is not reached at all and every payment
+ * would fail. So the settings validator refuses an implausible percentage up front
+ * (MAX_GATEWAY_PERCENTAGE below), which is the point of exporting it for save-time refusal, and
+ * the loop still carries a bounded iteration count that reports a calculator error rather than
+ * spinning. At any percentage the settings allow, three or four steps is normal.
  *
  * Everything is in the currency's smallest unit, as integers, so no fraction of a unit is ever
  * lost. The caller converts.
@@ -115,6 +123,18 @@ const MAX_TOTAL_MINOR = 9_000_000_000;
 /** Iterations before the fixed point is called unreachable. Three or four are normal. */
 const MAX_ITERATIONS = 64;
 
+/**
+ * The highest gateway percentage the settings will accept, as a percentage.
+ *
+ * This is a sanity bound, not a price: no card scheme or acquirer anywhere charges a local-card
+ * rate in double digits, so 20 is several times the worst real rate and cannot refuse a genuine
+ * setting. It is also deep inside the region where the fixed point is reached quickly: the line
+ * converges geometrically in the percentage, so at 20% it settles in a handful of steps, against
+ * a measured failure onset around 88%. Refusing above it at save time is what stops a mis-set
+ * country from failing on every single payment instead of once, at the save.
+ */
+export const MAX_GATEWAY_PERCENTAGE = 20;
+
 const isWholeAtLeast = (n: unknown, min: number): n is number =>
   typeof n === 'number' && Number.isSafeInteger(n) && n >= min;
 
@@ -150,8 +170,12 @@ export function gatewayPriceProblem(price: unknown): string | null {
   if (typeof p.percentage !== 'number' || !Number.isFinite(p.percentage)) {
     return 'percentage must be a number';
   }
-  // 100% or more has no fixed point: the line would have to cover a charge as large as itself.
-  if (p.percentage < 0 || p.percentage >= 100) return 'percentage must be between 0 and under 100';
+  // 100% or more has no fixed point at all (the line would have to cover a charge as large as
+  // itself), and well below 100 the fixed point stops being reachable inside the iteration budget,
+  // so a percentage above the sanity bound is refused here rather than failing on every payment.
+  if (p.percentage < 0 || p.percentage > MAX_GATEWAY_PERCENTAGE) {
+    return `percentage must be between 0 and ${MAX_GATEWAY_PERCENTAGE}`;
+  }
   if (Math.abs(p.percentage * PERCENT_SCALE - Math.round(p.percentage * PERCENT_SCALE)) > 1e-6) {
     return 'percentage must have at most three decimal places';
   }
@@ -185,10 +209,10 @@ export function computeCustomerFee(inputs: CustomerFeeInputs | null | undefined)
   if (!isWholeAtLeast(platformFeeMinor, 0)) return { ok: false, code: 'setting_invalid' };
   if (goodsMinor > MAX_TOTAL_MINOR) return { ok: false, code: 'setting_invalid' };
 
-  // Nothing to pay means nothing to cover (F13, F23).
-  if (goodsMinor === 0) {
-    return { ok: true, customerFeeMinor: 0, totalMinor: 0, gatewayFeeMinor: 0, shopKeepsMinor: 0 };
-  }
+  // A sale of nothing is not a payment, and reporting it as one would be the single path where
+  // the returned shop share is not a true statement: with a platform fee the documented identity
+  // gives the shop a negative share, not the zero this used to return. Refuse it instead.
+  if (goodsMinor === 0) return { ok: false, code: 'setting_invalid' };
 
   const ceilToUnit = (n: number) => Math.ceil(n / roundingUnitMinor) * roundingUnitMinor;
   /** What the line must be at least, if it were this big: G(goods + line) + P. */
