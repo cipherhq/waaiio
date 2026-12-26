@@ -1108,7 +1108,11 @@ describe('Onboarding verify: paid subscription failure paths', () => {
     expect(json.message).toMatch(/billing interval/i);
   });
 
-  it('Stripe: annual billing_interval → returns 400', async () => {
+  it('Stripe: a year billing_interval is accepted as a valid interval (no longer refused as "annual not supported")', async () => {
+    // F18/S12(d): verify no longer blanket-refuses annual at the interval gate. The interval is
+    // accepted and the flow proceeds to server-side plan-price resolution. This harness does not stub
+    // countries.pricing, so it reports pricing unavailable (503) — NOT the old "annual not supported"
+    // rejection. Which cadences a country may START is gated at checkout (subscribe), not here.
     const { status, json } = await callOnboardingVerify(
       { reference: 'cs_test_1' },
       {
@@ -1121,8 +1125,12 @@ describe('Onboarding verify: paid subscription failure paths', () => {
         },
       },
     );
-    expect(status).toBe(400);
-    expect(json.message).toMatch(/annual/i);
+    // Stripe's amount is trusted from the subscribe-time Checkout session (verify re-checks amounts
+    // only on the Paystack path), so verify accepts the year interval and activates. Previously this
+    // returned 400 "annual not supported". (Paystack's interval-aware amount check is covered in
+    // onboarding-verify-plan-price.test.ts.)
+    expect(status).toBe(200);
+    expect(json.status).toBe('success');
   });
 
   it('Stripe: missing currency from provider → returns 500', async () => {
