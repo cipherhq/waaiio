@@ -428,6 +428,15 @@ async function chargePaystackAuthorization(
   }
   const { goodsAmount } = await import('@/lib/waaiio-delivery/payment');
   const feeBaseAmount = goodsAmount(opts.amount, wdDeliveryAmount);
+  /**
+   * 6d: the line the customer pays on top of the sale, where the shop has switched the fee on.
+   *
+   * Only ever set on the pinned (v1) path below, and worked out from the SAME settings row this
+   * payment pins its fee policy to — so, unlike the payment-link route, there is no window between
+   * reading the settings and writing the row, and nothing to re-check. That window and its guard
+   * belong to the route that cannot avoid it; this path closes it by construction.
+   */
+  let customerFeeAmount: number | null = null;
 
   // Resolved after Step 0 so an earlier pending charge always reconciles first.
   // A merchant's own-account card is charged with that merchant's key and the same reversed
@@ -535,6 +544,29 @@ async function chargePaystackAuthorization(
           ...(wdDeliveryAmount != null && { waaiio_delivery_amount: wdDeliveryAmount }),
         };
 
+        // The kind rules, the country, the shop's switch and the calculator all belong to the one
+        // writer the bot checkout and the payment links use. Handing it the version already read
+        // here is what makes the line and the pinned fee policy the same settings by construction.
+        const { resolveCustomerFeeForPayment } = await import('@/lib/payments/customerFeeWriter');
+        const line = await resolveCustomerFeeForPayment(supabase, {
+          businessId: opts.businessId,
+          goodsMajor: feeBaseAmount,
+          // A Waaiio Delivery order is out of v1 (F6); its total already carries the delivery.
+          eligibleKind: wdDeliveryAmount == null,
+          transactionCategory: opts.transactionCategory ?? null,
+          configVersion: { id: configVer.id, snapshot },
+        });
+        if (line.fee != null) {
+          customerFeeAmount = line.fee;
+          (scBasis as { customer_fee_amount?: number }).customer_fee_amount = line.fee;
+        } else if (line.code) {
+          const { reportFailure } = await import('@/lib/observability/report-failure');
+          reportFailure(new Error(`customer_fee_not_applied:${line.code}`), {
+            area: 'customer_fee', op: 'not_applied', level: 'warning',
+            businessId: opts.businessId, gateway: 'paystack', errorCode: line.code,
+          });
+        }
+
         v1Fields = {
           fee_policy_version: 1,
           config_version_id: configVer.id,
@@ -579,6 +611,16 @@ async function chargePaystackAuthorization(
     return { outcome: 'declined', reference: opts.reference, message: 'Saved card is not available for this order' };
   }
 
+  /**
+   * What the customer is charged. The provider's figure and the stored `payments.amount` must be
+   * the same number: completion refuses a payment whose provider amount does not match the stored
+   * one (`lib/payments/webhook-handler.ts:104-108`), so a disagreement strands the payment rather
+   * than taking the wrong money.
+   */
+  const chargedAmount = customerFeeAmount != null
+    ? Math.round((opts.amount + customerFeeAmount) * 100) / 100
+    : opts.amount;
+
   const paymentPayload = {
     business_id: opts.businessId,
     booking_id: opts.bookingId || null,
@@ -587,7 +629,8 @@ async function chargePaystackAuthorization(
     reservation_id: opts.reservationId || null,
     order_id: opts.orderId || null,
     user_id: opts.userId || null,
-    amount: opts.amount,
+    amount: chargedAmount,
+    ...(customerFeeAmount != null && { customer_fee_amount: customerFeeAmount }),
     ...(wdDeliveryAmount != null && { waaiio_delivery_amount: wdDeliveryAmount }),
     currency: opts.currency,
     gateway: 'paystack',
@@ -661,7 +704,7 @@ async function chargePaystackAuthorization(
     }
   }
 
-  const amountInKobo = Math.round(opts.amount * 100);
+  const amountInKobo = Math.round(chargedAmount * 100);
 
   // ── Step 2b: Provider-init state machine for v1 ──
   if (opts.orderId) {
