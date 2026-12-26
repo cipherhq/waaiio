@@ -143,6 +143,36 @@ describe('trying the chat', () => {
     expect(shop()[0][1]).toBe('Jollof Rice, for delivery to Surulere.');
   });
 
+  it('shows the shop nothing before it has happened: no paid order before the payment, no delivery on the way', async () => {
+    open('delivery');
+    const told = () => shop().filter(([, words]) => words !== 'Waiting').map(([title]) => title);
+    await pick('Choose Zone', /^Yaba/);
+    await write('4 Palm Close');
+    await press('Yes, correct');
+    await press('I Accept & Confirm');
+    expect(told()).toEqual([]);
+    await press("I've Paid");
+    expect(told()).toEqual(['Paid order comes in', 'You tap Ready']);
+    await press('Skip ahead: a rider takes the job');
+    await press('Skip ahead: the food is picked up');
+    expect(told()).toEqual(['Paid order comes in', 'You tap Ready', 'Tunde takes it']);
+    await press('Skip ahead: Tunde is at the door');
+    expect(told()).toHaveLength(4);
+  });
+
+  it('does not take “back” for an address, and knows the curly apostrophe phones type', async () => {
+    open('delivery');
+    await pick('Choose Zone', /^Yaba/);
+    await write('Back');
+    expect(chat()).toContain('Going back works in the real chat. Here, use “Start again” above the chat.');
+    expect(chat()).not.toContain('Is this correct?');
+    await write('4 Palm Close');
+    await press('Yes, correct');
+    await press('I Accept & Confirm');
+    await write('I’ve paid');
+    expect(chat()).toContain('✅ Order Confirmed!');
+  });
+
   it('can change the address, and types one for people who would rather tap', async () => {
     open('delivery');
     await pick('Choose Zone', /^Yaba/);
@@ -188,6 +218,34 @@ describe('trying the chat', () => {
     await write('hi');
     expect(chat()).not.toContain('Cancelled');
     expect(button('View Options')).toBeTruthy();
+  });
+
+  it('does not undo a payment when someone types cancel afterwards', async () => {
+    open('ticket');
+    await pick('View Events', /^Rooftop Highlife Night/);
+    await press('2 tickets');
+    await press('I Accept & Confirm');
+    await press("I've Paid");
+    const paid = shop();
+    for (const word of ['cancel', 'exit']) {
+      await write(word);
+      expect(chat()).not.toContain('Cancelled');
+      expect(chat()).toContain('This practice chat only knows the choices in the last message.');
+      expect(document.body.innerHTML).not.toContain('NaN');
+      expect(shop()).toEqual(paid);
+    }
+    fireEvent.click(button('See your tickets full size'));
+    expect(within(screen.getByRole('dialog', { name: 'Your tickets' })).getAllByRole('img')).toHaveLength(2);
+    await write('hi');
+    expect(chat()).not.toContain('Ticket Confirmed!');
+  });
+
+  it('can be cancelled by typing at any point before paying', async () => {
+    open('delivery');
+    await pick('Choose Zone', /^Yaba/);
+    await write('Cancel');
+    expect(chat()).toContain('Cancelled. Send Hi to start over.');
+    expect(shop().every(([, words], i) => i === 0 || words === 'Waiting')).toBe(true);
   });
 
   it('forgets everything, and drops answers still on their way, when starting again or changing example', async () => {

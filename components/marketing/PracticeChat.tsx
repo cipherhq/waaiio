@@ -22,11 +22,14 @@ type Entry =
 interface Run { log: Entry[]; vars: Vars; done: number; ready: boolean }
 
 const SHORTER = 'That button works in the real chat. This practice chat is shorter, so pick another one to carry on.';
+const BACK = 'Going back works in the real chat. Here, use “Start again” above the chat.';
 const UNKNOWN = 'This practice chat only knows the choices in the last message. Tap one to carry on.';
 
 const fill = (text: string, vars: Vars) => text.replace(/\{(\w+)\}/g, (blank, name) => vars[name] ?? blank);
 const clock = () => new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 const still = () => !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+/** For matching what someone types: any case, and either kind of apostrophe. */
+const simple = (words: string) => words.toLowerCase().replace(/’/g, "'");
 const choicesOf = (bubble: Bubble) => bubble.buttons ?? bubble.list?.rows ?? [];
 
 /** Tomorrow on the visitor's clock, written the way the bot writes it for a US shop. */
@@ -124,12 +127,15 @@ export default function PracticeChat({ chats, start }: { chats: Record<PracticeI
   /** What the customer typed: their answer to a question, or one of the choices on screen. */
   function write(words: string) {
     const said: Entry = { from: 'me', words, time: clock() };
-    const plain = words.toLowerCase();
+    const plain = simple(words);
     if (/^(hi|hello|menu)$/.test(plain)) return begin(id);
-    if (/^(cancel|exit)$/.test(plain)) return play('cancelled', { said });
+    // Typing "cancel" does not undo a payment, so once there is a receipt or a ticket it is just another unknown word.
+    const paid = run.log.some((e) => e.from === 'bot' && (e.bubble.receipt || e.bubble.tickets));
+    if (/^(cancel|exit)$/.test(plain) && !paid) return play('cancelled', { said });
+    if (plain === 'back') return explain(BACK, [said]);
     const { ask } = last.bubble;
     if (ask) return play(ask.to, { wrote: { [ask.name]: words }, said });
-    const labels = choices.map((c) => fill(c.label, last.vars).toLowerCase());
+    const labels = choices.map((c) => simple(fill(c.label, last.vars)));
     const found = [labels.indexOf(plain), labels.findIndex((l) => l.startsWith(plain)), labels.findIndex((l) => plain.length > 2 && l.includes(plain))].find((i) => i >= 0);
     const choice = found === undefined ? undefined : choices[found];
     if (choice?.to) return play(choice.to, { ...choice, said });
@@ -256,7 +262,7 @@ export default function PracticeChat({ chats, start }: { chats: Record<PracticeI
               {chat.progress.map(([title, words], i) => {
                 const text = fill(words, run.vars);
                 const waiting = i > run.done || /\{\w+\}/.test(text);
-                return <li key={title} className={i < run.done ? styles.finished : i === run.done ? styles.now : ''}><b>{title}</b><p>{waiting ? 'Waiting' : text}</p></li>;
+                return <li key={title} className={i < run.done ? styles.finished : waiting ? '' : styles.now}><b>{title}</b><p>{waiting ? 'Waiting' : text}</p></li>;
               })}
             </ul>
           </div>

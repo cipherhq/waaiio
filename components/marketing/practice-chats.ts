@@ -48,7 +48,7 @@ export interface Bubble {
 export interface Practice {
   tab: string;
   shop: string;
-  /** The shop's side, one line at a time. */
+  /** The shop's side, one line at a time. A line with a blank still to fill says "Waiting". */
   progress: [title: string, words: string][];
   steps: Record<string, Bubble[]>;
 }
@@ -70,8 +70,8 @@ const menu = (shop: string, words: string, capability: string, to: string): Bubb
   ({ foot, head: shop, body: greeting(shop, words), list: { button: say('nav.view_options'), title: shop, rows: [{ label: say(capability), to }] } });
 
 /** The buttons under every payment link. */
-const payment = (done: number): Choice[] => [
-  { label: say('payment.ive_paid'), to: 'paid', done },
+const payment = (done: number, set?: Vars): Choice[] => [
+  { label: say('payment.ive_paid'), to: 'paid', done, set },
   { label: say('payment.get_new_link'), to: 'pay' },
   { label: say('nav.cancel'), to: 'cancelled' },
 ];
@@ -178,16 +178,16 @@ function getDelivery(): Practice {
   const food = 2500;
   const zone = (name: string, fee: number): Choice => ({ label: name, note: naira(fee), to: 'address', set: { zone: name, fee: naira(fee), total: naira(food + fee) } });
   const pickedUp: Choice = { label: 'Skip ahead: the food is picked up', to: 'onTheWay', done: 3 };
-  const atTheDoor: Choice = { label: `Skip ahead: ${rider} is at the door`, to: 'delivered', done: 4 };
+  const atTheDoor: Choice = { label: `Skip ahead: ${rider} is at the door`, to: 'delivered', done: 4, set: { atTheDoor: rider } };
   const answers = (track: string, thanks: string): Choice[] => [{ label: CUSTOMER_WA.buttons.track, to: track }, { label: CUSTOMER_WA.buttons.allGood, to: thanks }];
   return {
     tab: 'Get a delivery',
     shop,
     progress: [
-      ['Paid order comes in', 'Jollof Rice, for delivery to {zone}.'],
+      ['Paid order comes in', 'Jollof Rice, for delivery to {paidZone}.'],
       ['You tap Ready', 'Riders on duty get the job on WhatsApp.'],
       [`${rider} takes it`, 'You check the pickup code, then hand over the food.'],
-      ['Delivered', `${rider} enters the customer’s code. The order closes.`],
+      ['Delivered', '{atTheDoor} enters the customer’s code. The order closes.'],
     ],
     steps: {
       start: [
@@ -210,7 +210,7 @@ function getDelivery(): Practice {
         body: `${say('ordering.order_summary')}\n\n• Jollof Rice x1 — ${naira(food)}\n🚚 {zone}: {fee}\n\n💰 *Total: {total}*\n\n${customer}\n📍 {address}`,
         buttons: summaryButtons.map((b) => ({ ...b, done: undefined })),
       }],
-      pay: [{ ...orderPayment(shop, ref), buttons: payment(1) }],
+      pay: [{ ...orderPayment(shop, ref), buttons: payment(1, { paidZone: '{zone}' }) }],
       paid: [
         { body: confirmation('confirm.order_confirmed', shop, `Order ${ref}`, '{total}', ref) },
         { ...receipt(ref), skip: { label: 'Skip ahead: a rider takes the job', to: 'taken', done: 2 } },
