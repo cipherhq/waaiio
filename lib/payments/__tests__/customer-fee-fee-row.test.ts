@@ -207,3 +207,46 @@ describe('a legacy (v0) payment is asked about its own row (S4)', () => {
     expect(bare.fee_total).toBe(without.fee_total);
   });
 });
+
+/**
+ * The condition the CTO set for letting a pay-link row stay v0 and carry the line in its column
+ * rather than converting that whole path to a pinned (v1) payment (decision 2026-12-26).
+ *
+ * A pay-link payment completes through the same chain as a checkout payment — the webhook, then
+ * `processPaystackChargeSuccess` (`lib/payments/webhook-handler.ts:38`), `reconcilePayment`
+ * (`reconcile.ts:184`), `processSuccessfulPayment`, and finally this function — so the question is
+ * not whether it arrives here, but whether arriving as a v0 row changes where the money lands.
+ */
+describe('a v0 row with a line lands the money exactly where a v1 one does (6b)', () => {
+  it('stores the same amount, and leaves the shop the same sale price', async () => {
+    const v1 = await recordOne({ feeBasis: V1_BASIS, feePolicyVersion: 1 });
+    const v0 = await recordOne({ feeBasis: {}, feePolicyVersion: 0, storedLine: LINE });
+
+    // The column is the whole charge either way, so a shop's payout gross is the same.
+    expect(v0.transaction_amount).toBe(CHARGED);
+    expect(v1.transaction_amount).toBe(v0.transaction_amount);
+
+    // And the shop is left its sale price either way, which is the promise the feature makes.
+    expect(CHARGED - (v0.fee_total as number)).toBeGreaterThanOrEqual(SALE);
+    expect(CHARGED - (v1.fee_total as number)).toBeGreaterThanOrEqual(SALE);
+  });
+
+  it('works the fee out on the sale price in both, proved by the same shrink in each', async () => {
+    // Stated as a ratio rather than a figure on purpose. The v0 path resolves its own rate from
+    // the platform settings while v1 reads the rate pinned on the payment, so the two absolute
+    // fees need not match and matching them would prove nothing. What must match — and is the
+    // whole of the money rule — is that each takes the line off BEFORE applying its own rate.
+    const v1WithLine = await recordOne({ feeBasis: V1_BASIS, feePolicyVersion: 1 });
+    const v1NoLine = await recordOne({
+      feeBasis: { ...V1_BASIS, customer_fee_amount: undefined }, feePolicyVersion: 1,
+    });
+    const v0WithLine = await recordOne({ feeBasis: {}, feePolicyVersion: 0, storedLine: LINE });
+    const v0NoLine = await recordOne({ feeBasis: {}, feePolicyVersion: 0, storedLine: null });
+
+    const v1Shrink = (v1WithLine.fee_total as number) / (v1NoLine.fee_total as number);
+    const v0Shrink = (v0WithLine.fee_total as number) / (v0NoLine.fee_total as number);
+    expect(v1Shrink).toBeCloseTo(SALE / CHARGED, 3);
+    expect(v0Shrink).toBeCloseTo(SALE / CHARGED, 3);
+    expect(v0Shrink).toBeCloseTo(v1Shrink, 6);
+  });
+});
