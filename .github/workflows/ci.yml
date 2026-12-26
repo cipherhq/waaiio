@@ -5457,6 +5457,19 @@ jobs:
           createdb --template=waaiio_release_oracle waaiio_billing_intervals_test
           npx vitest run lib/__tests__/country-billing-intervals-db.test.ts --testTimeout=30000 --reporter=verbose --reporter=json --outputFile.json=country-billing-intervals-db.json
           node -e "const r=require('./country-billing-intervals-db.json');if(r.numTotalTests!==13||r.numPassedTests!==13||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 13 passed, 0 skipped');process.exit(1)}console.log('M705 billing interval foundation proof: 13 passed, 0 skipped')"
+      - name: "Plan price interval refs M707 (full replay, real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_plan_price_intervals_test
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/country-plan-price-interval-refs-db.test.ts
+          createdb --template=waaiio_release_oracle waaiio_plan_price_intervals_test
+          npx vitest run lib/__tests__/country-plan-price-interval-refs-db.test.ts --testTimeout=30000 --reporter=verbose --reporter=json --outputFile.json=country-plan-price-interval-refs-db.json
+          node -e "const r=require('./country-plan-price-interval-refs-db.json');if(r.numTotalTests!==13||r.numPassedTests!==13||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 13 passed, 0 skipped');process.exit(1)}console.log('M707 plan price interval refs proof: 13 passed, 0 skipped')"
       - name: "Migration 568 own-number emailed code tests (full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost

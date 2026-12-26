@@ -1,0 +1,39 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "block jsonb",
+    "body_sha256": "3bd44d4ddd0eef2d82af584253bc79af975fcc9a9ccf8c2ff240cbf8a3addb9a",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "text",
+    "strict": false,
+    "volatility": "i"
+   },
+   "after_sha256": "deeea21f7070ecf394c88e9117bd6f029f50b81fb68b66586cb8c37e3c97ed7d",
+   "identity": "function:private.country_plan_price_block_problem(block jsonb)",
+   "operation": "modify"
+  }
+ ],
+ "migration": "707_country_plan_price_interval_refs.sql",
+ "migration_sha256": "bf740e8359c1912248a28571b53e181d7abccc714efb684b38b90c0359d03fdd",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}

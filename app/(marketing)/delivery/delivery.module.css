@@ -1,0 +1,40 @@
+/* Delivery page (agreed by the Owner 2026-12-25). Shared look: components/marketing/site.module.css */
+
+/* The header is fixed, so the page starts below its 64px (72px on a computer). */
+.top { padding-block: calc(64px + clamp(44px, 6vw, 92px)) clamp(48px, 6vw, 92px); }
+.columns { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: clamp(36px, 6vw, 104px); align-items: center; }
+.section { padding-block: clamp(64px, 7.5vw, 116px); scroll-margin-top: 40px; }
+
+.steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 32px 28px; margin-top: 44px; counter-reset: step; }
+.steps li { position: relative; counter-increment: step; }
+.steps li::before { content: counter(step); display: grid; place-items: center; width: 46px; height: 46px; margin-bottom: 18px; border-radius: 12px 12px 12px 3px; background: #6c2bd9; color: #fff; font-size: 20px; font-weight: 700; }
+.steps h3 { font-size: 20px; font-weight: 650; line-height: 1.3; letter-spacing: -.01em; }
+.steps p { margin-top: 6px; text-wrap: pretty; }
+
+.sides { padding-block: clamp(64px, 7.5vw, 116px); background: #e6dbff; }
+.phones { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(32px, 6vw, 104px); max-width: 1040px; margin-top: 44px; }
+.phones span:global([data-solid]) { background: #fff; }
+
+.lists { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(44px, 6vw, 104px); }
+.lists h2, .questions h2 { font-size: clamp(30px, 3.2vw, 44px); }
+.ticks { display: grid; gap: 14px; margin-top: 24px; }
+.ticks li { position: relative; padding-left: 36px; text-wrap: pretty; }
+.ticks li::before { content: ""; position: absolute; left: 0; top: 3px; width: 22px; height: 22px; border-radius: 50%; background: #0a7d4b; }
+.ticks li::after { content: ""; position: absolute; left: 6px; top: 9px; width: 10px; height: 6px; border: solid #fff; border-width: 0 0 2.5px 2.5px; rotate: -45deg; }
+.plain li::before { background: #655b7d; }
+.plain li::after { top: 13px; height: 0; border-width: 2.5px 0 0; rotate: none; }
+
+.questions { padding-block: clamp(64px, 7.5vw, 116px); background: #f4f1fa; }
+
+@media (min-width: 1024px) { .top { padding-top: calc(72px + clamp(44px, 6vw, 92px)); } }
+@media (max-width: 960px) {
+  .columns, .lists { grid-template-columns: minmax(0, 1fr); }
+  .steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  .phones { grid-template-columns: minmax(0, 1fr); gap: 44px; }
+  .steps { grid-template-columns: minmax(0, 1fr); gap: 30px; }
+  .steps li { min-height: 50px; padding-left: 64px; }
+  .steps li::before { position: absolute; left: 0; top: 0; }
+}
+@media (max-width: 560px) { .top a { flex: 1 1 100%; } }
