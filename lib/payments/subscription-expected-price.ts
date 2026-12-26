@@ -47,7 +47,10 @@ export function expectedIntervalMinor(monthlyMajor: number, interval: BillingInt
   const pct = typeof discountPct === 'number' && Number.isFinite(discountPct)
     ? Math.min(100, Math.max(0, Math.trunc(discountPct)))
     : 0;
-  return Math.floor(monthlyMajor * intervalMonths(interval) * (1 - pct / 100)) * 100;
+  // Integer-intermediate: multiply before dividing so the discount is applied without binary-fraction
+  // drift (a `(1 - pct/100)` factor could nudge an exact result just under an integer and drop a whole
+  // major unit at unusual percentages). Still floors to whole major units, to the merchant's benefit.
+  return Math.floor((monthlyMajor * intervalMonths(interval) * (100 - pct)) / 100) * 100;
 }
 
 export async function resolveExpectedPlanPrice(

@@ -47,7 +47,6 @@ vi.mock('@/lib/onboarding/finalize', () => ({
 }));
 
 import { POST } from '@/app/api/onboarding/verify/route';
-import { expectedIntervalMinor } from '@/lib/payments/subscription-expected-price';
 
 type Result = { data?: unknown; error?: unknown };
 
@@ -284,34 +283,12 @@ describe('onboarding verify: Paystack plan payment must match the server plan pr
     expect(state.rpc.mock.calls.filter(c => c[0] === 'activate_paid_subscription')).toHaveLength(2);
   });
 
-  it('F18/S12(d): a yearly payment is a known interval, validated against the DISCOUNTED annual price', async () => {
-    // Annual is no longer blanket-refused here; which cadences a country may START is gated at checkout
-    // (subscribe), not re-judged in verify. An undiscounted monthly×12 amount never matches the discounted
-    // annual price, so it is refused as a mismatch — not with the old "Annual billing is not yet supported".
+  it('annual billing is not offered: a yearly payment is rejected before activation', async () => {
     stubPaystack({ amount: 1_499_900 * 12, billing_interval: 'year' });
-    const res = await verify('ref-annual-wrong');
+    const res = await verify('ref-annual');
     expect(res.status).toBe(400);
-    expect((await res.json()).reason).toBe('amount_mismatch');
+    expect((await res.json()).message).toContain('Annual billing is not yet supported');
     expectNoActivation();
-  });
-
-  it('F18/S12(d): the correct discounted annual amount is accepted and activates', async () => {
-    // growth monthly 14,999 → the discounted annual price from the shared helper (default 20% fallback).
-    const annualMinor = expectedIntervalMinor(14999, 'year', 20);
-    stubPaystack({ amount: annualMinor, billing_interval: 'year' });
-    const res = await verify('ref-annual-ok');
-    expect(res.status).toBe(200);
-    expect((await res.json()).status).toBe('success');
-    expect(state.evidenceInserts[0]).toMatchObject({ billing_interval: 'year', amount: annualMinor });
-    expect(state.rpc.mock.calls.filter(c => c[0] === 'activate_paid_subscription')).toHaveLength(1);
-  });
-
-  it('F18/S12(d): a quarterly payment is validated against the discounted quarterly price', async () => {
-    const quarterMinor = expectedIntervalMinor(14999, 'quarter', 5); // default 5% fallback
-    stubPaystack({ amount: quarterMinor, billing_interval: 'quarter' });
-    const res = await verify('ref-quarter-ok');
-    expect(res.status).toBe(200);
-    expect(state.evidenceInserts[0]).toMatchObject({ billing_interval: 'quarter', amount: quarterMinor });
   });
 
   it('Stripe path is unchanged: no regional price lookup for cs_ sessions', async () => {

@@ -1,11 +1,13 @@
 -- 708: activate_paid_subscription — accept quarter and year billing intervals (F18/S12(d))
 --
--- Context: F18/S12 lets a shop prepay its plan monthly, every 3 months or yearly. The gate deciding
--- which cadences a COUNTRY may start a new purchase on lives in country_intervals (M705); the amount for
--- each interval is validated at verify against the interval-correct expected price. activate_paid_subscription
--- (last rewritten in M418) still refused anything but 'month' in two places — step 2e (payment evidence)
--- and step 6a (defence-in-depth on the subscription row). This migration widens exactly those two CHECKs to
--- accept 'month', 'quarter' and 'year'; every other line of M418 is reproduced verbatim.
+-- Context: F18/S12 lets a shop prepay its plan monthly, every 3 months or yearly. The per-country interval
+-- gate (M705) decides which cadences a country may start a new purchase on; actually opening a cadence for
+-- purchase (subscribe, the confirmation handlers and the interval-correct amount checks) lands in a later
+-- slice — today every purchase path still accepts only 'month', so this widened CHECK is pure
+-- defence-in-depth and is never reached in production. activate_paid_subscription (last rewritten in M418)
+-- still refused anything but 'month' in two places — step 2e (payment evidence) and step 6a (defence-in-depth
+-- on the subscription row). This migration widens exactly those two CHECKs to accept 'month', 'quarter' and
+-- 'year'; every other line of M418 is reproduced verbatim.
 --
 -- Why no amount/period math changes here: activate's amount authority is v_expected_amount := v_sub.amount
 -- (the provider-backed quote pinned at checkout), not a recompute, and current_period_end is taken from the
@@ -122,7 +124,7 @@ BEGIN
 
   -- 2e. Validate billing interval on payment evidence (immutable provider term)
   -- F18/S12(d): accept month, quarter or year. Which cadence a country may START is gated at
-  -- checkout initiation (country_intervals), not re-judged here; the payment evidence pins what was
+  -- checkout initiation (the per-country interval gate, M705), not re-judged here; the payment evidence pins what was
   -- charged, and the amount is bound to the provider-backed subscription quote (v_sub.amount) below.
   IF v_payment.payment_billing_interval IS NULL OR v_payment.payment_billing_interval NOT IN ('month', 'quarter', 'year') THEN
     RETURN jsonb_build_object('activated', false, 'reason', 'invalid_payment_billing_interval',
