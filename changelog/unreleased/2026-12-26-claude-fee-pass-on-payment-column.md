@@ -57,6 +57,22 @@ no rollback script. The M709 file points at that warning and says plainly that i
 says WHEN to run M689's rollback relative to it, not that anyone should run it: M709 reverses on its
 own, and reversing M709 never requires reversing M689.
 
+**One test on an already-merged slice had to be re-aimed, and why that is not a weakening**
+
+`lib/__tests__/customer-fee-settings-db.test.ts` (M703) asserted that no function named
+`validate_fee_basis` carries the text `customer_fee`. That is a final-state query over the whole
+chain, not a query about M703, so M709 — which teaches that function the key, exactly as S2 requires
+— turned it red. CI caught it; it was reproduced locally before anything was changed.
+
+The rule the line stood for is unchanged and is now asserted directly: strip M709's two additions
+(its allowlist entry and its positive-number check) and nothing about the pass-on fee may be left in
+the function. The tax-binder half of the assertion is untouched.
+
+Proved by mutation rather than asserted: with a stray `customer_fee` mention added anywhere else in
+the function, the suite fails (1 failed / 23 passed); on the real chain it passes 24/24; and on a
+chain built **without** M709 it still passes 24/24, so it is not tied to M709 being applied. The
+suite's CI gate still expects 24 passed, 0 skipped, and was not edited.
+
 **Recorded**
 
 - The approved acceptance ledger names `lib/__tests__/customer-fee-column.pg.test.ts`; this slice
