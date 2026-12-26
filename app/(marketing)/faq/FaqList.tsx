@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
+import FaqItem from '@/components/marketing/FaqItem';
 import SiteIcon from '@/components/marketing/SiteIcon';
 import look from '@/components/marketing/site.module.css';
 import type { Topic } from './questions';
@@ -49,13 +50,7 @@ export default function FaqList({ topics }: { topics: Topic[] }) {
                 </h2>
                 {t.questions.map((x) => (
                   // A new key when a search starts or ends, so matches open and then close again.
-                  <details key={`${x.q}-${word !== ''}`} open={word !== '' || undefined} className="group border-b border-[#ddd3f2]">
-                    <summary className="flex min-h-[60px] cursor-pointer list-none items-center justify-between gap-4 py-4 text-lg font-semibold [&::-webkit-details-marker]:hidden">
-                      {x.q}
-                      <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 -translate-y-0.5 rotate-45 border-b-[2.5px] border-r-[2.5px] border-[#5b21b6] transition group-open:translate-y-0.5 group-open:-rotate-[135deg] motion-reduce:transition-none" />
-                    </summary>
-                    <p className="max-w-[68ch] text-pretty pb-5 text-[17px] leading-[1.6] text-[#3f3658]">{x.linked ?? x.a}</p>
-                  </details>
+                  <FaqItem key={`${x.q}-${word !== ''}`} q={x.q} open={word !== ''}>{x.linked ?? x.a}</FaqItem>
                 ))}
               </div>
             ))}
