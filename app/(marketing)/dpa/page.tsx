@@ -74,6 +74,11 @@ export default function DPAPage() {
               <ul className="mt-3 list-disc space-y-1.5 pl-5">
                 <li>Delivering and receiving WhatsApp messages on behalf of your business</li>
                 <li>Processing bookings, appointments, orders, and reservations</li>
+                <li>
+                  Passing delivery details to the delivery rider for an order (the customer&rsquo;s first
+                  name, phone number, delivery address, order items and any order note), so the rider can
+                  complete the delivery
+                </li>
                 <li>Processing payment transactions (via integrated payment gateways)</li>
                 <li>Generating and delivering event tickets with QR codes</li>
                 <li>Maintaining conversation history and customer records</li>
@@ -88,7 +93,7 @@ export default function DPAPage() {
 
               <h3 className="mt-4 text-lg font-medium text-gray-900">Categories of Personal Data Processed</h3>
               <ul className="mt-3 list-disc space-y-1.5 pl-5">
-                <li>Contact information: names, phone numbers, email addresses</li>
+                <li>Contact information: names, phone numbers, email addresses, delivery addresses</li>
                 <li>Transactional data: booking details, order items, payment amounts, gateway references</li>
                 <li>Communication data: WhatsApp messages, timestamps, media files</li>
                 <li>Contract data: e-signature records</li>

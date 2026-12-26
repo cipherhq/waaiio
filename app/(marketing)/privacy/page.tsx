@@ -82,6 +82,7 @@ export default async function PrivacyPolicyPage() {
                 <li>Email address (when optionally provided)</li>
                 <li>Booking, reservation, and appointment details</li>
                 <li>Order history and preferences</li>
+                <li>Delivery address (for delivery orders)</li>
                 <li>Payment transaction amounts and gateway references (no card numbers)</li>
                 <li>WhatsApp conversation messages, timestamps, and media (images, audio) exchanged with the business</li>
                 <li>E-signature records for contracts</li>
@@ -222,6 +223,11 @@ export default async function PrivacyPolicyPage() {
                   </tbody>
                 </table>
               </div>
+              <p className="mt-4 leading-relaxed">
+                When a business uses Waaiio to send an order with a delivery rider, we share the
+                customer&rsquo;s first name, phone number, delivery address, order items and any order
+                note with that rider, so they can complete the delivery.
+              </p>
               <p className="mt-4 leading-relaxed">
                 We may also disclose information when required by law, to protect our rights, or in
                 connection with a merger, acquisition, or sale of assets (with prior notice where
