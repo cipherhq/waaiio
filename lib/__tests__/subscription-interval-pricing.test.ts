@@ -12,7 +12,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import { intervalMonths } from '@/lib/payments/billingInterval';
-import { expectedIntervalMinor } from '@/lib/payments/subscription-expected-price';
+import { expectedIntervalMinor, discountedMonthlyMajor } from '@/lib/payments/subscription-expected-price';
 
 describe('intervalMonths', () => {
   it('maps each cadence to the months it prepays', () => {
@@ -52,5 +52,29 @@ describe('expectedIntervalMinor', () => {
     expect(expectedIntervalMinor(1000, 'quarter', -5)).toBe(300000); // negative → 0
     expect(expectedIntervalMinor(1000, 'year', 150)).toBe(0); // > 100 → clamped to 100 → free
     expect(expectedIntervalMinor(1000, 'quarter', 5.9)).toBe(285000); // fractional → truncated to 5
+  });
+});
+
+describe('discountedMonthlyMajor (cancel-refund proration rate, F18/S12 slice 6)', () => {
+  it('is the discounted monthly price floored to whole major units', () => {
+    expect(discountedMonthlyMajor(1000, 'quarter', 5)).toBe(950);   // 1000 * 0.95 = 950
+    expect(discountedMonthlyMajor(1000, 'year', 10)).toBe(900);     // 1000 * 0.90 = 900
+    expect(discountedMonthlyMajor(333, 'quarter', 5)).toBe(316);    // 333 * 0.95 = 316.35 → 316
+    expect(discountedMonthlyMajor(1999, 'year', 10)).toBe(1799);    // 1999 * 0.90 = 1799.1 → 1799
+  });
+  it('month carries no discount (refund does not apply, but the rate is the plain monthly price)', () => {
+    expect(discountedMonthlyMajor(1000, 'month', 50)).toBe(1000);
+  });
+  it('a bad discount fails safe to 0 (never over-refunds)', () => {
+    expect(discountedMonthlyMajor(1000, 'quarter', Number.NaN)).toBe(1000);
+    expect(discountedMonthlyMajor(1000, 'quarter', -5)).toBe(1000);
+    expect(discountedMonthlyMajor(1000, 'year', 150)).toBe(0);
+  });
+  it('rate × whole months never exceeds the term total (no over-refund), across synthetic prices', () => {
+    for (const [monthly, interval, pct] of [[1000, 'quarter', 5], [333, 'quarter', 5], [1999, 'year', 10], [777, 'year', 17]] as const) {
+      const rate = discountedMonthlyMajor(monthly, interval, pct);
+      const termMinor = expectedIntervalMinor(monthly, interval, pct);
+      expect(rate * intervalMonths(interval) * 100).toBeLessThanOrEqual(termMinor);
+    }
   });
 });

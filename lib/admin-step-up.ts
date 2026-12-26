@@ -67,6 +67,7 @@ export type StepUpAction =
   | 'debt_writeoff_approve'
   // Deciding a customer refund request (M588): consumed by the route, never passkey-waivable
   | 'refund_request_decide'
+  | 'subscription_cancel_refund'
   // Fair-use replies (M598): consumed inside their database functions; never passkey-waivable
   | 'reply_topup'
   | 'reply_rate_set'

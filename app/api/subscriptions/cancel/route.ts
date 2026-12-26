@@ -4,6 +4,8 @@ import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { cancelSubscription as cancelStripeSub } from '@/lib/payments/stripe-recurring';
 import { cancelSubscription as cancelPaystackSub } from '@/lib/payments/paystack-recurring';
+import { resolveDiscountedMonthlyRate } from '@/lib/payments/subscription-expected-price';
+import type { BillingInterval } from '@/lib/payments/billingInterval';
 import { logger } from '@/lib/logger';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -72,6 +74,31 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: false, error: conflict ? 'Subscription state changed. Refresh before trying again.' : 'Local downgrade was not completed. Please try again.',
         operationId, provider_cancellation_may_have_changed: providerAttempted }, { status: conflict ? 409 : 503 });
     }
+    // F18/S12 slice 6 (#1602 r4, F4): cancelling a PREPAID quarter/year plan opens a refund REQUEST
+    // (no money moves here — an admin approves it with a step-up check, and the provider returns the
+    // money against the original charge). Inert today: no quarter/year term can exist until a country's
+    // intervals are switched on (slice 5 gate, off by default), so this branch never fires in production.
+    // Non-blocking: a failure here never undoes the downgrade (F1's downgrade-only behaviour is preserved).
+    // The downgrade operationId is reused as the refund request's idempotency key; the completed-downgrade
+    // replay above returns before reaching here, so a retry never opens a second request, and the
+    // one-live-refund-per-charge unique index is the final guard.
+    try {
+      const { data: prepaid } = await service.from('subscription_payments')
+        .select('id, plan, billing_interval')
+        .eq('business_id', businessId).eq('status', 'success')
+        .in('action', ['upgrade', 'renewal']).in('billing_interval', ['quarter', 'year'])
+        .order('created_at', { ascending: false }).limit(1).maybeSingle();
+      if (prepaid?.id && (prepaid.billing_interval === 'quarter' || prepaid.billing_interval === 'year')) {
+        const rate = await resolveDiscountedMonthlyRate(service, businessId, prepaid.plan as string, prepaid.billing_interval as BillingInterval);
+        if (rate.ok) {
+          await service.rpc('open_subscription_cancel_refund_request', {
+            p_business_id: businessId, p_actor_id: user.id, p_operation_id: operationId,
+            p_original_payment_id: prepaid.id, p_monthly_rate: rate.rateMajor,
+          });
+        }
+      }
+    } catch { logger.error('[SUB-CANCEL] Cancel-refund request could not be opened (downgrade already committed)'); }
+
     return NextResponse.json({ success: true, downgraded: result.replayed !== true, replayed: result.replayed === true, operationId,
       provider_cancellation_confirmed: providerAttempted ? providerConfirmed : null,
       ...(providerConfirmed ? {} : { provider_warning: 'Your plan is now Free, but provider cancellation could not be confirmed. Please check your billing provider.' }) });
