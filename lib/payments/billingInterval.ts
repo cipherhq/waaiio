@@ -26,6 +26,22 @@ export type BillingInterval = 'month' | 'quarter' | 'year';
 /** Every interval the system knows, in canonical order. 'month' is always enabled. */
 export const ALL_BILLING_INTERVALS: readonly BillingInterval[] = ['month', 'quarter', 'year'];
 
+/**
+ * How many months one billing interval prepays: month 1, quarter 3, year 12. Used by the expected-price
+ * authority to scale the monthly price before the interval discount (F18/S12(f)). Pure; no config.
+ */
+export function intervalMonths(interval: BillingInterval): number {
+  switch (interval) {
+    case 'quarter':
+      return 3;
+    case 'year':
+      return 12;
+    case 'month':
+    default:
+      return 1;
+  }
+}
+
 export interface CountryIntervalsConfig {
   default?: string[];
   by_country?: Record<string, string[] | undefined>;
