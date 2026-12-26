@@ -41,6 +41,9 @@ export const OWNER_EDITABLE_METADATA_KEYS = [
   'loyalty_reward_threshold', 'loyalty_reward_description',
   // Dashboard first-login tour: when it was shown (lib/dashboard-tour.ts)
   'dashboard_tour',
+  // Dashboard: the owner closed the "the payment fee is off" notice (M706, S30). Safe here, unlike
+  // the switch itself: this key can only hide a notice, never turn a fee on or off.
+  'customer_fee_notice_dismissed',
 ] as const;
 
 export type OwnerEditableMetadataKey = typeof OWNER_EDITABLE_METADATA_KEYS[number];
