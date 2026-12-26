@@ -32,6 +32,9 @@ can be produced in production yet. Enablement, merge and release stay separate O
   catalog delta for migration 710 (release-gate V3).
 - `docs/ops/710-subscription-cancel-refund-rollback.sql`: the rollback runbook — drops the new objects
   and restores the step-up action CHECK to its M688 definition (validated on disposable PostgreSQL).
+- CI wiring: a dedicated PostgreSQL-17 full-replay step runs the cancel-refund DB test (14, zero skips),
+  the test is excluded from the blanket Main App run like every other `-db` test, and M688's rollback
+  proof now excludes M710 (M710 rewrites the same step-up CHECK), mirroring how M682's proof excludes M688.
 
 **What it affects / could break**
 - `subscription-expected-price.ts` is imported by the onboarding subscribe/verify routes and both
