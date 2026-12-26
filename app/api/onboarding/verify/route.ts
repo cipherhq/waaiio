@@ -6,6 +6,7 @@ import { createServiceClient } from '@/lib/supabase/service';
 import { finalizeOnboarding } from '@/lib/onboarding/finalize';
 import { allocateSharedChannelWithFallback, assignFirstSharedChannel } from '@/lib/onboarding/whatsapp-readiness';
 import { PRICING_TIERS, type SubscriptionTier } from '@/lib/constants';
+import type { BillingInterval } from '@/lib/payments/billingInterval';
 import type { CapabilityId } from '@/lib/capabilities/types';
 import { initCapabilities } from '@/lib/capabilities/service';
 import { logAdminAudit } from '@/lib/admin-audit';
@@ -24,7 +25,7 @@ export async function POST(request: NextRequest) {
 
     let businessId: string | undefined;
     let plan: string | undefined;
-    let billingInterval: 'month' | 'year' = 'month';
+    let billingInterval: BillingInterval = 'month';
     let amountSmallest = 0; // amount in smallest currency unit (kobo/cents)
     let gateway: string = 'none';
     let currency: string = 'NGN';
@@ -92,15 +93,18 @@ export async function POST(request: NextRequest) {
           { status: 400 },
         );
       }
-      // Only monthly billing supported for #263 — require exactly 'month'
+      // F18/S12(d): accept any known billing interval and record it from the payment evidence. Which
+      // cadences a country may START is gated at checkout initiation (subscribe), not re-judged here
+      // (see billingInterval.ts). The amount is validated against the interval-correct expected price
+      // below, so a wrong amount for the claimed interval is still refused.
       const stripeInterval = metadata?.billing_interval;
-      if (stripeInterval !== 'month') {
+      if (stripeInterval !== 'month' && stripeInterval !== 'quarter' && stripeInterval !== 'year') {
         return NextResponse.json(
-          { message: stripeInterval === 'year' ? 'Annual billing is not yet supported' : `Invalid or missing billing interval "${stripeInterval}"` },
+          { message: `Invalid or missing billing interval "${stripeInterval}"` },
           { status: 400 },
         );
       }
-      billingInterval = 'month';
+      billingInterval = stripeInterval;
       amountSmallest = session.amount_total;
       if (!amountSmallest || amountSmallest <= 0) {
         return NextResponse.json(
@@ -202,15 +206,18 @@ export async function POST(request: NextRequest) {
           { status: 400 },
         );
       }
-      // Only monthly billing supported for #263 — require exactly 'month'
+      // F18/S12(d): accept any known billing interval and record it from the payment evidence. Which
+      // cadences a country may START is gated at checkout initiation (subscribe), not re-judged here
+      // (see billingInterval.ts). The amount is validated against the interval-correct expected price
+      // below, so a wrong amount for the claimed interval is still refused.
       const paystackInterval = metadata?.billing_interval;
-      if (paystackInterval !== 'month') {
+      if (paystackInterval !== 'month' && paystackInterval !== 'quarter' && paystackInterval !== 'year') {
         return NextResponse.json(
-          { message: paystackInterval === 'year' ? 'Annual billing is not yet supported' : `Invalid or missing billing interval "${paystackInterval}"` },
+          { message: `Invalid or missing billing interval "${paystackInterval}"` },
           { status: 400 },
         );
       }
-      billingInterval = 'month';
+      billingInterval = paystackInterval;
       amountSmallest = data.data.amount;
       if (!amountSmallest || amountSmallest <= 0) {
         return NextResponse.json(
@@ -284,7 +291,7 @@ export async function POST(request: NextRequest) {
     // prices, so the Stripe path is unchanged.
     if (gateway === 'paystack') {
       const { resolveExpectedPlanPrice } = await import('@/lib/payments/subscription-expected-price');
-      const expected = await resolveExpectedPlanPrice(service, businessId, plan);
+      const expected = await resolveExpectedPlanPrice(service, businessId, plan, billingInterval);
       if (!expected.ok) {
         console.warn('[ONBOARDING-VERIFY] Plan price unavailable:', businessId, expected.reason);
         return NextResponse.json(
@@ -371,7 +378,10 @@ export async function POST(request: NextRequest) {
         { status: 400 },
       );
     }
-    // Annual billing rejected above; monthly is the only valid interval for #263
+    // Month-equivalent fallback window, used only for the free-tier row and the pending upsert's
+    // current_period_end when the provider reports none. The paid payment row's period_end is taken
+    // straight from provider evidence (computedPeriodEnd below), so a longer cadence's end comes from
+    // the provider's own plan, not this value.
     const periodEnd = new Date();
     periodEnd.setDate(periodEnd.getDate() + 30);
 
