@@ -56,7 +56,7 @@ const NOTIFY_KINDS: ReadonlySet<LateKind> = new Set<LateKind>(['late', 'payment_
 
 type ClaimResult = { status?: string; which?: string; retry?: boolean } | null;
 
-function formatAmount(amount: number | string, currency: string): string {
+export function formatAmount(amount: number | string, currency: string): string {
   const locale = Object.values(COUNTRIES).find((c) => c.currencyCode === currency)?.currencyLocale;
   return formatCurrencyCode(Number(amount), currency, locale);
 }

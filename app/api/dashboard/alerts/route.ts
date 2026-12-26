@@ -109,9 +109,18 @@ export async function GET(request: NextRequest) {
     const response = NextResponse.json({ alerts: alerts || [], total: count || 0 });
     response.headers.set('Cache-Control', 'private, max-age=30, stale-while-revalidate=60');
     // The shop served depends on the selected-business cookie while the URL stays
-    // the same, so the cached entry must be keyed on the cookie too. Without this
-    // the private cache can serve the previous shop's alerts for up to 30 seconds
-    // after a switch, because switchBusiness re-renders instead of reloading.
+    // the same, so any cached entry has to be keyed on the cookie too.
+    //
+    // In practice the Cache-Control above is very probably never delivered:
+    // middleware.ts:388-389 sets `Cache-Control: no-store` on every /api/ path,
+    // and this one is inside the middleware matcher. Two independent reviews of
+    // #1582 found the framework lets middleware's directive win while preserving
+    // `Vary` — confirmed by code trace and a probe route locally, NOT verified in
+    // production, where the hosting platform performs that merge. So treat the
+    // 30-second window as unproven, not as a fact: this header is defence in
+    // depth, and becomes the load-bearing protection the moment anyone narrows
+    // that middleware rule or the platform's merge changes. Do not delete it
+    // because the directive beside it looks inert.
     response.headers.set('Vary', 'Cookie');
     return response;
   } catch (error) {

@@ -1,0 +1,6 @@
+## 2026-12-25 — Tell the shop and Waaiio when a customer pays a closed payment link
+
+- **What changed:** When a customer pays an online link that Waaiio had already closed, for a booking or invoice with a tax record, the payment is still refused as before, but it is no longer silent. The shop gets one critical dashboard alert ("Payment on a closed link") and Waaiio's admin gets one email, once per payment. The alert's own ID is the payment's ID, so the database refuses a second alert when Paystack repeats its message. (`taxed-transfer-confirm@r4`, F11 and S15; words approved by the Owner on 2026-12-25.)
+- **Files:** `lib/payments/closed-link-notice.ts` (new), one call in `lib/payments/authority.ts`, `formatAmount` exported from `lib/payments/late-payment-notices.ts`, new test `lib/__tests__/closed-link-late-payment-db.test.ts` with its CI step.
+- **Affects:** Only a payment already refused as closed that has a tax record, belongs to a booking or invoice, and was closed because the payment provider said it was not paid. Orders keep their own late payment record and notices.
+- **Could break:** Nothing in the payment itself: the notice runs beside the payment, never changes a money record, and never changes the answer to Paystack. Do not add the same call to the order branch above it in `authority.ts`: orders would be told twice.

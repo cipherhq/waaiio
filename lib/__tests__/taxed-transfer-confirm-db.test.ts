@@ -3,7 +3,7 @@
  *
  * Real PostgreSQL with every repo migration applied. The shop presses Confirm through the real dashboard route,
  * PATCH /api/dashboard/pending-transfers/[id]; online payments are recorded by the real reconcilePayment with
- * Paystack's answer played back. Messages are not sent. The last block checks the migration itself.
+ * Paystack's answer played back. Messages are caught, not sent. The last block checks the migration itself.
  *
  * Runs in CI in "Taxed bank transfer confirm M701 (full replay, real PostgreSQL 17)".
  * Fails, never skips, without a disposable local database.
@@ -21,13 +21,15 @@ if (!['localhost', '127.0.0.1', '[::1]'].includes(new URL(process.env.TEST_DATAB
 }
 
 type Row = Record<string, any>;
-const { signedIn, service } = vi.hoisted(() => ({ signedIn: { id: '' }, service: { client: null as unknown } }));
+const { signedIn, service, chat, reportFailure } = vi.hoisted(() => ({
+  signedIn: { id: '' }, service: { client: null as unknown }, chat: [] as string[], reportFailure: vi.fn(),
+}));
 vi.mock('@sentry/nextjs', () => ({ captureException: vi.fn(), captureMessage: vi.fn() }));
 vi.mock('@/lib/logger', () => {
   const quiet = { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() };
   return { logger: { ...quiet, withContext: () => quiet } };
 });
-vi.mock('@/lib/observability/report-failure', () => ({ reportFailure: vi.fn() }));
+vi.mock('@/lib/observability/report-failure', () => ({ reportFailure }));
 vi.mock('@/lib/supabase/service', () => ({ createServiceClient: () => service.client }));
 vi.mock('@/lib/supabase/server', () => ({
   createClient: async () => ({
@@ -35,8 +37,8 @@ vi.mock('@/lib/supabase/server', () => ({
     auth: { getUser: async () => ({ data: { user: { id: signedIn.id } } }) },
   }),
 }));
-// Messages to the customer and the shop are not under test.
-vi.mock('@/lib/channels/channel-resolver', () => ({ ChannelResolver: class { resolveByBusinessId = async () => null; } }));
+vi.mock('@/lib/channels/channel-resolver', () => ({ ChannelResolver: class { resolveByBusinessId = async () => ({ sender: {} }); } }));
+vi.mock('@/lib/channels/send-or-email', () => ({ sendOrEmail: async (m: { text: string }) => { chat.push(m.text); }, findCustomerEmail: async () => null }));
 vi.mock('@/lib/payments/send-confirmation', () => ({ sendProactiveConfirmation: async () => ({ status: 'completed' }) }));
 
 import { PATCH } from '@/app/api/dashboard/pending-transfers/[id]/route';
@@ -44,9 +46,17 @@ import { reconcilePayment } from '@/lib/payments/reconcile';
 import { reserveTaxPayment } from '@/lib/payments/tax-authority';
 
 const q = (sql: string, values: unknown[] = []) => rows(sql, values) as Promise<Row[]>;
-const db = createPgSupabase(pool) as unknown as SupabaseClient;
+let beforeRpc: Record<string, () => Promise<unknown>> = {}; // runs once, just before that database function is called
+let lookupDown = false; // the read of open payment links fails
+const db = createPgSupabase(pool, [], async name => { const now = beforeRpc[name]; delete beforeRpc[name]; await now?.(); },
+  (table, cols) => lookupDown && table === 'payments' && cols.includes('gateway_status')) as unknown as SupabaseClient;
 service.client = db;
 let paidOnline = 0; // the amount Paystack says was paid, in kobo
+/** What Paystack answers when asked about a link, and the key each question was asked with. */
+const answer = (status: string, more: Row = {}) => async () =>
+  Response.json({ status: true, data: { id: 1, status, amount: paidOnline, currency: 'NGN', channel: 'card', fees: 100, ...more } });
+let paystack: () => Promise<Response> = answer('success');
+const asked: string[] = [];
 let owner = '';
 
 beforeAll(async () => {
@@ -64,9 +74,15 @@ beforeAll(async () => {
 });
 beforeEach(() => {
   signedIn.id = owner;
-  vi.stubGlobal('fetch', async (url: string) => {
+  paystack = answer('success');
+  beforeRpc = {};
+  lookupDown = false;
+  asked.length = chat.length = 0;
+  reportFailure.mockClear();
+  vi.stubGlobal('fetch', async (url: string, init?: { headers?: Record<string, string> }) => {
     if (!String(url).startsWith('https://api.paystack.co/transaction/verify/')) throw new Error(`unexpected request: ${url}`);
-    return Response.json({ status: true, data: { id: 1, status: 'success', amount: paidOnline, currency: 'NGN', channel: 'card', fees: 100 } });
+    asked.push(init!.headers!.Authorization);
+    return paystack();
   });
 });
 afterAll(async () => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); await pool.end(); });
@@ -116,10 +132,10 @@ async function sale(kind: Kind, rate: number | null, net = 5000): Promise<Sale> 
   return { ...x, transferId: await transferFor(x, total, expires) };
 }
 /** The payment link the bot sends beside the bank details. `sent` false: Waaiio made it but never reached Paystack. */
-async function paymentLink(x: Sale, amount = x.total, sent = true): Promise<string> {
+async function paymentLink(x: Sale, amount = x.total, sent = true, more: Row = {}): Promise<string> {
   const reserved = await reserveTaxPayment(db, {
     business_id: x.biz, user_id: owner, [`${x.kind}_id`]: x.id, amount, currency: 'NGN', gateway: 'paystack',
-    gateway_reference: `LINK-${randomUUID()}`, metadata: { payment_origin: 'platform', checkout_url: 'https://checkout.paystack.com/x' },
+    gateway_reference: `LINK-${randomUUID()}`, metadata: { payment_origin: 'platform', checkout_url: 'https://checkout.paystack.com/x' }, ...more,
   });
   if (!reserved) throw new Error('expected a sale with a tax record');
   const id = String(reserved.payment.id);
@@ -295,6 +311,391 @@ describe('the money is counted once, for the right shop', () => {
       expect(refund).toEqual({ net, tax });
     });
   }
+});
+
+// The Owner approved these words on 2026-12-25.
+const NOT_CHECKED = "We couldn't check the online payment link just now, so nothing was changed. Please try again in a few minutes. If this keeps happening, contact Waaiio support.";
+const PAYING_NOW = 'The customer may be paying online right now, so nothing was changed. Please check again in a few minutes.';
+const DIFFERENT_AMOUNT = 'The customer paid online for this sale, but the amount is different from what was asked. Nothing was changed. Please contact Waaiio support.';
+const MORE_THAN_OWED = 'This transfer is more than what is still owed on this sale, so it was not recorded. Please check what has already been paid.';
+const alreadyPaid = (amount: string, date: string) => `The customer already paid ${amount} online for this sale on ${date}, so we did not record the bank transfer. If the transfer also reached your bank account, the customer has paid twice. Please return one of the two payments.`;
+const today = () => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Africa/Lagos' }).format(new Date());
+const refused = (error: string) => ({ status: 409, body: { error } });
+
+const byLink = (x: Sale, status: string, amount = x.total, tax = x.tax) => ({ ...byTransfer(amount, tax), gateway: 'paystack', status });
+/** The link closed, the transfer recorded: one success. */
+const linkClosed = (x: Sale) => ({ ...confirmed(x), payments: [byLink(x, 'failed'), ...confirmed(x).payments] });
+const ledger = async (x: Sale) => (await q(`SELECT release_reason AS closed FROM public.merchant_tax_payment_ledger l JOIN public.payments p ON p.id = l.payment_id
+  WHERE l.business_id = $1 AND p.gateway <> 'direct' ORDER BY p.created_at, p.id`, [x.biz])).map(row => row.closed);
+/** Every row that a press on Confirm could change. */
+const everything = async (x: Sale) => ({
+  sale: await q(`SELECT * FROM public.${x.kind}s WHERE id = $1`, [x.id]),
+  ...Object.fromEntries(await Promise.all(['pending_transfers', 'payments', 'platform_fees', 'merchant_tax_payment_ledger', 'late_payments', 'alerts', 'notifications']
+    .map(async table => [table, await q(`SELECT * FROM public.${table} WHERE business_id = $1 ORDER BY 1`, [x.biz])] as const))),
+});
+const sendReceipt = (x: Sale) => q(`UPDATE public.pending_transfers SET proof_text = 'Sent from GTBank', proof_submitted_at = now(), proof_protected = true WHERE id = $1`, [x.transferId]);
+/**
+ * Paid by the link: one success, with Waaiio's fee of ₦125 (1.5% + ₦50) on the ₦5,000 before tax. A transfer with a
+ * receipt stays for the shop to see (Owner, Option A), except an order's: the database has always closed that one.
+ * `direct`: the money is on the shop's own account, so it never enters Waaiio's payouts.
+ */
+const paidByLink = (x: Sale, receipt: boolean, direct = false) => ({
+  transfer: receipt && x.kind !== 'order' ? 'pending' : 'cancelled', ...DONE[x.kind], ...(x.kind === 'invoice' && { paid: x.total }),
+  payments: [byLink(x, 'success')], fees: [{ amount: x.total, fee: 125, direct }],
+});
+
+describe('an unfinished payment link: Paystack is asked first', () => {
+  for (const [label, rate] of RATES) for (const kind of KINDS) {
+    it(`${kind}, ${label}: not paid, so the link is closed and one press confirms the transfer`, async () => {
+      const x = await sale(kind, rate);
+      await paymentLink(x);
+      paystack = answer('abandoned');
+      expect(await press(x)).toMatchObject({ status: 200, body: { success: true, status: 'confirmed' } });
+      expect(await recorded(x)).toEqual(linkClosed(x));
+      expect(await ledger(x)).toEqual(['provider_declined']);
+      expect(asked).toEqual(['Bearer sk_test_played_back']);
+      expect(reportFailure).not.toHaveBeenCalled();
+    });
+  }
+
+  for (const kind of KINDS) {
+    it(`${kind}: Paystack says failed; a declined card that still holds the sale; a link whose start was never confirmed; payment only`, async () => {
+      const cases: Array<[string, (id: string) => unknown, boolean]> = [
+        ['failed', () => undefined, true],
+        ['abandoned', id => q(`UPDATE public.payments SET status = 'failed', gateway_status = 'Declined' WHERE id = $1`, [id]), true],
+        ['abandoned', () => undefined, false],
+      ];
+      for (const [status, before, approve] of cases) {
+        const x = await sale(kind, 750);
+        await before(await paymentLink(x));
+        paystack = answer(status);
+        expect(await press(x, { approve })).toMatchObject({ status: 200 });
+        expect((await recorded(x)).payments).toEqual(linkClosed(x).payments);
+        expect(await ledger(x)).toEqual(['provider_declined']);
+      }
+      const y = await sale(kind, 750);
+      await q(`UPDATE public.payments SET provider_init_state = 'dispatched' WHERE id = $1`, [await paymentLink(y, y.total, false)]);
+      paystack = answer('abandoned');
+      expect(await press(y)).toMatchObject({ status: 200 });
+      expect((await recorded(y)).payments).toMatchObject([{ gateway: 'paystack', status: 'failed', state: 'dispatched' }, { gateway: 'direct', status: 'success' }]);
+    });
+
+    it(`${kind}: two presses at the same moment and a third later record one payment`, async () => {
+      const x = await sale(kind, 750);
+      await paymentLink(x);
+      paystack = answer('abandoned');
+      const answers = await Promise.all([press(x), press(x)]);
+      expect(answers.map(a => a.status).sort()).toEqual([200, 409]);
+      expect(answers.find(a => a.status === 409)!.body.error).toMatch(/^(Cannot confirm|Transfer already)/);
+      await press(x);
+      expect(await recorded(x)).toEqual(linkClosed(x));
+    });
+  }
+
+  it("a link on the shop's own Paystack account is asked about with the shop's own key", async () => {
+    for (const status of ['abandoned', 'success']) {
+      const x = await sale('invoice', 750);
+      const [{ id }] = await q(`INSERT INTO public.business_payment_credentials (business_id, gateway, is_active, verified_at, secret_key, public_key)
+        VALUES ($1, 'paystack', true, now(), 'the-shops-own', 'not-a-key') RETURNING id`, [x.biz]);
+      await paymentLink(x, x.total, true, { metadata: { payment_origin: 'byo', provider_connection_id: id, checkout_url: 'https://checkout.paystack.com/x' } });
+      paidOnline = x.total * 100;
+      paystack = answer(status);
+      const pressed = await press(x);
+      if (status === 'abandoned') {
+        expect(pressed.status).toBe(200);
+        expect(await recorded(x)).toEqual(linkClosed(x));
+      } else {
+        expect(pressed).toEqual(refused(alreadyPaid('₦5,375', today())));
+        expect(await recorded(x)).toEqual(paidByLink(x, false, true));
+        expect(await q(`SELECT metadata->>'payment_origin' AS origin FROM public.payments WHERE business_id = $1`, [x.biz])).toEqual([{ origin: 'byo' }]);
+      }
+    }
+    expect(asked).toEqual(['Bearer the-shops-own', 'Bearer the-shops-own']);
+  });
+
+  it('the link is closed but the confirm fails: the next press confirms, with nothing left to ask', async () => {
+    const x = await sale('booking', 750);
+    await paymentLink(x);
+    paystack = answer('abandoned');
+    beforeRpc.confirm_nonorder_transfer_atomic = async () => { await q(`UPDATE public.pending_transfers SET currency = 'USD' WHERE id = $1`, [x.transferId]); };
+    expect(await press(x)).toEqual({ status: 500, body: { error: 'Failed to confirm transfer' } });
+    expect(await recorded(x)).toMatchObject({ transfer: 'pending', payments: [{ gateway: 'paystack', status: 'failed' }] });
+    await q(`UPDATE public.pending_transfers SET currency = 'NGN' WHERE id = $1`, [x.transferId]);
+    expect(await press(x)).toMatchObject({ status: 200 });
+    expect(await recorded(x)).toEqual(linkClosed(x));
+    expect(asked).toHaveLength(1);
+  });
+
+  it('the customer gets the same message as today, and none when the transfer is refused', async () => {
+    const x = await sale('booking', 750);
+    await paymentLink(x);
+    paystack = answer('ongoing');
+    await press(x);
+    expect(chat).toEqual([]);
+    paystack = answer('abandoned');
+    await press(x);
+    const [{ reference_code }] = await q('SELECT reference_code FROM public.pending_transfers WHERE id = $1', [x.transferId]);
+    expect(chat).toEqual([`✅ *Booking Confirmed!*\n\n💰 ₦5,375\n🔑 Ref: *${reference_code}*\n🏢 Tax shop\n\nYour booking is confirmed. Thank you!`]);
+  });
+});
+
+describe('the customer already paid online: the transfer is not recorded and the shop is told', () => {
+  for (const kind of KINDS) for (const receipt of [true, false]) {
+    it(`${kind}, ${receipt ? 'with' : 'without'} a receipt: found out when the shop presses Confirm`, async () => {
+      const x = await sale(kind, 750);
+      await paymentLink(x);
+      if (receipt) await sendReceipt(x);
+      paidOnline = x.total * 100;
+      for (let presses = 0; presses < 2; presses++) {
+        expect(await press(x)).toEqual(refused(alreadyPaid('₦5,375', today())));
+        expect(await recorded(x)).toEqual(paidByLink(x, receipt));
+      }
+      expect(asked).toHaveLength(1);
+      expect(chat).toEqual([]);
+      expect(reportFailure).not.toHaveBeenCalled();
+    });
+
+    it(`${kind}, ${receipt ? 'with' : 'without'} a receipt: Paystack told us before`, async () => {
+      const x = await sale(kind, 750);
+      if (receipt) await sendReceipt(x);
+      await payOnline(x, x.total);
+      asked.length = 0;
+      expect(await press(x)).toEqual(refused(alreadyPaid('₦5,375', today())));
+      expect(await recorded(x)).toEqual(paidByLink(x, receipt));
+      expect(asked).toEqual([]);
+    });
+  }
+
+  for (const kind of KINDS) {
+    it(`${kind}: paid between the question and the close`, async () => {
+      const x = await sale(kind, 750);
+      const id = await paymentLink(x);
+      await sendReceipt(x);
+      paystack = answer('abandoned');
+      beforeRpc.confirm_merchant_tax_payment_failure_980 = async () => {
+        paidOnline = x.total * 100;
+        paystack = answer('success');
+        await reconcilePayment(db, id, 'webhook');
+      };
+      expect(await press(x)).toEqual(refused(alreadyPaid('₦5,375', today())));
+      expect(await recorded(x)).toEqual(paidByLink(x, true));
+      expect(await ledger(x)).toEqual([null]);
+    });
+  }
+
+  it("the date is the day in Nigeria", async () => {
+    const x = await sale('invoice', 750);
+    await payOnline(x, x.total);
+    for (const [paidAt, date] of [['2026-12-24T22:59:00Z', '24 Dec 2026'], ['2026-12-24T23:01:00Z', '25 Dec 2026']]) {
+      await q('UPDATE public.payments SET paid_at = $2 WHERE business_id = $1', [x.biz, paidAt]);
+      expect(await press(x)).toEqual(refused(alreadyPaid('₦5,375', date)));
+    }
+  });
+
+  it('a booking with its deposit paid online: the old deposit transfer is refused', async () => {
+    const booking = await sale('booking', 750, 10_000);
+    const deposit = { ...booking, transferId: await transferFor(booking, 5375) };
+    await sendReceipt(deposit);
+    await payOnline(deposit, 5375);
+    expect(await press(deposit)).toEqual(refused(alreadyPaid('₦5,375', today())));
+    expect(await recorded(deposit)).toMatchObject({ transfer: 'pending', payments: [{ gateway: 'paystack', status: 'success', amount: 5375 }] });
+  });
+
+  it('a deposit that is marked paid but not yet added to its booking is never taken twice', async () => {
+    const markPaid = (id: string) => q(`UPDATE public.payments SET status = 'success', paid_at = now(), gateway_status = 'success' WHERE id = $1`, [id]);
+    for (const moment of ['before the press', 'between the question and the close']) {
+      const booking = await sale('booking', 750, 10_000);
+      const deposit = { ...booking, transferId: await transferFor(booking, 5375) };
+      await sendReceipt(deposit);
+      const id = await paymentLink(deposit, 5375);
+      if (moment === 'before the press') await markPaid(id);
+      else { paystack = answer('abandoned'); beforeRpc.confirm_merchant_tax_payment_failure_980 = () => markPaid(id); }
+      expect(await press(deposit)).toEqual(refused(PAYING_NOW));
+      expect(await recorded(deposit)).toMatchObject({ transfer: 'pending', sale: 'pending', payments: [{ gateway: 'paystack', status: 'success' }], fees: [] });
+      paidOnline = 537_500;
+      paystack = answer('success');
+      expect((await reconcilePayment(db, id, 'cron')).lifecycle?.status).toBe('completed'); // the regular job finishes it
+      expect(await press(deposit)).toEqual(refused(alreadyPaid('₦5,375', today())));
+      expect((await recorded(deposit)).payments).toHaveLength(1);
+    }
+  });
+});
+
+describe('an invoice that still owes money never reads "already paid"', () => {
+  it('the old transfer, a transfer for too much, and a second press on the right one', async () => {
+    const invoice = await sale('invoice', 750, 10_000);
+    await payOnline(invoice, 3333);
+    expect(await press(invoice)).toEqual(refused('Transfer already cancelled'));
+    const tooMuch = { ...invoice, transferId: await transferFor(invoice) };
+    const before = await everything(tooMuch);
+    expect(await press(tooMuch)).toEqual(refused(MORE_THAN_OWED));
+    expect(await everything(tooMuch)).toEqual(before);
+
+    const rest = { ...invoice, transferId: await transferFor(invoice, invoice.total - 3333) };
+    const answers = await Promise.all([press(rest), press(rest)]);
+    expect(answers.map(a => a.status).sort()).toEqual([200, 409]);
+    expect(answers.find(a => a.status === 409)!.body.error).toMatch(/^(Cannot confirm: status_confirmed|Transfer already confirmed)$/); // never "we did not record the bank transfer"
+    expect(await press(rest)).toEqual(refused('Transfer already confirmed'));
+    expect((await recorded(rest)).payments).toMatchObject([{ gateway: 'paystack', amount: 3333 }, { gateway: 'direct', amount: 7417 }]);
+  });
+
+  it('part of it is found paid when the shop confirms the exact rest: both are recorded, once each', async () => {
+    const invoice = await sale('invoice', 750, 10_000);
+    await paymentLink(invoice, 3333);
+    const rest = { ...invoice, transferId: await transferFor(invoice, invoice.total - 3333) };
+    await sendReceipt(rest);
+    paidOnline = 333_300;
+    expect(await press(rest)).toMatchObject({ status: 200 });
+    expect(await recorded(rest)).toMatchObject({ transfer: 'confirmed', sale: 'paid', paid: 10_750,
+      payments: [{ gateway: 'paystack', status: 'success', amount: 3333 }, { gateway: 'direct', status: 'success', amount: 7417 }] });
+  });
+});
+
+describe('Waaiio cannot be sure: nothing changes', () => {
+  const down = async () => { throw new Error('network'); };
+  const http = (status: number) => async () => new Response('{}', { status });
+  const CASES: Array<[string, () => Promise<Response>, string, string | null]> = [
+    ['Paystack cannot be reached', down, NOT_CHECKED, 'paystack_network_error'],
+    ['Paystack refuses the key', http(401), NOT_CHECKED, 'paystack_http_401'],
+    ['Paystack does not know the link', http(404), NOT_CHECKED, 'paystack_http_404'],
+    ['Paystack says something new', answer('reversed'), NOT_CHECKED, 'paystack_status_indeterminate'],
+    ...['ongoing', 'pending', 'processing', 'queued'].map(s => [`the customer is paying now (${s})`, answer(s), PAYING_NOW, null] as [string, () => Promise<Response>, string, null]),
+    ['a different amount was paid', answer('success', { amount: 100 }), DIFFERENT_AMOUNT, 'amount_mismatch'],
+    ['another currency was paid', answer('success', { currency: 'GHS' }), DIFFERENT_AMOUNT, 'currency_mismatch'],
+  ];
+  for (const [label, says, words, code] of CASES) {
+    it(`${label}: ${words === PAYING_NOW ? 'no report, it is normal' : 'Waaiio gets one report'}`, async () => {
+      for (const kind of KINDS) {
+        const x = await sale(kind, 750);
+        const id = await paymentLink(x);
+        paidOnline = x.total * 100;
+        paystack = says;
+        reportFailure.mockClear();
+        const before = await everything(x);
+        expect(await press(x)).toEqual(refused(words));
+        expect(await everything(x)).toEqual(before);
+        expect(reportFailure.mock.calls.map(([, about]) => about)).toEqual(code === null ? [] : [
+          { area: 'dashboard_api', op: 'transfer_link_check', businessId: x.biz, paymentId: id, gateway: 'paystack', errorCode: code }]);
+      }
+    });
+  }
+
+  it("the shop's own Paystack key was removed", async () => {
+    const x = await sale('invoice', 750);
+    await paymentLink(x, x.total, true, { metadata: { payment_origin: 'byo', provider_connection_id: randomUUID() } });
+    const before = await everything(x);
+    expect(await press(x)).toEqual(refused(NOT_CHECKED));
+    expect(await everything(x)).toEqual(before);
+    expect(asked).toEqual([]);
+    expect(reportFailure.mock.calls.map(([, about]) => about.errorCode)).toEqual(['paystack_credential_missing']);
+  });
+
+  it('the list of open links cannot be read', async () => {
+    const x = await sale('invoice', 750);
+    await paymentLink(x);
+    lookupDown = true;
+    const before = await everything(x);
+    expect(await press(x)).toEqual(refused(NOT_CHECKED));
+    expect(await everything(x)).toEqual(before);
+    expect(reportFailure).toHaveBeenCalledTimes(1);
+  });
+
+  it('a payment with another provider is never closed, even when that provider says it expired', async () => {
+    vi.stubEnv('STRIPE_SECRET_KEY', 'sk_test_played_back');
+    const x = await sale('invoice', 750);
+    await paymentLink(x, x.total, true, { gateway: 'stripe', gateway_reference: `cs_${randomUUID()}` });
+    vi.stubGlobal('fetch', async () => Response.json({ status: 'expired', payment_status: 'unpaid' }));
+    const before = await everything(x);
+    expect(await press(x)).toEqual(refused(PAYING_NOW));
+    expect(await everything(x)).toEqual(before);
+  });
+
+  for (const kind of KINDS) {
+    it(`${kind}: the customer opens a new link after the check, and the second press checks that one`, async () => {
+      const x = await sale(kind, 750);
+      await paymentLink(x);
+      paystack = answer('abandoned');
+      beforeRpc[kind === 'order' ? 'confirm_order_transfer_atomic' : 'confirm_nonorder_transfer_atomic'] = () => paymentLink(x);
+      expect(await press(x)).toEqual(refused(PAYING_NOW));
+      expect(await recorded(x)).toMatchObject({ transfer: 'pending', payments: [{ gateway: 'paystack', status: 'failed' }, { gateway: 'paystack', status: 'pending' }], fees: [] });
+      expect(await press(x)).toMatchObject({ status: 200 });
+      expect(await recorded(x)).toEqual({ ...confirmed(x), payments: [byLink(x, 'failed'), byLink(x, 'failed'), ...confirmed(x).payments] });
+      expect(asked).toHaveLength(2);
+    });
+
+    it(`${kind}: the online payment arrives at the same moment as Confirm: one of them counts, and the other is never silent`, async () => {
+      for (let round = 0; round < 6; round++) {
+        // A booking pays half as a deposit: after one deposit it still owes enough for a second one.
+        const whole = await sale(kind, 750, kind === 'booking' ? 10_000 : 5000);
+        const x = kind === 'booking' ? { ...whole, transferId: await transferFor(whole, 5375) } : whole;
+        const id = await paymentLink(x, 5375);
+        await sendReceipt(x);
+        paystack = async () => { await new Promise(resolve => setTimeout(resolve, round * 8)); return answer('abandoned')(); };
+        const [{ gateway_reference }] = await q('SELECT gateway_reference FROM public.payments WHERE id = $1', [id]);
+        const [, pressed] = await Promise.all([
+          reconcilePayment(db, id, 'webhook', { status: 'verified', result: { provider: 'paystack', waaiioReference: gateway_reference, providerTransactionId: '1',
+            amount: 5375, currency: 'NGN', paymentMethod: 'card', providerStatus: 'success', verifiedAt: new Date().toISOString() } }),
+          press(x),
+        ]);
+        const after = await recorded(x);
+        const won = after.payments.filter(p => p.status === 'success').map(p => p.gateway);
+        expect(won).toHaveLength(1);
+        if (won[0] === 'paystack') {
+          expect(pressed.status).toBe(409);
+          expect([alreadyPaid('₦5,375', today()), PAYING_NOW]).toContain(pressed.body.error);
+        } else {
+          expect(pressed.status).toBe(200);
+          const told = () => q(kind === 'order' ? 'SELECT id FROM public.late_payments WHERE payment_id = $1' : 'SELECT id FROM public.alerts WHERE id = $1', [id]);
+          await vi.waitFor(async () => expect(await told()).toHaveLength(1), 5000);
+        }
+      }
+    });
+  }
+});
+
+describe('who and what is left alone', () => {
+  it("another shop's owner: refused, and Paystack is not asked", async () => {
+    const stranger = await user();
+    const [x, theirs] = [await sale('invoice', 750), await shop(stranger)];
+    await paymentLink(x);
+    const before = await everything(x);
+    signedIn.id = stranger;
+    expect((await press(x)).status).toBe(403);
+    expect((await press(x, { biz: theirs })).status).toBe(404);
+    expect(await everything(x)).toEqual(before);
+    expect(asked).toEqual([]);
+  });
+
+  it('a sale without a tax record: Paystack is not asked, an open link does not matter, and the words stay', async () => {
+    const online = async (x: Sale, status: string) => q(`INSERT INTO public.payments (business_id, ${x.kind}_id, amount, currency, status, gateway, gateway_reference, provider_init_state, paid_at)
+      VALUES ($1, $2, $3, 'NGN', $4, 'paystack', $5, 'provider_confirmed', now())`, [x.biz, x.id, x.total, status, `PLAIN-${randomUUID()}`]);
+    for (const kind of KINDS) {
+      const x = await sale(kind, null);
+      await online(x, 'pending');
+      expect(await press(x)).toMatchObject({ status: 200 });
+      const y = await sale(kind, null);
+      await online(y, 'success');
+      if (kind !== 'order') await q(`UPDATE public.${kind}s SET status = $2 WHERE id = $1`, [y.id, kind === 'booking' ? 'confirmed' : 'paid']);
+      const words = { booking: 'booking_not_pending_or_mismatch', invoice: 'invoice_not_payable_or_mismatch', order: 'online_payment_won' }[kind];
+      expect(await press(y)).toEqual(refused(`Cannot confirm: ${words}`));
+      await q(`UPDATE public.pending_transfers SET status = 'cancelled' WHERE id = $1`, [y.transferId]);
+      expect(await press(y)).toEqual(refused('Transfer already cancelled'));
+    }
+    expect(asked).toEqual([]);
+  });
+
+  it('a campaign gift and a reservation, which never have a tax record', async () => {
+    const [biz, campaign, reservation, property] = [await shop(), randomUUID(), randomUUID(), randomUUID()];
+    await q(`INSERT INTO public.campaigns (id, business_id, title) VALUES ($1, $2, 'Roof fund')`, [campaign, biz]);
+    await q(`INSERT INTO public.properties (id, business_id, name) VALUES ($1, $2, 'Room 1')`, [property, biz]);
+    await q(`INSERT INTO public.reservations (id, business_id, user_id, property_id, check_in, check_out, guests, nightly_rate, total_amount, status, reference_code)
+      VALUES ($1::uuid, $2, $3, $4, CURRENT_DATE + 1, CURRENT_DATE + 2, 1, 5000, 5000, 'pending', left($1::text, 8))`, [reservation, biz, owner, property]);
+    for (const [kind, id] of [['campaign', campaign], ['reservation', reservation]]) {
+      const x = { biz, kind: kind as Kind, id, total: 5000, tax: 0 };
+      expect(await press({ ...x, transferId: await transferFor(x) })).toMatchObject({ status: 200 });
+    }
+    expect(asked).toEqual([]);
+  });
 });
 
 const SIG = 'private.record_direct_tax_payment_980(jsonb)';
