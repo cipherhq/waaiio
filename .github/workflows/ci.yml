@@ -71,6 +71,18 @@ jobs:
         # Runs in security-acl-tests with a disposable database and zero-skip guard.
         run: source scripts/ci-main-app-tests.sh
 
+      # The customer-fee handler suite rides the main job above, which means deleting or renaming
+      # the file would leave this build green — the exact failure the M706 database step avoids,
+      # and the reason a false citation about this very file survived two pushes. This step is the
+      # gate: a bare `test -f` under `set -euo pipefail` (never hashFiles, which passes as skipped),
+      # then an exact count with no skips. Added after review of PR #1589.
+      - name: "Customer fee: the GET and PUT handler is executed (M706, F3, F4)"
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/customer-fee-shop-route.test.ts
+          npx vitest run lib/__tests__/customer-fee-shop-route.test.ts --reporter=verbose --reporter=json --outputFile.json=customer-fee-shop-route.json
+          node -e "const r=require('./customer-fee-shop-route.json');if(r.numTotalTests!==20||r.numPassedTests!==20||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 20 passed, 0 skipped');process.exit(1)}console.log('Customer fee route proof: 20 passed, 0 skipped')"
+
       - name: Build
         env:
           NODE_OPTIONS: --max-old-space-size=6144
