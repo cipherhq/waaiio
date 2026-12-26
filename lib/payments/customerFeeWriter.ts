@@ -69,11 +69,45 @@ export interface CustomerFeeWriterInputs {
   goodsMajor: number;
   /**
    * Whether this payment is one the feature covers at all (F6). Pass false for a bank transfer, a
-   * repeat payment, a Waaiio Delivery order or anything else the contract excludes: it refuses
-   * with no code, because an excluded payment is not a failure.
+   * Waaiio Delivery order or anything else the caller knows the contract excludes: it refuses with
+   * no code, because an excluded payment is not a failure.
    */
   eligibleKind?: boolean;
+  /**
+   * What kind of sale this is, as `payments.transaction_category` records it.
+   *
+   * The kind rules live in ONE place, `EXCLUDED_CATEGORIES` below, rather than in each caller:
+   * five payment starts now ask this question, and a rule copied five times is a rule that will
+   * be four-fifths right. A caller that cannot say passes nothing and is judged on the rest.
+   */
+  transactionCategory?: string | null;
+  /**
+   * A repeat payment — a subscription, recurring giving, an automatic charge (F27). Never carries
+   * a line, and the repeat amount stays the goods amount.
+   */
+  isRepeat?: boolean;
+  /**
+   * A versioned settings row the caller has ALREADY read, and will itself use for this payment.
+   *
+   * Pass it wherever the caller pins its own fee policy from the same settings: otherwise the
+   * caller and this function each read "the latest effective version" a moment apart, and a
+   * version that becomes effective in between leaves the line pinned against one version and the
+   * fee basis against another. Raised in review of 6a. Where it is not passed, the version this
+   * function used comes back as `configVersionId` so the caller can check they agree.
+   */
+  configVersion?: { id: string; snapshot: unknown } | null;
 }
+
+/**
+ * The sale kinds that never carry a line, whatever the shop's switch says.
+ *
+ * `giving` is here because the Owner's answer to Q11 (F24) makes a gift OPT-IN with the default
+ * **No**: a donor has to be asked, once, after choosing the amount, and only a clear yes adds the
+ * fee. Nothing asks a donor yet — the question is a surface, built in a later slice — so until it
+ * exists the default answer stands and no gift is charged. The day the question is built, the
+ * donor's recorded yes is what lifts this exclusion, and nothing else.
+ */
+const EXCLUDED_CATEGORIES: ReadonlySet<string> = new Set(['giving']);
 
 /**
  * The line for one payment, in MAJOR units, or none.
@@ -88,9 +122,31 @@ export type CustomerFeeForPayment =
       fee: number;
       /** The agreeing `fee_basis` key M709's guard requires beside the column. */
       basis: { customer_fee_amount: number };
+      /**
+       * The settings version this line was worked out against. A caller that pins its own fee
+       * policy from a separately read version compares the two and drops the line if they differ.
+       */
+      configVersionId: string | null;
     };
 
 const NOT_ELIGIBLE: CustomerFeeForPayment = { fee: null };
+
+/**
+ * Whether a line may be pinned to the settings version the caller is about to pin its fee policy
+ * to (carry-forward 2 of 6a's review).
+ *
+ * A separate function, small as it is, because the alternative is three conditions inlined in a
+ * 900-line payment starter where nothing can reach them: here the rule is stated once and tested.
+ * Unknown on either side is NOT agreement — a line whose version cannot be established is dropped,
+ * which is the fail-closed direction.
+ */
+export function customerFeeVersionAgrees(
+  lineVersionId: string | null | undefined,
+  pinnedVersionId: string | null | undefined,
+): boolean {
+  if (!lineVersionId || !pinnedVersionId) return false;
+  return lineVersionId === pinnedVersionId;
+}
 
 /**
  * Work out this payment's line, reading only what the starter has not already read.
@@ -105,6 +161,12 @@ export async function resolveCustomerFeeForPayment(
 ): Promise<CustomerFeeForPayment> {
   try {
     if (inputs.eligibleKind === false) return NOT_ELIGIBLE;
+    // F27: a subscription, recurring giving or an automatic charge never carries a line, and the
+    // repeat amount stays the goods amount.
+    if (inputs.isRepeat === true) return NOT_ELIGIBLE;
+    if (inputs.transactionCategory && EXCLUDED_CATEGORIES.has(inputs.transactionCategory)) {
+      return NOT_ELIGIBLE;
+    }
     if (!inputs.businessId) return NOT_ELIGIBLE;
     if (!Number.isFinite(inputs.goodsMajor) || inputs.goodsMajor <= 0) return NOT_ELIGIBLE;
 
@@ -129,15 +191,25 @@ export async function resolveCustomerFeeForPayment(
     const country = biz.country_code as string | null;
     if (!country) return NOT_ELIGIBLE;
 
-    const { data: configVer, error: configErr } = await supabase
-      .from('platform_config_versions')
-      .select('config_snapshot')
-      .lte('effective_from', new Date().toISOString())
-      .order('effective_from', { ascending: false })
-      .limit(1)
-      .maybeSingle();
-    if (configErr || !configVer?.config_snapshot) return { fee: null, code: 'read_failed' };
-    const snapshot = configVer.config_snapshot as CustomerFeeConfigSnapshot & FeeConfigSnapshot;
+    let snapshot: CustomerFeeConfigSnapshot & FeeConfigSnapshot;
+    let configVersionId: string | null = null;
+    if (inputs.configVersion?.snapshot) {
+      // The caller has already read a version and will pin this payment to it: use that one, so
+      // there is no second read and no window between them at all.
+      snapshot = inputs.configVersion.snapshot as CustomerFeeConfigSnapshot & FeeConfigSnapshot;
+      configVersionId = inputs.configVersion.id ?? null;
+    } else {
+      const { data: configVer, error: configErr } = await supabase
+        .from('platform_config_versions')
+        .select('id, config_snapshot')
+        .lte('effective_from', new Date().toISOString())
+        .order('effective_from', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (configErr || !configVer?.config_snapshot) return { fee: null, code: 'read_failed' };
+      snapshot = configVer.config_snapshot as CustomerFeeConfigSnapshot & FeeConfigSnapshot;
+      configVersionId = (configVer as { id?: string }).id ?? null;
+    }
 
     // Only a v1 payment can carry the line, and nothing else here depends on that being true.
     // A v0 payment works Waaiio's fee out again from scratch at completion, so a line on one would
@@ -216,7 +288,7 @@ export async function resolveCustomerFeeForPayment(
     // here is the lower half, so a refused insert never fails an otherwise good payment.
     if (!Number.isFinite(fee) || fee <= 0) return { fee: null, code: 'calculator_error' };
 
-    return { fee, basis: { customer_fee_amount: fee } };
+    return { fee, basis: { customer_fee_amount: fee }, configVersionId };
   } catch {
     // Nothing here may stop a payment (F14). An unexpected throw is reported as a read failure.
     return { fee: null, code: 'read_failed' };
