@@ -68,11 +68,16 @@ export function CustomerFeeSettings({ businessId, reveal = false }: { businessId
     setLoading(true); setState(null); setSaving(false); setTicked(false); setError(''); setSaved('');
     fetch(`/api/businesses/${businessId}/customer-fee`, { signal: controller.signal })
       .then(async response => {
-        if (!response.ok) throw new Error('We could not check this just now. Please try again.');
+        if (!response.ok) throw new Error(`customer-fee read failed: ${response.status}`);
         const body = (await response.json()) as State;
         if (!controller.signal.aborted) setState(body);
       })
-      .catch(err => { if (!controller.signal.aborted) setError(err instanceof Error ? err.message : 'We could not check this just now. Please try again.'); })
+      // A read that fails leaves the country unknown, and in a closed country F4 says the shop
+      // sees nothing at all — so nothing is what it gets, exactly as `CustomerFeeNotice` does
+      // with the same failure. The line this used to show ("We could not check this just now")
+      // was never approved wording, and it would have appeared in closed countries too.
+      // Raised by review on PR #1591.
+      .catch(() => { /* no section, and the rest of the page is untouched */ })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => { controller.abort(); generation.current++; };
   }, [businessId]);
@@ -117,9 +122,10 @@ export function CustomerFeeSettings({ businessId, reveal = false }: { businessId
   }
 
   // A closed country shows the shop nothing at all (F4). While it is still loading there is
-  // nothing to show either, and a failed read says so rather than guessing.
+  // nothing to show either, and a read that failed is the same case: the country is unknown, so
+  // the section stays away rather than announcing itself where it does not belong.
   if (loading) return <p role="status" className="mt-4 text-sm text-gray-600">Loading the payment fee setting…</p>;
-  if (!state) return error ? <p role="alert" className="mt-4 text-sm text-red-700">{error}</p> : null;
+  if (!state) return null;
   if (!state.available) return null;
 
   const locked = state.lock !== null;

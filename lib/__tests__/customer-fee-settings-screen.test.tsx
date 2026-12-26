@@ -17,6 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   CUSTOMER_FEE_HELP_TEXT,
+  CUSTOMER_FEE_LOCK_TEXT,
   CUSTOMER_FEE_NOTICE,
   CUSTOMER_FEE_PAUSED_TEXT,
   CUSTOMER_FEE_SAVE_FAILED,
@@ -185,8 +186,22 @@ describe('Settings → Payment fee', () => {
     expect(screen.queryByText(/could not check this just now/)).toBeNull();
   });
 
+  it('shows nothing when the read itself fails, the same as a closed country (F4)', async () => {
+    // The section cannot know the country when the read fails, and in a closed country F4 says
+    // the shop sees nothing. `CustomerFeeNotice` already behaved this way with the same failure;
+    // the section used to put a bare alert on the page in every country, carrying a sentence
+    // that was never approved. Raised by review on PR #1591.
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('down'); }));
+    const { container } = render(<CustomerFeeSettings businessId="biz-1" />);
+    await waitFor(() => expect(screen.queryByRole('status')).toBeNull());
+    expect(container.querySelector('section')).toBeNull();
+    expect(screen.queryByText('Payment fee')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByText(/could not check this just now/)).toBeNull();
+  });
+
   it('says it is paused, not on, when the shop turns tax on with the fee already on (F30)', async () => {
-    const message = 'This is not available yet for shops that add tax to their sales.';
+    const message = CUSTOMER_FEE_LOCK_TEXT.tax_enabled;
     stubFetch(answer({ enabled: true, hasBeenOn: true, lock: { reason: 'tax_enabled', message }, example: null, money: null, showNotice: false }));
     render(<CustomerFeeSettings businessId="biz-1" />);
     expect(await screen.findByText(CUSTOMER_FEE_PAUSED_TEXT)).toBeTruthy();
@@ -196,7 +211,7 @@ describe('Settings → Payment fee', () => {
   });
 
   it('points the disabled button at the reason it is disabled', async () => {
-    const message = 'This is not available yet for shops that add tax to their sales.';
+    const message = CUSTOMER_FEE_LOCK_TEXT.tax_enabled;
     stubFetch(answer({ lock: { reason: 'tax_enabled', message }, example: null, money: null, showNotice: false }));
     render(<CustomerFeeSettings businessId="biz-1" />);
     const button = await screen.findByRole('button', { name: CUSTOMER_FEE_SWITCH_LABEL });
@@ -213,7 +228,7 @@ describe('Settings → Payment fee', () => {
   });
 
   it('shows the refusal in the server\'s words and disables turning it on (F4, F30)', async () => {
-    const message = 'This is not available yet for shops that add tax to their sales.';
+    const message = CUSTOMER_FEE_LOCK_TEXT.tax_enabled;
     stubFetch(answer({ lock: { reason: 'tax_enabled', message }, example: null, money: null, showNotice: false }));
     render(<CustomerFeeSettings businessId="biz-1" />);
     expect(await screen.findByText(message)).toBeTruthy();

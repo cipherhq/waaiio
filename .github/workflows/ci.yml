@@ -81,14 +81,14 @@ jobs:
           set -euo pipefail
           test -f lib/__tests__/customer-fee-shop-route.test.ts
           npx vitest run lib/__tests__/customer-fee-shop-route.test.ts --reporter=verbose --reporter=json --outputFile.json=customer-fee-shop-route.json
-          node -e "const r=require('./customer-fee-shop-route.json');if(r.numTotalTests!==22||r.numPassedTests!==22||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 22 passed, 0 skipped');process.exit(1)}console.log('Customer fee route proof: 22 passed, 0 skipped')"
+          node -e "const r=require('./customer-fee-shop-route.json');if(r.numTotalTests!==29||r.numPassedTests!==29||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 29 passed, 0 skipped');process.exit(1)}console.log('Customer fee route proof: 29 passed, 0 skipped')"
 
       - name: "Customer fee: the settings section and the notice are rendered (F1, F2, F4, F56)"
         run: |
           set -euo pipefail
           test -f lib/__tests__/customer-fee-settings-screen.test.tsx
           npx vitest run lib/__tests__/customer-fee-settings-screen.test.tsx --reporter=verbose --reporter=json --outputFile.json=customer-fee-settings-screen.json
-          node -e "const r=require('./customer-fee-settings-screen.json');if(r.numTotalTests!==22||r.numPassedTests!==22||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 22 passed, 0 skipped');process.exit(1)}console.log('Customer fee screen proof: 22 passed, 0 skipped')"
+          node -e "const r=require('./customer-fee-settings-screen.json');if(r.numTotalTests!==23||r.numPassedTests!==23||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 23 passed, 0 skipped');process.exit(1)}console.log('Customer fee screen proof: 23 passed, 0 skipped')"
 
       - name: Build
         env:
