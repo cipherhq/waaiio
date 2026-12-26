@@ -12,8 +12,6 @@
 .steps p { margin-top: 6px; text-wrap: pretty; }
 
 .sides { padding-block: clamp(64px, 7.5vw, 116px); background: #e6dbff; }
-.phones { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(32px, 6vw, 104px); max-width: 1040px; margin-top: 44px; }
-.phones span:global([data-solid]) { background: #fff; }
 
 .lists { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(44px, 6vw, 104px); }
 .lists h2, .questions h2 { font-size: clamp(30px, 3.2vw, 44px); }
@@ -32,7 +30,6 @@
   .steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 640px) {
-  .phones { grid-template-columns: minmax(0, 1fr); gap: 44px; }
   .steps { grid-template-columns: minmax(0, 1fr); gap: 30px; }
   .steps li { min-height: 50px; padding-left: 64px; }
   .steps li::before { position: absolute; left: 0; top: 0; }

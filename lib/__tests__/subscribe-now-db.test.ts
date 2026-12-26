@@ -772,9 +772,20 @@ describe.skipIf(!canRun)('canonical field fail-closed proofs', () => {
     } finally { cleanup(bizId); }
   });
 
-  it('40. annual billing_interval on payment evidence → rejected', () => {
+  it('40. annual billing_interval on payment evidence → accepted (M708 widened the gate to month/quarter/year)', () => {
     const { bizId, paymentId } = createPaidTestBusiness({ withChannel: true });
     psql(`UPDATE public.subscription_payments SET billing_interval = 'year' WHERE id = '${paymentId}'`);
+    try {
+      const result = psqlJson(`SELECT public.activate_paid_subscription('${paymentId}') AS r`) as Record<string, unknown>;
+      // M708: quarter and year are now valid intervals at activation. The amount is still taken from the
+      // pinned subscription row (not recomputed), so this activates on the fixture's existing amount.
+      expect(result).toMatchObject({ activated: true });
+    } finally { cleanup(bizId); }
+  });
+
+  it('40b. unsupported billing_interval on payment evidence → still rejected (negative case preserved)', () => {
+    const { bizId, paymentId } = createPaidTestBusiness({ withChannel: true });
+    psql(`UPDATE public.subscription_payments SET billing_interval = 'week' WHERE id = '${paymentId}'`);
     try {
       const result = psqlJson(`SELECT public.activate_paid_subscription('${paymentId}') AS r`) as Record<string, unknown>;
       expect(result).toMatchObject({ activated: false, reason: 'invalid_payment_billing_interval' });
