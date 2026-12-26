@@ -16,7 +16,15 @@ type BusinessScope =
   /** The owner has no active or pending shop at all. */
   | { kind: 'none' }
   /** A business id was asked for that this owner does not own. */
-  | { kind: 'forbidden' };
+  | { kind: 'forbidden' }
+  /**
+   * The shop lookup itself failed, so we do not know what this owner has.
+   * Distinct from 'none' on purpose: an owner with nothing to see and an owner
+   * we could not check for must never look the same on a surface whose whole
+   * job is to raise attention (Owner decision 2026-12-25, "say we couldn't
+   * check"). Never collapse this back into 'none' or into an empty list.
+   */
+  | { kind: 'unavailable' };
 
 /**
  * Resolve which of the owner's shops this request is about.
@@ -39,10 +47,9 @@ async function resolveBusinessScope(
     .in('status', ['active', 'pending'])
     .order('created_at', { ascending: false });
 
-  // Without this, a transient database failure is indistinguishable in the logs
-  // from an owner who genuinely has no shop: both end up as an empty list.
   if (businessesError) {
     logger.error('[ALERTS] business lookup error:', businessesError);
+    return { kind: 'unavailable' };
   }
 
   const ownedIds = (businesses || []).map(b => b.id as string);
@@ -81,6 +88,12 @@ export async function GET(request: NextRequest) {
 
     if (scope.kind === 'forbidden') {
       return NextResponse.json({ error: 'Business not found or access denied' }, { status: 403 });
+    }
+    // 503, not the catch block's 500: the check failed rather than this route, and
+    // the client is expected to keep polling. The dashboard tells the owner we
+    // could not check instead of showing them an empty, reassuring list.
+    if (scope.kind === 'unavailable') {
+      return NextResponse.json({ error: 'could_not_check' }, { status: 503 });
     }
     if (scope.kind === 'none') return NextResponse.json({ alerts: [] });
 
@@ -144,6 +157,11 @@ export async function PATCH(request: NextRequest) {
 
     if (scope.kind === 'forbidden') {
       return NextResponse.json({ error: 'Business not found or access denied' }, { status: 403 });
+    }
+    // Was a 403 'No business found', which states something false about the shop
+    // when it is the check that failed, not the shop that is missing.
+    if (scope.kind === 'unavailable') {
+      return NextResponse.json({ error: 'could_not_check' }, { status: 503 });
     }
     if (scope.kind === 'none') return NextResponse.json({ error: 'No business found' }, { status: 403 });
 

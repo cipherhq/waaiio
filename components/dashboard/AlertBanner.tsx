@@ -15,11 +15,33 @@ interface Alert {
 export function AlertBanner() {
   const [alerts, setAlerts] = useState<Alert[]>([]);
   const [expanded, setExpanded] = useState(false);
+  /**
+   * The shop's alerts could not be checked. The Owner chose to show this on the
+   * banner as well as the bell (2026-12-25), knowing it is the most visible
+   * surface, so that a failed check is not mistaken for a quiet day.
+   *
+   * Set ONLY by a 503 from the route. A signed-out owner (401) and an owner with
+   * no shop (200 and an empty list) must never raise this banner: the Owner
+   * accepted a banner for a failed check, not for the ordinary cases.
+   */
+  const [couldNotCheck, setCouldNotCheck] = useState(false);
+  /** A dismiss the server did not accept. */
+  const [saveFailed, setSaveFailed] = useState(false);
 
   useEffect(() => {
     fetch('/api/dashboard/alerts?page=1')
-      .then(r => r.json())
+      .then(r => {
+        if (r.status === 503) {
+          setCouldNotCheck(true);
+          return null;
+        }
+        // Without this check an error body flowed into the list below, where
+        // `data.alerts || []` turned it into a reassuring empty banner.
+        if (!r.ok) return null;
+        return r.json();
+      })
       .then(data => {
+        if (!data) return;
         const unread = (data.alerts || []).filter((a: Alert) => !a.is_read);
         // Deduplicate by message — keep only the latest per unique message
         const seen = new Map<string, Alert>();
@@ -31,8 +53,24 @@ export function AlertBanner() {
         }
         setAlerts(Array.from(seen.values()).slice(0, 5));
       })
-      .catch(() => {});
+      .catch(() => setCouldNotCheck(true));
   }, []);
+
+  if (alerts.length === 0 && couldNotCheck) {
+    return (
+      <div className="border-b border-gray-200 bg-gray-50 px-4 py-2.5">
+        <div className="mx-auto max-w-6xl">
+          <div className="flex items-center gap-2">
+            <svg aria-hidden="true" className="h-5 w-5 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
+            </svg>
+            <span className="text-sm font-semibold text-gray-700">Couldn&apos;t check just now</span>
+            <span className="text-xs text-gray-500">We&apos;ll try again in a moment.</span>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (alerts.length === 0) return null;
 
@@ -42,12 +80,23 @@ export function AlertBanner() {
   const textColor = criticalCount > 0 ? 'text-red-900' : 'text-amber-900';
 
   async function markAsRead(ids: string[]) {
-    await fetch('/api/dashboard/alerts', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ alertIds: ids }),
-    });
-    setAlerts(prev => prev.filter(a => !ids.includes(a.id)));
+    try {
+      const res = await fetch('/api/dashboard/alerts', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ alertIds: ids }),
+      });
+      // The alert stays on screen when the server refused it. Removing it
+      // regardless made a failed dismiss look exactly like a successful one.
+      if (!res.ok) {
+        setSaveFailed(true);
+        return;
+      }
+      setSaveFailed(false);
+      setAlerts(prev => prev.filter(a => !ids.includes(a.id)));
+    } catch {
+      setSaveFailed(true);
+    }
   }
 
   return (
@@ -75,6 +124,10 @@ export function AlertBanner() {
             Dismiss all
           </button>
         </div>
+
+        {saveFailed && (
+          <p className="mt-1 text-xs text-gray-600">Couldn&apos;t save that just now. We&apos;ll try again.</p>
+        )}
 
         {expanded && (
           <div className="mt-3 space-y-2">
