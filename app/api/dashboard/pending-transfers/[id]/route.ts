@@ -10,6 +10,7 @@ import { ChannelResolver } from '@/lib/channels/channel-resolver';
 import { sendOrEmail, findCustomerEmail } from '@/lib/channels/send-or-email';
 import { businessNotificationEmail } from '@/lib/email/templates';
 import { createNotification } from '@/lib/bot/flows/shared/notifications';
+import { alreadyPaidOnline, checkOpenLink, REFUSED_BY_DATABASE } from '@/lib/payments/transfer-link-check';
 
 /**
  * PATCH /api/dashboard/pending-transfers/[id]
@@ -181,8 +182,9 @@ export async function PATCH(
         return NextResponse.json({ success: true, status: 'confirmed', finalization_status: retryFinalizationStatus });
       }
 
+      const paidOnline = action === 'confirm' && transfer.status === 'cancelled' ? await alreadyPaidOnline(service, transfer) : null;
       return NextResponse.json(
-        { error: `Transfer already ${transfer.status}` },
+        { error: paidOnline ?? `Transfer already ${transfer.status}` },
         { status: 409 },
       );
     }
@@ -327,6 +329,9 @@ export async function PATCH(
       if (typeof approve_fulfillment !== 'boolean') {
         return NextResponse.json({ error: 'approve_fulfillment (boolean) is required for order transfers' }, { status: 400 });
       }
+      const stop = await checkOpenLink(service, transfer);
+      if (stop) return NextResponse.json({ error: stop }, { status: 409 });
+
       // Late payment part 2 (S8): an opposite lock pair with the payment path; retried on deadlock.
       const { rpcWithLockRetry } = await import('@/lib/payments/late-payment-record');
       const { data: confirmResult, error: confirmErr } = await rpcWithLockRetry(service, 'confirm_order_transfer_atomic', {
@@ -338,13 +343,15 @@ export async function PATCH(
       });
 
       if (confirmErr) {
+        const refused = REFUSED_BY_DATABASE[confirmErr.message ?? ''];
+        if (refused) return NextResponse.json({ error: refused }, { status: 409 });
         logger.error('[PENDING_TRANSFERS] confirm_order_transfer_atomic error:', confirmErr.message);
         return NextResponse.json({ error: 'Failed to confirm transfer' }, { status: 500 });
       }
 
       if (!confirmResult?.confirmed) {
         return NextResponse.json(
-          { error: `Cannot confirm: ${confirmResult?.reason || 'unknown'}` },
+          { error: await alreadyPaidOnline(service, transfer, confirmResult?.reason) ?? `Cannot confirm: ${confirmResult?.reason || 'unknown'}` },
           { status: 409 },
         );
       }
@@ -383,6 +390,9 @@ export async function PATCH(
       return NextResponse.json({ error: 'approve_fulfillment (boolean) is required' }, { status: 400 });
     }
 
+    const stop = await checkOpenLink(service, transfer);
+    if (stop) return NextResponse.json({ error: stop }, { status: 409 });
+
     const { data: nonOrderResult, error: nonOrderErr } = await service.rpc('confirm_nonorder_transfer_atomic', {
       p_transfer_id: transferId,
       p_business_id: business_id,
@@ -391,13 +401,15 @@ export async function PATCH(
     });
 
     if (nonOrderErr) {
+      const refused = REFUSED_BY_DATABASE[nonOrderErr.message];
+      if (refused) return NextResponse.json({ error: refused }, { status: 409 });
       logger.error('[PENDING_TRANSFERS] confirm_nonorder_transfer_atomic error:', nonOrderErr.message);
       return NextResponse.json({ error: 'Failed to confirm transfer' }, { status: 500 });
     }
 
     if (!nonOrderResult?.confirmed) {
       return NextResponse.json(
-        { error: `Cannot confirm: ${nonOrderResult?.reason || 'unknown'}` },
+        { error: await alreadyPaidOnline(service, transfer, nonOrderResult?.reason) ?? `Cannot confirm: ${nonOrderResult?.reason || 'unknown'}` },
         { status: 409 },
       );
     }

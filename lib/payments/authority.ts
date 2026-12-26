@@ -25,6 +25,7 @@ import { isTitanDvaPayment } from './titan-dva/payment-marker';
 import { persistPaystackMethod, type PaystackMethodObservation } from './paystack-payment-method';
 import { decideLateCustody } from './late-payment-custody';
 import { sendLatePaymentNoticesNow } from './late-payment-notices';
+import { sendClosedLinkNoticeNow } from './closed-link-notice';
 import {
   callLateStep, lateProviderFee, latePaymentInfo, linkedOrderId, LATE_RECORDING_FAILED,
   type LateDetectedVia, type LatePaymentInfo, type LateRecordContext,
@@ -344,6 +345,7 @@ export async function authorizeAndFinalize(
           new Error(`Payment voided by stale cleanup: ${payment.id}, status=${refreshed?.status}`),
           { tags: { component: 'payment-authority', operation: 'stale-voided' } },
         );
+        sendClosedLinkNoticeNow(supabase, payment.id);
         return reject(`Payment voided by order cleanup — status: ${refreshed?.status}`, 'payment_voided_stale_cleanup');
       }
     }

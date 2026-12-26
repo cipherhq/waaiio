@@ -70,7 +70,7 @@ export default function Footer() {
               <li><Link href="/features" className={LINK}>Features</Link></li>
               <li><Link href="/pricing" className={LINK}>Pricing</Link></li>
               <li><Link href="/about" className={LINK}>About</Link></li>
-              <li><Link href="/#faq" className={LINK}>FAQ</Link></li>
+              <li><Link href="/faq" className={LINK}>FAQ</Link></li>
               <li><Link href="/help" className={LINK}>Help Center</Link></li>
               <li><Link href="/blog" className={LINK}>Blog</Link></li>
               <li><Link href="/directory" className={LINK}>Directory</Link></li>

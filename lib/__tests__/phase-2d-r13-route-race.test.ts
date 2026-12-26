@@ -79,8 +79,8 @@ const serviceClient: any = {
     if (table === 'businesses') return chain({ id: 'biz-1', name: 'Biz', country_code: 'NG', subscription_tier: 'growth' });
     if (table === 'payments') {
       paymentsQueryCount++;
-      if (paymentsQueryCount === 1) return chain([directPayment]);
-      if (paymentsQueryCount === 2) return chain([]);
+      // 1: the dashboard asks for open payment links (none: the sale has no tax record). 2: the cron's direct payments.
+      if (paymentsQueryCount === 2) return chain([directPayment]);
       return chain([]);
     }
     return chain();

@@ -8,28 +8,13 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 
-const HOME_CLIENT = readFileSync(join(process.cwd(), 'app/(marketing)/HomeClient.tsx'), 'utf-8');
 const FOOTER = readFileSync(join(process.cwd(), 'components/marketing/Footer.tsx'), 'utf-8');
 
-describe('Hero trust marks (#481)', () => {
-  it('hero contains "Built on WhatsApp" text', () => {
-    expect(HOME_CLIENT).toContain('Built on WhatsApp');
-  });
-
-  it('hero contains "Meta Partner" text', () => {
-    expect(HOME_CLIENT).toContain('Meta Partner');
-  });
-
-  it('hero references existing meta-business-partner.svg asset', () => {
-    expect(HOME_CLIENT).toContain('meta-business-partner.svg');
-  });
-
-  it('trust marks are within hero section (before HeroAutomationFlow component)', () => {
-    const trustIdx = HOME_CLIENT.indexOf('Built on WhatsApp');
-    const heroFlowUsageIdx = HOME_CLIENT.indexOf('<HeroAutomationFlow');
-    expect(trustIdx).toBeGreaterThan(0);
-    expect(heroFlowUsageIdx).toBeGreaterThan(0);
-    expect(trustIdx).toBeLessThan(heroFlowUsageIdx);
+// The home page agreed on 2026-12-25 leaves these to the footer, which every public page shows.
+describe('Trust marks (#481)', () => {
+  it('footer says "Built on WhatsApp Business Platform" and "Meta Business Partner"', () => {
+    expect(FOOTER).toContain('Built on WhatsApp Business Platform');
+    expect(FOOTER).toContain('Meta Business Partner');
   });
 });
 

@@ -5,7 +5,7 @@ import Navbar from '@/components/marketing/Navbar';
 import Footer from '@/components/marketing/Footer';
 import SiteAnnouncement from '@/components/marketing/SiteAnnouncement';
 
-const monaSans = Mona_Sans({ subsets: ['latin'], display: 'swap' });
+const monaSans = Mona_Sans({ subsets: ['latin'], display: 'swap', axes: ['wdth'] });
 
 export const metadata: Metadata = {
   title: 'Waaiio — Customers Book & Pay on WhatsApp While You Sleep',

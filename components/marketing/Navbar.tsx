@@ -11,7 +11,7 @@ import { createClient } from '@/lib/supabase/client';
 const NAV_LINKS = [
   { href: '/features', label: 'Features' },
   { href: '/pricing', label: 'Pricing' },
-  { href: '/#faq', label: 'FAQ' },
+  { href: '/faq', label: 'FAQ' },
   { href: '/help', label: 'Help' },
 ];
 
@@ -109,7 +109,7 @@ export default function Navbar() {
               className="grid h-11 w-11 place-items-center rounded-[10px] bg-white/[.16] transition-colors hover:bg-white/25 lg:hidden"
               aria-label="Menu"
               aria-expanded={menuOpen}
-              aria-controls="site-menu"
+              aria-controls={menuOpen ? 'site-menu' : undefined}
             >
               <svg aria-hidden="true" className="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeWidth={2.4} d="M3 6h18M3 12h18M3 18h18" />
@@ -121,7 +121,7 @@ export default function Navbar() {
 
       {/* The announcement is fixed and therefore does not reserve document flow.
           On the homepage, reserve exactly its measured height so the existing
-          hero pt-16 can continue to account for the fixed navbar itself. */}
+          hero padding can continue to account for the fixed navbar itself. */}
       {isHeroPage && (
         <div
           aria-hidden="true"
