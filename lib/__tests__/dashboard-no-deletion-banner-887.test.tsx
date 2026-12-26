@@ -26,11 +26,15 @@ vi.mock('@/components/dashboard/OnboardingChecklist', () => ({ OnboardingCheckli
 vi.mock('@/components/dashboard/AISetupCard', () => ({ AISetupCard: () => null }));
 vi.mock('@/components/dashboard/DirectWhatsAppLink', () => ({ DirectWhatsAppLink: () => null }));
 vi.mock('@/components/dashboard/ResponsiveTable', () => ({ ResponsiveTable: ({ children }: { children: ReactNode }) => <div>{children}</div> }));
+const BUSINESS_887 = {
+  id: 'biz-887', name: 'TestBiz', category: 'salon', country_code: 'NG', timezone: 'Africa/Lagos',
+  subscription_tier: 'growth', bot_code: 'TESTBIZ', status: 'active', capabilities: ['appointment'],
+};
 vi.mock('@/components/dashboard/DashboardProvider', () => ({
-  useBusiness: () => ({
-    id: 'biz-887', name: 'TestBiz', category: 'salon', country_code: 'NG', timezone: 'Africa/Lagos',
-    subscription_tier: 'growth', bot_code: 'TESTBIZ', status: 'active', capabilities: ['appointment'],
-  }),
+  useBusiness: () => BUSINESS_887,
+  // Any overview component that reads the dashboard context needs this export, or the whole page
+  // throws and renders empty. Same gap, same fix as business-metadata-tab-saves.test.tsx:41.
+  useDashboard: () => ({ business: BUSINESS_887, isImpersonating: false }),
   useCapabilities: () => ({ hasCapability: () => false }),
 }));
 vi.mock('@/hooks/useCategoryConfig', async () => {

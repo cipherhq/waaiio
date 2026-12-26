@@ -81,6 +81,15 @@ describe('the statement that is ticked', () => {
     );
   });
 
+  it('keeps the approved refusal wording for a shop that adds tax (F30)', () => {
+    // The one place the words themselves are pinned. Everywhere else asserts against this
+    // constant, so the approved sentence lives here and nowhere else. Raised by review on
+    // PR #1591, which found it written out by hand in two test files.
+    expect(CUSTOMER_FEE_LOCK_TEXT.tax_enabled).toBe(
+      'This is not available yet for shops that add tax to their sales.',
+    );
+  });
+
   it('gives every lock reason words a shop owner can read', () => {
     for (const [reason, text] of Object.entries(CUSTOMER_FEE_LOCK_TEXT)) {
       expect(text.length, reason).toBeGreaterThan(10);

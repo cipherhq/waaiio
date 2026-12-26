@@ -41,6 +41,8 @@ import {
   buildCustomerFeeExample,
   customerFeeRouteFor,
   minorUnitsPerMajor,
+  CUSTOMER_FEE_SAVE_FAILED,
+  CUSTOMER_FEE_OWN_ACCOUNT_WARNING,
   type CustomerFeeExample,
   type CustomerFeeLockReason,
 } from '@/lib/payments/customerFeeShop';
@@ -88,6 +90,14 @@ interface Eligibility {
   available: boolean;
   lock: CustomerFeeLockReason | null;
   example: CustomerFeeExample | null;
+  /**
+   * How the browser is to read the example's figures. Sent with it, rather than worked out again
+   * in the browser, so one place decides both the amounts and the units they are in: a second
+   * derivation is how a hundred-fold money error gets onto a screen.
+   */
+  money: { currency: string; unitsPerMajor: number } | null;
+  /** The approved extra line for a shop on its own Paystack account, or null (section 2.9). */
+  ownAccountWarning: string | null;
 }
 
 async function resolveEligibility(business: OwnedBusiness): Promise<Eligibility> {
@@ -98,8 +108,13 @@ async function resolveEligibility(business: OwnedBusiness): Promise<Eligibility>
    * country that was never open is a section the requirement says should not be there.
    * `unknownCountry` marks those reads. Raised by review on PR #1589.
    */
-  const shut = (lock: CustomerFeeLockReason, unknownCountry = false): Eligibility =>
-    ({ available: lock !== 'country_closed' && !unknownCountry, lock, example: null });
+  const shut = (lock: CustomerFeeLockReason, unknownCountry = false): Eligibility => ({
+    available: lock !== 'country_closed' && !unknownCountry,
+    lock,
+    example: null,
+    money: null,
+    ownAccountWarning: null,
+  });
 
   const service = createServiceClient();
 
@@ -153,7 +168,8 @@ async function resolveEligibility(business: OwnedBusiness): Promise<Eligibility>
   } catch {
     return shut('unreadable');
   }
-  if (minorUnitsPerMajor(currency) === null) return shut('currency_unsupported');
+  const unitsPerMajor = minorUnitsPerMajor(currency);
+  if (unitsPerMajor === null) return shut('currency_unsupported');
 
   const tier = (business.subscription_tier || 'free') as SubscriptionTier;
   let isInTrial: boolean;
@@ -179,7 +195,13 @@ async function resolveEligibility(business: OwnedBusiness): Promise<Eligibility>
   if (!example.ok) return shut('unreadable');
 
   const { ok: _ok, ...figures } = example;
-  return { available: true, lock: null, example: figures };
+  return {
+    available: true,
+    lock: null,
+    example: figures,
+    money: { currency, unitsPerMajor },
+    ownAccountWarning: route === 'byo' ? CUSTOMER_FEE_OWN_ACCOUNT_WARNING : null,
+  };
 }
 
 /** The switch row and whether the fee has ever been on (S24, S30). */
@@ -226,6 +248,8 @@ export async function GET(_request: NextRequest, context: Context) {
       ? { reason: eligibility.lock, message: CUSTOMER_FEE_LOCK_TEXT[eligibility.lock] }
       : null,
     example: eligibility.example,
+    money: eligibility.money,
+    ownAccountWarning: eligibility.ownAccountWarning,
     statement: { version: CUSTOMER_FEE_STATEMENT_VERSION, text: CUSTOMER_FEE_STATEMENT },
     showNotice,
   });
@@ -274,7 +298,7 @@ export async function PUT(request: NextRequest, context: Context) {
   });
   if (error) {
     // F3: if the record cannot be saved, nothing changed and the owner is told so plainly.
-    return respond({ error: 'We could not save this, so nothing has changed. Please try again.' }, 503);
+    return respond({ error: CUSTOMER_FEE_SAVE_FAILED }, 503);
   }
 
   const state = await readState(business.id);

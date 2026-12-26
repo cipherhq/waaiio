@@ -16,6 +16,9 @@
  */
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
+// The approved refusal wording is pinned once, in `lib/payments/__tests__/customer-fee-shop.test.ts`.
+// Here the constant is used, so the words live in exactly one place.
+import { CUSTOMER_FEE_LOCK_TEXT } from '@/lib/payments/customerFeeShop';
 
 type Row = Record<string, unknown>;
 
@@ -31,17 +34,32 @@ const h = vi.hoisted(() => ({
   writes: [] as Record<string, unknown>[],
   /** Make the writer fail, to reach the "nothing changed" answer (F3). */
   writeFails: false,
+  /**
+   * The three inputs to the dashboard notice rule (F56, S30), each variable so that dropping any
+   * one of them from the server's condition fails a test here. Before this they were fixed
+   * constants, and the whole rule could be reduced to the eligibility check with every test still
+   * green — raised by review on PR #1591.
+   */
+  switchEnabled: false,
+  hasBeenOnCount: 0,
+  dismissed: false,
+  /** Who is signed in. Anyone but the owner must be refused before any read (S10). */
+  userId: 'owner-1',
 }));
 
-const BUSINESS: Row = {
-  id: 'biz-1',
-  country_code: 'ZZ',
-  subscription_tier: 'free',
-  trial_ends_at: null,
-  custom_fee_percentage: null,
-  custom_fee_flat: null,
-  metadata: {},
-};
+const OWNER_ID = 'owner-1';
+
+function business(): Row {
+  return {
+    id: 'biz-1',
+    country_code: 'ZZ',
+    subscription_tier: 'free',
+    trial_ends_at: null,
+    custom_fee_percentage: null,
+    custom_fee_flat: null,
+    metadata: h.dismissed ? { customer_fee_notice_dismissed: true } : {},
+  };
+}
 
 /**
  * The invented country entry and plan rate, in the same shape the module's own tests use
@@ -81,7 +99,7 @@ function snapshot() {
 /** A PostgREST-shaped fixture for the three tables the handler reads. */
 function database() {
   return {
-    auth: { getUser: async () => ({ data: { user: { id: 'owner-1' } } }) },
+    auth: { getUser: async () => ({ data: { user: { id: h.userId } } }) },
     async rpc(name: string, args: Record<string, unknown>) {
       h.writes.push({ name, ...args });
       return h.writeFails
@@ -90,22 +108,40 @@ function database() {
     },
     from(table: string) {
       const chain: Row = {};
+      // Which columns the caller filtered on. The business row answers only a query that filters
+      // by BOTH the id and the owner, the way PostgREST would: drop the owner filter from the
+      // handler and this fixture stops returning the row, so the ownership tests below fail
+      // instead of passing on a fixture that ignored the filter. Raised by review on PR #1591.
+      const filters: Record<string, unknown> = {};
       const result = async () => {
-        if (table === 'businesses') return { data: BUSINESS, error: null };
+        if (table === 'businesses') {
+          const mine = filters.id === 'biz-1' && filters.owner_id === OWNER_ID;
+          return { data: mine ? business() : null, error: null };
+        }
         if (table === 'platform_config_versions') {
           return h.configUnreadable
             ? { data: null, error: { message: 'synthetic config read failure' } }
             : { data: { config_snapshot: snapshot() }, error: null };
         }
         if (table === 'merchant_tax_settings') return { data: { enabled: h.taxEnabled }, error: null };
-        if (table === 'customer_fee_shop_settings') return { data: null, error: null };
-        if (table === 'customer_fee_shop_changes') return { data: null, error: null, count: 0 };
+        if (table === 'customer_fee_shop_settings') {
+          return {
+            data: h.switchEnabled
+              ? { enabled: true, statement_version: 1, accepted_at: '2026-02-01T00:00:00.000Z' }
+              : null,
+            error: null,
+          };
+        }
+        if (table === 'customer_fee_shop_changes') {
+          return { data: null, error: null, count: h.hasBeenOnCount };
+        }
         throw new Error(`Unexpected table: ${table}`);
       };
       const self: Record<string, unknown> = {};
-      for (const method of ['select', 'eq', 'order', 'limit', 'is', 'not', 'lte', 'gte', 'lt', 'gt', 'in', 'filter', 'range', 'match']) {
+      for (const method of ['select', 'order', 'limit', 'is', 'not', 'lte', 'gte', 'lt', 'gt', 'in', 'filter', 'range', 'match']) {
         self[method] = () => self;
       }
+      self.eq = (column: string, value: unknown) => { filters[column] = value; return self; };
       self.maybeSingle = result;
       self.single = result;
       self.then = (resolve: (v: unknown) => unknown, reject?: (e: unknown) => unknown) =>
@@ -155,6 +191,7 @@ async function get() {
 beforeEach(async () => {
   h.gateway = 'paystack'; h.classification = 'platform'; h.taxEnabled = false; h.open = true;
   h.configUnreadable = false; h.writes = []; h.writeFails = false;
+  h.switchEnabled = false; h.hasBeenOnCount = 0; h.dismissed = false; h.userId = OWNER_ID;
   route = await import('@/app/api/businesses/[id]/customer-fee/route');
 });
 afterEach(() => { vi.clearAllMocks(); });
@@ -184,11 +221,24 @@ describe('GET /api/businesses/[id]/customer-fee — which processor takes the mo
     expect(body.lock?.reason).toBe('unreadable');
   });
 
-  it('a shop on its own Paystack account is still allowed', async () => {
+  it('a shop on its own Paystack account is still allowed, and warned about double charging', async () => {
     h.classification = 'byo';
     const { body } = await get();
     expect(body.lock).toBeNull();
     expect(body.example).not.toBeNull();
+    expect(body.ownAccountWarning).toBe(
+      'If your Paystack account already adds charges for customers, turn that off first. Otherwise customers may be charged twice.',
+    );
+  });
+
+  it('a shop on the shared account gets no own-account warning', async () => {
+    const { body } = await get();
+    expect(body.ownAccountWarning).toBeNull();
+  });
+
+  it('sends the units the example is in, so the browser never decides them (S1, F8)', async () => {
+    const { body } = await get();
+    expect(body.money).toEqual({ currency: 'USD', unitsPerMajor: 100 });
   });
 
   it('a Stripe Connect arrangement is refused as unsupported', async () => {
@@ -201,7 +251,7 @@ describe('GET /api/businesses/[id]/customer-fee — which processor takes the mo
     h.taxEnabled = true;
     const { body } = await get();
     expect(body.lock?.reason).toBe('tax_enabled');
-    expect(body.lock?.message).toBe('This is not available yet for shops that add tax to their sales.');
+    expect(body.lock?.message).toBe(CUSTOMER_FEE_LOCK_TEXT.tax_enabled);
   });
 
   it('with no country open the answer is not available and carries no example', async () => {
@@ -282,7 +332,7 @@ describe('PUT /api/businesses/[id]/customer-fee', () => {
     h.taxEnabled = true;
     const { status, body } = await put({ enabled: true, statementVersion: 1 });
     expect(status).toBe(409);
-    expect(body.error).toBe('This is not available yet for shops that add tax to their sales.');
+    expect(body.error).toBe(CUSTOMER_FEE_LOCK_TEXT.tax_enabled);
     expect(h.writes).toHaveLength(0);
   });
 
@@ -299,5 +349,66 @@ describe('PUT /api/businesses/[id]/customer-fee', () => {
     const { status, body } = await put({ enabled: true, statementVersion: 1 });
     expect(status).toBe(503);
     expect(body.error).toBe('We could not save this, so nothing has changed. Please try again.');
+  });
+});
+
+describe('GET — whether the dashboard notice is offered (F56, S30)', () => {
+  /**
+   * The rule has four parts: the shop could actually turn the fee on, it is off, it has never
+   * been on, and the owner has not closed the notice. Each test below removes exactly one part
+   * and expects `false`, so no part of the rule can be deleted while these pass. Review of
+   * PR #1591 showed the condition could be cut down to its first part with every test still
+   * green, because the other three inputs were fixed constants in the fixture.
+   */
+  it('offers the notice to a shop that could turn it on and never has', async () => {
+    const { body } = await get();
+    expect(body.showNotice).toBe(true);
+  });
+
+  it('does not offer it once the fee is already on', async () => {
+    h.switchEnabled = true;
+    const { body } = await get();
+    expect(body.enabled).toBe(true);
+    expect(body.showNotice).toBe(false);
+  });
+
+  it('does not offer it to a shop that had it on before and turned it off', async () => {
+    h.hasBeenOnCount = 1;
+    const { body } = await get();
+    expect(body.hasBeenOn).toBe(true);
+    expect(body.enabled).toBe(false);
+    expect(body.showNotice).toBe(false);
+  });
+
+  it('does not offer it again once the owner has closed it', async () => {
+    h.dismissed = true;
+    const { body } = await get();
+    expect(body.available).toBe(true);
+    expect(body.lock).toBeNull();
+    expect(body.showNotice).toBe(false);
+  });
+
+  it('does not offer it where the fee cannot be turned on', async () => {
+    h.taxEnabled = true;
+    const { body } = await get();
+    expect(body.showNotice).toBe(false);
+  });
+});
+
+describe('only the shop\'s owner may read or write the switch (S10)', () => {
+  it('refuses a signed-in user who does not own the shop', async () => {
+    h.userId = 'intruder-1';
+    const { status, body } = await get();
+    expect(status).toBe(403);
+    expect(body.error).toBe('Forbidden');
+    expect(body.showNotice).toBeUndefined();
+  });
+
+  it('refuses that user\'s write too, and writes nothing', async () => {
+    h.userId = 'intruder-1';
+    const { status, body } = await put({ enabled: true, statementVersion: 1 });
+    expect(status).toBe(403);
+    expect(body.error).toBe('Forbidden');
+    expect(h.writes).toHaveLength(0);
   });
 });

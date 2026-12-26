@@ -35,6 +35,9 @@ vi.mock('@/components/dashboard/ResponsiveTable', () => ({ ResponsiveTable: ({ c
 vi.mock('@/components/dashboard/DashboardProvider', () => ({
   useBusiness: () => state.business,
   useCapabilities: () => ({ hasCapability: (cap: string) => state.capabilities.includes(cap) }),
+  // Any overview component that reads the dashboard context needs this export, or the whole page
+  // throws and renders empty. Same gap, same fix as business-metadata-tab-saves.test.tsx:41.
+  useDashboard: () => ({ business: state.business, isImpersonating: false }),
 }));
 // Category labels as shipped in lib/constants.ts. On staging (2026-11-05), category_templates
 // gives entityName 'order' to the same shop-type keys; keys without DB labels fall back to these.
