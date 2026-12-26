@@ -5345,6 +5345,27 @@ jobs:
           createdb --template=waaiio_release_oracle waaiio_m700_test
           npx vitest run lib/__tests__/invoice-transfer-amount-received-db.test.ts --testTimeout=30000 --reporter=verbose --reporter=json --outputFile.json=m700.json
           node -e "const r=require('./m700.json');if(r.numTotalTests!==20||r.numPassedTests!==20||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 20 passed, 0 skipped');process.exit(1)}console.log('M700 invoice transfer amount received proof: 20 passed, 0 skipped')"
+      - name: "Taxed bank transfer confirm M701 (full replay, real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_m701_test
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/taxed-transfer-confirm-db.test.ts
+          createdb --template=waaiio_release_oracle waaiio_m701_test
+          npx vitest run lib/__tests__/taxed-transfer-confirm-db.test.ts --testTimeout=30000 --reporter=verbose --reporter=json --outputFile.json=m701.json
+          node -e "const r=require('./m701.json');if(r.numTotalTests!==35||r.numPassedTests!==35||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 35 passed, 0 skipped');process.exit(1)}console.log('M701 taxed bank transfer confirm proof: 35 passed, 0 skipped')"
+      - name: Upload M701 taxed bank transfer receipt
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: taxed-bank-transfer-m701-pg17-receipt
+          path: m701.json
+          if-no-files-found: warn
+          retention-days: 7
       - name: "Country fee engine M689/M690 (full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost

@@ -83,6 +83,7 @@ describe.skipIf(!url)('M532 payment/refund authority (disposable PostgreSQL)', (
       INSERT INTO public.businesses(id,subscription_tier) VALUES('${b}','free');
       INSERT INTO public.platform_settings VALUES('pricing_tiers','{"free":{"feePercentage":3,"feeFlat":0}}');
       ${readFileSync('supabase/migrations/532_merchant_tax_payment_refund_authority.sql','utf8')}
+      ${readFileSync('supabase/migrations/701_taxed_bank_transfer_confirm.sql','utf8')}
       SET check_function_bodies=off;
       ${stripeFinalizer}
       SET check_function_bodies=on;
