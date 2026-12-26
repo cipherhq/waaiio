@@ -12,6 +12,8 @@
  *    written for it (expected-deny)
  *  - a single-shop owner is served that shop, cookie or not (unchanged)
  *  - the owner's shops are always filtered on owner_id, never on a raw id
+ *  - the cached GET response is keyed on the cookie it varies by (Vary: Cookie)
+ *  - a failed shop lookup is logged, not silently read as "this owner has no shop"
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { NextRequest } from 'next/server';
@@ -27,6 +29,8 @@ let calls: Call[] = [];
 /** The owner's own shops, newest first, as the owner_id-filtered query returns them. */
 let ownedShops: string[] = [];
 let updateError: { message: string } | null = null;
+/** Set to make the owner's own shop lookup fail, as a transient database error would. */
+let businessesError: { message: string } | null = null;
 
 function record(table: string, op: string, args: unknown[]) {
   calls.push({ table, op, args });
@@ -54,7 +58,10 @@ vi.mock('@/lib/supabase/server', () => ({
     auth: { getUser: () => mockGetUser() },
     from: (table: string) => {
       if (table === 'businesses') {
-        return builder(table, { data: ownedShops.map(id => ({ id })), error: null });
+        return builder(table, {
+          data: businessesError ? null : ownedShops.map(id => ({ id })),
+          error: businessesError,
+        });
       }
       if (table === 'alerts') {
         return builder(table, { data: [], count: 0, error: updateError });
@@ -69,6 +76,9 @@ vi.mock('@/lib/logger', () => ({
 }));
 
 const ROUTE = () => import('@/app/api/dashboard/alerts/route');
+
+/** The mocked logger, so a swallowed failure can be shown to be reported. */
+const loggerMock = async () => (await import('@/lib/logger')).logger;
 
 function getRequest(opts: { query?: string; cookie?: string | null } = {}) {
   const req = new NextRequest(`https://waaiio.com/api/dashboard/alerts?${opts.query ?? 'page=1'}`);
@@ -94,11 +104,13 @@ function alertsBusinessFilters(): string[] {
 }
 
 describe('dashboard alerts — the owner\'s selected shop', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     calls = [];
     updateError = null;
+    businessesError = null;
     ownedShops = [SHOP_A, SHOP_B];
     mockGetUser.mockResolvedValue({ data: { user: { id: OWNER_ID } } });
+    vi.mocked((await import('@/lib/logger')).logger.error).mockClear();
   });
 
   it('GET serves the shop selected in the switcher, not the first one the database returns', async () => {
@@ -181,6 +193,32 @@ describe('dashboard alerts — the owner\'s selected shop', () => {
     expect(bizCalls.some(c => c.op === 'in' && c.args[0] === 'status')).toBe(true);
     // No filter on the businesses table carries a caller-supplied id.
     expect(bizCalls.some(c => c.args.includes(SHOP_B))).toBe(false);
+  });
+
+  it('the cached GET response is keyed on the cookie that decides which shop it is', async () => {
+    const { GET } = await ROUTE();
+    const res = await GET(getRequest({ cookie: SHOP_B }));
+
+    // The body depends on waaiio_business_id while the URL does not, so without
+    // this the private cache can serve the previous shop's alerts after a switch.
+    expect(res.headers.get('Cache-Control')).toBe('private, max-age=30, stale-while-revalidate=60');
+    expect(res.headers.get('Vary')).toBe('Cookie');
+  });
+
+  it('a failed shop lookup is logged, not read as "this owner has no shop"', async () => {
+    businessesError = { message: 'connection terminated unexpectedly' };
+    const { GET } = await ROUTE();
+    const logger = await loggerMock();
+
+    const res = await GET(getRequest({ cookie: SHOP_B }));
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ alerts: [] });
+    expect(calls.some(c => c.table === 'alerts')).toBe(false);
+    expect(logger.error).toHaveBeenCalledWith(
+      '[ALERTS] business lookup error:',
+      businessesError,
+    );
   });
 
   it('an unauthenticated request is refused before any shop lookup', async () => {
