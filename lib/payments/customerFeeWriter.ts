@@ -140,6 +140,41 @@ const NOT_ELIGIBLE: CustomerFeeForPayment = { fee: null };
  * Unknown on either side is NOT agreement — a line whose version cannot be established is dropped,
  * which is the fail-closed direction.
  */
+/**
+ * Whether the settings a line was worked out against are STILL the current ones, re-read now
+ * (6b, closing the edge both 6a reviewers flagged).
+ *
+ * `customerFeeVersionAgrees` compares a line's version against one the caller has already read.
+ * This asks the question a caller cannot answer from what it holds: has the version moved, or the
+ * whole feature been switched off, in the moment between working the line out and writing the row?
+ * On any doubt — a read that fails, a gate that is no longer strictly `true`, a version that has
+ * moved — the answer is **false**, and the caller drops the line and charges the sale price only.
+ *
+ * It exists here rather than in one route because the three remaining payment starts each have the
+ * same window and must close it the same way.
+ */
+export async function customerFeePolicyStillCurrent(
+  supabase: SupabaseClient,
+  lineVersionId: string | null | undefined,
+): Promise<boolean> {
+  if (!lineVersionId) return false;
+  try {
+    const { data, error } = await supabase
+      .from('platform_config_versions')
+      .select('id, config_snapshot')
+      .lte('effective_from', new Date().toISOString())
+      .order('effective_from', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (error || !data?.config_snapshot) return false;
+    const snapshot = data.config_snapshot as { fee_policy_enabled?: unknown };
+    if (snapshot.fee_policy_enabled !== true) return false;
+    return customerFeeVersionAgrees(lineVersionId, (data as { id?: string }).id);
+  } catch {
+    return false;
+  }
+}
+
 export function customerFeeVersionAgrees(
   lineVersionId: string | null | undefined,
   pinnedVersionId: string | null | undefined,
