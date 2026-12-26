@@ -68,6 +68,7 @@ export default function Footer() {
             <h2 className={HEADING}>Product</h2>
             <ul className="mt-3">
               <li><Link href="/features" className={LINK}>Features</Link></li>
+              <li><Link href="/delivery" className={LINK}>Delivery</Link></li>
               <li><Link href="/pricing" className={LINK}>Pricing</Link></li>
               <li><Link href="/about" className={LINK}>About</Link></li>
               <li><Link href="/faq" className={LINK}>FAQ</Link></li>
