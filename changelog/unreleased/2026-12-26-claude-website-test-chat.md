@@ -13,7 +13,7 @@
 - `components/marketing/ChatSample.tsx` (also shows the bot's italics and link look)
 - `app/(marketing)/page.tsx`, `app/(marketing)/delivery/page.tsx`, `app/(marketing)/delivery/delivery.module.css`
 - `public/marketing/sample-ticket-*.webp` (seven sample tickets for a made-up event)
-- Tests: `lib/__tests__/practice-chat.test.tsx` (new, replaces the two `live-bot-demo` files), and the Delivery, home, Ghana and own-number tests
+- Tests: `lib/__tests__/practice-chat.test.tsx` (new, replaces the two `live-bot-demo` files), the Delivery, home, Ghana and own-number tests, and the browser smoke test in `e2e/marketing.spec.ts`
 
 **What it affects**
 - Public website only. Nothing in the practice chat is sent, booked or charged, and it makes no network calls. No change to the bot, orders, bookings, payments or the dashboard.
