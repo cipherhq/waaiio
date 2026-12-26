@@ -20,6 +20,11 @@
 -- it; M689 then M709 is refused outright. Nothing is silently corrupted either way, but only one
 -- order completes. Highest migration number first.
 --
+-- That ordering rule says WHEN to run M689's rollback relative to this file, not THAT you
+-- should run it. Read its own header first: it carries a warning of its own about M690,
+-- which has no rollback script. This file is independent of that: M709 can be rolled back on
+-- its own, and reversing M709 never requires reversing M689.
+--
 -- Dropping the column destroys any figure stored in it. Nothing writes it today (no country carries
 -- an allowed reading, B5, and no shop can be switched on, M706), so on any database this rollback
 -- can reach, every row's value is empty. Check that before running it anywhere that is not:

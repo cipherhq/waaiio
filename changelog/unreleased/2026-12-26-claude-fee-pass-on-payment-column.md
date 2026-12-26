@@ -48,6 +48,15 @@ Dropping the column destroys anything stored in it. Nothing can write it yet, so
 this rollback can reach every value is empty; the file says how to check before running it anywhere
 that is not.
 
+**Next to the corrected M689 rollback doc**
+
+The M689 rollback correction (merged the same day) is comment-only: its executable SQL is
+unchanged, so the ordering measured above was re-run against the corrected file and came out the
+same. That file now warns that running it at all is unsafe while M690 is applied, because M690 has
+no rollback script. The M709 file points at that warning and says plainly that its own ordering rule
+says WHEN to run M689's rollback relative to it, not that anyone should run it: M709 reverses on its
+own, and reversing M709 never requires reversing M689.
+
 **Recorded**
 
 - The approved acceptance ledger names `lib/__tests__/customer-fee-column.pg.test.ts`; this slice
