@@ -274,7 +274,7 @@ export default function AboutPage() {
                   </svg>
                 ),
                 title: 'Integrated payments',
-                desc: 'Paystack for Africa (Nigeria; Ghana coming soon). Square for the US. Stripe for UK and Canada. Payments happen inside the WhatsApp conversation.',
+                desc: 'Paystack for Africa (Nigeria; Ghana coming soon). Stripe for the US, UK and Canada. Payments happen inside the WhatsApp conversation.',
                 color: 'border-green-200 bg-green-50/50',
                 iconBg: 'bg-green-100',
               },
@@ -358,7 +358,7 @@ export default function AboutPage() {
           <div className="mt-14 grid gap-4 sm:grid-cols-3 lg:grid-cols-5">
             {[
               { flag: '\ud83c\uddf3\ud83c\uddec', name: 'Nigeria', gateway: 'Paystack', currency: 'NGN', status: 'Live' },
-              { flag: '\ud83c\uddfa\ud83c\uddf8', name: 'United States', gateway: 'Square', currency: 'USD', status: 'Live' },
+              { flag: '\ud83c\uddfa\ud83c\uddf8', name: 'United States', gateway: 'Stripe', currency: 'USD', status: 'Live' },
               { flag: '\ud83c\uddec\ud83c\udde7', name: 'United Kingdom', gateway: 'Stripe', currency: 'GBP', status: 'Live' },
               { flag: '\ud83c\udde8\ud83c\udde6', name: 'Canada', gateway: 'Stripe', currency: 'CAD', status: 'Live' },
               { flag: '\ud83c\uddec\ud83c\udded', name: 'Ghana', gateway: 'Paystack', currency: 'GHS', status: 'Coming soon' },
@@ -407,7 +407,7 @@ export default function AboutPage() {
               <p className="mt-1 text-sm text-gray-400">Countries Supported</p>
             </div>
             <div>
-              <p className="text-3xl font-extrabold text-white"><CounterAnimation target={5} /></p>
+              <p className="text-3xl font-extrabold text-white"><CounterAnimation target={2} /></p>
               <p className="mt-1 text-sm text-gray-400">Payment Gateways</p>
             </div>
             <div>

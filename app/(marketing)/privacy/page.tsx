@@ -28,7 +28,7 @@ export default async function PrivacyPolicyPage() {
 
       <AnimatedSection>
         <div className="mx-auto max-w-3xl px-4 py-16">
-          <p className="mt-2 text-sm text-gray-400">Last updated: May 28, 2026</p>
+          <p className="mt-2 text-sm text-gray-400">Last updated: December 25, 2026</p>
 
           <div className="prose-pages mt-10 space-y-8 text-gray-700">
 
@@ -113,7 +113,7 @@ export default async function PrivacyPolicyPage() {
                 <li><strong>Service delivery:</strong> Processing bookings, orders, payments, tickets, and reservations on behalf of businesses.</li>
                 <li><strong>WhatsApp messaging:</strong> Delivering automated and manual messages between businesses and their customers via the WhatsApp Business API.</li>
                 <li><strong>AI-powered features:</strong> Natural language understanding for intent detection, language translation, and smart booking (via Anthropic Claude).</li>
-                <li><strong>Payment processing:</strong> Facilitating transactions through Stripe, Paystack, Flutterwave, Square, and PayPal.</li>
+                <li><strong>Payment processing:</strong> Facilitating transactions through Stripe and Paystack.</li>
                 <li><strong>Account management:</strong> Authentication, authorization, and account security.</li>
                 <li><strong>Communications:</strong> Sending transactional emails (booking confirmations, payment receipts, password resets) via Resend.</li>
                 <li><strong>Analytics and improvement:</strong> Understanding usage patterns to improve our Services (via PostHog and Ahrefs Web Analytics).</li>
@@ -177,21 +177,6 @@ export default async function PrivacyPolicyPage() {
                     <tr>
                       <td className="py-2 pr-4">Paystack</td>
                       <td className="py-2 pr-4">Payment processing (Nigeria, Ghana)</td>
-                      <td className="py-2">Transaction amounts, customer identifiers</td>
-                    </tr>
-                    <tr>
-                      <td className="py-2 pr-4">Flutterwave</td>
-                      <td className="py-2 pr-4">Payment processing (Africa)</td>
-                      <td className="py-2">Transaction amounts, customer identifiers</td>
-                    </tr>
-                    <tr>
-                      <td className="py-2 pr-4">Square</td>
-                      <td className="py-2 pr-4">Payment processing (US)</td>
-                      <td className="py-2">Transaction amounts, customer identifiers</td>
-                    </tr>
-                    <tr>
-                      <td className="py-2 pr-4">PayPal</td>
-                      <td className="py-2 pr-4">Payment processing</td>
                       <td className="py-2">Transaction amounts, customer identifiers</td>
                     </tr>
                     <tr>

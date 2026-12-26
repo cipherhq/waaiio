@@ -87,7 +87,7 @@ Waaiio is a no-code platform that automates bookings, payments, orders, donation
 - **7 Languages**: English, Pidgin, Yoruba, Igbo, Hausa, Twi, French
 - **Web Booking**: Public pages at waaiio.com/e/[event] and waaiio.com/b/[business] for customers without WhatsApp
 - **Rich Tickets**: Event tickets generated as images with QR codes and event flyer backgrounds
-- **5 Payment Gateways**: Paystack, Stripe, Flutterwave, Square, PayPal
+- **2 Payment Gateways**: Paystack, Stripe
 ${countries.length ? `- **${countryCount(countries)}**: ${countries.join(', ')}
 ` : ''}${open ? `- **WhatsApp Catalog Sync**: Sync products to WhatsApp's native catalog (Premium, with your own WhatsApp number)
 - **Your own WhatsApp number**: Shops use Waaiio's shared number, or connect their own number with their own Meta account and card. Meta bills them for WhatsApp messages; Waaiio adds no WhatsApp message fee. Waaiio plan and transaction fees still apply.

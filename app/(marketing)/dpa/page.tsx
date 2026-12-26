@@ -22,7 +22,7 @@ export default function DPAPage() {
 
       <AnimatedSection>
         <div className="mx-auto max-w-3xl px-4 py-16">
-          <p className="mt-2 text-sm text-gray-400">Last updated: May 28, 2026</p>
+          <p className="mt-2 text-sm text-gray-400">Last updated: December 25, 2026</p>
 
           <div className="prose-pages mt-10 space-y-8 text-gray-700">
 
@@ -158,21 +158,6 @@ export default function DPAPage() {
                       <td className="py-2 pr-4">Paystack</td>
                       <td className="py-2 pr-4">Payment processing (Nigeria, Ghana)</td>
                       <td className="py-2">Nigeria</td>
-                    </tr>
-                    <tr>
-                      <td className="py-2 pr-4">Flutterwave</td>
-                      <td className="py-2 pr-4">Payment processing (Africa)</td>
-                      <td className="py-2">Nigeria</td>
-                    </tr>
-                    <tr>
-                      <td className="py-2 pr-4">Square</td>
-                      <td className="py-2 pr-4">Payment processing (US)</td>
-                      <td className="py-2">US</td>
-                    </tr>
-                    <tr>
-                      <td className="py-2 pr-4">PayPal</td>
-                      <td className="py-2 pr-4">Payment processing</td>
-                      <td className="py-2">US / Global</td>
                     </tr>
                     <tr>
                       <td className="py-2 pr-4">Resend</td>

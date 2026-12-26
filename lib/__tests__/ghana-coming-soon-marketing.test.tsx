@@ -75,7 +75,7 @@ describe('Ghana shows as "Coming soon" on the public website', () => {
   it('/features: the Paystack card says Nigeria; Ghana coming soon', () => {
     render(<FeaturesPage />);
     expect(text()).toContain('Nigeria; Ghana coming soon');
-    expect(text()).toContain('5 payment gateways covering 4 countries, with Ghana coming soon.');
+    expect(text()).toContain('2 payment gateways covering 4 countries, with Ghana coming soon.');
     expect(text()).not.toMatch(/5 countries|Nigeria, Ghana/);
   });
 
