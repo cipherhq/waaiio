@@ -716,7 +716,7 @@ describe.skipIf(!canRun)('ACC-198 DB: Promo routing consistency (real migrated s
   });
 
   // ── H. Two-session distinct-campaign activation race via activate_promo_campaign RPC ──
-  it('two distinct draft campaigns activating the same keyword via RPC: exactly one succeeds, loser gets keyword_conflict', async () => {
+  it('two distinct draft campaigns activating the same keyword via RPC: exactly one ends active, the loser is refused', async () => {
     const RACE_A = '00000000-0000-4000-a198-000000000a01';
     const RACE_B = '00000000-0000-4000-a198-000000000b02';
     const PRIZE_A = '00000000-0000-4000-a198-0000000aa001';
