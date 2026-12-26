@@ -11,16 +11,20 @@
  * the banner is the most visible surface. So the ordinary cases are pinned here
  * too: a signed-out owner and an owner with no shop must raise nothing.
  *
- * Badge behaviour (the bell badge and the sidebar nav badge) is a separate Owner
- * question and is deliberately NOT changed here; the badge assertions below pin
- * today's behaviour so a later change to it is a visible decision.
+ * Badges: the Owner's selection was "Nothing on either badge" — the banner already
+ * carries the message, and a mark on the alerts bell makes a shop think a customer
+ * needs something. So neither the bell badge nor the sidebar nav badge gains a dot
+ * or a number, and neither may treat a failed check as a count of zero: a count of
+ * nought and a count we could not fetch are different things, even where they
+ * render the same. Both are pinned below.
  */
 import React from 'react';
-import { cleanup, render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { act, cleanup, render, renderHook, screen, waitFor, fireEvent } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { NotificationBell } from '@/components/dashboard/NotificationBell';
 import { AlertBanner } from '@/components/dashboard/AlertBanner';
+import { useAlertUnreadCount } from '@/hooks/useAlertUnreadCount';
 
 const ALERT = {
   id: 'alert-1',
@@ -36,6 +40,19 @@ const ALERT = {
 function mockFetch(get: { status: number; body?: unknown }, patch?: { status: number; body?: unknown }) {
   return vi.fn(async (_url: string, init?: RequestInit) => {
     const r = init?.method === 'PATCH' ? (patch ?? { status: 200, body: { success: true } }) : get;
+    return {
+      ok: r.status >= 200 && r.status < 300,
+      status: r.status,
+      json: async () => r.body ?? {},
+    } as Response;
+  });
+}
+
+/** A GET that answers each queued reply in turn, then repeats the last one. */
+function mockFetchSequence(replies: { status: number; body?: unknown }[]) {
+  let i = 0;
+  return vi.fn(async () => {
+    const r = replies[Math.min(i++, replies.length - 1)];
     return {
       ok: r.status >= 200 && r.status < 300,
       status: r.status,
@@ -157,5 +174,59 @@ describe('AlertBanner', () => {
 
     await waitFor(() => expect(screen.getByText("Couldn't save that just now. We'll try again.")).toBeDefined());
     expect(screen.getByText('1 unread alert')).toBeDefined();
+  });
+});
+
+describe('the badges stay exactly as they are — Owner: "Nothing on either badge"', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('the sidebar count hook shows no badge when the very first check fails', async () => {
+    vi.stubGlobal('fetch', mockFetchSequence([{ status: 503, body: { error: 'could_not_check' } }]));
+    const { result } = renderHook(() => useAlertUnreadCount());
+
+    await act(async () => { await Promise.resolve(); });
+
+    // Sidebar renders the badge only when the count is above nought, so nought
+    // here means no badge at all — which is what the Owner asked for.
+    expect(result.current).toBe(0);
+  });
+
+  it('a failed check does not reset a count the hook already had to zero', async () => {
+    vi.stubGlobal('fetch', mockFetchSequence([
+      { status: 200, body: { alerts: [], total: 3 } },
+      { status: 503, body: { error: 'could_not_check' } },
+    ]));
+    const { result } = renderHook(() => useAlertUnreadCount());
+
+    await waitFor(() => expect(result.current).toBe(3));
+
+    // The next poll fails. Three alerts did not stop needing attention because
+    // one request did not land, so the count must not fall to nought.
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+
+    expect(result.current).toBe(3);
+  });
+
+  it('the bell badge keeps its number on a failed check and gains no new marker', async () => {
+    vi.stubGlobal('fetch', mockFetchSequence([
+      { status: 200, body: { alerts: [ALERT], total: 2 } },
+      { status: 503, body: { error: 'could_not_check' } },
+    ]));
+    render(<NotificationBell />);
+
+    const bell = await screen.findByRole('button', { name: /notifications \(2 unread\)/i });
+    expect(bell).toBeDefined();
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+
+    // Same badge, no dot, no change — the message lives on the banner and in the
+    // dropdown, not on the bell itself.
+    expect(screen.getByRole('button', { name: /notifications \(2 unread\)/i })).toBeDefined();
   });
 });
