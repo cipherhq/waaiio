@@ -24,7 +24,8 @@ pins that rather than leaving it a belief.
 - `.github/workflows/ci.yml`, `scripts/ci-main-app-tests.sh` — the new database proof gets its own
   step with a hard count, and is excluded from the main suite like every other `-db.test.ts`.
 - Tests: `lib/__tests__/customer-fee-shop-switch-db.test.ts` (19, real PostgreSQL 17 on the full
-  replay) and `lib/payments/__tests__/customer-fee-shop.test.ts` (15).
+  replay), `lib/payments/__tests__/customer-fee-shop.test.ts` (15) and
+  `lib/__tests__/customer-fee-shop-route.test.ts` (10, the real handler).
 
 **What it affects**
 
@@ -48,3 +49,9 @@ M628's change-history table.
   test pins a real conversion end to end.
 - **A guessed figure.** `calculateFee` throws when it cannot resolve a plan rate. The call site
   catches it and the switch locks, so a shop is never shown a number it would act on.
+- **Letting a non-Paystack country through.** `classifyBusinessPaymentCredential` says how a
+  shop's account is arranged, not who processes its money, so a shop with no credentials of its
+  own classifies the same way in every country. The route now resolves the country's own
+  processor first and refuses anything but Paystack, which v1 is limited to — the same order and
+  the same authority as `isSharedPlatformPaystackCompatible`. Raised by review on PR #1589; no
+  country is open, so nothing was ever let through.
