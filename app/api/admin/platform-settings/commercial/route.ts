@@ -18,12 +18,13 @@ const VALIDATION_ERROR_PREFIXES = [
   'messaging_topup_packages',
   'reply_fair_use:',
   // Per-country override keys and the quarterly scalar: the DB validators raise "<key>: <reason>",
-  // so surface that reason as a 400 instead of a generic 500 (M689/M691/M692/M703).
+  // so surface that reason as a 400 instead of a generic 500 (M689/M691/M692/M703/M705).
   'country_fee:',
   'country_plan_price:',
   'country_discount:',
   'quarterly_discount_percentage:',
   'customer_fee:',
+  'country_intervals:',
   'svc_save_commercial_config requires admin role',
 ] as const;
 

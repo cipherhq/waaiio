@@ -93,11 +93,26 @@ describe('M705 billing-interval foundation + per-country gate (real PostgreSQL, 
       expect(def).toContain("'quarter'");
       expect(def).toContain("'year'");
       expect(def).not.toContain("'weekly'");
-      // Behavioural: the constraint expression accepts quarter/year/month and rejects anything else.
-      const accepts = (v: string) => sql(`SELECT ('${v}' = ANY (ARRAY['month','quarter','year']))`);
-      expect(accepts('quarter')).toBe('t');
-      expect(accepts('year')).toBe('t');
-      expect(accepts('month')).toBe('t');
+      // Behavioural: a real rolled-back INSERT is accepted for each allowed cadence and an
+      // out-of-range cadence is rejected BY chk_billing_interval itself — not by an incidental FK
+      // or NOT NULL failure that could masquerade as a pass. The owner profile and business row are
+      // created first so the accept path cannot fail on an unrelated foreign key; the subscriptions
+      // insert reuses the pattern in lib/__tests__/subscription-owner-downgrade.pg.test.ts.
+      const insertSub = (interval: string) => {
+        const uid = randomUUID(), biz = randomUUID(), email = `bi-${uid}@test.local`;
+        return `BEGIN;
+          INSERT INTO auth.users(id,email,raw_app_meta_data) VALUES ('${uid}','${email}','{}'::jsonb);
+          INSERT INTO public.profiles(id,email) VALUES ('${uid}','${email}') ON CONFLICT DO NOTHING;
+          INSERT INTO public.businesses(id,owner_id,name,slug,address,city,phone)
+            VALUES ('${biz}','${uid}','Interval Co','biz-${biz}','1 Test St','Lagos','+2348000000000');
+          INSERT INTO public.subscriptions(business_id,plan,amount,current_period_end,billing_interval)
+            VALUES ('${biz}','growth',50, now()+interval '30 days','${interval}');
+          SELECT 'INSERTED' AS r;
+          ROLLBACK;`;
+      };
+      for (const ok of ['month', 'quarter', 'year']) expect(sql(insertSub(ok))).toBe('INSERTED');
+      const rejected = sqlMayFail(insertSub('weekly'));
+      expect(rejected).toContain('violates check constraint "chk_billing_interval"');
     });
   });
 
