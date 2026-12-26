@@ -121,6 +121,12 @@ class Fixture {
       case 'countries': return [this.country];
       case 'payments': return this.payments;
       case 'business_payment_credentials': return [];
+      // 6a: every payment start now asks whether this shop passes the payment fee on to its
+      // customer. No row means the switch is off, which is every shop until its owner turns it on,
+      // and an off switch is the FIRST thing the writer checks — so on this path the feature costs
+      // exactly this one read and nothing else. The empty answer is what keeps the rest of this
+      // fixture's "touched nothing unexpected" assertion meaningful: widen it no further.
+      case 'customer_fee_shop_settings': return [];
       default:
         this.unexpected.push('table:' + table);
         throw new Error('Unexpected table');

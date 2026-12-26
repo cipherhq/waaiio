@@ -35,11 +35,14 @@ export type FailureArea =
   | 'dashboard_api'
   | 'customer_block'
   /** #1336 S12: an own number's WhatsApp forms still missing after a Reconnect moved it to a new Meta account. */
-  | 'own_number_forms';
+  | 'own_number_forms'
+  /** 6a S7: a payment went ahead without the passed-on fee line because it could not be worked out (F14). */
+  | 'customer_fee';
 
 const AREAS: ReadonlySet<string> = new Set<FailureArea>([
   'bot', 'flow', 'custom_flow', 'whatsapp_send', 'whatsapp_webhook', 'payment_webhook',
   'payment_success', 'saved_card', 'followup', 'cron', 'dashboard_api', 'customer_block', 'own_number_forms',
+  'customer_fee',
 ]);
 
 export interface FailureContext {

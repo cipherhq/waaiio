@@ -726,6 +726,40 @@ export async function recordPlatformFee(
     }
   }
 
+  // ── 6a: the payment fee passed on to the customer (#1598@r2, F4; S1, S4) ──
+  // THE line that can lose a shop its money, so it is written out rather than left implicit.
+  //
+  // `transactionAmount` is read by two different things below: the fee CALCULATION, and the
+  // `transaction_amount` column. Where a customer paid the payment fee on top, those two want
+  // different figures:
+  //
+  //   - the calculation must use the SALE price, because Waaiio's fee is charged on the sale and
+  //     never on the line the customer paid to cover the fee (F4, Owner Q13);
+  //   - the column must stay the WHOLE amount charged, because a shop's payout is the sum of
+  //     `transaction_amount` minus its fees (`M662:111`). Lower it and the line the customer paid
+  //     never reaches the shop — it stays with Waaiio.
+  //
+  // So this slice deliberately does NOT reuse the delivery assignment a few lines above, which
+  // lowers `transactionAmount` itself: delivery money IS Waaiio's, and this money is the shop's.
+  // One variable each, and the test that pins it mutates this line to prove it.
+  let feeCalcAmount = transactionAmount;
+  let customerFeeLine = Number((opts.feeBasis as Record<string, unknown> | undefined)
+    ?.customer_fee_amount ?? 0);
+  if (!(customerFeeLine > 0)) customerFeeLine = 0;
+  // A legacy (v0) payment carries no basis to read it from. No v0 payment can carry a line today —
+  // the writer refuses anything but v1 — but the figure is authoritative on the row, not in the
+  // caller's arguments, so a v0 payment is asked about its own row rather than assumed to be bare.
+  if (customerFeeLine === 0 && opts.paymentId
+      && !(opts.feePolicyVersion != null && opts.feePolicyVersion >= 1)) {
+    const { data: feeRow } = await supabase
+      .from('payments').select('customer_fee_amount').eq('id', opts.paymentId).maybeSingle();
+    const stored = Number(feeRow?.customer_fee_amount ?? 0);
+    if (stored > 0) customerFeeLine = stored;
+  }
+  if (customerFeeLine > 0 && customerFeeLine < transactionAmount) {
+    feeCalcAmount = Math.round((transactionAmount - customerFeeLine) * 100) / 100;
+  }
+
   // ── #264: V1 fee-policy pinned path ──
   // Branch on fee_policy_version FIRST. If v1, require all authority fields or fail closed.
   // Never downgrade to legacy — a v1 payment with missing authority is corrupt, not legacy.
@@ -773,7 +807,7 @@ export async function recordPlatformFee(
     if (business.payout_mode === 'direct_split') return;
 
     const { feePercentage, feeFlat, feeTotal } = pinnedTaxFee ?? calculateFee(
-      transactionAmount,
+      feeCalcAmount,
       feeBasis as Parameters<typeof calculateFee>[1],
       opts.transactionCategory || null,
       snapshot as Parameters<typeof calculateFee>[3],
@@ -838,7 +872,7 @@ export async function recordPlatformFee(
   const tier = (pinnedTaxFee?.tier || business.subscription_tier || 'free') as SubscriptionTier;
   const isInTrial = await resolveTrialStatus(supabase, businessId, tier);
 
-  const { feePercentage, feeFlat, feeTotal } = pinnedTaxFee ?? await getPlatformFees(transactionAmount, tier, isInTrial, {
+  const { feePercentage, feeFlat, feeTotal } = pinnedTaxFee ?? await getPlatformFees(feeCalcAmount, tier, isInTrial, {
     feePercentage: business.custom_fee_percentage != null ? Number(business.custom_fee_percentage) : null,
     feeFlat: business.custom_fee_flat != null ? Number(business.custom_fee_flat) : null,
   }, business.country_code ?? null);

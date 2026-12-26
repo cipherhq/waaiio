@@ -138,7 +138,11 @@ describe('Payment reuse fail-closed', () => {
 
   it('requires entity + pending + amount + currency + gateway (structural)', () => {
     const src = readSrc('../bot/flows/shared/payment.ts');
-    expect(src).toContain('existingPayment.amount === opts.amount');
+    // The amount compared is the amount the customer is CHARGED, which since 6a is the sale plus
+    // the passed-on payment fee where there is one (`chargedAmount`), and `opts.amount` itself
+    // where there is none. It is the figure the stored row holds either way, so a pending payment
+    // is still reused only when its amount matches — the property this case exists to pin.
+    expect(src).toContain('existingPayment.amount === chargedAmount');
     expect(src).toContain('existingPayment.currency === currencyCode');
     expect(src).toContain('existingPayment.gateway === gateway.name');
   });

@@ -90,6 +90,34 @@ jobs:
           npx vitest run lib/__tests__/customer-fee-settings-screen.test.tsx --reporter=verbose --reporter=json --outputFile.json=customer-fee-settings-screen.json
           node -e "const r=require('./customer-fee-settings-screen.json');if(r.numTotalTests!==23||r.numPassedTests!==23||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 23 passed, 0 skipped');process.exit(1)}console.log('Customer fee screen proof: 23 passed, 0 skipped')"
 
+      - name: "Customer fee: the payment-time writer decides eligibility (6a, F1, F6, F7, F14)"
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/customer-fee-writer.test.ts
+          npx vitest run lib/__tests__/customer-fee-writer.test.ts --reporter=verbose --reporter=json --outputFile.json=customer-fee-writer.json
+          node -e "const r=require('./customer-fee-writer.json');if(r.numTotalTests!==34||r.numPassedTests!==34||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 34 passed, 0 skipped');process.exit(1)}console.log('Customer fee writer proof: 34 passed, 0 skipped')"
+
+      # The one step that stands between a shop and losing the fee its customer paid: the fee row
+      # must keep the WHOLE amount charged while the fee itself is worked out on the sale price.
+      # Both mutations were measured to fail this file before it was committed.
+      - name: "Customer fee: transaction_amount stays the full charge (6a, F4, S1, S4)"
+        run: |
+          set -euo pipefail
+          test -f lib/payments/__tests__/customer-fee-fee-row.test.ts
+          npx vitest run lib/payments/__tests__/customer-fee-fee-row.test.ts --reporter=verbose --reporter=json --outputFile.json=customer-fee-fee-row.json
+          node -e "const r=require('./customer-fee-fee-row.json');if(r.numTotalTests!==9||r.numPassedTests!==9||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 9 passed, 0 skipped');process.exit(1)}console.log('Customer fee row proof: 9 passed, 0 skipped')"
+
+      # 6b: a payment link must charge and store the SAME figure. The webhook refuses a payment
+      # whose provider amount does not match the stored one, so a disagreement here strands a
+      # customer's payment rather than quietly taking the wrong money. Four mutations were measured
+      # to fail this file before it was committed.
+      - name: "Customer fee: a pay link charges what it stores (6b, F28, S10)"
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/customer-fee-pay-link.test.ts
+          npx vitest run lib/__tests__/customer-fee-pay-link.test.ts --reporter=verbose --reporter=json --outputFile.json=customer-fee-pay-link.json
+          node -e "const r=require('./customer-fee-pay-link.json');if(r.numTotalTests!==8||r.numPassedTests!==8||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 8 passed, 0 skipped');process.exit(1)}console.log('Customer fee pay-link proof: 8 passed, 0 skipped')"
+
       - name: Build
         env:
           NODE_OPTIONS: --max-old-space-size=6144

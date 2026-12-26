@@ -143,6 +143,61 @@ export async function initializePayment(
     const { goodsAmount } = await import('@/lib/waaiio-delivery/payment');
     const feeBaseAmount = goodsAmount(opts.amount, wdDeliveryAmount);
 
+    // ── 6a: the payment fee passed on to the customer (#1598@r2, F1, F5–F8, F14; S3, S4, S7) ──
+    // Asked here, before the charged amount is settled, because every reuse check and every insert
+    // below compares against it. `opts.amount` is what the customer owes the SHOP; when a line is
+    // added, `chargedAmount` is what the customer pays, and the two must not be confused:
+    // `opts.amount`/`feeBaseAmount` stays the basis Waaiio's own fee is worked out on (F4), while
+    // `chargedAmount` is what the provider charges and what the payment row stores.
+    // No country is open, so this returns no line for every shop today.
+    let customerFeeAmount: number | null = null;
+    let customerFeeBasis: { customer_fee_amount: number } | undefined;
+    /** Which settings version the line was worked out against, checked against the pinned one below. */
+    let customerFeeConfigVersionId: string | null = null;
+    if (opts.businessId) {
+      const { resolveCustomerFeeForPayment } = await import('@/lib/payments/customerFeeWriter');
+      const line = await resolveCustomerFeeForPayment(supabase, {
+        businessId: opts.businessId,
+        goodsMajor: feeBaseAmount,
+        // A Waaiio Delivery order is out of v1 (F6): its total is already goods + delivery.
+        eligibleKind: wdDeliveryAmount == null,
+        // The kind rules are the writer's, not this file's, so every payment start applies the
+        // same ones: giving is opt-in with the default No (F24) and is excluded until the donor
+        // can actually be asked.
+        transactionCategory: opts.transactionCategory ?? null,
+      });
+      if (line.fee != null) {
+        customerFeeAmount = line.fee;
+        customerFeeBasis = line.basis;
+        customerFeeConfigVersionId = line.configVersionId;
+      } else if (line.code) {
+        // Eligible but unworkable: the payment goes ahead WITHOUT the line and staff are told
+        // (F14, S7). Never blocks the customer and never shows a guessed figure.
+        const { reportFailure } = await import('@/lib/observability/report-failure');
+        reportFailure(new Error(`customer_fee_not_applied:${line.code}`), {
+          area: 'customer_fee',
+          op: 'not_applied',
+          level: 'warning',
+          businessId: opts.businessId,
+          gateway: gateway.name,
+          // The reason travels as an error code, one of the four the contract names. There is no
+          // free-text field here on purpose: nothing about a customer may reach a report (S9).
+          errorCode: line.code,
+        });
+      }
+    }
+    /**
+     * What the customer is charged: the sale plus the line, where there is one.
+     *
+     * Not a `const`: if the settings version moves between working the line out and pinning this
+     * payment's fee policy (checked below), the line is dropped and this goes back to the sale
+     * price. Leaving it as the total while the line was dropped would charge a customer for a line
+     * no row records.
+     */
+    let chargedAmount = customerFeeAmount != null
+      ? Math.round((opts.amount + customerFeeAmount) * 100) / 100
+      : opts.amount;
+
     // A campaign contains many donations. Bind reuse to one donor attempt, never the campaign.
     // Every campaign payment needs its donation record, so the donor phone is resolved for all of them.
     const donorPhone = opts.campaignId ? canonicalSavedCardPhone(opts.phone) : null;
@@ -168,7 +223,7 @@ export async function initializePayment(
       if (error) return null;
       if (attempt) {
         if (attempt.business_id !== opts.businessId || attempt.campaign_id !== opts.campaignId
-          || Number(attempt.amount) !== opts.amount || attempt.currency !== currencyCode
+          || Number(attempt.amount) !== chargedAmount || attempt.currency !== currencyCode
           || attempt.gateway !== gateway.name || attempt.status !== 'pending'
           || attempt.gateway_status?.startsWith('review_required:')
           || attempt.provider_init_state !== 'provider_confirmed'
@@ -243,7 +298,7 @@ export async function initializePayment(
 
         if (
           existingPayment
-          && existingPayment.amount === opts.amount
+          && existingPayment.amount === chargedAmount
           && existingPayment.currency === currencyCode
           && existingPayment.gateway === gateway.name
         ) {
@@ -460,6 +515,28 @@ export async function initializePayment(
             return null;
           }
 
+          // The line was worked out against the settings version that was effective a moment ago;
+          // this payment pins its fee policy to the version effective now. Almost always the same
+          // row, but a version that becomes effective in between would leave the line pinned
+          // against one version and the fee basis against another. Raised in review of 6a: if they
+          // disagree, drop the line rather than pin a disagreement, and tell staff.
+          const { customerFeeVersionAgrees } = await import('@/lib/payments/customerFeeWriter');
+          if (customerFeeAmount != null
+              && !customerFeeVersionAgrees(customerFeeConfigVersionId, configVer.id)) {
+            const { reportFailure } = await import('@/lib/observability/report-failure');
+            reportFailure(new Error('customer_fee_not_applied:config_version_moved'), {
+              area: 'customer_fee',
+              op: 'not_applied',
+              level: 'warning',
+              businessId: opts.businessId,
+              gateway: gateway.name,
+              errorCode: 'read_failed',
+            });
+            customerFeeAmount = null;
+            customerFeeBasis = undefined;
+            chargedAmount = opts.amount;
+          }
+
           const paymentRouting: 'platform' | 'byo' | 'connect' = isByo ? 'byo' : (connectAccountId ? 'connect' : 'platform');
           const feeBasis = {
             payment_routing: paymentRouting,
@@ -471,6 +548,10 @@ export async function initializePayment(
             country: bizForFee.country_code ?? null,
             // M609: the delivery part, pinned with the fee basis; the fee is charged on the goods only (WD-M3).
             ...(wdDeliveryAmount != null && { waaiio_delivery_amount: wdDeliveryAmount }),
+            // 6a: the line the customer pays on top, pinned with the basis so completion can take
+            // it back off before working Waaiio's fee out (F5, S10). Spread from the one object the
+            // resolver returned, so the key and the column below can never disagree.
+            ...(customerFeeBasis ?? {}),
           };
 
           // Calculate v1 fee for provider split. Same fee on every route,
@@ -491,8 +572,12 @@ export async function initializePayment(
             order_id: opts.orderId || null,
             business_id: opts.businessId,
             user_id: opts.userId,
-            amount: opts.amount,
+            // What the customer is charged, which is the sale plus the line where there is one.
+            amount: chargedAmount,
             ...(wdDeliveryAmount != null && { waaiio_delivery_amount: wdDeliveryAmount }),
+            // 6a: both halves in ONE statement, or neither (F5, S10). M709's guard pins the figure
+            // at creation and refuses every later edit of it.
+            ...(customerFeeAmount != null && { customer_fee_amount: customerFeeAmount }),
             currency: currencyCode,
             gateway: gateway.name,
             gateway_reference: referenceCode,
@@ -658,7 +743,7 @@ export async function initializePayment(
     const result = await observe('payment.init', {
       gateway: gateway.name,
       businessId: opts.businessId,
-      amount: opts.amount,
+      amount: chargedAmount,
       currency: currencyCode,
       splitRequired: !!subaccountCode || !!stripeAccountId || !!connectAccountId,
       splitResolved: !!(subaccountCode || stripeAccountId || connectAccountId),
@@ -669,7 +754,8 @@ export async function initializePayment(
       invoiceId: opts.invoiceId,
       reservationId: opts.reservationId,
       userId: opts.userId,
-      amount: opts.amount,
+      // The provider charges the customer the whole amount, the line included.
+      amount: chargedAmount,
       currency: currencyCode,
       referenceCode: referenceCode,
       businessName: opts.businessName,
