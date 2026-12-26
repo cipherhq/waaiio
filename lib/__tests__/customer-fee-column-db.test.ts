@@ -206,7 +206,7 @@ describe('M709 \u2014 the passed-on fee on the payment', () => {
 
     it('kept M689\u2019s country key', () => {
       expect(insertV1(',"country":"NG"', 'NULL')).toBe('accepted');
-      expect(insertV1(',"country":"nigeria"', 'NULL'))
+      expect(insertV1(',"country":"a whole country name"', 'NULL'))
         .toContain('fee_basis.country must be a 2-letter country code');
     });
 
