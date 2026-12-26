@@ -9,7 +9,7 @@
  * Skips gracefully in local dev if no DB connection.
  * CI zero-skip enforcement is handled in ci.yml, not here.
  */
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
 import { execSync, execFile } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -64,15 +64,36 @@ const CAMP_A_ID = '00000000-0000-4000-c198-aaaaaaaaaaaa';
 const CAMP_B_ID = '00000000-0000-4000-c198-bbbbbbbbbbbb';
 const CAMP_C_ID = '00000000-0000-4000-c198-cccccccccccc';
 
+/**
+ * Everything this suite creates below the two test businesses, children first.
+ *
+ * Scoped by business rather than by a list of campaign ids on purpose: cases here invent their own
+ * campaign ids (the activation race uses two of its own), and a list has to be kept in step with
+ * them by hand. It never was, which is half of why this suite failed on unrelated branches.
+ *
+ * The audit rows are cleared by ACTOR as well as by entity. The activation and routing RPCs write
+ * audit rows naming this suite's user as the actor against entities that are not campaigns, and a
+ * delete scoped to campaign entities leaves those behind — after which `DELETE FROM profiles` for
+ * that user violates `admin_audit_logs_actor_id_fkey` and takes the whole teardown down with it,
+ * under `ON_ERROR_STOP=1`. That is the failure seen on CI runs of branches that touch none of this.
+ */
+const CLEAR_CAMPAIGN_DATA = `
+  DELETE FROM admin_audit_logs WHERE actor_id = '${USER_ID}';
+  DELETE FROM promo_campaign_codes WHERE business_id IN ('${BIZ_ID}', '${BIZ_B_ID}');
+  DELETE FROM promo_code_batches WHERE campaign_id IN (
+    SELECT id FROM promo_campaigns WHERE business_id IN ('${BIZ_ID}', '${BIZ_B_ID}')
+  );
+  DELETE FROM promo_prizes WHERE campaign_id IN (
+    SELECT id FROM promo_campaigns WHERE business_id IN ('${BIZ_ID}', '${BIZ_B_ID}')
+  );
+  DELETE FROM promo_campaigns WHERE business_id IN ('${BIZ_ID}', '${BIZ_B_ID}');
+`;
+
 describe.skipIf(!canRun)('ACC-198 DB: Promo routing consistency (real migrated schema)', () => {
   beforeAll(() => {
     // Cleanup any prior run
     psql(`
-      DELETE FROM admin_audit_logs WHERE entity_id IN ('${CAMP_A_ID}', '${CAMP_B_ID}', '${CAMP_C_ID}');
-      DELETE FROM promo_campaign_codes WHERE campaign_id IN ('${CAMP_A_ID}', '${CAMP_B_ID}', '${CAMP_C_ID}');
-      DELETE FROM promo_code_batches WHERE campaign_id IN ('${CAMP_A_ID}', '${CAMP_B_ID}', '${CAMP_C_ID}');
-      DELETE FROM promo_prizes WHERE campaign_id IN ('${CAMP_A_ID}', '${CAMP_B_ID}', '${CAMP_C_ID}');
-      DELETE FROM promo_campaigns WHERE id IN ('${CAMP_A_ID}', '${CAMP_B_ID}', '${CAMP_C_ID}');
+      ${CLEAR_CAMPAIGN_DATA}
       DELETE FROM businesses WHERE id IN ('${BIZ_ID}', '${BIZ_B_ID}');
       DELETE FROM profiles WHERE id = '${USER_ID}';
       DELETE FROM auth.users WHERE id = '${USER_ID}';
@@ -100,13 +121,19 @@ describe.skipIf(!canRun)('ACC-198 DB: Promo routing consistency (real migrated s
     `);
   });
 
+  /**
+   * Every case below creates the campaigns it needs and tidies them up on its way out. A case that
+   * FAILS never reaches its own cleanup, so its rows outlive it — and the next case to use the same
+   * fixture id then dies on a duplicate key, turning one real failure into several invented ones.
+   * Clearing between cases costs a few deletes and makes each case's outcome its own.
+   */
+  afterEach(() => {
+    psql(CLEAR_CAMPAIGN_DATA);
+  });
+
   afterAll(() => {
     psql(`
-      DELETE FROM admin_audit_logs WHERE entity_id IN ('${CAMP_A_ID}', '${CAMP_B_ID}', '${CAMP_C_ID}');
-      DELETE FROM promo_campaign_codes WHERE campaign_id IN ('${CAMP_A_ID}', '${CAMP_B_ID}', '${CAMP_C_ID}');
-      DELETE FROM promo_code_batches WHERE campaign_id IN ('${CAMP_A_ID}', '${CAMP_B_ID}', '${CAMP_C_ID}');
-      DELETE FROM promo_prizes WHERE campaign_id IN ('${CAMP_A_ID}', '${CAMP_B_ID}', '${CAMP_C_ID}');
-      DELETE FROM promo_campaigns WHERE id IN ('${CAMP_A_ID}', '${CAMP_B_ID}', '${CAMP_C_ID}');
+      ${CLEAR_CAMPAIGN_DATA}
       DELETE FROM businesses WHERE id IN ('${BIZ_ID}', '${BIZ_B_ID}');
       DELETE FROM profiles WHERE id = '${USER_ID}';
       DELETE FROM auth.users WHERE id = '${USER_ID}';
