@@ -1,8 +1,8 @@
 /**
  * A small Supabase client on a real PostgreSQL, for handler tests: each call runs as service_role in its
- * own transaction, the way the app's service client does. Supports what the bot uses, also one-to-one
- * embedded selects (table (cols), alias:column(cols), alias:table!column(cols)); any other embedded select
- * answers with an error. Disposable databases only.
+ * own transaction, the way the app's service client does. Supports what the bot uses, including jsonb
+ * .contains(), also one-to-one embedded selects (table (cols), alias:column(cols), alias:table!column(cols),
+ * table!inner(cols)); any other embedded select answers with an error. Disposable databases only.
  */
 import pg from 'pg';
 
@@ -65,7 +65,11 @@ export function createPgSupabase(pool: pg.Pool, log: string[] = [], beforeRpc?: 
     for (const part of parts(cols)) {
       const e = /^(?:(\w+):)?(\w+)(?:!(\w+))?\s*\(([\s\S]*)\)$/.exec(part);
       if (!e) { out.push(part === '*' ? `${t}.*` : `${t}.${column(part)}`); continue; }
-      const [, alias, target, hint, inner] = e;
+      const [, alias, target, rawHint, inner] = e;
+      // PostgREST's !inner / !left are join modifiers, not foreign-key names: only a
+      // hint that names a column disambiguates the key (#1573, needed for
+      // `businesses!inner (...)` in app/api/cron/subscription-expiry/route.ts).
+      const hint = rawHint === 'inner' || rawHint === 'left' ? undefined : rawHint;
       const { rows } = await pool.query(
         `SELECT a.attname AS col, f.relname AS ref, fa.attname AS refcol FROM pg_constraint k
            JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = k.conkey[1]
@@ -113,6 +117,8 @@ export function createPgSupabase(pool: pg.Pool, log: string[] = [], beforeRpc?: 
       let sql: string;
       if (op === 'is') sql = `${column(col)} IS ${v === null || v === 'null' ? 'NULL' : String(v)}`;
       else if (op === 'in') sql = `${column(col)}::text = ANY (${add((v as unknown[]).map(String))}::text[])`;
+      // jsonb containment, as PostgREST's cs= / .contains() sends it (#1573).
+      else if (op === 'cs') sql = `${column(col)} @> ${add(JSON.stringify(v))}::jsonb`;
       else if (OPS[op]) {
         // PostgREST compares with a literal of the column's own type.
         const value = typeof v === 'string' && (op === 'like' || op === 'ilike') ? v.replace(/\*/g, '%') : v;
@@ -131,6 +137,8 @@ export function createPgSupabase(pool: pg.Pool, log: string[] = [], beforeRpc?: 
     ilike(c: string, v: unknown) { return this.test(c, 'ilike', v); }
     is(c: string, v: unknown) { return this.test(c, 'is', v); }
     in(c: string, v: unknown[]) { return this.test(c, 'in', v); }
+    /** .contains(col, {…}) on a jsonb column: the `@>` operator. */
+    contains(c: string, v: Row) { return this.test(c, 'cs', v); }
     not(c: string, op: string, v: unknown) { return this.test(c, op, v, true); }
     match(v: Row) { for (const [k, x] of Object.entries(v)) this.eq(k, x); return this; }
     /** PostgREST's or=(…): comma-separated conditions, and(…) groups, "quoted" values. */

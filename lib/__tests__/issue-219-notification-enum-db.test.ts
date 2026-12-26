@@ -57,4 +57,29 @@ describe.skipIf(!canRun)('#219 notification_type enum — PostgreSQL evidence', 
     expect(result.ok).toBe(false);
     expect(result.output).toMatch(/invalid input value for enum|22P02/);
   });
+
+  // ── #1573 (AT-9): the values the two reminder crons now store ──
+
+  it('D. system is a valid notification_type and email a valid notification_channel', () => {
+    expect(psql("SELECT 'system'::notification_type;")).toBe('system');
+    expect(psql("SELECT 'email'::notification_channel;")).toBe('email');
+  });
+
+  it('E. payout_nudge and subscription_reminder are NOT notification_type values', () => {
+    // The #1573 defect: both jobs stored a kind the enum never held, so every
+    // insert was refused and the repeat guard that reads it back found nothing.
+    for (const bad of ['payout_nudge', 'subscription_reminder']) {
+      const result = psqlMayFail(`SELECT '${bad}'::notification_type;`);
+      expect(result.ok).toBe(false);
+      expect(result.output).toMatch(/invalid input value for enum|22P02/);
+    }
+  });
+
+  it('F. queued is the notifications.status default, which the payout record relies on', () => {
+    // S2c: the payout record is stored before its sends, so 'queued' is the only
+    // truthful value at write time; it comes from the column default.
+    const def = psql(`SELECT column_default FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'notifications' AND column_name = 'status';`);
+    expect(def).toMatch(/queued/);
+  });
 });

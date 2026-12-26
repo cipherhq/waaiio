@@ -28,7 +28,7 @@
  * NG sale 100,000: Waaiio 3% = 3,000, Paystack 1,600, merchant 95,400.
  * Fails, never skips, without a disposable local database.
  */
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { NextRequest } from 'next/server';
@@ -48,7 +48,7 @@ vi.mock('@/lib/capabilities/api-guard', () => ({ requireCapability: async () => 
 vi.mock('@/lib/admin-auth', () => ({ requirePlatformAdmin: async () => ({ id: '00000000-0000-0000-0000-000000000004', userId: 'x', role: 'admin', aal: 'aal2' }) }));
 vi.mock('@/lib/admin-step-up', () => ({ consumeStepUp: async () => true, consumeStepUpOrPasskeyWaiver: async () => true, StepUpError: class extends Error {} }));
 vi.mock('@/lib/admin-audit', () => ({ logAdminAudit: async () => undefined }));
-vi.mock('@/lib/email/client', () => ({ sendEmail: async (m: { to: string; subject: string }) => { s.mails.push(m); return { success: true }; } }));
+vi.mock('@/lib/email/client', () => ({ sendEmail: vi.fn(async (m: { to: string; subject: string }) => { s.mails.push(m); return { success: true }; }) }));
 vi.mock('@/lib/cron-auth', () => ({ verifyCronAuth: () => null }));
 vi.mock('@sentry/nextjs', () => ({ captureException: vi.fn(), captureMessage: vi.fn() }));
 vi.mock('@/lib/platformSettings', async (orig) => {
@@ -461,6 +461,174 @@ describe('harness approvals (refund fix PR 5)', () => {
     expect(waited.map(([n, w]) => [n, w.approvals.length])).toEqual([['l5-figs', 1], ['l5-gen', 1], ['l5-wk', 1], ['l5-nudge', 1]]);
     expect(worlds.flatMap(([, w]) => w.approvals).filter(a => !a.paidOut)).toEqual([]);
   });
+});
+
+
+/**
+ * #1573: the payout reminder's own record — the thing that stops a second one.
+ *
+ * Before this fix the job wrote type 'payout_nudge', which no notification_type
+ * value allows (001_initial_schema.sql:23), discarded the insert error, and read
+ * the same absent value back as its 7-day guard, so a shop with money waiting
+ * could be reminded on every daily run. Each test below drives the real route
+ * against the real migrated schema.
+ */
+describe('#1573 payout reminder record and weekly throttle', () => {
+  /** An eligible shop: money waiting, no bank account. */
+  async function eligible(name: string) {
+    const w = await shop(name, { account: false });
+    await w.pay({ at: '2026-11-03T10:00:00Z' });
+    return w;
+  }
+  const rowsFor = (biz: string) => q(
+    `SELECT type::text, channel::text, status::text, subject, body, metadata, created_at
+       FROM public.notifications WHERE business_id = $1 ORDER BY created_at`, [biz]);
+  const mailsTo = (w: World) => s.mails.filter(m => m.to === w.owner + '@test.local');
+
+  beforeEach(async () => { const { resetFailureThrottle } = await import('@/lib/observability/report-failure'); resetFailureThrottle(); });
+
+  it('AT-1 (F1, S2c): one run stores exactly one record the job can find again, with a title', async () => {
+    const w = await eligible('n1573-at1');
+    s.mails.length = 0;
+    expect((await nudge()).http).toBe(200);
+
+    const rows = await rowsFor(w.biz);
+    expect(rows).toHaveLength(1);
+    // Values the database actually allows, and the marker the read uses.
+    expect(rows[0].type).toBe('system');
+    expect(rows[0].channel).toBe('email');
+    expect(rows[0].metadata).toMatchObject({ kind: 'payout_nudge' });
+    // S2c: the merchant page renders its title from `subject`, so it must not be blank.
+    expect(typeof rows[0].subject).toBe('string');
+    expect((rows[0].subject as string).length).toBeGreaterThan(0);
+    expect(rows[0].subject).toContain('n1573-at1');
+    // S2c: 'queued' is the only truthful value at write time — the record precedes the send.
+    expect(rows[0].status).toBe('queued');
+    expect(mailsTo(w)).toHaveLength(1);
+  }, 120_000);
+
+  it('AT-2 (F2): a second run the same day sends nothing and stores no second record', async () => {
+    const w = await eligible('n1573-at2');
+    expect((await nudge()).http).toBe(200);
+    s.mails.length = 0;
+    const second = await nudge();
+    expect(second.http).toBe(200);
+
+    expect(mailsTo(w)).toEqual([]);
+    expect(await rowsFor(w.biz)).toHaveLength(1);
+    // F2: a skipped shop does not consume the per-run cap.
+    expect(second.sent).toBe(0);
+  }, 120_000);
+
+  it('AT-2b (F2, B1): still skipped from inside the window, not only at its ends', async () => {
+    const w = await eligible('n1573-at2b');
+    expect((await nudge()).http).toBe(200);
+    // Three days in: past "same day", well short of seven.
+    await q(`UPDATE public.notifications SET created_at = now() - interval '3 days' WHERE business_id = $1`, [w.biz]);
+    s.mails.length = 0;
+    expect((await nudge()).sent).toBe(0);
+    expect(mailsTo(w)).toEqual([]);
+    expect(await rowsFor(w.biz)).toHaveLength(1);
+  }, 120_000);
+
+  it('AT-3 (F3): past seven days the same shop is reminded once more', async () => {
+    const w = await eligible('n1573-at3');
+    expect((await nudge()).http).toBe(200);
+    await q(`UPDATE public.notifications SET created_at = now() - interval '8 days' WHERE business_id = $1`, [w.biz]);
+    s.mails.length = 0;
+    expect((await nudge()).http).toBe(200);
+
+    expect(mailsTo(w)).toHaveLength(1);
+    const rows = await rowsFor(w.biz);
+    expect(rows).toHaveLength(2);
+    expect(rows.every(r => r.channel === 'email' && r.type === 'system')).toBe(true);
+  }, 120_000);
+
+  it('AT-7 (B3, F4, S2b): a storage failure is reported with that shop and nothing is sent', async () => {
+    const w = await eligible('n1573-at7');
+    const Sentry = await import('@sentry/nextjs');
+    vi.mocked(Sentry.captureException).mockClear();
+    s.mails.length = 0;
+    // A real refusal on this table, not a stub: the insert fails, the read cannot.
+    await q(`REVOKE INSERT ON public.notifications FROM service_role`);
+    try {
+      expect((await nudge()).http).toBe(200);
+    } finally {
+      await q(`GRANT INSERT ON public.notifications TO service_role`);
+    }
+
+    // Q1 answer A: held back for this run — no email, no WhatsApp, no record.
+    expect(mailsTo(w)).toEqual([]);
+    expect(await rowsFor(w.biz)).toEqual([]);
+    // S2b(b): the shop id lands in tags.businessId, which a raw capture would not do.
+    const tags = vi.mocked(Sentry.captureException).mock.calls.map(c => (c[1] as { tags?: Record<string, string> })?.tags ?? {});
+    const mine = tags.filter(t => t.businessId === w.biz.toLowerCase());
+    expect(mine.length).toBeGreaterThan(0);
+    expect(mine[0]).toMatchObject({ area: 'cron', op: 'reminder_record.insert', job: 'payout-nudge' });
+  }, 120_000);
+
+  it('AT-8 (F8): who is reminded, the wording and the figures are unchanged', async () => {
+    const w = await eligible('n1573-at8');
+    const fig = await figures(w.biz, 'NGN');
+    s.mails.length = 0;
+    expect((await nudge()).http).toBe(200);
+
+    const mine = mailsTo(w);
+    expect(mine).toHaveLength(1);
+    // The first-payment wording and the money figure, exactly as before the fix.
+    expect(mine[0].subject).toBe(`n1573-at8: You have ${formatCurrency(Number(fig.owed_now), 'NG' as CountryCode)} waiting!`);
+    // The stored body is that same subject line, as the job already composed it.
+    expect((await rowsFor(w.biz))[0].body).toBe(mine[0].subject);
+  }, 120_000);
+
+  it('AT-10 (S2, S3): the read matches its own kind and not the other one', async () => {
+    const w = await eligible('n1573-at10');
+    // The other kind, same shop, same table, inside the window: must not suppress.
+    await q(`INSERT INTO public.notifications (business_id, type, channel, subject, body, metadata)
+             VALUES ($1, 'system', 'email', 'other kind', 'other kind', '{"kind":"subscription_reminder"}'::jsonb)`, [w.biz]);
+    s.mails.length = 0;
+    expect((await nudge()).sent).toBe(1);
+    expect(mailsTo(w)).toHaveLength(1);
+
+    const { remindersSince } = await import('@/lib/notifications/reminder-record');
+    const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+    // Field by field, both directions, on one world that holds both kinds.
+    expect((await remindersSince(h.service, { kind: 'payout_nudge', since })).has(w.biz)).toBe(true);
+    expect((await remindersSince(h.service, { kind: 'subscription_reminder', since })).has(w.biz)).toBe(true);
+    const rows = await rowsFor(w.biz);
+    expect(rows.filter(r => (r.metadata as { kind?: string }).kind === 'payout_nudge')).toHaveLength(1);
+    expect(rows.filter(r => (r.metadata as { kind?: string }).kind === 'subscription_reminder')).toHaveLength(1);
+  }, 120_000);
+
+  it('AT-11, AT-15 (S4, S4a, F9): the record precedes the send, so a failed send still suppresses', async () => {
+    const w = await eligible('n1573-at11');
+    const Sentry = await import('@sentry/nextjs');
+    vi.mocked(Sentry.captureException).mockClear();
+    const { sendEmail } = await import('@/lib/email/client');
+    vi.mocked(sendEmail).mockRejectedValueOnce(new Error('provider down'));
+    s.mails.length = 0;
+    expect((await nudge()).http).toBe(200);
+
+    // The record is there even though the send failed: ordering proven by outcome.
+    const rows = await rowsFor(w.biz);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].metadata).toMatchObject({ kind: 'payout_nudge' });
+    // S4a: that shop is now suppressed, and the suppression is visible rather than silent.
+    const tags = vi.mocked(Sentry.captureException).mock.calls.map(c => (c[1] as { tags?: Record<string, string> })?.tags ?? {});
+    expect(tags.some(t => t.businessId === w.biz.toLowerCase() && t.job === 'payout-nudge')).toBe(true);
+    s.mails.length = 0;
+    expect((await nudge()).sent).toBe(0);
+    expect(await rowsFor(w.biz)).toHaveLength(1);
+  }, 120_000);
+
+  it('AT-13 (S2a): the broadcast-history pair is never written', async () => {
+    const w = await eligible('n1573-at13');
+    expect((await nudge()).http).toBe(200);
+    const [{ c }] = await q(
+      `SELECT count(*)::int AS c FROM public.notifications
+        WHERE business_id = $1 AND type = 'system' AND channel = 'whatsapp'`, [w.biz]);
+    expect(c).toBe(0);
+  }, 120_000);
 });
 
 void (null as unknown as Sale);
