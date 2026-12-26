@@ -12,10 +12,22 @@
 -- the M598/M687 rollback style. M689 only APPENDED deterministic text to existing anchors,
 -- so removing exactly that text returns each function to its pre-M689 form.
 --
--- M690 (the three recurring-subscription finalisers) is reversed by its own rollback;
--- this file does not touch them. It is safe to DROP the helper functions here even though
--- the M690 finalisers reference them by name: PostgreSQL does not track function-body call
--- dependencies, and the finalisers' definition text (hence their catalog hash) is unchanged.
+-- ⚠ M690 HAS NO ROLLBACK SCRIPT. An earlier version of this comment said M690 "is reversed by
+-- its own rollback". That was never true: there is no `docs/ops/690-*-rollback.sql`, and nothing
+-- else reverses the three recurring-subscription finalisers M690 rewrites.
+--
+-- This file does not touch those finalisers, so running it ALONE leaves M690's rewrites in place
+-- while dropping the helper functions below. M690's finalisers call
+-- `private.country_fee_for_country(...)` by name at runtime (see migration 690, the injected
+-- `v_country_fee_690 := private.country_fee_for_country(...)` line), and this file DROPs exactly
+-- that function. PostgreSQL does not track function-body call dependencies, so the DROP succeeds
+-- and the finalisers' definition text — hence their catalog hash — is unchanged; the drift guards
+-- stay quiet. But the next recurring-subscription finalisation would raise
+-- "function private.country_fee_for_country(...) does not exist", on a money path.
+--
+-- So: DO NOT run this file while M690 is applied. Reverse M690 first. Its reversal has to be
+-- written, because it does not exist. The catalog-hash argument above is about the drift guards
+-- only; it was never an argument about runtime safety.
 -- ════════════════════════════════════════════════════════════════════════════
 BEGIN;
 
@@ -98,6 +110,11 @@ END $rb689r$;
 
 -- 4. Drop the three helper functions (country_fee_for_country depends on nothing; the
 --    validators are leaf helpers). DROP does not fail on function-body call references.
+--    ⚠ BOTH of those sentences are true, and NEITHER says this is safe to run now.
+--    Read the M690 warning in the header before you run this file. "Depends on nothing"
+--    is about what country_fee_for_country needs, not about what needs IT: M690's three
+--    recurring-subscription finalisers call it by name, nothing reverses them, and the
+--    reason the DROP below does not fail is exactly the reason it breaks them silently.
 DROP FUNCTION IF EXISTS private.country_fee_for_country(jsonb, text, text);
 DROP FUNCTION IF EXISTS private.country_fee_problem(jsonb);
 DROP FUNCTION IF EXISTS private.country_fee_block_problem(jsonb);

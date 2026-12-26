@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 /**
- * Terms page: the Owner-approved "Deliveries and riders" section (2026-12-09; point 4 reworded 2026-12-16).
+ * Terms page: the Owner-approved "Deliveries and riders" section (2026-12-09; point 4 reworded 2026-12-16;
+ * points 2 and 4 reworded 2026-12-26, because Waaiio Delivery is not offered yet).
  * The page is rendered; IR-W61 will link customers to /terms#deliveries, so the anchor must exist.
  */
 import React from 'react';
@@ -14,9 +15,9 @@ import TermsPage from '@/app/(marketing)/terms/page';
 
 const APPROVED = [
   'Waaiio is a platform that connects shops with riders and with their customers. Waaiio is not a delivery company, does not employ riders, and does not carry, hold or own any goods.',
-  'Riders, including Waaiio Delivery riders, are independent. The shop, the rider and the customer are responsible to each other for the delivery.',
+  'Riders, including Waaiio Delivery riders where that service is offered, are independent. The shop, the rider and the customer are responsible to each other for the delivery.',
   'Waaiio is not liable for goods that are damaged, lost, stolen, late or not delivered, or for anything a rider, shop or customer does or fails to do.',
-  'When a shop’s own rider takes payment in cash or by transfer at the door, it is paid directly between the customer and that rider, outside Waaiio. Waaiio Delivery riders never take cash or transfers. Waaiio does not receive, hold or refund that money and is not liable for it. Waaiio may record whether it was paid, for tracking only.',
+  'When a shop’s own rider takes payment in cash or by transfer at the door, it is paid directly between the customer and that rider, outside Waaiio. Where Waaiio Delivery is offered, its riders never take cash or transfers. Waaiio does not receive, hold or refund that money and is not liable for it. Waaiio may record whether it was paid, for tracking only.',
   'Any claim about damaged, lost or late goods, or about money paid at the door, must be settled between the shop, the rider and the customer.',
   'This doesn’t change your rights over payments made online through Waaiio, which are refunded online under our refund rules.',
 ];
