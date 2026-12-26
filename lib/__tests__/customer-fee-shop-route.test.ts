@@ -155,11 +155,24 @@ describe('GET /api/businesses/[id]/customer-fee — which processor takes the mo
     expect(body.lock?.reason).toBe('unreadable');
   });
 
-  it('a shop on its own Paystack account is still allowed', async () => {
+  it('a shop on its own Paystack account is still allowed, and warned about double charging', async () => {
     h.classification = 'byo';
     const { body } = await get();
     expect(body.lock).toBeNull();
     expect(body.example).not.toBeNull();
+    expect(body.ownAccountWarning).toBe(
+      'If your Paystack account already adds charges for customers, turn that off first. Otherwise customers may be charged twice.',
+    );
+  });
+
+  it('a shop on the shared account gets no own-account warning', async () => {
+    const { body } = await get();
+    expect(body.ownAccountWarning).toBeNull();
+  });
+
+  it('sends the units the example is in, so the browser never decides them (S1, F8)', async () => {
+    const { body } = await get();
+    expect(body.money).toEqual({ currency: 'USD', unitsPerMajor: 100 });
   });
 
   it('a Stripe Connect arrangement is refused as unsupported', async () => {

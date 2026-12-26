@@ -20,6 +20,8 @@ screen for the switch M706 added, and it reaches nobody for the same reason: no 
 - `app/api/businesses/[id]/customer-fee/route.ts` — the GET answer now carries the example's
   currency and its minor-unit factor, and the own-account warning where it applies.
 - `lib/__tests__/customer-fee-settings-screen.test.tsx` — new, 15 tests.
+- `lib/__tests__/customer-fee-shop-route.test.ts` — three more handler tests, for the units the
+  answer carries and the own-account warning (13 in all on this branch).
 
 **What it affects**
 
