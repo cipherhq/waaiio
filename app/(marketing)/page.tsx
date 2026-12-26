@@ -171,7 +171,7 @@ export default async function HomePage() {
               <Hour time="12:20 pm.">Your rider gets the job on WhatsApp.</Hour>
               <p className={look.lead}>Add the riders you already use. When a paid order is ready, everyone on duty hears about it and the first to accept takes it.</p>
               <p className={styles.note}>On Pro, Premium and the free trial.</p>
-              <p><Link className={look.more} href="/faq#delivery">Questions about delivery</Link></p>
+              <p><Link className={look.more} href="/delivery">See how delivery works</Link></p>
             </div>
           </div>
         </section>

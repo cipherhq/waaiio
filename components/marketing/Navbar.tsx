@@ -10,6 +10,7 @@ import { createClient } from '@/lib/supabase/client';
 // Directory and White Label live in the footer.
 const NAV_LINKS = [
   { href: '/features', label: 'Features' },
+  { href: '/delivery', label: 'Delivery' },
   { href: '/pricing', label: 'Pricing' },
   { href: '/faq', label: 'FAQ' },
   { href: '/help', label: 'Help' },

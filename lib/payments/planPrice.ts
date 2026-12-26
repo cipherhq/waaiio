@@ -16,13 +16,29 @@
  * The three readers are the only ones that need it: the checkout route, the server-side renewal
  * price authority (`resolveExpectedPlanPrice`) and the public pricing page. No SQL function computes
  * the plan price, so this resolver has no SQL twin (unlike `resolveCountryFee`).
+ *
+ * M707 (F18/S12 slice 3) adds an optional `provider_plan_refs_by_interval` to each entry so a tier can
+ * carry a provider plan code per billing interval — quarterly/annual checkout needs its own code
+ * because Paystack (and Stripe) take the charge amount AND the cadence from the plan code. The flat
+ * `provider_plan_refs` stays the monthly code set; `resolveProviderPlanRef` prefers the per-interval
+ * code and falls back to the flat map for 'month'. Inert until a config save sets per-interval codes.
  */
+
+import type { BillingInterval } from '@/lib/payments/billingInterval';
+
+export interface ProviderRefs {
+  paystack?: string;
+  stripe?: string;
+  flutterwave?: string;
+}
 
 export interface CountryPlanPriceEntry {
   /** Monthly plan price in major currency units (e.g. naira). Positive. */
   price: number;
   /** Optional provider plan codes matching the overridden price (Paystack takes amount from here). */
-  provider_plan_refs?: { paystack?: string; stripe?: string; flutterwave?: string };
+  provider_plan_refs?: ProviderRefs;
+  /** Optional provider plan codes per billing interval (M707). Per-interval wins; month falls back to the flat refs. */
+  provider_plan_refs_by_interval?: Partial<Record<BillingInterval, ProviderRefs>>;
 }
 
 export interface CountryPlanPriceConfig {
@@ -46,5 +62,28 @@ export function resolveCountryPlanPrice(
   }
   const dflt = config.default?.[tier];
   if (validEntry(dflt)) return dflt;
+  return null;
+}
+
+/**
+ * The provider plan code to charge for a (tier entry, interval, provider), or null if none is set.
+ *
+ * Prefers the per-interval code (`provider_plan_refs_by_interval[interval][provider]`). For 'month'
+ * only, falls back to the flat `provider_plan_refs[provider]` (the legacy monthly code set). A
+ * non-month interval with no per-interval code returns null — the caller refuses the charge, which is
+ * what keeps quarterly/annual off until per-interval codes are configured (F18/S12 slice 3/4).
+ */
+export function resolveProviderPlanRef(
+  entry: CountryPlanPriceEntry | null | undefined,
+  interval: BillingInterval,
+  provider: 'paystack' | 'stripe' | 'flutterwave',
+): string | null {
+  if (!entry) return null;
+  const perInterval = entry.provider_plan_refs_by_interval?.[interval]?.[provider];
+  if (typeof perInterval === 'string' && perInterval.trim()) return perInterval.trim();
+  if (interval === 'month') {
+    const flat = entry.provider_plan_refs?.[provider];
+    if (typeof flat === 'string' && flat.trim()) return flat.trim();
+  }
   return null;
 }

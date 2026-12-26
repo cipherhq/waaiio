@@ -218,7 +218,7 @@ describe('home page', () => {
     render(<>{await HomePage()}{await FaqPage()}</>);
     const links = [...new Set(screen.getAllByRole('link', { hidden: true }).map((l) => l.getAttribute('href')!))];
     for (const href of links.filter((h) => h.includes('#'))) expect(document.getElementById(href.split('#')[1]), href).not.toBeNull();
-    expect(links.filter((h) => !h.startsWith('#')).sort()).toEqual(['/faq', '/faq#delivery', '/get-started', '/pricing', '/privacy']);
+    expect(links.filter((h) => !h.startsWith('#')).sort()).toEqual(['/delivery', '/faq', '/get-started', '/pricing', '/privacy']);
   });
 });
 
