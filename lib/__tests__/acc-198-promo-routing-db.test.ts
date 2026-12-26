@@ -9,7 +9,7 @@
  * Skips gracefully in local dev if no DB connection.
  * CI zero-skip enforcement is handled in ci.yml, not here.
  */
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
 import { execSync, execFile } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -64,15 +64,36 @@ const CAMP_A_ID = '00000000-0000-4000-c198-aaaaaaaaaaaa';
 const CAMP_B_ID = '00000000-0000-4000-c198-bbbbbbbbbbbb';
 const CAMP_C_ID = '00000000-0000-4000-c198-cccccccccccc';
 
+/**
+ * Everything this suite creates below the two test businesses, children first.
+ *
+ * Scoped by business rather than by a list of campaign ids on purpose: cases here invent their own
+ * campaign ids (the activation race uses two of its own), and a list has to be kept in step with
+ * them by hand. It never was, which is half of why this suite failed on unrelated branches.
+ *
+ * The audit rows are cleared by ACTOR as well as by entity. The activation and routing RPCs write
+ * audit rows naming this suite's user as the actor against entities that are not campaigns, and a
+ * delete scoped to campaign entities leaves those behind — after which `DELETE FROM profiles` for
+ * that user violates `admin_audit_logs_actor_id_fkey` and takes the whole teardown down with it,
+ * under `ON_ERROR_STOP=1`. That is the failure seen on CI runs of branches that touch none of this.
+ */
+const CLEAR_CAMPAIGN_DATA = `
+  DELETE FROM admin_audit_logs WHERE actor_id = '${USER_ID}';
+  DELETE FROM promo_campaign_codes WHERE business_id IN ('${BIZ_ID}', '${BIZ_B_ID}');
+  DELETE FROM promo_code_batches WHERE campaign_id IN (
+    SELECT id FROM promo_campaigns WHERE business_id IN ('${BIZ_ID}', '${BIZ_B_ID}')
+  );
+  DELETE FROM promo_prizes WHERE campaign_id IN (
+    SELECT id FROM promo_campaigns WHERE business_id IN ('${BIZ_ID}', '${BIZ_B_ID}')
+  );
+  DELETE FROM promo_campaigns WHERE business_id IN ('${BIZ_ID}', '${BIZ_B_ID}');
+`;
+
 describe.skipIf(!canRun)('ACC-198 DB: Promo routing consistency (real migrated schema)', () => {
   beforeAll(() => {
     // Cleanup any prior run
     psql(`
-      DELETE FROM admin_audit_logs WHERE entity_id IN ('${CAMP_A_ID}', '${CAMP_B_ID}', '${CAMP_C_ID}');
-      DELETE FROM promo_campaign_codes WHERE campaign_id IN ('${CAMP_A_ID}', '${CAMP_B_ID}', '${CAMP_C_ID}');
-      DELETE FROM promo_code_batches WHERE campaign_id IN ('${CAMP_A_ID}', '${CAMP_B_ID}', '${CAMP_C_ID}');
-      DELETE FROM promo_prizes WHERE campaign_id IN ('${CAMP_A_ID}', '${CAMP_B_ID}', '${CAMP_C_ID}');
-      DELETE FROM promo_campaigns WHERE id IN ('${CAMP_A_ID}', '${CAMP_B_ID}', '${CAMP_C_ID}');
+      ${CLEAR_CAMPAIGN_DATA}
       DELETE FROM businesses WHERE id IN ('${BIZ_ID}', '${BIZ_B_ID}');
       DELETE FROM profiles WHERE id = '${USER_ID}';
       DELETE FROM auth.users WHERE id = '${USER_ID}';
@@ -100,13 +121,19 @@ describe.skipIf(!canRun)('ACC-198 DB: Promo routing consistency (real migrated s
     `);
   });
 
+  /**
+   * Every case below creates the campaigns it needs and tidies them up on its way out. A case that
+   * FAILS never reaches its own cleanup, so its rows outlive it — and the next case to use the same
+   * fixture id then dies on a duplicate key, turning one real failure into several invented ones.
+   * Clearing between cases costs a few deletes and makes each case's outcome its own.
+   */
+  afterEach(() => {
+    psql(CLEAR_CAMPAIGN_DATA);
+  });
+
   afterAll(() => {
     psql(`
-      DELETE FROM admin_audit_logs WHERE entity_id IN ('${CAMP_A_ID}', '${CAMP_B_ID}', '${CAMP_C_ID}');
-      DELETE FROM promo_campaign_codes WHERE campaign_id IN ('${CAMP_A_ID}', '${CAMP_B_ID}', '${CAMP_C_ID}');
-      DELETE FROM promo_code_batches WHERE campaign_id IN ('${CAMP_A_ID}', '${CAMP_B_ID}', '${CAMP_C_ID}');
-      DELETE FROM promo_prizes WHERE campaign_id IN ('${CAMP_A_ID}', '${CAMP_B_ID}', '${CAMP_C_ID}');
-      DELETE FROM promo_campaigns WHERE id IN ('${CAMP_A_ID}', '${CAMP_B_ID}', '${CAMP_C_ID}');
+      ${CLEAR_CAMPAIGN_DATA}
       DELETE FROM businesses WHERE id IN ('${BIZ_ID}', '${BIZ_B_ID}');
       DELETE FROM profiles WHERE id = '${USER_ID}';
       DELETE FROM auth.users WHERE id = '${USER_ID}';
@@ -738,21 +765,61 @@ describe.skipIf(!canRun)('ACC-198 DB: Promo routing consistency (real migrated s
     const resultA = a.ok ? JSON.parse(a.stdout) : null;
     const resultB = b.ok ? JSON.parse(b.stdout) : null;
 
-    // Exactly one should succeed, one should get keyword_conflict
+    // Exactly one succeeds. The loser is refused — by one of TWO correct routes.
     const winner = resultA?.success ? resultA : resultB?.success ? resultB : null;
     const loser = resultA?.success ? resultB : resultA;
 
     expect(winner).not.toBeNull();
     expect(winner!.success).toBe(true);
-
-    // Loser must have keyword_conflict (not a generic error)
     expect(loser).not.toBeNull();
     expect(loser!.success).toBe(false);
-    expect(loser!.error).toBe('keyword_conflict');
 
-    // Only one campaign should be active
-    const activeCount = psql(`SELECT count(*) FROM promo_campaigns WHERE keyword = 'RACEKEY' AND status = 'active' AND business_id = '${BIZ_ID}'`);
-    expect(activeCount).toBe('1');
+    /**
+     * Which refusal the loser gets depends on where its transaction sat when the winner committed,
+     * and BOTH are correct:
+     *
+     *   - its UPDATE ran first, blocked on the unique index and raised `unique_violation`, which
+     *     `activate_promo_campaign` maps to `keyword_conflict`;
+     *   - the winner had already committed when the loser VALIDATED, so
+     *     `validate_promo_campaign_activation`'s own keyword check caught it and activation
+     *     returned `Activation validation failed` without reaching the UPDATE.
+     *
+     * Asserting only the first over-specified a safe outcome and made this case fail whenever CI's
+     * timing produced the second — which then stranded the suite's teardown and failed unrelated
+     * PRs.
+     *
+     * Two different guards keep the end state correct, and the error string is neither of them:
+     * the validator refuses in the common ordering, and the partial unique index
+     * `idx_promo_campaigns_keyword_unique` on `(business_id, lower(keyword))` where the status is
+     * active or scheduled (migration 325) refuses when the two transactions genuinely overlap. The
+     * index is the one that holds in EVERY ordering. Measured while writing this: dropping that
+     * index does not make this case fail on a developer machine, because locally the winner always
+     * commits before the loser validates and the validator catches it first — which is exactly why
+     * the error string is the wrong thing to assert and the end state is the right thing.
+     *
+     * So the error is accepted either way, and the END STATE is asserted below, where the promise
+     * actually lives.
+     */
+    expect(['keyword_conflict', 'Activation validation failed']).toContain(loser!.error);
+
+    // The invariant that matters: exactly one of the two campaigns holds the keyword, the loser was
+    // not activated, and nothing else crept in. A refusal that still left both active would pass
+    // every assertion above and fail every one of these.
+    const held = psql(`
+      SELECT count(*) FROM promo_campaigns
+      WHERE business_id = '${BIZ_ID}' AND lower(keyword) = 'racekey'
+        AND status IN ('active', 'scheduled')
+    `);
+    expect(held).toBe('1');
+
+    const statuses = psql(`
+      SELECT string_agg(status::text, ',' ORDER BY id) FROM promo_campaigns
+      WHERE id IN ('${RACE_A}', '${RACE_B}')
+    `).split(',');
+    expect(statuses).toHaveLength(2);
+    expect(statuses.filter((status) => status === 'active')).toHaveLength(1);
+    // The loser keeps the status it started with: refused, not half-activated.
+    expect(statuses.filter((status) => status === 'draft')).toHaveLength(1);
 
     // Cleanup
     psql(`DELETE FROM promo_campaign_codes WHERE campaign_id IN ('${RACE_A}', '${RACE_B}')`);
