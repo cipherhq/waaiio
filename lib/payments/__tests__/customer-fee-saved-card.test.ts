@@ -24,6 +24,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 type Row = Record<string, any>;
+/** A table's canned answer, or 'ERR' for a read the fixture refuses. */
+type Answer = Row | Row[] | 'ERR' | null;
 
 /** A sale and a fee reading. Neither is a real or planned price. */
 const SALE = 4_000;
@@ -143,7 +145,7 @@ const method = {
 };
 
 /** Fake Supabase, as the own-account saved-card suite builds it. */
-function fakeDb(rows: Record<string, Row | Row[] | null>) {
+function fakeDb(rows: Record<string, Answer>) {
   const calls: Array<{ table: string; op: string; filters: unknown[][]; payload?: unknown }> = [];
   const from = vi.fn((table: string) => {
     const call = { table, op: 'select', filters: [] as unknown[][], payload: undefined as unknown };
@@ -185,7 +187,7 @@ function tables(opts: { feePolicyEnabled?: boolean; shopOn?: boolean; taxOn?: bo
     platform_config_versions: { id: 'cfg-6d', config_snapshot: snapshot(opts.feePolicyEnabled ?? true) },
     customer_fee_shop_settings: { business_id: BIZ, enabled: opts.shopOn ?? true },
     merchant_tax_settings: opts.breakTaxRead ? 'ERR' : { business_id: BIZ, enabled: opts.taxOn ?? false },
-  } as Record<string, Row | Row[] | null>;
+  } as Record<string, Answer>;
 }
 
 function stubPaystack() {
@@ -197,7 +199,7 @@ function stubPaystack() {
   return sent;
 }
 
-async function charge(rows: Record<string, Row | Row[] | null>, over: Record<string, unknown> = {}) {
+async function charge(rows: Record<string, Answer>, over: Record<string, unknown> = {}) {
   const sent = stubPaystack();
   const { db, calls } = fakeDb(rows);
   const outcome = await chargeSavedCard(db as never, {
