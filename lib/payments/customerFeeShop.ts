@@ -260,10 +260,29 @@ function platformFeeMinorForGoods(
 export function buildCustomerFeeExample(
   inputs: CustomerFeeExampleInputs,
 ): CustomerFeeExampleResult {
+  return computeCustomerFeeForGoods(inputs.entry.example_sale_minor, inputs);
+}
+
+/**
+ * The same chain for one real sale (F8–F11, S3, S4).
+ *
+ * `buildCustomerFeeExample` is this function at the country's example sale, and a real payment is
+ * this function at the amount the customer actually owes. They are deliberately the one piece of
+ * code: a shop that is shown an example and then charged by a second, separately written chain
+ * would be shown a figure its own payments do not honour. Added for the payment-time writer
+ * (slice 6a); the example's behaviour is unchanged.
+ *
+ * `goodsMinor` is what the customer owes the shop before the line, in minor units. Everything else
+ * — the country's price, the shop's plan rate, the rounding unit — comes from `inputs`, so there
+ * is no payment-only path through the arithmetic.
+ */
+export function computeCustomerFeeForGoods(
+  goodsMinor: number,
+  inputs: CustomerFeeExampleInputs,
+): CustomerFeeExampleResult {
   const factor = minorUnitsPerMajor(inputs.currency);
   if (factor === null) return { ok: false, code: 'setting_invalid' };
 
-  const goodsMinor = inputs.entry.example_sale_minor;
   let platformFeeMinor: number;
   try {
     platformFeeMinor = platformFeeMinorForGoods(goodsMinor, factor, inputs);
