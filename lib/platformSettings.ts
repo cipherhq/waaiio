@@ -12,6 +12,7 @@ import type { PlanFeaturesConfig } from '@/shared/capabilities';
 import type { CountryFeeConfig } from '@/lib/payments/calculateFee';
 import type { CountryPlanPriceConfig } from '@/lib/payments/planPrice';
 import type { CountryDiscountConfig } from '@/lib/payments/billingDiscount';
+import type { CountryIntervalsConfig } from '@/lib/payments/billingInterval';
 
 // ── Types ──
 
@@ -89,6 +90,8 @@ export interface PlatformSettings {
   country_plan_price: CountryPlanPriceConfig | null;
   /** F18/S12 (M692): per-country billing-discount overrides (interval -> pct). Null = none set, so the annual/quarterly scalars apply unchanged. */
   country_discount: CountryDiscountConfig | null;
+  /** F18/S12 (M705): per-country enabled billing intervals (gate for new purchases). Null = none set, so every country is month-only. */
+  country_intervals: CountryIntervalsConfig | null;
 }
 
 // ── Sentinel Utility ──
@@ -156,6 +159,7 @@ function buildFallback(): PlatformSettings {
     country_fee: null,
     country_plan_price: null,
     country_discount: null,
+    country_intervals: null,
   };
 }
 
@@ -241,7 +245,7 @@ export async function loadPlatformSettings(
         'contract_signing_hours', 'abuse_cooldown_soft_minutes', 'abuse_cooldown_hard_minutes',
         'payout_verification_limits', 'minimum_bank_transfer', 'signup_open',
         'customer_daily_reply_limit', 'customer_daily_reply_limit_max', 'customer_repeat_message_limit',
-        'plan_features', 'country_fee', 'country_plan_price', 'country_discount',
+        'plan_features', 'country_fee', 'country_plan_price', 'country_discount', 'country_intervals',
         TWO_STEP_START_KEY,
       ]);
 
@@ -341,6 +345,9 @@ export async function loadPlatformSettings(
       country_discount: map.has('country_discount')
         ? (map.get('country_discount') as CountryDiscountConfig)
         : fallback.country_discount,
+      country_intervals: map.has('country_intervals')
+        ? (map.get('country_intervals') as CountryIntervalsConfig)
+        : fallback.country_intervals,
     };
     cacheTime = Date.now();
     return cache;
