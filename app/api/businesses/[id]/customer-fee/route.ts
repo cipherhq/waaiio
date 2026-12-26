@@ -25,6 +25,7 @@ import { getCurrencyCode, type CountryCode, type SubscriptionTier } from '@/lib/
 import { loadCountries } from '@/lib/countries';
 import { resolveTrialStatus } from '@/lib/trial-status';
 import { classifyBusinessPaymentCredential } from '@/lib/payments/saved-card-compat';
+import { resolveBusinessGateway } from '@/lib/payments/gateway-resolver';
 import type { FeeConfigSnapshot } from '@/lib/payments/calculateFee';
 import {
   isCustomerFeeOpen,
@@ -121,6 +122,16 @@ async function resolveEligibility(business: OwnedBusiness): Promise<Eligibility>
   if (!entry || entry.open !== true || entry.reading?.verdict !== 'allowed') {
     return shut('country_closed');
   }
+
+  // Which processor actually takes the money. The classification below says how the shop's
+  // account is arranged, not who processes it, so a shop with no credentials of its own
+  // classifies as `platform` whatever the country's processor is. v1 reaches Paystack only
+  // (S16), so the processor is checked first and both must agree — the same order, and the same
+  // authority, as `isSharedPlatformPaystackCompatible` (`lib/payments/saved-card-compat.ts:165`).
+  // Raised by review on PR #1589.
+  const resolvedGateway = await resolveBusinessGateway(service, business.id);
+  if (!resolvedGateway.gateway) return shut('unreadable');
+  if (resolvedGateway.gateway !== 'paystack') return shut('route_unsupported');
 
   // How this shop is paid. Only the classification is read: the routing resolver also returns
   // decrypted provider secrets, which have no business anywhere near a settings answer.
