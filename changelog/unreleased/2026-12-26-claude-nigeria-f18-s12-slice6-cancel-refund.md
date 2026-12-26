@@ -28,6 +28,10 @@ can be produced in production yet. Enablement, merge and release stay separate O
 - `app/api/admin/subscriptions/[id]/refund/route.ts` (new): admin approves a pending request with a
   single-use step-up; the provider refund runs against the original charge on Waaiio's own platform
   account (never a bank transfer), and only on provider success is the request marked refunded.
+- `supabase/catalog-deltas/710_subscription_cancel_refund.json`: the oracle-generated PostgreSQL 17
+  catalog delta for migration 710 (release-gate V3).
+- `docs/ops/710-subscription-cancel-refund-rollback.sql`: the rollback runbook — drops the new objects
+  and restores the step-up action CHECK to its M688 definition (validated on disposable PostgreSQL).
 
 **What it affects / could break**
 - `subscription-expected-price.ts` is imported by the onboarding subscribe/verify routes and both

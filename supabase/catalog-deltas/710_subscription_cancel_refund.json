@@ -1,0 +1,826 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "numeric(20,2)"
+   },
+   "after_sha256": "c58ebd77c74adb6e584f6f08638ad70529e58fb444030cee3b57ece85f4fb997",
+   "identity": "column:public.subscription_refunds.amount",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "ce327b0327ecc4a5fd6292bba96f8d0c254b1133ab66d842b80ae5a036629818",
+   "identity": "column:public.subscription_refunds.billing_interval",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "81117ee283bece21968ce90f6dc6989010bded43f72ae51337c4b6899dece971",
+   "identity": "column:public.subscription_refunds.business_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "default": "now()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "2345ce303b689acc1c28739a7cd91ae21adb5e86763657909ad0b5e37edc975d",
+   "identity": "column:public.subscription_refunds.created_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "ce327b0327ecc4a5fd6292bba96f8d0c254b1133ab66d842b80ae5a036629818",
+   "identity": "column:public.subscription_refunds.currency",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "a800f11d7bfe11855f76987a3a2fef0cb23edda75e6cf59f607338e376dfe9a9",
+   "identity": "column:public.subscription_refunds.decided_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.subscription_refunds.decided_by",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.subscription_refunds.gateway",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "default": "gen_random_uuid()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "a339e7ae31fc4c21800b5bb6d2d9ab4ecbfbafc70b1b51c78b3d14b4b8ccb1e4",
+   "identity": "column:public.subscription_refunds.id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "numeric(20,2)"
+   },
+   "after_sha256": "a5dfc3a436ba248191929217eeb8faa08bfb02ecef4b6ba89981b2b0d22e7316",
+   "identity": "column:public.subscription_refunds.monthly_rate",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "integer"
+   },
+   "after_sha256": "a6c8d5d73a7c6283af5fcb79f2b6986ca10b0b725871d938bfca78d71b861cf8",
+   "identity": "column:public.subscription_refunds.months_refunded",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.subscription_refunds.operation_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "81117ee283bece21968ce90f6dc6989010bded43f72ae51337c4b6899dece971",
+   "identity": "column:public.subscription_refunds.original_payment_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "3bf7044a61ac20a70e5c9d74cee3a2baa1d6413a54a43d0968e7bfa4a1e0528f",
+   "identity": "column:public.subscription_refunds.period_end",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "3bf7044a61ac20a70e5c9d74cee3a2baa1d6413a54a43d0968e7bfa4a1e0528f",
+   "identity": "column:public.subscription_refunds.period_start",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:public.subscription_refunds.provider_refund_reference",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:public.subscription_refunds.provider_status",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.subscription_refunds.requested_by",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "0",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "bigint"
+   },
+   "after_sha256": "e2bb5f0151bd2325b8a43f08f56d69152aeda5a25e801372b6cc6b6cbcd9e27f",
+   "identity": "column:public.subscription_refunds.reseller_reversal_minor",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "default": "'pending'::text",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "cbd392d94cb5ede263f6ddb9edf9ca4f24f9dc681e95b27eaf7fa540a5e488f3",
+   "identity": "column:public.subscription_refunds.status",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.subscription_refunds.step_up_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "f3ebda825c46143cb07f59fe365e716d42127415c2963ee07d1ac52e7a09f25d",
+   "identity": "column:public.subscription_refunds.subscription_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (action_type = ANY (ARRAY['payout_approve'::text, 'payout_reject'::text, 'payout_generate'::text, 'payout_confirm_settlement'::text, 'payout_force_settle'::text, 'provider_config'::text, 'team_grant'::text, 'team_revoke'::text, 'impersonate'::text, 'refund'::text, 'reseller_payout_approve'::text, 'reseller_payout_reject'::text, 'reseller_payout_mark_paid'::text, 'reseller_payout_generate'::text, 'commercial_config'::text, 'messaging_config'::text, 'messaging_suspension'::text, 'business_status'::text, 'channel_change_execute'::text, 'passkey_approve'::text, 'passkey_remove'::text, 'customer_suspension'::text, 'admin_broadcast'::text, 'subscription_admin_action'::text, 'signin_pause_clear'::text, 'mfa_factor_remove'::text, 'two_step_rollout'::text, 'payout_record_sent'::text, 'payout_cancel_unsent'::text, 'refund_record_outside'::text, 'refund_outside_close'::text, 'refund_debt_approve'::text, 'payout_release_withheld'::text, 'debt_writeoff_prepare'::text, 'debt_writeoff_approve'::text, 'refund_request_decide'::text, 'reply_topup'::text, 'reply_rate_set'::text, 'reply_rate_remove'::text, 'delivery_tariff_create'::text, 'delivery_setting_change'::text, 'delivery_rider_bank_approve'::text, 'delivery_rider_adjust'::text, 'delivery_rider_approve'::text, 'delivery_refund'::text, 'delivery_desk_action'::text, 'late_payment_hand_close'::text, 'late_payment_reclassify'::text, 'late_payment_custody_correct'::text, 'titan_dva_test_configure'::text, 'titan_dva_shop_enrollment'::text, 'titan_dva_test_rollout'::text, 'titan_dva_refund_reserve'::text, 'titan_dva_test_authorize_held_recovery'::text, 'titan_dva_test_reconcile_held'::text, 'titan_dva_test_repair_confirmation'::text, 'genuine_group_member_invite'::text, 'genuine_group_close'::text, 'delivery_stop_clear'::text, 'delivery_report_settings'::text, 'subscription_cancel_refund'::text]))",
+    "validated": true
+   },
+   "after_sha256": "2d70a71b5920703383b9a5a6f9fc7c5fdb8afcd102eca004cb06e44b28dcc7b8",
+   "identity": "constraint:public.admin_step_up_authorizations.admin_step_up_authorizations_action_type_check",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (amount >= 0::numeric)",
+    "validated": true
+   },
+   "after_sha256": "84150b4908c5aef530357f32ba006b25190b8d9050915153a7afb79f985e41ce",
+   "identity": "constraint:public.subscription_refunds.subscription_refunds_amount_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (amount = round(monthly_rate * months_refunded::numeric, 2))",
+    "validated": true
+   },
+   "after_sha256": "61bed905e3a5540f2cf1b3c6b94894ecc72560fd1d45d4c820f4a7e24cd5ca0b",
+   "identity": "constraint:public.subscription_refunds.subscription_refunds_amount_matches",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (billing_interval = ANY (ARRAY['quarter'::text, 'year'::text]))",
+    "validated": true
+   },
+   "after_sha256": "c782666e911aa089b88db1e5722a4f829c11783af2237645c04b4959d31ed5f3",
+   "identity": "constraint:public.subscription_refunds.subscription_refunds_billing_interval_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (business_id) REFERENCES businesses(id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "ab19c7f7a16c3250e5e6f7358f71ba405d734b216fbaa496a7d484c6f25a7d43",
+   "identity": "constraint:public.subscription_refunds.subscription_refunds_business_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (currency ~ '^[A-Z]{3}$'::text)",
+    "validated": true
+   },
+   "after_sha256": "eb4d7ed77fab2a534130269f2f79fda4f995fa235ac506a7142e57fc48525f3c",
+   "identity": "constraint:public.subscription_refunds.subscription_refunds_currency_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((status = ANY (ARRAY['success'::text, 'failed'::text])) = (decided_by IS NOT NULL AND decided_at IS NOT NULL AND step_up_id IS NOT NULL))",
+    "validated": true
+   },
+   "after_sha256": "1e13ce9ac2701cdc8e140fdd3498a1cb7927c98a231860f9f37b9c9ce6a41cdf",
+   "identity": "constraint:public.subscription_refunds.subscription_refunds_decided_fields",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (btrim(gateway) <> ''::text)",
+    "validated": true
+   },
+   "after_sha256": "892e435809592b670f3d51e2cb73f207a6b4ce4619caa87799b9497e1db730f7",
+   "identity": "constraint:public.subscription_refunds.subscription_refunds_gateway_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (monthly_rate >= 0::numeric)",
+    "validated": true
+   },
+   "after_sha256": "65646d2223ecb0c01fdeee75c6c68768b311d3cfbbd0a31fbb47a6dec98453c9",
+   "identity": "constraint:public.subscription_refunds.subscription_refunds_monthly_rate_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (months_refunded >= 0)",
+    "validated": true
+   },
+   "after_sha256": "e63dd4e8375e988156b81d414d5dc7e3ba862c18feed900c9c08aeda748a44c2",
+   "identity": "constraint:public.subscription_refunds.subscription_refunds_months_refunded_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (operation_id)",
+    "validated": true
+   },
+   "after_sha256": "360eb05f85fcce69a6d40819373c2d6560651403e0798115afc108f0be4ceb93",
+   "identity": "constraint:public.subscription_refunds.subscription_refunds_operation_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (original_payment_id) REFERENCES subscription_payments(id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "5a65dcf9004a48491627457aa6cfde8ed4ae52062699252de881f403f9d0897b",
+   "identity": "constraint:public.subscription_refunds.subscription_refunds_original_payment_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (id)",
+    "validated": true
+   },
+   "after_sha256": "ceeed3e1b6b0f71197286468986349d099d90ea1af0bc7dc10eec8147ca0bd38",
+   "identity": "constraint:public.subscription_refunds.subscription_refunds_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (status = ANY (ARRAY['pending'::text, 'provider_pending'::text, 'success'::text, 'failed'::text]))",
+    "validated": true
+   },
+   "after_sha256": "6ff351cd85886209564ce3abfad6ebe36fafb7f73d789adab3a9bc924c54f653",
+   "identity": "constraint:public.subscription_refunds.subscription_refunds_status_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (subscription_id) REFERENCES subscriptions(id) ON DELETE SET NULL",
+    "validated": true
+   },
+   "after_sha256": "91b1aa1162cb73dfdaa3cbba603fdeebafea177531939227a320d84013b5b757",
+   "identity": "constraint:public.subscription_refunds.subscription_refunds_subscription_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_request_id uuid, p_actor_id uuid, p_step_up_id uuid, p_provider_refund_reference text, p_provider_status text, p_succeeded boolean, p_now timestamp with time zone DEFAULT clock_timestamp()",
+    "body_sha256": "3b2a12958c7c827f9809e55fadb272db6eb72b39fa2c43b48eefa1d579b383c0",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "b700fff4bb434d662f067bb286f61f964fc4663bff09980954ae893dce6ef128",
+   "identity": "function:public.complete_subscription_cancel_refund(p_request_id uuid, p_actor_id uuid, p_step_up_id uuid, p_provider_refund_reference text, p_provider_status text, p_succeeded boolean, p_now timestamp with time zone)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business_id uuid, p_actor_id uuid, p_operation_id uuid, p_original_payment_id uuid, p_monthly_rate numeric, p_now timestamp with time zone DEFAULT clock_timestamp()",
+    "body_sha256": "8d54e855939b3adee7754f98c4e95aaa6e2e74c0560bcd6bcfe044e295620ef9",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "052549a724e35fcb4c15a868ad9122d951fac3b0fb61617af46ac74a16991015",
+   "identity": "function:public.open_subscription_cancel_refund_request(p_business_id uuid, p_actor_id uuid, p_operation_id uuid, p_original_payment_id uuid, p_monthly_rate numeric, p_now timestamp with time zone)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_request_id uuid, p_actor_id uuid, p_step_up_id uuid, p_provider_refund_reference text, p_provider_status text, p_succeeded boolean, p_now timestamp with time zone DEFAULT clock_timestamp()",
+    "body_sha256": "c831606e436910afe93fa74eab4353e91b0eb5ed9a66f89b7b80d4fb77d731ac",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "098705127c14f6cd4e7366058c8597f6e5b5f8e431937b7786b02036fe63c8ab",
+   "identity": "function:subscription_private.complete_subscription_cancel_refund(p_request_id uuid, p_actor_id uuid, p_step_up_id uuid, p_provider_refund_reference text, p_provider_status text, p_succeeded boolean, p_now timestamp with time zone)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business_id uuid, p_actor_id uuid, p_operation_id uuid, p_original_payment_id uuid, p_monthly_rate numeric, p_now timestamp with time zone DEFAULT clock_timestamp()",
+    "body_sha256": "e168326abf98aabdee026ddda9ecbaf033c838d1ca92703648a6ecdde96cff40",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "b4417400215263006214b6bc50dd98df348448a12778fcc29a3840de245a8553",
+   "identity": "function:subscription_private.open_subscription_cancel_refund_request(p_business_id uuid, p_actor_id uuid, p_operation_id uuid, p_original_payment_id uuid, p_monthly_rate numeric, p_now timestamp with time zone)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE INDEX subscription_refunds_business ON public.subscription_refunds USING btree (business_id, created_at DESC)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": false,
+    "valid": true
+   },
+   "after_sha256": "60456b45a5ebbcb4775831f80504b8d16d362fc318701185e299af7bf7b20e0e",
+   "identity": "index:public.subscription_refunds.subscription_refunds_business",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX subscription_refunds_one_live_per_charge ON public.subscription_refunds USING btree (original_payment_id) WHERE (status = ANY (ARRAY['pending'::text, 'provider_pending'::text, 'success'::text]))",
+    "predicate": "(status = ANY (ARRAY['pending'::text, 'provider_pending'::text, 'success'::text]))",
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "3cf526107889dc5279448a6e4425d410992e617d67b3e0fd523613d16f55152b",
+   "identity": "index:public.subscription_refunds.subscription_refunds_one_live_per_charge",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX subscription_refunds_operation_id_key ON public.subscription_refunds USING btree (operation_id)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "ac47b381077c34e015c66dcb0f37acd90d0f6952f9f9f2da3dd6083d6fb5b9f5",
+   "identity": "index:public.subscription_refunds.subscription_refunds_operation_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX subscription_refunds_pkey ON public.subscription_refunds USING btree (id)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "a913dbfc532dcf51ce02f21d45a06793aee71b27ead8d381bc32e47fa28770a7",
+   "identity": "index:public.subscription_refunds.subscription_refunds_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "command": "SELECT",
+    "permissive": "PERMISSIVE",
+    "roles": [
+     "authenticated"
+    ],
+    "using": "(business_id IN ( SELECT b.id\n   FROM businesses b\n  WHERE (b.owner_id = ( SELECT auth.uid() AS uid))))",
+    "with_check": null
+   },
+   "after_sha256": "50b40518b85473c212b4317abf4ba1f11d0c3eeac2574facc5211f92133fbcf4",
+   "identity": "policy:public.subscription_refunds.subscription_refunds_owner_read_710",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "c8b17fa0421ab69722bac36aa1e25300c6e52364d1ddfefbab62b0c60217afe0",
+   "identity": "table:public.subscription_refunds",
+   "operation": "add"
+  }
+ ],
+ "migration": "710_subscription_cancel_refund.sql",
+ "migration_sha256": "beb63da46a7d95cacdfac94db5a012e2e33e09ef71a0660f35336a2c9cf0531d",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}
