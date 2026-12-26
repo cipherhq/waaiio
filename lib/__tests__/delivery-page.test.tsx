@@ -2,7 +2,7 @@
 /** The Delivery page (agreed by the Owner 2026-12-25): what shops can do with their own riders today, and no more. */
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 
 vi.mock('@/lib/channels/own-number-open', () => ({ ownNumberOpenToEveryone: async () => false }));
 vi.mock('@/lib/supabase/service', () => ({ createServiceClient: () => { throw new Error('no database in this test'); } }));
@@ -10,7 +10,7 @@ vi.mock('@/lib/supabase/service', () => ({ createServiceClient: () => { throw ne
 import DeliveryPage from '@/app/(marketing)/delivery/page';
 import FaqPage from '@/app/(marketing)/faq/page';
 import sitemap from '@/app/sitemap';
-import { CUSTOMER_WA, RIDER_WA } from '@/lib/rider-dispatch/whatsapp-copy';
+import { RIDER_WA } from '@/lib/rider-dispatch/whatsapp-copy';
 
 afterEach(cleanup);
 
@@ -63,29 +63,22 @@ describe('Delivery page', () => {
     expect(answer('Can customers pay on delivery?')).toBe('Orders sent to riders through Waaiio must be paid first.');
   });
 
-  it('shows the messages the bot really sends, with one order and one code throughout', () => {
+  it('shows the job message the bot really sends, with its bold words in bold', () => {
     render(<DeliveryPage />);
     const shop = 'Amaka’s Kitchen';
-    const order = 'WA-OR-3629';
     const [offer, accepted] = messages(`Tunde, a rider for ${shop}`);
-    expect(offer).toBe(`${sent(RIDER_WA.offer({ shop, pickupArea: 'Yaba', dropoffArea: 'Surulere', items: 3, ref: order, ready: RIDER_WA.readyNow }))}8:40 PMAcceptCan't take it`);
+    expect(offer).toBe(`${sent(RIDER_WA.offer({ shop, pickupArea: 'Yaba', dropoffArea: 'Surulere', items: 3, ref: 'WA-OR-3629', ready: RIDER_WA.readyNow }))}8:40 PMAcceptCan't take it`);
     expect(accepted).toBe('Accept8:41 PM');
-    const rider = messages('Tunde, your rider');
-    expect(rider).toEqual([
-      `${sent(RIDER_WA.pickedUp(order))}8:52 PMDelivered`, 'Delivered9:10 PM', `${sent(RIDER_WA.askCode(order))}9:10 PM`, '40719:11 PM', `${sent(RIDER_WA.delivered(order))}9:11 PM`,
-    ]);
-    const customer = messages('Dami, your customer');
-    expect(customer).toEqual([
-      `${sent(CUSTOMER_WA.onTheWay(order, shop, 'Tunde', '4071'))}8:52 PMTrackAll good 👍`, 'Track9:00 PM',
-      `${sent(CUSTOMER_WA.trackPickedUp(order, 8))}9:00 PM`, `${sent(CUSTOMER_WA.delivered(order, shop))}9:11 PM`,
-    ]);
+    expect(screen.getByText('New delivery job — Amaka’s Kitchen').tagName).toBe('B');
     expect(text()).not.toContain('*');
   });
 
-  it('shows the bot’s bold words in bold', () => {
+  it('lets visitors follow a delivery themselves, from both sides', () => {
     render(<DeliveryPage />);
-    expect(screen.getByText('New delivery job — Amaka’s Kitchen').tagName).toBe('B');
-    expect(screen.getAllByText('4071').some((x) => x.tagName === 'B')).toBe(true);
+    const section = screen.getByRole('heading', { name: 'See it from both sides' }).closest('section')!;
+    expect(within(section).getByRole('button', { pressed: true }).textContent).toBe('Get a delivery');
+    expect(within(section).getByRole('log').textContent).toContain('Select your delivery zone:');
+    expect(within(section).getByText('What the owner sees')).toBeTruthy();
   });
 
   it('every link goes somewhere real', () => {

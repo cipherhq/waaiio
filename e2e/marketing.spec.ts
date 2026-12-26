@@ -15,10 +15,31 @@ test.describe('Marketing Pages', () => {
   });
 
   test('homepage test chat can be used', async ({ page }) => {
+    // With motion off the bot answers without its typing pause. The Delivery test below keeps the pause.
+    await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto('/');
+    // On a short screen the cookie banner covers the chat's list until it is answered.
+    await page.getByRole('button', { name: 'Reject Non-Essential' }).click();
     await page.getByRole('link', { name: 'Try the chat' }).click();
-    await page.getByTestId('demo-options').getByRole('button', { name: 'Manicure' }).click();
-    await expect(page.getByRole('log')).toContainText('Choose a date for your appointment.');
+    await page.getByRole('group', { name: 'Pick an example' }).getByRole('button', { name: 'Buy a ticket' }).click();
+    const chat = page.getByRole('log', { name: 'Practice chat' });
+    await chat.getByRole('button', { name: 'View Events' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Rooftop Highlife Night' }).click();
+    for (const answer of ['2 tickets', 'I Accept & Confirm', "I've Paid"]) {
+      await expect(chat).not.toContainText('Ticket Confirmed!');
+      await chat.getByRole('button', { name: answer, exact: true }).click();
+    }
+    await expect(chat).toContainText('Ticket Confirmed!');
+    await chat.getByRole('button', { name: 'See your tickets full size' }).click();
+    await expect(page.getByRole('dialog', { name: 'Your tickets' }).getByRole('img')).toHaveCount(2);
+  });
+
+  test('delivery page chat starts with a delivery', async ({ page }) => {
+    await page.goto('/delivery');
+    await expect(page.getByRole('button', { name: 'Get a delivery', pressed: true })).toBeVisible();
+    await page.getByRole('log', { name: 'Practice chat' }).getByRole('button', { name: 'Choose Zone' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Yaba' }).click();
+    await expect(page.getByRole('log', { name: 'Practice chat' })).toContainText('Please type your delivery address');
   });
 
   test('FAQ page answers a search and opens from the header', async ({ page }) => {

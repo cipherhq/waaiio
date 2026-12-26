@@ -15,7 +15,6 @@ vi.mock('framer-motion', () => ({
   motion: new Proxy({}, { get: (_t, tag: string) => ({ children, className }: { children?: React.ReactNode; className?: string }) => React.createElement(tag, { className }, children) }),
   useScroll: () => ({ scrollYProgress: 0 }), useTransform: () => 0, useReducedMotion: () => true, useInView: () => true,
 }));
-vi.mock('@/components/marketing/LiveBotDemo', () => ({ default: () => null }));
 vi.mock('@/components/dashboard/DashboardProvider', () => ({ useDashboard: () => ({ business: { id: 'reseller-biz' }, switchBusiness: vi.fn() }) }));
 vi.mock('@/components/marketing/AnimatedSection', () => ({ default: ({ children }: { children?: React.ReactNode }) => <div>{children}</div> }));
 

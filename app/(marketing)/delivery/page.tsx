@@ -2,9 +2,11 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { botWords, Event, Message, Thread } from '@/components/marketing/ChatSample';
 import FaqItem from '@/components/marketing/FaqItem';
+import PracticeChat from '@/components/marketing/PracticeChat';
+import { PRACTICE_CHATS } from '@/components/marketing/practice-chats';
 import TryWaaiio from '@/components/marketing/TryWaaiio';
 import look from '@/components/marketing/site.module.css';
-import { CUSTOMER_WA, RIDER_WA } from '@/lib/rider-dispatch/whatsapp-copy';
+import { RIDER_WA } from '@/lib/rider-dispatch/whatsapp-copy';
 import styles from './delivery.module.css';
 
 const baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://www.waaiio.com';
@@ -19,7 +21,6 @@ export const metadata: Metadata = {
 
 const SHOP = 'Amaka’s Kitchen';
 const ORDER = 'WA-OR-3629';
-const CODE = '4071';
 
 const STEPS = [
   ['You mark the order Ready', 'It has to be paid in full first. Your riders who are on duty and free all get the job at once.'],
@@ -87,24 +88,8 @@ export default function DeliveryPage() {
         <section className={styles.sides}>
           <div className={look.wrap}>
             <h2 className={look.title}>See it from both sides</h2>
-            <p className={look.lead}>What your rider and your customer read on WhatsApp. The people are made up.</p>
-            <div className={styles.phones}>
-              <Thread>
-                <Event>Tunde, your rider</Event>
-                <Message time="8:52 PM" answers={[RIDER_WA.buttons.delivered]}>{botWords(RIDER_WA.pickedUp(ORDER))}</Message>
-                <Message mine time="9:10 PM">{RIDER_WA.buttons.delivered}</Message>
-                <Message time="9:10 PM">{botWords(RIDER_WA.askCode(ORDER))}</Message>
-                <Message mine time="9:11 PM">{CODE}</Message>
-                <Message time="9:11 PM">{botWords(RIDER_WA.delivered(ORDER))}</Message>
-              </Thread>
-              <Thread>
-                <Event>Dami, your customer</Event>
-                <Message time="8:52 PM" answers={[CUSTOMER_WA.buttons.track, CUSTOMER_WA.buttons.allGood]}>{botWords(CUSTOMER_WA.onTheWay(ORDER, SHOP, 'Tunde', CODE))}</Message>
-                <Message mine time="9:00 PM">{CUSTOMER_WA.buttons.track}</Message>
-                <Message time="9:00 PM">{botWords(CUSTOMER_WA.trackPickedUp(ORDER, 8))}</Message>
-                <Message time="9:11 PM">{botWords(CUSTOMER_WA.delivered(ORDER, SHOP))}</Message>
-              </Thread>
-            </div>
+            <p className={look.lead}>Order some food and follow it to the door.</p>
+            <PracticeChat chats={PRACTICE_CHATS} start="delivery" />
           </div>
         </section>
 

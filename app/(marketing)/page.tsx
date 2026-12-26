@@ -1,9 +1,10 @@
 import type { Metadata } from 'next';
 import Image from 'next/image';
 import Link from 'next/link';
-import dynamicImport from 'next/dynamic';
 import { Event, Message, Thread } from '@/components/marketing/ChatSample';
 import IconDrift from '@/components/marketing/IconDrift';
+import PracticeChat from '@/components/marketing/PracticeChat';
+import { PRACTICE_CHATS } from '@/components/marketing/practice-chats';
 import TryWaaiio from '@/components/marketing/TryWaaiio';
 import look from '@/components/marketing/site.module.css';
 import HomeHero from './HomeHero';
@@ -98,10 +99,6 @@ const JSON_LD_APP = {
 /** Hero examples that may open the page (HomeHero.tsx). Not 5, the riders: someone new should meet a shop first. */
 const OPENERS = [0, 1, 2, 3, 4, 6];
 
-const LiveBotDemo = dynamicImport(() => import('@/components/marketing/LiveBotDemo'), {
-  loading: () => <div className="mx-auto h-[400px] max-w-md animate-pulse rounded-2xl bg-white/60 motion-reduce:animate-none" />,
-});
-
 function Hour({ time, children, className = '' }: { time: string; children: React.ReactNode; className?: string }) {
   return <h2 className={`${look.title} ${className}`}><span className={styles.clock}>{time}</span>{' '}{children}</h2>;
 }
@@ -130,12 +127,10 @@ export default async function HomePage() {
 
         <section id="try" className={styles.try}>
           <IconDrift light icons={['bag', 'whatsapp', 'calendar', 'rider', 'ticket', 'star', 'box', 'chat', 'bell']} />
-          <div className={`${look.wrap} ${look.over} ${styles.columns}`}>
-            <div>
-              <Hour time="Now you.">Try the chat.</Hour>
-              <p className={look.lead}>Tap through a booking, a food order or a ticket. The shops are made up.</p>
-            </div>
-            <div data-clear="" data-solid="" className="rounded-[22px] bg-white px-2 py-7 sm:px-8"><LiveBotDemo /></div>
+          <div className={`${look.wrap} ${look.over}`}>
+            <Hour time="Now you.">Try the chat.</Hour>
+            <p className={look.lead}>The shops are made up and the chats are shortened, but the steps follow the real bot. You’ll also see what the owner sees.</p>
+            <PracticeChat chats={PRACTICE_CHATS} start="order" />
           </div>
         </section>
 
