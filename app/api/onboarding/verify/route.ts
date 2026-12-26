@@ -9,6 +9,7 @@ import { PRICING_TIERS, type SubscriptionTier } from '@/lib/constants';
 import type { CapabilityId } from '@/lib/capabilities/types';
 import { initCapabilities } from '@/lib/capabilities/service';
 import { logAdminAudit } from '@/lib/admin-audit';
+import { billingPeriodEndFrom, ALL_BILLING_INTERVALS, type BillingInterval } from '@/lib/payments/billingInterval';
 
 export async function POST(request: NextRequest) {
   try {
@@ -24,7 +25,7 @@ export async function POST(request: NextRequest) {
 
     let businessId: string | undefined;
     let plan: string | undefined;
-    let billingInterval: 'month' | 'year' = 'month';
+    let billingInterval: BillingInterval = 'month';
     let amountSmallest = 0; // amount in smallest currency unit (kobo/cents)
     let gateway: string = 'none';
     let currency: string = 'NGN';
@@ -92,15 +93,18 @@ export async function POST(request: NextRequest) {
           { status: 400 },
         );
       }
-      // Only monthly billing supported for #263 — require exactly 'month'
+      // Billing interval comes from server-set, provider-held metadata (F18/S12 slice 5). Accept any
+      // known interval; the amount recompute below is the authority for the interval the evidence carries.
+      // An unknown/missing interval is refused. (The country gate is a subscribe-time control and is not
+      // re-applied here, so a term bought while enabled still verifies if the config later changes.)
       const stripeInterval = metadata?.billing_interval;
-      if (stripeInterval !== 'month') {
+      if (!(ALL_BILLING_INTERVALS as readonly string[]).includes(stripeInterval ?? '')) {
         return NextResponse.json(
-          { message: stripeInterval === 'year' ? 'Annual billing is not yet supported' : `Invalid or missing billing interval "${stripeInterval}"` },
+          { message: `Invalid or missing billing interval "${stripeInterval}"` },
           { status: 400 },
         );
       }
-      billingInterval = 'month';
+      billingInterval = stripeInterval as BillingInterval;
       amountSmallest = session.amount_total;
       if (!amountSmallest || amountSmallest <= 0) {
         return NextResponse.json(
@@ -151,9 +155,9 @@ export async function POST(request: NextRequest) {
       // If Stripe subscription period not available, derive from checkout session.created
       if (!stripePeriodStart && session.created) {
         stripePeriodStart = new Date(session.created * 1000).toISOString();
-        const endDate = new Date(session.created * 1000);
-        endDate.setDate(endDate.getDate() + 30);
-        stripePeriodEnd = endDate.toISOString();
+        // Interval-correct term end (F18/S12 slice 5): month = +30 days as before, quarter/year = +3/+12
+        // calendar months. Only reached when Stripe's own current_period_end is unavailable.
+        stripePeriodEnd = billingPeriodEndFrom(new Date(session.created * 1000), billingInterval).toISOString();
       }
     }
     // ── Paystack verification ──
@@ -202,15 +206,18 @@ export async function POST(request: NextRequest) {
           { status: 400 },
         );
       }
-      // Only monthly billing supported for #263 — require exactly 'month'
+      // Billing interval comes from server-set, provider-held metadata (F18/S12 slice 5). Accept any
+      // known interval; the amount recompute below is the authority for the interval the evidence carries.
+      // An unknown/missing interval is refused. (The country gate is a subscribe-time control and is not
+      // re-applied here, so a term bought while enabled still verifies if the config later changes.)
       const paystackInterval = metadata?.billing_interval;
-      if (paystackInterval !== 'month') {
+      if (!(ALL_BILLING_INTERVALS as readonly string[]).includes(paystackInterval ?? '')) {
         return NextResponse.json(
-          { message: paystackInterval === 'year' ? 'Annual billing is not yet supported' : `Invalid or missing billing interval "${paystackInterval}"` },
+          { message: `Invalid or missing billing interval "${paystackInterval}"` },
           { status: 400 },
         );
       }
-      billingInterval = 'month';
+      billingInterval = paystackInterval as BillingInterval;
       amountSmallest = data.data.amount;
       if (!amountSmallest || amountSmallest <= 0) {
         return NextResponse.json(
@@ -239,9 +246,9 @@ export async function POST(request: NextRequest) {
       }
       providerPaymentTimestamp = new Date(paystackTs).toISOString();
       providerPeriodStart = new Date(paystackTs).toISOString();
-      const endDate = new Date(paystackTs);
-      endDate.setDate(endDate.getDate() + 30);
-      providerPeriodEnd = endDate.toISOString();
+      // Interval-correct term end (F18/S12 slice 5): month = +30 days as before, quarter/year = +3/+12
+      // calendar months. Paystack has no provider period for this charge, so the term is derived here.
+      providerPeriodEnd = billingPeriodEndFrom(new Date(paystackTs), billingInterval).toISOString();
     }
     // ── Free tier (no payment required) ──
     else if (bodyBusinessId && bodyPlan) {
@@ -280,11 +287,14 @@ export async function POST(request: NextRequest) {
     // Check the Paystack amount and currency against the server-side plan price
     // (same source as the subscribe route) before anything is written. The
     // subscription row is created from the payment only after this passes.
-    // Stripe Checkout sessions are created by the subscribe route with server
-    // prices, so the Stripe path is unchanged.
-    if (gateway === 'paystack') {
+    // Server recompute is the amount authority for the interval the evidence carries (O4): recompute the
+    // expected price and refuse if the ACTUAL charge doesn't match. Never trusts the metadata price-lock.
+    // Paystack runs it for every interval (unchanged for month). Stripe month is left as-is — its session
+    // is server-created, so the amount is already server-set (A11, byte-for-byte); Stripe non-month opts
+    // in so the newly-accepted longer terms are governed by the recompute too.
+    if (gateway === 'paystack' || billingInterval !== 'month') {
       const { resolveExpectedPlanPrice } = await import('@/lib/payments/subscription-expected-price');
-      const expected = await resolveExpectedPlanPrice(service, businessId, plan);
+      const expected = await resolveExpectedPlanPrice(service, businessId, plan, billingInterval);
       if (!expected.ok) {
         console.warn('[ONBOARDING-VERIFY] Plan price unavailable:', businessId, expected.reason);
         return NextResponse.json(

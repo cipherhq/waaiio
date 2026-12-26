@@ -595,9 +595,10 @@ describe('Stripe webhook: paid subscription failure paths', () => {
     expect(json.error).toMatch(/billing interval/i);
   });
 
-  it('checkout: annual billing_interval in metadata → returns 500', async () => {
+  it('checkout: unknown billing_interval in metadata → returns 500', async () => {
+    // F18/S12 slice 5: month/quarter/year are known intervals; an unknown value is still refused.
     const event = buildStripeCheckoutEvent({
-      metadata: { type: 'whatsapp_subscription', business_id: 'biz-1', plan: 'growth', billing_interval: 'year' },
+      metadata: { type: 'whatsapp_subscription', business_id: 'biz-1', plan: 'growth', billing_interval: 'decade' },
     });
     const { status, json } = await callStripeWebhook(event, {
       subscriptionRecord: { id: 'sub-1' },
@@ -1108,7 +1109,8 @@ describe('Onboarding verify: paid subscription failure paths', () => {
     expect(json.message).toMatch(/billing interval/i);
   });
 
-  it('Stripe: annual billing_interval → returns 400', async () => {
+  it('Stripe: unknown billing_interval → returns 400', async () => {
+    // F18/S12 slice 5: month/quarter/year are known intervals; an unknown value is still refused.
     const { status, json } = await callOnboardingVerify(
       { reference: 'cs_test_1' },
       {
@@ -1117,12 +1119,12 @@ describe('Onboarding verify: paid subscription failure paths', () => {
           amount_total: 500000,
           currency: 'ngn',
           created: Math.floor(Date.now() / 1000),
-          metadata: { type: 'whatsapp_subscription', business_id: 'biz-1', plan: 'growth', billing_interval: 'year' },
+          metadata: { type: 'whatsapp_subscription', business_id: 'biz-1', plan: 'growth', billing_interval: 'decade' },
         },
       },
     );
     expect(status).toBe(400);
-    expect(json.message).toMatch(/annual/i);
+    expect(json.message).toMatch(/billing interval/i);
   });
 
   it('Stripe: missing currency from provider → returns 500', async () => {

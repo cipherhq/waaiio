@@ -15,6 +15,7 @@ import { getRequestId } from '@/lib/observability';
 import { createWebhookLogger } from '@/lib/observability/webhooks';
 import { sanitizeFilterValue } from '@/lib/utils/sanitize';
 import { resolveChargeRole, type ResolverResult } from '@/lib/payments/charge-role-resolver';
+import { billingPeriodEndFrom, ALL_BILLING_INTERVALS, type BillingInterval } from '@/lib/payments/billingInterval';
 
 export const maxDuration = 60;
 
@@ -701,7 +702,7 @@ export async function POST(request: NextRequest) {
       if (paystackSubCode || planObject) {
         const { data: platformSub } = await supabase
           .from('subscriptions')
-          .select('id, business_id, plan, paystack_subscription_code')
+          .select('id, business_id, plan, paystack_subscription_code, billing_interval')
           .eq('paystack_subscription_code', paystackSubCode || '')
           .single();
 
@@ -713,11 +714,16 @@ export async function POST(request: NextRequest) {
             logger.error('[PAYSTACK-WEBHOOK] Missing provider payment timestamp for renewal', { reference });
             return NextResponse.json({ error: 'Missing provider timestamp' }, { status: 500 });
           }
+          // Renewal interval comes from the subscription row (a renewal charge carries no checkout
+          // metadata). Interval-correct term end (F18/S12 slice 5): month = +30 days as before,
+          // quarter/year = +3/+12 calendar months. An unknown stored value falls back to month.
+          const renewalInterval: BillingInterval =
+            (ALL_BILLING_INTERVALS as readonly string[]).includes((platformSub.billing_interval as string) ?? '')
+              ? (platformSub.billing_interval as BillingInterval)
+              : 'month';
           const periodStartDate = new Date(paidAt);
-          const periodEndDate = new Date(periodStartDate);
-          periodEndDate.setDate(periodEndDate.getDate() + 30);
           const periodStartIso = periodStartDate.toISOString();
-          const periodEndIso = periodEndDate.toISOString();
+          const periodEndIso = billingPeriodEndFrom(periodStartDate, renewalInterval).toISOString();
 
           // NO pre-write of periods to subscriptions — activate_paid_subscription RPC
           // performs authoritative period synchronization after all validation succeeds.
@@ -749,6 +755,16 @@ export async function POST(request: NextRequest) {
             logger.error('[PAYSTACK-WEBHOOK] Missing or invalid charge amount', { reference, amount: chargeAmountKobo });
             return NextResponse.json({ error: 'Missing or invalid provider amount' }, { status: 500 });
           }
+          // O4 amount authority for non-month renewals: recompute the expected price and refuse on
+          // mismatch; never trust a provider-reported amount blindly. Month is unchanged (A11).
+          if (renewalInterval !== 'month') {
+            const { resolveExpectedPlanPrice } = await import('@/lib/payments/subscription-expected-price');
+            const expected = await resolveExpectedPlanPrice(supabase, platformSub.business_id, platformSub.plan, renewalInterval);
+            if (!expected.ok || renewalCurrency !== expected.currency || chargeAmountKobo !== expected.amountMinor) {
+              logger.error('[PAYSTACK-WEBHOOK] Renewal amount/currency mismatch', { businessId: platformSub.business_id, renewalInterval });
+              return NextResponse.json({ error: 'amount_mismatch' }, { status: 400 });
+            }
+          }
 
           // Persist payment evidence BEFORE calling activation RPC
           // Store amount in smallest unit (kobo) — NOT converted to naira
@@ -757,7 +773,7 @@ export async function POST(request: NextRequest) {
             subscription_id: platformSub.id,
             amount: chargeAmountKobo,
             currency: renewalCurrency,
-            billing_interval: 'month',
+            billing_interval: renewalInterval,
             gateway: 'paystack',
             gateway_reference: reference,
             provider_reference: reference,
@@ -835,7 +851,7 @@ export async function POST(request: NextRequest) {
                   platformSub.plan,
                   String(chargeAmountDisplay),
                   renewalCurrency,
-                  periodEndDate.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }),
+                  new Date(periodEndIso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }),
                 );
                 await sendEmail({ to: profile.email, subject, html });
               }
