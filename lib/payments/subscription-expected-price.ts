@@ -53,12 +53,22 @@ export function expectedIntervalMinor(monthlyMajor: number, interval: BillingInt
   return Math.floor((monthlyMajor * intervalMonths(interval) * (100 - pct)) / 100) * 100;
 }
 
-export async function resolveExpectedPlanPrice(
+type ResolvedPlanPricing =
+  | { ok: false; reason: string }
+  | { ok: true; effectivePrice: number; discountPct: number; currency: string };
+
+/**
+ * The shared country→plan→price→discount resolution behind both the expected term total and the
+ * discounted monthly rate. Returns the (override-applied) monthly price in major units, the interval
+ * discount percentage (0 for month), and the country's currency. Kept private so the two public
+ * callers cannot drift apart (Golden Rule 11).
+ */
+async function resolvePlanPricing(
   service: SupabaseClient,
   businessId: string,
   plan: string,
-  interval: BillingInterval = 'month',
-): Promise<ExpectedPlanPrice> {
+  interval: BillingInterval,
+): Promise<ResolvedPlanPricing> {
   const { data: biz, error: bizErr } = await service
     .from('businesses')
     .select('country_code')
@@ -96,14 +106,8 @@ export async function resolveExpectedPlanPrice(
   const override = resolveCountryPlanPrice(settings.country_plan_price, countryCode, plan);
   const effectivePrice = override ? override.price : tierPricing.price;
 
-  // F18/S12(f): interval-aware expected amount. 'month' is byte-for-byte the pre-F18 behaviour; the
-  // longer cadences prepay `intervalMonths` months of the (overridden) monthly price, less the interval
-  // discount. month → 0 discount. The discounted multi-month total is truncated to whole MAJOR units, to
-  // the merchant's benefit (the Owner-approved naira model; enabling a subunit currency is a future Owner
-  // decision — F18 is NG-first and other countries stay month-only until set). Inert until a country's
-  // intervals are enabled: no non-month purchase can start otherwise.
   // The interval discount: a per-country override (M692) wins over the platform scalar, which is the
-  // default. month carries no discount. The clamp/fail-safe lives in expectedIntervalMinor.
+  // default. month carries no discount.
   let discountPct = 0;
   if (interval !== 'month') {
     const label = interval === 'year' ? 'annual' : 'quarterly';
@@ -114,9 +118,63 @@ export async function resolveExpectedPlanPrice(
     discountPct = overridePct ?? scalarPct;
   }
 
+  return { ok: true, effectivePrice, discountPct, currency: gatewayResult.currency.toUpperCase() };
+}
+
+/**
+ * The discounted monthly rate (major units) the merchant pays per month on a quarter/year term:
+ * `floor(monthlyMajor × (100 − discountPct) / 100)`. Floored to whole major units so that, for any
+ * number of whole months, `rate × months ≤ expectedIntervalMinor(...)` term total — a cancel refund is
+ * always to the merchant's benefit and never over-refunds. `month` carries no discount. A bad
+ * `discountPct` fails safe to 0 (never widens the refund). Pure, so it is unit-tested on synthetic numbers.
+ */
+export function discountedMonthlyMajor(monthlyMajor: number, interval: BillingInterval, discountPct: number): number {
+  if (interval === 'month') return Math.floor(monthlyMajor);
+  const pct = typeof discountPct === 'number' && Number.isFinite(discountPct)
+    ? Math.min(100, Math.max(0, Math.trunc(discountPct)))
+    : 0;
+  return Math.floor((monthlyMajor * (100 - pct)) / 100);
+}
+
+export async function resolveExpectedPlanPrice(
+  service: SupabaseClient,
+  businessId: string,
+  plan: string,
+  interval: BillingInterval = 'month',
+): Promise<ExpectedPlanPrice> {
+  const resolved = await resolvePlanPricing(service, businessId, plan, interval);
+  if (!resolved.ok) return resolved;
+
+  // F18/S12(f): interval-aware expected amount. 'month' is byte-for-byte the pre-F18 behaviour; the
+  // longer cadences prepay `intervalMonths` months of the (overridden) monthly price, less the interval
+  // discount. The discounted multi-month total is truncated to whole MAJOR units, to the merchant's
+  // benefit (the Owner-approved naira model). Inert until a country's intervals are enabled. The
+  // clamp/fail-safe lives in expectedIntervalMinor.
   return {
     ok: true,
-    amountMinor: expectedIntervalMinor(effectivePrice, interval, discountPct),
-    currency: gatewayResult.currency.toUpperCase(),
+    amountMinor: expectedIntervalMinor(resolved.effectivePrice, interval, resolved.discountPct),
+    currency: resolved.currency,
   };
+}
+
+export type DiscountedMonthlyRate =
+  | { ok: true; rateMajor: number; currency: string }
+  | { ok: false; reason: string };
+
+/**
+ * The discounted monthly rate the merchant paid for a quarter/year term, in MAJOR units (F18/S12 slice 6,
+ * #1602 r4 F3). It is `floor(monthlyPrice × (100 − discountPct) / 100)`, so `rateMajor × months` can never
+ * exceed the (floored) term total `expectedIntervalMinor` charged — a cancel refund is always to the
+ * merchant's benefit and never over-refunds. `month` carries no discount. Used by the cancel-refund
+ * proration; inert until a country's intervals are enabled, since no quarter/year term can exist yet.
+ */
+export async function resolveDiscountedMonthlyRate(
+  service: SupabaseClient,
+  businessId: string,
+  plan: string,
+  interval: BillingInterval,
+): Promise<DiscountedMonthlyRate> {
+  const resolved = await resolvePlanPricing(service, businessId, plan, interval);
+  if (!resolved.ok) return resolved;
+  return { ok: true, rateMajor: discountedMonthlyMajor(resolved.effectivePrice, interval, resolved.discountPct), currency: resolved.currency };
 }
