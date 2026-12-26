@@ -203,14 +203,25 @@ GRANT EXECUTE ON FUNCTION private.customer_fee_set_shop_switch(uuid, uuid, boole
 GRANT EXECUTE ON FUNCTION public.svc_customer_fee_set_shop_switch(uuid, uuid, boolean, integer)
   TO service_role;
 
--- ── 6. Prove the append-only rule, rather than trusting that the grants above were written right ──
+-- ── 6. Check that the grants above were written as intended, at the moment they are written ──
+--
+-- What this check is, and what it is not. It reads the grants a few lines after this migration
+-- set them, so it catches a mistake in THIS file: a REVOKE that missed a role, a GRANT with a
+-- privilege too many. It cannot catch a later migration widening them, for two reasons — an
+-- already-applied migration never runs again, and the repair step above would in any case put the
+-- grant back before this check looked at it. Credit for guarding the invariant against a later
+-- widening belongs to `lib/__tests__/customer-fee-shop-switch-db.test.ts`, which asserts it
+-- against the FINAL cumulative state after the whole chain has replayed: after the full replay,
+-- no role but the table's owner holds write on the history table, and none of the public roles
+-- holds anything but read on the settings table. That is the assertion a widening trips.
+-- Corrected after review on PR #1589, which proved this check succeeds on a widened grant.
 DO $m706_check$
 DECLARE
   v_bad text;
   v_owner text;
 BEGIN
-  -- No role that the application ever connects as may update or delete a history row. A grant
-  -- added by a later migration would break S24 silently, so this fails the migration instead.
+  -- No role that the application ever connects as may update or delete a history row. A mistake
+  -- in the REVOKE and GRANT pair above fails this migration rather than shipping quietly.
   --
   -- The table's own owner is excluded, and that exclusion is a statement of fact rather than a
   -- loophole: a table's owner implicitly holds every privilege on it and cannot be revoked from

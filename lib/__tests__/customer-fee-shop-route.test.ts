@@ -25,6 +25,12 @@ const h = vi.hoisted(() => ({
   taxEnabled: false,
   /** A country entry that is open on every route, so only the gateway check can refuse. */
   open: true as boolean,
+  /** Whether the config read itself fails, which leaves the country's state unknown. */
+  configUnreadable: false,
+  /** Every call to the one writer, so a refusal can be shown to have written nothing (S24). */
+  writes: [] as Record<string, unknown>[],
+  /** Make the writer fail, to reach the "nothing changed" answer (F3). */
+  writeFails: false,
 }));
 
 const BUSINESS: Row = {
@@ -76,11 +82,21 @@ function snapshot() {
 function database() {
   return {
     auth: { getUser: async () => ({ data: { user: { id: 'owner-1' } } }) },
+    async rpc(name: string, args: Record<string, unknown>) {
+      h.writes.push({ name, ...args });
+      return h.writeFails
+        ? { data: null, error: { message: 'synthetic write failure' } }
+        : { data: null, error: null };
+    },
     from(table: string) {
       const chain: Row = {};
       const result = async () => {
         if (table === 'businesses') return { data: BUSINESS, error: null };
-        if (table === 'platform_config_versions') return { data: { config_snapshot: snapshot() }, error: null };
+        if (table === 'platform_config_versions') {
+          return h.configUnreadable
+            ? { data: null, error: { message: 'synthetic config read failure' } }
+            : { data: { config_snapshot: snapshot() }, error: null };
+        }
         if (table === 'merchant_tax_settings') return { data: { enabled: h.taxEnabled }, error: null };
         if (table === 'customer_fee_shop_settings') return { data: null, error: null };
         if (table === 'customer_fee_shop_changes') return { data: null, error: null, count: 0 };
@@ -116,6 +132,18 @@ vi.mock('@/lib/constants', async (importOriginal) => {
 
 let route: typeof import('@/app/api/businesses/[id]/customer-fee/route');
 
+async function put(body: unknown) {
+  const response = await route.PUT(
+    new NextRequest('http://localhost/api/businesses/biz-1/customer-fee', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }),
+    { params: Promise.resolve({ id: 'biz-1' }) },
+  );
+  return { status: response.status, body: await response.json() };
+}
+
 async function get() {
   const response = await route.GET(
     new NextRequest('http://localhost/api/businesses/biz-1/customer-fee'),
@@ -126,6 +154,7 @@ async function get() {
 
 beforeEach(async () => {
   h.gateway = 'paystack'; h.classification = 'platform'; h.taxEnabled = false; h.open = true;
+  h.configUnreadable = false; h.writes = []; h.writeFails = false;
   route = await import('@/app/api/businesses/[id]/customer-fee/route');
 });
 afterEach(() => { vi.clearAllMocks(); });
@@ -195,5 +224,93 @@ describe('GET /api/businesses/[id]/customer-fee — which processor takes the mo
     expect(body.lock?.reason).toBe('country_closed');
     expect(body.example).toBeNull();
     expect(body.showNotice).toBe(false);
+  });
+});
+
+describe('GET — a read that leaves the country unknown shows no section (F4)', () => {
+  it('a failed settings read is not available, so the section renders nothing', async () => {
+    h.configUnreadable = true;
+    const { body } = await get();
+    // Raised by review on PR #1589: before this, a closed country could still show the section
+    // saying "We could not check this just now", where F4 says nothing at all should appear.
+    expect(body.available).toBe(false);
+    expect(body.lock?.reason).toBe('unreadable');
+    expect(body.showNotice).toBe(false);
+  });
+
+  it('a read that fails after the country is known open still shows the reason', async () => {
+    h.classification = 'error';
+    const { body } = await get();
+    expect(body.available).toBe(true);
+    expect(body.lock?.reason).toBe('unreadable');
+  });
+});
+
+describe('PUT /api/businesses/[id]/customer-fee', () => {
+  it('refuses to turn it on while no country is open, and writes nothing (B5, S24)', async () => {
+    h.open = false;
+    const { status, body } = await put({ enabled: true, statementVersion: 1 });
+    expect(status).toBe(409);
+    expect(body.lock.reason).toBe('country_closed');
+    expect(h.writes).toHaveLength(0);
+  });
+
+  it('turns it off whatever the country says, because stopping is never blocked', async () => {
+    h.open = false;
+    const { status } = await put({ enabled: false });
+    expect(status).toBe(200);
+    expect(h.writes).toEqual([{
+      name: 'svc_customer_fee_set_shop_switch',
+      p_business_id: 'biz-1',
+      p_changed_by: 'owner-1',
+      p_enabled: false,
+      p_statement_version: null,
+    }]);
+  });
+
+  it('turns it on in an open country, recording the statement version (F3)', async () => {
+    const { status } = await put({ enabled: true, statementVersion: 1 });
+    expect(status).toBe(200);
+    expect(h.writes[0]).toMatchObject({ p_enabled: true, p_statement_version: 1 });
+  });
+
+  it('refuses a statement version that is not the current one, and writes nothing (F3)', async () => {
+    for (const statementVersion of [0, 2, '1', null, undefined]) {
+      h.writes = [];
+      const { status, body } = await put({ enabled: true, statementVersion });
+      expect(status).toBe(400);
+      expect(body.error).toBe('Please tick the statement to turn this on');
+      expect(h.writes).toHaveLength(0);
+    }
+  });
+
+  it('refuses a body that does not say on or off', async () => {
+    const { status, body } = await put({ statementVersion: 1 });
+    expect(status).toBe(400);
+    expect(body.error).toBe('Say whether the payment fee should be on or off');
+    expect(h.writes).toHaveLength(0);
+  });
+
+  it('refuses to turn it on at a shop that adds tax, in the approved words', async () => {
+    h.taxEnabled = true;
+    const { status, body } = await put({ enabled: true, statementVersion: 1 });
+    expect(status).toBe(409);
+    expect(body.error).toBe('This is not available yet for shops that add tax to their sales.');
+    expect(h.writes).toHaveLength(0);
+  });
+
+  it('refuses to turn it on when the country\'s processor is not Paystack', async () => {
+    h.gateway = 'stripe';
+    const { status, body } = await put({ enabled: true, statementVersion: 1 });
+    expect(status).toBe(409);
+    expect(body.lock.reason).toBe('route_unsupported');
+    expect(h.writes).toHaveLength(0);
+  });
+
+  it('says nothing changed when the write fails (F3)', async () => {
+    h.writeFails = true;
+    const { status, body } = await put({ enabled: true, statementVersion: 1 });
+    expect(status).toBe(503);
+    expect(body.error).toBe('We could not save this, so nothing has changed. Please try again.');
   });
 });
