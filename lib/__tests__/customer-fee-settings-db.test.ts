@@ -128,9 +128,21 @@ describe('M703 per-country pass-on payment fee settings (real PostgreSQL, full m
     });
 
     it('M703 touches no fee calculator, no tax binder and no validate_fee_basis', () => {
-      for (const name of ['validate_fee_basis', 'bind_merchant_tax_fee_980']) {
-        expect(sql(`SELECT coalesce(bool_or(prosrc LIKE '%customer_fee%'), false) FROM pg_proc WHERE proname = '${name}'`)).toBe('f');
-      }
+      // The tax binder must still know nothing about the pass-on fee at all.
+      expect(sql(`SELECT coalesce(bool_or(prosrc LIKE '%customer_fee%'), false)
+        FROM pg_proc WHERE proname = 'bind_merchant_tax_fee_980'`)).toBe('f');
+      // validate_fee_basis learns the key from M709 (requirements S2), never from M703, so a bare
+      // "contains no customer_fee" check stopped describing the chain the day M709 landed. The rule
+      // it stands for is unchanged and is asserted here instead: every mention the function carries
+      // must come from M709's two additions — its allowlist entry and its positive-number check.
+      // Strip exactly those, and nothing about the pass-on fee may be left. This still fails if any
+      // slice teaches the calculator the fee anywhere else, which is what the original line was for.
+      expect(sql(`SELECT coalesce(bool_or(
+        regexp_replace(
+          regexp_replace(prosrc, '\\n[^\\n]*M709 S2: optional[^\\n]*', '', 'g'),
+          '\\n\\s*-- M709 S2: customer_fee_amount.*?END IF;', '', 'g'
+        ) LIKE '%customer_fee%'), false)
+        FROM pg_proc WHERE proname = 'validate_fee_basis'`)).toBe('f');
     });
 
     it('the feature opens nowhere: the migration writes no customer_fee value at all', () => {

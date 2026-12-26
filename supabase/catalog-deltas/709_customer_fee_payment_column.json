@@ -1,0 +1,111 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "numeric(12,2)"
+   },
+   "after_sha256": "ec774f39f4ad13a3e6415e9de0fadd8fc5b2f32f093a9c7cb6fee90c1d5b00d6",
+   "identity": "column:public.payments.customer_fee_amount",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (customer_fee_amount IS NULL OR customer_fee_amount > 0::numeric AND customer_fee_amount < amount)",
+    "validated": true
+   },
+   "after_sha256": "afb1cd6d4c0b68abd17b36909e1b5ec00c125a7295e124ca809b0bcf7334ce99",
+   "identity": "constraint:public.payments.payments_customer_fee_amount_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "PUBLIC",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "a3ccbb6bd1226140147ff8d98399c42ead46f4a18806c470f965f28f87f4a58d",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "trigger",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "c2f653722c2ddae1e2f04ada31e723a17bdd8c0e3c5ead6a21e1a9ccdd519c20",
+   "identity": "function:private.customer_fee_payment_guard()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "PUBLIC",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "33fd3291d0d1b07571c55997aebd65b633fb6312073fafae231da0302fc3b495",
+    "config": null,
+    "definer": false,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "trigger",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "0dac4a8e802a3e32ea8d5a39f93a275e70fb225a986ff82fe12ec9204be0ad63",
+   "identity": "function:public.validate_fee_basis()",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "definition": "CREATE TRIGGER payments_customer_fee_guard BEFORE INSERT OR UPDATE ON payments FOR EACH ROW EXECUTE FUNCTION private.customer_fee_payment_guard()",
+    "enabled": "O"
+   },
+   "after_sha256": "adacee2729519872fb50e6ef6d13accb22258e1551c81273f106c415f102727e",
+   "identity": "trigger:public.payments.payments_customer_fee_guard",
+   "operation": "add"
+  }
+ ],
+ "migration": "709_customer_fee_payment_column.sql",
+ "migration_sha256": "9e5bbdd1e2c024aba566c31e7616538283f7e61aa526fdad9af7f6357abc1957",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}
