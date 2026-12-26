@@ -1,0 +1,45 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_payment_id uuid",
+    "body_sha256": "eec0837074f189be315421b1e868fa47958a06288198bc8a8c6aa0116c1b11ca",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "e62a81b41a24f429a27e917fe34dc632c0912645c4d64162bcc5886f48339ad3",
+   "identity": "function:public.activate_paid_subscription(p_payment_id uuid)",
+   "operation": "modify"
+  }
+ ],
+ "migration": "708_activate_subscription_interval_acceptance.sql",
+ "migration_sha256": "ab6abfbf5740848246bf2dd8948b7ece4182bc0e8a8ad7607d59264f3f586a30",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}
