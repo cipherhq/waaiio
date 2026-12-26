@@ -11,6 +11,8 @@
 
 **What it affects:** What an engineer reads while reversing a migration, which is usually under pressure. No code path, no schema, no test.
 
-**What could break:** Nothing at runtime. The named risk stands until a rollback for M690 exists.
+**What could break:** Nothing at runtime. The named risk is unchanged, and is now stated rather than implied.
 
-Scope of that risk, so this line is not read as a repository-wide inventory: within the per-country fee family, M686 and M690 are the two with no rollback script. Counted across the whole release range at the prepare target — 680 to 707 — **three** lack one: 680, 686 and 690. M680 comes from a different workstream and is already applied to staging, but it is still inside the production set, because production's last applied migration is 678.
+**M686 and M690 are in-place function rewrites with no reversal path.** That property, not the absent file, is what makes them dangerous: each rewrites existing function bodies in place, and their catalog deltas record only the new state. Every entry in `supabase/catalog-deltas/686_*.json` and `690_*.json` carries `after`, `after_sha256`, `identity` and `operation: "modify"`, and none carries a `before`. So reconstructing a prior body means working back through migration history by hand. M686's missing reversal was recorded nowhere at all until this entry.
+
+Across the whole release range at the prepare target, 680 to 707, **three** migrations have no rollback script: **680, 686 and 690**. M680 is the lower risk of the three — a policy scope, reversible by restating the policy — but it is named here rather than implied, and it sits inside the production set, because production's last applied migration is 678.
