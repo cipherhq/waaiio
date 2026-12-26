@@ -765,21 +765,61 @@ describe.skipIf(!canRun)('ACC-198 DB: Promo routing consistency (real migrated s
     const resultA = a.ok ? JSON.parse(a.stdout) : null;
     const resultB = b.ok ? JSON.parse(b.stdout) : null;
 
-    // Exactly one should succeed, one should get keyword_conflict
+    // Exactly one succeeds. The loser is refused — by one of TWO correct routes.
     const winner = resultA?.success ? resultA : resultB?.success ? resultB : null;
     const loser = resultA?.success ? resultB : resultA;
 
     expect(winner).not.toBeNull();
     expect(winner!.success).toBe(true);
-
-    // Loser must have keyword_conflict (not a generic error)
     expect(loser).not.toBeNull();
     expect(loser!.success).toBe(false);
-    expect(loser!.error).toBe('keyword_conflict');
 
-    // Only one campaign should be active
-    const activeCount = psql(`SELECT count(*) FROM promo_campaigns WHERE keyword = 'RACEKEY' AND status = 'active' AND business_id = '${BIZ_ID}'`);
-    expect(activeCount).toBe('1');
+    /**
+     * Which refusal the loser gets depends on where its transaction sat when the winner committed,
+     * and BOTH are correct:
+     *
+     *   - its UPDATE ran first, blocked on the unique index and raised `unique_violation`, which
+     *     `activate_promo_campaign` maps to `keyword_conflict`;
+     *   - the winner had already committed when the loser VALIDATED, so
+     *     `validate_promo_campaign_activation`'s own keyword check caught it and activation
+     *     returned `Activation validation failed` without reaching the UPDATE.
+     *
+     * Asserting only the first over-specified a safe outcome and made this case fail whenever CI's
+     * timing produced the second — which then stranded the suite's teardown and failed unrelated
+     * PRs.
+     *
+     * Two different guards keep the end state correct, and the error string is neither of them:
+     * the validator refuses in the common ordering, and the partial unique index
+     * `idx_promo_campaigns_keyword_unique` on `(business_id, lower(keyword))` where the status is
+     * active or scheduled (migration 325) refuses when the two transactions genuinely overlap. The
+     * index is the one that holds in EVERY ordering. Measured while writing this: dropping that
+     * index does not make this case fail on a developer machine, because locally the winner always
+     * commits before the loser validates and the validator catches it first — which is exactly why
+     * the error string is the wrong thing to assert and the end state is the right thing.
+     *
+     * So the error is accepted either way, and the END STATE is asserted below, where the promise
+     * actually lives.
+     */
+    expect(['keyword_conflict', 'Activation validation failed']).toContain(loser!.error);
+
+    // The invariant that matters: exactly one of the two campaigns holds the keyword, the loser was
+    // not activated, and nothing else crept in. A refusal that still left both active would pass
+    // every assertion above and fail every one of these.
+    const held = psql(`
+      SELECT count(*) FROM promo_campaigns
+      WHERE business_id = '${BIZ_ID}' AND lower(keyword) = 'racekey'
+        AND status IN ('active', 'scheduled')
+    `);
+    expect(held).toBe('1');
+
+    const statuses = psql(`
+      SELECT string_agg(status::text, ',' ORDER BY id) FROM promo_campaigns
+      WHERE id IN ('${RACE_A}', '${RACE_B}')
+    `).split(',');
+    expect(statuses).toHaveLength(2);
+    expect(statuses.filter((status) => status === 'active')).toHaveLength(1);
+    // The loser keeps the status it started with: refused, not half-activated.
+    expect(statuses.filter((status) => status === 'draft')).toHaveLength(1);
 
     // Cleanup
     psql(`DELETE FROM promo_campaign_codes WHERE campaign_id IN ('${RACE_A}', '${RACE_B}')`);
