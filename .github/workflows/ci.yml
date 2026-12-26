@@ -118,6 +118,19 @@ jobs:
           npx vitest run lib/__tests__/customer-fee-pay-link.test.ts --reporter=verbose --reporter=json --outputFile.json=customer-fee-pay-link.json
           node -e "const r=require('./customer-fee-pay-link.json');if(r.numTotalTests!==8||r.numPassedTests!==8||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 8 passed, 0 skipped');process.exit(1)}console.log('Customer fee pay-link proof: 8 passed, 0 skipped')"
 
+      # 6d: a customer paying with a saved card is charged, and recorded, with the line. Same rule as
+      # the pay link — the provider's figure and the stored amount must be one number — plus two this
+      # path alone can prove: the line and the fee policy are pinned to the SAME settings read, so
+      # there is no window to re-check, and a Waaiio Delivery order asks for no line at all (F6).
+      # Five mutations were measured to fail this file before it was committed, including one that
+      # kept the money right and only dropped the line from the pinned basis.
+      - name: "Customer fee: a saved card charges what it stores (6d, F28, S10)"
+        run: |
+          set -euo pipefail
+          test -f lib/payments/__tests__/customer-fee-saved-card.test.ts
+          npx vitest run lib/payments/__tests__/customer-fee-saved-card.test.ts --reporter=verbose --reporter=json --outputFile.json=customer-fee-saved-card.json
+          node -e "const r=require('./customer-fee-saved-card.json');if(r.numTotalTests!==9||r.numPassedTests!==9||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 9 passed, 0 skipped');process.exit(1)}console.log('Customer fee saved-card proof: 9 passed, 0 skipped')"
+
       - name: Build
         env:
           NODE_OPTIONS: --max-old-space-size=6144
