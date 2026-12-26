@@ -2493,6 +2493,40 @@ jobs:
           fi
           echo "✅ #219 notification enum DB tests passed with zero skips."
 
+      - name: "#1573 subscription reminder record and throttle DB tests"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+        run: |
+          set -euo pipefail
+          # A bare test -f, deliberately not the hashFiles() guard the #219 step
+          # above uses: this file is the only proof of the whole expiry half, so a
+          # renamed or deleted file must turn the job red rather than skip green.
+          test -f lib/__tests__/subscription-reminder-throttle.pg.test.ts
+          export TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5432/waaiio_test
+          echo "Running #1573 subscription reminder DB tests..."
+          set +e
+          OUTPUT=$(npx vitest run lib/__tests__/subscription-reminder-throttle.pg.test.ts --testTimeout=120000 2>&1)
+          EXIT_CODE=$?
+          set -e
+          echo "$OUTPUT"
+          # The suite revokes INSERT on notifications to force a storage failure and
+          # restores it; restore again here so a crash cannot leave it revoked for a
+          # later step in this job.
+          psql -d waaiio_test -c "GRANT INSERT ON public.notifications TO service_role" >/dev/null 2>&1 || true
+          if [ $EXIT_CODE -ne 0 ]; then
+            echo "❌ #1573 subscription reminder DB tests failed with exit code $EXIT_CODE"
+            exit 1
+          fi
+          SKIP_COUNT=$(echo "$OUTPUT" | grep -oP '\d+ skipped' | grep -oP '\d+' || echo "0")
+          if [ "$SKIP_COUNT" != "0" ] && [ "$SKIP_COUNT" != "" ]; then
+            echo "❌ #1573 subscription reminder DB tests had $SKIP_COUNT skipped tests. All must execute."
+            exit 1
+          fi
+          echo "✅ #1573 subscription reminder DB tests passed with zero skips."
+
       - name: P1-CLASS-1 class session booking authority DB tests
         if: hashFiles('lib/__tests__/p1-class-session-booking.test.ts') != ''
         env:
@@ -5869,7 +5903,7 @@ jobs:
           test -f lib/__tests__/payout-one-sum.pg.test.ts
           createdb --template=waaiio_release_oracle waaiio_payout_one_sum_test
           npx vitest run lib/__tests__/payout-one-sum.pg.test.ts --testTimeout=60000 --reporter=verbose --reporter=json --outputFile.json=payout-one-sum.json
-          node -e "const r=require('./payout-one-sum.json');if(r.numTotalTests!==40||r.numPassedTests!==40||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 40 passed, 0 skipped');process.exit(1)}console.log('One sum for payouts: 40 passed, 0 skipped')"
+          node -e "const r=require('./payout-one-sum.json');if(r.numTotalTests!==49||r.numPassedTests!==49||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 49 passed, 0 skipped');process.exit(1)}console.log('One sum for payouts: 49 passed, 0 skipped')"
       - name: "Refund approval routes (refund fix PR 5a, real routes, full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost
