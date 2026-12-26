@@ -5431,6 +5431,19 @@ jobs:
           createdb --template=waaiio_release_oracle waaiio_customer_fee_test
           npx vitest run lib/__tests__/customer-fee-settings-db.test.ts --testTimeout=30000 --reporter=verbose --reporter=json --outputFile.json=customer-fee-settings-db.json
           node -e "const r=require('./customer-fee-settings-db.json');if(r.numTotalTests!==24||r.numPassedTests!==24||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 24 passed, 0 skipped');process.exit(1)}console.log('M703 customer fee country settings proof: 24 passed, 0 skipped')"
+      - name: "Customer fee shop switch M706 (full replay, real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_customer_fee_shop_test
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/customer-fee-shop-switch-db.test.ts
+          createdb --template=waaiio_release_oracle waaiio_customer_fee_shop_test
+          npx vitest run lib/__tests__/customer-fee-shop-switch-db.test.ts --testTimeout=30000 --reporter=verbose --reporter=json --outputFile.json=customer-fee-shop-switch-db.json
+          node -e "const r=require('./customer-fee-shop-switch-db.json');if(r.numTotalTests!==19||r.numPassedTests!==19||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 19 passed, 0 skipped');process.exit(1)}console.log('M706 customer fee shop switch proof: 19 passed, 0 skipped')"
       - name: "Billing interval foundation M705 (full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost
