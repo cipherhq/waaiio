@@ -107,6 +107,43 @@ export function minorUnitsPerMajor(currency: string | null | undefined): number 
 }
 
 /**
+ * The rest of the approved shop wording (section 2.9), kept here beside the statement and the
+ * lock text so that one module owns every word the shop is shown. A screen that writes its own
+ * version of one of these is a wording change the Owner never approved.
+ */
+export const CUSTOMER_FEE_SWITCH_LABEL = 'Ask customers to pay the payment fee';
+
+export const CUSTOMER_FEE_HELP_TEXT =
+  'When this is on, your customer sees a payment fee added to their total before they pay. It is '
+  + 'an estimate of the fees on a normal local card. Foreign cards cost more, and you pay the '
+  + 'difference. If a payment costs less, you keep the difference. The fee follows your plan, so '
+  + 'if your plan changes, what your customers pay changes too.';
+
+/** What the section says the switch is doing right now (F1). */
+export const CUSTOMER_FEE_STATE_TEXT = {
+  on: 'On. Your customers pay the fee.',
+  off: 'Off. The fees come out of your sales.',
+} as const;
+
+/** Shown to a shop on its own Paystack account before it switches on. */
+export const CUSTOMER_FEE_OWN_ACCOUNT_WARNING =
+  'If your Paystack account already adds charges for customers, turn that off first. Otherwise '
+  + 'customers may be charged twice.';
+
+/** The one message for a save that did not happen (F3). */
+export const CUSTOMER_FEE_SAVE_FAILED =
+  'We could not save this, so nothing has changed. Please try again.';
+
+/** The dashboard notice (F56). Its figure is the shop's own, so the text takes it as a word. */
+export const CUSTOMER_FEE_NOTICE = {
+  title: 'The payment fee is off.',
+  body: (feeOnExample: string, exampleSale: string) =>
+    `Payment fees come out of your sales. You can ask your customers to pay them instead: about ${feeOnExample} on a ${exampleSale} sale.`,
+  turnOn: 'Turn it on',
+  notNow: 'Not now',
+} as const;
+
+/**
  * How a shop's payment credential classification maps to the money routes a country opens one at
  * a time (S11).
  *

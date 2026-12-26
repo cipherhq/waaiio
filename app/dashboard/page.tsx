@@ -20,6 +20,7 @@ import { ReplyUsageBanner, useReplyUsage } from '@/components/dashboard/ReplyUsa
 import { UpgradeBanner } from '@/components/dashboard/UpgradeBanner';
 import { OnboardingChecklist } from '@/components/dashboard/OnboardingChecklist';
 import { AISetupCard } from '@/components/dashboard/AISetupCard';
+import { CustomerFeeNotice } from '@/components/dashboard/CustomerFeeNotice';
 import { DirectWhatsAppLink } from '@/components/dashboard/DirectWhatsAppLink';
 import { ResponsiveTable } from '@/components/dashboard/ResponsiveTable';
 import { SortableTh } from '@/components/dashboard/SortableTh';
@@ -358,6 +359,7 @@ export default function DashboardOverview() {
       {/* Compact banners — inline, not full-width blocks */}
       <div className="space-y-2 mb-6">
         <AISetupCard />
+        <CustomerFeeNotice />
 
         {(!verificationLevel || verificationLevel === 'unverified') && (
           <div className="flex items-center gap-3 rounded-lg border border-yellow-200 bg-yellow-50 px-4 py-3">

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { MerchantTaxSettings } from '@/components/dashboard/settings/MerchantTaxSettings';
+import { CustomerFeeSettings } from '@/components/dashboard/settings/CustomerFeeSettings';
 import { loadCountries } from '@/lib/countries';
 import { getCurrencyCode } from '@/lib/constants';
 import { useSearchParams } from 'next/navigation';
@@ -175,6 +176,9 @@ export default function SettingsPage() {
       {activeTab === 'payments' && (
         <><PaymentsTab {...tabProps} />
           {taxSettingsAvailable && <MerchantTaxSettings businessId={business.id} />}
+          {/* The section decides for itself whether it may be shown: a closed country renders
+              nothing, and there is no plan check (F4). */}
+          <CustomerFeeSettings businessId={business.id} reveal={searchParams.get('section') === 'customer-fee'} />
         </>
       )}
 
