@@ -76,9 +76,16 @@ BEGIN
 END;
 $$;
 
--- The standard local-card price of one country's gateway. Minor units throughout. The percentage
--- must be under 100: at 100 or more the fee line would have to cover a charge as large as itself,
--- so no line would ever be enough (mirrored in TypeScript's gatewayPriceProblem).
+-- The standard local-card price of one country's gateway. Minor units throughout.
+--
+-- THE PERCENTAGE CEILING (20). At 100% or more the fee line would have to cover a charge as large
+-- as itself, so no line is ever enough; and well below 100 the fee line's fixed point stops being
+-- reachable inside the calculator's iteration budget, so from roughly 88% upwards EVERY payment
+-- would fail instead of the save failing once. 20 is a sanity bound, not a price: no card scheme
+-- or acquirer charges a local-card rate in double digits, so it is several times the worst real
+-- rate and cannot refuse a genuine setting, while sitting deep inside the region where the fixed
+-- point settles in a handful of steps. Must stay equal to MAX_GATEWAY_PERCENTAGE in
+-- lib/payments/customerFee.ts, which this mirrors; a test asserts both refuse the same values.
 CREATE OR REPLACE FUNCTION private.customer_fee_price_problem(p jsonb) RETURNS text
 LANGUAGE plpgsql IMMUTABLE SECURITY INVOKER SET search_path = '' AS $$
 DECLARE k text; n numeric;
@@ -93,7 +100,7 @@ BEGIN
     RETURN 'price.percentage must be a number';
   END IF;
   n := (p ->> 'percentage')::numeric;
-  IF n < 0 OR n >= 100 THEN RETURN 'price.percentage must be between 0 and under 100'; END IF;
+  IF n < 0 OR n > 20 THEN RETURN 'price.percentage must be between 0 and 20'; END IF;
   IF round(n * 1000) <> n * 1000 THEN
     RETURN 'price.percentage must have at most three decimal places';
   END IF;

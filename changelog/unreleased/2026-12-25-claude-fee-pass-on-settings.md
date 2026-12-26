@@ -30,10 +30,10 @@ exists for the admin screen to show "Review due", and the open check deliberatel
   re-applied last).
 - `lib/payments/customerFeeSettings.ts` (new) — the TypeScript mirror of the same shape and the same
   three rules, for the settings screens and the server reader that follow.
-- `lib/__tests__/customer-fee-settings-db.test.ts` (new, 23 tests, 0 skipped) and
+- `lib/__tests__/customer-fee-settings-db.test.ts` (new, 24 tests, 0 skipped) and
   `lib/payments/__tests__/customer-fee-settings.test.ts` (new, 14 tests, 0 skipped).
 - `.github/workflows/ci.yml` — a step that runs the database proof on the full migration replay and
-  fails unless 23 pass and 0 skip; `scripts/ci-main-app-tests.sh` excludes it from the main suite,
+  fails unless 24 pass and 0 skip; `scripts/ci-main-app-tests.sh` excludes it from the main suite,
   as it does every `-db.test.ts`.
 - `app/api/admin/platform-settings/commercial/route.ts` — `customer_fee:` added to the allowed
   validation-error prefixes, so a refused save shows the reason instead of "Internal server error".
@@ -64,6 +64,33 @@ real chain. Verified locally on PostgreSQL 17 against the full replay: the rollb
 rolled-back catalog has none of the new functions and no writer mentions the key), re-applying the
 migration gives a catalog byte-identical to the oracle, and both the migration and the rollback are
 idempotent.
+
+**Three corrections folded in from slice 1's two independent reviews.** Both reviewers of the
+calculator (#1577) found the same defect independently, so it is fixed here where the saving happens:
+
+1. **The gateway percentage now has a ceiling of 20 at save time.** It previously admitted anything
+   under 100. Measured from both reviews, a percentage from roughly 88% upwards never reaches the
+   fee line's fixed point inside the iteration budget, so a mis-set country would have failed on
+   *every single payment* instead of failing once, at the save — which is exactly what validating the
+   price at save time exists to prevent. 20 is a sanity bound, not a price: no card scheme or acquirer
+   charges a local-card rate in double digits, so it is several times the worst real rate and cannot
+   refuse a genuine setting, and it sits deep inside the region where the fixed point settles in a
+   handful of steps. The bound lives in `lib/payments/customerFee.ts` as `MAX_GATEWAY_PERCENTAGE`;
+   the SQL validator mirrors it, and a test asserts the two refuse the same values, so a save and a
+   payment cannot disagree.
+2. **A sale of nothing is now refused instead of reporting a shop share that is not true.** With a
+   platform fee, the documented identity gives the shop a negative share on zero goods, so returning
+   zero was the one path where the returned share was a false statement. Nothing calls it and the
+   input is incoherent, but a money function that can return a false statement about the shop's share
+   is the kind of thing that gets copied.
+3. **The module comment no longer overstates the guarantee.** It said any percentage under 100
+   converges in a few steps. It does not; the header now says what is actually true and why the
+   ceiling is what makes it true.
+
+**Files also touched, from those corrections.** `lib/payments/customerFee.ts` and
+`lib/payments/__tests__/customer-fee.test.ts` (25 tests, 0 skipped). `customerFeeSettings.ts` now
+imports `MAX_GATEWAY_PERCENTAGE` rather than restating it, so the calculator is no longer referenced
+by nothing — it is referenced by the settings mirror, and still called by no payment path.
 
 **Not in this slice.** The shop's own switch and its API, the settings screen and the dashboard
 notice, the payment column and the basis key, any wiring into a payment start, customer-facing

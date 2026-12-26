@@ -23,6 +23,8 @@
  * page is told "allowed" or the reason it is not, never the country's own values.
  */
 
+import { MAX_GATEWAY_PERCENTAGE } from './customerFee';
+
 /** A country's verdict on whether the fee may be passed on there. */
 export type CustomerFeeVerdict = 'allowed' | 'not_allowed' | 'unclear';
 
@@ -217,8 +219,8 @@ export function customerFeeCountryProblem(entry: unknown): string | null {
   const price = c.price as Partial<CustomerFeeCountryPrice> | undefined;
   if (!price || typeof price !== 'object') return 'price must be an object';
   if (typeof price.percentage !== 'number' || !Number.isFinite(price.percentage)
-    || price.percentage < 0 || price.percentage >= 100) {
-    return 'price.percentage must be between 0 and under 100';
+    || price.percentage < 0 || price.percentage > MAX_GATEWAY_PERCENTAGE) {
+    return `price.percentage must be between 0 and ${MAX_GATEWAY_PERCENTAGE}`;
   }
   if (!isWholeAtLeast(price.flat_minor, 0)) return 'price.flat_minor must be a whole number';
   if (!isWholeAtLeast(price.flat_waived_below_minor, 0)) {

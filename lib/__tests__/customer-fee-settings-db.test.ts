@@ -25,6 +25,7 @@ import { describe, it, expect } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
+import { MAX_GATEWAY_PERCENTAGE, gatewayPriceProblem } from '@/lib/payments/customerFee';
 
 const url = process.env.TEST_DATABASE_URL;
 if (!url) throw new Error('Disposable PostgreSQL required for M703 (TEST_DATABASE_URL)');
@@ -157,12 +158,34 @@ describe('M703 per-country pass-on payment fee settings (real PostgreSQL, full m
       expect(problem(`{"by_country":{"Zedland":${country(false, READING_ALLOWED)}}}`)).toContain('invalid country');
     });
 
-    it('rejects a gateway percentage of 100 or more, and one with too many decimals', () => {
-      // At 100% the fee line would have to cover a charge as large as itself: no line is ever enough.
-      expect(problem(config(country(false, READING_ALLOWED).replace(`"percentage":2`, `"percentage":100`))))
-        .toContain('between 0 and under 100');
-      expect(problem(config(country(false, READING_ALLOWED).replace(`"percentage":2`, `"percentage":1.9999`))))
-        .toContain('three decimal places');
+    it('accepts a gateway percentage up to the ceiling and refuses above it, at save time', () => {
+      // Both independent reviewers of the calculator measured that a percentage from about 88%
+      // upwards never reaches the fee line's fixed point, so it would fail on EVERY payment. The
+      // ceiling is refused here, once, at the save — which is the whole point of validating it.
+      const withPct = (pct: string) =>
+        config(country(false, READING_ALLOWED).replace(`"percentage":2`, `"percentage":${pct}`));
+      expect(problem(withPct(String(MAX_GATEWAY_PERCENTAGE)))).toBe('NULL');
+      for (const pct of ['20.001', '50', '88', '99.999', '100', '150']) {
+        expect(problem(withPct(pct))).toContain('between 0 and 20');
+      }
+      expect(problem(withPct('1.9999'))).toContain('three decimal places');
+    });
+
+    it('the SQL ceiling equals the calculator\'s, so a save and a payment cannot disagree', () => {
+      // If these ever drifted apart, a country could be saved with a percentage the calculator
+      // then refuses on every payment — exactly the failure the ceiling exists to prevent.
+      const withPct = (pct: number) =>
+        config(country(false, READING_ALLOWED).replace(`"percentage":2`, `"percentage":${pct}`));
+      for (const pct of [0, 1.5, 7, MAX_GATEWAY_PERCENTAGE]) {
+        expect(problem(withPct(pct))).toBe('NULL');
+        expect(gatewayPriceProblem({ percentage: pct, flatMinor: 0, flatWaivedBelowMinor: 0, capMinor: null }))
+          .toBeNull();
+      }
+      for (const pct of [MAX_GATEWAY_PERCENTAGE + 0.001, 88, 100]) {
+        expect(problem(withPct(pct))).toContain('between 0 and 20');
+        expect(gatewayPriceProblem({ percentage: pct, flatMinor: 0, flatWaivedBelowMinor: 0, capMinor: null }))
+          .toContain('between 0 and 20');
+      }
     });
 
     it('rejects a fractional or negative minor-unit amount and a missing cap_minor', () => {

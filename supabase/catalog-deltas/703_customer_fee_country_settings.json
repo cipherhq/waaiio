@@ -128,7 +128,7 @@
      }
     ],
     "arguments": "p jsonb",
-    "body_sha256": "1ab2cdc33dc013c992fb6f1f760255856f979b124951b35aba7a6fdec9440e4f",
+    "body_sha256": "8d2710cf4a3b949387a6df49b4ba01b1f43a95e18ddb35d5fcc9b3d7836b1ec5",
     "config": [
      "search_path=\"\""
     ],
@@ -142,7 +142,7 @@
     "strict": false,
     "volatility": "i"
    },
-   "after_sha256": "b37cbebb327444c60c691bcd3ef11d081d6ceb5e0c34e1038a8e5c4c5d64566b",
+   "after_sha256": "2d931991381cdb5974cac0f192f2baf08a8fe2ec59b134fb6d1555f1c7d0673e",
    "identity": "function:private.customer_fee_price_problem(p jsonb)",
    "operation": "add"
   },
@@ -396,7 +396,7 @@
   }
  ],
  "migration": "703_customer_fee_country_settings.sql",
- "migration_sha256": "140001d16fb865194f3f64736b8f09f17dde9d53de7ceef83d7f17401df9e30d",
+ "migration_sha256": "37e59dae78fd222502f50f703b2e7f2b17c5abece196cda64e2b94444499e358",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1

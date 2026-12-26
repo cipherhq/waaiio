@@ -5396,7 +5396,7 @@ jobs:
           test -f lib/__tests__/customer-fee-settings-db.test.ts
           createdb --template=waaiio_release_oracle waaiio_customer_fee_test
           npx vitest run lib/__tests__/customer-fee-settings-db.test.ts --testTimeout=30000 --reporter=verbose --reporter=json --outputFile.json=customer-fee-settings-db.json
-          node -e "const r=require('./customer-fee-settings-db.json');if(r.numTotalTests!==23||r.numPassedTests!==23||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 23 passed, 0 skipped');process.exit(1)}console.log('M703 customer fee country settings proof: 23 passed, 0 skipped')"
+          node -e "const r=require('./customer-fee-settings-db.json');if(r.numTotalTests!==24||r.numPassedTests!==24||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 24 passed, 0 skipped');process.exit(1)}console.log('M703 customer fee country settings proof: 24 passed, 0 skipped')"
       - name: "Migration 568 own-number emailed code tests (full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost

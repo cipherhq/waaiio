@@ -135,10 +135,15 @@ describe('M703 customer fee settings (TypeScript mirror of the SQL)', () => {
         .toContain('allowed');
       expect(customerFeeCountryProblem(country({ open: false, reading: reading({ verdict: 'unclear' }) }))).toBeNull();
     });
-    it('a gateway percentage of 100 or more is refused', () => {
+    it('a gateway percentage above the sanity ceiling is refused', () => {
+      for (const percentage of [20.001, 88, 100]) {
+        expect(customerFeeCountryProblem(country({
+          price: { percentage, flat_minor: 0, flat_waived_below_minor: 0, cap_minor: null },
+        }))).toContain('between 0 and 20');
+      }
       expect(customerFeeCountryProblem(country({
-        price: { percentage: 100, flat_minor: 0, flat_waived_below_minor: 0, cap_minor: null },
-      }))).toContain('100');
+        price: { percentage: 20, flat_minor: 0, flat_waived_below_minor: 0, cap_minor: null },
+      }))).toBeNull();
     });
     it('the whole value: empty passes, an unknown key and a bad country code fail', () => {
       expect(customerFeeConfigProblem({})).toBeNull();
