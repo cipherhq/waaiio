@@ -6,8 +6,17 @@ npx vitest run lib/__tests__/waaiio-delivery-688.pg.test.ts --testTimeout=120000
 node -e "const r=require('./waaiio-delivery-688.json');if(r.numTotalTests!==16||r.numPassedTests!==16||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 16 passed, 0 skipped');process.exit(1)}console.log('Waaiio Delivery M688: '+r.numPassedTests+' passed, 0 skipped')"
 # Rollback proof. The oracle replays this branch, so it already has M688.
 # before = oracle + M688 rollback; again = before + M688 + M688 rollback; redo = before + M688 + M688 (re-run).
-# Required: again equals before (the rollback is exact) and redo equals the oracle (M688 re-applies, and a second run changes nothing).
-for db in m688_before m688_again m688_redo; do createdb --template=waaiio_release_oracle "$db"; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/688-waaiio-delivery-alerts-stops-rollback.sql; done
+# Required: again equals before (the rollback is exact) and redo equals the oracle base (M688 re-applies, and a second run changes nothing).
+#
+# M710 (subscription cancel-refund) sits above M688 and rewrites the same single
+# admin_step_up_authorizations_action_type_check constraint, adding one action. M688's reapply
+# restates that constraint to its own (pre-M710) list, so redo can never match an oracle that still
+# carries M710's action. Exclude M710 from this proof — exactly as M682 excludes M688 — by rolling it
+# back on every proof database and on a comparison baseline, so M688 is measured against the catalog
+# as it stood before M710.
+createdb --template=waaiio_release_oracle m688_oracle_base
+psql -q -v ON_ERROR_STOP=1 -d m688_oracle_base -f docs/ops/710-subscription-cancel-refund-rollback.sql
+for db in m688_before m688_again m688_redo; do createdb --template=waaiio_release_oracle "$db"; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/710-subscription-cancel-refund-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/688-waaiio-delivery-alerts-stops-rollback.sql; done
 for db in m688_again m688_redo; do psql -q -v ON_ERROR_STOP=1 -d "$db" -f supabase/migrations/688_waaiio_delivery_alerts_stops.sql >/dev/null; done
 psql -q -v ON_ERROR_STOP=1 -d m688_again -f docs/ops/688-waaiio-delivery-alerts-stops-rollback.sql
 psql -q -v ON_ERROR_STOP=1 -d m688_redo -f supabase/migrations/688_waaiio_delivery_alerts_stops.sql >/dev/null
@@ -21,6 +30,6 @@ for q in \
   "SELECT schemaname||'.'||tablename||' '||policyname||' '||cmd||' '||roles::text||' '||md5(coalesce(qual,'')||coalesce(with_check,'')) FROM pg_policies WHERE schemaname='public' ORDER BY 1" \
   "SELECT c.oid::regclass::text||' '||coalesce(c.relacl::text,'')||' '||c.relrowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind='r' ORDER BY 1"; do
   diff <(psql -Atd m688_before -c "$q") <(psql -Atd m688_again -c "$q")
-  diff <(psql -Atd waaiio_release_oracle -c "$q") <(psql -Atd m688_redo -c "$q")
+  diff <(psql -Atd m688_oracle_base -c "$q") <(psql -Atd m688_redo -c "$q")
 done
 echo "M688 rollback proof: rollback exact, M688 reapplies to the same catalog"
