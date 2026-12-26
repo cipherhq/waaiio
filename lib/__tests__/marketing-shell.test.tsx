@@ -32,7 +32,7 @@ describe('header', () => {
     const h = await header();
     const links = within(h.getByRole('navigation', { name: 'Main' })).getAllByRole('link');
     expect(links.map((l) => [l.textContent, l.getAttribute('href')])).toEqual([
-      ['Features', '/features'], ['Pricing', '/pricing'], ['FAQ', '/faq'], ['Help', '/help'],
+      ['Features', '/features'], ['Delivery', '/delivery'], ['Pricing', '/pricing'], ['FAQ', '/faq'], ['Help', '/help'],
     ]);
     expect(h.getByRole('link', { name: 'Start free' }).getAttribute('href')).toBe('/get-started');
     expect(h.getByRole('link', { name: 'Log in' }).getAttribute('href')).toBe('/login');
@@ -77,7 +77,7 @@ describe('phone menu', () => {
     await header();
     fireEvent.click(menuButton());
     expect(within(phoneMenu()!).getAllByRole('link').map((l) => l.textContent))
-      .toEqual(['Features', 'Pricing', 'FAQ', 'Help', 'Log in']);
+      .toEqual(['Features', 'Delivery', 'Pricing', 'FAQ', 'Help', 'Log in']);
   });
 
   it('closes on Escape and gives focus back to the button', async () => {

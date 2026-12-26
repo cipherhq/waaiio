@@ -5,6 +5,11 @@ export function Thread({ children, className = '' }: { children: React.ReactNode
   return <div className={`${styles.thread} ${className}`}>{children}</div>;
 }
 
+/** The bot's own text, with *these words* in bold as WhatsApp shows them. */
+export function botWords(text: string) {
+  return text.split(/\*([^*\n]+)\*/).map((part, i) => (i % 2 ? <b key={i}>{part}</b> : part));
+}
+
 /** What happened between two messages, or whose phone this is. */
 export function Event({ children }: { children: React.ReactNode }) {
   return <span data-solid="" className={styles.event}>{children}</span>;
