@@ -47,16 +47,27 @@ export default function AlertsPage() {
   const [page, setPage] = useState(1);
   const [filter, setFilter] = useState<FilterType>('all');
   const [search, setSearch] = useState('');
+  /** The check failed; an empty page here would read as "all caught up". */
+  const [couldNotCheck, setCouldNotCheck] = useState(false);
+  /** A mark-as-read the server did not accept. */
+  const [saveFailed, setSaveFailed] = useState(false);
 
   const fetchAlerts = useCallback(async (pageNum: number) => {
     setLoading(true);
     try {
       const res = await fetch(`/api/dashboard/alerts?page=${pageNum}&all=true`);
+      if (res.status === 503) {
+        setCouldNotCheck(true);
+        return;
+      }
       if (!res.ok) throw new Error();
       const data = await res.json();
+      setCouldNotCheck(false);
       setAlerts(data.alerts || []);
       setTotal(data.total || 0);
     } catch {
+      // An empty list is what "all caught up" looks like, so say what happened.
+      setCouldNotCheck(true);
       setAlerts([]);
       setTotal(0);
     } finally {
@@ -71,14 +82,21 @@ export default function AlertsPage() {
   async function markAsRead(ids: string[]) {
     if (ids.length === 0) return;
     try {
-      await fetch('/api/dashboard/alerts', {
+      const res = await fetch('/api/dashboard/alerts', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ alertIds: ids }),
       });
+      // Greying the alert out on a refused save showed the owner a state the
+      // server never agreed to.
+      if (!res.ok) {
+        setSaveFailed(true);
+        return;
+      }
+      setSaveFailed(false);
       setAlerts(prev => prev.map(a => ids.includes(a.id) ? { ...a, is_read: true } : a));
     } catch {
-      // Silently fail
+      setSaveFailed(true);
     }
   }
 
@@ -204,6 +222,10 @@ export default function AlertsPage() {
         </button>
       </div>
 
+      {saveFailed && (
+        <p role="alert" className="text-xs text-gray-500 dark:text-gray-400">Couldn&apos;t save that just now. We&apos;ll try again.</p>
+      )}
+
       {/* Alert list */}
       {loading ? (
         <div className="space-y-3">
@@ -218,13 +240,17 @@ export default function AlertsPage() {
           ))}
         </div>
       ) : filtered.length === 0 ? (
-        <div className="rounded-xl border border-gray-200 bg-white py-16 text-center dark:border-gray-700 dark:bg-gray-800">
+        <div role={couldNotCheck ? 'status' : undefined} className="rounded-xl border border-gray-200 bg-white py-16 text-center dark:border-gray-700 dark:bg-gray-800">
           <svg className="mx-auto h-12 w-12 text-gray-300 dark:text-gray-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
           </svg>
-          <h3 className="mt-3 text-sm font-semibold text-gray-900 dark:text-gray-100">No alerts found</h3>
+          <h3 className="mt-3 text-sm font-semibold text-gray-900 dark:text-gray-100">
+            {couldNotCheck ? 'Couldn\'t check just now' : 'No alerts found'}
+          </h3>
           <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-            {search ? 'Try adjusting your search.' : 'You\'re all caught up.'}
+            {couldNotCheck
+              ? 'We\'ll try again in a moment.'
+              : search ? 'Try adjusting your search.' : 'You\'re all caught up.'}
           </p>
         </div>
       ) : (

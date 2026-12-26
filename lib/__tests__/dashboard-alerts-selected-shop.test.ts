@@ -14,6 +14,8 @@
  *  - the owner's shops are always filtered on owner_id, never on a raw id
  *  - the cached GET response is keyed on the cookie it varies by (Vary: Cookie)
  *  - a failed shop lookup is logged, not silently read as "this owner has no shop"
+ *  - a failed shop lookup answers 503 could_not_check on both GET and PATCH, and
+ *    the other three outcomes answer exactly what they answered before
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { NextRequest } from 'next/server';
@@ -212,13 +214,93 @@ describe('dashboard alerts — the owner\'s selected shop', () => {
 
     const res = await GET(getRequest({ cookie: SHOP_B }));
 
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ alerts: [] });
+    expect(res.status).toBe(503);
     expect(calls.some(c => c.table === 'alerts')).toBe(false);
     expect(logger.error).toHaveBeenCalledWith(
       '[ALERTS] business lookup error:',
       businessesError,
     );
+  });
+
+  describe('a failed shop lookup is its own outcome, not an empty list', () => {
+    beforeEach(() => {
+      businessesError = { message: 'connection terminated unexpectedly' };
+    });
+
+    it('GET answers 503 could_not_check and reads no alerts', async () => {
+      const { GET } = await ROUTE();
+      const res = await GET(getRequest({ cookie: SHOP_B }));
+
+      expect(res.status).toBe(503);
+      expect(await res.json()).toEqual({ error: 'could_not_check' });
+      expect(calls.some(c => c.table === 'alerts')).toBe(false);
+    });
+
+    it('PATCH answers 503 could_not_check, not a false "no business found", and writes nothing', async () => {
+      const { PATCH } = await ROUTE();
+      const res = await PATCH(patchRequest({ alertIds: ['alert-1'] }, SHOP_B));
+
+      expect(res.status).toBe(503);
+      expect(await res.json()).toEqual({ error: 'could_not_check' });
+      expect(calls.some(c => c.table === 'alerts')).toBe(false);
+    });
+
+    it('is never mistaken for the owner having no shop', async () => {
+      const { GET } = await ROUTE();
+      const failed = await GET(getRequest());
+      const failedBody = await failed.json();
+
+      businessesError = null;
+      ownedShops = [];
+      const empty = await GET(getRequest());
+      const emptyBody = await empty.json();
+
+      // The whole point: these two must not look the same to a client.
+      expect(failed.status).not.toBe(empty.status);
+      expect(failedBody).not.toEqual(emptyBody);
+    });
+  });
+
+  // The banner now renders on a failed check, and it is the loudest surface in
+  // the product, so the ordinary outcomes must keep answering exactly what they
+  // answered before — nothing else may reach that 503 branch.
+  describe('the other three outcomes are unchanged', () => {
+    it('no shop at all: GET 200 { alerts: [] }, PATCH 403 No business found', async () => {
+      ownedShops = [];
+      const { GET, PATCH } = await ROUTE();
+
+      const getRes = await GET(getRequest());
+      expect(getRes.status).toBe(200);
+      expect(await getRes.json()).toEqual({ alerts: [] });
+
+      const patchRes = await PATCH(patchRequest({ alertIds: ['alert-1'] }));
+      expect(patchRes.status).toBe(403);
+      expect(await patchRes.json()).toEqual({ error: 'No business found' });
+    });
+
+    it("another owner's business id: 403 Business not found or access denied on both", async () => {
+      const { GET, PATCH } = await ROUTE();
+
+      const getRes = await GET(getRequest({ query: `page=1&business_id=${OTHER_OWNERS_SHOP}` }));
+      expect(getRes.status).toBe(403);
+      expect(await getRes.json()).toEqual({ error: 'Business not found or access denied' });
+
+      const patchRes = await PATCH(patchRequest({ alertIds: ['a'], businessId: OTHER_OWNERS_SHOP }));
+      expect(patchRes.status).toBe(403);
+      expect(await patchRes.json()).toEqual({ error: 'Business not found or access denied' });
+    });
+
+    it('a shop the owner has: 200 with the alert list, PATCH 200 success', async () => {
+      const { GET, PATCH } = await ROUTE();
+
+      const getRes = await GET(getRequest({ cookie: SHOP_B }));
+      expect(getRes.status).toBe(200);
+      expect(await getRes.json()).toEqual({ alerts: [], total: 0 });
+
+      const patchRes = await PATCH(patchRequest({ alertIds: ['alert-1'] }, SHOP_B));
+      expect(patchRes.status).toBe(200);
+      expect(await patchRes.json()).toEqual({ success: true });
+    });
   });
 
   it('an unauthenticated request is refused before any shop lookup', async () => {

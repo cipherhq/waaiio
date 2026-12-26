@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useRef, useCallback } from 'react';
 import Link from 'next/link';
+import { alertsRecovered } from './AlertBanner';
 
 interface Alert {
   id: string;
@@ -32,18 +33,44 @@ export function NotificationBell() {
   const [alerts, setAlerts] = useState<Alert[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [open, setOpen] = useState(false);
+  /** The check failed, so an empty list here would be a false all-clear. */
+  const [couldNotCheck, setCouldNotCheck] = useState(false);
+  /** A mark-as-read the server did not accept. */
+  const [saveFailed, setSaveFailed] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  /**
+   * Whether a check has failed since the last one that worked. The banner
+   * fetches once on mount and cannot clear itself, so the first poll that
+   * succeeds after a failure tells it to look again. Gated on this ref so a
+   * healthy dashboard does not refetch the banner every 60 seconds.
+   */
+  const checkFailed = useRef(false);
 
   const fetchAlerts = useCallback(async () => {
     try {
       const res = await fetch('/api/dashboard/alerts?page=1');
+      // 503 means the route could not check which shop this is; anything else
+      // non-OK leaves what is on screen alone, as it always has.
+      if (res.status === 503) {
+        checkFailed.current = true;
+        setCouldNotCheck(true);
+        return;
+      }
       if (!res.ok) return;
       const data = await res.json();
       const unread = (data.alerts || []).filter((a: Alert) => !a.is_read);
+      setCouldNotCheck(false);
       setAlerts(unread.slice(0, 5));
       setUnreadCount(data.total || 0);
+      if (checkFailed.current) {
+        checkFailed.current = false;
+        alertsRecovered();
+      }
     } catch {
-      // Silently fail
+      // A request that never arrived is the same thing to the owner as a check
+      // that failed: we do not know, so we must not imply all is well.
+      checkFailed.current = true;
+      setCouldNotCheck(true);
     }
   }, []);
 
@@ -69,15 +96,22 @@ export function NotificationBell() {
   async function markAllRead() {
     if (alerts.length === 0) return;
     try {
-      await fetch('/api/dashboard/alerts', {
+      const res = await fetch('/api/dashboard/alerts', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ alertIds: alerts.map(a => a.id) }),
       });
+      // Clearing the list on a refused save told the owner their alerts were
+      // read when the server had not accepted a thing.
+      if (!res.ok) {
+        setSaveFailed(true);
+        return;
+      }
+      setSaveFailed(false);
       setAlerts([]);
       setUnreadCount(0);
     } catch {
-      // Silently fail
+      setSaveFailed(true);
     }
   }
 
@@ -122,7 +156,14 @@ export function NotificationBell() {
                 <svg className="mx-auto h-8 w-8 text-gray-300 dark:text-gray-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
                 </svg>
-                <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">No new notifications</p>
+                {couldNotCheck ? (
+                  <div role="status">
+                    <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">Couldn&apos;t check just now</p>
+                    <p className="mt-0.5 text-xs text-gray-400 dark:text-gray-500">We&apos;ll try again in a moment.</p>
+                  </div>
+                ) : (
+                  <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">No new notifications</p>
+                )}
               </div>
             ) : (
               alerts.map(alert => (
@@ -150,6 +191,12 @@ export function NotificationBell() {
               ))
             )}
           </div>
+
+          {saveFailed && (
+            <p role="alert" className="border-t border-gray-100 px-4 py-2 text-center text-xs text-gray-500 dark:border-gray-700 dark:text-gray-400">
+              Couldn&apos;t save that just now. We&apos;ll try again.
+            </p>
+          )}
 
           {/* Footer */}
           <div className="border-t border-gray-100 px-4 py-2.5 dark:border-gray-700">
