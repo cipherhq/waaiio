@@ -25,6 +25,11 @@ psql -q -v ON_ERROR_STOP=1 -d m604_redo -f supabase/migrations/635_waaiio_delive
 # M609 but not M689, so reapply M689 last to restore validate_fee_basis to the oracle form (the writers and
 # bind are never rolled back here, so M689's marker-guarded rewrite skips them).
 psql -q -v ON_ERROR_STOP=1 -d m604_redo -f supabase/migrations/689_country_fee_per_country.sql >/dev/null
+# M709 adds one more optional fee_basis key in place, after M689. The same reasoning: this redo
+# restores validate_fee_basis through M609 and M689, so M709 is reapplied last to bring it back to
+# the oracle's form. Its column and trigger are untouched by the rollbacks above, and the rewrite is
+# marker-guarded, so this is a no-op for everything except the fee-basis key.
+psql -q -v ON_ERROR_STOP=1 -d m604_redo -f supabase/migrations/709_customer_fee_payment_column.sql >/dev/null
 test "$(psql -Atd m604_before -c "SELECT to_regclass('public.delivery_quotes') IS NULL AND to_regclass('public.waaiio_delivery_orders') IS NULL AND to_regprocedure('public.svc_wdq_checkout_check(uuid,text,bigint,uuid,timestamptz)') IS NULL")" = t
 for q in \
   "SELECT p.oid::regprocedure::text||' '||md5(pg_get_functiondef(p.oid))||' '||coalesce(p.proacl::text,'')||' '||p.proowner FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname IN ('public','private') AND p.prokind='f' ORDER BY 1" \
