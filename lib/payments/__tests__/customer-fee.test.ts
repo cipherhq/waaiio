@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  MAX_GATEWAY_PERCENTAGE,
   computeCustomerFee,
   estimateGatewayFeeMinor,
   gatewayPriceProblem,
@@ -86,14 +87,34 @@ describe('gatewayPriceProblem', () => {
     expect(gatewayPriceProblem(PRICE_FREE)).toBeNull();
   });
 
-  it('refuses a percentage of 100 or more, which has no answer', () => {
-    // The line would have to cover a charge as large as itself, so no amount ever suffices.
-    expect(gatewayPriceProblem({ ...PRICE_B, percentage: 100 })).toMatch(/under 100/);
-    expect(gatewayPriceProblem({ ...PRICE_B, percentage: 150 })).toMatch(/under 100/);
+  it('accepts every percentage up to the sanity bound, and refuses above it', () => {
+    // 100% or more has no answer at all, and well below 100 the fixed point stops being reachable
+    // inside the iteration budget (measured from about 88% up), so an implausible percentage is
+    // refused at save time rather than failing on every payment. The bound is several times the
+    // worst real local-card rate, so it cannot refuse a genuine setting.
+    expect(MAX_GATEWAY_PERCENTAGE).toBe(20);
+    expect(gatewayPriceProblem({ ...PRICE_B, percentage: MAX_GATEWAY_PERCENTAGE })).toBeNull();
+    for (const percentage of [MAX_GATEWAY_PERCENTAGE + 0.001, 50, 88, 99.999, 100, 150]) {
+      expect(gatewayPriceProblem({ ...PRICE_B, percentage })).toMatch(/between 0 and 20/);
+    }
+  });
+
+  it('settles quickly at the sanity bound, so nothing the settings allow exhausts the loop', () => {
+    const r = computeCustomerFee({
+      goodsMinor: 100_000,
+      platformFeeMinor: 1_500,
+      gatewayPrice: { percentage: MAX_GATEWAY_PERCENTAGE, flatMinor: 0, flatWaivedBelowMinor: 0, capMinor: null },
+      roundingUnitMinor: 1,
+    });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    // The line covers the charge on the whole total, the added line included.
+    expect(r.shopKeepsMinor).toBeGreaterThanOrEqual(100_000);
+    expect(r.customerFeeMinor).toBeLessThan(100_000);
   });
 
   it('refuses a negative percentage, more than three decimal places, and fractional units', () => {
-    expect(gatewayPriceProblem({ ...PRICE_B, percentage: -1 })).toMatch(/between 0 and under 100/);
+    expect(gatewayPriceProblem({ ...PRICE_B, percentage: -1 })).toMatch(/between 0 and 20/);
     expect(gatewayPriceProblem({ ...PRICE_B, percentage: 1.2345 })).toMatch(/three decimal places/);
     expect(gatewayPriceProblem({ ...PRICE_B, flatMinor: 1.5 })).toMatch(/flat part/);
     expect(gatewayPriceProblem({ ...PRICE_B, flatWaivedBelowMinor: -1 })).toMatch(/threshold/);
@@ -218,15 +239,14 @@ describe('computeCustomerFee — the awkward points of the price', () => {
     expect(ok(1_000_000, 2_500, PRICE_FREE).customerFeeMinor).toBe(2_500);
   });
 
-  it('has no line when there is nothing left to pay (F13, F23)', () => {
-    const r = ok(0, 0, PRICE_A);
-    expect(r).toEqual({
-      ok: true,
-      customerFeeMinor: 0,
-      totalMinor: 0,
-      gatewayFeeMinor: 0,
-      shopKeepsMinor: 0,
-    });
+  it('refuses a sale of nothing rather than report a share that is not true', () => {
+    // With a platform fee the documented identity gives the shop a NEGATIVE share on zero goods,
+    // so reporting zero would be the one path where the returned shop share is a false statement.
+    for (const platformFeeMinor of [0, 1_500]) {
+      expect(computeCustomerFee({
+        goodsMinor: 0, platformFeeMinor, gatewayPrice: PRICE_A, roundingUnitMinor: 100,
+      })).toEqual({ ok: false, code: 'setting_invalid' });
+    }
   });
 });
 
@@ -248,6 +268,7 @@ describe('computeCustomerFee — failure codes, and it never throws (F14, S26)',
     const base = { goodsMinor: 1_000, platformFeeMinor: 0, roundingUnitMinor: 100 };
     const invalid = [
       { ...base, gatewayPrice: { ...PRICE_B, percentage: 100 } },
+      { ...base, gatewayPrice: { ...PRICE_B, percentage: 99.999 } },
       { ...base, gatewayPrice: { ...PRICE_B, percentage: -1 } },
       { ...base, gatewayPrice: {} as unknown as GatewayPrice },
       { ...base, gatewayPrice: PRICE_A, roundingUnitMinor: 0 },
