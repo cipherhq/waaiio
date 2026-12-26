@@ -7,5 +7,6 @@
  * reads `client.service` when the route actually calls it, by which time the
  * pool exists. Same device as `h` in fixtures/refund-fix-world.ts.
  */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export const client: { service: any } = { service: null };
+type Row = Record<string, any>;
+
+export const client: Row = { service: null };
