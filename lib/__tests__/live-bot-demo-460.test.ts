@@ -16,15 +16,8 @@ const demoSrc = readFileSync(
   'utf-8'
 );
 
-const heroFlowSrc = readFileSync(
-  resolve(__dirname, '../../components/marketing/HeroAutomationFlow.tsx'),
-  'utf-8'
-);
-
-const homeClientSrc = readFileSync(
-  resolve(__dirname, '../../app/(marketing)/HomeClient.tsx'),
-  'utf-8'
-);
+const homeSrc = ['page.tsx', 'HomeHero.tsx']
+  .map((file) => readFileSync(resolve(__dirname, '../../app/(marketing)', file), 'utf-8')).join('\n');
 
 // ── Helper: extract all visible options and all trigger texts from scenario data ──
 
@@ -177,48 +170,9 @@ describe('#460 LiveBotDemo — no fabricated business names from #452', () => {
   });
 });
 
-// ── Marketing claims ──
-
-describe('#460 HeroAutomationFlow — no unsupported claims', () => {
-  it('does not claim 0s response time', () => {
-    expect(heroFlowSrc).not.toContain('0s');
-    expect(heroFlowSrc).not.toMatch(/Response Time/);
-  });
-
-  it('does not claim 100% automated', () => {
-    expect(heroFlowSrc).not.toContain('100%');
-  });
-
-  it('does not claim "Instant Replies"', () => {
-    expect(heroFlowSrc).not.toContain('Instant Replies');
-  });
-
-  it('does not claim "24/7" or "Always On"', () => {
-    expect(heroFlowSrc).not.toContain('24/7');
-    expect(heroFlowSrc).not.toContain('Always On');
-  });
-
-  it('uses non-quantified descriptive language', () => {
-    expect(heroFlowSrc).toContain('Automated Replies');
-    expect(heroFlowSrc).toContain('Works in WhatsApp');
-    expect(heroFlowSrc).toContain('Secure Payments');
-  });
-});
-
 // ── Reduced motion ──
 
 describe('#460 reduced-motion — complete coverage', () => {
-  it('HeroAutomationFlow conditionally renders animate-ping', () => {
-    expect(heroFlowSrc).toContain('!noMotion');
-    expect(heroFlowSrc).toContain('animate-ping');
-    expect(heroFlowSrc).toMatch(/\{!noMotion && <span.*animate-ping/);
-  });
-
-  it('HomeClient hero badge conditionally renders animate-ping', () => {
-    expect(homeClientSrc).toContain('!noMotion');
-    expect(homeClientSrc).toMatch(/\{!noMotion && <span.*animate-ping/);
-  });
-
   it('LiveBotDemo typing indicator has motion-reduce class', () => {
     expect(demoSrc).toContain('motion-reduce:animate-none');
   });
@@ -242,24 +196,21 @@ describe('#460 reduced-motion — complete coverage', () => {
 
 describe('#460 copy audit — no unsupported absolute/numerical claims', () => {
   it('homepage does not contain unsupported performance claims', () => {
-    expect(homeClientSrc).not.toMatch(/\b0s\b/);
-    expect(homeClientSrc).not.toContain('100%');
-    expect(homeClientSrc).not.toMatch(/\d+%.*faster/i);
-    expect(homeClientSrc).not.toMatch(/\d+%.*automated/i);
+    expect(homeSrc).not.toMatch(/\b0s\b/);
+    expect(homeSrc).not.toContain('100%');
+    expect(homeSrc).not.toMatch(/\d+%.*faster/i);
+    expect(homeSrc).not.toMatch(/\d+%.*automated/i);
   });
 
   it('homepage does not contain "89+ business types"', () => {
-    expect(homeClientSrc).not.toContain('89+');
+    expect(homeSrc).not.toContain('89+');
   });
 
   it('homepage does not contain "5 countries" in trust strip', () => {
-    expect(homeClientSrc).not.toMatch(/Available in.*\d+ countries/);
+    expect(homeSrc).not.toMatch(/Available in.*\d+ countries/);
   });
 
-  it('HeroAutomationFlow has no numeric SLA or performance claim', () => {
-    // No percentage, no "Xs" time claims, no "24/7"
-    expect(heroFlowSrc).not.toMatch(/\d+%/);
-    expect(heroFlowSrc).not.toMatch(/\b\ds\b/);
-    expect(heroFlowSrc).not.toContain('24/7');
+  it('homepage does not claim to answer instantly or around the clock', () => {
+    expect(homeSrc).not.toMatch(/24\/7|Always On|Instant Replies|Response Time/i);
   });
 });

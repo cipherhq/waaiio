@@ -30,7 +30,6 @@ vi.mock('framer-motion', () => ({
   useScroll: () => ({ scrollYProgress: 0 }), useTransform: () => 0, useReducedMotion: () => true, useInView: () => true,
 }));
 vi.mock('@/components/marketing/LiveBotDemo', () => ({ default: () => null }));
-vi.mock('@/components/marketing/HeroAutomationFlow', () => ({ default: () => null }));
 vi.mock('@/components/marketing/AnimatedSection', () => ({ default: ({ children }: { children?: React.ReactNode }) => <div>{children}</div> }));
 vi.mock('@/app/(marketing)/white-label/DemoForm', () => ({ default: () => null }));
 const business = vi.hoisted(() => ({ id: 'shop', name: 'Shop', bot_code: 'SHOP', wa_method: 'shared', country_code: 'NG', category: 'salon', metadata: {}, subscription_tier: 'free' }));
@@ -45,6 +44,7 @@ vi.mock('@/lib/supabase/client', () => ({ createClient: () => ({ rpc: async () =
 } }) }));
 
 import HomePage from '@/app/(marketing)/page';
+import FaqPage from '@/app/(marketing)/faq/page';
 import HelpPage from '@/app/(marketing)/help/page';
 import DettyPage from '@/app/(marketing)/detty/page';
 import WhiteLabelPage, { generateMetadata } from '@/app/(marketing)/white-label/page';
@@ -89,23 +89,31 @@ function answer(question: string) {
   return button.parentElement!.textContent!.replace(question, '').trim();
 }
 
+/** The page's own quotes are curly; the approved wording is compared without minding that. */
+const straight = (s: string) => s.replace(/’/g, "'");
 const MARKETING_OFF = "Not yet. Your own number is coming soon. You can't connect one yet, so there's no need to buy a new SIM. For now, customers reach you on Waaiio's shared number.";
-const MARKETING_OPEN = "Yes, on every plan. You need an email you confirm with a code from us, a new SIM with a number that has never had WhatsApp, a Facebook business account, and a card on your Meta account. Meta bills you for WhatsApp messages. Waaiio adds no WhatsApp message fee. Your Waaiio plan and transaction fees still apply. Or stay on Waaiio's shared number, with nothing to set up.";
+// Shorter wording agreed by the Owner with the new pages on 2026-12-25, who also asked to keep the two fee sentences word for word.
+const FEES = 'Waaiio adds no WhatsApp message fee. Your Waaiio plan and transaction fees still apply.';
+const MARKETING_OPEN = `Yes, on any plan. It has to be a number that has never been on WhatsApp. You also need a Facebook business account with a card on it, because Meta bills you for the messages. ${FEES} You can also start on Waaiio's shared number.`;
+const HOME_OFF = "No. Customers reach you on Waaiio's shared number. Your own number is coming soon. You can't connect one yet, so there's no need to buy a new SIM.";
+const HOME_OPEN = `No. You can start on Waaiio's shared number. You can connect your own later, on any plan. It has to be a number that has never been on WhatsApp, and Meta bills you for its messages. ${FEES}`;
 
-describe('home (A1 to A4)', () => {
-  it.each([[false, MARKETING_OFF], [true, MARKETING_OPEN]])('open=%s: the FAQ and the Google data say the same', async (open, expected) => {
+describe('home and FAQ (A1 to A4)', () => {
+  it.each([[false, HOME_OFF], [true, HOME_OPEN]])('home, open=%s', async (open, expected) => {
     H.open = open;
     render(await HomePage());
+    expect(straight(screen.getByRole('heading', { name: 'Do I need my own WhatsApp number?' }).nextElementSibling!.textContent!)).toBe(expected);
+    expect(text()).not.toMatch(/Connect WhatsApp|brand-new number/);
+    if (!open) expect(text()).not.toContain('on any plan');
+  });
+
+  it.each([[false, MARKETING_OFF], [true, MARKETING_OPEN]])('FAQ, open=%s: the page and the Google data say the same', async (open, expected) => {
+    H.open = open;
+    render(await FaqPage());
+    const q = 'Can I use my own WhatsApp number?';
     const faq = jsonLd().find((d) => d['@type'] === 'FAQPage').mainEntity;
-    const of = (q: string) => faq.find((e: { name: string }) => e.name === q).acceptedAnswer.text;
-    expect(of('Can I use my own WhatsApp number?')).toBe(expected);
-    expect(of('Do I need a developer?')).toBe('No. Add your services, share your link, and your bot is live. Everything is managed from a simple dashboard.');
-    if (!text().includes(expected)) fireEvent.click(screen.getByText('Can I use my own WhatsApp number?'));
-    expect(text()).toContain(expected);
-    expect(screen.getByRole('heading', { name: 'Share your link' }).nextElementSibling!.textContent).toBe(open
-      ? "Start on Waaiio's shared number with nothing to set up, or connect your own number. Share your link or QR code."
-      : "Your bot is ready to receive messages on Waaiio's shared number. Share your link or QR code. Your own number is coming soon.");
-    expect(text()).not.toMatch(/Connect WhatsApp|on any plan|brand-new number/);
+    expect(straight(faq.find((e: { name: string }) => e.name === q).acceptedAnswer.text)).toBe(expected);
+    expect(straight(screen.getByText(q).closest('details')!.querySelector('p')!.textContent!)).toBe(expected);
   });
 });
 
