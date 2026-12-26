@@ -125,6 +125,14 @@ export const CUSTOMER_FEE_STATE_TEXT = {
   off: 'Off. The fees come out of your sales.',
 } as const;
 
+/**
+ * F30: the switch is on and the shop has since turned tax on. Without this the screen would show
+ * "On. Your customers pay the fee." beside the tax refusal — two contradictory statements about
+ * the same money. Approved wording, section 2.9. Raised by review on PR #1591.
+ */
+export const CUSTOMER_FEE_PAUSED_TEXT =
+  'Paused while you add tax to your sales. Your customers are not paying the fee.';
+
 /** Shown to a shop on its own Paystack account before it switches on. */
 export const CUSTOMER_FEE_OWN_ACCOUNT_WARNING =
   'If your Paystack account already adds charges for customers, turn that off first. Otherwise '

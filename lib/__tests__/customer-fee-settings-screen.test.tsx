@@ -12,12 +12,13 @@
  * so no real or planned price appears in this repository.
  */
 import React from 'react';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   CUSTOMER_FEE_HELP_TEXT,
   CUSTOMER_FEE_NOTICE,
+  CUSTOMER_FEE_PAUSED_TEXT,
   CUSTOMER_FEE_SAVE_FAILED,
   CUSTOMER_FEE_STATE_TEXT,
   CUSTOMER_FEE_STATEMENT,
@@ -65,18 +66,35 @@ function answer(over: Record<string, unknown> = {}) {
   };
 }
 
-/** Faked `fetch`: the first GET answers `get`, and a PUT answers `put`. */
+/**
+ * Faked `fetch`: the first GET answers `get`, and a PUT or POST answers `put`. `read` counts the
+ * GET bodies the component has actually consumed, which is what `loaded()` waits for.
+ */
+const read = { count: 0 };
 function stubFetch(get: unknown, put?: { ok: boolean; body: unknown }) {
   const calls: { url: string; init?: RequestInit }[] = [];
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     calls.push({ url, init });
-    if (init?.method === 'PUT') return { ok: put?.ok ?? true, json: async () => put?.body ?? {} };
-    return { ok: true, json: async () => get };
+    if (init?.method === 'PUT' || init?.method === 'POST') {
+      return { ok: put?.ok ?? true, status: put?.ok === false ? 400 : 200, json: async () => put?.body ?? {} };
+    }
+    return { ok: true, status: 200, json: async () => { read.count++; return get; } };
   }));
   return calls;
 }
 
-beforeEach(() => { h.impersonating = false; });
+/**
+ * Waits until the component has read its answer and re-rendered. Every "shows nothing" assertion
+ * goes after this: before it, the screen is empty because the fetch has not come back, so the
+ * assertion would pass however the component behaves. Two of these tests passed for exactly that
+ * reason until review proved it by deleting the line they were meant to be testing.
+ */
+async function loaded() {
+  await waitFor(() => expect(read.count).toBeGreaterThan(0));
+  await act(async () => { await Promise.resolve(); });
+}
+
+beforeEach(() => { h.impersonating = false; read.count = 0; });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 describe('Settings → Payment fee', () => {
@@ -96,7 +114,7 @@ describe('Settings → Payment fee', () => {
     expect(screen.getByText('This is an estimate. Foreign cards cost more.')).toBeTruthy();
   });
 
-  it('reads the figures in the units the server sent, never a hundredth of its own (S1, F8)', async () => {
+  it('reads the figures in the units the server sent, never a hundredth of its own (F8)', async () => {
     // The same figures in a currency the server says has 1 unit per major: the screen must read
     // 500000 as five hundred thousand, not five thousand.
     stubFetch(answer({ money: { currency: 'JPY', unitsPerMajor: 1 } }));
@@ -141,10 +159,57 @@ describe('Settings → Payment fee', () => {
     expect(screen.getByText(CUSTOMER_FEE_STATE_TEXT.off)).toBeTruthy();
   });
 
-  it('shows nothing at all in a closed country (F4)', async () => {
+  it('shows nothing at all in a closed country, once the answer is in (F4)', async () => {
     stubFetch(answer({ available: false, lock: { reason: 'country_closed', message: 'x' }, example: null, money: null, showNotice: false }));
     const { container } = render(<CustomerFeeSettings businessId="biz-1" />);
-    await waitFor(() => expect(container.querySelector('section')).toBeNull());
+    await loaded();
+    expect(container.querySelector('section')).toBeNull();
+    // F4 says the shop sees nothing: not the heading, not the help text, and not a line about
+    // being unable to check. Checked by name, because an empty container alone is also what a
+    // still-loading screen looks like.
+    expect(screen.queryByText('Payment fee')).toBeNull();
+    expect(screen.queryByText(CUSTOMER_FEE_HELP_TEXT)).toBeNull();
+    expect(screen.queryByText(/could not check this just now/)).toBeNull();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+  });
+
+  it('shows nothing when the country cannot be read either, which is the same case to a shop (F4)', async () => {
+    // The route answers available:false with an `unreadable` lock when the settings themselves
+    // cannot be read, because until they are read this shop may be in a closed country. The
+    // screen must treat it exactly like a closed country.
+    stubFetch(answer({ available: false, lock: { reason: 'unreadable', message: 'x' }, example: null, money: null, showNotice: false }));
+    const { container } = render(<CustomerFeeSettings businessId="biz-1" />);
+    await loaded();
+    expect(container.querySelector('section')).toBeNull();
+    expect(screen.queryByText('Payment fee')).toBeNull();
+    expect(screen.queryByText(/could not check this just now/)).toBeNull();
+  });
+
+  it('says it is paused, not on, when the shop turns tax on with the fee already on (F30)', async () => {
+    const message = 'This is not available yet for shops that add tax to their sales.';
+    stubFetch(answer({ enabled: true, hasBeenOn: true, lock: { reason: 'tax_enabled', message }, example: null, money: null, showNotice: false }));
+    render(<CustomerFeeSettings businessId="biz-1" />);
+    expect(await screen.findByText(CUSTOMER_FEE_PAUSED_TEXT)).toBeTruthy();
+    // Two contradictory statements about the same money is the thing being prevented.
+    expect(screen.queryByText(CUSTOMER_FEE_STATE_TEXT.on)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Turn it off' })).toBeTruthy();
+  });
+
+  it('points the disabled button at the reason it is disabled', async () => {
+    const message = 'This is not available yet for shops that add tax to their sales.';
+    stubFetch(answer({ lock: { reason: 'tax_enabled', message }, example: null, money: null, showNotice: false }));
+    render(<CustomerFeeSettings businessId="biz-1" />);
+    const button = await screen.findByRole('button', { name: CUSTOMER_FEE_SWITCH_LABEL });
+    const describedBy = button.getAttribute('aria-describedby');
+    expect(describedBy).toBe('customer-fee-lock');
+    expect(document.getElementById(describedBy!)?.textContent).toBe(message);
+  });
+
+  it('moves focus to the section, not just the viewport, when the notice sends the owner here', async () => {
+    stubFetch(answer());
+    render(<CustomerFeeSettings businessId="biz-1" reveal />);
+    await screen.findByText(CUSTOMER_FEE_STATE_TEXT.off);
+    await waitFor(() => expect(document.activeElement?.id).toBe('customer-fee'));
   });
 
   it('shows the refusal in the server\'s words and disables turning it on (F4, F30)', async () => {
@@ -185,18 +250,46 @@ describe('Dashboard notice (F56, S30)', () => {
     h.impersonating = true;
     const calls = stubFetch(answer());
     const { container } = render(<CustomerFeeNotice />);
-    await waitFor(() => expect(container.firstChild).toBeNull());
+    await act(async () => { await Promise.resolve(); });
+    expect(container.firstChild).toBeNull();
+    expect(screen.queryByText(CUSTOMER_FEE_NOTICE.title)).toBeNull();
     expect(calls).toHaveLength(0);
   });
 
-  it('"Not now" closes it and saves that for good, on every device', async () => {
+  it('"Not now" closes it and saves that in the shape the route accepts', async () => {
     const calls = stubFetch(answer(), { ok: true, body: { metadata: {} } });
     const { container } = render(<CustomerFeeNotice />);
     fireEvent.click(await screen.findByRole('button', { name: CUSTOMER_FEE_NOTICE.notNow }));
     await waitFor(() => expect(container.firstChild).toBeNull());
-    const put = calls.find(c => c.init?.method === 'PUT')!;
-    expect(put.url).toBe('/api/business/metadata');
-    expect(JSON.parse(String(put.init!.body))).toEqual({ set: { customer_fee_notice_dismissed: true } });
+    const save = calls.find(c => c.url === '/api/business/metadata')!;
+    // Asserted against what /api/business/metadata exports and requires, not against what this
+    // component happens to send. The first version of this test mirrored the caller, so it passed
+    // while every dismissal was in fact a 405 with no shop id — raised by review on PR #1591.
+    expect(save.init?.method).toBe('POST');
+    expect(JSON.parse(String(save.init!.body))).toEqual({
+      business_id: 'biz-1',
+      set: { customer_fee_notice_dismissed: true },
+    });
+  });
+
+  it('sends the dismissal to a route that exports that verb, with the shop id it checks', async () => {
+    // The guard against the whole class of defect: the component is matched against the route
+    // module itself. POST exists, PUT does not, and the route takes the shop id from the body.
+    const route = await import('@/app/api/business/metadata/route');
+    expect(typeof route.POST).toBe('function');
+    expect((route as Record<string, unknown>).PUT).toBeUndefined();
+    const calls = stubFetch(answer(), { ok: true, body: { metadata: {} } });
+    render(<CustomerFeeNotice />);
+    fireEvent.click(await screen.findByRole('button', { name: CUSTOMER_FEE_NOTICE.notNow }));
+    await waitFor(() => expect(calls.some(c => c.url === '/api/business/metadata')).toBe(true));
+    const save = calls.find(c => c.url === '/api/business/metadata')!;
+    expect(save.init?.method).toBe('POST');
+    expect(JSON.parse(String(save.init!.body)).business_id).toBe('biz-1');
+  });
+
+  it('keeps the key it sets on the list the metadata route allows', async () => {
+    const { OWNER_EDITABLE_METADATA_KEYS } = await import('@/lib/business-metadata/merge');
+    expect(OWNER_EDITABLE_METADATA_KEYS).toContain('customer_fee_notice_dismissed');
   });
 
   it('closes for now even when that save fails, and tells the owner nothing', async () => {
@@ -211,13 +304,23 @@ describe('Dashboard notice (F56, S30)', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  it('shows nothing when the server says not to, and nothing when the read fails', async () => {
+  it('shows nothing when the server says not to, once the answer is in', async () => {
     stubFetch(answer({ showNotice: false }));
-    const first = render(<CustomerFeeNotice />);
-    await waitFor(() => expect(first.container.firstChild).toBeNull());
-    cleanup();
+    const { container } = render(<CustomerFeeNotice />);
+    await loaded();
+    expect(container.firstChild).toBeNull();
+    // Named, not just empty: an empty container is also what a notice that has not loaded yet
+    // looks like, which is why this test could not fail before.
+    expect(screen.queryByText(CUSTOMER_FEE_NOTICE.title)).toBeNull();
+    expect(screen.queryByRole('button', { name: CUSTOMER_FEE_NOTICE.notNow })).toBeNull();
+  });
+
+  it('shows nothing when the read fails, and leaves the page alone', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('down'); }));
-    const second = render(<CustomerFeeNotice />);
-    await waitFor(() => expect(second.container.firstChild).toBeNull());
+    const { container } = render(<CustomerFeeNotice />);
+    await act(async () => { await Promise.resolve(); });
+    expect(container.firstChild).toBeNull();
+    expect(screen.queryByText(CUSTOMER_FEE_NOTICE.title)).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });

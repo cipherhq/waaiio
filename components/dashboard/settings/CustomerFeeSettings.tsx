@@ -18,6 +18,7 @@ import { useEffect, useRef, useState } from 'react';
 import { formatCurrencyCode } from '@/lib/constants';
 import {
   CUSTOMER_FEE_HELP_TEXT,
+  CUSTOMER_FEE_PAUSED_TEXT,
   CUSTOMER_FEE_SAVE_FAILED,
   CUSTOMER_FEE_STATE_TEXT,
   CUSTOMER_FEE_SWITCH_LABEL,
@@ -44,7 +45,8 @@ interface State {
 /**
  * The one place a figure from the server becomes words on the screen. The factor comes with the
  * figures rather than from a constant here, so the amounts and the units they are in are decided
- * together (S1, F8).
+ * together. F8 is what this serves: the browser never works a fee out for itself. (S1, the column
+ * the fee is stored in, belongs to a later slice and was cited here in error.)
  */
 function amount(minor: number, money: Money): string {
   return formatCurrencyCode(minor / money.unitsPerMajor, money.currency);
@@ -79,7 +81,12 @@ export function CustomerFeeSettings({ businessId, reveal = false }: { businessId
   // than left below the Payments accordion for the owner to find (F56).
   useEffect(() => {
     if (!reveal || loading || !state?.available) return;
-    section.current?.scrollIntoView({ block: 'center' });
+    // Focus first, and never let the scroll stop it: scrolling alone leaves a keyboard or
+    // screen-reader user where they were, with no idea the page moved, so the focus move is the
+    // part that matters. The section carries tabIndex={-1} to receive it. `scrollIntoView` is
+    // called defensively because it does not exist in every environment this renders in.
+    section.current?.focus?.();
+    section.current?.scrollIntoView?.({ block: 'center' });
   }, [reveal, loading, state?.available]);
 
   async function change(enabled: boolean) {
@@ -116,21 +123,24 @@ export function CustomerFeeSettings({ businessId, reveal = false }: { businessId
   if (!state.available) return null;
 
   const locked = state.lock !== null;
+  // F30: on, and tax turned on since. Saying "On. Your customers pay the fee." beside the tax
+  // refusal would be two contradictory statements about the same money.
+  const paused = state.enabled && state.lock?.reason === 'tax_enabled';
   const example = state.example;
   const money = state.money;
 
-  return <section ref={section} id="customer-fee" className="mt-6 max-w-3xl rounded-xl border border-gray-200 bg-white p-5" aria-labelledby="customer-fee-heading">
+  return <section ref={section} id="customer-fee" tabIndex={-1} className="mt-6 max-w-3xl rounded-xl border border-gray-200 bg-white p-5 focus:outline-none" aria-labelledby="customer-fee-heading">
     <h2 id="customer-fee-heading" className="text-lg font-semibold text-gray-900">Payment fee</h2>
 
     {/* The state, in the approved words, whichever way it is set (F1). */}
     <p className="mt-1 text-sm font-medium text-gray-900">
-      {state.enabled ? CUSTOMER_FEE_STATE_TEXT.on : CUSTOMER_FEE_STATE_TEXT.off}
+      {paused ? CUSTOMER_FEE_PAUSED_TEXT : state.enabled ? CUSTOMER_FEE_STATE_TEXT.on : CUSTOMER_FEE_STATE_TEXT.off}
     </p>
     <p className="mt-2 text-sm text-gray-600">{CUSTOMER_FEE_HELP_TEXT}</p>
 
     {/* Why it cannot be turned on, in the server's words. Turning it off is never blocked, so a
         shop that was switched on before a refusal appeared still gets its switch (F30). */}
-    {locked && <p role="status" className="mt-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">{state.lock!.message}</p>}
+    {locked && <p id="customer-fee-lock" role="status" className="mt-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">{state.lock!.message}</p>}
 
     {/* The worked example at this shop's own plan rate (F2). */}
     {example && money && <div className="mt-4 rounded-lg bg-gray-50 p-4">
@@ -159,6 +169,7 @@ export function CustomerFeeSettings({ businessId, reveal = false }: { businessId
             <span>{state.statement.text}</span>
           </label>
           <button type="button" disabled={saving || locked || !ticked} onClick={() => change(true)}
+            aria-describedby={locked ? 'customer-fee-lock' : undefined}
             className="mt-4 rounded-lg bg-purple-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50">
             {saving ? 'Saving…' : CUSTOMER_FEE_SWITCH_LABEL}
           </button>

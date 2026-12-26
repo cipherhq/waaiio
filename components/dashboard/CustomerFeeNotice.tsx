@@ -17,6 +17,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useDashboard } from './DashboardProvider';
+import { saveBusinessMetadata } from '@/lib/business-metadata/save';
 import { formatCurrencyCode } from '@/lib/constants';
 import { CUSTOMER_FEE_NOTICE, type CustomerFeeExample } from '@/lib/payments/customerFeeShop';
 
@@ -24,6 +25,13 @@ interface Answer {
   showNotice?: boolean;
   example?: CustomerFeeExample | null;
   money?: { currency: string; unitsPerMajor: number } | null;
+}
+
+/** Kept out of the component so the quiet failure is still visible to whoever has to debug it. */
+function logFailedDismissal(error: Error) {
+  if (typeof console !== 'undefined') {
+    console.warn('[CUSTOMER-FEE-NOTICE] dismissal not saved; it will show again', error.message);
+  }
 }
 
 export function CustomerFeeNotice() {
@@ -50,14 +58,27 @@ export function CustomerFeeNotice() {
   async function notNow() {
     // Closes at once either way. If the save fails it is closed for now and comes back on the
     // next visit, which is what F56 asks for, so there is nothing to tell the owner here.
+    //
+    // `saveBusinessMetadata` is the repository's own helper for this: it POSTs with the shop id,
+    // which is what /api/business/metadata accepts and checks ownership against, and it reports
+    // a failed save instead of swallowing it. Writing the request by hand sent a PUT with no
+    // shop id, so every dismissal was a 405 and the notice came back forever — raised by review
+    // on PR #1591.
     setClosed(true);
-    try {
-      await fetch('/api/business/metadata', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ set: { customer_fee_notice_dismissed: true } }),
-      });
-    } catch { /* ignore */ }
+    // The button the owner just pressed is about to leave the page. Without this, focus falls to
+    // the body and a keyboard user is back at the top of the document with no idea why. Focus
+    // moves to the page's own main landmark instead, the nearest container that survives.
+    // Accessibility finding, review of PR #1591.
+    const main = typeof document !== 'undefined' ? document.querySelector('main') : null;
+    if (main) { main.setAttribute('tabindex', '-1'); main.focus?.(); }
+    const { error } = await saveBusinessMetadata(business.id, {
+      set: { customer_fee_notice_dismissed: true },
+    });
+    if (error) {
+      // Closed for this visit only; it returns on the next, which is what F56 asks for. There is
+      // nothing to tell the owner, so this is the one place the failure is deliberately quiet.
+      logFailedDismissal(error);
+    }
   }
 
   if (closed || !answer?.showNotice) return null;
