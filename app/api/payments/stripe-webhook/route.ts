@@ -15,6 +15,7 @@ import { markFirstFailed, firePaymentFailedOnce } from '@/lib/bot/automation/pay
 import { notifyCustomerChargeFailed } from '@/lib/payments/notify-charge-failed';
 import { classifyInvoiceSubscription, extractInvoicePaymentIdentity, extractSubscriptionLinePeriod } from '@/lib/payments/stripe-invoice-extractors';
 import { finalizeStripeRenewal } from '@/lib/payments/stripe-renewal-finalization';
+import { billingPeriodEndFrom, ALL_BILLING_INTERVALS, type BillingInterval } from '@/lib/payments/billingInterval';
 import { escText } from '@/lib/email/escape';
 import { wrap } from '@/lib/email/layout';
 
@@ -179,12 +180,14 @@ export async function POST(request: NextRequest) {
             logger.error('[STRIPE-WEBHOOK] Missing or invalid plan in checkout metadata', { plan, businessId: metadata.business_id });
             return NextResponse.json({ error: 'Missing or invalid plan in checkout metadata' }, { status: 500 });
           }
-          // Validate billing_interval from checkout metadata — #263 requires exactly 'month'
+          // Billing interval from server-set, provider-held checkout metadata (F18/S12 slice 5): accept
+          // any known interval; the recompute below is the amount authority for non-month. Unknown → refuse.
           const checkoutInterval = metadata.billing_interval;
-          if (checkoutInterval !== 'month') {
+          if (!(ALL_BILLING_INTERVALS as readonly string[]).includes(checkoutInterval ?? '')) {
             logger.error('[STRIPE-WEBHOOK] Missing or invalid billing_interval in checkout metadata', { billing_interval: checkoutInterval, businessId: metadata.business_id });
             return NextResponse.json({ error: 'Missing or invalid billing interval in checkout metadata' }, { status: 500 });
           }
+          const billingInterval = checkoutInterval as BillingInterval;
           {
             // For subscription mode: store Stripe subscription + customer IDs
             const sessionSubscriptionId = data.subscription as string;
@@ -237,6 +240,16 @@ export async function POST(request: NextRequest) {
               // Persist payment evidence BEFORE calling RPC
               const stripeAmountSmallest = (data.amount_total as number) || 0;
               const stripeCurrency = ((data.currency as string) || '').toUpperCase();
+              // O4 amount authority for non-month: recompute the expected price and refuse on mismatch;
+              // never trust the metadata price-lock. Stripe month is unchanged (server-created session; A11).
+              if (billingInterval !== 'month') {
+                const { resolveExpectedPlanPrice } = await import('@/lib/payments/subscription-expected-price');
+                const expected = await resolveExpectedPlanPrice(supabase, metadata.business_id, plan, billingInterval);
+                if (!expected.ok || stripeCurrency !== expected.currency || stripeAmountSmallest !== expected.amountMinor) {
+                  logger.error('[STRIPE-WEBHOOK] Subscription amount/currency mismatch', { businessId: metadata.business_id, billingInterval });
+                  return NextResponse.json({ received: true, error: 'amount_mismatch' }, { status: 400 });
+                }
+              }
               const { data: paymentEvidence, error: evidenceInsertErr } = await supabase.from('subscription_payments').insert({
                 business_id: metadata.business_id,
                 subscription_id: subRecord.id,
@@ -250,8 +263,8 @@ export async function POST(request: NextRequest) {
                 status: 'success',
                 config_version_id: configVersion.id,
                 period_start: providerTimestamp,
-                period_end: (() => { const d = new Date(checkoutCreated * 1000); d.setDate(d.getDate() + 30); return d.toISOString(); })(),
-                billing_interval: 'month',
+                period_end: billingPeriodEndFrom(new Date(checkoutCreated * 1000), billingInterval).toISOString(),
+                billing_interval: billingInterval,
               }).select('id').single();
 
               let evidenceId: string | null = null;

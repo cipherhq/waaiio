@@ -2,7 +2,9 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { formatCurrency, type SubscriptionTier, type CountryCode } from '@/lib/constants';
-import { resolveCountryPlanPrice } from '@/lib/payments/planPrice';
+import { resolveCountryPlanPrice, resolveProviderPlanRef, type CountryPlanPriceEntry } from '@/lib/payments/planPrice';
+import { isIntervalEnabled, type BillingInterval } from '@/lib/payments/billingInterval';
+import { resolveExpectedPlanPrice } from '@/lib/payments/subscription-expected-price';
 import { loadPlatformSettings } from '@/lib/platformSettings';
 
 const VALID_PLANS: SubscriptionTier[] = ['growth', 'business'];
@@ -37,13 +39,9 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // #270: Annual billing is not supported — reject before any provider interaction
-    if (billing_interval !== 'month') {
-      return NextResponse.json(
-        { message: 'Only monthly billing is currently supported.' },
-        { status: 400 },
-      );
-    }
+    // Billing-interval gate (F18/S12 slice 5, M705) is applied below, once the business country and the
+    // per-country interval config are loaded — 'month' is always allowed; a non-month interval only where
+    // the country enables it. Unknown intervals are refused there too.
 
     const { data: business } = await supabase
       .from('businesses')
@@ -124,11 +122,50 @@ export async function POST(request: NextRequest) {
     const providerRefs = (planOverride?.provider_plan_refs
       ?? (tierPricing as Record<string, unknown>).provider_plan_refs) as Record<string, string> | undefined;
 
+    // Billing-interval gate (F18/S12 slice 5, M705): 'month' always allowed; a non-month interval only
+    // where the business's country enables it. An unknown interval is refused here too.
+    if (!isIntervalEnabled(settings.country_intervals, countryCode, billing_interval)) {
+      return NextResponse.json(
+        { message: 'Only monthly billing is currently supported.' },
+        { status: 400 },
+      );
+    }
+
+    // The plan-price entry that carries per-interval provider codes (M707): an override wins, else the
+    // country's pricing entry. resolveProviderPlanRef reads provider_plan_refs_by_interval from it.
+    const priceEntry: CountryPlanPriceEntry = planOverride ?? {
+      price: monthlyPrice,
+      provider_plan_refs: providerRefs,
+      provider_plan_refs_by_interval:
+        (tierPricing as Record<string, unknown>).provider_plan_refs_by_interval as
+          CountryPlanPriceEntry['provider_plan_refs_by_interval'],
+    };
+
+    // For a non-month term the charge amount is the server-recomputed interval-correct expected price
+    // (resolveExpectedPlanPrice — the same authority verify re-checks against). Month keeps its existing
+    // monthly amount untouched. This amount is also recorded in provider metadata as a price-lock record;
+    // it is never the sole trusted amount — verify and the webhooks recompute and compare (O4).
+    let intervalAmountMinor: number | null = null;
+    if (billing_interval !== 'month') {
+      const expected = await resolveExpectedPlanPrice(service, business_id, plan, billing_interval as BillingInterval);
+      if (!expected.ok) {
+        return NextResponse.json(
+          { message: 'Plan pricing is unavailable for this region.' },
+          { status: 503 },
+        );
+      }
+      intervalAmountMinor = expected.amountMinor;
+    }
+
     // Paystack path
     if (gateway === 'paystack') {
       const paystackKey = process.env.PAYSTACK_SECRET_KEY;
-      // Resolve from provider_plan_refs with legacy fallback
-      const rawPlanCode = providerRefs?.paystack || (tierPricing as Record<string, unknown>).paystack_plan_code as string | undefined;
+      // Month keeps the legacy flat resolution (with the paystack_plan_code fallback) untouched; a
+      // non-month term requires a per-interval plan code (M707) — absent → refuse, which keeps
+      // quarterly/annual off until per-interval codes are configured.
+      const rawPlanCode = billing_interval === 'month'
+        ? (providerRefs?.paystack || (tierPricing as Record<string, unknown>).paystack_plan_code as string | undefined)
+        : resolveProviderPlanRef(priceEntry, billing_interval as BillingInterval, 'paystack');
 
       if (!paystackKey) {
         return NextResponse.json({ message: 'Payment gateway not configured' }, { status: 500 });
@@ -141,7 +178,9 @@ export async function POST(request: NextRequest) {
       }
       const pageSlug = rawPlanCode.trim();
 
-      const amount = monthlyPrice * 100; // kobo/pesewa
+      // kobo/pesewa. Month: the existing monthly amount, byte-for-byte. Non-month: the interval-correct
+      // expected amount (Paystack charges from the plan code, so this is also the recorded price-lock).
+      const amount = billing_interval === 'month' ? monthlyPrice * 100 : intervalAmountMinor!;
 
       const payload: Record<string, unknown> = {
         email,
@@ -152,7 +191,8 @@ export async function POST(request: NextRequest) {
         metadata: {
           business_id,
           plan,
-          billing_interval: 'month',
+          billing_interval,
+          expected_amount_minor: amount,
           type: 'whatsapp_subscription',
           user_id: user.id,
         },
@@ -185,7 +225,14 @@ export async function POST(request: NextRequest) {
     // Flutterwave path — durable intent + idempotent provider initialization
     if (gateway === 'flutterwave') {
       const flutterwaveKey = process.env.FLUTTERWAVE_SECRET_KEY;
-      const planRef = providerRefs?.flutterwave;
+      // Month keeps the flat ref untouched; a non-month term resolves the per-interval code (M707), which
+      // is null until a Flutterwave country is configured → the "plan is not configured" refusal below
+      // fires for the right reason. Flutterwave's durable-intent machinery stays month-only this slice
+      // (known-gap: Flutterwave cadence is deferred to the slice where a Flutterwave country needs it),
+      // so no non-month charge ever reaches the monthly amount/preflight/claim path below.
+      const planRef = billing_interval === 'month'
+        ? providerRefs?.flutterwave
+        : resolveProviderPlanRef(priceEntry, billing_interval as BillingInterval, 'flutterwave');
 
       if (!flutterwaveKey) {
         return NextResponse.json({ message: 'Payment gateway not configured' }, { status: 500 });
@@ -450,7 +497,20 @@ export async function POST(request: NextRequest) {
     }
     const hasStripeRef = isRecord(rawRefs) && Object.prototype.hasOwnProperty.call(rawRefs, 'stripe');
     const stripePriceRef = hasStripeRef ? rawRefs.stripe : undefined;
-    if (hasStripeRef) {
+
+    // Non-month Stripe (F18/S12 slice 5): requires a per-interval Stripe Price (M707); its cadence and
+    // amount live on the Price object. Absent → refuse, keeping quarterly/annual off until configured.
+    const intervalStripeRef = billing_interval === 'month'
+      ? null
+      : resolveProviderPlanRef(priceEntry, billing_interval as BillingInterval, 'stripe');
+    if (billing_interval !== 'month' && !intervalStripeRef) {
+      return NextResponse.json(
+        { message: 'Subscription plan is not configured for this region.' },
+        { status: 503 },
+      );
+    }
+
+    if (billing_interval === 'month' && hasStripeRef) {
       if (typeof stripePriceRef !== 'string') {
         return NextResponse.json({ message: 'Stripe catalog Price reference is invalid.' }, { status: 503 });
       }
@@ -462,7 +522,8 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const amountInCents = Math.round(monthlyPrice * 100);
+    // Month: the existing monthly amount, byte-for-byte. Non-month: the interval-correct expected amount.
+    const amountInCents = billing_interval === 'month' ? Math.round(monthlyPrice * 100) : intervalAmountMinor!;
     const tierName = plan === 'growth' ? 'Pro' : 'Premium';
 
     const stripeBody: Record<string, string> = {
@@ -474,12 +535,23 @@ export async function POST(request: NextRequest) {
       customer_email: email,
       'metadata[business_id]': business_id,
       'metadata[plan]': plan,
-      'metadata[billing_interval]': 'month',
+      'metadata[billing_interval]': billing_interval,
+      'metadata[expected_amount_minor]': String(amountInCents),
       'metadata[type]': 'whatsapp_subscription',
       'metadata[user_id]': user.id,
     };
 
-    if (hasStripeRef && typeof stripePriceRef === 'string') {
+    if (billing_interval !== 'month') {
+      // Non-month: the configured per-interval Price only (cadence + amount live on the Price object).
+      const verifiedPrice = await verifyStripePrice({
+        priceId: intervalStripeRef!, expectedCurrency: currency, expectedAmountMajor: amountInCents / 100, stripeKey,
+      });
+      if (!verifiedPrice.ok) {
+        return NextResponse.json({ message: 'Stripe catalog Price validation failed.', reason: verifiedPrice.reason }, { status: 503 });
+      }
+      stripeBody['line_items[0][price]'] = intervalStripeRef!;
+      stripeBody.currency = currency.toLowerCase();
+    } else if (hasStripeRef && typeof stripePriceRef === 'string') {
       stripeBody['line_items[0][price]'] = stripePriceRef;
       stripeBody.currency = currency.toLowerCase();
     } else {

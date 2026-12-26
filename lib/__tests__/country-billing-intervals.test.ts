@@ -10,8 +10,27 @@ import {
   resolveCountryIntervals,
   isIntervalEnabled,
   ALL_BILLING_INTERVALS,
+  billingPeriodEndFrom,
   type CountryIntervalsConfig,
 } from '@/lib/payments/billingInterval';
+
+describe('billingPeriodEndFrom (F18/S12 slice 5 — interval-correct term end)', () => {
+  const start = new Date('2026-01-15T00:00:00.000Z');
+  it('keeps month at exactly +30 days (live monthly path byte-for-byte)', () => {
+    expect(billingPeriodEndFrom(start, 'month').toISOString()).toBe('2026-02-14T00:00:00.000Z');
+  });
+  it('adds 3 calendar months for quarter', () => {
+    expect(billingPeriodEndFrom(start, 'quarter').toISOString()).toBe('2026-04-15T00:00:00.000Z');
+  });
+  it('adds 12 calendar months for year — a yearly term grants a year, not a month', () => {
+    expect(billingPeriodEndFrom(start, 'year').toISOString()).toBe('2027-01-15T00:00:00.000Z');
+  });
+  it('does not mutate the input date', () => {
+    const s = new Date('2026-01-15T00:00:00.000Z');
+    billingPeriodEndFrom(s, 'year');
+    expect(s.toISOString()).toBe('2026-01-15T00:00:00.000Z');
+  });
+});
 
 describe('resolveCountryIntervals (F18/S12 per-country interval gate)', () => {
   it('is month-only when the config is null/undefined/empty (inert default)', () => {

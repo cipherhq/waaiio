@@ -283,12 +283,69 @@ describe('onboarding verify: Paystack plan payment must match the server plan pr
     expect(state.rpc.mock.calls.filter(c => c[0] === 'activate_paid_subscription')).toHaveLength(2);
   });
 
-  it('annual billing is not offered: a yearly payment is rejected before activation', async () => {
-    stubPaystack({ amount: 1_499_900 * 12, billing_interval: 'year' });
-    const res = await verify('ref-annual');
+  // ── F18/S12 slice 5: non-month terms are accepted at the server-recomputed interval price ──
+  // Synthetic amounts; the fallback annual discount here is 20%, so the annual price is
+  // floor(month × 12 × (100 − 20) / 100) × 100 kobo. These assert the FORMULA, not any live figure.
+  const ANNUAL_DISCOUNTED_MINOR = Math.floor(14999 * 12 * (100 - 20) / 100) * 100; // 14,399,000
+  const ANNUAL_UNDISCOUNTED_MINOR = 14999 * 12 * 100; // 17,998,800 — month × 12, no discount
+
+  it('accepts a yearly payment at the server-recomputed annual price and records the interval + term', async () => {
+    stubPaystack({ amount: ANNUAL_DISCOUNTED_MINOR, billing_interval: 'year' });
+    const res = await verify('ref-annual-ok');
+    const body = await res.json();
+    expect(res.status).toBe(200);
+    expect(body.status).toBe('success');
+    expect(state.evidenceInserts[0]).toMatchObject({ amount: ANNUAL_DISCOUNTED_MINOR, billing_interval: 'year' });
+    // Interval-correct term end: +12 calendar months from the provider paid_at (2026-10-01 → 2027-10-01).
+    expect(String(state.evidenceInserts[0].period_end).slice(0, 10)).toBe('2027-10-01');
+    expect(state.upserts[0]).toMatchObject({ billing_interval: 'year' });
+  });
+
+  it('rejects a yearly payment at the undiscounted amount — the recompute governs, not the paid figure', async () => {
+    stubPaystack({ amount: ANNUAL_UNDISCOUNTED_MINOR, billing_interval: 'year' });
+    const res = await verify('ref-annual-wrong');
     expect(res.status).toBe(400);
-    expect((await res.json()).message).toContain('Annual billing is not yet supported');
+    expect((await res.json()).reason).toBe('amount_mismatch');
     expectNoActivation();
+  });
+
+  it('ignores a forged expected_amount_minor in metadata — the server recompute still governs (A17)', async () => {
+    // The payment underpays (undiscounted) but carries a forged metadata price-lock equal to what it paid.
+    // Verify must never trust that field; the recomputed discounted price is the authority, so it refuses.
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      expect(String(url)).toContain('https://api.paystack.co/transaction/verify/');
+      return {
+        json: async () => ({
+          data: {
+            status: 'success',
+            amount: ANNUAL_UNDISCOUNTED_MINOR,
+            currency: 'NGN',
+            paid_at: '2026-10-01T03:00:00.000Z',
+            created_at: '2026-10-01T02:59:00.000Z',
+            metadata: {
+              type: 'whatsapp_subscription',
+              business_id: state.businessId,
+              plan: 'growth',
+              billing_interval: 'year',
+              expected_amount_minor: String(ANNUAL_UNDISCOUNTED_MINOR), // forged to "justify" the underpayment
+            },
+          },
+        }),
+      };
+    }));
+    const res = await verify('ref-annual-forged');
+    expect(res.status).toBe(400);
+    expect((await res.json()).reason).toBe('amount_mismatch');
+    expectNoActivation();
+  });
+
+  it('monthly billing is unchanged: the fixed 30-day term and month interval still apply', async () => {
+    stubPaystack({ amount: 1_499_900, billing_interval: 'month' });
+    const res = await verify('ref-month-unchanged');
+    expect(res.status).toBe(200);
+    expect(state.evidenceInserts[0]).toMatchObject({ amount: 1_499_900, billing_interval: 'month' });
+    // +30 days from paid_at 2026-10-01 → 2026-10-31 (byte-for-byte with the pre-slice behaviour).
+    expect(String(state.evidenceInserts[0].period_end).slice(0, 10)).toBe('2026-10-31');
   });
 
   it('Stripe path is unchanged: no regional price lookup for cs_ sessions', async () => {

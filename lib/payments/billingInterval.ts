@@ -42,6 +42,24 @@ export function intervalMonths(interval: BillingInterval): number {
   }
 }
 
+/**
+ * The period end for a paid term that starts at `start` and runs for one billing interval. Month keeps the
+ * long-standing fixed 30-day window byte-for-byte (so the live monthly path is unchanged); quarter and year
+ * add the matching number of CALENDAR months (3 and 12) so a longer cadence grants its full span instead of a
+ * month (F18/S12 slice 5 — the binding carry-forward). Pure; returns a new Date (the input is not mutated).
+ * Used where a handler derives the term itself (Paystack confirmation, the Stripe/renewal fallback); when the
+ * provider reports its own period end, prefer that. Computed in UTC so the result is TZ/DST-independent.
+ */
+export function billingPeriodEndFrom(start: Date, interval: BillingInterval): Date {
+  const end = new Date(start.getTime());
+  if (interval === 'month') {
+    end.setUTCDate(end.getUTCDate() + 30);
+  } else {
+    end.setUTCMonth(end.getUTCMonth() + intervalMonths(interval));
+  }
+  return end;
+}
+
 export interface CountryIntervalsConfig {
   default?: string[];
   by_country?: Record<string, string[] | undefined>;
