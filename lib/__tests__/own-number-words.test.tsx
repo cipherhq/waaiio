@@ -29,7 +29,6 @@ vi.mock('framer-motion', () => ({
   motion: new Proxy({}, { get: (_t, tag: string) => ({ children, className }: { children?: React.ReactNode; className?: string }) => React.createElement(tag, { className }, children) }),
   useScroll: () => ({ scrollYProgress: 0 }), useTransform: () => 0, useReducedMotion: () => true, useInView: () => true,
 }));
-vi.mock('@/components/marketing/LiveBotDemo', () => ({ default: () => null }));
 vi.mock('@/components/marketing/AnimatedSection', () => ({ default: ({ children }: { children?: React.ReactNode }) => <div>{children}</div> }));
 vi.mock('@/app/(marketing)/white-label/DemoForm', () => ({ default: () => null }));
 const business = vi.hoisted(() => ({ id: 'shop', name: 'Shop', bot_code: 'SHOP', wa_method: 'shared', country_code: 'NG', category: 'salon', metadata: {}, subscription_tier: 'free' }));

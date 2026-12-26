@@ -5,9 +5,13 @@ export function Thread({ children, className = '' }: { children: React.ReactNode
   return <div className={`${styles.thread} ${className}`}>{children}</div>;
 }
 
-/** The bot's own text, with *these words* in bold as WhatsApp shows them. */
-export function botWords(text: string) {
-  return text.split(/\*([^*\n]+)\*/).map((part, i) => (i % 2 ? <b key={i}>{part}</b> : part));
+/** The bot's own text as WhatsApp shows it: *bold* and _italic_. [Words] in square brackets are drawn as a link that goes nowhere. */
+export function botWords(text: string): React.ReactNode[] {
+  return text.split(/(\*[^*\n]+\*|_[^_\n]+_|\[[^\]\n]+\])/).map((part, i) => {
+    if (i % 2 === 0) return part;
+    const Mark = part[0] === '*' ? 'b' : part[0] === '_' ? 'i' : 'u';
+    return <Mark key={i}>{botWords(part.slice(1, -1))}</Mark>;
+  });
 }
 
 /** What happened between two messages, or whose phone this is. */

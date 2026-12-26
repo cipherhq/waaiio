@@ -1,0 +1,337 @@
+// @vitest-environment jsdom
+/**
+ * The practice chat on the home and Delivery pages (agreed by the Owner 2026-12-25). It replaces the demo from #460 and
+ * keeps that demo's promises: it waits for the visitor, every button answers, it remembers what was chosen, nothing is
+ * "confirmed" before the pretend payment, and nothing leaves the page. Its words are checked against the real bot.
+ */
+import React from 'react';
+import { readFileSync } from 'node:fs';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+
+vi.mock('next/image', () => ({ default: ({ alt, src }: { alt: string; src: string }) => <span role="img" aria-label={alt} data-src={src} /> }));
+
+import PracticeChat from '@/components/marketing/PracticeChat';
+import { PRACTICE_CHATS, type Bubble, type Choice, type PracticeId, type Vars } from '@/components/marketing/practice-chats';
+import { getFlowCopy } from '@/lib/bot/flows/flow-localization';
+import { CUSTOMER_WA } from '@/lib/rider-dispatch/whatsapp-copy';
+
+let calm = false;
+beforeEach(() => {
+  calm = false;
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date(2026, 11, 25, 9, 0));
+  vi.stubGlobal('matchMedia', () => ({ matches: calm }));
+  vi.stubGlobal('fetch', vi.fn());
+  HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  HTMLDialogElement.prototype.close = function () { this.open = false; };
+});
+afterEach(() => { expect(fetch).not.toHaveBeenCalled(); cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+const open = (start: PracticeId = 'order') => render(<PracticeChat chats={PRACTICE_CHATS} start={start} />);
+const settle = () => act(async () => { await vi.runAllTimersAsync(); });
+const log = () => screen.getByRole('log');
+const chat = () => log().textContent!;
+/** The last button with this name that can still be pressed. */
+const button = (name: string, where: HTMLElement = log()) => within(where).getAllByRole<HTMLButtonElement>('button', { name }).filter((b) => !b.disabled).at(-1)!;
+const press = async (name: string) => { fireEvent.click(button(name)); await settle(); };
+/** Opens the list in the last message and picks a row. */
+const pick = async (list: string, row: RegExp) => {
+  fireEvent.click(button(list));
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: row }));
+  await settle();
+};
+const write = async (words: string) => {
+  fireEvent.change(screen.getByLabelText('Type a message'), { target: { value: words } });
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  await settle();
+};
+/** The shop's side: each line's title and words. */
+const shop = () => [...screen.getByText('What the owner sees').parentElement!.nextElementSibling!.children].map((line) => [line.children[0].textContent, line.children[1].textContent]);
+const steps = Object.entries(PRACTICE_CHATS).flatMap(([id, c]) => Object.entries(c.steps).map(([step, bubbles]) => ({ id: id as PracticeId, step, bubbles })));
+const choices = (b: Bubble): Choice[] => [...(b.buttons ?? []), ...(b.list?.rows ?? []), ...(b.skip ? [b.skip] : [])];
+
+describe('trying the chat', () => {
+  it('opens with the shop’s welcome and waits for the visitor', async () => {
+    open();
+    expect(chat()).toContain('Welcome to Fresh Kitchen! 🛍️ Browse our products and place an order.');
+    const before = chat();
+    await act(async () => { await vi.advanceTimersByTimeAsync(120_000); });
+    expect(chat()).toBe(before);
+    expect(screen.getAllByRole('button', { pressed: true }).map((b) => b.textContent)).toEqual(['Order food']);
+    expect(screen.getByRole('group', { name: 'Pick an example' }).textContent).toBe('Order foodGet a deliveryBook a salonBuy a ticket');
+  });
+
+  it('takes a food order from the menu to the receipt, and shows the shop’s side as it happens', async () => {
+    open();
+    expect(shop()).toEqual([['New chat', 'A customer opened your shop link.'], ['Order placed', 'Waiting'], ['Payment received', 'Waiting'], ['Your turn', 'Waiting']]);
+    await pick('View Options', /^Place an Order$/);
+    await pick('Browse', /^Fried Rice/);
+    await press('2');
+    expect(chat()).toContain('✅ Fried Rice x2 added!\n\n🛒 Cart: 1 item — ₦5,600');
+    await pick('View Options', /Total: ₦5,600/);
+    await press('🏪 Pickup');
+    expect(chat()).toContain('• Fried Rice x2 — ₦5,600');
+    await press('I Accept & Confirm');
+    expect(chat()).toContain('practice link, nothing is charged');
+    expect(chat()).not.toContain('Order Confirmed!');
+    expect(shop()[1]).toEqual(['Order placed', '2 x Fried Rice, for pickup.']);
+    expect(shop()[2]).toEqual(['Payment received', 'Waiting']);
+    await press("I've Paid");
+    expect(chat()).toContain('✅ Order Confirmed!\n🏢 Fresh Kitchen\n📋 Order DEMO-8134\n💰 Amount: ₦5,600');
+    expect(chat()).toContain('receipt-DEMO-8134.pdf');
+    expect(shop().map(([, words]) => words)).not.toContain('Waiting');
+    expect(chat()).not.toMatch(/[{}*_[\]]/);
+  });
+
+  it('keeps the service, staff member, day and time of a booking, and asks for the deposit first', async () => {
+    open('book');
+    await pick('View Options', /^Our Services$/);
+    await pick('Choose', /^Pedicure\$45 • 1hr$/);
+    await press('Tomorrow (Sat)');
+    await press('Renee');
+    expect(chat()).toContain('Pick a time on Saturday, Dec 26:');
+    await pick('Choose Time', /^4:15 PM$/);
+    expect(chat()).toContain('💇 Bella’s Salon\n📌 Pedicure\n👤 With: Renee\n📅 Saturday, December 26, 2026\n🕐 4:15 PM\n💰 Total: $45 (Deposit: $10)');
+    await press('I Accept & Confirm');
+    expect(chat()).toContain('💳 Deposit: $10');
+    expect(chat()).not.toContain('Appointment Confirmed!');
+    await press("I've Paid");
+    expect(chat()).toContain('✅ Appointment Confirmed!');
+    expect(chat()).toContain('💳 Remaining balance: $35');
+    expect(shop()).toEqual([
+      ['New chat', 'A customer scanned the QR code on your door.'], ['Booking started', 'Pedicure, Saturday, Dec 26 at 4:15 PM.'],
+      ['Deposit paid', '$10 received. The slot is now taken in your calendar.'], ['Reminder set', 'We message the customer before the visit.'],
+    ]);
+  });
+
+  it('sells tickets and shows every one of them after the payment', async () => {
+    open('ticket');
+    await pick('View Events', /^Rooftop Highlife Night/);
+    await press('4 tickets');
+    expect(chat()).toContain('🎟️ 4 tickets\n💰 Total: ₦60,000');
+    await press('I Accept & Confirm');
+    expect(within(log()).queryAllByRole('img', { name: /ticket/i })).toHaveLength(0);
+    await press("I've Paid");
+    expect(chat()).toContain('✅ Ticket Confirmed!');
+    expect(chat()).toContain('Your 4 tickets for Rooftop Highlife Night');
+    fireEvent.click(button('See your tickets full size'));
+    const all = screen.getByRole('dialog', { name: 'Your tickets' });
+    const pictures = within(all).getAllByRole('img').map((i) => i.dataset.src!);
+    expect(pictures).toEqual([1, 2, 3, 4].map((n) => `/marketing/sample-ticket-${n}of4.webp`));
+    fireEvent.click(within(all).getByRole('button', { name: 'Close' }));
+    expect((all as HTMLDialogElement).open).toBe(false);
+  });
+
+  it('follows a delivery from a typed address to the door', async () => {
+    open('delivery');
+    await pick('Choose Zone', /^Surulere₦1,500$/);
+    await write('4 Palm Close');
+    expect(chat()).toContain('📍 Your delivery address:\n\n4 Palm Close\n\nIs this correct?');
+    await press('Yes, correct');
+    expect(chat()).toContain('🚚 Surulere: ₦1,500\n\n💰 Total: ₦4,000');
+    await press('I Accept & Confirm');
+    await press("I've Paid");
+    await press('Skip ahead: a rider takes the job');
+    await press('Skip ahead: the food is picked up');
+    expect(chat()).toContain('Your delivery code is 4071.');
+    await press('Track');
+    expect(chat()).toContain('picked up 10 minutes ago, on its way.');
+    await press('Skip ahead: Tunde is at the door');
+    expect(chat()).toContain('has been delivered. Enjoy!');
+    expect(shop().map(([title]) => title)).toEqual(['Paid order comes in', 'You tap Ready', 'Tunde takes it', 'Delivered']);
+    expect(shop()[0][1]).toBe('Jollof Rice, for delivery to Surulere.');
+  });
+
+  it('can change the address, and types one for people who would rather tap', async () => {
+    open('delivery');
+    await pick('Choose Zone', /^Yaba/);
+    await press('Type it for me: 12 Example Street');
+    await press('Change address');
+    await write('9 *Star* {total} Road');
+    expect(chat()).toContain('9 Star {total} Road');
+    expect(chat()).toContain('12 Example Street');
+  });
+
+  it('keeps what visitors type out of analytics', () => {
+    open('delivery');
+    expect(log().closest('.ph-no-capture')).toBeTruthy();
+    expect(screen.getByLabelText('Type a message').closest('.ph-no-capture')).toBeTruthy();
+  });
+
+  it('understands typed choices, but never lets a later one skip ahead', async () => {
+    open();
+    await write("I've Paid");
+    expect(chat()).toContain('This practice chat only knows the choices in the last message.');
+    expect(chat()).not.toContain('Confirmed!');
+    await write('place an order');
+    await write('jollof');
+    await write('3');
+    expect(chat()).toContain('✅ Jollof Rice x3 added!');
+    expect(chat()).toContain('₦7,500');
+    expect(chat()).not.toContain('only knows the choices');
+  });
+
+  it('answers every button, even the ones this shorter chat leaves out', async () => {
+    open();
+    await write('place an order'); await write('jollof'); await write('1'); await write('checkout');
+    await press('🚚 Delivery');
+    expect(chat()).toContain('To follow a delivery, choose “Get a delivery” above the chat.');
+    await press('🏪 Pickup');
+    await press('Edit Order');
+    await press('Add Items');
+    expect(chat().split('This practice chat is shorter').length - 1).toBe(1);
+    await press('I Accept & Confirm');
+    await press('Cancel');
+    expect(chat()).toContain('Cancelled. Send Hi to start over.');
+    expect(shop()[1]).toEqual(['Order placed', 'Waiting']);
+    await write('hi');
+    expect(chat()).not.toContain('Cancelled');
+    expect(button('View Options')).toBeTruthy();
+  });
+
+  it('forgets everything, and drops answers still on their way, when starting again or changing example', async () => {
+    open();
+    await pick('View Options', /Place an Order/);
+    fireEvent.click(button('Browse'));
+    fireEvent.click(screen.getByRole('button', { name: /^Jollof Rice/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Book a salon' }));
+    await settle();
+    expect(chat()).toContain('Welcome to Bella’s Salon!');
+    expect(chat()).not.toContain('Jollof');
+    await pick('View Options', /Our Services/);
+    fireEvent.click(screen.getByRole('button', { name: 'Start again' }));
+    await settle();
+    expect(chat()).not.toContain('What would you like to book?');
+    expect(shop().slice(1).every(([, words]) => words === 'Waiting')).toBe(true);
+  });
+
+  it('works with a keyboard: the list keeps the focus, Escape closes it, and the next choice is ready', async () => {
+    open();
+    const opener = button('View Options');
+    opener.focus();
+    fireEvent.click(opener);
+    const list = screen.getByRole('dialog', { name: 'Fresh Kitchen' });
+    const row = within(list).getByRole('button', { name: 'Place an Order' });
+    expect(document.activeElement).toBe(row);
+    fireEvent.keyDown(row, { key: 'Tab' });
+    expect(document.activeElement).toBe(within(list).getByRole('button', { name: 'Close' }));
+    fireEvent.keyDown(document.activeElement!, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(row);
+    fireEvent.keyDown(row, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(opener);
+    fireEvent.click(opener);
+    fireEvent.click(screen.getByRole('button', { name: 'Place an Order' }));
+    expect(document.activeElement).toBe(log());
+    await settle();
+    expect(document.activeElement).toBe(button('Browse'));
+  });
+
+  it('does not make people who turn motion off wait for the typing dots', async () => {
+    calm = true;
+    open('delivery');
+    fireEvent.click(button('Choose Zone'));
+    fireEvent.click(screen.getByRole('button', { name: /^Yaba/ }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(chat()).toContain('Please type your delivery address');
+    const css = readFileSync('components/marketing/PracticeChat.module.css', 'utf8');
+    expect(css.slice(css.indexOf('prefers-reduced-motion'))).toMatch(/\.typing i, \.sheet \{ animation: none; \}/);
+  });
+
+  it('says it is only practice, and which plans the paid extras need', () => {
+    open();
+    expect(document.body.textContent).toContain('This is a practice chat with made-up businesses. Nothing is sent, booked or charged. Sending orders to your own riders needs Pro or Premium, and choosing a staff member needs Premium. The free trial has both.');
+  });
+});
+
+describe('what the chat says', () => {
+  it('has no dead end: every choice leads to a step that exists, and every step can be reached', () => {
+    for (const { id, step, bubbles } of steps) for (const b of bubbles) for (const to of [...choices(b).map((c) => c.to), b.ask?.to]) {
+      if (to) expect(PRACTICE_CHATS[id].steps, `${id}.${step} leads to ${to}`).toHaveProperty(to);
+    }
+    for (const [id, { steps: all }] of Object.entries(PRACTICE_CHATS)) {
+      const seen = new Set(['start']);
+      for (const step of seen) for (const b of all[step]) for (const to of [...choices(b).map((c) => c.to), b.ask?.to]) if (to) seen.add(to);
+      expect([...seen].sort(), id).toEqual(Object.keys(all).sort());
+    }
+  });
+
+  it('never shows a blank it could not fill in, whatever is chosen', () => {
+    const fill = (text: string, vars: Vars) => text.replace(/\{(\w+)\}/g, (blank, name) => vars[name] ?? blank);
+    const day = { tomorrow: 'x', tomorrowDay: 'x', tomorrowInFull: 'x' };
+    let checked = 0;
+    for (const [id, { steps: all }] of Object.entries(PRACTICE_CHATS)) {
+      const seen = new Set<string>();
+      const walk = (step: string, vars: Vars) => {
+        const key = step + JSON.stringify(vars);
+        if (seen.has(key)) return;
+        seen.add(key);
+        for (const b of all[step]) {
+          const words = [b.head, b.body, b.foot, b.tickets, b.receipt, ...choices(b).flatMap((c) => [c.label, c.note])].join(' ');
+          expect(fill(words, { ...day, ...vars }), `${id}.${step}`).not.toMatch(/\{\w+\}/);
+          checked++;
+          for (const c of choices(b)) if (c.to) walk(c.to, c.to === 'start' || c.to === 'cancelled' ? {} : { ...vars, ...Object.fromEntries(Object.entries(c.set ?? {}).map(([k, v]) => [k, fill(v, { ...day, ...vars })])) });
+          if (b.ask) walk(b.ask.to, { ...vars, [b.ask.name]: b.ask.example });
+        }
+      };
+      walk('start', {});
+    }
+    expect(checked).toBeGreaterThan(100);
+  });
+
+  // Lines the bot puts together inside a flow, so there is no copy to import. If one changes, change the chat with it.
+  it.each<[file: string, inTheBot: string, inTheChat: string]>([
+    ['bot/flows/ordering.flow.ts', '`✅ *${cartItem.name}*${variantInfo} x${cartItem.quantity} added!\\n\\n🛒 Cart: ${cart.length} item', '✅ *{item}* x{count} added!\n\n🛒 Cart: 1 item'],
+    ['bot/flows/ordering.flow.ts', '`📍 Your delivery address:\\n\\n*${address}*\\n\\nIs this correct?`', '📍 Your delivery address:\n\n*{address}*\n\nIs this correct?'],
+    ['bot/flows/ordering.flow.ts', '`💰 *Total: ${formatCurrency(total, cc)}*`', '💰 *Total: {total}*'],
+    ['bot/flows/ordering.flow.ts', '`🚚 ${zoneName}: ${', '🚚 {zone}: {fee}'],
+    ['bot/flows/ordering.flow.ts', '`🏪 Pickup`', '🏪 Pickup'],
+    ['bot/flows/scheduling.flow.ts', '`What would you like to ${labels.actionVerb.toLowerCase()}?`', 'What would you like to book?'],
+    ['bot/flows/scheduling.flow.ts', '`Tomorrow (${dayLabel})`', 'Tomorrow ({tomorrowDay})'],
+    ['bot/flows/scheduling.flow.ts', '`Pick a${prefLabel} time on ${dateLabel}:`', 'Pick a time on {date}:'],
+    ['bot/flows/scheduling.flow.ts', '`👤 With: ${d.staff_name as string}`', '👤 With: Amaka'],
+    ['bot/flows/scheduling.flow.ts', '`💰 Total: ${formatCurrency(servicePrice, cc)} (Deposit: ${formatCurrency(deposit, cc)})`', '💰 Total: {price} (Deposit: $10)'],
+    ['bot/flows/ticketing.flow.ts', '`🎟️ Events at ${ctx.business.name}:\\n\\nType *cancel* to exit.`', '🎟️ Events at Palmwine Social:\n\nType *cancel* to exit.'],
+    ['bot/flows/ticketing.flow.ts', ' per ticket`', '₦15,000 per ticket'],
+    ['bot/flows/ticketing.flow.ts', '`🎫 ${available} tickets available`', '🎫 180 tickets available'],
+    ['bot/flows/ticketing.flow.ts', '`How many tickets? (max ${maxShow})`', 'How many tickets? (max 10)'],
+    ['bot/flows/ticketing.flow.ts', '`🎪 ${d.event_name}`', '🎪 Rooftop Highlife Night'],
+    ['payments/send-confirmation.ts', '`🏢 ${businessName}`', '🏢 Fresh Kitchen'],
+    ['payments/send-confirmation.ts', '`📋 ${serviceName}`', '📋 Order DEMO-8134'],
+    ['calendar/generate-links.ts', '📅 Add to calendar: ', '📅 Add to calendar: '],
+    ['bot/flows/shared/post-completion.ts', '`receipt-${referenceCode', 'receipt-DEMO-8134.pdf'],
+    ['bot/flows/shared/send-tickets.ts', ' - Tickets.pdf`', 'Rooftop Highlife Night - Tickets.pdf'],
+  ])('matches the bot: %s %s', (file, inTheBot, inTheChat) => {
+    expect(readFileSync(`lib/${file}`, 'utf8')).toContain(inTheBot);
+    const words = steps.flatMap(({ bubbles }) => bubbles.flatMap((b) => [b.body, b.receipt, b.tickets, ...choices(b).flatMap((c) => [c.label, ...Object.values(c.set ?? {})])]));
+    expect(words.some((w) => w?.includes(inTheChat))).toBe(true);
+  });
+
+  it('uses the bot’s own copy for the rest, including the rider messages', () => {
+    const { order, delivery, ticket } = PRACTICE_CHATS;
+    expect(order.steps.summary[0].buttons!.map((b) => b.label)).toEqual(['payment.accept_confirm', 'ordering.add_items', 'ordering.edit_order'].map((k) => getFlowCopy('en', k)));
+    expect(ticket.steps.pay[0].body).toContain(getFlowCopy('en', 'ticketing.tickets_reserved'));
+    expect(delivery.steps.taken[0].body).toBe(CUSTOMER_WA.accepted('DEMO-2207', 'Fresh Kitchen'));
+    expect(delivery.steps.delivered[0].body).toBe(CUSTOMER_WA.delivered('DEMO-2207', 'Fresh Kitchen'));
+  });
+
+  it('keeps the bot’s copy, which holds every language, out of what visitors download', () => {
+    const source = readFileSync('components/marketing/PracticeChat.tsx', 'utf8');
+    const imports = source.match(/^import .*$/gm)!;
+    expect(imports.filter((line) => /from '\.\/practice-chats'/.test(line))).toEqual(["import type { Bubble, Choice, Practice, PracticeId, Vars } from './practice-chats';"]);
+    expect(imports.some((line) => /@\/lib\//.test(line))).toBe(false);
+  });
+
+  it('names only made-up shops, and no payment company', () => {
+    expect([...new Set(Object.values(PRACTICE_CHATS).map((c) => c.shop))]).toEqual(['Fresh Kitchen', 'Bella’s Salon', 'Palmwine Social']);
+    expect(JSON.stringify(PRACTICE_CHATS)).not.toMatch(/King's Cuts|paystack|stripe|flutterwave|square|paypal|https?:|wa\.me|@/i);
+  });
+});
+
+describe('home page claims (#460)', () => {
+  const home = ['page.tsx', 'HomeHero.tsx'].map((f) => readFileSync(`app/(marketing)/${f}`, 'utf8')).join('\n');
+  it('makes no speed, percentage or always-on claim, and counts no countries or business types', () => {
+    expect(home).not.toMatch(/\b0s\b|100%|\d+%.*(faster|automated)|89\+|Available in.*\d+ countries|24\/7|Always On|Instant Replies|Response Time/i);
+  });
+});

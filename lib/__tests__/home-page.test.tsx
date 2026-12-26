@@ -6,7 +6,6 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 
 vi.mock('@/lib/channels/own-number-open', () => ({ ownNumberOpenToEveryone: async () => false }));
 vi.mock('next/image', () => ({ default: ({ alt }: { alt: string }) => <span role="img" aria-label={alt} /> }));
-vi.mock('@/components/marketing/LiveBotDemo', () => ({ default: () => <p>demo</p> }));
 
 import HomePage from '@/app/(marketing)/page';
 import HomeHero from '@/app/(marketing)/HomeHero';
