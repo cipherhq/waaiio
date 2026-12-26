@@ -11,7 +11,7 @@ node -e "const r=require('./fair-use-replies.json');if(r.numTotalTests!==64||r.n
 # M602 changes M598 objects, so redo applies it after M598.
 # before = oracle + M609, M605, M604, M603, M598 rollbacks; again = before + M598 + M598 rollback; redo = before + M598 + M602 + M603 + M604 + M605 + M608 + M609.
 # Required: again equals before (the rollback is exact) and redo equals the oracle (M598 applies cleanly after it).
-for db in m598_before m598_again m598_redo; do createdb --template=waaiio_pre_titan_oracle "$db"; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/709-customer-fee-payment-column-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/707-country-plan-price-interval-refs-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/705-country-billing-intervals-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/703-customer-fee-country-settings-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/692-country-billing-discount-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/691-country-plan-price-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/689-country-fee-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/687-plan-features-per-country-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/653-genuine-check-billing-purpose-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/635-waaiio-delivery-manual-pay-hold-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/631-waaiio-delivery-manual-rider-payments-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/624-waaiio-delivery-rider-payouts-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/622-late-payment-tell-and-close-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/619-waaiio-delivery-rider-signup-switch-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/617-waaiio-delivery-desk-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/609-waaiio-delivery-money-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/605-waaiio-delivery-riders-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/604-waaiio-delivery-checkout-quotes-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/603-waaiio-delivery-settings-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/598-fair-use-replies-rollback.sql; done
+for db in m598_before m598_again m598_redo; do createdb --template=waaiio_pre_titan_oracle "$db"; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/709-customer-fee-payment-column-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/708-activate-subscription-interval-acceptance-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/707-country-plan-price-interval-refs-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/705-country-billing-intervals-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/703-customer-fee-country-settings-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/692-country-billing-discount-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/691-country-plan-price-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/689-country-fee-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/687-plan-features-per-country-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/653-genuine-check-billing-purpose-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/635-waaiio-delivery-manual-pay-hold-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/631-waaiio-delivery-manual-rider-payments-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/624-waaiio-delivery-rider-payouts-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/622-late-payment-tell-and-close-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/619-waaiio-delivery-rider-signup-switch-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/617-waaiio-delivery-desk-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/609-waaiio-delivery-money-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/605-waaiio-delivery-riders-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/604-waaiio-delivery-checkout-quotes-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/603-waaiio-delivery-settings-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/598-fair-use-replies-rollback.sql; done
 for db in m598_again m598_redo; do psql -q -v ON_ERROR_STOP=1 -d "$db" -f supabase/migrations/598_fair_use_replies.sql >/dev/null; done
 # M602 changes M598 objects after it, so the oracle (which replays M602) is matched by M598 then M602.
 psql -q -v ON_ERROR_STOP=1 -d m598_redo -f supabase/migrations/602_fair_use_warnings.sql >/dev/null
@@ -49,11 +49,6 @@ psql -q -v ON_ERROR_STOP=1 -d m598_redo -f supabase/migrations/687_plan_features
 # back FIRST in the loop above (before M687) to restore the M598 anchor, and reapplied LAST here so redo
 # matches the oracle. before/again never reapply it, so they stay equal with M689 rolled back.
 psql -q -v ON_ERROR_STOP=1 -d m598_redo -f supabase/migrations/689_country_fee_per_country.sql >/dev/null
-# M709 adds one more optional fee_basis key in place, after M689. The same reasoning: this redo
-# restores validate_fee_basis through M609 and M689, so M709 is reapplied last to bring it back to
-# the oracle's form. Its column and trigger are untouched by the rollbacks above, and the rewrite is
-# marker-guarded, so this is a no-op for everything except the fee-basis key.
-psql -q -v ON_ERROR_STOP=1 -d m598_redo -f supabase/migrations/709_customer_fee_payment_column.sql >/dev/null
 # M691 regexp-rewrites the same five commercial-config writers (appends `country_plan_price` after
 # M689's `country_fee`). The oracle (and so pre_titan) has it applied, so it is rolled back FIRST in
 # the loop above (before M689) to restore the M598 anchor, and reapplied LAST here so redo matches the
@@ -80,9 +75,20 @@ psql -q -v ON_ERROR_STOP=1 -d m598_redo -f supabase/migrations/705_country_billi
 # M707 rewrites only one validator (private.country_plan_price_block_problem, created by M691) to accept
 # the new provider_plan_refs_by_interval field; it touches no config-snapshot writer, so it shares no
 # anchor with M691/M692/M703/M705. The oracle (and so pre_titan) has it applied, so it is rolled back
-# FIRST in the loop above (before M705) to restore M691's validator body, and reapplied LAST here so
+# FIRST in the loop above (before M705) to restore M691's validator body, and reapplied here (before M708) so
 # redo matches the oracle. before/again never reapply it, so they stay equal with M707 rolled back.
 psql -q -v ON_ERROR_STOP=1 -d m598_redo -f supabase/migrations/707_country_plan_price_interval_refs.sql >/dev/null
+# M708 rewrites activate_paid_subscription (M418) in place to accept quarter/year — a different function
+# from the five commercial-config writers, so it is independent of the M598 anchor and of the M691/M692/
+# M703/M705 merge order. The oracle (and so pre_titan) has it applied, so it is rolled back FIRST in the
+# loop above (before M705) and reapplied LAST here; the line-82 full-catalog diff then proves M708's
+# rollback→reapply is an exact identity on activate_paid_subscription. before/again never reapply it.
+psql -q -v ON_ERROR_STOP=1 -d m598_redo -f supabase/migrations/708_activate_subscription_interval_acceptance.sql >/dev/null
+# M709 adds one more optional fee_basis key in place, after M689. The same reasoning: this redo
+# restores validate_fee_basis through M609 and M689, so M709 is reapplied last to bring it back to
+# the oracle's form. Its column and trigger are untouched by the rollbacks above, and the rewrite is
+# marker-guarded, so this is a no-op for everything except the fee-basis key.
+psql -q -v ON_ERROR_STOP=1 -d m598_redo -f supabase/migrations/709_customer_fee_payment_column.sql >/dev/null
 test "$(psql -Atd m598_before -c "SELECT to_regclass('public.business_reply_usage') IS NULL AND to_regprocedure('public.authorize_message_send(uuid,uuid,timestamptz,text)') IS NULL")" = t
 for q in \
   "SELECT p.oid::regprocedure::text||' '||md5(pg_get_functiondef(p.oid))||' '||coalesce(p.proacl::text,'')||' '||p.proowner FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname IN ('public','private') AND p.prokind='f' ORDER BY 1" \
