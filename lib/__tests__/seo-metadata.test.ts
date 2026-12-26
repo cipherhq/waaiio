@@ -103,6 +103,7 @@ const TITLES: Array<[string, Loader]> = [
   ['DMCA / IP Takedown Policy | Waaiio', () => import('@/app/(marketing)/dmca/page')],
   ['Do Not Sell My Personal Information | Waaiio', () => import('@/app/(marketing)/do-not-sell/page')],
   ['Data Processing Agreement | Waaiio', () => import('@/app/(marketing)/dpa/page')],
+  ['FAQ | Waaiio', () => import('@/app/(marketing)/faq/page')],
   ['Features | Waaiio', () => import('@/app/(marketing)/features/page')],
   ['Get Notified on WhatsApp When We Launch | Waaiio', () => import('@/app/(marketing)/launch/page')],
   ['Privacy Policy | Waaiio', () => import('@/app/(marketing)/privacy/page')],

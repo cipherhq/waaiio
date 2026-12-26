@@ -32,12 +32,18 @@ async function resolveBusinessScope(
   requestedBusinessId: string | null,
   cookieBusinessId: string | null,
 ): Promise<BusinessScope> {
-  const { data: businesses } = await supabase
+  const { data: businesses, error: businessesError } = await supabase
     .from('businesses')
     .select('id')
     .eq('owner_id', userId)
     .in('status', ['active', 'pending'])
     .order('created_at', { ascending: false });
+
+  // Without this, a transient database failure is indistinguishable in the logs
+  // from an owner who genuinely has no shop: both end up as an empty list.
+  if (businessesError) {
+    logger.error('[ALERTS] business lookup error:', businessesError);
+  }
 
   const ownedIds = (businesses || []).map(b => b.id as string);
 
@@ -102,6 +108,11 @@ export async function GET(request: NextRequest) {
 
     const response = NextResponse.json({ alerts: alerts || [], total: count || 0 });
     response.headers.set('Cache-Control', 'private, max-age=30, stale-while-revalidate=60');
+    // The shop served depends on the selected-business cookie while the URL stays
+    // the same, so the cached entry must be keyed on the cookie too. Without this
+    // the private cache can serve the previous shop's alerts for up to 30 seconds
+    // after a switch, because switchBusiness re-renders instead of reloading.
+    response.headers.set('Vary', 'Cookie');
     return response;
   } catch (error) {
     logger.error('[ALERTS] GET error:', error);
