@@ -110,6 +110,11 @@ END $rb689r$;
 
 -- 4. Drop the three helper functions (country_fee_for_country depends on nothing; the
 --    validators are leaf helpers). DROP does not fail on function-body call references.
+--    ⚠ BOTH of those sentences are true, and NEITHER says this is safe to run now.
+--    Read the M690 warning in the header before you run this file. "Depends on nothing"
+--    is about what country_fee_for_country needs, not about what needs IT: M690's three
+--    recurring-subscription finalisers call it by name, nothing reverses them, and the
+--    reason the DROP below does not fail is exactly the reason it breaks them silently.
 DROP FUNCTION IF EXISTS private.country_fee_for_country(jsonb, text, text);
 DROP FUNCTION IF EXISTS private.country_fee_problem(jsonb);
 DROP FUNCTION IF EXISTS private.country_fee_block_problem(jsonb);

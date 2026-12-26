@@ -11,4 +11,6 @@
 
 **What it affects:** What an engineer reads while reversing a migration, which is usually under pressure. No code path, no schema, no test.
 
-**What could break:** Nothing at runtime. The named risk stands until a rollback for M690 exists: M686 and M690 are the two migrations in this batch with no rollback script at all.
+**What could break:** Nothing at runtime. The named risk stands until a rollback for M690 exists.
+
+Scope of that risk, so this line is not read as a repository-wide inventory: within the per-country fee family, M686 and M690 are the two with no rollback script. Counted across the whole release range at the prepare target — 680 to 707 — **three** lack one: 680, 686 and 690. M680 comes from a different workstream and is already applied to staging, but it is still inside the production set, because production's last applied migration is 678.
