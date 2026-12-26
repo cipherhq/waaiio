@@ -1,0 +1,131 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "identity": "function:private.web_bank_service_card_prepare_647(p_business uuid, p_order uuid, p_revision integer, p_customer uuid, p_digest text, p_request uuid, p_account text)",
+   "operation": "remove"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business uuid, p_order uuid, p_revision integer, p_customer uuid, p_digest text, p_request uuid, p_account text, p_customer_fee numeric, p_fee_goods numeric, p_fee_config uuid",
+    "body_sha256": "708d54d1c1ef6a227a9139d9c4784d82db9179fb5a7b925240968789a93ac346",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "38821b87a35614f95ddeac0c07c790a31dc050f433bbf2ba3ef84ae8d130a4ce",
+   "identity": "function:private.web_bank_service_card_prepare_647(p_business uuid, p_order uuid, p_revision integer, p_customer uuid, p_digest text, p_request uuid, p_account text, p_customer_fee numeric, p_fee_goods numeric, p_fee_config uuid)",
+   "operation": "add"
+  },
+  {
+   "identity": "function:private.web_bank_service_card_prepare_651(p_business uuid, p_order uuid, p_revision integer, p_customer uuid, p_digest text, p_request uuid, p_account text, p_route jsonb, p_credential_revision uuid)",
+   "operation": "remove"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business uuid, p_order uuid, p_revision integer, p_customer uuid, p_digest text, p_request uuid, p_account text, p_route jsonb, p_credential_revision uuid, p_customer_fee numeric, p_fee_goods numeric, p_fee_config uuid",
+    "body_sha256": "a416bf8e0aa8212587fef941675e8db4c21dee7c8d15400717ca71ae703102fd",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "5aa34d42d49e317b14ffa391e7b5eeaae9cc50f0e809797d87962393513d3a0b",
+   "identity": "function:private.web_bank_service_card_prepare_651(p_business uuid, p_order uuid, p_revision integer, p_customer uuid, p_digest text, p_request uuid, p_account text, p_route jsonb, p_credential_revision uuid, p_customer_fee numeric, p_fee_goods numeric, p_fee_config uuid)",
+   "operation": "add"
+  },
+  {
+   "identity": "function:public.svc_web_bank_card_prepare_647(p_business uuid, p_order uuid, p_revision integer, p_customer uuid, p_digest text, p_request uuid, p_account text)",
+   "operation": "remove"
+  },
+  {
+   "identity": "function:public.svc_web_bank_card_prepare_651(p_business uuid, p_order uuid, p_revision integer, p_customer uuid, p_digest text, p_request uuid, p_account text, p_route jsonb, p_credential_revision uuid)",
+   "operation": "remove"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business uuid, p_order uuid, p_revision integer, p_customer uuid, p_digest text, p_request uuid, p_account text, p_route jsonb, p_credential_revision uuid, p_customer_fee numeric, p_fee_goods numeric, p_fee_config uuid",
+    "body_sha256": "3d794a3503be3d996649ba8f0a0df51532bd6ea36469eff97173176a6651390f",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "ae5e7ef8862dba838429cb5cdfa8b6a253728581e3064ebf4281710a030197d1",
+   "identity": "function:public.svc_web_bank_card_prepare_651(p_business uuid, p_order uuid, p_revision integer, p_customer uuid, p_digest text, p_request uuid, p_account text, p_route jsonb, p_credential_revision uuid, p_customer_fee numeric, p_fee_goods numeric, p_fee_config uuid)",
+   "operation": "add"
+  }
+ ],
+ "migration": "711_customer_fee_web_shop_card.sql",
+ "migration_sha256": "52e0fb0fe83e46e3ffe0980c388c2c92ffb633a8ad62d25ab2a571517a880fdd",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}
