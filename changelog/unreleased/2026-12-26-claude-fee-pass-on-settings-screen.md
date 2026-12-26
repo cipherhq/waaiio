@@ -62,5 +62,29 @@ every country, so nothing a shop or customer sees changes.
 - The approved ledger names `customer-fee-notice.test.tsx` and `customer-fee-settings-route.test.ts`
   where this slice has `customer-fee-settings-screen.test.tsx` and `customer-fee-shop-route.test.ts`.
   The coverage is equivalent; only the file names differ.
-- "We could not check this just now. Please try again.", shown when the fetch itself fails, is not
-  approved wording. It is recorded for the Owner rather than replaced with another invented line.
+- The unapproved line "We could not check this just now. Please try again.", shown when the fetch
+  itself failed, is gone rather than recorded: review found that the section rendered it as a bare
+  alert in **every** country, a closed one included, while `CustomerFeeNotice` already rendered
+  nothing on the same failure. The section now matches the notice and renders nothing, which is
+  what F4 asks for and which removes the unapproved sentence from the screen entirely. The cost is
+  that a shop in an open country learns nothing from a transient read failure; the alternative was
+  a sentence nobody approved appearing where the requirement says nothing should.
+
+**A second round of findings, each proved by mutation before it was called fixed**
+
+- **The server's notice rule was unbound by any test.** Reducing it to the eligibility check alone
+  — dropping *switch off*, *never been on* and *owner has not closed it* — left every test green
+  in review's own run, because all three inputs were fixed constants in the fixture. They are
+  variable now, with a test per condition; the same reduction fails three of them. Mutation run
+  and read: 3 failed, 26 passed, and 29 passed when restored.
+- **An authorisation rule with no failing test.** Removing the owner filter from the switch route
+  left every test green in review's own run: the fixture ignored the filter and answered the
+  business row to anyone signed in. The fixture now answers it only to a query filtering on both
+  the id and the owner, so a non-owner is refused on both verbs with nothing written. Mutation run and read: 27 failed, 2
+  passed, and 29 passed when restored. The code was always correct — byte-for-byte the proven
+  tax-settings rule — but a correct rule with no test is how it becomes an incorrect one later.
+- **The approved refusal sentence was written out by hand** in two test files instead of taken from
+  the constant. It is pinned once now, in `lib/payments/__tests__/customer-fee-shop.test.ts` beside
+  the statement-version pin, and asserted through `CUSTOMER_FEE_LOCK_TEXT` in all five other places.
+- One of reviewer B's earlier observations was withdrawn by it after reading the approved document:
+  sending the shop its refusal reason is required by the requirement, not a leak.
