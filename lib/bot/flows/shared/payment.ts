@@ -152,6 +152,8 @@ export async function initializePayment(
     // No country is open, so this returns no line for every shop today.
     let customerFeeAmount: number | null = null;
     let customerFeeBasis: { customer_fee_amount: number } | undefined;
+    /** Which settings version the line was worked out against, checked against the pinned one below. */
+    let customerFeeConfigVersionId: string | null = null;
     if (opts.businessId) {
       const { resolveCustomerFeeForPayment } = await import('@/lib/payments/customerFeeWriter');
       const line = await resolveCustomerFeeForPayment(supabase, {
@@ -159,10 +161,15 @@ export async function initializePayment(
         goodsMajor: feeBaseAmount,
         // A Waaiio Delivery order is out of v1 (F6): its total is already goods + delivery.
         eligibleKind: wdDeliveryAmount == null,
+        // The kind rules are the writer's, not this file's, so every payment start applies the
+        // same ones: giving is opt-in with the default No (F24) and is excluded until the donor
+        // can actually be asked.
+        transactionCategory: opts.transactionCategory ?? null,
       });
       if (line.fee != null) {
         customerFeeAmount = line.fee;
         customerFeeBasis = line.basis;
+        customerFeeConfigVersionId = line.configVersionId;
       } else if (line.code) {
         // Eligible but unworkable: the payment goes ahead WITHOUT the line and staff are told
         // (F14, S7). Never blocks the customer and never shows a guessed figure.
@@ -179,8 +186,15 @@ export async function initializePayment(
         });
       }
     }
-    /** What the customer is charged: the sale plus the line, where there is one. */
-    const chargedAmount = customerFeeAmount != null
+    /**
+     * What the customer is charged: the sale plus the line, where there is one.
+     *
+     * Not a `const`: if the settings version moves between working the line out and pinning this
+     * payment's fee policy (checked below), the line is dropped and this goes back to the sale
+     * price. Leaving it as the total while the line was dropped would charge a customer for a line
+     * no row records.
+     */
+    let chargedAmount = customerFeeAmount != null
       ? Math.round((opts.amount + customerFeeAmount) * 100) / 100
       : opts.amount;
 
@@ -499,6 +513,28 @@ export async function initializePayment(
           if (snapErr) {
             logger.error('[PAYMENT] V1 snapshot validation failed — blocking payment', { error: snapErr });
             return null;
+          }
+
+          // The line was worked out against the settings version that was effective a moment ago;
+          // this payment pins its fee policy to the version effective now. Almost always the same
+          // row, but a version that becomes effective in between would leave the line pinned
+          // against one version and the fee basis against another. Raised in review of 6a: if they
+          // disagree, drop the line rather than pin a disagreement, and tell staff.
+          const { customerFeeVersionAgrees } = await import('@/lib/payments/customerFeeWriter');
+          if (customerFeeAmount != null
+              && !customerFeeVersionAgrees(customerFeeConfigVersionId, configVer.id)) {
+            const { reportFailure } = await import('@/lib/observability/report-failure');
+            reportFailure(new Error('customer_fee_not_applied:config_version_moved'), {
+              area: 'customer_fee',
+              op: 'not_applied',
+              level: 'warning',
+              businessId: opts.businessId,
+              gateway: gateway.name,
+              errorCode: 'read_failed',
+            });
+            customerFeeAmount = null;
+            customerFeeBasis = undefined;
+            chargedAmount = opts.amount;
           }
 
           const paymentRouting: 'platform' | 'byo' | 'connect' = isByo ? 'byo' : (connectAccountId ? 'connect' : 'platform');

@@ -95,7 +95,7 @@ jobs:
           set -euo pipefail
           test -f lib/__tests__/customer-fee-writer.test.ts
           npx vitest run lib/__tests__/customer-fee-writer.test.ts --reporter=verbose --reporter=json --outputFile.json=customer-fee-writer.json
-          node -e "const r=require('./customer-fee-writer.json');if(r.numTotalTests!==26||r.numPassedTests!==26||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 26 passed, 0 skipped');process.exit(1)}console.log('Customer fee writer proof: 26 passed, 0 skipped')"
+          node -e "const r=require('./customer-fee-writer.json');if(r.numTotalTests!==34||r.numPassedTests!==34||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 34 passed, 0 skipped');process.exit(1)}console.log('Customer fee writer proof: 34 passed, 0 skipped')"
 
       # The one step that stands between a shop and losing the fee its customer paid: the fee row
       # must keep the WHOLE amount charged while the fee itself is worked out on the sale price.
