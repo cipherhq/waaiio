@@ -7,9 +7,10 @@
  * is deliberately not re-proved here: this file asserts that the real chain is reached with the
  * real sale amount, and that every way out of it leaves the payment unharmed.
  *
- * Not a PostgreSQL proof: the table reads are a PostgREST-shaped fixture. The database side —
- * where the figure lands, and what the payout then pays — is proved in
- * `customer-fee-writer-db.test.ts` against the real migration chain.
+ * Not a PostgreSQL proof: the table reads are a PostgREST-shaped fixture. Where the figure lands
+ * and what the payout then pays is proved in `lib/payments/__tests__/customer-fee-fee-row.test.ts`
+ * (the fee row's two amounts) and in `lib/__tests__/customer-fee-column-db.test.ts` (the column,
+ * its limits and its pin-at-creation guard, against the real migration chain).
  *
  * Every figure here is invented. No real or planned price appears.
  */
@@ -294,10 +295,106 @@ describe('eligible but unworkable: the payment still goes ahead (F14, S7)', () =
   });
 });
 
+describe('the kinds the contract never charges, decided in one place (F24, F27)', () => {
+  it('a gift is not charged: the donor has to say yes, and the default is No (F24)', async () => {
+    const result = await resolveCustomerFeeForPayment(database() as never, {
+      businessId: 'biz-1',
+      goodsMajor: 7_321,
+      transactionCategory: 'giving',
+    });
+    expect(result.fee).toBeNull();
+    // Not a failure: nobody is told about a payment the contract excludes.
+    expect((result as { code?: string }).code).toBeUndefined();
+  });
+
+  it('every other category is still charged, so the gate is a list and not a switch', async () => {
+    for (const category of ['product', 'ordering', 'booking', 'invoice', 'ticketing', 'scheduling']) {
+      const result = await resolveCustomerFeeForPayment(database() as never, {
+        businessId: 'biz-1',
+        goodsMajor: 7_321,
+        transactionCategory: category,
+      });
+      expect(result.fee, `category ${category} should still carry a line`).not.toBeNull();
+    }
+  });
+
+  it('a repeat payment is not charged, and its amount stays the goods amount (F27)', async () => {
+    const result = await resolveCustomerFeeForPayment(database() as never, {
+      businessId: 'biz-1',
+      goodsMajor: 7_321,
+      isRepeat: true,
+    });
+    expect(result.fee).toBeNull();
+    expect((result as { code?: string }).code).toBeUndefined();
+  });
+
+  it('refuses an excluded kind before reading anything at all', async () => {
+    // An exploding client proves the refusal happens before the first query: a gate placed after
+    // the reads would surface as `read_failed` here instead of a silent, cost-free refusal.
+    const exploding = { from() { throw new Error('no read should happen'); } };
+    for (const inputs of [
+      { businessId: 'biz-1', goodsMajor: 7_321, transactionCategory: 'giving' },
+      { businessId: 'biz-1', goodsMajor: 7_321, isRepeat: true },
+      { businessId: 'biz-1', goodsMajor: 7_321, eligibleKind: false },
+    ]) {
+      await expect(resolveCustomerFeeForPayment(exploding as never, inputs))
+        .resolves.toEqual({ fee: null });
+    }
+  });
+});
+
+describe('the settings version the line was worked out against (carry-forward 2)', () => {
+  it('comes back with the line, so a caller can check it pinned the same one', async () => {
+    const result = await ask();
+    expect(result.fee).not.toBeNull();
+    expect(result).toHaveProperty('configVersionId');
+  });
+
+  it('uses a version the caller has already read, instead of reading a second time', async () => {
+    // The fixture would answer differently (its country is open); passing a snapshot whose country
+    // is shut must win, which is only true if the caller's version is the one actually used.
+    const result = await resolveCustomerFeeForPayment(database() as never, {
+      businessId: 'biz-1',
+      goodsMajor: 7_321,
+      transactionCategory: 'product',
+      configVersion: {
+        id: 'cfg-passed-in',
+        snapshot: { fee_policy_enabled: true, customer_fee: { by_country: {} }, pricing_tiers: {} },
+      },
+    });
+    expect(result.fee).toBeNull();
+  });
+
+  it('reports the caller\u2019s own version id back, not one it read itself', async () => {
+    const result = await resolveCustomerFeeForPayment(database() as never, {
+      businessId: 'biz-1',
+      goodsMajor: 7_321,
+      transactionCategory: 'product',
+      configVersion: { id: 'cfg-passed-in', snapshot: snapshot() },
+    });
+    expect(result.fee).not.toBeNull();
+    expect((result as { configVersionId: string }).configVersionId).toBe('cfg-passed-in');
+  });
+});
+
+describe('a line is pinned only to the version the payment itself pins (carry-forward 2)', () => {
+  it('agrees only when both versions are known and the same', async () => {
+    const { customerFeeVersionAgrees } = await import('@/lib/payments/customerFeeWriter');
+    expect(customerFeeVersionAgrees('cfg-1', 'cfg-1')).toBe(true);
+    expect(customerFeeVersionAgrees('cfg-1', 'cfg-2')).toBe(false);
+    // Unknown on either side is not agreement: a line whose version cannot be established is
+    // dropped, which is the fail-closed direction.
+    expect(customerFeeVersionAgrees(null, 'cfg-1')).toBe(false);
+    expect(customerFeeVersionAgrees('cfg-1', null)).toBe(false);
+    expect(customerFeeVersionAgrees(null, null)).toBe(false);
+    expect(customerFeeVersionAgrees(undefined, undefined)).toBe(false);
+  });
+});
+
 describe('nothing about a country or a customer leaves the writer (S9)', () => {
   it('returns an amount and a code only — no rate, threshold or open state', async () => {
     const ok = await ask();
-    expect(Object.keys(ok).sort()).toEqual(['basis', 'fee']);
+    expect(Object.keys(ok).sort()).toEqual(['basis', 'configVersionId', 'fee']);
     h.failConfig = true;
     const refused = await ask();
     expect(Object.keys(refused).sort()).toEqual(['code', 'fee']);

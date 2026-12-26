@@ -155,6 +155,57 @@ export async function POST(request: NextRequest) {
   const refCode = `PL-${Date.now().toString(36).toUpperCase()}`;
   const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://www.waaiio.com';
 
+  // 6b (F28): a payment link gets the same rule as a checkout — where the shop has switched the
+  // fee on, the customer pays the sale price plus the line, and the row records both. The whole
+  // decision (country open, shop switch, plan, tax, gateway, kind) belongs to the writer the bot
+  // checkout already uses; this route only asks and then charges what it is told.
+  //
+  // Inert until a country carries an allowed reading, which none does: the writer answers "no line"
+  // and `chargedAmount` stays the sale price, exactly as before this change.
+  const { resolveCustomerFeeForPayment, customerFeePolicyStillCurrent } =
+    await import('@/lib/payments/customerFeeWriter');
+  const feeLine = await resolveCustomerFeeForPayment(supabase, {
+    businessId: link.business_id,
+    goodsMajor: amount,
+    // A standalone link is a plain payment: no basket, no delivery, no repeat. An itemised-tax
+    // shop was already refused above (F30), so nothing here needs to exclude it again.
+    transactionCategory: 'payment',
+  });
+  let customerFeeAmount: number | null = null;
+  let feeConfigVersionId: string | null = null;
+  if (feeLine.fee != null) {
+    customerFeeAmount = feeLine.fee;
+    feeConfigVersionId = feeLine.configVersionId;
+  } else if (feeLine.code) {
+    const { reportFailure } = await import('@/lib/observability/report-failure');
+    reportFailure(new Error(`customer_fee_not_applied:${feeLine.code}`), {
+      area: 'customer_fee', op: 'not_applied', level: 'warning',
+      businessId: link.business_id, gateway: gatewayName, errorCode: feeLine.code,
+    });
+  }
+  if (customerFeeAmount != null) {
+    // The settings could have moved, or the whole feature been switched off, between working the
+    // line out and writing the row. Re-read and drop the line if anything moved: a customer must
+    // never be charged a line whose settings no longer stand.
+    const stillCurrent = await customerFeePolicyStillCurrent(supabase, feeConfigVersionId);
+    if (!stillCurrent) {
+      const { reportFailure } = await import('@/lib/observability/report-failure');
+      reportFailure(new Error('customer_fee_not_applied:config_version_moved'), {
+        area: 'customer_fee', op: 'not_applied', level: 'warning',
+        businessId: link.business_id, gateway: gatewayName, errorCode: 'read_failed',
+      });
+      customerFeeAmount = null;
+    }
+  }
+  /**
+   * What the customer is charged, and what the row must store: the provider's amount is checked
+   * against `payments.amount` at completion (`lib/payments/webhook-handler.ts`), so a path that
+   * charges the total and stores the sale price would have its own payment refused.
+   */
+  const chargedAmount = customerFeeAmount != null
+    ? Math.round((amount + customerFeeAmount) * 100) / 100
+    : amount;
+
   // One canonical row owns the anonymous checkout and scan-to-pay metadata.
   let payment: { id: string } | null = null;
   try {
@@ -163,8 +214,16 @@ export async function POST(request: NextRequest) {
       .insert({
         business_id: link.business_id,
         user_id: null,
-        amount,
+        amount: chargedAmount,
         currency,
+        // 6b: the line the customer pays on top, and the same figure in the fee basis, so
+        // completion takes it back off before working Waaiio's own fee out (F5, S10). A v0 row may
+        // carry both (CTO decision, 2026-12-26): M709's guard allows the basis key, and the
+        // completion path already reads the column for a row with no pinned policy.
+        ...(customerFeeAmount != null && {
+          customer_fee_amount: customerFeeAmount,
+          fee_basis: { customer_fee_amount: customerFeeAmount },
+        }),
         gateway: gatewayName,
         gateway_reference: refCode,
         status: 'pending',
@@ -237,7 +296,7 @@ export async function POST(request: NextRequest) {
 
     const result = await gateway.initializePayment({
       supabase,
-      amount,
+      amount: chargedAmount,
       currency,
       referenceCode: refCode,
       businessName: biz.name,
