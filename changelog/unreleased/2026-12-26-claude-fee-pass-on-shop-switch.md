@@ -37,11 +37,25 @@ M628's change-history table.
 
 - **The owner's browser writing the switch directly.** The table this one is modelled on grants
   `authenticated` INSERT and UPDATE, which would make the API's country, route and tax checks
-  optional. This table grants the owner SELECT on its own row and nothing else, and the migration
-  fails if any later migration widens that.
+  optional. This table grants the owner SELECT on its own row and nothing else.
 - **A rewritten history.** No role Waaiio connects as may update or delete a history row,
   `service_role` included; only the table's own owner could, and nothing connects as the owner.
-  The migration checks that in exactly that form rather than claiming more than PostgreSQL allows.
+  The claim is made in exactly that form rather than claiming more than PostgreSQL allows.
+- **Where those two guarantees are actually enforced.** The migration's own check reads the grants
+  moments after it sets them, so it catches a mistake in that file and nothing more — it cannot
+  catch a later migration widening them, because an applied migration never runs again and its
+  repair step would restore the grant first. The invariant is held by
+  `lib/__tests__/customer-fee-shop-switch-db.test.ts`, which asserts it against the final
+  cumulative state after the whole chain has replayed: after the full replay, no role but the
+  table's owner holds write on the history table, and none of the public roles holds anything but
+  read on the settings table. Review on PR #1589 proved the migration check succeeds on a widened
+  grant and that two database tests fail on it, so the attribution was corrected here, in the
+  migration header and in the PR body.
+- **Recorded, not fixed here.** `service_role` holds table writes the design does not need, and
+  the writer is atomic per call rather than forcing every path through it, so a future path could
+  change the switch without a history row. Both tables are empty and the feature is inert, and
+  narrowing grants is better done when there is something to narrow around: this is a decision for
+  the slice that first writes a real row.
 - **The major/minor unit boundary.** `calculateFee` works in whole currency units and the pass-on
   calculator in the smallest unit; a missed conversion would be a hundred-fold money error that
   nothing downstream would notice. The conversion happens in one function, the factor comes from

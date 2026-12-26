@@ -12,7 +12,9 @@
  *
  * Nothing in this route can switch a fee on today. No country carries an "allowed" reading (B5),
  * so `isCustomerFeeOpen` is false for every shop and PUT refuses every attempt to enable. That is
- * the point, and `customer-fee-route.test.ts` pins it rather than leaving it a belief.
+ * the point, and `lib/__tests__/customer-fee-shop-route.test.ts` pins it on both verbs: enabling
+ * with the current statement version is refused and writes nothing while no country is open, and
+ * disabling succeeds regardless.
  *
  * S23: the country's own settings never leave the server. The answer carries the finished example
  * figures and a reason, never a rate, a threshold or a country's open state.
@@ -89,8 +91,15 @@ interface Eligibility {
 }
 
 async function resolveEligibility(business: OwnedBusiness): Promise<Eligibility> {
-  const shut = (lock: CustomerFeeLockReason): Eligibility =>
-    ({ available: lock !== 'country_closed', lock, example: null });
+  /**
+   * `available` is whether the section appears at all. A closed country shows nothing (F4), and
+   * so does a read that leaves the country's own state unknown: until the settings have been
+   * read this shop may be in a closed country, and "We could not check this just now" in a
+   * country that was never open is a section the requirement says should not be there.
+   * `unknownCountry` marks those reads. Raised by review on PR #1589.
+   */
+  const shut = (lock: CustomerFeeLockReason, unknownCountry = false): Eligibility =>
+    ({ available: lock !== 'country_closed' && !unknownCountry, lock, example: null });
 
   const service = createServiceClient();
 
@@ -103,7 +112,7 @@ async function resolveEligibility(business: OwnedBusiness): Promise<Eligibility>
     .order('effective_from', { ascending: false })
     .limit(1)
     .maybeSingle();
-  if (configErr || !configVer?.config_snapshot) return shut('unreadable');
+  if (configErr || !configVer?.config_snapshot) return shut('unreadable', true);
   const snapshot = configVer.config_snapshot as CustomerFeeConfigSnapshot & FeeConfigSnapshot;
 
   const country = business.country_code;
