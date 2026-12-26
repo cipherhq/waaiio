@@ -26,7 +26,29 @@ is a false statement about the shop rather than about the check.
 - `app/dashboard/alerts/page.tsx` — the empty state says "Couldn't check just now"
   instead of "No alerts found / You're all caught up." Mark-as-read guarded likewise.
 - Tests: `lib/__tests__/dashboard-alerts-selected-shop.test.ts` (18, from 12) and a new
-  `components/dashboard/__tests__/alerts-could-not-check.test.tsx` (9).
+  `components/dashboard/__tests__/alerts-could-not-check.test.tsx` (22).
+
+**Review of #1584 (A1, A2)**
+
+- All five new messages are announced to a screen reader, which none of them was. A
+  background state that appeared on its own carries `role="status"` (the banner band, the
+  bell's dropdown lines, the alerts page's empty state); the failure of something the owner
+  just did carries `role="alert"` (all three refused-save lines). Both roles follow
+  analogues already in this dashboard — `TwoStepReminder`, the full-width band in the same
+  layout slot, and `WhatsappCostEstimate`'s "We couldn't work out the cost right now".
+  Without this, a screen-reader owner activated dismiss, the server refused, the button
+  stayed, the list did not change and nothing was said — exactly the broken button the
+  message exists to prevent. On the alerts page the role is set only on the failure, so
+  "No alerts found" renders as it does today.
+- The banner no longer latches for the session. It fetches once on mount and is mounted in
+  the layout, so it survived client-side navigation: one two-second glitch left the band up
+  until a full reload, while the bell recovered within the minute beside it. The bell's
+  existing 60-second poll now tells the banner to look again on the first check that
+  succeeds after a failure (`alertsRecovered()`, the refresh shape `FormsMissingBanner`
+  already uses). No new timer — Owner decision 2026-12-25 stands.
+- The banner's rejection handler is attached to the request itself rather than to the whole
+  chain, so a throw while reading or deduplicating a 200 no longer raises the loudest band
+  in the product.
 
 **What it affects**
 

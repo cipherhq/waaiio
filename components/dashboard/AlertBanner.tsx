@@ -2,6 +2,23 @@
 
 import { useEffect, useState } from 'react';
 
+/**
+ * The bell polls this same route every 60 seconds. When one of its later checks
+ * succeeds, the banner — which fetches once on mount and is mounted in the
+ * layout, so it survives client-side navigation — would otherwise keep saying
+ * "Couldn't check just now" until a full reload, long after it was true.
+ *
+ * Reuses the refresh shape of FormsMissingBanner: the notifier lives beside the
+ * banner that listens for it. This adds no timer of its own (Owner decision
+ * 2026-12-25: no new retry timer); it rides on the bell's existing poll.
+ */
+const RECOVERED_EVENT = 'waaiio:alerts-recovered';
+
+/** Called by the bell when a check succeeds after an earlier one failed. */
+export function alertsRecovered(): void {
+  window.dispatchEvent(new Event(RECOVERED_EVENT));
+}
+
 interface Alert {
   id: string;
   type: string;
@@ -29,36 +46,53 @@ export function AlertBanner() {
   const [saveFailed, setSaveFailed] = useState(false);
 
   useEffect(() => {
-    fetch('/api/dashboard/alerts?page=1')
-      .then(r => {
-        if (r.status === 503) {
-          setCouldNotCheck(true);
-          return null;
-        }
-        // Without this check an error body flowed into the list below, where
-        // `data.alerts || []` turned it into a reassuring empty banner.
-        if (!r.ok) return null;
-        return r.json();
-      })
-      .then(data => {
-        if (!data) return;
-        const unread = (data.alerts || []).filter((a: Alert) => !a.is_read);
-        // Deduplicate by message — keep only the latest per unique message
-        const seen = new Map<string, Alert>();
-        for (const a of unread) {
-          const key = a.message.replace(/\d+/g, '').trim(); // Normalize numbers for dedup
-          if (!seen.has(key) || new Date(a.created_at) > new Date(seen.get(key)!.created_at)) {
-            seen.set(key, a);
+    const check = () => {
+      fetch('/api/dashboard/alerts?page=1')
+        .then(
+          r => {
+            if (r.status === 503) {
+              setCouldNotCheck(true);
+              return null;
+            }
+            // Without this check an error body flowed into the list below, where
+            // `data.alerts || []` turned it into a reassuring empty banner.
+            if (!r.ok) return null;
+            return r.json();
+          },
+          // Attached to the request itself, not to the whole chain: a request
+          // that never arrived is a failed check, but a throw further down
+          // (dedup, a malformed success body) must not raise the loudest band
+          // in the product. Those land in the trailing catch instead.
+          () => {
+            setCouldNotCheck(true);
+            return null;
+          },
+        )
+        .then(data => {
+          if (!data) return;
+          const unread = (data.alerts || []).filter((a: Alert) => !a.is_read);
+          // Deduplicate by message — keep only the latest per unique message
+          const seen = new Map<string, Alert>();
+          for (const a of unread) {
+            const key = a.message.replace(/\d+/g, '').trim(); // Normalize numbers for dedup
+            if (!seen.has(key) || new Date(a.created_at) > new Date(seen.get(key)!.created_at)) {
+              seen.set(key, a);
+            }
           }
-        }
-        setAlerts(Array.from(seen.values()).slice(0, 5));
-      })
-      .catch(() => setCouldNotCheck(true));
+          // A check that worked clears an earlier failure, so the band goes.
+          setCouldNotCheck(false);
+          setAlerts(Array.from(seen.values()).slice(0, 5));
+        })
+        .catch(() => {});
+    };
+    check();
+    window.addEventListener(RECOVERED_EVENT, check);
+    return () => window.removeEventListener(RECOVERED_EVENT, check);
   }, []);
 
   if (alerts.length === 0 && couldNotCheck) {
     return (
-      <div className="border-b border-gray-200 bg-gray-50 px-4 py-2.5">
+      <div role="status" className="border-b border-gray-200 bg-gray-50 px-4 py-2.5">
         <div className="mx-auto max-w-6xl">
           <div className="flex items-center gap-2">
             <svg aria-hidden="true" className="h-5 w-5 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -126,7 +160,7 @@ export function AlertBanner() {
         </div>
 
         {saveFailed && (
-          <p className="mt-1 text-xs text-gray-600">Couldn&apos;t save that just now. We&apos;ll try again.</p>
+          <p role="alert" className="mt-1 text-xs text-gray-600">Couldn&apos;t save that just now. We&apos;ll try again.</p>
         )}
 
         {expanded && (
