@@ -1,0 +1,39 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p jsonb",
+    "body_sha256": "4238c79465480fb9a88751eef2704c8812b0d5e912cf8545a1642a8a4673232e",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "uuid",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "fe593a038d6b2570a4c7b3174a1279c444e84a2373b17c0e2afce55f6cb117a3",
+   "identity": "function:private.record_direct_tax_payment_980(p jsonb)",
+   "operation": "modify"
+  }
+ ],
+ "migration": "701_taxed_bank_transfer_confirm.sql",
+ "migration_sha256": "4908d40e9560c621760c25c20cf54ec27339df33f5500c41d4364097c21abc07",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}
