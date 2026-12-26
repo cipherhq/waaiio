@@ -1,3 +1,1575 @@
+## 2026-12-26 — Legal pages carry the real release day
+
+**What changed:** The four legal pages whose words this release changes now say "Last updated: December 26, 2026" instead of the placeholder December 25, 2026.
+
+- The Terms, the Privacy Policy, the Refund Policy and the Data Processing Agreement each have the date typed into the page, so each one is set by hand.
+- This is the release-day step that PR #1585 asked for: it named only Paystack and Stripe on those four pages and left the dates as placeholders to be moved on the day the change goes live.
+- The five other legal pages (Acceptable Use, AML/KYC, Cookies, DMCA, Do Not Sell) still say May 2026, because this release changes nothing on them.
+
+**Files:** `app/(marketing)/{terms,privacy,refund-policy,dpa}/page.tsx` — one line each.
+
+**What it affects:** The date line on four public pages. No other sentence, no code path, no test.
+
+**What could break:** If the release does not go live on 26 December 2026, the four dates are wrong and must be set again before it does. A page whose words change in a later release needs its own date moved then; nothing moves these dates automatically.
+
+## 2026-12-25 — Public pages name the two payment providers shops can use
+
+**What changed:** The public website said Waaiio works with five payment companies. It works with two, Paystack and Stripe (Owner decision 2026-12-25).
+
+- Terms 5.2, the Privacy Policy, the Refund Policy, the Data Processing Agreement, Features, About and `llms.txt` now name Paystack and Stripe only. About also says the United States uses Stripe, which is what the country setup uses.
+- "Last updated" moves on the four legal pages. No other legal sentence changes, and the 14-day promise in the Data Processing Agreement stays.
+- This corrects an error in the lists. A read-only check found no record naming the three removed companies, so the companies that handle shops' data stay the same.
+
+**Before the release that carries this:** set "Last updated" on the Terms, Privacy Policy, Refund Policy and Data Processing Agreement pages to the day it goes live. The dates are typed into the pages.
+
+**Files:** `app/(marketing)/{about,dpa,features,privacy,refund-policy,terms}/page.tsx`, `app/llms.txt/content.ts`. Tests: `lib/__tests__/payment-providers-marketing.test.tsx` (new), `lib/__tests__/ghana-coming-soon-marketing.test.tsx` (the Features sentence now says 2).
+
+**What it affects:** Words on public pages only. Checkout, webhooks, refunds, payouts and the dashboard are unchanged, and so is the code for the three removed companies.
+
+**What could break:** A new payment company now means updating these pages and their tests together. The pricing page still names one of the removed companies in a fee answer; that line belongs to the pricing work.
+
+## 2026-12-25 — Website refresh, part 1: shared header, menu, footer and lettering
+
+**What changed:** First of five pull requests that build the website design the Owner agreed on 2026-12-25. Every public page gets the same purple header, a phone menu that opens under it, a wider and easier-to-read footer, and one typeface (Mona Sans).
+
+- Header links are now Features, Pricing, FAQ and Help. Directory and White Label move to the footer. Directory had no other link on the site, so it is new in the footer.
+- The button reads "Start free" and stays in the header on phones, so the bar fixed to the bottom of phone screens is gone.
+- The phone menu closes on Escape and returns focus to its button. The keyboard focus ring is yellow on purple and black areas, where the old purple ring could not be seen.
+- The footer sentence no longer claims "20+ capabilities".
+
+**Files:** `components/marketing/Navbar.tsx`, `components/marketing/MobileMenu.tsx`, `components/marketing/Footer.tsx`, `components/marketing/PrivacyChoicesButton.tsx`, `app/(marketing)/layout.tsx`, `tailwind.config.ts` (adds the `site` colours), `lib/__tests__/marketing-shell.test.tsx` (new), `lib/__tests__/homepage-452.test.ts` and `lib/__tests__/seo-metadata.test.ts` (updated), `docs/review/website-refresh-2026-12-25/` (before and after pictures).
+
+**What it affects:** Public marketing pages only. Sign-in, sign-out, the announcement strip and the WhatsApp button link are unchanged. Page contents are not restyled yet; those come in the next parts, and the Delivery and FAQ page links ship with their pages.
+
+**What could break:** Pages clear the fixed header with their own top padding, and the header is a little taller on wide screens (72px; phones stay at 64px). `MobileMenu` sits exactly 64px down, so the two must change together. The `menu-open` body class is now used only by the dashboard sidebar.
+
+## 2026-12-25 — Website refresh, part 2: home page and FAQ page
+
+**What changed:** Second of five pull requests that build the website design the Owner agreed on 2026-12-25.
+
+- The home page is new. It opens at night with a headline and a sample chat that change together (orders, bookings, tickets, tables, giving, riders, languages), turns to morning, and follows a shop through the day. A different example opens it on each visit.
+- One example lets visitors tap English, Pidgin, Yoruba, Igbo or Hausa and see the bot answer in that language.
+- Small icons drift slowly behind three sections of the home page only. "Pause" stops everything that moves, and nothing moves for people who turn motion off.
+- FAQ has its own page, `/faq`, with six topics and a search box. The header and footer link to it. Old links to `/#faq` still land on the home page's short list.
+- Old home page wording is gone: a dash-heavy style, a business-type count, and FAQ answers that no longer matched the product.
+- Online store wording shows only where `NEXT_PUBLIC_SHOP_URL` is set, so it appears by itself when `waaiio.shop` goes live. Own-number wording still follows the own-number switch.
+- Both pages name two payment providers, Paystack and Stripe (Owner decision 2026-12-25). An older test asked the home page FAQ to name five. It is replaced by one that allows exactly these two, on both pages and in the data for Google.
+- Where the pages say Meta bills for messages on your own number, they also say "Waaiio adds no WhatsApp message fee. Your Waaiio plan and transaction fees still apply." The answer about Waaiio riders names no city and no date.
+
+**Files:** `app/(marketing)/page.tsx`, `app/(marketing)/HomeHero.tsx`, `app/(marketing)/SampleOrders.tsx`, `app/(marketing)/SampleStore.tsx`, `app/(marketing)/home.module.css`, `app/(marketing)/faq/`, `components/marketing/` (`site.module.css`, `ChatSample.tsx`, `IconDrift.tsx`, `SiteIcon.tsx`, `TryWaaiio.tsx` new; `Navbar.tsx` and `Footer.tsx` link to `/faq`; two faint grey texts in `LiveBotDemo.tsx` are darker), `app/(marketing)/layout.tsx` (loads the font's width setting), `app/sitemap.ts`, `public/marketing/`. Removed: `app/(marketing)/HomeClient.tsx` and `components/marketing/HeroAutomationFlow.tsx`, which only the old home page used. Tests: `lib/__tests__/home-page.test.tsx` (new) and the home page suites that read the removed files.
+
+**What it affects:** The home page, `/faq`, and the FAQ link in the header and footer. The test chat is the same one as before in a new place; it is rebuilt in part 4. Sign-in, sign-up, payments, the bot and the dashboard are unchanged.
+
+**What could break:** The language example repeats the bot's own sentences, and a test compares the two, so changing `ordering.welcome_categories` or `ordering.view_categories` in `lib/bot/flows/flow-localization.ts`, or switching a language on or off, means updating `HomeHero.tsx` too. The sample orders page is drawn from the dashboard's styles, not a live copy, so it needs a look when that page is redesigned. The `FAQPage` data for Google moved from the home page to `/faq`.
+
+## 2026-12-25 — A shop can confirm a bank transfer for a sale that has a tax record (M701)
+
+When a sale had a stored tax record, pressing Confirm on its bank transfer always answered "Failed to confirm transfer" and
+recorded nothing. This includes every Nigerian invoice saved from the dashboard, even when the shop charges no tax, because
+those invoices store a 0% tax record. Bookings and orders have one when the shop charges tax.
+
+**Cause** — `private.record_direct_tax_payment_980` (M532) moved its payment from `pre_dispatch` straight to
+`provider_confirmed`. The state rule on `public.payments` (`guard_fee_policy_immutability`, M644) allows only `pre_dispatch`,
+then `dispatched`, then `provider_confirmed`, so the database refused it and the whole confirmation was undone.
+
+**What changed**
+- **`supabase/migrations/701_taxed_bank_transfer_confirm.sql`** (new) — re-declares that function from its exact M532
+  definition with one added line: after the fee is bound, the payment steps to `dispatched`. The existing update then
+  completes it in the same transaction. The state rule itself is not changed, because it protects every payment.
+- **`docs/ops/701-taxed-bank-transfer-confirm-rollback.sql`** (new) — restores the exact M532 function.
+- **`supabase/catalog-deltas/701_taxed_bank_transfer_confirm.json`** (new, oracle-generated) and the reservation in
+  `docs/MIGRATION_REGISTRY.md`.
+- **Tests:** `lib/__tests__/taxed-transfer-confirm-db.test.ts` (new, 35 tests on real PostgreSQL through the dashboard
+  route, with its own step in `.github/workflows/ci.yml`; excluded from the main run in `scripts/ci-main-app-tests.sh` because
+  it needs a database); `lib/tax/__tests__/finance-authority-db.test.ts` builds its fixture with M701 as well, so it checks the
+  live function; one outdated comment in `lib/__tests__/invoice-transfer-amount-received-db.test.ts`.
+
+**What it affects** — bookings, invoices and orders with a tax record, paid by bank transfer, when no online payment is still
+open for the same sale. The payment carries its share of the tax, and Waaiio's fee on it stays 0%. No app code changes, so the
+migration can be applied before or after a deploy.
+
+**What could break** — the migration refuses to run if the function is not exactly M532's. A later migration that changes this
+function must start from M701's text (fingerprint in `docs/MIGRATION_REGISTRY.md`).
+
+**Not included** — a sale whose online payment link is still unfinished is refused as before. Checking that link first, and
+clearer messages for the shop, follow in separate PRs.
+
+## 2026-12-25 — Bank-transfer sales are recorded in naira, not kobo (M694)
+
+When a shop confirmed a bank transfer for a booking, a stay, an invoice, a campaign donation or a plain payment, the
+sale was recorded 100 times too big. A ₦5,000 transfer added ₦500,000 to the Revenue card on the shop's home page, and
+Financials and Payouts could not match the sale to its payment, so they showed "—" for its fee and net. The payment
+itself and the 0% fee were always right, and order transfers were not affected.
+
+**What changed**
+- **`supabase/migrations/694_bank_transfer_sale_major_units.sql`** (new) — re-declares
+  `confirm_nonorder_transfer_atomic` from its exact M589 definition. Two lines differ: `platform_fees.transaction_amount`
+  is now always the payment's own amount, and the comment above it says so. Same arguments, result, attributes and grants.
+- **`docs/ops/694-bank-transfer-sale-major-units-rollback.sql`** (new) — restores the exact M589 function.
+- **`supabase/catalog-deltas/694_bank_transfer_sale_major_units.json`** (new, oracle-generated) and the reservation in
+  `docs/MIGRATION_REGISTRY.md`.
+- **Tests:** `lib/__tests__/transfer-fee-units-db.test.ts` (new, 11 tests on real PostgreSQL with its own step in
+  `.github/workflows/ci.yml`; excluded from the main run in `scripts/ci-main-app-tests.sh` because it needs a database);
+  a rendered Financials and Payouts case in `app/dashboard/__tests__/refund-fix-merchant.test.tsx`; a route case in
+  `lib/__tests__/merchant-recorded-report-routes.test.ts`; and `lib/__tests__/campaign-donations-589-db.test.ts`, where
+  the two checks that compare the function's exact text now allow for M694's two lines.
+
+**What it affects** — sales confirmed after the migration is applied: the home page Revenue card, Financials, Payouts and
+the payment detail show the real amount. No app code changes, so the migration can be applied before or after a deploy.
+Fees, payouts, settlement and both custody routes are unchanged.
+
+**What could break** — the migration refuses to run if the function is not exactly M589's. A later migration that changes
+this function must start from M694's text. If a rollback proof ever restates this function, roll M694 back first and
+reapply it last.
+
+**Not included** — sales recorded before the migration keep their old value. Correcting them is a separate step that needs
+the Owner's approval.
+
+## 2026-12-25 — Fee policy wording: per-country override (S6)
+
+Documents the per-country fee override that the S2 engine (PR #1560, M689/M690) already added, so
+the standing fee-policy text matches the merged code. **Docs only — no code or behaviour change.**
+
+Before this, `docs/MERCHANT_PAYMENT_CUSTODY_POLICY.md` rule 1 and the `AGENTS.md` fee-model summary
+described the fee precedence as custom override → `category_fee_rates` → plan rate, with no mention of
+the per-country override `calculateFee` now resolves. The override sits between the custom fee and the
+category rate: where an Owner has set it for a country it wins over that country's `category_fee_rates`
+and the plan rate, but never over a business's custom fee. It is **inert by default** (the config
+snapshot's `country_fee` key is absent until an Owner sets it), so fee resolution is unchanged until
+then. No country's specific rates are stated in these public docs.
+
+**What changed**
+
+- `docs/MERCHANT_PAYMENT_CUSTODY_POLICY.md` — rule 1 now names the `country_fee` override, its
+  precedence (verified against `lib/payments/calculateFee.ts` lines 124–149: custom → country →
+  category → tier), its inert-by-default behaviour, and adds "per-country rate" to the same
+  Owner-decision gate that already covers custom and category rates.
+- `AGENTS.md` — the fee-model summary gains one sentence pointing to the same override and precedence,
+  with the detail left to the policy doc.
+
+**What it affects**
+
+Documentation accuracy only. Both custody routes and the "merchant pays every gateway fee" rule are
+unchanged and still stated (rules 3–4). The stated global default rates (Starter 3% / Pro 1.5% /
+Premium 1%) are untouched.
+
+**What could break**
+
+Nothing at runtime — no code path changes. The AGENTS.md 60,000-byte CI limit still holds (file well
+under it). Shop-facing runtime fee strings are a separate requirement (F13) and are not touched here.
+
+## 2026-12-25 — Nigeria pricing F18/S12 (slice 2): billing-interval foundation + per-country interval gate (inert)
+
+Slice 2 of F18/S12. Lays the server-side foundation for quarterly/annual billing, fully **inert on
+merge** — nothing can be bought on a non-monthly interval yet, because the existing month-only refusals
+in subscribe/verify/webhooks and `activate_paid_subscription` (M418) are untouched and no path reads the
+new gate.
+
+What changed:
+- `supabase/migrations/705_country_billing_intervals.sql` (new, M705):
+  (0) widens `subscriptions.billing_interval` CHECK from `('month','year')` (M215) to add `'quarter'`;
+  (1) two validators (`private.country_intervals_problem` / `_list_problem`), SECURITY INVOKER,
+      `search_path` pinned, REVOKEd from PUBLIC/anon/authenticated/service_role;
+  (2) threads an optional `country_intervals` key through the five commercial-config writers (M691-style
+      attribute-preserving in-place rewrite), validated on save. Anchored on M691's `country_plan_price`
+      entry, so it is independent of M692's (slice 1) merge order.
+- `docs/ops/705-country-billing-intervals-rollback.sql` (new): reverses the writer rewrites, drops the
+  validators, and restores the M215 CHECK; wired into the M598 rollback/reapply catalog proof.
+- `lib/payments/billingInterval.ts` (new): `resolveCountryIntervals(config, country)` /
+  `isIntervalEnabled`. `'month'` is always allowed; a missing/malformed/unreadable config, or a country
+  with no valid list, is month-only (fails closed). No live caller yet (wired in slice 4).
+- `lib/platformSettings.ts`: loads the new `country_intervals` config key (null fallback).
+- Tests: `lib/__tests__/country-billing-intervals.test.ts` (unit) and
+  `lib/__tests__/country-billing-intervals-db.test.ts` (13, pinned in ci.yml, real PostgreSQL 17 full
+  replay). `ci-main-app` excludes the DB test; ci.yml runs it as a dedicated step.
+
+Gate contract (for later slices): the gate decides **new purchases only**; the chosen interval and
+expected amount are pinned server-side at checkout initiation, so switching an interval off never
+strands an in-flight payment or a renewal. Those paths land in slices 3–4.
+
+What could break: the CHECK widening and the writer rewrites touch shared config-writer functions and
+the `subscriptions` constraint; the catalog oracle and the M598 rollback/reapply proof cover both. No
+Nigeria values or plan codes are set — activation is Owner-gated and requires all F18/S12 slices merged.
+
+Not in this slice (later slices of F18/S12, in scope, not deferred): interval acceptance in
+subscribe/verify/webhooks + amount pinning and recovery (3–4), per-plan-and-interval provider plan codes
+(3), monthly credit/limit/agent-pay on longer cadences (5), cancel refund incl. the past-180-day case
+(6), and the cadence/discount UI (7).
+
+## 2026-12-25 — Nigeria pricing F18/S12 (slice 1): quarterly discount scalar + per-country billing-discount mechanism (inert)
+
+Adds the inert configuration mechanism for prepaid-plan (quarterly/annual) billing discounts, mirroring
+the F1 per-country plan-price pattern (#1561) and the S2 per-country fee engine (#1560). This is **slice 1
+of F18/S12** — mechanism only, no values set, no behaviour change on merge. The remaining billing-cadence
+behaviour (interval acceptance, provider plan codes, webhooks, cancel refund, UI) is built in later slices
+of this same pricing build; only activation (live plan codes, NG values, switching it on) is Owner-gated.
+
+**What changed**
+- **New migration `supabase/migrations/692_country_billing_discount.sql`** — two jobs, both inert:
+  (1) seeds a new `quarterly_discount_percentage` platform setting (default 5, integer 0–100) and
+  classifies it as a commercial key — added to `v_commercial_keys` in every config writer and to both
+  admin COMMERCIAL_KEYS lists — so it is writable only through the versioned, step-up-protected save
+  (the `guard_commercial_settings` ownership gate refuses any direct write of a commercial key), and on
+  that save path `_save_commercial_config_impl` validates its integer 0–100 range via the new
+  `private.discount_percentage_problem` validator, exactly as it validates `country_discount`;
+  (2) adds an optional `country_discount` key to the versioned
+  commercial config with two SECURITY INVOKER validators (`private.country_discount_problem`,
+  `private.country_discount_block_problem`; `search_path=''`, REVOKEd from PUBLIC/anon/authenticated/
+  service_role), threaded through the five config-snapshot writers (`guard_commercial_settings`,
+  `_save_commercial_config_impl`, `_save_messaging_config_impl`, `switch_country_provider`,
+  `save_provider_plan_refs`) via the same in-place, attribute-preserving, idempotent rewrite M598/M687/
+  M689/M691 used. No SQL resolver, no fee-function change.
+- **`docs/ops/692-country-billing-discount-rollback.sql`** — reverses every M692 rewrite, drops the three
+  validators and removes the seed; wired into `scripts/ci-verify-m598-fair-use-reply-limits.sh`
+  (rolled back first, reapplied last) so the catalog rollback/reapply proof stays exact.
+- **`lib/payments/billingDiscount.ts`** (new) — `resolveCountryDiscount(config, country, interval)`:
+  returns the per-country override, else the global default, else `null`. `null` means "use the
+  platform_settings scalar for that interval exactly". A value is valid only as an integer in [0, 100]
+  (0 = no discount); anything else fails closed to the scalar.
+- **`lib/platformSettings.ts`** — adds the `quarterly_discount_percentage` scalar (type, fallback 5,
+  loader, `getQuarterlyDiscount`/`getQuarterlyDiscountSync` getters) and the `country_discount` config
+  key (type, fallback null, loader).
+- **`app/api/public/pricing/route.ts`** — threads `resolveCountryDiscount` for the annual discount
+  display: the per-country override wins when set, defaulting to the snapshot's `annual_discount_percentage`.
+- Tests: `lib/__tests__/country-billing-discount.test.ts` (unit) and
+  `lib/__tests__/country-billing-discount-db.test.ts` (full-replay PG17, 18 tests, pinned in
+  `.github/workflows/ci.yml`; added to the `scripts/ci-main-app-tests.sh` exclude list) — the latter now
+  also proves quarterly is classified commercial in every writer, that its 0–100 range is enforced on the
+  versioned save, and that a direct write of it is refused by the guard's ownership gate. `issue-509`
+  asserts the generic admin route refuses quarterly;
+  `public-pricing-projection` adds a handler test for the override → default → scalar → 0 chain.
+- `supabase/catalog-deltas/692_country_billing_discount.json` (oracle-generated).
+
+**What it affects** — no pricing or displayed behaviour changes on merge. The migration does write one
+new `platform_settings` row (the `quarterly_discount_percentage` seed) and adds the commercial-key
+protection above, so from merge that key is writable only through the versioned save (a direct write of a
+commercial key is refused by the guard's ownership gate) and an out-of-range value is refused on that save
+path. No `country_discount` value is written, so `resolveCountryDiscount` returns
+`null` on every path and the public pricing reader shows today's `annual_discount_percentage` unchanged;
+the seeded quarterly value has no live reader yet. The admin tunables page (F11) and the later
+quarterly-display wiring will read the seeded scalar. (Asymmetry, by design: `annual_discount_percentage`
+has no equivalent integer 0–100 guard yet — adding one is a stated precondition of the interval-charging
+slice, with its own test and activation-checklist entry.)
+
+**What could break** — the five config-snapshot writers are rewritten in place; the migration asserts
+namespace/security/config/owner/ACL are preserved and that every snapshot writer carries the key, and the
+CI rollback proof asserts the rewrite reverses exactly. If a future migration rewrites the same writers,
+it must append after `country_discount` and roll back before it, as M692 does relative to M691.
+
+**Not built in this slice (later slices of F18/S12 — in scope for this build, NOT deferred; only activation
+is Owner-gated)** — the `quarter` billing-interval CHECK; subscribe/verify month-only guards; Paystack
+per-plan-and-interval plan codes; both webhooks; `activate_paid_subscription`; amount/expiry/renewal/
+price-lock by interval; monthly granting of credit, limits and agent pay on longer cadences; the
+cancel-refund path (incl. the past-180-day case); and the cadence/discount UI (pricing, checkout, admin).
+Each later slice keeps non-monthly intervals refused server-side until activation. **Activation-only
+(Owner-gated):** lowering the seeded annual discount, setting NG values and live plan codes, any staging/
+production write, switching it on. The carried-forward F1 activation-checklist items (Stripe override-ref
+gap; existing-subscriber renewal read) are unchanged.
+
+## 2026-12-25 — Per-country plan price override (inert)
+
+Adds a per-country override for the monthly plan price (and the matching provider plan codes), read
+at checkout, at the renewal/verify price check and on the public pricing page. **Inert on merge**:
+the override returns no value until a `country_plan_price` configuration value is set, so every
+country keeps exactly today's `countries.pricing` price and plan refs. The `countries` table is left
+untouched, and no per-country value is written for any live business here; activation is a separate,
+authorized configuration change (which also carries the deferred read of what existing subscribers
+pay at renewal).
+
+**What changed**
+
+- `supabase/migrations/691_country_plan_price_per_country.sql` — new `country_plan_price` config key
+  with two validators (`private.country_plan_price_block_problem`, `private.country_plan_price_problem`);
+  threads the key through the five config-snapshot writers (so a save persists it) and validates it on
+  the save path. Mirrors the inert, attribute-preserving, idempotent pattern of M687/M689. Plan price
+  is read only in TypeScript, so this migration adds no SQL resolver and touches no fee function.
+- `docs/ops/691-country-plan-price-rollback.sql` — rollback for M691 (strips the five writer rewrites
+  and the save-path validation block, drops the two validators), wired into
+  `scripts/ci-verify-m598-fair-use-reply-limits.sh` (rolled back first, reapplied last) because that
+  proof reapplies M598, which also rewrites the commercial-config writers. No other full-catalog proof
+  reapplies a writer M691 rewrites, so none else needs wiring.
+- `lib/payments/planPrice.ts` — the shared TS resolver `resolveCountryPlanPrice` and the
+  `CountryPlanPriceConfig` shape (`{ default?, by_country? }` → per tier `{ price, provider_plan_refs? }`).
+- `lib/platformSettings.ts` — loads and exposes `country_plan_price` on `PlatformSettings` (null when unset).
+- `lib/payments/subscription-expected-price.ts`, `app/api/onboarding/subscribe/route.ts`,
+  `app/api/public/pricing/route.ts` — the three price readers consult the override (price, and provider
+  plan refs on checkout so the Paystack plan code matches the amount), falling through to the
+  `countries.pricing` value when unset.
+- `lib/__tests__/country-plan-price.test.ts` (7 unit tests) and
+  `lib/__tests__/country-plan-price-db.test.ts` (12 tests, real PostgreSQL 17 full replay) — resolver
+  semantics, inertness, validators, the writer threading, a real admin save-through-writer, idempotency.
+- `.github/workflows/ci.yml`, `scripts/ci-main-app-tests.sh`, `supabase/catalog-deltas/691_*.json` —
+  a dedicated disposable-PG step for the DB test, its exclusion from the Main App suite, and the
+  oracle-generated catalog delta for M691.
+
+**What it affects**
+
+Checkout, renewal/verify price authority and the public pricing page now consult the override before
+the `countries.pricing` price. Inert until a `country_plan_price` value is set, so no behaviour changes
+on merge.
+
+**What could break**
+
+If activation ever set a price override without the matching provider plan refs, Paystack would charge
+the plan code's own amount rather than the override (Paystack takes the amount from the plan). The
+override therefore carries `provider_plan_refs`, and the checkout reader prefers them; activation must
+set both together. No other path is affected while the key is absent.
+
+## 2026-12-25 — An invoice paid by bank transfer shows the money received (M700)
+
+When a shop confirmed a customer's bank transfer for an invoice, the invoice was marked Paid but showed nothing received.
+A ₦5,000 invoice was Paid with ₦0, and Financials counted ₦0 for it. If part had been paid online first, only that part
+was counted, and the customer's invoice said both "Paid" and "Balance Due".
+
+**What changed**
+- **`supabase/migrations/700_invoice_transfer_amount_received.sql`** (new) — re-declares
+  `confirm_nonorder_transfer_atomic` from its exact M694 definition with five added lines. After the invoice is marked
+  paid, the payment goes through `apply_invoice_payment`, the step every online invoice payment already uses. If it is
+  not counted, nothing is kept: the transfer stays pending and the shop can press Confirm again.
+- **`docs/ops/700-invoice-transfer-amount-received-rollback.sql`** (new) — restores the exact M694 function.
+- **`supabase/catalog-deltas/700_invoice_transfer_amount_received.json`** (new, oracle-generated) and the reservation in
+  `docs/MIGRATION_REGISTRY.md`.
+- **Tests:** `lib/__tests__/invoice-transfer-amount-received-db.test.ts` (new, 20 tests on real PostgreSQL with its own
+  step in `.github/workflows/ci.yml`; excluded from the main run in `scripts/ci-main-app-tests.sh` because it needs a
+  database); a rendered customer-page case in `lib/__tests__/invoice-calendar-dates-ui.test.tsx`; and the checks in
+  `lib/__tests__/transfer-fee-units-db.test.ts` and `lib/__tests__/campaign-donations-589-db.test.ts` that compare this
+  function's exact text, which now roll M700 back first and reapply it last.
+
+**What it affects** — invoice transfers confirmed after the migration is applied: the invoice, its PDF, Financials and the
+fee summary show the real amount. No app code changes, so the migration can be applied before or after a deploy. The
+payment, Waaiio's 0% bank-transfer fee, payouts and both custody routes are unchanged.
+
+**What could break** — the migration refuses to run if the function is not exactly M694's. A later migration that changes
+this function must start from M700's text. To undo M694, roll M700 back first. If a customer pays an invoice twice, by
+transfer and online, both payments now show and the PDF's balance goes below zero, as it already does for two online
+payments.
+
+**Not included** — invoices confirmed before the migration keep their old amount. Correcting them is a separate step that
+needs the Owner's approval.
+
+## 2026-12-25 — Pass-on payment fee: the country settings and the signed reading (slice 2 of 16)
+
+**What changed.** Migration 703 adds an optional `customer_fee` key to the versioned commercial
+config. Per country it holds whether the country is open, the standard local-card price of its
+gateway, the rounding unit for the fee line, the example sale the settings page works from, which
+money routes are open, and the written reading of that country's rules. It also holds one global
+emergency stop that turns the fee line off in every country at once.
+
+The rule this slice exists to enforce: **a country cannot be stored as open unless its reading's
+verdict is exactly `allowed` and every field of that reading is filled in.** The check lives in the
+validator that runs inside every config-snapshot writer, so the admin page is not the gate — no
+writer and no direct call can open a country without a complete allowed reading, and recording a
+`not_allowed` or `unclear` reading closes the country in the same save. The resolver checks the
+verdict again on every read, so a row that somehow said open without an allowed verdict would still
+be treated as closed.
+
+A **passed review date never closes a country.** It is a reminder for staff. `customer_fee_review_due`
+exists for the admin screen to show "Review due", and the open check deliberately does not consult it.
+
+**Files.**
+- `supabase/migrations/703_customer_fee_country_settings.sql` (new) — five validators, three
+  resolvers and a date helper, all in `private`, SECURITY INVOKER, IMMUTABLE, `search_path = ''`,
+  REVOKEd from PUBLIC/anon/authenticated/service_role; the key threaded through the five
+  config-snapshot writers by the same in-place, attribute-preserving, idempotent rewrite
+  M598/M687/M689/M691/M692 used, with a closing sweep that fails the migration if any snapshot
+  writer would drop the key.
+- `supabase/catalog-deltas/703_customer_fee_country_settings.json` (new) — oracle-generated.
+- `docs/ops/703-customer-fee-country-settings-rollback.sql` (new), wired into the catalog
+  rollback/re-apply proof in `scripts/ci-verify-m598-fair-use-reply-limits.sh` (rolled back first,
+  re-applied last).
+- `lib/payments/customerFeeSettings.ts` (new) — the TypeScript mirror of the same shape and the same
+  three rules, for the settings screens and the server reader that follow.
+- `lib/__tests__/customer-fee-settings-db.test.ts` (new, 24 tests, 0 skipped) and
+  `lib/payments/__tests__/customer-fee-settings.test.ts` (new, 14 tests, 0 skipped).
+- `.github/workflows/ci.yml` — a step that runs the database proof on the full migration replay and
+  fails unless 24 pass and 0 skip; `scripts/ci-main-app-tests.sh` excludes it from the main suite,
+  as it does every `-db.test.ts`.
+- `app/api/admin/platform-settings/commercial/route.ts` — `customer_fee:` added to the allowed
+  validation-error prefixes, so a refused save shows the reason instead of "Internal server error".
+
+**What it affects.** Nothing changes on merge. The migration writes no `customer_fee` value
+anywhere, and an absent key, an absent country and an absent `open` all mean closed, so the fee line
+reaches no shop and no customer in any country. Opening a country needs an authorized settings save,
+which needs its signed reading first. The existing config keys, their validators and the fee
+calculator are untouched; `validate_fee_basis`, `bind_merchant_tax_fee_980` and the fee readers are
+not changed, and the tests assert that.
+
+**Two deliberate differences, so a reviewer reads them as decisions.**
+1. **Not added to the cached settings reader.** Unlike M689/M691/M692 this key is *not* added to
+   `lib/platformSettings.ts`. The emergency stop must take effect on the very next payment start, and
+   that reader's cache can be 60 seconds stale, so a payment start must read the versioned settings
+   directly. The uncached server reader arrives with the wiring slice.
+2. **No reading is stored here.** Recording a country's reading is a settings save against live data,
+   not a schema change: it needs authorization for that environment, and a reading's sources and
+   reasoning are private and must not enter a public repository. The mechanism ships; the readings
+   are entered through the admin settings writer.
+
+**What could break.** The in-place rewrite of the five config writers is the sharp edge: if the
+anchor text were wrong, a writer could silently stop carrying a key and a save would drop it. The
+migration guards that three ways — an exactly-once anchor-match count per function, an assertion that
+namespace, security, config, owner and ACL are unchanged, and a closing sweep over every function
+that inserts into `platform_config_versions` — and the database test re-checks all three against the
+real chain. Verified locally on PostgreSQL 17 against the full replay: the rollback is exact (the
+rolled-back catalog has none of the new functions and no writer mentions the key), re-applying the
+migration gives a catalog byte-identical to the oracle, and both the migration and the rollback are
+idempotent.
+
+**Three corrections folded in from slice 1's two independent reviews.** Both reviewers of the
+calculator (#1577) found the same defect independently, so it is fixed here where the saving happens:
+
+1. **The gateway percentage now has a ceiling of 20 at save time.** It previously admitted anything
+   under 100. Measured from both reviews, a percentage from roughly 88% upwards never reaches the
+   fee line's fixed point inside the iteration budget, so a mis-set country would have failed on
+   *every single payment* instead of failing once, at the save — which is exactly what validating the
+   price at save time exists to prevent. 20 is a sanity bound, not a price: no card scheme or acquirer
+   charges a local-card rate in double digits, so it is several times the worst real rate and cannot
+   refuse a genuine setting, and it sits deep inside the region where the fixed point settles in a
+   handful of steps. The bound lives in `lib/payments/customerFee.ts` as `MAX_GATEWAY_PERCENTAGE`;
+   the SQL validator mirrors it, and a test asserts the two refuse the same values, so a save and a
+   payment cannot disagree.
+2. **A sale of nothing is now refused instead of reporting a shop share that is not true.** With a
+   platform fee, the documented identity gives the shop a negative share on zero goods, so returning
+   zero was the one path where the returned share was a false statement. Nothing calls it and the
+   input is incoherent, but a money function that can return a false statement about the shop's share
+   is the kind of thing that gets copied.
+3. **The module comment no longer overstates the guarantee.** It said any percentage under 100
+   converges in a few steps. It does not; the header now says what is actually true and why the
+   ceiling is what makes it true.
+
+**Files also touched, from those corrections.** `lib/payments/customerFee.ts` and
+`lib/payments/__tests__/customer-fee.test.ts` (25 tests, 0 skipped). `customerFeeSettings.ts` now
+imports `MAX_GATEWAY_PERCENTAGE` rather than restating it, so the calculator is no longer referenced
+by nothing — it is referenced by the settings mirror, and still called by no payment path.
+
+**Not in this slice.** The shop's own switch and its API, the settings screen and the dashboard
+notice, the payment column and the basis key, any wiring into a payment start, customer-facing
+lines, refunds, chargebacks, invoices and reports. Each is its own pull request.
+
+## 2026-12-25 — Pass-on payment fee: the calculator (slice 1 of 16)
+
+**What changed.** Added `lib/payments/customerFee.ts`, the single pure function that works out the
+extra line a customer pays when a shop asks them to cover the payment fee, plus its unit tests in
+`lib/payments/__tests__/customer-fee.test.ts` (24 tests, 0 skipped).
+
+**Files.**
+- `lib/payments/customerFee.ts` (new)
+- `lib/payments/__tests__/customer-fee.test.ts` (new)
+
+**What it affects.** Nothing yet. No existing file is touched, no migration, no setting, and no
+code imports the new module, so no payment, payout, receipt or report changes in any way. The
+feature it belongs to ships switched off in every country, and no country can be opened in this
+slice or the next few.
+
+**What it does.** Given the goods amount, Waaiio's own fee on that goods amount, a gateway's
+standard local-card price and the country's rounding unit — all in the currency's smallest unit —
+it returns the smallest line, in whole rounding units, that leaves the shop with at least the
+goods amount once the gateway has charged on the whole total, the added line included. Waaiio's
+percentage is charged on the goods amount only and never on the line. It is pure: no database,
+no cache, no clock, no logging, and it never throws; bad or missing settings come back as one of
+the failure codes so a caller can let the payment go ahead with no line.
+
+**What could break.** Nothing today, because nothing calls it. The risk this slice exists to
+remove is in the slice that wires it up: a payout is the sum of `platform_fees.transaction_amount`
+minus fees, so the passed-on fee must stay inside `transaction_amount` while the Waaiio fee is
+computed on the goods amount. This module keeps those two amounts separate by construction — the
+caller passes the Waaiio fee in, already computed on the goods amount, so the two cannot be
+confused in one place. Note also that `calculateFee`'s flat-fee waiver keys off its main `amount`
+argument, not `percentageAmount`, so the wiring slice must pass the goods amount as the main
+amount rather than reaching for `percentageAmount`.
+
+**Not in this slice.** Settings (shop switch, per-country state and its signed reading), the
+payment column, any wiring into a payment start, customer-facing lines, refunds, chargebacks and
+reports. Each is its own pull request.
+
+## 2026-12-25 — Confirming a bank transfer checks the online payment link first
+
+- **What changed:** When a shop confirms a bank transfer for a sale with a tax record, Waaiio now asks the payment provider about any unfinished online link for that sale before recording the transfer. Not paid: the link is closed and one press confirms the transfer. Already paid online: the online payment is recorded, the transfer is not, and the shop is told plainly, with a note to return one of the two payments. Not sure (provider unreachable, customer still paying, a different amount): nothing changes and the shop is told what to do. Before this, an unfinished link made Confirm fail with "Failed to confirm transfer". (`taxed-transfer-confirm@r4`, W1 to W5; words approved by the Owner on 2026-12-25.)
+- **Files:** `lib/payments/transfer-link-check.ts` (new), `app/api/dashboard/pending-transfers/[id]/route.ts`, more cases in `lib/__tests__/taxed-transfer-confirm-db.test.ts` and its count in `.github/workflows/ci.yml`; the pretend databases in `intake-transfer-hooks-963`, `m393-route-behavioral` and `phase-2d-r13-route-race` learn the new read.
+- **Affects:** Only Confirm on a bank transfer for an order, booking or invoice that has a tax record. Sales without one, reservations, campaigns and tickets behave as before and no provider is asked. Waaiio gets one error report when a link cannot be checked or a different amount was paid.
+- **Could break:** Needs migration 701 in the database first; without it Confirm still fails for these sales. Do not run 701's rollback while this version is live. Only Paystack's clear "abandoned" or "failed" closes a link; do not widen that list, because a customer can still be paying in every other state.
+
+## 2026-12-25 — Tell the shop and Waaiio when a customer pays a closed payment link
+
+- **What changed:** When a customer pays an online link that Waaiio had already closed, for a booking or invoice with a tax record, the payment is still refused as before, but it is no longer silent. The shop gets one critical dashboard alert ("Payment on a closed link") and Waaiio's admin gets one email, once per payment. The alert's own ID is the payment's ID, so the database refuses a second alert when Paystack repeats its message. (`taxed-transfer-confirm@r4`, F11 and S15; words approved by the Owner on 2026-12-25.)
+- **Files:** `lib/payments/closed-link-notice.ts` (new), one call in `lib/payments/authority.ts`, `formatAmount` exported from `lib/payments/late-payment-notices.ts`, new test `lib/__tests__/closed-link-late-payment-db.test.ts` with its CI step.
+- **Affects:** Only a payment already refused as closed that has a tax record, belongs to a booking or invoice, and was closed because the payment provider said it was not paid. Orders keep their own late payment record and notices.
+- **Could break:** Nothing in the payment itself: the notice runs beside the payment, never changes a money record, and never changes the answer to Paystack. Do not add the same call to the order branch above it in `authority.ts`: orders would be told twice.
+
+## 2026-12-25 — Own-number health tests: unique bot_code per fixture shop
+
+- **What changed:** the fixture shop's `bot_code` now takes 18 hex characters of its random UUID instead of 8.
+- **Files:** `lib/__tests__/own-number-health-db.test.ts`.
+- **Affects:** tests only. No assertion, test count or product code changed.
+- **Why:** the suite makes about 820 shops in one database, and two once shared the 8 characters, failing CI on an unrelated PR with `restaurants_bot_code_key`.
+- **Could break:** nothing expected. The code is 20 characters, inside the column's limit of 30.
+
+## 2026-12-25 — Notify shops of paid-booking cancellations
+
+- **What changed:** When a guest cancels a paid reservation in the WhatsApp chat, the shop is now actually told: a `refund_request` WhatsApp alert is queued through the existing merchant-alerts queue (event key `resv-cancel:<reservation_id>`, idempotent, dispatcher-delivered), a dashboard alert row is written via `createAlert` (insert checked, errors logged), and the owner notification email goes out via `notifyOwnerGeneric` (email only — the WhatsApp alert is queued once, explicitly). The previous `notifications` insert used values the enums refuse (`refund_requested`/`system`), so it failed silently on every cancellation and nothing was recorded. The guest's "the business has been notified" message is now sent only when the dashboard alert was recorded or the WhatsApp alert queued; otherwise the guest is asked to contact the business directly. The notify gate now keys on `deposit_status = 'paid'` alone (matching the guest-facing message) instead of also requiring a success payments row; the payments lookup only populates `payment_id` metadata. (#1569@r2, Owner-approved 2026-12-25.)
+- **Files:** `lib/bot/handlers/my-bookings.ts` (cancel_reservation branch only), new test `lib/bot/handlers/__tests__/my-bookings-cancel-refund.test.ts`.
+- **Affects:** Properties/reservations bot cancellations with paid deposits; merchant WhatsApp alerts, dashboard alerts, owner email.
+- **Could break:** nothing outside the cancel branch — unpaid cancellations and session teardown unchanged; no migration (alerts columns are TEXT; the notification enums were not extended).
+
+## 2026-12-25 — Dashboard alerts follow the shop the owner has selected
+
+**What changed:** `/api/dashboard/alerts` now serves, and marks read, the alerts of the shop the
+owner has selected in the dashboard switcher. It resolves the shop the same way the dashboard
+layout does: the `waaiio_business_id` selection cookie when the owner still has that shop,
+otherwise their newest active or pending one. It also accepts an explicit `business_id`
+(query string, or `businessId`/`business_id` in the PATCH body), and refuses with 403 any id the
+signed-in user does not own.
+
+**Files:**
+- `app/api/dashboard/alerts/route.ts` — one shared resolver used by both GET and PATCH, replacing
+  the previous `.eq('owner_id', …).limit(1).maybeSingle()` with no ordering and no business id.
+- `lib/__tests__/dashboard-alerts-selected-shop.test.ts` — new: expected-allow (selected shop,
+  explicit owned id, single-shop owner, stale cookie falls back) and expected-deny (another
+  owner's id refused, nothing read or written; unauthenticated refused before any lookup).
+
+**What it affects:** the notification bell, the dashboard alert banner, the unread-count hook and
+`/dashboard/alerts`, for owners with more than one shop. Those alerts previously came from
+whichever shop the database happened to return first, and marking read applied to that same
+arbitrary shop, so alerts for an owner's other shops were invisible on these surfaces. This
+matters for the "refund needed" alert written when a guest cancels a paid booking (PR #1572).
+
+**What could break:** nothing for single-shop owners — one owned shop resolves to the same row in
+every branch. An owner whose selection cookie points at a shop they no longer have still falls
+back to their newest shop, as the dashboard layout does. No table, migration or alert-writing
+path changed; alerts are still read and written through the signed-in (RLS-bound) client, and a
+business id from the query string, body or cookie is matched against the owner's own shops rather
+than used in a filter on its own.
+
+## 2026-12-25 — Dashboard alerts say "couldn't check" instead of a false all-clear
+
+Owner decision 2026-12-25 ("say we couldn't check"), raised independently by both
+reviewers of #1574 and #1582. When the owner's shop lookup failed, the alerts route
+answered an empty list, and the dashboard showed a clean all-clear on the one surface
+whose job is to raise attention — a cancelled paid booking, a refund owed, a payment on
+a closed link. The mark-as-read path was worse: it answered "No business found", which
+is a false statement about the shop rather than about the check.
+
+**What changed**
+
+- `app/api/dashboard/alerts/route.ts` — a fourth `BusinessScope` outcome, `unavailable`,
+  returned where the lookup error was previously only logged (#1582). GET and PATCH both
+  answer `503 { error: 'could_not_check' }`. 503 rather than the catch block's 500
+  because the check failed rather than the route, and the client keeps polling. The
+  other three outcomes answer exactly what they answered before, asserted in tests.
+- `components/dashboard/NotificationBell.tsx` — the dropdown says "Couldn't check just
+  now / We'll try again in a moment." in place of "No new notifications". A mark-as-read
+  the server refused no longer clears the list; it says "Couldn't save that just now.
+  We'll try again."
+- `components/dashboard/AlertBanner.tsx` — renders the could-not-check state. The Owner
+  chose the banner as well as the bell, with the tradeoff stated that it is the most
+  visible surface. Neutral grey, not the red or amber of a real alert. It also gained the
+  `res.ok` check it never had: an error body used to flow into `data.alerts || []` and
+  become a reassuring empty banner. Dismiss is guarded the same way as the bell.
+- `app/dashboard/alerts/page.tsx` — the empty state says "Couldn't check just now"
+  instead of "No alerts found / You're all caught up." Mark-as-read guarded likewise.
+- Tests: `lib/__tests__/dashboard-alerts-selected-shop.test.ts` (18, from 12) and a new
+  `components/dashboard/__tests__/alerts-could-not-check.test.tsx` (22).
+
+**Review of #1584 (A1, A2)**
+
+- All five new messages are announced to a screen reader, which none of them was. A
+  background state that appeared on its own carries `role="status"` (the banner band, the
+  bell's dropdown lines, the alerts page's empty state); the failure of something the owner
+  just did carries `role="alert"` (all three refused-save lines). Both roles follow
+  analogues already in this dashboard — `TwoStepReminder`, the full-width band in the same
+  layout slot, and `WhatsappCostEstimate`'s "We couldn't work out the cost right now".
+  Without this, a screen-reader owner activated dismiss, the server refused, the button
+  stayed, the list did not change and nothing was said — exactly the broken button the
+  message exists to prevent. On the alerts page the role is set only on the failure, so
+  "No alerts found" renders as it does today.
+- The banner no longer latches for the session. It fetches once on mount and is mounted in
+  the layout, so it survived client-side navigation: one two-second glitch left the band up
+  until a full reload, while the bell recovered within the minute beside it. The bell's
+  existing 60-second poll now tells the banner to look again on the first check that
+  succeeds after a failure (`alertsRecovered()`, the refresh shape `FormsMissingBanner`
+  already uses). No new timer — Owner decision 2026-12-25 stands.
+- The banner's rejection handler is attached to the request itself rather than to the whole
+  chain, so a throw while reading or deduplicating a 200 no longer raises the loudest band
+  in the product.
+
+**What it affects**
+
+Every alert surface except the two badges. Wording is approved Owner text, in English, as
+plain literals beside the strings already there: the dashboard's own `lib/dashboard-i18n.ts`
+has two locales and six keys, and every call site invokes `t()` with no locale argument, so
+it always resolves to English — there is nothing here to translate and no key to add. The
+eight-language catalog in `lib/bot/languages.ts` is the bot's WhatsApp system and does not
+apply to the dashboard. Translations follow separately (Owner: "English first").
+
+**What could break**
+
+The bell badge and the sidebar nav badge (`hooks/useAlertUnreadCount.ts`,
+`components/dashboard/Sidebar.tsx:660`) are deliberately NOT changed — what a badge shows on
+a failed check is a separate Owner question still open, so today's behaviour is pinned by
+test rather than altered. A client reading the alerts endpoint and treating any non-200 as
+"no alerts" would now see a 503 it did not see before; the four in-repo callers all handle
+it. The banner is the loudest surface in the product, so the ordinary cases are pinned by
+test: signed out, no shop, and no alerts each raise nothing at all.
+
+## 2026-12-25 — Dashboard alerts: cache keyed on the selected shop, and a logged shop lookup
+
+Follow-up to #1574, which made `/api/dashboard/alerts` serve the shop the owner has
+selected rather than an arbitrary one. Two non-blocking points from that review.
+
+**What changed**
+
+- `app/api/dashboard/alerts/route.ts` — the GET response now carries `Vary: Cookie`
+  beside its existing `Cache-Control: private, max-age=30, stale-while-revalidate=60`.
+  Which shop the response describes depends on the `waaiio_business_id` cookie while
+  the URL stays the same, so the cached entry has to be keyed on that cookie.
+- `app/api/dashboard/alerts/route.ts` — the owner's own shop lookup no longer discards
+  its `error`. A failed lookup is logged like every other failure in the file.
+- `lib/__tests__/dashboard-alerts-selected-shop.test.ts` — two tests: the GET response
+  carries both headers, and a failed shop lookup is logged. Both fail without the change.
+
+**What it affects**
+
+The notification bell, the alert banner, the unread-count hook and `/dashboard/alerts`,
+all of which call this route without a business id and rely on the cookie.
+
+**Whether that 30-second cache window exists at all is unproven.** An earlier version of
+this entry stated it as a fact; it is not one. `middleware.ts:388-389` sets
+`Cache-Control: no-store` on every `/api/` path, and this route is inside the middleware
+matcher, so the route's own `private, max-age=30` directive is very probably never
+delivered. Two independent reviews of #1582 found this: one with a probe route locally,
+one by tracing the framework, which lets middleware's directive win while preserving
+`Vary`. Classification: **confirmed locally by code trace and probe, production
+behaviour unverified** — on the hosting platform that header merge happens
+platform-side and is not inspectable read-only.
+
+The `Vary: Cookie` header is correct either way: inert while middleware's `no-store`
+wins, and the load-bearing protection against serving one shop's alerts to an owner who
+has switched to another the moment that middleware rule is narrowed, this route is
+excluded from it, or the platform's merge changes. It should not be removed because the
+directive beside it looks inert.
+
+**What could break**
+
+Nothing in behaviour. If the route's directive ever does reach a browser, `Vary` keys on
+the whole `Cookie` header, including the Supabase auth cookies that rotate on refresh, so
+that private cache would hit less often — accepted deliberately, since a stale list of the
+wrong shop is the failure #1574 set out to remove. The alternative, passing `business_id`
+from the dashboard context in all four callers, stays available; the route already honours
+that parameter. No change to how alerts are written, no migration.
+
+## 2026-12-25 — Ahrefs Web Analytics on marketing pages
+
+**What changed:** Added the Ahrefs Web Analytics script to the marketing layout, loaded after hydration via `next/script`. Owner set up an Ahrefs account on 2026-12-25 and asked for the site to be measured; Ahrefs' analytics is cookie-less and collects no personal data.
+
+**Files:** `app/(marketing)/layout.tsx` (import + one `<Script>` tag); `middleware.ts` (Content-Security-Policy: `https://analytics.ahrefs.com` added to `script-src` and `connect-src` — without it the enforced CSP blocks the script and nothing is collected; caught in review); `app/(marketing)/privacy/page.tsx` (names Ahrefs alongside PostHog in the analytics bullets and the third-party table; exact wording Owner-approved 2026-12-25).
+
+**What it affects:** Public marketing pages only — the `(marketing)` route group. Dashboard, admin, bot webhooks and APIs are untouched. The `data-key` in the tag is Ahrefs' public site identifier, visible in page source on every site that uses Ahrefs, not a secret.
+
+**What could break:** Nothing functional; the script is `afterInteractive`, so first paint and the critical path are unchanged. If Ahrefs' CDN is unreachable the tag fails silently — and if a later CSP change drops the `analytics.ahrefs.com` origin, collection silently stops again. The CSP widening is one exact origin in two directives; every other directive is untouched. Ahrefs' "verify installation" check will only pass once this reaches production in the next release; staging visits (rare) are also counted until/unless a host gate is added later.
+
+## 2026-12-25 — Update protect-main required-check count in AGENTS.md (11 → 12)
+
+- **What changed:** AGENTS.md standing-safety-rules line now reads "PR plus 12 passing checks" (was 11), reflecting the addition of the "Typecheck (whole project)" job to the `protect-main` required status checks.
+- **Files:** `AGENTS.md`.
+- **Affects:** Documentation only — the rulebook text now matches the live `protect-main` ruleset (12 required checks). No code, config, or CI behaviour change.
+- **Could break:** Nothing. Docs-only; CI governance size/import checks on AGENTS.md are unaffected (file stays well under 60 KB; CLAUDE.md still imports @AGENTS.md).
+
+## 2026-12-24 — Scoped staging acceptance coverage for the Titan DVA account-ready flow
+
+**What changed.** Added a server-only, staging-only acceptance seam and tests
+that exercise the Titan dedicated-virtual-account (DVA) "account-ready" flow end
+to end: one controlled "lost provider response" after a genuine sandbox account
+assignment, so the existing M670 read-only reconciliation path can be verified
+without a real outage.
+
+**Which files.**
+- `lib/payments/titan-dva/ready-notice-qa.ts` (new) — `withDvaReadyQaLostResponse`,
+  a provider wrapper that, only for one pre-authorized synthetic test customer,
+  withholds the response of a single already-validated sandbox assignment.
+- `lib/payments/titan-dva/account-service.ts` — exports the `AccountProvider`
+  type so the wrapper can reuse it (no behavior change).
+- `lib/bot/titan-dva/account-entry.ts` — `makeService` now threads the customer
+  scope and a live-scope check into the wrapper at the one existing call site.
+- `lib/payments/titan-dva/__tests__/ready-notice-qa.test.ts` (new) and
+  `lib/bot/titan-dva/__tests__/account-entry.test.ts` (added cases).
+- `.github/workflows/ci.yml` — the Titan account-ready unit job now also runs
+  `ready-notice-qa.test.ts`; its zero-skip assertion rises 43 → 78.
+
+**What it affects.** The seam is inert outside staging. It activates only when
+`TITAN_DVA_READY_QA_LOST_ACK_PIN`, `TITAN_DVA_READY_NOTICES_ENABLED=true` and
+the Titan entry flag are all set, the provider domain is `test`, the integration
+id, secret and HMAC match the live staging config, the business/customer ids are
+the configured synthetic pair, and an unexpired time-boxed pin is present. Any
+mismatch returns the ordinary provider unchanged. The genuine provider still
+makes its real assignment first; only the response is dropped, and M658's durable
+dispatch claim prevents a second POST.
+
+**What could break.** Nothing in production: with the pin env unset the wrapper
+is a no-op. In staging a false arming check only yields the ordinary provider, so
+the flow behaves normally. No non-test code path, money movement or customer-
+facing behavior changes.
+
+## 2026-12-24 — Web storefront moves to waaiio.shop (config-gated), old /s/ links auto-forward
+
+**What changed.** Added the routing and canonical-URL plumbing to serve every
+shop's storefront from its own home, `waaiio.shop`, with clean URLs, while old
+`waaiio.com/s/...` links keep working by permanent redirect. The whole feature
+is gated on a new `NEXT_PUBLIC_SHOP_URL` env var: until it is set (which waits on
+the Owner pointing DNS at waaiio.shop), nothing changes in production. The
+WhatsApp share link is untouched — it stays `waaiio.com/m/<BOTCODE>`.
+
+Target behaviour once enabled:
+- `waaiio.shop/<store-slug>` and `waaiio.shop/<store-slug>/<product-slug>` serve
+  the storefront (reusing the existing `/s/[slug]` routes and the product slugs
+  from #1551).
+- `waaiio.com/s/<slug>...` → 308 to `waaiio.shop/<slug>...` (path + query kept).
+- `waaiio.shop/s/<slug>...` → 308 to the clean `waaiio.shop/<slug>...`.
+- `waaiio.shop/` → the app home. Every other path on waaiio.shop (dashboard,
+  marketing, `/m/`, `/api`, `/b`, `/e`, …) keeps serving the app; the clean-slug
+  rewrite is a *fallback*, so it fires only for a path no real route matched.
+- Storefront canonical / OpenGraph / JSON-LD URLs resolve to the clean
+  waaiio.shop address, so there is one canonical address and no duplicate content.
+
+**Which files.**
+- `lib/shop/shop-url.ts` (new) — `shopOrigin()` and `publicShopUrl(slug, product?)`.
+  The single source for the public storefront URL; the dashboard "show shop URL"
+  display should import `publicShopUrl` so it picks up waaiio.shop automatically.
+- `lib/shop/shop-domain-routing.mjs` (new) — pure `buildShopRedirects()` /
+  `buildShopRewrites()` / `shopDomainConfig()` consumed by `next.config.mjs`
+  (plain ESM so the config can import it at build time; never bundled into the app).
+- `next.config.mjs` — wires in `redirects()` and `rewrites()` from the builder.
+- `app/s/[slug]/page.tsx`, `app/s/[slug]/[product]/page.tsx` — the canonical /
+  OG / JSON-LD URL lines now use `publicShopUrl(...)`. Only the metadata/JSON-LD
+  URL expressions changed; the render bodies are untouched.
+- `lib/shop/__tests__/shop-url.test.ts`, `lib/shop/__tests__/shop-domain-routing.test.ts`
+  (new).
+
+**What it affects.** Storefront SEO/canonical URLs and the public address of the
+web shop. Routing is host-scoped to the production app/shop hosts, so preview,
+staging and localhost never match even if the env var leaks in. The security
+middleware is not touched.
+
+**What could break.** Nothing until `NEXT_PUBLIC_SHOP_URL` is set: with it unset,
+`publicShopUrl` returns exactly the old `<app>/s/<slug>` form and the redirect/
+rewrite builders return empty sets (verified by tests and the unchanged existing
+storefront page tests). After it is set, canonical/OG/JSON-LD URLs change host,
+and `/s/...` on waaiio.com starts 308-redirecting — intended, and only live once
+DNS and the env var are in place (both an Owner step). Dashboard share-link UI
+and FeaturesTab copy still build `window.location.origin + /s/<slug>`; switching
+those to `publicShopUrl` is a follow-up owned by the web-shop on/off session, so
+the merchant-facing "share your store" link is not yet on waaiio.shop.
+
+## 2026-12-24 — Waaiio Delivery PR-5b: desk alerts, stop conditions, daily reconciliation, Owner report, customer "Report a problem"
+
+Reconstructs the PR-5b delivery-desk operations layer fresh on current `main` (the old PR #1372 was stale: its migration 617 is already merged and its own migration sat far below the release lock). Only the genuinely 5b-new content is added; nothing from the merged PR-5a (M617) or the merged PR-6/manual-pay work is touched.
+
+**What changed**
+
+- **Migration `supabase/migrations/688_waaiio_delivery_alerts_stops.sql`** (new, renumbered from the old 618; above the highest merged 686). Adds seven deny-all RLS tables (`waaiio_delivery_alert_numbers`, `_desk_alerts`, `_alert_sends`, `_stops`, `_reconciliations`, `_owner_reports`, `_report_settings`), the `private.wda_*` / `wds_*` / `wdo_*` SECURITY DEFINER functions with their `public.svc_*` SECURITY INVOKER wrappers, the customer `wdo_customer_report` / `wdo_report_offer_queue` functions, job-event and outbox triggers, and restates `wd_quote_context` to add a `paused` blocker. The step-up `action_type` CHECK is rebuilt from the current (M682) list plus `delivery_stop_clear` and `delivery_report_settings` — no existing step-up action is dropped.
+- **Rollback `docs/ops/688-waaiio-delivery-alerts-stops-rollback.sql`** (new). Refuses while a stop is open; otherwise drops the seven tables and functions, restores `wd_quote_context` to its M603 body, restores the action CHECK to the pre-688 (M682) list, and deletes unsent `wd_customer_report_offer` outbox rows. Run before any rollback of M617.
+- **Catalog delta `supabase/catalog-deltas/688_waaiio_delivery_alerts_stops.json`** (oracle-generated).
+- **Desk alerts / timer** — `lib/waaiio-delivery/desk-alerts.ts` (new): `runDeskTimer` runs stop checks every minute, reconciliation once a day, WhatsApp desk alerts (template only; a release sends nothing until wording is approved), the email backup (only to the address the DB returns), and the daily Owner report. `lib/waaiio-delivery/stops.ts` (new): stop-code helpers and report-settings step-up params.
+- **Cron** — `app/api/cron/waaiio-delivery-desk/route.ts` (new, per-minute); registered in `vercel.json`. Runs even while the delivery switch is off so existing jobs still reconcile.
+- **Admin desk** — `app/api/admin/waaiio-delivery/control/route.ts` (new: stops/clear, alert-number opt-in, report settings) and `admin/src/components/WaaiioDeliveryControls.tsx` (new), mounted on `WaaiioDeliveryDesk.tsx`.
+- **Customer "Report a problem"** (Owner decision 2026-12-14, option A) — after the "delivered" message, inside the 24-hour window, one `[Report a problem]` button on the shop's number; the reply opens a list of report kinds. Wired through `lib/waaiio-delivery/jobs/{copy,inbound,sender}.ts` and the `wdc:` list-reply branch in `app/api/webhook/meta-cloud/route.ts`.
+- **Step-up** — `lib/admin-step-up.ts` and `app/api/admin/step-up/prepare/route.ts` gain `delivery_stop_clear` and `delivery_report_settings`.
+
+**Affected paths:** the delivery desk, the delivery outbox/customer-update sender, the admin step-up authorization list, the meta-cloud webhook's delivery branch, and the Vercel cron manifest.
+
+**What could break:** the step-up `action_type` CHECK is replaced — it was rebuilt from the current list so every existing action remains valid; the rollback restores exactly that list. The webhook change widens the `wdc:` branch to also accept `list` replies; button replies are unchanged. `wd_quote_context` is restated additively (adds the `paused` blocker); the migration pins its M603 body first.
+
+**Tests:** `lib/__tests__/waaiio-delivery-688.pg.test.ts` (real-PG, full replay, includes the rollback-exact and re-apply proof), plus `waaiio-delivery-desk-alerts.test.ts`, `waaiio-delivery-desk-cron.test.ts` and `waaiio-delivery-report-offer.test.ts`. CI runs the pg suite and a rollback redo-chain catalog proof via `scripts/ci-waaiio-delivery-688.sh`.
+
+## 2026-12-24 — Waaiio Verify warranty and registration storage (M684)
+
+**What changed.** Phase 2 slice 1 of Waaiio Verify (#1383): storage and writer authority for warranty registration, switched off behind the existing rollout fence. `public.genuine_product_lines` gains a warranty setting (on/off, length in months, privacy link) under a new `genuine_line_warranty_684` CHECK. A new `public.genuine_warranty_registrations` table stores one registration per item code, keeping a permanent hashed phone key beside a clearable raw phone, name and email so retention can drop the identifying columns and keep the row. A warranty-aware writer generation is installed behind the rollout fence, reachable by `service_role` only through its `svc_` wrappers.
+
+**Files.** `supabase/migrations/684_genuine_warranty_storage.sql`, `docs/ops/684-genuine-warranty-storage-rollback.sql`, `supabase/catalog-deltas/684_genuine_warranty_storage.json`, `lib/__tests__/genuine-warranty-684.pg.test.ts`, `docs/MIGRATION_REGISTRY.md`, `scripts/ci-main-app-tests.sh`, `scripts/ci-isolated-pg-tests.sh`.
+
+**What it affects.** Nothing a merchant or customer can see. No route, no activation, no change to the Verify check function, its counters, limits, replay or billing, and no new billing purpose. The migration refuses to install unless the Verify rollout is durably disabled.
+
+**What could break.**
+- The M649 line writers are left in place **and still granted**, on purpose: the app still calls `svc_genuine_create_line_649`, and migrations land ahead of their app code. The slice that moves that caller must revoke M649 and re-grant it in its own rollback — `docs/ops/649-genuine-rollout-maintenance-rollback.sql` shows that pattern with 34 restored grants. Revoking early would strand merchant product-line writes between slices.
+- Six predecessor functions are pinned by body SHA-256, definition md5, ACL, config, owner and volatility. If any of them changes, this migration refuses to apply and the oracle replay fails — which is the intent, but it means a change to the M641/M645/M649 line writers must update these pins in the same commit.
+- **The new PostgreSQL suite runs in no CI job yet.** `.github/workflows/ci.yml` is 511,878 bytes against GitHub's hard 512,000-byte cap — 122 bytes for the whole repository — and above the cap GitHub runs no job at all and reports only an annotation. The suite needs a dedicated migration-replayed database, so leaving it in either runner would fail CI; it is excluded from both and awaits a sequenced step. The migration itself is still checked on every run: the oracle bootstrap applies it under `ON_ERROR_STOP=1`, so a bad pin or a failed self-verification fails the job, and the generic catalog-delta step compares its delta.
+- **Row-level security is enabled on the new table but deliberately not forced**, matching the five phase 1 `public.genuine_*` tables. Forcing it subjects the table owner to RLS as well, and with no policies that blocks the owner's own `SECURITY DEFINER` functions — the only way into the table. This is invisible on a superuser-owned database (local and CI both run as a superuser, which bypasses forced RLS) and fails where the owner is not one. A test now pins the shape for every `public.genuine_*` table, not just this one.
+
+### Correction during review: the M627 verification chain
+
+`scripts/ci-verify-m627-genuine-check.sh` clones the release oracle and unwinds Verify
+migrations in reverse order (656 down to 641) to reach the M627 era. Migration 684 is newer
+than every migration in that chain and nothing unwound it first, so the chain reached the
+M627 era with a 684-era table still installed. `genuine_warranty_registrations` carries
+composite foreign keys to `genuine_product_lines` and `genuine_item_codes`, and
+`docs/ops/627-genuine-check-tables-rollback.sql` drops all nine phase 1 tables with no
+`CASCADE`, so the drop was refused:
+
+    ERROR:  cannot drop table genuine_item_codes because other objects depend on it
+    DETAIL:  constraint genuine_warranty_item_684 on table genuine_warranty_registrations
+             depends on table genuine_item_codes
+
+Reproduced on PostgreSQL 17.12 and fixed by rolling M684 back first, so the chain is
+strictly descending: 684, 656, 655, 654, 653, 652, 649, 648, 646, 645, 642, 641. With the
+line in place the M627 rollback drops all nine tables and none remain, which is what the
+suite asserts. Only that one rollback file drops those two tables; the 641, 642, 645, 646
+and 637 rollbacks used by the other Verify suites drop neither, so no other chain needs it.
+
+Affects CI only. No migration, application or test file changed.
+
+## 2026-12-24 — CI now type-checks the whole project, test files included (94 pre-existing errors fixed)
+
+**What changed.** A new `typecheck` CI job runs `tsc -p tsconfig.json --noEmit`
+over everything `tsconfig.json` includes — app code **and** test files — so a
+type error in a test can no longer reach `main` behind a green `next build`.
+Getting there required fixing the 94 pre-existing type errors that already
+lived in 30 test files (they were invisible because `next build` only
+type-checks files reachable from the app's import graph, and test files sit
+outside that graph). All fixes are real type fixes — narrowing, guards, correct
+annotations, or `as unknown as <the real expected type>` where a mock stands in
+for a strict type; no `as any`, `@ts-expect-error` or `@ts-ignore` was used to
+silence anything, and no runtime assertion was weakened.
+
+**Why.** `next build` passing meant "the app compiles", not "the whole project
+type-checks". Test files could accumulate type errors forever and CI stayed
+green, so a refactor that broke a test's types gave no signal until someone ran
+`tsc` by hand. This closes that gap with a genuinely blocking job.
+
+**Which files.**
+
+- `package.json` — new `"typecheck": "tsc -p tsconfig.json --noEmit"` script.
+- `scripts/ci-typecheck.sh` (new, executable) — runs `npm run typecheck` with
+  `NODE_OPTIONS=--max-old-space-size=6144` (the whole-project check OOMs on
+  Node's default ~4 GB heap; the Build step already uses the same bump). The
+  body lives in a script to keep `ci.yml` lean, matching
+  `scripts/ci-verify-m681-group-storage.sh`.
+- `.github/workflows/ci.yml` — new `typecheck` job ("Typecheck (whole
+  project)") that calls `bash scripts/ci-typecheck.sh`. The file is 433,724
+  bytes, 78,276 under GitHub's 512,000-byte hard limit.
+- 30 test files fixed, grouped by error class:
+  - **Non-callable `vi.fn()` mocks (TS2348):** a local
+    `type FnMock = Mock<(...args: any[]) => any>` in `late-payment-l4-routes`;
+    `vi.fn<any[], Promise<any>>()` → `vi.fn<(...args: any[]) => Promise<any>>()`
+    (the current vitest single-type-arg form) in `link-payment-next-steps-menu`
+    and `updates-optin-payment-menu`.
+  - **Route handlers inferred `| undefined` (TS18048/TS2531):** a
+    `must<T>(v: T | undefined): T` guard wrapping the call sites in
+    `late-payment-l4-routes`.
+  - **Mock-return / mock-implementation shape:** added the parameters the
+    production signature expects, or cast the implementation to its real
+    parameter type via `as unknown as Parameters<typeof fn>[0]`, in
+    `refund-handler`, `refund-modal-split`, `mfa-rollout-notice`,
+    `late-payment-immediate-notice`, `late-payment-customer-notice`,
+    `owner-alert-template`, `saved-card-pin-back`, `own-number-s6a-pass-db`,
+    `whatsapp-title-hint`.
+  - **Seeded in-memory lookups (`.find()` possibly undefined):** non-null `!`
+    where the test guarantees the row exists
+    (`automation-triggers-wiring`, `onboarding-checklist-alerts`,
+    `own-number-transfer-hold-595`).
+  - **Object-literal / tuple / excess-property and narrowing (TS2353/TS2322/
+    TS2345/TS2352):** correct annotations, `as unknown as <type>` double-casts
+    (TS's own suggested fix for insufficient-overlap conversions), and widened
+    helper element/param types in `admin-search-route`,
+    `payout-history-explanation-762`, `genuine-batch-authority-641`,
+    `tables-and-sections-ui`, `donation-paid-by`, `fair-use-602-handlers`,
+    `ordering-late-payment-reentry`, `late-payment-hand-close-db`,
+    `late-payment-reopen-db`, `assisted-catalog-1352-merchant`,
+    `auth-callback-route-437`, `customer-promo-pickup-675`,
+    `own-number-objects-565-db`, and the shared helper
+    `lib/__tests__/helpers/passkey-pg-cleanup.ts`.
+  - **Regex ES-target (TS1501):** the `s` flag replaced with `[\s\S]` in
+    `refund-request-amount-cents-597`.
+
+**What it affects.** CI only, plus the types written in those 30 test files.
+No production code changed. `tsc -p tsconfig.json --noEmit` now exits 0 on the
+branch. The 21 non-DB test suites among the 30 still pass (458 tests); the 8
+DB-gated suites still fail-hard at their `TEST_DATABASE_URL` env guard when the
+database is absent (by design — security/DB tests must fail, not skip, when
+their config is missing), and run normally in CI where the DB is provided.
+
+**What could break.** A type fix that changed what a test asserts would be a
+real regression — none does: every assertion is byte-for-byte unchanged, the
+fixes only satisfy the type checker (e.g. `donation-paid-by` routes literals
+through a typed wrapper because production `paidByLabel` deliberately ignores
+`payment_method`; `fair-use-602-handlers` adds the required-but-unused `due`
+field, which `replyPriceLines` never reads). Future work should keep
+`tsc -p tsconfig.json --noEmit` green locally before pushing — CI now blocks on
+it. Whether this `typecheck` check should become a required `protect-main`
+status context is left as an Owner/ruleset decision (see the PR description).
+
+## 2026-12-24 — Web storefront ON/OFF landing + dashboard storefront URL (#1557)
+
+**What changed.** A merchant turning their web storefront off (the existing `businesses.metadata.web_shop_enabled` flag; missing = on — no new column, no migration) now sends every public web surface to a WhatsApp-only landing instead of a "Not Found" page, and the dashboard shows the storefront URL with a copy action. Owner decision 2026-12-24 (requirements #1557 r3, both reviewers approved).
+
+- `lib/shop/shop-eligibility.ts` — new pure predicate `isWebShopOff` (active + not messaging-suspended + `web_shop_enabled === false`), decoupled from the ordering capability so scheduling-only merchants are covered. `isShopEligible` is unchanged.
+- `lib/shop/public-shop.ts` — `ShopResult` gains `{ kind: 'off' }`; `eligibleTier` now returns `{off:true}` when an otherwise-eligible shop has the switch off, and `loadPublicShop` surfaces it.
+- `components/storefront/WhatsappOnlyNotice.tsx` — new shared server component (name, logo, per-surface message, WhatsApp pill button) used by all three surfaces.
+- `app/s/[slug]/page.tsx` — OFF → landing ("…accepting orders on WhatsApp only", `…/m/<BOTCODE>/order`).
+- `app/b/[slug]/page.tsx` — adds a service-role read of the flag; OFF → landing ("…bookings…", `…/m/<BOTCODE>`).
+- `app/property/[id]/page.tsx` — reads the joined business `status`, `messaging_suspended`, `bot_code`, `metadata`; OFF → landing ("…reservations…"); also now returns `notFound()` for a suspended or inactive business (closes a pre-existing name/logo leak).
+- `app/api/bookings/public/{create,slots,intake}/route.ts` + new `lib/bookings/web-booking-gate.ts` — server-side refusal (403, fail-closed, before any side effect) of web booking/reservation when the storefront is off, using the same decoupled predicate.
+- `app/dashboard/settings/tabs/FeaturesTab.tsx` — switch renamed "Web shop page" → "Web storefront" with a buy/book/reserve description; shows the storefront URL (built from the shared `publicShopUrl()` helper in `lib/shop/shop-url.ts`, so it follows the waaiio.shop domain move; not hardcoded) with a copy button.
+
+**What it affects.** The product shop `/s/`, service booking `/b/` and reservation `/property/` pages, the three public booking API routes, and the Features settings tab. Default is ON, so existing shops are unaffected until a merchant flips the switch. The WhatsApp bot's order/booking/capability routing is untouched; payment custody, fees and the trial model are untouched (OFF only removes web entry points). Web checkout stays gated as before (ordering-based rule, unchanged). New tests: `lib/shop/__tests__/web-shop-off.test.ts`, `app/s/[slug]/__tests__/off-state.test.tsx`, `app/b/[slug]/__tests__/off-state.test.tsx`, `app/property/[id]/__tests__/off-state.test.tsx`, `app/api/bookings/public/__tests__/slots-off-gate.test.ts`, `app/dashboard/settings/tabs/__tests__/features-tab-web-storefront.test.tsx`; the stale "switched off → Not Found" case in `app/s/[slug]/__tests__/page.test.tsx` was removed (that behaviour changed by Owner decision and is re-asserted as the landing in the new off-state test).
+
+**What could break.** The booking gate (`webBookingDisabled`) is the only enforcement layer for web booking/reservation — there is no DB-level equivalent (consistent with the no-migration scope) — so it must stay ahead of every side effect in those three routes; it fails closed. The booking surfaces deliberately do NOT reuse `isShopEligible`/the ordering rule — using it would wrongly show the landing to every scheduling-only merchant whose switch is on. The OFF landing is shown only for a reachable business (active, not suspended, bot code, and — for `/s/` — ordering); every other ineligibility keeps "Not Found" and must never leak a name or logo. The storefront URL is built from the shared `publicShopUrl()` helper (so it follows the waaiio.shop domain move) and the WhatsApp links from `buildShortMerchantLink()` (which deliberately stays on `waaiio.com/m/<BOTCODE>`); no literal `waaiio.com` remains in the switch copy.
+
+## 2026-12-24 — Web shop: human-readable per-shop product slug URLs (#1550)
+
+**What changed.** Web shop product pages now address a product by a stable, human-readable per-shop
+slug (e.g. `/s/scent-house/rose-oud`) instead of its raw UUID. The slug is the slugified product
+name, unique per business (`-2`, `-3` on collision), generated once at create and never changed on
+rename, so old links keep working. Old UUID links still resolve and permanently redirect to the
+slug URL.
+
+**Files.**
+- `supabase/migrations/685_product_slug.sql` (+ `docs/ops/685-product-slug-rollback.sql`,
+  `supabase/catalog-deltas/685_product_slug.json`): adds `public.products.slug text`, a UNIQUE index
+  on `(business_id, slug)`, and a collision-safe backfill for existing products. No new
+  function/grant/RLS/policy/trigger.
+- `lib/shop/product-slug.ts` (new) + `lib/shop/__tests__/product-slug.test.ts`: slugify (ASCII,
+  hyphenated, trimmed), per-business dedup, `item` fallback for a name that slugifies to nothing,
+  and `allocateProductSlugs` (reads a shop's existing slugs once, dedups a batch).
+- `lib/shop/public-shop.ts`: `slug` added to `PUBLIC_PRODUCT_COLUMNS`, `ShopProduct` and the row
+  type; new `productUrlId()` (slug ?? id); `loadPublicProduct` now resolves by slug or UUID.
+- `app/s/[slug]/[product]/page.tsx`: canonical/OpenGraph/JSON-LD use the slug URL; a non-canonical
+  (old UUID) link `permanentRedirect`s to the slug URL.
+- `app/s/[slug]/page.tsx`: listing card href and ItemList JSON-LD use the slug URL.
+- `app/dashboard/products/page.tsx`, `app/api/products/bulk/route.ts`,
+  `app/api/ai-setup/apply/route.ts`: set `slug` on the three product-create paths.
+- Tests extended: `app/s/[slug]/__tests__/page.test.tsx`,
+  `app/s/[slug]/[product]/__tests__/page.test.tsx`.
+
+**What it affects.** Only the web shop product URLs and the three product-create paths. No change to
+product eligibility/availability/stock rules, the WhatsApp order link, product update behaviour, or
+any domain/route (moving the shop onto waaiio.shop is a separate later task).
+
+**What could break.** A product created by a path that does not set `slug` gets a NULL slug and is
+reached by its id (the app falls back to the id for links and still resolves it) — no breakage, just
+a UUID URL. The `(business_id, slug)` unique index is the final guard against a slug race; a losing
+concurrent insert errors and is retried by the caller. Applying 685 before the app writes `slug` is
+required (PostgREST refuses an unknown column).
+
+## 2026-12-24 — Per-country platform fee resolver (inert)
+
+Adds a shared per-country override for the Waaiio platform fee percentage, wired through every fee
+path at payment start and completion. **Inert on merge**: the override returns no value until a
+`country_fee` configuration value is set, so every existing route keeps its current fee exactly.
+No per-country value is written for any live business here; activation is a separate, authorized
+configuration change.
+
+**What changed**
+
+- `supabase/migrations/689_country_fee_per_country.sql` — new `country_fee` config key with its
+  validators and a shared SQL resolver (`private.country_fee_for_country`); threads the key through
+  the config-snapshot writers and the `fee_basis` validator, and the resolver into the pinned-
+  snapshot merchant-tax reader (`public.bind_merchant_tax_fee_980`). Mirrors the inert, attribute-
+  preserving, idempotent pattern of M687. **`private.web_bank_fee_647` is intentionally NOT threaded**
+  (Owner decision via coordinator 2026-12-25): it belongs to the inert, unreleased managed-web-bank
+  facade and is protected by M647's exact-reapply catalog-immutability guard; its per-country fee is
+  deferred to that subsystem's own future activation migration. No live impact (the facade is
+  inert; the live direct-bank-transfer path is 0%-by-design via the threaded `getPlatformFees`).
+- `supabase/migrations/690_country_fee_recurring_finalisers.sql` — threads the resolver into the
+  three recurring-subscription finalisers (`finalize_token/stripe/paystack_recurring_charge`):
+  the business country is added to each fee lookup and the resolved percentage is applied when set.
+- `docs/ops/689-country-fee-rollback.sql` — rollback for M689 (reverses the five config-writer
+  rewrites, the two `validate_fee_basis` additions and the `bind_merchant_tax_fee_980` threading, and
+  drops the three helpers), mirroring the M598/M687 rollback style. Wired into the existing
+  rollback/reapply proofs that reapply a migration M689 also rewrites: `ci-verify-m598-*` (rolls M689
+  back first and reapplies it last, so M598's writer anchors resolve), and
+  `ci-waaiio-delivery-603/604/605/609` (reapply M689 last so `validate_fee_basis`, reverted by their
+  M609 reapply, matches the oracle). M690's finalisers are reapplied by no full-catalog proof, so they
+  need no wiring.
+- `lib/payments/calculateFee.ts`, `lib/getPlatformFees.ts`, `lib/platformSettings.ts` — the shared
+  TS resolver `resolveCountryFee`, the `country_fee` config shape, and `country` on the fee basis.
+- `lib/bot/flows/shared/payment.ts`, `lib/payments/charge-saved.ts`,
+  `lib/payments/resolve-stripe-routing.ts`, `lib/payments/process-success.ts` — pin the business
+  country on the fee basis at initiation and pass it on the v0 completion path.
+
+**What it affects**
+
+- The platform fee **percentage** only. The flat component, the micro-transaction guard, and the
+  per-business custom-fee override are unchanged. Precedence is custom > country > category > tier,
+  identical across the TS and SQL paths.
+- Both custody routes (merchant-connected and Waaiio-owned) and the `direct_split` no-fee-row
+  behaviour are unchanged.
+
+**What could break**
+
+- Nothing while inert — proven by unit tests (`lib/payments/__tests__/country-fee.test.ts`),
+  the fee/payment regression suites, and a full-replay PostgreSQL 17 DB test
+  (`lib/__tests__/country-fee-db.test.ts`, 13 tests) covering catalog wiring, resolver semantics,
+  inertness, functional override on the Stripe recurring finaliser, and migration idempotency.
+- Setting a `country_fee` value (a later, authorized step) changes the fee for the named countries
+  and tiers on every route. Fee-path reviewers should re-verify both custody routes at activation.
+
+## 2026-12-24 — Per-country plan-feature tier requirements (migration 687, S10 mechanism + enforcement)
+
+Adds the per-country capability tier-requirement mechanism and threads it through every
+authoritative capability gate. **Inert by construction:** no per-country override is written
+anywhere on merge, so every gate keeps today's behaviour until an authorized Owner save sets a
+value. This changes no shown prices or limits and flips nothing on for any live business.
+
+### What changed
+- **`supabase/migrations/687_plan_features_per_country.sql`** — new `private.plan_features_problem`
+  and `private.plan_features_tier_block_problem` validators and the `private.plan_feature_tier_for_country`
+  resolver; the five commercial-config snapshot writers (`guard_commercial_settings`,
+  `_save_commercial_config_impl`, `_save_messaging_config_impl`, `switch_country_provider`,
+  `save_provider_plan_refs`) gain `plan_features` in their key allowlists via the idempotent
+  M598-style DO-block; rejects admin-managed capabilities and invalid tiers/country codes; `REVOKE`
+  on the three new helpers. Applying 687 writes no config value.
+- **`shared/capabilities.ts`** — `resolveCapabilityTierRequirements(country, planFeatures)` and
+  `resolveRequiredTier`, starting from the built-in constant and applying `default` then
+  `by_country[country]` (self-service only). No config → returns the constant unchanged.
+- **`lib/platformSettings.ts`** — `plan_features` on `PlatformSettings` (null when unset); the loader
+  stays fail-safe (returns the fallback, i.e. no overrides, on any error).
+- **`lib/capabilities/tier-requirements.ts`** — `getResolvedTierRequirements(country)` server loader;
+  never throws (the settings loader is fail-safe) → the built-in constant on any failure.
+- **`lib/capabilities/types.ts`, `lib/capabilities/policy.ts`** — `getRequiredTier`,
+  `canEnableCapability`, `getEffectiveCapabilities` and `canModifyCapability` take an optional
+  resolved-tier map, defaulting to the built-in constant, so existing callers are unchanged.
+- **12 enforcement gates threaded** to resolve `getResolvedTierRequirements(business.country_code)`
+  and pass it in: `lib/capabilities/api-guard.ts` (×3), `lib/payments/recurring-offer.ts`,
+  `lib/promotions/customer-pickup.ts`, `lib/bot/custom-flow/handoff.ts`,
+  `lib/bot/flows/shared/capability-guard.ts`, `lib/whatsapp-forms/registration.ts`,
+  `app/dashboard/layout.tsx`, `app/api/giving/save/route.ts`,
+  `app/api/capabilities/menu-order/route.ts`, `app/api/capabilities/configure/route.ts`.
+  `country_code` was added to the business select where it was not already projected
+  (`LEGACY_BUSINESS_FIELDS` already carries it).
+
+### Tests / CI
+- `lib/__tests__/s10-gate-inertness.test.ts` — the default-resolved map produces a byte-identical
+  gate result to passing no map, across every enforcement-site capability and tier/trial state.
+- `lib/__tests__/plan-features-resolver.test.ts` — pure resolver behaviour.
+- `lib/__tests__/country-plan-settings-db.test.ts` — real PostgreSQL 17 validator/resolver/save path;
+  excluded from the no-DB Main App job and run in its own catalog-oracle step.
+- `supabase/catalog-deltas/687_plan_features_per_country.json` — oracle-generated.
+
+### What could break / follow-up
+- Affects the capability gates and the commercial-config writers. Because the resolved map equals the
+  built-in constant with no config, and the loader cannot throw, behaviour is unchanged until
+  activation. Not activated here (production apply, deploy and any switch-flip remain Owner-gated).
+- **Tracked follow-up (not dropped):** the S10 *display* readers (marketing pricing, dashboard
+  settings/capabilities, ai-setup, onboarding) are a separate PR. That PR must merge before any
+  activation so shown tiers match enforced tiers; until then everything is inert and consistent on the
+  built-in defaults, so there is no mismatch pre-activation. The pre-business/anonymous country-source
+  is a queued Owner product decision for that PR.
+
+## 2026-12-24 — Per-country plan-feature tier requirements: display readers (S10 follow-up)
+
+Threads the S10 per-country tier map through the capability **display** readers so what each surface
+shows follows the same resolution the enforcement gates use. **Inert by construction:** with no
+`plan_features` config written, every reader resolves to the built-in `CAPABILITY_TIER_REQUIREMENTS`,
+so no shown tier, badge or eligibility changes until an authorized Owner save sets a value.
+
+This is the follow-up to the mechanism + enforcement PR (migration 687). It must merge before any
+activation/switch-flip so shown tiers match enforced tiers.
+
+### What changed
+- **`components/dashboard/DashboardProvider.tsx`** — carries a server-resolved `tierRequirements`
+  map (new optional prop, defaulting to the built-in constant) in context, exposed via a new
+  `useTierRequirements()` hook.
+- **`app/dashboard/layout.tsx`** — resolves `getResolvedTierRequirements(business.country_code)` once
+  (hoisted; used by both the enforcement policy and the provider) and passes it to both the normal and
+  impersonation `DashboardProvider` renders (impersonation uses the impersonated business's country).
+- **Dashboard readers** use the resolved map: `app/dashboard/capabilities/page.tsx`
+  (`getRequiredTier` / `canEnableCapability`) and `app/dashboard/settings/tabs/AccountTab.tsx`
+  (tier-unlock computations). These have the business country, so they are genuinely per-country today.
+- **`app/api/ai-setup/apply/route.ts`, `app/api/ai-setup/chat/route.ts`** — business-scoped readers:
+  resolve `getResolvedTierRequirements(biz.country_code, { useServiceClient: true })` from the
+  business's own country, like the dashboard surfaces (`country_code` added to the apply route's
+  business select; the service client is used because this is server-side). Not a pre-business surface,
+  so not subject to the Owner country-source decision below.
+- **`shared/capabilities.ts`** — new `preBusinessTierRequirements()` helper: the single global-default
+  seam for client surfaces that genuinely have no business/country, with the activation TODO.
+- **Pre-business client surfaces** use that helper: `app/(marketing)/pricing/page.tsx`,
+  `app/get-started/OnboardingWizard.tsx`, `app/get-started/steps/StepPlan.tsx`,
+  `app/get-started/steps/StepFeatures.tsx`.
+
+### What could break / follow-up
+- Touches capability display on the dashboard, marketing pricing, onboarding and ai-setup. Because the
+  resolved map equals the built-in constant with no config, behaviour is unchanged until activation.
+- **Owner product decision (queued):** the country-source for the surfaces that genuinely have no
+  business/country — the marketing pricing page and pre-country-selection onboarding steps (viewer geo
+  vs onboarding-selected country vs global-default), and how a global `plan_features` block reaches the
+  client. Until that decision, `preBusinessTierRequirements()` returns the built-in defaults (inert).
+  (ai-setup and the dashboard surfaces are business-scoped and out of this decision.)
+- Not activated here (production apply, deploy and any switch-flip remain Owner-gated).
+
+## 2026-12-24 — Per-country reply fair-use limits (migration 686)
+
+**What changed:** Added an optional `by_country` block to the `reply_fair_use` commercial
+config. When a business's country has an entry, its limit keys (monthly free replies by tier,
+trial free replies, grace per month) shallow-merge over the existing global settings; a country
+with no entry keeps the global settings exactly as before. The payment-step daily cap stays
+global-only — enforcement reads it only from the global settings, so `by_country` rejects it.
+
+**Files:**
+- `supabase/migrations/686_reply_fair_use_per_country_limits.sql` — adds two private helpers
+  (`reply_fair_use_for_country` to resolve settings for a business's country, and
+  `reply_fair_use_limits_problem` to validate a limit block allowing `null` as "no limit"),
+  extends the config validator `reply_fair_use_problem` to accept and validate `by_country`,
+  and resolves the per-country allowance in `reply_fair_use_authorize` (enforcement) and
+  `business_reply_status` (dashboard read).
+- `supabase/catalog-deltas/686_reply_fair_use_per_country_limits.json` — oracle-generated
+  catalog delta (PG17).
+- `lib/__tests__/nigeria-reply-limits-db.test.ts` — real-PostgreSQL tests: the merge helper,
+  per-country allowance through both the dashboard read and the enforcement path, and the
+  validator (accepts `by_country`, rejects malformed entries including a per-country payment-step
+  cap, preserves every existing message).
+- `.github/workflows/ci.yml` — runs this DB test on disposable PG17 (full migration replay),
+  asserting 17 passed / 0 skipped; `scripts/ci-main-app-tests.sh` excludes it from the no-database
+  Main App job (like the sibling `-db.test.ts` suites).
+- `scripts/ci-verify-m598-fair-use-reply-limits.sh`, `ci-verify-m602-fair-use-warnings.sh`,
+  `ci-verify-m608-fair-use-trial-warnings.sh`, `ci-verify-m653-service-billing-purpose.sh` — each
+  rollback/redo proof whose redo chain reapplies a fair-use migration now applies migration 686
+  last, so the reconstructed catalog matches the oracle after 686 restates the three fair-use
+  functions (business_reply_status, reply_fair_use_authorize, reply_fair_use_problem). The other
+  full-function-diff verify scripts (m606/m607/m622/m681/m682/m684) neither roll back nor reapply
+  those migrations, so they keep the oracle's post-686 definitions and need no change.
+
+**What it affects:** Reply fair-use metering and the config admin schema. Existing global
+behaviour is unchanged for every country without a `by_country` entry.
+
+**What could break:** Nothing by itself — this migration adds a merge/validation layer and
+changes no stored config. No country-specific limit takes effect until an authorized config
+save adds a `by_country` entry (a later, separately-gated step). The validator is stricter
+only for the new `by_country` key; all existing config shapes still validate as before.
+
+## 2026-12-24 — Structured admin editor for the reply_fair_use setting
+
+**What changed.** The `reply_fair_use` platform setting now has a dedicated form in the admin **Platform Settings → Messaging** tab, instead of landing as a raw-JSON box under "Other". The editor exposes every field the server contract allows: the three monthly free-reply caps (Free/Pro/Premium), trial free replies, grace replies per month, the payment-step exempt daily cap, `counting_starts_at` and `soft_until` (with a one-click "Next UTC month" helper and a clear button), and the optional per-country Meta cost rates. Client-side validation mirrors `private.reply_fair_use_problem` (M598) so the Save/Create button disables with the exact reason before a round-trip. Help text describes each field accurately (grace applies after a charge fails mid-conversation; the payment-step cap is per customer per day; the trial allowance is one total for a Free-tier feature trial). The two timestamps require strict UTC ISO with a real calendar date, rate rows with values but no country or a duplicated country are flagged instead of silently dropped or collapsed, and an amber warning shows when neither a counting start nor a soft-until protects the current month.
+
+**Files.**
+- `admin/src/pages/PlatformSettings.tsx` — new `ReplyFairUseEditor` component + `replyFairUseProblem`/`replyFairUseTimestampOk`/`hasReplyFairUseErrors`/`serializeReplyFairUse` (exported for tests) + `rateRowsProblem` + `isReplyFairUseKey` predicate; `reply_fair_use` added to the Messaging group; wired into both the configured-value and unconfigured-"Configure" render paths and their Save-disable guards; a `KEY_DESCRIPTIONS` entry; corrected a stale "17 individually writable" comment to the actual count (16).
+- `admin/src/__tests__/reply-fair-use-editor.test.tsx` — new: validator unit tests (mirror of M598, strict timestamps, orphan/duplicate rate rows), round-trip (remount) tests proving an in-progress/invalid rate row survives `serialize → parse` instead of being dropped, and rendered Configure-flow tests (editor appears; Create stays disabled until the required whole numbers are filled; typing a rate-row country does not wipe the row).
+
+**Rate-row round-trip.** The editor serialises an in-progress or invalid rate row (orphan country, duplicate country, half-typed code) into a sentinel key that blocks Save, and the editor reparses its own output on every change and on remount. To avoid dropping the row the admin is editing: the editor tracks the last string it emitted and reparses only a genuine external reset, and `serializeReplyFairUse` carries the raw rows in the sentinel so a remount restores them. A clean save emits neither the sentinel nor the raw rows.
+- `admin/src/__tests__/topup-packages-editor.test.tsx` — scoped the "Not configured" assertion to the `messaging_topup_packages` row, since the Messaging tab now also carries `reply_fair_use`.
+
+**What it affects.** Admin-only UI. No change to the save route, the `save_commercial_config` RPC, the M598/M683 server contract, or any value in the database. `reply_fair_use` was already an allowed commercial key (M683, #1544); this only replaces how an admin edits it.
+
+**What could break.** Any admin test that assumed exactly one "Not configured" placeholder in the Messaging tab (the one such test is updated here). The editor emits `null` for an empty required number so the mirror validator flags it exactly as the DB would; if the server contract in M598 ever changes its allowed keys or ranges, `replyFairUseProblem` must be updated to match.
+
+## 2026-12-24 — reply_fair_use editor: catch up to M686 (per-country limits + null = "no limit")
+
+**What changed.** The editor was built to the pre-M686 shape and silently dropped the new `by_country` field on save and rejected `null` values. It now matches `private.reply_fair_use_problem` as extended by M686:
+- **Per-country overrides (`by_country`).** `parseReplyFairUse`/`serializeReplyFairUse` now read, edit and emit `by_country` losslessly, and a new "Per-country limit overrides" section lets an admin add/edit/remove a country block (code `^[A-Z]{2}$`), each carrying the same monthly tiers plus trial and grace fields. The payment-step exempt daily cap is deliberately absent per country (enforcement reads it only from the global settings). This is the mechanism the Nigeria pricing model uses (`by_country.NG`).
+- **`null` = "no limit" (r25 S11).** Each reply-limit field gained a "No limit" toggle that sets the value to `null`; `null` is accepted by the mirror and round-trips unchanged for tier values and scalars. An unfilled field (`''`) is still distinct from "No limit" — it is omitted so the mirror blocks a missing required value, never a silent `0` — so the intended NG activation (global tiers `null` + only `by_country.NG`) saves cleanly.
+- **Raw-JSON escape hatch restored.** An "Edit raw JSON" toggle sits alongside the structured editor (both the configure and edit paths route through the same component), so any valid M686 object the structured UI does not cover can still be expressed; the same mirror and the DB validator gate it.
+
+**Files.**
+- `admin/src/pages/PlatformSettings.tsx` — `replyFairUseProblem` split into a shared `replyFairUseLimitsProblem` (mirrors `reply_fair_use_limits_problem`) + the top-level checker, now allowing `by_country` and `null`; `ReplyFairUseDraft` tier/scalar cells are `string | null`, with a new `ReplyCountryRow`/`byCountry`; `parseReplyFairUse`/`serializeReplyFairUse` read/emit `by_country` and preserve `null`; `countryRowsProblem` + a `__rfu_countries__` carry sentinel mirror the existing rate-row pattern; `ReplyFairUseEditor` gained a "No limit" control, the per-country section, and the JSON toggle. Header comment updated (the commercial gate is open on main — M683 + M686 merged). The save path (`saveCommercialViaStepUp` → POST `/api/admin/platform-settings/commercial`, `svc_save_commercial_config`) is unchanged.
+- `admin/src/__tests__/reply-fair-use-editor.test.tsx` — added mirror tests for `by_country` (subset overrides, bad code, unknown per-country key incl. payment-step cap, partial tier, out-of-range, non-object) and `null`-as-no-limit; round-trip tests proving a `by_country.NG` object and a `null` tier/scalar survive load→edit→save deep-equal (and serialize∘parse is idempotent); an unfilled required field stays blocked (≠ No limit); an orphan country override is carried through a remount and blocks Save; and rendered tests for the per-country block, the No-limit toggle, and the raw-JSON hatch. All original tests stay green (45 total).
+
+**What it affects.** Admin-only UI. No change to the save route, the `save_commercial_config` RPC, the M686 server contract, or any database value. Closes the money-affecting data loss where `by_country` was dropped on save.
+
+**What could break.** `replyFairUseProblem` must stay in lockstep with `private.reply_fair_use_problem` (M598 + M686); the DB validator remains the final gate. Nothing else consumes the editor's exported parse/serialize/draft types.
+
+## 2026-12-24 — Guard rail: fail the build before ci.yml reaches GitHub's 500 KB workflow cap
+
+**What changed.** `scripts/agent-guard-rails.mjs`'s `rulebook` check now also measures
+`.github/workflows/ci.yml` and refuses above **500,000 bytes**, against GitHub's hard
+cap of 512,000. On a pass it prints the size, the limit and the cap; on a failure it
+names all three and says how to fix it — move a large inline `run:` body into
+`scripts/` and call it with `run: bash scripts/<name>.sh`.
+
+**Why.** GitHub refuses a workflow file over 512,000 bytes and then runs **no job at
+all**: the run is marked failed with zero jobs, so it presents as a mysterious
+whole-run failure rather than a size error. `ci.yml` reached 511,878 bytes — 122 bytes
+of headroom for the whole repository — before PR #1545 brought it back to 432,912. One
+session lost two pushes to this before diagnosing it, and an open PR had to delete an
+artifact upload to fit. Nothing in the repository failed a build as the file grew, so
+the next occurrence would have been just as expensive to diagnose. Owner-approved as
+its own item after #1545, because it adds a new way for CI to fail.
+
+**Where it runs, and what it costs.** Inside the existing `rulebook` command, which the
+`Engineering governance` CI job already invokes unconditionally on every event. No new
+job, no new step, and **not one byte added to `ci.yml`** — the file the guard protects.
+
+**Measured in bytes, not characters.** `statSync().size`, never a string `.length`.
+`ci.yml` holds multi-byte UTF-8 (em-dashes, ✅/❌ inside `echo` strings), so a character
+count reads about 1,420 bytes small and would make the guard quietly too generous. A
+test pins this: a workflow of 499,998 characters that is 500,002 bytes is refused.
+
+**Threshold.** 500,000, not 512,000, so the build fails while roughly 12 KB of room is
+left to move a step body out — rather than at the silent edge, where the branch that
+trips it cannot run CI at all.
+
+**Which files.** `scripts/agent-guard-rails.mjs` (three constants and one check inside
+`checkRulebook`, plus the usage line in the header comment) and
+`scripts/__tests__/agent-guard-rails.test.ts` (five tests: the real repository passes and
+its reported size equals `statSync`; exactly 500,000 passes and 500,001 is refused; the
+message names the hard cap, "runs no job at all", "zero jobs" and the way out; bytes are
+measured rather than characters; a missing workflow file is refused). Suite: 78 passed.
+
+**What it affects.** The `Engineering governance` job gains a reason to fail, and so do
+`rulebook` runs anywhere. Nothing else: the other guard rails (AI attribution,
+machine-only paths, pushes to `main`, force-pushes, `AGENTS.md` size, `CLAUDE.md`
+import) are untouched, and the git hooks still call the same commands they did.
+
+**What could break.** A branch whose `ci.yml` is already over 500,000 bytes now fails
+`Engineering governance` — which is the point, but it means the fix has to come before
+the merge rather than after. The check refuses a missing `.github/workflows/ci.yml`, so
+`rulebook` must be run from the repository root, as `AGENTS.md` and `CLAUDE.md` already
+required. The threshold is a constant in one place; raising it towards 512,000 would
+restore the silent-edge failure and should not be done without understanding that.
+
+## 2026-12-24 — Run the database safety suites that only ever SKIPPED in CI (5 of 11)
+
+**What changed.** Five `-db.test.ts` suites that were gated on `TEST_DATABASE_URL`
+and never ran against a real database in CI now execute against a fully migrated,
+per-suite isolated disposable PostgreSQL, and FAIL rather than silently skip when the
+database is missing:
+
+- `lib/__tests__/nb5-secdef-acl-hardening-db.test.ts` (SECURITY DEFINER ACL hardening)
+- `lib/__tests__/payment-idempotency-db.test.ts` (payment idempotency contract)
+- `lib/__tests__/pricing-lock-countries-db.test.ts`
+- `lib/__tests__/acc-198-promo-routing-db.test.ts`
+- `lib/engage/__tests__/engage-e1-schema-db.test.ts`
+
+Files and how:
+- New CI job `orphan-db-tests` in `.github/workflows/ci.yml`: a disposable PostgreSQL
+  service, bootstraps one fully migrated template database with the canonical
+  `scripts/ci-bootstrap-test-db.sh`, then runs `scripts/ci-orphan-db-tests.sh` with
+  `REQUIRE_PG_TESTS=true`.
+- New `scripts/ci-orphan-db-tests.sh`: clones the migrated template once per suite (the
+  suites use fixed-UUID fixtures and collide in a shared database), runs each with
+  `TEST_DATABASE_URL` set, and asserts zero failed AND zero skipped tests per suite.
+- Each of the five suites gains the repo's standard fail-not-skip guard
+  (`if (!dbUrl && process.env.REQUIRE_PG_TESTS === 'true') throw …`), matching the
+  pattern already used across `*.pg.test.ts`. Local dev still skips when the variable
+  is unset.
+- `scripts/ci-main-app-tests.sh`: the five suites are added to the `--exclude` list so
+  the main-app `npm run test` run no longer invokes them without a database (which made
+  them skip silently and test nothing).
+
+**Why.** An audit found that all 200 `*.pg.test.ts` run in CI, but 11 `-db.test.ts`
+suites appeared in no PostgreSQL-backed job and were ghost-invoked by the main-app run
+without `TEST_DATABASE_URL`, so every `describe` skipped. The standing rule is that
+security tests must FAIL, not skip, when their database is missing. These five run
+clean against the migrated schema and are wired in now; the other six are addressed
+separately (see below).
+
+**What could break.** `ci.yml` grows by one job (~47 lines, ~1.6 KB; file is ~434 KB,
+under the 500 KB guard). The job adds one `npm ci` + migration replay (~1–2 min). The
+per-suite database isolation means the job creates/drops five short-lived clones.
+
+**Not included (reported for separate follow-up, not wired — would turn CI red if
+added, and must not be papered over):** `release-gate-invariants-db.test.ts`
+(DB-002 flags new SECURITY DEFINER `digest()` functions missing from the test's
+protected-objects registry — needs security review of the new functions, then a
+registry update), `acc-244-booking-confirmation-intent-db.test.ts` and
+`acc-247-editable-tracking-db.test.ts` (fixtures reference columns the current schema /
+CI `auth.users` stub lack — stale fixtures), and `lib/bot/flows/__tests__/analytics-db.test.ts`
+(fixture `businesses` INSERT omits NOT NULL `address`). Two of the audit's eleven —
+`m466-payout-currency-db.test.ts` (a pure TypeScript unit test despite the `-db`
+suffix; already runs in the main-app suite) and `shared-conversation-binding-db.test.ts`
+(self-provisions its own PostgreSQL via `initdb`, never reads `TEST_DATABASE_URL`) — are
+not `TEST_DATABASE_URL` skips and are out of scope.
+
+## 2026-12-24 — CI workflow back under GitHub's 500 KB limit: 21 step bodies moved to scripts
+
+**What changed.** Twenty-one inline `run:` bodies in the `catalog-oracle` job of
+`.github/workflows/ci.yml` now live in their own files under `scripts/`, each
+invoked as `run: bash scripts/<name>.sh`. The bodies moved verbatim — same
+commands, same order, same expected test counts and receipts. Each step keeps
+its own `name:` and `env:` block in the workflow, so nothing about how the steps
+are selected, named or configured changes.
+
+Measured with `wc -c` (bytes, not characters — the file holds multi-byte
+em-dashes and ✅/❌ inside `echo` strings, so character counts overstate the
+headroom by about 1.4 KB):
+
+| | bytes | spare under 512,000 |
+|---|---|---|
+| before (`origin/main` `e641c7e3b`) | 511,878 | 122 |
+| after | 432,912 | 79,088 |
+
+The moved steps, with the migration each verifies:
+
+- `scripts/ci-verify-m598-fair-use-reply-limits.sh` (M598)
+- `scripts/ci-verify-m602-fair-use-warnings.sh` (M602)
+- `scripts/ci-verify-m608-fair-use-trial-warnings.sh` (M608)
+- `scripts/ci-verify-m607-late-payment-stage-2.sh` (M607)
+- `scripts/ci-verify-m622-late-payment-reopen-guard.sh` (M622)
+- `scripts/ci-verify-m627-genuine-check.sh` (M627)
+- `scripts/ci-verify-m641-worker-quotas-export.sh` (M641)
+- `scripts/ci-verify-m642-dual-domain-check.sh` (M642)
+- `scripts/ci-verify-m645-scoped-service-facade.sh` (M645)
+- `scripts/ci-verify-m653-service-billing-purpose.sh` (M653)
+- `scripts/ci-verify-m658-dva-foundation.sh` (M658)
+- `scripts/ci-verify-m659-dva-transfer-receipts.sh` (M659)
+- `scripts/ci-verify-m606-pay-on-delivery-stage-1.sh` (M606)
+- `scripts/ci-waaiio-delivery-604.sh` (M604)
+- `scripts/ci-waaiio-delivery-605.sh` (M605)
+- `scripts/ci-waaiio-delivery-609.sh` (M609)
+- `scripts/ci-waaiio-delivery-617.sh` (M617)
+- `scripts/ci-waaiio-delivery-619.sh` (M619)
+- `scripts/ci-waaiio-delivery-624.sh` (M624)
+- `scripts/ci-waaiio-delivery-631.sh` (M631)
+- `scripts/ci-waaiio-delivery-635.sh` (M635)
+
+**Why.** GitHub refuses a workflow file over 512,000 bytes and then runs **no
+job at all**: the run is marked failed with zero jobs, which reads as a
+mysterious whole-run failure rather than a size error. At 511,878 bytes the file
+had 122 bytes of headroom for the whole repository, so the next step anyone
+added would have silently disabled CI for that branch and for everything merged
+after it. One session already lost two pushes to this, and an open PR had to
+delete an artifact upload to fit. `24c8d0f4c` (M681) set the precedent for
+moving a single body out; this applies the same shape in bulk.
+
+**Which files.** `.github/workflows/ci.yml` (21 step bodies replaced by a
+one-line `bash scripts/…` call) and the 21 new scripts, each
+`#!/usr/bin/env bash` followed by the body exactly as the YAML block scalar
+produced it — the same shape as the existing
+`scripts/ci-waaiio-delivery-603.sh`.
+
+**What it affects.** The `catalog-oracle` CI job only. The parsed workflow still
+has 16 jobs and 424 steps, the other 403 `run:` strings are byte-identical, and
+every step's `name:`, `env:`, `if:`, `shell:` and `working-directory:` are
+unchanged. Each moved body still starts with `set -euo pipefail` and still
+prints its own zero-skip test receipt and rollback-exactness proof. The release
+gates (`scripts/release-gate-v3.mjs`, `scripts/reduced-release-gate.mjs`,
+`scripts/release-phase-gate.mjs`, `scripts/release-v3/platform.mjs`) reference
+`ci.yml` only as a workflow path in GitHub API queries, never by content.
+
+**What could break.** A step body that relied on the step's own shell rather
+than a child shell would behave differently — none does: no moved body touches
+`$GITHUB_ENV`, `$GITHUB_OUTPUT`, `$GITHUB_STEP_SUMMARY`, `$0`, `BASH_SOURCE`,
+`trap`, `shopt` or `cd`, and none uses `export VAR="$(cmd)"`. Future work should
+check `wc -c .github/workflows/ci.yml` before adding another inline body: the
+limit is a hard 512,000 bytes and the failure mode is a run with no jobs.
+
+## 2026-12-23 — Public booking page can list a merchant's services again
+
+**What changed.** Migration `680_services_anon_policy_scope.sql` scopes both
+`public`-role RLS policies on `public.services` — `"Owners manage own services"`
+and `"admin_select_services"` — to the `authenticated` role. Their expressions
+are unchanged.
+
+**Why.** Both policies applied to role `public`, which includes `anon`, and each
+forced an anonymous request to touch something it has no privilege for:
+
+- `"Owners manage own services"` subqueries `public.businesses`, ungranted to
+  `anon` since `293_fix_production_table_exposure.sql`; evaluating the
+  `businesses` policies then reaches `"Resellers view sub-businesses"`, which
+  reads `public.resellers`, granted to `authenticated` only by `373`.
+- `"admin_select_services"` calls `public.is_admin()`. That function is
+  `SECURITY DEFINER`, but `SECURITY DEFINER` governs what the function *body*
+  may read — it does not waive the caller's `EXECUTE` privilege, which `374` and
+  `439` revoke from `anon`. PostgreSQL checks `EXECUTE` during expression
+  initialization, so permissive-policy OR short-circuiting does not avoid it.
+
+Every anonymous `SELECT` on `services` therefore aborted with `42501`. Fixing
+only the first moves the error from `permission denied for table resellers` to
+`permission denied for function is_admin`; both had to be scoped.
+
+**Files.**
+- `supabase/migrations/680_services_anon_policy_scope.sql` (new)
+- `supabase/catalog-deltas/680_services_anon_policy_scope.json` (new, generated
+  by the PostgreSQL 17 catalog oracle)
+- `lib/__tests__/service-booking-anon-680-db.test.ts` (new, 10 tests)
+- `.github/workflows/ci.yml` (one step in `migration-shard-a` runs that file)
+- `scripts/ci-main-app-tests.sh` (excludes it from the no-database job, as every
+  other `*-db.test.ts` is excluded)
+- `lib/__tests__/service-categories-migration.pg.test.ts` (one assertion
+  re-pinned, deliberately — see below)
+
+**Two existing assertions changed, and why.** `service-categories-migration.pg.test.ts`
+pinned `expect(beforeAnon).toEqual({ code: '42501' })` — it recorded, as a fixed
+value, that an anonymous read of `public.services` fails. That is the defect
+this migration removes, so the pin had to move: it now expects the same rows an
+authenticated caller sees. The invariant that test actually guards is unchanged
+and still asserted on the next line — migration 657 must not alter anonymous
+access. The new value is commented in place, naming M680 as the reason.
+
+The same file also expected an anonymous `UPDATE` to be rejected with 42501.
+Pre-M680 it aborted because evaluating the policies was itself denied; with
+both scoped to `authenticated` no policy matches an anonymous `UPDATE`, so RLS
+behaves normally and the statement affects no rows. The assertion now expects
+`rowCount` 0. The property it guards is unchanged — an anonymous caller still
+cannot alter a service, and the test re-reads the row to prove it. The
+anonymous `INSERT` in the same test still raises 42501 (new row violates
+row-level security), verified on a disposable PostgreSQL, and is untouched.
+
+**Where the test runs, and why.** In `migration-shard-a`, against the fully
+migrated `waaiio_test`. Not in the isolated-PG job: that job clones each
+`*.pg.test.ts` file a database made from `security_acl_test`, which has no
+migrations applied — no `public.services`, no `public.resellers`, no
+`public.is_admin()`. This suite turns on the *real* ACL of the real
+`is_admin()`, which `374` and `439` revoke from `anon`; a hand-built stand-in
+could get that wrong, which is exactly how an earlier draft of the test passed
+while the defect was still live. `waaiio_test` is shared by around forty later
+steps in that job, so every fixture, grant and policy change the suite makes is
+inside a `BEGIN … ROLLBACK`, and its final test fingerprints the policies,
+grants and rows to prove the database is left exactly as it was found.
+
+**What it affects.** Two anonymous pages that read services and swallow the
+error into an empty list: the public booking page `app/b/[slug]/page.tsx`
+(anonymous server client) and `app/recurring/[slug]/page.tsx` (anonymous browser
+client). Both showed an empty list for every merchant. Dashboard pages run as
+`authenticated`; `app/api/bookings/public/*` and `app/api/directory` use the
+service client, which bypasses RLS, so neither was affected.
+
+**What could break.** Any caller relying on either policy being evaluated for
+`anon`. Neither could grant an anonymous visitor anything: `auth.uid()` is NULL
+for them and `is_admin()` can never be true. `service_role` bypasses RLS.
+Verified on a fully-migrated disposable PostgreSQL, with production's real
+`is_admin` ACL, that an anonymous read returns active services, still excludes
+inactive ones, still cannot read `businesses` or `resellers`, still cannot
+execute `is_admin()`, and cannot insert, update or delete a service; and that
+owner read/update still works. The suite fails if the migration is a no-op, and fails if only the owner
+policy is scoped — the half-fix an earlier round mistook for the fix.
+
+**Related, not fixed here.** `public.products` carries the same pattern; every
+public shop page reads products through the service client, so no customer-facing
+path hits it today.
+
+## 2026-12-23 — Waaiio Verify enterprise groups: storage (M681)
+
+**What changed.** The first slice of the approved #1385 enterprise addendum: migration M681 installs the storage the enterprise group view, scheduled exports, results feed and fakes map all read from — groups, the contract list, group members, brand links, add-on switches, the global results-feed switch, the group audit trail and group notices. Storage only: no function, no trigger, no route and no user-visible change.
+
+**Files.** `supabase/migrations/681_genuine_group_tables.sql`, `docs/ops/681-genuine-group-tables-rollback.sql`, `supabase/catalog-deltas/681_genuine_group_tables.json`, `lib/__tests__/genuine-group-tables-681.pg.test.ts`, `scripts/ci-verify-m681-group-storage.sh`, `.github/workflows/ci.yml`, `scripts/ci-main-app-tests.sh`, `scripts/ci-isolated-pg-tests.sh`, `docs/MIGRATION_REGISTRY.md`.
+
+**What it affects.** Nothing that runs today. The tables sit in `private` with every privilege revoked, `service_role` included, so nothing can read or write them until a later slice installs the versioned authority functions. The migration refuses to install unless the M649 Verify rollout is disabled and the M654/M655 scoped authority is present, and it touches no phase 1 or promotion object.
+
+**CI note for the next change that touches `.github/workflows/ci.yml`.** GitHub refuses a workflow file over 500 KB (512,000 bytes) and then runs **no job at all**: the run is marked failed with the annotation "Workflow file exceeds the maximum allowed size of 500 KB". `ci.yml` was already 509,746 bytes, so this slice's first, inline step took it to 513,588 and CI never started on the branch. The step body now lives in `scripts/ci-verify-m681-group-storage.sh` and the YAML holds two lines plus the artifact upload, which leaves the file at 510,171 bytes. Anyone adding a CI step must keep the body in a script and check `wc -c .github/workflows/ci.yml` stays under 512,000. Roughly 1.8 KB of headroom is left in total.
+
+**What could break.** Nothing in the running product: the only new objects are unreachable tables. The risks to watch in review are (a) the constraint set, since a wrong CHECK would block a legitimate state later — the suite exercises each one, including an active membership surviving account deletion and a link keeping its brand-name snapshot when the business is deleted; (b) the one live link per business across every group, enforced by a partial unique index; and (c) catalog drift, covered by the generated delta plus the rollback-exactness proof in CI.
+
+**Second CI note — a per-migration `.pg.test.ts` must be excluded from TWO runners, not one.** A test file that demands its own dedicated database (so that it fails rather than skips when the database is missing) is picked up by both `scripts/ci-main-app-tests.sh` and the P0 security ACL job's parallel runner, `scripts/ci-isolated-pg-tests.sh`, whose `find lib -name '*.pg.test.ts'` sweeps every such file and hands each one a generic `TEST_DATABASE_URL`. Excluding it from the first alone leaves the P0 ACL job failing with "Dedicated disposable PostgreSQL 17 required" and no other symptom — which reads like an unrelated ACL regression. Every earlier per-migration suite with its own CI step is excluded in both places; this one now is too.
+
+## 2026-12-23 — Waaiio Verify enterprise group authority (M682, #1385 slice A2)
+
+**What changed.** The authority layer over slice A1's enterprise group storage, plus the two SEC-005 step-up actions. Migration 682 adds 31 functions and no table, no trigger and no change to any existing function: five internal helpers granted to nobody, and thirteen `private` `SECURITY DEFINER` actions each wrapped by a `public.svc_*` `SECURITY INVOKER` function, every one with `search_path=''`, owned by `postgres`, revoked from `PUBLIC`, `anon`, `authenticated` and `service_role`, then granted EXECUTE to `service_role` alone. The M681 tables keep every privilege revoked from every role, so the only way to read or write enterprise group state is through these functions, reached from the app through the service client. The actions cover the Waaiio admin surface (create a group, edit the contract list, send a link request, set an add-on switch, move the global feed switch, invite or re-invite group staff, change a member's role or status, close a group), the brand's own decisions (approve, decline or remove a link), group staff accepting an invitation, the worker that expires an unanswered request, and the one scope resolver the group area reads. Each action writes its own audit row and, where Appendix A6.2 calls for one, its notice row, inside the same function.
+
+**Files.** `supabase/migrations/682_genuine_group_authority.sql`, `docs/ops/682-genuine-group-authority-rollback.sql`, `lib/__tests__/genuine-group-authority-682.pg.test.ts`, `scripts/ci-verify-m682-group-authority.sh`, `.github/workflows/ci.yml`, `scripts/ci-main-app-tests.sh`, `scripts/ci-isolated-pg-tests.sh`, `lib/admin-step-up.ts`, `supabase/catalog-deltas/682_genuine_group_authority.json`, `docs/MIGRATION_REGISTRY.md`.
+
+**What it affects.** Nothing in the running product. Every function refuses while the M649 Verify rollout is off, which it is, so none of this can run before the Owner switches Waaiio Verify on. The step-up action CHECK on `public.admin_step_up_authorizations` is restated from its exact final state with M617's md5 drift guard, so no other pull request's action names are dropped; `lib/admin-step-up.ts` gains the same two names in `StepUpAction`. No route calls any of this yet: the admin panel, the brand approval screen and the group area are later slices.
+
+**What could break.** The step-up CHECK is the one shared object this touches. The migration pins the constraint's md5 (`0c9efa7656168d41bb5d6370c61e771a`) and refuses to run if another merged migration has changed the list since, rather than silently dropping names; a pull request that adds an action and merges first therefore makes this one fail closed until its md5 is recomputed, which is the intended behaviour. The two new action names are accepted by the database before any route consumes them, which is harmless: an authorization row for an action no route reads can never be spent. Within the group layer, the risks a reviewer should weigh are the actor rules — only `role = admin` writes on the admin surface, only the brand's own owner approves or declines, only a Waaiio admin may suspend, remove or demote the last active group admin, and a Waaiio admin is never a group user — and the pre-joining rule, where a link's visible-from is the moment of approval and is kept when the link is removed.
+
+**Review round, 2026-12-23.** Both reviewers asked for changes and neither found a behavioural defect; what they asked for is that criteria asserted in the pull-request description become assertions in code, three of them with a surviving mutation proving the gap was real. Three changes to the migration followed. Accepting an invitation now takes the token and the account id alone, and reads the signed-in account's own confirmed address out of `auth.users` to compare with the invited address, case-folded, as ES3 requires and as `private.web_tender_place` (M640) already does for web checkout — the address is no longer a parameter at all, so the public wrapper is `svc_genuine_group_invite_accept_682(text,uuid)`. Lock order is now group, then the link or member row, then the brand, in every action: `genuine_group_link_decide_682`, `genuine_group_member_set_682` and `genuine_group_invite_accept_682` each took a row lock before opening the group, which could deadlock against `genuine_group_close_682`, `genuine_group_contract_set_682` and `genuine_group_member_invite_682`, aborting one side with SQLSTATE `40P01` where a clean refusal belongs. The group id is read unlocked first, which is sound because no statement updates `group_id` on a link or a member row. On the test side the rollout fence is now asserted on all thirteen actions rather than nine, each shown to succeed with the fence open and write nothing with it shut; the 14-day request window, the 7-day invitation and the 30-day fence after a decline are pinned so a changed duration fails the suite; the decline window is tested at day 29 as well as day 31; and an accepted viewer joins the list of actors refused the right to invite. The suite is 30 tests, zero skips, and the CI receipt pins that count. `scripts/ci-bootstrap-test-db.sh` is not touched: this suite adds `email_confirmed_at` to its own disposable database, as three existing suites already do.
+
+**Second CI note still applies.** This suite demands its own dedicated database and is excluded from both `scripts/ci-main-app-tests.sh` and `scripts/ci-isolated-pg-tests.sh`; it runs with its own database and its zero-skip receipt in the Catalog oracle job's dedicated M682 step. `.github/workflows/ci.yml` is 510,606 bytes against GitHub's hard 512,000-byte limit, so this step's body is a script and about 1.4 KB of headroom is left.
+
+## 2026-12-23 — Waaiio Verify genuine-check load test (issue #1383, S13)
+
+**What changed.** A new load test for the Waaiio Verify genuine-check reply path, and the recorded
+run that answers issue #1383's acceptance rows B1, B3, B5 and B6. No application code changed.
+
+**Files.**
+* `scripts/genuine-check-load.ts` (new) — seeds a brand, a product line and item codes at the #1383
+  Q11 A volumes through the real M641 batch authority, then drives the real check path
+  (`classifyVerifyInbound` → `prepareVerifyCheck` → `svc_genuine_check_v2_649` →
+  `renderVerifyBotReply`) open-loop at a chosen arrival rate and reports p50/p95/p99 reply latency,
+  human-readable and as JSON. Six scenarios: the per-brand peak, the platform peak across brands,
+  the flagging threshold, not-found, the brand not-found ceiling, and the report path. It takes
+  `--scenario`, so further scenarios can be added without touching the harness. It exits non-zero
+  when a target is missed.
+* `docs/acceptance/1383-genuine-check-load-report.md` (new) — the recorded run: configuration,
+  measured latencies, result mix, the exact head SHA, and what the run does and does not evidence.
+
+**What it affects.** Nothing at runtime. The script is not wired into CI and is not called by any
+application path; it is run by hand against a disposable local PostgreSQL 17 database. It refuses
+any database that is not local and whose name does not mark it as disposable, so it cannot reach
+staging or production.
+
+**What could break.** Nothing in the product. The script itself depends on the Verify check RPC
+signature (`svc_genuine_check_v2_649`), the M641 batch authority functions, the M649 rollout switch,
+the two M654 report functions, and the Q18 A limit constants (100 checks and 20 not-found attempts
+per phone per hour, 2,000 not-found per brand per hour). A change to any of those makes the script
+fail loudly rather than report a wrong number, but it will need updating with them. The reported
+latency excludes Meta's send leg, the Next.js/webhook/session layer and Supabase connection
+pooling, so it is a floor for Waaiio's share of the reply, not a prediction of production latency.
+
+## 2026-12-23 — First-contact language picker: add emojis and spacing
+
+### What changed
+- `lib/bot/bot.service.ts` — `sendLanguagePicker` now prefixes each option in the WhatsApp List with a language-matched flag emoji (🇬🇧 English, 🇳🇬 for Nigerian languages, 🇬🇭 Twi, 🇫🇷 Français, 🇪🇸 Español, 🌐 fallback) and prefixes each body line with 🌐. The multilingual body lines are separated by a blank line (changed `\n` join to `\n\n`), so the message reads cleanly instead of as a wall of text.
+
+### Why
+- Owner asked on 2026-12-23 voice call: "can we add some spacing and some emojis to that language selection option... so it doesn't look bland and just a bunch of text".
+
+### What this affects
+- Only the first-contact language picker (sent by `sendLanguagePicker`). No change to `lang_pick_*` postback handling, entitlement logic, or language persistence. Row titles stay under the 24-char WhatsApp list-item limit (longest is "🇫🇷 Français" = ~13 chars). Body stays well under the 1024-char limit.
+- Existing picker-body localized strings (`lang.picker_body` in `flow-localization.ts`) are untouched — the emoji is added in the sender, not in the string table, so every locale picks it up without a row change.
+
+### What could break
+- The existing picker test (`lib/bot/__tests__/language-picker.test.ts`) splits the body on `\n`, which still works with `\n\n` once empty lines are filtered — confirmed, 92/92 pass.
+- Nothing else reads the picker body, so no downstream impact.
+
+## 2026-12-23 — Saving the platform fee bank account works and is recorded in the audit log
+
+**What changed.** `PUT /api/admin/platform-settings/fee-bank` now writes its audit row with `entity_id` null and
+the setting key in `details`, as the general platform-settings route already does.
+
+**Why.** `admin_audit_logs.entity_id` is a UUID column (M010) and the route passed the setting key
+(`platform_bank_ng`). The account was saved, then the audit insert was refused, so the admin saw an error and
+the change was not recorded.
+
+**Files.** `app/api/admin/platform-settings/fee-bank/route.ts`,
+`lib/__tests__/platform-settings-audit-entity.test.ts`, `lib/__tests__/platform-settings-audit-entity.pg.test.ts`.
+
+**Affects.** Admin Platform Settings, fee bank account card only. The step-up check, validation, saved value and
+masking are unchanged. A failed audit write still returns an error.
+
+**What could break.** Nothing known. Changes saved before this fix have no audit row; they are not backfilled.
+
+## 2026-12-23 — Unlock the fair-use reply settings save
+
+- **What changed:** M683 flips `private.reply_fair_use_release_ready()` from `SELECT false` to `SELECT true`, so an admin can save `reply_fair_use` settings via `svc_save_commercial_config`. Companion TypeScript wiring in the same PR adds `reply_fair_use` to the admin platform-settings page's `COMMERCIAL_KEYS` (so the commercial-route editor renders and routes it) and adds a `reply_fair_use:` entry to the commercial route's validation-error prefix list (so validation refusals surface their reason instead of a 500). The function's attributes (SECURITY INVOKER, STABLE, `search_path = ''`) and ACL are unchanged.
+- **Where:** `supabase/migrations/683_reply_fair_use_release_ready.sql`, rollback at `docs/ops/683-release-gate-rb.sql`, real-PostgreSQL proof at `lib/__tests__/reply-fair-use-release-ready-683-db.test.ts`. CI step added to the `catalog-oracle` job; `scripts/ci-main-app-tests.sh` excludes the new DB test from the Main App run. Admin UI edit at `admin/src/pages/PlatformSettings.tsx` registers the key; `app/api/admin/platform-settings/commercial/route.ts` adds the validation prefix.
+- **Which fields the save accepts:** only the keys `private.reply_fair_use_problem` (M598:313) already validates — `monthly_free_replies_by_tier` (object with `free`, `growth`, `business`), `trial_free_replies`, `reply_grace_per_month`, `payment_step_exempt_daily_cap`, `soft_until`, `counting_starts_at`, `meta_cost_usd_rates`. No new fields are added in this PR; any further fields are later migrations.
+- **What it affects:** admin can save `reply_fair_use` through the commercial route. Replies were already being counted when the messaging gate is on (M653:252-282) and no shop was being charged while the save was refused. The first live save must carry `counting_starts_at` at the start of a FUTURE UTC month or a `soft_until` past month-end so no shop starts over the limit. That is the operational step the release checklist enforces; it is not enforced by the migration.
+- **What could break:** nothing on main's HEAD state. M683 is drift-pinned to the M598 body (md5 `3ae94a39ba9f187cd82a90200bb15269` pre-flip or `f7754db18b4915afa6efd55215665840` post-flip); any other state refuses. CI's M598/M602/M608 rollback chains and the M602/M608 tests also roll M683 back first and reapply it last, so existing assertions that depend on `release_ready() = false` keep holding.
+
+## 2026-12-22 — The three marketing senders go silent after STOP (#1397)
+
+**What changed.** A customer who replies STOP no longer receives birthday campaigns, re-engagement messages or abandoned-cart nudges. The three marketing Edge Functions now read `messaging_opt_outs` before each send and skip that number, for this shop as well as for all shops, with the same matcher the Rules engine and sequences already use. Owner decision 2026-12-22 (#1397): stop marketing only — the nine transactional senders are deliberately untouched, because a customer who replied STOP months ago and then books an appointment should still get its reminder.
+
+**Files.**
+- `supabase/functions/_shared/messaging-opt-out.ts` (new): `marketingOptOutState`, a runtime-neutral mirror of `ruleOptOutState` (`lib/bot/automation/opt-out-state.ts`) for Deno, which cannot import Next-alias modules. Same rule: both stored phone forms (digits and `+`digits), `channel in ('whatsapp','all')`, `resubscribed_at is null`, this-shop rows and all-shops rows (`business_id IS NULL`), tri-state `'none' | 'opted_out' | 'error'`. Same `_shared` shape as `customer-suspension.ts`.
+- `supabase/functions/birthday-campaign/index.ts`, `supabase/functions/customer-reengagement/index.ts`, `supabase/functions/abandoned-cart-reminder/index.ts`: one guard each, immediately after the existing `#1103` suspension guard — skip this customer unless the state is `'none'`, and log when the read failed.
+- `lib/__tests__/marketing-opt-out-edge-1397.test.ts` (new): drives all three real `Deno.serve` handlers under the Node harness, and checks `marketingOptOutState` branch for branch against `ruleOptOutState` on the same rows.
+
+**What it affects.** Only those three senders. No migration, no schema change, no change to the shared send path, the `messaging_suspended` business check, the `marketing` message category, or any eligibility rule or "already sent" write in the three functions. `booking-reminders`, `recurring-reminder`, `noshow-reschedule`, `waitlist-expiration`, `contract-reminders` and the `reminders`, `balance-reminder`, `subscription-reminders` and `quote-expiry` app crons are not touched and keep sending after STOP, as the Owner decided.
+
+**What could break.** The check fails closed: if `messaging_opt_outs` cannot be read, these three senders emit nothing for that run rather than risk messaging someone who said STOP. A database outage or a changed grant on that table therefore shows up as a silent marketing run with an error log line, not as unwanted sends. If `messaging_opt_outs` ever gains rows with a phone stored in some third format, this matcher will miss them exactly as `ruleOptOutState` already does — the two are intentionally identical, so they must be changed together. One extra read per candidate customer, bounded by each function's existing row limit (500 birthdays, 200 re-engagements, 100 carts).
+
+**Not deployed.** These are Edge Functions: merging does not ship them. Deploying the three is a separate Owner-authorized step.
+
+## 2026-12-22 — Nigeria reachability check: a broken tester no longer fails it
+
+- **What changed:** the scheduled Nigeria check first asks each tester to open `example.com`. A tester that opens neither that nor one of the two Vercel controls is set aside for that run and named in the summary. All later measurements reuse those same testers. The check now asks for home/mobile testers first and uses 5 testers instead of 2.
+- **Why:** one Lagos data-centre network could not look up any address, and failed the check in every run that picked it (about half of all runs), which could hide a real outage. In the 29 runs with saved results, every page-load failure came from that network.
+- **Still fails:** when a working tester cannot open or look up Waaiio (the real fault of #537), and when fewer than two networks report, including when testers go offline mid-run (inconclusive, never a pass).
+- **Files:** `scripts/ops/nigeria-reachability-gate.sh`, `.github/workflows/nigeria-reachability.yml`, `scripts/__tests__/nigeria-reachability-gate.test.ts` (new, 17 tests).
+- **Affects:** only this read-only check. No app, database, DNS or provider change.
+- **What could break:** each run uses about 105 of the 250 free Globalping measurements per hour, so several manual runs within an hour can end as inconclusive.
+
+## 2026-12-22 — Template provisioning keeps Meta's real reason for a rejected template
+
+**What changed:**
+
+- `lib/channels/provision-templates.ts` — a failed `message_templates` create recorded only `error.message`, and Meta sends the bare string "Invalid parameter" for most template rejections, so `createData.error?.message || JSON.stringify(createData)` short-circuited on it and the log line said nothing more than "Invalid parameter". Meta's own diagnosis lives in `error.error_user_title`, `error.error_user_msg`, `error.code` and `error.error_subcode`, and `git grep error_user_msg` found no production read of any of them. The failure branch now reads all of those fields (plus `error.type` and `error.fbtrace_id`, the reference Meta support asks for) into a `TemplateCreateFailureDetail`, puts it in `errors[].details` next to the HTTP status, logs it, and composes `errors[].error` from the named fields rather than the first truthy one. This is the diagnostic logging issue #1343 asks for first; it does not attempt to fix any rejected template.
+  - Provider text is treated as untrusted input: control characters are dropped, runs of 40+ identifier characters (credential-shaped rather than prose) become `[REDACTED]`, whitespace is collapsed and each field is length-bounded (300 characters, 60 for `type` and `fbtrace_id`). The previous `details: createData.error || createData` passed Meta's raw, unbounded response straight into the admin route's JSON; it is replaced by the bounded named fields, with a bounded `raw` view kept only when Meta returns a shape none of the fields match.
+- `lib/channels/meta-cloud.ts` — `boundedCode`, which `createTemplate(..., { safeErrors: true })` already used to bound Meta's code and subcode, moves from a closure inside that method to an exported module-level function, so the provisioning loop bounds the same two values the same way instead of adding a second rule. No behaviour change in `createTemplate`.
+- `lib/channels/__tests__/template-create-error-detail.test.ts` — new: 11 tests. The detail survives a `message` of "Invalid parameter" (the case in #1343); the summary names the title, the user message and the code pair; length bounding; credential-run and control-character scrubbing; an out-of-range code or a string subcode is dropped; an unrecognised shape falls back to a bounded `raw`; and through `provisionTemplates` with a stubbed 400 response, `errors[].details` carries `httpStatus`, `code`, `subcode`, `userTitle` and `traceId`, the logger receives the same record, and neither the result nor the log contains the provisioning credential.
+
+**Affects:** the diagnostics for a failed WhatsApp template create — server logs on every provisioning path, and the `errors` array that `GET /api/admin/provision-templates` returns. Nothing a merchant or customer sees.
+
+**What could break:** `errors[].error` is now a composed line ("Invalid parameter - Template Category Is Incorrect - ... (code 100, subcode 2388043)") instead of Meta's `message` alone, and `errors[].details` is the bounded named record instead of Meta's raw error object — anything parsing either string or shape would need updating; the admin route is the only reader and it passes both through untouched. The `created` / `skipped` / `failed` counts, every template definition, which templates are submitted, the withheld-name set and the order-status path are unchanged (pinned by the existing suites: `order-status-provision.test.ts`, `acc-211-template-provisioning.test.ts`, `template-routes-header-auth.test.ts`, 148 tests, 0 skipped).
+
+## 2026-12-22 — List and picker markup convention across the dashboard
+
+**What changed.** Fifteen list, table and picker regions across fourteen dashboard files now carry the `ph-no-capture` class, the markup convention already used on the intake and booking pages and, since PR #1532, on the two shared address suggestion dropdowns. Fourteen carry it on a wrapper element; `components/dashboard/ConsentedCustomerPicker.tsx` carries it on each rendered button instead, which the convention equally supports. `app/dashboard/chat/page.tsx` accounts for two of the fifteen. `lib/__tests__/analytics-no-capture-regions.test.tsx` covers all of them.
+
+**What it affects.** Markup and instrumentation only. Nothing a merchant or customer sees changes: every table, list, picker and card looks and behaves exactly as before, sorting, selection, search and every action button included. The class carries no styling and alters no accessibility semantics.
+
+Within these subtrees the class suppresses the instrumentation library's automatic click events **entirely** — not merely the text they carry — so automatic click counts inside these regions fall to zero. The same class is also the value the session-recording library receives as its `blockClass` option, so those subtrees are no longer serialised into recordings where recording is enabled. Note it is `blockClass`, not the separate `blockSelector` option, which is unset. Page views, page leaves and explicitly captured product events are unaffected, as is everything outside these regions.
+
+**What could break.** Any saved report that counted automatic click events inside one of these regions, whether keyed on the visible label or on the element, will stop seeing them; reports keyed on page or path are unaffected. The class is otherwise additive and has no definition in any stylesheet, Tailwind config or PostCSS config. Five of the regions are `<tbody>` elements, so a future change that moves rows into a different table body must carry the class with them; this is the warning to heed, because it is not fully covered by tests. Note the limit of the tests here: the two rendered-component tests assert real DOM containment, while the remaining assertions check that the marked element is still present in the source, so rows moved into a second table body alongside an untouched marked one would not be caught.
+
 ## 2026-12-22 — Address suggestion list markup
 
 **What changed.** The suggestion dropdown in the two address suggestion components, `components/ui/AddressAutocomplete.tsx` and `components/ui/PlacesAutocomplete.tsx`, carries an additional class on its wrapper. Two tests in `lib/__tests__/places-autocomplete-751.test.tsx` assert it is present on both.
