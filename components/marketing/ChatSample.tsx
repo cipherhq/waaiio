@@ -21,7 +21,7 @@ export function Message({ children, time, mine = false, answers = [], className 
   return (
     <div data-solid="" className={`${styles.message} ${mine ? styles.mine : ''} ${className}`}>
       {children}
-      <time>{time}</time>
+      <span className={styles.time}>{time}</span>
       {answers.map((a) => <span key={a} className={styles.answer}>{a}</span>)}
     </div>
   );

@@ -31,7 +31,7 @@
 .languages button { display: flex; align-items: center; gap: 10px; width: calc(100% + 30px); min-height: 44px; margin-inline: -15px; padding: 0 15px; border-top: 1px solid #e3e6e8; color: #17212b; text-align: left; }
 .languages button:hover { background: #f3f6f5; }
 .languages button:last-child { margin-bottom: -9px; }
-.languages time + button { margin-top: 7px; }
+.languages button:first-of-type { margin-top: 7px; }
 .languages small { color: #5d6b71; font-size: 14px; }
 .languages i { flex: none; width: 20px; height: 20px; margin-left: auto; border: 2px solid #8b979c; border-radius: 50%; }
 .languages button[aria-pressed=true] i { border: 6px solid #0a7d4b; }
@@ -53,7 +53,7 @@
 .desk { height: clamp(430px, 51vw, 760px); margin: clamp(34px, 4.5vw, 64px) 0 0 max(calc((100% - 1320px) / 2 + 56px), 4vw); border-radius: 18px 0 0; overflow: hidden; background: #f9fafb; box-shadow: 0 14px 40px -18px rgba(24, 28, 50, .4); }
 
 /* Now you */
-.try { position: relative; padding-block: clamp(74px, 8.5vw, 132px); overflow: hidden; background: #e6dbff; scroll-margin-top: 64px; }
+.try { position: relative; padding-block: clamp(74px, 8.5vw, 132px); overflow: hidden; background: #e6dbff; scroll-margin-top: calc(var(--announcement-h, 0px) + 64px); }
 
 /* 10:00 am */
 .store { padding-top: clamp(70px, 8vw, 128px); overflow: hidden; background: #bdeed3; }
@@ -94,7 +94,7 @@
 
 @media (min-width: 1024px) {
   .hero { padding-top: calc(72px + clamp(44px, 6vw, 92px)); }
-  .try { scroll-margin-top: 72px; }
+  .try { scroll-margin-top: calc(var(--announcement-h, 0px) + 72px); }
 }
 @media (max-width: 960px) {
   .columns, .heroColumns, .mirrored, .storeColumns, .split, .factColumns { grid-template-columns: minmax(0, 1fr); }

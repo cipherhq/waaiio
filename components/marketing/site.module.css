@@ -35,11 +35,11 @@
 .event { align-self: center; padding: 5px 13px; border-radius: 9px; background: #f1edf8; color: #46505a; font-size: 13.5px; line-height: 1.4; text-align: center; }
 .message { align-self: flex-start; max-width: 92%; overflow: hidden; padding: 12px 15px 9px; border-radius: 17px 17px 17px 4px; background: #fff; color: #111b21; font-size: 17px; line-height: 1.36; white-space: pre-line; overflow-wrap: anywhere; box-shadow: 0 1px 2px rgba(20, 16, 40, .16); }
 .message b { font-weight: 700; }
-.message time { display: block; margin-top: 2px; color: #5c686e; font-size: 12px; text-align: right; }
+.time { display: block; margin-top: 2px; color: #5c686e; font-size: 12px; text-align: right; }
 .mine { align-self: flex-end; border-radius: 17px 17px 4px; background: #d9fdd3; }
-.mine time { color: #4c6b52; }
+.mine .time { color: #4c6b52; }
 .answer { display: flex; align-items: center; justify-content: center; width: calc(100% + 30px); min-height: 50px; margin-inline: -15px; border-top: 1px solid #e4e8ea; color: #0a7f5a; font-size: 17px; font-weight: 500; }
-.message time + .answer { margin-top: 7px; }
+.time + .answer { margin-top: 7px; }
 .answer:last-child { margin-bottom: -9px; }
 .picture { display: block; width: calc(100% + 30px); max-width: none; height: auto; margin: -12px -15px 10px; padding: 12px; background: #e9e3f6; }
 @media (max-width: 560px) { .message { font-size: 16.5px; } }

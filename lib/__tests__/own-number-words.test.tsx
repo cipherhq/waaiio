@@ -92,10 +92,11 @@ function answer(question: string) {
 /** The page's own quotes are curly; the approved wording is compared without minding that. */
 const straight = (s: string) => s.replace(/’/g, "'");
 const MARKETING_OFF = "Not yet. Your own number is coming soon. You can't connect one yet, so there's no need to buy a new SIM. For now, customers reach you on Waaiio's shared number.";
-// Shorter wording agreed by the Owner with the new pages on 2026-12-25.
-const MARKETING_OPEN = "Yes, on any plan. It has to be a number that has never been on WhatsApp. You also need a Facebook business account with a card on it, because Meta bills you for the messages. You can also start on Waaiio's shared number.";
+// Shorter wording agreed by the Owner with the new pages on 2026-12-25, who also asked to keep the two fee sentences word for word.
+const FEES = 'Waaiio adds no WhatsApp message fee. Your Waaiio plan and transaction fees still apply.';
+const MARKETING_OPEN = `Yes, on any plan. It has to be a number that has never been on WhatsApp. You also need a Facebook business account with a card on it, because Meta bills you for the messages. ${FEES} You can also start on Waaiio's shared number.`;
 const HOME_OFF = "No. Customers reach you on Waaiio's shared number. Your own number is coming soon. You can't connect one yet, so there's no need to buy a new SIM.";
-const HOME_OPEN = "No. You can start on Waaiio's shared number. You can connect your own later, on any plan. It has to be a number that has never been on WhatsApp, and Meta bills you for its messages.";
+const HOME_OPEN = `No. You can start on Waaiio's shared number. You can connect your own later, on any plan. It has to be a number that has never been on WhatsApp, and Meta bills you for its messages. ${FEES}`;
 
 describe('home and FAQ (A1 to A4)', () => {
   it.each([[false, HOME_OFF], [true, HOME_OPEN]])('home, open=%s', async (open, expected) => {
@@ -103,6 +104,7 @@ describe('home and FAQ (A1 to A4)', () => {
     render(await HomePage());
     expect(straight(screen.getByRole('heading', { name: 'Do I need my own WhatsApp number?' }).nextElementSibling!.textContent!)).toBe(expected);
     expect(text()).not.toMatch(/Connect WhatsApp|brand-new number/);
+    if (!open) expect(text()).not.toContain('on any plan');
   });
 
   it.each([[false, MARKETING_OFF], [true, MARKETING_OPEN]])('FAQ, open=%s: the page and the Google data say the same', async (open, expected) => {

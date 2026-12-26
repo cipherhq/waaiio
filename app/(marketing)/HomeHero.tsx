@@ -34,7 +34,7 @@ function LanguageExample({ onTry }: { onTry: () => void }) {
       <Event>Kemi’s Fabrics. Tap a language to try it.</Event>
       <div data-solid="" role="group" aria-label="Choose Language" className={`${look.message} ${styles.languages}`}>
         {'🌐 Please choose your preferred language:'}
-        <time>10:20 PM</time>
+        <span className={look.time}>10:20 PM</span>
         {LANGUAGES.map((l) => (
           <button key={l.code} type="button" aria-pressed={l.code === code} onClick={() => { setCode(l.code); setTapped(true); onTry(); }}>
             <span>{l.name}</span>
@@ -177,11 +177,11 @@ export default function HomeHero({ start }: { start: number }) {
     setMotion(!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
     let onScreen = true;
     const update = () => setWatching(onScreen && !document.hidden);
-    const sight = new IntersectionObserver(([entry]) => { onScreen = entry.isIntersecting; update(); });
-    sight.observe(section.current!);
+    const sight = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver(([entry]) => { onScreen = entry.isIntersecting; update(); });
+    sight?.observe(section.current!);
     document.addEventListener('visibilitychange', update);
     return () => {
-      sight.disconnect();
+      sight?.disconnect();
       document.removeEventListener('visibilitychange', update);
     };
   }, []);

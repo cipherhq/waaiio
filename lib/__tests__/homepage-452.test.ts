@@ -10,8 +10,8 @@ import { readFileSync } from 'fs';
 import { resolve } from 'path';
 
 // The home page as agreed on 2026-12-25. What it shows is tested by rendering it, in home-page.test.tsx.
-const homeSrc = ['page.tsx', 'HomeHero.tsx', 'SampleOrders.tsx', 'SampleStore.tsx']
-  .map((file) => readFileSync(resolve(__dirname, '../../app/(marketing)', file), 'utf-8')).join('\n');
+const homeSrc = ['app/(marketing)/page.tsx', 'app/(marketing)/HomeHero.tsx', 'app/(marketing)/SampleOrders.tsx', 'app/(marketing)/SampleStore.tsx', 'components/marketing/TryWaaiio.tsx', 'components/marketing/ChatSample.tsx']
+  .map((file) => readFileSync(resolve(__dirname, '../..', file), 'utf-8')).join('\n');
 const footerSrc = readFileSync(resolve(__dirname, '../../components/marketing/Footer.tsx'), 'utf-8');
 
 const pageSrc = readFileSync(
@@ -72,11 +72,13 @@ describe('#452 homepage simplification — removed claims', () => {
 });
 
 describe('#452 homepage simplification — provider truth', () => {
+  // "FAQ mentions all supported gateways" stood here and asked for five names. The Owner settled on two (2026-12-25).
+  // home-page.test.tsx checks both pages as shown to visitors and to Google.
   it('homepage shows only Stripe and Paystack as payment providers', () => {
     expect(homeSrc).toContain('Stripe');
     expect(homeSrc).toContain('Paystack');
+    expect(homeSrc).not.toMatch(/Flutterwave|\bSquare\b|PayPal/);
   });
-
 });
 
 describe('#452 homepage simplification — pricing and trial', () => {

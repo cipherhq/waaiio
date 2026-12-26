@@ -8,6 +8,8 @@
 - FAQ has its own page, `/faq`, with six topics and a search box. The header and footer link to it. Old links to `/#faq` still land on the home page's short list.
 - Old home page wording is gone: a dash-heavy style, a business-type count, and FAQ answers that no longer matched the product.
 - Online store wording shows only where `NEXT_PUBLIC_SHOP_URL` is set, so it appears by itself when `waaiio.shop` goes live. Own-number wording still follows the own-number switch.
+- Both pages name two payment providers, Paystack and Stripe (Owner decision 2026-12-25). An older test asked the home page FAQ to name five. It is replaced by one that allows exactly these two, on both pages and in the data for Google.
+- Where the pages say Meta bills for messages on your own number, they also say "Waaiio adds no WhatsApp message fee. Your Waaiio plan and transaction fees still apply." The answer about Waaiio riders names no city and no date.
 
 **Files:** `app/(marketing)/page.tsx`, `app/(marketing)/HomeHero.tsx`, `app/(marketing)/SampleOrders.tsx`, `app/(marketing)/SampleStore.tsx`, `app/(marketing)/home.module.css`, `app/(marketing)/faq/`, `components/marketing/` (`site.module.css`, `ChatSample.tsx`, `IconDrift.tsx`, `SiteIcon.tsx`, `TryWaaiio.tsx` new; `Navbar.tsx` and `Footer.tsx` link to `/faq`; two faint grey texts in `LiveBotDemo.tsx` are darker), `app/(marketing)/layout.tsx` (loads the font's width setting), `app/sitemap.ts`, `public/marketing/`. Removed: `app/(marketing)/HomeClient.tsx` and `components/marketing/HeroAutomationFlow.tsx`, which only the old home page used. Tests: `lib/__tests__/home-page.test.tsx` (new) and the home page suites that read the removed files.
 

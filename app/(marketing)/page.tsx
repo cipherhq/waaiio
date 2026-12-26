@@ -125,7 +125,7 @@ export default async function HomePage() {
             <Hour time="7:30 am.">Last night’s orders are on your dashboard.</Hour>
             <p className={look.lead}>Open an order to see the items, the customer and the total. Update the status as you go.</p>
           </div>
-          <div className={styles.desk}><SampleOrders /></div>
+          <div className={styles.desk}><SampleOrders storeOpen={storeOpen} /></div>
         </section>
 
         <section id="try" className={styles.try}>
@@ -219,7 +219,7 @@ export default async function HomePage() {
               <p>No. They tap your link or scan your QR code and the chat opens in the WhatsApp they already have.</p>
               <h3>Do I need my own WhatsApp number?</h3>
               <p>{ownNumberOpen
-                ? 'No. You can start on Waaiio’s shared number. You can connect your own later, on any plan. It has to be a number that has never been on WhatsApp, and Meta bills you for its messages.'
+                ? 'No. You can start on Waaiio’s shared number. You can connect your own later, on any plan. It has to be a number that has never been on WhatsApp, and Meta bills you for its messages. Waaiio adds no WhatsApp message fee. Your Waaiio plan and transaction fees still apply.'
                 : 'No. Customers reach you on Waaiio’s shared number. Your own number is coming soon. You can’t connect one yet, so there’s no need to buy a new SIM.'}</p>
               {storeOpen && (
                 <>

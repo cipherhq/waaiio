@@ -163,6 +163,16 @@ describe('online store wording waits for waaiio.shop', () => {
   });
 });
 
+describe('payment providers (Owner 2026-12-25: only Paystack and Stripe)', () => {
+  it.each([['home', HomePage], ['FAQ', FaqPage]] as const)('%s names exactly these two, on the page and to Google', async (_name, Page) => {
+    vi.stubEnv('NEXT_PUBLIC_SHOP_URL', 'https://waaiio.shop');
+    render(await Page());
+    // The text includes the page's data for Google.
+    const named = text().match(/Paystack|Stripe|Flutterwave|Square|PayPal/gi)!;
+    expect([...new Set(named)].sort()).toEqual(['Paystack', 'Stripe']);
+  });
+});
+
 describe('home page', () => {
   it('has one main heading, then the day in order', async () => {
     vi.stubEnv('NEXT_PUBLIC_SHOP_URL', 'https://waaiio.shop');
@@ -192,6 +202,18 @@ describe('home page', () => {
     expect(screen.getByRole('link', { name: 'See plans and fees' }).getAttribute('href')).toBe('/pricing');
   });
 
+  it.each([['', 0], ['https://waaiio.shop', 1]])('the sample orders add up, and one is from the web only with NEXT_PUBLIC_SHOP_URL=%s', async (url, web) => {
+    vi.stubEnv('NEXT_PUBLIC_SHOP_URL', url);
+    render(await HomePage());
+    const orders = within(screen.getByRole('img', { name: /orders page with sample orders/ }));
+    const count = (words: RegExp) => orders.queryAllByText(words).length;
+    const tile = (name: string) => orders.getAllByText(name)[0].nextElementSibling!.textContent;
+    expect(tile('Total Orders')).toBe(String(count(/^WA-OR-\d+$/)));
+    // The real Orders page counts confirmed and processing orders as pending.
+    expect(tile('Pending')).toBe(String(count(/^(confirmed|processing)$/)));
+    expect(count(/^Web$/)).toBe(web);
+  });
+
   it('every link on the home and FAQ pages goes somewhere real', async () => {
     render(<>{await HomePage()}{await FaqPage()}</>);
     const links = [...new Set(screen.getAllByRole('link', { hidden: true }).map((l) => l.getAttribute('href')!))];
@@ -210,6 +232,12 @@ describe('FAQ page', () => {
     expect(data.mainEntity.length).toBeGreaterThan(15);
     expect(data.mainEntity.map((e: { name: string; acceptedAnswer: { text: string } }) => [e.name, e.acceptedAnswer.text]))
       .toEqual(questions().map((d) => [d.querySelector('summary')!.textContent, d.querySelector('p')!.textContent]));
+  });
+
+  it('promises no Waaiio riders, city or date', async () => {
+    render(await FaqPage());
+    expect(screen.getByText('Will Waaiio provide riders?').nextElementSibling!.textContent).toBe('Not yet. Shops arrange their own delivery today.');
+    expect(text()).not.toContain('Lagos');
   });
 
   it('search keeps only matching questions, opens them, and closes them again', async () => {

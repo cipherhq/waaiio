@@ -48,7 +48,7 @@ export function faqTopics({ ownNumberOpen, storeOpen }: { ownNumberOpen: boolean
       id: 'delivery', title: 'Delivery', icon: 'rider', questions: [
         { q: 'Can I send orders with my own riders?', a: 'Yes, on Pro, Premium and the free trial. Add each rider by name and WhatsApp number. When a paid order is ready, riders on duty get the job.' },
         { q: 'Can I set my own delivery prices?', a: 'Yes. Make a list of areas in Settings and give each one a price.' },
-        { q: 'Will Waaiio provide riders?', a: 'That’s coming, starting in Lagos. For now you use your own riders.' },
+        { q: 'Will Waaiio provide riders?', a: 'Not yet. Shops arrange their own delivery today.' },
       ],
     },
     {
@@ -56,7 +56,7 @@ export function faqTopics({ ownNumberOpen, storeOpen }: { ownNumberOpen: boolean
         {
           q: 'Can I use my own WhatsApp number?',
           a: ownNumberOpen
-            ? 'Yes, on any plan. It has to be a number that has never been on WhatsApp. You also need a Facebook business account with a card on it, because Meta bills you for the messages. You can also start on Waaiio’s shared number.'
+            ? 'Yes, on any plan. It has to be a number that has never been on WhatsApp. You also need a Facebook business account with a card on it, because Meta bills you for the messages. Waaiio adds no WhatsApp message fee. Your Waaiio plan and transaction fees still apply. You can also start on Waaiio’s shared number.'
             : 'Not yet. Your own number is coming soon. You can’t connect one yet, so there’s no need to buy a new SIM. For now, customers reach you on Waaiio’s shared number.',
         },
         { q: 'Which languages does the bot speak?', a: 'English on every plan. Pro can add two from Nigerian Pidgin, Yoruba, Igbo and Hausa. Premium has all of them.' },
