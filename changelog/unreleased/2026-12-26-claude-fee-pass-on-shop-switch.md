@@ -51,6 +51,11 @@ M628's change-history table.
   read on the settings table. Review on PR #1589 proved the migration check succeeds on a widened
   grant and that two database tests fail on it, so the attribution was corrected here, in the
   migration header and in the PR body.
+- **A test that could be deleted without anyone noticing.** The handler suite rides the main test
+  job, so removing or renaming the file would have left CI green — which is how a comment citing a
+  file that did not exist survived two pushes. `.github/workflows/ci.yml` now runs it as its own
+  step behind a bare `test -f` and an exact count with no skips, the way the M706 database proof is
+  gated. Raised by review on PR #1589.
 - **Recorded, not fixed here.** `service_role` holds table writes the design does not need, and
   the writer is atomic per call rather than forcing every path through it, so a future path could
   change the switch without a history row. Both tables are empty and the feature is inert, and
