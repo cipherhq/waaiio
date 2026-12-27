@@ -33,7 +33,7 @@ export default async function FaqPage() {
   return (
     <>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: serializeJsonLd(jsonLd) }} />
-      <FaqList topics={topics} />
+      <FaqList topics={topics} title="Questions and answers" searchLabel="Search the questions" examples="For example: refund, rider, language" />
       <TryWaaiio />
     </>
   );
