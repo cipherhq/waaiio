@@ -29,4 +29,32 @@ describe('public country pricing', () => {
     expect(screen.queryByText('8%')).toBeNull();
     expect(screen.getAllByText('1.5%').length).toBeGreaterThan(0);
   });
+
+  // F18/S12 slice 7: when the server enables more than monthly, the page shows a cadence chooser with the
+  // per-cadence saving and renewal, and never a "coming soon" teaser (Q2=A). Synthetic amounts only.
+  it('shows cadence options with saving + renewal when enabled, and never a coming-soon teaser', async () => {
+    vi.stubGlobal('IntersectionObserver', class { observe() {} unobserve() {} disconnect() {} });
+    const ngWithBilling = {
+      ...countries[0],
+      billing: {
+        enabledIntervals: ['month', 'quarter', 'year'],
+        tiers: {
+          growth: { quarter: { amountMajor: 139650, savingPct: 5 }, year: { amountMajor: 529200, savingPct: 10 } },
+          business: { quarter: { amountMajor: 282150, savingPct: 5 }, year: { amountMajor: 1069200, savingPct: 10 } },
+        },
+      },
+    };
+    const resp = { ok: true, json: async () => ({ trialDays: 14, annualDiscountPercentage: 10, tierFees: { free: { feePercentage: 2.5 }, growth: { feePercentage: 1.5 }, business: { feePercentage: 1 } }, categoryFees: {}, byoFeePolicy: '', country: ngWithBilling, countries }) };
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(resp));
+    render(<PricingPage />);
+    await screen.findByRole('button', { name: 'Pay quarterly' });
+    // Q2=A: no "coming soon" teaser anywhere
+    expect(screen.queryByText(/coming soon/i)).toBeNull();
+    // default view is monthly — no saving line yet
+    expect(screen.queryByText(/You save/)).toBeNull();
+    // choose quarterly → saving + renewal appear (display only; amount equals what checkout would charge)
+    fireEvent.click(screen.getByRole('button', { name: 'Pay quarterly' }));
+    expect(screen.getAllByText('You save 5%').length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/^Renews /).length).toBeGreaterThan(0);
+  });
 });

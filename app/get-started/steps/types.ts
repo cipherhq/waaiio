@@ -7,6 +7,10 @@ import type {
 } from '@/lib/constants';
 import type { CapabilityId } from '@/lib/capabilities/types';
 import type { CountryRow } from '@/lib/countries';
+import type { BillingInterval } from '@/lib/payments/billingInterval';
+
+/** F18/S12 slice 7: per-paid-tier term totals for each enabled non-month cadence (display only). */
+export type BillingTierCadences = Record<string, Partial<Record<BillingInterval, { amountMajor: number; savingPct: number }>>>;
 
 export type WizardStep = 'auth' | 'category' | 'features' | 'plan' | 'details' | 'alerts' | 'success';
 export type AuthSubStep = 'phone' | 'otp';
@@ -89,6 +93,13 @@ export interface StepPlanProps {
   requiredPlan: 'free' | 'growth' | 'business';
   localTiers: ReturnType<typeof import('@/lib/constants').getPricingTiers>;
   setStep: (v: WizardStep) => void;
+  // F18/S12 slice 7 (display only): the cadence the shop will pay on, the cadences the server enables for
+  // this country (month-only by default → no chooser, unchanged flow), and per-tier term totals to show.
+  // Optional with month-only defaults in the component, so a standalone render stays the inert monthly flow.
+  billingInterval?: BillingInterval;
+  setBillingInterval?: (v: BillingInterval) => void;
+  enabledIntervals?: BillingInterval[];
+  billingTiers?: BillingTierCadences | null;
 }
 
 export interface StepDetailsProps {

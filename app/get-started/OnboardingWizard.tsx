@@ -20,6 +20,7 @@ import {
 import { getCategoryList, getCategoryByKey, getCategoryGroups } from '@/lib/categoryConfig';
 import { useCategoryConfig } from '@/hooks/useCategoryConfig';
 import { loadCountries, getCountryList, getCountry, type CountryRow } from '@/lib/countries';
+import { type BillingInterval } from '@/lib/payments/billingInterval';
 import { CAPABILITIES, isSelfServiceCapabilityId, type CapabilityId } from '@/lib/capabilities/types';
 import { preBusinessTierRequirements } from '@/shared/capabilities';
 import { useOnboardingPersistence, clearOnboardingDraft, type OnboardingDraft } from '@/hooks/useOnboardingPersistence';
@@ -130,7 +131,9 @@ function OnboardingWizard() {
   const { isLoaded: isCategoryConfigLoaded } = useCategoryConfig(); // #682: track DB load state
   const router = useRouter();
   // #270: monthly-only — ignore legacy ?billing=annual query param
-  const billingInterval = 'month' as const;
+  // F18/S12 slice 7: the cadence the shop will pay on. Defaults to monthly; only a country whose config
+  // enables more than 'month' ever shows a chooser (StepPlan), so this stays 'month' until then (inert).
+  const [billingInterval, setBillingInterval] = useState<BillingInterval>('month');
   const successBusinessId = getQueryParam('business_id');
   const successStep = getQueryParam('step');
 
@@ -207,7 +210,14 @@ function OnboardingWizard() {
     trialDays: number;
     annualDiscountPercentage: number;
     tierFees: Record<string, { feePercentage: number }>;
-    country: { pricing: Record<string, { price: number; feeFlat: number; feePercentage: number }> };
+    country: {
+      pricing: Record<string, { price: number; feeFlat: number; feePercentage: number }>;
+      // F18/S12 slice 7 (display only): enabled cadences + per-paid-tier term totals for this country.
+      billing?: {
+        enabledIntervals: BillingInterval[];
+        tiers: Record<string, Partial<Record<BillingInterval, { amountMajor: number; savingPct: number }>>>;
+      };
+    };
   } | null>(null);
   const [pricingUnavailable, setPricingUnavailable] = useState(false);
   const [pricingRetryKey, setPricingRetryKey] = useState(0);
@@ -228,6 +238,18 @@ function OnboardingWizard() {
     }
     loadPricing();
   }, [selectedCountry, pricingRetryKey]);
+
+  // F18/S12 slice 7 (display only): the cadences the server enables for the selected country, and the
+  // per-tier term totals to show. Month-only by default (inert) → StepPlan shows no chooser. If the chosen
+  // cadence is not enabled for the current country (e.g. after switching country), fall back to monthly so
+  // the subscribe gate can never be handed an interval this country refuses.
+  const enabledIntervals: BillingInterval[] = pricingProjection?.country?.billing?.enabledIntervals ?? ['month'];
+  const billingTiers = pricingProjection?.country?.billing?.tiers ?? null;
+  const enabledKey = enabledIntervals.join(',');
+  useEffect(() => {
+    if (!enabledIntervals.includes(billingInterval)) setBillingInterval('month');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enabledKey, billingInterval]);
 
   // Category
   const [category, setCategory] = useState<BusinessCategoryKey | ''>('');
@@ -1137,6 +1159,10 @@ function OnboardingWizard() {
                 requiredPlan={requiredPlan}
                 localTiers={localTiers}
                 setStep={setStep}
+                billingInterval={billingInterval}
+                setBillingInterval={setBillingInterval}
+                enabledIntervals={enabledIntervals}
+                billingTiers={billingTiers}
               />
             ) : (
               <PricingLoadingOrUnavailable loading={!pricingUnavailable} onRetry={() => setPricingRetryKey(k => k + 1)} onBack={() => setStep('category')} />
