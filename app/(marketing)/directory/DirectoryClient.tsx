@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useRef } from 'react';
 import Link from 'next/link';
+import { CAPABILITY_MAP, type CapabilityId } from '@/lib/capabilities/types';
 import { formatCurrency, type CountryCode } from '@/lib/constants';
 import { buildShortMerchantLink } from '@/lib/url';
 
@@ -217,7 +218,7 @@ export default function DirectoryClient() {
                         <div className="mt-3 flex flex-wrap gap-1">
                           {biz.capabilities.slice(0, 5).map(cap => (
                             <span key={cap} className="rounded-full bg-brand-50 px-2 py-0.5 text-[10px] font-medium text-brand-700">
-                              {CAPABILITY_LABELS[cap] || cap}
+                              {CAPABILITY_LABELS[cap] || CAPABILITY_MAP[cap as CapabilityId]?.label || cap}
                             </span>
                           ))}
                           {biz.capabilities.length > 5 && (
@@ -234,7 +235,7 @@ export default function DirectoryClient() {
                               onClick={() => setExpanded(isExpanded ? null : biz.id)}
                               className="text-xs font-medium text-brand hover:underline"
                             >
-                              {isExpanded ? 'Hide' : 'View'} {biz.services.length} services
+                              {isExpanded ? 'Hide' : 'View'} {biz.services.length} {biz.services.length === 1 ? 'service' : 'services'}
                             </button>
                             {isExpanded && (
                               <div className="mt-2 space-y-1">
