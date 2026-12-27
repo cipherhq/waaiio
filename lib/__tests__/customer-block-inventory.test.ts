@@ -116,6 +116,7 @@ const NOT_CUSTOMERS = [
   'lib/payouts/refund-emails.ts', // refund fix PR 6a: W10, W13, N32, N36 to the shop owner (the weekly job's switch-on goes through it)
   'lib/messaging/reply-warnings.ts', // M602: fair-use 80% / 100% / credit-empty warnings to the shop owner
   'lib/messaging/reply-price-notice.ts', // M602 O3: extra WhatsApp reply price change, to the shop owner
+  'lib/notifications/starter-dormancy-notices.ts', // F16 (M713): Starter quiet-shop 7-day/on-day warnings to the shop owner, never a customer
   'lib/waaiio-delivery/refunds.ts', // M609: copy of each Waaiio Delivery refund to Waaiio's own inbox (hello@), never a customer
   'lib/waaiio-delivery/desk-alerts.ts', // M688 PR-5b: desk alert email backup + daily Owner report, to desk/Owner addresses, never a customer
 ];
