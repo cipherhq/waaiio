@@ -87,6 +87,13 @@ export function getOrderConfirmationMessage(opts: {
   countryCode?: CountryCode;
   subscriptionTier?: string | null;
   lang?: string;
+  /**
+   * Heading. Defaults to the post-payment one, 'confirm.order_confirmed' ("Order Confirmed!"), which
+   * send-confirmation.ts sends once the webhook has the money and which a free order also gets.
+   * A caller composing this summary BEFORE payment passes 'ordering.order_received'
+   * ("Order Received!"): the order is recorded, not paid for (Owner decision 2026-12-27).
+   */
+  titleKey?: string;
 }): string {
   const cc = opts.countryCode || 'NG';
   const l = opts.lang || 'en';
@@ -102,7 +109,7 @@ export function getOrderConfirmationMessage(opts: {
   }
 
   const lines = [
-    getFlowCopy(l, 'confirm.order_confirmed'),
+    getFlowCopy(l, opts.titleKey || 'confirm.order_confirmed'),
     '',
     `🛒 ${opts.businessName}`,
     `🔑 ${getFlowCopy(l, 'confirm.lbl_ref')} *${opts.referenceCode}*`,
