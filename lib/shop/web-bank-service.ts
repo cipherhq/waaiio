@@ -25,6 +25,10 @@ export type ManagedStatus = {
   offer_state: string | null;
   accepted_proof_id: string | null;
   checkout_url: string | null;
+  /** The customer's own order total, from the order row the status function already reads
+   *  (#1608@r6 S3.1c). Optional on purpose: a payload without it means no passed-on payment fee
+   *  line is computed and the charge proceeds at the sale alone. */
+  total_amount?: number;
 };
 export type ManagedReceipt = {
   offer_id: string; reference: string; state: string; currency: string; amount_minor: number;

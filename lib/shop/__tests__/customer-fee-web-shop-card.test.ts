@@ -47,25 +47,33 @@ const access: Extract<ManagedAccess, { kind: 'managed' }> = {
   tender: { order_id: ORDER, business_id: BIZ, customer_user_id: CUSTOMER, winner_payment_id: null, verified_phone: '+2348011111111' },
   digest: 'a'.repeat(64),
   status: { order_id: ORDER, reference_code: 'ORD-1', order_status: 'pending', method: 'card', revision: 1, state: 'open',
-    card_deadline: '2026-12-30T12:00:00Z', bank_deadline: null, offer_id: null, offer_state: null, accepted_proof_id: null, checkout_url: null },
+    card_deadline: '2026-12-30T12:00:00Z', bank_deadline: null, offer_id: null, offer_state: null, accepted_proof_id: null,
+    checkout_url: null, total_amount: SALE },
 };
+
+/** The status payload the route holds, with the order total it carries (#1608@r6 S3.1c). Passing
+ *  `undefined` is a payload without the key, which must charge the sale alone. */
+const accessWith = (total: number | undefined): Extract<ManagedAccess, { kind: 'managed' }> =>
+  ({ ...access, status: { ...access.status, total_amount: total } });
 
 /**
  * The database as this path actually behaves: prepare accepts the line only when the goods figure
  * the handler passed is the order total the database itself holds, and dispatch then reports the
  * charge the database stored. `stored` is what `payments.amount` would hold.
  */
-function world(opts: { orderTotal?: number | null } = {}) {
-  const total = opts.orderTotal === undefined ? SALE : opts.orderTotal;
+function world(opts: { orderTotal?: number } = {}) {
+  /** The total the ORDER ROW holds, which is what prepare reads and stores. The status payload's
+   *  figure is passed separately, and the database accepts a line only when the two agree. */
+  const total = opts.orderTotal ?? SALE;
   const route = { locator_kind: 'none', locator_id: null, payment_origin: 'platform', provider_connection_id: null,
     payout_destination: null, byo_platform_subaccount: null, account_identity: 'paystack:123:test' };
-  const state = { stored: SALE, line: null as number | null };
+  const state = { stored: total, line: null as number | null };
   const rpc = vi.fn(async (name: string, args: Record<string, unknown>): Promise<{ error: null; data: unknown }> => {
     if (name.includes('card_prepare')) {
       const line = args.p_customer_fee as number | null;
       // The database's own acceptance, mirrored: S2.1's goods assert and a positive line below the sale.
-      state.line = line != null && args.p_fee_goods === total && args.p_fee_config != null && line > 0 && line < SALE ? line : null;
-      state.stored = SALE + (state.line ?? 0);
+      state.line = line != null && args.p_fee_goods === total && args.p_fee_config != null && line > 0 && line < total ? line : null;
+      state.stored = total + (state.line ?? 0);
       return { error: null, data: { attempt_id: ATTEMPT, payment_id: PAYMENT, state: 'pre_dispatch' } };
     }
     const context = { ...route, metadata_connection_id: null, fee_total: WAAIIO_FEE, credential_revision: null, attempt_id: ATTEMPT,
@@ -79,8 +87,8 @@ function world(opts: { orderTotal?: number | null } = {}) {
   const from = (table: string) => {
     const q: Record<string, unknown> = {};
     q.select = () => q; q.eq = () => q;
-    q.maybeSingle = async () => ({ error: null, data: table === 'orders' ? (total === null ? null : { total_amount: total })
-      : table === 'payout_accounts' ? { id: null, gateway: 'paystack', subaccount_code: null, stripe_account_id: null }
+    if (table === 'orders') throw new Error('the managed card route must not read orders (#1608@r6 S3.1c)');
+    q.maybeSingle = async () => ({ error: null, data: table === 'payout_accounts' ? { id: null, gateway: 'paystack', subaccount_code: null, stripe_account_id: null }
       : { payout_mode: 'platform_managed', payment_channels: ['card'] } });
     return q;
   };
@@ -131,22 +139,32 @@ describe('M711 the managed web-shop card charges what the database stored', () =
     expect(initBody().amount).toBe(SALE * 100);
   });
 
-  it('S2.1: the goods figure passed is the order total this handler read, and the writer is asked for that order', async () => {
+  it('S2.1/S3.1c: the goods figure passed is the total the status payload carries, and the writer is asked for it', async () => {
     fee.answer = { fee: LINE, configVersionId: CONFIG };
     const w = world({ orderTotal: 2_500 }); fetchMock.mockResolvedValueOnce(identity()).mockResolvedValueOnce(created());
-    await launchManagedCard(w.service, access, REQUEST);
+    await launchManagedCard(w.service, accessWith(2_500), REQUEST);
     expect(fee.seen).toHaveLength(1);
     expect(fee.seen[0]).toMatchObject({ businessId: BIZ, goodsMajor: 2_500, eligibleKind: true, transactionCategory: 'ordering' });
     expect(prepareArgs(w).p_fee_goods).toBe(2_500);
   });
 
-  it('F5 fail-closed: an order total that cannot be read passes no line and still charges the sale', async () => {
+  it('S3.1c fail-closed: a status payload with no order total passes no line and still charges the sale', async () => {
     fee.answer = { fee: LINE, configVersionId: CONFIG };
-    const w = world({ orderTotal: null }); fetchMock.mockResolvedValueOnce(identity()).mockResolvedValueOnce(created());
-    expect(await launchManagedCard(w.service, access, REQUEST)).toBeTruthy();
+    const w = world(); fetchMock.mockResolvedValueOnce(identity()).mockResolvedValueOnce(created());
+    expect(await launchManagedCard(w.service, accessWith(undefined), REQUEST)).toBeTruthy();
     expect(fee.seen).toHaveLength(0);
     expect(prepareArgs(w)).toMatchObject({ p_customer_fee: null, p_fee_goods: null });
     expect(initBody().amount).toBe(SALE * 100);
+  });
+
+  it('S2.1 fail-closed: a status total the database does not hold is refused, and the sale alone is charged', async () => {
+    fee.answer = { fee: LINE, configVersionId: CONFIG };
+    // The payload says one total, the order row holds another: the database refuses the line.
+    const w = world({ orderTotal: SALE + 1 }); fetchMock.mockResolvedValueOnce(identity()).mockResolvedValueOnce(created());
+    expect(await launchManagedCard(w.service, accessWith(SALE), REQUEST)).toBeTruthy();
+    expect(prepareArgs(w).p_fee_goods).toBe(SALE);
+    expect(w.state.stored).toBe(SALE + 1);
+    expect(initBody().amount).toBe(Math.round(w.state.stored * 100));
   });
 
   it('G1b: 6c changes no split figure — the split still answers to Waaiio\'s fee on the sale', async () => {

@@ -1,4 +1,4 @@
--- ROLLBACK for M711 (the managed web-shop card charge carries the passed-on payment fee, #1608@r5).
+-- ROLLBACK for M711 (the managed web-shop card charge carries the passed-on payment fee, #1608@r6).
 -- Apply as a reviewed migration, with the Owner's authorization, AFTER the application has been
 -- reverted to a build that calls public.svc_web_bank_card_prepare_651 with nine arguments.
 --
@@ -141,6 +141,38 @@ GRANT EXECUTE ON FUNCTION private.web_bank_service_card_prepare_651(uuid,uuid,in
 ALTER FUNCTION public.svc_web_bank_card_prepare_651(uuid,uuid,integer,uuid,text,uuid,text,jsonb,uuid) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.svc_web_bank_card_prepare_651(uuid,uuid,integer,uuid,text,uuid,text,jsonb,uuid) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.svc_web_bank_card_prepare_651(uuid,uuid,integer,uuid,text,uuid,text,jsonb,uuid) TO service_role;
+
+-- 2b. The status payload loses the order total again (#1608@r6 S3.1c). An in-place body rewrite,
+-- same signature, so there is nothing to drop: this restores M647's exact current text. It must run
+-- before any later in-place rewrite of the same function, for the reason in this file's header.
+CREATE OR REPLACE FUNCTION private.web_bank_service_status_647(p_business uuid, p_order uuid, p_customer uuid, p_digest text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE t public.web_order_tenders%ROWTYPE; o public.orders%ROWTYPE; offer public.web_order_bank_offers%ROWTYPE; a private.web_bank_checkout_artifacts_647%ROWTYPE;
+BEGIN
+  t:=private.web_bank_customer_lock_647(p_business,p_order,p_customer,p_digest);
+  IF t.order_id IS NULL THEN RETURN NULL; END IF;
+  SELECT * INTO o FROM public.orders WHERE id=p_order;
+  SELECT * INTO offer FROM public.web_order_bank_offers WHERE order_id=p_order AND revision=t.revision;
+  IF t.state='open' AND t.method='card' AND t.card_deadline>clock_timestamp() AND o.status='pending' THEN
+    SELECT x.* INTO a FROM private.web_bank_checkout_artifacts_647 x
+      JOIN public.web_order_card_attempts c ON c.id=x.attempt_id JOIN public.payments p ON p.id=c.payment_id
+      WHERE c.order_id=p_order AND c.business_id=p_business AND c.revision=t.revision AND c.state='dispatched'
+        AND p.status='pending' AND p.provider_init_state='provider_confirmed' AND p.finalization_processing_at IS NULL AND p.finalization_completed_at IS NULL;
+  END IF;
+  RETURN jsonb_build_object('order_id',p_order,'reference_code',o.reference_code,'order_status',o.status,
+    'method',t.method,'revision',t.revision,'state',t.state,'card_deadline',t.card_deadline,'bank_deadline',t.bank_deadline,
+    'offer_id',offer.id,'offer_state',offer.state,'accepted_proof_id',offer.accepted_proof_id,
+    'checkout_url',a.checkout_url);
+END;
+$function$;
+
+ALTER FUNCTION private.web_bank_service_status_647(uuid,uuid,uuid,text) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.web_bank_service_status_647(uuid,uuid,uuid,text) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION private.web_bank_service_status_647(uuid,uuid,uuid,text) TO service_role;
 
 -- 3. The M711 signatures go, so no caller can pass a line into a reverted chain.
 DROP FUNCTION IF EXISTS public.svc_web_bank_card_prepare_651(uuid,uuid,integer,uuid,text,uuid,text,jsonb,uuid,numeric,numeric,uuid);

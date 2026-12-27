@@ -121,6 +121,25 @@ describe('M711 the managed web-shop card stores and charges one total (real PG17
     }
   });
 
+  it('S3.1c the status payload carries the order total, and a line computed from it is accepted', async () => {
+    const b = await managed(), r = platform(), line = 5;
+    // Where the application gets the goods figure: the customer's own status payload, which reads
+    // the order row under business+order+customer+digest. The application cannot read that table.
+    const status = await role('service_role', () => svc('status', [b.s.business, b.order, b.s.owner, b.secret]));
+    expect(Number(status.total_amount)).toBe(SALE);
+    expect(status).toMatchObject({ order_id: b.order, method: 'card', state: 'open' });
+    // A different customer's digest gets nothing at all, so the figure stays inside that scope.
+    expect(await role('service_role', () => svc('status', [b.s.business, b.order, b.s.owner, digest()]))).toBeNull();
+    // Driven from exactly that figure, prepare accepts the line and stores sale + line.
+    const p = await role('service_role', () => prep(b, r, line, Number(status.total_amount), config));
+    expect(Number((await payment(b))[0].amount)).toBe(SALE + line);
+    expect(Number((await payment(b))[0].customer_fee_amount)).toBe(line);
+    // And `public.orders` is readable by no application role, which is why this path exists.
+    for (const grantee of ['service_role', 'authenticated', 'anon']) {
+      expect(await val('SELECT has_table_privilege($1,$2,$3) r', [grantee, 'public.orders', 'SELECT'])).toBe(false);
+    }
+  });
+
   it('F1/S2.2 a line is stored once: the attempt, the binding and the payment all hold sale + line', async () => {
     const b = await managed(), r = platform(), line = 5;
     const p = await role('service_role', () => prep(b, r, line, SALE, config));

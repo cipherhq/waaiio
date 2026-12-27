@@ -136,7 +136,7 @@ jobs:
           set -euo pipefail
           test -f lib/shop/__tests__/customer-fee-web-shop-card.test.ts
           npx vitest run lib/shop/__tests__/customer-fee-web-shop-card.test.ts --reporter=json --outputFile.json=customer-fee-web-shop-card.json
-          node -e "const r=require('./customer-fee-web-shop-card.json');const t=r.testResults.flatMap(s=>s.assertionResults||[]);if(!r.success||t.length!==6||t.some(x=>x.status!=='passed')||r.numPendingTests||r.numTodoTests)throw new Error('Expected all 6 web-shop card fee tests to pass without skips');console.log('Customer fee web-shop card proof: '+t.length+' passed, 0 skipped')"
+          node -e "const r=require('./customer-fee-web-shop-card.json');const t=r.testResults.flatMap(s=>s.assertionResults||[]);if(!r.success||t.length!==7||t.some(x=>x.status!=='passed')||r.numPendingTests||r.numTodoTests)throw new Error('Expected all 7 web-shop card fee tests to pass without skips');console.log('Customer fee web-shop card proof: '+t.length+' passed, 0 skipped')"
       - name: Build
         env:
           NODE_OPTIONS: --max-old-space-size=6144
@@ -5176,7 +5176,7 @@ jobs:
           const fs = require('node:fs');
           const report = JSON.parse(fs.readFileSync('customer-fee-web-shop-card-711.json', 'utf8'));
           const tests = report.testResults.flatMap(suite => suite.assertionResults || []);
-          if (!report.success || tests.length !== 10 || tests.some(test => test.status !== 'passed') || report.numPendingTests || report.numTodoTests || report.numFailedTests) throw new Error('Expected all 10 M711 tests to pass without skips');
+          if (!report.success || tests.length !== 11 || tests.some(test => test.status !== 'passed') || report.numPendingTests || report.numTodoTests || report.numFailedTests) throw new Error('Expected all 11 M711 tests to pass without skips');
           const receipt = { sha: process.env.TESTED_COMMIT_SHA, file: 'lib/__tests__/customer-fee-web-shop-card-711.pg.test.ts', passed: tests.length, skipped: 0, database: 'full migration-replayed disposable PostgreSQL17' };
           fs.writeFileSync('customer-fee-web-shop-card-711.receipt.json', JSON.stringify(receipt, null, 2));
           console.log(JSON.stringify(receipt));

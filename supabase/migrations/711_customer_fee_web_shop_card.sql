@@ -195,6 +195,42 @@ ALTER FUNCTION public.svc_web_bank_card_prepare_651(uuid,uuid,integer,uuid,text,
 REVOKE ALL ON FUNCTION public.svc_web_bank_card_prepare_651(uuid,uuid,integer,uuid,text,uuid,text,jsonb,uuid,numeric,numeric,uuid) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.svc_web_bank_card_prepare_651(uuid,uuid,integer,uuid,text,uuid,text,jsonb,uuid,numeric,numeric,uuid) TO service_role;
 
+-- 4b. The goods figure the application computes the line for (#1608@r6 S3.1c). The application
+-- cannot read public.orders: no role but postgres holds a privilege on it, so every read of that
+-- table goes through a SECURITY DEFINER function. This one already reads the order row under the
+-- customer's own business+order+customer+digest scope and already returns two of its columns; it
+-- now also returns the order's own total, which is the figure that customer is about to pay.
+-- An in-place body rewrite, same signature, one added key: no new overload, nothing dropped, and
+-- public.svc_web_bank_status_647 delegates to it unchanged. Body is M647's current text verbatim.
+CREATE OR REPLACE FUNCTION private.web_bank_service_status_647(p_business uuid, p_order uuid, p_customer uuid, p_digest text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE t public.web_order_tenders%ROWTYPE; o public.orders%ROWTYPE; offer public.web_order_bank_offers%ROWTYPE; a private.web_bank_checkout_artifacts_647%ROWTYPE;
+BEGIN
+  t:=private.web_bank_customer_lock_647(p_business,p_order,p_customer,p_digest);
+  IF t.order_id IS NULL THEN RETURN NULL; END IF;
+  SELECT * INTO o FROM public.orders WHERE id=p_order;
+  SELECT * INTO offer FROM public.web_order_bank_offers WHERE order_id=p_order AND revision=t.revision;
+  IF t.state='open' AND t.method='card' AND t.card_deadline>clock_timestamp() AND o.status='pending' THEN
+    SELECT x.* INTO a FROM private.web_bank_checkout_artifacts_647 x
+      JOIN public.web_order_card_attempts c ON c.id=x.attempt_id JOIN public.payments p ON p.id=c.payment_id
+      WHERE c.order_id=p_order AND c.business_id=p_business AND c.revision=t.revision AND c.state='dispatched'
+        AND p.status='pending' AND p.provider_init_state='provider_confirmed' AND p.finalization_processing_at IS NULL AND p.finalization_completed_at IS NULL;
+  END IF;
+  RETURN jsonb_build_object('order_id',p_order,'reference_code',o.reference_code,'order_status',o.status,
+    'method',t.method,'revision',t.revision,'state',t.state,'card_deadline',t.card_deadline,'bank_deadline',t.bank_deadline,
+    'offer_id',offer.id,'offer_state',offer.state,'accepted_proof_id',offer.accepted_proof_id,
+    'checkout_url',a.checkout_url,'total_amount',o.total_amount);
+END;
+$function$;
+
+ALTER FUNCTION private.web_bank_service_status_647(uuid,uuid,uuid,text) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.web_bank_service_status_647(uuid,uuid,uuid,text) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION private.web_bank_service_status_647(uuid,uuid,uuid,text) TO service_role;
+
 -- 5. No path may write a managed card payment while ignoring the line (S3.1a). The old overloads go.
 DROP FUNCTION IF EXISTS public.svc_web_bank_card_prepare_651(uuid,uuid,integer,uuid,text,uuid,text,jsonb,uuid);
 DROP FUNCTION IF EXISTS private.web_bank_service_card_prepare_651(uuid,uuid,integer,uuid,text,uuid,text,jsonb,uuid);
@@ -224,6 +260,20 @@ BEGIN
     WHERE (n.nspname='private' AND p.proname LIKE 'web_bank_service_card_prepare_6%')
        OR (n.nspname='public' AND p.proname LIKE 'svc_web_bank_card_prepare_6%');
   IF v_count<>3 THEN RAISE EXCEPTION 'M711: expected 3 prepare functions after the drops, found %', v_count; END IF;
+
+  -- S3.1a, extended in r6: exactly one status function, its signature unchanged, its authority intact.
+  SELECT count(*) INTO v_count FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+    WHERE n.nspname='private' AND p.proname='web_bank_service_status_647';
+  IF v_count<>1 THEN RAISE EXCEPTION 'M711: expected exactly 1 private.web_bank_service_status_647, found %', v_count; END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+    WHERE n.nspname='private' AND p.proname='web_bank_service_status_647'
+      AND pg_get_function_identity_arguments(p.oid)='p_business uuid, p_order uuid, p_customer uuid, p_digest text'
+      AND p.prosecdef AND p.proowner='postgres'::regrole
+      AND p.proconfig=ARRAY['search_path=""']::text[]
+      AND NOT has_function_privilege('anon',p.oid,'EXECUTE') AND NOT has_function_privilege('authenticated',p.oid,'EXECUTE')
+      AND has_function_privilege('service_role',p.oid,'EXECUTE')
+      AND pg_get_functiondef(p.oid) LIKE '%''total_amount'',o.total_amount%')
+  THEN RAISE EXCEPTION 'M711: private.web_bank_service_status_647 signature, authority or payload drift'; END IF;
 END $assert$;
 
 COMMIT;

@@ -184,12 +184,14 @@ function providerScope(a: Attempt, c: Context, reference: string) {
  * config version it was computed against, for prepare to accept or refuse (#1608@r5 S2, S2.1, S5).
  * Any read that does not answer leaves the charge at the sale alone, which is today's behaviour.
  */
-async function customerFeeForManagedCard(service: SupabaseClient, businessId: string, orderId: string):
+async function customerFeeForManagedCard(service: SupabaseClient, businessId: string, goodsMajor: number | undefined):
   Promise<{ fee: number | null; goods: number | null; configVersionId: string | null }> {
   const none = { fee: null, goods: null, configVersionId: null };
-  const order = await service.from('orders').select('total_amount').eq('id', orderId).maybeSingle();
-  const goods = typeof order.data?.total_amount === 'number' ? order.data.total_amount : null;
-  if (order.error || goods === null || !(goods > 0)) return none;
+  // The goods figure comes from the customer-scoped status payload (#1608@r6 S3.1c), because the
+  // application cannot read public.orders: no role but postgres holds a privilege on that table.
+  // A payload without it means no line, and the charge proceeds at the sale alone (F5).
+  const goods = typeof goodsMajor === 'number' ? goodsMajor : null;
+  if (goods === null || !Number.isFinite(goods) || !(goods > 0)) return none;
   const { resolveCustomerFeeForPayment } = await import('@/lib/payments/customerFeeWriter');
   const resolved = await resolveCustomerFeeForPayment(service, {
     businessId, goodsMajor: goods, eligibleKind: true, transactionCategory: 'ordering',
@@ -208,11 +210,12 @@ export async function launchManagedCard(service: SupabaseClient, access: Extract
   const route = await currentRoute(service, tender.business_id, gateway.gateway);
   if (!route) return null;
   const scope = { ...managedScope(tender, digest), p_revision: status.revision };
-  // The passed-on payment fee (#1608@r5 F1, S2). The line is computed here, from the order total
-  // this reads, and prepare stores it; prepare refuses it unless that same total is the one it
-  // reads itself (S2.1) and the config version matches the one this payment pins (S5). Off in every
-  // country today, so `line.fee` is null and every figure below is exactly what it was.
-  const line = await customerFeeForManagedCard(service, tender.business_id, tender.order_id);
+  // The passed-on payment fee (#1608@r6 F1, S2, S3.1c). The line is computed here, from the order
+  // total the status payload carries, and prepare stores it; prepare refuses it unless that same
+  // total is the one it reads itself (S2.1) and the config version matches the one this payment
+  // pins (S5). Off in every country today, so `line.fee` is null and every figure below is exactly
+  // what it was.
+  const line = await customerFeeForManagedCard(service, tender.business_id, status.total_amount);
   const prepared = await bankRpc<{ attempt_id?: string; payment_id?: string; state?: string } | null>(service, 'card_prepare', { ...scope, p_request: requestId, p_account: route.route.account_identity, p_route: route.route, p_credential_revision: route.credentialRevision, p_customer_fee: line.fee, p_fee_goods: line.goods, p_fee_config: line.configVersionId }, 651);
   if (!prepared?.attempt_id || !prepared.payment_id || prepared.state !== 'pre_dispatch') return null;
   const a: Attempt = { id: prepared.attempt_id, payment_id: prepared.payment_id, business_id: tender.business_id, order_id: tender.order_id,

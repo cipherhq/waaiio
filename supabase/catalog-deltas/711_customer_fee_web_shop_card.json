@@ -80,6 +80,41 @@
    "operation": "add"
   },
   {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business uuid, p_order uuid, p_customer uuid, p_digest text",
+    "body_sha256": "26982f35556cc24540b9d3c357b42978cd966ef5ba1b1d7c05ae4efeda8d12ed",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "76b3614fdc5133d2eb7c2d758180a494eadcdc896d8481d252dfacfc46dd2a4b",
+   "identity": "function:private.web_bank_service_status_647(p_business uuid, p_order uuid, p_customer uuid, p_digest text)",
+   "operation": "modify"
+  },
+  {
    "identity": "function:public.svc_web_bank_card_prepare_647(p_business uuid, p_order uuid, p_revision integer, p_customer uuid, p_digest text, p_request uuid, p_account text)",
    "operation": "remove"
   },
@@ -124,7 +159,7 @@
   }
  ],
  "migration": "711_customer_fee_web_shop_card.sql",
- "migration_sha256": "52e0fb0fe83e46e3ffe0980c388c2c92ffb633a8ad62d25ab2a571517a880fdd",
+ "migration_sha256": "52ed82767fc749860266fd0d752aadbf4e79a34930449c8a588624c887efc704",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1
