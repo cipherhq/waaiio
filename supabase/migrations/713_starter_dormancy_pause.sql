@@ -3,10 +3,11 @@
 --
 -- Requirements: Owner-approved master r26 F19 (line 42), Q10 (Owner-settled
 -- 2026-12-23, line 98), acceptance (line 120, starter-dormancy-db.test.ts).
--- A Starter (free) shop that records NO successful payment AND buys NO messaging
--- credit for N full calendar months (N = country setting, default 2) has its
--- WhatsApp bot paused. Online shop, links and dashboard stay live. It resumes the
--- same day it takes a payment or buys credit; a customer merely messaging does not.
+-- A Starter (free) shop that records NO successful payment (subscription OR customer
+-- order) AND buys NO messaging credit for N full calendar months (N = country setting,
+-- default 2) has its WhatsApp bot paused. Online shop, links and dashboard stay live. It
+-- resumes the same day it takes a payment or buys credit; a customer merely messaging does
+-- not. A free shop actively taking customer orders is never paused (Owner 2026-12-27).
 -- The owner is emailed 7 days before and on the day. Paying plans are never paused.
 --
 -- INERT: the pause is COMPUTED, not stored — there is no paused flag to flip. The
@@ -102,9 +103,12 @@ $$;
 --     anchor      = greatest(signup, most recent downgrade receipt) — the day the
 --                   shop entered Starter (M505 action='downgrade'); Pro-era activity
 --                   does not pre-satisfy the Starter clock.
---     effective   = greatest(anchor, most recent success payment amount>0 since anchor,
---                   most recent completed top-up since anchor) — a payment/credit
---                   resets the clock (→ same-day resume; a bare message never does).
+--     effective   = greatest(anchor, most recent success subscription payment amount>0,
+--                   most recent completed top-up, most recent successful CUSTOMER-ORDER
+--                   payment amount>0 — all since anchor) — a payment/credit resets the
+--                   clock (→ same-day resume; a bare message never does). A free Starter
+--                   shop that is actively taking customer orders is NOT paused
+--                   (Owner 2026-12-27: customer orders count as activity).
 --     pause_at    = effective + N months. paused ⇔ enabled ∧ Starter ∧ as_of ≥ pause_at.
 -- ════════════════════════════════════════════════════════════════════════════
 CREATE OR REPLACE FUNCTION starter_dormancy_private.is_starter_dormant(p_business_id uuid, p_as_of timestamptz)
@@ -121,6 +125,7 @@ DECLARE
   v_downgrade  timestamptz;
   v_pay        timestamptz;
   v_credit     timestamptz;
+  v_order      timestamptz;
   v_effective  timestamptz;
   v_pause_at   timestamptz;
 BEGIN
@@ -165,7 +170,20 @@ BEGIN
      AND mtp.completed_at IS NOT NULL
      AND mtp.completed_at >= v_anchor;
 
-  v_effective := GREATEST(v_anchor, COALESCE(v_pay, v_anchor), COALESCE(v_credit, v_anchor));
+  -- A successful customer-order payment is activity too (Owner 2026-12-27): a free Starter
+  -- shop actively selling must not be paused. Money-arrival time is paid_at (created_at
+  -- fallback for rows settled without it); success only (payment_status enum: 'success',
+  -- never 'completed'), amount>0, live rows only (payments is soft-deletable).
+  SELECT pg_catalog.max(COALESCE(p.paid_at, p.created_at)) INTO v_order
+    FROM public.payments p
+   WHERE p.business_id = p_business_id
+     AND p.status = 'success'
+     AND p.amount > 0
+     AND p.deleted_at IS NULL
+     AND COALESCE(p.paid_at, p.created_at) >= v_anchor;
+
+  v_effective := GREATEST(v_anchor, COALESCE(v_pay, v_anchor),
+                          COALESCE(v_credit, v_anchor), COALESCE(v_order, v_anchor));
   v_pause_at  := v_effective + pg_catalog.make_interval(months => v_months);
 
   RETURN pg_catalog.jsonb_build_object(

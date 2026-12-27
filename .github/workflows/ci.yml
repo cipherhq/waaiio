@@ -5677,7 +5677,7 @@ jobs:
           test -f lib/__tests__/starter-dormancy-db.test.ts
           createdb --template=waaiio_release_oracle waaiio_starter_dormancy_713_test
           npx vitest run lib/__tests__/starter-dormancy-db.test.ts --testTimeout=30000 --reporter=verbose --reporter=json --outputFile.json=starter-dormancy-db.json
-          node -e "const r=require('./starter-dormancy-db.json');if(r.numTotalTests!==12||r.numPassedTests!==12||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 12 passed, 0 skipped');process.exit(1)}console.log('M713 starter dormancy proof: 12 passed, 0 skipped')"
+          node -e "const r=require('./starter-dormancy-db.json');if(r.numTotalTests!==15||r.numPassedTests!==15||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 15 passed, 0 skipped');process.exit(1)}console.log('M713 starter dormancy proof: 15 passed, 0 skipped')"
       - name: "Migration 568 own-number emailed code tests (full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost

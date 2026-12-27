@@ -302,7 +302,7 @@
   }
  ],
  "migration": "713_starter_dormancy_pause.sql",
- "migration_sha256": "8240ec3a9871b3bf1b6a6a0201e951202990c3f92b54771bb54786ef5e6737ab",
+ "migration_sha256": "625f11ab395005b350a1b3b17b1a09e2092fd64e1a09bb3e097a70f99b03a339",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1

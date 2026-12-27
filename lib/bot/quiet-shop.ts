@@ -21,12 +21,19 @@ import { logger } from '@/lib/logger';
 import { reportFailure } from '@/lib/observability/report-failure';
 import { lookupKey } from '@/lib/customer-suspension';
 
-/** The one neutral reply a customer gets at a paused shop. Owner-approved copy (r26 F19). */
-export function quietShopPointer(botCode: string | null): string {
-  const code = typeof botCode === 'string' && botCode.trim() ? botCode.trim() : null;
-  return code
-    ? `This shop isn't taking WhatsApp messages right now. You can still reach it at waaiio.com/m/${code}.`
-    : "This shop isn't taking WhatsApp messages right now. Please try again later.";
+/**
+ * The one neutral reply a customer gets at a paused shop. Owner-approved copy (r26 F19);
+ * the link points to the free WEB STOREFRONT (waaiio.com/s/<slug>), corrected per Owner
+ * 2026-12-27: waaiio.com/m/<code> is the WhatsApp order deep-link and would loop a
+ * paused-bot customer straight back to the paused bot. The storefront stays live and free.
+ */
+export function quietShopPointer(slug: string | null): string {
+  const s = typeof slug === 'string' && slug.trim() ? slug.trim() : null;
+  // No slug → no web page to point at: the approved sentence with the link clause removed,
+  // never a dead waaiio.com/s/ URL and never invented copy (Reviewer A, 2026-12-27).
+  return s
+    ? `This shop isn't taking WhatsApp messages right now. You can still reach it at waaiio.com/s/${s}.`
+    : "This shop isn't taking WhatsApp messages right now.";
 }
 
 interface NeutralReplySender {
@@ -111,12 +118,12 @@ export async function gateQuietShop(
   }
 
   if (claimed) {
-    let botCode: string | null = null;
+    let slug: string | null = null;
     try {
-      const { data } = await db.from('businesses').select('bot_code').eq('id', businessId).maybeSingle();
-      botCode = (data?.bot_code as string | null) ?? null;
-    } catch { botCode = null; }
-    const msg = { to: from, text: quietShopPointer(botCode) };
+      const { data } = await db.from('businesses').select('slug').eq('id', businessId).maybeSingle();
+      slug = (data?.slug as string | null) ?? null;
+    } catch { slug = null; }
+    const msg = { to: from, text: quietShopPointer(slug) };
     try {
       if (sender.boundBusinessId || !sender.sendPlatformText) await sender.sendText({ ...msg, messageCategory: 'service' });
       else await sender.sendPlatformText(msg);

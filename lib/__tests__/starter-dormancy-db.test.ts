@@ -16,10 +16,11 @@
  *    service_role-only; the 3 public wrappers are SECURITY INVOKER, service_role-only; the
  *    starter_dormancy_notices guard table has RLS on, no anon/authenticated read, and no
  *    anon/authenticated/service_role write (writes go only through the DEFINER recorder).
- *  - F19 pause: a free shop quiet (no success payment amount>0 and no completed top-up) for the country's
- *    full N calendar months is paused, and not one day before; a success upgrade/renewal payment OR a
- *    completed messaging top-up resets the clock to resume the same day; nothing else (e.g. an inbound
- *    message, which the resolver never reads) resets it.
+ *  - F19 pause: a free shop quiet (no success subscription payment amount>0, no completed top-up, and no
+ *    successful customer-order payment) for the country's full N calendar months is paused, and not one day
+ *    before; a success upgrade/renewal payment, a completed messaging top-up, OR a successful customer-order
+ *    payment (Owner 2026-12-27: orders count as activity) resets the clock to resume the same day; nothing
+ *    else (e.g. an inbound message, which the resolver never reads; a failed/zero/soft-deleted order) resets it.
  *  - paid plans: a shop on a paying tier is never paused, even when quiet in an enabled country.
  *  - country gate: a country with no starter_dormancy.by_country entry resolves to disabled → never paused.
  *  - M505 anchor: the clock starts at the most recent successful downgrade receipt, so Pro-era quiet time
@@ -84,6 +85,19 @@ function seedTopup(biz: string, offsetDays: number) {
   sql(`INSERT INTO public.messaging_topup_purchases(business_id, owner_id, package_amount_minor, currency_code, gateway, status, completed_at)
        SELECT '${biz}', owner_id, 200000, 'NGN', 'paystack', 'completed', ${BASE} + make_interval(days => ${offsetDays})
        FROM public.businesses WHERE id = '${biz}';`);
+}
+/**
+ * A successful customer-order payment of `amount` at BASE+offset (Owner 2026-12-27: orders count
+ * as activity). The payments table's fee/alert/identity triggers are irrelevant to the dormancy
+ * clock, so the seed bypasses them with session_replication_role; the clock reads the row directly.
+ */
+function seedOrder(biz: string, amount: number, offsetDays: number, opts: { status?: string; deleted?: boolean } = {}) {
+  const status = opts.status ?? 'success';
+  const del = opts.deleted ? `${BASE} + make_interval(days => ${offsetDays})` : 'NULL';
+  sql(`SET session_replication_role = replica;
+       INSERT INTO public.payments(business_id, amount, currency, gateway_reference, status, paid_at, created_at, deleted_at)
+       VALUES ('${biz}', ${amount}, 'NGN', 'm713-ord-${randomUUID()}', '${status}',
+               ${BASE} + make_interval(days => ${offsetDays}), ${BASE} + make_interval(days => ${offsetDays}), ${del});`);
 }
 /** is_starter_dormant(biz, BASE+offset) → parsed jsonb. */
 function resolveAt(biz: string, offsetDays: number): { paused: boolean; enabled?: boolean; is_starter?: boolean; episode_anchor?: string; pause_at?: string } {
@@ -153,6 +167,31 @@ describe('M713 pause clock', () => {
     seedTopup(biz, 65);
     expect(resolveAt(biz, 66).paused).toBe(false);
     expect(resolveAt(biz, 65 + 70).paused).toBe(true);
+  });
+
+  it('a successful customer-order payment resets the clock (Owner 2026-12-27: orders count)', () => {
+    const biz = seedBusiness('ZZ', 'free', 0);
+    expect(resolveAt(biz, 70).paused).toBe(true);                        // would be paused while quiet
+    seedOrder(biz, 5_000_00, 65);                                        // a customer order succeeds on day 65
+    expect(resolveAt(biz, 66).paused).toBe(false);                       // resumed next day
+    expect(resolveAt(biz, 65 + 70).paused).toBe(true);                   // quiet again 2+ months after the order
+  });
+
+  it('a customer order inside the window prevents the signup-based pause (orders count)', () => {
+    const biz = seedBusiness('ZZ', 'free', 0);
+    // The day the shop WOULD pause with no activity — derived from calendar months, not a fixed 60.
+    const signupPauseDay = Number(sql(`SELECT EXTRACT(day FROM ( (${BASE} + interval '2 months') - ${BASE} ))`));
+    seedOrder(biz, 2_000_00, signupPauseDay - 5);                        // a customer order just before that boundary
+    expect(resolveAt(biz, signupPauseDay - 1).paused).toBe(false);       // before the signup boundary: still active
+    expect(resolveAt(biz, signupPauseDay).paused).toBe(false);           // the order reset the clock → not paused here
+  });
+
+  it('a failed, zero-amount, or soft-deleted order payment does NOT reset the clock', () => {
+    const biz = seedBusiness('ZZ', 'free', 0);
+    seedOrder(biz, 5_000_00, 65, { status: 'failed' });                  // not success
+    seedOrder(biz, 0,        66, { status: 'success' });                 // amount 0
+    seedOrder(biz, 5_000_00, 67, { deleted: true });                     // soft-deleted
+    expect(resolveAt(biz, 70).paused).toBe(true);                        // none counts → still paused
   });
 
   it('nothing but a payment/top-up resets it — a quiet shop stays paused as time passes', () => {
