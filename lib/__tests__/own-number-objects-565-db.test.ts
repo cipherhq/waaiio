@@ -31,7 +31,10 @@ const ROLLBACK = rollbackFile('565-own-number-objects-rollback.sql');
 // private.own_number_pass and M583's private.own_number_in_use read own_number_retirements.
 // M606 (pay on delivery stage 1) restates cancel_stale_order_atomic, which M595's rollback checks, so it goes first.
 // M612 replaces own_number_refresh and adds private.own_number_moves, which reads own_number_audit.
-const LATER_ROLLBACKS = rollbackFile('651-web-bank-provider-credential-fence-rollback.sql')
+// M711 rewrites the M647/M651 prepare chain in place and drops its superseded overloads, which
+// M651's own rollback grants EXECUTE on, so M711's rollback runs before it (#1608@r6 S3.1c).
+const LATER_ROLLBACKS = rollbackFile('711-customer-fee-web-shop-card-rollback.sql')
+  + rollbackFile('651-web-bank-provider-credential-fence-rollback.sql')
   + rollbackFile('650-web-bank-proof-maintenance-rollback.sql')
   + rollbackFile('647-web-bank-service-authority-rollback.sql')
   + rollbackFile('644-web-bank-proof-authority-rollback.sql')

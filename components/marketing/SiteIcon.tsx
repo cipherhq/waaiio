@@ -22,6 +22,19 @@ const SHAPES = {
   cash: <><rect x="5" y="16" width="54" height="32" rx="4"/><circle cx="32" cy="32" r="8"/><path d="M13 32h.1M51 32h.1"/></>,
   gift: <><path d="M9 28h46v29H9zM5 17h54v11H5zM32 17v40"/><path d="M32 17c-5-12-19-11-16-3 1 3 8 3 16 3zM32 17c5-12 19-11 16-3-1 3-8 3-16 3z"/></>,
   user: <><circle cx="32" cy="20" r="12"/><path d="M10 57c0-14 9-21 22-21s22 7 22 21"/></>,
+  bed: <><path d="M5 12v42M5 44h54v10M59 44V34a7 7 0 0 0-7-7H28v17"/><circle cx="16" cy="32" r="6"/></>,
+  users: <><circle cx="24" cy="21" r="10"/><path d="M6 54c0-12 8-18 18-18s18 6 18 18M41 12a10 10 0 0 1 0 18M47 37c7 2 11 8 11 17"/></>,
+  clock: <><circle cx="32" cy="32" r="25"/><path d="M32 17v16l10 7"/></>,
+  tag: <><path d="M7 9v21l27 27 23-23L30 7H9z"/><circle cx="20" cy="20" r="4"/></>,
+  mail: <><rect x="5" y="13" width="54" height="38" rx="5"/><path d="M7 17l25 19 25-19"/></>,
+  loop: <><path d="M12 28a21 21 0 0 1 37-9l5 6M54 11v14H40M52 36a21 21 0 0 1-37 9l-5-6M10 53V39h14"/></>,
+  horn: <><path d="M8 26v13h10l28 14V12L18 26zM18 39l5 17h8l-4-13M54 27a9 9 0 0 1 0 11"/></>,
+  poll: <><path d="M12 56V34h10v22zM27 56V10h10v46zM42 56V23h10v33z"/></>,
+  mic: <><rect x="23" y="5" width="18" height="32" rx="9"/><path d="M13 29a19 19 0 0 0 38 0M32 48v10M22 58h20"/></>,
+  phone: <><rect x="17" y="5" width="30" height="54" rx="6"/><path d="M28 50h8"/></>,
+  key: <><circle cx="20" cy="44" r="12"/><path d="M29 35L54 10M44 20l9 9M37 27l6 6"/></>,
+  pen: <><path d="M8 56l3-14L44 9l11 11-33 33zM37 16l11 11"/></>,
+  flow: <><rect x="6" y="6" width="20" height="14" rx="3"/><rect x="38" y="6" width="20" height="14" rx="3"/><rect x="22" y="44" width="20" height="14" rx="3"/><path d="M16 20v12h32V20M32 32v12"/></>,
 };
 
 export type SiteIconName = keyof typeof SHAPES;

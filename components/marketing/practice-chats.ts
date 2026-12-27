@@ -273,7 +273,7 @@ function bookSalon(): Practice {
       }],
       summary: [{
         foot,
-        body: `📋 *Appointment Summary*\n\n${labels.confirmationEmoji} ${shop}\n📌 {service}{with}\n📅 {fullDate}\n🕐 {time}\n💰 Total: {price} (Deposit: ${dollars(deposit)})\n\n${say('booking.confirm_question')}`,
+        body: `📋 *${labels.receiptTitle} Summary*\n\n${labels.confirmationEmoji} ${shop}\n📌 {service}{with}\n📅 {fullDate}\n🕐 {time}\n💰 Total: {price} (Deposit: ${dollars(deposit)})\n\n${say('booking.confirm_question')}`,
         buttons: [{ label: say('payment.accept_confirm'), to: 'pay' }, { label: say('nav.cancel'), to: 'cancelled' }],
       }],
       pay: [{

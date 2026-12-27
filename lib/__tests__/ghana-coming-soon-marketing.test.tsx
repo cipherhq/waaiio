@@ -71,11 +71,10 @@ describe('Ghana shows as "Coming soon" on the public website', () => {
     expect(screen.getByText('Which countries can use it?').closest('details')!.textContent).toContain(answer);
   });
 
-  it('/features: the Paystack card says Nigeria; Ghana coming soon', () => {
+  it('/features: Paystack is for Nigeria now, and Ghana is coming soon', () => {
     render(<FeaturesPage />);
-    expect(text()).toContain('Nigeria; Ghana coming soon');
-    expect(text()).toContain('2 payment gateways covering 4 countries, with Ghana coming soon.');
-    expect(text()).not.toMatch(/5 countries|Nigeria, Ghana/);
+    expect(text()).toContain('Paystack in Nigeria. Stripe in the US, UK and Canada. Ghana is coming soon.');
+    expect(text().match(/Ghana/g)).toHaveLength(1);
   });
 
   it('/help: the payment answer names Nigeria now and Ghana as coming soon', async () => {

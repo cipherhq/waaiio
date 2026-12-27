@@ -45,7 +45,14 @@ const M644_ROLLBACK_IN_TX = read('docs/ops/644-web-bank-proof-authority-rollback
 const M647_ROLLBACK_IN_TX = read('docs/ops/647-web-bank-service-authority-rollback.sql').replace(/^(BEGIN|COMMIT);$/gm, '');
 const M650_ROLLBACK_IN_TX = read('docs/ops/650-web-bank-proof-maintenance-rollback.sql').replace(/^(BEGIN|COMMIT);$/gm, '');
 const M651_ROLLBACK_IN_TX = read('docs/ops/651-web-bank-provider-credential-fence-rollback.sql').replace(/^(BEGIN|COMMIT);$/gm, '');
+const M711_ROLLBACK_IN_TX = read('docs/ops/711-customer-fee-web-shop-card-rollback.sql').replace(/^(BEGIN|COMMIT);$/gm, '');
 async function undoLaterMigrations(c: pg.PoolClient) {
+  // M711 rewrote the prepare chain in place; M651's rollback grants EXECUTE on an overload M711
+  // drops, so M711's rollback goes first when the database has it (#1608@r6 S3.1c).
+  const lined = await c.query("SELECT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace"
+    + " WHERE n.nspname='public' AND p.proname='svc_web_bank_card_prepare_651'"
+    + " AND pg_get_function_identity_arguments(p.oid) LIKE '%p_customer_fee numeric%') AS present");
+  if (lined.rows[0].present) await c.query(M711_ROLLBACK_IN_TX);
   const fence = await c.query("SELECT to_regclass('private.web_bank_card_credential_fences_651') IS NOT NULL AS present");
   if (fence.rows[0].present) await c.query(M651_ROLLBACK_IN_TX);
   const maintenance = await c.query("SELECT to_regclass('private.web_bank_upload_maintenance_650') IS NOT NULL AS present");
