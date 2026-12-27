@@ -11,6 +11,7 @@ import { figuresRefused, heldSaleCurrencies, payoutFigures } from '@/lib/payouts
 import { assertMessagingAllowed, MessagingSuspendedError } from '@/lib/channels/send-guard';
 import { reportFailure } from '@/lib/observability/report-failure';
 import { escText } from '@/lib/email/escape';
+import { recordReminder, remindersSince } from '@/lib/notifications/reminder-record';
 import { wrap } from '@/lib/email/layout';
 
 /**
@@ -56,19 +57,11 @@ export async function GET(request: NextRequest) {
 
     const hasPayoutAccount = new Set((payoutAccounts || []).map(p => p.business_id));
 
-    // Get recent nudge history to avoid spamming
-    const { data: recentNudges } = await supabase
-      .from('notifications')
-      .select('business_id, created_at')
-      .eq('type', 'payout_nudge')
-      .gte('created_at', new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString());
-
-    const lastNudge = new Map<string, Date>();
-    for (const n of (recentNudges || [])) {
-      const existing = lastNudge.get(n.business_id);
-      const date = new Date(n.created_at);
-      if (!existing || date > existing) lastNudge.set(n.business_id, date);
-    }
+    // Recent nudge history, so a shop is reminded weekly and not daily (#1573).
+    const lastNudge = await remindersSince(supabase, {
+      kind: 'payout_nudge',
+      since: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000),
+    });
 
     let nudgesSent = 0;
     const MAX_NUDGES_PER_RUN = 50; // Cap platform-initiated messages per cron run
@@ -145,9 +138,25 @@ export async function GET(request: NextRequest) {
         message = `You have ${formattedBalance} from ${paymentCount} payments sitting in your Waaiio account.\n\n${stripeHeld ? N11 : "Connect your bank details now and we'll send your money automatically every Monday."}\n\nSet up now (30 seconds):\n${appUrl}/dashboard/payouts`;
       }
 
-      // Send email
+      // Store the record before sending (#1573): a storage failure must never
+      // leave a sent reminder with nothing to stop tomorrow's run. If it cannot
+      // be stored this shop is held back for this run and tried again tomorrow.
+      const { error: recordError } = await recordReminder(supabase, {
+        businessId: biz.id,
+        kind: 'payout_nudge',
+        subject,
+        body: subject,
+        recipientEmail: profile.email,
+        job: 'payout-nudge',
+      });
+      if (recordError) continue;
+
+      // Send email. sendEmail resolves `{ success: false }` for a provider rejection
+      // and for exhausted retries (lib/email/client.ts) and only throws for an error
+      // outside its own retry loop, so the returned value has to be inspected too or
+      // the reminder is suppressed for seven days with nothing reported (#1573 F9).
       try {
-        await sendEmail({
+        const mail = await sendEmail({
           to: profile.email,
           subject,
           html: wrap(`<div style="font-family:system-ui,sans-serif;max-width:500px;margin:0 auto">
@@ -157,8 +166,14 @@ export async function GET(request: NextRequest) {
             <p style="color:#9CA3AF;font-size:12px;margin-top:24px">You're receiving this because you have unclaimed payments on Waaiio.</p>
           </div>`),
         });
+        if (!mail?.success) {
+          const err = new Error(`payout nudge email refused: ${String((mail as { error?: unknown })?.error ?? 'unknown')}`);
+          logger.error(`[PAYOUT-NUDGE] Email refused for ${biz.name}:`, err, { business_id: biz.id });
+          reportFailure(err, { area: 'cron', op: 'nudge_email', job: 'payout-nudge', businessId: biz.id });
+        }
       } catch (err) {
-        logger.error(`[PAYOUT-NUDGE] Email failed for ${biz.name}:`, err);
+        logger.error(`[PAYOUT-NUDGE] Email failed for ${biz.name}:`, err, { business_id: biz.id });
+        reportFailure(err, { area: 'cron', op: 'nudge_email', job: 'payout-nudge', businessId: biz.id });
       }
 
       // Send WhatsApp notification to business owner (if they have a phone)
@@ -166,7 +181,7 @@ export async function GET(request: NextRequest) {
         try {
           // #257: production orchestration module
           const { executePayoutNudgeSend } = await import('@/lib/channels/payout-nudge-orchestrator');
-          await executePayoutNudgeSend({
+          const wa = await executePayoutNudgeSend({
             supabase,
             businessId: biz.id,
             recipientPhone: profile.phone,
@@ -175,22 +190,21 @@ export async function GET(request: NextRequest) {
             messageBody: `💰 ${biz.name}: You have ${formattedBalance} from ${paymentCount} payments waiting!\n\n${stripeHeld ? N11 : 'Set up your bank account to get paid automatically:'}\n${appUrl}/dashboard/payouts`,
             authorizationCheck: () => assertMessagingAllowed(biz.id),
           });
+          if (!wa.sent) {
+            // Not a suspension: that is rethrown by direct-route-attempt.ts and handled below.
+            const err = new Error('payout nudge WhatsApp not sent (provider refused or no credentials)');
+            logger.error(`[PAYOUT-NUDGE] WhatsApp not sent for ${biz.name}:`, err, { business_id: biz.id });
+            reportFailure(err, { area: 'cron', op: 'nudge_whatsapp', job: 'payout-nudge', businessId: biz.id });
+          }
         } catch (err) {
           if (err instanceof MessagingSuspendedError) {
             logger.warn(`[PAYOUT-NUDGE] Messaging suspended for ${biz.name}, skipping WhatsApp nudge`);
           } else {
-            logger.error(`[PAYOUT-NUDGE] WhatsApp failed for ${biz.name}:`, err);
+            logger.error(`[PAYOUT-NUDGE] WhatsApp failed for ${biz.name}:`, err, { business_id: biz.id });
+            reportFailure(err, { area: 'cron', op: 'nudge_whatsapp', job: 'payout-nudge', businessId: biz.id });
           }
         }
       }
-
-      // Record the nudge to avoid spamming
-      await supabase.from('notifications').insert({
-        business_id: biz.id,
-        type: 'payout_nudge',
-        channel: 'email',
-        body: subject,
-      });
 
       nudgesSent++;
       logger.debug(`[PAYOUT-NUDGE] Nudged ${biz.name}: ${formattedBalance} (${paymentCount} payments)`);

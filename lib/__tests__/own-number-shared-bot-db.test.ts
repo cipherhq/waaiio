@@ -1309,7 +1309,11 @@ describe('"loyalty", "my subscriptions" and "invoices" typed with no chat open',
       expect(texts(out).join()).not.toContain('own WhatsApp number');
       expect((await shopSessions(from, shop)).map(x => x.current_step)).toHaveLength(1);
       // Main fbf8aec1c baseline + one Verify private-draft context read (Q25/F18c), before ordinary account routing.
-      expect(calledTimes()).toBe({ loyalty: 27, 'my subscriptions': 24, invoices: 24 }[query]);
+      // invoices is 26, not 24, since #1573 taught the test client that PostgREST's `!inner` is a join
+      // modifier and not a foreign-key name: invoice.flow.ts selects `businesses!inner(...)`, which the
+      // client used to refuse, so the two reads behind it never ran here. Mutation proof: reverting that
+      // one line in helpers/pg-supabase.ts puts this back to 24 and changes no other count.
+      expect(calledTimes()).toBe({ loyalty: 27, 'my subscriptions': 24, invoices: 26 }[query]);
     });
   });
 });
