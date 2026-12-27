@@ -9,7 +9,13 @@ or the claim actually came from.
 of its own. So all eight language blocks doubled it, not only English: "Wo àwọn ọjà wa wa:",
 "Lelee ngwaahịa anyị anyị:", "Bincika kundin kayayyakinmu ɗinmu:". The possessive is gone from the
 template in `lib/bot/flows/flow-localization.ts`; the noun, which is also the list's title and is
-pinned by tests, is untouched. `{noun}` has exactly one key and one caller, so nothing else moved.
+pinned by tests, is untouched. `{noun}` belongs to that one key and has **two** callers, both updated:
+`ordering.flow.ts:647` already passed the possessive-bearing noun, and
+`components/marketing/practice-chats.ts:134` passed a literal `'catalog'`, which with the corrected
+template would have read "Browse catalog:" and diverged from the bot. A review caught that; the first
+version of this entry said one caller, because the search for callers was scoped to `lib/` and `app/`
+and never looked in `components/`. A parity row in `lib/__tests__/practice-chat.test.tsx` now pins the
+rendered body, so the two cannot drift apart again.
 
 **"Appointment Confirmed Summary" before confirming** — the `confirmation` step of
 `lib/bot/flows/scheduling.flow.ts` titled its summary with `labels.receiptTitle`
@@ -26,7 +32,7 @@ Summary", "Session Summary", "Consultation Summary". This matches the reservatio
 summary for every scheduling category (the reservation, ordering and payment flows have their own
 summaries and are untouched).
 
-**Could break:** a test pinning the old strings — three were updated, and the two in
+**Could break:** a test pinning the old strings — four were updated, and the two in
 `slice-561g-pcm-ordering-remediation.test.ts` now render the noun the flow really passes instead of a
 bare one no caller uses. Nothing reads `entityName` for a title elsewhere; three dashboard pages
 capitalise `entityNamePlural` inline and were deliberately left alone.

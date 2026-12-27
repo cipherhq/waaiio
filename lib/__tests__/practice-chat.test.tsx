@@ -388,6 +388,9 @@ describe('what the chat says', () => {
     ['book', 'calendar/generate-links.ts', '📅 Add to calendar: ', '📅 Add to calendar: '],
     ['order delivery book', 'bot/flows/shared/post-completion.ts', '`receipt-${referenceCode', 'receipt-DEMO-'],
     ['ticket', 'bot/flows/shared/send-tickets.ts', ' - Tickets.pdf`', 'Rooftop Highlife Night - Tickets.pdf'],
+    // The catalog opening: ordering.our_catalog carries the possessive, so the body says it once. Both
+    // callers of ordering.welcome pass that noun, and this row is what keeps the demo's from drifting.
+    ['order', 'bot/flows/ordering.flow.ts', "noun: getFlowCopy(ctx.copyLang, 'ordering.our_catalog').toLowerCase()", `Browse ${getFlowCopy('en', 'ordering.our_catalog').toLowerCase()}:`],
     // The rest of a shop's welcome is the shop's own words, so only the opening is the bot's.
     ['order book', 'bot/bot-intelligence.ts', '`Welcome to ${businessName}! ${emoji} ', 'Welcome to '],
   ])('matches the bot, in the %s chat: %s %s', (chats, file, inTheBot, inTheChat) => {

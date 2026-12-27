@@ -131,7 +131,7 @@ function orderFood(): Practice {
       catalog: [{
         foot,
         head: say('ordering.our_catalog'),
-        body: say('ordering.welcome', { businessName: shop, emoji: '🛍️', noun: 'catalog' }),
+        body: say('ordering.welcome', { businessName: shop, emoji: '🛍️', noun: say('ordering.our_catalog').toLowerCase() }),
         list: { button: say('ordering.browse'), title: say('ordering.our_catalog'), rows: [dish('Jollof Rice', 2500), dish('Fried Rice', 2800)] },
       }],
       quantity: [{
