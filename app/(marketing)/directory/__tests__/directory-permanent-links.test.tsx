@@ -7,7 +7,8 @@
  */
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { CAPABILITY_IDS } from '@/lib/capabilities/types';
 
 const BIZ_ID = '550e8400-e29b-41d4-a716-446655440000';
 const mockBusinesses = [
@@ -125,4 +126,41 @@ describe('Directory merchant link surface', () => {
     expect(screen.queryByRole('link', { name: 'WhatsApp' })).toBeNull();
   });
 
+});
+
+describe('Directory card wording', () => {
+  const showBusinesses = (businesses: object[]) => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ businesses, categories: [], countries: [] }),
+    }));
+    render(<DirectoryClient />);
+  };
+  const service = (n: number) => ({ id: `service-${n}`, name: `Service ${n}`, price: 1000, duration_minutes: 30 });
+
+  it('names the appointment tag, and keeps the names the page already had', async () => {
+    showBusinesses([{ ...mockBusinesses[0], capabilities: ['appointment', 'scheduling', 'ordering', 'chat'] }]);
+    await screen.findByText('Test Biz');
+    for (const name of ['Appointments', 'Bookings', 'Online Orders', 'Live Chat']) {
+      expect(screen.getByText(name, { selector: 'span' })).toBeTruthy();
+    }
+  });
+
+  it('never shows the code name of a feature as its tag', async () => {
+    showBusinesses(CAPABILITY_IDS.map((id, i) => ({ ...mockBusinesses[0], id: `biz-${i}`, name: `Biz ${i}`, capabilities: [id] })));
+    await screen.findByText('Biz 0');
+    const tags = [...document.querySelectorAll('span.bg-brand-50')].map((tag) => tag.textContent);
+    expect(tags).toHaveLength(CAPABILITY_IDS.length);
+    expect(tags.filter((tag) => (CAPABILITY_IDS as string[]).includes(tag ?? ''))).toEqual([]);
+  });
+
+  it.each([[1, 'View 1 service', 'Hide 1 service'], [2, 'View 2 services', 'Hide 2 services']])(
+    'counts %i in the services button', async (count, closed, open) => {
+      showBusinesses([{ ...mockBusinesses[0], services: Array.from({ length: count }, (_, i) => service(i + 1)) }]);
+      const button = await screen.findByRole('button', { name: closed });
+      fireEvent.click(button);
+      expect(screen.getByRole('button', { name: open })).toBe(button);
+      expect(screen.getByText('Service 1')).toBeTruthy();
+    },
+  );
 });
