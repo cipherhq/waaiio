@@ -80,11 +80,10 @@ describe('payment providers (Owner 2026-12-25: only Paystack and Stripe)', () =>
     ]);
   });
 
-  it('Features: the count and the two boxes', async () => {
+  it('Features: which one is used where', async () => {
     await open(FeaturesPage);
-    expect(text()).toContain('2 payment gateways covering 4 countries, with Ghana coming soon.');
-    const boxes = [...document.querySelectorAll('#payments p.font-semibold')].map((name) => [clean(name), clean(name.nextElementSibling!)]);
-    expect(boxes).toEqual([['Paystack', 'Nigeria; Ghana coming soon'], ['Stripe', 'US, UK, Canada']]);
+    const row = [...document.querySelectorAll('#payments li')].find((li) => clean(li.querySelector('h3')!) === 'Paystack and Stripe')!;
+    expect(clean(row.querySelector('p')!)).toBe('Paystack in Nigeria. Stripe in the US, UK and Canada. Ghana is coming soon.');
   });
 
   it('About: the sentence, each country and the count', async () => {
