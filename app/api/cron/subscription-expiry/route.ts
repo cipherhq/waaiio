@@ -7,6 +7,7 @@ import { verifyCronAuth } from '@/lib/cron-auth';
 import { createAlert } from '@/lib/alerts/create-alert';
 import { logger } from '@/lib/logger';
 import { reportFailure } from '@/lib/observability/report-failure';
+import { recordReminder, remindersSince } from '@/lib/notifications/reminder-record';
 
 /**
  * GET /api/cron/subscription-expiry
@@ -70,16 +71,12 @@ export async function GET(request: NextRequest) {
   oneDayAgo.setDate(oneDayAgo.getDate() - 1);
 
   const businessIds = subscriptions.map(s => s.business_id);
-  const { data: recentNotifications } = await supabase
-    .from('notifications')
-    .select('business_id, type, created_at')
-    .in('business_id', businessIds)
-    .eq('type', 'subscription_reminder')
-    .gte('created_at', oneDayAgo.toISOString());
-
-  const recentReminderSet = new Set(
-    (recentNotifications || []).map(n => n.business_id),
-  );
+  // One owner of the marker (#1573): the same metadata.kind the write stores.
+  const recentReminderSet = await remindersSince(supabase, {
+    kind: 'subscription_reminder',
+    since: oneDayAgo,
+    businessIds,
+  });
 
   // ── 3. Process each subscription ──
   for (const sub of subscriptions) {
@@ -137,17 +134,16 @@ export async function GET(request: NextRequest) {
           metadata: { subscription_id: sub.id, previous_plan: sub.plan },
         });
 
-        // Log notification to prevent duplicates
-        await supabase.from('notifications').insert({
-          business_id: business.id,
-          type: 'subscription_reminder',
-          channel: 'email',
-          subject: subject,
+        // Log notification to prevent duplicates (#1573)
+        await recordReminder(supabase, {
+          businessId: business.id,
+          kind: 'subscription_reminder',
+          subject,
           body: `Subscription expired and downgraded to free`,
-          recipient_email: profile.email,
-          status: 'delivered',
-          delivered_at: new Date().toISOString(),
+          recipientEmail: profile.email,
           metadata: { action: 'expired', plan: sub.plan },
+          job: 'subscription-expiry',
+          delivered: true,
         });
 
         subscriptionsExpired++;
@@ -163,16 +159,15 @@ export async function GET(request: NextRequest) {
         const { subject, html } = subscriptionExpiringEmail(business.name, 7, renewUrl);
         await sendEmail({ to: profile.email, subject, html });
 
-        await supabase.from('notifications').insert({
-          business_id: business.id,
-          type: 'subscription_reminder',
-          channel: 'email',
+        await recordReminder(supabase, {
+          businessId: business.id,
+          kind: 'subscription_reminder',
           subject,
           body: `Subscription expires in 7 days`,
-          recipient_email: profile.email,
-          status: 'delivered',
-          delivered_at: new Date().toISOString(),
+          recipientEmail: profile.email,
           metadata: { action: 'reminder_7d', plan: sub.plan },
+          job: 'subscription-expiry',
+          delivered: true,
         });
 
         remindersSent++;
@@ -184,16 +179,15 @@ export async function GET(request: NextRequest) {
         const { subject, html } = subscriptionExpiringEmail(business.name, 1, renewUrl);
         await sendEmail({ to: profile.email, subject, html });
 
-        await supabase.from('notifications').insert({
-          business_id: business.id,
-          type: 'subscription_reminder',
-          channel: 'email',
+        await recordReminder(supabase, {
+          businessId: business.id,
+          kind: 'subscription_reminder',
           subject,
           body: `Subscription expires tomorrow`,
-          recipient_email: profile.email,
-          status: 'delivered',
-          delivered_at: new Date().toISOString(),
+          recipientEmail: profile.email,
           metadata: { action: 'reminder_1d', plan: sub.plan },
+          job: 'subscription-expiry',
+          delivered: true,
         });
 
         remindersSent++;
