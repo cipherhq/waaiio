@@ -7,6 +7,7 @@ import { useOwnNumberOpen } from '@/hooks/useOwnNumberOpen';
 import { MESSAGING_CREDIT_CHARGES, META_BILLS_YOU } from '@/lib/own-number-words';
 import AnimatedSection from '@/components/marketing/AnimatedSection';
 import { formatCurrency, TIER_FEATURES, TIER_TRANSACTION_LIMITS, type CountryCode, type SubscriptionTier } from '@/lib/constants';
+import { billingPeriodEndFrom, type BillingInterval } from '@/lib/payments/billingInterval';
 import { CAPABILITIES } from '@/lib/capabilities/types';
 import { preBusinessTierRequirements } from '@/shared/capabilities';
 import { useRiderDispatchOn, visibleCapabilities } from '@/lib/rider-dispatch/visibility';
@@ -27,6 +28,12 @@ interface PricingProjection {
     flag: string;
     gateway: string;
     pricing: Record<string, { price: number; feeFlat: number; feePercentage: number }>;
+    // F18/S12 slice 7 (display only): the cadences this country may start, and per-paid-tier term totals
+    // for each enabled non-month cadence. Optional so an older/omitted projection renders month-only.
+    billing?: {
+      enabledIntervals: BillingInterval[];
+      tiers: Record<string, Partial<Record<BillingInterval, { amountMajor: number; savingPct: number }>>>;
+    };
   };
   countries: Array<{
     code: string;
@@ -44,6 +51,9 @@ export default function PricingPage() {
   // S10: pre-business surface (no business country) — global-default tier map, inert today. See TODO.
   const tierRequirements = preBusinessTierRequirements();
   const [country, setCountry] = useState<CountryCode>('NG');
+  // F18/S12 slice 7: the chosen billing cadence for display. Defaults to monthly; a country where only
+  // 'month' is enabled never shows a chooser, so this stays 'month' (inert, unchanged from today).
+  const [billingInterval, setBillingInterval] = useState<BillingInterval>('month');
   const [projection, setProjection] = useState<PricingProjection | null>(null);
   const [loadError, setLoadError] = useState(false);
   const ownNumberOpen = useOwnNumberOpen();
@@ -97,9 +107,34 @@ export default function PricingPage() {
     );
   }
 
-  const { trialDays, annualDiscountPercentage, tierFees, categoryFees, byoFeePolicy } = projection;
+  const { trialDays, tierFees, categoryFees, byoFeePolicy } = projection;
   const countryPricing = projection.country.pricing;
   const countryList = projection.countries;
+
+  // F18/S12 slice 7 (server decides; the browser only displays): the enabled cadences for this country and
+  // the per-cadence term totals. Defaults to month-only when the projection omits billing, so the page is
+  // unchanged (minus the removed teaser) until a country is enabled. A cadence the server did not enable is
+  // never selectable, so the display can never show a cadence checkout would refuse.
+  const billing = projection.country.billing;
+  const enabledIntervals: BillingInterval[] = billing?.enabledIntervals ?? ['month'];
+  const activeInterval: BillingInterval = enabledIntervals.includes(billingInterval) ? billingInterval : 'month';
+  const intervalLabel = (iv: BillingInterval) => (iv === 'month' ? 'Pay monthly' : iv === 'quarter' ? 'Pay quarterly' : 'Pay yearly');
+
+  // The price string, cadence note, saving and renewal for one paid tier at the active cadence. Month is the
+  // existing monthly price (unchanged); a non-month cadence shows the server-computed term total (which equals
+  // what checkout charges), "You save X%", and the renewal date if the shop paid today.
+  function cadenceDisplay(tier: 'growth' | 'business'): { price: string; note: string; saving: string | null; renews: string | null } {
+    const entry = activeInterval !== 'month' ? billing?.tiers?.[tier]?.[activeInterval] : undefined;
+    if (!entry) {
+      return { price: formatCurrency(countryPricing[tier].price, country), note: '/month', saving: null, renews: null };
+    }
+    const note = activeInterval === 'quarter' ? '/quarter' : '/year';
+    const saving = entry.savingPct > 0 ? `You save ${entry.savingPct}%` : null;
+    const renews = `Renews ${billingPeriodEndFrom(new Date(), activeInterval).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })}`;
+    return { price: formatCurrency(entry.amountMajor, country), note, saving, renews };
+  }
+  const growthCadence = cadenceDisplay('growth');
+  const businessCadence = cadenceDisplay('business');
 
   return (
     <>
@@ -138,15 +173,46 @@ export default function PricingPage() {
       <section className="bg-white py-16">
         <AnimatedSection>
           <div className="mx-auto max-w-6xl px-4">
-            {/* Billing — monthly only; annual discount shown as informational */}
-            <div className="mb-8 flex items-center justify-center gap-3">
-              <span className="text-sm font-medium text-gray-900">Monthly billing</span>
-              {annualDiscountPercentage > 0 && (
-                <span className="rounded-full bg-green-50 border border-green-200 px-3 py-1 text-xs text-green-700">
-                  Annual billing coming soon &mdash; save {annualDiscountPercentage}%
-                </span>
-              )}
-            </div>
+            {/* F18/S12 slice 7: cadence chooser shown only where the server enables more than monthly.
+                Q2=A — only enabled cadences appear; no "coming soon" teaser. Month-only countries (the
+                inert default) show the plain monthly label, unchanged. */}
+            {enabledIntervals.length > 1 ? (
+              <div className="mb-8 flex flex-wrap items-center justify-center gap-2" role="group" aria-label="Billing cadence">
+                {enabledIntervals.map((iv) => (
+                  <button
+                    key={iv}
+                    type="button"
+                    aria-pressed={activeInterval === iv}
+                    onClick={() => setBillingInterval(iv)}
+                    className={`rounded-full border px-4 py-2 text-sm font-medium transition ${
+                      activeInterval === iv
+                        ? 'border-brand bg-brand-50 text-brand'
+                        : 'border-gray-200 bg-white text-gray-600 hover:border-gray-300'
+                    }`}
+                  >
+                    {intervalLabel(iv)}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <div className="mb-8 flex items-center justify-center gap-3">
+                <span className="text-sm font-medium text-gray-900">Monthly billing</span>
+              </div>
+            )}
+
+            {/* F18/S12 slice 7 (F5 + F4): on a prepaid cadence, note that credit still arrives monthly, and
+                surface the cancel-refund rule before sign-up. The cancel-refund wording is owned by slice 6;
+                reconcile the exact string with slice 6's approved copy before enablement. */}
+            {activeInterval !== 'month' && (
+              <div className="mx-auto mb-8 -mt-4 max-w-2xl space-y-1 text-center text-xs text-gray-500">
+                <p>Your included messaging and booking credit still arrives month by month, not all at once.</p>
+                <p>
+                  Cancel anytime: we refund the unused whole months at the discounted monthly rate you paid
+                  (the current month is used in full). After 180 days, your plan instead runs to its paid end
+                  date with no cash refund.
+                </p>
+              </div>
+            )}
 
             <div className="grid gap-8 lg:grid-cols-3">
               <div>
@@ -168,8 +234,10 @@ export default function PricingPage() {
               <TierCard
                 tier="growth"
                 name={TIER_FEATURES.growth.marketingName}
-                price={formatCurrency(countryPricing.growth.price, country)}
-                priceNote="/month"
+                price={growthCadence.price}
+                priceNote={growthCadence.note}
+                saving={growthCadence.saving}
+                renews={growthCadence.renews}
                 description={TIER_FEATURES.growth.description}
                 highlight
                 features={TIER_FEATURES.growth.highlights.filter(feature => !/activities|bookings/i.test(feature))}
@@ -180,8 +248,10 @@ export default function PricingPage() {
               <TierCard
                 tier="business"
                 name={TIER_FEATURES.business.marketingName}
-                price={formatCurrency(countryPricing.business.price, country)}
-                priceNote="/month"
+                price={businessCadence.price}
+                priceNote={businessCadence.note}
+                saving={businessCadence.saving}
+                renews={businessCadence.renews}
                 description={TIER_FEATURES.business.description}
                 features={TIER_FEATURES.business.highlights.filter(feature => !/activities|bookings/i.test(feature))}
                 trialDays={trialDays}
@@ -432,6 +502,8 @@ function TierCard({
   name,
   price,
   priceNote,
+  saving,
+  renews,
   description,
   features,
   highlight,
@@ -441,6 +513,8 @@ function TierCard({
   name: string;
   price: string;
   priceNote: string;
+  saving?: string | null;
+  renews?: string | null;
   description: string;
   features: string[];
   highlight?: boolean;
@@ -475,6 +549,12 @@ function TierCard({
           <span className="text-4xl font-extrabold text-gray-900">{price}</span>
           <span className="text-sm text-gray-500">{priceNote}</span>
         </div>
+        {(saving || renews) && (
+          <div className="mt-2 space-y-0.5">
+            {saving && <p className="text-sm font-semibold text-green-700">{saving}</p>}
+            {renews && <p className="text-xs text-gray-500">{renews}</p>}
+          </div>
+        )}
         <ul className="mt-8 space-y-3 flex-1">
           {safeFeatures.map((f) => (
             <li key={f} className="flex items-start gap-2 text-sm text-gray-600">

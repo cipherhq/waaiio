@@ -2,6 +2,8 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { resolveCountryPlanPrice, type CountryPlanPriceConfig } from '@/lib/payments/planPrice';
 import { resolveCountryDiscount, type CountryDiscountConfig } from '@/lib/payments/billingDiscount';
+import { resolveCountryIntervals, type CountryIntervalsConfig, type BillingInterval } from '@/lib/payments/billingInterval';
+import { expectedIntervalMinor } from '@/lib/payments/subscription-expected-price';
 
 /**
  * Public-safe pricing projection — #270
@@ -173,6 +175,46 @@ export async function GET(request: NextRequest) {
       );
     }
 
+    // 6b. F18/S12 slice 7 (display only): the billing cadences this country may START a purchase on, and
+    // the per-cadence term totals to DISPLAY beside the monthly price. The server decides eligibility
+    // (resolveCountryIntervals — month-only by default, so this is inert until a country is enabled) and
+    // computes the amounts with the SAME expectedIntervalMinor authority the subscribe/verify charge path
+    // uses, so the displayed price equals the charged price. Only the REQUESTED country's resolved values
+    // are returned (the countries picker below never carries this), so no other country's config leaks.
+    const intervalsConfig = (snapshot.country_intervals ?? null) as CountryIntervalsConfig | null;
+    const enabledIntervals = resolveCountryIntervals(intervalsConfig, countryCode);
+
+    // Per-interval discount %, resolved exactly like the annual one (per-country override → global default
+    // → platform scalar), honouring a 0 override. Mirrors resolvePlanPricing in subscription-expected-price
+    // so display == charge. A non-number scalar resolves to 0 (expectedIntervalMinor also fails safe to 0).
+    const baseQuarterlyDiscount = typeof snapshot.quarterly_discount_percentage === 'number'
+      ? snapshot.quarterly_discount_percentage
+      : null;
+    const quarterlyDiscountPercentage =
+      resolveCountryDiscount(discountConfig, countryCode, 'quarterly') ?? baseQuarterlyDiscount;
+    const discountForInterval = (interval: BillingInterval): number =>
+      interval === 'year' ? annualDiscountPercentage
+      : interval === 'quarter' ? (quarterlyDiscountPercentage ?? 0)
+      : 0;
+
+    // Per paid tier, the term total (major units) and saving % for each enabled non-month cadence. Month is
+    // shown via country.pricing[tier].price, so only quarter/year extras are added here.
+    const billingTiers: Record<string, Partial<Record<BillingInterval, { amountMajor: number; savingPct: number }>>> = {};
+    for (const tier of ['growth', 'business'] as const) {
+      const monthlyMajor = safeCountryPricing[tier].price;
+      const perInterval: Partial<Record<BillingInterval, { amountMajor: number; savingPct: number }>> = {};
+      for (const interval of enabledIntervals) {
+        if (interval === 'month') continue;
+        const pct = discountForInterval(interval);
+        perInterval[interval] = {
+          amountMajor: expectedIntervalMinor(monthlyMajor, interval, pct) / 100,
+          savingPct: pct,
+        };
+      }
+      billingTiers[tier] = perInterval;
+    }
+    const billing = { enabledIntervals, tiers: billingTiers };
+
     // 7. Build safe countries list — only include countries with all 3 tier prices
     const safeCountries = allCountries
       .map(c => {
@@ -224,6 +266,7 @@ export async function GET(request: NextRequest) {
         flag: countryRow.flag,
         gateway: countryRow.payment_gateway,
         pricing: safeCountryPricing,
+        billing,
       },
       countries: safeCountries,
     });

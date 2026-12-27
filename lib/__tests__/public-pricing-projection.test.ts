@@ -10,6 +10,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { NextRequest } from 'next/server';
+import { expectedIntervalMinor } from '@/lib/payments/subscription-expected-price';
 
 // ═══════════════════════════════════════════════════════════
 // Mock infrastructure
@@ -274,6 +275,96 @@ describe('Public Pricing Projection — runtime proofs', () => {
 });
 
 // ═══════════════════════════════════════════════════════════
+// 1b. F18/S12 slice 7 — cadence billing projection (display only)
+//
+// The DTO exposes, inside `country`, the cadences the server enables for the
+// requested country and per-paid-tier term totals computed with the SAME
+// expectedIntervalMinor authority the charge path uses (display == charge).
+// Inert by default (month-only); country-scoped, so no other country leaks.
+// ═══════════════════════════════════════════════════════════
+
+describe('F18/S12 slice 7 — cadence billing in public pricing', () => {
+  let s7Mock: ReturnType<typeof buildSupabaseMock>;
+
+  // The hoisted service mock reads whichever reference activeMock points at; reuse it here.
+  beforeEach(() => {
+    s7Mock = buildSupabaseMock();
+    activeMock = s7Mock;
+  });
+
+  async function callGET(country = 'NG') {
+    const { GET } = await import('@/app/api/public/pricing/route');
+    const req = new NextRequest(`http://localhost:3000/api/public/pricing?country=${country}`);
+    return GET(req);
+  }
+
+  it('top-level keys stay exactly 7 — billing is nested in country, not a new top-level key', async () => {
+    const body = await (await callGET()).json();
+    expect(Object.keys(body).sort()).toEqual([
+      'annualDiscountPercentage', 'byoFeePolicy', 'categoryFees', 'countries', 'country', 'tierFees', 'trialDays',
+    ]);
+  });
+
+  it('inert default: country.billing is month-only, with no quarter/year tier amounts', async () => {
+    const body = await (await callGET()).json();
+    expect(body.country.billing).toBeDefined();
+    expect(body.country.billing.enabledIntervals).toEqual(['month']);
+    expect(body.country.billing.tiers.growth).toEqual({});
+    expect(body.country.billing.tiers.business).toEqual({});
+  });
+
+  it('when enabled: cadences resolve and per-tier term totals equal expectedIntervalMinor (display == charge)', async () => {
+    activeMock._resetCallIndex();
+    activeMock._setVersionData({
+      id: 'v-s7',
+      config_snapshot: {
+        trial_days: 14,
+        annual_discount_percentage: 20,
+        quarterly_discount_percentage: 5,
+        pricing_tiers: { free: { feePercentage: 3 }, growth: { feePercentage: 1.5 }, business: { feePercentage: 1 } },
+        category_fee_rates: { scheduling: { feePercentage: 2.5 } },
+        country_intervals: { by_country: { NG: ['month', 'quarter', 'year'] } },
+      },
+    });
+    const body = await (await callGET('NG')).json();
+    const b = body.country.billing;
+    expect(b.enabledIntervals).toEqual(['month', 'quarter', 'year']);
+    // growth monthly price = 15000 (fixture); the DTO amount must equal the charge authority, to the major unit.
+    expect(b.tiers.growth.quarter.amountMajor).toBe(expectedIntervalMinor(15000, 'quarter', 5) / 100);
+    expect(b.tiers.growth.quarter.savingPct).toBe(5);
+    expect(b.tiers.growth.year.amountMajor).toBe(expectedIntervalMinor(15000, 'year', 20) / 100);
+    expect(b.tiers.growth.year.savingPct).toBe(20);
+    expect(b.tiers.business.year.amountMajor).toBe(expectedIntervalMinor(45000, 'year', 20) / 100);
+  });
+
+  it('a per-country interval discount override wins for the displayed term total', async () => {
+    activeMock._resetCallIndex();
+    activeMock._setVersionData({
+      id: 'v-s7b',
+      config_snapshot: {
+        trial_days: 14,
+        annual_discount_percentage: 20,
+        quarterly_discount_percentage: 5,
+        pricing_tiers: { free: { feePercentage: 3 }, growth: { feePercentage: 1.5 }, business: { feePercentage: 1 } },
+        country_intervals: { by_country: { NG: ['month', 'quarter'] } },
+        country_discount: { by_country: { NG: { quarterly: 8 } } },
+      },
+    });
+    const body = await (await callGET('NG')).json();
+    expect(body.country.billing.tiers.growth.quarter.savingPct).toBe(8);
+    expect(body.country.billing.tiers.growth.quarter.amountMajor).toBe(expectedIntervalMinor(15000, 'quarter', 8) / 100);
+  });
+
+  it('country-scoped: billing is on country only — the countries picker list never carries it (no cross-country leak)', async () => {
+    const body = await (await callGET()).json();
+    expect(body.country.billing).toBeDefined();
+    for (const c of body.countries) {
+      expect('billing' in c).toBe(false);
+    }
+  });
+});
+
+// ═══════════════════════════════════════════════════════════
 // 2. Subscribe Route — executable annual rejection + monthly DB price
 // ═══════════════════════════════════════════════════════════
 
@@ -454,11 +545,15 @@ describe('Onboarding pricing authority', () => {
     expect(source).not.toContain('getAnnualDiscountSync');
   });
 
-  it('StepPlan and StepFeatures do not accept dead annual props', () => {
+  it('StepPlan carries no dead annual prop; F18/S12 slice 7 adds the cadence props', () => {
     const types = readFileSync(join(process.cwd(), 'app/get-started/steps/types.ts'), 'utf-8');
-    // annualDiscountPercentage and billingInterval removed — monthly-only
+    // the dead annualDiscountPercentage prop stays removed, and the old literal-union billingInterval is gone
     expect(types).not.toContain('annualDiscountPercentage');
     expect(types).not.toContain("billingInterval: 'month' | 'year'");
+    // slice 7 adds the cadence props to StepPlan, typed via BillingInterval (server decides eligibility);
+    // optional with month-only defaults, so a standalone render stays the inert monthly flow
+    expect(types).toMatch(/billingInterval\??: BillingInterval/);
+    expect(types).toMatch(/enabledIntervals\??: BillingInterval\[\]/);
   });
 
   it('localTiers zeros commercial fields when projection absent — no hardcoded fallback', () => {
@@ -470,9 +565,11 @@ describe('Onboarding pricing authority', () => {
     expect(source).not.toMatch(/cp\.free\?\.feePercentage\s*\?\?\s*base/);
   });
 
-  it('onboarding billingInterval is hardcoded to month, ignores legacy URL param', () => {
+  it('onboarding billingInterval defaults to month (state) and ignores any legacy URL param (F18/S12 slice 7)', () => {
     const source = readFileSync(join(process.cwd(), 'app/get-started/OnboardingWizard.tsx'), 'utf-8');
-    expect(source).toContain("const billingInterval = 'month'");
+    // slice 7 makes the cadence a state defaulting to month (a chooser appears only where the server enables more)
+    expect(source).toContain("useState<BillingInterval>('month')");
+    // it is still never derived from a URL param
     expect(source).not.toMatch(/getQueryParam\('billing'\)\s*===\s*'annual'\s*\?\s*'year'/);
   });
 
