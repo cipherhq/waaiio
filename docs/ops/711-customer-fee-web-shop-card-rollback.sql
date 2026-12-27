@@ -8,6 +8,17 @@
 -- in-place rewrite of the same functions; run in the other order, M651's rollback fails on a missing
 -- function. It restores the definitions exactly as they stand at 6f9e948ac, the SHA M711 was written
 -- against, and it is idempotent.
+--
+-- GRANTS ON THE SUPERSEDED SEVEN-ARGUMENT PAIR, raised as a review question and settled by
+-- measurement: they are REVOKEd and never granted below because that is the pre-M711 state, not an
+-- omission. On a chain that never had M711, pg_proc.proacl for both
+-- private.web_bank_service_card_prepare_647(uuid,uuid,integer,uuid,text,uuid,text) and
+-- public.svc_web_bank_card_prepare_647(same) is {postgres=X/postgres} — owner only, no service_role
+-- EXECUTE — and this script reproduces exactly that. Adding a GRANT EXECUTE … TO service_role here
+-- would make the rollback diverge from the state it claims to restore, and would widen execute
+-- access on a wrapper that no caller uses. M651's rollback grants that pair because it restores an
+-- older state in which the seven-argument wrapper was the live one; that is its business, not this
+-- script's, which is why this one must run first.
 BEGIN;
 
 DO $guard$
