@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { verifyCronAuth } from '@/lib/cron-auth';
 import { notifyReplyPriceChange, type ReplyPriceOutcome } from '@/lib/messaging/reply-price-notice';
+import { dispatchDormancyNotices } from '@/lib/notifications/starter-dormancy-notices';
 import { logger } from '@/lib/logger';
 
 export const runtime = 'nodejs';
@@ -42,5 +43,17 @@ export async function GET(request: NextRequest) {
     counts[outcome] = (counts[outcome] ?? 0) + 1;
     checked += 1;
   }
-  return NextResponse.json({ checked, left: ids.length - checked, ...counts });
+
+  // F16: owner Starter quiet-shop emails (7-day warning + on-day paused), folded into
+  // this existing daily cron rather than its own vercel.json path (cron cap). Inert
+  // until a country's dormancy window is switched on — the due list is then empty.
+  // Isolated so a dormancy failure never affects the reply-price run above.
+  let dormancy = { sent: 0, skipped: 0, failed: 0 };
+  try {
+    dormancy = await dispatchDormancyNotices(createServiceClient());
+  } catch (err) {
+    logger.warn('[CRON:reply-price-notices] dormancy notices failed:', err instanceof Error ? err.message : 'unknown');
+  }
+
+  return NextResponse.json({ checked, left: ids.length - checked, ...counts, dormancy });
 }
