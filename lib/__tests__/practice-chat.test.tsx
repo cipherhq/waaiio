@@ -36,10 +36,16 @@ const chat = () => log().textContent!;
 /** The last button with this name that can still be pressed. */
 const button = (name: string, where: HTMLElement = log()) => within(where).getAllByRole<HTMLButtonElement>('button', { name }).filter((b) => !b.disabled).at(-1)!;
 const press = async (name: string) => { fireEvent.click(button(name)); await settle(); };
-/** Opens the list in the last message and picks a row. */
-const pick = async (list: string, row: RegExp) => {
+/** The rows of the open list, and its Send button. The bar to type in has a Send of its own. */
+const sheet = () => within(screen.getByRole('dialog'));
+const row = (name: RegExp) => sheet().getByRole<HTMLButtonElement>('radio', { name });
+const sendRow = () => sheet().getByRole<HTMLButtonElement>('button', { name: /^Send/ });
+const ticked = () => sheet().queryAllByRole('radio', { checked: true }).map((r) => r.textContent);
+/** Opens the list in the last message, ticks a row and sends it. */
+const pick = async (list: string, name: RegExp) => {
   fireEvent.click(button(list));
-  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: row }));
+  fireEvent.click(row(name));
+  fireEvent.click(sendRow());
   await settle();
 };
 const write = async (words: string) => {
@@ -253,7 +259,8 @@ describe('trying the chat', () => {
     open();
     await pick('View Options', /Place an Order/);
     fireEvent.click(button('Browse'));
-    fireEvent.click(screen.getByRole('button', { name: /^Jollof Rice/ }));
+    fireEvent.click(row(/^Jollof Rice/));
+    fireEvent.click(sendRow());
     fireEvent.click(screen.getByRole('button', { name: 'Book a salon' }));
     await settle();
     expect(chat()).toContain('Welcome to Bella’s Salon!');
@@ -265,33 +272,125 @@ describe('trying the chat', () => {
     expect(shop().slice(1).every(([, words]) => words === 'Waiting')).toBe(true);
   });
 
+  it('works like WhatsApp’s own list: a tap only ticks a row, and Send is what answers', async () => {
+    open();
+    await pick('View Options', /^Place an Order$/);
+    fireEvent.click(button('Browse'));
+    const before = chat();
+    expect(ticked()).toEqual([]);
+    expect(sendRow().disabled).toBe(true);
+    expect(sheet().getByText('Tap an item to select it')).toBeTruthy();
+    fireEvent.click(sendRow());
+    await settle();
+    expect(chat()).toBe(before);
+
+    fireEvent.click(row(/^Jollof Rice/));
+    await settle();
+    expect(ticked()).toEqual(['Jollof Rice₦2,500']);
+    expect(chat()).toBe(before);
+    expect(sheet().queryByText('Tap an item to select it')).toBeNull();
+    expect(sendRow().disabled).toBe(false);
+    expect(sendRow().textContent).toBe('Send');
+    expect(sendRow().getAttribute('aria-label')).toBe('Send Jollof Rice');
+
+    fireEvent.click(row(/^Fried Rice/));
+    await settle();
+    expect(ticked()).toEqual(['Fried Rice₦2,800']);
+    expect(chat()).toBe(before);
+
+    fireEvent.click(sendRow());
+    await settle();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(chat().slice(before.length)).toContain('Fried Rice — ₦2,800');
+    expect(chat()).not.toContain('Jollof');
+  });
+
+  it('sends nothing when the list is closed with a row ticked, and opens with no tick next time', async () => {
+    open();
+    const before = chat();
+    const ways = [
+      () => fireEvent.click(sheet().getByRole('button', { name: 'Close' })),
+      () => fireEvent.keyDown(document.activeElement!, { key: 'Escape' }),
+      () => fireEvent.click(screen.getByRole('dialog').previousElementSibling!),
+    ];
+    for (const close of ways) {
+      fireEvent.click(button('View Options'));
+      expect(ticked()).toEqual([]);
+      expect(sendRow().disabled).toBe(true);
+      fireEvent.click(row(/^Place an Order$/));
+      expect(ticked()).toEqual(['Place an Order']);
+      close();
+      await settle();
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(chat()).toBe(before);
+    }
+  });
+
+  it('still answers a reply button on the first press, with no list and no Send', async () => {
+    open('ticket');
+    await pick('View Events', /^Rooftop Highlife Night/);
+    fireEvent.click(button('2 tickets'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await settle();
+    expect(chat()).toContain('🎟️ 2 tickets\n💰 Total: ₦30,000');
+  });
+
   it('works with a keyboard: the list keeps the focus, Escape closes it, and the next choice is ready', async () => {
     open();
     const opener = button('View Options');
     opener.focus();
     fireEvent.click(opener);
-    const list = screen.getByRole('dialog', { name: 'Fresh Kitchen' });
-    const row = within(list).getByRole('button', { name: 'Place an Order' });
-    expect(document.activeElement).toBe(row);
-    fireEvent.keyDown(row, { key: 'Tab' });
-    expect(document.activeElement).toBe(within(list).getByRole('button', { name: 'Close' }));
-    fireEvent.keyDown(document.activeElement!, { key: 'Tab', shiftKey: true });
-    expect(document.activeElement).toBe(row);
-    fireEvent.keyDown(row, { key: 'Escape' });
+    expect(screen.getByRole('dialog', { name: 'Fresh Kitchen', description: 'Tap an item to select it' })).toBeTruthy();
+    const only = row(/^Place an Order$/);
+    const close = sheet().getByRole('button', { name: 'Close' });
+    expect(document.activeElement).toBe(only);
+    // Send is switched off, so the row is the last stop.
+    fireEvent.keyDown(only, { key: 'Tab' });
+    expect(document.activeElement).toBe(close);
+    fireEvent.keyDown(close, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(only);
+    fireEvent.keyDown(only, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(document.activeElement).toBe(opener);
     fireEvent.click(opener);
-    fireEvent.click(screen.getByRole('button', { name: 'Place an Order' }));
+    fireEvent.click(row(/^Place an Order$/));
+    // Now Send is the last stop.
+    sendRow().focus();
+    fireEvent.keyDown(sendRow(), { key: 'Tab' });
+    expect(document.activeElement).toBe(sheet().getByRole('button', { name: 'Close' }));
+    fireEvent.keyDown(document.activeElement!, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(sendRow());
+    fireEvent.click(sendRow());
     expect(document.activeElement).toBe(log());
     await settle();
     expect(document.activeElement).toBe(button('Browse'));
+  });
+
+  it('moves the tick with the arrow keys, and gives the Tab key one stop for the rows', async () => {
+    open('book');
+    await pick('View Options', /^Our Services$/);
+    fireEvent.click(button('Choose'));
+    const [manicure, pedicure] = [row(/^Manicure/), row(/^Pedicure/)];
+    const stops = () => sheet().getAllByRole('radio').filter((r) => r.tabIndex === 0).map((r) => r.textContent);
+    expect(document.activeElement).toBe(manicure);
+    expect(stops()).toEqual([manicure.textContent]);
+    const before = chat();
+    for (const [key, to] of [['ArrowDown', pedicure], ['ArrowDown', manicure], ['ArrowUp', pedicure], ['ArrowRight', manicure], ['ArrowLeft', pedicure]] as const) {
+      fireEvent.keyDown(document.activeElement!, { key });
+      expect(document.activeElement).toBe(to);
+      expect(ticked()).toEqual([to.textContent]);
+      expect(stops()).toEqual([to.textContent]);
+    }
+    await settle();
+    expect(chat()).toBe(before);
   });
 
   it('does not make people who turn motion off wait for the typing dots', async () => {
     calm = true;
     open('delivery');
     fireEvent.click(button('Choose Zone'));
-    fireEvent.click(screen.getByRole('button', { name: /^Yaba/ }));
+    fireEvent.click(row(/^Yaba/));
+    fireEvent.click(sendRow());
     await act(async () => { await vi.advanceTimersByTimeAsync(1); });
     expect(chat()).toContain('Please type your delivery address');
     const css = readFileSync('components/marketing/PracticeChat.module.css', 'utf8');

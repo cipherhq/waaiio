@@ -24,7 +24,8 @@ test.describe('Marketing Pages', () => {
     await page.getByRole('group', { name: 'Pick an example' }).getByRole('button', { name: 'Buy a ticket' }).click();
     const chat = page.getByRole('log', { name: 'Practice chat' });
     await chat.getByRole('button', { name: 'View Events' }).click();
-    await page.getByRole('dialog').getByRole('button', { name: 'Rooftop Highlife Night' }).click();
+    await page.getByRole('dialog').getByRole('radio', { name: 'Rooftop Highlife Night' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Send' }).click();
     for (const answer of ['2 tickets', 'I Accept & Confirm', "I've Paid"]) {
       await expect(chat).not.toContainText('Ticket Confirmed!');
       await chat.getByRole('button', { name: answer, exact: true }).click();
@@ -38,7 +39,8 @@ test.describe('Marketing Pages', () => {
     await page.goto('/delivery');
     await expect(page.getByRole('button', { name: 'Get a delivery', pressed: true })).toBeVisible();
     await page.getByRole('log', { name: 'Practice chat' }).getByRole('button', { name: 'Choose Zone' }).click();
-    await page.getByRole('dialog').getByRole('button', { name: 'Yaba' }).click();
+    await page.getByRole('dialog').getByRole('radio', { name: 'Yaba' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Send' }).click();
     await expect(page.getByRole('log', { name: 'Practice chat' })).toContainText('Please type your delivery address');
   });
 

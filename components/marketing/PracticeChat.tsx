@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import Image from 'next/image';
 import { botWords } from './ChatSample';
 import type { Bubble, Choice, Practice, PracticeId, Vars } from './practice-chats';
@@ -52,6 +52,8 @@ export default function PracticeChat({ chats, start }: { chats: Record<PracticeI
   const [openedAt, setOpenedAt] = useState('');
   const [typed, setTyped] = useState('');
   const [listOpen, setListOpen] = useState(false);
+  const [marked, setMarked] = useState<Choice>();
+  const hint = useId();
   const log = useRef<HTMLDivElement>(null);
   const sheet = useRef<HTMLDivElement>(null);
   const tickets = useRef<HTMLDialogElement>(null);
@@ -75,7 +77,7 @@ export default function PracticeChat({ chats, start }: { chats: Record<PracticeI
     if (run.ready && document.activeElement === log.current) log.current?.querySelector<HTMLElement>('button[data-next]')?.focus({ preventScroll: true });
   }, [run, chat]);
 
-  useEffect(() => { if (listOpen) sheet.current?.querySelector<HTMLElement>('[data-row]')?.focus({ preventScroll: true }); }, [listOpen]);
+  useEffect(() => { if (listOpen) sheet.current?.querySelector<HTMLElement>('[role="radio"]')?.focus({ preventScroll: true }); }, [listOpen]);
 
   function begin(next: PracticeId) {
     stop();
@@ -144,8 +146,17 @@ export default function PracticeChat({ chats, start }: { chats: Record<PracticeI
 
   function keepKeyboardInList(e: React.KeyboardEvent) {
     if (e.key === 'Escape') return closeList();
+    const rows = [...sheet.current!.querySelectorAll<HTMLElement>('[role="radio"]')];
+    const at = rows.indexOf(document.activeElement as HTMLElement);
+    const move = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
+    if (move && at >= 0) {
+      e.preventDefault();
+      const next = (at + move + rows.length) % rows.length;
+      setMarked(last.bubble.list!.rows[next]);
+      return rows[next].focus();
+    }
     if (e.key !== 'Tab') return;
-    const all = [...sheet.current!.querySelectorAll('button')];
+    const all = [...sheet.current!.querySelectorAll<HTMLElement>('button:enabled:not([tabindex="-1"])')];
     const edge = e.shiftKey ? all[0] : all[all.length - 1];
     if (document.activeElement !== edge) return;
     e.preventDefault();
@@ -154,6 +165,10 @@ export default function PracticeChat({ chats, start }: { chats: Record<PracticeI
   function closeList() {
     setListOpen(false);
     log.current?.querySelector<HTMLElement>('button[data-next]')?.focus({ preventScroll: true });
+  }
+  function sendMarked() {
+    closeList();
+    choose(marked!);
   }
 
   const openTickets = () => tickets.current?.showModal();
@@ -210,7 +225,7 @@ export default function PracticeChat({ chats, start }: { chats: Record<PracticeI
                       {bubble.foot && <small className={styles.foot}>{bubble.foot}</small>}
                       <time>{e.time ?? openedAt}</time>
                       {bubble.list && (
-                        <button type="button" data-next={off ? undefined : ''} disabled={off} aria-haspopup="dialog" className={`${styles.answer} ${picked ? styles.picked : ''}`} onClick={() => setListOpen(true)}><Icon name="list" />{bubble.list.button}</button>
+                        <button type="button" data-next={off ? undefined : ''} disabled={off} aria-haspopup="dialog" className={`${styles.answer} ${picked ? styles.picked : ''}`} onClick={() => { setMarked(undefined); setListOpen(true); }}><Icon name="list" />{bubble.list.button}</button>
                       )}
                       {bubble.buttons?.map((c) => {
                         const label = fill(c.label, vars);
@@ -230,16 +245,23 @@ export default function PracticeChat({ chats, start }: { chats: Record<PracticeI
                 )}
               </div>
 
+              {/* As in WhatsApp's own list, a tap only ticks a row. Send is what answers (asked for by the Owner 2026-12-27). */}
               {listOpen && last.bubble.list && (
                 <>
                   <div className={styles.shade} onClick={closeList} />
-                  <div ref={sheet} role="dialog" aria-modal="true" aria-label={last.bubble.list.title} className={styles.sheet} onKeyDown={keepKeyboardInList}>
+                  <div ref={sheet} role="dialog" aria-modal="true" aria-label={last.bubble.list.title} aria-describedby={hint} className={styles.sheet} onKeyDown={keepKeyboardInList}>
                     <div className={styles.sheetTop}><button type="button" aria-label="Close" onClick={closeList}>×</button><b>{last.bubble.list.title}</b></div>
-                    {last.bubble.list.rows.map((c) => (
-                      <button key={c.label} type="button" data-row="" className={styles.row} onClick={() => choose(c)}>
-                        <span><b>{fill(c.label, last.vars)}</b>{c.note && <small>{fill(c.note, last.vars)}</small>}</span><i />
-                      </button>
-                    ))}
+                    <div role="radiogroup" aria-label={last.bubble.list.title} className={styles.rows}>
+                      {last.bubble.list.rows.map((c, i) => (
+                        <button key={c.label} type="button" role="radio" aria-checked={c === marked} tabIndex={(marked ? c === marked : i === 0) ? 0 : -1} className={styles.row} onClick={() => setMarked(c)}>
+                          <span><b>{fill(c.label, last.vars)}</b>{c.note && <small>{fill(c.note, last.vars)}</small>}</span><Icon name="check" />
+                        </button>
+                      ))}
+                    </div>
+                    <div className={styles.sheetEnd}>
+                      {!marked && <p id={hint}>Tap an item to select it</p>}
+                      <button type="button" disabled={!marked} aria-label={marked && `Send ${fill(marked.label, last.vars)}`} onClick={sendMarked}>Send</button>
+                    </div>
                   </div>
                 </>
               )}
@@ -300,6 +322,7 @@ const ICONS = {
   send: ['20 20', <path key="a" d="M2 2l17 8-17 8 3-8z" fill="currentColor" stroke="none" />],
   reply: ['18 15', <path key="a" d="M7 1L1 6.5 7 12V8.5c5 0 8 1.5 10 5C16.5 8 13 4.5 7 4.5z" strokeWidth="1.4" />],
   list: ['18 14', <path key="a" d="M5 2h12M5 7h12M5 12h12M1 2h.1M1 7h.1M1 12h.1" strokeWidth="1.8" />],
+  check: ['18 14', <path key="a" d="M1.5 7.5L6.5 12.5 16.5 1.5" strokeWidth="2.4" />],
   read: ['17 10', <path key="a" d="M1 5.5l3 3L11 1M7 7.5l1 1L15 1" strokeWidth="1.3" />],
 } as const;
 

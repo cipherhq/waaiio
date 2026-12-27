@@ -73,16 +73,25 @@ time + .answer { margin-top: 7px; }
 
 /* The list that slides up */
 .shade { position: absolute; inset: 0; z-index: 3; background: #000a; }
-.sheet { position: absolute; inset: auto 0 0; z-index: 4; max-height: 80%; padding: 6px 16px 20px; overflow: auto; border-radius: 20px 20px 0 0; background: #1c1f1e; animation: rise .22s ease-out; }
+.sheet { position: absolute; inset: auto 0 0; z-index: 4; display: flex; flex-direction: column; max-height: 80%; padding: 6px 16px 16px; border-radius: 20px 20px 0 0; background: #1c1f1e; animation: rise .22s ease-out; }
 @keyframes rise { from { transform: translateY(60px); opacity: 0; } }
 .sheetTop { display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; text-align: center; }
-.sheetTop button { width: 44px; height: 44px; font-size: 28px; }
-.sheetTop b { font-weight: 700; }
-.row { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 58px; padding: 9px 0; border-top: 1px solid #3b3f3e; font-size: 16px; line-height: 1.35; text-align: left; }
+.sheetTop > * { grid-row: 1; }
+.sheetTop button { grid-column: 3; width: 44px; height: 44px; font-size: 28px; }
+.sheetTop b { grid-column: 2; font-weight: 700; }
+.rows { min-height: 0; padding-top: 10px; overflow-y: auto; overscroll-behavior: contain; }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 58px; padding: 9px 0; border-bottom: 1px solid #3b3f3e; font-size: 16px; line-height: 1.35; text-align: left; }
 .row b { font-weight: 500; }
 .row small { display: block; color: #a3aaa7; font-size: 14px; }
-.row > i { flex: none; width: 21px; height: 21px; border: 2px solid #7d8582; border-radius: 50%; }
-.row:hover > i { border-color: #2fd070; }
+.row svg { flex: none; margin-right: 4px; color: #2fd070; visibility: hidden; }
+.row[aria-checked="true"] svg { visibility: visible; }
+/* The hint and Send share one place, as in WhatsApp: the hint until a row is ticked, then Send. */
+.sheetEnd { display: grid; align-items: center; padding-top: 14px; text-align: center; }
+.sheetEnd > * { grid-area: 1 / 1; }
+.sheetEnd p { color: #a3aaa7; font-size: 14px; }
+.sheetEnd button { min-height: 50px; border-radius: 99px; background: #25d366; color: #07150d; font-size: 16.5px; font-weight: 600; }
+.sheetEnd button:disabled { opacity: 0; }
+.sheetEnd button:focus-visible { border-radius: 99px; outline-offset: 2px; }
 
 /* The shop's side */
 .shop { overflow: hidden; border-radius: 22px; background: #fff; color: #3d3357; box-shadow: 0 18px 44px -26px rgba(60, 20, 130, .6); }
@@ -148,7 +157,8 @@ time + .answer { margin-top: 7px; }
   .skip { min-height: 48px; }
   .type input { min-height: 46px; font-size: 17px; }
   .row { min-height: 62px; font-size: 17.5px; }
-  .row small { font-size: 15px; }
+  .row small, .sheetEnd p { font-size: 15px; }
+  .sheetEnd button { min-height: 54px; font-size: 17.5px; }
   .shop li { font-size: 18px; }
   .shop li p { font-size: 16.5px; }
 }
