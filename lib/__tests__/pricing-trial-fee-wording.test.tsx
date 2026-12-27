@@ -38,6 +38,15 @@ describe('pricing page fee wording', () => {
     expect(await screen.findByText('Up to 100')).toBeTruthy();
     expect(screen.getByText('Up to 1,000')).toBeTruthy();
   });
+
+  it('white label is by arrangement on Premium, not a tick (Owner, 2026-12-27)', async () => {
+    vi.stubGlobal('IntersectionObserver', class { observe() {} unobserve() {} disconnect() {} });
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => projection })));
+    render(<PricingPage />);
+    const row = (await screen.findByText('Whitelabel branding')).closest('tr')!;
+    expect([...row.cells].map((c) => c.textContent)).toEqual(['Whitelabel branding', '—', '—', 'By arrangement']);
+    expect(row.querySelector('svg')).toBeNull();
+  });
 });
 
 describe('booking limits agree everywhere', () => {

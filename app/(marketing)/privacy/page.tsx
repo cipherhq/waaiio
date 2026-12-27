@@ -7,7 +7,7 @@ export const metadata: Metadata = {
   alternates: { canonical: '/privacy' },
   title: { absolute: 'Privacy Policy | Waaiio' },
   description:
-    'How Waaiio collects, uses, stores, and protects personal information. Covers CCPA, GDPR, UK GDPR, NDPR, PIPEDA, and Ghana DPA compliance.',
+    'How Waaiio collects, uses, stores, and protects personal information. Explains your rights under CCPA, GDPR, UK GDPR, NDPR, PIPEDA, and Ghana DPA.',
 };
 
 /** The own-number rows show only while it is open to everyone, read fresh on every request. */

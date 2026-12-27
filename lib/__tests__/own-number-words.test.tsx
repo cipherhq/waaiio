@@ -206,7 +206,7 @@ describe('white label (A23 to A27)', () => {
     expect(screen.getByText('Your Own WhatsApp Number')).toBeTruthy();
     expect(text()).toContain("Your Own WhatsApp NumberComing soon. Customers will message your own number. For now, they use Waaiio's shared number.");
     const meta = await generateMetadata();
-    expect(meta.description).toBe('White-label WhatsApp automation for your brand. Bring your customers — we power the automation, under your brand.');
+    expect(meta.description).toBe('White label by arrangement, book a demo. Bring your customers — we power the automation, under your brand.');
     expect(meta.openGraph!.description).toBe('Branded dashboard. Your own WhatsApp number is coming soon. We handle the engine and support.');
   });
   it('open', async () => {
@@ -215,13 +215,21 @@ describe('white label (A23 to A27)', () => {
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Bring your own WhatsApp number and your customers — we power the automation, under your brand.');
     expect(text()).toContain('Your Customers, Your WhatsAppYour customers message your own number. Once Meta approves your display name, they see it. You use your own Meta account and card.');
     const meta = await generateMetadata();
-    expect(meta.description).toBe('White-label WhatsApp automation for your brand. Bring your own WhatsApp number and your customers — we power the automation, under your brand.');
+    expect(meta.description).toBe('White label by arrangement, book a demo. Bring your own WhatsApp number and your customers — we power the automation, under your brand.');
     expect(meta.openGraph!.description).toBe('Branded dashboard, your own WhatsApp number. We handle the engine and support.');
   });
   it.each([false, true])('open=%s: no badge or verified-number promise', async (open) => {
     H.open = open;
     render(await WhiteLabelPage());
     expect(text() + JSON.stringify(await generateMetadata())).not.toMatch(/verified|badge|WhatsApp Business account/i);
+  });
+  it('white label is by arrangement, with a way to book a demo (Owner, 2026-12-27)', async () => {
+    render(await WhiteLabelPage());
+    expect(text()).toContain('White label by arrangement');
+    expect(text()).toContain('on the dashboard your team uses every day, by arrangement.');
+    expect(text()).toContain('By arrangement, we set up a dashboard with your logo and your colors.');
+    expect(text()).not.toMatch(/custom domain|stay invisible|remove all waaiio/i);
+    expect(screen.getAllByRole('link', { name: 'Book a Demo' })[0].getAttribute('href')).toBe('#demo');
   });
   it('the demo form question is in plain words', () => {
     expect(readFileSync('app/(marketing)/white-label/DemoForm.tsx', 'utf8')).toContain('Do you have a WhatsApp Business account?');
