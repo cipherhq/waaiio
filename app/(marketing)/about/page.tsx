@@ -47,7 +47,7 @@ export default function AboutPage() {
                   <div className="mt-4 h-px w-12 bg-whatsapp/40 mx-auto" />
                   <p className="mt-4 text-lg font-semibold text-white">WhatsApp</p>
                   <p className="mt-2 text-sm leading-relaxed text-brand-200">
-                    The channel. Where 2 billion people already live, chat, and do business every day.
+                    The channel. The app your customers already use every day.
                   </p>
                 </div>
 
@@ -59,7 +59,7 @@ export default function AboutPage() {
                   <div className="mt-4 h-px w-12 bg-accent/40 mx-auto" />
                   <p className="mt-4 text-lg font-semibold text-white">Artificial Intelligence</p>
                   <p className="mt-2 text-sm leading-relaxed text-brand-200">
-                    The brain. Smart intent detection that understands natural language, slang, and Pidgin.
+                    The brain. It works out what a customer is asking for, in English or Pidgin.
                   </p>
                 </div>
 
@@ -197,7 +197,7 @@ export default function AboutPage() {
                   </svg>
                 ),
                 title: 'WhatsApp can\'t be automated',
-                desc: 'WhatsApp is where 2 billion people are &mdash; but businesses can\'t automate conversations on it. Until now.',
+                desc: 'Your customers are on WhatsApp, but answering every message by hand takes all day.',
               },
             ].map((item) => (
               <div
@@ -241,7 +241,7 @@ export default function AboutPage() {
                   </svg>
                 ),
                 title: 'Meet customers where they are',
-                desc: 'WhatsApp is the most-used app in Africa, Latin America, and much of the world. We bring business automation to the platform people already trust.',
+                desc: 'Your customers already have WhatsApp. They book, order and pay from there, with no new app to download.',
                 color: 'border-green-200 bg-green-50/50',
                 iconBg: 'bg-green-100',
               },
@@ -251,8 +251,8 @@ export default function AboutPage() {
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
                   </svg>
                 ),
-                title: 'AI that truly understands',
-                desc: 'Our AI handles natural language, slang, Pidgin English, and multi-language messages. It doesn\'t just match keywords &mdash; it understands intent.',
+                title: 'Understands everyday messages',
+                desc: 'Customers can type the way they talk, in English or Pidgin. Pro and Premium add AI for messages the bot doesn\'t recognise.',
                 color: 'border-amber-200 bg-amber-50/50',
                 iconBg: 'bg-amber-100',
               },
@@ -262,7 +262,7 @@ export default function AboutPage() {
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
                   </svg>
                 ),
-                title: '89+ business types, zero coding',
+                title: '89 business types, no coding',
                 desc: 'Pre-built automation flows for churches, salons, restaurants, schools, clinics, shops, NGOs, events, and dozens more. Just pick your category and go.',
                 color: 'border-brand-200 bg-brand-50/50',
                 iconBg: 'bg-brand-50',
@@ -274,7 +274,7 @@ export default function AboutPage() {
                   </svg>
                 ),
                 title: 'Integrated payments',
-                desc: 'Paystack for Africa (Nigeria; Ghana coming soon). Stripe for the US, UK and Canada. Payments happen inside the WhatsApp conversation.',
+                desc: 'Paystack for Africa (Nigeria; Ghana coming soon). Stripe for the US, UK and Canada. Customers get a payment link in the chat.',
                 color: 'border-green-200 bg-green-50/50',
                 iconBg: 'bg-green-100',
               },
@@ -284,8 +284,8 @@ export default function AboutPage() {
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" />
                   </svg>
                 ),
-                title: 'Works 24/7, never sleeps',
-                desc: 'Your AI assistant takes bookings at 2 AM, processes orders on weekends, and handles payments on holidays. Never misses a customer again.',
+                title: 'Answers day and night',
+                desc: 'Your bot can take a booking at 2 AM or an order on a holiday, while you\'re closed.',
                 color: 'border-blue-200 bg-blue-50/50',
                 iconBg: 'bg-blue-100',
               },
@@ -296,7 +296,7 @@ export default function AboutPage() {
                   </svg>
                 ),
                 title: 'Affordable for every size',
-                desc: 'Start free. No setup fees, no expensive subscriptions. Pay-as-you-go pricing means even a one-person shop can automate like a Fortune 500.',
+                desc: 'Start free, with no setup fee. Upgrade when you need more. Our fee on payments depends on your plan.',
                 color: 'border-purple-200 bg-purple-50/50',
                 iconBg: 'bg-purple-100',
               },
@@ -330,7 +330,7 @@ export default function AboutPage() {
               Democratizing business automation for every entrepreneur, everywhere.
             </h2>
             <p className="relative mx-auto mt-6 max-w-2xl text-lg leading-relaxed text-brand-200">
-              We believe a barber in Lagos deserves the same automation power as a Fortune 500 company in New York. We believe a church in Accra should collect offerings as seamlessly as a tech startup in London collects payments. We believe a school in Abuja should never waste another hour chasing fees manually.
+              We believe a barber in Lagos deserves the same automation power as a Fortune 500 company in New York. We believe a church in London should collect offerings as easily as a big company takes payments. We believe a school in Abuja should never waste another hour chasing fees manually.
             </p>
             <p className="relative mt-6 text-lg font-semibold text-accent">
               waaiio makes that possible &mdash; on the app the world already uses.
@@ -349,7 +349,7 @@ export default function AboutPage() {
                 Live in 4 countries, with Ghana coming soon
               </h2>
               <p className="mx-auto mt-4 max-w-2xl text-gray-600">
-                Localized payment gateways, currencies, and language support for every market we serve.
+                Each country has its own payment provider and currency.
               </p>
             </div>
           </AnimatedSection>
@@ -399,8 +399,8 @@ export default function AboutPage() {
         <AnimatedSection>
           <div className="mx-auto grid max-w-6xl grid-cols-2 gap-8 px-4 text-center md:grid-cols-5">
             <div>
-              <p className="text-3xl font-extrabold text-white"><CounterAnimation target={50} suffix="+" /></p>
-              <p className="mt-1 text-sm text-gray-400">Business Categories</p>
+              <p className="text-3xl font-extrabold text-white"><CounterAnimation target={89} /></p>
+              <p className="mt-1 text-sm text-gray-400">Business Types</p>
             </div>
             <div>
               <p className="text-3xl font-extrabold text-white"><CounterAnimation target={4} /></p>
@@ -411,7 +411,7 @@ export default function AboutPage() {
               <p className="mt-1 text-sm text-gray-400">Payment Gateways</p>
             </div>
             <div>
-              <p className="text-3xl font-extrabold text-white"><CounterAnimation target={20} suffix="+" /></p>
+              <p className="text-3xl font-extrabold text-white"><CounterAnimation target={30} suffix="+" /></p>
               <p className="mt-1 text-sm text-gray-400">Capabilities</p>
             </div>
             <div>
@@ -436,10 +436,8 @@ export default function AboutPage() {
               and manual processes.
             </p>
             <p className="mx-auto mt-4 max-w-2xl text-gray-600">
-              After watching a barbershop lose 40% of after-hours booking requests and a church spend
-              5 hours a week reconciling offering payments, the mission became clear: give every business
-              the automation tools that only large enterprises could afford &mdash; on the app their customers
-              already use every day.
+              The mission became clear: give every business the tools that only large companies could afford,
+              on the app their customers already use every day.
             </p>
             <p className="mx-auto mt-6 max-w-xl text-sm text-gray-500">
               Waaiio is a Meta Verified Technology Provider, headquartered in the United States
@@ -461,12 +459,12 @@ export default function AboutPage() {
           <AnimatedSection delay={0.1}>
             <div className="mt-12 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
               {[
-                { icon: '🔒', title: 'Bank-Grade Encryption', desc: 'All data encrypted in transit (TLS 1.3) and at rest. Payment credentials never touch our servers.' },
+                { icon: '🔒', title: 'Card numbers', desc: 'Customers enter their card on Paystack\'s or Stripe\'s page. We don\'t store card numbers.' },
                 { icon: '🛡️', title: 'Row-Level Security', desc: 'Every database table is protected with row-level security. Your data is completely isolated from other businesses.' },
                 { icon: '✅', title: 'Webhook Verification', desc: 'All payment webhooks are verified with cryptographic signatures (HMAC-SHA256). No unsigned requests are processed.' },
                 { icon: '🌍', title: 'GDPR Compliant', desc: 'We follow GDPR-compliant data practices including data minimization, right to deletion, and transparent processing.' },
                 { icon: '🔑', title: 'Meta Verified Provider', desc: 'Waaiio is a verified Meta Technology Provider with approved access to the WhatsApp Business Platform.' },
-                { icon: '⚡', title: 'Rate Limited & Monitored', desc: 'All API endpoints are rate limited. Suspicious activity is flagged and blocked automatically.' },
+                { icon: '⚡', title: 'Limits on repeated requests', desc: 'We limit repeated requests to slow down abuse.' },
               ].map(item => (
                 <div key={item.title} className="rounded-2xl border border-gray-100 bg-white p-6 transition hover:shadow-md">
                   <span className="text-2xl">{item.icon}</span>
@@ -488,7 +486,7 @@ export default function AboutPage() {
                 Ready to automate your business on WhatsApp?
               </h2>
               <p className="mx-auto mt-4 max-w-xl text-lg text-brand-200">
-                Join businesses across 4 countries already saving time and growing revenue with waaiio.
+                Available in Nigeria, the US, the UK and Canada. Ghana is coming soon.
               </p>
               <div className="mt-8 flex flex-wrap justify-center gap-3">
                 <Link
