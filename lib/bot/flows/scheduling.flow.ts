@@ -11,7 +11,7 @@ import { prepareFreeCompletion } from './shared/free-completion';
 import type { FlowDefinition, FlowContext, PromptMessage, ValidationResult } from './types';
 import { getFlowCopy, fillFlowCopy } from './flow-localization';
 import { BOOKING_DEFAULTS, generateTimeSlots, formatCurrency, getLocale, getMaxQuantity, getCurrencyCode, getStaffDaySchedule, isStaffAvailable, type CountryCode } from '@/lib/constants';
-import { getCategoryLabels } from '@/lib/categoryConfig';
+import { getCategoryLabels, entityTitle } from '@/lib/categoryConfig';
 import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
 import { createWhatsAppUser, findUserByPhone, isReservedEmailDomain } from './shared/user';
@@ -3149,7 +3149,7 @@ export const schedulingFlow: FlowDefinition = {
         });
 
         const lines = [
-          `📋 *${labels.receiptTitle} Summary*`,
+          `📋 *${entityTitle(labels)} Summary*`,
           '',
           `${labels.confirmationEmoji} ${ctx.business?.name || 'Business'}`,
         ];

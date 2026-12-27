@@ -143,6 +143,17 @@ export function getCategoryLabels(key: string): CategoryLabels {
   return CATEGORY_LABELS.other;
 }
 
+/**
+ * Title-case noun for the thing being booked ('appointment' → 'Appointment'), for a summary the
+ * customer is shown BEFORE they confirm. receiptTitle ('Appointment Confirmed') says the booking has
+ * happened, so it belongs only after they have. Falls back to CATEGORY_LABELS.other's own noun when a
+ * category's labels come from the database without one.
+ */
+export function entityTitle(labels: CategoryLabels): string {
+  const noun = (labels.entityName || '').trim() || CATEGORY_LABELS.other.entityName;
+  return noun.charAt(0).toUpperCase() + noun.slice(1);
+}
+
 /** Get flow type for a category key */
 export function getCategoryFlowType(key: string): FlowType {
   const cat = getCategoryByKey(key);

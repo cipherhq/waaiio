@@ -14,7 +14,7 @@ vi.mock('next/image', () => ({ default: ({ alt, src }: { alt: string; src: strin
 import PracticeChat from '@/components/marketing/PracticeChat';
 import { PRACTICE_CHATS, type Bubble, type Choice, type PracticeId, type Vars } from '@/components/marketing/practice-chats';
 import { getFlowCopy } from '@/lib/bot/flows/flow-localization';
-import { getCategoryLabels } from '@/lib/categoryConfig';
+import { getCategoryLabels, entityTitle } from '@/lib/categoryConfig';
 import { CUSTOMER_WA } from '@/lib/rider-dispatch/whatsapp-copy';
 
 let calm = false;
@@ -360,7 +360,7 @@ describe('what the chat says', () => {
     ['book', 'bot/flows/scheduling.flow.ts', '` • ${Math.floor(s.duration_minutes / 60)}hr', '$45 • 1hr'],
     ['book', 'bot/flows/scheduling.flow.ts', '`Tomorrow (${dayLabel})`', 'Tomorrow ({tomorrowDay})'],
     ['book', 'bot/flows/scheduling.flow.ts', '`Pick a${prefLabel} time on ${dateLabel}:`', 'Pick a time on {date}:'],
-    ['book', 'bot/flows/scheduling.flow.ts', '`📋 *${labels.receiptTitle} Summary*`', `📋 *${getCategoryLabels('salon').receiptTitle} Summary*`],
+    ['book', 'bot/flows/scheduling.flow.ts', '`📋 *${entityTitle(labels)} Summary*`', `📋 *${entityTitle(getCategoryLabels('salon'))} Summary*`],
     ['book', 'bot/flows/scheduling.flow.ts', '`${labels.confirmationEmoji} ${ctx.business?.name || \'Business\'}`', '💇 Bella’s Salon'],
     ['book', 'bot/flows/scheduling.flow.ts', '`📌 ${d.service_name as string}`', '📌 {service}'],
     ['book', 'bot/flows/scheduling.flow.ts', '`👤 With: ${d.staff_name as string}`', '👤 With: Amaka'],
@@ -388,6 +388,9 @@ describe('what the chat says', () => {
     ['book', 'calendar/generate-links.ts', '📅 Add to calendar: ', '📅 Add to calendar: '],
     ['order delivery book', 'bot/flows/shared/post-completion.ts', '`receipt-${referenceCode', 'receipt-DEMO-'],
     ['ticket', 'bot/flows/shared/send-tickets.ts', ' - Tickets.pdf`', 'Rooftop Highlife Night - Tickets.pdf'],
+    // The catalog opening: ordering.our_catalog carries the possessive, so the body says it once. Both
+    // callers of ordering.welcome pass that noun, and this row is what keeps the demo's from drifting.
+    ['order', 'bot/flows/ordering.flow.ts', "noun: getFlowCopy(ctx.copyLang, 'ordering.our_catalog').toLowerCase()", `Browse ${getFlowCopy('en', 'ordering.our_catalog').toLowerCase()}:`],
     // The rest of a shop's welcome is the shop's own words, so only the opening is the bot's.
     ['order book', 'bot/bot-intelligence.ts', '`Welcome to ${businessName}! ${emoji} ', 'Welcome to '],
   ])('matches the bot, in the %s chat: %s %s', (chats, file, inTheBot, inTheChat) => {

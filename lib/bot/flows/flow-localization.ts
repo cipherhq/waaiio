@@ -822,7 +822,7 @@ const FLOW_COPY: Record<string, Record<string, string>> = {
 
 
     // 561-G — ordering/capability/saved-card localization
-    'ordering.welcome': 'Welcome to {businessName}! {emoji}\n\nBrowse our {noun}:',
+    'ordering.welcome': 'Welcome to {businessName}! {emoji}\n\nBrowse {noun}:',
     'ordering.welcome_categories': 'Welcome to {businessName}! {emoji}\n\nChoose a category to browse:',
     'ordering.todays_menu': "Today's Menu",
     'ordering.todays_menu_body': "Welcome to {businessName}! 🍽️\n\nHere is what's on today. Pick an item, or tap *See full menu* for everything else.",
@@ -1741,7 +1741,7 @@ const FLOW_COPY: Record<string, Record<string, string>> = {
 
 
     // 561-G — ordering/capability/saved-card localization
-    'ordering.welcome': 'Welcome to {businessName}! {emoji}\n\nCheck our {noun}:',
+    'ordering.welcome': 'Welcome to {businessName}! {emoji}\n\nCheck {noun}:',
     'ordering.welcome_categories': 'Welcome to {businessName}! {emoji}\n\nPick category to browse:',
     'ordering.todays_menu': "Today Menu",
     'ordering.todays_menu_body': "Welcome to {businessName}! 🍽️\n\nSee wetin dey today. Pick one, or tap *See full menu* to see everything.",
@@ -2592,7 +2592,7 @@ const FLOW_COPY: Record<string, Record<string, string>> = {
 
 
     // 561-G — ordering/capability/saved-card localization
-    'ordering.welcome': "Ẹ káàbọ̀ sí {businessName}! {emoji}\n\nWo {noun} wa:",
+    'ordering.welcome': "Ẹ káàbọ̀ sí {businessName}! {emoji}\n\nWo {noun}:",
     'ordering.welcome_categories': "Ẹ káàbọ̀ sí {businessName}! {emoji}\n\nYan ẹ̀ka kan láti wò:",
     'ordering.todays_menu': "Oúnjẹ Ti Òní",
     'ordering.todays_menu_body': "Ẹ káàbọ̀ sí {businessName}! 🍽️\n\nÈyí ni ohun tí ó wà lónìí. Yan ohun kan, tàbí tẹ *Wo gbogbo menu* láti rí gbogbo rẹ̀.",
@@ -3441,7 +3441,7 @@ const FLOW_COPY: Record<string, Record<string, string>> = {
 
 
     // 561-G — ordering/capability/saved-card localization
-    'ordering.welcome': "Nnọọ na {businessName}! {emoji}\n\nLelee {noun} anyị:",
+    'ordering.welcome': "Nnọọ na {businessName}! {emoji}\n\nLelee {noun}:",
     'ordering.welcome_categories': "Nnọọ na {businessName}! {emoji}\n\nHọrọ ụdị ị ga-elele:",
     'ordering.todays_menu': "Nri Taa",
     'ordering.todays_menu_body': "Nnọọ na {businessName}! 🍽️\n\nNke a bụ ihe dị taa. Họrọ otu ihe, ma ọ bụ pịa *Menu niile* ka ị hụ ihe niile.",
@@ -4290,7 +4290,7 @@ const FLOW_COPY: Record<string, Record<string, string>> = {
 
 
     // 561-G — ordering/capability/saved-card localization
-    'ordering.welcome': 'Barka da zuwa {businessName}! {emoji}\n\nBincika {noun} ɗinmu:',
+    'ordering.welcome': 'Barka da zuwa {businessName}! {emoji}\n\nBincika {noun}:',
     'ordering.welcome_categories': 'Barka da zuwa {businessName}! {emoji}\n\nZaɓi rukuni don bincikawa:',
     'ordering.todays_menu': "Menu na Yau",
     'ordering.todays_menu_body': "Welcome to {businessName}! 🍽️\n\nHere is what's on today. Pick an item, or tap *Duba menu duka* for everything else.",
@@ -5139,7 +5139,7 @@ const FLOW_COPY: Record<string, Record<string, string>> = {
 
 
     // 561-G — ordering/capability/saved-card localization
-    'ordering.welcome': 'Welcome to {businessName}! {emoji}\n\nBrowse our {noun}:',
+    'ordering.welcome': 'Welcome to {businessName}! {emoji}\n\nBrowse {noun}:',
     'ordering.welcome_categories': 'Welcome to {businessName}! {emoji}\n\nChoose a category to browse:',
     'ordering.todays_menu': "Ɛnnɛ Menu",
     'ordering.todays_menu_body': "Welcome to {businessName}! 🍽️\n\nHere is what's on today. Pick an item, or tap *Hwɛ menu nyinaa* for everything else.",
@@ -5988,7 +5988,7 @@ const FLOW_COPY: Record<string, Record<string, string>> = {
 
 
     // 561-G — ordering/capability/saved-card localization
-    'ordering.welcome': 'Welcome to {businessName}! {emoji}\n\nBrowse our {noun}:',
+    'ordering.welcome': 'Welcome to {businessName}! {emoji}\n\nBrowse {noun}:',
     'ordering.welcome_categories': 'Welcome to {businessName}! {emoji}\n\nChoose a category to browse:',
     'ordering.todays_menu': "Menu du jour",
     'ordering.todays_menu_body': "Bienvenue chez {businessName} ! 🍽️\n\nVoici ce qui est proposé aujourd'hui. Choisissez un article, ou touchez *Voir tout le menu* pour le reste.",
@@ -6837,7 +6837,7 @@ const FLOW_COPY: Record<string, Record<string, string>> = {
 
 
     // 561-G — ordering/capability/saved-card localization
-    'ordering.welcome': 'Welcome to {businessName}! {emoji}\n\nBrowse our {noun}:',
+    'ordering.welcome': 'Welcome to {businessName}! {emoji}\n\nBrowse {noun}:',
     'ordering.welcome_categories': 'Welcome to {businessName}! {emoji}\n\nChoose a category to browse:',
     'ordering.todays_menu': "Menú de hoy",
     'ordering.todays_menu_body': "¡Bienvenido a {businessName}! 🍽️\n\nEsto es lo que hay hoy. Elige un artículo o toca *Ver menú completo* para ver todo.",

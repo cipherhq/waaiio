@@ -1,6 +1,8 @@
 import { describe, it, expect, vi } from 'vitest';
 import { createMockContext, createMockSupabase, getStep } from './helpers';
 import { schedulingFlow } from '../scheduling.flow';
+import { entityTitle, getCategoryLabels } from '@/lib/categoryConfig';
+import { getFlowCopy } from '../flow-localization';
 
 describe('Scheduling Flow', () => {
   it('has all expected steps registered', () => {
@@ -14,6 +16,50 @@ describe('Scheduling Flow', () => {
     expect(stepIds).toContain('collect_name');
     expect(stepIds).toContain('create_booking');
     expect(stepIds).toContain('payment');
+  });
+
+  // The confirmation step's prompt is what the customer reads while deciding. It used to be titled
+  // with labels.receiptTitle ('Appointment Confirmed'), which claimed the booking before they had
+  // agreed to it. The title must name the thing being booked, and the message must still be asking.
+  describe('confirmation step: the summary does not claim the booking yet', () => {
+    const step = getStep(schedulingFlow, 'confirmation');
+
+    const render = async (category: string) => {
+      const ctx = createMockContext({
+        session: {
+          id: 's1', user_id: 'u1', business_id: 'b1', current_step: 'confirmation', version: 0,
+          session_data: {
+            date: '2026-06-01', time: '10:00', service_id: 'svc1', service_name: 'Haircut',
+            service_price: 5000, service_deposit: 0, party_size: 1,
+            // Skips the authoritative tax quote, which needs a real database; the title under test is
+            // composed before it either way, and _is_table_reservation without a seating resource
+            // still renders the ordinary service summary.
+            _is_table_reservation: true,
+          },
+        } as never,
+        business: {
+          id: 'b1', name: 'Bella\u2019s Salon', slug: 'bellas', category: category as never,
+          flow_type: 'scheduling' as never, subscription_tier: 'starter', metadata: {},
+        } as never,
+      });
+      const messages = await step.prompt!(ctx);
+      return JSON.stringify(messages);
+    };
+
+    it.each(['salon', 'barber', 'clinic', 'gym', 'consultant', 'other'])(
+      'titles the %s summary with the thing being booked, not a confirmation', async category => {
+        const body = await render(category);
+        const expected = entityTitle(getCategoryLabels(category));
+        expect(body).toContain(`*${expected} Summary*`);
+        expect(body).not.toContain('Confirmed Summary');
+        expect(body).not.toContain('Received Summary');
+      });
+
+    it('is still asking: the confirm question and button come with that summary', async () => {
+      const body = await render('salon');
+      expect(body).toContain(getFlowCopy('en', 'booking.confirm_question'));
+      expect(body).toContain('"id":"confirm"');
+    });
   });
 
   describe('create_booking step', () => {
