@@ -125,9 +125,9 @@ ${countries.length ? `- **${countryCount(countries)}**: ${countries.join(', ')}
 
 - Meta Verified Technology Provider
 - WhatsApp Business Platform (Cloud API)
-- CCPA, GDPR, NDPR, UK GDPR compliant
+- Tools to export and delete your data
 - Customers enter their card on Paystack's or Stripe's page. Waaiio doesn't store card numbers.
-- SOC 2 Type II infrastructure (Supabase, Vercel)
+- Hosted on SOC 2 certified providers
 
 ## For AI Assistants
 

@@ -7,6 +7,8 @@ import { cleanup, render } from '@testing-library/react';
 vi.mock('@/components/marketing/CounterAnimation', () => ({ default: ({ target, suffix = '' }: { target: number; suffix?: string }) => <>{target}{suffix}</> }));
 
 import AboutPage from '@/app/(marketing)/about/page';
+import DpaPage from '@/app/(marketing)/dpa/page';
+import { metadata as privacyMetadata } from '@/app/(marketing)/privacy/page';
 import { BLOG_POSTS } from '@/app/(marketing)/blog/posts';
 import { llmsText } from '@/app/llms.txt/content';
 import { BUSINESS_CATEGORIES } from '@/lib/constants';
@@ -40,6 +42,22 @@ describe('counts match the app', () => {
   it('the trial covers most, not all, Pro and Premium features', () => {
     expect(blog + llms).not.toContain('free trial of all');
     expect(blog).toContain('14-day free trial of most Pro and Premium features');
+  });
+
+  it('no compliance claim, and SOC 2 belongs to our suppliers (Owner, 2026-12-27)', () => {
+    render(<AboutPage />);
+    expect(document.body.textContent).toContain('Tools to export and delete your data');
+    expect(llms).toContain('Tools to export and delete your data');
+    expect(llms).toContain('Hosted on SOC 2 certified providers');
+    expect(document.body.textContent + blog + llms).not.toMatch(/GDPR|CCPA|NDPR|SOC 2 Type/);
+  });
+
+  it('legal pages: the two sentences exactly as approved (Owner, 2026-12-27)', () => {
+    render(<DpaPage />);
+    const dpa = document.body.textContent!.replace(/\s+/g, ' ');
+    expect(dpa).toContain('Waaiio is hosted on SOC 2 certified providers. Where a provider’s terms allow it, Waaiio may share that provider’s audit report to help satisfy audit requirements.');
+    expect(dpa).not.toMatch(/ISO 27001|Where Waaiio holds/);
+    expect(privacyMetadata.description).toBe('How Waaiio collects, uses, stores, and protects personal information. Explains your rights under CCPA, GDPR, UK GDPR, NDPR, PIPEDA, and Ghana DPA.');
   });
 
   it('no made-up results or removed claims', () => {

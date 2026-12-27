@@ -398,7 +398,7 @@ const FLOW_COPY: Record<string, Record<string, string>> = {
 
     'ordering.catalog_unavailable': 'Sorry, this catalog is currently unavailable. Please try again later.',
     'ordering.multiple_options': 'Multiple options',
-    'ordering.order_received': '*Order Received!*',
+    'ordering.order_received': '✅ *Order Received!*',
     'ordering.order_confirmed': 'Your order has been confirmed!',
     'ordering.confirm_after_pay': 'Your confirmation will arrive automatically after payment.',
     'ordering.contact_business': 'Please contact the business to arrange payment.',
@@ -822,7 +822,7 @@ const FLOW_COPY: Record<string, Record<string, string>> = {
 
 
     // 561-G — ordering/capability/saved-card localization
-    'ordering.welcome': 'Welcome to {businessName}! {emoji}\n\nBrowse our {noun}:',
+    'ordering.welcome': 'Welcome to {businessName}! {emoji}\n\nBrowse {noun}:',
     'ordering.welcome_categories': 'Welcome to {businessName}! {emoji}\n\nChoose a category to browse:',
     'ordering.todays_menu': "Today's Menu",
     'ordering.todays_menu_body': "Welcome to {businessName}! 🍽️\n\nHere is what's on today. Pick an item, or tap *See full menu* for everything else.",
@@ -1323,7 +1323,7 @@ const FLOW_COPY: Record<string, Record<string, string>> = {
     'ordering.cart_expired': 'Your previous cart don expire. We dey start fresh!',
     'ordering.catalog_unavailable': 'Sorry, this catalog no dey available now. Abeg try again later.',
     'ordering.multiple_options': "Different options dey",
-    'ordering.order_received': '*Order Don Land!*',
+    'ordering.order_received': '✅ *Order Don Land!*',
     'ordering.order_confirmed': 'Your order don confirm!',
     'ordering.confirm_after_pay': 'Your confirmation go come automatically after payment.',
     'ordering.contact_business': 'Abeg contact the business to arrange payment.',
@@ -1741,7 +1741,7 @@ const FLOW_COPY: Record<string, Record<string, string>> = {
 
 
     // 561-G — ordering/capability/saved-card localization
-    'ordering.welcome': 'Welcome to {businessName}! {emoji}\n\nCheck our {noun}:',
+    'ordering.welcome': 'Welcome to {businessName}! {emoji}\n\nCheck {noun}:',
     'ordering.welcome_categories': 'Welcome to {businessName}! {emoji}\n\nPick category to browse:',
     'ordering.todays_menu': "Today Menu",
     'ordering.todays_menu_body': "Welcome to {businessName}! 🍽️\n\nSee wetin dey today. Pick one, or tap *See full menu* to see everything.",
@@ -2215,7 +2215,7 @@ const FLOW_COPY: Record<string, Record<string, string>> = {
     'ordering.cart_expired': "Apẹ̀rẹ̀ yín àtijọ́ ti kọjá àkókò. A ń bẹ̀rẹ̀ tuntun!",
     'ordering.catalog_unavailable': "Má bínú, àkójọ ọjà yìí kò sí báyìí. Jọ̀wọ́ gbìyànjú lẹ́ẹ̀kan sí tó bá yá.",
     'ordering.multiple_options': 'Àwọn àṣàyàn púpọ̀',
-    'ordering.order_received': "*A Ti Gba Ọjà Tí Ẹ Rà!*",
+    'ordering.order_received': "✅ *A Ti Gba Ọjà Tí Ẹ Rà!*",
     'ordering.order_confirmed': 'Òdà yín ti fìdí múlẹ̀!',
     'ordering.confirm_after_pay': "Ìjẹ́rìísí yín óò wá fúnra rẹ̀ lẹ́yìn ìsanwó.",
     'ordering.contact_business': 'Jọ̀wọ́ kàn sí iṣòwò láti ṣètò ìsanwó.',
@@ -2592,7 +2592,7 @@ const FLOW_COPY: Record<string, Record<string, string>> = {
 
 
     // 561-G — ordering/capability/saved-card localization
-    'ordering.welcome': "Ẹ káàbọ̀ sí {businessName}! {emoji}\n\nWo {noun} wa:",
+    'ordering.welcome': "Ẹ káàbọ̀ sí {businessName}! {emoji}\n\nWo {noun}:",
     'ordering.welcome_categories': "Ẹ káàbọ̀ sí {businessName}! {emoji}\n\nYan ẹ̀ka kan láti wò:",
     'ordering.todays_menu': "Oúnjẹ Ti Òní",
     'ordering.todays_menu_body': "Ẹ káàbọ̀ sí {businessName}! 🍽️\n\nÈyí ni ohun tí ó wà lónìí. Yan ohun kan, tàbí tẹ *Wo gbogbo menu* láti rí gbogbo rẹ̀.",
@@ -3064,7 +3064,7 @@ const FLOW_COPY: Record<string, Record<string, string>> = {
     'ordering.cart_expired': "Nkata gị gara aga agwụla oge. Anyị na-amalite ọhụrụ!",
     'ordering.catalog_unavailable': 'Ndo, ndepụta a adịghị ugbu a. Biko nwaa ọzọ mgbe ọzọ.',
     'ordering.multiple_options': 'Nhọrọ ọtụtụ',
-    'ordering.order_received': '*Anatala Ọda!*',
+    'ordering.order_received': '✅ *Anatala Ọda!*',
     'ordering.order_confirmed': 'Anabatara ọda gị!',
     'ordering.confirm_after_pay': 'Nkwenye gị ga-abịa n\'onwe ya mgbe i kwụọ ụgwọ.',
     'ordering.contact_business': 'Biko kpọtụrụ azụmaahịa iji hazie ụgwọ.',
@@ -3441,7 +3441,7 @@ const FLOW_COPY: Record<string, Record<string, string>> = {
 
 
     // 561-G — ordering/capability/saved-card localization
-    'ordering.welcome': "Nnọọ na {businessName}! {emoji}\n\nLelee {noun} anyị:",
+    'ordering.welcome': "Nnọọ na {businessName}! {emoji}\n\nLelee {noun}:",
     'ordering.welcome_categories': "Nnọọ na {businessName}! {emoji}\n\nHọrọ ụdị ị ga-elele:",
     'ordering.todays_menu': "Nri Taa",
     'ordering.todays_menu_body': "Nnọọ na {businessName}! 🍽️\n\nNke a bụ ihe dị taa. Họrọ otu ihe, ma ọ bụ pịa *Menu niile* ka ị hụ ihe niile.",
@@ -3913,7 +3913,7 @@ const FLOW_COPY: Record<string, Record<string, string>> = {
     'ordering.cart_expired': 'Cart ɗin ku na dā ya ƙare. Muna farawa sabo!',
     'ordering.catalog_unavailable': 'Yi haƙuri, wannan katalogi baya nan a yanzu. Da fatan sake gwadawa daga baya.',
     'ordering.multiple_options': 'Zaɓuɓɓuka da yawa',
-    'ordering.order_received': '*An Karɓi Oda!*',
+    'ordering.order_received': '✅ *An Karɓi Oda!*',
     'ordering.order_confirmed': 'An tabbatar da odarku!',
     'ordering.confirm_after_pay': 'Tabbacin ka zai zo ta atomatik bayan biyan kuɗi.',
     'ordering.contact_business': 'Da fatan tuntuɓi kasuwancin don shirya biyan kuɗi.',
@@ -4290,7 +4290,7 @@ const FLOW_COPY: Record<string, Record<string, string>> = {
 
 
     // 561-G — ordering/capability/saved-card localization
-    'ordering.welcome': 'Barka da zuwa {businessName}! {emoji}\n\nBincika {noun} ɗinmu:',
+    'ordering.welcome': 'Barka da zuwa {businessName}! {emoji}\n\nBincika {noun}:',
     'ordering.welcome_categories': 'Barka da zuwa {businessName}! {emoji}\n\nZaɓi rukuni don bincikawa:',
     'ordering.todays_menu': "Menu na Yau",
     'ordering.todays_menu_body': "Welcome to {businessName}! 🍽️\n\nHere is what's on today. Pick an item, or tap *Duba menu duka* for everything else.",
@@ -4762,7 +4762,7 @@ const FLOW_COPY: Record<string, Record<string, string>> = {
     'ordering.cart_expired': 'Wo cart a no baa ne awie. Yɛrehyɛ ase foforɔ!',
     'ordering.catalog_unavailable': 'Kafra, katalɔg yi nni hɔ sɛ saa ara. Daa bio.',
     'ordering.multiple_options': 'Yiyi pii',
-    'ordering.order_received': '*Wagye Order No!*',
+    'ordering.order_received': '✅ *Wagye Order No!*',
     'ordering.order_confirmed': 'Woagye wo order to mu!',
     'ordering.confirm_after_pay': 'Wo nkaeɛ bɛba ho ho wɔ ka no akyi.',
     'ordering.contact_business': 'Kasa dwumadi no ho maa ka nhyehyɛ.',
@@ -5139,7 +5139,7 @@ const FLOW_COPY: Record<string, Record<string, string>> = {
 
 
     // 561-G — ordering/capability/saved-card localization
-    'ordering.welcome': 'Welcome to {businessName}! {emoji}\n\nBrowse our {noun}:',
+    'ordering.welcome': 'Welcome to {businessName}! {emoji}\n\nBrowse {noun}:',
     'ordering.welcome_categories': 'Welcome to {businessName}! {emoji}\n\nChoose a category to browse:',
     'ordering.todays_menu': "Ɛnnɛ Menu",
     'ordering.todays_menu_body': "Welcome to {businessName}! 🍽️\n\nHere is what's on today. Pick an item, or tap *Hwɛ menu nyinaa* for everything else.",
@@ -5611,7 +5611,7 @@ const FLOW_COPY: Record<string, Record<string, string>> = {
     'ordering.cart_expired': 'Votre panier précédent a expiré. On recommence !',
     'ordering.catalog_unavailable': 'Désolé, ce catalogue est actuellement indisponible. Veuillez réessayer plus tard.',
     'ordering.multiple_options': 'Options multiples',
-    'ordering.order_received': '*Commande reçue !*',
+    'ordering.order_received': '✅ *Commande reçue !*',
     'ordering.order_confirmed': 'Votre commande a été confirmée !',
     'ordering.confirm_after_pay': 'Votre confirmation arrivera automatiquement après le paiement.',
     'ordering.contact_business': 'Veuillez contacter l\'enseigne pour organiser le paiement.',
@@ -5988,7 +5988,7 @@ const FLOW_COPY: Record<string, Record<string, string>> = {
 
 
     // 561-G — ordering/capability/saved-card localization
-    'ordering.welcome': 'Welcome to {businessName}! {emoji}\n\nBrowse our {noun}:',
+    'ordering.welcome': 'Welcome to {businessName}! {emoji}\n\nBrowse {noun}:',
     'ordering.welcome_categories': 'Welcome to {businessName}! {emoji}\n\nChoose a category to browse:',
     'ordering.todays_menu': "Menu du jour",
     'ordering.todays_menu_body': "Bienvenue chez {businessName} ! 🍽️\n\nVoici ce qui est proposé aujourd'hui. Choisissez un article, ou touchez *Voir tout le menu* pour le reste.",
@@ -6460,7 +6460,7 @@ const FLOW_COPY: Record<string, Record<string, string>> = {
     'ordering.cart_expired': '¡Tu carrito anterior ha expirado. Empezamos de nuevo!',
     'ordering.catalog_unavailable': 'Lo sentimos, este catálogo no está disponible. Por favor intente más tarde.',
     'ordering.multiple_options': 'Múltiples opciones',
-    'ordering.order_received': '*¡Pedido recibido!*',
+    'ordering.order_received': '✅ *¡Pedido recibido!*',
     'ordering.order_confirmed': '¡Su pedido ha sido confirmado!',
     'ordering.confirm_after_pay': 'Su confirmación llegará automáticamente después del pago.',
     'ordering.contact_business': 'Por favor contacte al negocio para organizar el pago.',
@@ -6837,7 +6837,7 @@ const FLOW_COPY: Record<string, Record<string, string>> = {
 
 
     // 561-G — ordering/capability/saved-card localization
-    'ordering.welcome': 'Welcome to {businessName}! {emoji}\n\nBrowse our {noun}:',
+    'ordering.welcome': 'Welcome to {businessName}! {emoji}\n\nBrowse {noun}:',
     'ordering.welcome_categories': 'Welcome to {businessName}! {emoji}\n\nChoose a category to browse:',
     'ordering.todays_menu': "Menú de hoy",
     'ordering.todays_menu_body': "¡Bienvenido a {businessName}! 🍽️\n\nEsto es lo que hay hoy. Elige un artículo o toca *Ver menú completo* para ver todo.",

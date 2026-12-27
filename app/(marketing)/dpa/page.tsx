@@ -338,8 +338,8 @@ export default function DPAPage() {
                 <li>Audits shall be limited to no more than one per calendar year, unless required by a supervisory authority or following a data breach</li>
               </ul>
               <p className="mt-3 leading-relaxed">
-                Where Waaiio holds third-party certifications or audit reports (e.g., SOC 2, ISO 27001)
-                relevant to the Services, these may be provided to satisfy audit requirements.
+                Waaiio is hosted on SOC 2 certified providers. Where a provider&rsquo;s terms allow it,
+                Waaiio may share that provider&rsquo;s audit report to help satisfy audit requirements.
               </p>
             </section>
 
