@@ -72,7 +72,7 @@ export async function dispatchDormancyNotices(db: SupabaseClient, asOf?: Date): 
   try {
     const { data, error } = await db.rpc('due_dormancy_owner_notices', asOfArg);
     if (error) throw new Error(error.message);
-    due = (data ?? []) as DueNotice[];
+    due = (Array.isArray(data) ? data : []) as DueNotice[];
   } catch (err) {
     reportFailure(err, { area: 'cron', op: 'dispatch_dormancy_notices_list' });
     logger.error('[DORMANCY-NOTICES] Due list failed; nothing sent');

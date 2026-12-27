@@ -47,13 +47,14 @@ export async function GET(request: NextRequest) {
   // F16: owner Starter quiet-shop emails (7-day warning + on-day paused), folded into
   // this existing daily cron rather than its own vercel.json path (cron cap). Inert
   // until a country's dormancy window is switched on — the due list is then empty.
-  // Isolated so a dormancy failure never affects the reply-price run above.
-  let dormancy = { sent: 0, skipped: 0, failed: 0 };
+  // Isolated so a dormancy failure never affects the reply-price run above, and kept
+  // out of this cron's own (O3) response shape — its counts go to the log only.
   try {
-    dormancy = await dispatchDormancyNotices(createServiceClient());
+    const dormancy = await dispatchDormancyNotices(createServiceClient());
+    if (dormancy.sent || dormancy.failed) logger.info('[CRON:reply-price-notices] dormancy notices', dormancy);
   } catch (err) {
     logger.warn('[CRON:reply-price-notices] dormancy notices failed:', err instanceof Error ? err.message : 'unknown');
   }
 
-  return NextResponse.json({ checked, left: ids.length - checked, ...counts, dormancy });
+  return NextResponse.json({ checked, left: ids.length - checked, ...counts });
 }
