@@ -50,20 +50,42 @@ describe('561-G: new corpus keys parity', () => {
 describe('561-G: PCM catalog opening', () => {
   it('ordering.welcome PCM preserves merchant name, uses Pidgin chrome', () => {
     const result = fillFlowCopy('pcm', 'ordering.welcome', {
-      businessName: 'TestBiz', emoji: '🛍️', noun: 'catalog',
+      businessName: 'TestBiz', emoji: '🛍️', noun: getFlowCopy('pcm', 'ordering.our_catalog').toLowerCase(),
     });
     expect(result).toContain('TestBiz');
     expect(result).toContain('🛍️');
-    expect(result).toContain('Check our');
-    expect(result).not.toContain('Browse our');
+    expect(result).toContain('Check our products');
+    expect(result).not.toContain('Browse');
+    // ordering.our_catalog already says "our", so the template must not say it again.
+    expect(result).not.toContain('our our');
   });
 
   it('ordering.welcome EN preserves merchant name, uses English chrome', () => {
     const result = fillFlowCopy('en', 'ordering.welcome', {
-      businessName: 'TestBiz', emoji: '🛍️', noun: 'catalog',
+      businessName: 'TestBiz', emoji: '🛍️', noun: getFlowCopy('en', 'ordering.our_catalog').toLowerCase(),
     });
     expect(result).toContain('TestBiz');
-    expect(result).toContain('Browse our');
+    expect(result).toContain('Browse our catalog:');
+    expect(result).not.toContain('our our');
+  });
+
+  // ordering.flow.ts:647 fills {noun} with ordering.our_catalog, which carries each language's own
+  // possessive ('Our Catalog', 'Àwọn Ọjà Wa', 'Ngwaahịa Anyị', 'Kundin Kayayyakinmu'). Every template
+  // added a second one, so the body read 'Browse our our catalog:'. Each marker below is the doubling
+  // that language produced; none may come back.
+  it.each([
+    ['en', 'our our'],
+    ['pcm', 'our our'],
+    ['yo', 'wa wa'],
+    ['ig', 'any\u1ecb any\u1ecb'],
+    ['ha', '\u0257inmu'],
+  ])('ordering.welcome says "our" once in %s', (lang, doubled) => {
+    const noun = getFlowCopy(lang, 'ordering.our_catalog').toLowerCase();
+    const result = fillFlowCopy(lang, 'ordering.welcome', {
+      businessName: 'TestBiz', emoji: '\u{1F6CD}\uFE0F', noun,
+    });
+    expect(result).toContain(noun);
+    expect(result).not.toContain(doubled);
   });
 
   it('ordering.welcome_categories PCM uses Pidgin phrasing', () => {

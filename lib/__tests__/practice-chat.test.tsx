@@ -14,7 +14,7 @@ vi.mock('next/image', () => ({ default: ({ alt, src }: { alt: string; src: strin
 import PracticeChat from '@/components/marketing/PracticeChat';
 import { PRACTICE_CHATS, type Bubble, type Choice, type PracticeId, type Vars } from '@/components/marketing/practice-chats';
 import { getFlowCopy } from '@/lib/bot/flows/flow-localization';
-import { getCategoryLabels } from '@/lib/categoryConfig';
+import { getCategoryLabels, entityTitle } from '@/lib/categoryConfig';
 import { CUSTOMER_WA } from '@/lib/rider-dispatch/whatsapp-copy';
 
 let calm = false;
@@ -360,7 +360,7 @@ describe('what the chat says', () => {
     ['book', 'bot/flows/scheduling.flow.ts', '` • ${Math.floor(s.duration_minutes / 60)}hr', '$45 • 1hr'],
     ['book', 'bot/flows/scheduling.flow.ts', '`Tomorrow (${dayLabel})`', 'Tomorrow ({tomorrowDay})'],
     ['book', 'bot/flows/scheduling.flow.ts', '`Pick a${prefLabel} time on ${dateLabel}:`', 'Pick a time on {date}:'],
-    ['book', 'bot/flows/scheduling.flow.ts', '`📋 *${labels.receiptTitle} Summary*`', `📋 *${getCategoryLabels('salon').receiptTitle} Summary*`],
+    ['book', 'bot/flows/scheduling.flow.ts', '`📋 *${entityTitle(labels)} Summary*`', `📋 *${entityTitle(getCategoryLabels('salon'))} Summary*`],
     ['book', 'bot/flows/scheduling.flow.ts', '`${labels.confirmationEmoji} ${ctx.business?.name || \'Business\'}`', '💇 Bella’s Salon'],
     ['book', 'bot/flows/scheduling.flow.ts', '`📌 ${d.service_name as string}`', '📌 {service}'],
     ['book', 'bot/flows/scheduling.flow.ts', '`👤 With: ${d.staff_name as string}`', '👤 With: Amaka'],

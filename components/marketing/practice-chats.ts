@@ -1,5 +1,5 @@
 import { fillFlowCopy, getFlowCopy } from '@/lib/bot/flows/flow-localization';
-import { getCategoryLabels } from '@/lib/categoryConfig';
+import { getCategoryLabels, entityTitle } from '@/lib/categoryConfig';
 import { formatCurrency } from '@/lib/constants';
 import { CUSTOMER_WA } from '@/lib/rider-dispatch/whatsapp-copy';
 import { getPoweredByInteractiveFooter } from '@/lib/whitelabel';
@@ -273,7 +273,7 @@ function bookSalon(): Practice {
       }],
       summary: [{
         foot,
-        body: `📋 *${labels.receiptTitle} Summary*\n\n${labels.confirmationEmoji} ${shop}\n📌 {service}{with}\n📅 {fullDate}\n🕐 {time}\n💰 Total: {price} (Deposit: ${dollars(deposit)})\n\n${say('booking.confirm_question')}`,
+        body: `📋 *${entityTitle(labels)} Summary*\n\n${labels.confirmationEmoji} ${shop}\n📌 {service}{with}\n📅 {fullDate}\n🕐 {time}\n💰 Total: {price} (Deposit: ${dollars(deposit)})\n\n${say('booking.confirm_question')}`,
         buttons: [{ label: say('payment.accept_confirm'), to: 'pay' }, { label: say('nav.cancel'), to: 'cancelled' }],
       }],
       pay: [{
