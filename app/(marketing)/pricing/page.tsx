@@ -276,9 +276,9 @@ export default function PricingPage() {
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-gray-200">
-                    <th className="py-3 pr-4 text-left font-medium text-gray-500">Feature</th>
+                    <th className="py-3 pr-2 text-left font-medium text-gray-500 sm:pr-4">Feature</th>
                     {(['free', 'growth', 'business'] as SubscriptionTier[]).map(tier => (
-                      <th key={tier} className="px-4 py-3 text-center font-semibold text-gray-900">
+                      <th key={tier} className="px-1 py-3 text-center font-semibold text-gray-900 sm:px-4">
                         {TIER_FEATURES[tier].marketingName}
                       </th>
                     ))}
@@ -604,9 +604,9 @@ function BillingStep({ number, title, desc }: { number: string; title: string; d
 function CompareRow({ label, values }: { label: string; values: (boolean | string)[] }) {
   return (
     <tr>
-      <td className="py-2.5 pr-4 text-gray-700">{label}</td>
+      <td className="py-2.5 pr-2 text-gray-700 sm:pr-4">{label}</td>
       {values.map((v, i) => (
-        <td key={i} className="px-4 py-2.5 text-center">
+        <td key={i} className="px-1 py-2.5 text-center sm:px-4">
           {typeof v === 'boolean' ? (
             v ? (
               <svg aria-hidden="true" className="mx-auto h-5 w-5 text-brand" fill="none" stroke="currentColor" viewBox="0 0 24 24">
