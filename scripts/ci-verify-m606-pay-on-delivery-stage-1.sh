@@ -15,6 +15,7 @@ node -e "const r=require('./pod-status-guard-606-routes.json');if(r.numTotalTest
 for db in m606_before m606_again m606_redo; do
   createdb --template=waaiio_release_oracle "$db"
   psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/673-refund-recovery-lease-fence-rollback.sql
+  psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/711-customer-fee-web-shop-card-rollback.sql
   psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/651-web-bank-provider-credential-fence-rollback.sql
   psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/650-web-bank-proof-maintenance-rollback.sql
   psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/647-web-bank-service-authority-rollback.sql
