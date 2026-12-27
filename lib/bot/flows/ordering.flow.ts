@@ -3738,6 +3738,7 @@ export const orderingFlow: FlowDefinition = {
                 countryCode: cc,
                 subscriptionTier: ctx.business?.subscription_tier,
                 lang: ctx.copyLang,
+                titleKey: 'ordering.order_received', // recorded, not paid: payment has not happened yet
               });
 
               const paymentLines = [
@@ -3784,6 +3785,7 @@ export const orderingFlow: FlowDefinition = {
               countryCode: cc,
               subscriptionTier: ctx.business?.subscription_tier,
               lang: ctx.copyLang,
+              titleKey: 'ordering.order_received', // recorded, not paid: payment has not happened yet
             }) + '\n\n' + fillFlowCopy(ctx.copyLang, 'ordering.pay_here', { paymentUrl: payLinkWithNote, autoConfirm: getFlowCopy(ctx.copyLang, 'ordering.auto_confirm') });
 
             return [{
@@ -3836,6 +3838,7 @@ export const orderingFlow: FlowDefinition = {
               countryCode: cc,
               subscriptionTier: ctx.business?.subscription_tier,
               lang: ctx.copyLang,
+              titleKey: 'ordering.order_received', // recorded, not paid: payment has not happened yet
             });
 
             const paymentLines = [

@@ -213,7 +213,7 @@ describe('Owner native-speaker corrections (yo, 2026-11-18)', () => {
     expect(yo('payment.received_processing')).toBe(
       '✅ A ti rí owó tí ẹ san! A ń ṣiṣẹ́ lórí àyè tí ẹ gbà.\n\nẸ óò gba ìjẹ́rìísí láìpẹ́. Bí kò bá dé, tẹ *Mo Ti San* lẹ́ẹ̀kan sí.'.normalize('NFC'),
     );
-    expect(yo('ordering.order_received')).toBe('*A Ti Gba Ọjà Tí Ẹ Rà!*'.normalize('NFC'));
+    expect(yo('ordering.order_received')).toBe('✅ *A Ti Gba Ọjà Tí Ẹ Rà!*'.normalize('NFC'));
     expect(yo('notification.catalog_order_received')).toBe('*A Ti Gba Ọjà Tí Ẹ Rà!*'.normalize('NFC'));
     expect(yo('greeting.welcome_default')).toBe('Ẹ káàbọ̀! Báwo ni mo ṣe lè ràn yín lọ́wọ́ lónìí?'.normalize('NFC'));
     expect(yo('booking.book_for_hint')).toBe('Tẹ *fún ara mi* tàbí *ẹlòmíràn*, tàbí tẹ bọ́tìnì.'.normalize('NFC'));
