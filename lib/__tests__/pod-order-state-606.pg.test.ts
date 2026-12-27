@@ -349,6 +349,8 @@ describe('M606 catalog', () => {
     // M640 later restates the M606 payment authorities. Prove the historical
     // idempotence on its own predecessor, then restore today's exact catalog.
     expect((await q('SELECT NOT EXISTS(SELECT 1 FROM public.web_order_tenders) AS empty'))[0].empty).toBe(true);
+    // M711's rollback first: M651's grants EXECUTE on an overload M711 drops (#1608@r6 S3.1c).
+    await q(readFileSync('docs/ops/711-customer-fee-web-shop-card-rollback.sql', 'utf8'));
     await q(readFileSync('docs/ops/651-web-bank-provider-credential-fence-rollback.sql', 'utf8'));
     await q(readFileSync('docs/ops/650-web-bank-proof-maintenance-rollback.sql', 'utf8'));
     await q(readFileSync('docs/ops/647-web-bank-service-authority-rollback.sql', 'utf8'));

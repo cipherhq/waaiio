@@ -131,6 +131,12 @@ jobs:
           npx vitest run lib/payments/__tests__/customer-fee-saved-card.test.ts --reporter=verbose --reporter=json --outputFile.json=customer-fee-saved-card.json
           node -e "const r=require('./customer-fee-saved-card.json');if(r.numTotalTests!==9||r.numPassedTests!==9||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 9 passed, 0 skipped');process.exit(1)}console.log('Customer fee saved-card proof: 9 passed, 0 skipped')"
 
+      - name: "Customer fee: the web-shop card charges what it stores (6c, F1, S1a)"
+        run: |
+          set -euo pipefail
+          test -f lib/shop/__tests__/customer-fee-web-shop-card.test.ts
+          npx vitest run lib/shop/__tests__/customer-fee-web-shop-card.test.ts --reporter=json --outputFile.json=customer-fee-web-shop-card.json
+          node -e "const r=require('./customer-fee-web-shop-card.json');const t=r.testResults.flatMap(s=>s.assertionResults||[]);if(!r.success||t.length!==7||t.some(x=>x.status!=='passed')||r.numPendingTests||r.numTodoTests)throw new Error('Expected all 7 web-shop card fee tests to pass without skips');console.log('Customer fee web-shop card proof: '+t.length+' passed, 0 skipped')"
       - name: Build
         env:
           NODE_OPTIONS: --max-old-space-size=6144
@@ -5027,6 +5033,7 @@ jobs:
           test -f lib/__tests__/web-bank-tender-640.pg.test.ts
           export TESTED_COMMIT_SHA=$(git rev-parse HEAD)
           createdb --template=waaiio_release_oracle waaiio_web_bank_tender_640_test
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_web_bank_tender_640_test -f docs/ops/711-customer-fee-web-shop-card-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_web_bank_tender_640_test -f docs/ops/673-refund-recovery-lease-fence-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_web_bank_tender_640_test -f docs/ops/651-web-bank-provider-credential-fence-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_web_bank_tender_640_test -f docs/ops/650-web-bank-proof-maintenance-rollback.sql
@@ -5062,6 +5069,7 @@ jobs:
           test -f lib/__tests__/web-bank-proof-644.pg.test.ts
           export TESTED_COMMIT_SHA=$(git rev-parse HEAD)
           createdb --template=waaiio_release_oracle waaiio_web_bank_proof_644_test
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_web_bank_proof_644_test -f docs/ops/711-customer-fee-web-shop-card-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_web_bank_proof_644_test -f docs/ops/673-refund-recovery-lease-fence-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_web_bank_proof_644_test -f docs/ops/651-web-bank-provider-credential-fence-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_web_bank_proof_644_test -f docs/ops/650-web-bank-proof-maintenance-rollback.sql
@@ -5096,6 +5104,7 @@ jobs:
           test -f lib/__tests__/web-bank-service-647.pg.test.ts
           export TESTED_COMMIT_SHA=$(git rev-parse HEAD)
           createdb --template=waaiio_release_oracle waaiio_web_bank_service_647_test
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_web_bank_service_647_test -f docs/ops/711-customer-fee-web-shop-card-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_web_bank_service_647_test -f docs/ops/673-refund-recovery-lease-fence-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_web_bank_service_647_test -f docs/ops/651-web-bank-provider-credential-fence-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_web_bank_service_647_test -f docs/ops/650-web-bank-proof-maintenance-rollback.sql
@@ -5129,6 +5138,7 @@ jobs:
           test -f lib/__tests__/web-bank-proof-maintenance-650.pg.test.ts
           export TESTED_COMMIT_SHA=$(git rev-parse HEAD)
           createdb --template=waaiio_release_oracle waaiio_web_bank_proof_maintenance_650_test
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_web_bank_proof_maintenance_650_test -f docs/ops/711-customer-fee-web-shop-card-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_web_bank_proof_maintenance_650_test -f docs/ops/673-refund-recovery-lease-fence-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_web_bank_proof_maintenance_650_test -f docs/ops/651-web-bank-provider-credential-fence-rollback.sql
           npx vitest run lib/__tests__/web-bank-proof-maintenance-650.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=web-bank-proof-maintenance-650.json
@@ -5161,6 +5171,7 @@ jobs:
           test -f lib/__tests__/web-bank-provider-credential-fence-651.pg.test.ts
           export TESTED_COMMIT_SHA=$(git rev-parse HEAD)
           createdb --template=waaiio_release_oracle waaiio_web_bank_provider_credential_fence_651_test
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_web_bank_provider_credential_fence_651_test -f docs/ops/711-customer-fee-web-shop-card-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_web_bank_provider_credential_fence_651_test -f docs/ops/673-refund-recovery-lease-fence-rollback.sql
           npx vitest run lib/__tests__/web-bank-provider-credential-fence-651.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=web-bank-provider-credential-fence-651.json
           node - <<'NODE'
@@ -5178,6 +5189,38 @@ jobs:
         with:
           name: web-bank-provider-credential-fence-651-pg17-receipts
           path: web-bank-provider-credential-fence-651*.json
+          if-no-files-found: warn
+          retention-days: 7
+      - name: "M711 web-shop card carries the passed-on payment fee (full replay, real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          CUSTOMER_FEE_WEB_SHOP_CARD_711_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_customer_fee_web_shop_card_711_test
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/customer-fee-web-shop-card-711.pg.test.ts
+          test -f supabase/migrations/711_customer_fee_web_shop_card.sql
+          test -f docs/ops/711-customer-fee-web-shop-card-rollback.sql
+          export TESTED_COMMIT_SHA=$(git rev-parse HEAD)
+          createdb --template=waaiio_release_oracle waaiio_customer_fee_web_shop_card_711_test
+          npx vitest run lib/__tests__/customer-fee-web-shop-card-711.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=customer-fee-web-shop-card-711.json
+          node - <<'NODE'
+          const fs = require('node:fs');
+          const report = JSON.parse(fs.readFileSync('customer-fee-web-shop-card-711.json', 'utf8'));
+          const tests = report.testResults.flatMap(suite => suite.assertionResults || []);
+          if (!report.success || tests.length !== 11 || tests.some(test => test.status !== 'passed') || report.numPendingTests || report.numTodoTests || report.numFailedTests) throw new Error('Expected all 11 M711 tests to pass without skips');
+          const receipt = { sha: process.env.TESTED_COMMIT_SHA, file: 'lib/__tests__/customer-fee-web-shop-card-711.pg.test.ts', passed: tests.length, skipped: 0, database: 'full migration-replayed disposable PostgreSQL17' };
+          fs.writeFileSync('customer-fee-web-shop-card-711.receipt.json', JSON.stringify(receipt, null, 2));
+          console.log(JSON.stringify(receipt));
+          NODE
+      - name: Upload M711 web-shop card fee receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: customer-fee-web-shop-card-711-pg17-receipts
+          path: customer-fee-web-shop-card-711*.json
           if-no-files-found: warn
           retention-days: 7
       - name: "Managed Bank customer HTTP receipt and tender authority (full replay, real PostgreSQL 17)"
