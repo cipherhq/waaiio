@@ -42,8 +42,8 @@ describe('counts match the app', () => {
     expect(blog).toContain('14-day free trial of most Pro and Premium features');
   });
 
-  it('no made-up results', () => {
+  it('no made-up results or removed claims', () => {
     render(<AboutPage />);
-    expect(document.body.textContent + blog + llms).not.toMatch(/2 billion|\d+% (more|fewer|of (booking|orders|customers|after))|5\+? hours|typically see|bank-grade/i);
+    expect(document.body.textContent + blog + llms).not.toMatch(/2 billion|\d+% (more|fewer|of (booking|orders|customers|after))|5\+? hours|typically see|bank-grade|can.t be automated/i);
   });
 });
