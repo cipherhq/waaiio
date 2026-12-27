@@ -21,7 +21,7 @@ test.describe('Smoke tests — public pages', () => {
   test('features page loads', async ({ page }) => {
     await page.goto('/features');
     await expect(page).toHaveTitle(/Features/i);
-    await expect(page.getByText(/Platform Features/i).first()).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'What your business can do on WhatsApp' })).toBeVisible();
   });
 
   test('login page loads', async ({ page }) => {
