@@ -462,7 +462,7 @@ export default function AboutPage() {
                 { icon: '🔒', title: 'Card numbers', desc: 'Customers enter their card on Paystack\'s or Stripe\'s page. We don\'t store card numbers.' },
                 { icon: '🛡️', title: 'Row-Level Security', desc: 'Every database table is protected with row-level security. Your data is completely isolated from other businesses.' },
                 { icon: '✅', title: 'Webhook Verification', desc: 'All payment webhooks are verified with cryptographic signatures (HMAC-SHA256). No unsigned requests are processed.' },
-                { icon: '🌍', title: 'GDPR Compliant', desc: 'We follow GDPR-compliant data practices including data minimization, right to deletion, and transparent processing.' },
+                { icon: '🌍', title: 'Your data', desc: 'Tools to export and delete your data.' },
                 { icon: '🔑', title: 'Meta Verified Provider', desc: 'Waaiio is a verified Meta Technology Provider with approved access to the WhatsApp Business Platform.' },
                 { icon: '⚡', title: 'Limits on repeated requests', desc: 'We limit repeated requests to slow down abuse.' },
               ].map(item => (

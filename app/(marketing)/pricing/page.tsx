@@ -313,7 +313,7 @@ export default function PricingPage() {
                   />
                   <CompareRow
                     label="Whitelabel branding"
-                    values={[false, false, true]}
+                    values={[false, false, 'By arrangement']}
                   />
 
                   {/* Capabilities section */}

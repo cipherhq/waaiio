@@ -42,6 +42,14 @@ describe('counts match the app', () => {
     expect(blog).toContain('14-day free trial of most Pro and Premium features');
   });
 
+  it('no compliance claim, and SOC 2 belongs to our suppliers (Owner, 2026-12-27)', () => {
+    render(<AboutPage />);
+    expect(document.body.textContent).toContain('Tools to export and delete your data');
+    expect(llms).toContain('Tools to export and delete your data');
+    expect(llms).toContain('Hosted on SOC 2 certified providers');
+    expect(document.body.textContent + blog + llms).not.toMatch(/GDPR|CCPA|NDPR|SOC 2 Type/);
+  });
+
   it('no made-up results or removed claims', () => {
     render(<AboutPage />);
     expect(document.body.textContent + blog + llms).not.toMatch(/2 billion|\d+% (more|fewer|of (booking|orders|customers|after))|5\+? hours|typically see|bank-grade|can.t be automated/i);
