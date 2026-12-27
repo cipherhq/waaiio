@@ -277,6 +277,9 @@ describe('trying the chat', () => {
     await pick('View Options', /^Place an Order$/);
     fireEvent.click(button('Browse'));
     const before = chat();
+    expect(screen.getByRole('dialog', { name: 'Browse' })).toBeTruthy();
+    expect(sheet().getByText('Browse')).toBeTruthy();
+    expect(sheet().queryByText('Our Catalog')).toBeNull();
     expect(ticked()).toEqual([]);
     expect(sendRow().disabled).toBe(true);
     expect(sheet().getByText('Tap an item to select it')).toBeTruthy();
@@ -340,7 +343,7 @@ describe('trying the chat', () => {
     const opener = button('View Options');
     opener.focus();
     fireEvent.click(opener);
-    expect(screen.getByRole('dialog', { name: 'Fresh Kitchen', description: 'Tap an item to select it' })).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: 'View Options', description: 'Tap an item to select it' })).toBeTruthy();
     const only = row(/^Place an Order$/);
     const close = sheet().getByRole('button', { name: 'Close' });
     expect(document.activeElement).toBe(only);

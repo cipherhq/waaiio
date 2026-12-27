@@ -24,8 +24,18 @@ test.describe('Marketing Pages', () => {
     await page.getByRole('group', { name: 'Pick an example' }).getByRole('button', { name: 'Buy a ticket' }).click();
     const chat = page.getByRole('log', { name: 'Practice chat' });
     await chat.getByRole('button', { name: 'View Events' }).click();
-    await page.getByRole('dialog').getByRole('radio', { name: 'Rooftop Highlife Night' }).click();
-    await page.getByRole('dialog').getByRole('button', { name: 'Send' }).click();
+    // As in WhatsApp, a tap ticks the row and Send is what answers.
+    const list = page.getByRole('dialog', { name: 'View Events' });
+    const event = list.getByRole('radio', { name: 'Rooftop Highlife Night' });
+    const send = list.getByRole('button', { name: 'Send' });
+    await expect(event).not.toBeChecked();
+    await expect(send).toBeDisabled();
+    await event.click();
+    await expect(event).toBeChecked();
+    await expect(chat).not.toContainText('How many tickets?');
+    await send.click();
+    await expect(list).toHaveCount(0);
+    await expect(chat).toContainText('How many tickets?');
     for (const answer of ['2 tickets', 'I Accept & Confirm', "I've Paid"]) {
       await expect(chat).not.toContainText('Ticket Confirmed!');
       await chat.getByRole('button', { name: answer, exact: true }).click();
@@ -38,10 +48,14 @@ test.describe('Marketing Pages', () => {
   test('delivery page chat starts with a delivery', async ({ page }) => {
     await page.goto('/delivery');
     await expect(page.getByRole('button', { name: 'Get a delivery', pressed: true })).toBeVisible();
-    await page.getByRole('log', { name: 'Practice chat' }).getByRole('button', { name: 'Choose Zone' }).click();
-    await page.getByRole('dialog').getByRole('radio', { name: 'Yaba' }).click();
-    await page.getByRole('dialog').getByRole('button', { name: 'Send' }).click();
-    await expect(page.getByRole('log', { name: 'Practice chat' })).toContainText('Please type your delivery address');
+    const chat = page.getByRole('log', { name: 'Practice chat' });
+    await chat.getByRole('button', { name: 'Choose Zone' }).click();
+    const list = page.getByRole('dialog', { name: 'Choose Zone' });
+    await list.getByRole('radio', { name: 'Yaba' }).click();
+    await expect(list.getByRole('radio', { name: 'Yaba' })).toBeChecked();
+    await expect(chat).not.toContainText('Please type your delivery address');
+    await list.getByRole('button', { name: 'Send' }).click();
+    await expect(chat).toContainText('Please type your delivery address');
   });
 
   test('FAQ page answers a search and opens from the header', async ({ page }) => {

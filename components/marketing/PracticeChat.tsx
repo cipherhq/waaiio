@@ -245,13 +245,13 @@ export default function PracticeChat({ chats, start }: { chats: Record<PracticeI
                 )}
               </div>
 
-              {/* As in WhatsApp's own list, a tap only ticks a row. Send is what answers (asked for by the Owner 2026-12-27). */}
+              {/* As in WhatsApp's own list: its title is the button's words, a tap only ticks a row, and Send is what answers (asked for by the Owner 2026-12-27). */}
               {listOpen && last.bubble.list && (
                 <>
                   <div className={styles.shade} onClick={closeList} />
-                  <div ref={sheet} role="dialog" aria-modal="true" aria-label={last.bubble.list.title} aria-describedby={hint} className={styles.sheet} onKeyDown={keepKeyboardInList}>
-                    <div className={styles.sheetTop}><button type="button" aria-label="Close" onClick={closeList}>×</button><b>{last.bubble.list.title}</b></div>
-                    <div role="radiogroup" aria-label={last.bubble.list.title} className={styles.rows}>
+                  <div ref={sheet} role="dialog" aria-modal="true" aria-label={last.bubble.list.button} aria-describedby={hint} className={styles.sheet} onKeyDown={keepKeyboardInList}>
+                    <div className={styles.sheetTop}><button type="button" aria-label="Close" onClick={closeList}>×</button><b>{last.bubble.list.button}</b></div>
+                    <div role="radiogroup" aria-label={last.bubble.list.button} className={styles.rows}>
                       {last.bubble.list.rows.map((c, i) => (
                         <button key={c.label} type="button" role="radio" aria-checked={c === marked} tabIndex={(marked ? c === marked : i === 0) ? 0 : -1} className={styles.row} onClick={() => setMarked(c)}>
                           <span><b>{fill(c.label, last.vars)}</b>{c.note && <small>{fill(c.note, last.vars)}</small>}</span><Icon name="check" />
