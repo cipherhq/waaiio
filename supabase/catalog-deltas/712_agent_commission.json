@@ -1175,7 +1175,7 @@
      }
     ],
     "arguments": "p_request_id uuid, p_actor_id uuid, p_step_up_id uuid, p_provider_refund_reference text, p_provider_status text, p_succeeded boolean, p_now timestamp with time zone DEFAULT clock_timestamp()",
-    "body_sha256": "7e5f6137db68cfeef8dbaa51461533f79c560622c4b1f3c6cdb43ffca73f30fd",
+    "body_sha256": "985f6ff354ca2152e81823d44e7e04f00bf3afa950484ce3caf4a32b78e67a0e",
     "config": [
      "search_path=\"\""
     ],
@@ -1189,7 +1189,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "ff6ebacbebf297d01ad0583ac2c18298af60ae09f9f8552e540dea8de22a4797",
+   "after_sha256": "b8603b0ddccbe63a55736f9e24a03db40950619115d3af1f024cef7fe986130e",
    "identity": "function:subscription_private.complete_subscription_cancel_refund(p_request_id uuid, p_actor_id uuid, p_step_up_id uuid, p_provider_refund_reference text, p_provider_status text, p_succeeded boolean, p_now timestamp with time zone)",
    "operation": "modify"
   },
@@ -1691,7 +1691,7 @@
   }
  ],
  "migration": "712_agent_commission.sql",
- "migration_sha256": "860df319f51320e9214aabb2482e7149f9cacf82d77de42244a7a704154cb1c6",
+ "migration_sha256": "cf0386251b0d16837aed27ae1eb5f0285146cd812711ed7ceab995ebf19eac9b",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1

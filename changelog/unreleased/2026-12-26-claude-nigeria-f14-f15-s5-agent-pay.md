@@ -20,8 +20,10 @@ its current behaviour.
     (snapshots the unpaid balance into one approved payout), `mark_agent_payout_paid` (CAS approved→paid,
     requires step-up + transfer reference). Public SECURITY INVOKER wrappers for each.
   - In-place rewrite of `subscription_private.complete_subscription_cancel_refund` (M710's function): on a
-    successful refund it now reverses the N most recent unpaid, non-reversed ledger rows for the business in
-    the SAME transaction and records their sum in `reseller_reversal_minor` (was a documented no-op); all
+    successful refund it now reverses, in the SAME transaction, the agent commission for the refunded months
+    of the refunded payment (the last `months_refunded` months of that payment's coverage, scoped to that
+    charge so an earlier charge or a used month is never touched), and records their sum in
+    `reseller_reversal_minor` (was a documented no-op); accrual likewise never earns a refunded month. All
     other behaviour, the signature and the idempotent replay are unchanged.
   - Adds the `agent_payout_mark_paid` admin step-up action (drift-guards the live M710 action set first).
 - `docs/ops/712-agent-commission-rollback.sql` — reverses M712 to the exact M710 state. Runs BEFORE M710's

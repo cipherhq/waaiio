@@ -264,7 +264,7 @@ RETURNS integer
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
 AS $$
 DECLARE
-  v_month_start date := pg_catalog.date_trunc('month', (p_as_of - INTERVAL '1 day'))::date;  -- the month just ended
+  v_month_start date := (pg_catalog.date_trunc('month', p_as_of) - INTERVAL '1 month')::date;  -- the month just ended (independent of which day the job runs)
   v_month_end   date := (v_month_start + INTERVAL '1 month')::date;                           -- exclusive
   v_written int := 0;
   r record;
@@ -277,12 +277,12 @@ DECLARE
 BEGIN
   FOR r IN
     SELECT ba.agent_id, ba.business_id, ba.clock_anchor, a.country_code, a.active AS agent_active,
-           sp.id AS payment_id, sp.plan AS plan, sp.currency AS currency
+           sp.id AS payment_id, sp.plan AS plan
       FROM public.business_agents ba
       JOIN public.agents a ON a.id = ba.agent_id
       -- the shop's own successful upgrade/renewal that COVERS the month just ended
       JOIN LATERAL (
-        SELECT p.id, p.plan, p.currency
+        SELECT p.id, p.plan
           FROM public.subscription_payments p
          WHERE p.business_id = ba.business_id
            AND p.status = 'success'
@@ -299,6 +299,16 @@ BEGIN
        AND NOT EXISTS (
          SELECT 1 FROM public.agent_commission_ledger l
           WHERE l.business_id = ba.business_id AND l.paid_month = v_month_start
+       )
+       -- B2/F8: commission accrues only on money actually received — never accrue a
+       -- month whose coverage was refunded. The refunded months are the last
+       -- `months_refunded` months of the covering payment's coverage window.
+       AND NOT EXISTS (
+         SELECT 1 FROM public.subscription_refunds sr
+          WHERE sr.original_payment_id = sp.id
+            AND sr.status = 'success'
+            AND v_month_start >= (pg_catalog.date_trunc('month', sr.period_end)
+                                  - pg_catalog.make_interval(months => sr.months_refunded))::date
        )
   LOOP
     SELECT * INTO v_set FROM public.agent_commission_settings WHERE country_code = r.country_code;
@@ -335,10 +345,13 @@ BEGIN
       WHEN r.plan = 'business' AND v_band = 2 THEN v_set.premium_band2_minor
       ELSE 0 END;
 
+    -- The commission is denominated in the setting's (country's) currency, not the
+    -- payment's: v_amount comes from v_set, so the currency must too, or payout
+    -- generation (which groups by currency) would mis-group a mismatched payment.
     INSERT INTO public.agent_commission_ledger
       (agent_id, business_id, subscription_payment_id, plan, clock_month, band, paid_month, amount_minor, currency)
     VALUES
-      (r.agent_id, r.business_id, r.payment_id, r.plan, v_clock_month, v_band, v_month_start, v_amount, r.currency)
+      (r.agent_id, r.business_id, r.payment_id, r.plan, v_clock_month, v_band, v_month_start, v_amount, v_set.currency)
     ON CONFLICT (business_id, paid_month) DO NOTHING;
     v_written := v_written + 1;
   END LOOP;
@@ -373,20 +386,25 @@ AS $$
 DECLARE
   v_payout_id uuid;
   v_sum bigint;
+  v_ids uuid[];
 BEGIN
   IF p_agent_id IS NULL OR p_currency IS NULL OR p_currency !~ '^[A-Z]{3}$' THEN
     RAISE EXCEPTION 'invalid_agent_payout_generation';
   END IF;
-  -- Lock the candidate rows so a concurrent generate can't double-gather them.
-  PERFORM 1 FROM public.agent_commission_ledger l
-    WHERE l.agent_id = p_agent_id AND l.currency = p_currency
-      AND NOT l.reversed AND l.payout_id IS NULL
-    FOR UPDATE;
-
-  SELECT COALESCE(pg_catalog.sum(amount_minor), 0) INTO v_sum
-    FROM public.agent_commission_ledger
-   WHERE agent_id = p_agent_id AND currency = p_currency AND NOT reversed AND payout_id IS NULL;
-  IF v_sum <= 0 THEN
+  -- Lock and capture the exact candidate rows in one snapshot, so the payout sum and
+  -- the rows it ties are the SAME fixed set: a row committed after this (concurrent
+  -- accrual) is neither summed nor attached, so it stays payable in a later payout.
+  WITH locked AS (
+    SELECT id, amount_minor
+      FROM public.agent_commission_ledger
+     WHERE agent_id = p_agent_id AND currency = p_currency
+       AND NOT reversed AND payout_id IS NULL
+     FOR UPDATE
+  )
+  SELECT pg_catalog.array_agg(id), COALESCE(pg_catalog.sum(amount_minor), 0)
+    INTO v_ids, v_sum
+    FROM locked;
+  IF v_ids IS NULL OR v_sum <= 0 THEN
     RETURN jsonb_build_object('created', false, 'reason', 'nothing_payable');
   END IF;
 
@@ -396,7 +414,7 @@ BEGIN
 
   UPDATE public.agent_commission_ledger
      SET payout_id = v_payout_id
-   WHERE agent_id = p_agent_id AND currency = p_currency AND NOT reversed AND payout_id IS NULL;
+   WHERE id = ANY(v_ids);
 
   RETURN jsonb_build_object('created', true, 'payout_id', v_payout_id, 'net_amount_minor', v_sum);
 END;
@@ -508,18 +526,21 @@ BEGIN
 
   v_new_status := CASE WHEN p_succeeded THEN 'success' ELSE 'failed' END;
 
-  -- F8: on a successful refund, reverse the agent commission for the refunded months
-  -- (the most recent `months_refunded` accrued, non-reversed, unpaid ledger rows for
-  -- this business), in this same transaction. On failure, nothing is reversed.
+  -- F8: on a successful refund, reverse the agent commission for the REFUNDED MONTHS of
+  -- the refunded payment, in this same transaction. The refunded months are the last
+  -- `months_refunded` months of that payment's coverage window (period_end minus that many
+  -- months); scoping to original_payment_id keeps it to this shop and this charge, never an
+  -- earlier charge or already-used months (B2/F8/cross-business safety). Rows already in a
+  -- payout are left alone. On failure, nothing is reversed.
   IF p_succeeded AND v_req.months_refunded > 0 THEN
     WITH to_reverse AS (
       SELECT l.id, l.amount_minor
         FROM public.agent_commission_ledger l
-       WHERE l.business_id = v_req.business_id
+       WHERE l.subscription_payment_id = v_req.original_payment_id
          AND NOT l.reversed
          AND l.payout_id IS NULL
-       ORDER BY l.paid_month DESC
-       LIMIT v_req.months_refunded
+         AND l.paid_month >= (pg_catalog.date_trunc('month', v_req.period_end)
+                              - pg_catalog.make_interval(months => v_req.months_refunded))::date
     ), reversed AS (
       UPDATE public.agent_commission_ledger l
          SET reversed = true, reversed_at = p_now, reversal_refund_id = v_req.id

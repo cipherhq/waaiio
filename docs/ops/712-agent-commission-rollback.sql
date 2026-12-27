@@ -70,20 +70,27 @@ $$;
 REVOKE ALL ON FUNCTION subscription_private.complete_subscription_cancel_refund(uuid,uuid,uuid,text,text,boolean,timestamptz) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION subscription_private.complete_subscription_cancel_refund(uuid,uuid,uuid,text,text,boolean,timestamptz) TO service_role;
 
--- 2. Agent SECURITY DEFINER functions, then the private schema (M712 created it; nothing else lives there).
+-- 2. Public SECURITY INVOKER wrappers first (their SQL bodies carry no dependency link to
+--    the private functions, so they are not dropped automatically and would otherwise be
+--    left callable by service_role against a now-missing schema).
+DROP FUNCTION IF EXISTS public.accrue_agent_commission(date);
+DROP FUNCTION IF EXISTS public.generate_agent_payout(uuid,text);
+DROP FUNCTION IF EXISTS public.mark_agent_payout_paid(uuid,uuid,uuid,text,timestamptz);
+
+-- 3. Agent SECURITY DEFINER functions, then the private schema (M712 created it; nothing else lives there).
 DROP FUNCTION IF EXISTS agent_private.accrue_agent_commission(date);
 DROP FUNCTION IF EXISTS agent_private.generate_agent_payout(uuid,text);
 DROP FUNCTION IF EXISTS agent_private.mark_agent_payout_paid(uuid,uuid,uuid,text,timestamptz);
 DROP SCHEMA IF EXISTS agent_private;
 
--- 3. Agent tables, in FK-dependency order (payouts/ledger/link reference agents; link references businesses).
+-- 4. Agent tables, in FK-dependency order (payouts/ledger/link reference agents; link references businesses).
 DROP TABLE IF EXISTS public.agent_payouts;
 DROP TABLE IF EXISTS public.agent_commission_ledger;
 DROP TABLE IF EXISTS public.business_agents;
 DROP TABLE IF EXISTS public.agent_commission_settings;
 DROP TABLE IF EXISTS public.agents;
 
--- 4. Restore the admin step-up action CHECK to its M710 definition (59 literals, i.e. without
+-- 5. Restore the admin step-up action CHECK to its M710 definition (59 literals, i.e. without
 --    'agent_payout_mark_paid'). Keeps 'subscription_cancel_refund', which M710 added.
 ALTER TABLE public.admin_step_up_authorizations
   DROP CONSTRAINT IF EXISTS admin_step_up_authorizations_action_type_check;

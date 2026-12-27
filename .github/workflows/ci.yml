@@ -5664,7 +5664,7 @@ jobs:
           test -f lib/__tests__/agent-commission-db.test.ts
           createdb --template=waaiio_release_oracle waaiio_agent_commission_712_test
           npx vitest run lib/__tests__/agent-commission-db.test.ts --testTimeout=30000 --reporter=verbose --reporter=json --outputFile.json=agent-commission-db.json
-          node -e "const r=require('./agent-commission-db.json');if(r.numTotalTests!==24||r.numPassedTests!==24||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 24 passed, 0 skipped');process.exit(1)}console.log('M712 agent commission proof: 24 passed, 0 skipped')"
+          node -e "const r=require('./agent-commission-db.json');if(r.numTotalTests!==29||r.numPassedTests!==29||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 29 passed, 0 skipped');process.exit(1)}console.log('M712 agent commission proof: 29 passed, 0 skipped')"
       - name: "Migration 568 own-number emailed code tests (full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost

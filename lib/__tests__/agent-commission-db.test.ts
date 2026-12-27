@@ -18,9 +18,11 @@
  *  - F7: a prepaid (year) charge releases one month at a time as each month arrives.
  *  - F9 payout: generate snapshots the unpaid balance (net = exact sum of its ledger rows); mark-paid is a
  *    CAS that needs a transfer reference + step-up; a second mark-paid replays; approval alone is not paid.
- *  - F8 reversal: a successful subscription cancel-refund reverses the N most recent unpaid, non-reversed
- *    ledger rows for that business in the SAME transaction and records their sum in reseller_reversal_minor;
- *    a failed refund reverses nothing; a replayed refund reverses once; rows already in a payout are untouched.
+ *  - F8 reversal: a successful subscription cancel-refund reverses, in the SAME transaction, the agent
+ *    commission for the REFUNDED MONTHS of the refunded payment — the last `months_refunded` months of that
+ *    payment's coverage, scoped to that payment, never an earlier charge or an already-used month — and
+ *    records their sum in reseller_reversal_minor; a failed refund reverses nothing; a replay reverses once;
+ *    rows already in a payout are untouched.
  *  - inertness: no agent, no enabled country and no ledger row exist in production, so the rewritten
  *    complete_subscription_cancel_refund stays a no-op there until agent pay is switched on per country.
  */
@@ -95,13 +97,15 @@ function chargeRows(biz: string, opts: { coverStartExpr: string; months: number;
 function accrueScenario(opts: {
   clockMonth: number; plan?: string; shops?: number; paying?: number; action?: string; status?: string;
   amount?: number; threshold?: number; term?: number; coverMonths?: number; gapTarget?: boolean;
+  asOfExtraDays?: number;
 }): { first: Record<string, unknown> | '<none>'; count: number } {
   const country = 'ZZ';
   const shops = opts.shops ?? 1, paying = opts.paying ?? shops;
   const agent = randomUUID();
   // anchor = first of this month; v_month_start for clock month N = anchor + (N-1) months; as_of = anchor + N months.
+  // asOfExtraDays pushes as_of off the 1st, to prove the accrued month is the one just ended regardless of run day.
   const anchor = `date_trunc('month', now())`;
-  const asOf = `(${anchor} + interval '${opts.clockMonth} months')::date`;
+  const asOf = `(${anchor} + interval '${opts.clockMonth} months' + interval '${opts.asOfExtraDays ?? 0} days')::date`;
   // charge covers the target month (v_month_start) unless gapTarget: then cover a DIFFERENT month so the
   // target month is a gap (no covering charge) for the first shop.
   const coverStart = opts.gapTarget
@@ -121,7 +125,7 @@ function accrueScenario(opts: {
     }
   }
   script += `SELECT agent_private.accrue_agent_commission(${asOf});\n`;
-  script += `SELECT COALESCE((SELECT json_build_object('band',band,'amount',amount_minor,'plan',plan,'clock',clock_month)::text
+  script += `SELECT COALESCE((SELECT json_build_object('band',band,'amount',amount_minor,'plan',plan,'clock',clock_month,'currency',currency)::text
                 FROM public.agent_commission_ledger WHERE business_id='${firstBiz[0]}'), '<none>');\n`;
   script += `SELECT count(*) FROM public.agent_commission_ledger WHERE agent_id='${agent}';\n`;
   script += `ROLLBACK;`;
@@ -179,11 +183,21 @@ describe('M712 accrual — 24-month clock and two bands (F15)', () => {
   it('clock month 1 earns nothing', () => {
     expect(accrueScenario({ clockMonth: 1 }).first).toBe('<none>');
   });
-  it('clock month 2 earns band 1 (Pro)', () => {
+  it('clock month 2 earns band 1 (Pro), denominated in the setting currency not the payment currency', () => {
     const { first } = accrueScenario({ clockMonth: 2, plan: 'growth' });
     expect(first).not.toBe('<none>');
     expect((first as any).band).toBe(1);
     expect((first as any).amount).toBe(SET.pro_b1);
+    // #4: the charge is in NGN but the commission setting is ZAR — the ledger must carry the setting currency.
+    expect((first as any).currency).toBe('ZAR');
+  });
+  it('accrues the month just ended even when the job runs after the 1st (not the current month)', () => {
+    // #3: as_of on the 6th of clock month 2 still accrues clock month 2 (the month just ended), not the
+    // unfinished current month (which has no covering charge → would be <none> under the old day-subtraction).
+    const { first } = accrueScenario({ clockMonth: 2, plan: 'growth', asOfExtraDays: 6 });
+    expect(first).not.toBe('<none>');
+    expect((first as any).band).toBe(1);
+    expect((first as any).clock).toBe(2);
   });
   it('clock month 12 is still band 1 (Premium)', () => {
     const { first } = accrueScenario({ clockMonth: 12, plan: 'business' });
@@ -242,6 +256,41 @@ describe('M712 accrual — eligibility and idempotency (F5/F7)', () => {
   });
 });
 
+describe('M712 accrual — refunded coverage is not earned (B2/F8)', () => {
+  /**
+   * An annual payment covering [2026-01-01, 2027-01-01) that was SUCCESSFULLY refunded for
+   * `monthsRefunded` unused months (the last of the coverage). Accrue for the month just
+   * ended before `asOfMonth` and return how many ledger rows exist for the shop.
+   */
+  function refundedAccrualCount(opts: { asOfMonth: string; monthsRefunded: number }): number {
+    const country = 'ZZ', agent = randomUUID();
+    const { rows, biz } = businessRows(country);
+    const sub = randomUUID(), pay = randomUUID(), op = randomUUID(), req = randomUUID();
+    const script = `BEGIN;${settingsRow(country)}
+      INSERT INTO public.agents(id,code,display_name,country_code,active) VALUES ('${agent}','AG-${agent}','A','${country}',true);
+      ${rows}
+      INSERT INTO public.business_agents(id,business_id,agent_id,active,clock_anchor,reason) VALUES ('${randomUUID()}','${biz}','${agent}',true, date '2026-01-01', 't');
+      INSERT INTO public.subscriptions(id,business_id,plan,status,amount,currency,gateway,billing_interval,current_period_start,current_period_end)
+        VALUES ('${sub}','${biz}','growth','active',12000,'NGN','paystack','year', date '2026-01-01', date '2027-01-01');
+      INSERT INTO public.subscription_payments(id,business_id,subscription_id,amount,currency,gateway,gateway_reference,plan,action,status,config_version_id,provider_reference,period_start,period_end,billing_interval,created_at)
+        VALUES ('${pay}','${biz}','${sub}',12000,'NGN','paystack','ref-${pay}','growth','upgrade','success',public.get_effective_config_version_id(),'prov-${pay}', date '2026-01-01', date '2027-01-01','year', date '2026-01-01');
+      INSERT INTO public.subscription_refunds(id,operation_id,original_payment_id,business_id,subscription_id,billing_interval,months_refunded,monthly_rate,amount,currency,gateway,period_start,period_end,status,decided_by,step_up_id,decided_at)
+        VALUES ('${req}','${op}','${pay}','${biz}','${sub}','year',${opts.monthsRefunded},1000,${opts.monthsRefunded}*1000,'NGN','paystack', date '2026-01-01', date '2027-01-01','success','${randomUUID()}','${randomUUID()}', now());
+      SELECT agent_private.accrue_agent_commission(date '${opts.asOfMonth}');
+      SELECT count(*) FROM public.agent_commission_ledger WHERE business_id='${biz}';
+      ROLLBACK;`;
+    return Number(sql(script).split('\n').filter(Boolean).at(-1));
+  }
+  it('a refunded month (inside the refunded window) accrues nothing', () => {
+    // months_refunded 9 of a 12-month coverage → refunded window starts 2026-04-01; May is refunded.
+    expect(refundedAccrualCount({ asOfMonth: '2026-06-01', monthsRefunded: 9 })).toBe(0);
+  });
+  it('a used month (before the refunded window) still accrues', () => {
+    // same refund; February is a used month (< 2026-04-01) and is earned normally.
+    expect(refundedAccrualCount({ asOfMonth: '2026-03-01', monthsRefunded: 9 })).toBe(1);
+  });
+});
+
 describe('M712 payout — generate + mark paid (F9)', () => {
   /** Seed an agent with two accrued ledger rows, generate a payout, return ids + behavior. */
   function payoutScenario(markOpts: { ref?: string; twice?: boolean } = {}): string[] {
@@ -285,28 +334,38 @@ describe('M712 payout — generate + mark paid (F9)', () => {
 
 describe('M712 refund reversal (F8) — complete_subscription_cancel_refund', () => {
   /**
-   * Seed a business with `ledgerRows` unpaid non-reversed agent ledger rows (each SET.pro_b1), optionally
-   * assign the oldest to a payout, insert a provider_pending subscription_refunds row with months_refunded,
-   * complete it (succeeded or not), and return [reversedCount, reseller_reversal_minor, refundStatus].
+   * Annual payment `pay` covering [2026-01-01, 2027-01-01). Seed the given ledger rows (each SET.pro_b1):
+   * `month` is the offset from 2026-01-01 (so the refunded window for months_refunded=9 begins 2026-04-01 =
+   * offset 3); `otherPayment` ties the row to a different charge; `paid` ties it to an existing payout.
+   * Insert a provider_pending refund of `monthsRefunded` months on `pay`, complete it, and return
+   * [agent_reversed_minor, (replayed?), reversedCount, reseller_reversal_minor, refundStatus].
    */
-  function reversalScenario(opts: { ledgerRows: number; monthsRefunded: number; succeeded?: boolean; onePaid?: boolean; twice?: boolean }): string[] {
+  function reversalScenario(opts: {
+    rows: { month: number; otherPayment?: boolean; paid?: boolean }[];
+    monthsRefunded: number; succeeded?: boolean; twice?: boolean;
+  }): string[] {
     const country = 'ZZ', agent = randomUUID(), admin = randomUUID(), stepUp = randomUUID(), payout = randomUUID();
     const { rows, biz } = businessRows(country);
-    const sub = randomUUID(), pay = randomUUID(), op = randomUUID(), req = randomUUID();
+    const sub = randomUUID(), pay = randomUUID(), otherPay = randomUUID(), op = randomUUID(), req = randomUUID();
     const succeeded = opts.succeeded ?? true;
-    const ledgerValues = Array.from({ length: opts.ledgerRows }, (_, i) =>
-      `('${agent}','${biz}',${opts.onePaid && i === 0 ? `'${payout}'` : 'NULL'},'growth',${i + 2},1,date '2026-0${i + 1}-01',${SET.pro_b1},'ZAR')`).join(',');
+    const anyPaid = opts.rows.some(r => r.paid);
+    const ledgerValues = opts.rows.map(r => {
+      const pm = `(date '2026-01-01' + interval '${r.month} months')::date`;
+      const sp = r.otherPayment ? `'${otherPay}'` : `'${pay}'`;
+      const po = r.paid ? `'${payout}'` : 'NULL';
+      return `('${agent}','${biz}',${sp},${po},'growth',${r.month + 2},1,${pm},${SET.pro_b1},'ZAR')`;
+    }).join(',');
     const script = `BEGIN;${settingsRow(country)}
       INSERT INTO public.agents(id,code,display_name,country_code,active) VALUES ('${agent}','AG-${agent}','A','${country}',true);
-      ${opts.onePaid ? `INSERT INTO public.agent_payouts(id,agent_id,currency,net_amount_minor,status) VALUES ('${payout}','${agent}','ZAR',${SET.pro_b1},'approved');` : ''}
+      ${anyPaid ? `INSERT INTO public.agent_payouts(id,agent_id,currency,net_amount_minor,status) VALUES ('${payout}','${agent}','ZAR',${SET.pro_b1},'approved');` : ''}
       ${rows}
       INSERT INTO public.subscriptions(id,business_id,plan,status,amount,currency,gateway,billing_interval,current_period_start,current_period_end)
-        VALUES ('${sub}','${biz}','growth','active',12000,'NGN','paystack','year', now() - interval '40 days', now() - interval '40 days' + interval '12 months');
+        VALUES ('${sub}','${biz}','growth','active',12000,'NGN','paystack','year', date '2026-01-01', date '2027-01-01');
       INSERT INTO public.subscription_payments(id,business_id,subscription_id,amount,currency,gateway,gateway_reference,plan,action,status,config_version_id,provider_reference,period_start,period_end,billing_interval,created_at)
-        VALUES ('${pay}','${biz}','${sub}',12000,'NGN','paystack','ref-${pay}','growth','upgrade','success',public.get_effective_config_version_id(),'prov-${pay}', now() - interval '40 days', now() - interval '40 days' + interval '12 months','year', now() - interval '40 days');
-      INSERT INTO public.agent_commission_ledger(agent_id,business_id,payout_id,plan,clock_month,band,paid_month,amount_minor,currency) VALUES ${ledgerValues};
+        VALUES ('${pay}','${biz}','${sub}',12000,'NGN','paystack','ref-${pay}','growth','upgrade','success',public.get_effective_config_version_id(),'prov-${pay}', date '2026-01-01', date '2027-01-01','year', date '2026-01-01');
+      INSERT INTO public.agent_commission_ledger(agent_id,business_id,subscription_payment_id,payout_id,plan,clock_month,band,paid_month,amount_minor,currency) VALUES ${ledgerValues};
       INSERT INTO public.subscription_refunds(id,operation_id,original_payment_id,business_id,subscription_id,billing_interval,months_refunded,monthly_rate,amount,currency,gateway,period_start,period_end,status)
-        VALUES ('${req}','${op}','${pay}','${biz}','${sub}','year',${opts.monthsRefunded},1000,${opts.monthsRefunded}*1000,'NGN','paystack', now() - interval '40 days', now() - interval '40 days' + interval '12 months','provider_pending');
+        VALUES ('${req}','${op}','${pay}','${biz}','${sub}','year',${opts.monthsRefunded},1000,${opts.monthsRefunded}*1000,'NGN','paystack', date '2026-01-01', date '2027-01-01','provider_pending');
       SELECT (subscription_private.complete_subscription_cancel_refund('${req}','${admin}','${stepUp}','prov-ref','refunded',${succeeded}))->>'agent_reversed_minor';
       ${opts.twice ? `SELECT (subscription_private.complete_subscription_cancel_refund('${req}','${admin}','${stepUp}','prov-ref','refunded',${succeeded}))->>'replayed';` : ''}
       SELECT count(*) FROM public.agent_commission_ledger WHERE business_id='${biz}' AND reversed;
@@ -315,29 +374,43 @@ describe('M712 refund reversal (F8) — complete_subscription_cancel_refund', ()
       ROLLBACK;`;
     return sql(script).split('\n').filter(Boolean);
   }
-  it('a successful refund reverses the N most recent unpaid ledger rows and records their sum', () => {
-    const lines = reversalScenario({ ledgerRows: 4, monthsRefunded: 2 });
-    const reversedMinorReturn = Number(lines[0]);
-    expect(reversedMinorReturn).toBe(2 * SET.pro_b1);                 // function return
-    expect(Number(lines.at(-3))).toBe(2);                             // 2 rows reversed
-    expect(Number(lines.at(-2))).toBe(2 * SET.pro_b1);                // reseller_reversal_minor
+  it('reverses the refunded months of the refunded payment and keeps the used months', () => {
+    // Jan–May accrued; refund 9 of 12 months → window begins 2026-04-01, so only Apr + May reverse.
+    const lines = reversalScenario({ rows: [{ month: 0 }, { month: 1 }, { month: 2 }, { month: 3 }, { month: 4 }], monthsRefunded: 9 });
+    expect(Number(lines[0])).toBe(2 * SET.pro_b1);       // function return (Apr + May)
+    expect(Number(lines.at(-3))).toBe(2);                // 2 rows reversed
+    expect(Number(lines.at(-2))).toBe(2 * SET.pro_b1);   // reseller_reversal_minor
+    expect(lines.at(-1)).toBe('success');
+  });
+  it('never reverses another charge\u2019s row, even one inside the refunded window', () => {
+    // Apr + May belong to `pay`; Jun belongs to a different charge → Jun is untouched (cross-business safety).
+    const lines = reversalScenario({ rows: [{ month: 3 }, { month: 4 }, { month: 5, otherPayment: true }], monthsRefunded: 9 });
+    expect(Number(lines.at(-3))).toBe(2);                // only the two `pay` rows
+    expect(Number(lines.at(-2))).toBe(2 * SET.pro_b1);
+  });
+  it('reverses nothing when the refunded months were never accrued (only used months on the ledger)', () => {
+    // Only Jan + Feb accrued (both used); the refunded window (Apr onward) has no rows → nothing reversed.
+    const lines = reversalScenario({ rows: [{ month: 0 }, { month: 1 }], monthsRefunded: 9 });
+    expect(Number(lines[0])).toBe(0);
+    expect(Number(lines.at(-3))).toBe(0);
+    expect(Number(lines.at(-2))).toBe(0);
     expect(lines.at(-1)).toBe('success');
   });
   it('a failed refund reverses nothing', () => {
-    const lines = reversalScenario({ ledgerRows: 4, monthsRefunded: 2, succeeded: false });
+    const lines = reversalScenario({ rows: [{ month: 3 }, { month: 4 }], monthsRefunded: 9, succeeded: false });
     expect(Number(lines[0])).toBe(0);
     expect(Number(lines.at(-3))).toBe(0);
     expect(Number(lines.at(-2))).toBe(0);
     expect(lines.at(-1)).toBe('failed');
   });
-  it('rows already tied to a payout are never reversed', () => {
-    // 2 ledger rows, oldest is in a payout; refund 2 months → only the 1 unpaid row can be reversed.
-    const lines = reversalScenario({ ledgerRows: 2, monthsRefunded: 2, onePaid: true });
-    expect(Number(lines.at(-3))).toBe(1);               // only the unpaid row reversed
-    expect(Number(lines.at(-2))).toBe(SET.pro_b1);      // its amount only
+  it('a refunded-month row already tied to a payout is never reversed', () => {
+    // Apr is in a payout, May is unpaid; both are in the refunded window → only May reverses.
+    const lines = reversalScenario({ rows: [{ month: 3, paid: true }, { month: 4 }], monthsRefunded: 9 });
+    expect(Number(lines.at(-3))).toBe(1);                // only the unpaid refunded row
+    expect(Number(lines.at(-2))).toBe(SET.pro_b1);
   });
   it('a replayed refund completion reverses once', () => {
-    const lines = reversalScenario({ ledgerRows: 4, monthsRefunded: 2, twice: true });
+    const lines = reversalScenario({ rows: [{ month: 3 }, { month: 4 }], monthsRefunded: 9, twice: true });
     expect(lines[1]).toBe('true');                       // second call replayed
     expect(Number(lines.at(-3))).toBe(2);                // still just 2 reversed
     expect(Number(lines.at(-2))).toBe(2 * SET.pro_b1);
