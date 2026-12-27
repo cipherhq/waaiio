@@ -8,25 +8,26 @@ import look from '@/components/marketing/site.module.css';
 import type { Topic } from './questions';
 
 /** The heading, the search box and the questions. Every answer is in the page from the start, open or closed. */
-export default function FaqList({ topics }: { topics: Topic[] }) {
+export default function FaqList({ topics, title, lead, searchLabel, examples }: { topics: Topic[]; title: string; lead?: string; searchLabel: string; examples: string }) {
   const [typed, setTyped] = useState('');
   const word = typed.trim().toLowerCase();
   const matches = topics
-    .map((t) => ({ ...t, questions: t.questions.filter((x) => `${x.q} ${x.a}`.toLowerCase().includes(word)) }))
+    .map((t) => ({ ...t, questions: t.questions.filter((x) => `${x.q} ${x.path ?? ''} ${x.a}`.toLowerCase().includes(word)) }))
     .filter((t) => t.questions.length > 0);
 
   return (
     <>
       <section className={`${look.night} ${look.opening} pb-12 pt-[108px] sm:pb-20 lg:pt-[160px]`}>
         <div className={`${look.wrap} ${look.over}`}>
-          <h1 className={`${look.display} max-w-[13ch] !text-[clamp(42px,5.7vw,80px)]`}>Questions and answers</h1>
-          <label htmlFor="faq-search" className="mb-2 mt-7 block text-[17px] font-semibold">Search the questions</label>
+          <h1 className={`${look.display} max-w-[13ch] !text-[clamp(42px,5.7vw,80px)]`}>{title}</h1>
+          {lead && <p className={look.lead}>{lead}</p>}
+          <label htmlFor="faq-search" className="mb-2 mt-7 block text-[17px] font-semibold">{searchLabel}</label>
           <input
             id="faq-search"
             type="search"
             value={typed}
             onChange={(e) => setTyped(e.target.value)}
-            placeholder="For example: refund, rider, language"
+            placeholder={examples}
             className="min-h-[54px] w-full max-w-[560px] rounded-[10px] bg-white px-4 text-[17px] text-site-ink placeholder:text-[#655b7d]"
           />
           <p role="status" className="mt-3.5 text-[17px]">
@@ -50,7 +51,7 @@ export default function FaqList({ topics }: { topics: Topic[] }) {
                 </h2>
                 {t.questions.map((x) => (
                   // A new key when a search starts or ends, so matches open and then close again.
-                  <FaqItem key={`${x.q}-${word !== ''}`} q={x.q} open={word !== ''}>{x.linked ?? x.a}</FaqItem>
+                  <FaqItem key={`${x.q}-${word !== ''}`} q={x.q} path={x.path} open={word !== ''}>{x.linked ?? x.a}</FaqItem>
                 ))}
               </div>
             ))}

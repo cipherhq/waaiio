@@ -15,6 +15,7 @@ node -e "const r=require('./pod-status-guard-606-routes.json');if(r.numTotalTest
 for db in m606_before m606_again m606_redo; do
   createdb --template=waaiio_release_oracle "$db"
   psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/673-refund-recovery-lease-fence-rollback.sql
+  psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/711-customer-fee-web-shop-card-rollback.sql
   psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/651-web-bank-provider-credential-fence-rollback.sql
   psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/650-web-bank-proof-maintenance-rollback.sql
   psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/647-web-bank-service-authority-rollback.sql
@@ -30,6 +31,9 @@ psql -q -v ON_ERROR_STOP=1 -d m606_redo -f supabase/migrations/647_web_bank_serv
 psql -q -v ON_ERROR_STOP=1 -d m606_redo -f supabase/migrations/650_web_bank_proof_maintenance.sql >/dev/null
 psql -q -v ON_ERROR_STOP=1 -d m606_redo -f supabase/migrations/651_web_bank_provider_credential_fence.sql >/dev/null
 psql -q -v ON_ERROR_STOP=1 -d m606_redo -f supabase/migrations/673_refund_recovery_lease_fence.sql >/dev/null
+# M711 rewrote the M647/M651 prepare chain and the status function in place; the rollback above removed
+# it, so the redo must re-apply it to reach today's catalog (#1608@r6 S3.1c).
+psql -q -v ON_ERROR_STOP=1 -d m606_redo -f supabase/migrations/711_customer_fee_web_shop_card.sql >/dev/null
 test "$(psql -Atd m606_before -c "SELECT to_regclass('private.pod_status_marks') IS NULL AND NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'orders' AND column_name = 'payment_due')")" = t
 for q in \
   "SELECT p.oid::regprocedure::text||' '||md5(pg_get_functiondef(p.oid))||' '||coalesce(p.proacl::text,'')||' '||p.proowner FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname IN ('public','private') AND p.prokind='f' ORDER BY 1" \

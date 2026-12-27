@@ -179,6 +179,27 @@ function providerScope(a: Attempt, c: Context, reference: string) {
     p_payment: a.payment_id, p_gateway: c.gateway, p_account: c.account_identity, p_intent: c.intent_reference, p_reference: reference };
 }
 
+/**
+ * The line this managed card checkout passes on, with the goods figure it was computed for and the
+ * config version it was computed against, for prepare to accept or refuse (#1608@r5 S2, S2.1, S5).
+ * Any read that does not answer leaves the charge at the sale alone, which is today's behaviour.
+ */
+async function customerFeeForManagedCard(service: SupabaseClient, businessId: string, goodsMajor: number | undefined):
+  Promise<{ fee: number | null; goods: number | null; configVersionId: string | null }> {
+  const none = { fee: null, goods: null, configVersionId: null };
+  // The goods figure comes from the customer-scoped status payload (#1608@r6 S3.1c), because the
+  // application cannot read public.orders: no role but postgres holds a privilege on that table.
+  // A payload without it means no line, and the charge proceeds at the sale alone (F5).
+  const goods = typeof goodsMajor === 'number' ? goodsMajor : null;
+  if (goods === null || !Number.isFinite(goods) || !(goods > 0)) return none;
+  const { resolveCustomerFeeForPayment } = await import('@/lib/payments/customerFeeWriter');
+  const resolved = await resolveCustomerFeeForPayment(service, {
+    businessId, goodsMajor: goods, eligibleKind: true, transactionCategory: 'ordering',
+  });
+  if (resolved.fee == null) return none;
+  return { fee: resolved.fee, goods, configVersionId: resolved.configVersionId ?? null };
+}
+
 /** Pure provider create after the one DB dispatch CAS. No generic initializer or payment writes. */
 export async function launchManagedCard(service: SupabaseClient, access: Extract<ManagedAccess,{kind:'managed'}>, requestId: string): Promise<string | null> {
   const { tender, status, digest } = access;
@@ -189,7 +210,13 @@ export async function launchManagedCard(service: SupabaseClient, access: Extract
   const route = await currentRoute(service, tender.business_id, gateway.gateway);
   if (!route) return null;
   const scope = { ...managedScope(tender, digest), p_revision: status.revision };
-  const prepared = await bankRpc<{ attempt_id?: string; payment_id?: string; state?: string } | null>(service, 'card_prepare', { ...scope, p_request: requestId, p_account: route.route.account_identity, p_route: route.route, p_credential_revision: route.credentialRevision }, 651);
+  // The passed-on payment fee (#1608@r6 F1, S2, S3.1c). The line is computed here, from the order
+  // total the status payload carries, and prepare stores it; prepare refuses it unless that same
+  // total is the one it reads itself (S2.1) and the config version matches the one this payment
+  // pins (S5). Off in every country today, so `line.fee` is null and every figure below is exactly
+  // what it was.
+  const line = await customerFeeForManagedCard(service, tender.business_id, status.total_amount);
+  const prepared = await bankRpc<{ attempt_id?: string; payment_id?: string; state?: string } | null>(service, 'card_prepare', { ...scope, p_request: requestId, p_account: route.route.account_identity, p_route: route.route, p_credential_revision: route.credentialRevision, p_customer_fee: line.fee, p_fee_goods: line.goods, p_fee_config: line.configVersionId }, 651);
   if (!prepared?.attempt_id || !prepared.payment_id || prepared.state !== 'pre_dispatch') return null;
   const a: Attempt = { id: prepared.attempt_id, payment_id: prepared.payment_id, business_id: tender.business_id, order_id: tender.order_id,
     gateway: gateway.gateway, intent_reference: '' };
@@ -200,6 +227,20 @@ export async function launchManagedCard(service: SupabaseClient, access: Extract
     || !routeMatch(route.route, dispatch.route) || dispatch.fee_total !== c.fee_total) return null;
   const amount = Math.round(dispatch.amount * 100), fee = Math.round(dispatch.fee_total * 100);
   if (!Number.isSafeInteger(amount) || !Number.isSafeInteger(fee) || amount <= 0 || fee < 0 || fee > amount) return null;
+  /**
+   * The passed-on payment fee is Waaiio's on every split route of this path (G1b).
+   *
+   * `amount` is the charge and `fee` is Waaiio's fee on the sale, so a split that subtracts the fee
+   * from the charge (BYO), or that takes only the fee (merchant subaccount, and Stripe's
+   * application fee), leaves the line with the merchant. The sale is the order total the status
+   * payload carries — the same column prepare read and verified before it would accept a line
+   * (#1608@r6 S2.1) — and the charge equals that total whenever no line was accepted, on a taxed
+   * order included, because the attempt's amount is what every row is keyed to. So `lineMinor` is 0
+   * today and on every route that carries no line, and the figures below are then unchanged.
+   */
+  const goodsMinor = typeof status.total_amount === 'number' ? Math.round(status.total_amount * 100) : amount;
+  const lineMinor = Number.isSafeInteger(goodsMinor) && goodsMinor > 0 && amount > goodsMinor ? amount - goodsMinor : 0;
+  if (fee + lineMinor > amount) return null;
   const phone = canonicalSavedCardPhone(dispatch.verified_phone);
   if (!phone) return null;
   const email = dispatch.verified_email && !isReservedEmailDomain(dispatch.verified_email) ? dispatch.verified_email : internalPaymentEmailAlias(phone);
@@ -207,8 +248,10 @@ export async function launchManagedCard(service: SupabaseClient, access: Extract
   let reference: string, url: string, accessCode: string | null = null;
   if (route.gateway === 'paystack') {
     const r = route.route;
+    // The merchant keeps the sale net of Waaiio's fee on both shapes; Waaiio keeps its fee and the
+    // line. `connect` sends no split here: that one is arranged on the account itself (G1b).
     const split = r.payment_origin === 'connect' ? {} : r.payment_origin === 'byo' && r.byo_platform_subaccount
-      ? paystackByoSplit(r.byo_platform_subaccount, amount-fee) : r.payout_destination ? paystackMerchantSplit(r.payout_destination, fee) : {};
+      ? paystackByoSplit(r.byo_platform_subaccount, amount-fee-lineMinor) : r.payout_destination ? paystackMerchantSplit(r.payout_destination, fee+lineMinor) : {};
     const selected = await service.from('businesses').select('payment_channels').eq('id', tender.business_id).maybeSingle();
     if (selected.error || !selected.data) return null;
     const channels = withAlwaysOnPaystackChannels(storedPaymentChannels(selected.data.payment_channels));
@@ -228,8 +271,10 @@ export async function launchManagedCard(service: SupabaseClient, access: Extract
       success_url: callback, cancel_url: callback, customer_email: internalPaymentEmailAlias(phone),
       client_reference_id: dispatch.intent_reference, 'metadata[reference_code]': dispatch.intent_reference,
       'metadata[order_id]': tender.order_id, 'metadata[user_id]': dispatch.customer_id, 'metadata[channel]': 'web' };
-    if (route.route.payment_origin === 'connect') params['payment_intent_data[application_fee_amount]'] = String(fee);
-    else if (route.route.payout_destination) { params['payment_intent_data[application_fee_amount]'] = String(fee); params['payment_intent_data[transfer_data][destination]'] = route.route.payout_destination; }
+    // Stripe's application fee is Waaiio's cut and the connected account receives the rest of the
+    // charge, so it carries the line for the same reason the Paystack shapes above do (G1b).
+    if (route.route.payment_origin === 'connect') params['payment_intent_data[application_fee_amount]'] = String(fee+lineMinor);
+    else if (route.route.payout_destination) { params['payment_intent_data[application_fee_amount]'] = String(fee+lineMinor); params['payment_intent_data[transfer_data][destination]'] = route.route.payout_destination; }
     else params['payment_intent_data[capture_method]'] = 'automatic';
     // Stripe's 30-minute floor may exceed the original bank cap. No cancellation or switch
     // can release this dispatched attempt without exact provider terminal evidence.

@@ -18,8 +18,8 @@ export async function generateMetadata(): Promise<Metadata> {
     openGraph: {
       title: 'White Label WhatsApp Automation — Waaiio',
       description: open
-        ? 'Branded dashboard, your domain, your own WhatsApp number. We handle the engine and support.'
-        : 'Branded dashboard, your domain. Your own WhatsApp number is coming soon. We handle the engine and support.',
+        ? 'Branded dashboard, your own WhatsApp number. We handle the engine and support.'
+        : 'Branded dashboard. Your own WhatsApp number is coming soon. We handle the engine and support.',
     },
   };
 }
@@ -28,7 +28,7 @@ export async function generateMetadata(): Promise<Metadata> {
 const FEATURES = [
   {
     title: 'Broadcasts & Campaigns',
-    desc: 'Send targeted messages, promotions, and announcements to your entire customer base — with scheduling, segmentation, and delivery tracking.',
+    desc: 'Send messages, promotions and announcements to customers who agreed to hear from you, now or at a set time.',
     icon: (
       <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
         <path strokeLinecap="round" strokeLinejoin="round" d="M10.34 15.84c-.688-.06-1.386-.09-2.09-.09H7.5a4.5 4.5 0 110-9h.75c.704 0 1.402-.03 2.09-.09m0 9.18c.253.962.584 1.892.985 2.783.247.55.06 1.21-.463 1.511l-.657.38c-.551.318-1.26.117-1.527-.461a20.845 20.845 0 01-1.44-4.282m3.102.069a18.03 18.03 0 01-.59-4.59c0-1.586.205-3.124.59-4.59m0 9.18a23.848 23.848 0 018.835 2.535M10.34 6.66a23.847 23.847 0 008.835-2.535m0 0A23.74 23.74 0 0018.795 3m.38 1.125a23.91 23.91 0 011.014 5.395m-1.014 8.855c-.118.38-.245.754-.38 1.125m.38-1.125a23.91 23.91 0 001.014-5.395m0-3.46c.495.413.811 1.035.811 1.73 0 .695-.316 1.317-.811 1.73m0-3.46a24.347 24.347 0 010 3.46" />
@@ -61,7 +61,7 @@ const FEATURES = [
   },
   {
     title: 'Multi-Location Support',
-    desc: 'Manage multiple branches, locations, or franchise outlets from a single dashboard — each with its own services, staff, and availability.',
+    desc: 'Manage all your branches from one dashboard. Each has its own address and phone, and customers pick one when they book.',
     icon: (
       <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
         <path strokeLinecap="round" strokeLinejoin="round" d="M15 10.5a3 3 0 11-6 0 3 3 0 016 0z" />
@@ -84,7 +84,7 @@ const FEATURES = [
   },
   {
     title: 'Branded Management Dashboard',
-    desc: 'Your logo, your colors, your domain — a complete management dashboard your team uses daily, fully branded to your business identity.',
+    desc: 'Your logo and your colors on the dashboard your team uses every day.',
     icon: (
       <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
         <path strokeLinecap="round" strokeLinejoin="round" d="M9.53 16.122a3 3 0 00-5.78 1.128 2.25 2.25 0 01-2.4 2.245 4.5 4.5 0 008.4-2.245c0-.399-.078-.78-.22-1.128zm0 0a15.998 15.998 0 003.388-1.62m-5.043-.025a15.994 15.994 0 011.622-3.395m3.42 3.42a15.995 15.995 0 004.764-4.648l3.876-5.814a1.151 1.151 0 00-1.597-1.597L14.146 6.32a15.996 15.996 0 00-4.649 4.763m3.42 3.42a6.776 6.776 0 00-3.42-3.42" />
@@ -100,7 +100,7 @@ const steps = (open: boolean) => [
   {
     num: '01',
     title: 'Your Brand, Your Dashboard',
-    desc: 'We set up a fully branded management dashboard on your custom domain — your logo, your colors, your identity. Your team logs into your platform, not ours.',
+    desc: 'We set up a dashboard with your logo and your colors.',
     icon: (
       <svg className="h-7 w-7" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
         <path strokeLinecap="round" strokeLinejoin="round" d="M9.53 16.122a3 3 0 00-5.78 1.128 2.25 2.25 0 01-2.4 2.245 4.5 4.5 0 008.4-2.245c0-.399-.078-.78-.22-1.128zm0 0a15.998 15.998 0 003.388-1.62m-5.043-.025a15.994 15.994 0 011.622-3.395m3.42 3.42a15.995 15.995 0 004.764-4.648l3.876-5.814a1.151 1.151 0 00-1.597-1.597L14.146 6.32a15.996 15.996 0 00-4.649 4.763m3.42 3.42a6.776 6.776 0 00-3.42-3.42" />
@@ -225,7 +225,7 @@ export default async function WhiteLabelPage() {
             <div className="text-center">
               <h2 className="text-3xl font-bold text-gray-900 lg:text-4xl">How it works</h2>
               <p className="mx-auto mt-4 max-w-2xl text-base leading-relaxed text-gray-600">
-                Three layers, clearly separated. Your brand stays front and center — we stay invisible.
+                Three layers, clearly separated. Your brand stays front and center.
               </p>
             </div>
           </AnimatedSection>
@@ -281,7 +281,7 @@ export default async function WhiteLabelPage() {
               Your brand. Your customers. Our engine.
             </h2>
             <p className="mx-auto mt-4 max-w-xl text-lg text-white/80">
-              Stop building WhatsApp automation from scratch. Launch your branded platform in weeks, not months.
+              Stop building WhatsApp automation from scratch. Tell us what you need and we&apos;ll plan it with you.
             </p>
             <a
               href="#demo"

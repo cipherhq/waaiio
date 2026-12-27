@@ -50,7 +50,7 @@ describe('Ghana shows as "Coming soon" on the public website', () => {
     expect(ghana.querySelector('.animate-ping')).toBeNull();
     expect(text()).toContain('Live in 4 countries, with Ghana coming soon');
     expect(text()).toContain('Paystack for Africa (Nigeria; Ghana coming soon).');
-    expect(text()).toContain('Join businesses across 4 countries');
+    expect(text()).toContain('Available in Nigeria, the US, the UK and Canada. Ghana is coming soon.');
     // The founders' story ("businesses in Nigeria, Ghana, and the diaspora") is history, not a service claim.
     expect(text()).not.toMatch(/5 countries|\(Nigeria, Ghana\)/);
   });
@@ -71,22 +71,18 @@ describe('Ghana shows as "Coming soon" on the public website', () => {
     expect(screen.getByText('Which countries can use it?').closest('details')!.textContent).toContain(answer);
   });
 
-  it('/features: the Paystack card says Nigeria; Ghana coming soon', () => {
+  it('/features: Paystack is for Nigeria now, and Ghana is coming soon', () => {
     render(<FeaturesPage />);
-    expect(text()).toContain('Nigeria; Ghana coming soon');
-    expect(text()).toContain('2 payment gateways covering 4 countries, with Ghana coming soon.');
-    expect(text()).not.toMatch(/5 countries|Nigeria, Ghana/);
+    expect(text()).toContain('Paystack in Nigeria. Stripe in the US, UK and Canada. Ghana is coming soon.');
+    expect(text().match(/Ghana/g)).toHaveLength(1);
   });
 
-  it('/help: the payment methods answer names Nigeria now and Ghana as coming soon', async () => {
+  it('/help: the payment answer names Nigeria now and Ghana as coming soon', async () => {
     render(await HelpPage());
-    const question = 'What payment methods can my customers use?';
-    const button = screen.getByText(question).closest('button')!;
-    fireEvent.click(button);
-    const answer = button.parentElement!.textContent!.replace(question, '').trim();
-    expect(answer).toContain('In Nigeria, card and bank transfer are available through Paystack.');
-    expect(answer).toContain('Ghana’s payment options are coming soon.');
+    const answer = screen.getByText('How can my customers pay?').closest('details')!.textContent!;
+    expect(answer).toContain('In Nigeria, by card or bank transfer through Paystack.');
     expect(answer).toContain('In the US, UK and Canada,');
+    expect(answer).toContain('Ghana is coming soon.');
     expect(text()).not.toMatch(/Nigeria and Ghana/);
   });
 

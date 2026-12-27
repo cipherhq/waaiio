@@ -21,7 +21,7 @@ export const BLOG_POSTS: BlogPost[] = [
 
 You run a salon. Your phone rings while you're mid-haircut. A DM comes in at 11 PM asking for an appointment. A customer messages "are you free tomorrow?" and you reply 3 hours later — they already booked somewhere else.
 
-Sound familiar? You're not alone. **40% of booking requests come after business hours**, and 67% of customers won't message twice if they don't get an instant reply.
+Sound familiar? You're not alone. Many customers message after you close, and some won't wait for a reply.
 
 ## The Solution: WhatsApp Automation
 
@@ -46,16 +46,15 @@ A customer messages "I want to book a haircut for Friday at 3pm." The bot unders
 - **Automatic reminders** — customers get a WhatsApp reminder 24 hours and 2 hours before their appointment
 - **Payment collection** — deposit or full payment via Paystack or Stripe
 
-## Real Results
+## What it helps with
 
-Salons using WhatsApp automation typically see:
-- 30% more bookings (capturing after-hours requests)
-- 60% fewer no-shows (thanks to automated reminders)
-- 5+ hours saved per week (no more back-and-forth messaging)
+- Bookings that come in after you close
+- Reminders before each visit
+- Less back-and-forth to agree a time
 
 ## Get Started Free
 
-Waaiio offers a 14-day free trial of all Pro and Premium features. No credit card required.
+Waaiio offers a 14-day free trial of most Pro and Premium features. No credit card required.
 
 [Start your free trial →](https://waaiio.com/get-started)
     `,
@@ -93,10 +92,10 @@ Your congregation is already on WhatsApp. They use it to communicate, share pray
 
 - **Multiple giving categories** — members choose what they're giving towards
 - **Automatic receipts** — sent via WhatsApp instantly after payment
-- **Annual giving statements** — downloadable for tax purposes
-- **Service time reminders** — "Sunday Worship at 9 AM tomorrow"
+- **Yearly giving statements** you can download
+- **Event reminders**
 - **Event tickets** — sell conference tickets with QR code check-in
-- **7 languages** — works in English, Pidgin, Yoruba, Igbo, Hausa, Twi, and French
+- **5 languages**: English on every plan. Pro adds two from Pidgin, Yoruba, Igbo and Hausa, and Premium has all of them.
 
 ## Getting Started
 
@@ -127,7 +126,7 @@ WhatsApp ordering fixes this. Customers browse your menu, add items to cart, and
 ## How It Works with Waaiio
 
 ### Your Menu on WhatsApp
-Add your dishes with prices, descriptions, and photos. When a customer messages, the bot shows your menu as a clean WhatsApp catalog.
+Add your dishes with prices, descriptions, and photos. When a customer messages, the bot shows your menu as a simple list.
 
 ### Smart Ordering
 Customer types "2 jollof rice and 1 pepper soup" — the bot understands, adds to cart, calculates the total, and asks for delivery address.
@@ -136,7 +135,7 @@ Customer types "2 jollof rice and 1 pepper soup" — the bot understands, adds t
 Customer pays via Paystack or Stripe before you start preparing. No more "I'll pay when it arrives" headaches.
 
 ### Order Tracking
-Customer gets updates: "Order confirmed", "Being prepared", "Out for delivery". All automatic.
+The customer gets a message each time you update the order: being prepared, on its way, delivered.
 
 ## Why Not Just Use Instagram DMs?
 
@@ -145,7 +144,7 @@ Customer gets updates: "Order confirmed", "Being prepared", "Out for delivery". 
 - There's no menu catalog
 - You have to reply to every single message manually
 
-With Waaiio, the bot handles 90% of orders. You only step in for special requests.
+With Waaiio, the bot takes the order. You step in when a customer asks for a person.
 
 ## Features for Restaurants
 
@@ -158,7 +157,7 @@ With Waaiio, the bot handles 90% of orders. You only step in for special request
 
 ## Try It Free
 
-14-day free trial of all Pro and Premium features. Add your menu and start taking WhatsApp orders today.
+14-day free trial of most Pro and Premium features. Add your menu and start taking WhatsApp orders today.
 
 [Start your free trial →](https://waaiio.com/get-started)
     `,

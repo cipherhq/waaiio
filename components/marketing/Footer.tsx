@@ -86,9 +86,9 @@ export default function Footer() {
             <ul className="mt-3">
               <li><Link href="/features#scheduling" className={LINK}>Scheduling</Link></li>
               <li><Link href="/features#payments" className={LINK}>Payments</Link></li>
-              <li><Link href="/features#payments" className={LINK}>Ordering</Link></li>
-              <li><Link href="/features#payments" className={LINK}>Ticketing</Link></li>
-              <li><Link href="/features#engagement" className={LINK}>Loyalty &amp; Referrals</Link></li>
+              <li><Link href="/features#selling" className={LINK}>Ordering</Link></li>
+              <li><Link href="/features#selling" className={LINK}>Ticketing</Link></li>
+              <li><Link href="/features#engagement" className={LINK}>Loyalty</Link></li>
               <li><Link href="/features#engagement" className={LINK}>Broadcasts</Link></li>
               <li><Link href="/features#scheduling" className={LINK}>Queue Management</Link></li>
             </ul>

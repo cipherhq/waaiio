@@ -4,6 +4,8 @@ import { TRIAL_DAYS } from '@/lib/constants';
 
 export interface Question {
   q: string;
+  /** Where to go in the dashboard, shown above the answer. */
+  path?: string;
   /** Plain words, for search on the page and for Google. */
   a: string;
   /** The same words with a link in them, when there is one. */

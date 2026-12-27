@@ -81,8 +81,10 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 const text = () => (document.body.textContent || '').replace(/\s+/g, ' ');
 const jsonLd = () => [...document.querySelectorAll('script[type="application/ld+json"]')].map((s) => JSON.parse(s.textContent!));
-/** Opens a help answer and returns it. */
+/** A help answer. The public page always has it in the page; the dashboard page shows it after a click. */
 function answer(question: string) {
+  const details = screen.getByText(question).closest('details');
+  if (details) return details.querySelector('p:last-of-type')!.textContent!;
   const button = screen.getByText(question).closest('button')!;
   fireEvent.click(button);
   return button.parentElement!.textContent!.replace(question, '').trim();
@@ -146,10 +148,10 @@ describe.each([
   it('the loose lines', async () => {
     await show();
     if (name.startsWith('public')) {
-      expect(answer('How do bookings work?')).toMatch(/^A customer opens your link and messages you on WhatsApp\. The bot says hello/);
-      expect(answer('How does the WhatsApp bot work?')).toMatch(/^When someone messages your shop on WhatsApp, the bot reads/);
-      // The booking reminder job sends at 24 and 2 hours (coordinator note, S4 questions 2026-12-02).
-      expect(answer('Does the bot send reminders?')).toContain('(usually 24 hours and 2 hours before)');
+      expect(answer('How do bookings work?')).toMatch(/^A customer opens your link and messages you\. The bot shows your services/);
+      expect(answer('How does the bot work?')).toMatch(/^When someone messages your shop, the bot works out what they want/);
+      // The booking reminder job sends two, at 24 and 2 hours unless the shop changes them (words agreed 2026-12-25).
+      expect(answer('Does the bot send reminders?')).toContain('Two reminders are planned before each appointment, and you can change when they go out.');
     } else {
       expect(answer('How do customers find my business?')).toBe('Share your Waaiio link or QR code from the QR Code & Link page. On Waaiio\'s shared number, customers can also send your bot code (e.g. "KINGS-CUTS").');
       expect(answer('How do bookings work?')).toMatch(/^When a customer messages you on WhatsApp, the bot shows/);
@@ -164,7 +166,7 @@ describe('fees answers (A13 to A15)', () => {
   it.each([false, true])('help, open=%s', async (open) => {
     H.open = open;
     render(await HelpPage());
-    expect(answer('Are there any hidden fees?')).toBe(`No. You pay your plan subscription (if any) plus the per-transaction fee shown on the pricing page. Payment gateway fees (Paystack, Stripe, etc.) are separate and go directly to the payment provider.${CREDIT}${open ? META : ''}`);
+    expect(answer('Are there any hidden fees?')).toBe(`No. You pay for your plan, our fee on each payment and your payment provider’s fee.${CREDIT}${open ? META : ''}`);
   });
   it.each([false, true])('pricing, open=%s', async (open) => {
     H.open = open;
@@ -205,7 +207,7 @@ describe('white label (A23 to A27)', () => {
     expect(text()).toContain("Your Own WhatsApp NumberComing soon. Customers will message your own number. For now, they use Waaiio's shared number.");
     const meta = await generateMetadata();
     expect(meta.description).toBe('White-label WhatsApp automation for your brand. Bring your customers — we power the automation, under your brand.');
-    expect(meta.openGraph!.description).toBe('Branded dashboard, your domain. Your own WhatsApp number is coming soon. We handle the engine and support.');
+    expect(meta.openGraph!.description).toBe('Branded dashboard. Your own WhatsApp number is coming soon. We handle the engine and support.');
   });
   it('open', async () => {
     H.open = true;
@@ -214,7 +216,7 @@ describe('white label (A23 to A27)', () => {
     expect(text()).toContain('Your Customers, Your WhatsAppYour customers message your own number. Once Meta approves your display name, they see it. You use your own Meta account and card.');
     const meta = await generateMetadata();
     expect(meta.description).toBe('White-label WhatsApp automation for your brand. Bring your own WhatsApp number and your customers — we power the automation, under your brand.');
-    expect(meta.openGraph!.description).toBe('Branded dashboard, your domain, your own WhatsApp number. We handle the engine and support.');
+    expect(meta.openGraph!.description).toBe('Branded dashboard, your own WhatsApp number. We handle the engine and support.');
   });
   it.each([false, true])('open=%s: no badge or verified-number promise', async (open) => {
     H.open = open;

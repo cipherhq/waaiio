@@ -36,7 +36,7 @@ const h = vi.hoisted(() => {
   // Built at runtime, not written as a literal: the secret scan rightly refuses a line that looks
   // like a key with a value beside it, whatever the value is.
   process.env.PAYSTACK_SECRET_KEY = ['platform', 'key', '6d'].join('-');
-  return { gateway: vi.fn(), calculateFee: vi.fn() };
+  return { gateway: vi.fn(), calculateFee: vi.fn(), routing: vi.fn() };
 });
 
 function snapshot(feePolicyEnabled: boolean) {
@@ -121,6 +121,9 @@ vi.mock('@/lib/payments/calculateFee', () => ({
   validateV1Snapshot: () => null,
 }));
 vi.mock('../gateway-resolver', () => ({ resolveBusinessGateway: (...a: unknown[]) => h.gateway(...a) }));
+// The own-account route (#1065), as byo-saved-card-1065.test.ts fakes it: only the authority is
+// faked, the reversed split itself is the shipped one.
+vi.mock('../resolve-stripe-routing', () => ({ resolvePaymentRoutingAuthority: (...a: unknown[]) => h.routing(...a) }));
 vi.mock('@/lib/logger', () => {
   const l: Record<string, unknown> = { error: vi.fn(), warn: vi.fn(), debug: vi.fn(), info: vi.fn() };
   l.withContext = () => l;
@@ -281,19 +284,15 @@ describe('a saved-card charge with the fee passed on (6d)', () => {
     expect(sent[0].body.amount).toBe(SALE * 100);
   });
 
-  it('leaves the merchant its sale: Waaiio keeps its own fee and the line, the merchant the rest', async () => {
+  it('this fixture\'s own route carries no split at all: the whole charge lands on Waaiio', async () => {
+    // Kept as the no-split control. The two split shapes are asserted on real subaccount routes in
+    // the G1 block below; a branch on `subaccount` inside this case asserted nothing, because this
+    // route never has one (G1, written as a gate in the enablement note).
     const { insert, sent } = await charge(tables());
     const line = insert!.customer_fee_amount as number;
-    const subaccount = sent[0].body.subaccount as string | undefined;
-    if (subaccount) {
-      // transaction_charge is what the merchant keeps; the remainder of the charge is Waaiio's.
-      const merchantKeeps = (sent[0].body.transaction_charge as number) / 100;
-      expect(SALE + line - merchantKeeps).toBeCloseTo(100 + line, 10);
-    } else {
-      // No subaccount on this fixture's route: the whole charge lands on Waaiio's own account and
-      // the merchant is paid afterwards, so there is no split figure to check here.
-      expect(sent[0].body.amount).toBe(Math.round((SALE + line) * 100));
-    }
+    expect(sent[0].body).not.toHaveProperty('subaccount');
+    expect(sent[0].body).not.toHaveProperty('transaction_charge');
+    expect(sent[0].body.amount).toBe(Math.round((SALE + line) * 100));
   });
 
   it('asks for no line at all on a Waaiio Delivery order: that kind is out of v1 (F6)', async () => {
@@ -331,5 +330,72 @@ describe('a saved-card charge with the fee passed on (6d)', () => {
     expect(broken.insert!.customer_fee_amount).toBeUndefined();
     expect(broken.insert!.amount).toBe(SALE);
     expect(failures).toContain('customer_fee_not_applied:read_failed');
+  });
+});
+
+/**
+ * G1 and G2, the gates this lane recorded before any country is opened.
+ *
+ * G1 is provider-call-level on purpose: where the money lands is decided by the split figure in the
+ * outgoing Paystack request, so a test that reads only `payments` cannot prove it. Waaiio's own fee
+ * is held at 100 by the fixture's calculator, and the line is the real writer's 2% of the sale.
+ */
+/** Waaiio's own fee, as the fixture's calculator is held. The customer's line is never written as
+ *  a literal here: it is the real writer's own figure, read back from the row each case stores. */
+const WAAIIO_FEE = 100;
+/** An invented line for the stored-row case below, which never calls the writer. */
+const STORED_LINE = 180;
+
+/** A route that really has a merchant subaccount: Waaiio's account, the merchant a subaccount. */
+function splitTables(over: Record<string, Answer> = {}) {
+  const t = tables();
+  t.businesses = { ...(t.businesses as Row), payout_mode: 'direct_split' };
+  t.payout_accounts = { subaccount_code: 'ACCT_merchant' };
+  return { ...t, ...over };
+}
+
+describe('G1/G2 where the line lands, and a retry that carries one', () => {
+  it('G1 merchant subaccount: Waaiio keeps its fee AND the line; the merchant keeps the sale net of the fee', async () => {
+    const { outcome, sent, insert } = await charge(splitTables());
+    expect(outcome).toMatchObject({ outcome: 'charged' });
+    const line = insert!.customer_fee_amount as number;
+    expect(line).toBeGreaterThan(0);
+    const body = sent[0].body;
+    expect(body.amount).toBe(Math.round((SALE + line) * 100));
+    // transaction_charge is what the MAIN account (Waaiio) takes on this shape.
+    expect(body).toMatchObject({ subaccount: 'ACCT_merchant', transaction_charge: Math.round((WAAIIO_FEE + line) * 100), bearer: 'subaccount' });
+    // so the subaccount receives the sale less Waaiio's fee, and none of the line.
+    expect((body.amount as number) - (body.transaction_charge as number)).toBe(Math.round((SALE - WAAIIO_FEE) * 100));
+  });
+
+  it('G1 own-account (BYO): the merchant keeps the sale net of the fee, and the line stays with Waaiio', async () => {
+    h.routing.mockResolvedValue({ isByo: true, byoSecretKey: 'byo-key-fixture', byoPlatformSubaccount: 'ACCT_waaiio',
+      providerConnectionId: 'cred-6d', platformFeeAmount: WAAIIO_FEE });
+    const { outcome, sent, insert } = await charge(tables(), { savedMethod: { ...method, byo_business_id: BIZ } });
+    expect(outcome).toMatchObject({ outcome: 'charged' });
+    const line = insert!.customer_fee_amount as number;
+    expect(line).toBeGreaterThan(0);
+    const body = sent[0].body;
+    // On the reversed shape transaction_charge is what the merchant keeps — the sale less the fee,
+    // not the charge less the fee, which is what leaves the line with Waaiio by construction.
+    expect(body).toMatchObject({ subaccount: 'ACCT_waaiio', transaction_charge: Math.round((SALE - WAAIIO_FEE) * 100), bearer: 'account' });
+    expect((body.amount as number) - (body.transaction_charge as number)).toBe(Math.round((WAAIIO_FEE + line) * 100));
+  });
+
+  it('G2: a retry of a charge that carried a line reconciles instead of refusing on the amount', async () => {
+    // The stored amount is the charge (sale + line); the caller asks for the sale, as the route
+    // always does. Before the gate this compared the two directly and stranded the payment.
+    const stored = (line: number | null) => ({
+      id: 'pay-g2', status: 'pending', order_id: 'o-g2', booking_id: null, reservation_id: null, invoice_id: null,
+      campaign_id: null, business_id: BIZ, amount: SALE + (line ?? 0), customer_fee_amount: line,
+      currency: 'USD', gateway: 'paystack', payment_method: 'saved_card', metadata: {},
+    });
+    const retry = async (row: Row) => (await charge({ ...tables(), payments: row }, { orderId: 'o-g2' })).outcome as { message?: string };
+
+    expect((await retry(stored(STORED_LINE))).message).not.toBe('Amount mismatch');
+
+    // The control: the same row with no line stored is a real disagreement and still refuses, so
+    // the case above is the stored line's doing and not a check that no longer fires.
+    expect((await retry({ ...stored(null), amount: SALE + STORED_LINE })).message).toBe('Amount mismatch');
   });
 });
