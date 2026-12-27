@@ -363,4 +363,19 @@ describe('onboarding verify: Paystack plan payment must match the server plan pr
     expect(res.status).toBe(200);
     expect(state.countriesQueried).toBe(0);
   });
+
+  // NG free-interval reset: the free-tier upsert keys on business_id, so a business that previously held
+  // a paid quarter/year subscription must not keep that stale interval on its now-free row. The free write
+  // forces billing_interval back to the 'month' default.
+  it('free plan resets billing_interval to month (no stale quarter/year carried over)', async () => {
+    const res = await POST(new NextRequest('http://localhost/api/onboarding/verify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ business_id: state.businessId, plan: 'free' }),
+    }));
+    expect(res.status).toBe(200);
+    expect(state.upserts).toHaveLength(1);
+    expect(state.upserts[0]).toMatchObject({ plan: 'free', status: 'active', gateway: null, billing_interval: 'month' });
+    expect(state.evidenceInserts).toEqual([]); // free plan records no payment evidence
+  });
 });
