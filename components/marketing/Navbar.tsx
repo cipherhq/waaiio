@@ -7,10 +7,11 @@ import { WaaiioMark } from './WaaiioLogo';
 import MobileMenu from './MobileMenu';
 import { createClient } from '@/lib/supabase/client';
 
-// Directory and White Label live in the footer.
+// White Label lives in the footer.
 const NAV_LINKS = [
   { href: '/features', label: 'Features' },
   { href: '/delivery', label: 'Delivery' },
+  { href: '/directory', label: 'Directory' },
   { href: '/pricing', label: 'Pricing' },
   { href: '/faq', label: 'FAQ' },
   { href: '/help', label: 'Help' },
