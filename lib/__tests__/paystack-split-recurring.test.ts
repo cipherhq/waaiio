@@ -51,7 +51,10 @@ describe('charge-saved.ts split support', () => {
 
   it('passes split params to charge_authorization call', () => {
     expect(chargeSavedCode).toContain('...splitParams');
-    expect(chargeSavedCode).toContain("paystackMerchantSplit(splitResult.subaccount, splitResult.transactionChargeKobo)");
+    // The v0 fallback's split, now wrapped so the main account also takes any passed-on payment
+    // fee (G1). That wrapper adds nothing on this path — v0 never sets a line — but the figure it
+    // passes through is still the one this case is here to pin.
+    expect(chargeSavedCode).toContain("paystackMerchantSplit(splitResult.subaccount, waaiioTakesKobo(splitResult.transactionChargeKobo))");
   });
 
   it('BYO saved-card charges fail closed', () => {

@@ -137,6 +137,15 @@ jobs:
           test -f lib/shop/__tests__/customer-fee-web-shop-card.test.ts
           npx vitest run lib/shop/__tests__/customer-fee-web-shop-card.test.ts --reporter=json --outputFile.json=customer-fee-web-shop-card.json
           node -e "const r=require('./customer-fee-web-shop-card.json');const t=r.testResults.flatMap(s=>s.assertionResults||[]);if(!r.success||t.length!==7||t.some(x=>x.status!=='passed')||r.numPendingTests||r.numTodoTests)throw new Error('Expected all 7 web-shop card fee tests to pass without skips');console.log('Customer fee web-shop card proof: '+t.length+' passed, 0 skipped')"
+      - name: "Customer fee: where the line lands on every split route (gates G1, G1b, G2)"
+        run: |
+          set -euo pipefail
+          test -f lib/shop/web-bank-card.test.ts
+          test -f lib/payments/__tests__/customer-fee-saved-card.test.ts
+          npx vitest run lib/shop/web-bank-card.test.ts --reporter=json --outputFile.json=web-bank-card-splits.json
+          node -e "const r=require('./web-bank-card-splits.json');const t=r.testResults.flatMap(s=>s.assertionResults||[]);if(!r.success||t.length!==25||t.some(x=>x.status!=='passed')||r.numPendingTests||r.numTodoTests)throw new Error('Expected all 25 managed card launch tests to pass without skips');console.log('Managed web-shop card splits: '+t.length+' passed, 0 skipped')"
+          npx vitest run lib/payments/__tests__/customer-fee-saved-card.test.ts --reporter=json --outputFile.json=customer-fee-saved-card.json
+          node -e "const r=require('./customer-fee-saved-card.json');const t=r.testResults.flatMap(s=>s.assertionResults||[]);if(!r.success||t.length!==12||t.some(x=>x.status!=='passed')||r.numPendingTests||r.numTodoTests)throw new Error('Expected all 12 saved-card fee tests to pass without skips');console.log('Saved-card fee splits: '+t.length+' passed, 0 skipped')"
       - name: Build
         env:
           NODE_OPTIONS: --max-old-space-size=6144
