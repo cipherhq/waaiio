@@ -482,6 +482,10 @@ export async function POST(request: NextRequest) {
         paystack_customer_code: null,
         stripe_subscription_id: null,
         stripe_customer_id: null,
+        // A free plan has no billing cadence. This upsert keys on business_id, so without this a
+        // business that previously held a paid quarter/year subscription would keep that stale
+        // billing_interval on its now-free row; reset it to the 'month' default.
+        billing_interval: 'month',
       };
 
       const { data: upsertResult, error: subscriptionUpsertError } = await service.from('subscriptions').upsert(
