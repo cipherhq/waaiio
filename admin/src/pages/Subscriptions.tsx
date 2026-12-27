@@ -46,10 +46,22 @@ function inTrial(s: { trial_ends_at: string | null; business_tier?: string }): b
   return s.business_tier === 'free' && !!s.trial_ends_at && new Date(s.trial_ends_at).getTime() > Date.now();
 }
 
-// subscriptions.billing_interval CHECK allows 'month' and 'year' (M215); the older
-// 'yearly'/'annual' spellings are kept for any legacy rows.
+// subscriptions.billing_interval CHECK allows 'month', 'quarter' and 'year' (M215 set month/year; M705
+// added 'quarter' for F18/S12). The older 'yearly'/'annual' spellings are kept for any legacy rows.
 function isYearly(interval: string | null): boolean {
   return interval === 'year' || interval === 'yearly' || interval === 'annual';
+}
+// F18/S12 slice 7 (display only): quarter handling for the admin subscription view.
+function isQuarterly(interval: string | null): boolean {
+  return interval === 'quarter' || interval === 'quarterly';
+}
+// Months a term covers, for MRR normalization: year 12, quarter 3, else 1.
+function intervalMonthsOf(interval: string | null): number {
+  return isYearly(interval) ? 12 : isQuarterly(interval) ? 3 : 1;
+}
+// Short cadence suffix for the amount cell.
+function intervalSuffix(interval: string | null): string {
+  return isYearly(interval) ? 'yr' : isQuarterly(interval) ? 'qtr' : 'mo';
 }
 
 interface AuditLogEntry {
@@ -496,7 +508,7 @@ export default function Subscriptions() {
   for (const s of subscriptions.filter(s => s.status === 'active')) {
     const cur = s.currency || 'NGN';
     const amt = Number(s.amount || 0);
-    const monthly = isYearly(s.billing_interval) ? amt / 12 : amt;
+    const monthly = amt / intervalMonthsOf(s.billing_interval);
     mrrByCurrency[cur] = (mrrByCurrency[cur] || 0) + monthly;
   }
 
@@ -515,7 +527,7 @@ export default function Subscriptions() {
     for (const s of activeSubs) {
       const cur = s.currency || 'NGN';
       const amt = Number(s.amount || 0);
-      const monthly = isYearly(s.billing_interval) ? amt / 12 : amt;
+      const monthly = amt / intervalMonthsOf(s.billing_interval);
       tierMrrByCurrency[cur] = (tierMrrByCurrency[cur] || 0) + monthly;
     }
     return {
@@ -669,7 +681,7 @@ export default function Subscriptions() {
                       <td className="px-4 py-3 text-right font-medium text-gray-900">
                         {fmtCurrency(s.amount, s.currency || undefined)}
                         {s.billing_interval && (
-                          <span className="ml-1 text-xs text-gray-400">/{isYearly(s.billing_interval) ? 'yr' : 'mo'}</span>
+                          <span className="ml-1 text-xs text-gray-400">/{intervalSuffix(s.billing_interval)}</span>
                         )}
                       </td>
                       <td className="px-4 py-3 text-gray-500 whitespace-nowrap">
