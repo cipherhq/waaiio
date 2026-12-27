@@ -50,7 +50,7 @@ describe('Ghana shows as "Coming soon" on the public website', () => {
     expect(ghana.querySelector('.animate-ping')).toBeNull();
     expect(text()).toContain('Live in 4 countries, with Ghana coming soon');
     expect(text()).toContain('Paystack for Africa (Nigeria; Ghana coming soon).');
-    expect(text()).toContain('Join businesses across 4 countries');
+    expect(text()).toContain('Available in Nigeria, the US, the UK and Canada. Ghana is coming soon.');
     // The founders' story ("businesses in Nigeria, Ghana, and the diaspora") is history, not a service claim.
     expect(text()).not.toMatch(/5 countries|\(Nigeria, Ghana\)/);
   });
