@@ -207,7 +207,7 @@ describe('white label (A23 to A27)', () => {
     expect(text()).toContain("Your Own WhatsApp NumberComing soon. Customers will message your own number. For now, they use Waaiio's shared number.");
     const meta = await generateMetadata();
     expect(meta.description).toBe('White-label WhatsApp automation for your brand. Bring your customers — we power the automation, under your brand.');
-    expect(meta.openGraph!.description).toBe('Branded dashboard, your domain. Your own WhatsApp number is coming soon. We handle the engine and support.');
+    expect(meta.openGraph!.description).toBe('Branded dashboard. Your own WhatsApp number is coming soon. We handle the engine and support.');
   });
   it('open', async () => {
     H.open = true;
@@ -216,7 +216,7 @@ describe('white label (A23 to A27)', () => {
     expect(text()).toContain('Your Customers, Your WhatsAppYour customers message your own number. Once Meta approves your display name, they see it. You use your own Meta account and card.');
     const meta = await generateMetadata();
     expect(meta.description).toBe('White-label WhatsApp automation for your brand. Bring your own WhatsApp number and your customers — we power the automation, under your brand.');
-    expect(meta.openGraph!.description).toBe('Branded dashboard, your domain, your own WhatsApp number. We handle the engine and support.');
+    expect(meta.openGraph!.description).toBe('Branded dashboard, your own WhatsApp number. We handle the engine and support.');
   });
   it.each([false, true])('open=%s: no badge or verified-number promise', async (open) => {
     H.open = open;

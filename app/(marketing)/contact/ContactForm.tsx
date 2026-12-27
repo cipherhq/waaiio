@@ -79,7 +79,7 @@ export function ContactForm() {
         <div className="text-3xl">✅</div>
         <h3 className="mt-3 text-lg font-semibold text-green-900">Message sent!</h3>
         <p className="mt-1 text-sm text-green-700">
-          We&apos;ll get back to you within 24 hours.
+          We&apos;ll get back to you within 24 hours on business days.
         </p>
         <button
           onClick={() => setStatus('idle')}
