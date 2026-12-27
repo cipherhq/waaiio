@@ -24,6 +24,13 @@ test.describe('Smoke tests — public pages', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'What your business can do on WhatsApp' })).toBeVisible();
   });
 
+  test('directory opens from the header without signing in', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Directory' }).click();
+    await expect(page).toHaveURL(/\/directory$/);
+    await expect(page.getByRole('heading', { level: 1, name: 'Business Directory' })).toBeVisible();
+  });
+
   test('login page loads', async ({ page }) => {
     await page.goto('/login');
     await expect(page.getByText(/Sign in/i).first()).toBeVisible();
