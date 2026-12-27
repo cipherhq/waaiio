@@ -4,8 +4,7 @@ import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { cancelSubscription as cancelStripeSub } from '@/lib/payments/stripe-recurring';
 import { cancelSubscription as cancelPaystackSub } from '@/lib/payments/paystack-recurring';
-import { resolveDiscountedMonthlyRate } from '@/lib/payments/subscription-expected-price';
-import type { BillingInterval } from '@/lib/payments/billingInterval';
+import { intervalMonths, type BillingInterval } from '@/lib/payments/billingInterval';
 import { logger } from '@/lib/logger';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -84,16 +83,25 @@ export async function POST(request: Request) {
     // one-live-refund-per-charge unique index is the final guard.
     try {
       const { data: prepaid } = await service.from('subscription_payments')
-        .select('id, plan, billing_interval')
+        .select('id, billing_interval, amount')
         .eq('business_id', businessId).eq('status', 'success')
         .in('action', ['upgrade', 'renewal']).in('billing_interval', ['quarter', 'year'])
         .order('created_at', { ascending: false }).limit(1).maybeSingle();
-      if (prepaid?.id && (prepaid.billing_interval === 'quarter' || prepaid.billing_interval === 'year')) {
-        const rate = await resolveDiscountedMonthlyRate(service, businessId, prepaid.plan as string, prepaid.billing_interval as BillingInterval);
-        if (rate.ok) {
+      const interval = prepaid?.billing_interval as BillingInterval | undefined;
+      if (prepaid?.id && (interval === 'quarter' || interval === 'year')) {
+        // NG-G1 (Owner Q14): prorate at the discounted monthly rate the shop ACTUALLY PAID, taken from
+        // the original charge — NOT the current price re-resolved at cancel time, which would refund at
+        // the wrong rate if a country's price changed between purchase and cancel. subscription_payments.
+        // amount is the paid term total in MINOR units (M171); the paid monthly rate in MAJOR units is
+        // floor(amount / (100 * months)), floored to the merchant's benefit so monthly_rate *
+        // months_remaining can never exceed the paid total (no over-refund).
+        const paidMinor = Number(prepaid.amount);
+        const months = intervalMonths(interval);
+        if (Number.isInteger(paidMinor) && paidMinor > 0 && months > 0) {
+          const monthlyRateMajor = Math.floor(paidMinor / (100 * months));
           await service.rpc('open_subscription_cancel_refund_request', {
             p_business_id: businessId, p_actor_id: user.id, p_operation_id: operationId,
-            p_original_payment_id: prepaid.id, p_monthly_rate: rate.rateMajor,
+            p_original_payment_id: prepaid.id, p_monthly_rate: monthlyRateMajor,
           });
         }
       }
