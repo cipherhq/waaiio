@@ -22,6 +22,7 @@ import {
 } from '@/lib/bot/language-preference';
 import type { StandaloneService } from '@/lib/bot/standalone.service';
 import { safeFlowCleanup, type FlowCleanupReport } from '@/lib/bot/handlers/escape-hatches';
+import { gateQuietShop } from '@/lib/bot/quiet-shop';
 import { recognizeNavigationCommand } from '@/lib/bot/inbound-command-normalization';
 import type { BotIntelligenceService } from '@/lib/bot/bot-intelligence';
 import { invalidInputPauseNotice, isPayingSession, recordInvalidInput } from '@/lib/messaging/customer-message-guard';
@@ -186,6 +187,12 @@ export class FlowExecutor {
     // Waaiio Delivery (PR-2): the pin belongs to this message only, taken before any early return.
     const locationPin = this.inboundLocationPin;
     this.inboundLocationPin = null;
+    // F19: a Starter shop quiet for the country's dormancy window has its WhatsApp bot
+    // paused — serve no flow/menu/greeting; the customer gets one pointer to the shop's
+    // web link. Inert until the Owner switches dormancy on per country (is_starter_dormant
+    // then resolves it); resolves to not-paused everywhere in production today.
+    if (await gateQuietShop(this.supabase, business?.id || session.business_id, from, this.sender,
+      { countryCode: business?.country_code, tier: business?.subscription_tier })) return;
     // Determine which flow to use: active_capability takes priority
     const activeCap = session.session_data.active_capability as CapabilityId | undefined;
     const flowType = activeCap
