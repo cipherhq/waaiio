@@ -1,14 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-const f = vi.hoisted(() => ({user:'00000000-0000-0000-0000-000000000001' as string|null, business:null as any, receipt:null as any, subscriptions:[] as any[], errors:{} as Record<string,unknown>, rpc:vi.fn(), stripe:vi.fn(), paystack:vi.fn(), reads:[] as any[]}));
+const f = vi.hoisted(() => ({user:'00000000-0000-0000-0000-000000000001' as string|null, business:null as any, receipt:null as any, prepaid:null as any, subscriptions:[] as any[], errors:{} as Record<string,unknown>, rpc:vi.fn(), stripe:vi.fn(), paystack:vi.fn(), reads:[] as any[]}));
 vi.mock('@/lib/supabase/server',()=>({createClient:async()=>({auth:{getUser:async()=>({data:{user:f.user?{id:f.user}:null}})}})}));
-vi.mock('@/lib/supabase/service',()=>({createServiceClient:()=>({from:(table:string)=>{const filters:any[]=[];f.reads.push({table,filters});const q:any={select:()=>q,eq:(...args:any[])=>{filters.push(args);return q;},maybeSingle:()=>q,order:()=>q,then:(resolve:any)=>resolve({data:table==='businesses'?f.business:table==='subscription_payments'?f.receipt:f.subscriptions,error:f.errors[table]||null})};return q;},rpc:f.rpc})}));
+vi.mock('@/lib/supabase/service',()=>({createServiceClient:()=>({from:(table:string)=>{const filters:any[]=[];f.reads.push({table,filters});let usedIn=false;const q:any={select:()=>q,eq:(...args:any[])=>{filters.push(args);return q;},in:(...args:any[])=>{usedIn=true;filters.push(['in',...args]);return q;},limit:()=>q,maybeSingle:()=>q,order:()=>q,then:(resolve:any)=>resolve({data:table==='businesses'?f.business:table==='subscription_payments'?(usedIn?f.prepaid:f.receipt):f.subscriptions,error:f.errors[table]||null})};return q;},rpc:f.rpc})}));
 vi.mock('@/lib/payments/stripe-recurring',()=>({cancelSubscription:f.stripe}));
 vi.mock('@/lib/payments/paystack-recurring',()=>({cancelSubscription:f.paystack}));
 vi.mock('@/lib/logger',()=>({logger:{error:vi.fn()}}));
 import { POST } from '@/app/api/subscriptions/cancel/route';
 const businessId='00000000-0000-0000-0000-000000000002', operationId='00000000-0000-0000-0000-000000000003';
 const call=(body:any={businessId,operationId})=>POST(new Request('http://localhost/api/subscriptions/cancel',{method:'POST',body:JSON.stringify(body)}));
-beforeEach(()=>{f.user='00000000-0000-0000-0000-000000000001';f.business={id:businessId,owner_id:f.user,subscription_tier:'growth',updated_at:'2026-01-01T00:00:00Z'};f.receipt=null;f.subscriptions=[];f.errors={};f.reads=[];f.rpc.mockReset().mockResolvedValue({data:{downgraded:true,replayed:false},error:null});f.stripe.mockReset().mockResolvedValue(true);f.paystack.mockReset().mockResolvedValue(true);});
+beforeEach(()=>{f.user='00000000-0000-0000-0000-000000000001';f.business={id:businessId,owner_id:f.user,subscription_tier:'growth',updated_at:'2026-01-01T00:00:00Z'};f.receipt=null;f.prepaid=null;f.subscriptions=[];f.errors={};f.reads=[];f.rpc.mockReset().mockResolvedValue({data:{downgraded:true,replayed:false},error:null});f.stripe.mockReset().mockResolvedValue(true);f.paystack.mockReset().mockResolvedValue(true);});
 describe('owner downgrade actual HTTP handler',()=>{
  it('requires authenticated owner before provider or writes',async()=>{f.user=null;expect((await call()).status).toBe(401);expect(f.reads).toEqual([]);expect(f.rpc).not.toHaveBeenCalled();});
  it('validates identifiers',async()=>{expect((await call({businessId:'bad'})).status).toBe(400);expect(f.rpc).not.toHaveBeenCalled();});
@@ -22,4 +22,11 @@ describe('owner downgrade actual HTTP handler',()=>{
  it('ambiguous active set denies before provider',async()=>{f.subscriptions=[{},{}];expect((await call()).status).toBe(409);expect(f.rpc).not.toHaveBeenCalled();});
  it('stale state after provider attempt reports partial external outcome, not completion',async()=>{f.subscriptions=[{stripe_subscription_id:'fixture'}];f.rpc.mockResolvedValue({data:null,error:{message:'downgrade_state_changed'}});const res=await call();expect(res.status).toBe(409);expect(await res.json()).toMatchObject({success:false,provider_cancellation_may_have_changed:true});});
  it('commit failure never returns downgraded success',async()=>{f.rpc.mockResolvedValue({data:null,error:{message:'write failed'}});const res=await call();expect(res.status).toBe(503);expect((await res.json()).success).toBe(false);});
+ // NG-G1 (Owner Q14): the cancel-refund request prorates at the rate the shop ACTUALLY PAID — the
+ // original charge's amount (minor units) / (100 * months) — not the current price re-resolved at cancel
+ // time. The mock gives no country/pricing, so if the route still re-resolved pricing it would open NO
+ // request; a request at the paid-amount rate proves the paid path. Amounts here are synthetic.
+ it('prepaid year cancel opens a refund request at the paid rate floor(amount/(100*12)), independent of current pricing',async()=>{f.prepaid={id:'00000000-0000-0000-0000-0000000000aa',billing_interval:'year',amount:1250000};const res=await call();expect(res.status).toBe(200);const refund=f.rpc.mock.calls.find((c:any[])=>c[0]==='open_subscription_cancel_refund_request');expect(refund).toBeTruthy();expect(refund![1]).toMatchObject({p_business_id:businessId,p_actor_id:f.user,p_operation_id:operationId,p_original_payment_id:f.prepaid.id,p_monthly_rate:1041});});
+ it('prepaid quarter cancel refunds at the paid rate floor(amount/(100*3))',async()=>{f.prepaid={id:'00000000-0000-0000-0000-0000000000bb',billing_interval:'quarter',amount:900000};await call();const refund=f.rpc.mock.calls.find((c:any[])=>c[0]==='open_subscription_cancel_refund_request');expect(refund![1].p_monthly_rate).toBe(3000);});
+ it('no prepaid quarter/year charge opens NO refund request',async()=>{f.prepaid=null;await call();expect(f.rpc.mock.calls.some((c:any[])=>c[0]==='open_subscription_cancel_refund_request')).toBe(false);});
 });
