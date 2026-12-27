@@ -77,15 +77,12 @@ describe('Ghana shows as "Coming soon" on the public website', () => {
     expect(text().match(/Ghana/g)).toHaveLength(1);
   });
 
-  it('/help: the payment methods answer names Nigeria now and Ghana as coming soon', async () => {
+  it('/help: the payment answer names Nigeria now and Ghana as coming soon', async () => {
     render(await HelpPage());
-    const question = 'What payment methods can my customers use?';
-    const button = screen.getByText(question).closest('button')!;
-    fireEvent.click(button);
-    const answer = button.parentElement!.textContent!.replace(question, '').trim();
-    expect(answer).toContain('In Nigeria, card and bank transfer are available through Paystack.');
-    expect(answer).toContain('Ghana’s payment options are coming soon.');
+    const answer = screen.getByText('How can my customers pay?').closest('details')!.textContent!;
+    expect(answer).toContain('In Nigeria, by card or bank transfer through Paystack.');
     expect(answer).toContain('In the US, UK and Canada,');
+    expect(answer).toContain('Ghana is coming soon.');
     expect(text()).not.toMatch(/Nigeria and Ghana/);
   });
 
