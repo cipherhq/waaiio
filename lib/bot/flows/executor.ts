@@ -191,7 +191,8 @@ export class FlowExecutor {
     // paused — serve no flow/menu/greeting; the customer gets one pointer to the shop's
     // web link. Inert until the Owner switches dormancy on per country (is_starter_dormant
     // then resolves it); resolves to not-paused everywhere in production today.
-    if (await gateQuietShop(this.supabase, business?.id || session.business_id, from, this.sender)) return;
+    if (await gateQuietShop(this.supabase, business?.id || session.business_id, from, this.sender,
+      { countryCode: business?.country_code, tier: business?.subscription_tier })) return;
     // Determine which flow to use: active_capability takes priority
     const activeCap = session.session_data.active_capability as CapabilityId | undefined;
     const flowType = activeCap

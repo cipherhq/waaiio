@@ -47,8 +47,39 @@ interface NeutralReplySender {
  */
 export async function gateQuietShop(
   db: SupabaseClient, businessId: string | null | undefined, from: string, sender: NeutralReplySender,
+  opts: { countryCode?: string | null; tier?: string | null } = {},
 ): Promise<boolean> {
   if (!businessId) return false;
+
+  // Paying shops are never paused (is_starter_dormant requires the free tier), so the
+  // common case skips all DB work using the tier already loaded on the serve path.
+  if (opts.tier && opts.tier !== 'free') return false;
+
+  // Cheap enablement gate. The commercial config is a process-wide cache table, so this
+  // read is off the bot's per-step read budget; the per-shop is_starter_dormant check
+  // below runs only where dormancy is actually switched on. While dormancy is off
+  // everywhere (production default today) this adds no per-step counted call. Fails open.
+  let featureLive: boolean;
+  let enabledHere: boolean;
+  try {
+    const { data, error } = await db.from('platform_config_versions').select('config_snapshot')
+      .lte('effective_from', new Date().toISOString()).order('effective_from', { ascending: false }).limit(1).maybeSingle();
+    if (error) throw new Error(error.message);
+    const snapshot = (data as { config_snapshot?: Record<string, unknown> } | null)?.config_snapshot ?? {};
+    const dormancy = (snapshot.starter_dormancy ?? {}) as { enabled?: unknown; by_country?: Record<string, { enabled?: unknown } | undefined> };
+    const byCountry = dormancy.by_country ?? {};
+    featureLive = dormancy.enabled === true || Object.values(byCountry).some(c => c?.enabled === true);
+    // Only read below when a country is known; the `false` default is never reached then.
+    enabledHere = opts.countryCode ? ((byCountry[opts.countryCode]?.enabled ?? dormancy.enabled) === true) : false;
+  } catch (err) {
+    logger.error('[QUIET-SHOP] Dormancy config read failed; message allowed through');
+    reportFailure(err, { area: 'bot', op: 'quiet_shop_config' });
+    return false;
+  }
+  // Off everywhere → nothing to do. Live somewhere but this shop's country is known-off
+  // → not paused. Country unknown → fall through to the authoritative per-shop resolver.
+  if (!featureLive) return false;
+  if (opts.countryCode && !enabledHere) return false;
 
   let paused: boolean;
   let anchor: string | null;
