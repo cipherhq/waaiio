@@ -1,0 +1,309 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.starter_dormancy_notices.business_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "date"
+   },
+   "after_sha256": "418ba098cfcaddf294a1be9a7dd3359c92ea1a38e2a8045f8bc6a220febb984a",
+   "identity": "column:public.starter_dormancy_notices.episode_anchor",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "gen_random_uuid()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "efcf5c768bde6718ea5310aefd42725602962afe5bc7b36464b82d114617028f",
+   "identity": "column:public.starter_dormancy_notices.id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.starter_dormancy_notices.notice_kind",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "now()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "03644eced6a7eaaaabbff0b34a0df8e9e349831acf388a4612a095f9f9cfaf5f",
+   "identity": "column:public.starter_dormancy_notices.sent_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.starter_dormancy_notices.subject_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (notice_kind = ANY (ARRAY['warning_7day'::text, 'paused_day'::text, 'customer_pointer'::text]))",
+    "validated": true
+   },
+   "after_sha256": "bd9c715b31bae23181ce2443276ab2027dae192e769abd97b9df15cc2742f489",
+   "identity": "constraint:public.starter_dormancy_notices.starter_dormancy_notices_notice_kind_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (id)",
+    "validated": true
+   },
+   "after_sha256": "ceeed3e1b6b0f71197286468986349d099d90ea1af0bc7dc10eec8147ca0bd38",
+   "identity": "constraint:public.starter_dormancy_notices.starter_dormancy_notices_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_as_of timestamp with time zone DEFAULT now()",
+    "body_sha256": "505553bc3a165060dfe5064897c4a91a2b3d68d461cea0449d37e1e5058bb56e",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "TABLE(business_id uuid, notice_kind text, episode_anchor date)",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "aefb23b132a6fdd3e2fbe4fd6efa3811cdf4372618dafab6048faf285c268166",
+   "identity": "function:public.due_dormancy_owner_notices(p_as_of timestamp with time zone)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business_id uuid, p_as_of timestamp with time zone DEFAULT now()",
+    "body_sha256": "fc5aec1fd3154fdc85bb6fd6cb03c8e312732798296f05960474b5e0cff36565",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "7d3e86ad2b7489c16172fb31e63eaeac35b02cafc1402a509813cf19a6800c9f",
+   "identity": "function:public.is_starter_dormant(p_business_id uuid, p_as_of timestamp with time zone)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business_id uuid, p_notice_kind text, p_subject_key text, p_episode_anchor date, p_window interval DEFAULT '00:00:00'::interval, p_as_of timestamp with time zone DEFAULT now()",
+    "body_sha256": "5eddf4bb2abaec75098eeb1934f358078af7f7a5bccba3de4bfcfb57d699e42a",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "b302bcfca94153f803a7aa056711f3b1668cff6da07e07e2aa5ee375d6c381d0",
+   "identity": "function:public.record_dormancy_notice(p_business_id uuid, p_notice_kind text, p_subject_key text, p_episode_anchor date, p_window interval, p_as_of timestamp with time zone)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX starter_dormancy_notices_once ON public.starter_dormancy_notices USING btree (business_id, notice_kind, subject_key, episode_anchor)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "ecf1d5219e3a1e25b3aa4a77418ca8573d627b42dfc5511f3fbc2a7d9de0adf6",
+   "identity": "index:public.starter_dormancy_notices.starter_dormancy_notices_once",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX starter_dormancy_notices_pkey ON public.starter_dormancy_notices USING btree (id)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "dcafe496d7148674587ae961addb87334b7974e89ced34f6b5602e6854710747",
+   "identity": "index:public.starter_dormancy_notices.starter_dormancy_notices_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "c8b17fa0421ab69722bac36aa1e25300c6e52364d1ddfefbab62b0c60217afe0",
+   "identity": "table:public.starter_dormancy_notices",
+   "operation": "add"
+  }
+ ],
+ "migration": "713_starter_dormancy_pause.sql",
+ "migration_sha256": "8240ec3a9871b3bf1b6a6a0201e951202990c3f92b54771bb54786ef5e6737ab",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}
