@@ -260,7 +260,7 @@ async function chargePaystackAuthorization(
   // Fail closed on lookup error — never call provider without confirming no existing charge.
   const { data: existing, error: lookupErr } = await supabase
     .from('payments')
-    .select('id, status, booking_id, order_id, reservation_id, invoice_id, campaign_id, business_id, amount, currency, gateway, payment_method, metadata')
+    .select('id, status, booking_id, order_id, reservation_id, invoice_id, campaign_id, business_id, amount, customer_fee_amount, currency, gateway, payment_method, metadata')
     .eq('gateway_reference', opts.reference)
     .maybeSingle();
 
@@ -320,8 +320,18 @@ async function chargePaystackAuthorization(
       return { outcome: 'indeterminate', paymentId: existing.id, reference: opts.reference, message: 'Payment reference conflict' };
     }
     // #389 B3: Amount/currency/payment_method validation — fail closed on mismatch
-    if (existing.amount !== opts.amount) {
-      logger.error('[SAVED-CARD] Amount mismatch', { existing: existing.amount, expected: opts.amount });
+    //
+    // G2: `existing.amount` is the charge, and where the shop passes the payment fee on, the charge
+    // is the sale plus that line (6d). The caller's `opts.amount` is the sale alone, so a retry of
+    // the same reference is compared against the row's own two figures: the sale it was asked for
+    // and the line it stored. Any other difference still refuses. With no line stored the expected
+    // figure is `opts.amount` exactly, so nothing about today's behaviour changes.
+    const storedLine = Number(existing.customer_fee_amount ?? 0);
+    const expectedAmount = storedLine > 0
+      ? Math.round((opts.amount + storedLine) * 100) / 100
+      : opts.amount;
+    if (existing.amount !== expectedAmount) {
+      logger.error('[SAVED-CARD] Amount mismatch', { existing: existing.amount, expected: expectedAmount });
       return { outcome: 'indeterminate', paymentId: existing.id, reference: opts.reference, message: 'Amount mismatch' };
     }
     if (existing.currency?.toLowerCase() !== opts.currency?.toLowerCase()) {
@@ -455,7 +465,22 @@ async function chargePaystackAuthorization(
     };
   }
   // Waaiio's fee goes to Waaiio's subaccount on the merchant's account; the merchant keeps the rest.
+  //
+  // This shape needs no line of its own (G1): it subtracts the fee from `opts.amount`, the SALE, so
+  // the merchant keeps the sale net of the fee and Waaiio is left with the fee and the line
+  // together, whatever the charge is. The shape below subtracts nothing, and so has to add it.
   const byoSplit = (feeKobo: number) => paystackByoSplit(byoRouting!.platformSubaccount, Math.round(opts.amount * 100) - feeKobo);
+  /**
+   * What the MAIN account takes on a merchant-subaccount split, in minor units (G1).
+   *
+   * `transaction_charge` is Waaiio's cut and the subaccount receives the remainder of the CHARGE,
+   * so on a charge that carries a passed-on payment fee a `transaction_charge` of the fee alone
+   * hands the line to the merchant. Waaiio keeps its fee and the line; the merchant keeps the sale
+   * net of the fee, exactly as it did before any line existed. Reads `customerFeeAmount` at call
+   * time, which every call site below does after the line is resolved; no line means no change.
+   */
+  const waaiioTakesKobo = (feeKobo: number) =>
+    feeKobo + (customerFeeAmount != null ? Math.round(customerFeeAmount * 100) : 0);
   const chargeSecretKey = byoRouting ? byoRouting.secretKey : paystackSecretKey;
   if (!chargeSecretKey) {
     return { outcome: 'declined', reference: opts.reference, message: 'Payment gateway not configured' };
@@ -582,7 +607,7 @@ async function chargePaystackAuthorization(
           splitParams = byoSplit(Math.round(v1Fee.feeTotal * 100));
         } else if (splitSubaccount) {
           // Merchant subaccount bears Paystack's fee (Owner decision 2026-11-08).
-          splitParams = paystackMerchantSplit(splitSubaccount, Math.round(v1Fee.feeTotal * 100));
+          splitParams = paystackMerchantSplit(splitSubaccount, waaiioTakesKobo(Math.round(v1Fee.feeTotal * 100)));
         }
       }
       // gateVal === false → v0 (resolved below via resolvePaystackSplit)
@@ -600,7 +625,7 @@ async function chargePaystackAuthorization(
     if (splitResult.mode === 'split') {
       // Merchant subaccount bears Paystack's fee (Owner decision 2026-11-08).
       splitSubaccount = splitResult.subaccount;
-      splitParams = paystackMerchantSplit(splitResult.subaccount, splitResult.transactionChargeKobo);
+      splitParams = paystackMerchantSplit(splitResult.subaccount, waaiioTakesKobo(splitResult.transactionChargeKobo));
     } else if (splitResult.mode === 'split_required_but_missing') {
       logger.error('[SAVED-CARD] Direct split config missing, blocking charge', { businessId: opts.businessId, reason: splitResult.reason });
       return { outcome: 'declined', reference: opts.reference, message: 'Payment split configuration incomplete' };
@@ -673,7 +698,7 @@ async function chargePaystackAuthorization(
   if (taxReservation && byoRouting) {
     splitParams = byoSplit(taxReservation.fee.totalMinor);
   } else if (taxReservation && splitSubaccount) {
-    splitParams = paystackMerchantSplit(splitSubaccount, taxReservation.fee.totalMinor);
+    splitParams = paystackMerchantSplit(splitSubaccount, waaiioTakesKobo(taxReservation.fee.totalMinor));
   }
   const { data: payRow, error: insertErr } = taxReservation
     ? { data: taxReservation.payment, error: null }

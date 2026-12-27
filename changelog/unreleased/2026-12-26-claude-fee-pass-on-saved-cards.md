@@ -8,8 +8,13 @@ existing payment changes until an Owner opens one.
 `lib/payments/charge-saved.ts` asks the shared writer (`lib/payments/customerFeeWriter.ts`,
 unchanged) for the line on the pinned (v1) path, charges the customer the sale plus the line, and
 stores that same total in `payments.amount` with the line in `customer_fee_amount` and in the pinned
-`fee_basis`. Waaiio's own fee and the provider split still answer to the sale alone, so the merchant
-keeps what it always kept and the line lands with Waaiio.
+`fee_basis`. Waaiio's own fee still answers to the sale alone.
+
+On the routes an opened country would actually use, where Waaiio holds the whole charge and pays the
+merchant afterwards, the merchant keeps what it always kept and the line lands with Waaiio. On a
+merchant-subaccount route it did **not**, until the pre-enablement gate PR that follows this one
+corrected the split figure; that route is closed in every country, so no payment was ever divided
+that way (G1).
 
 Two things this path does differently from the payment-link route, deliberately:
 

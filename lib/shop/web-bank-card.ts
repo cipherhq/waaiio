@@ -227,6 +227,20 @@ export async function launchManagedCard(service: SupabaseClient, access: Extract
     || !routeMatch(route.route, dispatch.route) || dispatch.fee_total !== c.fee_total) return null;
   const amount = Math.round(dispatch.amount * 100), fee = Math.round(dispatch.fee_total * 100);
   if (!Number.isSafeInteger(amount) || !Number.isSafeInteger(fee) || amount <= 0 || fee < 0 || fee > amount) return null;
+  /**
+   * The passed-on payment fee is Waaiio's on every split route of this path (G1b).
+   *
+   * `amount` is the charge and `fee` is Waaiio's fee on the sale, so a split that subtracts the fee
+   * from the charge (BYO), or that takes only the fee (merchant subaccount, and Stripe's
+   * application fee), leaves the line with the merchant. The sale is the order total the status
+   * payload carries — the same column prepare read and verified before it would accept a line
+   * (#1608@r6 S2.1) — and the charge equals that total whenever no line was accepted, on a taxed
+   * order included, because the attempt's amount is what every row is keyed to. So `lineMinor` is 0
+   * today and on every route that carries no line, and the figures below are then unchanged.
+   */
+  const goodsMinor = typeof status.total_amount === 'number' ? Math.round(status.total_amount * 100) : amount;
+  const lineMinor = Number.isSafeInteger(goodsMinor) && goodsMinor > 0 && amount > goodsMinor ? amount - goodsMinor : 0;
+  if (fee + lineMinor > amount) return null;
   const phone = canonicalSavedCardPhone(dispatch.verified_phone);
   if (!phone) return null;
   const email = dispatch.verified_email && !isReservedEmailDomain(dispatch.verified_email) ? dispatch.verified_email : internalPaymentEmailAlias(phone);
@@ -234,8 +248,10 @@ export async function launchManagedCard(service: SupabaseClient, access: Extract
   let reference: string, url: string, accessCode: string | null = null;
   if (route.gateway === 'paystack') {
     const r = route.route;
+    // The merchant keeps the sale net of Waaiio's fee on both shapes; Waaiio keeps its fee and the
+    // line. `connect` sends no split here: that one is arranged on the account itself (G1b).
     const split = r.payment_origin === 'connect' ? {} : r.payment_origin === 'byo' && r.byo_platform_subaccount
-      ? paystackByoSplit(r.byo_platform_subaccount, amount-fee) : r.payout_destination ? paystackMerchantSplit(r.payout_destination, fee) : {};
+      ? paystackByoSplit(r.byo_platform_subaccount, amount-fee-lineMinor) : r.payout_destination ? paystackMerchantSplit(r.payout_destination, fee+lineMinor) : {};
     const selected = await service.from('businesses').select('payment_channels').eq('id', tender.business_id).maybeSingle();
     if (selected.error || !selected.data) return null;
     const channels = withAlwaysOnPaystackChannels(storedPaymentChannels(selected.data.payment_channels));
@@ -255,8 +271,10 @@ export async function launchManagedCard(service: SupabaseClient, access: Extract
       success_url: callback, cancel_url: callback, customer_email: internalPaymentEmailAlias(phone),
       client_reference_id: dispatch.intent_reference, 'metadata[reference_code]': dispatch.intent_reference,
       'metadata[order_id]': tender.order_id, 'metadata[user_id]': dispatch.customer_id, 'metadata[channel]': 'web' };
-    if (route.route.payment_origin === 'connect') params['payment_intent_data[application_fee_amount]'] = String(fee);
-    else if (route.route.payout_destination) { params['payment_intent_data[application_fee_amount]'] = String(fee); params['payment_intent_data[transfer_data][destination]'] = route.route.payout_destination; }
+    // Stripe's application fee is Waaiio's cut and the connected account receives the rest of the
+    // charge, so it carries the line for the same reason the Paystack shapes above do (G1b).
+    if (route.route.payment_origin === 'connect') params['payment_intent_data[application_fee_amount]'] = String(fee+lineMinor);
+    else if (route.route.payout_destination) { params['payment_intent_data[application_fee_amount]'] = String(fee+lineMinor); params['payment_intent_data[transfer_data][destination]'] = route.route.payout_destination; }
     else params['payment_intent_data[capture_method]'] = 'automatic';
     // Stripe's 30-minute floor may exceed the original bank cap. No cancellation or switch
     // can release this dispatched attempt without exact provider terminal evidence.

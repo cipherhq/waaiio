@@ -153,3 +153,69 @@ describe('managed provider launch and exact evidence',()=>{
   expect(w.rpc.mock.calls.at(-1)?.[0]).toBe('svc_web_bank_card_recover_reference_647');
  });
 });
+
+/**
+ * G1b: where the passed-on payment fee lands on every split route of this path.
+ *
+ * The gate is provider-call-level on purpose: the money is divided by the figure in the outgoing
+ * provider request, so a test that only reads the database cannot prove it. `amount` here is the
+ * charge the database stored (200 = 20000 minor) and `SALE_MAJOR` is the order total the status
+ * payload carries, so the line is the difference — 20 (2000 minor) — and Waaiio's own fee is 5
+ * (500 minor). The merchant must keep the sale net of that fee on every shape, and Waaiio must
+ * keep its fee and the line.
+ */
+const SALE_MAJOR = 180, LINE_MINOR = 2_000, WAAIIO_FEE_MINOR = 500, CHARGE_MINOR = 20_000;
+const withSale = (total: number | undefined): Extract<ManagedAccess,{kind:'managed'}> =>
+  ({ ...access, status: { ...access.status, total_amount: total } });
+
+describe('G1b the passed-on payment fee stays with Waaiio on every split route',()=>{
+ it('Paystack merchant subaccount: the main account takes its fee AND the line',async()=>{
+  const w=world({locator_kind:'payout_account',locator_id:CRED,provider_connection_id:CRED,payout_destination:'ACCT_dest'});
+  fetchMock.mockResolvedValueOnce(identity()).mockResolvedValueOnce(paystackCreated());
+  expect(await launchManagedCard(w.service,withSale(SALE_MAJOR),REQUEST)).toBeTruthy();
+  const body=JSON.parse(fetchMock.mock.calls[1][1].body);
+  expect(body.amount).toBe(CHARGE_MINOR);
+  // transaction_charge is what Waaiio takes; the subaccount receives the rest of the charge.
+  expect(body).toMatchObject({subaccount:'ACCT_dest',transaction_charge:WAAIIO_FEE_MINOR+LINE_MINOR,bearer:'subaccount'});
+  // and therefore the merchant keeps the sale net of Waaiio's fee, not a kobo of the line.
+  expect(body.amount-body.transaction_charge).toBe(CHARGE_MINOR-LINE_MINOR-WAAIIO_FEE_MINOR);
+ });
+
+ it('Paystack BYO: the merchant keeps the sale net of the fee, and no part of the line',async()=>{
+  f.classification='byo';f.credential={id:CRED,web_bank_revision_651:REVISION,gateway:'paystack',secret_key:'fixture-encrypted',platform_subaccount_code:'ACCT_platform'};
+  const w=world({locator_kind:'credential',locator_id:CRED,payment_origin:'byo',provider_connection_id:CRED,byo_platform_subaccount:'ACCT_platform',account_identity:'paystack:456:test'});
+  fetchMock.mockResolvedValueOnce(identity(456)).mockResolvedValueOnce(paystackCreated());
+  expect(await launchManagedCard(w.service,withSale(SALE_MAJOR),REQUEST)).toBeTruthy();
+  const body=JSON.parse(fetchMock.mock.calls[1][1].body);
+  // On this reversed shape transaction_charge is what the MERCHANT keeps: the sale less the fee.
+  expect(body).toMatchObject({subaccount:'ACCT_platform',transaction_charge:CHARGE_MINOR-LINE_MINOR-WAAIIO_FEE_MINOR,bearer:'account'});
+  // Waaiio's subaccount is left with its fee and the line.
+  expect(body.amount-body.transaction_charge).toBe(WAAIIO_FEE_MINOR+LINE_MINOR);
+ });
+
+ it('Stripe: the application fee carries the line, so the connected account keeps only the sale',async()=>{
+  f.gateway='stripe';f.classification='connect';f.credential={id:CRED,web_bank_revision_651:REVISION,gateway:'stripe',connect_account_id:'acct_connected',platform_subaccount_code:null};
+  const w=world({locator_kind:'credential',locator_id:CRED,payment_origin:'connect',provider_connection_id:CRED,payout_destination:'acct_connected',account_identity:'acct_connected'});
+  fetchMock.mockResolvedValueOnce(json({id:'acct_connected'})).mockResolvedValueOnce(json({id:'cs_test_fixture',url:'https://checkout.stripe.com/c/pay/fixture',client_reference_id:INTENT,metadata:{order_id:ORDER},amount_total:CHARGE_MINOR,currency:'usd',livemode:false}));
+  expect(await launchManagedCard(w.service,withSale(SALE_MAJOR),REQUEST)).toBeTruthy();
+  const sent=new URLSearchParams(fetchMock.mock.calls[1][1].body as string);
+  expect(sent.get('line_items[0][price_data][unit_amount]')).toBe(String(CHARGE_MINOR));
+  expect(sent.get('payment_intent_data[application_fee_amount]')).toBe(String(WAAIIO_FEE_MINOR+LINE_MINOR));
+ });
+
+ it('with no line the figures are exactly what they were: a payload without the order total charges the sale alone',async()=>{
+  const w=world({locator_kind:'payout_account',locator_id:CRED,provider_connection_id:CRED,payout_destination:'ACCT_dest'});
+  fetchMock.mockResolvedValueOnce(identity()).mockResolvedValueOnce(paystackCreated());
+  expect(await launchManagedCard(w.service,withSale(undefined),REQUEST)).toBeTruthy();
+  const body=JSON.parse(fetchMock.mock.calls[1][1].body);
+  expect(body).toMatchObject({subaccount:'ACCT_dest',transaction_charge:WAAIIO_FEE_MINOR,bearer:'subaccount'});
+
+  // And the control: the same route with the order total present does carry the line, so the case
+  // above is the missing figure's doing and not an assertion that can no longer fail.
+  fetchMock.mockReset();
+  const w2=world({locator_kind:'payout_account',locator_id:CRED,provider_connection_id:CRED,payout_destination:'ACCT_dest'});
+  fetchMock.mockResolvedValueOnce(identity()).mockResolvedValueOnce(paystackCreated());
+  expect(await launchManagedCard(w2.service,withSale(SALE_MAJOR),REQUEST)).toBeTruthy();
+  expect(JSON.parse(fetchMock.mock.calls[1][1].body).transaction_charge).toBe(WAAIIO_FEE_MINOR+LINE_MINOR);
+ });
+});
