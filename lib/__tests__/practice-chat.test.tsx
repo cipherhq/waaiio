@@ -14,6 +14,7 @@ vi.mock('next/image', () => ({ default: ({ alt, src }: { alt: string; src: strin
 import PracticeChat from '@/components/marketing/PracticeChat';
 import { PRACTICE_CHATS, type Bubble, type Choice, type PracticeId, type Vars } from '@/components/marketing/practice-chats';
 import { getFlowCopy } from '@/lib/bot/flows/flow-localization';
+import { getCategoryLabels } from '@/lib/categoryConfig';
 import { CUSTOMER_WA } from '@/lib/rider-dispatch/whatsapp-copy';
 
 let calm = false;
@@ -339,31 +340,62 @@ describe('what the chat says', () => {
   });
 
   // Lines the bot puts together inside a flow, so there is no copy to import. If one changes, change the chat with it.
-  it.each<[file: string, inTheBot: string, inTheChat: string]>([
-    ['bot/flows/ordering.flow.ts', '`✅ *${cartItem.name}*${variantInfo} x${cartItem.quantity} added!\\n\\n🛒 Cart: ${cart.length} item', '✅ *{item}* x{count} added!\n\n🛒 Cart: 1 item'],
-    ['bot/flows/ordering.flow.ts', '`📍 Your delivery address:\\n\\n*${address}*\\n\\nIs this correct?`', '📍 Your delivery address:\n\n*{address}*\n\nIs this correct?'],
-    ['bot/flows/ordering.flow.ts', '`💰 *Total: ${formatCurrency(total, cc)}*`', '💰 *Total: {total}*'],
-    ['bot/flows/ordering.flow.ts', '`🚚 ${zoneName}: ${', '🚚 {zone}: {fee}'],
-    ['bot/flows/ordering.flow.ts', '`🏪 Pickup`', '🏪 Pickup'],
-    ['bot/flows/scheduling.flow.ts', '`What would you like to ${labels.actionVerb.toLowerCase()}?`', 'What would you like to book?'],
-    ['bot/flows/scheduling.flow.ts', '`Tomorrow (${dayLabel})`', 'Tomorrow ({tomorrowDay})'],
-    ['bot/flows/scheduling.flow.ts', '`Pick a${prefLabel} time on ${dateLabel}:`', 'Pick a time on {date}:'],
-    ['bot/flows/scheduling.flow.ts', '`👤 With: ${d.staff_name as string}`', '👤 With: Amaka'],
-    ['bot/flows/scheduling.flow.ts', '`💰 Total: ${formatCurrency(servicePrice, cc)} (Deposit: ${formatCurrency(deposit, cc)})`', '💰 Total: {price} (Deposit: $10)'],
-    ['bot/flows/ticketing.flow.ts', '`🎟️ Events at ${ctx.business.name}:\\n\\nType *cancel* to exit.`', '🎟️ Events at Palmwine Social:\n\nType *cancel* to exit.'],
-    ['bot/flows/ticketing.flow.ts', ' per ticket`', '₦15,000 per ticket'],
-    ['bot/flows/ticketing.flow.ts', '`🎫 ${available} tickets available`', '🎫 180 tickets available'],
-    ['bot/flows/ticketing.flow.ts', '`How many tickets? (max ${maxShow})`', 'How many tickets? (max 10)'],
-    ['bot/flows/ticketing.flow.ts', '`🎪 ${d.event_name}`', '🎪 Rooftop Highlife Night'],
-    ['payments/send-confirmation.ts', '`🏢 ${businessName}`', '🏢 Fresh Kitchen'],
-    ['payments/send-confirmation.ts', '`📋 ${serviceName}`', '📋 Order DEMO-8134'],
-    ['calendar/generate-links.ts', '📅 Add to calendar: ', '📅 Add to calendar: '],
-    ['bot/flows/shared/post-completion.ts', '`receipt-${referenceCode', 'receipt-DEMO-8134.pdf'],
-    ['bot/flows/shared/send-tickets.ts', ' - Tickets.pdf`', 'Rooftop Highlife Night - Tickets.pdf'],
-  ])('matches the bot: %s %s', (file, inTheBot, inTheChat) => {
+  // Each is looked for in the chat (or chats) it belongs to.
+  it.each<[chats: string, file: string, inTheBot: string, inTheChat: string]>([
+    ['order', 'bot/flows/ordering.flow.ts', '`*${productName}*${variantInfo} — ${formatCurrency(d.current_product_price as number, cc)}`', '*{item}* — {price}'],
+    ['order', 'bot/flows/ordering.flow.ts', '`✅ *${cartItem.name}*${variantInfo} x${cartItem.quantity} added!\\n\\n🛒 Cart: ${cart.length} item${cart.length !== 1 ? \'s\' : \'\'} — *${formatCurrency(total, cc)}*`', '✅ *{item}* x{count} added!\n\n🛒 Cart: 1 item — *{total}*'],
+    ['delivery', 'bot/flows/ordering.flow.ts', '`✅ *${cartItem.name}*${variantInfo} x${cartItem.quantity} added!\\n\\n🛒 Cart: ${cart.length} item${cart.length !== 1 ? \'s\' : \'\'} — *${formatCurrency(total, cc)}*`', '✅ *Jollof Rice* x1 added!\n\n🛒 Cart: 1 item — *₦2,500*'],
+    ['delivery', 'bot/flows/ordering.flow.ts', '`📍 Your delivery address:\\n\\n*${address}*\\n\\nIs this correct?`', '📍 Your delivery address:\n\n*{address}*\n\nIs this correct?'],
+    ['order', 'bot/flows/ordering.flow.ts', '`• ${label} x${item.quantity} — ${formatCurrency(itemTotal, cc)}`', '• {item} x{count} — {total}'],
+    ['delivery', 'bot/flows/ordering.flow.ts', '`• ${label} x${item.quantity} — ${formatCurrency(itemTotal, cc)}`', '• Jollof Rice x1 — ₦2,500'],
+    ['order delivery', 'bot/flows/ordering.flow.ts', '`💰 *Total: ${formatCurrency(total, cc)}*`', '💰 *Total: {total}*'],
+    ['order delivery', 'bot/flows/ordering.flow.ts', '`👤 ${name}`', '👤 Ngozi Bello'],
+    ['delivery', 'bot/flows/ordering.flow.ts', '`📍 ${d.delivery_address}`', '📍 {address}'],
+    ['delivery', 'bot/flows/ordering.flow.ts', '`🚚 ${zoneName}: ${', '🚚 {zone}: {fee}'],
+    ['order', 'bot/flows/ordering.flow.ts', '`🏪 Pickup`', '🏪 Pickup'],
+    ['order delivery', 'bot/flows/shared/templates.ts', '`🛒 ${opts.businessName}`,\n    `🔑 ${getFlowCopy(l, \'confirm.lbl_ref\')} *${opts.referenceCode}*`', `🛒 Fresh Kitchen\n🔑 ${getFlowCopy('en', 'confirm.lbl_ref')} *DEMO-`],
+    ['order delivery', 'bot/flows/shared/templates.ts', '`💰 *${getFlowCopy(l, \'confirm.lbl_total\')} ${formatCurrency(opts.totalAmount, cc)}*`', `💰 *${getFlowCopy('en', 'confirm.lbl_total')} {total}*`],
+    ['book', 'bot/flows/scheduling.flow.ts', '`What would you like to ${labels.actionVerb.toLowerCase()}?`', 'What would you like to book?'],
+    ['book', 'bot/flows/scheduling.flow.ts', '` • ${s.duration_minutes}min`', '$35 • 45min'],
+    ['book', 'bot/flows/scheduling.flow.ts', '` • ${Math.floor(s.duration_minutes / 60)}hr', '$45 • 1hr'],
+    ['book', 'bot/flows/scheduling.flow.ts', '`Tomorrow (${dayLabel})`', 'Tomorrow ({tomorrowDay})'],
+    ['book', 'bot/flows/scheduling.flow.ts', '`Pick a${prefLabel} time on ${dateLabel}:`', 'Pick a time on {date}:'],
+    ['book', 'bot/flows/scheduling.flow.ts', '`📋 *${labels.receiptTitle} Summary*`', `📋 *${getCategoryLabels('salon').receiptTitle} Summary*`],
+    ['book', 'bot/flows/scheduling.flow.ts', '`${labels.confirmationEmoji} ${ctx.business?.name || \'Business\'}`', '💇 Bella’s Salon'],
+    ['book', 'bot/flows/scheduling.flow.ts', '`📌 ${d.service_name as string}`', '📌 {service}'],
+    ['book', 'bot/flows/scheduling.flow.ts', '`👤 With: ${d.staff_name as string}`', '👤 With: Amaka'],
+    ['book', 'bot/flows/scheduling.flow.ts', '`📅 ${dateLabel}`', '📅 {fullDate}'],
+    ['book', 'bot/flows/scheduling.flow.ts', '`🕐 ${formatTime(d.time as string, confirmUse12hr)}`', '🕐 {time}'],
+    ['book', 'bot/flows/scheduling.flow.ts', '`💰 Total: ${formatCurrency(servicePrice, cc)} (Deposit: ${formatCurrency(deposit, cc)})`', '💰 Total: {price} (Deposit: $10)'],
+    ['book', 'bot/flows/scheduling.flow.ts', '`🔑 Ref: *${booking.reference_code}*`', '🔑 Ref: *DEMO-4291*'],
+    ['book', 'bot/flows/scheduling.flow.ts', '`💳 *${isPrepay || tablePaysInFull(tableOffer(d)) ? \'Payment\' : \'Deposit\'}: ${formatCurrency(totalDeposit, ', '💳 *Deposit: $10*'],
+    ['ticket', 'bot/flows/ticketing.flow.ts', '`🎟️ Events at ${ctx.business.name}:\\n\\nType *cancel* to exit.`', '🎟️ Events at Palmwine Social:\n\nType *cancel* to exit.'],
+    ['ticket', 'bot/flows/ticketing.flow.ts', '`${dateLabel} • ${pricePrefix}${formatCurrency(displayPrice, cc)} • ${available} left`', '15 May • ₦15,000 • 180 left'],
+    ['ticket', 'bot/flows/ticketing.flow.ts', '`🎟️ *${d.event_name}*`', '🎟️ *Rooftop Highlife Night*'],
+    ['ticket', 'bot/flows/ticketing.flow.ts', '`📅 ${new Date((d.event_date as string) + \'T00:00\').toLocaleDateString(getLocale((ctx.business?.country_code || \'NG\') as CountryCode), { weekday: \'long\', day: \'numeric\', month: \'long\' })}`', '📅 Saturday, 15 May'],
+    ['ticket', 'bot/flows/ticketing.flow.ts', '`📍 ${d.event_venue}`', '📍 The Terrace, Lagos'],
+    ['ticket', 'bot/flows/ticketing.flow.ts', ' per ticket`', '💰 ₦15,000 per ticket'],
+    ['ticket', 'bot/flows/ticketing.flow.ts', '`🎫 ${available} tickets available`', '🎫 180 tickets available'],
+    ['ticket', 'bot/flows/ticketing.flow.ts', '`How many tickets? (max ${maxShow})`', 'How many tickets? (max 10)'],
+    ['ticket', 'bot/flows/ticketing.flow.ts', '`🎪 ${d.event_name}`', '🎪 Rooftop Highlife Night'],
+    ['ticket', 'bot/flows/ticketing.flow.ts', '`🎟️ ${d.ticket_quantity} ticket${(d.ticket_quantity as number) > 1 ? \'s\' : \'\'}`,\n          `💰 Total: ${formatCurrency(total, cc)}`', '🎟️ {tickets}\n💰 Total: {total}'],
+    ['ticket', 'bot/flows/ticketing.flow.ts', '\\n\\n🎟️ ${d.event_name}\\n📅 ${dateLabel}\\n🎟️ ${qty} ticket${qty > 1 ? \'s\' : \'\'}\\n💰 ${formatCurrency(total, cc)}\\n🔑 Ref: *${booking.reference_code}*\\n\\n💳 ', '\n\n🎟️ Rooftop Highlife Night\n📅 Saturday, 15 May\n🎟️ {tickets}\n💰 {total}\n🔑 Ref: *SAMPLE-6720*\n\n💳 '],
+    ['order delivery book ticket', 'payments/send-confirmation.ts', '`🏢 ${businessName}`', '🏢 '],
+    ['order delivery', 'payments/send-confirmation.ts', '`📋 ${serviceName}`', '📋 Order DEMO-'],
+    ['order delivery book ticket', 'payments/send-confirmation.ts', '`💰 ${copy(\'confirm.lbl_amount\')} ${formatCurrency(payment.amount, countryCode)}`', `💰 ${getFlowCopy('en', 'confirm.lbl_amount')} `],
+    ['order delivery book ticket', 'payments/send-confirmation.ts', '`🔑 ${copy(\'confirm.lbl_ref\')} *${referenceCode}*`', `🔑 ${getFlowCopy('en', 'confirm.lbl_ref')} *`],
+    ['book', 'payments/send-confirmation.ts', '`💳 ${copy(\'confirm.lbl_remaining_balance\')} *${formatCurrency(balanceRemaining, countryCode)}*`', `💳 ${getFlowCopy('en', 'confirm.lbl_remaining_balance')} *{balance}*`],
+    ['book', 'calendar/generate-links.ts', '📅 Add to calendar: ', '📅 Add to calendar: '],
+    ['order delivery book', 'bot/flows/shared/post-completion.ts', '`receipt-${referenceCode', 'receipt-DEMO-'],
+    ['ticket', 'bot/flows/shared/send-tickets.ts', ' - Tickets.pdf`', 'Rooftop Highlife Night - Tickets.pdf'],
+    // The rest of a shop's welcome is the shop's own words, so only the opening is the bot's.
+    ['order book', 'bot/bot-intelligence.ts', '`Welcome to ${businessName}! ${emoji} ', 'Welcome to '],
+  ])('matches the bot, in the %s chat: %s %s', (chats, file, inTheBot, inTheChat) => {
     expect(readFileSync(`lib/${file}`, 'utf8')).toContain(inTheBot);
-    const words = steps.flatMap(({ bubbles }) => bubbles.flatMap((b) => [b.body, b.receipt, b.tickets, ...choices(b).flatMap((c) => [c.label, ...Object.values(c.set ?? {})])]));
-    expect(words.some((w) => w?.includes(inTheChat))).toBe(true);
+    for (const id of chats.split(' ')) {
+      const words = Object.values(PRACTICE_CHATS[id as PracticeId].steps).flat().flatMap((b) => [b.head, b.body, b.receipt, b.tickets, ...choices(b).flatMap((c) => [c.label, c.note, ...Object.values(c.set ?? {})])]);
+      expect(words.some((w) => w?.includes(inTheChat)), id).toBe(true);
+    }
   });
 
   it('uses the bot’s own copy for the rest, including the rider messages', () => {
