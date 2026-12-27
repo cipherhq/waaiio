@@ -10,6 +10,10 @@
 - `lib/__tests__/onboarding-verify-plan-price.test.ts`: added a case asserting a free `POST` upserts
   `plan: 'free', status: 'active', gateway: null, billing_interval: 'month'` and records no payment
   evidence.
+- `lib/onboarding/__tests__/catalog-lifecycle-schema.ts`: the reduced disposable-PG `subscriptions`
+  fixture (built from M002, before M172 added the column) now includes `billing_interval text DEFAULT
+  'month'`, matching the real schema the route writes to. Without it the free upsert failed in that
+  fixture with `column "billing_interval" ... does not exist`.
 
 **Why.** A free plan has no billing cadence; a lingering `quarter`/`year` value on a free row is wrong and
 would mislead any interval-gated logic. Pre-enablement gate for the Nigeria pricing activation (quarter/
