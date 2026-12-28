@@ -36,3 +36,12 @@ export function customerFeeLastUpdated(isoDate: string): string {
     month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC',
   });
 }
+
+/**
+ * The "Last updated" date a page prints: the later of the page's own last change (`pageIso`) and
+ * the payment fee switch date (`switchIso`, null while the words are off). Both `YYYY-MM-DD`, so
+ * they compare as text.
+ */
+export function customerFeePageLastUpdated(pageIso: string, switchIso: string | null): string {
+  return customerFeeLastUpdated(switchIso && switchIso > pageIso ? switchIso : pageIso);
+}

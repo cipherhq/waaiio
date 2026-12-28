@@ -19,4 +19,4 @@
 - The Refund policy page is now rendered on each request instead of once at build, so it can read the switch.
 
 **What could break**
-- Nothing expected: no existing screen, table or route changes. Two admins sending for the same country at the same moment could each send one shop's notice; the panel is admin-only and the run is manual.
+- Nothing expected: no existing screen, table or route changes. (Corrected 2026-12-28: as first merged, two sends for the same country at the same moment could each tell the same shops, once per run, not only one shop. The follow-up `claude/fee-notice-review-followups` closes that.)

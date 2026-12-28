@@ -26,6 +26,8 @@ const f = vi.hoisted(() => ({
   audit: vi.fn(),
   mail: vi.fn(),
   failInsert: null as null | ((table: string, row: Record<string, unknown>) => boolean),
+  /** Awaited before each query, so a test can hold one request at a chosen point. */
+  beforeQuery: null as null | ((table: string, kind: 'read' | 'insert' | 'update') => Promise<void>),
 }));
 
 vi.mock('@/lib/admin-auth', () => ({
@@ -58,6 +60,7 @@ vi.mock('@/lib/supabase/service', () => ({
       const cond = (key: string, op: string, value: unknown) => { args.push(value); predicates.push(`${col(key)} ${op} $${args.length}`); return q; };
       const run = async () => {
         try {
+          await f.beforeQuery?.(table, insertRow ? 'insert' : patch ? 'update' : 'read');
           if (insertRow) {
             if (f.failInsert?.(table, insertRow)) return { data: null, error: { message: 'synthetic write failure' } };
             const keys = Object.keys(insertRow);
@@ -74,7 +77,8 @@ vi.mock('@/lib/supabase/service', () => ({
             : `SELECT ${projection} FROM public.${table}${where}`;
           return { data: (await f.pool!.query(sql, values)).rows, error: null };
         } catch (error) {
-          return { data: null, error: { message: (error as Error).message } };
+          // PostgREST passes PostgreSQL's error code on (23505 for a unique violation).
+          return { data: null, error: { message: (error as Error).message, code: (error as { code?: string }).code } };
         }
       };
       const q = {
@@ -104,11 +108,11 @@ async function call(body: Record<string, unknown>) {
   const res = await POST(req(body));
   return { status: res.status, json: await res.json() as Record<string, unknown> };
 }
-async function grant(country = 'ZZ', opensOn = OPENS, id = STEP_UP) {
+async function grant(country = 'ZZ', opensOn = OPENS, id = STEP_UP, extra: Record<string, unknown> = {}) {
   await f.pool!.query(
     // Valid for five minutes from the test's own clock (the route compares with Date, faked here).
     `INSERT INTO admin_step_up_authorizations VALUES ($1,'admin_broadcast','admin','session',NULL,$2,$3,$4,NULL)`,
-    [id, hashOperationParams({ kind: 'customer_fee_notice', country, opens_on: opensOn }),
+    [id, hashOperationParams({ kind: 'customer_fee_notice', country, opens_on: opensOn, ...extra }),
       new Date(Date.now() - 60_000).toISOString(), new Date(Date.now() + 300_000).toISOString()],
   );
 }
@@ -120,6 +124,9 @@ const rows = async () => (await f.pool!.query(
      FROM notifications ORDER BY created_at, id`,
 )).rows;
 const alerts = async () => (await f.pool!.query('SELECT business_id::text, type, title, message FROM alerts ORDER BY created_at')).rows;
+/** The notice's own audit rows (the security check writes its own as well). */
+const noticeAudits = () => f.audit.mock.calls.map(c => c[0] as { action: string; details: Record<string, unknown> })
+  .filter(a => a.action === 'customer_fee_notice_sent');
 const mailedTo = () => f.mail.mock.calls.map(c => (c[0] as { to: string }).to).sort();
 
 suite('S31 telling shops before a country opens (disposable PostgreSQL)', () => {
@@ -178,6 +185,7 @@ suite('S31 telling shops before a country opens (disposable PostgreSQL)', () => 
     process.env.CUSTOMER_FEE_PUBLIC_FROM = '2027-01-01';
     f.role = 'admin';
     f.failInsert = null;
+    f.beforeQuery = null;
     f.audit.mockReset();
     f.mail.mockReset().mockResolvedValue({ success: true });
     await f.pool!.query('TRUNCATE notifications, alerts, profiles, businesses, admin_step_up_authorizations CASCADE');
@@ -248,6 +256,9 @@ suite('S31 telling shops before a country opens (disposable PostgreSQL)', () => 
     expect(first.json).toMatchObject({ sent: 2 });
     expect(first.json.failed).toEqual([{ businessId: SHOP_B, name: 'Beta', reason: 'email: bounced' }]);
     expect((await rows()).filter(x => x.business_id === SHOP_B).map(x => x.status)).toEqual(['queued', 'failed']);
+    // The shop's owner can read this row: it keeps a plain reason, never the provider's words.
+    expect((await rows()).find(x => x.business_id === SHOP_B && x.status === 'failed')!.failed_reason).toBe('email: not sent');
+    expect(JSON.stringify(await rows())).not.toContain('bounced');
 
     f.mail.mockReset().mockResolvedValue({ success: true });
     await grant('ZZ', OPENS, '33333333-2222-3333-4444-555555555555');
@@ -258,6 +269,51 @@ suite('S31 telling shops before a country opens (disposable PostgreSQL)', () => 
     const beta = (await rows()).filter(x => x.business_id === SHOP_B);
     expect(beta.map(x => x.status)).toEqual(['queued', 'failed', 'queued', 'sent']);
     expect(beta[3].metadata).toMatchObject({ alert: 'already', email: 'sent' });
+  });
+
+  it('two sends at once for the same country tell each shop once', async () => {
+    // Hold every write until both runs have read who has been told: the race the guard is for.
+    let reads = 0;
+    let release!: () => void;
+    let firstRead!: () => void;
+    const bothRead = new Promise<void>(r => { release = r; });
+    const firstHasRead = new Promise<void>(r => { firstRead = r; });
+    f.beforeQuery = async (table, kind) => {
+      if (table === 'notifications' && kind === 'read') { reads += 1; if (reads === 1) firstRead(); if (reads === 2) release(); }
+      if (table === 'notifications' && kind === 'insert') await bothRead;
+    };
+    await grant('ZZ', OPENS, '55555555-2222-3333-4444-555555555555');
+    // The second send starts once the first has read; neither may write until both have read.
+    const first = send();
+    await firstHasRead;
+    const [one, two] = await Promise.all([first, send('55555555-2222-3333-4444-555555555555')]);
+    expect(reads).toBeGreaterThanOrEqual(2);
+    expect([one.status, two.status]).toEqual([200, 200]);
+    expect((one.json.sent as number) + (two.json.sent as number)).toBe(3);
+    // The run that lost a shop lists it as started elsewhere; it sends it nothing.
+    expect(((one.json.startedNoResult as unknown[]).length) + ((two.json.startedNoResult as unknown[]).length)).toBe(3);
+
+    expect(mailedTo()).toEqual(['a@example.test', 'b@example.test']);
+    expect((await alerts()).map(r => r.business_id).sort()).toEqual([SHOP_A, SHOP_B, SHOP_NO_EMAIL].sort());
+    const r = await rows();
+    for (const shop of [SHOP_A, SHOP_B, SHOP_NO_EMAIL]) {
+      expect(r.filter(x => x.business_id === shop).map(x => x.status)).toEqual(['queued', 'sent']);
+    }
+    // Afterwards every shop reads as told.
+    f.beforeQuery = null;
+    const preview = await call({ mode: 'preview', country: 'ZZ', opensOn: OPENS });
+    expect((preview.json.shops as Array<{ state: string }>).every(s => s.state === 'told')).toBe(true);
+  });
+
+  it('a retry is a new attempt with its own claim, so it is not refused as a repeat', async () => {
+    f.mail.mockImplementation(async (m: { to: string }) => (m.to === 'b@example.test' ? { success: false, error: 'bounced' } : { success: true }));
+    await send();
+    f.mail.mockReset().mockResolvedValue({ success: true });
+    await grant('ZZ', OPENS, '66666666-2222-3333-4444-555555555555');
+    const { json } = await send('66666666-2222-3333-4444-555555555555');
+    expect(json).toMatchObject({ sent: 1, startedNoResult: [] });
+    const ids = (await f.pool!.query(`SELECT id::text FROM notifications WHERE business_id = $1 AND status = 'queued'`, [SHOP_B])).rows;
+    expect(new Set(ids.map(x => x.id)).size).toBe(2);
   });
 
   it('if a "started" row cannot be saved, nothing is sent and the run stops', async () => {
@@ -320,6 +376,61 @@ suite('S31 telling shops before a country opens (disposable PostgreSQL)', () => 
     expect(await rows()).toEqual([]);
     // Nothing above used the check.
     expect((await f.pool!.query('SELECT consumed_at FROM admin_step_up_authorizations')).rows[0].consumed_at).toBeNull();
+  });
+
+  it('opening without 30 days\' notice: refused without the choice, allowed with it and a reason, bound and recorded', async () => {
+    const REASON = 'Owner decision 2026-12-28: open at release';
+    const WAIVER = '77777777-2222-3333-4444-555555555555';
+    // Today (the release day), as for "open at release".
+    const opensToday = { mode: 'send', country: 'ZZ', opensOn: TODAY };
+    expect(await call({ ...opensToday, stepUpId: STEP_UP })).toMatchObject({ status: 400, json: { code: 'validation_error' } });
+    // Chosen, but no reason, or a non-boolean choice: refused before the check is used.
+    expect(await call({ ...opensToday, withoutNotice: true, stepUpId: STEP_UP })).toMatchObject({ status: 400 });
+    expect(await call({ ...opensToday, withoutNotice: true, withoutNoticeReason: 'short', stepUpId: STEP_UP })).toMatchObject({ status: 400 });
+    expect(await call({ ...opensToday, withoutNotice: 'yes', withoutNoticeReason: REASON, stepUpId: STEP_UP })).toMatchObject({ status: 400 });
+    // Never in the past, even when chosen.
+    expect(await call({ mode: 'send', country: 'ZZ', opensOn: '2027-01-09', withoutNotice: true, withoutNoticeReason: REASON, stepUpId: STEP_UP }))
+      .toMatchObject({ status: 400, json: { code: 'validation_error' } });
+    // A security check for the ordinary send, or for another reason, does not cover it.
+    await grant('ZZ', TODAY, WAIVER);
+    expect(await call({ ...opensToday, withoutNotice: true, withoutNoticeReason: REASON, stepUpId: WAIVER }))
+      .toMatchObject({ status: 403, json: { code: 'step_up_required' } });
+    const BOUND = '88888888-2222-3333-4444-555555555555';
+    await grant('ZZ', TODAY, BOUND, { without_notice: true, without_notice_reason: 'Some other reason entirely' });
+    expect(await call({ ...opensToday, withoutNotice: true, withoutNoticeReason: REASON, stepUpId: BOUND }))
+      .toMatchObject({ status: 403, json: { code: 'step_up_required' } });
+    // Staff without full admin cannot use it at all.
+    f.role = 'support';
+    expect((await call({ ...opensToday, withoutNotice: true, withoutNoticeReason: REASON, stepUpId: STEP_UP })).status).toBe(403);
+    f.role = 'admin';
+    expect(f.mail).not.toHaveBeenCalled();
+    expect(await rows()).toEqual([]);
+
+    // A full admin, with the check bound to the choice and this reason: sent, and recorded.
+    const OK = '99999999-1111-3333-4444-555555555555';
+    await grant('ZZ', TODAY, OK, { without_notice: true, without_notice_reason: REASON });
+    const { status, json } = await call({ ...opensToday, withoutNotice: true, withoutNoticeReason: `  ${REASON} `, stepUpId: OK });
+    expect(status).toBe(200);
+    expect(json.sent).toBe(3);
+    expect(noticeAudits()).toHaveLength(1);
+    expect(noticeAudits()[0]).toMatchObject({
+      details: { country: 'ZZ', opens_on: TODAY, without_notice: true, without_notice_reason: REASON, sent: 3 },
+    });
+    // On the release day the approved text reads with today's date filled in.
+    expect(customerFeeNoticeText(TODAY)).toBe(
+      "From 10 January 2027, you can choose to add the payment fee to your customer's total. "
+      + 'It is off, and nothing changes unless you turn it on. We have updated our terms and refund policy to explain it.',
+    );
+    expect(f.mail.mock.calls.every(c => (c[0] as { text: string }).text === customerFeeNoticeText(TODAY))).toBe(true);
+    // The reason is for staff: it is not in anything the shops can read.
+    expect(JSON.stringify(await rows())).not.toContain('open at release');
+    expect(JSON.stringify(await alerts())).not.toContain('open at release');
+  });
+
+  it('the ordinary send records that the 30 days\' notice was kept', async () => {
+    expect((await send()).status).toBe(200);
+    expect(noticeAudits()).toHaveLength(1);
+    expect(noticeAudits()[0]).toMatchObject({ details: { without_notice: false, without_notice_reason: null } });
   });
 
   it('the preview sends nothing and says who is where', async () => {

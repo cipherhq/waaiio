@@ -77,8 +77,11 @@ export default function NotificationsPage() {
 
       let query = supabase
         .from('notifications')
-        .select('*', { count: 'exact' })
+        // Only what this page shows. Leaves out the payment fee notice's own bookkeeping rows
+        // (started / result): the shop gets that notice as an email and a dashboard alert.
+        .select('id, business_id, subject, body, type, channel, status, read_at, created_at', { count: 'exact' })
         .eq('business_id', business.id)
+        .not('metadata', 'cs', JSON.stringify({ kind: 'customer_fee_notice' }))
         .order('created_at', { ascending: false })
         .range(page * PAGE_SIZE, (page + 1) * PAGE_SIZE - 1);
 

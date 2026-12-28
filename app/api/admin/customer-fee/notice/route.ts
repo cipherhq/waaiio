@@ -7,7 +7,8 @@ import { createServiceClient } from '@/lib/supabase/service';
 import { logger } from '@/lib/logger';
 import { customerFeePublicFrom } from '@/lib/payments/customerFeePublic';
 import {
-  customerFeeNoticeProblem, customerFeeNoticeStatus, runCustomerFeeNotice, CUSTOMER_FEE_NOTICE_KIND,
+  customerFeeNoticeProblem, customerFeeNoticeStatus, customerFeeNoticeWaiverReasonProblem, runCustomerFeeNotice,
+  CUSTOMER_FEE_NOTICE_KIND,
 } from '@/lib/payments/customerFeeNotice';
 
 /**
@@ -19,6 +20,11 @@ import {
  *   country and opening date). Sends to shops not yet told and retries known failures, one batch;
  *   run again for the rest. Refused until the public words are live, because the email says the
  *   terms have been updated.
+ *
+ * The opening must be at least 30 days away. The one exception is `withoutNotice: true`, which a
+ * full admin chooses on purpose with a reason (Owner decision 2026-12-28, "open at release"): the
+ * opening may then be today or later. On send the choice and the reason are bound to the security
+ * check and kept in the admin audit record. Shops still turn the fee on themselves.
  */
 
 export const dynamic = 'force-dynamic';
@@ -43,7 +49,11 @@ export async function POST(request: NextRequest) {
 
     const country = body!.country;
     const opensOn = body!.opensOn;
-    const problem = customerFeeNoticeProblem(country, opensOn);
+    if (body!.withoutNotice !== undefined && typeof body!.withoutNotice !== 'boolean') {
+      return NextResponse.json({ error: 'withoutNotice must be true or false.', code: 'validation_error' }, { status: 400, headers: cors });
+    }
+    const withoutNotice = body!.withoutNotice === true;
+    const problem = customerFeeNoticeProblem(country, opensOn, undefined, { withoutNotice });
     if (problem) return NextResponse.json({ error: problem, code: 'validation_error' }, { status: 400, headers: cors });
     const cc = country as string;
     const opens = opensOn as string;
@@ -55,6 +65,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ country: cc, opensOn: opens, publicFrom, shops }, { headers: cors });
     }
 
+    const reasonProblem = withoutNotice ? customerFeeNoticeWaiverReasonProblem(body!.withoutNoticeReason) : null;
+    if (reasonProblem) return NextResponse.json({ error: reasonProblem, code: 'validation_error' }, { status: 400, headers: cors });
+    const waiverReason = withoutNotice ? (body!.withoutNoticeReason as string).trim() : null;
+
     if (!publicFrom) {
       return NextResponse.json({
         error: 'The public pages do not mention the payment fee yet, so the shops cannot be told that the terms have changed.',
@@ -65,6 +79,8 @@ export async function POST(request: NextRequest) {
     try {
       await consumeStepUp(admin, typeof body!.stepUpId === 'string' ? body!.stepUpId : '', 'admin_broadcast', null, {
         kind: CUSTOMER_FEE_NOTICE_KIND, country: cc, opens_on: opens,
+        // Only when chosen, so the default check is bound exactly as before.
+        ...(withoutNotice ? { without_notice: true, without_notice_reason: waiverReason } : {}),
       });
     } catch (err) {
       const msg = err instanceof StepUpError ? err.message : 'Step-up authorization required';
@@ -80,7 +96,8 @@ export async function POST(request: NextRequest) {
       entityType: 'customer_fee_notice',
       entityId: null,
       details: {
-        country: cc, opens_on: opens, sent: result.sent, failed: result.failed.length,
+        country: cc, opens_on: opens, without_notice: withoutNotice, without_notice_reason: waiverReason,
+        sent: result.sent, failed: result.failed.length,
         started_no_result: result.startedNoResult.length, remaining: result.remaining,
         stopped: result.stoppedReason ?? null,
       },

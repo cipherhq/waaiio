@@ -6,15 +6,16 @@
  *
  * Proves: switch unset, in the future or malformed → every page reads exactly as today (old "Last
  * updated" dates, no new words); switch on → each approved sentence is on its page, word for word,
- * and the Terms and Refund policy "Last updated" reads the switch date.
+ * and the Terms and Refund policy "Last updated" reads the later of the page's own date and the
+ * switch date. Terms numbers the subsection 5.5, or 5.6 when the own-number section 5.5 is open.
  */
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { NextRequest } from 'next/server';
 
-const H = vi.hoisted(() => ({ calls: [] as string[] }));
-vi.mock('@/lib/channels/own-number-open', () => ({ ownNumberOpenToEveryone: async () => false }));
+const H = vi.hoisted(() => ({ calls: [] as string[], ownNumberOpen: false }));
+vi.mock('@/lib/channels/own-number-open', () => ({ ownNumberOpenToEveryone: async () => H.ownNumberOpen }));
 vi.mock('@/lib/supabase/service', () => ({ createServiceClient: () => ({ from: () => {
   const q: any = {};
   for (const m of ['select', 'eq', 'order']) q[m] = () => q;
@@ -42,6 +43,9 @@ import DashboardHelpPage from '@/app/dashboard/help/page';
 import { GET as llms } from '@/app/llms.txt/route';
 import { GET as publicWords } from '@/app/api/customer-fee/public-words/route';
 import { customerFeePublicFrom } from '@/lib/payments/customerFeePublic';
+import { customerFeeLastUpdated } from '@/lib/payments/customerFeePublicWords';
+import { customerFeeTodayUtc } from '@/shared/customer-fee-config';
+import { OWN_NUMBER_LEGAL } from '@/lib/own-number-words';
 
 // The approved wording, as in the Owner-approved proposal (straight quotes; the pages use curly ones).
 const W1 = 'In some countries you can choose to have your customers pay the payment fee instead. It is off unless you turn it on, and customers see it before they pay.';
@@ -56,7 +60,9 @@ const PAST = '2026-01-05';
 const straight = (s: string) => s.replace(/’/g, "'");
 const text = () => straight((document.body.textContent || '').replace(/\s+/g, ' '));
 const OLD_DATE = 'Last updated: December 26, 2026';
-const NEW_DATE = 'Last updated: January 5, 2026';
+/** A switch date after the pages' own date (2026-12-26), so it is the one shown. */
+const LATER = '2026-12-27';
+const NEW_DATE = 'Last updated: December 27, 2026';
 
 const price = { free: { price: 0, feePercentage: 3, feeFlat: 0 }, growth: { price: 49, feePercentage: 1.5, feeFlat: 0 }, business: { price: 99, feePercentage: 1, feeFlat: 0 } };
 const NG = { code: 'NG', name: 'Nigeria', flag: 'NG', currencyCode: 'NGN', currencySymbol: '₦', currencyLocale: 'en-NG', gateway: 'paystack', pricing: price };
@@ -64,6 +70,7 @@ const PRICING = { trialDays: 14, annualDiscountPercentage: 0, tierFees: price, c
 
 beforeEach(() => {
   H.calls = [];
+  H.ownNumberOpen = false;
   delete process.env.CUSTOMER_FEE_PUBLIC_FROM;
   vi.stubGlobal('IntersectionObserver', class { observe() {} unobserve() {} disconnect() {} });
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
@@ -136,6 +143,17 @@ describe('W1 and W2: Help', () => {
   });
 });
 
+describe('on the release day', () => {
+  it('the words show from the day the switch is set to, and Terms is dated that day', async () => {
+    const today = customerFeeTodayUtc();
+    setSwitch(today);
+    expect(customerFeePublicFrom()).toBe(today);
+    render(await TermsPage());
+    expect(text()).toContain(W3);
+    expect(text()).toContain(`Last updated: ${customerFeeLastUpdated(today)}`);
+  });
+});
+
 describe('W3: Terms', () => {
   it.each(OFF)('reads as today when the switch is %s', async (_label, value) => {
     setSwitch(value);
@@ -144,13 +162,32 @@ describe('W3: Terms', () => {
     expect(text()).not.toContain(W3_H);
     expect(text()).not.toContain(W3);
   });
-  it('adds 5.5 and dates the page from the switch', async () => {
-    setSwitch(PAST);
+  it('adds 5.5 and dates the page from the switch when it is later than the page', async () => {
+    setSwitch(LATER);
     render(await TermsPage());
     expect(text()).toContain(NEW_DATE);
     expect(text()).not.toContain(OLD_DATE);
     expect(screen.getByRole('heading', { name: `5.5 ${W3_H}` })).toBeTruthy();
     expect(text()).toContain(W3);
+  });
+  it('keeps the page\'s own date when the switch date is earlier', async () => {
+    setSwitch(PAST);
+    render(await TermsPage());
+    expect(text()).toContain(OLD_DATE);
+    expect(text()).toContain(W3);
+  });
+  it('is 5.6 when the own-number section 5.5 is open, and that section is untouched', async () => {
+    H.ownNumberOpen = true;
+    setSwitch(LATER);
+    render(await TermsPage());
+    expect(screen.getByRole('heading', { name: `5.6 ${W3_H}` })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: `5.5 ${W3_H}` })).toBeNull();
+    expect(screen.getByRole('heading', { name: `5.5 ${OWN_NUMBER_LEGAL.G6_HEADING}` })).toBeTruthy();
+    const h56 = screen.getByRole('heading', { name: `5.6 ${W3_H}` });
+    expect(straight(h56.nextElementSibling!.textContent!)).toBe(W3);
+    // 5.5 comes before 5.6 on the page.
+    const h55 = screen.getByRole('heading', { name: `5.5 ${OWN_NUMBER_LEGAL.G6_HEADING}` });
+    expect(h55.compareDocumentPosition(h56) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });
 
@@ -161,8 +198,14 @@ describe('W4: Refund policy', () => {
     expect(text()).toContain(OLD_DATE);
     expect(text()).not.toContain('Payment fee paid by customers');
   });
-  it('adds the paragraph to section 3 and dates the page from the switch', () => {
+  it('keeps the page\'s own date when the switch date is earlier', () => {
     setSwitch(PAST);
+    render(<RefundPolicyPage />);
+    expect(text()).toContain(OLD_DATE);
+    expect(text()).toContain('Payment fee paid by customers');
+  });
+  it('adds the paragraph to section 3 and dates the page from the switch when it is later', () => {
+    setSwitch(LATER);
     render(<RefundPolicyPage />);
     expect(text()).toContain(NEW_DATE);
     const section = screen.getByRole('heading', { name: '3. Gateway Processing Fees' }).closest('section')!;

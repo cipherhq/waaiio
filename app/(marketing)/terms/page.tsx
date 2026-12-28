@@ -3,7 +3,10 @@ import AnimatedSection from '@/components/marketing/AnimatedSection';
 import { ownNumberOpenToEveryone } from '@/lib/channels/own-number-open';
 import { OWN_NUMBER_LEGAL } from '@/lib/own-number-words';
 import { customerFeePublicFrom } from '@/lib/payments/customerFeePublic';
-import { CUSTOMER_FEE_TERMS, CUSTOMER_FEE_TERMS_HEADING, customerFeeLastUpdated } from '@/lib/payments/customerFeePublicWords';
+import { CUSTOMER_FEE_TERMS, CUSTOMER_FEE_TERMS_HEADING, customerFeePageLastUpdated } from '@/lib/payments/customerFeePublicWords';
+
+/** When this page's own text last changed. "Last updated" shows this, or the payment fee switch date if later. */
+const TERMS_LAST_UPDATED = '2026-12-26';
 
 export const metadata: Metadata = {
   alternates: { canonical: '/terms' },
@@ -32,7 +35,7 @@ export default async function TermsOfServicePage() {
 
       <AnimatedSection>
         <div className="mx-auto max-w-3xl px-4 py-16">
-          <p className="mt-2 text-sm text-gray-400">Last updated: {customerFeeFrom ? customerFeeLastUpdated(customerFeeFrom) : 'December 26, 2026'}</p>
+          <p className="mt-2 text-sm text-gray-400">Last updated: {customerFeePageLastUpdated(TERMS_LAST_UPDATED, customerFeeFrom)}</p>
 
           <div className="prose-pages mt-10 space-y-8 text-gray-700">
 
