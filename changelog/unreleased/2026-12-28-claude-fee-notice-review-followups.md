@@ -12,7 +12,7 @@
 **Files**
 - `lib/payments/customerFeeNotice.ts`, `app/api/admin/customer-fee/notice/route.ts`, `admin/src/components/CustomerFeeNoticePanel.tsx`, `app/dashboard/notifications/page.tsx`
 - `lib/payments/customerFeePublicWords.ts`, `app/(marketing)/terms/page.tsx`, `app/(marketing)/refund-policy/page.tsx`
-- `lib/__tests__/customer-fee-announcement.pg.test.ts`, `lib/__tests__/customer-fee-public-wording.test.tsx`, `lib/__tests__/customer-fee-notice-shop-page.test.tsx` (new), `admin/src/__tests__/customer-fee-notice-panel.test.tsx`
+- `lib/__tests__/customer-fee-announcement.pg.test.ts`, `lib/__tests__/customer-fee-public-wording.test.tsx`, `lib/__tests__/customer-fee-notice-shop-page.test.tsx` (new), `admin/src/__tests__/customer-fee-notice-panel.test.tsx`; `app/dashboard/notifications/__tests__/read-state.test.tsx` now forbids only a delivery-status `.not` filter (its purpose) and expects the notice exclusion
 - `.github/workflows/ci.yml`, `scripts/ci-isolated-pg-tests.sh`; the #1636 fragment's "What could break" line is corrected
 
 **Affects**
