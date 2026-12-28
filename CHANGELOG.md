@@ -1,3 +1,1512 @@
+## 2026-12-28 — Website: rounded buttons stay rounded when focused with the keyboard
+
+**What changed**
+- When someone tabs onto a rounded website button, it keeps its pill shape. The shared keyboard ring rule was setting an 8px corner that beat the buttons' round corners and made them square while focused. The yellow and dark-purple focus rings are unchanged.
+- This covers the shared website buttons (home hero, the closing "Start free", Delivery, Help), the hero's Pause and Next, and the practice chat's example picker and ticket window button.
+- The hero's chat lists keep a small shadow, now tinted to the new plum instead of the old bright purple.
+
+**Files**
+- `components/marketing/site.module.css`, `components/marketing/PracticeChat.module.css`, `app/(marketing)/home.module.css`
+
+**Affects**
+- Only how focused buttons look on the public website. Follow-up to #1631 (reviewer A note).
+
+**What could break**
+- Nothing expected. Other focusable elements keep the 8px ring corner.
+
+## 2026-12-28 — Staff alert for every provider event the hourly re-check reports
+
+**What changed:** When the hourly re-check turns a waiting provider refund or dispute into a held one, staff at dispute@waaiio.com are now always emailed. Before, the alert was skipped whenever the event looked as if it had already been alerted when it arrived. On a Waaiio Delivery payment, a refund that arrived during another refund and happened to equal the items part was mistaken for that case, so staff were never told about it. The guess is removed. Each promotion alert is sent under the same idempotency key as the alert sent when the event arrived, so the email service drops a repeat sent within 24 hours.
+
+**Files:** `lib/payments/outside-refund-pickup.ts` (`alertPromotedEvents`; `alertedWhenDeferred` removed), `app/api/cron/refund-hourly/route.ts` (comment only), `lib/payments/__tests__/outside-refund-pickup.test.ts`, `lib/__tests__/outside-refunds.pg.test.ts` (+1 real-PostgreSQL case, two updated), `.github/workflows/ci.yml` (outside refunds count 29 → 30).
+
+**What it affects:** Staff alerts only. No money, payout or database change, and no migration.
+
+**What could break:** An event that was alerted when it arrived and is reported by the re-check more than 24 hours later gets a second email, because the email service keeps idempotency keys for 24 hours only.
+
+## 2026-12-28 — Pricing page: Canadian prices show CA$, not a bare $
+
+**What changed**
+- On the public pricing page, plan prices now use the currency symbol set for each country in admin. Canada's prices read "CA$529" instead of "$529", so a visitor switching between the US and Canada can tell the two dollars apart.
+- Nigeria, the US and the UK look exactly as before (₦, $, £). Only the symbol changes; the number format and every amount stay the same.
+- If the pricing data has no symbol for a country, the page formats the price exactly as before.
+
+**Files**
+- `app/(marketing)/pricing/page.tsx`
+- `lib/__tests__/marketing-country-pricing.test.tsx`
+
+**Affects**
+- The plan prices (monthly, quarterly and yearly) on the public pricing page only. Merchant dashboards, receipts, checkout and bot messages are not touched; they still write Canadian prices the local way ("$").
+
+**What could break**
+- A test that looks for a Canadian plan price as "$…" on the pricing page now needs "CA$…".
+
+## 2026-12-28 — Website: a calmer home hero and rounded buttons
+
+**What changed**
+- The top of the home page (the hero) uses a softer, muted plum instead of the bright purple. Purple stays as a glow behind the chat and under the header, and the sunrise band into the "7:30 am" section is softened to match. Everything that moves in the hero, the words, the layout and the sizes are unchanged. Owner's pick on 2026-12-28.
+- The hero's buttons now say "Get started free →" and "See it in action". The second one has a soft see-through fill instead of an outline. Pause and Next are thin round outlines. Next still reads "Next example" to screen readers.
+- Website buttons are rounded (pill-shaped) everywhere on the public site: the shared website button (with an arrow on the main "Start free" buttons on the home and Delivery pages), the top menu's "Start free" and menu button, the practice chat's example picker and its ticket window, the Help page's "Email us", and the older pages' main buttons (Pricing, About, Contact, Directory, White label, Reseller setup, blog posts), the cookie banner and the site announcement. The shared outline button (Delivery's "See each step") gets the same soft fill as the hero's.
+
+**Files**
+- `app/(marketing)/HomeHero.tsx`, `app/(marketing)/home.module.css`, `components/marketing/site.module.css`
+- `components/marketing/Navbar.tsx`, `TryWaaiio.tsx`, `PracticeChat.module.css`, `CookieConsent.tsx`, `SiteAnnouncement.tsx`
+- `app/(marketing)/delivery/page.tsx`, `help/page.tsx`, `pricing/page.tsx`, `about/page.tsx`, `contact/page.tsx`, `contact/ContactForm.tsx`, `directory/DirectoryClient.tsx`, `white-label/page.tsx`, `white-label/DemoForm.tsx`, `reseller-setup/SetupWizard.tsx`, `blog/[slug]/page.tsx`
+- `e2e/marketing.spec.ts`
+
+**Affects**
+- Only the public website's look. No links, forms, flows or the bot change. The FAQ, Features and Delivery page tops keep the shared purple. The dashboard and its sample screens on the home page are not touched.
+
+**What could break**
+- A test that looks for the hero link "Try the chat" must use "See it in action". The "Start free" links elsewhere keep their names, because the arrow is hidden from screen readers.
+
+## 2026-12-28 — Website: the home hero's main button says "Start free" again
+
+**What changed**
+- The home hero's main button is back to "Start free →" (it said "Get started free →" after #1631), on the Owner's word. It now matches the "Start free" buttons in the top menu and elsewhere. Its look and link are unchanged.
+
+**Files**
+- `app/(marketing)/HomeHero.tsx`
+
+**Affects**
+- One button label on the home page.
+
+**What could break**
+- Nothing expected. The link's accessible name is "Start free", which the existing tests already use.
+
+## 2026-12-28 — Admin: the screen that records and signs a country's payment fee reading
+
+**What changed**
+- Countries page (admin only) has a new "Payment fee paid by customers" section. A full admin can record or re-sign a country's reading (verdict, date read, rules read, reason, writer, document name, review date, whether bank transfer may be called fee-free) and set the country's settings: open or closed, the gateway's standard local-card price, the rounding unit, the example sale, and which money routes are open. It also shows the emergency stop and "Review due" once a review date passes.
+- **The signer is no longer typed.** A new or changed reading must name the admin saving it (their own email, read on the server from the verified session) and be dated today (UTC); the save is refused otherwise, before the step-up code is spent. The admin's user id is kept by the database on every save (`platform_settings.updated_by`, `platform_config_versions.created_by`). A reading carried forward unchanged keeps its signature, so any admin can still close a country or a route, change a price or press the emergency stop.
+- Saving goes through the existing commercial settings route and step-up, pinned to the version the check was made on, and needs a reason for the change.
+- The TypeScript copy of the settings check moved to `shared/customer-fee-config.ts` (the server module re-exports it) and is no longer looser than the database: unknown keys, more than three decimals on the percentage, impossible calendar dates and arrays in place of objects are now refused, as the database refuses them. A database test compares the two over the same values.
+
+**Files**
+- `admin/src/components/CustomerFeeCountriesPanel.tsx`, `admin/src/pages/Countries.tsx`
+- `app/api/admin/platform-settings/commercial/route.ts`
+- `shared/customer-fee-config.ts`, `lib/payments/customerFeeSettings.ts`
+- Tests: `admin/src/__tests__/customer-fee-countries-panel.test.tsx`, `lib/__tests__/commercial-route-customer-fee.test.ts`, `lib/payments/__tests__/customer-fee-signer.test.ts`, `lib/__tests__/customer-fee-settings-db.test.ts` (one new case; the CI count goes from 24 to 25)
+
+**Affects**
+- Admin only. No reading is recorded and no country is opened by this change: the payment fee line stays 0 for every customer. Other commercial settings save exactly as before.
+
+**What could break**
+- A `customer_fee` save that names someone other than the saving admin as signer, or another day as the signing date, is now refused with a 400 (`signer_mismatch`). A save with no reason is refused.
+- A value the database already refused is now refused earlier, by the route, with the same wording.
+
+## 2026-12-28 — Payment fee: public pages and telling shops before a country opens (switched off, nothing sent)
+
+**What changed**
+- Public words about shops passing the payment fee to customers, approved by the Owner on 2026-12-28 as written. They show only from the date in the new server setting `CUSTOMER_FEE_PUBLIC_FROM` (unset by default, so every page reads exactly as today). From that date: one sentence is added to "Are there any hidden fees?" (public Help, Pricing) and "What are the fees?" (dashboard Help); public Help gets a new customer question "Why does my total include fees?"; the Terms get section 5.5 (5.6 when the own-number section shows) "Payment fee paid by customers"; the Refund policy gets a paragraph in section 3; llms.txt gets a Pricing line; and the Terms and Refund policy "Last updated" read the switch date. Client pages read the switch from a new public `GET /api/customer-fee/public-words` (`{ from }`, no-store, rate-limited).
+- New admin panel "Tell shops before a country opens" on the Countries page. "Check" lists the active shops in a country and where each stands (to be told, told, to retry, started with no result) and sends nothing. "Send" needs a full admin and a security code bound to that country and opening date. It sends each shop not yet told one email and one dashboard alert with the approved notice, and retries only known failures.
+- The server refuses to send until the public pages carry the payment fee words (`CUSTOMER_FEE_PUBLIC_FROM`, unset by default), and refuses an opening less than 30 days away.
+- Each shop gets a "started" record before anything is sent. If that record cannot be saved, nothing is sent and the run stops. A start with no result is listed for staff and never sent again by itself. Nobody is told twice. No migration: it uses the existing `notifications` and `alerts` tables and the existing `admin_broadcast` security check.
+
+**Files**
+- `lib/payments/customerFeeNotice.ts`, `lib/payments/customerFeePublic.ts`, `lib/payments/customerFeePublicWords.ts` (new)
+- `app/api/customer-fee/public-words/route.ts`, `hooks/useCustomerFeePublicFrom.ts` (new)
+- `app/(marketing)/help/{page,questions}.tsx`, `app/(marketing)/pricing/page.tsx`, `app/dashboard/help/page.tsx`, `app/(marketing)/terms/page.tsx`, `app/(marketing)/refund-policy/page.tsx` (now rendered on each request), `app/llms.txt/{content,route}.ts`
+- `app/api/admin/customer-fee/notice/route.ts` (new)
+- `admin/src/components/CustomerFeeNoticePanel.tsx` (new), `admin/src/pages/Countries.tsx` (mounts it)
+- `lib/__tests__/customer-fee-announcement.pg.test.ts`, `lib/__tests__/customer-fee-public-wording.test.tsx`, `admin/src/__tests__/customer-fee-notice-panel.test.tsx` (new); `lib/__tests__/marketing-country-pricing.test.tsx` stubs the new hook, as it does the other word hooks
+
+**Affects**
+- Admin staff only, until staff set the switch date. Shops get nothing until an admin sends, and sending is refused while the public words are off.
+- The Refund policy page is now rendered on each request instead of once at build, so it can read the switch.
+
+**What could break**
+- Nothing expected: no existing screen, table or route changes. (Corrected 2026-12-28: as first merged, two sends for the same country at the same moment could each tell the same shops, once per run, not only one shop. The follow-up `claude/fee-notice-review-followups` closes that.)
+
+## 2026-12-28 — Payment fee admin screen: review follow-ups and "any full admin signs"
+
+**What changed**
+- On the admin "Payment fee by country" screen, if the security check (step-up) cannot start, the error now shows on the panel. Before, it was dropped and Save looked as if it did nothing. Nothing is saved in that case, as before. Follows a review comment on #1630, which merged before the fix was pushed.
+- Wording, per the Owner's decision of 2026-12-28 ("Any full admin"): the panel now says a full admin signs a reading in their own name and the screen records who and when, in place of "Only the Owner signs a reading" and "signed off by the Owner". The signer rule itself is unchanged.
+- Accessibility: Edit buttons are named by country, the empty header cell is labelled, focus moves into the editor when it opens, the emergency-stop reason is asked in the panel instead of a browser prompt, and the price heading no longer puts the percentage under "minor units".
+- CI now checks the settings route, signer and panel suites by exact count with no skips.
+- `customerFeeSettings.ts`: `ISO_DATE` is declared before it is used (no behaviour change).
+
+**Files**
+- `admin/src/components/CustomerFeeCountriesPanel.tsx`
+- `admin/src/__tests__/customer-fee-countries-panel.test.tsx` (new cases)
+- `lib/payments/customerFeeSettings.ts`
+- `.github/workflows/ci.yml` (three guard steps)
+
+**Affects**
+- Admin staff only, on that screen.
+
+**What could break**
+- A test or tool that looks for an Edit button named just "Edit" on this panel now finds "Edit <country>".
+- The emergency stop now needs the reason typed into the panel; a script that answered the browser prompt no longer applies.
+
+## 2026-12-28 — Payment fee shop notice: no double sending, open without 30 days' notice, shop page tidy, page dates (still switched off)
+
+**What changed**
+- Two sends for the same country at the same moment now tell each shop once. Each shop's "started" record for a send attempt has a fixed id worked out from the shop, country, opening date and attempt number, so a second run trying the same attempt is refused by the database and skips that shop (listed as "started with no result"). No migration.
+- Opening without 30 days' notice (Owner decision 2026-12-28, "open at release"): the 30-day minimum stays the default. A full admin can tick "Open without 30 days' notice" and give a reason (10 to 500 characters); the opening date may then be today or later, never in the past. The choice and the reason are bound to the security check, so a code for the ordinary send or for another reason does not cover it, and both are kept in the admin audit record (`without_notice`, `without_notice_reason`; an ordinary send records `false`). The reason is not written to anything shops can read. Shops still turn the fee on themselves.
+- The notice text is unchanged; with today's date it reads "From <today>, you can choose…", tested. The public words show from the day `CUSTOMER_FEE_PUBLIC_FROM` is set to, so it can be the release date, tested.
+- The admin panel's Send button is disabled and reads "Sending…" from the press until the run answers, security check included; Check is locked meanwhile. A security check that ended in an error frees it again.
+- The shop's own Notifications page no longer lists the notice's bookkeeping rows (the shop gets the notice as an email and a dashboard alert) and asks only for the columns it shows. The record a shop's owner can read keeps a plain reason ("email: not sent", "alert: not saved"), never the provider's or database's own words; staff still see the full reason in the run's answer.
+- Terms and Refund policy "Last updated" now show the later of the page's own last change (2026-12-26) and the payment fee switch date, instead of the switch date even when it is earlier.
+- Tests: two sends at once and retries, and the no-notice path refused without the choice, a reason or the bound code and allowed and recorded with them (PostgreSQL), the Send lock (panel), the shop page query, Terms 5.6 when the own-number section shows, and the page dates. New exact-count, zero-skip CI steps for the public words (28), the shop page (1), the notice panel (9) and the notice PostgreSQL suite (12, now in its own step instead of the shared isolated job).
+
+**Files**
+- `lib/payments/customerFeeNotice.ts`, `app/api/admin/customer-fee/notice/route.ts`, `admin/src/components/CustomerFeeNoticePanel.tsx`, `app/dashboard/notifications/page.tsx`
+- `lib/payments/customerFeePublicWords.ts`, `app/(marketing)/terms/page.tsx`, `app/(marketing)/refund-policy/page.tsx`
+- `lib/__tests__/customer-fee-announcement.pg.test.ts`, `lib/__tests__/customer-fee-public-wording.test.tsx`, `lib/__tests__/customer-fee-notice-shop-page.test.tsx` (new), `admin/src/__tests__/customer-fee-notice-panel.test.tsx`; `app/dashboard/notifications/__tests__/read-state.test.tsx` now forbids only a delivery-status `.not` filter (its purpose) and expects the notice exclusion
+- `.github/workflows/ci.yml`, `scripts/ci-isolated-pg-tests.sh`; the #1636 fragment's "What could break" line is corrected
+
+**Affects**
+- Admin staff only for sending, which is still refused while the public words are off. The shop Notifications page leaves out only rows marked as the payment fee notice; no shop has any yet.
+
+**What could break**
+- Sending without 30 days' notice waives the notice period in our terms for that country; it is a deliberate, audited admin choice, never the default.
+- The Notifications page now names its columns; a future column the page wants to show must be added to its select.
+
+## 2026-12-28 — Payment fee before paying: review follow-ups to #1633
+
+**What changed**
+- Quote acceptance (WhatsApp): when the payment carries a payment fee, the line being paid now (the deposit, or the total) is the one replaced by Price / Fees / Total to pay. Before, the last line with the same amount was replaced, so on a 50% deposit, where deposit and balance are equal, "Balance due" was replaced instead of the deposit. No line, no change, as before.
+- Pay-link page: the error box is announced to screen readers (`role="alert"`), and the fee and total, which change as a customer types an open amount, sit in a polite live region.
+- The pay-link fee preview now answers nothing where the pay route would refuse the payment: a business that is not active, or a shop with itemized tax (or whose tax setting cannot be read).
+- The fee writer reads a sale's tax record only for the shop the payment is for (defence in depth).
+- Admin "Payment fee by country" panel (follow-ups to #1634): the emergency-stop reason is kept until the save succeeds, so a cancelled or failed security check no longer clears it; Save and the stop button are disabled while the security check is starting; focus returns to the Edit or stop button after Cancel or a save; the stop reason field is marked required for screen readers.
+- CI checks `customer-fee-display.test.ts` by exact count, with no skips, the pay-link count is now 19, and the panel count is now 16.
+
+**Files**
+- `lib/bot/handlers/quote-response.ts`, `lib/tax/__tests__/quote-acceptance-handler.test.ts`
+- `app/pay/[token]/page.tsx`, `lib/__tests__/customer-block-pages.test.tsx`
+- `app/api/pay-link/[token]/fee/route.ts`, `lib/__tests__/customer-fee-pay-link.test.ts`
+- `lib/payments/customerFeeWriter.ts`, `lib/__tests__/customer-fee-writer.test.ts`
+- `admin/src/components/CustomerFeeCountriesPanel.tsx`, `admin/src/__tests__/customer-fee-countries-panel.test.tsx`
+- `.github/workflows/ci.yml`
+
+**Affects**
+- Only payments carrying the payment fee, which none do yet (the feature is off everywhere), plus screen-reader and focus fixes on the pay-link page and the admin panel.
+
+**What could break**
+- Nothing visible while the fee is off. The fee preview does two more reads per request (it was already rate-limited).
+
+## 2026-12-28 — Customers see the payment fee before they pay (fee pass-on 6e)
+
+**What changed**
+- When a payment carries the payment fee passed on to the customer, the customer now sees, before paying, the block the Owner chose on 2026-12-28: "Price", "Fees" and "Total to pay", with no explanation line (Owner: "Leave the note out"). The block takes the place of the message's own amount line, so the sale shows once and there is one total (Owner's option A). Where a message offers paying online and bank transfer side by side, the amount line becomes "Price" and the fees and total to pay sit under the online option only, as a bank transfer never carries them. Web pages and emails do the same: the "Total", "Amount" or balance row becomes "Price". With no fee line every page and message is exactly as before, which is every payment today: no country is open.
+- `initializePayment` now hands back the sale, the fee and the total its payment row charges (`customerFee`), and each message that sends a payment link adds the lines only when that is present: the bot checkouts (ordering, scheduling, reservations, tickets, payment), quote replies, catalogue orders, payment requests (WhatsApp and email), balance requests, and the balance reminder cron. Bot wording is in all eight bot languages (Twi, French and Spanish stay switched off, as today). English, Pidgin, French and Spanish say "Fees"; Yoruba, Igbo, Hausa and Twi keep the approved "payment fee" words until a native speaker supplies the "Fees" word (Owner, 2026-12-28).
+- Web shop checkout: the price check returns `paymentFee` and `totalToPay` for card payments, the page shows them, and the checkout sends back the total it showed. If the payment would charge a different total, the page shows the new total and asks before opening the payment page.
+- Payment links: a new public `GET /api/pay-link/[token]/fee` returns the fee and total for the amount on screen (amounts only), re-asked as the customer types on an open-amount link. The pay route refuses with `409 TOTAL_CHANGED`, before creating anything, a total the page did not show. With a fee line, a fixed link must be paid at its exact amount; the old one-unit slack stays for payments with no line.
+- Saved cards: the offer shows the fee and names the total the card will be charged, and the charge refuses any other total before writing a row or calling the provider. The flow then falls back to a payment link, whose message shows the new total. If the offer cannot work the fee out, it shows the plain offer; the charge still refuses any total other than the one shown.
+- Invoices never carry a fee line, and an order or booking carries one only when it has no tax record. Both rules now live in the fee writer (`entity`), so every payment start and the saved-card charge apply them.
+
+**Files**
+- `lib/bot/flows/shared/payment.ts`, `lib/payments/customerFeeWriter.ts`, `lib/payments/customerFeeDisplay.ts` (new), `lib/payments/customerFeeLabels.ts` (new), `lib/bot/flows/flow-localization.ts`
+- `lib/bot/flows/{ordering,scheduling,reservation,ticketing,payment,invoice,crowdfunding}.flow.ts`, `lib/bot/flows/shared/saved-card-flow.ts`, `lib/bot/handlers/quote-response.ts`, `lib/channels/catalog-order-handler.ts`
+- `lib/payments/charge-saved.ts`, `lib/payments/saved-payment-adapter.ts`
+- `app/api/web-shop/checkout/quote/route.ts`, `app/api/web-shop/checkout/route.ts`, `app/s/[slug]/checkout/page.tsx`
+- `app/api/pay-link/pay/route.ts`, `app/api/pay-link/[token]/fee/route.ts` (new), `app/pay/[token]/page.tsx`
+- `app/api/payment-request/send/route.ts`, `app/api/bookings/request-balance/route.ts`, `app/api/orders/request-balance/route.ts`, `app/api/cron/balance-reminder/route.ts`
+- Tests: `lib/__tests__/customer-fee-display.test.ts` (new), and new cases in `customer-fee-pay-link`, `customer-fee-writer`, `customer-fee-saved-card`, `web-shop-quote-route`, `web-shop-checkout-route`; `issue-393-payment-ux-parity` and `saved-card-pin-ux-regression` pass the new offer argument
+
+**Affects**
+- Customers only once an Owner opens a country and a shop switches the fee on. Until then nothing a customer sees changes, and the one new read per saved-card offer, pay-link preview or web quote is the shop's switch, which is off.
+
+**What could break**
+- A payment-link page that does not send `expected_total` while a fee line applies now gets `409 TOTAL_CHANGED` instead of a payment page (the shipped page sends it).
+- A fixed-amount payment link with a fee line refuses an amount off by up to one unit, which it used to accept.
+- `buildSavedCardOffer` now needs what the offer is for (category and sale), so the preview applies the same rules as the charge.
+- Once a line applies, a message's amount line is found by its formatted amount; a message that states the sale in some other form gets the block added at the end instead, so the sale could then show twice.
+
+## 2026-12-28 — Custom flows: "+ New flow" waits while a new flow is being created
+
+**What changed (#1640 review, both reviewers' P2):** the "+ New flow" button is now turned off while the new-flow form is still sending its create requests. Before, a merchant could discard the form mid-create, and the request's reply then opened the flow they had just thrown away. `components/custom-flows/FlowSetup.tsx` reports its busy state through a new optional `onBusyChange` callback, which is also cleared when the form closes. `components/custom-flows/FlowBuilder.tsx` disables New flow while that state is on. One doc comment was moved back above `backToList` (Reviewer A nit).
+
+**What it affects:** only the Custom Flows builder. The button stays off only while setup requests are in flight. No wording or server changes.
+
+**What could break:** if a setup request never settles, New flow stays off until the page reloads. That is the same as the form's own Create and Cancel buttons today. Test: `components/custom-flows/FlowBuilder.test.tsx` ("New flow while a setup is still sending"). It fails without the fix.
+
+## 2026-12-28 — Custom flows builder: no Language box, "+ New flow" always works, drag-and-drop hint
+
+**What changed (Owner staging test 2026-12-28; Owner decision "Hide it, use shop's language"):**
+- The free-text Language box is gone from the new-flow form (`components/custom-flows/FlowSetup.tsx`) and from Flow settings (`components/custom-flows/FlowBuilder.tsx`). The setup route (`app/api/custom-flows/setup/route.ts`) now sets a new flow's language on the server to the shop's default reply language, English (`en`), and ignores any language the browser sends. A shop has no single stored main language: `ai_conversation_config.enabled_languages` is the list customers may switch to.
+- "+ New flow" is no longer disabled while a setup form is open. It asks "Discard unsaved changes?" (the builder's existing wording) before discarding a form or unsaved changes, then scrolls the starter cards into view and moves focus to their heading, even when they were already showing. After a setup form is discarded the flow list is read again, so a starter flow that was already made still appears.
+- The setup form has one new line above Create flow: "Next, you'll add steps by dragging them onto your flow."
+
+**What it affects:** only the Custom Flows builder (Premium add-on, off by default). Existing flows keep their stored language, and saving keeps it. The bot engine is unchanged: the language still only changes how dates are written.
+
+**What could break:** a setup retry that spans the deploy, for a flow first made with a typed language other than `en`, gets the existing "changed request" answer (409), because the RPC compares the stored original request. That needs a retry in flight at deploy time. Tests: `lib/custom-flow-builder/handlers.test.ts`, `components/custom-flows/FlowBuilder.test.tsx`, `ReviewFixes.test.tsx`, `PageBuilder.test.tsx`, `BuilderRedesign.test.tsx`.
+
+## 2026-12-28 — Provider refunds and chargebacks on sales Waaiio holds are picked up automatically, with an admin screen to resolve them
+
+**What changed**
+- When Stripe (`charge.refunded`, `charge.dispute.created`) or Paystack (`refund.processed`, `charge.dispute.create`) reports a refund or chargeback on a sale Waaiio holds, the webhook now records it through the existing report function (M572/M609). The shop's part is held back from its payout until staff resolve it. A sale paid through the shop's own connected provider is not held: the report function answers "not held" and nothing is written, so both custody routes work as before.
+- Top-up refunds and disputes keep their own path, and it still runs first. Paystack refunds and disputes are now de-duplicated on their own key (`paystack-<event>-<id>`) instead of the sale's reference. The Paystack top-up refund code moved, unchanged, into a helper the new route calls.
+- One email goes to dispute@waaiio.com when an event is first held, or when one needs manual handling. A redelivered event sends nothing. The address is a single constant (`DISPUTE_ALERT_ADDRESS`).
+- A dispute that arrives while a refund is still running on the sale is alerted at once, because Paystack gives only a short window to answer a dispute. An event the hourly re-check later turns from waiting into held is alerted then, unless it was already alerted when it arrived. An event with no id, or with no sale reference, is alerted as needing manual handling instead of only being logged. (Coordinator decision under the delegated B/F, 2026-12-28.)
+- Dispute outcomes (`charge.dispute.closed`, `charge.dispute.resolve`) are logged only.
+- New admin page **Money › Provider refunds & disputes** (full admins only). Screen readers hear whether a row is open, and the pending hint describes its choice. An event id that is not a UUID is refused with 400. It lists events (Open by default), flags a possible double (F13), and offers **Record refund** (only once staff confirm the provider took the money) and **Close — not a refund**. Each action needs a fresh step-up, which the database consumes. Taxed sales can only be closed here.
+- While an event is open on a payment, a new refund on it is refused (merchant, admin and the refund preview), and approving a waiting refund on it is refused. Decline still works. The refusal in the refund window is announced to screen readers and cleared when the window is opened again. New wording: "The refund could not be checked right now. Please try again." appears when that check cannot run.
+
+**Files**
+- `lib/payments/outside-refund-pickup.ts`, `lib/payments/outside-refund-guard.ts`, `lib/payments/outside-refund-admin.ts` (new)
+- `app/api/payments/stripe-webhook/route.ts`, `app/api/payments/webhook/route.ts`
+- `app/api/admin/outside-refunds/route.ts`, `app/api/admin/outside-refunds/[id]/record/route.ts`, `app/api/admin/outside-refunds/[id]/close/route.ts` (new)
+- `app/api/cron/refund-hourly/route.ts` (the promotion alert)
+- `app/api/admin/refunds/[id]/decide/route.ts`, `app/api/payments/refund/preview/route.ts`, `lib/payments/refund-handler.ts`, `components/dashboard/RefundModal.tsx`
+- `lib/payments/stripe.ts` (`stripeReadList`), `lib/payments/refund-approval-notify.ts` (`DISPUTE_ALERT_ADDRESS`)
+- `admin/src/pages/ProviderRefunds.tsx` (new), `admin/src/routes.tsx`, `admin/src/lib/navMap.ts`, `admin/src/lib/permissions.ts`
+- Tests: `lib/payments/__tests__/outside-refund-pickup.test.ts`, `lib/__tests__/chargeback-pickup-webhooks.test.ts`, `lib/__tests__/outside-refunds-admin-routes.test.ts`, `admin/src/__tests__/provider-refunds-admin.test.tsx`, `lib/payments/__tests__/stripe-read-list.test.ts` (new); `lib/__tests__/outside-refunds.pg.test.ts` (+17 real-PostgreSQL cases, CI count 12 → 29); handler, preview, modal, hourly job and nav tests updated
+- No migration.
+
+**Affects**
+- Stripe and Paystack webhooks for refund and dispute events, payouts of shops with an open event, the shop's own refund and its preview, waiting-refund approval, the admin menu (one more Money page).
+
+**What could break**
+- Every refund now reads `outside_refund_events` first, and a failed read refuses the refund. A test fake that cannot answer that table refuses refunds too: add the table, returning no rows.
+- A provider event Waaiio cannot match to a sale is logged and acknowledged, not retried. A temporary database or Stripe read error answers 500, so the provider sends the event again.
+- Staff may get more dispute@ emails than before: one per deferred dispute, per promoted event, and per event with no id or no sale.
+- Before go-live: provider dashboard webhook subscriptions for the new events, and Sentry alert rules on the `payment_webhook` `*.outside_refund_*` failures (deploy steps S8).
+
+## 2026-12-27 — Website: the practice chat's list works like WhatsApp's own
+
+**What changed**
+- In the practice chat ("Now you. Try the chat."), tapping a row in a list no longer answers straight away. It puts a green tick on the row, as WhatsApp does. Tapping another row moves the tick.
+- A green Send button at the bottom of the list sends the ticked row. Until a row is ticked, the list shows "Tap an item to select it" in its place.
+- The list looks like the real one: its title is the words on the button that opened it ("Browse", not "Our Catalog"), the close button is on the right, a line sits under each row, and the empty circles are gone.
+- Closing the list sends nothing, and it opens with no tick next time.
+- With a keyboard, the arrow keys move the tick, and Tab goes from the rows to Send. Screen readers hear which row is ticked.
+
+**Files**
+- `components/marketing/PracticeChat.tsx` and `PracticeChat.module.css`
+- `lib/__tests__/practice-chat.test.tsx` and `e2e/marketing.spec.ts`
+
+**Affects**
+- The practice chat on the home and Delivery pages. The reply buttons, the messages and the shop's side are unchanged. The real bot is not touched.
+
+**What could break**
+- A test that picks a row from this list must now tick it and then press Send.
+
+## 2026-12-27 — Website: data, SOC 2 and white label lines the Owner decided
+
+- **What changed:** three claims that could not be backed up now say what is true (decided by the Owner on 2026-12-27).
+  - **Data:** "GDPR Compliant" on the About page and "CCPA, GDPR, NDPR, UK GDPR compliant" in `llms.txt` are now "Tools to export and delete your data". Both tools are in the dashboard, in Settings.
+  - **SOC 2:** "SOC 2 Type II infrastructure" in `llms.txt` is now "Hosted on SOC 2 certified providers".
+  - **White label:** the White label page says it is by arrangement, and the pricing table shows "By arrangement" for Premium instead of a tick. White label is off for every plan in `lib/constants.ts`; it is switched on per shop.
+- **Legal pages, exact words approved by the Owner the same day:** the last paragraph of section 10 of the Data Processing Agreement no longer hints that Waaiio holds its own SOC 2 or ISO 27001. It says Waaiio is hosted on SOC 2 certified providers and may share a provider's audit report where that provider's terms allow it. The Privacy Policy's search description now ends "Explains your rights under CCPA, GDPR, UK GDPR, NDPR, PIPEDA, and Ghana DPA." The "Last updated" dates are left for release day.
+- **Pricing table on phones:** the cells have less side spacing on small screens, so "By arrangement" is not cut off. The table now fits without swiping from 360 pixels wide.
+- **Kept on purpose:** the "Meta Business Partner" and "Meta Verified Technology Provider" lines (Owner decision, same day).
+- **Files:** `app/(marketing)/about/page.tsx`, `app/(marketing)/white-label/page.tsx`, `app/(marketing)/pricing/page.tsx`, `app/(marketing)/dpa/page.tsx`, `app/(marketing)/privacy/page.tsx`, `app/llms.txt/content.ts`.
+- **What it affects:** words, and the spacing of the pricing table on phones. No price, fee or plan changes.
+- **What could break:** nothing in the app. Four tests now fail if a compliance claim, an own SOC 2 claim or the Premium white label tick comes back, or if the two approved legal sentences change.
+
+## 2026-12-27 — Website: Directory is in the menu
+
+**What changed**
+- "Directory" is now in the menu at the top of every website page, after "Delivery", on computers and phones. It opens the public list of businesses.
+- It stays in the footer too.
+
+**Files**
+- `components/marketing/Navbar.tsx` (the phone menu uses the same list of links)
+- `lib/__tests__/marketing-shell.test.tsx` and `e2e/smoke.spec.ts`
+
+**Affects**
+- The header and phone menu on every website page. The Directory page itself is unchanged, and so is which businesses it lists.
+
+**What could break**
+- The menu now has six links. They fit on one line from 1024 pixels wide, where the menu bar starts, with 36 pixels to spare when signed in. A seventh would not fit there.
+
+## 2026-12-27 — Before payment the order is "Received", not "Confirmed"
+
+Owner decision 2026-12-27, from the trace of the "Order Confirmed!" finding: before payment the order
+message says the order is **received** — recorded, not paid for. "Order Confirmed!" stays for after the
+money lands and for a free order, where nothing is owed.
+
+Before this, `lib/bot/flows/ordering.flow.ts` built one message that opened with
+`confirm.order_confirmed` ("✅ *Order Confirmed!*"), carried the pay link, and closed with
+`ordering.auto_confirm` ("⚠️ Confirmation arrives automatically after payment") — so it announced a
+confirmation and then promised one was still coming. The customer then saw the same heading again
+after paying, because `lib/payments/send-confirmation.ts:619` sends `confirm.order_confirmed` for an
+order payment, with nothing to tell the two apart.
+
+**What changed.** `getOrderConfirmationMessage` (`lib/bot/flows/shared/templates.ts`) takes an optional
+`titleKey`, defaulting to `confirm.order_confirmed`, so every existing caller is unchanged. The three
+pre-payment call sites in `ordering.flow.ts` — dual online + bank transfer, online pay link, bank
+transfer only — pass the dormant `ordering.order_received`, which already existed in all eight
+languages with no product caller.
+
+The Owner was asked whether that heading should keep the green tick the confirmed one had, and chose to
+keep it (2026-12-27). The `✅ ` sits in the copy value, in all eight languages, where every other
+heading in this phrase book carries its own tick (`confirm.order_confirmed`,
+`payment.received_processing`), so the builder needs no special case. The words themselves are
+unchanged, and `notification.catalog_order_received` — a different key, for the owner's alert — keeps
+its value.
+
+**Untouched on purpose:** the free-order call site (nothing is owed, so "Order Confirmed!" is true),
+`send-confirmation.ts:619` (the genuine post-payment heading), and `ordering.auto_confirm`, whose line
+is still true and now follows "Order Received!".
+
+**Affects:** the message a customer gets after tapping "Confirm Order ✅" on any paid order, in all
+eight bot languages. It now opens "✅ *Order Received!*" instead of "✅ *Order Confirmed!*", and the rest
+of the message — reference, items, total, pay link, and the line promising the confirmation to come —
+is unchanged.
+
+**Could break:** a caller that relied on the heading being fixed. `lib/bot/__tests__/order-received-before-payment.test.ts`
+guards three things — the builder's behaviour in each of the eight languages, the tick on the heading, and the rule that any
+call glued to the pay link must ask for the received heading. Restoring the old heading at the pay-link
+site fails it, and so does the builder ignoring `titleKey`.
+
+## 2026-12-27 — NG-G1: cancel-refund prorates at the rate PAID, not the current price
+
+**What changed.** The subscription cancel route now computes the prepaid cancel-refund's monthly rate from
+the original charge's stored amount, instead of re-resolving the current plan price at cancel time.
+
+- `app/api/subscriptions/cancel/route.ts`: the prepaid-charge read now also selects `amount`; the
+  monthly refund rate passed to `open_subscription_cancel_refund_request` is
+  `floor(subscription_payments.amount / (100 * intervalMonths(interval)))` — the paid term total
+  (`amount` is MINOR units, migration 171) divided across the prepaid months, floored to whole major
+  units to the merchant's benefit. Dropped the `resolveDiscountedMonthlyRate` call (and its import);
+  added `intervalMonths` from `lib/payments/billingInterval`.
+- `lib/__tests__/subscription-owner-downgrade-route.test.ts`: the service mock now supports `.in()` /
+  `.limit()` and a distinct `prepaid` fixture for the prepaid read; added three cases — a year cancel and
+  a quarter cancel that assert the refund rate equals `floor(amount / (100 * months))` from the paid
+  charge (synthetic amounts) with no pricing fixture present, and a no-prepaid case that opens no
+  request.
+
+**Why.** Owner Q14 (approved requirements r6/r26): a cancel refund prorates at "the discounted monthly
+rate the shop actually PAID." The previous code re-resolved the CURRENT price, so if a country's price
+changed between purchase and cancel (exactly what the Nigeria pricing activation does) the refund would
+be computed at the wrong rate. Pre-enablement gate NG-G1 from the launch-scope review.
+
+**Affects.** The prepaid cancel-refund branch only (quarter/year terms), which is **inert in production**
+— no country has quarter/year enabled yet (the interval gate is off by default), so no refund request can
+be opened today. Applies to NG and, once enabled, US/UK/CA yearly. No migration; the refund RPC and
+`subscription_refunds` are unchanged. Monthly cancels are unaffected (the branch never fires for them).
+`resolveDiscountedMonthlyRate` / `discountedMonthlyMajor` remain defined and unit-tested in
+`subscription-expected-price.ts`; they simply no longer drive the refund rate.
+
+**What could break.** If `subscription_payments.amount` were ever stored in major units (it is not — the
+verify route inserts `amountSmallest`, and migration 171 declares it in the smallest currency unit) the
+rate would be off by 100×; a regression test pins the two expected rates. The floor guarantees
+`monthly_rate * months_remaining <= paid total`, so no over-refund.
+
+## 2026-12-27 — Free-plan subscription write resets billing_interval to 'month'
+
+**What changed.** The onboarding verify route's free-tier subscription upsert now sets
+`billing_interval: 'month'` explicitly.
+
+- `app/api/onboarding/verify/route.ts`: the free-tier branch builds its `subscriptions` upsert keyed on
+  `business_id` (`onConflict: 'business_id'`). It did not include `billing_interval`, so a business that
+  previously held a paid quarter/year subscription kept that stale interval on its now-free, active row.
+  Added `billing_interval: 'month'` so a free-plan write always resets to the column default.
+- `lib/__tests__/onboarding-verify-plan-price.test.ts`: added a case asserting a free `POST` upserts
+  `plan: 'free', status: 'active', gateway: null, billing_interval: 'month'` and records no payment
+  evidence.
+- `lib/onboarding/__tests__/catalog-lifecycle-schema.ts`: the reduced disposable-PG `subscriptions`
+  fixture (built from M002, before M172 added the column) now includes `billing_interval text DEFAULT
+  'month'`, matching the real schema the route writes to. Without it the free upsert failed in that
+  fixture with `column "billing_interval" ... does not exist`.
+
+**Why.** A free plan has no billing cadence; a lingering `quarter`/`year` value on a free row is wrong and
+would mislead any interval-gated logic. Pre-enablement gate for the Nigeria pricing activation (quarter/
+year cadences are being opened). The owner-downgrade RPC (M505) already cancels the prior rows rather than
+writing a free active row, and the provider-neutral reset path (M378) already forces `'month'`; this was
+the one free-plan write that did not.
+
+**Affects.** The free-tier onboarding/verify path only. Paid upserts (which set `billing_interval` from the
+verified interval) and monthly free writes are unchanged — for a fresh free onboarding the column default
+is already `'month'`, so this only changes the re-onboard-from-paid case. No migration; no schema change.
+
+**What could break.** Nothing expected: `'month'` is the column default and is always allowed by the
+`chk_billing_interval` CHECK. The added field is on an upsert that already runs on this path.
+
+## 2026-12-27 — Starter quiet-shop WhatsApp-bot pause (F19), inert
+
+Nigeria launch F19 (Owner-approved master r26 F19 + Q10, 2026-12-23). A Starter (free) shop
+that records no successful payment and buys no messaging credit for the country's dormancy
+window (a country setting, default off) has its **WhatsApp bot** paused: an inbound customer
+message gets one neutral reply pointing to the shop's free web link, and no flow/menu/greeting
+is served. The online shop, share links and the merchant dashboard are untouched. Paying plans
+are never paused. INERT: the pause is computed, and no country value is set here, so every shop
+resolves to not-paused until the Owner switches dormancy on per country (like M686).
+
+**What changed**
+- `supabase/migrations/713_starter_dormancy_pause.sql` (new): `starter_dormancy_private` schema
+  with SECURITY DEFINER (`search_path=''`, service_role-only) functions — `country_dormancy_setting`
+  (reads the active commercial config's `starter_dormancy` key, by-country shallow-merge over the
+  global, default off; mirrors M686), `is_starter_dormant` (computes the pause: anchor =
+  greatest(sign-up, latest successful `downgrade` receipt [M505]); clock resets on a success
+  subscription payment amount>0, a completed `messaging_topup_purchases`, OR a successful
+  customer-order `payments` row amount>0 (Owner 2026-12-27: customer orders count as activity —
+  a free shop actively selling is not paused); `pause_at = effective + months`),
+  `due_dormancy_owner_notices` and `record_dormancy_notice` (F16 owner-email support — see below);
+  an inert, service-only `public.starter_dormancy_notices` guard table (RLS default-deny, REVOKE
+  ALL, service_role SELECT only; writes only via the DEFINER recorder); public SECURITY INVOKER
+  wrappers; and a §7 contract DO block that fails closed on any DEFINER/INVOKER/search_path/grant/RLS
+  drift. Purely additive — no existing object is rewritten.
+- `lib/bot/quiet-shop.ts` (new): `gateQuietShop(db, businessId, from, sender, { countryCode, tier })`
+  — the inbound bot-only gate. Mirrors `gateSuspendedCustomer`: fails open on a read error; on pause
+  sends the one approved pointer to the free **web storefront** (`waaiio.com/s/<slug>`, resolving the
+  shop's `slug`) rate-limited to once per 24h per (shop, customer) via `record_dormancy_notice`.
+  (Owner 2026-12-27: corrected from `waaiio.com/m/<code>`, which is the WhatsApp order deep-link and
+  would loop a paused-bot customer back to the paused bot.) When the shop has no slug the pointer
+  falls back to the approved sentence with the link clause removed — no dead `/s/` URL, no invented
+  copy (Reviewer A, 2026-12-27).
+- `lib/bot/flows/executor.ts`: one guard line at the top of `execute()` — the single serve chokepoint
+  all flow/menu/greeting/RSVP/DVA paths funnel through — before any serving; paused shops serve
+  nothing and return. (Reviewer A confirmed `execute()` is the correct single chokepoint for F19
+  "serving"; the few replies outside it — mid-flow restart-confirm buttons, the card-PIN step —
+  require the customer to already be mid-flow and are not F19 serving, so need no gate.) The gate is passed the `country_code` and `subscription_tier` already loaded on
+  the serve path so the common (paying / dormancy-off) case adds no per-step counted DB call.
+- `lib/__tests__/starter-dormancy-db.test.ts` (new, 15 tests): catalog contract + the pause clock
+  (2-month boundary, payment/top-up/customer-order reset, active-orders-never-paused,
+  failed/zero/soft-deleted order ignored, paid-plan never paused, country-off, M505 anchor) + the
+  F16 notice state machine. Real PostgreSQL on the full replay; synthetic country 'ZZ', no real
+  pricing. Added as a dedicated `catalog-oracle` CI step (15 passed, 0 skipped gate) and excluded
+  from the unit job in `scripts/ci-main-app-tests.sh`.
+- `lib/bot/__tests__/quiet-shop.test.ts` (new, 3 tests): locks the paused-reply copy to
+  `waaiio.com/s/<slug>` (never `/m/` or `wa.me`) and the generic fallback.
+- `supabase/catalog-deltas/713_starter_dormancy_pause.json` (oracle-generated).
+
+**Affects / could break**
+- Bot hot path: the gate adds **no per-step counted DB call** while dormancy is off (production
+  today). A paying shop returns in-memory on the `tier` already loaded; a free shop reads only
+  `platform_config_versions` (a process-wide cache table, off the per-step read budget) and calls
+  `is_starter_dormant` only where dormancy is actually switched on for the shop's country.
+- The clock now also reads the `payments` table (successful customer-order payments, amount>0, live
+  rows). Scoped to the shop's `business_id`, `status='success'` (payment_status enum — never
+  `'completed'`), and `deleted_at IS NULL`; it only ever moves the reset later (more activity →
+  less likely to pause), so it cannot cause a shop to pause that would not have before.
+- Does NOT touch `lib/shop/shop-eligibility.ts`, `lib/shop/public-shop.ts` or the web-checkout gate:
+  the web shop and share links stay live for a bot-paused shop by design.
+- F16 owner warning emails (7-day + on-day) are NOT wired here — only their DB support
+  (`due_dormancy_owner_notices` + the guard, both tested). The cron fold and owner-facing email copy
+  are the next slice (copy pending Owner sign-off).
+
+## 2026-12-27 — Nigeria F16: Starter quiet-shop owner warning emails (inert)
+
+Adds the two owner-facing emails for the Starter quiet-shop pause (F19/M713): a 7-day
+warning before the WhatsApp bot pauses, and an on-day "now paused" notice. Copy is
+Owner-approved word-for-word (2026-12-27) and names no month figure (the dormancy window
+is a per-country setting). No new migration — this reuses the M713 DB support that shipped
+with #1622. Inert: nothing sends until the Owner switches dormancy on for a country.
+
+**What changed**
+- `lib/notifications/starter-dormancy-notices.ts` (new): `dispatchDormancyNotices(db, asOf?)`
+  lists `due_dormancy_owner_notices()`, resolves each shop's owner email (`businesses.owner_id`
+  → `profiles.email`), sends the right `businessNotificationEmail` (warning_7day / paused_day)
+  with a dashboard CTA, then stamps `record_dormancy_notice(..., p_window => '0')` once-ever per
+  (shop, kind, episode). Send-then-stamp with a stable idempotencyKey: a failed send is left
+  unstamped and retried next daily run (not lost), and the provider dedups any overlap. Returns
+  `{sent, skipped, failed}` and never throws. `asOf` is test-only; the cron omits it so the DB's
+  own `now()` is the single source of time.
+- `app/api/cron/reply-price-notices/route.ts`: folds `dispatchDormancyNotices(createServiceClient())`
+  into this existing daily cron (08:20), isolated in its own try/catch and reported under
+  `dormancy` in the JSON. No new `vercel.json` cron path (the cron list is already at the cap).
+- `lib/notifications/__tests__/starter-dormancy-notices-db.test.ts` (new, 4 tests): the real
+  helper against real PostgreSQL 17 (full migration replay) through a service-role client shim,
+  only the email provider mocked. Proves the 7-day and on-day emails each go to the owner once
+  with the exact approved wording + dashboard link; a disabled country sends nothing; a shop with
+  no owner email is skipped without being stamped.
+- `.github/workflows/ci.yml`: a dedicated exact-count gate step for the new -db test
+  (4 passed, 0 skipped) on its own template-cloned database.
+- `scripts/ci-main-app-tests.sh`: excludes the new -db test from the no-database unit job.
+
+**Affects**
+- The reply-price-notices daily cron now also dispatches dormancy owner emails. The two crons
+  are independent: a dormancy failure is caught and never affects the reply-price run.
+- No schema change (reuses M713). No country has a dormancy window set, so
+  `due_dormancy_owner_notices()` returns nothing and this helper sends nothing in production
+  until the Owner's gated per-country activation. The copy avoids any month/cost figure.
+
+**What could break**
+- If a country's dormancy window were switched on before this ships, no owner emails would be
+  sent (only the bot pause + customer pointer from F19 would run); this closes that gap.
+- A persistent `record_dormancy_notice` failure after a successful send would re-list the notice
+  next run; the stable idempotencyKey makes the provider dedup it, so no double delivery.
+
+## 2026-12-27 — Directory: proper feature names and "1 service"
+
+**What changed**
+- Feature tags on the Directory page always show a proper name. "appointment" now reads "Appointments". Eighteen other features had the same problem (for example `table_reservation`) and now show the name the dashboard uses.
+- The services button says "View 1 service" for a shop with one service, and "View 2 services" for more.
+
+**Files**
+- `app/(marketing)/directory/DirectoryClient.tsx`
+- `app/(marketing)/directory/__tests__/directory-permanent-links.test.tsx`
+
+**Affects**
+- The words on the Directory's business cards. The names the page already had, such as "Bookings" and "Online Orders", stay the same. Which businesses and features are listed does not change.
+
+**What could break**
+- Renaming a feature in `shared/capabilities.ts` now also renames its Directory tag, unless the page has its own name for it.
+
+## 2026-12-26 — Website: a practice chat that looks and talks like the real one
+
+**What changed**
+- "Try the chat" on the home page is now drawn like WhatsApp on a phone, matched to pictures of the real bot. Visitors can order food, follow a delivery, book a salon or buy a ticket, by tapping or by typing.
+- Beside it, "Meanwhile, at the shop" shows what the owner sees at each step.
+- After the pretend payment, ticket buyers see their tickets and can open them full size.
+- The Delivery page has the same chat, starting with a delivery. It replaces two still conversations.
+- The bot's words come from the bot's own copy. Lines the bot builds inside its flows are checked against those flows by a test.
+- The old demo (`LiveBotDemo`) is removed. Its wording was made up and had drifted from the bot.
+
+**Files**
+- `components/marketing/PracticeChat.tsx`, `PracticeChat.module.css` and `practice-chats.ts` (new); `components/marketing/LiveBotDemo.tsx` (removed)
+- `components/marketing/ChatSample.tsx` (also shows the bot's italics and link look)
+- `app/(marketing)/page.tsx`, `app/(marketing)/delivery/page.tsx`, `app/(marketing)/delivery/delivery.module.css`
+- `public/marketing/sample-ticket-*.webp` (seven sample tickets for a made-up event)
+- Tests: `lib/__tests__/practice-chat.test.tsx` (new, replaces the two `live-bot-demo` files), the Delivery, home, Ghana and own-number tests, and the browser smoke test in `e2e/marketing.spec.ts`
+
+**What it affects**
+- Public website only. Nothing in the practice chat is sent, booked or charged, and it makes no network calls. No change to the bot, orders, bookings, payments or the dashboard.
+
+**What could break**
+- A change to the bot's English copy (`flow-localization.ts`) or the customer messages in `rider-dispatch/whatsapp-copy.ts` now shows on the website too.
+- Changing one of the typed lines inside the ordering, booking or ticket flows fails `practice-chat.test.tsx` until the practice chat is changed to match.
+
+## 2026-12-26 — Legal pages name delivery riders, and Terms match the Delivery page
+
+The Owner approved every sentence exactly as written (2026-12-26).
+
+- **What changed:**
+  - Privacy Policy, section 4: a new paragraph says what a delivery rider receives to complete a delivery (the customer's first name, phone number, delivery address, order items and any order note). Section 1.2 now lists the delivery address.
+  - Data Processing Agreement, section 2: the same, as a line in the list of what we process, and "delivery addresses" among the contact information.
+  - Terms, "Deliveries and riders", points 2 and 4: Waaiio Delivery riders are now described "where that service is offered", because the Delivery page says it is not offered yet.
+- **Files:** `app/(marketing)/privacy/page.tsx`, `app/(marketing)/dpa/page.tsx`, `app/(marketing)/terms/page.tsx`.
+- **Tests:** new `lib/__tests__/rider-disclosure-legal.test.tsx`; `lib/__tests__/terms-deliveries-riders.test.tsx` holds the new Terms wording.
+- **What it affects:** the words on these three public pages only. The "Last updated" dates are not changed here; the release sets them.
+- **What could break:** nothing in the app. Riders are named in a sentence, not in the service provider or sub-processor tables, and a test keeps it that way. If what a rider is sent changes (`lib/rider-dispatch/`), these sentences must change too.
+
+## 2026-12-26 — Old wording on the About, White label, blog and Contact pages
+
+- **What changed:** 41 lines that were out of date, or that nobody could prove, now say what the app does today (37 approved by the Owner on 2026-12-26, three that repeated the same claims, and one heading approved after them). Examples: the bot speaks five languages, not seven; the trial covers most Pro and Premium features, not all; customers pay on a payment page, not inside the chat; and the made-up results are gone. The founder story keeps its mission line without the numbers.
+- **Files:** `app/(marketing)/about/page.tsx`, `app/(marketing)/white-label/page.tsx`, `app/(marketing)/blog/posts.ts`, `app/(marketing)/contact/ContactForm.tsx`, `app/llms.txt/content.ts`, `components/marketing/Footer.tsx`.
+- **About heading:** "WhatsApp can't be automated" is now "Answering by hand takes too long" (approved by the Owner on 2026-12-26). The old heading was untrue and did not fit the line under it.
+- **Footer:** the "Loyalty & Referrals" link is now "Loyalty", because the Features page it opens lists loyalty points but not referrals.
+- **What it affects:** words only. No layout, price or fee changes.
+- **What could break:** adding a business type or switching on a language fails `lib/__tests__/marketing-true-counts.test.tsx` until the number on these pages is changed with it.
+
+## 2026-12-26 — Help page rebuilt with answers that match the dashboard
+
+- **What changed:** the Help page has the agreed design and shorter answers, each checked against the dashboard and the bot as they are today. Answers that were wrong are corrected, for example: typing "cancel" does not cancel a booking, there is no way to block a single time yet, and the bot speaks five languages, not seven.
+- **Files:** `app/(marketing)/help/page.tsx`, `app/(marketing)/help/questions.tsx` (new; replaces `HelpClient.tsx`), and small additions to the FAQ page's list so both pages share it: `app/(marketing)/faq/FaqList.tsx`, `app/(marketing)/faq/page.tsx`, `app/(marketing)/faq/questions.tsx`, `components/marketing/FaqItem.tsx`.
+- **Contact:** "Message our team" opens the Contact page, which lists the official team numbers. The old button used a number that is not on the official list.
+- **What it affects:** the public Help page. The FAQ page looks and reads the same. The dashboard's own help page is unchanged.
+- **What could break:** renaming a dashboard menu item or setting that an answer names fails `lib/__tests__/help-page.test.tsx` until the answer is changed with it.
+
+## 2026-12-26 — Features page rebuilt to the agreed design
+
+- **What changed:** the Features page now lists what a business can do in five groups (Bookings, Selling, Getting paid, Keeping customers, Running the shop), in plain words, with a Pro or Premium label where a plan is needed. It replaces cards that claimed things the app does not do or that were out of date, such as checking customers' identity, removing all Waaiio branding, webhooks for bookings and orders, and a full audit trail.
+- **Files:** `app/(marketing)/features/page.tsx`, `app/(marketing)/features/features.module.css` (new), `components/marketing/SiteIcon.tsx` (13 more icons), `components/marketing/Footer.tsx` (the Ordering and Ticketing links now go to the Selling group).
+- **Plan labels** come from `CAPABILITY_TIER_REQUIREMENTS` in `shared/capabilities.ts`, the list the dashboard uses. Team logins, voice notes and languages are not in that list, so their labels are written by hand and a test compares them with the limits the app enforces.
+- **Online store:** that row shows only when `NEXT_PUBLIC_SHOP_URL` is set, the same as on the home and FAQ pages.
+- **What it affects:** the public Features page and two footer links. No change to pricing, plans or the dashboard.
+- **What could break:** links from other sites to `/features#scheduling`, `#payments` and `#engagement` still work. Moving a feature to another plan changes its label here, and `lib/__tests__/features-page.test.tsx` then needs the agreed list updated.
+
+## 2026-12-26 — The practice chat's booking summary uses the bot's own title
+
+Follow-up from the review of PR #1593.
+
+- **What changed:** in the "Book a salon" practice chat, the summary was headed "Appointment Summary". The real bot heads it with the shop type's own title, so for a salon it says "Appointment Confirmed Summary". The practice chat now builds that title from the same setting as the bot, so it follows the bot if the setting changes.
+- **File:** `components/marketing/practice-chats.ts` (one line).
+- **Tests:** the table in `lib/__tests__/practice-chat.test.tsx` that compares the practice chat with the bot's code now also holds the other typed lines the review listed (47 in all), and looks for each one in the chat it belongs to.
+- **What it affects:** the practice chat on the home and Delivery pages only. The bot is unchanged.
+- **What could break:** changing one of those lines in the bot fails the test until the practice chat is changed with it. That is the point of the table.
+
+## 2026-12-26 — Record reminder notifications correctly and throttle payout nudges
+
+**What changed.** The two reminder cron jobs stored their "already reminded" record with a `type` value that `notification_type` does not hold (`payout_nudge`, `subscription_reminder`), the insert error was discarded, and each job read that same absent value back as its own repeat guard. No record was ever stored and no guard ever matched. For the payout reminder that meant a shop with money waiting and no bank account could be reminded on **every daily run** instead of weekly, by email and WhatsApp. The subscription job fires only at exactly 7 days and 1 day before expiry, so it did not repeat daily, but its 24-hour guard never matched either, so a second run on the same day sent the same email again.
+
+The kind now lives in `metadata.kind`, where no enum constrains it, and one module owns both the write and the read so the two cannot drift apart again.
+
+**Files.**
+- `lib/notifications/reminder-record.ts` (new) — `recordReminder` and `remindersSince`. `type` is pinned to `'system'` and `channel` to `'email'`, typed to those single values rather than to the enums. The insert error is returned rather than discarded, and every failure is logged **and** reported through `reportFailure` with `area: 'cron'`, the op, the job and the shop's `businessId`.
+- `app/api/cron/payout-nudge/route.ts` — guard read and record write go through the module; the record is now stored **before** the email and WhatsApp, so a storage failure cannot leave a sent reminder with nothing to stop tomorrow's run. If the record cannot be stored, that shop is held back for the run and tried again on the next one. Both send-failure paths now carry `business_id` and report through `reportFailure`; a merchant-chosen shop name is not an identifier. Both inspect the **returned value as well as a throw**: `sendEmail` resolves `{ success: false }` for a provider rejection and for exhausted retries, and the WhatsApp orchestrator returns `{ sent: false }`, so a `try/catch` alone would have left the shop suppressed for seven days with nothing reported — the opposite of what this change is for. A deliberate messaging suspension is still excluded, because `direct-route-attempt.ts` rethrows that guard error rather than returning `{ sent: false }`.
+- `app/api/cron/subscription-expiry/route.ts` — the same module for its guard read and its three record writes; each write stays exactly where it was.
+- `lib/__tests__/payout-one-sum.pg.test.ts` — nine criteria on the real migrated schema (one record per run with a title and allowed values; a second run the same day sends nothing; still skipped from inside the window; reminded again past seven days; a forced storage failure reports the shop and sends nothing; wording, channels and figures unchanged; the read matches its own kind and not the other; the record precedes the send; the broadcast-history pair is never written). Its shared `sendEmail` stub became a `vi.fn` so one test can make a send fail; behaviour for every existing test is unchanged.
+- `lib/__tests__/subscription-reminder-throttle.pg.test.ts` (new) + `lib/__tests__/fixtures/reminder-expiry-client.ts` (new) — the expiry half at route level: all three branches, the second-run throttle, the merchant page's own query shape, and a storage failure reported with the shop's id.
+- `lib/__tests__/issue-219-notification-enum-db.test.ts` — three catalog assertions: `system`/`email` are valid, `payout_nudge`/`subscription_reminder` are not, and `queued` is the `status` default the payout record relies on.
+- `lib/__tests__/helpers/pg-supabase.ts` — two gaps this work exposed: the shim had no `.contains()` at all (jsonb `@>`, which the new read uses and PostgREST sends as `cs=`), and it read PostgREST's `!inner` as a foreign-key name rather than a join modifier, so any route using `businesses!inner (...)` could not be tested through it.
+- `.github/workflows/ci.yml` — a step for the new suite, immediately after the `#219` step, with a bare `test -f` under `set -euo pipefail` rather than that step's `hashFiles()` guard: this file is the only proof of the whole expiry half, so a renamed or deleted file must turn the job red instead of skipping green. The payout suite's exact-count gate goes from 40 to 49.
+- `scripts/ci-main-app-tests.sh` and `scripts/ci-isolated-pg-tests.sh` — the new suite is excluded from the no-Postgres job and from the isolated-PG glob. The second matters: that glob is `find lib -name '*.pg.test.ts'` with an opt-out list, so **any** new file of that name is enrolled automatically and run against a database that carries only part of the schema.
+- `lib/__tests__/own-number-shared-bot-db.test.ts` — the `invoices` call count goes 24 → 26, with the reason in the file. That count is of the test client's own query log, and `invoice.flow.ts` selects `businesses!inner(...)`, which the client used to refuse, so the two reads behind it never ran there. Mutation proof: reverting the one `!inner` line puts it back to 24 and moves no other count (`loyalty` 27 and `my subscriptions` 24 are unchanged). All four suites that read that log were checked.
+
+**What it affects.** How often a merchant hears from us about money waiting and about an expiring subscription, and whether either reminder is visible afterwards. Reminder rows now appear on the merchant Notifications page and the platform-wide admin list, with a title; before the fix no row existed at all. Who is reminded, when the cadence boundary falls, the wording, the channels, the 50-per-run cap and the money figures are unchanged.
+
+**What could break.** A new payout reminder reads **"queued"** in Waaiio's own admin list even though its email was sent, because the record is written before the send and `service_role` holds no `UPDATE` on this table in the migration files; merchants never see that label. Recording before sending also means a **send** failure now suppresses that shop for up to 7 days; that is deliberate, and both failure paths report the shop so it is findable. `channel='email'` is load-bearing, not cosmetic: `type='system'` with `channel='whatsapp'` is the marker the merchant's Broadcast history selects on, so a reminder written on that pair would appear as a WhatsApp broadcast the merchant sent. The expiry job's pre-existing `'delivered'`-at-write-time is optimistic by the same reasoning — and, with the email client's real contract written down above, plainly so for a **refused** send and not only a thrown one — and is **not** changed here; it is recorded as a follow-up, along with the seven `transfer_proof_received` bot flows that share this defect's shape.
+
+**Not changed.** No migration, no schema change, no RLS, policy, grant or function change, and no migration number claimed — an existing test (`lib/__tests__/admin-query-giving.test.ts`) pins `notification_type` to its five values and forbids `ALTER TYPE`, so the enum-extension alternative fails CI by design. Requirements and acceptance ledger: #1573 @ r14.
+
+## 2026-12-26 — F18/S12 slice 7: cadence + discount display UI (display only, inert)
+
+Surfaces the billing-cadence choice (monthly / every 3 months / yearly), its saving and renewal date, wherever a plan price is shown. Display only — the server already decides eligibility and amounts (slices 1–6); no migration, no schema/RLS change, no money movement. Fully inert on merge: every country defaults to month-only (`resolveCountryIntervals` → `['month']`), so no cadence chooser appears and no live shop changes until the Owner-gated activation.
+
+**What changed**
+- `app/api/public/pricing/route.ts` — the public pricing DTO now returns, inside the requested `country` object, a `billing` field: the enabled cadences (`resolveCountryIntervals`) and, per paid tier, the term total + saving % for each enabled non-month cadence. Amounts are computed with the same `expectedIntervalMinor` authority the subscribe/verify charge path uses, so the displayed price equals the charged price. Top-level DTO keys are unchanged (7); `billing` is country-scoped and never added to the `countries` picker list, so no other country's config leaks. Keeps ISR + fail-closed 503.
+- `app/(marketing)/pricing/page.tsx` — adds a cadence chooser ("Pay monthly / Pay quarterly / Pay yearly") shown only where more than monthly is enabled; shows the per-cadence price, "You save X%", "Renews {date}", a "credit still arrives monthly" note, and the cancel-refund rule (incl. the 180-day fallback) for prepaid cadences. Removes the "Annual billing coming soon" teaser (Q2 = Option A).
+- `app/get-started/OnboardingWizard.tsx`, `app/get-started/steps/StepPlan.tsx`, `app/get-started/steps/types.ts` — the onboarding `billingInterval` becomes state defaulting to `month`; `StepPlan` renders the same cadence chooser (paid plans only, where enabled) with the term total, saving, renewal, credit-monthly note and cancel-refund rule, and passes the chosen interval to the existing subscribe/verify calls. If the chosen cadence is not enabled for the current country it falls back to monthly, so the subscribe gate is never handed a refused interval.
+- `admin/src/pages/Subscriptions.tsx` — the admin subscription view now labels a `quarter` row correctly: `/qtr` suffix and `amount ÷ 3` MRR normalization (S12(g)), alongside the existing year/month handling.
+
+**Copy note (Owner):** cadence wording follows the Owner's Q1 = Option B decision; the Owner retains final review of the rendered strings before enablement. The cancel-refund wording is owned by slice 6 — reconcile the exact string with slice 6's approved copy before enablement.
+
+**Tests**
+- `lib/__tests__/public-pricing-projection.test.ts` — adds slice-7 cadence-billing proofs: inert month-only default, enabled cadences with per-tier term totals equal to `expectedIntervalMinor` (display == charge), per-country interval-discount override, country-scoped billing (no cross-country leak), and top-level keys unchanged. Updates the two tests that encoded the pre-slice-7 monthly-only assumption to the new approved behavior.
+- `lib/__tests__/marketing-country-pricing.test.tsx` — adds a rendered proof that the cadence chooser shows the saving + renewal when enabled and never a "coming soon" teaser.
+
+**What could break**
+- Any consumer of `/api/public/pricing` that asserts the exact `country` object shape must allow the new optional `country.billing`. Top-level keys are unchanged. The onboarding `billingInterval` is now state (default `month`) rather than a const; it is still never read from a URL param.
+
+## 2026-12-26 — Subscription cancel-refund foundation (F18/S12 slice 6, inert)
+
+Adds the inert foundation for refunding the unused whole months when a shop cancels a prepaid
+quarter/year subscription mid-term. Nothing is switched on: quarter/year purchase is still refused
+until a country's billing intervals are enabled (slice 5 gate, off by default), so no refund request
+can be produced in production yet. Enablement, merge and release stay separate Owner gates.
+
+**What changed**
+- `supabase/migrations/710_subscription_cancel_refund.sql` (new):
+  - Extends the admin step-up action CHECK with `subscription_cancel_refund` (reuses the existing admin
+    step-up mechanism; guarded against drift from the prior cumulative list before the re-ADD).
+  - New table `public.subscription_refunds` — the refund record and its audit trail (admin actor,
+    step-up id, provider refund id/status, months refunded, amount). RLS default-deny; a shop owner
+    reads only its own business's rows; service_role reads; rows are written only by the RPCs below.
+  - Two `subscription_private` SECURITY DEFINER RPCs (search_path pinned, service_role-only) behind
+    public SECURITY INVOKER wrappers: `open_subscription_cancel_refund_request` (merchant cancel —
+    opens a pending request, moves no money, prorates the unused WHOLE calendar months from signup,
+    refuses past the provider 180-day window, idempotent by operation_id) and
+    `complete_subscription_cancel_refund` (admin step-up — records the provider refund outcome,
+    idempotent, replay-safe).
+- `lib/payments/subscription-expected-price.ts`: extracts the shared country→plan→price→discount
+  resolution (no behaviour change to `resolveExpectedPlanPrice`) and adds `resolveDiscountedMonthlyRate`
+  plus the pure `discountedMonthlyMajor` — the floored discounted monthly rate used for proration, which
+  can never over-refund (rate × whole months ≤ the term total charged).
+- `app/api/subscriptions/cancel/route.ts`: after a successful downgrade, opens a cancel-refund request
+  for a prepaid quarter/year charge. Inert and non-blocking — never fires in production yet, and a
+  failure here never undoes the downgrade (the existing downgrade-only behaviour is unchanged).
+- `app/api/admin/subscriptions/[id]/refund/route.ts` (new): admin approves a pending request with a
+  single-use step-up; the provider refund runs against the original charge on Waaiio's own platform
+  account (never a bank transfer), and only on provider success is the request marked refunded.
+- `supabase/catalog-deltas/710_subscription_cancel_refund.json`: the oracle-generated PostgreSQL 17
+  catalog delta for migration 710 (release-gate V3).
+- `docs/ops/710-subscription-cancel-refund-rollback.sql`: the rollback runbook — drops the new objects
+  and restores the step-up action CHECK to its M688 definition (validated on disposable PostgreSQL).
+- CI wiring: a dedicated PostgreSQL-17 full-replay step runs the cancel-refund DB test (14, zero skips),
+  the test is excluded from the blanket Main App run like every other `-db` test, and M688's rollback
+  proof now excludes M710 (M710 rewrites the same step-up CHECK), mirroring how M682's proof excludes M688.
+
+**What it affects / could break**
+- `subscription-expected-price.ts` is imported by the onboarding subscribe/verify routes and both
+  payment webhooks; the refactor is behaviour-preserving and covered by the existing pricing tests.
+- The step-up action CHECK is redefined; the migration asserts every prior action is preserved and the
+  literal count is unchanged before and after.
+- `public.subscription_refunds` is a new public table; reports that sum `subscription_payments`
+  (M592/M594 plan revenue) are deliberately untouched, so plan-revenue figures keep their exact meaning.
+
+**Tests**
+- `lib/__tests__/subscription-cancel-refund-db.test.ts` (new, disposable PostgreSQL): catalog contract,
+  proration formula, 180-day window, eligibility/authorization, idempotency, and the completion state
+  machine — synthetic amounts only, asserting the formula and state machine, never a country's figures.
+- `lib/__tests__/subscription-interval-pricing.test.ts`: adds the `discountedMonthlyMajor` formula and a
+  no-over-refund property check.
+
+## 2026-12-26 — F18/S12 slice 5: open the billing-interval purchase path (quarter/year), inert
+
+**What changed.** The subscription purchase path can now accept a non-month billing interval end-to-end,
+but only where a country enables it and a per-interval provider plan code is configured. Inert by default
+(no country enables non-month and no per-interval codes are set), so the monthly path is unchanged.
+
+- `lib/payments/billingInterval.ts` — re-added `billingPeriodEndFrom(start, interval)`: month keeps the
+  long-standing fixed 30-day window byte-for-byte; quarter/year add 3/12 calendar months (UTC, pure).
+- `app/api/onboarding/subscribe/route.ts` — the old blanket month-only refusal is replaced by the
+  per-country interval gate (`isIntervalEnabled`, M705). Paystack and Stripe select the per-interval
+  provider plan code (`resolveProviderPlanRef`, M707) and charge the server-recomputed interval amount
+  (`resolveExpectedPlanPrice`); the interval and an `expected_amount_minor` price-lock record are written
+  to provider metadata. Month stays byte-for-byte. **Flutterwave stays month-only** (its per-interval ref
+  resolves null → the existing "plan not configured" refusal); its durable-intent machinery is untouched.
+- `app/api/onboarding/verify/route.ts` — accepts any known interval (month/quarter/year) from the
+  server-set, provider-held metadata; refuses unknown/missing. The **server recompute is the amount
+  authority** for the interval the evidence carries (never the metadata price-lock), and the subscription
+  term end is interval-correct. Stripe month is unchanged.
+- `app/api/payments/stripe-webhook/route.ts`, `app/api/payments/webhook/route.ts` — the subscription
+  activation (Stripe checkout) and renewal (Paystack) paths record the real interval and an
+  interval-correct period end; non-month amounts are governed by the same server recompute. The Paystack
+  renewal reads the interval from the subscription row (a renewal charge carries no checkout metadata).
+
+**Known gap (deferred by design).** Flutterwave cadence is deferred to the slice where a Flutterwave
+country needs it; Flutterwave remains month-only this slice, refusing any non-month subscribe. This is
+intentional, not an omission — there is no reachable half-built non-month path on Flutterwave.
+
+**What it affects.** Subscription checkout, onboarding verification, and the two subscription webhooks.
+No migration: the DB interval CHECKs were already widened (M705 for subscriptions, M708 for
+`activate_paid_subscription`); the amount price-lock rides provider metadata, not a new column.
+
+**What could break.** The monthly path is the risk surface. It is kept byte-for-byte (separate code
+branch; amount and 30-day term unchanged) and is covered by the existing month tests, which stay green.
+Non-month is inert until a country and per-interval codes are configured, and until the Owner-gated
+switch-on.
+
+## 2026-12-26 — Nigeria pricing F18/S12 (slice 4): interval acceptance at activation + interval-aware amount authority
+
+Teaches the paid-activation function and the subscription amount-authority helper about quarter and year
+billing intervals, as an inert foundation. Every purchase path — subscribe, the confirmation handlers
+(verify and both webhooks) — still accepts only `month`, so no shop can start a non-monthly purchase and
+nothing changes for any live country. The widened activation CHECK is pure defence-in-depth and is never
+reached in production until a later slice opens a cadence for purchase.
+
+**What changed**
+- `supabase/migrations/708_activate_subscription_interval_acceptance.sql` — widens the two interval CHECKs
+  inside `activate_paid_subscription` (step 2e payment evidence, step 6a defence-in-depth) from month-only to
+  month/quarter/year. Every other line of the M418 body is reproduced verbatim; amount authority stays
+  `v_sub.amount` and the period end stays the provider-reported value, so no amount or period logic changes.
+  Rollback: `docs/ops/708-activate-subscription-interval-acceptance-rollback.sql`.
+- `lib/payments/billingInterval.ts` — adds `intervalMonths` (month 1 / quarter 3 / year 12), a pure helper
+  for the amount formula.
+- `lib/payments/subscription-expected-price.ts` — `resolveExpectedPlanPrice` takes an optional `interval`
+  (default `month`, byte-for-byte the old behaviour) and returns the interval-correct expected amount;
+  extracts a pure, exported `expectedIntervalMinor(monthlyMajor, interval, discountPct)`. Non-month amounts
+  prepay `intervalMonths` months of the (M691-overridable) monthly price, less the interval discount
+  (`quarterly_discount_percentage` / `annual_discount_percentage`, with the M692 per-country override). The
+  discounted total is computed with integer-intermediate arithmetic (multiply before dividing) so it floors to
+  whole major units — the Owner-approved naira model — without binary-fraction drift dropping a whole unit at
+  unusual percentages. This helper is foundation for the purchase-open slice; no production caller passes a
+  non-month interval yet.
+
+**What could break**
+- A quarter/year payment would now pass activation's interval CHECK, but no path can produce one: subscribe
+  and all three confirmation handlers still refuse non-month, so the CHECK is unreachable in production. The
+  marketing page still says annual "coming soon"; offered-ness is unchanged.
+- The `month` price path is unchanged (rounds to minor units, no discount), so existing monthly billing is
+  unaffected.
+
+**What was proven**
+- `lib/__tests__/subscription-interval-pricing.test.ts` (pure arithmetic, synthetic amounts),
+  `lib/__tests__/activate-subscription-intervals-db.test.ts` (real-PG M708 acceptance + idempotency, own CI
+  step), and `lib/__tests__/subscribe-now-db.test.ts` (annual now activates at the DB level; a `'week'` case
+  keeps the negative path; the null case is unchanged). M708 is wired into the M598 ci-verify rollback/reapply
+  chain and the catalog-oracle delta.
+
+**Not in this slice**
+- Opening subscribe / verify / the webhooks to non-month, the per-interval provider plan-code selection
+  (`resolveProviderPlanRef`, M707), interval-correct period-end in the confirmation handlers, the amount pin at
+  checkout, cancel-refund proration, agent-pay release and admin quarterly/yearly display (later slices). No
+  country is enabled.
+
+## 2026-12-26 — Agent pay foundation (F14/F15/S5, inert)
+
+Adds the database foundation for agent pay: a referral agent earns a fixed per-paying-shop-per-month
+commission (a country setting, two bands over a 24-month clock), accrued monthly, paid out by an admin with
+step-up, and reversed when a subscription is cancel-refunded. Inert until an Owner enables a country — no
+agent, no enabled country and no ledger row exist, so nothing accrues or pays, and the refund path keeps
+its current behaviour.
+
+**What changed**
+- `supabase/migrations/712_agent_commission.sql` — new:
+  - Service-only tables (RLS default-deny, service_role read only, no direct writes): `public.agents`,
+    `public.business_agents` (shop↔agent link + 24-month clock anchor; a later agent change does not reset
+    the clock), `public.agent_commission_settings` (per-country band amounts + switch + term; no country
+    seeded here), `public.agent_commission_ledger` (one idempotent row per shop per paid month; copies
+    payment facts so it survives business deletion), `public.agent_payouts`.
+  - `agent_private` schema with SECURITY DEFINER functions (`search_path=''`, service_role-only):
+    `accrue_agent_commission` (monthly, idempotent; band 1 in clock months 2–12, band 2 in 13–24 only when
+    the agent meets the paying-shop threshold that month, nothing in month 1 or past the term; only success
+    upgrade/renewal charges that cover the month; prepaid releases month by month), `generate_agent_payout`
+    (snapshots the unpaid balance into one approved payout), `mark_agent_payout_paid` (CAS approved→paid,
+    requires step-up + transfer reference). Public SECURITY INVOKER wrappers for each.
+  - In-place rewrite of `subscription_private.complete_subscription_cancel_refund` (M710's function): on a
+    successful refund it now reverses, in the SAME transaction, the agent commission for the refunded months
+    of the refunded payment (the last `months_refunded` months of that payment's coverage, scoped to that
+    charge so an earlier charge or a used month is never touched), and records their sum in
+    `reseller_reversal_minor` (was a documented no-op); accrual likewise never earns a refunded month. All
+    other behaviour, the signature and the idempotent replay are unchanged.
+  - Adds the `agent_payout_mark_paid` admin step-up action (drift-guards the live M710 action set first).
+- `docs/ops/712-agent-commission-rollback.sql` — reverses M712 to the exact M710 state. Runs BEFORE M710's
+  own rollback (in-place-rewrite ordering): restores M710's function body first, then drops the agent
+  objects, then restores the M710 step-up action CHECK.
+- `supabase/catalog-deltas/712_agent_commission.json` — oracle-generated catalog delta (PG17).
+- `lib/agents/commission.ts` — typed service-role wrappers over the three public RPCs. No caller yet.
+- `lib/__tests__/agent-commission-db.test.ts` — disposable-PostgreSQL proof of the catalog contract, the
+  accrual bands/clock/eligibility/idempotency, the payout CAS, and the refund reversal. Synthetic amounts.
+
+**What it affects / could break**
+- `complete_subscription_cancel_refund` is rewritten in place; the existing admin subscription-refund route
+  calls it unchanged. With no agent ledger rows it reverses nothing, so the refund path is behaviour-
+  preserving until agent pay is enabled. Regression covered by the M710 and M712 db tests.
+- The admin step-up action CHECK gains one action; the drift guard fails closed if the live set has drifted
+  from M710's.
+- No Nigeria (or any) figure is in this change; band amounts are settings added at enablement.
+
+**Follow-up (not in this PR)**: the monthly accrual cron, admin agent-management + payout UI (F14/F2/F9),
+and per-country enablement. Agent-payout activation stays an Owner gate.
+
+## 2026-12-26 — The M689 rollback no longer claims M690 can be reversed
+
+**What changed:** `docs/ops/689-country-fee-rollback.sql` said "M690 (the three recurring-subscription finalisers) is reversed by its own rollback". There is no such rollback, and that sentence was what made the file's `DROP FUNCTION` look safe. The comment now says what is true and warns against the unsafe sequence it implied.
+
+- No SQL changed. Comment only, in two places: the header warning and the drop-site note above `DROP FUNCTION`.
+- M690's three finalisers call `private.country_fee_for_country(...)` by name at runtime, and this file drops exactly that function. Running it while M690 is applied leaves those finalisers calling a function that no longer exists.
+- The drift guards would not notice: PostgreSQL does not track function-body call dependencies, so the finalisers' definition text and catalog hash are unchanged. The old comment used that fact as if it were an argument about runtime safety. It never was.
+- The comment now says plainly: do not run this file while M690 is applied, reverse M690 first, and M690's reversal still has to be written.
+
+**Files:** `docs/ops/689-country-fee-rollback.sql` — the header comment and the comment above the `DROP FUNCTION` lines.
+
+**What it affects:** What an engineer reads while reversing a migration, which is usually under pressure. No code path, no schema, no test.
+
+**What could break:** Nothing at runtime. The named risk is unchanged, and is now stated rather than implied.
+
+**M686 and M690 rewrite functions in place and have no reversal path.** That property, not the absent file, is what makes them dangerous, and reversing each one means something different:
+
+- **M690** — three entries, all `modify`: `finalize_paystack_recurring_charge`, `finalize_stripe_recurring_charge`, `finalize_token_recurring_charge`. Reversing it means restoring three bodies.
+- **M686** — five entries: **three `modify`** (`business_reply_status`, `reply_fair_use_authorize`, `reply_fair_use_problem`) and **two `add`** (`private.reply_fair_use_for_country`, `private.reply_fair_use_limits_problem`). Reversing it means restoring three bodies **and dropping two functions it created**. A reversal that only restores bodies leaves those two orphaned.
+
+Neither delta records a prior state: across all eight entries every one carries `after`, `after_sha256`, `identity` and `operation`, and none carries a `before`. So for the five rewrites, reconstructing a prior body means working back through migration history by hand; for the two additions the question does not arise, because reversing those is a drop. M686's missing reversal was recorded nowhere at all until this entry.
+
+Across the release range at the prepare target, 680 to 707, **three** migrations have no rollback script: **680, 686 and 690**. M680 is the lower risk of the three — a policy scope, reversible by restating the policy — but it is named here rather than implied.
+
+## 2026-12-26 — New `legal-reading` skill: most protective middleman posture (recommend & draft only)
+
+**What changed:** Added a new agent skill, `legal-reading`, that guides an agent to produce a per-country, per-feature legal "reading": read the relevant law/regulator rules/provider terms (with sources and SHA-256 of downloaded primaries), give a recommended verdict (allowed / not allowed / unclear) resting on the exact rule, recommend the most protective SaaS-middleman posture (liability on whoever owns the money — the merchant or rider, never Waaiio), and draft the feature-specific and general liability terms for a lawyer to check. Output mirrors the existing signed per-country reading shape so it feeds the same product gate.
+
+- New files only: `.agents/skills/legal-reading/SKILL.md`, `.agents/skills/legal-reading/references/reading-template.md`, `.agents/skills/legal-reading/references/middleman-terms.md`, and the symlink `.claude/skills/legal-reading -> ../../.agents/skills/legal-reading` (matching how every other skill is wired).
+- The skill enforces four hard rules in its own instructions: (1) it is never the final legal authority — every output ends "Recommendation only — NOT legal advice. Requires a qualified lawyer's review and the Owner's signature before anything opens"; (2) two tiers — Tier A low-risk wording may be recommended as final, Tier B (opens a country, touches regulatory permission, or allocates money/liability) is recommend-only and must not be marked "allowed" on the agent's authority; (3) default to the most protective middleman posture, subject to the custody policy; (4) private legal material stays out of the public repo — readings live in `~/Documents/Waaiio-work/` and are referenced by name + hash only.
+- The reading template is modelled on the existing signed Nigeria fee pass-on reading (private), so a finished reading drops into the existing per-country gate without inventing a new shape.
+
+**Files:** `.agents/skills/legal-reading/SKILL.md`, `.agents/skills/legal-reading/references/reading-template.md`, `.agents/skills/legal-reading/references/middleman-terms.md`, `.claude/skills/legal-reading` (symlink), and this fragment.
+
+**What it affects:** Tooling only. The skill is a research-and-drafting aid invoked on demand (e.g. `/legal-reading`, or "can we do X in <country>", "who bears the risk", "terms for X"). It does not touch any runtime code path, schema, migration, config, or gate. No country's feature status changes. It explicitly does not wire itself into the admin commercial-settings writer or any live gate — flipping a country on remains a separate, Owner-authorized step after a lawyer and the Owner sign a reading.
+
+**What could break:** Nothing at runtime — no application code, schema, or test is touched. The only risk is misuse of the skill's output, which the four hard rules are written to prevent: the skill never issues a final verdict, never marks a liability-bearing item "allowed" on its own authority, and routes every real decision to a qualified lawyer and the Owner's signature.
+
+## 2026-12-26 — The managed web-shop card charge carries the passed-on payment fee (6c)
+
+**What changed.** The managed web-shop card checkout can now charge the sale plus the passed-on
+payment fee and store both. It is **off in every country**: no country carries an "allowed" reading
+and no shop can be switched on, so the writer always answers "no line", no line is ever passed, and
+every figure is exactly what it was. Approved requirements: issue #1608 revision r6.
+
+**Files.**
+- `supabase/migrations/711_customer_fee_web_shop_card.sql` (new): **four** functions rewritten in
+  place. The inner M647 prepare gains the line, the goods figure it was computed for and the config
+  version it was pinned against; the M651 caller passes them through; the public wrapper takes them
+  from the application; and `private.web_bank_service_status_647`'s payload gains the order's own
+  total, because the application cannot read `public.orders` — no role but `postgres` holds a
+  privilege on that table, so every read of it goes through a `SECURITY DEFINER` function, and this
+  one already reads that order row under the customer's own scope. The status rewrite is in place
+  with the same signature and one added key: no new overload, nothing dropped. The superseded
+  prepare overloads are dropped, and both facts are asserted over `pg_proc`.
+- `docs/ops/711-customer-fee-web-shop-card-rollback.sql` (new): restores the M647/M651 definitions
+  exactly as they stand at `6f9e948ac`. **It must run before M651's own rollback**, which grants
+  EXECUTE on the seven-argument prepare pair this migration drops.
+- `lib/shop/web-bank-card.ts` and `lib/shop/web-bank-service.ts`: the route takes the order total
+  from the status payload it already holds (`ManagedStatus.total_amount`, optional), asks
+  `resolveCustomerFeeForPayment` for the line, and passes it with that total and the config version
+  into prepare. It reads no new table and changes no grant. No split figure changed.
+- `lib/__tests__/customer-fee-web-shop-card-711.pg.test.ts` (new, 11 tests) and
+  `lib/shop/__tests__/customer-fee-web-shop-card.test.ts` (new, 7 tests).
+- `.github/workflows/ci.yml`: a full-replay PostgreSQL job for the new suite, a counted gate for the
+  handler suite, and M711's rollback added ahead of M651's in the five jobs that roll that slice back.
+
+**What it affects.** Only the managed web-shop card path. The database stores one computed total in
+three places — the card attempt, the M644 provider binding and `payments.amount` — because
+`web_tender_payment_guard_640` refuses a payment INSERT whose amount is not the claimed attempt's,
+and bind, dispatch, context and the terminal observation each compare the same figure. Waaiio's own
+fee still answers to the sale alone, so the provider split arrangement is untouched. A taxable order
+carries no line and keeps today's figures. The legacy (v0) fee policy can never carry one.
+
+**What could break.** Any later in-place rewrite of these three functions must roll back after M711,
+not before, or M651's rollback will fail on a missing function — that is why the five jobs above
+changed. A line is accepted only when the goods figure the application passed is the order total the
+database reads and the config version matches the one the payment pins; anything else stores the sale
+alone, which is a silent refusal by design (fail closed) and is reported by the application's own
+failure path, not by the database. A status payload without `total_amount` carries no line either,
+and the charge still goes through. Any later in-place rewrite of the status function must roll back
+after M711, for the same reason as the prepare chain.
+
+**Still required before any country opens:** the pre-enablement gate PR (G1/G1b/G2/G3), including the
+split distribution at `lib/shop/web-bank-card.ts:210-211`, which this change deliberately leaves alone.
+
+## 2026-12-26 — The shop's own switch for passing the payment fee on (M706)
+
+Third slice of the approved pass-on payment fee build (F1, F2, F3, F4, F7, F53, B5, B7, B8, S10,
+S24, and the server half of S30). It ships switched off and reaching nobody: no country carries an
+"allowed" reading, so the route can only ever answer "locked", and a test in the migration's proof
+pins that rather than leaving it a belief.
+
+**What changed**
+
+- `supabase/migrations/706_customer_fee_shop_switch.sql` — new. Two tables, one writer:
+  - `public.customer_fee_shop_settings`, one row per shop: on or off, who ticked the statement,
+    when, and which version of it. A database check makes "on with no recorded tick" impossible.
+  - `public.customer_fee_shop_changes`, one row per change, append-only.
+  - `private.customer_fee_set_shop_switch` writes both in one step, and its public `svc_` wrapper
+    is what the server calls. Granted to `service_role` only, as every sibling is.
+- `docs/ops/706-customer-fee-shop-switch-rollback.sql` — new. Drops only what M706 created.
+- `app/api/businesses/[id]/customer-fee/route.ts` — new. GET answers the settings section; PUT
+  turns the fee on or off. Checks login, ownership, the country, the money route and the shop's
+  tax setting. Turning it off is never blocked.
+- `lib/payments/customerFeeShop.ts` — new. The statement and its version, the money-route mapping,
+  the currency conversion factors, and the worked example.
+- `lib/business-metadata/merge.ts` — one key added to the owner-writable list, for the dashboard
+  notice the owner can close.
+- `.github/workflows/ci.yml`, `scripts/ci-main-app-tests.sh` — the new database proof gets its own
+  step with a hard count, and is excluded from the main suite like every other `-db.test.ts`.
+- Tests: `lib/__tests__/customer-fee-shop-switch-db.test.ts` (19, real PostgreSQL 17 on the full
+  replay), `lib/payments/__tests__/customer-fee-shop.test.ts` (15) and
+  `lib/__tests__/customer-fee-shop-route.test.ts` (10, the real handler).
+
+**What it affects**
+
+Nothing that runs today. The tables are empty, the route is reachable but can only refuse, and no
+payment path reads any of it yet. Reuses the merchant tax-settings table and route shape, and
+M628's change-history table.
+
+**What could break, and what was done about it**
+
+- **The owner's browser writing the switch directly.** The table this one is modelled on grants
+  `authenticated` INSERT and UPDATE, which would make the API's country, route and tax checks
+  optional. This table grants the owner SELECT on its own row and nothing else.
+- **A rewritten history.** No role Waaiio connects as may update or delete a history row,
+  `service_role` included; only the table's own owner could, and nothing connects as the owner.
+  The claim is made in exactly that form rather than claiming more than PostgreSQL allows.
+- **Where those two guarantees are actually enforced.** The migration's own check reads the grants
+  moments after it sets them, so it catches a mistake in that file and nothing more — it cannot
+  catch a later migration widening them, because an applied migration never runs again and its
+  repair step would restore the grant first. The invariant is held by
+  `lib/__tests__/customer-fee-shop-switch-db.test.ts`, which asserts it against the final
+  cumulative state after the whole chain has replayed: after the full replay, no role but the
+  table's owner holds write on the history table, and none of the public roles holds anything but
+  read on the settings table. Review on PR #1589 proved the migration check succeeds on a widened
+  grant and that two database tests fail on it, so the attribution was corrected here, in the
+  migration header and in the PR body.
+- **A test that could be deleted without anyone noticing.** The handler suite rides the main test
+  job, so removing or renaming the file would have left CI green — which is how a comment citing a
+  file that did not exist survived two pushes. `.github/workflows/ci.yml` now runs it as its own
+  step behind a bare `test -f` and an exact count with no skips, the way the M706 database proof is
+  gated. Raised by review on PR #1589.
+- **Recorded, not fixed here.** `service_role` holds table writes the design does not need, and
+  the writer is atomic per call rather than forcing every path through it, so a future path could
+  change the switch without a history row. Both tables are empty and the feature is inert, and
+  narrowing grants is better done when there is something to narrow around: this is a decision for
+  the slice that first writes a real row.
+- **The major/minor unit boundary.** `calculateFee` works in whole currency units and the pass-on
+  calculator in the smallest unit; a missed conversion would be a hundred-fold money error that
+  nothing downstream would notice. The conversion happens in one function, the factor comes from
+  the currency rather than a constant, an unknown currency is refused instead of assumed, and a
+  test pins a real conversion end to end.
+- **A guessed figure.** `calculateFee` throws when it cannot resolve a plan rate. The call site
+  catches it and the switch locks, so a shop is never shown a number it would act on.
+- **Letting a non-Paystack country through.** `classifyBusinessPaymentCredential` says how a
+  shop's account is arranged, not who processes its money, so a shop with no credentials of its
+  own classifies the same way in every country. The route now resolves the country's own
+  processor first and refuses anything but Paystack, which v1 is limited to — the same order and
+  the same authority as `isSharedPlatformPaystackCompatible`. Raised by review on PR #1589; no
+  country is open, so nothing was ever let through.
+
+## 2026-12-26 — Pass-on payment fee: the Settings section and the dashboard notice
+
+Slice 4 of the Owner-approved "pass the payment fee on to its customer" feature. The shop-facing
+screen for the switch M706 created, and the dashboard notice that offers to turn it on. Still off in
+every country, so nothing a shop or customer sees changes.
+
+**What changed**
+
+- `components/dashboard/settings/CustomerFeeSettings.tsx` (new): Settings → Payments → "Payment
+  fee". The state in the approved words, the help text, the worked example at this shop's own plan
+  rate, the reason it cannot be turned on, the statement to tick, and one switch. Every figure comes
+  from the server; the screen works nothing out.
+- `components/dashboard/CustomerFeeNotice.tsx` (new): the "payment fee is off" notice at the top of
+  the dashboard, with "Turn it on" and "Not now". Never shown to staff viewing a shop.
+- `app/api/businesses/[id]/customer-fee/route.ts`: the answer now carries the currency and the
+  number of minor units per major, and the own-account warning.
+- `lib/payments/customerFeeShop.ts`: the approved words for the switch, the help text, the two state
+  sentences, the paused sentence, the own-account warning and the notice.
+- `app/dashboard/settings/page.tsx`, `app/dashboard/page.tsx`: the two components placed, and a
+  third part name so the notice's button can open the section already unfolded.
+- `lib/__tests__/customer-fee-settings-screen.test.tsx` (new): both components rendered for real.
+- `lib/__tests__/dashboard-card-labels-899.test.tsx`,
+  `lib/__tests__/dashboard-no-deletion-banner-887.test.tsx`: `useDashboard` added to each suite's
+  DashboardProvider mock.
+
+**What could break, and what was done about it**
+
+- **Twelve existing overview tests, and they did break.** Putting the notice on the dashboard made
+  the page read the dashboard context, and two long-standing suites mock that provider without
+  exporting it, so the page threw and rendered empty: eleven failures in the card-labels suite and
+  one in the no-deletion-banner suite. Review on PR #1591 found it and attributed it precisely. The
+  export is added to both mocks, the way an earlier merged change fixed the same gap
+  (`business-metadata-tab-saves.test.tsx:41`). The property to hold: adding a component to the
+  overview must leave every existing overview suite still rendering the page.
+- **A dismissal that never saved.** "Not now" was written by hand as a PUT with no shop id, to a
+  route that exports only POST and takes the shop id from the body, and the failure was swallowed —
+  so the notice came back forever, on every device, and the metadata key added for it was
+  unreachable. It now goes through `saveBusinessMetadata()`, the repository's own helper, written
+  for exactly this. The test was rewritten to assert what the route accepts rather than what this
+  component sends: the first version mirrored the caller against a stub that accepts anything, so it
+  passed while the feature was broken. Both raised by review on PR #1591.
+- **A section shown in a country that was never open.** A settings read that failed returned
+  "we could not check this just now" with the section visible, where F4 says a closed country sees
+  nothing at all — and with no country open anywhere, that path was every shop's. A read that
+  leaves the country's state unknown now shows nothing. Proved as behaviour by a reviewer's render
+  probe, not by reading.
+- **Two tests that could not fail.** Both asserted that something was absent without first waiting
+  for the answer to arrive, so they passed during the loading phase whatever the component did;
+  deleting the line each was meant to test left them green. Every absence assertion now waits for
+  the load and names what must not be there. Each test in this slice was then run against the
+  unfixed code and seen to fail first: seven mutations, seven failures, and the suite green when
+  each was restored.
+- **Two contradictory sentences about the same money.** A shop with the fee on that then turns tax
+  on would have seen "On. Your customers pay the fee." beside the tax refusal. The approved paused
+  sentence is implemented instead. Unreachable today; implemented rather than left.
+- **A screen reader meeting a dead control.** The disabled switch now points at its own refusal
+  reason, the section takes focus when the notice sends the owner to it rather than only scrolling,
+  and "Not now" moves focus to the page's main landmark instead of dropping it.
+
+**Known deviations, recorded rather than hidden**
+
+- The approved ledger names `customer-fee-notice.test.tsx` and `customer-fee-settings-route.test.ts`
+  where this slice has `customer-fee-settings-screen.test.tsx` and `customer-fee-shop-route.test.ts`.
+  The coverage is equivalent; only the file names differ.
+- The unapproved line "We could not check this just now. Please try again.", shown when the fetch
+  itself failed, is gone rather than recorded: review found that the section rendered it as a bare
+  alert in **every** country, a closed one included, while `CustomerFeeNotice` already rendered
+  nothing on the same failure. The section now matches the notice and renders nothing, which is
+  what F4 asks for and which removes the unapproved sentence from the screen entirely. The cost is
+  that a shop in an open country learns nothing from a transient read failure; the alternative was
+  a sentence nobody approved appearing where the requirement says nothing should.
+
+**A second round of findings, each proved by mutation before it was called fixed**
+
+- **The server's notice rule was unbound by any test.** Reducing it to the eligibility check alone
+  — dropping *switch off*, *never been on* and *owner has not closed it* — left every test green
+  in review's own run, because all three inputs were fixed constants in the fixture. They are
+  variable now, with a test per condition; the same reduction fails three of them. Mutation run
+  and read: 3 failed, 26 passed, and 29 passed when restored.
+- **An authorisation rule with no failing test.** Removing the owner filter from the switch route
+  left every test green in review's own run: the fixture ignored the filter and answered the
+  business row to anyone signed in. The fixture now answers it only to a query filtering on both
+  the id and the owner, so a non-owner is refused on both verbs with nothing written. Mutation run and read: 27 failed, 2
+  passed, and 29 passed when restored. The code was always correct — byte-for-byte the proven
+  tax-settings rule — but a correct rule with no test is how it becomes an incorrect one later.
+- **The approved refusal sentence was written out by hand** in two test files instead of taken from
+  the constant. It is pinned once now, in `lib/payments/__tests__/customer-fee-shop.test.ts` beside
+  the statement-version pin, and asserted through `CUSTOMER_FEE_LOCK_TEXT` in all five other places.
+- One of reviewer B's earlier observations was withdrawn by it after reading the approved document:
+  sending the shop its refusal reason is required by the requirement, not a leak.
+
+## 2026-12-26 — A saved-card payment carries the passed-on payment fee (6d)
+
+Switched off everywhere, as the whole feature is: no country is open, so nothing about any
+existing payment changes until an Owner opens one.
+
+**What changed**
+
+`lib/payments/charge-saved.ts` asks the shared writer (`lib/payments/customerFeeWriter.ts`,
+unchanged) for the line on the pinned (v1) path, charges the customer the sale plus the line, and
+stores that same total in `payments.amount` with the line in `customer_fee_amount` and in the pinned
+`fee_basis`. Waaiio's own fee still answers to the sale alone.
+
+On the routes an opened country would actually use, where Waaiio holds the whole charge and pays the
+merchant afterwards, the merchant keeps what it always kept and the line lands with Waaiio. On a
+merchant-subaccount route it did **not**, until the pre-enablement gate PR that follows this one
+corrected the split figure; that route is closed in every country, so no payment was ever divided
+that way (G1).
+
+Two things this path does differently from the payment-link route, deliberately:
+
+- **No re-check, because there is no window.** It hands the writer the settings version it has
+  already read for the fee policy, so the line and the pinned policy are the same settings by
+  construction. The payment-link route cannot do that, which is why that route carries a
+  version-moved guard and this one does not.
+- **A Waaiio Delivery order asks for no line at all** (F6): its total already carries the delivery
+  and Waaiio's own fee is on the goods only, so a line on top would charge the delivery twice.
+
+**What it affects**
+
+Only the customer-initiated saved-card charge. Automatic charges do not come through here at all:
+recurring retries run through `lib/payments/paystack-recurring.ts` from
+`app/api/cron/retry-failed-charges/route.ts`, which imports only the split resolvers from this
+module — so F27's exclusion of automatic payments holds by construction, not by a flag.
+
+**What could break, and what would catch it**
+
+The risk is the two amounts disagreeing: the provider asked for one figure while the row stores
+another. Completion refuses a payment whose provider amount does not match the stored one
+(`lib/payments/webhook-handler.ts:104-108`), so a disagreement strands a customer's payment rather
+than quietly taking the wrong money. `lib/payments/__tests__/customer-fee-saved-card.test.ts`
+(9 tests, 0 skipped, its own CI gate) runs the real `chargeSavedCard` against the fixture the
+own-account saved-card suite already uses. Five mutations were measured to fail it: storing the sale
+while charging the total; charging the sale while storing the total; dropping the line from the
+pinned basis while keeping the money right; letting a delivery order take a line; and pinning the
+line to a different settings version than the fee policy.
+
+**Also in this PR**
+
+`lib/__tests__/acc-198-promo-routing-db.test.ts`: the activation-race case's title still said the
+loser "gets keyword_conflict" after that case was widened to accept either correct refusal. Title
+only — no assertion, fixture or behaviour touched.
+
+## 2026-12-26 — Where a passed-on payment fee is stored on the payment (M709)
+
+Slice 5 of "pass the payment fee on to its customer" (approved requirements S1 and S2). Database
+only, and inert: no country carries an allowed reading and no shop can be switched on, so nothing
+writes either the column or the key, and every check added here is a no-op for every payment that
+exists or can be made today.
+
+**What changed**
+
+- `supabase/migrations/709_customer_fee_payment_column.sql`
+  - `payments.customer_fee_amount`, `numeric(12,2)`, with a CHECK that it is empty, or above 0 and
+    below the amount charged (S1). `payments.amount` is untouched and stays the FULL amount charged,
+    so every provider comparison against it still matches.
+  - `public.validate_fee_basis()` accepts `customer_fee_amount` as one more optional key, checked as
+    a positive number (S2). The column and the key had to ship together: the function refuses every
+    unknown key, so a writer could otherwise never pin both.
+  - `private.customer_fee_payment_guard()` and its trigger: the figure is set once, when the payment
+    is made, and never edited — neither the column nor its fee-basis copy — and at creation the two
+    must agree or neither may be there.
+- `docs/ops/709-customer-fee-payment-column-rollback.sql` — the reversal, attribute-preserving and
+  idempotent, proved exact on a full replay.
+- `lib/__tests__/customer-fee-column-db.test.ts` — 24 tests on real PostgreSQL 17 against the
+  replayed chain; throws rather than skips when `TEST_DATABASE_URL` is missing. Its own CI step
+  asserts 24 passed and 0 skipped.
+- `scripts/ci-waaiio-delivery-603/604/605/609.sh` and
+  `scripts/ci-verify-m598-fair-use-reply-limits.sh` — M709 reapplied last in each redo, and rolled
+  back first in the one before-chain that rolls M689 back.
+
+**Why the function is rewritten in place rather than replaced**
+
+M376 created `validate_fee_basis`, M609 replaced it whole, and M689 rewrote it in place to add its
+`country` key. Restating the function from any earlier text would silently drop a later key, so M709
+uses M689's attribute-preserving, marker-guarded, exactly-once rewrite. Two tests exist for exactly
+this: M689's `country` key and M609's `waaiio_delivery_amount` key must both still pass the
+allowlist after M709. A whole-function replacement would fail one or the other.
+
+**What could break, and the one thing an operator must know**
+
+The rollbacks must run highest number first. M689's rollback strips its own entry by matching the
+exact text it appended; M709 appends its entry directly after that text, so while M709 is applied
+M689's strip no longer matches and its rollback stops with "validate_fee_basis still has M689 text
+after strip". Measured both ways on a full replay: M709 then M689 returns the function to exactly
+the form M609 left it in; M689 then M709 is refused outright. Nothing is silently corrupted either
+way — but only one order completes, which is why the before-chain of the one proof that rolls M689
+back now rolls M709 back first.
+
+Dropping the column destroys anything stored in it. Nothing can write it yet, so on any database
+this rollback can reach every value is empty; the file says how to check before running it anywhere
+that is not.
+
+**Next to the corrected M689 rollback doc**
+
+The M689 rollback correction (merged the same day) is comment-only: its executable SQL is
+unchanged, so the ordering measured above was re-run against the corrected file and came out the
+same. That file now warns that running it at all is unsafe while M690 is applied, because M690 has
+no rollback script. The M709 file points at that warning and says plainly that its own ordering rule
+says WHEN to run M689's rollback relative to it, not that anyone should run it: M709 reverses on its
+own, and reversing M709 never requires reversing M689.
+
+**One test on an already-merged slice had to be re-aimed, and why that is not a weakening**
+
+`lib/__tests__/customer-fee-settings-db.test.ts` (M703) asserted that no function named
+`validate_fee_basis` carries the text `customer_fee`. That is a final-state query over the whole
+chain, not a query about M703, so M709 — which teaches that function the key, exactly as S2 requires
+— turned it red. CI caught it; it was reproduced locally before anything was changed.
+
+The rule the line stood for is unchanged and is now asserted directly: strip M709's two additions
+(its allowlist entry and its positive-number check) and nothing about the pass-on fee may be left in
+the function. The tax-binder half of the assertion is untouched.
+
+Proved by mutation rather than asserted: with a stray `customer_fee` mention added anywhere else in
+the function, the suite fails (1 failed / 23 passed); on the real chain it passes 24/24; and on a
+chain built **without** M709 it still passes 24/24, so it is not tied to M709 being applied. The
+suite's CI gate still expects 24 passed, 0 skipped, and was not edited.
+
+**Recorded**
+
+- The approved acceptance ledger names `lib/__tests__/customer-fee-column.pg.test.ts`; this slice
+  ships `lib/__tests__/customer-fee-column-db.test.ts`. The `-db` suffix is the stricter of the two
+  conventions here: it gets its own CI step with an exact count, and it throws rather than skips
+  without a database. Same coverage, different name, consistent with slices 2 and 3.
+
+## 2026-12-26 — Pass-on payment fee: payment links charge and store the line (6b)
+
+A payment link now gets the same rule as a bot checkout (F28 of the approved contract): where a
+shop has switched the fee on, the customer pays the sale price plus the line, and the row records
+both. Still inert: no country carries an allowed reading, so no link charges a line anywhere.
+
+**What changed**
+
+- `app/api/pay-link/pay/route.ts`: asks the writer the bot checkout already uses — no second
+  calculator — then charges and stores the figure it is told. The row keeps the whole charge in
+  `amount`, the line in `customer_fee_amount`, and the same line in a minimal `fee_basis` so
+  completion can take it back off before working Waaiio's own fee out.
+- `lib/payments/customerFeeWriter.ts`: new `customerFeePolicyStillCurrent`, which re-reads the
+  settings immediately before the row is written and answers false on any doubt — a read that
+  fails, a feature switched off, a version that has moved. The route drops the line and charges the
+  sale price when it answers false. The three remaining payment starts have the same window and
+  will close it the same way.
+- `lib/__tests__/customer-fee-pay-link.test.ts` (new, 8 cases): the actual route handler.
+- `.github/workflows/ci.yml`: a step for the new file, and the fee-row step's count follows, 7 → 9.
+
+**The v0 question, and why the answer is safe**
+
+A pay-link row carries no pinned fee policy (`fee_policy_version` 0). It now carries the line
+anyway, in the column plus a minimal basis, rather than the path being converted to a pinned
+payment (CTO decision, 2026-12-26). Traced rather than assumed: a pay-link payment completes
+through the same chain as a checkout payment — the webhook, `processPaystackChargeSuccess`,
+`reconcilePayment`, `processSuccessfulPayment`, `recordPlatformFee` — and the completion path
+already reads the column for a row with no pinned policy. Two new cases in
+`customer-fee-fee-row.test.ts` prove a v0 row with a line lands the money exactly where a v1 one
+does: the same stored amount, the same sale price left with the shop, and the same shrink in the
+fee, each path applying its own rate to the sale rather than to the sale plus the line.
+
+**What could break, and what holds it**
+
+The two amounts a link deals in must never disagree: the webhook refuses a payment whose provider
+amount does not match the stored one, so a disagreement strands a customer's payment rather than
+quietly taking the wrong money. Measured: storing the sale price while charging the total fails 3
+of the 8 cases, charging the sale price while storing the total fails 2, skipping the settings
+re-check fails 2, and dropping the fee basis key fails 1.
+
+Recurring setup is deliberately NOT wired: F27 excludes repeat payments outright.
+
+Figures in the tests are invented. No country price or plan rate appears.
+
+## 2026-12-26 — Pass-on payment fee: the kinds that are never charged, and one settings version per payment
+
+The two substantive findings both reviewers surfaced on slice 6a (#1599), fixed on the merged code
+before the remaining payment starts are wired. Still inert: no country carries an allowed reading.
+
+**What changed**
+
+- `lib/payments/customerFeeWriter.ts`: the kinds that never carry a line are now decided in one
+  place, from the payment's own `transaction_category` and a `isRepeat` flag, instead of each
+  caller passing a bare `eligibleKind`.
+  - **Giving is excluded (F24).** The Owner's answer to Q11 makes a gift opt-in with the default
+    **No**: a donor must be asked, once, after choosing the amount, and only a clear yes adds the
+    fee. Nothing asks a donor yet — that question is a surface, built in a later slice — so until it
+    exists the default answer stands and no gift is charged.
+  - **Repeat payments are excluded (F27).** A subscription, recurring giving or an automatic charge
+    never carries a line, and the repeat amount stays the goods amount.
+  - Both gates refuse before the first query, so an excluded payment costs nothing at all.
+- `lib/payments/customerFeeWriter.ts` + `lib/bot/flows/shared/payment.ts`: a caller may now pass the
+  versioned settings row it has ALREADY read, and the writer returns the version it used. The
+  payment starter compares that against the version it pins its own fee policy to, and drops the
+  line (telling staff) if they differ. Before this the two read "the latest effective version" a
+  moment apart, so a version becoming effective in between could leave the line pinned against one
+  version and the fee basis against another. `customerFeeVersionAgrees` states the rule once and is
+  tested: unknown on either side is not agreement, which is the fail-closed direction.
+- `lib/__tests__/customer-fee-writer.test.ts`: 26 → 34 cases, and its header no longer points at a
+  file that does not exist (a reviewer nit from 6a).
+- `.github/workflows/ci.yml`: the writer step's exact count follows, 26 → 34.
+
+**What this also closed**
+
+The giving gate was not only a fairness rule. Of the legacy inserts in the payment starter, the
+campaign (giving) one was the single path where the provider could have been asked for the sale
+plus a line while the row it wrote stored only the sale — the tax and Waaiio Delivery inserts were
+already on kinds the writer refuses. With giving excluded, every legacy insert in that file is on a
+path that can no longer produce a line. Inert either way today, because no country is open.
+
+**What could break, and what holds it**
+
+If the category list stops excluding giving, donors are charged a fee nobody asked them about.
+Measured: emptying the list fails 2 of the 34 cases; dropping the repeat gate fails 2; ignoring a
+caller's settings version fails 2.
+
+Figures in the tests are invented. No country price or plan rate appears.
+
+## 2026-12-26 — The passed-on payment fee stays with Waaiio on every split route (pre-enablement gates G1, G1b, G2, G3)
+
+Still switched off everywhere: no country is open, so every figure below is unchanged for every
+payment taken today. These are the gates the lane recorded as hard blockers before any country is
+opened, cleared in one PR.
+
+**What changed**
+
+- `lib/payments/charge-saved.ts` — a merchant-subaccount split took `transaction_charge` = Waaiio's
+  fee on the sale, so the subaccount received the remainder of the **charge**, line included. It now
+  takes the fee and the line, and the subaccount keeps the sale net of the fee, exactly as before any
+  line existed (G1). The own-account (BYO) shape already subtracted the fee from the sale rather than
+  the charge, so it needed no change; it now says so, and a test guards it against the plausible
+  wrong fix.
+- `lib/payments/charge-saved.ts` — a retry of the same reference compared the stored amount with the
+  caller's sale figure. On a charge that carried a line those differ, and the retry refused with
+  "Amount mismatch" instead of reconciling. It now compares against the row's own two figures, the
+  sale plus the line it stored (G2). It refused rather than charged, so nothing was ever mischarged.
+- `lib/shop/web-bank-card.ts` — the same leak on the managed web-shop card path, on **both** Paystack
+  shapes and on Stripe's application fee: the merchant keeps the sale net of the fee on every one,
+  and Waaiio keeps its fee and the line (G1b). The sale comes from the order total the status payload
+  carries, which prepare verified before it would accept a line, so with no line every figure is
+  arithmetically what it was. The Stripe route was not in the recorded gate; it is the same defect in
+  the same function and would have made the gate false, so it is fixed and asserted here.
+- `changelog/unreleased/2026-12-26-claude-fee-pass-on-saved-cards.md` — the 6d fragment said the line
+  "lands with Waaiio" without qualification. True for the routes an opened country uses, not for the
+  subaccount routes above. Scoped (G3).
+- Tests — `lib/shop/web-bank-card.test.ts` and
+  `lib/payments/__tests__/customer-fee-saved-card.test.ts` gain provider-call-level cases: the figure
+  in the outgoing provider request on each split shape, with and without a line. A branch in the
+  saved-card suite that only ran when a subaccount was present asserted nothing, because that
+  fixture's route never has one, and its comment read `transaction_charge` backwards; it is now the
+  no-split control it actually was, and the split shapes are asserted on real subaccount routes.
+
+**What it affects**
+
+Only how a charge that carries a passed-on payment fee is divided between Waaiio and the merchant.
+No country has the feature on, and no opened country routes through a subaccount split, so no live
+payment changes. Waaiio's own fee, the amount the customer is charged, and every stored figure are
+untouched.
+
+**What could break**
+
+A wrong figure here would divide money wrongly the moment a country opened, which is why every case
+is asserted at the provider call rather than at the stored row. Of the three merchant-subaccount call
+sites in `charge-saved.ts`, only the pinned (v1) one can carry a line today: the v0 fallback never
+sets one, and a shop that charges tax is refused a line by the writer. The other two carry the same
+term defensively, and no test can distinguish them while that holds.
+
+## 2026-12-26 — Pass the payment fee on to its customer: the server works it out and books it (slice 6a)
+
+The first slice that computes anything. Requirements: issue #1598 at revision r2, both requirements
+reviewers approved and the Owner approved its Business and Functional sections. Still inert: no
+country carries an allowed reading, so this adds no line to any payment and changes nothing a shop
+or customer can see.
+
+**What changed**
+
+- `lib/payments/customerFeeWriter.ts` (new): decides whether ONE payment carries the line, and asks
+  the existing calculator for it. It returns either "not eligible" with no code (the switch is off,
+  the country is shut, the route is closed, the shop charges tax, the payment is an excluded kind —
+  the ordinary case for every shop today, and not a failure) or a code (the settings could not be
+  read or do not make sense), in which case the payment goes ahead WITHOUT the line and staff are
+  told. It never throws and never blocks a customer.
+- `lib/payments/customerFeeShop.ts`: the goods amount is now a parameter
+  (`computeCustomerFeeForGoods`), so one chain serves both the shop's worked example and a real
+  payment. `buildCustomerFeeExample` is that function at the country's example sale; its behaviour
+  is unchanged. No second calculator was written — the arithmetic already existed from slice 2.
+- `lib/bot/flows/shared/payment.ts`: asks the writer at the start of a payment, pins the figure and
+  its agreeing `fee_basis` key in the SAME insert as the amount (or neither), and charges the
+  customer the sale plus the line. `opts.amount`/`feeBaseAmount` remains the basis Waaiio's own fee
+  is worked out on; the new `chargedAmount` is what the provider charges and what the row stores.
+- `lib/payments/process-success.ts`: at completion the fee is worked out on the sale price while
+  `platform_fees.transaction_amount` keeps the whole amount charged. A legacy (v0) payment is asked
+  about its own row rather than assumed to be bare.
+- `lib/observability/report-failure.ts`: new `customer_fee` area, added in both the type and the
+  allowed-areas set.
+- `.github/workflows/ci.yml`: two new steps, each a bare `test -f` plus an exact count with no
+  skips, so deleting either new test file fails the build.
+
+**What could break, and what holds it**
+
+The dangerous line is in `process-success.ts`: `transaction_amount` feeds a shop's payout
+(`662_*.sql:111`), so lowering it to the sale price — the way Waaiio Delivery correctly does with
+its own money — would leave the line the customer paid sitting with Waaiio instead of reaching the
+shop. `lib/payments/__tests__/customer-fee-fee-row.test.ts` asserts both halves on one inserted
+row; that mutation was measured to fail three of its seven cases, and "never take the line off"
+to fail two.
+
+Every other payment start is untouched: the writer refuses anything but a v1 payment, so the pay
+links, recurring setup, saved cards and the managed web-shop card behave exactly as before. They
+are slice 6b.
+
+Figures in the new tests are invented. No country price or plan rate appears in them.
+
+## 2026-12-26 — Two bot wording fixes: "Browse our our catalog" and a summary that said "Confirmed" before the customer confirmed
+
+Two customer-facing wording bugs found while working on the website, each fixed where the duplication
+or the claim actually came from.
+
+**"Browse our our catalog:"** — `ordering.flow.ts:647` fills `ordering.welcome`'s `{noun}` with
+`ordering.our_catalog`, whose value already carries the possessive in every language ("Our Catalog",
+"Our Products", "Àwọn Ọjà Wa", "Ngwaahịa Anyị", "Kundin Kayayyakinmu"), while each template added one
+of its own. So all eight language blocks doubled it, not only English: "Wo àwọn ọjà wa wa:",
+"Lelee ngwaahịa anyị anyị:", "Bincika kundin kayayyakinmu ɗinmu:". The possessive is gone from the
+template in `lib/bot/flows/flow-localization.ts`; the noun, which is also the list's title and is
+pinned by tests, is untouched. `{noun}` belongs to that one key and has **two** callers, both updated:
+`ordering.flow.ts:647` already passed the possessive-bearing noun, and
+`components/marketing/practice-chats.ts:134` passed a literal `'catalog'`, which with the corrected
+template would have read "Browse catalog:" and diverged from the bot. A review caught that; the first
+version of this entry said one caller, because the search for callers was scoped to `lib/` and `app/`
+and never looked in `components/`. A parity row in `lib/__tests__/practice-chat.test.tsx` now pins the
+rendered body, so the two cannot drift apart again.
+
+**"Appointment Confirmed Summary" before confirming** — the `confirmation` step of
+`lib/bot/flows/scheduling.flow.ts` titled its summary with `labels.receiptTitle`
+("Appointment Confirmed", "Booking Confirmed", "Session Confirmed"), and sent it in the same message
+as the confirm question and button. The title now uses a new `entityTitle()` helper in
+`lib/categoryConfig.ts`, which title-cases the same labels record's `entityName`: "Appointment
+Summary", "Session Summary", "Consultation Summary". This matches the reservation flow's existing
+`confirm.reservation_summary` ("Reservation Summary"). The real post-booking lines
+(`scheduling.flow.ts:4260`, `:4302`) keep `receiptTitle` and still read "Appointment Confirmed!".
+`components/marketing/practice-chats.ts` composes the same line and moved with it, as
+`lib/__tests__/practice-chat.test.tsx` requires.
+
+**Affects:** the ordering catalog opening in all eight bot languages, and the booking confirmation
+summary for every scheduling category (the reservation, ordering and payment flows have their own
+summaries and are untouched).
+
+**Could break:** a test pinning the old strings — four were updated, and the two in
+`slice-561g-pcm-ordering-remediation.test.ts` now render the noun the flow really passes instead of a
+bare one no caller uses. Nothing reads `entityName` for a title elsewhere; three dashboard pages
+capitalise `entityNamePlural` inline and were deliberately left alone.
+
+## 2026-12-26 — acc-198 promo-routing suite: teardown that cannot strand the next case
+
+`lib/__tests__/acc-198-promo-routing-db.test.ts` has been failing the **Orphaned DB safety suites**
+CI job on branches that touch none of it, blocking unrelated PRs roughly every other run. This
+fixes the part of that which is a test-fixture defect. **No assertion, expected value or skip was
+changed**, and no product code is touched.
+
+**What changed**
+
+- The suite's cleanup SQL is now one shared constant used by `beforeAll`, a new `afterEach` and
+  `afterAll`, scoped **by business** rather than by a hand-kept list of three campaign ids. Cases
+  invent their own campaign ids (the activation race uses two of its own), and the list was never
+  kept in step with them.
+- Audit rows are cleared by **actor** as well as by entity. The activation and routing RPCs write
+  audit rows naming the suite's user as actor against entities that are not campaigns; an
+  entity-scoped delete left those behind, and the later `DELETE FROM profiles` for that user then
+  violated `admin_audit_logs_actor_id_fkey` and took the whole teardown down under
+  `ON_ERROR_STOP=1`.
+- The new `afterEach` clears between cases, so a case that FAILS — and therefore never reaches its
+  own inline cleanup — cannot leave rows for the next case to collide with on a duplicate key.
+
+**Why not `ON CONFLICT` on the inserts**
+
+Several cases assert that an insert is *refused* (the CHECK-constraint and migration-abort cases).
+`ON CONFLICT DO NOTHING` on those would turn a refusal into silence, which is a weakening of the
+suite. Clearing between cases gives the same idempotence without touching a single insert.
+
+**What could break, and what holds it**
+
+If the audit delete narrows back to entity scope, the teardown breaks again the first time a case
+fails. Measured directly rather than inferred: seeded with the exact residue a failed case leaves
+(an audit row naming the actor, entity outside the campaign list), the **old** teardown reproduces
+the CI error verbatim — `violates foreign key constraint "admin_audit_logs_actor_id_fkey"`,
+`Key (id)=(…f198-000000000001)` — and the **new** teardown clears the same state and exits 0.
+
+**The activation-race case now asserts the promise instead of a code**
+
+The run that first went red failed on that case's own assertion,
+`expected 'Activation validation failed' to be 'keyword_conflict'` — the residue, and the broken
+teardown, were its consequence. Both outcomes are correct refusals: the loser's UPDATE blocking on
+the unique index gives `keyword_conflict`, while a loser that validates after the winner commits is
+caught by the validator's own keyword check and gets `Activation validation failed` without ever
+reaching the UPDATE. The assertion over-specified one safe outcome, so it now accepts either.
+
+To keep the case's teeth — and sharpen them — it now also asserts the end state: exactly one
+campaign holds the keyword in `active`/`scheduled`, one of the two race campaigns is `active`, and
+the loser is still `draft`. Measured against a hand-built double-activation (unique index dropped,
+both rows set active): the first query returns `2` where the case expects `1`, and the statuses read
+`active,active` where it expects one `active` and one `draft`. The case now guards no-double-
+activation, which is what matters, instead of which of two correct errors the loser saw.
+
+Worth knowing for whoever reads this next: **dropping `idx_promo_campaigns_keyword_unique` does not
+make this suite fail locally**, because on a developer machine the winner always commits before the
+loser validates and the validator refuses first. That is precisely why the error string was the
+wrong thing to assert.
+
+**Not touched:** the dashboard's else-branch drops `validation_errors`, so on the 422 path a
+merchant sees "Campaign cannot be activated" without the reason. Real, pre-existing, and logged as
+a follow-up rather than fixed here.
+
 ## 2026-12-26 — Website: a Delivery page, and Delivery in the menu
 
 **What changed**
