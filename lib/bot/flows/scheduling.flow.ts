@@ -75,6 +75,7 @@ function formatTime(time: string, use12hr: boolean): string {
   return `${h12}:${String(m).padStart(2, '0')} ${period}`;
 }
 import type { BusinessCategoryKey } from '@/lib/constants';
+import { customerFeeLinesInstead, customerFeeOnlineLines, customerFeePriceInstead } from '@/lib/payments/customerFeeDisplay';
 
 /** Category-aware date prompt */
 function getDatePrompt(category: string, lang?: string): string {
@@ -4193,10 +4194,21 @@ export const schedulingFlow: FlowDefinition = {
               .update({ session_data: d })
               .eq('id', ctx.session.id);
 
+            // F15: with a payment fee, the fee and total to pay go above the question, which names the
+            // total the card will be charged; the charge refuses any other total (F17). With none
+            // the offer is unchanged.
+            const { previewSavedCardTotal } = await import('./shared/saved-card-flow');
+            const { total: savedTotal, lines: savedFeeLines } = await previewSavedCardTotal(
+              ctx, totalDeposit, { transactionCategory: 'scheduling', entity: { bookingId: booking.id } });
+            await ctx.supabase.from('bot_sessions')
+              .update({ session_data: d })
+              .eq('id', ctx.session.id);
+            const savedQuestion = `💳 Pay ${formatCurrency(savedTotal, (ctx.business?.country_code || 'NG') as CountryCode)} with your saved card?\n\n${savedDisplay.displayLabel}`;
+
             return [
               {
                 type: 'buttons',
-                body: `💳 Pay ${formatCurrency(totalDeposit, (ctx.business?.country_code || 'NG') as CountryCode)} with your saved card?\n\n${savedDisplay.displayLabel}`,
+                body: savedFeeLines.length > 0 ? `${savedFeeLines.join('\n')}\n\n${savedQuestion}` : savedQuestion,
                 buttons: [
                   { id: 'pay_saved', title: `Pay with ${savedDisplay.last4 || 'card'}` },
                   { id: 'pay_new', title: getFlowCopy(ctx.copyLang, 'payment.use_different_card') },
@@ -4268,9 +4280,12 @@ export const schedulingFlow: FlowDefinition = {
                 ...(d._is_table_reservation ? tableOfferLines(tableOffer(d), (ctx.business?.country_code || 'NG') as CountryCode) : []),
                 `🔑 Ref: *${booking.reference_code}*`,
                 '',
-                `💳 *${isPrepay || tablePaysInFull(tableOffer(d)) ? 'Payment' : 'Deposit'} Required: ${formatCurrency(totalDeposit, cc2)}*`,
+                // F15: with the fees (none today) the sale line reads "Price", and the fees and total
+                // to pay sit under the online option only: a bank transfer never carries them.
+                customerFeePriceInstead(`💳 *${isPrepay || tablePaysInFull(tableOffer(d)) ? 'Payment' : 'Deposit'} Required: ${formatCurrency(totalDeposit, cc2)}*`, ctx.copyLang, paymentResult.customerFee, (n) => formatCurrency(n, cc2)),
                 '',
                 getFlowCopy(ctx.copyLang, 'payment.pay_online'),
+                ...customerFeeOnlineLines(ctx.copyLang, paymentResult.customerFee, (n) => formatCurrency(n, cc2)),
                 paymentResult.url,
                 '',
                 getFlowCopy(ctx.copyLang, 'payment.bank_transfer_title'),
@@ -4310,7 +4325,8 @@ export const schedulingFlow: FlowDefinition = {
                 ...(d._is_table_reservation ? tableOfferLines(tableOffer(d), (ctx.business?.country_code || 'NG') as CountryCode) : []),
                 `🔑 Ref: *${booking.reference_code}*`,
                 '',
-                `💳 *${isPrepay || tablePaysInFull(tableOffer(d)) ? 'Payment' : 'Deposit'}: ${formatCurrency(totalDeposit, (ctx.business?.country_code || 'NG') as CountryCode)}*`,
+                // F15: with the fees, the price, fees and total to pay replace the sale line (none today).
+                ...customerFeeLinesInstead(`💳 *${isPrepay || tablePaysInFull(tableOffer(d)) ? 'Payment' : 'Deposit'}: ${formatCurrency(totalDeposit, (ctx.business?.country_code || 'NG') as CountryCode)}*`, ctx.copyLang, paymentResult.customerFee, (n) => formatCurrency(n, (ctx.business?.country_code || 'NG') as CountryCode)),
                 '',
                 getFlowCopy(ctx.copyLang, 'payment.pay_here'),
                 paymentResult.url,
@@ -4704,7 +4720,7 @@ export const schedulingFlow: FlowDefinition = {
 
           // #382 / #219: Do not charge a WhatsApp-origin saved card unless the
           // exact inbound channel is available for post-payment confirmation.
-          const { resolveAuthoritativeCurrency, getSavedCardInboundChannel } = await import('./shared/saved-card-flow');
+          const { resolveAuthoritativeCurrency, getSavedCardInboundChannel, savedCardShownTotal } = await import('./shared/saved-card-flow');
           const inboundChannelId = getSavedCardInboundChannel(ctx);
           if (!inboundChannelId) {
             return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'payment.process_error') };
@@ -4728,6 +4744,8 @@ export const schedulingFlow: FlowDefinition = {
             transactionCategory: 'scheduling',
             inboundChannelId,
             confirmationOrigin: 'whatsapp',
+            // F17: the total the offer showed; the charge refuses a different one.
+            expectedTotal: savedCardShownTotal(ctx),
           });
 
           if (result.status === 'charged' || result.status === 'already_charged') {
@@ -4761,7 +4779,7 @@ export const schedulingFlow: FlowDefinition = {
           const email = (d.email as string) || `${phone.replace('+', '')}@${process.env.FALLBACK_EMAIL_DOMAIN || 'whatsapp.waaiio.com'}`;
 
           // #382 / #219 hard stop after PIN verification but before any provider side effect.
-          const { resolveAuthoritativeCurrency: resolveAuthCurr, getSavedCardInboundChannel: getInboundChannel } = await import('./shared/saved-card-flow');
+          const { resolveAuthoritativeCurrency: resolveAuthCurr, getSavedCardInboundChannel: getInboundChannel, savedCardShownTotal } = await import('./shared/saved-card-flow');
           const inboundChannelId = getInboundChannel(ctx);
           if (!inboundChannelId) {
             return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'payment.process_error') };
@@ -4789,6 +4807,8 @@ export const schedulingFlow: FlowDefinition = {
             transactionCategory: 'scheduling',
             inboundChannelId,
             confirmationOrigin: 'whatsapp',
+            // F17: the total the offer showed; the charge refuses a different one.
+            expectedTotal: savedCardShownTotal(ctx),
           });
 
           if (result.status === 'charged' || result.status === 'already_charged') {

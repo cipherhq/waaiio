@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { useParams } from 'next/navigation';
 import { PAYMENT_LINK_PRIVACY } from '@/lib/payments/payment-link-privacy';
+import { CUSTOMER_FEE_LABELS_EN, customerFeeTotalChangedEn } from '@/lib/payments/customerFeeLabels';
 
 interface PayLinkInfo {
   id: string;
@@ -17,6 +18,13 @@ interface PayLinkInfo {
 }
 
 type PageState = 'loading' | 'ready' | 'submitting' | 'error';
+
+/** The payment fee for one amount, as the server worked it out (F15). Absent for every link today. */
+interface FeeQuote {
+  amount: number;
+  payment_fee: number;
+  total_to_pay: number;
+}
 
 const CURRENCY_SYMBOLS: Record<string, string> = {
   NGN: '\u20A6',
@@ -80,6 +88,30 @@ export default function ScanToPayPage() {
   const displayAmount = isFixedAmount ? linkInfo!.amount! : Number(customAmount) || 0;
   const phoneRequired = linkInfo?.requires_phone ?? false;
 
+  // F15/F28: the payment fee and total to pay, asked of the server for the amount on screen; on an
+  // open-amount link it is asked again as the customer types. Shown only when it answers for the
+  // very amount on screen, so a stale answer is never displayed.
+  const [feeQuote, setFeeQuote] = useState<FeeQuote | null>(null);
+  useEffect(() => {
+    if (!linkInfo || !(displayAmount > 0)) { setFeeQuote(null); return; }
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/pay-link/${token}/fee?amount=${encodeURIComponent(String(displayAmount))}`);
+        const data = res.ok ? await res.json() : {};
+        if (cancelled) return;
+        setFeeQuote(typeof data.payment_fee === 'number' && typeof data.total_to_pay === 'number' && typeof data.amount === 'number'
+          ? { amount: data.amount, payment_fee: data.payment_fee, total_to_pay: data.total_to_pay }
+          : null);
+      } catch {
+        if (!cancelled) setFeeQuote(null);
+      }
+    }, isFixedAmount ? 0 : 300);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [linkInfo, token, displayAmount, isFixedAmount]);
+  const feeShown = feeQuote && feeQuote.amount === displayAmount ? feeQuote : null;
+  const payTotal = feeShown ? feeShown.total_to_pay : displayAmount;
+
   // Basic E.164 check: starts with + followed by 8-15 digits
   const phoneValue = customerPhone.trim().replace(/[\s\-()]/g, '');
   const phoneWithPlus = phoneValue.startsWith('+') ? phoneValue : (phoneValue ? `+${phoneValue}` : '');
@@ -104,6 +136,8 @@ export default function ScanToPayPage() {
         body: JSON.stringify({
           token,
           amount: displayAmount,
+          // F17: the total this page showed, payment fee included (none today).
+          ...(feeShown ? { expected_total: feeShown.total_to_pay } : {}),
           customer_name: customerName.trim(),
           customer_email: customerEmail.trim() || undefined,
           customer_phone: phoneWithPlus || undefined,
@@ -111,6 +145,16 @@ export default function ScanToPayPage() {
       });
 
       const data = await res.json();
+
+      if (res.status === 409 && data.code === 'TOTAL_CHANGED' && typeof data.total_to_pay === 'number') {
+        // F17: show the new total; tapping Pay again is the customer's yes.
+        setFeeQuote(typeof data.payment_fee === 'number'
+          ? { amount: displayAmount, payment_fee: data.payment_fee, total_to_pay: data.total_to_pay }
+          : null);
+        setErrorMsg(customerFeeTotalChangedEn(formatAmount(data.total_to_pay, currency)));
+        setState('ready');
+        return;
+      }
 
       if (!res.ok) {
         const msg = data.code === 'PHONE_REQUIRED'
@@ -131,7 +175,7 @@ export default function ScanToPayPage() {
       setErrorMsg('Network error. Please try again.');
       setState('ready');
     }
-  }, [canSubmit, linkInfo, token, displayAmount, customerName, customerEmail, phoneWithPlus]);
+  }, [canSubmit, linkInfo, token, displayAmount, feeShown, currency, customerName, customerEmail, phoneWithPlus]);
 
   // ── Loading ──
   if (state === 'loading') {
@@ -205,7 +249,8 @@ export default function ScanToPayPage() {
           <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
             {isFixedAmount ? (
               <div className="text-center">
-                <p className="text-sm font-medium text-gray-500">Amount</p>
+                {/* F15 (Owner option A): with the fees, this amount is the price; the total to pay is below. */}
+                <p className="text-sm font-medium text-gray-500">{feeShown ? CUSTOMER_FEE_LABELS_EN.price : 'Amount'}</p>
                 <p className="mt-1 text-3xl font-bold text-gray-900">
                   {formatAmount(linkInfo!.amount!, currency)}
                 </p>
@@ -231,6 +276,12 @@ export default function ScanToPayPage() {
                   />
                 </div>
               </div>
+            )}
+            {feeShown && (
+              <dl className="mt-4 space-y-1 border-t border-gray-200 pt-3 text-sm">
+                <div className="flex justify-between text-gray-600"><dt>{CUSTOMER_FEE_LABELS_EN.fee}</dt><dd>{formatAmount(feeShown.payment_fee, currency)}</dd></div>
+                <div className="flex justify-between text-base font-semibold text-gray-900"><dt>{CUSTOMER_FEE_LABELS_EN.total}</dt><dd>{formatAmount(feeShown.total_to_pay, currency)}</dd></div>
+              </dl>
             )}
           </div>
 
@@ -327,7 +378,7 @@ export default function ScanToPayPage() {
             {state === 'submitting'
               ? 'Processing...'
               : displayAmount > 0
-                ? `Pay ${formatAmount(displayAmount, currency)}`
+                ? `Pay ${formatAmount(payTotal, currency)}`
                 : 'Pay'}
           </button>
         </div>

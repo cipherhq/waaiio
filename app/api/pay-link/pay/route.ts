@@ -37,9 +37,11 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Invalid request body' }, { status: 400 });
   }
 
-  const { token, amount, customer_name, customer_email, customer_phone } = body as {
+  const { token, amount, customer_name, customer_email, customer_phone, expected_total } = body as {
     token?: string;
     amount?: number;
+    /** F17: the total to pay the page showed, payment fee included; absent when it showed no fee. */
+    expected_total?: number;
     customer_name?: string;
     customer_email?: string;
     customer_phone?: string;
@@ -197,6 +199,11 @@ export async function POST(request: NextRequest) {
       customerFeeAmount = null;
     }
   }
+  // F8: on a payment that carries a line, a fixed link's amount must match to the cent; the old
+  // one-unit tolerance stays only for payments with no line.
+  if (customerFeeAmount != null && link.amount && Math.round(link.amount * 100) !== Math.round(amount * 100)) {
+    return NextResponse.json({ error: 'Amount mismatch' }, { status: 400 });
+  }
   /**
    * What the customer is charged, and what the row must store: the provider's amount is checked
    * against `payments.amount` at completion (`lib/payments/webhook-handler.ts`), so a path that
@@ -205,6 +212,21 @@ export async function POST(request: NextRequest) {
   const chargedAmount = customerFeeAmount != null
     ? Math.round((amount + customerFeeAmount) * 100) / 100
     : amount;
+
+  // F15/F17: the customer is never sent to a payment page at a total the pay page did not show.
+  // A page that showed a fee sends its total back; one that showed none sends nothing. If what this
+  // payment would charge differs, nothing is created and the page shows the new total and asks.
+  // With no line and no shown total (every link today) this never triggers.
+  const shownTotal = typeof expected_total === 'number' ? expected_total : amount;
+  if (Math.round(shownTotal * 100) !== Math.round(chargedAmount * 100)) {
+    return NextResponse.json({
+      code: 'TOTAL_CHANGED',
+      error: 'Your total has changed.',
+      amount,
+      ...(customerFeeAmount != null && { payment_fee: customerFeeAmount }),
+      total_to_pay: chargedAmount,
+    }, { status: 409 });
+  }
 
   // One canonical row owns the anonymous checkout and scan-to-pay metadata.
   let payment: { id: string } | null = null;

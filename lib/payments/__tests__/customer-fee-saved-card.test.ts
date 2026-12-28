@@ -399,3 +399,37 @@ describe('G1/G2 where the line lands, and a retry that carries one', () => {
     expect((await retry({ ...stored(null), amount: SALE + STORED_LINE })).message).toBe('Amount mismatch');
   });
 });
+
+describe('a saved card is never charged a total the customer was not shown (6e, F17)', () => {
+  it('charges when the total the offer showed is the total worked out now', async () => {
+    const first = await charge(tables());
+    const shown = first.insert!.amount as number;
+    const again = await charge(tables(), { reference: 'REF-6e', expectedTotal: shown });
+    expect(again.outcome).toMatchObject({ outcome: 'charged' });
+    expect(again.insert!.amount).toBe(shown);
+    expect(again.sent[0].body.amount).toBe(Math.round(shown * 100));
+  });
+
+  it('refuses, before writing a row or calling the provider, a total that differs even by a cent', async () => {
+    const shown = (await charge(tables())).insert!.amount as number;
+    const { outcome, sent, insert, calls } = await charge(tables(), { reference: 'REF-6e', expectedTotal: shown - 0.01 });
+    expect(outcome).toMatchObject({ outcome: 'declined', message: 'customer_fee_total_changed' });
+    expect(insert).toBeUndefined();
+    expect(calls.some(c => c.table === 'payments' && c.op !== 'select')).toBe(false);
+    expect(sent).toHaveLength(0);
+  });
+
+  it('refuses a shown fee when no fee applies any more, rather than charging less silently', async () => {
+    const shown = (await charge(tables())).insert!.amount as number;
+    const { outcome, sent, insert } = await charge(tables({ shopOn: false }), { reference: 'REF-6e', expectedTotal: shown });
+    expect(outcome).toMatchObject({ outcome: 'declined', message: 'customer_fee_total_changed' });
+    expect(insert).toBeUndefined();
+    expect(sent).toHaveLength(0);
+  });
+
+  it('changes nothing for a charge with no line, which is every charge today', async () => {
+    const { outcome, insert } = await charge(tables({ feePolicyEnabled: false }), { expectedTotal: SALE });
+    expect(outcome).toMatchObject({ outcome: 'charged' });
+    expect(insert!.amount).toBe(SALE);
+  });
+});

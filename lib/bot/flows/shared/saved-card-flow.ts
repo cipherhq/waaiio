@@ -13,6 +13,8 @@ import type { SavedPaymentDisplay, ChargeOutcome } from '@/lib/payments/saved-pa
 import { formatCurrency, type CountryCode } from '@/lib/constants';
 import { getFlowCopy, fillFlowCopy } from '@/lib/bot/flows/flow-localization';
 import { logger } from '@/lib/logger';
+import { customerFeeMessageLines } from '@/lib/payments/customerFeeDisplay';
+import { CUSTOMER_FEE_TOTAL_CHANGED } from '@/lib/payments/customerFeeLabels';
 
 /** Validate currency_code: non-empty, 3 uppercase letters (ISO 4217 canonical form) */
 function isValidCurrencyCode(code: unknown): code is string {
@@ -55,6 +57,60 @@ export async function resolveAuthoritativeCurrency(
   }
 }
 
+/** What a saved-card offer is for, so its payment fee preview applies the same rules as the charge. */
+export interface SavedCardFeeContext {
+  transactionCategory: string;
+  entity?: { bookingId?: string; orderId?: string; invoiceId?: string };
+}
+
+/**
+ * The total a saved-card offer shows, payment fee included, and the fee lines to put above the
+ * question (F15). Worked out by the same resolver the charge uses, with the same kind and sale.
+ *
+ * The total is kept in the session as `_saved_card_total` and sent with the charge, which refuses a
+ * different total (F17). With no line (every offer today) the total is the sale amount and there
+ * are no lines, so the offer reads exactly as before.
+ */
+export async function previewSavedCardTotal(
+  ctx: FlowContext,
+  amount: number,
+  fee: SavedCardFeeContext,
+): Promise<{ total: number; lines: string[] }> {
+  let total = amount;
+  let lines: string[] = [];
+  if (ctx.business) {
+    // A preview that cannot be worked out shows the plain offer. That is safe: the charge works the
+    // line out again and refuses any total other than the one shown here (F17), so the worst case
+    // is the customer being sent a payment link that states the fee.
+    try {
+      const { resolveCustomerFeeForPayment } = await import('@/lib/payments/customerFeeWriter');
+      const line = await resolveCustomerFeeForPayment(ctx.supabase, {
+        businessId: ctx.business.id,
+        goodsMajor: amount,
+        transactionCategory: fee.transactionCategory,
+        entity: fee.entity,
+      });
+      if (line.fee != null) {
+        total = Math.round((amount + line.fee) * 100) / 100;
+        const cc = (ctx.business.country_code || 'NG') as CountryCode;
+        lines = customerFeeMessageLines(ctx.copyLang, { goods: amount, fee: line.fee, total }, (n) => formatCurrency(n, cc));
+      }
+    } catch (err) {
+      logger.warn('[SAVED-CARD] Payment fee preview failed — plain offer shown', { err });
+      total = amount;
+      lines = [];
+    }
+  }
+  ctx.session.session_data._saved_card_total = total;
+  return { total, lines };
+}
+
+/** The total the customer agreed to in the saved-card offer, if one was shown (F17). */
+export function savedCardShownTotal(ctx: FlowContext): number | undefined {
+  const t = ctx.session.session_data._saved_card_total;
+  return typeof t === 'number' && Number.isFinite(t) ? t : undefined;
+}
+
 /**
  * Check for a saved payment method and build the offer prompt.
  * Returns null if no saved method is available or _skip_saved_card is set.
@@ -62,6 +118,7 @@ export async function resolveAuthoritativeCurrency(
 export async function buildSavedCardOffer(
   ctx: FlowContext,
   amount: number,
+  fee: SavedCardFeeContext,
 ): Promise<{ display: SavedPaymentDisplay; prompt: PromptMessage } | null> {
   if (!ctx.business) return null;
   const d = ctx.session.session_data;
@@ -78,12 +135,16 @@ export async function buildSavedCardOffer(
 
   const display = methods[0];
   const cc = (ctx.business.country_code || 'NG') as CountryCode;
+  // F15: with a payment fee, the fee and total to pay go above the question, and the question
+  // names the total the card will be charged. With none the offer is unchanged.
+  const { total, lines: feeLines } = await previewSavedCardTotal(ctx, amount, fee);
+  const question = fillFlowCopy(ctx.copyLang, 'savedcard.pay_with_saved', { amount: formatCurrency(total, cc), cardLabel: display.displayLabel });
 
   return {
     display,
     prompt: {
       type: 'buttons',
-      body: fillFlowCopy(ctx.copyLang, 'savedcard.pay_with_saved', { amount: formatCurrency(amount, cc), cardLabel: display.displayLabel }),
+      body: feeLines.length > 0 ? `${feeLines.join('\n')}\n\n${question}` : question,
       buttons: [
         { id: 'pay_saved', title: fillFlowCopy(ctx.copyLang, 'savedcard.pay_with_last4', { last4: display.last4 || 'card' }) },
         { id: 'pay_new', title: getFlowCopy(ctx.copyLang, 'savedcard.use_different') },
@@ -268,6 +329,8 @@ async function chargeSavedCard(
     donorName: opts.donorName,
     inboundChannelId,
     confirmationOrigin: 'whatsapp',
+    // F17: the total the offer showed; the charge refuses a different one.
+    expectedTotal: savedCardShownTotal(ctx),
   });
 
   const clearPinData = opts.clearPin ? { _awaiting_card_pin: false } : {};
@@ -310,11 +373,14 @@ async function chargeSavedCard(
     };
   }
 
+  // F17: the total changed since the offer. Nothing was charged; the flow falls back to a payment
+  // link, whose message shows the new payment fee and total before the customer pays.
   return {
     valid: true,
     data: {
       _skip_saved_card: true,
       _saved_card_error: 'message' in result ? result.message : 'Card charge failed',
+      ...('message' in result && result.message === CUSTOMER_FEE_TOTAL_CHANGED && { _saved_card_total: null }),
       ...clearPinData,
     },
   };

@@ -8,6 +8,7 @@ import { logger } from '@/lib/logger';
 import { formatCurrency, type CountryCode } from '@/lib/constants';
 import { isUnpaidPayOnDelivery, POD_STATUS_REFUSED_MESSAGE } from '@/lib/orders/pay-on-delivery';
 import { reopenRefusal } from '@/lib/payments/late-payment-words';
+import { customerFeeLinesInstead } from '@/lib/payments/customerFeeDisplay';
 
 export async function POST(request: NextRequest) {
   try {
@@ -114,7 +115,8 @@ export async function POST(request: NextRequest) {
             '',
             `\uD83D\uDED2 ${biz?.name || 'Shop'}`,
             `\uD83D\uDD11 Ref: *${order.reference_code}*`,
-            `\uD83D\uDCB0 Balance Due: *${formatCurrency(order.balance_amount, cc)}*`,
+            // F15: with the fees, the price, fees and total to pay replace the balance line (none today).
+            ...customerFeeLinesInstead(`\uD83D\uDCB0 Balance Due: *${formatCurrency(order.balance_amount, cc)}*`, 'en', paymentResult.customerFee, (n) => formatCurrency(n, cc)),
             '',
             `\uD83D\uDCB3 Pay the balance to collect your order \uD83D\uDC47`,
             paymentResult.url,

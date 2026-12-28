@@ -34,6 +34,7 @@ let policyEnabledOnRecheck: boolean | null;
 let versionIdOnRecheck: string | null;
 let reads: string[];
 let route: typeof import('@/app/api/pay-link/pay/route');
+let feeRoute: typeof import('@/app/api/pay-link/[token]/fee/route');
 
 function snapshot(enabled: boolean) {
   return {
@@ -168,14 +169,34 @@ beforeEach(async () => {
     }),
   }));
   route = await import('@/app/api/pay-link/pay/route');
+  feeRoute = await import('@/app/api/pay-link/[token]/fee/route');
 });
 
-async function pay() {
+/** What the pay page asks before showing the pay button (6e, F15): the fee and total for `amount`. */
+async function preview(amount: number = SALE): Promise<{ status: number; body: Row }> {
+  const response = await feeRoute.GET(
+    new NextRequest(`http://localhost/api/pay-link/synthetic-link/fee?amount=${amount}`),
+    { params: Promise.resolve({ token: 'synthetic-link' }) },
+  );
+  return { status: response.status, body: await response.json() };
+}
+
+/** Press Pay. `expectedTotal` is the total the page showed; omitted, the page showed no fee. */
+async function pay(opts: { amount?: number; expectedTotal?: number } = {}) {
   const response = await route.POST(new NextRequest('http://localhost/api/pay-link/pay', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ token: 'synthetic-link', amount: SALE, customer_name: 'Guest', customer_phone: '+2348012345678' }),
+    body: JSON.stringify({
+      token: 'synthetic-link', amount: opts.amount ?? SALE, customer_name: 'Guest', customer_phone: '+2348012345678',
+      ...(opts.expectedTotal !== undefined && { expected_total: opts.expectedTotal }),
+    }),
   }));
-  return { status: response.status, row: inserts[0] };
+  return { status: response.status, row: inserts[0], body: await response.json() as Row };
+}
+
+/** The customer's real journey: the page shows the total the server worked out, then they pay it. */
+async function payAsShown(amount: number = SALE) {
+  const shown = (await preview(amount)).body;
+  return pay({ amount, expectedTotal: typeof shown.total_to_pay === 'number' ? shown.total_to_pay : undefined });
 }
 
 describe('a payment link where the shop has switched the fee on (F28)', () => {
@@ -188,7 +209,7 @@ describe('a payment link where the shop has switched the fee on (F28)', () => {
    * money amount a `numeric(20,2)` column can hold.
    */
   it('charges the sale plus the line, and stores the same figure it charged', async () => {
-    const { status, row } = await pay();
+    const { status, row } = await payAsShown();
     expect(status).toBe(200);
     const line = row.customer_fee_amount as number;
     expect(line).toBeGreaterThan(0);
@@ -203,21 +224,18 @@ describe('a payment link where the shop has switched the fee on (F28)', () => {
     // The settings carry an example sale of their own, used for the shop's preview. A route that
     // passed that along instead of the real sale would still produce a plausible-looking line, and
     // every assertion above would still hold — so the two sales are compared here directly.
-    const small = (await pay()).row.customer_fee_amount as number;
-    inserts = []; charged = [];
+    const small = (await payAsShown()).row.customer_fee_amount as number;
+    inserts = []; charged = []; reads = [];
     const bigSale = SALE * 3;
-    const response = await route.POST(new NextRequest('http://localhost/api/pay-link/pay', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ token: 'synthetic-link', amount: bigSale, customer_name: 'Guest', customer_phone: '+2348012345678' }),
-    }));
-    expect(response.status).toBe(200);
+    const { status } = await payAsShown(bigSale);
+    expect(status).toBe(200);
     const big = inserts[0].customer_fee_amount as number;
     expect(big).toBeGreaterThan(small);
     expect(inserts[0].amount).toBe(bigSale + big);
   });
 
   it('pins the same figure in the fee basis, so completion can take it back off (S10)', async () => {
-    const { row } = await pay();
+    const { row } = await payAsShown();
     expect(row.fee_basis).toEqual({ customer_fee_amount: row.customer_fee_amount });
     // The key and the column can never disagree: both come from the one figure the writer returned.
     expect(row.fee_basis.customer_fee_amount).toBe(row.customer_fee_amount);
@@ -268,9 +286,109 @@ describe('the settings move between working the line out and writing the row (6b
   it('keeps the line when nothing moved, so the check is a guard and not a blanket refusal', async () => {
     policyEnabledOnRecheck = true;
     versionIdOnRecheck = 'cfg-1';
-    const { row } = await pay();
+    const { row } = await pay({ expectedTotal: (await previewTotalUntracked()) });
     expect(row.customer_fee_amount as number).toBeGreaterThan(0);
     expect(charged).toEqual([row.amount]);
     expect(row.amount).toBeGreaterThan(SALE);
+  });
+});
+
+/** A preview that does not count as one of the settings reads the re-check cases stage. */
+async function previewTotalUntracked(): Promise<number> {
+  const { body } = await preview();
+  reads = [];
+  return body.total_to_pay as number;
+}
+
+describe('the pay page shows the fee before the customer pays (6e; F15, F17, F8)', () => {
+  it('answers the fee and the total to pay for the amount on screen, as amounts only (S9)', async () => {
+    const { status, body } = await preview();
+    expect(status).toBe(200);
+    expect(Object.keys(body).sort()).toEqual(['amount', 'payment_fee', 'total_to_pay']);
+    expect(body.amount).toBe(SALE);
+    expect(body.payment_fee).toBeGreaterThan(0);
+    expect(body.total_to_pay).toBe(Math.round((SALE + body.payment_fee) * 100) / 100);
+  });
+
+  it('shows exactly what the pay route then charges', async () => {
+    const shown = (await preview()).body;
+    reads = [];
+    const { status, row } = await pay({ expectedTotal: shown.total_to_pay });
+    expect(status).toBe(200);
+    expect(row.customer_fee_amount).toBe(shown.payment_fee);
+    expect(row.amount).toBe(shown.total_to_pay);
+    expect(charged).toEqual([shown.total_to_pay]);
+  });
+
+  it('answers nothing when there is no line, so the page is unchanged (every link today)', async () => {
+    policyEnabled = false;
+    expect((await preview()).body).toEqual({});
+    shopSwitchOn = false; policyEnabled = true;
+    expect((await preview()).body).toEqual({});
+  });
+
+  it('uses a fixed link\'s own amount, whatever the page sends', async () => {
+    link!.amount = SALE;
+    const { body } = await preview(1);
+    expect(body.amount).toBe(SALE);
+  });
+
+  it('answers nothing for an amount the pay route would refuse', async () => {
+    expect((await preview(0)).body).toEqual({});
+    expect((await preview(-5)).body).toEqual({});
+    expect((await preview(20_000_000)).body).toEqual({});
+  });
+
+  it('refuses, before creating anything, a payment whose page showed no fee when one now applies (F17)', async () => {
+    const { status, body } = await pay();
+    expect(status).toBe(409);
+    expect(body.code).toBe('TOTAL_CHANGED');
+    expect(body.amount).toBe(SALE);
+    expect(body.payment_fee).toBeGreaterThan(0);
+    expect(body.total_to_pay).toBe(Math.round((SALE + body.payment_fee) * 100) / 100);
+    expect(inserts).toEqual([]);
+    expect(charged).toEqual([]);
+  });
+
+  it('refuses a total that differs from the one the server works out, even by a cent (F17)', async () => {
+    const shown = (await preview()).body;
+    reads = [];
+    const { status, body } = await pay({ expectedTotal: shown.total_to_pay - 0.01 });
+    expect(status).toBe(409);
+    expect(body.total_to_pay).toBe(shown.total_to_pay);
+    expect(inserts).toEqual([]);
+    expect(charged).toEqual([]);
+  });
+
+  it('refuses a shown fee when no fee applies any more, and names the plain total', async () => {
+    const shown = (await preview()).body;
+    reads = [];
+    policyEnabled = false;
+    const { status, body } = await pay({ expectedTotal: shown.total_to_pay });
+    expect(status).toBe(409);
+    expect(body.payment_fee).toBeUndefined();
+    expect(body.total_to_pay).toBe(SALE);
+    expect(inserts).toEqual([]);
+  });
+
+  it('holds a fixed link with a line to its amount exactly; the old one-unit slack is gone (F8)', async () => {
+    link!.amount = SALE;
+    const shown = (await preview()).body;
+    reads = [];
+    const off = await pay({ amount: SALE - 0.5, expectedTotal: shown.total_to_pay });
+    expect(off.status).toBe(400);
+    expect(off.body.error).toBe('Amount mismatch');
+    expect(inserts).toEqual([]);
+    reads = [];
+    const exact = await pay({ amount: SALE, expectedTotal: shown.total_to_pay });
+    expect(exact.status).toBe(200);
+  });
+
+  it('keeps the old one-unit slack on a fixed link with no line', async () => {
+    link!.amount = SALE;
+    policyEnabled = false;
+    const { status, row } = await pay({ amount: SALE - 0.5 });
+    expect(status).toBe(200);
+    expect(row.amount).toBe(SALE - 0.5);
   });
 });
