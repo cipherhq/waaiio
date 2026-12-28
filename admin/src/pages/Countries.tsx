@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { useStepUp } from '@/hooks/useStepUp';
 import { CustomerFeeCountriesPanel } from '@/components/CustomerFeeCountriesPanel';
+import { CustomerFeeNoticePanel } from '@/components/CustomerFeeNoticePanel';
 import { StepUpDialog } from '@/components/StepUpDialog';
 
 const GATEWAYS = ['paystack', 'stripe', 'flutterwave'] as const;
@@ -650,6 +651,7 @@ export default function Countries() {
 
       {/* Pass the payment fee to the customer: per-country settings and signed readings */}
       <CustomerFeeCountriesPanel countries={countries} canMutate={canMutate} signerEmail={adminSession?.email ?? ''} />
+      <CustomerFeeNoticePanel countries={countries} canMutate={canMutate} />
     </div>
   );
 }
