@@ -286,8 +286,11 @@ export function CustomerFeeCountriesPanel({
       params,
       description: summary,
       onAuthorized,
-    }).catch(() => {
-      // useStepUp keeps the error in stepUp.state.error, which the dialog shows.
+    }).catch((e: unknown) => {
+      // A failure here comes before the code dialog opens (the security check could not start),
+      // so the dialog cannot show it: say it on the panel, or Save looks as if it did nothing.
+      // Save errors after the code are caught in onAuthorized and code errors show in the dialog.
+      setError(e instanceof Error && e.message ? e.message : 'Could not start the security check.');
     });
   }
 
