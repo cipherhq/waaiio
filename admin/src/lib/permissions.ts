@@ -37,6 +37,8 @@ export const ADMIN_PERMISSIONS: Record<string, AdminRole[]> = {
   // Late payments (L3 F21): money-custody + manual-refund oversight, like the
   // refunds-waiting queue — admin and finance only.
   'late-payments': ['admin', 'finance'],
+  // Provider refunds & disputes (chargeback pickup S7): full admins only, as its admin routes.
+  'provider-refunds': ['admin'],
   'tickets': ['admin', 'support', 'operations'],
   'alerts': ['admin', 'support', 'operations'],
   'reports': ['admin', 'operations'],

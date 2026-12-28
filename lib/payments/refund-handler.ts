@@ -32,6 +32,7 @@ import { dispatchTitanDvaRefund, recoverTitanDvaRefund } from './titan-dva/refun
 import { isPaystackProviderSplit } from './provider-split';
 import { rebuildStoppedPayouts } from '@/lib/payouts/rebuild';
 import { onRefundAccepted } from '@/lib/payouts/refund-emails';
+import { outsideEventOpen, OUTSIDE_EVENT_OPEN_ADMIN, OUTSIDE_EVENT_OPEN_MERCHANT, OUTSIDE_EVENT_CHECK_FAILED } from './outside-refund-guard';
 
 // Valid durable refund states stored in the database
 const VALID_REFUND_STATES = new Set<RefundState>([
@@ -140,6 +141,18 @@ export async function processRefund(opts: ProcessRefundOpts): Promise<ProcessRef
   if (paymentErr || !payment) return { success: false, errorMessage: 'Payment not found', state: 'failed' };
   if (payment.status !== 'success' && payment.status !== 'refunded')
     return { success: false, errorMessage: `Payment status "${payment.status}" is not refundable`, state: 'failed' };
+
+  // Chargeback pickup F17: no new refund while a provider refund or dispute is open on this
+  // payment (staff resolve it first). Read through the service client; a failed read refuses.
+  // Zero-amount returns move no money and are not blocked.
+  if (amount > 0) {
+    const open = await outsideEventOpen(service, paymentId, ['reported']);
+    if (open !== 'none') {
+      const errorMessage = open === 'error' ? OUTSIDE_EVENT_CHECK_FAILED
+        : initiatedByRole === 'admin' ? OUTSIDE_EVENT_OPEN_ADMIN : OUTSIDE_EVENT_OPEN_MERCHANT;
+      return { success: false, errorMessage, state: 'failed' };
+    }
+  }
 
   // The DVA owner reservation uses the source transfer, not the synthetic payment reference.
   if (isTitanDvaPayment(payment.metadata)) return processDvaOwnerRefund(service, opts, payment);

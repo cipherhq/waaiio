@@ -215,6 +215,19 @@ export function CustomerFeeCountriesPanel({
   useEffect(() => { if (editing) editorHeadingRef.current?.focus(); }, [editing]);
   // The emergency stop asks for its reason here, in the panel (null = not asking).
   const [stopReason, setStopReason] = useState<string | null>(null);
+  // Where focus goes back to once a form closes: the Edit button (`edit-<code>`), the "Add a reading
+  // for" list (`add`), or the stop button (`stop`). Kept until that element is on screen, since a
+  // save reloads the panel first.
+  const [returnFocus, setReturnFocus] = useState<string | null>(null);
+  const sectionRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!returnFocus) return;
+    const el = sectionRef.current?.querySelector<HTMLElement>(`[data-return-focus="${returnFocus}"]`)
+      ?? (returnFocus.startsWith('edit-') ? sectionRef.current?.querySelector<HTMLElement>('[data-return-focus="add"]') : null);
+    if (el) { el.focus(); setReturnFocus(null); }
+  });
+  // Busy from the moment the security check starts, not only once the save itself runs.
+  const busy = saving || stepUp.state.phase === 'preparing';
   const today = customerFeeTodayUtc();
 
   // Saving replaces the whole value, so nothing can be saved until the current one is loaded.
@@ -260,7 +273,8 @@ export function CustomerFeeCountriesPanel({
     setForm(byCountry[code] ? formFrom(byCountry[code]) : blankForm());
   }
 
-  function save(next: CustomerFeeConfig, description: string, summary: string) {
+  /** `onSaved` runs only once the save has succeeded: a cancelled or failed check keeps the form. */
+  function save(next: CustomerFeeConfig, description: string, summary: string, onSaved: () => void) {
     setError(''); setSuccess('');
     const problem = customerFeeConfigProblem(next);
     if (problem) { setError(`Cannot save: ${problem}`); return; }
@@ -276,7 +290,7 @@ export function CustomerFeeCountriesPanel({
         const data = await res.json().catch(() => ({})) as { error?: string };
         if (!res.ok) throw new Error(data.error || 'Could not save.');
         setSuccess('Saved.');
-        setEditing(null);
+        onSaved();
         setReloadTick(t => t + 1);
       } catch (e) {
         setError(e instanceof Error ? e.message : 'Could not save.');
@@ -303,14 +317,16 @@ export function CustomerFeeCountriesPanel({
     if (!editing || !config) return;
     const entry = buildCountryEntry(form, byCountry[editing] ?? null, signerEmail, today);
     const next: CustomerFeeConfig = { ...config, by_country: { ...byCountry, [editing]: entry } };
-    save(next, changeReason, `Payment fee settings for ${nameOf(editing)}${entry.open ? ' (open)' : ' (closed)'}`);
+    const code = editing;
+    save(next, changeReason, `Payment fee settings for ${nameOf(code)}${entry.open ? ' (open)' : ' (closed)'}`,
+      () => { setEditing(null); setReturnFocus(`edit-${code}`); });
   }
 
   function toggleStop(reason: string) {
     if (!config) return;
     const stop = config.stop !== true;
-    setStopReason(null);
-    save({ ...config, stop }, reason, stop ? 'Turn the payment fee off in every country' : 'Lift the payment fee emergency stop');
+    save({ ...config, stop }, reason, stop ? 'Turn the payment fee off in every country' : 'Lift the payment fee emergency stop',
+      () => { setStopReason(null); setReturnFocus('stop'); });
   }
 
   const currentEntry = editing ? byCountry[editing] ?? null : null;
@@ -319,7 +335,7 @@ export function CustomerFeeCountriesPanel({
   const canOpen = form.verdict === 'allowed';
 
   return (
-    <section className="mt-8 rounded-2xl border border-gray-200 bg-white p-6" aria-labelledby="customer-fee-heading">
+    <section ref={sectionRef} className="mt-8 rounded-2xl border border-gray-200 bg-white p-6" aria-labelledby="customer-fee-heading">
       <h2 id="customer-fee-heading" className="text-lg font-semibold text-gray-900">Payment fee paid by customers</h2>
       <p className="mt-1 text-sm text-gray-500">
         Lets a shop add the payment fee to its customer's total. A country stays closed until its reading
@@ -348,7 +364,7 @@ export function CustomerFeeCountriesPanel({
               </p>
             </div>
             {canMutate && stopReason === null && (
-              <button type="button" onClick={() => setStopReason('')} disabled={saving || !versionId}
+              <button type="button" data-return-focus="stop" onClick={() => setStopReason('')} disabled={busy || !versionId}
                 className="rounded-xl border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-100 disabled:opacity-50">
                 {config!.stop === true ? 'Lift the stop' : 'Turn it off everywhere'}
               </button>
@@ -359,15 +375,15 @@ export function CustomerFeeCountriesPanel({
               onSubmit={e => { e.preventDefault(); if (stopReason.trim()) toggleStop(stopReason.trim()); }}>
               <label className="block text-sm text-gray-700">
                 {config!.stop === true ? 'Why are you lifting the emergency stop?' : 'Why are you turning the payment fee off everywhere?'}
-                <textarea autoFocus rows={2} value={stopReason} onChange={e => setStopReason(e.target.value)}
+                <textarea autoFocus aria-required="true" rows={2} value={stopReason} onChange={e => setStopReason(e.target.value)}
                   className="mt-1 block w-full rounded-lg border border-gray-300 px-2 py-1" />
               </label>
               <div className="mt-2 flex gap-2">
-                <button type="submit" disabled={saving || !stopReason.trim()}
+                <button type="submit" disabled={busy || !stopReason.trim()}
                   className="rounded-xl bg-brand px-4 py-2 text-sm font-medium text-white disabled:opacity-50">
                   {config!.stop === true ? 'Lift the stop' : 'Turn it off everywhere'}
                 </button>
-                <button type="button" onClick={() => setStopReason(null)}
+                <button type="button" onClick={() => { setStopReason(null); setReturnFocus('stop'); }}
                   className="rounded-xl border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700">Cancel</button>
               </div>
             </form>
@@ -397,7 +413,7 @@ export function CustomerFeeCountriesPanel({
                     <td>{entry.reading?.owner_signed_by} · {entry.reading?.owner_signed_at}</td>
                     <td className="text-right">
                       {canMutate && (
-                        <button type="button" onClick={() => startEdit(code)} aria-label={`Edit ${nameOf(code)}`} className="text-brand hover:underline">Edit</button>
+                        <button type="button" data-return-focus={`edit-${code}`} onClick={() => startEdit(code)} aria-label={`Edit ${nameOf(code)}`} className="text-brand hover:underline">Edit</button>
                       )}
                     </td>
                   </tr>
@@ -409,7 +425,7 @@ export function CustomerFeeCountriesPanel({
           {canMutate && unrecorded.length > 0 && !editing && (
             <label className="mt-4 block text-sm text-gray-700">
               Add a reading for
-              <select aria-label="Add a reading for" className="ml-2 rounded-lg border border-gray-300 px-2 py-1"
+              <select aria-label="Add a reading for" data-return-focus="add" className="ml-2 rounded-lg border border-gray-300 px-2 py-1"
                 value="" onChange={e => { if (e.target.value) startEdit(e.target.value); }}>
                 <option value="">Choose a country…</option>
                 {unrecorded.map(code => <option key={code} value={code}>{nameOf(code)} ({code})</option>)}
@@ -531,9 +547,9 @@ export function CustomerFeeCountriesPanel({
               </label>
 
               <div className="mt-4 flex justify-end gap-3">
-                <button type="button" onClick={() => { setEditing(null); setError(''); }}
+                <button type="button" onClick={() => { setReturnFocus(`edit-${editing}`); setEditing(null); setError(''); }}
                   className="rounded-xl border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">Cancel</button>
-                <button type="button" onClick={saveCountry} disabled={saving || !versionId}
+                <button type="button" onClick={saveCountry} disabled={busy || !versionId}
                   className="rounded-xl bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-brand-600 disabled:opacity-50">
                   {saving ? 'Saving…' : 'Save'}
                 </button>

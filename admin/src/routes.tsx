@@ -21,6 +21,7 @@ function RoleGuard({ roles, children }: { roles: AdminRole[]; children: React.Re
 import Dashboard from './pages/Dashboard';
 import Businesses from './pages/Businesses';
 import Payouts from './pages/Payouts';
+import ProviderRefunds from './pages/ProviderRefunds';
 import Finance from './pages/Finance';
 import AuditLog from './pages/AuditLog';
 import Passkeys from './pages/Passkeys';
@@ -120,6 +121,7 @@ export const router = createBrowserRouter([
       { path: 'recurring', element: <RoleGuard roles={ADMIN_PERMISSIONS['recurring']}><RecurringPayments /></RoleGuard> },
       { path: 'pending-transfers', element: <RoleGuard roles={ADMIN_PERMISSIONS['pending-transfers']}><PendingTransfers /></RoleGuard> },
       { path: 'late-payments', element: <RoleGuard roles={ADMIN_PERMISSIONS['late-payments']}><LatePayments /></RoleGuard> },
+      { path: 'provider-refunds', element: <RoleGuard roles={ADMIN_PERMISSIONS['provider-refunds']}><ProviderRefunds /></RoleGuard> },
       { path: 'tickets', element: <RoleGuard roles={ADMIN_PERMISSIONS['tickets']}><Tickets /></RoleGuard> },
       { path: 'alerts', element: <RoleGuard roles={ADMIN_PERMISSIONS['alerts']}><Alerts /></RoleGuard> },
       { path: 'reports', element: <RoleGuard roles={ADMIN_PERMISSIONS['reports']}><Reports /></RoleGuard> },

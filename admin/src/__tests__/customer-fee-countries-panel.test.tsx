@@ -18,16 +18,17 @@ import { render, screen, waitFor, cleanup, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 
-const { getMock, fetchMock, executeMock } = vi.hoisted(() => ({
+const { getMock, fetchMock, executeMock, stepUpState } = vi.hoisted(() => ({
   getMock: vi.fn(),
   fetchMock: vi.fn(),
   executeMock: vi.fn(),
+  stepUpState: { phase: 'idle' as string },
 }));
 
 vi.mock('@/lib/adminApi', () => ({ adminApiGet: getMock, adminApiFetch: fetchMock }));
 vi.mock('@/hooks/useStepUp', () => ({
   useStepUp: () => ({
-    state: { phase: 'idle', description: '', method: 'totp', error: '' },
+    state: { phase: stepUpState.phase, description: '', method: 'totp', error: '' },
     reset: vi.fn(),
     submitCode: vi.fn(),
     execute: executeMock,
@@ -78,6 +79,7 @@ async function renderPanel() {
 describe('CustomerFeeCountriesPanel', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    stepUpState.phase = 'idle';
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date(`${TODAY}T12:00:00Z`));
     fetchMock.mockResolvedValue({ ok: true, json: async () => ({ versionId: 'version-2' }) });
@@ -201,6 +203,38 @@ describe('CustomerFeeCountriesPanel', () => {
     await user.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Failed to prepare step-up');
     expect(fetchMock).not.toHaveBeenCalled();
+    // Nothing typed is lost: the editor stays open with what the admin entered.
+    expect(screen.getByTestId('customer-fee-editor')).toBeInTheDocument();
+    expect(screen.getByLabelText('Why are you making this change?')).toHaveValue('Re-sign');
+    expect(screen.getByLabelText('Sign this reading again as me, today')).toBeChecked();
+    expect(screen.getByLabelText('Percentage')).toHaveValue('2');
+  });
+
+  it('Save and the stop button are disabled while the security check is starting', async () => {
+    loads({ by_country: { ZZ: OWNER_COUNTRY } });
+    stepUpState.phase = 'preparing';
+    const user = userEvent.setup();
+    await renderPanel();
+    expect(await screen.findByRole('button', { name: 'Turn it off everywhere' })).toBeDisabled();
+    await user.click(within(screen.getByTestId('customer-fee-row-ZZ')).getByRole('button', { name: 'Edit Zedland' }));
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+  });
+
+  it('focus goes back to the Edit button after Cancel and after a save', async () => {
+    loads({ by_country: { ZZ: OWNER_COUNTRY } });
+    const user = userEvent.setup();
+    await renderPanel();
+    await waitFor(() => expect(screen.getByTestId('customer-fee-row-ZZ')).toBeInTheDocument());
+    await user.click(screen.getByRole('button', { name: 'Edit Zedland' }));
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Edit Zedland' })).toHaveFocus());
+
+    await user.click(screen.getByRole('button', { name: 'Edit Zedland' }));
+    await user.click(screen.getByLabelText('Sign this reading again as me, today'));
+    await user.type(screen.getByLabelText('Why are you making this change?'), 'Re-sign');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Edit Zedland' })).toHaveFocus());
   });
 
   it('a missing reason or an incomplete reading never asks for a code', async () => {
@@ -270,6 +304,7 @@ describe('CustomerFeeCountriesPanel', () => {
     await user.click(await screen.findByRole('button', { name: 'Turn it off everywhere' }));
     const reason = screen.getByLabelText('Why are you turning the payment fee off everywhere?');
     expect(reason).toHaveFocus();
+    expect(reason).toHaveAttribute('aria-required', 'true');
     const confirm = screen.getByRole('button', { name: 'Turn it off everywhere' });
     expect(confirm).toBeDisabled();
     // Cancel asks nothing and saves nothing.
@@ -283,8 +318,31 @@ describe('CustomerFeeCountriesPanel', () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
     expect(savedValue().stop).toBe(true);
     expect(fetchMock.mock.calls[0][1]).toMatchObject({ description: 'Provider outage' });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Turn it off everywhere' })).toHaveFocus());
     expect(prompt).not.toHaveBeenCalled();
     prompt.mockRestore();
+  });
+
+  it('a cancelled or failed security check keeps the typed stop reason', async () => {
+    loads({ by_country: { ZZ: OWNER_COUNTRY } });
+    const user = userEvent.setup();
+    await renderPanel();
+    await user.click(await screen.findByRole('button', { name: 'Turn it off everywhere' }));
+    await user.type(screen.getByLabelText('Why are you turning the payment fee off everywhere?'), 'Provider outage');
+    // The code dialog is cancelled: onAuthorized never runs.
+    executeMock.mockImplementationOnce(async () => {});
+    await user.click(screen.getByRole('button', { name: 'Turn it off everywhere' }));
+    expect(screen.getByLabelText('Why are you turning the payment fee off everywhere?')).toHaveValue('Provider outage');
+    // The check cannot start.
+    executeMock.mockRejectedValueOnce(new Error('Failed to prepare step-up'));
+    await user.click(screen.getByRole('button', { name: 'Turn it off everywhere' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Failed to prepare step-up');
+    expect(screen.getByLabelText('Why are you turning the payment fee off everywhere?')).toHaveValue('Provider outage');
+    // The save itself is refused after the code.
+    fetchMock.mockResolvedValueOnce({ ok: false, json: async () => ({ error: 'Refused' }) });
+    await user.click(screen.getByRole('button', { name: 'Turn it off everywhere' }));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Refused'));
+    expect(screen.getByLabelText('Why are you turning the payment fee off everywhere?')).toHaveValue('Provider outage');
   });
 
   it('a failed load allows no save', async () => {

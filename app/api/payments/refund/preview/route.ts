@@ -4,6 +4,7 @@ import { createServiceClient } from '@/lib/supabase/service';
 import { requireCapability } from '@/lib/capabilities/api-guard';
 import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
+import { outsideEventOpen, OUTSIDE_EVENT_OPEN_MERCHANT, OUTSIDE_EVENT_CHECK_FAILED } from '@/lib/payments/outside-refund-guard';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -47,6 +48,12 @@ export async function GET(request: NextRequest) {
     const amountMinor = Math.round(amount * 100);
     if (amountMinor <= 0 || amountMinor > remainingMinor) {
       return NextResponse.json({ error: 'Amount is more than the refundable amount' }, { status: 400 });
+    }
+
+    // Chargeback pickup F17: the preview refuses as the send would, so it never promises a refund the send refuses.
+    const open = await outsideEventOpen(service, paymentId, ['reported']);
+    if (open !== 'none') {
+      return NextResponse.json({ error: open === 'open' ? OUTSIDE_EVENT_OPEN_MERCHANT : OUTSIDE_EVENT_CHECK_FAILED, code: 'provider_event_open' }, { status: 409 });
     }
 
     const { data, error } = await service.rpc('svc_refund_preview', { p_payment_id: paymentId, p_business_id: businessId, p_amount: amountMinor / 100 });
