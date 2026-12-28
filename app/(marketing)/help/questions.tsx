@@ -2,11 +2,12 @@ import Link from 'next/link';
 import type { Topic } from '../faq/questions';
 import { TRIAL_DAYS } from '@/lib/constants';
 import { MESSAGING_CREDIT_CHARGES, META_BILLS_YOU, ownNumberHelp } from '@/lib/own-number-words';
+import { CUSTOMER_FEE_HELP_ANSWER, CUSTOMER_FEE_HELP_QUESTION, CUSTOMER_FEE_HIDDEN_FEES_ADDITION } from '@/lib/payments/customerFeePublicWords';
 
 const link = 'font-semibold text-[#5b21b6] underline underline-offset-2';
 
-/** The Help answers (agreed by the Owner 2026-12-25). `ownNumberOpen` and `storeOpen` say what a shop can use today, as on the FAQ page. */
-export const helpTopics = ({ ownNumberOpen, storeOpen }: { ownNumberOpen: boolean; storeOpen: boolean }): Topic[] => [
+/** The Help answers (agreed by the Owner 2026-12-25). `ownNumberOpen` and `storeOpen` say what a shop can use today, as on the FAQ page. `customerFeeWords` adds the payment fee words (fee pass-on F40) once they are live. */
+export const helpTopics = ({ ownNumberOpen, storeOpen, customerFeeWords = false }: { ownNumberOpen: boolean; storeOpen: boolean; customerFeeWords?: boolean }): Topic[] => [
   {
     id: 'getting-started', title: 'Getting started', icon: 'store', questions: [
       { q: 'How do I get started?', a: `Go to waaiio.com/get-started, choose your industry and add your business details. Your bot is ready when you finish. New businesses also get ${TRIAL_DAYS} days of most Pro and Premium features.` },
@@ -44,7 +45,8 @@ export const helpTopics = ({ ownNumberOpen, storeOpen }: { ownNumberOpen: boolea
       { q: 'How long does my money take?', path: 'Payouts', a: 'If Waaiio collects for you, Payouts shows your balance and where each payout is. We mark it paid after the transfer has been sent. If your own Paystack account is connected, it depends on Paystack’s schedule and your bank.' },
       { q: 'How can my customers pay?', a: 'In Nigeria, by card or bank transfer through Paystack. In the US, UK and Canada, by card, and by some phone wallets. If you take transfers straight to your bank account, the customer follows the steps in the chat and waits for you to confirm. Ghana is coming soon.' },
       { q: 'How do customers buy from my online store?', a: 'They open your store link, fill a cart and go to checkout. They add their contact and delivery details, type the code we send to their WhatsApp number, and choose how to pay. They can also tap Order on WhatsApp and order in the chat.' },
-      { q: 'Are there any hidden fees?', a: `No. You pay for your plan, our fee on each payment and your payment provider’s fee. ${MESSAGING_CREDIT_CHARGES}${ownNumberOpen ? ` ${META_BILLS_YOU}` : ''}` },
+      { q: 'Are there any hidden fees?', a: `No. You pay for your plan, our fee on each payment and your payment provider’s fee. ${MESSAGING_CREDIT_CHARGES}${ownNumberOpen ? ` ${META_BILLS_YOU}` : ''}${customerFeeWords ? ` ${CUSTOMER_FEE_HIDDEN_FEES_ADDITION}` : ''}` },
+      ...(customerFeeWords ? [{ q: CUSTOMER_FEE_HELP_QUESTION, a: CUSTOMER_FEE_HELP_ANSWER }] : []),
       { q: 'Can customers skip the promo code?', a: 'Yes. They tap No when the bot asks if they have a code. If they already tapped Yes, they tap Continue without, or Back. Their order or booking is kept.' },
       { q: 'Can I collect tithes, offerings or donations?', a: 'Yes. Churches, mosques, charities and other groups can take tithes, offerings, zakat, sadaqah and donations. People pay with a link in the chat and get a receipt.' },
     ],

@@ -5,6 +5,7 @@ import { ownNumberOpenToEveryone } from '@/lib/channels/own-number-open';
 import { shopDomainConfig } from '@/lib/shop/shop-domain-routing.mjs';
 import FaqList from '../faq/FaqList';
 import { helpTopics } from './questions';
+import { customerFeePublicFrom } from '@/lib/payments/customerFeePublic';
 
 // Says whether own numbers are open, so it is never cached (lib/channels/own-number-open.ts).
 export const dynamic = 'force-dynamic';
@@ -13,7 +14,7 @@ export default async function HelpPage() {
   return (
     <>
       <FaqList
-        topics={helpTopics({ ownNumberOpen: await ownNumberOpenToEveryone(), storeOpen: shopDomainConfig() !== null })}
+        topics={helpTopics({ ownNumberOpen: await ownNumberOpenToEveryone(), storeOpen: shopDomainConfig() !== null, customerFeeWords: customerFeePublicFrom() !== null })}
         title="Help for your shop"
         lead="Steps for setting up, taking bookings and getting paid."
         searchLabel="Search the help"
