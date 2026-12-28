@@ -14,8 +14,9 @@
  *
  * Staff alert (B5): one email to DISPUTE_ALERT_ADDRESS when an event is first
  * stored as held (`reported`, `deferred` under F6a rule 1, or a `deferred`
- * dispute), one when the hourly re-match promotes an event that was not alerted
- * when stored, and one per case that needs manual handling, including an event
+ * dispute), one when the hourly re-match promotes an event (always sent, under
+ * the same idempotency key as the store-time alert, so an event already alerted
+ * when stored is not emailed twice), and one per case that needs manual handling, including an event
  * with no id or no sale reference (F7a: nothing fails silently). A replay sends nothing.
  * The deferred-dispute and promotion alerts are a coordinator decision under the
  * delegated B/F (2026-12-28), following B5's intent: Paystack gives a short window
@@ -240,20 +241,13 @@ export function isDisputeProviderId(gateway: string, providerId: string): boolea
 }
 
 /**
- * Whether reportProviderMoneyBack already alerted this event when it was stored
- * `deferred`: a dispute, or a whole-amount refund of a Waaiio Delivery payment
- * stored as its items part (F6a rule 1). Everything else deferred was not alerted.
- */
-export function alertedWhenDeferred(event: { gateway: string; provider_refund_id: string; amount: number | string }, sale: PickupSale): boolean {
-  if (isDisputeProviderId(event.gateway, event.provider_refund_id)) return true;
-  const deliveryMinor = toMinor(sale.waaiio_delivery_amount);
-  return deliveryMinor > 0 && toMinor(event.amount) === toMinor(sale.amount) - deliveryMinor;
-}
-
-/**
  * B5: the hourly re-match turned these deferred events into reported ones; alert
- * staff for each one not alerted when it was stored. Never throws; a failed read
- * goes to Sentry (the event stays held either way).
+ * staff for each one. Whether an event was already alerted when stored cannot be
+ * told from the stored row (a rule 2/3 refund can equal a delivery payment's items
+ * part), so every promotion is sent under the event's own idempotency key, the one
+ * the store-time alert used: the email service drops a repeat of a key sent in the
+ * last 24 hours. Never throws; a failed read goes to Sentry (the event stays held
+ * either way).
  */
 export async function alertPromotedEvents(service: SupabaseClient, eventIds: string[]): Promise<number> {
   if (eventIds.length === 0) return 0;
@@ -269,7 +263,7 @@ export async function alertPromotedEvents(service: SupabaseClient, eventIds: str
     let sent = 0;
     for (const ev of rows) {
       const sale = byId.get(ev.payment_id);
-      if (!sale || alertedWhenDeferred(ev, sale)) continue;
+      if (!sale) continue;
       const gateway: PickupGateway = ev.gateway === 'stripe' ? 'stripe' : 'paystack';
       const kind: PickupKind = isDisputeProviderId(ev.gateway, ev.provider_refund_id) ? 'dispute' : 'refund';
       const result = await sendPickupAlert(service, {

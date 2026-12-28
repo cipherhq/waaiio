@@ -5909,7 +5909,7 @@ jobs:
           test -f lib/__tests__/outside-refunds.pg.test.ts
           createdb --template=waaiio_release_oracle waaiio_outside_refunds_test
           npx vitest run lib/__tests__/outside-refunds.pg.test.ts --testTimeout=60000 --reporter=verbose --reporter=json --outputFile.json=outside-refunds.json
-          node -e "const r=require('./outside-refunds.json');if(r.numTotalTests!==29||r.numPassedTests!==29||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 29 passed, 0 skipped');process.exit(1)}console.log('Outside refunds: 29 passed, 0 skipped')"
+          node -e "const r=require('./outside-refunds.json');if(r.numTotalTests!==30||r.numPassedTests!==30||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 30 passed, 0 skipped');process.exit(1)}console.log('Outside refunds: 30 passed, 0 skipped')"
       - name: "Late payment records (M601, full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost

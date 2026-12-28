@@ -415,7 +415,7 @@ async function asDelivery(s: Sale, delivery: number) {
 }
 
 describe('r8 F17a: a waiting refund, then a dispute: never stuck', () => {
-  it('dispute stored deferred (one alert) → approve refused → decline → re-match reports it (no second alert) → staff close it', async () => {
+  it('dispute stored deferred (one alert) → approve refused → decline → re-match reports it (its alert repeats the store-time key) → staff close it', async () => {
     const w = await world('f17a-close');
     const s = await w.pay();
     const refund = await waiting(w, s, 10000);
@@ -439,8 +439,9 @@ describe('r8 F17a: a waiting refund, then a dispute: never stuck', () => {
     expect(await rematch(s)).toBe(1);
     expect((await event(ev.id)).state).toBe('reported');
     expect(await figures(w)).toMatchObject({ outside_refunds: 30000 });
-    expect(await alertPromotedEvents(h.service, [ev.id])).toBe(0);
-    expect(staffAlerts()).toHaveLength(1);
+    // The promotion alert repeats the store-time key, so the email service drops it.
+    expect(await alertPromotedEvents(h.service, [ev.id])).toBe(1);
+    expect(staffAlerts().map(m => m.idempotencyKey)).toEqual(['outside-refund-alert/paystack/dispute_991001', 'outside-refund-alert/paystack/dispute_991001']);
 
     expect(await close(w, ev.id)).toEqual({ status: 'closed' });
     expect(await figures(w)).toMatchObject({ outside_refunds: 0 });
@@ -518,7 +519,7 @@ describe('r8 F6a on the real report and record functions (a Waaiio Delivery paym
     expect(await record(w, ev.id, { id: 'dispute_993001', amount: 97700 })).toMatchObject({ status: 'recorded' });
   });
 
-  it('rule 1 during a refund: stored deferred with the items part (alerted); when the refund ends it is reported (no second alert) and recordable', async () => {
+  it('rule 1 during a refund: stored deferred with the items part (alerted); when the refund ends it is reported (its alert repeats the store-time key) and recordable', async () => {
     const w = await world('f6a-deferred');
     const s = await w.pay();
     await asDelivery(s, 2300);
@@ -531,9 +532,27 @@ describe('r8 F6a on the real report and record functions (a Waaiio Delivery paym
     await q(`UPDATE public.refunds SET status = 'failed' WHERE id = $1`, [inAppRefund]);
     expect(await rematch(s)).toBe(1);
     expect((await event(ev.id)).state).toBe('reported');
-    expect(await alertPromotedEvents(h.service, [ev.id])).toBe(0);
-    expect(staffAlerts()).toHaveLength(1);
+    expect(await alertPromotedEvents(h.service, [ev.id])).toBe(1);
+    expect(staffAlerts().map(m => m.idempotencyKey)).toEqual(['outside-refund-alert/paystack/993002', 'outside-refund-alert/paystack/993002']);
     expect(await record(w, ev.id, { id: '993002', amount: 97700 })).toMatchObject({ status: 'recorded' });
+  });
+
+  it('rule 3 during a refund, whose raw amount happens to equal the items part: stored deferred with no alert; alerted when the re-match reports it', async () => {
+    const w = await world('f6a-rule3-equal');
+    const s = await w.pay();
+    await asDelivery(s, 2300);
+    const inAppRefund = await inApp(w, s, { status: 'pending', amount: 1000 });
+    mail.sendEmail.mockClear();
+    expect(await pickupPaystackEvent(h.service, 'refund.processed', providerRefund(s, 993004, 9770000))).toBe('ok');
+    const ev = await eventOf('paystack', '993004');
+    expect(ev).toMatchObject({ state: 'deferred', amount: 97700 });
+    expect(staffAlerts()).toHaveLength(0);
+    await q(`UPDATE public.refunds SET status = 'failed' WHERE id = $1`, [inAppRefund]);
+    expect(await rematch(s)).toBe(1);
+    expect(await alertPromotedEvents(h.service, [ev.id])).toBe(1);
+    expect(staffAlerts()).toHaveLength(1);
+    expect(staffAlerts()[0]).toMatchObject({ idempotencyKey: 'outside-refund-alert/paystack/993004' });
+    expect(staffAlerts()[0].subject).toContain('held');
   });
 
   it('a part chargeback stores no event; staff get one manual alert', async () => {

@@ -26,7 +26,7 @@ vi.mock('@/lib/logger', () => {
 
 import {
   pickupPaystackEvent, pickupStripeChargeRefunded, pickupStripeDisputeCreated, reportProviderMoneyBack,
-  paystackTransactionReference, alertPromotedEvents, alertedWhenDeferred, isDisputeProviderId, type PickupSale,
+  paystackTransactionReference, alertPromotedEvents, isDisputeProviderId, type PickupSale,
 } from '@/lib/payments/outside-refund-pickup';
 import { DISPUTE_ALERT_ADDRESS } from '@/lib/payments/refund-approval-notify';
 
@@ -388,21 +388,22 @@ describe('B5: alerts for events the hourly re-match promotes', () => {
     expect(isDisputeProviderId('stripe', 're_1')).toBe(false);
   });
 
-  it('already alerted when deferred: a dispute, or a delivery payment\'s whole amount stored as its items part', () => {
-    expect(alertedWhenDeferred(ev({ provider_refund_id: 'dispute_1' }), SALE)).toBe(true);
-    expect(alertedWhenDeferred(ev({ amount: '900.00' }), { ...SALE, amount: 1000, waaiio_delivery_amount: 100 })).toBe(true);
-    expect(alertedWhenDeferred(ev({ amount: 50 }), { ...SALE, amount: 1000, waaiio_delivery_amount: 100 })).toBe(false);
-    expect(alertedWhenDeferred(ev(), SALE)).toBe(false);
-  });
-
-  it('a promoted refund not alerted before gets one alert; an already alerted one gets none', async () => {
+  it('every promoted event is alerted, each under its own event key (a dispute alerted when stored reuses that key)', async () => {
     tables.outside_refund_events = () => ({ data: [ev(), ev({ id: 'ev-2', provider_refund_id: 'dispute_9' })], error: null });
     tables.payments = () => ({ data: [SALE], error: null });
-    expect(await alertPromotedEvents(service, ['ev-1', 'ev-2'])).toBe(1);
-    expect(h.sendEmail).toHaveBeenCalledTimes(1);
+    expect(await alertPromotedEvents(service, ['ev-1', 'ev-2'])).toBe(2);
+    expect(h.sendEmail).toHaveBeenCalledTimes(2);
     expect(h.sendEmail.mock.calls[0][0]).toMatchObject({ to: DISPUTE_ALERT_ADDRESS, idempotencyKey: 'outside-refund-alert/paystack/7001' });
+    expect(h.sendEmail.mock.calls[1][0]).toMatchObject({ to: DISPUTE_ALERT_ADDRESS, idempotencyKey: 'outside-refund-alert/paystack/dispute_9' });
     const read = calls.find(c => c.table === 'outside_refund_events');
     expect(read?.ops).toEqual(expect.arrayContaining([{ m: 'in', a: ['id', ['ev-1', 'ev-2']] }, { m: 'eq', a: ['state', 'reported'] }]));
+  });
+
+  it('a delivery refund stored deferred with no alert, whose amount happens to equal the items part, is alerted when promoted', async () => {
+    tables.outside_refund_events = () => ({ data: [ev({ amount: '900.00' })], error: null });
+    tables.payments = () => ({ data: [{ ...SALE, amount: 1000, waaiio_delivery_amount: 100 }], error: null });
+    expect(await alertPromotedEvents(service, ['ev-1'])).toBe(1);
+    expect(h.sendEmail.mock.calls[0][0]).toMatchObject({ to: DISPUTE_ALERT_ADDRESS, idempotencyKey: 'outside-refund-alert/paystack/7001' });
   });
 
   it('nothing to do for no ids; a read error sends nothing and never throws', async () => {
