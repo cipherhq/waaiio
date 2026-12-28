@@ -143,7 +143,7 @@ describe('CustomerFeeCountriesPanel', () => {
     await renderPanel();
     await waitFor(() => expect(screen.getByTestId('customer-fee-row-ZZ')).toBeInTheDocument());
     expect(within(screen.getByTestId('customer-fee-row-ZZ')).getByText('Open')).toBeInTheDocument();
-    await user.click(within(screen.getByTestId('customer-fee-row-ZZ')).getByRole('button', { name: 'Edit' }));
+    await user.click(within(screen.getByTestId('customer-fee-row-ZZ')).getByRole('button', { name: 'Edit Zedland' }));
 
     await user.click(screen.getByLabelText("Waaiio's account"));
     expect(screen.getByTestId('customer-fee-signature')).toHaveTextContent('Signed by owner@example.test on 2026-01-02. Unchanged');
@@ -153,7 +153,7 @@ describe('CustomerFeeCountriesPanel', () => {
     expect(savedValue().by_country.ZZ.routes.platform).toBe(false);
     expect(savedValue().by_country.ZZ.reading).toEqual(OWNER_READING);
 
-    await user.click(within(screen.getByTestId('customer-fee-row-ZZ')).getByRole('button', { name: 'Edit' }));
+    await user.click(within(screen.getByTestId('customer-fee-row-ZZ')).getByRole('button', { name: 'Edit Zedland' }));
     await user.type(screen.getByLabelText('Short reason'), ' Updated.');
     expect(screen.getByTestId('customer-fee-signature')).toHaveTextContent('Saving signs this reading as me@example.test');
     await user.type(screen.getByLabelText('Why are you making this change?'), 'Update reading');
@@ -169,7 +169,7 @@ describe('CustomerFeeCountriesPanel', () => {
     const user = userEvent.setup();
     await renderPanel();
     await waitFor(() => expect(screen.getByTestId('customer-fee-row-ZZ')).toBeInTheDocument());
-    await user.click(within(screen.getByTestId('customer-fee-row-ZZ')).getByRole('button', { name: 'Edit' }));
+    await user.click(within(screen.getByTestId('customer-fee-row-ZZ')).getByRole('button', { name: 'Edit Zedland' }));
     await user.click(screen.getByLabelText('Sign this reading again as me, today'));
     await user.type(screen.getByLabelText('Why are you making this change?'), 'Re-sign');
     await user.click(screen.getByRole('button', { name: 'Save' }));
@@ -182,7 +182,7 @@ describe('CustomerFeeCountriesPanel', () => {
     const user = userEvent.setup();
     await renderPanel();
     await waitFor(() => expect(screen.getByTestId('customer-fee-row-ZZ')).toBeInTheDocument());
-    await user.click(within(screen.getByTestId('customer-fee-row-ZZ')).getByRole('button', { name: 'Edit' }));
+    await user.click(within(screen.getByTestId('customer-fee-row-ZZ')).getByRole('button', { name: 'Edit Zedland' }));
     expect(screen.getByLabelText('Open this country')).toBeChecked();
     await user.selectOptions(screen.getByLabelText('Verdict'), 'unclear');
     expect(screen.getByLabelText('Open this country')).not.toBeChecked();
@@ -195,7 +195,7 @@ describe('CustomerFeeCountriesPanel', () => {
     const user = userEvent.setup();
     await renderPanel();
     await waitFor(() => expect(screen.getByTestId('customer-fee-row-ZZ')).toBeInTheDocument());
-    await user.click(within(screen.getByTestId('customer-fee-row-ZZ')).getByRole('button', { name: 'Edit' }));
+    await user.click(within(screen.getByTestId('customer-fee-row-ZZ')).getByRole('button', { name: 'Edit Zedland' }));
     await user.click(screen.getByLabelText('Sign this reading again as me, today'));
     await user.type(screen.getByLabelText('Why are you making this change?'), 'Re-sign');
     await user.click(screen.getByRole('button', { name: 'Save' }));
@@ -227,12 +227,64 @@ describe('CustomerFeeCountriesPanel', () => {
     const user = userEvent.setup();
     await renderPanel();
     await waitFor(() => expect(screen.getByTestId('customer-fee-row-ZZ')).toBeInTheDocument());
-    await user.click(within(screen.getByTestId('customer-fee-row-ZZ')).getByRole('button', { name: 'Edit' }));
+    await user.click(within(screen.getByTestId('customer-fee-row-ZZ')).getByRole('button', { name: 'Edit Zedland' }));
     await user.click(screen.getByLabelText('Sign this reading again as me, today'));
     await user.type(screen.getByLabelText('Why are you making this change?'), 'Re-sign');
     await user.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('must name you');
     expect(screen.getByTestId('customer-fee-editor')).toBeInTheDocument();
+  });
+
+  it('says a full admin signs, in their own name, and never that only the Owner does (Owner, 2026-12-28)', async () => {
+    loads({ by_country: { ZZ: OWNER_COUNTRY } });
+    const user = userEvent.setup();
+    await renderPanel();
+    await waitFor(() => expect(screen.getByTestId('customer-fee-row-ZZ')).toBeInTheDocument());
+    await user.click(within(screen.getByTestId('customer-fee-row-ZZ')).getByRole('button', { name: 'Edit Zedland' }));
+    expect(NO_READING_TEXT).toBe("You can't open this country yet. Add a reading that says it is allowed, signed by a full admin in their own name.");
+    expect(document.body.textContent).toContain('A full admin signs a reading, in their own name, and this screen records who and when.');
+    expect(document.body.textContent).toContain('a full admin has signed it in their own name');
+    expect(document.body.textContent).not.toMatch(/Only the Owner signs|signed off by the Owner|the Owner has signed/);
+  });
+
+  it('is usable without a mouse: named Edit buttons, a named actions column, focus moves into the editor', async () => {
+    loads({ by_country: { ZZ: OWNER_COUNTRY, YY: OWNER_COUNTRY } });
+    const user = userEvent.setup();
+    await renderPanel();
+    await waitFor(() => expect(screen.getByTestId('customer-fee-row-YY')).toBeInTheDocument());
+    expect(screen.getByRole('button', { name: 'Edit Zedland' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Edit Wyeland' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Actions' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Edit Wyeland' }));
+    expect(screen.getByRole('heading', { name: 'Wyeland (YY)' })).toHaveFocus();
+    // The percentage is not under a "minor units" heading.
+    expect(screen.getByText("Gateway's standard local-card price").tagName).toBe('LEGEND');
+    expect(screen.getByText('Percentage as a number (for example 1.5). Every amount below it is in minor units.')).toBeInTheDocument();
+  });
+
+  it('asks for the emergency stop reason in the panel, and saves only with one', async () => {
+    const prompt = vi.spyOn(window, 'prompt');
+    loads({ by_country: { ZZ: OWNER_COUNTRY } });
+    const user = userEvent.setup();
+    await renderPanel();
+    await user.click(await screen.findByRole('button', { name: 'Turn it off everywhere' }));
+    const reason = screen.getByLabelText('Why are you turning the payment fee off everywhere?');
+    expect(reason).toHaveFocus();
+    const confirm = screen.getByRole('button', { name: 'Turn it off everywhere' });
+    expect(confirm).toBeDisabled();
+    // Cancel asks nothing and saves nothing.
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByLabelText('Why are you turning the payment fee off everywhere?')).not.toBeInTheDocument();
+    expect(executeMock).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: 'Turn it off everywhere' }));
+    await user.type(screen.getByLabelText('Why are you turning the payment fee off everywhere?'), 'Provider outage');
+    await user.click(screen.getByRole('button', { name: 'Turn it off everywhere' }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(savedValue().stop).toBe(true);
+    expect(fetchMock.mock.calls[0][1]).toMatchObject({ description: 'Provider outage' });
+    expect(prompt).not.toHaveBeenCalled();
+    prompt.mockRestore();
   });
 
   it('a failed load allows no save', async () => {
