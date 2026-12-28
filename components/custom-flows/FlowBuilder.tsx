@@ -89,6 +89,9 @@ export function FlowBuilder({ businessId,businessDetails={},country }: Props) {
   const [loading, setLoading] = useState(true);
   // Bumped to read the flow list again (a discarded starter setup may already have made its flow).
   const [rowsReload, setRowsReload] = useState(0);
+  // The setup form is sending its create requests: a discard now would let their
+  // reply reopen a flow the merchant threw away, so New flow waits (#1640 review).
+  const [setupBusy, setSetupBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [errors, setErrors] = useState<string[]>([]);
   const [feedbackLocation, setFeedbackLocation] = useState<'editor' | 'actions' | 'preview'>('editor');
@@ -173,7 +176,6 @@ export function FlowBuilder({ businessId,businessDetails={},country }: Props) {
     if (selected.id === row?.id) setOpenSteps(current => current.filter(id => selected.definition.nodes.some(node => node.id === id)).slice(-1));
     else { setOpenSteps(start ? [start] : []); setEntryRows({}); setEntryDirty({}); setDraftEntry(null); setLiveQuery(''); }
   }
-  /** "← All flows": close the flow and show the list again. Locked like the list while work is unsaved. */
   /**
    * "+ New flow" always responds (Owner staging test 2026-12-28): unsaved work
    * or an open setup form is discarded only after the confirm, then the starter
@@ -181,7 +183,7 @@ export function FlowBuilder({ businessId,businessDetails={},country }: Props) {
    * were already showing (on narrow screens they sit below the flow list).
    */
   function newFlow() {
-    if (busy) return;
+    if (busy || setupBusy) return;
     if ((dirty || tableDirty || setupForm) && !window.confirm('Discard unsaved changes?')) return;
     if (setupForm) setRowsReload(count => count + 1);
     focusNext.current = { id: 'gallery-heading', scroll: true };
@@ -198,6 +200,7 @@ export function FlowBuilder({ businessId,businessDetails={},country }: Props) {
     }
     setSetup('gallery');
   }
+  /** "← All flows": close the flow and show the list again. Locked like the list while work is unsaved. */
   function backToList() {
     if (pickerLocked) return;
     setRow(null); setDraft(null); setDirty(false); setAdvanced(false); setSettingsOpen(false); setOpenSteps([]);
@@ -475,7 +478,7 @@ export function FlowBuilder({ businessId,businessDetails={},country }: Props) {
           onChoose={id => { if (id === row?.id) return; const selected = rows.find(item => item.id === id); if (selected) choose(selected); }} />
         {loading && <p className="text-sm text-gray-600 dark:text-gray-400">Loading flows…</p>}
         <div className="border-t border-gray-100 pt-4 dark:border-gray-700">
-          <button className={`${buttonClass} w-full text-left`} disabled={busy} onClick={newFlow}>+ New flow</button>
+          <button className={`${buttonClass} w-full text-left`} disabled={busy || setupBusy} onClick={newFlow}>+ New flow</button>
         </div>
       </section>}
       {editing && <fieldset disabled={busy} aria-label="Add a step" className={`${lavenderClass} order-2 min-w-0 space-y-5 lg:sticky lg:top-4 lg:order-none lg:col-start-1 lg:row-span-3 lg:row-start-1 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto`}>
@@ -498,7 +501,7 @@ export function FlowBuilder({ businessId,businessDetails={},country }: Props) {
 
       {/* Centre: gallery or setup, or the flow canvas right beside the palette. */}
       {showGallery && <div className={`${cardClass} order-3 min-w-0 lg:order-none lg:col-start-2 lg:row-start-1`}><TemplateGallery disabled={dirty || tableDirty || busy || loading} onPick={choice => setSetup(choice)} onClose={draft ? () => setSetup(null) : undefined} /></div>}
-      {setupForm && <div className="order-3 min-w-0 lg:order-none lg:col-start-2 lg:row-start-1"><FlowSetup businessId={businessId} template={setup as SetupChoice} onCancel={()=>setSetup(null)} onCreated={flow=>{setRows(current=>[flow,...current.filter(item=>item.id!==flow.id)]);choose(flow);setSetup(null);setListsVersion(v=>v+1);
+      {setupForm && <div className="order-3 min-w-0 lg:order-none lg:col-start-2 lg:row-start-1"><FlowSetup businessId={businessId} template={setup as SetupChoice} onBusyChange={setSetupBusy} onCancel={()=>setSetup(null)} onCreated={flow=>{setRows(current=>[flow,...current.filter(item=>item.id!==flow.id)]);choose(flow);setSetup(null);setListsVersion(v=>v+1);
           // Land on filling in (#1107): the first list step's "+ Add" button, once its list has loaded.
           const first=flow.definition.nodes.find(node=>node.type==='lookup');if(first)focusNext.current={id:`add-entry-${first.id}`};}}/></div>}
       {editing && <>

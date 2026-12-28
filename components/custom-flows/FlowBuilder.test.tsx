@@ -365,3 +365,27 @@ describe('New flow and setup (Owner staging test 2026-12-28)', () => {
     expect(calls).toHaveLength(0);
   });
 });
+
+describe('New flow while a setup is still sending (#1640 review)', () => {
+  it('waits for the create request, so its reply never reopens a discarded setup', async () => {
+    let finish!: () => void;
+    const send = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (url, options) => {
+      if (url === '/api/custom-flows/setup') await new Promise<void>(resolve => { finish = resolve; });
+      return send(url, options);
+    });
+    render(<FlowBuilder businessId="business" />);
+    await screen.findByRole('option', { name: 'Saved flow' });
+    fireEvent.click(screen.getByRole('button', { name: 'Start from scratch' }));
+    fireEvent.change(screen.getByLabelText('Flow name'), { target: { value: 'In flight' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create flow' }));
+    const button = screen.getByRole('button', { name: '+ New flow' }) as HTMLButtonElement;
+    await waitFor(() => expect(button.disabled).toBe(true));
+    fireEvent.click(button);
+    expect(window.confirm).not.toHaveBeenCalled();
+    await act(async () => { finish(); });
+    // The create finished as asked: its flow opens, and nothing was discarded.
+    expect(await screen.findByRole('heading', { name: 'In flight' })).toBeTruthy();
+    expect(calls.filter(call => call.action === 'setup')).toHaveLength(1);
+  });
+});

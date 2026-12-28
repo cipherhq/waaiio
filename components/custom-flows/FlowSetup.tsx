@@ -1,5 +1,5 @@
 'use client';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { BUSINESS_FIELDS, type BusinessField } from '@/lib/bot/custom-flow/data';
 import type { EditableFlow } from '@/lib/custom-flow-builder/order';
 import { STARTERS, isStarter } from '@/lib/custom-flow-builder/starters';
@@ -24,7 +24,9 @@ export interface BuilderFlowRow {id:string;definition:EditableFlow;version:numbe
  * the steps. Completed requests are remembered, so Try again carries on where
  * it stopped instead of repeating them.
  */
-export function FlowSetup({businessId,template,onCreated,onCancel}:{businessId:string;template:SetupChoice;onCreated:(row:BuilderFlowRow)=>void;onCancel:()=>void}) {
+export function FlowSetup({businessId,template,onCreated,onCancel,onBusyChange}:{businessId:string;template:SetupChoice;onCreated:(row:BuilderFlowRow)=>void;onCancel:()=>void;
+  /** Tells the builder while requests are in flight, so it does not discard this form mid-create. */
+  onBusyChange?:(busy:boolean)=>void}) {
   const id=useRef(crypto.randomUUID());
   const starter=isStarter(template)?template:null;
   const card=GALLERY.find(item=>item.id===template);
@@ -32,6 +34,8 @@ export function FlowSetup({businessId,template,onCreated,onCancel}:{businessId:s
   const [keyword,setKeyword]=useState('');
   const [bindings,setBindings]=useState<BusinessField[]>(['name']);
   const [busy,setBusy]=useState(false),[error,setError]=useState('');
+  // Cleared on unmount too: a create that ends by opening its flow unmounts this form first.
+  useEffect(()=>{onBusyChange?.(busy);return()=>onBusyChange?.(false);},[busy,onBusyChange]);
   // Ticks: the template's own start ticked; made-up ones are kept with them.
   const [ticked,setTicked]=useState<string[]>(()=>defaultTicks(template));
   const [custom,setCustom]=useState<Ability[]>([]);
