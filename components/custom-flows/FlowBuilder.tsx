@@ -26,7 +26,7 @@ import { renameButton, toggleSection } from '@/lib/custom-flow-builder/templates
 import { friendlyErrors, stepName } from '@/lib/custom-flow-builder/friendly-errors';
 
 interface FlowRow { id: string; definition: EditableFlow; version: number; published_definition: EditableFlow | null; published_version: number | null }
-interface Props { businessId: string; language?: string; timezone?: string; currency?: string; businessDetails?:Partial<Record<BusinessField,unknown>>;
+interface Props { businessId: string; timezone?: string; currency?: string; businessDetails?:Partial<Record<BusinessField,unknown>>;
   /** Business country: formats the date question's preview like the bot does (#1085). */
   country?: string | null }
 const headerButton = 'min-h-11 rounded-lg border border-white/40 bg-white/10 px-3 py-2 text-sm font-semibold text-white transition-colors duration-150 hover:bg-white/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white disabled:opacity-50 motion-reduce:transition-none';
@@ -46,7 +46,6 @@ const SETTING_HELP = {
   greeting: ['Greeting', 'The first message people get when the flow starts.', 'Example: Welcome to the retreat!'],
   fallback_message: ['When we don’t understand', 'What we send when someone types something the flow can’t use.', 'Example: Please tap a button.'],
   entry_keyword: ['Word people send to start', 'When someone sends this word to your WhatsApp number, this flow starts.', 'Example: RETREAT'],
-  language: ['Language', 'The language customers see this flow in, as a short code: en means English.', 'Example: en for English'],
   timezone: ['Time zone', 'Dates and times in this flow use this time zone, written as region and city.', 'Example: Africa/Lagos'],
   currency: ['Currency', 'Used when this flow shows amounts of money.', 'Example: NGN'],
 } as const;
@@ -88,6 +87,8 @@ export function FlowBuilder({ businessId,businessDetails={},country }: Props) {
   useDirtyNavigation(dirty || tableDirty || setupForm);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
+  // Bumped to read the flow list again (a discarded starter setup may already have made its flow).
+  const [rowsReload, setRowsReload] = useState(0);
   const [notice, setNotice] = useState('');
   const [errors, setErrors] = useState<string[]>([]);
   const [feedbackLocation, setFeedbackLocation] = useState<'editor' | 'actions' | 'preview'>('editor');
@@ -106,7 +107,7 @@ export function FlowBuilder({ businessId,businessDetails={},country }: Props) {
   // Polite screen-reader note for changes made away from the focused control (#1079).
   const [announcement, setAnnouncement] = useState('');
   // Element to focus after the next render: a step's editor (field) or a control by id.
-  const focusNext = useRef<{ id: string; field?: boolean } | null>(null);
+  const focusNext = useRef<{ id: string; field?: boolean; scroll?: boolean } | null>(null);
   const lastPreviewInput = messages.reduce((last, message, index) => message.input ? index : last, -1);
   const previewBusy = busy && feedbackLocation === 'preview';
 
@@ -122,7 +123,12 @@ export function FlowBuilder({ businessId,businessDetails={},country }: Props) {
     const element = target && document.getElementById(target.id);
     if (!target || !element) return;
     focusNext.current = null;
-    if (!target.field) { element.focus(); return; }
+    if (!target.field) {
+      // jsdom has no scrollIntoView.
+      if (target.scroll && typeof element.scrollIntoView === 'function') element.scrollIntoView({ block: 'start' });
+      element.focus({ preventScroll: !!target.scroll });
+      return;
+    }
     // jsdom has no scrollIntoView.
     if (typeof element.scrollIntoView === 'function') element.scrollIntoView({ block: 'center' });
     (element.querySelector<HTMLElement>('textarea, input, select') ?? element).focus({ preventScroll: true });
@@ -137,7 +143,7 @@ export function FlowBuilder({ businessId,businessDetails={},country }: Props) {
       .catch(error => { if (error.name !== 'AbortError') { setFeedbackLocation('editor'); setNotice('Unable to load flows. Try again.'); } })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [businessId]);
+  }, [businessId, rowsReload]);
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => { if (dirty || tableDirty || setupForm) { event.preventDefault(); event.returnValue = ''; } };
     window.addEventListener('beforeunload', warn);
@@ -168,6 +174,30 @@ export function FlowBuilder({ businessId,businessDetails={},country }: Props) {
     else { setOpenSteps(start ? [start] : []); setEntryRows({}); setEntryDirty({}); setDraftEntry(null); setLiveQuery(''); }
   }
   /** "← All flows": close the flow and show the list again. Locked like the list while work is unsaved. */
+  /**
+   * "+ New flow" always responds (Owner staging test 2026-12-28): unsaved work
+   * or an open setup form is discarded only after the confirm, then the starter
+   * cards are scrolled into view with focus on their heading, even when they
+   * were already showing (on narrow screens they sit below the flow list).
+   */
+  function newFlow() {
+    if (busy) return;
+    if ((dirty || tableDirty || setupForm) && !window.confirm('Discard unsaved changes?')) return;
+    if (setupForm) setRowsReload(count => count + 1);
+    focusNext.current = { id: 'gallery-heading', scroll: true };
+    if (setup === 'gallery' || (!draft && !setup)) {
+      // Already showing: setting the same state would not re-render, so move there now.
+      const element = document.getElementById('gallery-heading');
+      if (element) {
+        focusNext.current = null;
+        if (typeof element.scrollIntoView === 'function') element.scrollIntoView({ block: 'start' });
+        element.focus({ preventScroll: true });
+      }
+      if (setup !== 'gallery') setSetup('gallery');
+      return;
+    }
+    setSetup('gallery');
+  }
   function backToList() {
     if (pickerLocked) return;
     setRow(null); setDraft(null); setDirty(false); setAdvanced(false); setSettingsOpen(false); setOpenSteps([]);
@@ -424,7 +454,7 @@ export function FlowBuilder({ businessId,businessDetails={},country }: Props) {
       <div id="flow-settings" hidden={!settingsOpen} className="rounded-xl bg-white p-4 text-gray-900 dark:bg-gray-800 dark:text-gray-100">
         <h3 className="mb-3 font-semibold text-gray-900 dark:text-gray-100">Flow settings</h3>
         <fieldset disabled={busy} className="grid min-w-0 gap-4 sm:grid-cols-2">
-          {(['name', 'greeting', 'fallback_message', 'entry_keyword', 'language', 'timezone', 'currency'] as const).map(key => <div key={key} className={MESSAGE_SETTINGS.has(key) ? 'min-w-0 sm:col-span-2' : 'min-w-0'}>
+          {(['name', 'greeting', 'fallback_message', 'entry_keyword', 'timezone', 'currency'] as const).map(key => <div key={key} className={MESSAGE_SETTINGS.has(key) ? 'min-w-0 sm:col-span-2' : 'min-w-0'}>
             <Field label={SETTING_HELP[key][0]} help={SETTING_HELP[key][1]}>
               {props => <input {...props} className={inputClass} placeholder={SETTING_HELP[key][2]} readOnly={!!draft.guided&&(key==='timezone'||key==='currency')} value={draft[key] ?? ''} onChange={event => edit({ ...draft, [key]: event.target.value })} />}
             </Field>
@@ -445,7 +475,7 @@ export function FlowBuilder({ businessId,businessDetails={},country }: Props) {
           onChoose={id => { if (id === row?.id) return; const selected = rows.find(item => item.id === id); if (selected) choose(selected); }} />
         {loading && <p className="text-sm text-gray-600 dark:text-gray-400">Loading flows…</p>}
         <div className="border-t border-gray-100 pt-4 dark:border-gray-700">
-          <button className={`${buttonClass} w-full text-left`} disabled={dirty || tableDirty || busy || setupForm} onClick={()=>setSetup('gallery')}>+ New flow</button>
+          <button className={`${buttonClass} w-full text-left`} disabled={busy} onClick={newFlow}>+ New flow</button>
         </div>
       </section>}
       {editing && <fieldset disabled={busy} aria-label="Add a step" className={`${lavenderClass} order-2 min-w-0 space-y-5 lg:sticky lg:top-4 lg:order-none lg:col-start-1 lg:row-span-3 lg:row-start-1 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto`}>

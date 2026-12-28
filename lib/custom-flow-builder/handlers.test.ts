@@ -71,6 +71,14 @@ describe('guided HTTP handlers: real shared ownership/capability policy, mocked 
     expect(response.status).toBe(200);expect(body.flow.definition.name).toBe('Edited draft');expect(state.writes).toHaveLength(1);
     expect((await setup(post('/setup',{...setupBody(),name:'Changed intent'}))).status).toBe(409);
   });
+  it('sets the flow language on the server and ignores a submitted one (Owner 2026-12-28)',async()=>{
+    const {language:_omitted,...withoutLanguage}=setupBody();
+    let response=await setup(post('/setup',withoutLanguage));
+    expect(response.status).toBe(201);expect((await response.json()).flow.definition.language).toBe('en');
+    // A retry that still sends a typed language is the same request, not a changed one.
+    response=await setup(post('/setup',{...setupBody(),language:'xyz'}));
+    expect(response.status).toBe(200);expect((await response.json()).flow.definition.language).toBe('en');expect(state.writes).toHaveLength(1);
+  });
   it('fails closed on missing settings or initialization RPC error',async()=>{
     state.rows.countries=[];expect((await setup(post('/setup',setupBody()))).status).toBe(422);expect(state.writes).toEqual([]);
     state.rows.countries=[{code:'GB',currency_code:'GBP'}];state.rpcError=true;

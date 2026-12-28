@@ -162,7 +162,7 @@ describe('Plain English', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
     // #1079 polish: one step is edited at a time, so each editor's fields are checked while it is open.
     const byEditor: Array<[string | null, string[]]> = [
-      [null, ['Flow name', 'Greeting', 'When we don’t understand', 'Word people send to start', 'Language', 'Time zone', 'Currency', 'First step',
+      [null, ['Flow name', 'Greeting', 'When we don’t understand', 'Word people send to start', 'Time zone', 'Currency', 'First step',
         'Message above the buttons', 'Button text', 'Goes to']],
       ['Edit 2. Search Program', ['Which list', 'Question we ask', 'Reply', 'When nothing matches', 'Then go to']],
       ['Edit 3. Goodbye', ['Button name', 'Message', 'Picture link (optional)', 'Then go to']],
