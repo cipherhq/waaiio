@@ -221,15 +221,15 @@ describe('Search my list settings (fixes 6 and 7)', () => {
 });
 
 describe('Small fixes (8–12)', () => {
-  it('wraps the start word, explains Short code and Save list, and uses plain help', async () => {
+  it('wraps the start word, explains Short code and Save list, and has no Language box', async () => {
     flow.definition.entry_keyword = 'AVERYLONGSTARTWORDWITHOUTANYSPACES';
     await openFlow();
     expect(screen.getByText('AVERYLONGSTARTWORDWITHOUTANYSPACES', { selector: 'span' }).className).toContain('break-all');
     expect(screen.getByRole('button', { name: 'Edit 3. Goodbye' }).className).toContain('dark:focus-visible:outline-brand-300');
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
-    const language = document.getElementById(screen.getByLabelText('Language').getAttribute('aria-describedby')!)!;
-    expect(language.textContent).toContain('en means English');
-    expect(screen.getByLabelText('Language').getAttribute('placeholder')).toBe('Example: en for English');
+    // Owner 2026-12-28: no Language box; the flow uses the shop's language.
+    expect(screen.queryByLabelText('Language')).toBeNull();
+    expect(screen.getByLabelText('Time zone')).toBeTruthy();
   });
 
   it('gives list fields a ? tip and says why Save list is off', async () => {

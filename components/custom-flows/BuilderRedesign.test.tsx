@@ -41,7 +41,7 @@ beforeEach(() => {
     }
     const body = JSON.parse(String(options.body)); posts.push({ url, body });
     if (url === '/api/custom-flows/setup') {
-      const made = createTemplate({ id: body.id, businessId: 'business', template: body.template, name: body.name, keyword: body.keyword, language: body.language, timezone: 'Africa/Lagos', currency: 'NGN', bindings: body.bindings });
+      const made = createTemplate({ id: body.id, businessId: 'business', template: body.template, name: body.name, keyword: body.keyword, language: 'en', timezone: 'Africa/Lagos', currency: 'NGN', bindings: body.bindings });
       flow = { id: body.id, version: 1, definition: made.definition, published_definition: null, published_version: null };
       return ok({ flow }, 201);
     }

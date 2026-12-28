@@ -17,7 +17,7 @@ export function TemplateGallery({ disabled, onPick, onClose }: { disabled: boole
   return <section aria-labelledby="gallery-heading" className="space-y-4">
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div>
-        <h2 id="gallery-heading" className="text-lg font-semibold text-gray-900 dark:text-gray-100">Start a new flow</h2>
+        <h2 id="gallery-heading" tabIndex={-1} className="text-lg font-semibold outline-none text-gray-900 dark:text-gray-100">Start a new flow</h2>
         <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">Pick a starting point. Your lists start empty, so you add your own details.</p>
       </div>
       {onClose && <button type="button" onClick={onClose} className="min-h-11 rounded-lg border border-gray-300 px-3 text-sm font-medium text-gray-800 hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand dark:focus-visible:outline-brand-300 dark:border-gray-600 dark:text-gray-100 dark:hover:bg-gray-700">Close</button>}
