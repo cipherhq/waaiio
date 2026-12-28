@@ -342,7 +342,9 @@ export async function resolveCustomerFeeForPayment(
     const taxRecordId = inputs.entity?.orderId || inputs.entity?.bookingId;
     if (taxRecordTable && taxRecordId) {
       const { data: sale, error: saleErr } = await supabase
-        .from(taxRecordTable).select('tax_snapshot').eq('id', taxRecordId).maybeSingle();
+        .from(taxRecordTable).select('tax_snapshot').eq('id', taxRecordId)
+        // Defence in depth: the sale must belong to the shop this line is for.
+        .eq('business_id', inputs.businessId).maybeSingle();
       if (saleErr) return { fee: null, code: 'read_failed' };
       if (sale?.tax_snapshot != null) return NOT_ELIGIBLE;
     }

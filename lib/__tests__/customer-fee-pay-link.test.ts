@@ -28,6 +28,7 @@ let link: Row | null;
 let inserts: Row[];
 let charged: number[];
 let shopSwitchOn: boolean;
+let taxSetting: { data: Row | null; error: Row | null };
 let policyEnabled: boolean;
 /** What a SECOND read of the settings sees: how a flip or a new version mid-checkout is staged. */
 let policyEnabledOnRecheck: boolean | null;
@@ -92,7 +93,7 @@ function database() {
           if (operation === 'update') return { data: null, error: null };
           return { data: link, error: null };
         }
-        if (table === 'merchant_tax_settings') return { data: { enabled: false }, error: null };
+        if (table === 'merchant_tax_settings') return taxSetting;
         if (table === 'customer_fee_shop_settings') {
           return { data: shopSwitchOn ? { enabled: true } : null, error: null };
         }
@@ -144,6 +145,7 @@ beforeEach(async () => {
   vi.clearAllMocks();
   inserts = []; charged = []; reads = [];
   shopSwitchOn = true; policyEnabled = true;
+  taxSetting = { data: { enabled: false }, error: null };
   policyEnabledOnRecheck = null; versionIdOnRecheck = null;
   link = {
     id: 'link', title: 'Synthetic', amount: null, currency: 'USD', uses_count: 0,
@@ -331,6 +333,18 @@ describe('the pay page shows the fee before the customer pays (6e; F15, F17, F8)
     link!.amount = SALE;
     const { body } = await preview(1);
     expect(body.amount).toBe(SALE);
+  });
+
+  it('answers nothing where the pay route would refuse: business not active, itemized tax, tax unreadable', async () => {
+    expect((await preview()).body.payment_fee).toBeGreaterThan(0);
+    link!.businesses.status = 'pending';
+    expect((await preview()).body).toEqual({});
+    link!.businesses.status = 'active';
+    taxSetting = { data: { enabled: true }, error: null };
+    expect((await preview()).body).toEqual({});
+    expect((await pay()).status).toBe(409);
+    taxSetting = { data: null, error: { message: 'down' } };
+    expect((await preview()).body).toEqual({});
   });
 
   it('answers nothing for an amount the pay route would refuse', async () => {
