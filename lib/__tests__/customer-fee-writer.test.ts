@@ -38,6 +38,11 @@ const h = vi.hoisted(() => ({
   /** A country whose price makes the calculator itself refuse (S7's `setting_invalid`). */
   brokenPrice: false,
   country: 'ZZ' as string | null,
+  /** The sale's own tax record (S29): what `orders`/`bookings`.tax_snapshot holds for `sale-1`. */
+  saleTaxSnapshot: null as unknown,
+  failSale: false,
+  /** Every table the writer read, in order, so a case can prove a read was or was not made. */
+  reads: [] as string[],
 }));
 
 /** An invented country entry. Percentages and thresholds are made up for this test. */
@@ -83,6 +88,11 @@ function database() {
     from(table: string) {
       const filters: Row = {};
       const result = async () => {
+        h.reads.push(table);
+        if (table === 'orders' || table === 'bookings') {
+          if (h.failSale) return { data: null, error: { message: 'synthetic sale read failure' } };
+          return { data: filters.id === 'sale-1' ? { tax_snapshot: h.saleTaxSnapshot } : null, error: null };
+        }
         if (table === 'customer_fee_shop_settings') {
           if (h.failSwitch) return { data: null, error: { message: 'synthetic switch read failure' } };
           // The row is only returned for the business actually asked about: drop the filter from
@@ -159,6 +169,9 @@ beforeEach(async () => {
   h.failTax = false;
   h.brokenPrice = false;
   h.country = 'ZZ';
+  h.saleTaxSnapshot = null;
+  h.failSale = false;
+  h.reads = [];
   vi.resetModules();
   ({ resolveCustomerFeeForPayment } = await import('@/lib/payments/customerFeeWriter'));
 });
@@ -398,5 +411,57 @@ describe('nothing about a country or a customer leaves the writer (S9)', () => {
     h.failConfig = true;
     const refused = await ask();
     expect(Object.keys(refused).sort()).toEqual(['code', 'fee']);
+  });
+});
+
+describe('a sale with a tax record carries no line until S29 is built (6e)', () => {
+  const askFor = (entity: { invoiceId?: string; orderId?: string; bookingId?: string }) =>
+    resolveCustomerFeeForPayment(database() as never, { businessId: 'biz-1', goodsMajor: 7_321, entity });
+
+  it('an invoice never carries a line, and nothing is read to decide it', async () => {
+    const result = await askFor({ invoiceId: 'inv-1' });
+    expect(result).toEqual({ fee: null });
+    expect(h.reads).toEqual([]);
+  });
+
+  it('an order or booking with a tax record carries no line, even with tax switched off', async () => {
+    // Every invoice in naira, dollars or pounds stores one even with tax off, and so does an order
+    // made from an itemised quote: the tax path would refuse the larger payment.
+    h.saleTaxSnapshot = { tax_enabled: false, lines: [] };
+    for (const entity of [{ orderId: 'sale-1' }, { bookingId: 'sale-1' }]) {
+      const result = await askFor(entity);
+      expect(result).toEqual({ fee: null });
+    }
+  });
+
+  it('an order or booking with no tax record carries its line as before', async () => {
+    const order = await askFor({ orderId: 'sale-1' });
+    const booking = await askFor({ bookingId: 'sale-1' });
+    const none = await ask();
+    expect(order.fee as number).toBeGreaterThan(0);
+    expect(order.fee).toBe(none.fee);
+    expect(booking.fee).toBe(none.fee);
+  });
+
+  it('reads the right table for the sale it was given', async () => {
+    await askFor({ orderId: 'sale-1' });
+    expect(h.reads).toContain('orders');
+    expect(h.reads).not.toContain('bookings');
+    h.reads = [];
+    await askFor({ bookingId: 'sale-1' });
+    expect(h.reads).toContain('bookings');
+    expect(h.reads).not.toContain('orders');
+  });
+
+  it('refuses the line when the tax record cannot be read (F14)', async () => {
+    h.failSale = true;
+    const result = await askFor({ orderId: 'sale-1' });
+    expect(result).toEqual({ fee: null, code: 'read_failed' });
+  });
+
+  it('does not read the sale at all when there is no line to keep (every payment today)', async () => {
+    h.feePolicyEnabled = false;
+    await askFor({ orderId: 'sale-1' });
+    expect(h.reads).not.toContain('orders');
   });
 });

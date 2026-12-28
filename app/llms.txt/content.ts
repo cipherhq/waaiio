@@ -1,12 +1,15 @@
+import { CUSTOMER_FEE_LLMS_LINE } from '@/lib/payments/customerFeePublicWords';
+
 /** "4 Countries", or "" when the list could not be read. */
 const countryCount = (names: string[]) => (names.length ? `${names.length} ${names.length === 1 ? 'Country' : 'Countries'}` : '');
 
 /**
  * The summary for AI assistants, served at /llms.txt. `open` = own numbers are open to everyone. `countries` =
  * names of the active countries, in their order (every active country has a Waaiio shared number, Owner
- * 2026-12-07); an empty list leaves the country lines out rather than name a fixed list.
+ * 2026-12-07); an empty list leaves the country lines out rather than name a fixed list. `customerFeeWords` adds
+ * the payment fee line (fee pass-on F40) once the public words are live.
  */
-export const llmsText = (open: boolean, countries: string[]) => `# Waaiio
+export const llmsText = (open: boolean, countries: string[], customerFeeWords = false) => `# Waaiio
 
 > AI-Powered WhatsApp & Web Automation for Every Business
 
@@ -101,7 +104,8 @@ ${countries.length ? `- **${countryCount(countries)}**: ${countries.join(', ')}
 - **Starter (Free)**: No monthly fee. 3% Waaiio fee per paid transaction from day one, plus payment gateway fees. Every new business gets a 14-day free trial of most Pro and Premium features.
 - **Pro**: Monthly subscription + 1.5% per transaction. Annual billing saves 20%.
 - **Premium**: Monthly subscription + 1% per transaction. Annual billing saves 20%.
-
+${customerFeeWords ? `${CUSTOMER_FEE_LLMS_LINE}
+` : ''}
 ## URLs
 
 - **Website**: https://waaiio.com

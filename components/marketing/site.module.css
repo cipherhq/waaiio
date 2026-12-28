@@ -24,6 +24,8 @@
 /* The keyboard ring: yellow on purple, dark purple on everything light. */
 .night :focus-visible { outline: 3px solid #ffc42e; outline-offset: 3px; border-radius: 8px; }
 .day :focus-visible { outline: 3px solid #3d108f; outline-offset: 3px; border-radius: 8px; }
+/* Rounded buttons keep their pill shape when the ring shows. */
+.night .button:focus-visible, .day .button:focus-visible { border-radius: 999px; }
 
 .night { position: relative; color: #fff; background: radial-gradient(60% 90% at 82% 30%, rgba(158, 72, 226, .55), transparent 70%), linear-gradient(118deg, #5c2eb1, #6934c9 22%, #7439dc 46%, #6d35cf 66%, #602fb6) #6933c8; }
 /* First section of a page: starts in the header's flat purple, so no line shows under the header. */

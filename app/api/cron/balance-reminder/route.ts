@@ -11,6 +11,7 @@ import { logger } from '@/lib/logger';
 import { blocksReminder } from '@/lib/customer-suspension';
 import { sendOrEmail, findCustomerEmail } from '@/lib/channels/send-or-email';
 import { businessNotificationEmail } from '@/lib/email/templates';
+import { customerFeeDetailRowsInstead, customerFeeLinesInstead, type CustomerFeeAmounts } from '@/lib/payments/customerFeeDisplay';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
@@ -71,6 +72,8 @@ export async function GET(request: NextRequest) {
 
         // Generate payment link for the balance (if enabled)
         let payLink = '';
+        // F15: the payment fee and total to pay, when the link's payment carries a line (none today).
+        let payFee: CustomerFeeAmounts | undefined;
         if (shouldIncludePayLink) {
           try {
             const { data: profile } = await supabase
@@ -94,7 +97,7 @@ export async function GET(request: NextRequest) {
                 // M587: a stay accepts a later payment only from a Waaiio balance link.
                 balanceRequest: true,
               });
-              if (result) payLink = result.url;
+              if (result) { payLink = result.url; payFee = result.customerFee; }
             }
           } catch (payErr) {
             logger.error('[BALANCE-REMINDER] Payment link error:', payErr);
@@ -109,7 +112,8 @@ export async function GET(request: NextRequest) {
           '',
           `Hi ${customerName}! Your check-in at *${businessName}* is tomorrow.`,
           '',
-          `Remaining balance: *${formatCurrency(balance, cc)}*`,
+          // F15: with the fees, the price, fees and total to pay replace the balance line (none today).
+          ...customerFeeLinesInstead(`Remaining balance: *${formatCurrency(balance, cc)}*`, 'en', payFee, (n) => formatCurrency(n, cc)),
           `Ref: *${r.reference_code}*`,
         ];
         if (payLink) {
@@ -122,7 +126,7 @@ export async function GET(request: NextRequest) {
         const emailPayload = customerEmail
           ? (() => {
               const details: Record<string, string> = {
-                'Remaining Balance': formatCurrency(balance, cc),
+                ...customerFeeDetailRowsInstead('Remaining Balance', formatCurrency(balance, cc), payFee, (n) => formatCurrency(n, cc)),
                 'Reference': r.reference_code || 'N/A',
                 'Check-in': tomorrowStr,
               };
@@ -188,6 +192,8 @@ export async function GET(request: NextRequest) {
 
         // Generate payment link for the balance (if enabled)
         let payLink = '';
+        // F15: the payment fee and total to pay, when the link's payment carries a line (none today).
+        let payFee: CustomerFeeAmounts | undefined;
         if (bShouldIncludePayLink) {
           try {
             const { data: profile } = await supabase
@@ -209,7 +215,7 @@ export async function GET(request: NextRequest) {
                 gatewayOverride: biz?.payment_gateway || null,
                 businessId: b.business_id,
               });
-              if (result) payLink = result.url;
+              if (result) { payLink = result.url; payFee = result.customerFee; }
             }
           } catch (payErr) {
             logger.error('[BALANCE-REMINDER] Payment link error:', payErr);
@@ -224,7 +230,8 @@ export async function GET(request: NextRequest) {
           '',
           `Hi ${customerName}! Your appointment at *${businessName}* is tomorrow.`,
           '',
-          `Remaining balance: *${formatCurrency(balance, cc)}*`,
+          // F15: with the fees, the price, fees and total to pay replace the balance line (none today).
+          ...customerFeeLinesInstead(`Remaining balance: *${formatCurrency(balance, cc)}*`, 'en', payFee, (n) => formatCurrency(n, cc)),
           `Ref: *${b.reference_code}*`,
         ];
         if (payLink) {
@@ -237,7 +244,7 @@ export async function GET(request: NextRequest) {
         const emailPayload = customerEmail
           ? (() => {
               const details: Record<string, string> = {
-                'Remaining Balance': formatCurrency(balance, cc),
+                ...customerFeeDetailRowsInstead('Remaining Balance', formatCurrency(balance, cc), payFee, (n) => formatCurrency(n, cc)),
                 'Reference': b.reference_code || 'N/A',
                 'Appointment Date': tomorrowStr,
               };

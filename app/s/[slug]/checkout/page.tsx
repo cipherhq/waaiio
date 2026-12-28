@@ -7,6 +7,7 @@ import { cartLineKey } from '@/lib/shop/web-shop-types';
 import { checkCartStock, stockReasonText } from '@/lib/shop/cart-stock';
 import { COUNTRIES, formatCurrency, type CountryCode } from '@/lib/constants';
 import AddressAutocomplete from '@/components/ui/AddressAutocomplete';
+import { CUSTOMER_FEE_LABELS_EN, customerFeeTotalChangedEn } from '@/lib/payments/customerFeeLabels';
 
 type Step = 'details' | 'verify' | 'submitting';
 
@@ -14,7 +15,12 @@ const pendingOrderKey = (businessId: string) => `waaiio-web-pending-order:${busi
 
 interface Zone { id: string; name: string; price: number; estimatedTime: string | null; isPickup: boolean }
 interface Shop { id: string; name: string; currency: string | null; countryCode: string; orderUrl: string }
-interface Quote { subtotal: number; addonsTotal: number; shipping: number; discount: number; volumeDiscount: number; tax: number; total: number; promoApplied: boolean; promoError: string | null; bankAvailable?: boolean }
+interface Quote {
+  subtotal: number; addonsTotal: number; shipping: number; discount: number; volumeDiscount: number; tax: number; total: number;
+  promoApplied: boolean; promoError: string | null; bankAvailable?: boolean;
+  /** Present only when paying by card carries the payment fee (F15); never today. */
+  paymentFee?: number; totalToPay?: number;
+}
 
 const NOTES_MAX = 500;
 const ADDRESS_MAX = 500;
@@ -97,6 +103,8 @@ export default function CheckoutPage() {
 
   const cc = (shop?.countryCode || 'NG') as CountryCode;
   const fmt = (n: number) => formatCurrency(n, cc);
+  // The payment fee applies to paying by card only; a bank transfer never carries it (F15, F18).
+  const cardFeeShown = paymentMethod === 'card';
   const fullPhone = `${dialCode}${phone.replace(/\D/g, '').replace(/^0+/, '')}`;
   const selectedZone = zones.find(z => z.id === zoneId);
   const needsAddress = zones.length > 0 ? (!!selectedZone && !selectedZone.isPickup) : fulfilment === 'delivery';
@@ -239,6 +247,8 @@ export default function CheckoutPage() {
           tokenId: token, businessId: shop.id, items: cartPayload(),
           zoneId: zoneId || null, fulfilment: zones.length > 0 ? null : fulfilment, address: needsAddress ? address.trim() : '', notes: notes.trim(),
           promoCode: appliedPromo || null, expectedTotal: quote.total,
+          // F17: the card total this page showed, payment fee included (none today).
+          ...(cardFeeShown && quote.totalToPay != null ? { expectedPayTotal: quote.totalToPay } : {}),
           ...(quote.bankAvailable || paymentMethod === 'bank_transfer' ? { paymentMethod } : {}),
         }),
       });
@@ -247,6 +257,13 @@ export default function CheckoutPage() {
         cart.clearCart();
         // WS-O3 / A4: if the customer comes Back from the payment page, lead them to this order.
         try { localStorage.setItem(pendingOrderKey(shop.id), JSON.stringify({ orderId: data.orderId, url: data.orderPageUrl })); } catch { /* private mode */ }
+        // F17: the payment would charge a different total from the one shown. Ask before opening it;
+        // the order is saved either way and its page offers "Pay now".
+        if (data.paymentUrl && data.totalChanged === true && typeof data.totalToPay === 'number'
+          && !window.confirm(customerFeeTotalChangedEn(formatCurrency(data.totalToPay, cc)))) {
+          router.push(data.orderPageUrl);
+          return;
+        }
         if (data.paymentUrl) window.location.href = data.paymentUrl;
         else router.push(data.orderPageUrl);
         return;
@@ -297,7 +314,7 @@ export default function CheckoutPage() {
       setStep('details');
       setError('Network error. Please check your connection.');
     }
-  }, [shop, quote, cartPayload, zoneId, fulfilment, zones.length, needsAddress, address, notes, appliedPromo, cart, router, showStockProblems, paymentMethod]);
+  }, [shop, quote, cartPayload, zoneId, fulfilment, zones.length, needsAddress, address, notes, appliedPromo, cart, router, showStockProblems, paymentMethod, cardFeeShown, cc]);
 
   const handleVerify = useCallback(async () => {
     if (code.length !== 6) { setVerifyError('Enter the 6-digit code.'); return; }
@@ -411,7 +428,16 @@ export default function CheckoutPage() {
               {quote.volumeDiscount > 0 && <div className="flex justify-between text-gray-600 dark:text-gray-400"><dt>Volume discount</dt><dd>−{fmt(quote.volumeDiscount)}</dd></div>}
               {quote.discount > 0 && <div className="flex justify-between text-gray-600 dark:text-gray-400"><dt>Promo</dt><dd>−{fmt(quote.discount)}</dd></div>}
               {quote.tax > 0 && <div className="flex justify-between text-gray-600 dark:text-gray-400"><dt>Tax</dt><dd>{fmt(quote.tax)}</dd></div>}
-              <div className="flex justify-between pt-1 text-lg font-medium"><dt>Total</dt><dd>{fmt(quote.total)}</dd></div>
+              {/* F15 (Owner option A): with the fees the total reads "Price", then the fees and the one total to pay. */}
+              {cardFeeShown && quote.paymentFee != null && quote.totalToPay != null ? (
+                <>
+                  <div className="flex justify-between pt-1"><dt>{CUSTOMER_FEE_LABELS_EN.price}</dt><dd>{fmt(quote.total)}</dd></div>
+                  <div className="flex justify-between text-gray-600 dark:text-gray-400"><dt>{CUSTOMER_FEE_LABELS_EN.fee}</dt><dd>{fmt(quote.paymentFee)}</dd></div>
+                  <div className="flex justify-between pt-1 text-lg font-medium"><dt>{CUSTOMER_FEE_LABELS_EN.total}</dt><dd>{fmt(quote.totalToPay)}</dd></div>
+                </>
+              ) : (
+                <div className="flex justify-between pt-1 text-lg font-medium"><dt>Total</dt><dd>{fmt(quote.total)}</dd></div>
+              )}
             </dl>
           ) : (
             <p className="mt-3 border-t border-gray-200 pt-3 text-sm text-gray-600 dark:border-gray-800 dark:text-gray-400" aria-live="polite">

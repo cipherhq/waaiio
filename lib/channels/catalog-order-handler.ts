@@ -15,6 +15,7 @@ import { createWhatsAppUser } from '@/lib/bot/flows/shared/user';
 import { getCurrencyForCountry } from '@/lib/channels/catalog';
 import { initializePayment } from '@/lib/bot/flows/shared/payment';
 import type { CountryCode } from '@/lib/constants';
+import { customerFeeLinesInstead, type CustomerFeeAmounts } from '@/lib/payments/customerFeeDisplay';
 
 export async function handleCatalogOrder(
   supabase: SupabaseClient,
@@ -102,6 +103,8 @@ export async function handleCatalogOrder(
   const currency = getCurrencyForCountry(biz.country_code || 'NG');
   const itemLines = orderItems.map(oi => `  ${oi.product_name} x${oi.quantity} - ${currency} ${oi.unit_price * oi.quantity}`).join('\n');
   let paymentLine = '';
+  /** F15: the payment fee and total to pay, when this order's payment carries a line (none today). */
+  let paymentFee: CustomerFeeAmounts | undefined;
 
   if (totalAmount > 0) {
     try {
@@ -110,6 +113,7 @@ export async function handleCatalogOrder(
         businessId: biz.id, countryCode: (biz.country_code || 'NG') as CountryCode,
         inboundChannelId: resolved.channel.id, confirmationOrigin: 'whatsapp', transactionCategory: 'ordering',
       });
+      paymentFee = paymentResult?.customerFee;
       paymentLine = paymentResult?.url ? `\nPay here:\n${paymentResult.url}`
         : '\n' + getFlowCopy('en', 'notification.catalog_contact_business');
     } catch (payErr) {
@@ -126,7 +130,9 @@ export async function handleCatalogOrder(
   const confirmationMsg = [
     getFlowCopy(copyLang, 'notification.catalog_order_received'), '', `*${biz.name}*`, '', itemLines, '',
     ...(result.tax_snapshot ? [`Before tax: ${currency} ${result.tax_snapshot.netAmount / 100}`, `Tax: ${currency} ${result.tax_snapshot.taxAmount / 100}`] : []),
-    `*Total: ${currency} ${totalAmount}*`, `Ref: *${referenceCode}*`,
+    // F15: with the fees, the price, fees and total to pay replace the total line (none today).
+    ...customerFeeLinesInstead(`*Total: ${currency} ${totalAmount}*`, copyLang, paymentFee, (n) => `${currency} ${n}`),
+    `Ref: *${referenceCode}*`,
     customerNote ? `Note: ${customerNote}` : '', paymentLine, outOfStockNote, '',
     totalAmount > 0 ? getFlowCopy(copyLang, 'notification.catalog_payment_pending') : getFlowCopy(copyLang, 'notification.catalog_order_confirmed'),
   ].filter(Boolean).join('\n');

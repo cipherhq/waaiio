@@ -95,7 +95,7 @@ jobs:
           set -euo pipefail
           test -f lib/__tests__/customer-fee-writer.test.ts
           npx vitest run lib/__tests__/customer-fee-writer.test.ts --reporter=verbose --reporter=json --outputFile.json=customer-fee-writer.json
-          node -e "const r=require('./customer-fee-writer.json');if(r.numTotalTests!==34||r.numPassedTests!==34||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 34 passed, 0 skipped');process.exit(1)}console.log('Customer fee writer proof: 34 passed, 0 skipped')"
+          node -e "const r=require('./customer-fee-writer.json');if(r.numTotalTests!==40||r.numPassedTests!==40||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 40 passed, 0 skipped');process.exit(1)}console.log('Customer fee writer proof: 40 passed, 0 skipped')"
 
       # The one step that stands between a shop and losing the fee its customer paid: the fee row
       # must keep the WHOLE amount charged while the fee itself is worked out on the sale price.
@@ -116,7 +116,7 @@ jobs:
           set -euo pipefail
           test -f lib/__tests__/customer-fee-pay-link.test.ts
           npx vitest run lib/__tests__/customer-fee-pay-link.test.ts --reporter=verbose --reporter=json --outputFile.json=customer-fee-pay-link.json
-          node -e "const r=require('./customer-fee-pay-link.json');if(r.numTotalTests!==8||r.numPassedTests!==8||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 8 passed, 0 skipped');process.exit(1)}console.log('Customer fee pay-link proof: 8 passed, 0 skipped')"
+          node -e "const r=require('./customer-fee-pay-link.json');if(r.numTotalTests!==18||r.numPassedTests!==18||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 18 passed, 0 skipped');process.exit(1)}console.log('Customer fee pay-link proof: 18 passed, 0 skipped')"
 
       # 6d: a customer paying with a saved card is charged, and recorded, with the line. Same rule as
       # the pay link — the provider's figure and the stored amount must be one number — plus two this
@@ -129,7 +129,7 @@ jobs:
           set -euo pipefail
           test -f lib/payments/__tests__/customer-fee-saved-card.test.ts
           npx vitest run lib/payments/__tests__/customer-fee-saved-card.test.ts --reporter=verbose --reporter=json --outputFile.json=customer-fee-saved-card.json
-          node -e "const r=require('./customer-fee-saved-card.json');if(r.numTotalTests!==12||r.numPassedTests!==12||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 12 passed, 0 skipped');process.exit(1)}console.log('Customer fee saved-card proof: 12 passed, 0 skipped')"
+          node -e "const r=require('./customer-fee-saved-card.json');if(r.numTotalTests!==16||r.numPassedTests!==16||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 16 passed, 0 skipped');process.exit(1)}console.log('Customer fee saved-card proof: 16 passed, 0 skipped')"
 
       - name: "Customer fee: the web-shop card charges what it stores (6c, F1, S1a)"
         run: |
@@ -143,6 +143,21 @@ jobs:
           test -f lib/shop/web-bank-card.test.ts
           npx vitest run lib/shop/web-bank-card.test.ts --reporter=json --outputFile.json=web-bank-card-splits.json
           node -e "const r=require('./web-bank-card-splits.json');const t=r.testResults.flatMap(s=>s.assertionResults||[]);if(!r.success||t.length!==25||t.some(x=>x.status!=='passed')||r.numPendingTests||r.numTodoTests)throw new Error('Expected all 25 managed card launch tests to pass without skips');console.log('Managed web-shop card splits: '+t.length+' passed, 0 skipped')"
+
+      - name: "Customer fee: the settings route saves a reading only signed by the saving admin (F6, F54, S27)"
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/commercial-route-customer-fee.test.ts
+          npx vitest run lib/__tests__/commercial-route-customer-fee.test.ts --reporter=verbose --reporter=json --outputFile.json=commercial-route-customer-fee.json
+          node -e "const r=require('./commercial-route-customer-fee.json');if(r.numTotalTests!==11||r.numPassedTests!==11||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 11 passed, 0 skipped');process.exit(1)}console.log('Customer fee settings route proof: 11 passed, 0 skipped')"
+
+      - name: "Customer fee: the signer rule (F6, S27)"
+        run: |
+          set -euo pipefail
+          test -f lib/payments/__tests__/customer-fee-signer.test.ts
+          npx vitest run lib/payments/__tests__/customer-fee-signer.test.ts --reporter=verbose --reporter=json --outputFile.json=customer-fee-signer.json
+          node -e "const r=require('./customer-fee-signer.json');if(r.numTotalTests!==17||r.numPassedTests!==17||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 17 passed, 0 skipped');process.exit(1)}console.log('Customer fee signer proof: 17 passed, 0 skipped')"
+
       - name: Build
         env:
           NODE_OPTIONS: --max-old-space-size=6144
@@ -362,6 +377,13 @@ jobs:
 
       - name: Run tests
         run: npm test
+
+      - name: "Customer fee: the country reading panel (F6, F54, S11, S27)"
+        run: |
+          set -euo pipefail
+          test -f src/__tests__/customer-fee-countries-panel.test.tsx
+          npx vitest run src/__tests__/customer-fee-countries-panel.test.tsx --reporter=verbose --reporter=json --outputFile.json=customer-fee-countries-panel.json
+          node -e "const r=require('./customer-fee-countries-panel.json');if(r.numTotalTests!==13||r.numPassedTests!==13||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 13 passed, 0 skipped');process.exit(1)}console.log('Customer fee panel proof: 13 passed, 0 skipped')"
 
       - name: Build
         run: npm run build

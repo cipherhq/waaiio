@@ -11,6 +11,7 @@ import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
 import { formatCurrency, type CountryCode } from '@/lib/constants';
 import { sendEmail } from '@/lib/email/client';
 import { logger } from '@/lib/logger';
+import { customerFeeDetailRowsInstead, customerFeeLinesInstead, hasCustomerFeeLine } from '@/lib/payments/customerFeeDisplay';
 
 export async function POST(request: NextRequest) {
   try {
@@ -139,19 +140,26 @@ export async function POST(request: NextRequest) {
     // The initializer owns provider checkout URLs and app payment redirects.
     const paymentUrl = result.url;
 
+    // F15/F28: when this payment carries the payment fee, the customer sees the amount, the fee and
+    // the total to pay before paying, exactly as the payment row charges them. With no line (every
+    // payment today) the message and email are unchanged.
+    const fmt = (n: number) => formatCurrency(n, cc);
+    const hasFeeLine = hasCustomerFeeLine(result.customerFee);
+    const shownTotal = hasFeeLine ? result.customerFee!.total : amount;
+
     // Build email HTML for payment request
     const paymentEmailTemplate = businessNotificationEmail({
       businessName: biz.name,
       title: 'Payment Request',
       message: description || `You have a payment request from ${biz.name}.`,
       details: {
-        'Amount': formatCurrency(amount, cc),
+        ...customerFeeDetailRowsInstead('Amount', fmt(amount), result.customerFee, fmt),
         ...(description ? { 'Description': description } : {}),
       },
       ctaLabel: 'Pay Now',
       ctaUrl: paymentUrl,
     });
-    const emailSubject = `Payment Request from ${biz.name} — ${formatCurrency(amount, cc)}`;
+    const emailSubject = `Payment Request from ${biz.name} — ${fmt(shownTotal)}`;
 
     // Send WhatsApp message (with email fallback for cold numbers)
     let waDeliveryStatus: 'accepted' | 'failed' | 'skipped' = 'skipped';
@@ -167,7 +175,8 @@ export async function POST(request: NextRequest) {
           `💳 *Payment Request*`,
           '',
           `from *${biz.name}*`,
-          `💰 Amount: *${formatCurrency(amount, cc)}*`,
+          // F15: with the fees, the price, fees and total to pay replace the amount (none today).
+          ...customerFeeLinesInstead(`💰 Amount: *${formatCurrency(amount, cc)}*`, 'en', result.customerFee, fmt),
           description ? `📝 ${description}` : '',
           '',
           `Pay here 👇`,

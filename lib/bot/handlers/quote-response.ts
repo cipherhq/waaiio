@@ -7,6 +7,7 @@ import { initializePayment } from '@/lib/bot/flows/shared/payment';
 import { formatCurrency, type CountryCode } from '@/lib/constants';
 import { stripPlus } from '@/lib/utils/phone';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { withCustomerFeeLines } from '@/lib/payments/customerFeeDisplay';
 
 /**
  * Handle a quote accept/reject button postback from WhatsApp.
@@ -222,9 +223,14 @@ export async function handleQuoteResponse(
               paymentResult.url,
             ];
 
+        // F15: the payment fee and the total to pay go under the amount being paid when this
+        // payment carries a line (none today); otherwise the message is unchanged.
+        const messageText = withCustomerFeeLines(
+          messageLines.join('\n'), 'en', paymentResult.customerFee, (n) => formatCurrency(n, cc));
+
         // Only a fresh acceptance is exempt from the daily limit; a re-tap of
         // an already accepted quote re-sends the link as an ordinary reply.
-        await (result.already_accepted ? sendText : sendPaymentText)(from, messageLines.join('\n'));
+        await (result.already_accepted ? sendText : sendPaymentText)(from, messageText);
       } else {
         // Payment init failed but order exists
         await sendText(from, `✅ *Price Accepted!*\n\n🔑 Order: *${referenceCode}*\n💰 Total: *${formatCurrency(total, cc)}*\n\nPlease contact the business for payment details.`);

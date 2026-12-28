@@ -41,6 +41,12 @@ vi.mock('@/lib/errors', () => ({
 }));
 
 vi.mock('@/lib/supabase/service', () => ({ createServiceClient: vi.fn(() => ({})) }));
+// The saved-card offer asks the payment-fee writer for a line (6e). These cases are about the PIN
+// state, not the fee: the writer answers "no line", which is every payment today, and the fee
+// preview itself is proved in customer-fee-display.test.ts.
+vi.mock('@/lib/payments/customerFeeWriter', () => ({
+  resolveCustomerFeeForPayment: vi.fn(async () => ({ fee: null })),
+}));
 vi.mock('@/lib/constants', () => ({
   formatCurrency: (a: number) => `$${a}`,
   getCurrencyCode: () => 'NGN',
@@ -317,7 +323,7 @@ describe('#393 §1: buildSavedCardOffer returns null during PIN wait', () => {
     const { buildSavedCardOffer } = await import('@/lib/bot/flows/shared/saved-card-flow');
     mockGetSavedMethods.mockResolvedValue([{ id: 'spm-1', last4: '4242', displayLabel: 'VISA **4242' }]);
     const ctx = makeCtx({ _saved_method_id: 'spm-1' });
-    const result = await buildSavedCardOffer(ctx, 5000);
+    const result = await buildSavedCardOffer(ctx, 5000, { transactionCategory: 'payment' });
     expect(result).not.toBeNull();
     if (!result || !('body' in result.prompt)) throw new Error('Expected a saved-card interactive prompt');
     expect(result.prompt.body).toContain('saved card');
@@ -327,14 +333,14 @@ describe('#393 §1: buildSavedCardOffer returns null during PIN wait', () => {
     const { buildSavedCardOffer } = await import('@/lib/bot/flows/shared/saved-card-flow');
     mockGetSavedMethods.mockResolvedValue([{ id: 'spm-1', last4: '4242', displayLabel: 'VISA **4242' }]);
     const ctx = makeCtx({ _saved_method_id: 'spm-1', _awaiting_card_pin: true });
-    const result = await buildSavedCardOffer(ctx, 5000);
+    const result = await buildSavedCardOffer(ctx, 5000, { transactionCategory: 'payment' });
     expect(result).toBeNull();
   });
 
   it('returns null when _skip_saved_card is set', async () => {
     const { buildSavedCardOffer } = await import('@/lib/bot/flows/shared/saved-card-flow');
     const ctx = makeCtx({ _skip_saved_card: true });
-    const result = await buildSavedCardOffer(ctx, 5000);
+    const result = await buildSavedCardOffer(ctx, 5000, { transactionCategory: 'payment' });
     expect(result).toBeNull();
     // getSavedMethods should not even be called
     expect(mockGetSavedMethods).not.toHaveBeenCalled();
@@ -493,12 +499,12 @@ describe('#393 §4: Duplicate webhook/message delivery', () => {
 
     // First call: normal offer
     const ctx1 = makeCtx({});
-    const first = await buildSavedCardOffer(ctx1, 5000);
+    const first = await buildSavedCardOffer(ctx1, 5000, { transactionCategory: 'payment' });
     expect(first).not.toBeNull();
 
     // Second call: after PIN was requested
     const ctx2 = makeCtx({ _awaiting_card_pin: true });
-    const second = await buildSavedCardOffer(ctx2, 5000);
+    const second = await buildSavedCardOffer(ctx2, 5000, { transactionCategory: 'payment' });
     expect(second).toBeNull();
   });
 
@@ -697,8 +703,8 @@ describe('#393 §6: Concurrent execution — guard is stateless per-call', () =>
     mockGetSavedMethods.mockResolvedValue([{ id: 'spm-1', last4: '4242', displayLabel: 'VISA **4242' }]);
 
     const [r1, r2] = await Promise.all([
-      buildSavedCardOffer(makeCtx({ _awaiting_card_pin: true }), 5000),
-      buildSavedCardOffer(makeCtx({ _awaiting_card_pin: true }), 5000),
+      buildSavedCardOffer(makeCtx({ _awaiting_card_pin: true }), 5000, { transactionCategory: 'payment' }),
+      buildSavedCardOffer(makeCtx({ _awaiting_card_pin: true }), 5000, { transactionCategory: 'payment' }),
     ]);
 
     expect(r1).toBeNull();

@@ -44,6 +44,7 @@ import {
   type CheckoutQuote, type QuoteRefusal,
 } from '@/lib/waaiio-delivery/checkout';
 import { WD_COPY, km as wdKm } from '@/lib/waaiio-delivery/bot-copy';
+import { customerFeeOnlineLines, withCustomerFeeLines, withCustomerFeePrice } from '@/lib/payments/customerFeeDisplay';
 
 
 const PRODUCT_PICK_COLUMNS = 'id, name, price, category, stock_quantity, track_inventory, low_stock_threshold, has_variants, image_url, variant_options, min_order_qty, available_days, available_from, available_until';
@@ -3651,7 +3652,7 @@ export const orderingFlow: FlowDefinition = {
 
           // #268: Saved-card offer — check BEFORE payment link
           // Note: No direct current_step write (ACC-008). Step stays at process_order.
-          const savedCardOffer = await buildSavedCardOffer(ctx, payTotal);
+          const savedCardOffer = await buildSavedCardOffer(ctx, payTotal, { transactionCategory: 'ordering', entity: { orderId: order.id } });
           if (savedCardOffer) {
             d._saved_method_id = savedCardOffer.display.id;
             d._pending_deposit = payTotal;
@@ -3742,9 +3743,12 @@ export const orderingFlow: FlowDefinition = {
               });
 
               const paymentLines = [
-                orderSummary,
+                // F15: with the fees (none today) the summary's total reads "Price", and the fees and
+                // total to pay sit under the online option only: a bank transfer never carries them.
+                withCustomerFeePrice(orderSummary, ctx.copyLang, paymentResult.customerFee, (n) => formatCurrency(n, cc)),
                 '',
                 getFlowCopy(ctx.copyLang, 'ordering.pay_online_option'),
+                ...customerFeeOnlineLines(ctx.copyLang, paymentResult.customerFee, (n) => formatCurrency(n, cc)),
                 payLinkWithNote,
                 '',
                 getFlowCopy(ctx.copyLang, 'ordering.bank_transfer_option'),
@@ -3771,7 +3775,9 @@ export const orderingFlow: FlowDefinition = {
             // ACC-008: Transition handled by nextAfterPrompt (reads payment_reference/bank_transfer_reference)
 
             // #268: Consolidated into 1 message
-            const orderConfirmBody = getOrderConfirmationMessage({
+            // F15: the payment fee and the total to pay go under the total when this payment carries
+            // a line (none today); otherwise the summary is unchanged.
+            const orderConfirmBody = withCustomerFeeLines(getOrderConfirmationMessage({
               businessName: ctx.business?.name || 'Shop',
               items: cart,
               totalAmount: payTotal,
@@ -3786,7 +3792,8 @@ export const orderingFlow: FlowDefinition = {
               subscriptionTier: ctx.business?.subscription_tier,
               lang: ctx.copyLang,
               titleKey: 'ordering.order_received', // recorded, not paid: payment has not happened yet
-            }) + '\n\n' + fillFlowCopy(ctx.copyLang, 'ordering.pay_here', { paymentUrl: payLinkWithNote, autoConfirm: getFlowCopy(ctx.copyLang, 'ordering.auto_confirm') });
+            }), ctx.copyLang, paymentResult.customerFee, (n) => formatCurrency(n, cc))
+              + '\n\n' + fillFlowCopy(ctx.copyLang, 'ordering.pay_here', { paymentUrl: payLinkWithNote, autoConfirm: getFlowCopy(ctx.copyLang, 'ordering.auto_confirm') });
 
             return [{
               type: 'buttons',

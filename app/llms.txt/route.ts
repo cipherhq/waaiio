@@ -1,6 +1,7 @@
 import { ownNumberOpenToEveryone } from '@/lib/channels/own-number-open';
 import { createServiceClient } from '@/lib/supabase/service';
 import { llmsText } from './content';
+import { customerFeePublicFrom } from '@/lib/payments/customerFeePublic';
 
 // Says whether own numbers are open, so it is never cached (lib/channels/own-number-open.ts).
 export const dynamic = 'force-dynamic';
@@ -19,7 +20,7 @@ async function activeCountryNames(): Promise<string[]> {
 
 export async function GET() {
   const [open, countries] = await Promise.all([ownNumberOpenToEveryone(), activeCountryNames()]);
-  return new Response(llmsText(open, countries), {
+  return new Response(llmsText(open, countries, customerFeePublicFrom() !== null), {
     headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' },
   });
 }

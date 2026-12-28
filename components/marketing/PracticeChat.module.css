@@ -4,6 +4,7 @@
 .tabs button { min-height: 48px; padding: 0 22px; border: 1px solid rgba(61, 16, 143, .18); border-radius: 999px; background: #fff; color: #3d108f; font-size: 16px; font-weight: 650; transition: background .2s; }
 .tabs button:hover { background: #f3edff; }
 .tabs button[aria-pressed="true"] { border-color: #6c2bd9; background: #6c2bd9; color: #fff; }
+.tabs button:focus-visible, .ticketsTop button:focus-visible { border-radius: 999px; }
 
 .sides { display: grid; grid-template-columns: minmax(0, 400px) minmax(0, 1fr); gap: 36px; align-items: start; }
 .above { display: flex; align-items: center; justify-content: space-between; min-height: 44px; margin-bottom: 6px; font-size: 17px; font-weight: 700; }

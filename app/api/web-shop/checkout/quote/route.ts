@@ -10,6 +10,7 @@ import { availabilityTimezone, localDayIn } from '@/lib/products/availability-to
 import { validatePromoForCheckout } from '@/lib/promotions/checkout-eligibility';
 import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
+import { resolveCustomerFeeForPayment } from '@/lib/payments/customerFeeWriter';
 
 type Json = Record<string, unknown>;
 const fail = (status: number, code: string, error: string, extra: Json = {}) =>
@@ -19,7 +20,9 @@ const fail = (status: number, code: string, error: string, extra: Json = {}) =>
  * POST /api/web-shop/checkout/quote — the price the customer will pay, from the same database
  * authority as the order (create_order_atomic preview: no stock, order or promo is touched).
  * The checkout page shows it and sends it back as `expectedTotal`, so a customer is never
- * charged a total they were not shown (WS-C1–C6). Read-only; no phone code needed.
+ * charged a total they were not shown (WS-C1–C6). When paying by card carries the payment fee,
+ * `paymentFee` and `totalToPay` come with it and go back as `expectedPayTotal` (F15, F17).
+ * Read-only; no phone code needed.
  */
 export async function POST(request: NextRequest) {
   const ipLimit = await rateLimitResponseAsync(getRateLimitKey(request, 'web-quote'), 30, 60_000);
@@ -81,6 +84,15 @@ export async function POST(request: NextRequest) {
       shippingCost: zone?.price ?? 0, deliveryZoneId: zone?.id ?? null, promoCodeId,
     });
     const tax = quote.tax_snapshot ? taxMinorToMajor(quote.tax_snapshot.taxAmount, quote.tax_snapshot.currency) : 0;
+    // F15: paying by card carries the payment fee when this shop's payments do. Worked out by the
+    // same resolver the payment start uses, at the same total, and sent as two amounts only (S9:
+    // never a rate or a country's setting). Absent for every shop today, so the page is unchanged.
+    // An order that will carry a tax record carries no line (S29), so none is shown for it.
+    const cardFee = quote.server_total > 0 && quote.tax_snapshot == null
+      ? await resolveCustomerFeeForPayment(supabase, {
+        businessId, goodsMajor: quote.server_total, transactionCategory: 'ordering',
+      })
+      : null;
     return NextResponse.json({
       subtotal: built.subtotal,
       addonsTotal: built.addonsTotal,
@@ -92,6 +104,10 @@ export async function POST(request: NextRequest) {
       promoApplied: !!promoCodeId,
       promoError,
       ...(await bankEligible(supabase, biz, quote.server_total) ? { bankAvailable: true } : {}),
+      ...(cardFee?.fee != null && {
+        paymentFee: cardFee.fee,
+        totalToPay: Math.round((quote.server_total + cardFee.fee) * 100) / 100,
+      }),
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : '';

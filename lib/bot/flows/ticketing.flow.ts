@@ -23,6 +23,7 @@ import { awaitTransferProof, bankTransferPaymentPrompt } from './shared/bank-tra
 import { buildSavedCardOffer, handleSavedCardInput } from './shared/saved-card-flow';
 import { safeButtons } from './shared/safe-interactive';
 import { awaitWhatsAppDelivery } from '@/lib/channels/delivery-wait';
+import { customerFeeOnlineLines, customerFeePriceInstead, withCustomerFeeLines } from '@/lib/payments/customerFeeDisplay';
 
 export const ticketingFlow: FlowDefinition = {
   type: 'ticketing',
@@ -674,7 +675,7 @@ export const ticketingFlow: FlowDefinition = {
 
         if (total > 0) {
           // #268: Saved-card offer — check BEFORE payment link
-          const savedCardOffer = await buildSavedCardOffer(ctx, total);
+          const savedCardOffer = await buildSavedCardOffer(ctx, total, { transactionCategory: 'ticketing', entity: { bookingId: booking.id } });
           if (savedCardOffer) {
             d._saved_method_id = savedCardOffer.display.id;
             d._pending_deposit = total;
@@ -741,10 +742,13 @@ export const ticketingFlow: FlowDefinition = {
                   `🎟️ ${d.event_name}`,
                   `📅 ${dateLabel}`,
                   `🎟️ ${qty} ticket${qty > 1 ? 's' : ''}`,
-                  `💰 ${formatCurrency(total, cc)}`,
+                  // F15: with the fees (none today) the sale line reads "Price", and the fees and total
+                  // to pay sit under the online option only: a bank transfer never carries them.
+                  customerFeePriceInstead(`💰 ${formatCurrency(total, cc)}`, ctx.copyLang, paymentResult.customerFee, (n) => formatCurrency(n, cc)),
                   `🔑 Ref: *${booking.reference_code}*`,
                   '',
                   getFlowCopy(ctx.copyLang, 'payment.pay_online'),
+                  ...customerFeeOnlineLines(ctx.copyLang, paymentResult.customerFee, (n) => formatCurrency(n, cc)),
                   paymentResult.url,
                   '',
                   getFlowCopy(ctx.copyLang, 'payment.bank_transfer_title'),
@@ -767,7 +771,10 @@ export const ticketingFlow: FlowDefinition = {
             // #268: Consolidated into 1 message
             return [{
               type: 'buttons',
-              body: `${getFlowCopy(ctx.copyLang, 'ticketing.tickets_reserved')}\n\n🎟️ ${d.event_name}\n📅 ${dateLabel}\n🎟️ ${qty} ticket${qty > 1 ? 's' : ''}\n💰 ${formatCurrency(total, cc)}\n🔑 Ref: *${booking.reference_code}*\n\n💳 ${getFlowCopy(ctx.copyLang, 'payment.pay_here')}\n${paymentResult.url}\n\n${getFlowCopy(ctx.copyLang, 'payment.auto_confirm')}`,
+              // F15: the payment fee and the total to pay go under the amount when this payment carries
+              // a line (none today); otherwise the message is unchanged.
+              body: withCustomerFeeLines(`${getFlowCopy(ctx.copyLang, 'ticketing.tickets_reserved')}\n\n🎟️ ${d.event_name}\n📅 ${dateLabel}\n🎟️ ${qty} ticket${qty > 1 ? 's' : ''}\n💰 ${formatCurrency(total, cc)}\n🔑 Ref: *${booking.reference_code}*\n\n💳 ${getFlowCopy(ctx.copyLang, 'payment.pay_here')}\n${paymentResult.url}\n\n${getFlowCopy(ctx.copyLang, 'payment.auto_confirm')}`,
+                ctx.copyLang, paymentResult.customerFee, (n) => formatCurrency(n, cc)),
               buttons: [
                 { id: d.payment_reference ? `i_paid_ref:${d.payment_reference}` : 'i_paid', title: getFlowCopy(ctx.copyLang, 'payment.ive_paid') },
                 { id: 'retry_payment', title: getFlowCopy(ctx.copyLang, 'payment.get_new_link') },

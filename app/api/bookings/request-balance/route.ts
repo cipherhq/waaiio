@@ -10,6 +10,7 @@ import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
 import { formatCurrency, type CountryCode } from '@/lib/constants';
 import { logger } from '@/lib/logger';
 import { getEntityBalance } from '@/lib/payments/entity-balance';
+import { withCustomerFeeLines } from '@/lib/payments/customerFeeDisplay';
 
 export async function POST(request: NextRequest) {
   try {
@@ -136,7 +137,12 @@ export async function POST(request: NextRequest) {
         to: toPhone,
         messageCategory: 'service',
         billingPurpose: 'bill_sent',
-        text: fillFlowCopy(l10n.language, 'notification.balance_due', { businessName: biz.name, referenceCode: booking.reference_code, balance: formatCurrency(balance, cc), paymentUrl }),
+        // F15: the payment fee and the total to pay go under the balance when this payment carries a
+        // line (none today); otherwise the message is unchanged.
+        text: withCustomerFeeLines(
+          fillFlowCopy(l10n.language, 'notification.balance_due', { businessName: biz.name, referenceCode: booking.reference_code, balance: formatCurrency(balance, cc), paymentUrl }),
+          l10n.language, result.customerFee, (n) => formatCurrency(n, cc),
+        ),
       });
     }
 
