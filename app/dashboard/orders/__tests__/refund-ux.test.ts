@@ -312,6 +312,13 @@ describe('processRefund: behavioral durable-outcome tests', () => {
    * insertResult: what .from('refunds').insert().select().single() returns
    * updateResult: what .from('refunds').update().eq() returns
    */
+  /** Chargeback pickup F17: the payment has no open provider refund or dispute. */
+  function noOutsideEvents() {
+    const q = { select: vi.fn(), eq: vi.fn(), in: vi.fn(), limit: vi.fn().mockResolvedValue({ data: [], error: null }) };
+    q.select.mockReturnValue(q); q.eq.mockReturnValue(q); q.in.mockReturnValue(q);
+    return q;
+  }
+
   function buildServiceMock(opts: {
     refundRows?: Record<string, unknown> | null;
     rpcResults?: Record<string, { data: unknown; error: unknown }>;
@@ -397,6 +404,7 @@ describe('processRefund: behavioral durable-outcome tests', () => {
     const fromFn = service.from as Mock;
     const origFrom = fromFn.getMockImplementation();
     fromFn.mockImplementation((table: string) => {
+      if (table === 'outside_refund_events') return noOutsideEvents();
       if (table === 'refunds') {
         return {
           select: vi.fn().mockReturnValue({
@@ -469,6 +477,7 @@ describe('processRefund: behavioral durable-outcome tests', () => {
     });
     const fromFn = service.from as Mock;
     fromFn.mockImplementation((table: string) => {
+      if (table === 'outside_refund_events') return noOutsideEvents();
       if (table === 'refunds') {
         return {
           select: vi.fn().mockReturnValue({
@@ -535,6 +544,7 @@ describe('processRefund: behavioral durable-outcome tests', () => {
     });
     const fromFn = service.from as Mock;
     fromFn.mockImplementation((table: string) => {
+      if (table === 'outside_refund_events') return noOutsideEvents();
       if (table === 'refunds') {
         return {
           select: vi.fn().mockReturnValue({
@@ -600,6 +610,7 @@ describe('processRefund: behavioral durable-outcome tests', () => {
     });
     const fromFn = service.from as Mock;
     fromFn.mockImplementation((table: string) => {
+      if (table === 'outside_refund_events') return noOutsideEvents();
       if (table === 'refunds') {
         return {
           select: vi.fn().mockReturnValue({
@@ -662,6 +673,7 @@ describe('processRefund: behavioral durable-outcome tests', () => {
     });
     const fromFn = service.from as Mock;
     fromFn.mockImplementation((table: string) => {
+      if (table === 'outside_refund_events') return noOutsideEvents();
       if (table === 'refunds') {
         return {
           select: vi.fn().mockReturnValue({
@@ -727,6 +739,7 @@ describe('processRefund: behavioral durable-outcome tests', () => {
     });
     const fromFn = service.from as Mock;
     fromFn.mockImplementation((table: string) => {
+      if (table === 'outside_refund_events') return noOutsideEvents();
       if (table === 'refunds') {
         return {
           select: vi.fn().mockReturnValue({

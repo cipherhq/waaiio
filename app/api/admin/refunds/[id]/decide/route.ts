@@ -8,6 +8,7 @@ import { sendRefundDecisionEmail } from '@/lib/payments/refund-approval-notify';
 import { rebuildStoppedPayouts } from '@/lib/payouts/rebuild';
 import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
+import { outsideEventOpen, OUTSIDE_EVENT_OPEN_APPROVE } from '@/lib/payments/outside-refund-guard';
 
 export const dynamic = 'force-dynamic';
 
@@ -52,6 +53,14 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (missing) return missing;
 
   const service = createServiceClient();
+  // Chargeback pickup F17a (Owner Q2 A): no approval while a provider refund or dispute is open
+  // on the payment; decline stays the way out. A refund that is not found is left to the database.
+  if (decision === 'approve') {
+    const { data: waiting, error: readErr } = await service.from('refunds').select('payment_id').eq('id', id).maybeSingle();
+    const open = readErr ? 'error' : waiting?.payment_id ? await outsideEventOpen(service, waiting.payment_id as string, ['reported', 'deferred']) : 'none';
+    if (open === 'error') return NextResponse.json({ error: 'The decision was not saved. Please try again.' }, { status: 500 });
+    if (open === 'open') return NextResponse.json({ error: OUTSIDE_EVENT_OPEN_APPROVE, code: 'refund_provider_event_open' }, { status: 409 });
+  }
   const { data, error } = await service.rpc('svc_decide_waiting_refund', {
     p_refund_id: id, p_admin_id: admin.userId, p_session_id: admin.sessionId,
     p_step_up_id: body.stepUpId, p_decision: decision, p_reason: body.reason,

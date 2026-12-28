@@ -3,6 +3,8 @@
  * refund POST (signed in, owns the shop, may manage payments, the payment is
  * the shop's), the send's amount rule (more than 0, at most what is left, in
  * whole cents), and the database's figures passed through, read only.
+ * Chargeback pickup F17: refused while a provider refund or dispute is open on
+ * the payment, and when that check cannot run.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
@@ -17,13 +19,18 @@ const st = vi.hoisted(() => ({
   answer: { held: true, currency: 'NGN', full: true } as Row,
   rpcError: null as { message: string } | null,
   writes: 0,
+  events: [] as Row[],
+  eventsError: null as { message: string } | null,
 }));
 const PAY = '11111111-1111-4111-8111-111111111111';
 const BIZ = '22222222-2222-4222-8222-222222222222';
 
 function table(name: string) {
   const q: Row = {};
-  for (const f of ['select', 'eq']) q[f] = () => q;
+  for (const f of ['select', 'eq', 'in', 'limit']) q[f] = () => q;
+  // Chargeback pickup F17: the open provider event check reads outside_refund_events as a list.
+  q.then = (a: (r: unknown) => unknown, b: (e: unknown) => unknown) =>
+    Promise.resolve(name === 'outside_refund_events' ? { data: st.eventsError ? null : st.events, error: st.eventsError } : { data: [], error: null }).then(a, b);
   for (const f of ['insert', 'update', 'delete', 'upsert']) q[f] = () => { st.writes++; return q; };
   q.single = async () => ({ data: name === 'businesses' ? st.business : name === 'payments' ? st.payment : null, error: null });
   return q;
@@ -47,6 +54,7 @@ const ok = { paymentId: PAY, businessId: BIZ, amount: '60000' };
 beforeEach(() => {
   st.user = { id: 'owner-1' }; st.business = { id: BIZ }; st.payment = { id: PAY, amount: 100000, refund_amount: 40000 };
   st.allowed = true; st.rpc = []; st.answer = { held: true, currency: 'NGN', full: true }; st.rpcError = null; st.writes = 0;
+  st.events = []; st.eventsError = null;
 });
 
 describe('GET /api/payments/refund/preview', () => {
@@ -81,5 +89,19 @@ describe('GET /api/payments/refund/preview', () => {
   it('a database error: 500, no figures', async () => {
     st.rpcError = { message: 'boom' };
     expect(await call(ok)).toEqual({ status: 500, body: { error: 'The refund details could not be worked out.' } });
+  });
+
+  it('F17: a provider refund or dispute open on the payment refuses the preview; the figures are not read', async () => {
+    st.events = [{ id: 'ev-1' }];
+    expect(await call(ok)).toEqual({ status: 409, body: {
+      error: 'Waaiio is reviewing a bank dispute or provider refund on this payment. Contact support before refunding.', code: 'provider_event_open',
+    } });
+    expect(st.rpc).toEqual([]);
+  });
+
+  it('F17: when the check cannot run, the preview refuses too', async () => {
+    st.eventsError = { message: 'timeout' };
+    expect(await call(ok)).toEqual({ status: 409, body: { error: 'The refund could not be checked right now. Please try again.', code: 'provider_event_open' } });
+    expect(st.rpc).toEqual([]);
   });
 });

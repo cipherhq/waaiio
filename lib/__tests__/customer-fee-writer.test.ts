@@ -91,7 +91,10 @@ function database() {
         h.reads.push(table);
         if (table === 'orders' || table === 'bookings') {
           if (h.failSale) return { data: null, error: { message: 'synthetic sale read failure' } };
-          return { data: filters.id === 'sale-1' ? { tax_snapshot: h.saleTaxSnapshot } : null, error: null };
+          // Found only when read for this shop too: drop the writer's business filter and the
+          // S29 cases below stop seeing the tax record, and fail.
+          const mine = filters.id === 'sale-1' && filters.business_id === 'biz-1';
+          return { data: mine ? { tax_snapshot: h.saleTaxSnapshot } : null, error: null };
         }
         if (table === 'customer_fee_shop_settings') {
           if (h.failSwitch) return { data: null, error: { message: 'synthetic switch read failure' } };

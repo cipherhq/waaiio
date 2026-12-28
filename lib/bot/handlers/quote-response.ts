@@ -7,7 +7,7 @@ import { initializePayment } from '@/lib/bot/flows/shared/payment';
 import { formatCurrency, type CountryCode } from '@/lib/constants';
 import { stripPlus } from '@/lib/utils/phone';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { withCustomerFeeLines } from '@/lib/payments/customerFeeDisplay';
+import { customerFeeLinesInstead } from '@/lib/payments/customerFeeDisplay';
 
 /**
  * Handle a quote accept/reject button postback from WhatsApp.
@@ -198,13 +198,18 @@ export async function handleQuoteResponse(
 
       if (paymentResult) {
         const depositPct = depositAmount > 0 ? Math.round(depositAmount / total * 100) : 0;
+        // F15: the line being paid now (the deposit, or the total) becomes Price / Fees / Total to
+        // pay when this payment carries a line (none today); otherwise it is unchanged. Named
+        // explicitly, because a 50% deposit and its balance are the same amount.
+        const fmt = (n: number) => formatCurrency(n, cc);
+        const fee = paymentResult.customerFee;
         const messageLines = depositAmount > 0
           ? [
               '✅ *Price Accepted!*',
               '',
               `🛒 ${biz?.name || 'Shop'}`,
               `🔑 Ref: *${referenceCode}*`,
-              `💰 Deposit (${depositPct}%): *${formatCurrency(depositAmount, cc)}*`,
+              ...customerFeeLinesInstead(`💰 Deposit (${depositPct}%): *${formatCurrency(depositAmount, cc)}*`, 'en', fee, fmt),
               `💵 Balance due: *${formatCurrency(balanceAmount, cc)}*`,
               '',
               '💳 Pay deposit now 👇',
@@ -217,16 +222,13 @@ export async function handleQuoteResponse(
               '',
               `🛒 ${biz?.name || 'Shop'}`,
               `🔑 Ref: *${referenceCode}*`,
-              `💰 Total: *${formatCurrency(total, cc)}*`,
+              ...customerFeeLinesInstead(`💰 Total: *${formatCurrency(total, cc)}*`, 'en', fee, fmt),
               '',
               '💳 Pay here 👇',
               paymentResult.url,
             ];
 
-        // F15: the payment fee and the total to pay go under the amount being paid when this
-        // payment carries a line (none today); otherwise the message is unchanged.
-        const messageText = withCustomerFeeLines(
-          messageLines.join('\n'), 'en', paymentResult.customerFee, (n) => formatCurrency(n, cc));
+        const messageText = messageLines.join('\n');
 
         // Only a fresh acceptance is exempt from the daily limit; a re-tap of
         // an already accepted quote re-sends the link as an ordinary reply.

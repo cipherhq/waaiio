@@ -31,13 +31,21 @@ export async function GET(
   const supabase = createServiceClient();
   const { data: link } = await supabase
     .from('payment_links')
-    .select('amount, business_id, expires_at, max_uses, uses_count')
+    .select('amount, business_id, expires_at, max_uses, uses_count, businesses!inner(status)')
     .eq('token', token)
     .eq('is_active', true)
     .maybeSingle();
   if (!link) return NextResponse.json({ error: 'Payment link not found' }, { status: 404 });
   if (link.expires_at && new Date(link.expires_at) < new Date()) return NextResponse.json({});
   if (link.max_uses && (link.uses_count ?? 0) >= link.max_uses) return NextResponse.json({});
+  // The pay route's other refusals, so the page never shows a fee for a payment it would refuse:
+  // a business that is not active, and a shop that uses itemized tax (or whose tax setting cannot
+  // be read).
+  const status = (link.businesses as unknown as { status?: string } | null)?.status;
+  if (status !== 'active') return NextResponse.json({});
+  const { data: taxSettings, error: taxSettingsError } = await supabase.from('merchant_tax_settings')
+    .select('enabled').eq('business_id', link.business_id).maybeSingle();
+  if (taxSettingsError || taxSettings?.enabled) return NextResponse.json({});
 
   const asked = Number(request.nextUrl.searchParams.get('amount'));
   const goods = link.amount ? Number(link.amount) : asked;
