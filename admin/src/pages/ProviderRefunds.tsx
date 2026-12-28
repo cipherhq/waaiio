@@ -167,7 +167,7 @@ export default function ProviderRefunds() {
       <div className="mt-4 space-y-2">
         {events.map(row => (
           <div key={row.id} className="rounded-lg border border-gray-200 bg-white text-sm" data-testid="provider-refund-row">
-            <button onClick={() => toggle(row.id)} className="flex w-full flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2 text-left">
+            <button onClick={() => toggle(row.id)} aria-expanded={open === row.id} aria-controls={`provider-refund-detail-${row.id}`} className="flex w-full flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2 text-left">
               <span className="font-medium text-gray-900">{row.shop}</span>
               <span>{money(row.amount, row.currency)}</span>
               <span className="text-gray-600">{row.gateway === 'stripe' ? 'Stripe' : row.gateway === 'paystack' ? 'Paystack' : row.gateway}</span>
@@ -179,7 +179,7 @@ export default function ProviderRefunds() {
             </button>
 
             {open === row.id && (
-              <div className="border-t border-gray-100 px-3 py-3" data-testid="provider-refund-detail">
+              <div id={`provider-refund-detail-${row.id}`} className="border-t border-gray-100 px-3 py-3" data-testid="provider-refund-detail">
                 <p className="text-xs text-gray-500">Payment <span className="font-mono">{row.payment_id}</span> · picked up {when(row.created_at)}</p>
                 {row.warning && <p role="alert" className="mt-2 rounded bg-amber-50 px-2 py-1.5 text-amber-800" data-testid="possible-double-warning">{POSSIBLE_DOUBLE}</p>}
 
@@ -200,12 +200,13 @@ export default function ProviderRefunds() {
                         <p className="text-xs text-gray-600">Provider id <span className="font-mono">{row.provider_refund_id}</span> · amount {money(row.amount, row.currency)} (from the provider, not editable)</p>
                         {PROVIDER_CHOICES.map(c => (
                           <label key={c.value} className="flex items-start gap-2">
-                            <input type="radio" name={`provider-state-${row.id}`} value={c.value} checked={choice === c.value} onChange={() => setChoice(c.value)} />
+                            <input type="radio" name={`provider-state-${row.id}`} value={c.value} checked={choice === c.value} onChange={() => setChoice(c.value)}
+                              aria-describedby={choice === c.value && c.hint ? `provider-choice-hint-${row.id}` : undefined} />
                             <span>{c.label}</span>
                           </label>
                         ))}
                         {choice && PROVIDER_CHOICES.find(c => c.value === choice)?.hint && (
-                          <p className="text-xs text-amber-700" data-testid="provider-choice-hint">{PROVIDER_CHOICES.find(c => c.value === choice)?.hint}</p>
+                          <p id={`provider-choice-hint-${row.id}`} className="text-xs text-amber-700" data-testid="provider-choice-hint">{PROVIDER_CHOICES.find(c => c.value === choice)?.hint}</p>
                         )}
                         <button disabled={busy || choice !== 'succeeded'} onClick={() => act(row, 'record')}
                           className="mt-1 rounded-lg bg-green-600 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50">

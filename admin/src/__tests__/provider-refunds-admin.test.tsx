@@ -131,4 +131,17 @@ describe('Provider refunds & disputes page', () => {
     expect(screen.queryByRole('button', { name: 'Record refund' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Close — not a refund' })).toBeNull();
   });
+
+  it('the row toggle says whether its detail is open and which region it controls; the pending hint describes its choice', async () => {
+    render(<ProviderRefunds />);
+    const toggle = (await screen.findByText('Mama Put')).closest('button') as HTMLButtonElement;
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByTestId('provider-refund-detail').id).toBe(toggle.getAttribute('aria-controls'));
+    const pending = screen.getByLabelText(/Still pending at the provider/);
+    fireEvent.click(pending);
+    expect(pending.getAttribute('aria-describedby')).toBe(screen.getByTestId('provider-choice-hint').id);
+    expect((screen.getByLabelText(/Provider confirms the money was taken/)).getAttribute('aria-describedby')).toBeNull();
+  });
 });

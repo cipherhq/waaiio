@@ -26,7 +26,7 @@ vi.mock('@/lib/logger', () => {
 
 import {
   pickupPaystackEvent, pickupStripeChargeRefunded, pickupStripeDisputeCreated, reportProviderMoneyBack,
-  paystackTransactionReference, type PickupSale,
+  paystackTransactionReference, alertPromotedEvents, alertedWhenDeferred, isDisputeProviderId, type PickupSale,
 } from '@/lib/payments/outside-refund-pickup';
 import { DISPUTE_ALERT_ADDRESS } from '@/lib/payments/refund-approval-notify';
 
@@ -195,6 +195,22 @@ describe('F6a: a sale with a Waaiio Delivery part (exact minor units)', () => {
     expect(h.sendEmail).not.toHaveBeenCalled();
   });
 
+  it('a deferred dispute alerts staff at once (a dispute is never Waaiio\'s own refund)', async () => {
+    rpcAnswer = { data: { state: 'deferred', event_id: 'ev-1', replay: false }, error: null };
+    expect(await report({ kind: 'dispute', providerId: 'dispute_7' })).toBe('ok');
+    expect(h.sendEmail).toHaveBeenCalledTimes(1);
+    expect(h.sendEmail.mock.calls[0][0].subject).toContain('Provider dispute');
+    expect(h.sendEmail.mock.calls[0][0].subject).toContain('held');
+  });
+
+  it('a deferred plain refund (not rule 1) sends nothing yet; a replayed deferred dispute sends nothing', async () => {
+    rpcAnswer = { data: { state: 'deferred', event_id: 'ev-1', replay: false }, error: null };
+    expect(await report()).toBe('ok');
+    rpcAnswer = { data: { state: 'deferred', event_id: 'ev-1', replay: true }, error: null };
+    expect(await report({ kind: 'dispute', providerId: 'dispute_7' })).toBe('ok');
+    expect(h.sendEmail).not.toHaveBeenCalled();
+  });
+
   it('rule 4: any other part amount is manual: no report, one manual email', async () => {
     expect(await report({ sale: { ...SALE, amount: 1000, waaiio_delivery_amount: 100 }, minorAmount: 5000 })).toBe('ok');
     expect(rpc).not.toHaveBeenCalled();
@@ -244,15 +260,29 @@ describe('Paystack events (F4, F5, F9, S3)', () => {
     expect(rpc).toHaveBeenCalledWith('svc_report_outside_refund', expect.objectContaining({ p_provider_refund_id: 'dispute_89', p_amount: '1000.00' }));
   });
 
-  it('no id: nothing is substituted, nothing stored, 200 (F9)', async () => {
+  it('no id: nothing is substituted, nothing stored, 200 (F9); F7a: one manual staff alert keyed by the reference', async () => {
     expect(await pickupPaystackEvent(service, 'refund.processed', { amount: 100, currency: 'NGN', reference: 'REF-1' })).toBe('ok');
     expect(rpc).not.toHaveBeenCalled();
     expect(h.reportFailure).toHaveBeenCalled();
+    expect(h.sendEmail).toHaveBeenCalledTimes(1);
+    expect(h.sendEmail.mock.calls[0][0]).toMatchObject({ to: DISPUTE_ALERT_ADDRESS, idempotencyKey: 'outside-refund-alert/paystack/no-id/REF-1' });
+    expect(h.sendEmail.mock.calls[0][0].subject).toContain('needs manual handling');
+    expect(h.sendEmail.mock.calls[0][0].html).toContain('the event had no id');
   });
 
-  it('no reference: nothing stored, 200', async () => {
+  it('no id and no reference: still one manual alert, with no idempotency key', async () => {
+    expect(await pickupPaystackEvent(service, 'charge.dispute.create', { refund_amount: 100 })).toBe('ok');
+    expect(h.sendEmail).toHaveBeenCalledTimes(1);
+    expect(h.sendEmail.mock.calls[0][0].idempotencyKey).toBeUndefined();
+    expect(h.sendEmail.mock.calls[0][0].subject).toContain('Provider dispute');
+  });
+
+  it('no reference: nothing stored, 200; F7a: one manual staff alert keyed by the provider id', async () => {
     expect(await pickupPaystackEvent(service, 'refund.processed', { id: 1, amount: 100, currency: 'NGN' })).toBe('ok');
     expect(rpc).not.toHaveBeenCalled();
+    expect(h.sendEmail).toHaveBeenCalledTimes(1);
+    expect(h.sendEmail.mock.calls[0][0]).toMatchObject({ idempotencyKey: 'outside-refund-alert/paystack/1' });
+    expect(h.sendEmail.mock.calls[0][0].html).toContain('could not be matched to a sale');
   });
 
   it('no sale for the reference: nothing stored, 200', async () => {
@@ -316,10 +346,23 @@ describe('Stripe events (F1, F2, S3)', () => {
     expect(await pickupStripeChargeRefunded(service, { id: 'ch_1', payment_intent: 'pi_1' })).toBe('retry');
   });
 
-  it('a dispute without an id is not stored (F9)', async () => {
-    expect(await pickupStripeDisputeCreated(service, { payment_intent: 'pi_1', amount: 900, currency: 'usd' })).toBe('ok');
+  it('a dispute without an id is not stored (F9); F7a: one manual alert keyed by its charge', async () => {
+    expect(await pickupStripeDisputeCreated(service, { payment_intent: 'pi_1', charge: 'ch_9', amount: 900, currency: 'usd' })).toBe('ok');
     expect(rpc).not.toHaveBeenCalled();
     expect(h.reportFailure).toHaveBeenCalled();
+    expect(h.sendEmail).toHaveBeenCalledTimes(1);
+    expect(h.sendEmail.mock.calls[0][0]).toMatchObject({ idempotencyKey: 'outside-refund-alert/stripe/no-id/ch_9' });
+  });
+
+  it('a refund without an id in the charge\'s list: not stored, one manual alert keyed by the charge; the others still reported', async () => {
+    tables.payments = saleTable(STRIPE_SALE);
+    const charge = { id: 'ch_1', payment_intent: 'pi_1', refunds: { data: [
+      { status: 'succeeded', amount: 500, currency: 'usd' }, { id: 're_2', status: 'succeeded', amount: 300, currency: 'usd' },
+    ] } };
+    expect(await pickupStripeChargeRefunded(service, charge)).toBe('ok');
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledWith('svc_report_outside_refund', expect.objectContaining({ p_provider_refund_id: 're_2' }));
+    expect(h.sendEmail.mock.calls.map(c => c[0].idempotencyKey)).toEqual(['outside-refund-alert/stripe/no-id/ch_1', 'outside-refund-alert/stripe/re_2']);
   });
 
   it('a retry on one refund stops the loop and asks Stripe to retry', async () => {
@@ -330,5 +373,43 @@ describe('Stripe events (F1, F2, S3)', () => {
     ] } };
     expect(await pickupStripeChargeRefunded(service, charge)).toBe('retry');
     expect(rpc).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('B5: alerts for events the hourly re-match promotes', () => {
+  const ev = (over: Record<string, unknown> = {}) =>
+    ({ id: 'ev-1', gateway: 'paystack', provider_refund_id: '7001', payment_id: 'pay-1', amount: 10, currency: 'NGN', ...over });
+
+  it('dispute ids: Paystack by our prefix, Stripe by its own dp_/du_ ids', () => {
+    expect(isDisputeProviderId('paystack', 'dispute_1')).toBe(true);
+    expect(isDisputeProviderId('paystack', '1')).toBe(false);
+    expect(isDisputeProviderId('stripe', 'dp_1')).toBe(true);
+    expect(isDisputeProviderId('stripe', 'du_1')).toBe(true);
+    expect(isDisputeProviderId('stripe', 're_1')).toBe(false);
+  });
+
+  it('already alerted when deferred: a dispute, or a delivery payment\'s whole amount stored as its items part', () => {
+    expect(alertedWhenDeferred(ev({ provider_refund_id: 'dispute_1' }), SALE)).toBe(true);
+    expect(alertedWhenDeferred(ev({ amount: '900.00' }), { ...SALE, amount: 1000, waaiio_delivery_amount: 100 })).toBe(true);
+    expect(alertedWhenDeferred(ev({ amount: 50 }), { ...SALE, amount: 1000, waaiio_delivery_amount: 100 })).toBe(false);
+    expect(alertedWhenDeferred(ev(), SALE)).toBe(false);
+  });
+
+  it('a promoted refund not alerted before gets one alert; an already alerted one gets none', async () => {
+    tables.outside_refund_events = () => ({ data: [ev(), ev({ id: 'ev-2', provider_refund_id: 'dispute_9' })], error: null });
+    tables.payments = () => ({ data: [SALE], error: null });
+    expect(await alertPromotedEvents(service, ['ev-1', 'ev-2'])).toBe(1);
+    expect(h.sendEmail).toHaveBeenCalledTimes(1);
+    expect(h.sendEmail.mock.calls[0][0]).toMatchObject({ to: DISPUTE_ALERT_ADDRESS, idempotencyKey: 'outside-refund-alert/paystack/7001' });
+    const read = calls.find(c => c.table === 'outside_refund_events');
+    expect(read?.ops).toEqual(expect.arrayContaining([{ m: 'in', a: ['id', ['ev-1', 'ev-2']] }, { m: 'eq', a: ['state', 'reported'] }]));
+  });
+
+  it('nothing to do for no ids; a read error sends nothing and never throws', async () => {
+    expect(await alertPromotedEvents(service, [])).toBe(0);
+    expect(calls).toHaveLength(0);
+    tables.outside_refund_events = () => ({ data: null, error: { message: 'down' } });
+    expect(await alertPromotedEvents(service, ['ev-1'])).toBe(0);
+    expect(h.sendEmail).not.toHaveBeenCalled();
   });
 });

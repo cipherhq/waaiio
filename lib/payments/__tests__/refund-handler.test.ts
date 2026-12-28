@@ -523,6 +523,14 @@ describe('tax refund reservation before dispatch', () => {
     expect(result).toMatchObject({success:true,zeroValueReturn:true,returnId:'return-tax',state:'success'});
     expect(providerCallCount).toBe(0);
   });
+  it('chargeback pickup F17: a zero-value return is not blocked by an open provider event (no money moves)', async () => {
+    const { supabase } = setupMocks({ payment: taxed, outsideEvents: [{ id: 'ev-1' }],
+      rpcResults: { reserve_merchant_tax_refund_980: { taxable:true,zero_value:true,return_id:'return-tax' } } });
+    const result = await processRefund({ supabase: supabase as any,paymentId:'pay-tax',businessId:'biz-1',amount:0,
+      initiatedBy:'owner',initiatedByRole:'business',taxSelection:selection,requestId });
+    expect(result).toMatchObject({success:true,zeroValueReturn:true,returnId:'return-tax',state:'success'});
+    expect((mockServiceClient.from as ReturnType<typeof vi.fn>).mock.calls.some(c => c[0] === 'outside_refund_events')).toBe(false);
+  });
   it('never dispatches when SQL denies the requested allocation', async () => {
     const { supabase } = setupMocks({ payment: taxed });
     const result = await processRefund({ supabase: supabase as any,paymentId:'pay-tax',businessId:'biz-1',amount:6,

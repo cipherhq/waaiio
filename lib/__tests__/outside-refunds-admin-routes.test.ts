@@ -182,6 +182,17 @@ describe('POST /api/admin/outside-refunds/[id]/record', () => {
   });
 });
 
+describe('record and close: an id that is not a UUID', () => {
+  it('is refused with 400 before any read, step-up or database call', async () => {
+    for (const handler of [record, close]) {
+      const res = await handler(post({ stepUpId: STEP, reason: 'x', providerStatus: 'succeeded' }), params('not-a-uuid'));
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: 'Event not found.', code: 'outside_refund_invalid_id' });
+    }
+    expect(st.rpc).toEqual([]);
+  });
+});
+
 describe('POST /api/admin/outside-refunds/[id]/close', () => {
   it('closes with the reason; the database trims it and binds the step-up to it', async () => {
     st.rpcAnswer.svc_close_outside_refund = { data: { status: 'closed' } };

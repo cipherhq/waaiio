@@ -83,7 +83,7 @@ export function RefundModal({
   useEffect(()=>{
     if(!open) return;
     let active=true;setTaxLoading(true);setTaxReadError('');setPartialTax(false);setZeroReturn(false);setLineAmounts({});requestRef.current=null;
-    setAmount(String(maxRefund));setResultState(null);
+    setAmount(String(maxRefund));setResultState(null);setError('');
     // Keep the SDK's recursive generic query types at this read-only boundary,
     // matching the admin adapter; the helper validates the returned display data.
     const refundReadClient = createClient() as unknown as Parameters<typeof loadTaxRefundLines>[0];
@@ -369,7 +369,7 @@ export function RefundModal({
 
           {/* Validation error (pre-submit) */}
           {error && !resultState && (
-            <p className="text-sm text-red-600">{error}</p>
+            <p role="alert" className="text-sm text-red-600">{error}</p>
           )}
 
           {/* Actions */}

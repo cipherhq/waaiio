@@ -23,6 +23,15 @@
  * redelivery adds nothing; a merchant-connected sale (connect routing) is not
  * held; one shop's event never holds another shop back; while an event is open
  * the shop's own refund is refused (F17) and writes no refund row.
+ * r8 §6 ledger (reviewer A, 2026-12-28): F17a end to end through the real decide
+ * route (a waiting refund, a dispute stored deferred, approve refused, decline,
+ * the re-match reports it, staff close or record it: no state without a way out);
+ * F13/B3 possible doubles through the real list route and the second full record
+ * refused over_remaining in both orders; F6a on the real report and record
+ * functions; F16a an event after a payout leaves the shop owing and recording it
+ * keeps that debt; F17 lets refunds through with only a deferred event, after a
+ * record or close, for a zero-amount return, and the admin route answers in its
+ * own words; B5 alerts for a deferred dispute and for a promoted event only once.
  *
  * Fails, never skips, without a disposable local database.
  */
@@ -39,14 +48,22 @@ vi.mock('@/lib/supabase/service', async () => { const { h } = await import('./fi
 vi.mock('@/lib/supabase/client', async () => { const { h } = await import('./fixtures/refund-fix-world'); return { createClient: () => h.service }; });
 vi.mock('@/lib/supabase/server', async () => { const { h } = await import('./fixtures/refund-fix-world'); return { createClient: async () => h.auth }; });
 vi.mock('@/lib/admin-audit', () => ({ logAdminAudit: async () => undefined }));
+const ADMIN = '00000000-0000-0000-0000-0000000000c8';
+// Route-side admin checks for the decide, list and admin refund routes; the step-ups the
+// database functions consume are real rows below.
+vi.mock('@/lib/admin-auth', () => ({ requirePlatformAdmin: async () => ({ id: ADMIN, userId: ADMIN, role: 'admin', aal: 'aal2', sessionId: 'session-outside' }) }));
+vi.mock('@/lib/admin-step-up', async (orig) => ({ ...(await orig() as object), consumeStepUp: async () => true, consumeStepUpOrPasskeyWaiver: async () => 'consumed' }));
+vi.mock('@supabase/supabase-js', async (orig) => { const { h } = await import('./fixtures/refund-fix-world'); return { ...(await orig() as object), createClient: () => h.service }; });
+vi.mock('@/lib/capabilities/api-guard', () => ({ requireCapability: async () => ({ allowed: true }) }));
 vi.mock('@/lib/admin-mfa-transport', () => ({ verifyTotpOnSingleConnection: async () => { throw new Error('not used'); } }));
 vi.mock('@sentry/nextjs', () => ({ captureException: vi.fn(), captureMessage: vi.fn() }));
 const mail = vi.hoisted(() => ({ sendEmail: vi.fn(async (_message: Record<string, unknown>) => ({ success: true })) }));
 vi.mock('@/lib/email/client', () => ({ sendEmail: mail.sendEmail }));
 
-import { World, hostedGrants, day, h, type Sale } from './fixtures/refund-fix-world';
+import { NextRequest } from 'next/server';
+import { World, fetchStub, hostedGrants, day, h, type Sale } from './fixtures/refund-fix-world';
 import { hashOperationParams } from '@/lib/admin-step-up';
-import { pickupPaystackEvent } from '@/lib/payments/outside-refund-pickup';
+import { pickupPaystackEvent, alertPromotedEvents } from '@/lib/payments/outside-refund-pickup';
 
 const url = process.env.TEST_DATABASE_URL;
 if (!url) throw new Error('TEST_DATABASE_URL is required for the outside refund tests');
@@ -55,8 +72,13 @@ if (!['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname)) throw 
 pg.types.setTypeParser(1700, Number);
 let pool: pg.Pool;
 const SESSION = 'session-outside';
-beforeAll(async () => { pool = new pg.Pool({ connectionString: url, max: 8 }); await hostedGrants(pool); });
-afterAll(async () => { await pool.end(); });
+beforeAll(async () => {
+  pool = new pg.Pool({ connectionString: url, max: 8 }); await hostedGrants(pool); vi.stubGlobal('fetch', fetchStub());
+  await pool.query(`ALTER TABLE auth.users DISABLE TRIGGER ALL; INSERT INTO auth.users (id) VALUES ('${ADMIN}') ON CONFLICT DO NOTHING;
+    ALTER TABLE auth.users ENABLE TRIGGER ALL;
+    INSERT INTO public.profiles (id, email) VALUES ('${ADMIN}', 'admin-outside@test.local') ON CONFLICT DO NOTHING;`);
+});
+afterAll(async () => { vi.unstubAllGlobals(); await pool.end(); });
 const q = async (text: string, values: unknown[] = []) => (await pool.query(text, values)).rows;
 
 async function asService<T = Record<string, unknown>>(text: string, values: unknown[] = []): Promise<T[]> {
@@ -351,6 +373,231 @@ describe('Chargeback pickup r8: the Paystack pickup on the real report function'
     const res = await w.refund(s, 1000);
     expect(res.status).toBe(400);
     expect(res.error).toBe('Waaiio is reviewing a bank dispute or provider refund on this payment. Contact support before refunding.');
+    expect((await q(`SELECT count(*)::int AS n FROM public.refunds WHERE payment_id = $1`, [s.id]))[0].n).toBe(0);
+  });
+});
+
+// ── r8 §6 ledger proofs (reviewer A, 2026-12-28) ──
+
+const staffAlerts = () => mail.sendEmail.mock.calls.map(c => c[0]).filter(m => m.to === 'dispute@waaiio.com');
+const ref = (s: Sale) => 'ref_' + s.id;
+const dispute = (s: Sale, id: number, minor: number) => ({ id, refund_amount: minor, currency: 'NGN', transaction: { reference: ref(s), amount: s.amount * 100 } });
+const providerRefund = (s: Sale, id: number, minor: number) => ({ id, amount: minor, currency: 'NGN', transaction: { reference: ref(s) } });
+const eventOf = async (gateway: string, providerId: string) =>
+  (await q(`SELECT id, state, amount FROM public.outside_refund_events WHERE gateway = $1 AND provider_refund_id = $2`, [gateway, providerId]))[0];
+const rematch = async (s: Sale) => (await asService<{ n: number }>('SELECT public.svc_rematch_outside_events($1) AS n', [s.id]))[0].n;
+/** A shop refund waiting for Waaiio's approval (nothing sent yet), as the refund gate leaves it. */
+async function waiting(w: World, s: Sale, amount: number): Promise<string> {
+  const id = randomUUID();
+  await q(`INSERT INTO public.refunds (id, payment_id, business_id, amount, status, gateway, refund_type, initiated_by, initiated_by_role)
+    VALUES ($1::uuid, $2, $3, $4, 'awaiting_approval', 'paystack', 'partial', $5, 'business')`, [id, s.id, w.biz, amount, w.owner]);
+  return id;
+}
+async function decide(refundId: string, body: Record<string, unknown>) {
+  const { POST } = await import('@/app/api/admin/refunds/[id]/decide/route');
+  const res = await POST(new NextRequest('http://localhost/decide', { method: 'POST', body: JSON.stringify(body) }), { params: Promise.resolve({ id: refundId }) });
+  return { ...(await res.json()), http: res.status };
+}
+async function listed(w: World) {
+  const { GET } = await import('@/app/api/admin/outside-refunds/route');
+  const res = await GET(new NextRequest('http://localhost/api/admin/outside-refunds?state=all'));
+  expect(res.status).toBe(200);
+  return ((await res.json()).events as Array<Record<string, unknown>>).filter(e => e.business_id === w.biz);
+}
+/** Marks a sale as a Waaiio Delivery payment of `delivery` (the M609 payment guard needs a quoted delivery order; it is bypassed in this fixture only). */
+async function asDelivery(s: Sale, delivery: number) {
+  const c = await pool.connect();
+  try {
+    await c.query('BEGIN'); await c.query('SET LOCAL session_replication_role = replica');
+    await c.query('UPDATE public.payments SET waaiio_delivery_amount = $2 WHERE id = $1', [s.id, delivery]);
+    await c.query('COMMIT');
+  } catch (e) { await c.query('ROLLBACK'); throw e; } finally { c.release(); }
+}
+
+describe('r8 F17a: a waiting refund, then a dispute: never stuck', () => {
+  it('dispute stored deferred (one alert) → approve refused → decline → re-match reports it (no second alert) → staff close it', async () => {
+    const w = await world('f17a-close');
+    const s = await w.pay();
+    const refund = await waiting(w, s, 10000);
+    mail.sendEmail.mockClear();
+    expect(await pickupPaystackEvent(h.service, 'charge.dispute.create', dispute(s, 991001, 3000000))).toBe('ok');
+    const ev = await eventOf('paystack', 'dispute_991001');
+    expect(ev).toMatchObject({ state: 'deferred', amount: 30000 });
+    expect(staffAlerts()).toHaveLength(1);
+
+    const approveGrant = await stepUp('refund_debt_approve', refund, { amount: '10000.00', decision: 'approve', reason: 'ok' }, ADMIN);
+    expect(await decide(refund, { decision: 'approve', reason: 'ok', stepUpId: approveGrant })).toMatchObject({
+      http: 409, code: 'refund_provider_event_open',
+      error: "Can't approve: a provider refund or dispute arrived on this payment. Decline this refund. The shop can ask again once the dispute is resolved.",
+    });
+    expect((await q(`SELECT status FROM public.refunds WHERE id = $1`, [refund]))[0].status).toBe('awaiting_approval');
+    expect(await rematch(s)).toBe(0); // the waiting refund still blocks the re-match
+
+    const declineGrant = await stepUp('refund_debt_approve', refund, { decision: 'decline', reason: 'Dispute open' }, ADMIN);
+    expect(await decide(refund, { decision: 'decline', reason: 'Dispute open', stepUpId: declineGrant })).toMatchObject({ http: 200, status: 'declined' });
+
+    expect(await rematch(s)).toBe(1);
+    expect((await event(ev.id)).state).toBe('reported');
+    expect(await figures(w)).toMatchObject({ outside_refunds: 30000 });
+    expect(await alertPromotedEvents(h.service, [ev.id])).toBe(0);
+    expect(staffAlerts()).toHaveLength(1);
+
+    expect(await close(w, ev.id)).toEqual({ status: 'closed' });
+    expect(await figures(w)).toMatchObject({ outside_refunds: 0 });
+  });
+
+  it('a refund stored deferred behind a waiting refund sends nothing; once reported by the re-match, one alert; staff record it', async () => {
+    const w = await world('f17a-record');
+    const s = await w.pay();
+    const refund = await waiting(w, s, 10000);
+    mail.sendEmail.mockClear();
+    expect(await pickupPaystackEvent(h.service, 'refund.processed', providerRefund(s, 991002, 2500000))).toBe('ok');
+    const ev = await eventOf('paystack', '991002');
+    expect(ev).toMatchObject({ state: 'deferred', amount: 25000 });
+    expect(staffAlerts()).toHaveLength(0);
+
+    const declineGrant = await stepUp('refund_debt_approve', refund, { decision: 'decline', reason: 'Provider refund instead' }, ADMIN);
+    expect(await decide(refund, { decision: 'decline', reason: 'Provider refund instead', stepUpId: declineGrant })).toMatchObject({ http: 200, status: 'declined' });
+    expect(await rematch(s)).toBe(1);
+    expect(await alertPromotedEvents(h.service, [ev.id])).toBe(1);
+    expect(staffAlerts()).toHaveLength(1);
+    expect(staffAlerts()[0]).toMatchObject({ idempotencyKey: 'outside-refund-alert/paystack/991002' });
+
+    expect(await record(w, ev.id, { id: '991002', amount: 25000 })).toMatchObject({ status: 'recorded' });
+    expect(await figures(w)).toMatchObject({ outside_refunds: 0, hold_back: 0 });
+  });
+});
+
+describe('r8 F13/B3: possible doubles', () => {
+  it('two equal part events with different ids: both flagged in the list, both recordable', async () => {
+    const w = await world('f13-equal');
+    const s = await w.pay();
+    expect(await pickupPaystackEvent(h.service, 'refund.processed', providerRefund(s, 992001, 1000000))).toBe('ok');
+    expect(await pickupPaystackEvent(h.service, 'charge.dispute.create', dispute(s, 992001, 1000000))).toBe('ok');
+    const rows = await listed(w);
+    expect(rows).toHaveLength(2);
+    expect(rows.every(r => r.warning === true && r.amount === 10000)).toBe(true);
+    const a = await eventOf('paystack', '992001');
+    const b = await eventOf('paystack', 'dispute_992001');
+    expect(await record(w, a.id, { id: '992001', amount: 10000 })).toMatchObject({ status: 'recorded' });
+    expect(await record(w, b.id, { id: 'dispute_992001', amount: 10000 })).toMatchObject({ status: 'recorded' });
+    expect(await w.lines(s)).toHaveLength(2);
+  });
+
+  it('dispute then refund of the whole sale: flagged; the dispute records, the refund\'s full record is refused over_remaining', async () => {
+    const w = await world('f13-dispute-first');
+    const s = await w.pay();
+    expect(await pickupPaystackEvent(h.service, 'charge.dispute.create', dispute(s, 992002, s.amount * 100))).toBe('ok');
+    expect(await pickupPaystackEvent(h.service, 'refund.processed', providerRefund(s, 992002, s.amount * 100))).toBe('ok');
+    expect((await listed(w)).every(r => r.warning === true)).toBe(true);
+    expect(await record(w, (await eventOf('paystack', 'dispute_992002')).id, { id: 'dispute_992002', amount: s.amount })).toMatchObject({ status: 'recorded' });
+    expect(await record(w, (await eventOf('paystack', '992002')).id, { id: '992002', amount: s.amount })).toMatchObject({ status: 'refused', reason: 'over_remaining' });
+  });
+
+  it('refund then dispute of the whole sale: the refund records, the dispute\'s full record is refused over_remaining', async () => {
+    const w = await world('f13-refund-first');
+    const s = await w.pay();
+    expect(await pickupPaystackEvent(h.service, 'refund.processed', providerRefund(s, 992003, s.amount * 100))).toBe('ok');
+    expect(await pickupPaystackEvent(h.service, 'charge.dispute.create', dispute(s, 992003, s.amount * 100))).toBe('ok');
+    expect((await listed(w)).every(r => r.warning === true)).toBe(true);
+    expect(await record(w, (await eventOf('paystack', '992003')).id, { id: '992003', amount: s.amount })).toMatchObject({ status: 'recorded' });
+    expect(await record(w, (await eventOf('paystack', 'dispute_992003')).id, { id: 'dispute_992003', amount: s.amount })).toMatchObject({ status: 'refused', reason: 'over_remaining' });
+  });
+});
+
+describe('r8 F6a on the real report and record functions (a Waaiio Delivery payment: 100,000 with 2,300 delivery)', () => {
+  it('a whole-amount chargeback stores the items part (97,700), alerts once and is recordable', async () => {
+    const w = await world('f6a-whole');
+    const s = await w.pay();
+    await asDelivery(s, 2300);
+    mail.sendEmail.mockClear();
+    expect(await pickupPaystackEvent(h.service, 'charge.dispute.create', dispute(s, 993001, s.amount * 100))).toBe('ok');
+    const ev = await eventOf('paystack', 'dispute_993001');
+    expect(ev).toMatchObject({ state: 'reported', amount: 97700 });
+    expect(staffAlerts()).toHaveLength(1);
+    expect(await record(w, ev.id, { id: 'dispute_993001', amount: 97700 })).toMatchObject({ status: 'recorded' });
+  });
+
+  it('rule 1 during a refund: stored deferred with the items part (alerted); when the refund ends it is reported (no second alert) and recordable', async () => {
+    const w = await world('f6a-deferred');
+    const s = await w.pay();
+    await asDelivery(s, 2300);
+    const inAppRefund = await inApp(w, s, { status: 'pending', amount: 1000 });
+    mail.sendEmail.mockClear();
+    expect(await pickupPaystackEvent(h.service, 'refund.processed', providerRefund(s, 993002, s.amount * 100))).toBe('ok');
+    const ev = await eventOf('paystack', '993002');
+    expect(ev).toMatchObject({ state: 'deferred', amount: 97700 });
+    expect(staffAlerts()).toHaveLength(1);
+    await q(`UPDATE public.refunds SET status = 'failed' WHERE id = $1`, [inAppRefund]);
+    expect(await rematch(s)).toBe(1);
+    expect((await event(ev.id)).state).toBe('reported');
+    expect(await alertPromotedEvents(h.service, [ev.id])).toBe(0);
+    expect(staffAlerts()).toHaveLength(1);
+    expect(await record(w, ev.id, { id: '993002', amount: 97700 })).toMatchObject({ status: 'recorded' });
+  });
+
+  it('a part chargeback stores no event; staff get one manual alert', async () => {
+    const w = await world('f6a-part');
+    const s = await w.pay();
+    await asDelivery(s, 2300);
+    mail.sendEmail.mockClear();
+    expect(await pickupPaystackEvent(h.service, 'charge.dispute.create', dispute(s, 993003, 500000))).toBe('ok');
+    expect((await q(`SELECT count(*)::int AS n FROM public.outside_refund_events WHERE payment_id = $1`, [s.id]))[0].n).toBe(0);
+    expect(staffAlerts()).toHaveLength(1);
+    expect(staffAlerts()[0].subject).toContain('needs manual handling');
+  });
+});
+
+describe('r8 F16a: an event after the payout', () => {
+  it('leaves the shop owing (owed below zero) and recording it keeps that debt (less the Waaiio fee the refund returns)', async () => {
+    const w = await world('f16a');
+    const s = await w.pay({ at: day(1, 2) });
+    const before = await figures(w);
+    await w.paidPayout('2026-11-02', '2026-11-08', Number(before.owed_now));
+    expect(Number((await figures(w)).owed_now)).toBe(0);
+    expect(await pickupPaystackEvent(h.service, 'refund.processed', providerRefund(s, 994001, 2000000))).toBe('ok');
+    expect(await figures(w)).toMatchObject({ owed_now: -20000, outside_refunds: 20000 });
+    const ev = await eventOf('paystack', '994001');
+    expect(await record(w, ev.id, { id: '994001', amount: 20000 })).toMatchObject({ status: 'recorded' });
+    // The refund line takes 20,000; Waaiio's fee on it goes back to the shop (Owner fee rule), so 19,400 stays owed.
+    const owing = -20000 + Math.round(s.pct * 20000) / 100;
+    expect(owing).toBeLessThan(0);
+    expect(await figures(w)).toMatchObject({ owed_now: owing, outside_refunds: 0, hold_back: 0, debt_view: owing });
+    expect(await w.lines(s)).toEqual(expect.arrayContaining([expect.objectContaining({ amount: -20000, payout_id: null })]));
+  });
+});
+
+describe('r8 F17: what stays allowed', () => {
+  it('only a deferred event on the sale: the shop\'s refund goes through', async () => {
+    const w = await world('f17-deferred');
+    const s = await w.pay();
+    const inAppRefund = await inApp(w, s, { status: 'pending', amount: 1000 });
+    expect((await report('paystack', 'rf_f17_def', s.id, 2000)).state).toBe('deferred');
+    await q(`UPDATE public.refunds SET status = 'failed' WHERE id = $1`, [inAppRefund]);
+    const res = await w.refund(s, 1000);
+    expect(res.status).toBe(200);
+    expect(res.error).toBeUndefined();
+  });
+
+  it('after the event is closed, and after it is recorded, the shop\'s refund goes through', async () => {
+    const w = await world('f17-after');
+    const s = await w.pay();
+    const a = await report('paystack', 'rf_f17_close', s.id, 1000);
+    expect((await w.refund(s, 1000)).status).toBe(400);
+    expect(await close(w, a.event_id as string)).toEqual({ status: 'closed' });
+    expect(await w.refund(s, 1000)).toMatchObject({ status: 200 });
+    const b = await report('paystack', 'rf_f17_rec', s.id, 2000);
+    expect(await record(w, b.event_id as string, { id: 'rf_f17_rec', amount: 2000 })).toMatchObject({ status: 'recorded' });
+    expect(await w.refund(s, 1000)).toMatchObject({ status: 200 });
+  });
+
+  it('the admin refund route refuses with the admin words', async () => {
+    const w = await world('f17-admin');
+    const s = await w.pay();
+    await report('paystack', 'rf_f17_admin', s.id, 1000);
+    const res = await w.refund(s, 1000, 'admin');
+    expect(res.status).toBe(400);
+    expect(res.error).toBe('A provider refund or dispute is already open on this payment. Resolve it in Provider refunds & disputes first.');
     expect((await q(`SELECT count(*)::int AS n FROM public.refunds WHERE payment_id = $1`, [s.id]))[0].n).toBe(0);
   });
 });

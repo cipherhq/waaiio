@@ -5,6 +5,7 @@ import { stepUpDbError, stepUpPresent } from '@/lib/admin-step-up-db';
 import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
 import { OUTSIDE_REFUND_REFUSAL_WORDS } from '@/lib/payments/outside-refund-admin';
+import { UUID_RE } from '@/lib/admin-route';
 
 export const dynamic = 'force-dynamic';
 
@@ -23,6 +24,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const admin = await requirePlatformAdmin(request, { requiredRole: 'admin' });
   if (!admin) return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
   const { id } = await params;
+  if (!UUID_RE.test(id)) return NextResponse.json({ error: OUTSIDE_REFUND_REFUSAL_WORDS.outside_refund_not_found, code: 'outside_refund_invalid_id' }, { status: 400 });
   let body: { stepUpId?: unknown; providerStatus?: unknown };
   try { body = await request.json(); } catch { return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 }); }
   const missing = stepUpPresent(body.stepUpId, admin.sessionId);
