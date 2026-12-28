@@ -19,7 +19,7 @@ beforeEach(() => {
     const body = JSON.parse(String(options.body)); calls.push(body);
     if (_url === '/api/custom-flows/setup') {
       body.action='setup';
-      row.definition=createTemplate({...body,timezone:'Africa/Lagos',currency:'NGN'}).definition as typeof definition;
+      row.definition=createTemplate({...body,language:'en',timezone:'Africa/Lagos',currency:'NGN'}).definition as typeof definition;
       row.id=body.id;row.version=1;
     }
     if (body.action === 'create') { row.definition = body.definition; row.version = 1; }
@@ -316,4 +316,52 @@ describe('FlowBuilder user journeys', () => {
     expect(row.definition.greeting).toBe('Welcome');
   });
   // ~5-6 s in jsdom under full-suite load (same pattern as the template-labels test). Assertions unchanged.
+});
+
+describe('New flow and setup (Owner staging test 2026-12-28)', () => {
+  async function start() {
+    render(<FlowBuilder businessId="business" />);
+    await screen.findByRole('option', { name: 'Saved flow' });
+  }
+  it('has no Language box, says how steps are added, and sends no language on setup', async () => {
+    await start();
+    fireEvent.click(screen.getByRole('button', { name: 'Start from scratch' }));
+    expect(screen.queryByLabelText('Language')).toBeNull();
+    const create = screen.getByRole('button', { name: 'Create flow' });
+    expect(document.getElementById(create.getAttribute('aria-describedby')!)!.textContent).toBe('Next, you\'ll add steps by dragging them onto your flow.');
+    fireEvent.change(screen.getByLabelText('Flow name'), { target: { value: 'New flow' } });
+    fireEvent.click(create);
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0]).not.toHaveProperty('language');
+  });
+  it('moves to the starter cards when they are already showing, without a confirm', async () => {
+    await start();
+    const scroll = vi.fn();
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: scroll });
+    try {
+      const button = screen.getByRole('button', { name: '+ New flow' }) as HTMLButtonElement;
+      expect(button.disabled).toBe(false);
+      fireEvent.click(button);
+      const heading = screen.getByRole('heading', { name: 'Start a new flow' });
+      expect(document.activeElement).toBe(heading);
+      expect(scroll).toHaveBeenCalled();
+      expect(window.confirm).not.toHaveBeenCalled();
+    } finally { delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView; }
+  });
+  it('asks before discarding an open setup form, and keeps it when the answer is no', async () => {
+    await start();
+    fireEvent.click(screen.getByRole('button', { name: 'Start from scratch' }));
+    fireEvent.change(screen.getByLabelText('Flow name'), { target: { value: 'Half typed' } });
+    const button = screen.getByRole('button', { name: '+ New flow' }) as HTMLButtonElement;
+    expect(button.disabled).toBe(false);
+    vi.mocked(window.confirm).mockReturnValueOnce(false);
+    fireEvent.click(button);
+    expect(window.confirm).toHaveBeenCalledWith('Discard unsaved changes?');
+    expect((screen.getByLabelText('Flow name') as HTMLInputElement).value).toBe('Half typed');
+    fireEvent.click(button);
+    expect(window.confirm).toHaveBeenCalledTimes(2);
+    expect(screen.queryByLabelText('Flow name')).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Start a new flow' })));
+    expect(calls).toHaveLength(0);
+  });
 });

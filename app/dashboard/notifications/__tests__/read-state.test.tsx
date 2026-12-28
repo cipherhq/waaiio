@@ -113,6 +113,9 @@ describe('Notifications page read state (M620)', () => {
     const last = h.queries.at(-1)!;
     expect(last).toContainEqual(['is', 'read_at', null]);
     expect(last).toContainEqual(['eq', 'business_id', 'biz-1']);
-    expect(last.some(([kind]) => kind === 'not')).toBe(false);
+    // Never a delivery-status filter. (The payment fee notice's bookkeeping rows are left out by
+    // their metadata, which is not a read-state filter.)
+    expect(last.some(([kind, c]) => kind === 'not' && String(c).startsWith('status'))).toBe(false);
+    expect(last).toContainEqual(['not', 'metadata cs', JSON.stringify({ kind: 'customer_fee_notice' })]);
   });
 });

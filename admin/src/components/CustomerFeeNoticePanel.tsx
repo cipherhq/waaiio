@@ -35,11 +35,19 @@ const STATE_LABEL: Record<ShopState, string> = {
 export function CustomerFeeNoticePanel({ countries, canMutate }: { countries: CountryRow[]; canMutate: boolean }) {
   const [country, setCountry] = useState('');
   const [opensOn, setOpensOn] = useState('');
+  // The recorded exception to 30 days' notice (Owner decision 2026-12-28, "open at release").
+  const [withoutNotice, setWithoutNotice] = useState(false);
+  const [reason, setReason] = useState('');
   const [preview, setPreview] = useState<Preview | null>(null);
   const [result, setResult] = useState<RunResult | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [sending, setSending] = useState(false);
   const stepUp = useStepUp();
+  // From pressing Send until the run has answered (security check included): no second press.
+  // A check that ended in an error frees the button again.
+  const stepUpRunning = stepUp.state.phase !== 'idle' && stepUp.state.phase !== 'done' && stepUp.state.phase !== 'error';
+  const sendLocked = busy || sending || stepUpRunning;
   const callbackRef = useRef<((stepUpId: string) => Promise<void>) | null>(null);
 
   async function post(body: Record<string, unknown>) {
@@ -53,7 +61,7 @@ export function CustomerFeeNoticePanel({ countries, canMutate }: { countries: Co
     if (!country || !opensOn) { setError('Choose a country and the date it opens.'); return; }
     setBusy(true);
     try {
-      const { ok, data } = await post({ mode: 'preview', country, opensOn });
+      const { ok, data } = await post({ mode: 'preview', country, opensOn, ...(withoutNotice ? { withoutNotice: true } : {}) });
       if (!ok) { setError(typeof data.error === 'string' ? data.error : 'Could not check the shops.'); return; }
       setPreview(data as unknown as Preview);
     } catch (e) {
@@ -64,20 +72,36 @@ export function CustomerFeeNoticePanel({ countries, canMutate }: { countries: Co
   }
 
   function send() {
-    if (!preview) return;
+    if (!preview || sendLocked) return;
     setError(''); setResult(null);
+    const waiver = withoutNotice ? { reason: reason.trim() } : null;
+    if (waiver && waiver.reason.length < 10) { setError('Say why the shops are not given 30 days\' notice.'); return; }
     const onAuthorized = async (stepUpId: string) => {
-      const { data } = await post({ mode: 'send', country: preview.country, opensOn: preview.opensOn, stepUpId });
-      if (typeof data.error === 'string') { setError(data.error); return; }
-      setResult(data as unknown as RunResult);
-      if ((data as unknown as RunResult).stoppedReason) setError((data as unknown as RunResult).stoppedReason!);
+      setSending(true);
+      try {
+        const { data } = await post({
+          mode: 'send', country: preview.country, opensOn: preview.opensOn, stepUpId,
+          ...(waiver ? { withoutNotice: true, withoutNoticeReason: waiver.reason } : {}),
+        });
+        if (typeof data.error === 'string') { setError(data.error); return; }
+        setResult(data as unknown as RunResult);
+        if ((data as unknown as RunResult).stoppedReason) setError((data as unknown as RunResult).stoppedReason!);
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'Could not tell the shops.');
+      } finally {
+        setSending(false);
+      }
     };
     callbackRef.current = onAuthorized;
     stepUp.execute({
       actionType: 'admin_broadcast',
       targetId: null,
-      params: { kind: 'customer_fee_notice', country: preview.country, opens_on: preview.opensOn },
-      description: `Tell the shops in ${preview.country} about the payment fee (opens ${preview.opensOn})`,
+      params: {
+        kind: 'customer_fee_notice', country: preview.country, opens_on: preview.opensOn,
+        ...(waiver ? { without_notice: true, without_notice_reason: waiver.reason } : {}),
+      },
+      description: `Tell the shops in ${preview.country} about the payment fee (opens ${preview.opensOn})`
+        + (waiver ? `, without 30 days' notice: ${waiver.reason}` : ''),
       onAuthorized,
     }).catch((e: unknown) => {
       // Before the code dialog opens: say it here, or Send looks as if it did nothing.
@@ -112,11 +136,29 @@ export function CustomerFeeNoticePanel({ countries, canMutate }: { countries: Co
           <input aria-label="Opens on" type="date" value={opensOn} onChange={e => { setOpensOn(e.target.value); setPreview(null); setResult(null); }}
             className="mt-1 block rounded-lg border border-gray-300 px-3 py-2 text-sm" />
         </label>
-        <button type="button" onClick={check} disabled={busy}
+        <button type="button" onClick={check} disabled={busy || sending || stepUpRunning}
           className="rounded-xl border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50">
           Check
         </button>
       </div>
+
+      {canMutate && (
+        <div className="mt-3 text-sm text-gray-700">
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={withoutNotice}
+              onChange={e => { setWithoutNotice(e.target.checked); setPreview(null); setResult(null); }} />
+            Open without 30 days&rsquo; notice
+          </label>
+          {withoutNotice && (
+            <label className="mt-2 block">
+              Reason (kept in the audit record)
+              <textarea aria-label="Reason for opening without 30 days' notice" aria-required="true" value={reason}
+                onChange={e => setReason(e.target.value)} rows={2}
+                className="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" />
+            </label>
+          )}
+        </div>
+      )}
 
       {error && <p role="alert" className="mt-3 text-sm text-red-600">{error}</p>}
 
@@ -139,9 +181,9 @@ export function CustomerFeeNoticePanel({ countries, canMutate }: { countries: Co
             </ul>
           )}
           {canMutate && (
-            <button type="button" onClick={send} disabled={toSend === 0 || !preview.publicFrom}
+            <button type="button" onClick={send} disabled={toSend === 0 || !preview.publicFrom || sendLocked}
               className="mt-3 rounded-xl bg-brand px-4 py-2 text-sm font-medium text-white disabled:opacity-50">
-              Send to {toSend} shops
+              {sending || stepUpRunning ? 'Sending…' : `Send to ${toSend} shops`}
             </button>
           )}
         </div>

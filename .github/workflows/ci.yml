@@ -167,6 +167,20 @@ jobs:
           npx vitest run lib/payments/__tests__/customer-fee-signer.test.ts --reporter=verbose --reporter=json --outputFile.json=customer-fee-signer.json
           node -e "const r=require('./customer-fee-signer.json');if(r.numTotalTests!==17||r.numPassedTests!==17||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 17 passed, 0 skipped');process.exit(1)}console.log('Customer fee signer proof: 17 passed, 0 skipped')"
 
+      - name: "Customer fee: the public words W1-W5 behind the switch date (F40, S9)"
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/customer-fee-public-wording.test.tsx
+          npx vitest run lib/__tests__/customer-fee-public-wording.test.tsx --reporter=verbose --reporter=json --outputFile.json=customer-fee-public-wording.json
+          node -e "const r=require('./customer-fee-public-wording.json');if(r.numTotalTests!==28||r.numPassedTests!==28||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 28 passed, 0 skipped');process.exit(1)}console.log('Customer fee public words proof: 28 passed, 0 skipped')"
+
+      - name: "Customer fee: the shop's Notifications page hides the notice bookkeeping (S31)"
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/customer-fee-notice-shop-page.test.tsx
+          npx vitest run lib/__tests__/customer-fee-notice-shop-page.test.tsx --reporter=verbose --reporter=json --outputFile.json=customer-fee-notice-shop-page.json
+          node -e "const r=require('./customer-fee-notice-shop-page.json');if(r.numTotalTests!==1||r.numPassedTests!==1||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 1 passed, 0 skipped');process.exit(1)}console.log('Customer fee notice shop page proof: 1 passed, 0 skipped')"
+
       - name: Build
         env:
           NODE_OPTIONS: --max-old-space-size=6144
@@ -393,6 +407,13 @@ jobs:
           test -f src/__tests__/customer-fee-countries-panel.test.tsx
           npx vitest run src/__tests__/customer-fee-countries-panel.test.tsx --reporter=verbose --reporter=json --outputFile.json=customer-fee-countries-panel.json
           node -e "const r=require('./customer-fee-countries-panel.json');if(r.numTotalTests!==16||r.numPassedTests!==16||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 16 passed, 0 skipped');process.exit(1)}console.log('Customer fee panel proof: 16 passed, 0 skipped')"
+
+      - name: "Customer fee: the shop notice panel (F57, S31)"
+        run: |
+          set -euo pipefail
+          test -f src/__tests__/customer-fee-notice-panel.test.tsx
+          npx vitest run src/__tests__/customer-fee-notice-panel.test.tsx --reporter=verbose --reporter=json --outputFile.json=customer-fee-notice-panel.json
+          node -e "const r=require('./customer-fee-notice-panel.json');if(r.numTotalTests!==9||r.numPassedTests!==9||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 9 passed, 0 skipped');process.exit(1)}console.log('Customer fee notice panel proof: 9 passed, 0 skipped')"
 
       - name: Build
         run: npm run build
@@ -5260,6 +5281,20 @@ jobs:
           path: customer-fee-web-shop-card-711*.json
           if-no-files-found: warn
           retention-days: 7
+      - name: "Customer fee: telling shops before a country opens, two sends at once included (S31, real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          REQUIRE_PG_TESTS: "true"
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/customer_fee_notice_test
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/customer-fee-announcement.pg.test.ts
+          createdb customer_fee_notice_test
+          npx vitest run lib/__tests__/customer-fee-announcement.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=customer-fee-announcement.json
+          node -e "const r=require('./customer-fee-announcement.json');if(r.numTotalTests!==12||r.numPassedTests!==12||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 12 passed, 0 skipped');process.exit(1)}console.log('Customer fee shop notice proof: 12 passed, 0 skipped')"
       - name: "Managed Bank customer HTTP receipt and tender authority (full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost
