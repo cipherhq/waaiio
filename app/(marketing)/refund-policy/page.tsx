@@ -1,7 +1,10 @@
 import type { Metadata } from 'next';
 import AnimatedSection from '@/components/marketing/AnimatedSection';
 import { customerFeePublicFrom } from '@/lib/payments/customerFeePublic';
-import { CUSTOMER_FEE_REFUND, CUSTOMER_FEE_REFUND_HEADING, customerFeeLastUpdated } from '@/lib/payments/customerFeePublicWords';
+import { CUSTOMER_FEE_REFUND, CUSTOMER_FEE_REFUND_HEADING, customerFeePageLastUpdated } from '@/lib/payments/customerFeePublicWords';
+
+/** When this page's own text last changed. "Last updated" shows this, or the payment fee switch date if later. */
+const REFUND_POLICY_LAST_UPDATED = '2026-12-26';
 
 export const metadata: Metadata = {
   alternates: { canonical: '/refund-policy' },
@@ -28,7 +31,7 @@ export default function RefundPolicyPage() {
 
       <AnimatedSection>
         <div className="mx-auto max-w-3xl px-4 py-16">
-          <p className="mt-2 text-sm text-gray-400">Last updated: {customerFeeFrom ? customerFeeLastUpdated(customerFeeFrom) : 'December 26, 2026'}</p>
+          <p className="mt-2 text-sm text-gray-400">Last updated: {customerFeePageLastUpdated(REFUND_POLICY_LAST_UPDATED, customerFeeFrom)}</p>
 
           <div className="prose-pages mt-10 space-y-8 text-gray-700">
 

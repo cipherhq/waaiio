@@ -11,12 +11,12 @@ import { render, screen, waitFor, cleanup } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 
-const { fetchMock, executeMock } = vi.hoisted(() => ({ fetchMock: vi.fn(), executeMock: vi.fn() }));
+const { fetchMock, executeMock, stepUpState } = vi.hoisted(() => ({ fetchMock: vi.fn(), executeMock: vi.fn(), stepUpState: { phase: 'idle' as string } }));
 
 vi.mock('@/lib/adminApi', () => ({ adminApiFetch: fetchMock, adminApiGet: vi.fn() }));
 vi.mock('@/hooks/useStepUp', () => ({
   useStepUp: () => ({
-    state: { phase: 'idle', description: '', method: 'totp', error: '' },
+    state: { phase: stepUpState.phase, description: '', method: 'totp', error: '' },
     reset: vi.fn(),
     submitCode: vi.fn(),
     execute: executeMock,
@@ -48,7 +48,7 @@ async function checkZz() {
 }
 
 describe('CustomerFeeNoticePanel', () => {
-  beforeEach(() => { vi.clearAllMocks(); });
+  beforeEach(() => { vi.clearAllMocks(); stepUpState.phase = 'idle'; });
   afterEach(() => cleanup());
 
   it('"Check" asks for the preview only, and lists who needs a look', async () => {
@@ -80,6 +80,41 @@ describe('CustomerFeeNoticePanel', () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
     expect(fetchMock.mock.calls[1][1]).toEqual({ mode: 'send', country: 'ZZ', opensOn: '2027-03-01', stepUpId: 'su-1' });
     expect(await screen.findByRole('status')).toHaveTextContent('Sent 2. Already told 1. Failed 0. Started with no result 1.');
+  });
+
+  it('Send cannot be pressed twice: it says "Sending…" until the run answers', async () => {
+    let answer!: (v: unknown) => void;
+    fetchMock
+      .mockResolvedValueOnce(reply(preview('2027-01-01')))
+      .mockImplementationOnce(() => new Promise(r => { answer = r; }));
+    executeMock.mockImplementation(async (opts: { onAuthorized: (id: string) => Promise<void> }) => { await opts.onAuthorized('su-1'); });
+    render(<CustomerFeeNoticePanel countries={COUNTRIES} canMutate />);
+    const user = await checkZz();
+    await user.click(await screen.findByRole('button', { name: 'Send to 2 shops' }));
+    const button = await screen.findByRole('button', { name: 'Sending…' });
+    expect(button).toBeDisabled();
+    await user.click(button);
+    expect(executeMock).toHaveBeenCalledTimes(1);
+    answer(reply({ sent: 2, alreadyTold: 1, remaining: 0, failed: [], startedNoResult: [] }));
+    expect(await screen.findByRole('button', { name: 'Send to 2 shops' })).toBeEnabled();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('Send is disabled while the security check is under way', async () => {
+    fetchMock.mockResolvedValueOnce(reply(preview('2027-01-01')));
+    const view = render(<CustomerFeeNoticePanel countries={COUNTRIES} canMutate />);
+    await checkZz();
+    expect(await screen.findByRole('button', { name: 'Send to 2 shops' })).toBeEnabled();
+    for (const phase of ['preparing', 'awaiting-code', 'verifying', 'executing']) {
+      stepUpState.phase = phase;
+      view.rerender(<CustomerFeeNoticePanel countries={COUNTRIES} canMutate />);
+      expect(screen.getByRole('button', { name: 'Sending…' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Check' })).toBeDisabled();
+    }
+    // A check that ended in an error frees it again.
+    stepUpState.phase = 'error';
+    view.rerender(<CustomerFeeNoticePanel countries={COUNTRIES} canMutate />);
+    expect(screen.getByRole('button', { name: 'Send to 2 shops' })).toBeEnabled();
   });
 
   it('cannot send while the public pages do not mention the fee', async () => {

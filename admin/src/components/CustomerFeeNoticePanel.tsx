@@ -39,7 +39,12 @@ export function CustomerFeeNoticePanel({ countries, canMutate }: { countries: Co
   const [result, setResult] = useState<RunResult | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [sending, setSending] = useState(false);
   const stepUp = useStepUp();
+  // From pressing Send until the run has answered (security check included): no second press.
+  // A check that ended in an error frees the button again.
+  const stepUpRunning = stepUp.state.phase !== 'idle' && stepUp.state.phase !== 'done' && stepUp.state.phase !== 'error';
+  const sendLocked = busy || sending || stepUpRunning;
   const callbackRef = useRef<((stepUpId: string) => Promise<void>) | null>(null);
 
   async function post(body: Record<string, unknown>) {
@@ -64,13 +69,20 @@ export function CustomerFeeNoticePanel({ countries, canMutate }: { countries: Co
   }
 
   function send() {
-    if (!preview) return;
+    if (!preview || sendLocked) return;
     setError(''); setResult(null);
     const onAuthorized = async (stepUpId: string) => {
-      const { data } = await post({ mode: 'send', country: preview.country, opensOn: preview.opensOn, stepUpId });
-      if (typeof data.error === 'string') { setError(data.error); return; }
-      setResult(data as unknown as RunResult);
-      if ((data as unknown as RunResult).stoppedReason) setError((data as unknown as RunResult).stoppedReason!);
+      setSending(true);
+      try {
+        const { data } = await post({ mode: 'send', country: preview.country, opensOn: preview.opensOn, stepUpId });
+        if (typeof data.error === 'string') { setError(data.error); return; }
+        setResult(data as unknown as RunResult);
+        if ((data as unknown as RunResult).stoppedReason) setError((data as unknown as RunResult).stoppedReason!);
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'Could not tell the shops.');
+      } finally {
+        setSending(false);
+      }
     };
     callbackRef.current = onAuthorized;
     stepUp.execute({
@@ -112,7 +124,7 @@ export function CustomerFeeNoticePanel({ countries, canMutate }: { countries: Co
           <input aria-label="Opens on" type="date" value={opensOn} onChange={e => { setOpensOn(e.target.value); setPreview(null); setResult(null); }}
             className="mt-1 block rounded-lg border border-gray-300 px-3 py-2 text-sm" />
         </label>
-        <button type="button" onClick={check} disabled={busy}
+        <button type="button" onClick={check} disabled={busy || sending || stepUpRunning}
           className="rounded-xl border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50">
           Check
         </button>
@@ -139,9 +151,9 @@ export function CustomerFeeNoticePanel({ countries, canMutate }: { countries: Co
             </ul>
           )}
           {canMutate && (
-            <button type="button" onClick={send} disabled={toSend === 0 || !preview.publicFrom}
+            <button type="button" onClick={send} disabled={toSend === 0 || !preview.publicFrom || sendLocked}
               className="mt-3 rounded-xl bg-brand px-4 py-2 text-sm font-medium text-white disabled:opacity-50">
-              Send to {toSend} shops
+              {sending || stepUpRunning ? 'Sending…' : `Send to ${toSend} shops`}
             </button>
           )}
         </div>

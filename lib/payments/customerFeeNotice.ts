@@ -9,11 +9,15 @@
  * - a shop whose latest attempt `failed` is retried, and only what failed is redone (an alert
  *   already added is not added again);
  * - a shop with a start but no result is listed for staff, never sent again by itself;
- * - if a "started" row cannot be saved, nothing is sent and the run stops.
+ * - if a "started" row cannot be saved, nothing is sent and the run stops;
+ * - two runs at once never both tell a shop: a "started" row's id is fixed by the shop, country,
+ *   opening date and attempt number, so the second run's insert of the same attempt is refused by
+ *   the table's own primary key, and that run leaves the shop to the first.
  * A shop with no email gets the alert only. Shops in other countries are never read.
  *
  * The email and alert words are the Owner-approved text in requirements r6 (2.9, F57).
  */
+import { createHash } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createAlert } from '@/lib/alerts/create-alert';
 import { sendEmail } from '@/lib/email/client';
@@ -87,25 +91,40 @@ export interface ShopStatus {
   alertAdded: boolean;
   /** The latest failure, for a retry. */
   failedReason?: string;
+  /** Attempts already made for this shop and country; the next one is numbered this plus one. */
+  attempts: number;
 }
 
 /** Each shop's state from its rows for this country. Rows are grouped by attempt. */
-function stateOf(rows: NoticeRow[]): { state: ShopState; alertAdded: boolean; failedReason?: string } {
-  if (rows.length === 0) return { state: 'to_send', alertAdded: false };
+function stateOf(rows: NoticeRow[]): { state: ShopState; alertAdded: boolean; failedReason?: string; attempts: number } {
+  if (rows.length === 0) return { state: 'to_send', alertAdded: false, attempts: 0 };
   const alertAdded = rows.some(r => r.metadata?.alert === 'added');
-  if (rows.some(r => r.status === 'sent' || r.status === 'delivered')) return { state: 'told', alertAdded };
   const attempts = new Map<string, NoticeRow[]>();
   for (const r of rows) {
     const key = r.metadata?.attempt ?? '';
     attempts.set(key, [...(attempts.get(key) ?? []), r]);
   }
+  if (rows.some(r => r.status === 'sent' || r.status === 'delivered')) return { state: 'told', alertAdded, attempts: attempts.size };
   // Any attempt with a start and no result: staff decide. Never resent by itself.
   for (const group of attempts.values()) {
-    if (!group.some(r => r.status === 'failed')) return { state: 'started_no_result', alertAdded };
+    if (!group.some(r => r.status === 'failed')) return { state: 'started_no_result', alertAdded, attempts: attempts.size };
   }
   const latest = [...rows].filter(r => r.status === 'failed').sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
-  return { state: 'retry', alertAdded, failedReason: latest?.failed_reason ?? undefined };
+  return { state: 'retry', alertAdded, failedReason: latest?.failed_reason ?? undefined, attempts: attempts.size };
 }
+
+/**
+ * The id of a shop's "started" row for one attempt: the same for every run that would make that
+ * attempt, so the primary key lets only one of them save it. Shaped as a UUID (version 8).
+ */
+export function customerFeeNoticeAttemptId(businessId: string, country: string, opensOn: string, attemptNo: number): string {
+  const h = createHash('sha256').update(`${CUSTOMER_FEE_NOTICE_KIND}|${businessId}|${country}|${opensOn}|${attemptNo}`).digest('hex');
+  const variant = ((parseInt(h[16], 16) & 0x3) | 0x8).toString(16);
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-${variant}${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
+
+/** PostgreSQL's unique-violation code, as PostgREST passes it on. */
+const UNIQUE_VIOLATION = '23505';
 
 /** Every active shop in the country with its state. Reads nothing outside the country. */
 export async function customerFeeNoticeStatus(db: SupabaseClient, country: string): Promise<ShopStatus[]> {
@@ -171,14 +190,20 @@ export async function runCustomerFeeNotice(
 
   for (const shop of batch) {
     const email = owners.get(shop.businessId) ?? null;
-    const attempt = crypto.randomUUID();
+    const attempt = customerFeeNoticeAttemptId(shop.businessId, country, opensOn, shop.attempts + 1);
     const meta = { kind: CUSTOMER_FEE_NOTICE_KIND, country, opens_on: opensOn, attempt };
 
-    // 1. The "started" row, before anything is sent. If it cannot be saved, stop the whole run.
+    // 1. The "started" row, before anything is sent. Its id is the claim: if another run has
+    //    already saved this attempt, that run is telling this shop, so leave it and go on. Any
+    //    other failure to save it stops the whole run.
     const { error: startError } = await db.from('notifications').insert({
-      business_id: shop.businessId, type: 'system', channel: 'email', status: 'queued',
+      id: attempt, business_id: shop.businessId, type: 'system', channel: 'email', status: 'queued',
       recipient_email: email, subject, body, metadata: meta,
     });
+    if (startError && (startError as { code?: string }).code === UNIQUE_VIOLATION) {
+      result.startedNoResult.push({ businessId: shop.businessId, name: shop.name });
+      continue;
+    }
     if (startError) {
       result.stoppedReason = `Could not save the record for ${shop.name}, so nothing more was sent: ${startError.message}`;
       result.remaining += batch.length - batch.indexOf(shop);
@@ -188,13 +213,16 @@ export async function runCustomerFeeNotice(
     // 2. The alert, unless an earlier attempt added it.
     let alert: 'added' | 'failed' | 'already' = 'already';
     let reason: string | null = null;
+    // What the row keeps: never the provider's or the database's own words. The shop's owner can
+    // read their own notification rows, so the full text goes only to staff, in this run's answer.
+    let rowReason: string | null = null;
     if (!shop.alertAdded) {
       const { error: alertError } = await createAlert(db, {
         businessId: shop.businessId, type: CUSTOMER_FEE_NOTICE_KIND, severity: 'info',
         title: subject, message: body, metadata: { country, opens_on: opensOn },
       });
       alert = alertError ? 'failed' : 'added';
-      if (alertError) reason = `alert: ${alertError.message}`;
+      if (alertError) { reason = `alert: ${alertError.message}`; rowReason = 'alert: not saved'; }
     }
 
     // 3. The email: only when the alert is there (so a retry never doubles it), and the shop has one.
@@ -209,10 +237,11 @@ export async function runCustomerFeeNotice(
             idempotencyKey: `customer-fee-notice-${attempt}`, noRetry: true,
           });
           emailOutcome = mail?.success ? 'sent' : 'failed';
-          if (!mail?.success) reason = `email: ${String((mail as { error?: unknown })?.error ?? 'refused')}`;
+          if (!mail?.success) { reason = `email: ${String((mail as { error?: unknown })?.error ?? 'refused')}`; rowReason = 'email: not sent'; }
         } catch (err) {
           emailOutcome = 'failed';
           reason = `email: ${err instanceof Error ? err.message : String(err)}`;
+          rowReason = 'email: not sent';
         }
       }
     }
@@ -224,7 +253,7 @@ export async function runCustomerFeeNotice(
       recipient_email: email, subject, body,
       metadata: { ...meta, alert, email: emailOutcome },
       sent_at: ok ? new Date().toISOString() : null,
-      failed_reason: reason,
+      failed_reason: rowReason,
     });
     if (resultError) result.startedNoResult.push({ businessId: shop.businessId, name: shop.name });
     else if (ok) result.sent += 1;
