@@ -210,7 +210,7 @@ export default function HomeHero({ start }: { start: number }) {
           </div>
           <p className={look.lead}>Waaiio answers your customers on WhatsApp. They book, order, buy tickets or give in the chat and pay with a link. You see it all on one dashboard.</p>
           <div className={look.buttons}>
-            <Link href="/get-started" data-solid="" className={look.button}>Get started free<span aria-hidden="true">→</span></Link>
+            <Link href="/get-started" data-solid="" className={look.button}>Start free<span aria-hidden="true">→</span></Link>
             <a href="#try" className={`${look.button} ${look.outline}`}>See it in action</a>
           </div>
           <p className={look.small}>{TRIAL_NOTE}</p>
