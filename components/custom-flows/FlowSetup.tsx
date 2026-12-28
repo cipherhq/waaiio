@@ -29,7 +29,7 @@ export function FlowSetup({businessId,template,onCreated,onCancel}:{businessId:s
   const starter=isStarter(template)?template:null;
   const card=GALLERY.find(item=>item.id===template);
   const [name,setName]=useState(template==='festival_info'?'Festival Info':starter?STARTERS[starter].name:'');
-  const [keyword,setKeyword]=useState(''),[language,setLanguage]=useState('en');
+  const [keyword,setKeyword]=useState('');
   const [bindings,setBindings]=useState<BusinessField[]>(['name']);
   const [busy,setBusy]=useState(false),[error,setError]=useState('');
   // Ticks: the template's own start ticked; made-up ones are kept with them.
@@ -66,7 +66,7 @@ export function FlowSetup({businessId,template,onCreated,onCancel}:{businessId:s
     try {
       const plan=planFlow(template,chosen);
       if(!created.current){
-        const {ok,body}=await post('/api/custom-flows/setup',{id:id.current,businessId,template:starter?'blank':template,name,keyword,language,bindings});
+        const {ok,body}=await post('/api/custom-flows/setup',{id:id.current,businessId,template:starter?'blank':template,name,keyword,bindings});
         if(!ok){setError(body.error==='missing_business_settings'?'Missing business information. Update Settings first.':'Unable to save changes. Try again.');return;}
         // Festival or blank with the ticks as they came: the setup made the whole flow.
         if(!starter&&plan.unchanged){onCreated(body.flow);return;}
@@ -152,16 +152,14 @@ export function FlowSetup({businessId,template,onCreated,onCancel}:{businessId:s
       <Field label="Word people send to start" help="When someone sends this word to your WhatsApp number, this flow starts.">
         {props=><input {...props} className={inputClass} maxLength={40} placeholder="Example: RETREAT" value={keyword} onChange={e=>setKeyword(e.target.value.toUpperCase())}/>}
       </Field>
-      <Field label="Language" help="The language your customers see this flow in. Type its short code, like en for English.">
-        {props=><input {...props} className={inputClass} required maxLength={10} placeholder="Example: en for English" value={language} onChange={e=>setLanguage(e.target.value)}/>}
-      </Field>
       <div className="sm:col-span-2"><h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100">Business details</h3><p className="text-sm text-gray-600 dark:text-gray-400">Choose the business details to use in this flow.</p>
         <div className="grid sm:grid-cols-2">
           {BUSINESS_FIELDS.map(field=><label key={field} className="flex min-h-11 items-center gap-2 text-sm capitalize text-gray-800 dark:text-gray-200"><input type="checkbox" className="h-5 w-5 accent-brand" checked={bindings.includes(field)} onChange={e=>setBindings(current=>e.target.checked?[...current,field]:current.filter(f=>f!==field))}/>{field.replaceAll('_',' ')} <span className="text-xs normal-case text-gray-600 dark:text-gray-400">Linked to Settings</span></label>)}
         </div>
       </div>
     </fieldset>
+    <p id="create-flow-next" className="text-sm text-gray-600 dark:text-gray-400">Next, you'll add steps by dragging them onto your flow.</p>
     {error&&<p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>}
-    <div className="flex flex-wrap gap-3"><button disabled={busy||!name.trim()} className="min-h-11 rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-brand-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand dark:focus-visible:outline-brand-300 disabled:opacity-40">Create flow</button><button type="button" disabled={busy} className={buttonClass} onClick={()=>void cancel()}>Cancel</button></div>
+    <div className="flex flex-wrap gap-3"><button disabled={busy||!name.trim()} aria-describedby="create-flow-next" className="min-h-11 rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-brand-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand dark:focus-visible:outline-brand-300 disabled:opacity-40">Create flow</button><button type="button" disabled={busy} className={buttonClass} onClick={()=>void cancel()}>Cancel</button></div>
   </form>;
 }
