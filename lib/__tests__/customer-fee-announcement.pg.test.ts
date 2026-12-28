@@ -205,7 +205,9 @@ suite('S31 telling shops before a country opens (disposable PostgreSQL)', () => 
     const mail = f.mail.mock.calls[0][0] as { subject: string; text: string; html: string };
     expect(mail.subject).toBe(CUSTOMER_FEE_NOTICE_TITLE);
     expect(mail.text).toBe(customerFeeNoticeText(OPENS));
-    expect(mail.text).toContain('From 15 February 2027,');
+    // Word for word the r6 approved notice (F57), with the date filled in.
+    expect(mail.subject).toBe('New: you can ask customers to pay the payment fee');
+    expect(mail.text).toBe("From 15 February 2027, you can choose to add the payment fee to your customer's total. It is off, and nothing changes unless you turn it on. We have updated our terms and refund policy to explain it.");
     expect(mail.html).toContain('/terms');
     expect(mail.html).toContain('/refund-policy');
 
