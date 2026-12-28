@@ -18,6 +18,7 @@ import { finalizeStripeRenewal } from '@/lib/payments/stripe-renewal-finalizatio
 import { billingPeriodEndFrom, ALL_BILLING_INTERVALS, type BillingInterval } from '@/lib/payments/billingInterval';
 import { escText } from '@/lib/email/escape';
 import { wrap } from '@/lib/email/layout';
+import { pickupStripeChargeRefunded, pickupStripeDisputeCreated } from '@/lib/payments/outside-refund-pickup';
 
 const stripeWebhookSecret = process.env.STRIPE_WEBHOOK_SECRET || '';
 
@@ -994,6 +995,7 @@ export async function POST(request: NextRequest) {
       const latestRefund = refunds?.[0]; // Stripe returns newest first
       const refundId = (latestRefund?.id as string) || `stripe_refund_${eventId}`;
       const thisRefundAmount = (latestRefund?.amount as number) || (data.amount_refunded as number);
+      let topupHandled = false;
 
       if (chargeId && thisRefundAmount > 0) {
         // Look up purchase (completed or partially_refunded — both accept further refunds)
@@ -1006,6 +1008,7 @@ export async function POST(request: NextRequest) {
           .maybeSingle();
 
         if (topupPurchase) {
+          topupHandled = true;
           const { data: refundResult, error: refundErr } = await supabase.rpc(
             'process_topup_refund',
             { p_purchase_id: topupPurchase.id, p_provider_refund_id: refundId, p_this_refund_amount_minor: thisRefundAmount },
@@ -1025,6 +1028,12 @@ export async function POST(request: NextRequest) {
           });
         }
       }
+
+      // ── Provider refund on a sale Waaiio holds (chargeback pickup F1) ──
+      if (!topupHandled) {
+        const picked = await pickupStripeChargeRefunded(supabase, data);
+        if (picked === 'retry') return NextResponse.json({ error: 'Refund pickup failed' }, { status: 500 });
+      }
     }
 
     // ── Messaging top-up dispute handling (#491) ──
@@ -1033,6 +1042,7 @@ export async function POST(request: NextRequest) {
       const disputeAmountCents = data.amount as number;
       const disputePaymentIntent = data.payment_intent as string;
       const disputeId = (data.id as string) || `stripe_dispute_${eventId}`;
+      let topupHandled = false;
 
       if (disputedCharge && disputeAmountCents > 0) {
         const { data: topupPurchase } = await supabase
@@ -1044,6 +1054,7 @@ export async function POST(request: NextRequest) {
           .maybeSingle();
 
         if (topupPurchase) {
+          topupHandled = true;
           const { data: refundResult, error: refundErr } = await supabase.rpc(
             'process_topup_refund',
             { p_purchase_id: topupPurchase.id, p_provider_refund_id: disputeId, p_this_refund_amount_minor: disputeAmountCents },
@@ -1071,6 +1082,17 @@ export async function POST(request: NextRequest) {
           });
         }
       }
+
+      // ── Chargeback on a sale Waaiio holds (chargeback pickup F2) ──
+      if (!topupHandled) {
+        const picked = await pickupStripeDisputeCreated(supabase, data);
+        if (picked === 'retry') return NextResponse.json({ error: 'Dispute pickup failed' }, { status: 500 });
+      }
+    }
+
+    // ── Dispute outcome: logged only, nothing stored (chargeback pickup F3, S6) ──
+    if (event === 'charge.dispute.closed') {
+      logger.info('[STRIPE-WEBHOOK] dispute closed', { disputeId: data.id, charge: data.charge, status: data.status });
     }
 
     // Mark event as processed AFTER all financial writes succeeded

@@ -26,6 +26,8 @@ import { payoutFigures, figuresRefused } from '@/lib/payouts/one-sum';
 import { currencyKey } from '@/lib/admin/platform-money';
 
 export const ADMIN_ALERT_ADDRESS = 'hello@waaiio.com';
+/** Provider refunds and disputes picked up on sales Waaiio holds (chargeback pickup B5; Owner Q1, 2026-12-28). */
+export const DISPUTE_ALERT_ADDRESS = 'dispute@waaiio.com';
 
 type RefundRow = { id: string; amount: number; business_id: string; payment_id: string };
 

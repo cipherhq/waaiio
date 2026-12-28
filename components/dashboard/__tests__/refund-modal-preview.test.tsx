@@ -108,4 +108,14 @@ describe('RefundModal fee sentences at 375 px (rendered)', () => {
     expect(dialog.className).toContain('w-full');
     expect(dialog.className).not.toMatch(/\b(min-)?w-\[(3[8-9]\d|[4-9]\d\d)px\]/);
   });
+
+  it('chargeback pickup F17: an open provider refund or dispute shows the route\'s words in the window', async () => {
+    const words = 'Waaiio is reviewing a bank dispute or provider refund on this payment. Contact support before refunding.';
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => (String(url).startsWith('/api/payments/refund/preview')
+      ? { ok: false, status: 409, json: async () => ({ error: words, code: 'provider_event_open' }) }
+      : { ok: true, json: async () => ({}) })));
+    render(modal());
+    expect(await screen.findByText(words)).toBeTruthy();
+    expect(screen.queryByTestId('refund-preview')).toBeNull();
+  });
 });

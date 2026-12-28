@@ -78,6 +78,17 @@ async function stripeGet(path: string, key = getStripeKey(), requireOk = false):
   return response.json() as Promise<Record<string, unknown>>;
 }
 
+/**
+ * A Stripe list read on Waaiio's own key that throws instead of returning an error
+ * body (provider refund pickup, S3/F1): a non-2xx answer or one that is not a list
+ * is an error, so the webhook answers 500 and Stripe retries.
+ */
+export async function stripeReadList(path: string): Promise<Array<Record<string, unknown>>> {
+  const body = await stripeGet(path, getStripeKey(), true);
+  if (body?.object !== 'list' || !Array.isArray(body.data)) throw new Error('stripe_list_unavailable');
+  return body.data as Array<Record<string, unknown>>;
+}
+
 export class StripeGateway implements PaymentGateway {
   name = 'stripe' as const;
 

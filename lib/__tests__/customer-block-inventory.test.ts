@@ -111,6 +111,7 @@ const NOT_CUSTOMERS = [
   'app/api/dashboard/bank-account/route.ts', // bank-transfer account changed notice to the business owner
   'lib/trial-credit/phone-added-notice.ts', // phone number added to the owner's login (credit claim)
   'lib/payments/refund-approval-notify.ts', // refund fix PR 5: N24 to admins (hello@) and N14 to the shop owner
+  'lib/payments/outside-refund-pickup.ts', // chargeback pickup B5: staff alert to dispute@waaiio.com only
   'lib/payments/late-payment-notices.ts', // L3 (#1362): LW10 to the shop owner and LU1 to admins (hello@) — never a customer (R9/R10)
   'lib/payments/closed-link-notice.ts', // payment on a closed link: to admins (hello@) only; the shop gets a dashboard alert
   'lib/payouts/refund-emails.ts', // refund fix PR 6a: W10, W13, N32, N36 to the shop owner (the weekly job's switch-on goes through it)

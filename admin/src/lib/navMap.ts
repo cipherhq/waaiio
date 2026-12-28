@@ -84,6 +84,7 @@ export const NAV_AREAS: NavArea[] = [
       { label: 'Payments', path: '/payments', permissionKey: 'payments', icon: CreditCard },
       { label: 'Bank Transfers', path: '/pending-transfers', permissionKey: 'pending-transfers', icon: Landmark },
       { label: 'Late payments', path: '/late-payments', permissionKey: 'late-payments', icon: AlertTriangle },
+      { label: 'Provider refunds & disputes', path: '/provider-refunds', permissionKey: 'provider-refunds', icon: RefreshCw },
       { label: 'Payouts', path: '/payouts', permissionKey: 'payouts', icon: Wallet },
       { label: 'Finance', path: '/finance', permissionKey: 'finance', icon: BarChart3 },
       { label: 'Subscriptions', path: '/subscriptions', permissionKey: 'subscriptions', icon: RefreshCw },

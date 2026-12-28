@@ -16,6 +16,7 @@ import { createWebhookLogger } from '@/lib/observability/webhooks';
 import { sanitizeFilterValue } from '@/lib/utils/sanitize';
 import { resolveChargeRole, type ResolverResult } from '@/lib/payments/charge-role-resolver';
 import { billingPeriodEndFrom, ALL_BILLING_INTERVALS, type BillingInterval } from '@/lib/payments/billingInterval';
+import { pickupPaystackEvent, paystackTransactionReference } from '@/lib/payments/outside-refund-pickup';
 
 export const maxDuration = 60;
 
@@ -526,6 +527,71 @@ export async function POST(request: NextRequest) {
         } catch { /* best-effort failure recording */ }
         return NextResponse.json({ error: 'Handler failed' }, { status: 500 });
       }
+    }
+
+    // ── Provider refunds and disputes: own claimed route (chargeback pickup S2b) ──
+    // Each refund or dispute is its own event, apart from the sale it belongs to,
+    // and some carry no top-level reference. Each is claimed on its own key with
+    // the M362 functions.
+    if (event === 'charge.dispute.resolve') {
+      // F5 / S6: the outcome is logged, not stored.
+      logger.info('[PAYSTACK-WEBHOOK] dispute resolved', { disputeId: data.id, status: data.status, resolution: data.resolution });
+      return NextResponse.json({ received: true });
+    }
+    if (event === 'refund.processed' || event === 'charge.dispute.create') {
+      const supabase = createServiceClient();
+      const providerKey = data.id !== undefined && data.id !== null && String(data.id) !== ''
+        ? String(data.id)
+        // A refund with no id keeps the top-up path (its old fallback id); the sale branch refuses it (F9).
+        : (event === 'refund.processed' && paystackTransactionReference(data) ? `ref-${paystackTransactionReference(data)}` : null);
+      if (!providerKey) {
+        reportFailure(new Error(`Paystack ${event} without an id`), { area: 'payment_webhook', op: 'paystack.outside_refund_no_id', gateway: 'paystack' });
+        wh.ignored('Refund or dispute event without an id');
+        return NextResponse.json({ received: true });
+      }
+      const pickupEventId = `paystack-${event}-${providerKey}`;
+      const { data: claimResult, error: claimErr } = await supabase.rpc('claim_webhook_event', {
+        p_event_id: pickupEventId, p_gateway: 'paystack', p_event_type: event,
+      });
+      if (claimErr) {
+        logger.error('[PAYSTACK-WEBHOOK] claim_webhook_event RPC failed', { pickupEventId, error: claimErr.message });
+        return NextResponse.json({ error: 'Claim failed' }, { status: 500 });
+      }
+      const claim = claimResult as { claimed: boolean; reason?: string; claim_token?: string };
+      if (!claim.claimed) {
+        wh.duplicate({ webhookEventId: pickupEventId });
+        if (claim.reason === 'already_completed') return NextResponse.json({ received: true });
+        return NextResponse.json({ error: 'Event in progress' }, { status: 500 });
+      }
+      let outcome: 'ok' | 'retry';
+      try {
+        outcome = 'ok';
+        if (event === 'refund.processed') {
+          const topup = await processTopupRefund(supabase, data, pickupEventId);
+          if (topup === 'retry') outcome = 'retry';
+          else if (topup === 'none') outcome = await pickupPaystackEvent(supabase, event, data);
+        } else {
+          outcome = await pickupPaystackEvent(supabase, event, data);
+        }
+      } catch (pickupErr) {
+        reportFailure(pickupErr, { area: 'payment_webhook', op: 'paystack.outside_refund', gateway: 'paystack' });
+        outcome = 'retry';
+      }
+      if (outcome === 'ok') {
+        const { data: completed, error: completeErr } = await supabase.rpc('complete_webhook_event', {
+          p_event_id: pickupEventId, p_claim_token: claim.claim_token,
+        });
+        if (completeErr || !completed) {
+          logger.warn('[PAYSTACK-WEBHOOK] complete_webhook_event did not complete', { pickupEventId, error: completeErr?.message });
+          return NextResponse.json({ error: 'Claim lost' }, { status: 500 });
+        }
+        wh.processed({ webhookEventId: pickupEventId, durationMs: Math.round(performance.now() - startTime) });
+        return NextResponse.json({ received: true });
+      }
+      try {
+        await supabase.rpc('fail_webhook_event', { p_event_id: pickupEventId, p_claim_token: claim.claim_token, p_error: 'Refund or dispute pickup did not finish' });
+      } catch { /* best-effort failure recording */ }
+      return NextResponse.json({ error: 'Processing incomplete' }, { status: 500 });
     }
 
     // ── Charge/transaction events require data.reference ──
@@ -1383,46 +1449,6 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // ── Messaging top-up refund handling (#491) ──
-    // Paystack fires 'refund.processed' when a refund is completed
-    if (event === 'refund.processed') {
-      const txnObj = data.transaction as Record<string, unknown> | undefined;
-      const originalTxnReference = (txnObj?.reference as string) || (data.transaction_reference as string) || reference;
-      const refundAmountKobo = data.amount as number;
-      const paystackRefundId = (data.id as string) || reference || `paystack_refund_${eventId}`;
-
-      if (originalTxnReference && refundAmountKobo > 0) {
-        // Look up purchase (completed or partially_refunded — both accept further refunds)
-        const { data: topupPurchase } = await supabase
-          .from('messaging_topup_purchases')
-          .select('id, status, package_amount_minor, gateway')
-          .eq('gateway', 'paystack')
-          .or(`provider_checkout_id.eq.${sanitizeFilterValue(originalTxnReference)},provider_reference.eq.${sanitizeFilterValue(originalTxnReference)}`)
-          .in('status', ['completed', 'partially_refunded', 'review'])
-          .maybeSingle();
-
-        if (topupPurchase) {
-          const { data: refundResult, error: refundErr } = await supabase.rpc(
-            'process_topup_refund',
-            { p_purchase_id: topupPurchase.id, p_provider_refund_id: paystackRefundId, p_this_refund_amount_minor: refundAmountKobo },
-          );
-
-          if (refundErr) {
-            reportFailure(refundErr, { area: 'payment_webhook', op: 'paystack.topup_refund_rpc', gateway: 'paystack' });
-            logger.error('[PAYSTACK-WEBHOOK] messaging_topup refund RPC error', { purchaseId: topupPurchase.id, error: refundErr });
-            return NextResponse.json({ error: 'Top-up refund RPC failed' }, { status: 500 });
-          }
-
-          logger.info('[PAYSTACK-WEBHOOK] messaging_topup refund processed', {
-            purchaseId: topupPurchase.id,
-            refundId: paystackRefundId,
-            refundAmount: refundAmountKobo,
-            result: refundResult,
-          });
-        }
-      }
-    }
-
     // ── Mark event as completed after all financial writes succeeded ──
     await supabase.from('processed_webhook_events')
       .update({ status: 'completed', completed_at: new Date().toISOString() })
@@ -1453,4 +1479,55 @@ export async function POST(request: NextRequest) {
     // Return 500 so Paystack retries
     return NextResponse.json({ error: 'Processing failed' }, { status: 500 });
   }
+}
+
+/**
+ * Messaging top-up refund handling (#491), moved here unchanged from the reference
+ * path (chargeback pickup S2b): same query, RPC and error policy; only its
+ * de-duplication key changed (the refund's own claim). 'handled' when the refund
+ * was a top-up's, 'none' when it was not, 'retry' when the RPC failed (500).
+ */
+async function processTopupRefund(
+  supabase: ReturnType<typeof createServiceClient>,
+  data: Record<string, unknown>,
+  eventId: string | null,
+): Promise<'handled' | 'none' | 'retry'> {
+  const reference = data.reference as string;
+  const txnObj = data.transaction as Record<string, unknown> | undefined;
+  const originalTxnReference = (txnObj?.reference as string) || (data.transaction_reference as string) || reference;
+  const refundAmountKobo = data.amount as number;
+  const paystackRefundId = (data.id as string) || reference || `paystack_refund_${eventId}`;
+
+  if (originalTxnReference && refundAmountKobo > 0) {
+    // Look up purchase (completed or partially_refunded — both accept further refunds)
+    const { data: topupPurchase } = await supabase
+      .from('messaging_topup_purchases')
+      .select('id, status, package_amount_minor, gateway')
+      .eq('gateway', 'paystack')
+      .or(`provider_checkout_id.eq.${sanitizeFilterValue(originalTxnReference)},provider_reference.eq.${sanitizeFilterValue(originalTxnReference)}`)
+      .in('status', ['completed', 'partially_refunded', 'review'])
+      .maybeSingle();
+
+    if (topupPurchase) {
+      const { data: refundResult, error: refundErr } = await supabase.rpc(
+        'process_topup_refund',
+        { p_purchase_id: topupPurchase.id, p_provider_refund_id: paystackRefundId, p_this_refund_amount_minor: refundAmountKobo },
+      );
+
+      if (refundErr) {
+        reportFailure(refundErr, { area: 'payment_webhook', op: 'paystack.topup_refund_rpc', gateway: 'paystack' });
+        logger.error('[PAYSTACK-WEBHOOK] messaging_topup refund RPC error', { purchaseId: topupPurchase.id, error: refundErr });
+        return 'retry';
+      }
+
+      logger.info('[PAYSTACK-WEBHOOK] messaging_topup refund processed', {
+        purchaseId: topupPurchase.id,
+        refundId: paystackRefundId,
+        refundAmount: refundAmountKobo,
+        result: refundResult,
+      });
+      return 'handled';
+    }
+  }
+  return 'none';
 }

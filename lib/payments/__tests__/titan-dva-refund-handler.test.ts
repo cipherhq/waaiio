@@ -41,6 +41,11 @@ function setup(options: { payment?: Record<string, unknown>; row?: Record<string
   const reservation = options.reservation ?? { status: 'reserved', ledger_id: ledgerId, refund_id: refundId };
   mocks.service.from.mockImplementation((table: string) => {
     if (table === 'payments') return chain(sourcePayment);
+    if (table === 'outside_refund_events') { // chargeback pickup F17: no open provider event
+      const q = { select: vi.fn(), eq: vi.fn(), in: vi.fn(), limit: vi.fn().mockResolvedValue({ data: [], error: null }) };
+      q.select.mockReturnValue(q); q.eq.mockReturnValue(q); q.in.mockReturnValue(q);
+      return q;
+    }
     if (table === 'refunds') {
       const q = chain(refundRow);
       q.select.mockImplementation((fields: string) => fields === 'status' ? chain({ status: options.durableState ?? 'success' }) : q);

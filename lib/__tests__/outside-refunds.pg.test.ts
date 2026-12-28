@@ -18,6 +18,11 @@
  * app role and each evidence mismatch, and writes its audit row.
  * CTO-12: events of a payment with no fee row (a late payment) or a direct
  * fee row are not stored.
+ * Chargeback pickup (r8): the Paystack pickup the webhook calls, end to end on the
+ * real report function: a Waaiio-held sale is held with one staff alert and a
+ * redelivery adds nothing; a merchant-connected sale (connect routing) is not
+ * held; one shop's event never holds another shop back; while an event is open
+ * the shop's own refund is refused (F17) and writes no refund row.
  *
  * Fails, never skips, without a disposable local database.
  */
@@ -36,9 +41,12 @@ vi.mock('@/lib/supabase/server', async () => { const { h } = await import('./fix
 vi.mock('@/lib/admin-audit', () => ({ logAdminAudit: async () => undefined }));
 vi.mock('@/lib/admin-mfa-transport', () => ({ verifyTotpOnSingleConnection: async () => { throw new Error('not used'); } }));
 vi.mock('@sentry/nextjs', () => ({ captureException: vi.fn(), captureMessage: vi.fn() }));
+const mail = vi.hoisted(() => ({ sendEmail: vi.fn(async (_message: Record<string, unknown>) => ({ success: true })) }));
+vi.mock('@/lib/email/client', () => ({ sendEmail: mail.sendEmail }));
 
-import { World, hostedGrants, day, type Sale } from './fixtures/refund-fix-world';
+import { World, hostedGrants, day, h, type Sale } from './fixtures/refund-fix-world';
 import { hashOperationParams } from '@/lib/admin-step-up';
+import { pickupPaystackEvent } from '@/lib/payments/outside-refund-pickup';
 
 const url = process.env.TEST_DATABASE_URL;
 if (!url) throw new Error('TEST_DATABASE_URL is required for the outside refund tests');
@@ -274,5 +282,75 @@ describe('AT-20a taxed events', () => {
     const [audit] = await q(`SELECT details FROM public.admin_audit_logs WHERE entity_id = $1 AND action = 'taxed_outside_refund_resolved'`, [id]);
     expect(audit.details).toMatchObject({ refund_id: res.r.refund_id, operator: w.owner });
     expect(audit.details.evidence_sha256).toMatch(/^[0-9a-f]{64}$/);
+  });
+});
+
+describe('Chargeback pickup r8: the Paystack pickup on the real report function', () => {
+  const alerts = () => mail.sendEmail.mock.calls.length;
+  const refundEvent = (s: Sale, id: number, minor: number) =>
+    ({ id, amount: minor, currency: 'NGN', transaction: { reference: 'ref_' + s.id } });
+
+  it('a refund on a Waaiio-held sale is held with one staff alert; a redelivery stores nothing new and sends nothing', async () => {
+    const w = await world('pickup-held');
+    const s = await w.pay();
+    mail.sendEmail.mockClear();
+    expect(await pickupPaystackEvent(h.service, 'refund.processed', refundEvent(s, 990001, 40000))).toBe('ok');
+    const [ev] = await q(`SELECT id, state, amount, business_id FROM public.outside_refund_events WHERE gateway = 'paystack' AND provider_refund_id = '990001'`);
+    expect(ev).toMatchObject({ state: 'reported', amount: 400, business_id: w.biz });
+    expect(await figures(w)).toMatchObject({ outside_refunds: 400 });
+    expect(alerts()).toBe(1);
+    expect(mail.sendEmail.mock.calls[0][0]).toMatchObject({ to: 'dispute@waaiio.com', idempotencyKey: 'outside-refund-alert/paystack/990001' });
+    expect(await pickupPaystackEvent(h.service, 'refund.processed', refundEvent(s, 990001, 40000))).toBe('ok');
+    expect((await q(`SELECT count(*)::int AS n FROM public.outside_refund_events WHERE provider_refund_id = '990001'`))[0].n).toBe(1);
+    expect(await figures(w)).toMatchObject({ outside_refunds: 400 });
+    expect(alerts()).toBe(1);
+  });
+
+  it('a chargeback is held under its own dispute_ id, apart from refund ids', async () => {
+    const w = await world('pickup-dispute');
+    const s = await w.pay();
+    expect(await pickupPaystackEvent(h.service, 'charge.dispute.create', { id: 990002, refund_amount: 30000, currency: 'NGN', transaction: { reference: 'ref_' + s.id } })).toBe('ok');
+    expect(await pickupPaystackEvent(h.service, 'refund.processed', refundEvent(s, 990002, 1000))).toBe('ok');
+    const rows = await q(`SELECT provider_refund_id, amount FROM public.outside_refund_events WHERE payment_id = $1 ORDER BY provider_refund_id`, [s.id]);
+    expect(rows).toEqual([{ provider_refund_id: '990002', amount: 10 }, { provider_refund_id: 'dispute_990002', amount: 300 }]);
+    expect(await figures(w)).toMatchObject({ outside_refunds: 310 });
+  });
+
+  it('both custody routes: a merchant-connected sale is not held and sends no alert; the shop\'s Waaiio-held sale still is', async () => {
+    const w = await world('pickup-routes');
+    const held = await w.pay();
+    const connected = randomUUID();
+    await q(`INSERT INTO public.payments (id, business_id, amount, currency, gateway, gateway_reference, status, metadata, gateway_fee, paid_at)
+      VALUES ($1::uuid, $2, 50000, 'NGN', 'paystack', 'ref_' || $1::text, 'success', '{"payment_origin":"byo"}', 0, now())`, [connected, w.biz]);
+    const { recordPlatformFee } = await import('@/lib/payments/process-success');
+    await recordPlatformFee(h.service, { paymentId: connected, businessId: w.biz, paymentAmount: 50000, gatewayFee: 0, paymentRouting: 'connect', providerSplit: false });
+    expect((await q(`SELECT is_direct_transfer FROM public.platform_fees WHERE payment_id = $1`, [connected]))[0]).toEqual({ is_direct_transfer: true });
+    mail.sendEmail.mockClear();
+    expect(await pickupPaystackEvent(h.service, 'refund.processed', { id: 990003, amount: 500000, currency: 'NGN', transaction: { reference: 'ref_' + connected } })).toBe('ok');
+    expect((await q(`SELECT count(*)::int AS n FROM public.outside_refund_events WHERE payment_id = $1`, [connected]))[0].n).toBe(0);
+    expect(alerts()).toBe(0);
+    expect(await pickupPaystackEvent(h.service, 'refund.processed', refundEvent(held, 990004, 20000))).toBe('ok');
+    expect(await figures(w)).toMatchObject({ outside_refunds: 200 });
+    expect(alerts()).toBe(1);
+  });
+
+  it('cross-business: an event on one shop\'s sale holds back only that shop', async () => {
+    const a = await world('pickup-shop-a');
+    const sa = await a.pay();
+    const b = await world('pickup-shop-b');
+    await b.pay();
+    expect(await pickupPaystackEvent(h.service, 'refund.processed', refundEvent(sa, 990005, 15000))).toBe('ok');
+    expect(await figures(a)).toMatchObject({ outside_refunds: 150 });
+    expect(await figures(b)).toMatchObject({ outside_refunds: 0, hold_back: 0 });
+  });
+
+  it('F17: while an event is open on the sale, the shop\'s own refund is refused and writes no refund row', async () => {
+    const w = await world('pickup-f17');
+    const s = await w.pay();
+    expect(await pickupPaystackEvent(h.service, 'refund.processed', refundEvent(s, 990006, 10000))).toBe('ok');
+    const res = await w.refund(s, 1000);
+    expect(res.status).toBe(400);
+    expect(res.error).toBe('Waaiio is reviewing a bank dispute or provider refund on this payment. Contact support before refunding.');
+    expect((await q(`SELECT count(*)::int AS n FROM public.refunds WHERE payment_id = $1`, [s.id]))[0].n).toBe(0);
   });
 });

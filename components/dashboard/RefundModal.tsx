@@ -109,7 +109,13 @@ export function RefundModal({
     const timer = setTimeout(() => {
       const q = new URLSearchParams({ paymentId, businessId, amount: String(previewAmount) });
       fetch(`/api/payments/refund/preview?${q}`, { signal: ctrl.signal })
-        .then(res => (res.ok ? res.json() : null))
+        .then(async res => {
+          if (res.ok) return res.json();
+          // Chargeback pickup F17: an open provider refund or dispute refuses here as the send would.
+          const body = await res.json().catch(() => null);
+          if (body?.code === 'provider_event_open' && typeof body.error === 'string' && !ctrl.signal.aborted) setError(body.error);
+          return null;
+        })
         .then((data: RefundPreview | null) => { if (!ctrl.signal.aborted) setPreview(data); })
         .catch(() => { /* no sentence rather than a guess */ });
     }, 300);
