@@ -108,4 +108,22 @@ describe('RefundModal fee sentences at 375 px (rendered)', () => {
     expect(dialog.className).toContain('w-full');
     expect(dialog.className).not.toMatch(/\b(min-)?w-\[(3[8-9]\d|[4-9]\d\d)px\]/);
   });
+
+  it('chargeback pickup F17: an open provider refund or dispute shows the route\'s words in the window', async () => {
+    const words = 'Waaiio is reviewing a bank dispute or provider refund on this payment. Contact support before refunding.';
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => (String(url).startsWith('/api/payments/refund/preview')
+      ? { ok: false, status: 409, json: async () => ({ error: words, code: 'provider_event_open' }) }
+      : { ok: true, json: async () => ({}) })));
+    const view = render(modal());
+    expect((await screen.findByRole('alert')).textContent).toBe(words);
+    expect(screen.queryByTestId('refund-preview')).toBeNull();
+    // Closed and opened again once the event is resolved: the old refusal is gone.
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ held: false }) })));
+    view.rerender(<RefundModal open={false} onClose={() => {}} paymentId="11111111-1111-4111-8111-111111111111" paymentAmount={100000} existingRefundAmount={0}
+      currency="NGN" businessId="22222222-2222-4222-8222-222222222222" isDirectSplit={false} countryCode="NG" onSuccess={() => {}} />);
+    view.rerender(modal());
+    await new Promise((r) => setTimeout(r, 400));
+    expect(screen.queryByText(words)).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
 });

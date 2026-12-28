@@ -8,6 +8,7 @@ import { rebuildStoppedPayouts } from '@/lib/payouts/rebuild';
 import { ensurePayoutsOn, RECHECK_AFTER_MS, recheckUncheckedRefunds, retryUnsentMarks, sendSwitchOnEmails } from '@/lib/payouts/refund-emails';
 import { sendStuckRefundRequestAlerts } from '@/lib/payments/refund-approval-notify';
 import { recheckDeliveryRefund } from '@/lib/waaiio-delivery/refunds';
+import { alertPromotedEvents } from '@/lib/payments/outside-refund-pickup';
 
 /**
  * GET /api/cron/refund-hourly (refund fix PR 7a; r7 F50, F52, F68, R2)
@@ -164,6 +165,8 @@ export async function GET(request: NextRequest) {
             await rebuildStoppedPayouts(service, { eventId: e.id });
             totals.rebuilt++;
           }
+          // B5: staff hear about each newly reported event not alerted when it was stored.
+          await alertPromotedEvents(service, ((reported ?? []) as { id: string }[]).map(e => e.id));
         } catch (err) { failed('rematch', err, { payment_id: paymentId }); }
       }
       for (const id of eventIds) await stamp(null, id);

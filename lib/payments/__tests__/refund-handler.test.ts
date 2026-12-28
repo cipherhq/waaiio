@@ -67,6 +67,7 @@ function setupMocks(opts: {
   claimResult?: unknown[];
   rpcResults?: Record<string, unknown>;
   refundUpdateError?: Record<string, unknown> | null;
+  outsideEvents?: unknown[] | 'error';
 }) {
   providerCallCount = 0;
   lastProviderIdempotencyKey = undefined;
@@ -106,6 +107,9 @@ function setupMocks(opts: {
     }
     if (table === 'business_payment_credentials') {
       return chain(opts.credential !== undefined ? opts.credential : null);
+    }
+    if (table === 'outside_refund_events') {
+      return opts.outsideEvents === 'error' ? errorChain({ message: 'down' }) : chain(null, opts.outsideEvents ?? []);
     }
     return chain(null);
   });
@@ -195,6 +199,30 @@ describe('processRefund', () => {
     const r = await processRefund({ supabase: supabase as any, paymentId: 'p', businessId: 'biz-1', amount: 2000, initiatedBy: 'u', initiatedByRole: 'admin' });
     expect(r.success).toBe(false);
     expect(r.errorMessage).toContain('exceeds remaining');
+  });
+
+  // Chargeback pickup F17: no new refund while a provider refund or dispute is open on the payment.
+  it('F17: an open provider event refuses an admin refund with the admin words; nothing is written or sent', async () => {
+    const { supabase } = setupMocks({ outsideEvents: [{ id: 'ev-1' }] });
+    const r = await processRefund({ supabase: supabase as any, paymentId: 'p', businessId: 'biz-1', amount: 1000, initiatedBy: 'u', initiatedByRole: 'admin' });
+    expect(r).toEqual({ success: false, state: 'failed',
+      errorMessage: 'A provider refund or dispute is already open on this payment. Resolve it in Provider refunds & disputes first.' });
+    expect(providerCallCount).toBe(0);
+    expect(mockServiceClient.rpc).not.toHaveBeenCalled();
+  });
+
+  it('F17: the shop gets the merchant words', async () => {
+    const { supabase } = setupMocks({ outsideEvents: [{ id: 'ev-1' }] });
+    const r = await processRefund({ supabase: supabase as any, paymentId: 'p', businessId: 'biz-1', amount: 1000, initiatedBy: 'u', initiatedByRole: 'business' });
+    expect(r.errorMessage).toBe('Waaiio is reviewing a bank dispute or provider refund on this payment. Contact support before refunding.');
+    expect(providerCallCount).toBe(0);
+  });
+
+  it('F17: when the check cannot run, nothing is sent', async () => {
+    const { supabase } = setupMocks({ outsideEvents: 'error' });
+    const r = await processRefund({ supabase: supabase as any, paymentId: 'p', businessId: 'biz-1', amount: 1000, initiatedBy: 'u', initiatedByRole: 'business' });
+    expect(r).toEqual({ success: false, state: 'failed', errorMessage: 'The refund could not be checked right now. Please try again.' });
+    expect(providerCallCount).toBe(0);
   });
 
   // M609: a Waaiio Delivery payment (goods ₦5,000 + delivery ₦2,300): the merchant refunds the goods only.
@@ -494,6 +522,14 @@ describe('tax refund reservation before dispatch', () => {
       initiatedBy:'owner',initiatedByRole:'business',taxSelection:selection,requestId });
     expect(result).toMatchObject({success:true,zeroValueReturn:true,returnId:'return-tax',state:'success'});
     expect(providerCallCount).toBe(0);
+  });
+  it('chargeback pickup F17: a zero-value return is not blocked by an open provider event (no money moves)', async () => {
+    const { supabase } = setupMocks({ payment: taxed, outsideEvents: [{ id: 'ev-1' }],
+      rpcResults: { reserve_merchant_tax_refund_980: { taxable:true,zero_value:true,return_id:'return-tax' } } });
+    const result = await processRefund({ supabase: supabase as any,paymentId:'pay-tax',businessId:'biz-1',amount:0,
+      initiatedBy:'owner',initiatedByRole:'business',taxSelection:selection,requestId });
+    expect(result).toMatchObject({success:true,zeroValueReturn:true,returnId:'return-tax',state:'success'});
+    expect((mockServiceClient.from as ReturnType<typeof vi.fn>).mock.calls.some(c => c[0] === 'outside_refund_events')).toBe(false);
   });
   it('never dispatches when SQL denies the requested allocation', async () => {
     const { supabase } = setupMocks({ payment: taxed });

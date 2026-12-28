@@ -25,6 +25,7 @@ function client() {
       if (s.fail === table) return { data: null, error: { message: 'down' } };
       if (table === 'payments') return { data: s.payment, error: null };
       if (table === 'businesses') return { data: s.business, error: null };
+      if (table === 'outside_refund_events') return { data: [], error: null }; // chargeback pickup F17: no open provider event
       if (table === 'refunds') {
         if (op === 'select' && s.failRefundRead && terminal === 'one' && --s.failRefundRead === 0) return { data: null, error: { message: 'down' } };
         if (op === 'insert') {

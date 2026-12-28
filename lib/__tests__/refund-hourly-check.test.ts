@@ -210,6 +210,10 @@ describe('GET /api/cron/refund-hourly', () => {
         return { success: true, state: 'success' };
       },
     }));
+    // Chargeback pickup B5: staff are told about each event the re-match newly reported.
+    vi.doMock('@/lib/payments/outside-refund-pickup', () => ({
+      alertPromotedEvents: async (_s: unknown, ids: string[]) => { if (ids.length) rt.calls.push(`alert:${ids.join(',')}`); return ids.length; },
+    }));
     vi.doMock('@/lib/payouts/refund-emails', () => ({
       ensurePayoutsOn: async () => { rt.calls.push('payouts_on'); return null; },
       sendSwitchOnEmails: async (_s: unknown, opts: { deadline?: number } = {}) => {
@@ -307,7 +311,7 @@ describe('GET /api/cron/refund-hourly', () => {
     expect(status).toBe(200);
     expect(rt.calls).toEqual([
       'payouts_on', 'dispatch:a1', 'finish:r1', 'finish:bad', 'finish:r2',
-      'svc_rematch_outside_events:pay-1', 'rebuild:e2', 'svc_rematch_outside_events:pay-bad', 'svc_rematch_outside_events:pay-2',
+      'svc_rematch_outside_events:pay-1', 'rebuild:e2', 'alert:e2', 'svc_rematch_outside_events:pay-bad', 'svc_rematch_outside_events:pay-2',
       'recheck', 'retry', 'stuck', 'switch_on',
     ]);
     expect(body).toMatchObject({ finished: 2, dispatched: 1, rematched: 2, rebuilt: 1, errors: 3, rechecked: null, out_of_time: false });
