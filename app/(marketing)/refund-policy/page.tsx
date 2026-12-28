@@ -1,5 +1,7 @@
 import type { Metadata } from 'next';
 import AnimatedSection from '@/components/marketing/AnimatedSection';
+import { customerFeePublicFrom } from '@/lib/payments/customerFeePublic';
+import { CUSTOMER_FEE_REFUND, CUSTOMER_FEE_REFUND_HEADING, customerFeeLastUpdated } from '@/lib/payments/customerFeePublicWords';
 
 export const metadata: Metadata = {
   alternates: { canonical: '/refund-policy' },
@@ -8,7 +10,11 @@ export const metadata: Metadata = {
     'Waaiio refund policy covering subscription refunds, transaction fees, gateway processing fees, and per-country refund procedures.',
 };
 
+/** Fee pass-on F40: the payment fee paragraph and its "Last updated" date follow a server setting, read on every request. */
+export const dynamic = 'force-dynamic';
+
 export default function RefundPolicyPage() {
+  const customerFeeFrom = customerFeePublicFrom();
   return (
     <>
       <section className="relative overflow-hidden bg-gradient-to-br from-brand-900 via-brand to-brand-700 py-20 lg:py-24">
@@ -22,7 +28,7 @@ export default function RefundPolicyPage() {
 
       <AnimatedSection>
         <div className="mx-auto max-w-3xl px-4 py-16">
-          <p className="mt-2 text-sm text-gray-400">Last updated: December 26, 2026</p>
+          <p className="mt-2 text-sm text-gray-400">Last updated: {customerFeeFrom ? customerFeeLastUpdated(customerFeeFrom) : 'December 26, 2026'}</p>
 
           <div className="prose-pages mt-10 space-y-8 text-gray-700">
 
@@ -101,6 +107,11 @@ export default function RefundPolicyPage() {
                 gateway processing fee. We recommend that businesses factor this into their refund
                 policies for their own customers.
               </p>
+              {customerFeeFrom && (
+                <p className="mt-3 leading-relaxed">
+                  <strong>{CUSTOMER_FEE_REFUND_HEADING}</strong> {CUSTOMER_FEE_REFUND}
+                </p>
+              )}
             </section>
 
             {/* ── How to Request a Refund ─────────────────────── */}

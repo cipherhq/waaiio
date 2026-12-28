@@ -5,6 +5,8 @@ import { TOUR_RESTART_HREF } from '@/lib/dashboard-tour';
 import Link from 'next/link';
 import { useOwnNumberOpen } from '@/hooks/useOwnNumberOpen';
 import { ownNumberHelp } from '@/lib/own-number-words';
+import { useCustomerFeePublicFrom } from '@/hooks/useCustomerFeePublicFrom';
+import { CUSTOMER_FEE_HIDDEN_FEES_ADDITION } from '@/lib/payments/customerFeePublicWords';
 
 interface HelpArticle {
   category: string;
@@ -13,7 +15,7 @@ interface HelpArticle {
   link?: string;
 }
 
-const helpArticles = (open: boolean): HelpArticle[] => [
+const helpArticles = (open: boolean, customerFeeWords = false): HelpArticle[] => [
   // Getting Started
   { category: 'Getting Started', question: 'How do I add my first service?', answer: 'Go to Services in the sidebar → Click "Add Service" → Enter the service name, price, and duration → Save. Your bot will immediately start offering this service to customers.' },
   { category: 'Getting Started', question: 'How do I set my operating hours?', answer: 'Go to Settings → Scroll to "Operating Hours" → Toggle the days you\'re open and set start/end times for each day → Save. The bot will only offer time slots during your operating hours.' },
@@ -36,7 +38,7 @@ const helpArticles = (open: boolean): HelpArticle[] => [
 
   // Payments
   { category: 'Payments', question: 'How do I receive payments?', answer: 'Go to Payouts, accept the applicable terms and configure an available payment arrangement. With a connected provider split, the payment provider sends your merchant share through the connected account. With Waaiio-managed payments, Waaiio collects payments and makes administered settlements of eligible merchant balances. Track your balances and settlement history in Payouts.', link: '/dashboard/payouts' },
-  { category: 'Payments', question: 'What are the fees?', answer: 'Starter: no monthly fee, 3% platform fee per paid transaction. Pro: monthly subscription + 1.5% per transaction. Premium: monthly subscription + 1% per transaction. Category rates or a custom agreement may apply. Every new business gets a 14-day free trial of Pro and Premium features; the fee applies from day one. Payment gateway fees are paid by your business. Where direct-to-business bank transfer is available on Pro or Premium, the customer pays straight into your bank account and there is no Waaiio transaction fee or gateway fee. Check the Pricing page for details.', link: '/pricing' },
+  { category: 'Payments', question: 'What are the fees?', answer: `Starter: no monthly fee, 3% platform fee per paid transaction. Pro: monthly subscription + 1.5% per transaction. Premium: monthly subscription + 1% per transaction. Category rates or a custom agreement may apply. Every new business gets a 14-day free trial of Pro and Premium features; the fee applies from day one. Payment gateway fees are paid by your business. Where direct-to-business bank transfer is available on Pro or Premium, the customer pays straight into your bank account and there is no Waaiio transaction fee or gateway fee. Check the Pricing page for details.${customerFeeWords ? ` ${CUSTOMER_FEE_HIDDEN_FEES_ADDITION}` : ''}`, link: '/pricing' },
   { category: 'Payments', question: 'When do I get paid?', answer: 'With connected-provider split payments, your provider settlement schedule and bank determine timing. With Waaiio-managed payments, track your payable balance and payout status. The merchant settlement is marked paid after the outbound transfer is sent and its completion is recorded by an authorized administrator.', link: '/dashboard/payouts' },
   { category: 'Payments', question: 'What payment methods do customers have?', answer: 'The options shown at checkout depend on your country, payment provider and business settings. Where offered, customers can pay by card, bank transfer or supported digital wallets. When paying by bank transfer, follow the displayed instructions and wait for payment confirmation.' },
   { category: 'Payments', question: 'Can a customer leave the promo-code step without losing their transaction?', answer: 'Yes. When prompted for a promo code in WhatsApp checkout, Back returns to the prior transaction step. Continue without moves the customer forward without a promo code while keeping their order, reservation or booking selections. A customer with a code can enter it as usual.' },
@@ -58,7 +60,7 @@ const helpArticles = (open: boolean): HelpArticle[] => [
 ];
 
 export default function HelpPage() {
-  const articles = helpArticles(useOwnNumberOpen());
+  const articles = helpArticles(useOwnNumberOpen(), useCustomerFeePublicFrom() !== null);
   const categories = [...new Set(articles.map(a => a.category))];
   const [search, setSearch] = useState('');
   const [openIndex, setOpenIndex] = useState<number | null>(null);

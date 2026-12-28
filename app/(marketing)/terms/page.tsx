@@ -2,6 +2,8 @@ import type { Metadata } from 'next';
 import AnimatedSection from '@/components/marketing/AnimatedSection';
 import { ownNumberOpenToEveryone } from '@/lib/channels/own-number-open';
 import { OWN_NUMBER_LEGAL } from '@/lib/own-number-words';
+import { customerFeePublicFrom } from '@/lib/payments/customerFeePublic';
+import { CUSTOMER_FEE_TERMS, CUSTOMER_FEE_TERMS_HEADING, customerFeeLastUpdated } from '@/lib/payments/customerFeePublicWords';
 
 export const metadata: Metadata = {
   alternates: { canonical: '/terms' },
@@ -15,6 +17,8 @@ export const dynamic = 'force-dynamic';
 
 export default async function TermsOfServicePage() {
   const ownNumberOpen = await ownNumberOpenToEveryone();
+  // Fee pass-on F40: from the switch date the payment fee subsection shows and "Last updated" reads that date.
+  const customerFeeFrom = customerFeePublicFrom();
   return (
     <>
       <section className="relative overflow-hidden bg-gradient-to-br from-brand-900 via-brand to-brand-700 py-20 lg:py-24">
@@ -28,7 +32,7 @@ export default async function TermsOfServicePage() {
 
       <AnimatedSection>
         <div className="mx-auto max-w-3xl px-4 py-16">
-          <p className="mt-2 text-sm text-gray-400">Last updated: December 26, 2026</p>
+          <p className="mt-2 text-sm text-gray-400">Last updated: {customerFeeFrom ? customerFeeLastUpdated(customerFeeFrom) : 'December 26, 2026'}</p>
 
           <div className="prose-pages mt-10 space-y-8 text-gray-700">
 
@@ -141,6 +145,11 @@ export default async function TermsOfServicePage() {
               {ownNumberOpen && <>
                 <h3 className="mt-4 text-lg font-medium text-gray-900">5.5 {OWN_NUMBER_LEGAL.G6_HEADING}</h3>
                 <p className="mt-2 leading-relaxed">{OWN_NUMBER_LEGAL.G6}</p>
+              </>}
+
+              {customerFeeFrom && <>
+                <h3 className="mt-4 text-lg font-medium text-gray-900">5.{ownNumberOpen ? 6 : 5} {CUSTOMER_FEE_TERMS_HEADING}</h3>
+                <p className="mt-2 leading-relaxed">{CUSTOMER_FEE_TERMS}</p>
               </>}
             </section>
 
