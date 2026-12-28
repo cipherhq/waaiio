@@ -20,7 +20,7 @@ test.describe('Marketing Pages', () => {
     await page.goto('/');
     // On a short screen the cookie banner covers the chat's list until it is answered.
     await page.getByRole('button', { name: 'Reject Non-Essential' }).click();
-    await page.getByRole('link', { name: 'Try the chat' }).click();
+    await page.getByRole('link', { name: 'See it in action' }).click();
     await page.getByRole('group', { name: 'Pick an example' }).getByRole('button', { name: 'Buy a ticket' }).click();
     const chat = page.getByRole('log', { name: 'Practice chat' });
     await chat.getByRole('button', { name: 'View Events' }).click();

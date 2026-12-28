@@ -347,7 +347,7 @@ export default function DemoForm() {
       <button
         type="submit"
         disabled={status === 'sending'}
-        className="inline-flex w-full items-center justify-center rounded-xl bg-accent px-8 py-3 text-base font-bold text-gray-900 shadow-lg shadow-accent/20 transition hover:bg-accent-400 focus:outline-none focus:ring-2 focus:ring-accent focus:ring-offset-2 disabled:opacity-50 sm:w-auto"
+        className="inline-flex w-full items-center justify-center rounded-full bg-accent px-8 py-3 text-base font-bold text-gray-900 shadow-lg shadow-accent/20 transition hover:bg-accent-400 focus:outline-none focus:ring-2 focus:ring-accent focus:ring-offset-2 disabled:opacity-50 sm:w-auto"
       >
         {status === 'sending' ? (
           <>

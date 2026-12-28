@@ -122,19 +122,19 @@ export default function CookieConsent() {
             <div className="flex shrink-0 flex-wrap items-center gap-2 sm:gap-3">
               <button
                 onClick={() => setShowDetails(!showDetails)}
-                className="rounded-lg border border-gray-600 px-3 py-1.5 text-xs font-medium text-gray-300 transition hover:border-gray-400 hover:text-white sm:px-4 sm:py-2 sm:text-sm"
+                className="rounded-full border border-gray-600 px-3 py-1.5 text-xs font-medium text-gray-300 transition hover:border-gray-400 hover:text-white sm:px-4 sm:py-2 sm:text-sm"
               >
                 Customize
               </button>
               <button
                 onClick={rejectNonEssential}
-                className="rounded-lg border border-gray-600 px-3 py-1.5 text-xs font-medium text-gray-300 transition hover:border-gray-400 hover:text-white sm:px-4 sm:py-2 sm:text-sm"
+                className="rounded-full border border-gray-600 px-3 py-1.5 text-xs font-medium text-gray-300 transition hover:border-gray-400 hover:text-white sm:px-4 sm:py-2 sm:text-sm"
               >
                 Reject Non-Essential
               </button>
               <button
                 onClick={acceptAll}
-                className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-emerald-500 sm:px-4 sm:py-2 sm:text-sm"
+                className="rounded-full bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-emerald-500 sm:px-4 sm:py-2 sm:text-sm"
               >
                 Accept All
               </button>
@@ -191,7 +191,7 @@ export default function CookieConsent() {
 
               <button
                 onClick={saveCustom}
-                className="mt-2 rounded-lg bg-emerald-600 px-4 py-1.5 text-xs font-medium text-white transition hover:bg-emerald-500 sm:px-6 sm:py-2 sm:text-sm"
+                className="mt-2 rounded-full bg-emerald-600 px-4 py-1.5 text-xs font-medium text-white transition hover:bg-emerald-500 sm:px-6 sm:py-2 sm:text-sm"
               >
                 Save Preferences
               </button>

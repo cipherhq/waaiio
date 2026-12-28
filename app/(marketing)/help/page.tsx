@@ -27,7 +27,7 @@ export default async function HelpPage() {
           </div>
           <div className="flex flex-wrap gap-3">
             <Link href="/contact" className={look.button}>Message our team</Link>
-            <a href="mailto:support@waaiio.com" className={`${look.button} !bg-transparent !text-[#0d2f20] shadow-[inset_0_0_0_1.5px_#0d2f20] hover:!bg-[#a5e3c1]`}>Email us</a>
+            <a href="mailto:support@waaiio.com" className={`${look.button} !bg-[#0d2f20]/10 !text-[#0d2f20] hover:!bg-[#0d2f20]/20`}>Email us</a>
           </div>
         </div>
       </section>

@@ -88,7 +88,7 @@ export default function PricingPage() {
         <div className="mx-auto max-w-md px-4">
           <h1 className="text-2xl font-bold text-gray-900">Pricing temporarily unavailable</h1>
           <p className="mt-3 text-gray-600">We&apos;re having trouble loading pricing information. Please try again in a moment.</p>
-          <button onClick={() => fetchProjection(country)} className="mt-6 rounded-xl bg-brand px-6 py-3 text-sm font-bold text-white hover:bg-brand-600 transition">
+          <button onClick={() => fetchProjection(country)} className="mt-6 rounded-full bg-brand px-6 py-3 text-sm font-bold text-white hover:bg-brand-600 transition">
             Try Again
           </button>
         </div>
@@ -504,7 +504,7 @@ export default function PricingPage() {
               </p>
               <Link
                 href="/get-started"
-                className="mt-6 inline-block rounded-xl bg-accent px-8 py-4 text-sm font-bold text-gray-900 shadow-lg shadow-accent/25 transition hover:bg-accent-400"
+                className="mt-6 inline-block rounded-full bg-accent px-8 py-4 text-sm font-bold text-gray-900 shadow-lg shadow-accent/25 transition hover:bg-accent-400"
               >
                 Get Started Free
               </Link>
@@ -593,7 +593,7 @@ function TierCard({
         <div className="mt-8">
           <Link
             href={cta.href}
-            className={`block rounded-xl px-4 py-3.5 text-center text-sm font-bold transition ${
+            className={`block rounded-full px-4 py-3.5 text-center text-sm font-bold transition ${
               cta.gold
                 ? 'bg-accent text-gray-900 hover:bg-accent-400 shadow-lg shadow-accent/20'
                 : highlight

@@ -214,7 +214,7 @@ export default function SetupWizard({ token }: { token: string }) {
               <p className="mt-2 text-sm text-gray-600">{error}</p>
               <Link
                 href="/"
-                className="mt-6 inline-block rounded-xl bg-brand px-6 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-brand/90"
+                className="mt-6 inline-block rounded-full bg-brand px-6 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-brand/90"
               >
                 Go to Homepage
               </Link>
@@ -400,7 +400,7 @@ export default function SetupWizard({ token }: { token: string }) {
                       setError('');
                       setStep(2);
                     }}
-                    className="inline-flex items-center rounded-xl bg-brand px-8 py-3 text-sm font-bold text-white shadow-lg shadow-brand/20 transition hover:bg-brand/90 focus:outline-none focus:ring-2 focus:ring-brand focus:ring-offset-2 disabled:opacity-50"
+                    className="inline-flex items-center rounded-full bg-brand px-8 py-3 text-sm font-bold text-white shadow-lg shadow-brand/20 transition hover:bg-brand/90 focus:outline-none focus:ring-2 focus:ring-brand focus:ring-offset-2 disabled:opacity-50"
                   >
                     Continue
                   </button>
@@ -508,7 +508,7 @@ export default function SetupWizard({ token }: { token: string }) {
                       type="button"
                       disabled={submitting}
                       onClick={() => handleSubmit(false)}
-                      className="rounded-xl border border-gray-200 bg-white px-6 py-3 text-sm font-semibold text-gray-700 shadow-sm transition hover:bg-gray-50 disabled:opacity-50"
+                      className="rounded-full border border-gray-200 bg-white px-6 py-3 text-sm font-semibold text-gray-700 shadow-sm transition hover:bg-gray-50 disabled:opacity-50"
                     >
                       {submitting ? <Spinner /> : 'Skip'}
                     </button>
@@ -516,7 +516,7 @@ export default function SetupWizard({ token }: { token: string }) {
                       type="button"
                       disabled={submitting || !account.name || !account.category || !account.email}
                       onClick={() => handleSubmit(true)}
-                      className="inline-flex items-center rounded-xl bg-brand px-8 py-3 text-sm font-bold text-white shadow-lg shadow-brand/20 transition hover:bg-brand/90 focus:outline-none focus:ring-2 focus:ring-brand focus:ring-offset-2 disabled:opacity-50"
+                      className="inline-flex items-center rounded-full bg-brand px-8 py-3 text-sm font-bold text-white shadow-lg shadow-brand/20 transition hover:bg-brand/90 focus:outline-none focus:ring-2 focus:ring-brand focus:ring-offset-2 disabled:opacity-50"
                     >
                       {submitting && <Spinner />}
                       Create Account
@@ -541,7 +541,7 @@ export default function SetupWizard({ token }: { token: string }) {
                 </p>
                 <a
                   href="/login"
-                  className="mt-8 inline-flex items-center rounded-xl bg-accent px-8 py-3 text-base font-bold text-gray-900 shadow-lg shadow-accent/20 transition hover:bg-accent-400 focus:outline-none focus:ring-2 focus:ring-accent focus:ring-offset-2"
+                  className="mt-8 inline-flex items-center rounded-full bg-accent px-8 py-3 text-base font-bold text-gray-900 shadow-lg shadow-accent/20 transition hover:bg-accent-400 focus:outline-none focus:ring-2 focus:ring-accent focus:ring-offset-2"
                 >
                   Go to Dashboard
                 </a>
