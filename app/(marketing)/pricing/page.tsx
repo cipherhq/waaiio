@@ -120,18 +120,38 @@ export default function PricingPage() {
   const activeInterval: BillingInterval = enabledIntervals.includes(billingInterval) ? billingInterval : 'month';
   const intervalLabel = (iv: BillingInterval) => (iv === 'month' ? 'Pay monthly' : iv === 'quarter' ? 'Pay quarterly' : 'Pay yearly');
 
+  // Plan prices use the currency symbol set for the country in admin (e.g. "CA$" for Canada). The country's
+  // own locale writes CAD as a bare "$", which reads as US dollars on a page where visitors switch between
+  // the US and Canada. Same number format as formatCurrency; only the symbol part is swapped. Falls back to
+  // formatCurrency when the projection carries no symbol/locale/code. Display only: amounts are unchanged.
+  const { currencyCode, currencyLocale, currencySymbol } = projection.country;
+  function displayPrice(amount: number): string {
+    if (!currencySymbol || !currencyCode || !currencyLocale) return formatCurrency(amount, country);
+    try {
+      const hasCents = amount % 1 !== 0;
+      return new Intl.NumberFormat(currencyLocale, {
+        style: 'currency',
+        currency: currencyCode,
+        minimumFractionDigits: hasCents ? 2 : 0,
+        maximumFractionDigits: hasCents ? 2 : 0,
+      }).formatToParts(amount).map(part => (part.type === 'currency' ? currencySymbol : part.value)).join('');
+    } catch {
+      return formatCurrency(amount, country);
+    }
+  }
+
   // The price string, cadence note, saving and renewal for one paid tier at the active cadence. Month is the
   // existing monthly price (unchanged); a non-month cadence shows the server-computed term total (which equals
   // what checkout charges), "You save X%", and the renewal date if the shop paid today.
   function cadenceDisplay(tier: 'growth' | 'business'): { price: string; note: string; saving: string | null; renews: string | null } {
     const entry = activeInterval !== 'month' ? billing?.tiers?.[tier]?.[activeInterval] : undefined;
     if (!entry) {
-      return { price: formatCurrency(countryPricing[tier].price, country), note: '/month', saving: null, renews: null };
+      return { price: displayPrice(countryPricing[tier].price), note: '/month', saving: null, renews: null };
     }
     const note = activeInterval === 'quarter' ? '/quarter' : '/year';
     const saving = entry.savingPct > 0 ? `You save ${entry.savingPct}%` : null;
     const renews = `Renews ${billingPeriodEndFrom(new Date(), activeInterval).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })}`;
-    return { price: formatCurrency(entry.amountMajor, country), note, saving, renews };
+    return { price: displayPrice(entry.amountMajor), note, saving, renews };
   }
   const growthCadence = cadenceDisplay('growth');
   const businessCadence = cadenceDisplay('business');
