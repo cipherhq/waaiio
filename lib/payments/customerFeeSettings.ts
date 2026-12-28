@@ -91,6 +91,8 @@ export function isCustomerFeeOpen(
   return entry.routes?.[route] === true;
 }
 
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
 /**
  * Whether a country's reading is due to be read again, for the admin screen's "Review due".
  * Display only: nothing closes because of it.
@@ -118,4 +120,3 @@ export function mayMentionFreeBankTransfer(
   return entry.reading?.bank_transfer_sentence_allowed === true;
 }
 
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;

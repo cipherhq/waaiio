@@ -50,9 +50,9 @@ const VERDICT_LABELS: Record<CustomerFeeVerdict, string> = {
   unclear: 'Unclear',
 };
 
-/** Admin wording approved with the requirements (2.9). */
+/** Admin wording approved with the requirements (2.9); who signs updated by the Owner on 2026-12-28 ("Any full admin"). */
 export const NO_READING_TEXT =
-  "You can't open this country yet. Add a reading that says it is allowed, signed off by the Owner.";
+  "You can't open this country yet. Add a reading that says it is allowed, signed by a full admin in their own name.";
 export const REVIEW_DUE_TEXT = 'Review due. Check that the rules have not changed.';
 
 /** The editable form for one country. Money stays in minor units, as it is stored. */
@@ -129,7 +129,7 @@ const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringif
  * The country entry this form saves.
  *
  * The signer is never typed. A reading identical to the one already saved keeps its signature, so
- * changing a price or closing a route does not need the Owner. Anything else in the reading, or
+ * changing a price or closing a route does not sign it again. Anything else in the reading, or
  * "sign again", signs it now as `signerEmail`, dated `today` (UTC) — which the server checks.
  */
 export function buildCountryEntry(
@@ -210,6 +210,11 @@ export function CustomerFeeCountriesPanel({
   const [expanded, setExpanded] = useState(false);
   const stepUp = useStepUp();
   const stepUpCallbackRef = useRef<((stepUpId: string) => Promise<void>) | null>(null);
+  // The editor's heading takes focus when it opens, so keyboard and screen reader users land in it.
+  const editorHeadingRef = useRef<HTMLHeadingElement | null>(null);
+  useEffect(() => { if (editing) editorHeadingRef.current?.focus(); }, [editing]);
+  // The emergency stop asks for its reason here, in the panel (null = not asking).
+  const [stopReason, setStopReason] = useState<string | null>(null);
   const today = customerFeeTodayUtc();
 
   // Saving replaces the whole value, so nothing can be saved until the current one is loaded.
@@ -286,8 +291,11 @@ export function CustomerFeeCountriesPanel({
       params,
       description: summary,
       onAuthorized,
-    }).catch(() => {
-      // useStepUp keeps the error in stepUp.state.error, which the dialog shows.
+    }).catch((e: unknown) => {
+      // A failure here comes before the code dialog opens (the security check could not start),
+      // so the dialog cannot show it: say it on the panel, or Save looks as if it did nothing.
+      // Save errors after the code are caught in onAuthorized and code errors show in the dialog.
+      setError(e instanceof Error && e.message ? e.message : 'Could not start the security check.');
     });
   }
 
@@ -298,13 +306,10 @@ export function CustomerFeeCountriesPanel({
     save(next, changeReason, `Payment fee settings for ${nameOf(editing)}${entry.open ? ' (open)' : ' (closed)'}`);
   }
 
-  function toggleStop() {
+  function toggleStop(reason: string) {
     if (!config) return;
     const stop = config.stop !== true;
-    const reason = window.prompt(stop
-      ? 'Why are you turning the payment fee off everywhere?'
-      : 'Why are you lifting the emergency stop?');
-    if (reason === null) return;
+    setStopReason(null);
     save({ ...config, stop }, reason, stop ? 'Turn the payment fee off in every country' : 'Lift the payment fee emergency stop');
   }
 
@@ -318,7 +323,7 @@ export function CustomerFeeCountriesPanel({
       <h2 id="customer-fee-heading" className="text-lg font-semibold text-gray-900">Payment fee paid by customers</h2>
       <p className="mt-1 text-sm text-gray-500">
         Lets a shop add the payment fee to its customer's total. A country stays closed until its reading
-        says this is allowed and the Owner has signed it. Every country and every money route starts closed.
+        says this is allowed and a full admin has signed it in their own name. Every country and every money route starts closed.
       </p>
       {!expanded && (
         <button type="button" onClick={() => setExpanded(true)}
@@ -342,18 +347,36 @@ export function CustomerFeeCountriesPanel({
                   : 'Off: open countries work as set below.'}
               </p>
             </div>
-            {canMutate && (
-              <button type="button" onClick={toggleStop} disabled={saving || !versionId}
+            {canMutate && stopReason === null && (
+              <button type="button" onClick={() => setStopReason('')} disabled={saving || !versionId}
                 className="rounded-xl border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-100 disabled:opacity-50">
                 {config!.stop === true ? 'Lift the stop' : 'Turn it off everywhere'}
               </button>
             )}
           </div>
+          {canMutate && stopReason !== null && (
+            <form className="mt-2 rounded-xl border border-gray-200 px-4 py-3"
+              onSubmit={e => { e.preventDefault(); if (stopReason.trim()) toggleStop(stopReason.trim()); }}>
+              <label className="block text-sm text-gray-700">
+                {config!.stop === true ? 'Why are you lifting the emergency stop?' : 'Why are you turning the payment fee off everywhere?'}
+                <textarea autoFocus rows={2} value={stopReason} onChange={e => setStopReason(e.target.value)}
+                  className="mt-1 block w-full rounded-lg border border-gray-300 px-2 py-1" />
+              </label>
+              <div className="mt-2 flex gap-2">
+                <button type="submit" disabled={saving || !stopReason.trim()}
+                  className="rounded-xl bg-brand px-4 py-2 text-sm font-medium text-white disabled:opacity-50">
+                  {config!.stop === true ? 'Lift the stop' : 'Turn it off everywhere'}
+                </button>
+                <button type="button" onClick={() => setStopReason(null)}
+                  className="rounded-xl border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700">Cancel</button>
+              </div>
+            </form>
+          )}
 
           <table className="mt-4 w-full text-sm">
             <thead>
               <tr className="text-left text-xs uppercase text-gray-500">
-                <th className="py-2">Country</th><th>State</th><th>Reading</th><th>Signed</th><th />
+                <th className="py-2">Country</th><th>State</th><th>Reading</th><th>Signed</th><th><span className="sr-only">Actions</span></th>
               </tr>
             </thead>
             <tbody>
@@ -374,7 +397,7 @@ export function CustomerFeeCountriesPanel({
                     <td>{entry.reading?.owner_signed_by} · {entry.reading?.owner_signed_at}</td>
                     <td className="text-right">
                       {canMutate && (
-                        <button type="button" onClick={() => startEdit(code)} className="text-brand hover:underline">Edit</button>
+                        <button type="button" onClick={() => startEdit(code)} aria-label={`Edit ${nameOf(code)}`} className="text-brand hover:underline">Edit</button>
                       )}
                     </td>
                   </tr>
@@ -396,13 +419,13 @@ export function CustomerFeeCountriesPanel({
 
           {editing && draft && (
             <div className="mt-6 rounded-xl border border-gray-200 p-4" data-testid="customer-fee-editor">
-              <h3 className="font-semibold text-gray-900">{nameOf(editing)} ({editing})</h3>
+              <h3 ref={editorHeadingRef} tabIndex={-1} className="font-semibold text-gray-900 focus:outline-none">{nameOf(editing)} ({editing})</h3>
 
               <fieldset className="mt-4">
                 <legend className="text-sm font-medium text-gray-900">Reading</legend>
                 <p className="text-xs text-gray-500">
-                  Only the Owner signs a reading. Saving a new or changed reading signs it in your name
-                  ({normalizeSignerEmail(signerEmail)}), dated today ({today}, UTC).
+                  A full admin signs a reading, in their own name, and this screen records who and when. Saving a new
+                  or changed reading signs it in your name ({normalizeSignerEmail(signerEmail)}), dated today ({today}, UTC).
                 </p>
                 <div className="mt-2 grid grid-cols-2 gap-3">
                   <label className="text-sm">Verdict
@@ -461,7 +484,8 @@ export function CustomerFeeCountriesPanel({
               </fieldset>
 
               <fieldset className="mt-4">
-                <legend className="text-sm font-medium text-gray-900">Gateway's standard local-card price (minor units)</legend>
+                <legend className="text-sm font-medium text-gray-900">Gateway's standard local-card price</legend>
+                <p className="text-xs text-gray-500">Percentage as a number (for example 1.5). Every amount below it is in minor units.</p>
                 <div className="mt-2 grid grid-cols-2 gap-3">
                   {([
                     ['percentage', 'Percentage', false],

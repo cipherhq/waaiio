@@ -152,6 +152,21 @@ jobs:
           test -f lib/shop/web-bank-card.test.ts
           npx vitest run lib/shop/web-bank-card.test.ts --reporter=json --outputFile.json=web-bank-card-splits.json
           node -e "const r=require('./web-bank-card-splits.json');const t=r.testResults.flatMap(s=>s.assertionResults||[]);if(!r.success||t.length!==25||t.some(x=>x.status!=='passed')||r.numPendingTests||r.numTodoTests)throw new Error('Expected all 25 managed card launch tests to pass without skips');console.log('Managed web-shop card splits: '+t.length+' passed, 0 skipped')"
+
+      - name: "Customer fee: the settings route saves a reading only signed by the saving admin (F6, F54, S27)"
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/commercial-route-customer-fee.test.ts
+          npx vitest run lib/__tests__/commercial-route-customer-fee.test.ts --reporter=verbose --reporter=json --outputFile.json=commercial-route-customer-fee.json
+          node -e "const r=require('./commercial-route-customer-fee.json');if(r.numTotalTests!==11||r.numPassedTests!==11||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 11 passed, 0 skipped');process.exit(1)}console.log('Customer fee settings route proof: 11 passed, 0 skipped')"
+
+      - name: "Customer fee: the signer rule (F6, S27)"
+        run: |
+          set -euo pipefail
+          test -f lib/payments/__tests__/customer-fee-signer.test.ts
+          npx vitest run lib/payments/__tests__/customer-fee-signer.test.ts --reporter=verbose --reporter=json --outputFile.json=customer-fee-signer.json
+          node -e "const r=require('./customer-fee-signer.json');if(r.numTotalTests!==17||r.numPassedTests!==17||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 17 passed, 0 skipped');process.exit(1)}console.log('Customer fee signer proof: 17 passed, 0 skipped')"
+
       - name: Build
         env:
           NODE_OPTIONS: --max-old-space-size=6144
@@ -371,6 +386,13 @@ jobs:
 
       - name: Run tests
         run: npm test
+
+      - name: "Customer fee: the country reading panel (F6, F54, S11, S27)"
+        run: |
+          set -euo pipefail
+          test -f src/__tests__/customer-fee-countries-panel.test.tsx
+          npx vitest run src/__tests__/customer-fee-countries-panel.test.tsx --reporter=verbose --reporter=json --outputFile.json=customer-fee-countries-panel.json
+          node -e "const r=require('./customer-fee-countries-panel.json');if(r.numTotalTests!==13||r.numPassedTests!==13||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 13 passed, 0 skipped');process.exit(1)}console.log('Customer fee panel proof: 13 passed, 0 skipped')"
 
       - name: Build
         run: npm run build
