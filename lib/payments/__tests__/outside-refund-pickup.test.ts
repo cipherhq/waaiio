@@ -8,6 +8,7 @@
  * one email when first held, none on a replay or for matched / not held.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { SupabaseClient } from '@supabase/supabase-js';
 
 const h = vi.hoisted(() => ({
   sendEmail: vi.fn(),
@@ -66,8 +67,7 @@ function makeClient() {
 }
 
 // The fake stands in for the Supabase client the webhooks pass.
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-let service: any;
+let service: SupabaseClient;
 
 const SALE: PickupSale = { id: 'pay-1', amount: 1000, waaiio_delivery_amount: null, currency: 'NGN', business_id: 'biz-1', gateway: 'paystack' };
 
@@ -86,7 +86,7 @@ beforeEach(() => {
   h.sendEmail.mockReset().mockResolvedValue({ success: true });
   h.stripeReadList.mockReset();
   h.reportFailure.mockReset();
-  service = makeClient();
+  service = makeClient() as unknown as SupabaseClient;
 });
 
 const report = (over: Partial<Parameters<typeof reportProviderMoneyBack>[1]> = {}) =>
