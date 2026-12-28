@@ -118,3 +118,32 @@ describe('#536 daily-limit exemption for the quote payment link', () => {
    expect(f.send).toHaveBeenCalled();
  });
 });
+
+describe('payment fee block on the quote payment link (6e F15)', () => {
+ it('a 50% deposit: the Deposit line becomes the block, Balance due is untouched', async () => {
+   const snap = snapshot(true);
+   const f = fixture(snap, { result: { accepted: true, order_id: 'order', reference_code: 'O980', total: 100, deposit_amount: 50, balance_amount: 50, business_id: 'business', customer_phone: from } });
+   h.payment.mockResolvedValue({ url: 'https://pay.example/980', customerFee: { goods: 50, fee: 2, total: 52 } });
+   await handleQuoteResponse(f.db as never, f.send, from, id, 'accept', quoteAcceptanceDigest(id, snap));
+   const lines = f.send.mock.calls[0][1].split('\n');
+   expect(lines.some(l => l.startsWith('💰 Deposit'))).toBe(false);
+   const at = lines.indexOf('Price: $50');
+   expect(at).toBeGreaterThan(-1);
+   expect(lines.slice(at, at + 3)).toEqual(['Price: $50', 'Fees: $2', '*Total to pay: $52*']);
+   expect(lines[at + 3]).toBe('💵 Balance due: *$50*');
+ });
+ it('with no line the message is byte-identical to before', async () => {
+   const snap = snapshot(true);
+   const f = fixture(snap, { result: { accepted: true, order_id: 'order', reference_code: 'O980', total: 100, deposit_amount: 50, balance_amount: 50, business_id: 'business', customer_phone: from } });
+   await handleQuoteResponse(f.db as never, f.send, from, id, 'accept', quoteAcceptanceDigest(id, snap));
+   expect(f.send.mock.calls[0][1]).toBe(['✅ *Price Accepted!*', '', '🛒 Shop', '🔑 Ref: *O980*', '💰 Deposit (50%): *$50*', '💵 Balance due: *$50*', '', '💳 Pay deposit now 👇', 'https://pay.example/980', '', 'Balance will be requested when your order is ready.'].join('\n'));
+ });
+ it('no deposit: the Total line becomes the block', async () => {
+   const snap = snapshot(true), f = fixture(snap);
+   h.payment.mockResolvedValue({ url: 'https://pay.example/980', customerFee: { goods: 10.75, fee: 0.5, total: 11.25 } });
+   await handleQuoteResponse(f.db as never, f.send, from, id, 'accept', quoteAcceptanceDigest(id, snap));
+   const text = f.send.mock.calls[0][1];
+   expect(text).toContain('Price: $10.75\nFees: $0.50\n*Total to pay: $11.25*\n\n💳 Pay here 👇');
+   expect(text).not.toContain('💰 Total');
+ });
+});

@@ -201,6 +201,31 @@ describe('pay-link page (app/pay/[token])', () => {
   });
 });
 
+describe('pay-link page: screen reader announcements (6e review)', () => {
+  it('the error is an alert, and the fee for an open amount updates inside a polite live region', async () => {
+    nav.params = { token: 'tok' };
+    stub(url => {
+      if (url === '/api/pay-link/tok') return ok({ id: 'pl-1', title: 'Tip', amount: null, currency: 'USD', description: null, business_name: 'Barber', logo_url: null, country_code: 'US', requires_phone: false });
+      if (url.startsWith('/api/pay-link/tok/fee?amount=')) {
+        const amount = Number(new URL(url, 'https://x.test').searchParams.get('amount'));
+        return ok({ amount, payment_fee: 1, total_to_pay: amount + 1 });
+      }
+      if (url === '/api/pay-link/pay') return refused;
+      return undefined;
+    });
+    render(<ScanToPayPage />);
+    fireEvent.change(await screen.findByPlaceholderText('Full name'), { target: { value: 'Ada Obi' } });
+    const live = screen.getByTestId('customer-fee-live');
+    expect(live.getAttribute('aria-live')).toBe('polite');
+    expect(live.textContent).toBe('');
+    fireEvent.change(screen.getByPlaceholderText('0.00'), { target: { value: '20' } });
+    await waitFor(() => expect(live.textContent).toContain('Total to pay'));
+    expect(live.querySelector('dl')).not.toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /^Pay/ }));
+    expect((await screen.findByRole('alert')).textContent).toContain(TEXT);
+  });
+});
+
 // ── recurring page ──
 describe('recurring page (app/recurring/[slug])', () => {
   it('shows the refusal where errors show and does not go to checkout', async () => {

@@ -116,7 +116,16 @@ jobs:
           set -euo pipefail
           test -f lib/__tests__/customer-fee-pay-link.test.ts
           npx vitest run lib/__tests__/customer-fee-pay-link.test.ts --reporter=verbose --reporter=json --outputFile.json=customer-fee-pay-link.json
-          node -e "const r=require('./customer-fee-pay-link.json');if(r.numTotalTests!==18||r.numPassedTests!==18||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 18 passed, 0 skipped');process.exit(1)}console.log('Customer fee pay-link proof: 18 passed, 0 skipped')"
+          node -e "const r=require('./customer-fee-pay-link.json');if(r.numTotalTests!==19||r.numPassedTests!==19||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 19 passed, 0 skipped');process.exit(1)}console.log('Customer fee pay-link proof: 19 passed, 0 skipped')"
+
+      # 6e: the Price / Fees / Total to pay block the customer reads before paying, in every
+      # language, with no line meaning the message is unchanged.
+      - name: "Customer fee: the block shown before paying (6e, F15)"
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/customer-fee-display.test.ts
+          npx vitest run lib/__tests__/customer-fee-display.test.ts --reporter=verbose --reporter=json --outputFile.json=customer-fee-display.json
+          node -e "const r=require('./customer-fee-display.json');if(r.numTotalTests!==15||r.numPassedTests!==15||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 15 passed, 0 skipped');process.exit(1)}console.log('Customer fee display proof: 15 passed, 0 skipped')"
 
       # 6d: a customer paying with a saved card is charged, and recorded, with the line. Same rule as
       # the pay link — the provider's figure and the stored amount must be one number — plus two this

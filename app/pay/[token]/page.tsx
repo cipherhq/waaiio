@@ -277,12 +277,15 @@ export default function ScanToPayPage() {
                 </div>
               </div>
             )}
+            {/* Always rendered, so a screen reader announces the fee and total as an open amount is typed. */}
+            <div aria-live="polite" data-testid="customer-fee-live">
             {feeShown && (
               <dl className="mt-4 space-y-1 border-t border-gray-200 pt-3 text-sm">
                 <div className="flex justify-between text-gray-600"><dt>{CUSTOMER_FEE_LABELS_EN.fee}</dt><dd>{formatAmount(feeShown.payment_fee, currency)}</dd></div>
                 <div className="flex justify-between text-base font-semibold text-gray-900"><dt>{CUSTOMER_FEE_LABELS_EN.total}</dt><dd>{formatAmount(feeShown.total_to_pay, currency)}</dd></div>
               </dl>
             )}
+            </div>
           </div>
 
           {/* Customer info */}
@@ -348,7 +351,7 @@ export default function ScanToPayPage() {
 
           {/* Error message */}
           {errorMsg && state === 'ready' && (
-            <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+            <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
               {errorMsg}
             </div>
           )}
