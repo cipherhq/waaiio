@@ -232,3 +232,33 @@ describe('managed Bank checkout admission', () => {
     const repeat=await call(cartBody());expect(repeat.status).toBe(401);expect(await repeat.json()).toMatchObject({code:'RECEIPT_REQUIRED'});expect(pay).not.toHaveBeenCalled();expect(rpc).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('the card total the page showed, payment fee included (6e; F15, F17)', () => {
+  const withFee = { url: 'https://checkout.paystack.com/abc', reference: 'ref', customerFee: { goods: 3300, fee: 51.5, total: 3351.5 } };
+
+  it('opens the payment page when it charges exactly the total the page showed', async () => {
+    pay.mockResolvedValueOnce(withFee);
+    const json = await (await call(cartBody({ expectedTotal: 3300, expectedPayTotal: 3351.5 }))).json();
+    expect(json).toMatchObject({ orderId: ORDER, paymentUrl: 'https://checkout.paystack.com/abc' });
+    expect(json).not.toHaveProperty('totalChanged');
+  });
+
+  it('asks again, naming the new total, when the payment would charge a fee the page did not show', async () => {
+    pay.mockResolvedValueOnce(withFee);
+    const json = await (await call(cartBody({ expectedTotal: 3300 }))).json();
+    expect(json).toMatchObject({ orderId: ORDER, totalChanged: true, totalToPay: 3351.5, paymentFee: 51.5 });
+  });
+
+  it('asks again when the page showed a fee and the payment now carries none', async () => {
+    const json = await (await call(cartBody({ expectedTotal: 3300, expectedPayTotal: 3351.5 }))).json();
+    expect(json).toMatchObject({ totalChanged: true, totalToPay: 3300 });
+    expect(json).not.toHaveProperty('paymentFee');
+  });
+
+  it('changes nothing when there is no fee on either side, which is every checkout today', async () => {
+    const json = await (await call(cartBody({ expectedTotal: 3300 }))).json();
+    expect(json).not.toHaveProperty('totalChanged');
+    expect(json).toMatchObject({ paymentUrl: 'https://checkout.paystack.com/abc' });
+  });
+
+});

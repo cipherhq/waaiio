@@ -25,6 +25,33 @@ import { admitOrderPaymentDispatch } from '@/lib/payments/titan-dva/dispatch-gua
 import { findOrderLateBlock } from '@/lib/payments/late-payment-guard';
 import { campaignAttemptPaymentId } from '@/lib/campaigns/donation-attempt-ref';
 
+/**
+ * What a payment start hands back: the checkout link, and, when the payment carries the payment fee
+ * passed on to the customer, the three amounts the customer must see before paying (F15).
+ *
+ * `customerFee` is present ONLY when the payment row this link pays carries a line. A caller that
+ * ignores it shows the sale price exactly as before, and a payment with no line (every payment
+ * today) never has it, so every message stays as it is.
+ */
+export interface InitializedPayment {
+  url: string;
+  reference: string;
+  customerFee?: CustomerFeeDisplayAmounts;
+}
+
+/** The sale, the line and what the customer is charged, all in MAJOR units of the payment's currency. */
+export interface CustomerFeeDisplayAmounts {
+  goods: number;
+  fee: number;
+  total: number;
+}
+
+/** The display amounts for a line, or nothing when there is none. */
+function feeDisplay(goods: number, fee: number | null, total: number): { customerFee?: CustomerFeeDisplayAmounts } {
+  if (fee == null || !(fee > 0)) return {};
+  return { customerFee: { goods, fee, total } };
+}
+
 export async function initializePayment(
   supabase: SupabaseClient,
   opts: {
@@ -72,7 +99,7 @@ export async function initializePayment(
     /** Web shop: fixed close time of the payment page (Unix seconds; Owner 2026-12-17). Stripe only. */
     checkoutExpiresAt?: number;
   },
-): Promise<{ url: string; reference: string } | null> {
+): Promise<InitializedPayment | null> {
   try {
     // #219: WhatsApp-originated payment MUST have a proven current origin channel
     // before checkout is returned. Without it, post-payment confirmation cannot
@@ -161,6 +188,8 @@ export async function initializePayment(
         goodsMajor: feeBaseAmount,
         // A Waaiio Delivery order is out of v1 (F6): its total is already goods + delivery.
         eligibleKind: wdDeliveryAmount == null,
+        // S29: an invoice, or an order or booking with a tax record, carries no line yet.
+        entity: { invoiceId: opts.invoiceId, orderId: opts.orderId, bookingId: opts.bookingId },
         // The kind rules are the writer's, not this file's, so every payment start applies the
         // same ones: giving is opt-in with the default No (F24) and is excluded until the donor
         // can actually be asked.
@@ -330,7 +359,13 @@ export async function initializePayment(
             }
             if (opts.orderId && !await admitOrderPaymentDispatch(supabase, opts.businessId, opts.orderId)) return null;
             const appUrl = canonicalPublicOrigin();
-            return { url: `${appUrl}/api/pay?ref=${encodePaymentId(existingPayment.id)}`, reference: existingPayment.gateway_reference };
+            // The reused row was matched on `chargedAmount`, so its total is the one worked out above
+            // for this sale: the same three amounts are what it charges.
+            return {
+              url: `${appUrl}/api/pay?ref=${encodePaymentId(existingPayment.id)}`,
+              reference: existingPayment.gateway_reference,
+              ...feeDisplay(opts.amount, customerFeeAmount, chargedAmount),
+            };
           }
           // Matching pending payment exists but has no usable checkout URL — provider may have
           // accepted a transaction whose identity persistence failed. Do NOT create another charge.
@@ -828,8 +863,9 @@ export async function initializePayment(
         logger.error('[PAYMENT] V1 CAS dispatched→provider_confirmed failed — quarantining', { confirmErr, rowCount: confirmRows?.length });
         return null;
       }
-      // Authority write succeeded — safe to return checkout URL
-      return { url: result.url, reference: providerRef };
+      // Authority write succeeded — safe to return checkout URL. The line, if any, is the one the row
+      // just confirmed carries (a line dropped by the version check above is already null here).
+      return { url: result.url, reference: providerRef, ...feeDisplay(opts.amount, customerFeeAmount, chargedAmount) };
     } else if (v1PaymentId && !result) {
       // Provider returned null — could be explicit rejection OR transport timeout.
       // Do NOT mark terminal 'failed' — leave as 'dispatched' for verify-first recovery.

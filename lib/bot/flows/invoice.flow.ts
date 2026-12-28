@@ -261,7 +261,7 @@ const invoicePayStep: FlowStepConfig = {
 
     try {
       // #389: Saved-card offer — check BEFORE payment link
-      const savedCardOffer = await buildSavedCardOffer(ctx, remainingAmount);
+      const savedCardOffer = await buildSavedCardOffer(ctx, remainingAmount, { transactionCategory: 'invoice', entity: { invoiceId: invoice.id } });
       if (savedCardOffer) {
         const sd = ctx.session.session_data;
         sd._saved_method_id = savedCardOffer.display.id;

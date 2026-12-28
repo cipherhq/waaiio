@@ -12,6 +12,7 @@ import { resolveTrialStatus } from '@/lib/trial-status';
 import { paystackByoSplit, paystackMerchantSplit } from './paystack-split';
 import { paystackSplitMarker } from './provider-split';
 import { findOrderLateBlock } from './late-payment-guard';
+import { CUSTOMER_FEE_TOTAL_CHANGED } from '@/lib/payments/customerFeeLabels';
 
 const paystackSecretKey = process.env.PAYSTACK_SECRET_KEY || '';
 
@@ -219,6 +220,12 @@ export async function chargeSavedCard(
     customerPhone?: string;
     /** #389: Donor display name; null/empty means anonymous. */
     donorName?: string | null;
+    /**
+     * F17: the total the customer agreed to in the saved-card offer, payment fee included. When
+     * given and this charge would take a different total, nothing is created or charged and the
+     * outcome is declined with `CUSTOMER_FEE_TOTAL_CHANGED`, so the flow can show the new total.
+     */
+    expectedTotal?: number;
   },
 ): Promise<SavedCardOutcome> {
   // BYO saved-card not supported — fail closed without durable provider identity
@@ -253,6 +260,7 @@ async function chargePaystackAuthorization(
     confirmationOrigin?: 'whatsapp' | 'web';
     customerPhone?: string;
     donorName?: string | null;
+    expectedTotal?: number;
   },
 ): Promise<SavedCardOutcome> {
   // ── Step 0: Check existing canonical payment for this reference ──
@@ -580,6 +588,8 @@ async function chargePaystackAuthorization(
           eligibleKind: wdDeliveryAmount == null,
           transactionCategory: opts.transactionCategory ?? null,
           configVersion: { id: configVer.id, snapshot },
+          // S29: an invoice, or an order or booking with a tax record, carries no line yet.
+          entity: { invoiceId: opts.invoiceId, orderId: opts.orderId, bookingId: opts.bookingId },
         });
         if (line.fee != null) {
           customerFeeAmount = line.fee;
@@ -645,6 +655,13 @@ async function chargePaystackAuthorization(
   const chargedAmount = customerFeeAmount != null
     ? Math.round((opts.amount + customerFeeAmount) * 100) / 100
     : opts.amount;
+
+  // F17: never charge a saved card a total the customer was not shown. Checked before any row is
+  // written or the provider is called. With no line on either side (every charge today) the two
+  // totals are the sale amount and this never triggers.
+  if (opts.expectedTotal != null && Math.round(opts.expectedTotal * 100) !== Math.round(chargedAmount * 100)) {
+    return { outcome: 'declined', reference: opts.reference, message: CUSTOMER_FEE_TOTAL_CHANGED };
+  }
 
   const paymentPayload = {
     business_id: opts.businessId,

@@ -45,6 +45,8 @@ export async function POST(request: NextRequest) {
     const notes = typeof body.notes === 'string' ? body.notes.trim() : '';
     const promoCode = typeof body.promoCode === 'string' ? body.promoCode.trim().toUpperCase() : '';
     const expectedTotal = typeof body.expectedTotal === 'number' ? body.expectedTotal : null;
+    // F17: the card total the page showed, payment fee included; null when it showed no fee line.
+    const expectedPayTotal = typeof body.expectedPayTotal === 'number' ? body.expectedPayTotal : null;
 
     if (!tokenId || !businessId) return fail(400, 'NOT_VERIFIED', 'Please verify your phone first');
     if (!cart) return fail(400, 'INVALID_CART', 'Your cart could not be read. Please review it and try again.');
@@ -206,7 +208,7 @@ export async function POST(request: NextRequest) {
     if (result.error) return mapPlaceResult(result, biz);
     if (!result.order_id) return fail(500, 'ERROR', SOMETHING_WRONG);
 
-    return startPayment(supabase, biz, result.order_id as string, phone, emailVerified ? email : null);
+    return startPayment(supabase, biz, result.order_id as string, phone, emailVerified ? email : null, expectedPayTotal);
   } catch (err) {
     logger.withContext({ op: 'web-checkout', ...safeLogErrorContext(err) }).error('[WEB-SHOP] checkout error');
     return fail(500, 'ERROR', SOMETHING_WRONG);
@@ -225,6 +227,8 @@ async function startPayment(
   orderId: string,
   phone: string,
   email: string | null,
+  /** The card total the page showed (fee included), when this is a fresh order from the page. */
+  expectedPayTotal?: number | null,
 ) {
   const { data: order } = await supabase.from('orders')
     .select('id, status, total_amount, reference_code, user_id, channel, created_at').eq('id', orderId).eq('business_id', biz.id).maybeSingle();
@@ -252,6 +256,18 @@ async function startPayment(
   if (!pay) {
     // The order is saved; the order page offers "Pay now" again.
     return fail(502, 'PAYMENT_INIT_FAILED', 'We could not open the payment page. Please try again.', base);
+  }
+  // F17: the payment page must not open at a total the customer was not shown. The fee is worked
+  // out again when the payment starts; if what this payment charges differs from what the page
+  // showed, the page shows the new total and asks before opening it. With no fee line on either
+  // side (every payment today) this never triggers.
+  const charged = pay.customerFee?.total ?? Number(order.total_amount);
+  const shown = expectedPayTotal ?? Number(order.total_amount);
+  if (expectedPayTotal !== undefined && Math.round(charged * 100) !== Math.round(shown * 100)) {
+    return NextResponse.json({
+      ...base, paymentUrl: pay.url, paymentReference: pay.reference,
+      totalChanged: true, totalToPay: charged, ...(pay.customerFee && { paymentFee: pay.customerFee.fee }),
+    });
   }
   return NextResponse.json({ ...base, paymentUrl: pay.url, paymentReference: pay.reference });
 }

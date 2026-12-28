@@ -508,7 +508,7 @@ const donationPaymentStep: FlowStepConfig = {
     const donorName = (sd.donor_display_name as string) || '';
 
     // #389: Saved-card offer — check BEFORE payment link
-    const savedCardOffer = await buildSavedCardOffer(ctx, amount);
+    const savedCardOffer = await buildSavedCardOffer(ctx, amount, { transactionCategory: 'giving' });
     if (savedCardOffer) {
       sd._saved_method_id = savedCardOffer.display.id;
       sd._pending_deposit = amount;

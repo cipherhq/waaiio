@@ -77,6 +77,8 @@ export interface ChargeOptions {
   inboundChannelId?: string;
   /** #382: Origin controls fail-closed confirmation routing. */
   confirmationOrigin?: 'whatsapp' | 'web';
+  /** F17: the total the customer agreed to, payment fee included (Paystack only: v1 is Paystack-only). */
+  expectedTotal?: number;
 }
 
 // ── Adapter interface ──
@@ -290,6 +292,7 @@ class PaystackSavedPaymentAdapter implements SavedPaymentAdapter {
       confirmationOrigin: opts.confirmationOrigin,
       customerPhone: opts.customerPhone,
       donorName: opts.donorName,
+      expectedTotal: opts.expectedTotal,
     });
 
     return mapOutcome(result);

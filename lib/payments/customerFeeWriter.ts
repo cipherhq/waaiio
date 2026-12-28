@@ -96,6 +96,17 @@ export interface CustomerFeeWriterInputs {
    * function used comes back as `configVersionId` so the caller can check they agree.
    */
   configVersion?: { id: string; snapshot: unknown } | null;
+  /**
+   * The sale this payment pays, where the caller knows it (S29 of #1598@r6).
+   *
+   * Every invoice saved in naira, US or Canadian dollars or pounds stores a tax record even with
+   * tax off, and so does an order made from an itemised quote. The tax path refuses a payment above
+   * that record and saves the payment from a fixed list of columns, so a line on one would stop the
+   * customer paying or be lost. Until S29 is built an invoice never carries a line, and an order or
+   * booking carries one only when it has no tax record. A caller that passes nothing is judged on
+   * the rest, as before.
+   */
+  entity?: { invoiceId?: string | null; orderId?: string | null; bookingId?: string | null };
 }
 
 /**
@@ -202,6 +213,8 @@ export async function resolveCustomerFeeForPayment(
     if (inputs.transactionCategory && EXCLUDED_CATEGORIES.has(inputs.transactionCategory)) {
       return NOT_ELIGIBLE;
     }
+    // S29: an invoice carries no line until the tax-record work is built (see `entity`).
+    if (inputs.entity?.invoiceId) return NOT_ELIGIBLE;
     if (!inputs.businessId) return NOT_ELIGIBLE;
     if (!Number.isFinite(inputs.goodsMajor) || inputs.goodsMajor <= 0) return NOT_ELIGIBLE;
 
@@ -322,6 +335,17 @@ export async function resolveCustomerFeeForPayment(
     // positive goods amount, which the early guard above has already established; what is worth checking
     // here is the lower half, so a refused insert never fails an otherwise good payment.
     if (!Number.isFinite(fee) || fee <= 0) return { fee: null, code: 'calculator_error' };
+
+    // 7. S29: an order or booking with a tax record carries no line yet (see `entity`). Read last,
+    //    so a payment with no line — every payment today — never pays for this read.
+    const taxRecordTable = inputs.entity?.orderId ? 'orders' : inputs.entity?.bookingId ? 'bookings' : null;
+    const taxRecordId = inputs.entity?.orderId || inputs.entity?.bookingId;
+    if (taxRecordTable && taxRecordId) {
+      const { data: sale, error: saleErr } = await supabase
+        .from(taxRecordTable).select('tax_snapshot').eq('id', taxRecordId).maybeSingle();
+      if (saleErr) return { fee: null, code: 'read_failed' };
+      if (sale?.tax_snapshot != null) return NOT_ELIGIBLE;
+    }
 
     return { fee, basis: { customer_fee_amount: fee }, configVersionId };
   } catch {

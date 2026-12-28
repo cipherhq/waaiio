@@ -31,6 +31,15 @@ vi.mock('@/lib/supabase/service', () => ({ createServiceClient: () => ({ from: c
 vi.mock('@/lib/rate-limit', () => ({ rateLimitResponseAsync: async () => null, getRateLimitKey: () => 'k' }));
 vi.mock('@/lib/shop/web-checkout-gate', () => ({ loadWebCheckoutBusiness: (...a: unknown[]) => gate(...a) }));
 vi.mock('@/lib/tax/server-quote', () => ({ quoteOrderTax: (...a: unknown[]) => quote(...a) }));
+// 6e: the card fee shown at checkout. The writer's own rules are proved in customer-fee-writer.test.ts;
+// here it answers "no line" (every shop today) unless a case sets one.
+const feeWriter = vi.hoisted(() => ({ fee: null as number | null, asked: [] as Record<string, unknown>[] }));
+vi.mock('@/lib/payments/customerFeeWriter', () => ({
+  resolveCustomerFeeForPayment: async (_db: unknown, inputs: Record<string, unknown>) => {
+    feeWriter.asked.push(inputs);
+    return feeWriter.fee == null ? { fee: null } : { fee: feeWriter.fee, basis: {}, configVersionId: 'cfg' };
+  },
+}));
 vi.mock('@/lib/products/availability-today', () => ({ availabilityTimezone: () => 'Africa/Lagos', localDayIn: () => ({ date: '2026-12-16', weekday: 3 }) }));
 
 const { POST } = await import('@/app/api/web-shop/checkout/quote/route');
@@ -40,6 +49,7 @@ const line = { product_id: P1, variant_id: V1, quantity: 2, unit_price: 1500, ad
 const body = (over: Record<string, unknown> = {}) => ({ businessId: BIZ, items: [line], zoneId: null, ...over });
 
 beforeEach(() => {
+  feeWriter.fee = null; feeWriter.asked = [];
   quote.mockReset(); gate.mockReset();
   gate.mockResolvedValue({ id: BIZ, name: 'Mama Put', country_code: 'NG', bot_code: 'MAMA', timezone: null, gateway: 'paystack', currency: 'NGN' });
   quote.mockResolvedValue({ is_preview: true, created: false, server_total: 4300, server_discount: 0, server_volume_discount: 0, tax_snapshot: null });
@@ -146,5 +156,29 @@ describe('POST /api/web-shop/checkout/quote', () => {
     const res = await call(body());
     expect(res.status).toBe(409);
     expect(await res.json()).toMatchObject({ code: 'OUT_OF_STOCK' });
+  });
+});
+
+describe('the payment fee shown before paying by card (6e; F15, S9)', () => {
+  it('adds the fee and the total to pay, worked out on the quoted total, as amounts only', async () => {
+    feeWriter.fee = 64.5;
+    const json = await (await call(body({ zoneId: Z1 }))).json();
+    expect(json).toMatchObject({ total: 4300, paymentFee: 64.5, totalToPay: 4364.5 });
+    expect(feeWriter.asked).toEqual([{ businessId: BIZ, goodsMajor: 4300, transactionCategory: 'ordering' }]);
+  });
+
+  it('adds nothing when there is no line, so the page is exactly as before', async () => {
+    const json = await (await call(body({ zoneId: Z1 }))).json();
+    expect(json).not.toHaveProperty('paymentFee');
+    expect(json).not.toHaveProperty('totalToPay');
+  });
+
+  it('does not offer a line on an order that will carry a tax record (S29)', async () => {
+    feeWriter.fee = 64.5;
+    quote.mockResolvedValueOnce({ is_preview: true, created: false, server_total: 5160, server_discount: 0, server_volume_discount: 0,
+      tax_snapshot: { currency: 'NGN', taxAmount: 36000 } });
+    const json = await (await call(body())).json();
+    expect(json).not.toHaveProperty('paymentFee');
+    expect(feeWriter.asked).toEqual([]);
   });
 });

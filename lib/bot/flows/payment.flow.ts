@@ -24,6 +24,7 @@ import { safeButtons } from './shared/safe-interactive';
 import { buildListItem } from '../utils/truncate';
 import { canonicalPublicOrigin } from '@/lib/url';
 import { getPoweredByFooter } from '@/lib/whitelabel';
+import { customerFeeLinesInstead, customerFeeOnlineLines, customerFeePriceInstead } from '@/lib/payments/customerFeeDisplay';
 
 export const paymentFlow: FlowDefinition = {
   type: 'payment',
@@ -420,7 +421,7 @@ export const paymentFlow: FlowDefinition = {
         const cc = (ctx.business?.country_code || 'NG') as CountryCode;
 
         // #268: Saved-card offer — check BEFORE initializing payment link
-        const savedCardOffer = await buildSavedCardOffer(ctx, amount);
+        const savedCardOffer = await buildSavedCardOffer(ctx, amount, { transactionCategory: 'payment', entity: { bookingId: bookingId! } });
         if (savedCardOffer) {
           d._saved_method_id = savedCardOffer.display.id;
           d._pending_deposit = amount;
@@ -481,10 +482,13 @@ export const paymentFlow: FlowDefinition = {
               '',
               `${getCategoryLabels(ctx.business?.category || 'church').confirmationEmoji} ${ctx.business?.name}`,
               `📌 ${d.service_name as string}`,
-              `💰 ${formatCurrency(amount, cc)}`,
+              // F15: with the fees (none today) the sale line reads "Price", and the fees and total
+              // to pay sit under the online option only: a bank transfer never carries them.
+              customerFeePriceInstead(`💰 ${formatCurrency(amount, cc)}`, ctx.copyLang, paymentResult.customerFee, (n) => formatCurrency(n, cc)),
               `🔑 Ref: *${referenceCode!}*`,
               '',
               getFlowCopy(ctx.copyLang, 'payment.pay_online'),
+              ...customerFeeOnlineLines(ctx.copyLang, paymentResult.customerFee, (n) => formatCurrency(n, cc)),
               paymentResult.url,
               '',
               getFlowCopy(ctx.copyLang, 'payment.bank_transfer_title'),
@@ -509,7 +513,8 @@ export const paymentFlow: FlowDefinition = {
             '',
             `${getCategoryLabels(ctx.business?.category || 'church').confirmationEmoji} ${ctx.business?.name}`,
             `📌 ${d.service_name as string}`,
-            `💰 ${formatCurrency(amount, cc)}`,
+            // F15: with the fees, the price, fees and total to pay replace the sale line (none today).
+            ...customerFeeLinesInstead(`💰 ${formatCurrency(amount, cc)}`, ctx.copyLang, paymentResult.customerFee, (n) => formatCurrency(n, cc)),
             `🔑 Ref: *${referenceCode!}*`,
             '',
             getFlowCopy(ctx.copyLang, 'payment.pay_here'),

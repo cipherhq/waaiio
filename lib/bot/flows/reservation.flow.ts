@@ -24,6 +24,7 @@ import type { SubscriptionTier } from '@/lib/constants';
 import { sanitizeFilterValue } from '@/lib/utils/sanitize';
 import { buildSavedCardOffer, handleSavedCardInput } from './shared/saved-card-flow';
 import { safeButtons } from './shared/safe-interactive';
+import { customerFeeLinesInstead, customerFeeOnlineLines, customerFeePriceInstead } from '@/lib/payments/customerFeeDisplay';
 
 /**
  * Finished stays free their nights; every other status holds them. Same
@@ -1000,7 +1001,7 @@ export const reservationFlow: FlowDefinition = {
 
         if (payableAmount > 0) {
           // #268: Saved-card offer — check BEFORE payment link
-          const savedCardOffer = await buildSavedCardOffer(ctx, payableAmount);
+          const savedCardOffer = await buildSavedCardOffer(ctx, payableAmount, { transactionCategory: 'reservation' });
           if (savedCardOffer) {
             d._saved_method_id = savedCardOffer.display.id;
             d._pending_deposit = payableAmount;
@@ -1079,9 +1080,12 @@ export const reservationFlow: FlowDefinition = {
                 body: [
                   summary,
                   '',
-                  `💳 *${depositAmount > 0 ? 'Deposit' : 'Payment'}: ${formatCurrency(payableAmount, cc)}*`,
+                  // F15: with the fees (none today) the sale line reads "Price", and the fees and total
+                  // to pay sit under the online option only: a bank transfer never carries them.
+                  customerFeePriceInstead(`💳 *${depositAmount > 0 ? 'Deposit' : 'Payment'}: ${formatCurrency(payableAmount, cc)}*`, ctx.copyLang, paymentResult.customerFee, (n) => formatCurrency(n, cc)),
                   '',
                   `*Option 1 — Pay Online* 👇`,
+                  ...customerFeeOnlineLines(ctx.copyLang, paymentResult.customerFee, (n) => formatCurrency(n, cc)),
                   paymentResult.url,
                   '',
                   `*Option 2 — Bank Transfer* 🏦`,
@@ -1122,7 +1126,8 @@ export const reservationFlow: FlowDefinition = {
               body: [
                 summary,
                 '',
-                `💳 *${depositAmount > 0 ? 'Deposit' : 'Payment'}: ${formatCurrency(payableAmount, cc)}*`,
+                // F15: with the fees, the price, fees and total to pay replace the sale line (none today).
+                ...customerFeeLinesInstead(`💳 *${depositAmount > 0 ? 'Deposit' : 'Payment'}: ${formatCurrency(payableAmount, cc)}*`, ctx.copyLang, paymentResult.customerFee, (n) => formatCurrency(n, cc)),
                 '',
                 `Pay here 👇`,
                 paymentResult.url,

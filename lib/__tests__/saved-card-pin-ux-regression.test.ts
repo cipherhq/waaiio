@@ -674,7 +674,7 @@ describe('Round-trip: pay_new escape reaches normal payment path', () => {
     expect(sessionData._skip_saved_card).toBe(true);
 
     // Prove buildSavedCardOffer is bypassed with _skip_saved_card retained
-    const offer = await buildSavedCardOffer(ctx, 3000);
+    const offer = await buildSavedCardOffer(ctx, 3000, { transactionCategory: 'payment' });
     expect(offer).toBeNull();
   });
 
@@ -706,7 +706,7 @@ describe('Round-trip: pay_new escape reaches normal payment path', () => {
     expect(sessionData._saved_method_id).toBeUndefined();
     expect(sessionData._skip_saved_card).toBe(true);
 
-    const offer = await buildSavedCardOffer(ctx, 2000);
+    const offer = await buildSavedCardOffer(ctx, 2000, { transactionCategory: 'payment' });
     expect(offer).toBeNull();
   });
 
@@ -738,7 +738,7 @@ describe('Round-trip: pay_new escape reaches normal payment path', () => {
     expect(sessionData._saved_method_id).toBeUndefined();
     expect(sessionData._skip_saved_card).toBe(true);
 
-    const offer = await buildSavedCardOffer(ctx, 1500);
+    const offer = await buildSavedCardOffer(ctx, 1500, { transactionCategory: 'payment' });
     expect(offer).toBeNull();
   });
 });
