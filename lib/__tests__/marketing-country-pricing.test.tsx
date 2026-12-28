@@ -57,4 +57,26 @@ describe('public country pricing', () => {
     expect(screen.getAllByText('You save 5%').length).toBeGreaterThan(0);
     expect(screen.getAllByText(/^Renews /).length).toBeGreaterThan(0);
   });
+
+  // Plan prices show the admin-set currency symbol: Canada's own locale writes CAD as a bare "$", which reads
+  // as US dollars, so the page shows "CA$". US/NG keep their usual symbol. Synthetic amounts only.
+  it('shows the stored currency symbol, so Canadian prices read CA$ not a bare $', async () => {
+    vi.stubGlobal('IntersectionObserver', class { observe() {} unobserve() {} disconnect() {} });
+    const plans = { free: { price: 0, feePercentage: 2.5, feeFlat: 0 }, growth: { price: 10, feePercentage: 1.5, feeFlat: 0 }, business: { price: 20.5, feePercentage: 1, feeFlat: 0 } };
+    const ca = { code: 'CA', name: 'Canada', flag: 'CA', currencyCode: 'CAD', currencyLocale: 'en-CA', currencySymbol: 'CA$', pricing: plans };
+    const us = { code: 'US', name: 'United States', flag: 'US', currencyCode: 'USD', currencyLocale: 'en-US', currencySymbol: '$', pricing: plans };
+    const ng = { ...countries[0], currencyCode: 'NGN', currencyLocale: 'en-NG', currencySymbol: '₦' };
+    const list = [ng, us, ca];
+    const respFor = (c: object) => ({ ok: true, json: async () => ({ trialDays: 14, annualDiscountPercentage: 0, tierFees: { free: { feePercentage: 2.5 }, growth: { feePercentage: 1.5 }, business: { feePercentage: 1 } }, categoryFees: {}, byoFeePolicy: '', country: c, countries: list }) });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(respFor(ng)).mockResolvedValueOnce(respFor(ca)).mockResolvedValueOnce(respFor(us)));
+    render(<PricingPage />);
+    await screen.findByText('₦49,000');
+    fireEvent.click(screen.getByRole('button', { name: /CA\s*Canada/ }));
+    await screen.findByText('CA$10');
+    expect(screen.getByText('CA$20.50')).toBeTruthy();
+    expect(screen.queryByText('$10')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /US\s*United States/ }));
+    await screen.findByText('$10');
+    expect(screen.queryByText('CA$10')).toBeNull();
+  });
 });
