@@ -26,6 +26,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { MAX_GATEWAY_PERCENTAGE, gatewayPriceProblem } from '@/lib/payments/customerFee';
+import { customerFeeConfigProblem } from '@/shared/customer-fee-config';
 
 const url = process.env.TEST_DATABASE_URL;
 if (!url) throw new Error('Disposable PostgreSQL required for M703 (TEST_DATABASE_URL)');
@@ -239,6 +240,38 @@ describe('M703 per-country pass-on payment fee settings (real PostgreSQL, full m
       }
       // Closed with the same reading is fine: recording a non-allowed verdict closes the country.
       expect(problem(config(country(false, reading(`"verdict":"unclear"`))))).toBe('NULL');
+    });
+
+    it('the shared check the admin screen and route run is never looser than the SQL, value for value', () => {
+      // The admin reading screen refuses with customerFeeConfigProblem before it asks for a code. If
+      // it accepted something the SQL refuses, the admin would type a code for a save that then
+      // fails. Every value the SQL refuses here, the shared check must refuse too; every value the
+      // SQL accepts here, it must accept.
+      const base = country(false, READING_ALLOWED);
+      const values: string[] = [
+        `{}`, `{"stop":true}`, config(base), config(country(true, READING_ALLOWED)),
+        config(country(false, reading(`"verdict":"unclear"`))),
+        `{"nope":1}`, `{"stop":"yes"}`, `{"by_country":[]}`, `[]`,
+        config(base.replace(`"open":false`, `"open":false,"note":"x"`)),
+        config(base.replace(`"cap_minor":80000`, `"cap_minor":80000,"vat":1`)),
+        config(base.replace(`"percentage":2`, `"percentage":1.2345`)),
+        config(base.replace(`"percentage":2`, `"percentage":20.001`)),
+        config(base.replace(`,"cap_minor":80000`, ``)),
+        config(base.replace(`"flat_minor":5000`, `"flat_minor":50.5`)),
+        config(country(false, READING_ALLOWED, `[]`)),
+        config(country(false, READING_ALLOWED, `{"cheque":true}`)),
+        config(country(false, reading(`"signed_by_uid":"x"`))),
+        config(country(false, reading(`"date_read":"2026-02-30"`))),
+        config(country(false, reading(`"owner_signed_at":"2026-13-01"`))),
+        config(country(false, reading(`"review_by":"2027-06-01"`))),
+        config(country(false, reading(`"sources":["  "]`))),
+        config(country(true, reading(`"verdict":"not_allowed"`))),
+      ];
+      for (const v of values) {
+        const sqlRefuses = problem(v) !== 'NULL';
+        const tsRefuses = customerFeeConfigProblem(JSON.parse(v)) !== null;
+        expect({ v, tsRefuses }).toEqual({ v, tsRefuses: sqlRefuses });
+      }
     });
   });
 

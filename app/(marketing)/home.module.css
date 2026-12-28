@@ -7,6 +7,8 @@
 
 /* Night. The header is fixed, so the page starts below its 64px (72px on a computer). */
 .hero { padding-top: calc(64px + clamp(44px, 6vw, 92px)); overflow: hidden; }
+/* A calmer night than the shared purple (Owner 2026-12-28): a soft, muted plum, with brighter purple kept as a glow and under the header. */
+section.hero { background: radial-gradient(60% 90% at 82% 30%, rgba(154, 112, 226, .34), transparent 70%), linear-gradient(118deg, #423373, #4a3b83 30%, #52418f 55%, #4b3c86 75%, #433576) #4a3b83; }
 .hero > :first-child { bottom: clamp(74px, 11vw, 160px); }
 .heroColumns { grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); }
 .hero b { font-weight: inherit; }
@@ -16,7 +18,7 @@
 .unseen { visibility: hidden; }
 .arriving { animation: arrive .55s cubic-bezier(.16, 1, .3, 1); }
 .example { align-self: center; }
-.example span:global([data-solid]) { background: rgba(56, 14, 130, .42); color: #fff; }
+.example span:global([data-solid]) { background: rgba(255, 255, 255, .13); color: #fff; }
 .example div:global([data-solid]) { box-shadow: 0 2px 0 rgba(48, 14, 110, .18); }
 .example b { font-weight: 700; }
 .example:not(.unseen) > div > * { animation: arrive .6s cubic-bezier(.16, 1, .3, 1) backwards; }
@@ -42,9 +44,10 @@
 .answered { animation: arrive .6s cubic-bezier(.16, 1, .3, 1) .3s backwards; }
 
 .controls { display: flex; gap: 8px; margin-top: 18px; }
-.controls button { min-height: 44px; padding: 0 18px; border-radius: 10px; background: rgba(56, 14, 130, .42); color: #fff; font-size: 15px; font-weight: 600; }
-.controls button:hover { background: rgba(56, 14, 130, .7); }
-.horizon { position: relative; height: clamp(130px, 19vw, 280px); margin: clamp(20px, 3vw, 48px) 0 -1px; background: linear-gradient(rgba(140, 58, 203, 0), #8f3ccb 28%, #c250a4 54%, #ee7a78 77%, #ffbd8a 93%, #ffd9ae); }
+.controls button { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 18px; border-radius: 999px; color: #fff; font-size: 15px; font-weight: 500; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .4); transition: box-shadow .2s, background .2s; }
+.controls button:hover { background: rgba(255, 255, 255, .08); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .75); }
+.controls span { font-size: 1.25em; line-height: 1; }
+.horizon { position: relative; height: clamp(130px, 19vw, 280px); margin: clamp(20px, 3vw, 48px) 0 -1px; background: linear-gradient(rgba(75, 60, 134, 0), #7049a0 28%, #b4599f 56%, #ee7a78 78%, #ffbd8a 93%, #ffd9ae); }
 
 /* 7:30 am */
 .morning { padding-top: clamp(36px, 5vw, 72px); overflow: hidden; background: linear-gradient(#ffd9ae, #cfe6ff 300px); }

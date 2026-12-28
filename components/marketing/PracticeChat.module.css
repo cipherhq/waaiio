@@ -1,9 +1,9 @@
 /* The practice chat: WhatsApp on a phone in dark mode, beside what the shop's owner sees (agreed by the Owner 2026-12-25). */
 
 .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 32px 26px; }
-.tabs button { min-height: 48px; padding: 0 20px; border: 2px solid #6c2bd9; border-radius: 12px; background: #fff; color: #3d108f; font-size: 16px; font-weight: 650; transition: background .2s; }
+.tabs button { min-height: 48px; padding: 0 22px; border: 1px solid rgba(61, 16, 143, .18); border-radius: 999px; background: #fff; color: #3d108f; font-size: 16px; font-weight: 650; transition: background .2s; }
 .tabs button:hover { background: #f3edff; }
-.tabs button[aria-pressed="true"] { background: #6c2bd9; color: #fff; }
+.tabs button[aria-pressed="true"] { border-color: #6c2bd9; background: #6c2bd9; color: #fff; }
 
 .sides { display: grid; grid-template-columns: minmax(0, 400px) minmax(0, 1fr); gap: 36px; align-items: start; }
 .above { display: flex; align-items: center; justify-content: space-between; min-height: 44px; margin-bottom: 6px; font-size: 17px; font-weight: 700; }
@@ -115,7 +115,7 @@ time + .answer { margin-top: 7px; }
 .tickets::backdrop { background: rgba(10, 5, 22, .82); }
 .tickets :focus-visible { outline: 3px solid #ffcf7a; outline-offset: -3px; }
 .ticketsTop { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px 12px 22px; background: #17121f; font-size: 18px; }
-.ticketsTop button { min-height: 44px; padding: 0 18px; border: 1px solid #7b7290; border-radius: 12px; font-size: 16px; font-weight: 600; }
+.ticketsTop button { min-height: 44px; padding: 0 18px; border: 1px solid #7b7290; border-radius: 999px; font-size: 16px; font-weight: 600; }
 .ticketsTop button:hover { background: #2c2438; }
 .tickets p { display: none; padding: 0 22px 12px; color: #cfc6e2; font-size: 15px; }
 .tickets > div:last-child { display: grid; gap: 16px; padding: 4px 22px 24px; overflow-x: auto; }
