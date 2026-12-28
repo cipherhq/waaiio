@@ -6,6 +6,12 @@ import { adminCorsHeaders } from '@/lib/admin-cors';
 import { logger } from '@/lib/logger';
 import { isCountryAmountKey, validateCountryAmounts } from '@/shared/country-amounts';
 import { isTopupPackagesKey, validateTopupPackages } from '@/shared/topup-packages';
+import {
+  customerFeeConfigProblem,
+  customerFeeSignatureProblem,
+  customerFeeTodayUtc,
+  type CustomerFeeConfig,
+} from '@/shared/customer-fee-config';
 
 // Authored RAISE EXCEPTION prefixes from svc_save_commercial_config (SQLSTATE P0001).
 // Explicit allowlist — do NOT use substring matching for classification.
@@ -69,6 +75,61 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    // The pass-on payment fee's country settings and signed readings (F6, F54, S27). Checked here,
+    // before the step-up code is spent, so a refused save does not cost the admin a code.
+    let rpcExpectedVersionId: string | null = expectedVersionId ?? null;
+    if (key === 'customer_fee') {
+      const problem = customerFeeConfigProblem(value);
+      if (problem) {
+        return NextResponse.json(
+          { error: `customer_fee: ${problem}`, code: 'validation_error' },
+          { status: 400, headers: cors },
+        );
+      }
+      // F6: every change to a country's settings needs a reason; it is saved as the description.
+      if (typeof description !== 'string' || description.trim() === '') {
+        return NextResponse.json(
+          { error: 'customer_fee: say why you are making this change', code: 'validation_error' },
+          { status: 400, headers: cors },
+        );
+      }
+      // The signer rule needs the value saved before this one, read from the latest version.
+      const { data: latest, error: latestError } = await createServiceClient()
+        .from('platform_config_versions')
+        .select('id, config_snapshot')
+        .order('effective_from', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (latestError) {
+        logger.error('[COMMERCIAL_CONFIG] could not read the latest config version', { key });
+        return NextResponse.json({ error: 'Internal server error', code: 'internal_error' }, { status: 500, headers: cors });
+      }
+      const latestId: string | null = latest?.id ?? null;
+      if (expectedVersionId && expectedVersionId !== latestId) {
+        return NextResponse.json(
+          { error: 'Config version conflict: reload and try again', code: 'version_conflict' },
+          { status: 409, headers: cors },
+        );
+      }
+      // THE SIGNER RULE: a new or changed reading must name the admin saving it, signed today.
+      // The admin's email comes from the verified session, never from the request.
+      const signerProblem = customerFeeSignatureProblem(
+        (latest?.config_snapshot as Record<string, unknown> | null)?.customer_fee,
+        value as CustomerFeeConfig,
+        admin.email,
+        customerFeeTodayUtc(),
+      );
+      if (signerProblem) {
+        return NextResponse.json(
+          { error: `customer_fee: ${signerProblem}`, code: 'signer_mismatch' },
+          { status: 400, headers: cors },
+        );
+      }
+      // Save against the version the check was made on, so a save that lands in between is a
+      // conflict rather than a reading compared with the wrong predecessor.
+      rpcExpectedVersionId = latestId;
+    }
+
     // SEC-005 Layer 4: Consume operation-bound step-up authorization
     try {
       await consumeStepUp(admin, stepUpId, 'commercial_config', key, {
@@ -87,7 +148,7 @@ export async function POST(request: NextRequest) {
       p_key: key,
       p_value: value,
       p_description: description ?? null,
-      p_expected_version_id: expectedVersionId ?? null,
+      p_expected_version_id: rpcExpectedVersionId,
     });
 
     if (error) {
