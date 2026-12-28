@@ -883,8 +883,6 @@ export function businessNotificationEmail(opts: {
   title: string;
   message: string;
   details?: Record<string, string>;
-  /** One short line shown under the details table (the payment fee note, F15). */
-  note?: string;
   ctaLabel?: string;
   ctaUrl?: string;
   businessLogoUrl?: string;
@@ -900,7 +898,6 @@ export function businessNotificationEmail(opts: {
       ${h(esc(opts.title))}
       ${p(esc(opts.message))}
       ${detailRows ? table(detailRows) : ''}
-      ${opts.note ? p(esc(opts.note)) : ''}
       ${opts.ctaLabel && opts.ctaUrl ? btn(opts.ctaLabel, opts.ctaUrl) : ''}
     `, { businessName: opts.businessName, logoUrl: opts.businessLogoUrl, whitelabel: opts.whitelabel, shopEmail: true }),
   };

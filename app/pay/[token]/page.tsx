@@ -281,7 +281,6 @@ export default function ScanToPayPage() {
               <dl className="mt-4 space-y-1 border-t border-gray-200 pt-3 text-sm">
                 <div className="flex justify-between text-gray-600"><dt>{CUSTOMER_FEE_LABELS_EN.fee}</dt><dd>{formatAmount(feeShown.payment_fee, currency)}</dd></div>
                 <div className="flex justify-between text-base font-semibold text-gray-900"><dt>{CUSTOMER_FEE_LABELS_EN.total}</dt><dd>{formatAmount(feeShown.total_to_pay, currency)}</dd></div>
-                <p className="pt-1 text-xs text-gray-500">{CUSTOMER_FEE_LABELS_EN.note}</p>
               </dl>
             )}
           </div>

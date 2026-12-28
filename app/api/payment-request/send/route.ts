@@ -11,7 +11,7 @@ import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
 import { formatCurrency, type CountryCode } from '@/lib/constants';
 import { sendEmail } from '@/lib/email/client';
 import { logger } from '@/lib/logger';
-import { customerFeeDetailRowsInstead, customerFeeLinesInstead, hasCustomerFeeLine, CUSTOMER_FEE_LABELS_EN } from '@/lib/payments/customerFeeDisplay';
+import { customerFeeDetailRowsInstead, customerFeeLinesInstead, hasCustomerFeeLine } from '@/lib/payments/customerFeeDisplay';
 
 export async function POST(request: NextRequest) {
   try {
@@ -156,7 +156,6 @@ export async function POST(request: NextRequest) {
         ...customerFeeDetailRowsInstead('Amount', fmt(amount), result.customerFee, fmt),
         ...(description ? { 'Description': description } : {}),
       },
-      ...(hasFeeLine && { note: CUSTOMER_FEE_LABELS_EN.note }),
       ctaLabel: 'Pay Now',
       ctaUrl: paymentUrl,
     });

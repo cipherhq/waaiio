@@ -39,8 +39,8 @@ export function hasCustomerFeeLine(amounts: CustomerFeeAmounts | null | undefine
 }
 
 /**
- * The block in the customer's language: price, fees, total to pay (bold, as totals are in chat),
- * then the short note. Empty when there is no line.
+ * The block in the customer's language: price, fees, total to pay (bold, as totals are in chat).
+ * No note line (Owner, 2026-12-28: "Leave the note out"). Empty when there is no line.
  *
  * `format` turns a major-unit amount into the shop's currency the way the surrounding message
  * already does (`formatCurrency(amount, countryCode)`), so the figures match the rest of it.
@@ -55,7 +55,6 @@ export function customerFeeMessageLines(
     `${getFlowCopy(lang, 'customer_fee.lbl_price')} ${format(amounts.goods)}`,
     `${getFlowCopy(lang, 'customer_fee.lbl_fee')} ${format(amounts.fee)}`,
     `*${getFlowCopy(lang, 'customer_fee.lbl_total')} ${format(amounts.total)}*`,
-    getFlowCopy(lang, 'customer_fee.note'),
   ];
 }
 

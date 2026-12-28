@@ -11,7 +11,7 @@ import { logger } from '@/lib/logger';
 import { blocksReminder } from '@/lib/customer-suspension';
 import { sendOrEmail, findCustomerEmail } from '@/lib/channels/send-or-email';
 import { businessNotificationEmail } from '@/lib/email/templates';
-import { customerFeeDetailRowsInstead, customerFeeLinesInstead, hasCustomerFeeLine, CUSTOMER_FEE_LABELS_EN, type CustomerFeeAmounts } from '@/lib/payments/customerFeeDisplay';
+import { customerFeeDetailRowsInstead, customerFeeLinesInstead, type CustomerFeeAmounts } from '@/lib/payments/customerFeeDisplay';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
@@ -135,7 +135,6 @@ export async function GET(request: NextRequest) {
                 title: 'Payment Reminder',
                 message: `Hi ${customerName}! Your check-in at ${businessName} is tomorrow. Please settle the remaining balance before your arrival.`,
                 details,
-                ...(hasCustomerFeeLine(payFee) && { note: CUSTOMER_FEE_LABELS_EN.note }),
                 ...(payLink ? { ctaLabel: 'Pay Now', ctaUrl: payLink } : {}),
               });
               return { address: customerEmail, subject, html };
@@ -254,7 +253,6 @@ export async function GET(request: NextRequest) {
                 title: 'Payment Reminder',
                 message: `Hi ${customerName}! Your appointment at ${businessName} is tomorrow. Please settle the remaining balance before your visit.`,
                 details,
-                ...(hasCustomerFeeLine(payFee) && { note: CUSTOMER_FEE_LABELS_EN.note }),
                 ...(payLink ? { ctaLabel: 'Pay Now', ctaUrl: payLink } : {}),
               });
               return { address: customerEmail, subject, html };

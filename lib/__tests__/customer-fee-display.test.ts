@@ -37,7 +37,6 @@ describe('the display helpers (no line means no change)', () => {
     `Price: ${fmt(SALE)}`,
     `Fees: ${fmt(FEE)}`,
     `*Total to pay: ${fmt(TOTAL)}*`,
-    'The fees cover the cost of paying online.',
   ];
 
   it('returns every message untouched, byte for byte, when there is no line', () => {
@@ -97,10 +96,10 @@ describe('the display helpers (no line means no change)', () => {
     const { getFlowCopy } = await import('@/lib/bot/flows/flow-localization');
     for (const lang of ['en', 'pcm', 'yo', 'ig', 'ha', 'tw', 'fr', 'es'] as const) {
       const lines = display.customerFeeMessageLines(lang, amounts, fmt);
-      expect(lines).toHaveLength(4);
+      expect(lines).toHaveLength(3);
       expect(lines[0]).toBe(`${getFlowCopy(lang, 'customer_fee.lbl_price')} ${fmt(SALE)}`);
       expect(lines[1]).toBe(`${getFlowCopy(lang, 'customer_fee.lbl_fee')} ${fmt(FEE)}`);
-      expect(lines[3]).toBe(getFlowCopy(lang, 'customer_fee.note'));
+      expect(lines[2]).toBe(`*${getFlowCopy(lang, 'customer_fee.lbl_total')} ${fmt(TOTAL)}*`);
     }
   });
 
@@ -110,7 +109,8 @@ describe('the display helpers (no line means no change)', () => {
     expect(`${labels.CUSTOMER_FEE_LABELS_EN.price}:`).toBe(getFlowCopy('en', 'customer_fee.lbl_price'));
     expect(`${labels.CUSTOMER_FEE_LABELS_EN.fee}:`).toBe(getFlowCopy('en', 'customer_fee.lbl_fee'));
     expect(`${labels.CUSTOMER_FEE_LABELS_EN.total}:`).toBe(getFlowCopy('en', 'customer_fee.lbl_total'));
-    expect(labels.CUSTOMER_FEE_LABELS_EN.note).toBe(getFlowCopy('en', 'customer_fee.note'));
+    // No note line anywhere (Owner, 2026-12-28: "Leave the note out").
+    expect(Object.keys(labels.CUSTOMER_FEE_LABELS_EN)).toEqual(['price', 'fee', 'total']);
     expect(labels.customerFeeTotalChangedEn(fmt(TOTAL)))
       .toBe(fillFlowCopy('en', 'customer_fee.total_changed', { total: fmt(TOTAL) }));
   });
@@ -293,28 +293,37 @@ describe('the saved-card offer shows the fee and keeps the total it showed (F15,
 });
 
 describe('the wording is the Owner\'s of 2026-12-28, in every language', () => {
-  // en, pcm, fr, es: the Owner's "Fees" wording. yo, ig, ha, tw: their "Fees" words are waiting on
-  // the Owner; until then they keep the approved "payment fee" words (Yoruba in the polite form the
-  // Owner requires everywhere).
-  const approved: Record<string, [string, string, string, string]> = {
-    en: ['Price:', 'Fees:', 'Total to pay:', 'The fees cover the cost of paying online.'],
-    pcm: ['Price:', 'Fees:', 'Total wey you go pay:', 'The fees na for the cost to pay online.'],
-    yo: ['Iye:', 'Owó ìsanwó:', 'Àpapọ̀ tí ẹ máa san:', 'Owó ìsanwó yìí wà fún iye owó sísan lórí ayélujára.'],
-    ig: ['Ọnụahịa:', 'Ụgwọ ịkwụ ụgwọ:', 'Ngụkọta ị ga-akwụ:', "Ụgwọ ịkwụ ụgwọ a bụ maka ọnụ ịkwụ ụgwọ n'ịntanetị."],
-    ha: ['Farashi:', 'Kuɗin biyan kuɗi:', 'Jimillar da za ka biya:', 'Kuɗin biyan kuɗi na rufe kuɗin biya ta intanet.'],
-    tw: ['Ɛboɔ:', 'Sika tua ho ka:', 'Nyinaa a wobɛtua:', 'Sika tua ho ka no yɛ ka a ɛfa intanɛt so sika tua ho.'],
-    fr: ['Prix :', 'Frais :', 'Total à payer :', 'Les frais couvrent le coût du paiement en ligne.'],
-    es: ['Precio:', 'Comisiones:', 'Total a pagar:', 'Las comisiones cubren el costo de pagar en línea.'],
+  // en, pcm, fr, es: the Owner's "Fees" wording. yo, ig, ha, tw keep their approved "payment fee"
+  // words until a native speaker supplies the "Fees" word (Owner, 2026-12-28) (Yoruba in the polite form the
+  // Owner requires everywhere). No note line in any language (Owner, 2026-12-28).
+  const approved: Record<string, [string, string, string]> = {
+    en: ['Price:', 'Fees:', 'Total to pay:'],
+    pcm: ['Price:', 'Fees:', 'Total wey you go pay:'],
+    yo: ['Iye:', 'Owó ìsanwó:', 'Àpapọ̀ tí ẹ máa san:'],
+    ig: ['Ọnụahịa:', 'Ụgwọ ịkwụ ụgwọ:', 'Ngụkọta ị ga-akwụ:'],
+    ha: ['Farashi:', 'Kuɗin biyan kuɗi:', 'Jimillar da za ka biya:'],
+    tw: ['Ɛboɔ:', 'Sika tua ho ka:', 'Nyinaa a wobɛtua:'],
+    fr: ['Prix :', 'Frais :', 'Total à payer :'],
+    es: ['Precio:', 'Comisiones:', 'Total a pagar:'],
   };
   it('matches the approved table exactly', async () => {
     const { getFlowCopy } = await import('@/lib/bot/flows/flow-localization');
-    for (const [lang, [price, fee, total, note]] of Object.entries(approved)) {
+    const { customerFeeMessageLines } = await import('@/lib/payments/customerFeeDisplay');
+    // The whole block: three lines, no note.
+    const lines = (lang: string) => customerFeeMessageLines(lang, { goods: SALE, fee: FEE, total: TOTAL }, fmt);
+    for (const [lang, [price, fee, total]] of Object.entries(approved)) {
       expect([
         getFlowCopy(lang as never, 'customer_fee.lbl_price', { allowUncertified: true }),
         getFlowCopy(lang as never, 'customer_fee.lbl_fee', { allowUncertified: true }),
         getFlowCopy(lang as never, 'customer_fee.lbl_total', { allowUncertified: true }),
-        getFlowCopy(lang as never, 'customer_fee.note', { allowUncertified: true }),
-      ]).toEqual([price, fee, total, note]);
+      ]).toEqual([price, fee, total]);
+      // What is sent uses the language's certified words (an uncertified one falls back to English).
+      const sent = (key: string) => getFlowCopy(lang as never, key);
+      expect(lines(lang)).toEqual([
+        `${sent('customer_fee.lbl_price')} ${fmt(SALE)}`,
+        `${sent('customer_fee.lbl_fee')} ${fmt(FEE)}`,
+        `*${sent('customer_fee.lbl_total')} ${fmt(TOTAL)}*`,
+      ]);
     }
   });
 });

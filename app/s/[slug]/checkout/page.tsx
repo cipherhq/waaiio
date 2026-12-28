@@ -434,7 +434,6 @@ export default function CheckoutPage() {
                   <div className="flex justify-between pt-1"><dt>{CUSTOMER_FEE_LABELS_EN.price}</dt><dd>{fmt(quote.total)}</dd></div>
                   <div className="flex justify-between text-gray-600 dark:text-gray-400"><dt>{CUSTOMER_FEE_LABELS_EN.fee}</dt><dd>{fmt(quote.paymentFee)}</dd></div>
                   <div className="flex justify-between pt-1 text-lg font-medium"><dt>{CUSTOMER_FEE_LABELS_EN.total}</dt><dd>{fmt(quote.totalToPay)}</dd></div>
-                  <p className="pt-1 text-sm text-gray-600 dark:text-gray-400">{CUSTOMER_FEE_LABELS_EN.note}</p>
                 </>
               ) : (
                 <div className="flex justify-between pt-1 text-lg font-medium"><dt>Total</dt><dd>{fmt(quote.total)}</dd></div>

@@ -1,7 +1,7 @@
 /**
  * English labels for the payment fee lines on web pages and in emails (wording §2.9 of #1598@r6,
- * approved by the Owner; "Price", "Fees" and the note's wording are the Owner's of 2026-12-28). The
- * block opens with the sale as "Price", then the fees, the total to pay and the note.
+ * approved by the Owner; "Price" and "Fees" are the Owner's of 2026-12-28, as is leaving out the
+ * note). The block opens with the sale as "Price", then the fees and the total to pay.
  *
  * A module of its own, with no imports, so a browser page can show the lines without pulling in the
  * bot's copy tables. The bot copy (`customer_fee.*` in flow-localization) says the same in English,
@@ -11,7 +11,6 @@ export const CUSTOMER_FEE_LABELS_EN = {
   price: 'Price',
   fee: 'Fees',
   total: 'Total to pay',
-  note: 'The fees cover the cost of paying online.',
 } as const;
 
 /** "Your total has changed. New total: …. Do you want to continue?" (F17), English. */
