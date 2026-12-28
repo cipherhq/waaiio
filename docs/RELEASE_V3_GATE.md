@@ -207,6 +207,12 @@ With those corrections, production read 9119 objects (`76100f67…`) and staging
 
 With those corrections, production read 9940 objects (`dde1578c…`) and staging 9961 objects (`83b330e1…`) (`lock.observed.measured_corrections_2026_12_17`).
 
+**Ninth case (2026-12-28):** after M680–M713 in both environments, prepare run 52373872919 stopped because the M598 correction for `function:public.guard_commercial_settings()` no longer matched its prediction: M687, M689, M691, M692, M703 and M705 edit that function in place again, and M689 and M709 replace `function:public.validate_fee_basis()`. Read-only full catalog-v3.sql readings found these, and only these, differences:
+- **Production, 2 functions, ACL only (body equals the prediction).** `guard_commercial_settings()` (now M705) and `validate_fee_basis()` (now M709) still carry Supabase's default EXECUTE grants to anon, authenticated and service_role, as in the seventh case. Both are trigger functions (not SECURITY DEFINER) and PUBLIC already has EXECUTE, so effective access is the same.
+- **Staging, 3 objects.** `guard_commercial_settings()` (now M705): the ACL equals the prediction; the body differs only in line breaks and one comment, carried forward from staging's pre-M598 text by the in-place pattern edits (the bodies are equal once comments and whitespace are removed). `table:public.waaiio_delivery_desk_alerts_id_seq` and `table:public.waaiio_delivery_reconciliations_id_seq` (M688): postgres-only rights under staging's default privileges, the same cause as the eighth case; both back IDENTITY `id` columns, so behaviour is unchanged.
+
+The two stale corrections were replaced (each now names the latest admitted migration that changes the object) and the two sequences were added. With those corrections, production read 12808 objects (`89255917…`) and staging 12829 objects (`e4d6b17d…`) (`lock.observed.measured_corrections_2026_12_28`). Earlier observations are checked against the corrections as they stood when recorded (lock at `3a2c3b85e`).
+
 **Removal:** a later lock re-bootstrap past M549 drops the entries; a correction naming a migration that is no longer admitted fails closed.
 
 ## Migrations (authors)
