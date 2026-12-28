@@ -177,7 +177,7 @@ export default async function WhiteLabelPage() {
           <AnimatedSection delay={0.3}>
             <a
               href="#demo"
-              className="mt-8 inline-flex rounded-xl bg-accent px-8 py-3.5 text-base font-bold text-gray-900 shadow-lg shadow-accent/20 transition hover:bg-accent-400 hover:shadow-xl"
+              className="mt-8 inline-flex rounded-full bg-accent px-8 py-3.5 text-base font-bold text-gray-900 shadow-lg shadow-accent/20 transition hover:bg-accent-400 hover:shadow-xl"
             >
               Book a Demo
             </a>
@@ -285,7 +285,7 @@ export default async function WhiteLabelPage() {
             </p>
             <a
               href="#demo"
-              className="mt-8 inline-flex rounded-xl bg-accent px-8 py-3.5 text-base font-bold text-gray-900 shadow-lg shadow-accent/20 transition hover:bg-accent-400 hover:shadow-xl"
+              className="mt-8 inline-flex rounded-full bg-accent px-8 py-3.5 text-base font-bold text-gray-900 shadow-lg shadow-accent/20 transition hover:bg-accent-400 hover:shadow-xl"
             >
               Book a Demo
             </a>

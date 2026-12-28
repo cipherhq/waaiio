@@ -13,7 +13,7 @@ export default function TryWaaiio({ children }: { children?: React.ReactNode }) 
       <div className={`${styles.wrap} ${styles.over}`}>
         <h2 className={styles.title}>Try Waaiio with your own business.</h2>
         <div>
-          <Link href="/get-started" data-solid="" className={styles.button}>Start free</Link>
+          <Link href="/get-started" data-solid="" className={styles.button}>Start free<span aria-hidden="true">→</span></Link>
           <p className={styles.small}>{TRIAL_NOTE}</p>
         </div>
       </div>
