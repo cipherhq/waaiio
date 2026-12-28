@@ -165,7 +165,7 @@ export async function GET(request: NextRequest) {
             await rebuildStoppedPayouts(service, { eventId: e.id });
             totals.rebuilt++;
           }
-          // B5: staff hear about each newly reported event not alerted when it was stored.
+          // B5: staff hear about each newly reported event (a repeat of a store-time alert shares its idempotency key).
           await alertPromotedEvents(service, ((reported ?? []) as { id: string }[]).map(e => e.id));
         } catch (err) { failed('rematch', err, { payment_id: paymentId }); }
       }
