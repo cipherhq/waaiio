@@ -117,6 +117,39 @@ describe('CustomerFeeNoticePanel', () => {
     expect(screen.getByRole('button', { name: 'Send to 2 shops' })).toBeEnabled();
   });
 
+  it('"Open without 30 days\' notice" sends the choice and the reason, bound to the code', async () => {
+    const REASON = 'Owner decision 2026-12-28: open at release';
+    fetchMock
+      .mockResolvedValueOnce(reply(preview('2027-01-01')))
+      .mockResolvedValueOnce(reply({ sent: 2, alreadyTold: 1, remaining: 0, failed: [], startedNoResult: [] }));
+    executeMock.mockImplementation(async (opts: { onAuthorized: (id: string) => Promise<void> }) => { await opts.onAuthorized('su-2'); });
+    render(<CustomerFeeNoticePanel countries={COUNTRIES} canMutate />);
+    const user = userEvent.setup();
+    await user.click(screen.getByLabelText('Open without 30 days’ notice'));
+    await user.type(screen.getByLabelText("Reason for opening without 30 days' notice"), REASON);
+    await checkZz();
+    expect(fetchMock.mock.calls[0][1]).toEqual({ mode: 'preview', country: 'ZZ', opensOn: '2027-03-01', withoutNotice: true });
+    await user.click(await screen.findByRole('button', { name: 'Send to 2 shops' }));
+    expect(executeMock.mock.calls[0][0].params).toEqual({
+      kind: 'customer_fee_notice', country: 'ZZ', opens_on: '2027-03-01', without_notice: true, without_notice_reason: REASON,
+    });
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    expect(fetchMock.mock.calls[1][1]).toEqual({
+      mode: 'send', country: 'ZZ', opensOn: '2027-03-01', stepUpId: 'su-2', withoutNotice: true, withoutNoticeReason: REASON,
+    });
+  });
+
+  it('without 30 days\' notice and no reason, nothing starts', async () => {
+    fetchMock.mockResolvedValueOnce(reply(preview('2027-01-01')));
+    render(<CustomerFeeNoticePanel countries={COUNTRIES} canMutate />);
+    const user = userEvent.setup();
+    await user.click(screen.getByLabelText('Open without 30 days’ notice'));
+    await checkZz();
+    await user.click(await screen.findByRole('button', { name: 'Send to 2 shops' }));
+    expect(executeMock).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert')).toHaveTextContent("Say why the shops are not given 30 days' notice.");
+  });
+
   it('cannot send while the public pages do not mention the fee', async () => {
     fetchMock.mockResolvedValueOnce(reply(preview(null)));
     render(<CustomerFeeNoticePanel countries={COUNTRIES} canMutate />);

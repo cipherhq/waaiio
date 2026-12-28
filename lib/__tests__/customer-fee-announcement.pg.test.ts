@@ -108,11 +108,11 @@ async function call(body: Record<string, unknown>) {
   const res = await POST(req(body));
   return { status: res.status, json: await res.json() as Record<string, unknown> };
 }
-async function grant(country = 'ZZ', opensOn = OPENS, id = STEP_UP) {
+async function grant(country = 'ZZ', opensOn = OPENS, id = STEP_UP, extra: Record<string, unknown> = {}) {
   await f.pool!.query(
     // Valid for five minutes from the test's own clock (the route compares with Date, faked here).
     `INSERT INTO admin_step_up_authorizations VALUES ($1,'admin_broadcast','admin','session',NULL,$2,$3,$4,NULL)`,
-    [id, hashOperationParams({ kind: 'customer_fee_notice', country, opens_on: opensOn }),
+    [id, hashOperationParams({ kind: 'customer_fee_notice', country, opens_on: opensOn, ...extra }),
       new Date(Date.now() - 60_000).toISOString(), new Date(Date.now() + 300_000).toISOString()],
   );
 }
@@ -124,6 +124,9 @@ const rows = async () => (await f.pool!.query(
      FROM notifications ORDER BY created_at, id`,
 )).rows;
 const alerts = async () => (await f.pool!.query('SELECT business_id::text, type, title, message FROM alerts ORDER BY created_at')).rows;
+/** The notice's own audit rows (the security check writes its own as well). */
+const noticeAudits = () => f.audit.mock.calls.map(c => c[0] as { action: string; details: Record<string, unknown> })
+  .filter(a => a.action === 'customer_fee_notice_sent');
 const mailedTo = () => f.mail.mock.calls.map(c => (c[0] as { to: string }).to).sort();
 
 suite('S31 telling shops before a country opens (disposable PostgreSQL)', () => {
@@ -373,6 +376,61 @@ suite('S31 telling shops before a country opens (disposable PostgreSQL)', () => 
     expect(await rows()).toEqual([]);
     // Nothing above used the check.
     expect((await f.pool!.query('SELECT consumed_at FROM admin_step_up_authorizations')).rows[0].consumed_at).toBeNull();
+  });
+
+  it('opening without 30 days\' notice: refused without the choice, allowed with it and a reason, bound and recorded', async () => {
+    const REASON = 'Owner decision 2026-12-28: open at release';
+    const WAIVER = '77777777-2222-3333-4444-555555555555';
+    // Today (the release day), as for "open at release".
+    const opensToday = { mode: 'send', country: 'ZZ', opensOn: TODAY };
+    expect(await call({ ...opensToday, stepUpId: STEP_UP })).toMatchObject({ status: 400, json: { code: 'validation_error' } });
+    // Chosen, but no reason, or a non-boolean choice: refused before the check is used.
+    expect(await call({ ...opensToday, withoutNotice: true, stepUpId: STEP_UP })).toMatchObject({ status: 400 });
+    expect(await call({ ...opensToday, withoutNotice: true, withoutNoticeReason: 'short', stepUpId: STEP_UP })).toMatchObject({ status: 400 });
+    expect(await call({ ...opensToday, withoutNotice: 'yes', withoutNoticeReason: REASON, stepUpId: STEP_UP })).toMatchObject({ status: 400 });
+    // Never in the past, even when chosen.
+    expect(await call({ mode: 'send', country: 'ZZ', opensOn: '2027-01-09', withoutNotice: true, withoutNoticeReason: REASON, stepUpId: STEP_UP }))
+      .toMatchObject({ status: 400, json: { code: 'validation_error' } });
+    // A security check for the ordinary send, or for another reason, does not cover it.
+    await grant('ZZ', TODAY, WAIVER);
+    expect(await call({ ...opensToday, withoutNotice: true, withoutNoticeReason: REASON, stepUpId: WAIVER }))
+      .toMatchObject({ status: 403, json: { code: 'step_up_required' } });
+    const BOUND = '88888888-2222-3333-4444-555555555555';
+    await grant('ZZ', TODAY, BOUND, { without_notice: true, without_notice_reason: 'Some other reason entirely' });
+    expect(await call({ ...opensToday, withoutNotice: true, withoutNoticeReason: REASON, stepUpId: BOUND }))
+      .toMatchObject({ status: 403, json: { code: 'step_up_required' } });
+    // Staff without full admin cannot use it at all.
+    f.role = 'support';
+    expect((await call({ ...opensToday, withoutNotice: true, withoutNoticeReason: REASON, stepUpId: STEP_UP })).status).toBe(403);
+    f.role = 'admin';
+    expect(f.mail).not.toHaveBeenCalled();
+    expect(await rows()).toEqual([]);
+
+    // A full admin, with the check bound to the choice and this reason: sent, and recorded.
+    const OK = '99999999-1111-3333-4444-555555555555';
+    await grant('ZZ', TODAY, OK, { without_notice: true, without_notice_reason: REASON });
+    const { status, json } = await call({ ...opensToday, withoutNotice: true, withoutNoticeReason: `  ${REASON} `, stepUpId: OK });
+    expect(status).toBe(200);
+    expect(json.sent).toBe(3);
+    expect(noticeAudits()).toHaveLength(1);
+    expect(noticeAudits()[0]).toMatchObject({
+      details: { country: 'ZZ', opens_on: TODAY, without_notice: true, without_notice_reason: REASON, sent: 3 },
+    });
+    // On the release day the approved text reads with today's date filled in.
+    expect(customerFeeNoticeText(TODAY)).toBe(
+      "From 10 January 2027, you can choose to add the payment fee to your customer's total. "
+      + 'It is off, and nothing changes unless you turn it on. We have updated our terms and refund policy to explain it.',
+    );
+    expect(f.mail.mock.calls.every(c => (c[0] as { text: string }).text === customerFeeNoticeText(TODAY))).toBe(true);
+    // The reason is for staff: it is not in anything the shops can read.
+    expect(JSON.stringify(await rows())).not.toContain('open at release');
+    expect(JSON.stringify(await alerts())).not.toContain('open at release');
+  });
+
+  it('the ordinary send records that the 30 days\' notice was kept', async () => {
+    expect((await send()).status).toBe(200);
+    expect(noticeAudits()).toHaveLength(1);
+    expect(noticeAudits()[0]).toMatchObject({ details: { without_notice: false, without_notice_reason: null } });
   });
 
   it('the preview sends nothing and says who is where', async () => {

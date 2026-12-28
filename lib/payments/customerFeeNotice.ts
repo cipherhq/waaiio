@@ -59,14 +59,39 @@ function noticeHtml(opensOn: string, appUrl: string): string {
   </div>`);
 }
 
-/** Why a country and date cannot be announced, or null. `today` is a UTC `YYYY-MM-DD`. */
-export function customerFeeNoticeProblem(country: unknown, opensOn: unknown, today: string = customerFeeTodayUtc()): string | null {
+/** Longest reason a full admin may give for opening without the 30 days' notice. */
+export const CUSTOMER_FEE_NOTICE_WAIVER_REASON_MAX = 500;
+
+/**
+ * Why a country and date cannot be announced, or null. `today` is a UTC `YYYY-MM-DD`.
+ * The default is at least 30 days' notice. `withoutNotice` is the recorded exception a full admin
+ * can choose (Owner decision 2026-12-28, "open at release"): the date may then be today or later,
+ * never in the past. The route binds that choice and its reason to the security check.
+ */
+export function customerFeeNoticeProblem(
+  country: unknown, opensOn: unknown, today: string = customerFeeTodayUtc(), opts: { withoutNotice?: boolean } = {},
+): string | null {
   if (typeof country !== 'string' || !/^[A-Z]{2}$/.test(country)) return 'Choose a country.';
   const opens = customerFeeDateMs(opensOn);
   const now = customerFeeDateMs(today);
   if (opens === null || now === null) return 'Give the opening date as YYYY-MM-DD.';
+  if (opts.withoutNotice) {
+    if (opens < now) return 'The opening date cannot be in the past.';
+    return null;
+  }
   if (opens - now < CUSTOMER_FEE_NOTICE_MIN_DAYS * 86_400_000) {
     return `The opening date must be at least ${CUSTOMER_FEE_NOTICE_MIN_DAYS} days from today.`;
+  }
+  return null;
+}
+
+/** What is wrong with the reason given for opening without 30 days' notice, or null. */
+export function customerFeeNoticeWaiverReasonProblem(reason: unknown): string | null {
+  if (typeof reason !== 'string' || reason.trim().length < 10) {
+    return 'Say why the shops are not given 30 days\' notice (at least 10 characters).';
+  }
+  if (reason.trim().length > CUSTOMER_FEE_NOTICE_WAIVER_REASON_MAX) {
+    return `Keep the reason under ${CUSTOMER_FEE_NOTICE_WAIVER_REASON_MAX} characters.`;
   }
   return null;
 }

@@ -43,6 +43,8 @@ import DashboardHelpPage from '@/app/dashboard/help/page';
 import { GET as llms } from '@/app/llms.txt/route';
 import { GET as publicWords } from '@/app/api/customer-fee/public-words/route';
 import { customerFeePublicFrom } from '@/lib/payments/customerFeePublic';
+import { customerFeeLastUpdated } from '@/lib/payments/customerFeePublicWords';
+import { customerFeeTodayUtc } from '@/shared/customer-fee-config';
 import { OWN_NUMBER_LEGAL } from '@/lib/own-number-words';
 
 // The approved wording, as in the Owner-approved proposal (straight quotes; the pages use curly ones).
@@ -138,6 +140,17 @@ describe('W1 and W2: Help', () => {
     const answerText = () => straight(button.parentElement!.querySelector('p')?.textContent ?? '');
     if (on) await waitFor(() => expect(answerText().endsWith(`Check the Pricing page for details. ${W1}`)).toBe(true));
     else expect(answerText().endsWith('Check the Pricing page for details.')).toBe(true);
+  });
+});
+
+describe('on the release day', () => {
+  it('the words show from the day the switch is set to, and Terms is dated that day', async () => {
+    const today = customerFeeTodayUtc();
+    setSwitch(today);
+    expect(customerFeePublicFrom()).toBe(today);
+    render(await TermsPage());
+    expect(text()).toContain(W3);
+    expect(text()).toContain(`Last updated: ${customerFeeLastUpdated(today)}`);
   });
 });
 
