@@ -74,7 +74,7 @@ export default async function BlogPostPage({ params }: PageProps) {
           if (match) {
             return (
               <p key={i} className="mt-4">
-                <a href={match[2]} className="inline-flex items-center gap-1 rounded-xl bg-brand px-6 py-3 text-sm font-bold text-white hover:bg-brand-600 transition">
+                <a href={match[2]} className="inline-flex items-center gap-1 rounded-full bg-brand px-6 py-3 text-sm font-bold text-white hover:bg-brand-600 transition">
                   {match[1]}
                 </a>
               </p>

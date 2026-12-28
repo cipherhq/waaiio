@@ -62,7 +62,7 @@ export default function DeliveryPage() {
             <h1 className={`${look.display} !text-[clamp(42px,5.2vw,74px)]`}>Send orders to your own riders on WhatsApp.</h1>
             <p className={look.lead}>Add the riders you already use. When a paid order is ready, they get the job in WhatsApp and your customer gets told it’s coming.</p>
             <div className={look.buttons}>
-              <Link href="/get-started" className={look.button}>Start free</Link>
+              <Link href="/get-started" className={look.button}>Start free<span aria-hidden="true">→</span></Link>
               <a href="#how" className={`${look.button} ${look.outline}`}>See each step</a>
             </div>
             <p className={look.small}>On Pro and Premium, and in your free trial.</p>

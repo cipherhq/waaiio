@@ -18,7 +18,7 @@ const NAV_LINKS = [
 ];
 
 const CTA =
-  'inline-flex min-h-[44px] items-center whitespace-nowrap rounded-[10px] bg-site-yellow px-4 text-[15.5px] font-semibold text-site-ink-warm transition-colors hover:bg-site-yellow-light sm:px-5';
+  'inline-flex min-h-[44px] items-center whitespace-nowrap rounded-full bg-site-yellow px-4 text-[15.5px] font-semibold text-site-ink-warm transition-colors hover:bg-site-yellow-light sm:px-5';
 const PLAIN =
   'hidden min-h-[44px] items-center px-3.5 text-base font-medium underline-offset-[6px] hover:underline lg:inline-flex';
 
@@ -108,7 +108,7 @@ export default function Navbar() {
             <button
               ref={menuButton}
               onClick={() => setMenuOpen((open) => !open)}
-              className="grid h-11 w-11 place-items-center rounded-[10px] bg-white/[.16] transition-colors hover:bg-white/25 lg:hidden"
+              className="grid h-11 w-11 place-items-center rounded-full bg-white/[.16] transition-colors hover:bg-white/25 lg:hidden"
               aria-label="Menu"
               aria-expanded={menuOpen}
               aria-controls={menuOpen ? 'site-menu' : undefined}

@@ -317,7 +317,7 @@ export default function DirectoryClient() {
           <p className="mt-2 text-brand-200">Get started with Waaiio and reach customers on WhatsApp.</p>
           <Link
             href="/get-started"
-            className="mt-5 inline-block rounded-xl bg-accent px-8 py-3 text-sm font-bold text-gray-900 shadow-lg transition hover:bg-accent-400"
+            className="mt-5 inline-block rounded-full bg-accent px-8 py-3 text-sm font-bold text-gray-900 shadow-lg transition hover:bg-accent-400"
           >
             Get Started Free
           </Link>
