@@ -189,6 +189,20 @@ describe('CustomerFeeCountriesPanel', () => {
     expect(screen.getByLabelText('Open this country')).toBeDisabled();
   });
 
+  it('says so on the panel when the security check cannot start, and saves nothing', async () => {
+    loads({ by_country: { ZZ: OWNER_COUNTRY } });
+    executeMock.mockRejectedValue(new Error('Failed to prepare step-up'));
+    const user = userEvent.setup();
+    await renderPanel();
+    await waitFor(() => expect(screen.getByTestId('customer-fee-row-ZZ')).toBeInTheDocument());
+    await user.click(within(screen.getByTestId('customer-fee-row-ZZ')).getByRole('button', { name: 'Edit' }));
+    await user.click(screen.getByLabelText('Sign this reading again as me, today'));
+    await user.type(screen.getByLabelText('Why are you making this change?'), 'Re-sign');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Failed to prepare step-up');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('a missing reason or an incomplete reading never asks for a code', async () => {
     loads({});
     const user = userEvent.setup();
