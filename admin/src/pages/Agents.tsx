@@ -80,7 +80,7 @@ interface PayoutRow {
 }
 interface AgentDetail {
   agent: { id: string; code: string; display_name: string; country_code: string; active: boolean };
-  country_setting: { enabled: boolean; currency: string } | null;
+  country_setting: { enabled: boolean; currency: string; term_months: number } | null;
   shops: ShopLink[];
   ledger: LedgerRow[];
   payouts: PayoutRow[];
@@ -261,8 +261,13 @@ export default function Agents() {
               <tr><td colSpan={9} className="px-4 py-6 text-center text-gray-500">No agents yet.</td></tr>
             )}
             {agents.map(a => (
-              <tr key={a.id} className="hover:bg-gray-50 cursor-pointer" onClick={() => void openDetail(a.id)}>
-                <td className="px-4 py-3"><div className="font-medium text-gray-900">{a.display_name}</div><div className="text-xs text-gray-500">{a.code}</div></td>
+              <tr key={a.id} className="hover:bg-gray-50">
+                <td className="px-4 py-3">
+                  {/* A real button so the agent opens from the keyboard too (WCAG 2.1.1). */}
+                  <button type="button" onClick={() => void openDetail(a.id)} className="text-left rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
+                    <div className="font-medium text-blue-700 hover:underline">{a.display_name}</div><div className="text-xs text-gray-500">{a.code}</div>
+                  </button>
+                </td>
                 <td className="px-4 py-3">{a.country_code}</td>
                 <td className="px-4 py-3">{a.shops}</td>
                 <td className="px-4 py-3">{a.paying_shops}</td>
@@ -499,7 +504,7 @@ function AgentDetailModal({ detail, isFullAdmin, busy, error, onClose, onUpdate,
                     <tr key={s.link_id} className={s.active ? '' : 'text-gray-400'}>
                       <td className="py-1 pr-3">{s.name}</td>
                       <td className="py-1 pr-3">{s.plan ?? '—'}</td>
-                      <td className="py-1 pr-3">{s.commission_month == null ? 'Not paid yet' : `${s.commission_month} of 24`}</td>
+                      <td className="py-1 pr-3">{s.commission_month == null ? 'Not paid yet' : detail.country_setting ? `${s.commission_month} of ${detail.country_setting.term_months}` : String(s.commission_month)}</td>
                       <td className="py-1 pr-3">{amounts(s.paid_to_waaiio)}</td>
                       <td className="py-1 pr-3">{s.sales_30d.length ? s.sales_30d.map(x => `${x.count} · ${fmtCurrency(Number(x.amount), x.currency)}`).join(' · ') : '—'}</td>
                       <td className="py-1 pr-3">{amounts(s.earned)}</td>

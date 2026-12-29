@@ -1,0 +1,70 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [],
+    "default": "0",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "bigint"
+   },
+   "after_sha256": "e2bb5f0151bd2325b8a43f08f56d69152aeda5a25e801372b6cc6b6cbcd9e27f",
+   "identity": "column:public.subscription_refunds.agent_reversal_minor",
+   "operation": "add"
+  },
+  {
+   "identity": "column:public.subscription_refunds.reseller_reversal_minor",
+   "operation": "remove"
+  },
+  {
+   "identity": "function:public.generate_agent_payout(p_agent_id uuid, p_currency text)",
+   "operation": "remove"
+  },
+  {
+   "identity": "function:public.mark_agent_payout_paid(p_payout_id uuid, p_actor_id uuid, p_step_up_id uuid, p_transfer_reference text, p_now timestamp with time zone)",
+   "operation": "remove"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_request_id uuid, p_actor_id uuid, p_step_up_id uuid, p_provider_refund_reference text, p_provider_status text, p_succeeded boolean, p_now timestamp with time zone DEFAULT clock_timestamp()",
+    "body_sha256": "570768ac7e681318374894dd10d44bbe0b4cff41907bc7076e2d6d0876403083",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "237177c1d68558999b1492c2c9006f1df784f62aea16507ee78b30e5c47a166d",
+   "identity": "function:subscription_private.complete_subscription_cancel_refund(p_request_id uuid, p_actor_id uuid, p_step_up_id uuid, p_provider_refund_reference text, p_provider_status text, p_succeeded boolean, p_now timestamp with time zone)",
+   "operation": "modify"
+  }
+ ],
+ "migration": "716_agent_pay_enablement_gates.sql",
+ "migration_sha256": "c2ae5dbdc984ce7dedc8c256aeccf5a92d82e3bb94365836cc896deb4b85458a",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}
