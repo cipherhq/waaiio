@@ -189,7 +189,7 @@ export async function POST(request: NextRequest) {
                 // yet, is ambiguous: nothing is linked (fail closed), Sentry is told, Paystack retries.
                 const candidates = await supabase
                   .from('subscriptions')
-                  .select('id, business_id, paystack_subscription_code, current_period_end, status, amount, billing_interval')
+                  .select('id, business_id, paystack_subscription_code, current_period_end, status, amount, billing_interval, plan')
                   .eq('paystack_customer_code', custCode)
                   .eq('gateway', 'paystack')
                   .in('status', ['active', 'pending', 'past_due'])
@@ -214,8 +214,17 @@ export async function POST(request: NextRequest) {
                 };
                 if (samePlan.length === 0) return failClosed('plan_mismatch');
                 if (samePlan.length > 1) return failClosed('ambiguous');
+                // A checkout of this customer still pending on another amount/interval could be the one
+                // Paystack's figures differ from (e.g. a promo or price change): never guess past it.
+                if (rows.some((r) => !samePlan.includes(r) && r.status === 'pending')) return failClosed('pending_other_plan');
                 const row = samePlan[0];
                 if (row.status !== 'active') return failClosed('not_active');
+                // The row's tier must be the one Paystack's plan code belongs to: the code this shop's
+                // checkout uses for its plan and interval (country override, else country pricing).
+                const planCode = typeof plan?.plan_code === 'string' ? plan.plan_code : '';
+                const { expectedPaystackPlanCode } = await import('@/lib/payments/paystack-plan-code');
+                const expectedCode = await expectedPaystackPlanCode(supabase, row.business_id, row.plan, row.billing_interval ?? 'month');
+                if (!planCode || expectedCode !== planCode) return failClosed('plan_tier_mismatch');
                 return { data: row, error: null };
               })()
             : subCode
@@ -1268,8 +1277,11 @@ export async function POST(request: NextRequest) {
 
     // ── Bridge v3.1: Role F — Unresolved charge.success (#191) ──
     // No authoritative signal matched. Park as reconciliation_required
-    // WITHOUT touching paystack_billing_attempts.
-    if (event === 'charge.success' && chargeRole?.ok && chargeRole.role === 'F' && !firstSubscriptionActivated) {
+    // WITHOUT touching paystack_billing_attempts. A messaging top-up is not parked: the top-up
+    // handler below settles it in this request, or answers 500 so Paystack retries, so it is
+    // never lost, and a park for it would never clear.
+    if (event === 'charge.success' && chargeRole?.ok && chargeRole.role === 'F' && !firstSubscriptionActivated
+      && metadata?.type !== 'messaging_topup') {
       const authorization = data.authorization as Record<string, string> | undefined;
       const customerData = data.customer as Record<string, string> | undefined;
       await parkUnresolved(supabase, {

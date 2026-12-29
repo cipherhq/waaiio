@@ -74,6 +74,8 @@ const mockSupabase = {
 };
 
 vi.mock('@/lib/supabase/service', () => ({ createServiceClient: () => mockSupabase }));
+// The plan code the shop's checkout would use (country pricing) is looked up in the database; stub it.
+vi.mock('@/lib/payments/paystack-plan-code', () => ({ expectedPaystackPlanCode: async () => 'PLN_test' }));
 vi.mock('@/lib/logger', () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 vi.mock('@/lib/observability', () => ({ getRequestId: () => 'r', generateRequestId: () => 'r' }));
 vi.mock('@/lib/observability/webhooks', () => ({ createWebhookLogger: () => ({ rejected: vi.fn(), verified: vi.fn(), received: vi.fn(), ignored: vi.fn(), duplicate: vi.fn(), processed: vi.fn(), failed: vi.fn() }) }));
@@ -114,7 +116,7 @@ describe('M362 fencing contract', () => {
 
   it('calls complete_webhook_event on successful processing', async () => {
     mockSubResult = { id: 's2', business_id: 'b2', paystack_subscription_code: null, status: 'active', amount: 5000, billing_interval: 'month' };
-    await POST(makeReq('subscription.create', { plan: { interval: 'monthly', amount: 500000 }, amount: 500000, subscription_code: 'SUB_2', customer: { customer_code: 'CUS_2' } }) as never);
+    await POST(makeReq('subscription.create', { plan: { plan_code: 'PLN_test', interval: 'monthly', amount: 500000 }, amount: 500000, subscription_code: 'SUB_2', customer: { customer_code: 'CUS_2' } }) as never);
     const complete = rpcCalls.find(c => c.fn === 'complete_webhook_event');
     expect(complete).toBeDefined();
     expect(complete!.params.p_claim_token).toBe('tok-1');
@@ -156,7 +158,7 @@ describe('M362 fencing contract', () => {
 describe('subscription.create matching', () => {
   it('populates code via customer_code match with conditional update', async () => {
     mockSubResult = { id: 's3', business_id: 'b3', paystack_subscription_code: null, status: 'active', amount: 5000, billing_interval: 'month' };
-    await POST(makeReq('subscription.create', { plan: { interval: 'monthly', amount: 500000 }, amount: 500000, subscription_code: 'SUB_new', customer: { customer_code: 'CUS_3' } }) as never);
+    await POST(makeReq('subscription.create', { plan: { plan_code: 'PLN_test', interval: 'monthly', amount: 500000 }, amount: 500000, subscription_code: 'SUB_new', customer: { customer_code: 'CUS_3' } }) as never);
     const subUpdate = updateCalls.find(c => c.table === 'subscriptions' && c.data.paystack_subscription_code);
     expect(subUpdate).toBeDefined();
     expect(subUpdate!.data.paystack_subscription_code).toBe('SUB_new');
@@ -328,7 +330,7 @@ describe('R4-1: conditional update count handling', () => {
       }
       return chain;
     });
-    await POST(makeReq('subscription.create', { plan: { interval: 'monthly', amount: 500000 }, amount: 500000, subscription_code: 'SUB_r4_verify', customer: { customer_code: 'CUS_r4' } }) as never);
+    await POST(makeReq('subscription.create', { plan: { plan_code: 'PLN_test', interval: 'monthly', amount: 500000 }, amount: 500000, subscription_code: 'SUB_r4_verify', customer: { customer_code: 'CUS_r4' } }) as never);
     // Should still mark as succeeded because the stored code matches
     expect(rpcCalls.find(c => c.fn === 'complete_webhook_event')).toBeDefined();
     mockSupabase.from = origFrom;

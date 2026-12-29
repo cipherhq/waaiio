@@ -9,6 +9,7 @@ import { resolvePaystackSplit, resolveGatewaySplit } from '@/lib/payments/charge
 import { createAlert } from '@/lib/alerts/create-alert';
 import { logger } from '@/lib/logger';
 import { createCronLogger } from '@/lib/observability/cron';
+import { reportFailure } from '@/lib/observability/report-failure';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -478,11 +479,15 @@ export async function GET(request: NextRequest) {
         } else {
           cron.itemFailed(result.reason, { type: 'reconciliation', eventId: evt.event_id });
         }
-        // Rotate it to the back of the queue; it stays parked for the next pass or a person.
-        await supabase.from('processed_webhook_events')
+        // Rotate it to the back of the queue; it stays parked for the next pass or a person. If the
+        // re-stamp fails the row stays at the front, so report it: repeated failures would starve the batch.
+        const { error: rotateErr } = await supabase.from('processed_webhook_events')
           .update({ last_attempted_at: new Date().toISOString() })
           .eq('id', evt.id)
           .eq('status', 'reconciliation_required');
+        if (rotateErr) {
+          reportFailure(rotateErr, { area: 'cron', op: 'retry_failed_charges.reconciliation_rotate', gateway: 'paystack', job: 'retry-failed-charges' });
+        }
       }
     }
 

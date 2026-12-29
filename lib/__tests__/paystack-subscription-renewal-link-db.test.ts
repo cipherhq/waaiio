@@ -45,6 +45,8 @@ import { POST as webhookPOST } from '@/app/api/payments/webhook/route';
 
 const KEY = ['not', 'a', 'real', 'signing', 'key'].join('-');
 let PRICE_MINOR = 0; // read from the replayed countries row at run time
+let PLAN_CODE = ''; // the growth plan's Paystack code in the replayed countries row
+let OTHER_PLAN_CODE = ''; // the business plan's code
 const INCLUDED_MINOR = 4321; // synthetic included allowance
 const DAY = 86_400_000;
 const code = (prefix: string) => `${prefix}_${randomUUID().replace(/-/g, '').slice(0, 14)}`;
@@ -92,7 +94,7 @@ function signed(event: string, data: Record<string, unknown>) {
 const subscriptionCreate = (cust: string, subCode: string) => signed('subscription.create', {
   domain: 'test', status: 'active', subscription_code: subCode, amount: PRICE_MINOR,
   next_payment_date: new Date(Date.now() + 29 * DAY).toISOString(), createdAt: new Date().toISOString(),
-  plan: { plan_code: 'PLN_synthetic', interval: 'monthly', currency: 'NGN', amount: PRICE_MINOR },
+  plan: { plan_code: PLAN_CODE, interval: 'monthly', currency: 'NGN', amount: PRICE_MINOR },
   customer: { customer_code: cust, email: 'owner@example.test' },
 });
 
@@ -112,8 +114,14 @@ beforeAll(async () => {
   h.client = supabaseOverPg(pool);
   process.env.PAYSTACK_SECRET_KEY = KEY;
   vi.stubEnv('ENABLE_CHANNEL_ALLOCATION_OPERATIONS', 'true');
-  const [ng] = await q(`SELECT (pricing -> 'growth' ->> 'price')::numeric AS price, payment_gateway, currency_code
+  const [ng] = await q(`SELECT (pricing -> 'growth' ->> 'price')::numeric AS price, payment_gateway, currency_code,
+    pricing -> 'growth' -> 'provider_plan_refs' ->> 'paystack' AS plan_code,
+    pricing -> 'business' -> 'provider_plan_refs' ->> 'paystack' AS other_plan_code
     FROM public.countries WHERE code = 'NG' AND is_active`);
+  PLAN_CODE = ng.plan_code;
+  OTHER_PLAN_CODE = ng.other_plan_code;
+  expect(PLAN_CODE).toBeTruthy();
+  expect(OTHER_PLAN_CODE).toBeTruthy();
   expect(ng).toMatchObject({ payment_gateway: 'paystack', currency_code: 'NGN' });
   PRICE_MINOR = Math.round(Number(ng.price) * 100);
   expect(PRICE_MINOR).toBeGreaterThan(0);
@@ -257,22 +265,42 @@ describe('Paystack renewal linking on real PostgreSQL', () => {
     expect((await subRow(b.biz)).paystack_subscription_code).toBeNull();
   });
 
-  it("two shops of one owner on different plans: the active shop links while the other's checkout is pending", async () => {
+  it("two shops of one owner on different plans: a pending other-plan checkout holds the link; once active, each links its own", async () => {
     const cust = code('CUS');
     const a = await world(cust);
     const b = await world(cust);
     expect((await fromBrowser(a)).status).toBe(200);
-    // B's checkout is for a different amount (another plan) and still pending: it cannot be A's subscription.
+    // B's checkout is for another plan (different amount) and still pending.
     await q(`INSERT INTO public.subscriptions (business_id, plan, status, gateway, currency, amount, billing_interval, paystack_customer_code,
       current_period_start, current_period_end)
       VALUES ($1, 'business', 'pending', 'paystack', 'NGN', $2, 'month', $3, now(), now() + interval '30 days')`, [b.biz, PRICE_MINOR / 100 + 50, cust]);
     vi.mocked(Sentry.captureException).mockClear();
     resetFailureThrottle();
     const aCode = code('SUB');
+    // Pending on another plan: Paystack's figures could belong to it, so nothing is guessed.
+    expect((await subscriptionCreate(cust, aCode)).status).toBe(500);
+    expect(linkFailureReasons()).toEqual(['pending_other_plan']);
+    expect((await subRow(a.biz)).paystack_subscription_code).toBeNull();
+    // B's checkout completes on its own plan: A's retry now links A only.
+    await q(`UPDATE public.subscriptions SET status = 'active' WHERE business_id = $1`, [b.biz]);
     expect((await subscriptionCreate(cust, aCode)).status).toBe(200);
     expect((await subRow(a.biz)).paystack_subscription_code).toBe(aCode);
     expect((await subRow(b.biz)).paystack_subscription_code).toBeNull();
-    expect(Sentry.captureException).not.toHaveBeenCalled();
+  });
+
+  it("wrong shop: a subscription.create with A's amount but another tier's plan code is not linked to A", async () => {
+    const w = await world();
+    expect((await fromBrowser(w)).status).toBe(200);
+    vi.mocked(Sentry.captureException).mockClear();
+    resetFailureThrottle();
+    const res = await signed('subscription.create', {
+      domain: 'test', status: 'active', subscription_code: code('SUB'), amount: PRICE_MINOR,
+      plan: { plan_code: OTHER_PLAN_CODE, interval: 'monthly', currency: 'NGN', amount: PRICE_MINOR },
+      customer: { customer_code: w.cust, email: 'owner@example.test' },
+    });
+    expect(res.status).toBe(500);
+    expect(linkFailureReasons()).toEqual(['plan_tier_mismatch']);
+    expect((await subRow(w.biz)).paystack_subscription_code).toBeNull();
   });
 
   it("subscription.create whose plan amount or interval differs from the one unlinked row links nothing", async () => {
@@ -280,7 +308,7 @@ describe('Paystack renewal linking on real PostgreSQL', () => {
     expect((await fromBrowser(w)).status).toBe(200);
     const other = (subCode: string, amount: number, interval: string) => signed('subscription.create', {
       domain: 'test', status: 'active', subscription_code: subCode, amount,
-      plan: { plan_code: 'PLN_synthetic', interval, currency: 'NGN', amount },
+      plan: { plan_code: PLAN_CODE, interval, currency: 'NGN', amount },
       customer: { customer_code: w.cust, email: 'owner@example.test' },
     });
     vi.mocked(Sentry.captureException).mockClear();

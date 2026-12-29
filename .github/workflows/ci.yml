@@ -5732,7 +5732,7 @@ jobs:
           test -f $f
           createdb --template=waaiio_release_oracle prl_link_test
           npx vitest run $f --testTimeout=60000 --reporter=verbose --reporter=json --outputFile.json=prl.json
-          node -e "const r=require('./prl.json');if(r.numTotalTests!==27||r.numPassedTests!==27||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('want 27/27');process.exit(1)}console.log('renewal linking: 27 passed, 0 skipped')"
+          node -e "const r=require('./prl.json');if(r.numTotalTests!==28||r.numPassedTests!==28||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('want 28/28');process.exit(1)}console.log('renewal linking: 28 passed, 0 skipped')"
       - name: "M717 subscriptions.metadata + reconciliation status (full replay, PG17)"
         env:
           PGHOST: localhost
@@ -5746,7 +5746,7 @@ jobs:
           test -f $f
           createdb --template=waaiio_release_oracle m717_test
           npx vitest run $f --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=m717.json
-          node -e "const r=require('./m717.json');if(r.numTotalTests!==8||r.numPassedTests!==8||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('want 8/8');process.exit(1)}console.log('M717: 8 passed, 0 skipped')"
+          node -e "const r=require('./m717.json');if(r.numTotalTests!==9||r.numPassedTests!==9||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('want 9/9');process.exit(1)}console.log('M717: 9 passed, 0 skipped')"
       - name: "Subscription cancel-refund M710 (full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost

@@ -27,7 +27,7 @@
   }
  ],
  "migration": "717_subscription_metadata_and_reconciliation_status.sql",
- "migration_sha256": "1bd0c2aee1c1a62ea879f61e6629e3819a2ed07d78352649377dfc7b116ce8cd",
+ "migration_sha256": "709fe8ca3cfdf6803fdb40f90d2bd624a40edece45cf56d1e2a83b48a5eca914",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1

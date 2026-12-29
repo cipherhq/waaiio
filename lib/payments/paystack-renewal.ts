@@ -218,9 +218,10 @@ type VerifyFn = typeof import('@/lib/payments/paystack-recurring').verifyPaystac
 
 /**
  * Park a paid invoice we cannot apply, for a person to reconcile (one row per transaction/invoice),
- * and report it. Stored as status 'failed': the table's status CHECK allows only received /
- * processing / completed / failed, so the 'reconciliation_required' value other parks write is
- * refused by the database. The park write is checked; if it fails, Paystack is asked to retry.
+ * and report it. Stored as status 'failed' with event_type 'unresolved_invoice_renewal' on purpose:
+ * the retry-failed-charges cron reads only 'reconciliation_required' parks of the charge types, and
+ * this one needs a person (it is not a charge the cron can finalize). The park write is checked; if
+ * it fails, Paystack is asked to retry.
  */
 async function park(
   supabase: SupabaseClient,

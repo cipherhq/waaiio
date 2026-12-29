@@ -116,6 +116,8 @@ const mockSupabase = {
 };
 
 vi.mock('@/lib/supabase/service', () => ({ createServiceClient: () => mockSupabase }));
+// The plan code the shop's checkout would use (country pricing) is looked up in the database; stub it.
+vi.mock('@/lib/payments/paystack-plan-code', () => ({ expectedPaystackPlanCode: async () => 'PLN_test' }));
 vi.mock('@/lib/logger', () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 vi.mock('@/lib/observability', () => ({ getRequestId: () => 'r', generateRequestId: () => 'r' }));
 vi.mock('@/lib/observability/webhooks', () => ({
@@ -174,7 +176,7 @@ describe('Platform subscription routing', () => {
   it('1. subscription.create links by customer_code', async () => {
     platformResult = { data: { id: 'ps1', business_id: 'b1', paystack_subscription_code: null, status: 'active', amount: 5000, billing_interval: 'month' }, error: null };
     const res = await POST(makeReq('subscription.create', {
-      plan: { interval: 'monthly', amount: 500000 }, amount: 500000,
+      plan: { plan_code: 'PLN_test', interval: 'monthly', amount: 500000 }, amount: 500000,
       subscription_code: 'SUB_P1',
       customer: { customer_code: 'CUS_P1' },
     }) as never);
@@ -526,7 +528,7 @@ describe('CTO-required additional coverage', () => {
       error: null,
     };
     const res = await POST(makeReq('subscription.create', {
-      plan: { interval: 'monthly', amount: 500000 }, amount: 500000,
+      plan: { plan_code: 'PLN_test', interval: 'monthly', amount: 500000 }, amount: 500000,
       subscription_code: 'SUB_FRESH',
       customer: { customer_code: 'CUS_NEW' },
     }) as never);

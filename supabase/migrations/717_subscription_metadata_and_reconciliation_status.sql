@@ -22,6 +22,9 @@
 -- Rollback: docs/ops/717-subscription-metadata-and-reconciliation-status-rollback.sql
 -- ════════════════════════════════════════════════════════════════════════════
 
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+
 -- 1. subscriptions.metadata
 DO $$
 DECLARE
@@ -57,3 +60,5 @@ BEGIN
   ALTER TABLE public.processed_webhook_events ADD CONSTRAINT processed_webhook_events_status_check
     CHECK (status IN ('received', 'processing', 'completed', 'failed', 'reconciliation_required'));
 END $$;
+
+COMMIT;

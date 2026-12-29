@@ -58,6 +58,7 @@ const KEY = ['not', 'a', 'real', 'signing', 'key'].join('-');
 const M717 = readFileSync('supabase/migrations/717_subscription_metadata_and_reconciliation_status.sql', 'utf8');
 const ROLLBACK = readFileSync('docs/ops/717-subscription-metadata-and-reconciliation-status-rollback.sql', 'utf8');
 let PRICE_MINOR = 0; // read from the replayed countries row at run time
+let PLAN_CODE = ''; // the growth plan's Paystack code in the replayed countries row
 const DAY = 86_400_000;
 const code = (prefix: string) => `${prefix}_${randomUUID().replace(/-/g, '').slice(0, 14)}`;
 
@@ -95,7 +96,7 @@ async function linkedShop(): Promise<Linked> {
   const created = await signed('subscription.create', {
     domain: 'test', status: 'active', subscription_code: subCode, amount: PRICE_MINOR,
     next_payment_date: new Date(Date.now() + 29 * DAY).toISOString(),
-    plan: { plan_code: 'PLN_synthetic', interval: 'monthly', currency: 'NGN', amount: PRICE_MINOR },
+    plan: { plan_code: PLAN_CODE, interval: 'monthly', currency: 'NGN', amount: PRICE_MINOR },
     customer: { customer_code: cust, email: 'owner@example.test' },
   });
   expect(created.status).toBe(200);
@@ -154,7 +155,10 @@ beforeAll(async () => {
   h.client = supabaseOverPg(pool);
   process.env.PAYSTACK_SECRET_KEY = KEY;
   vi.stubEnv('ENABLE_CHANNEL_ALLOCATION_OPERATIONS', 'true');
-  const [ng] = await q(`SELECT (pricing -> 'growth' ->> 'price')::numeric AS price FROM public.countries WHERE code = 'NG' AND is_active`);
+  const [ng] = await q(`SELECT (pricing -> 'growth' ->> 'price')::numeric AS price,
+    pricing -> 'growth' -> 'provider_plan_refs' ->> 'paystack' AS plan_code FROM public.countries WHERE code = 'NG' AND is_active`);
+  PLAN_CODE = ng.plan_code;
+  expect(PLAN_CODE).toBeTruthy();
   PRICE_MINOR = Math.round(Number(ng.price) * 100);
   expect(PRICE_MINOR).toBeGreaterThan(0);
 });
@@ -226,6 +230,32 @@ describe('before M717 (its rollback applied) and after M717 (applied again)', ()
     expect((await signed('charge.success', h.paystack.get(beforeRef)!)).status).toBe(200);
     const rows = await q(`SELECT status, event_type FROM public.processed_webhook_events WHERE event_id = $1`, [`paystack-unresolved-${beforeRef}`]);
     expect(rows).toEqual([{ status: 'reconciliation_required', event_type: 'unresolved_recurring_charge' }]);
+  });
+
+  it('after: a messaging top-up charge is settled in the same request and leaves no park', async () => {
+    const owner = await user();
+    const biz = await shop(owner);
+    const [purchase] = await q(`INSERT INTO public.messaging_topup_purchases (business_id, owner_id, package_amount_minor, currency_code, gateway)
+      VALUES ($1, $2, 50000, 'NGN', 'paystack') RETURNING id`, [biz, owner]);
+    const ref = `T-topup-${randomUUID()}`;
+    const data = {
+      id: Math.floor(Math.random() * 1e9), reference: ref, status: 'success', amount: 50000, currency: 'NGN',
+      paid_at: new Date().toISOString(), metadata: { type: 'messaging_topup', purchase_id: purchase.id, business_id: biz },
+      authorization: { authorization_code: code('AUTH') }, customer: { customer_code: code('CUS'), email: 'payer@example.test' },
+    };
+    h.paystack.set(ref, data);
+    const res = await signed('charge.success', data);
+    expect(await q(`SELECT 1 FROM public.processed_webhook_events WHERE event_id = $1`, [`paystack-unresolved-${ref}`])).toEqual([]);
+    // Granted in this request (the top-up handler after the role-F step settles it).
+    expect(res.status).toBe(200);
+    const [p] = await q(`SELECT status, allowance_id FROM public.messaging_topup_purchases WHERE id = $1`, [purchase.id]);
+    expect(p.status).toBe('completed');
+    expect(p.allowance_id).toBeTruthy();
+    // A truly unmatched charge still parks (the role-F park is unchanged for it).
+    const lost = `T-lost-${randomUUID()}`;
+    expect((await unresolvedCharge(lost)).status).toBe(200);
+    expect(await q(`SELECT status FROM public.processed_webhook_events WHERE event_id = $1`, [`paystack-unresolved-${lost}`]))
+      .toEqual([{ status: 'reconciliation_required' }]);
   });
 
   it('after: an unpaid invoice.update saves the email_token without taking the invoice claim', async () => {
