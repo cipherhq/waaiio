@@ -407,7 +407,7 @@ describe('#346 Part C — Free register → verify → trial activation invarian
     // The verify route calls activate_trial_if_eligible for free businesses.
     // Prove this structurally from the source.
     const verifySource = readFileSync(
-      join(process.cwd(), 'app/api/onboarding/verify/route.ts'),
+      join(process.cwd(), 'lib/onboarding/verify-subscription.ts'),
       'utf-8',
     );
     // Verify route calls activate_trial_if_eligible for free plan

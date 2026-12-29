@@ -493,11 +493,11 @@ describe('ts-rpc-linker', () => {
       }
     });
 
-    it('detects multiline .rpc() in verify route', () => {
+    it('detects multiline .rpc() in the shared verify authority', () => {
       const result = runJson('');
-      // verify/route.ts calls activate_paid_subscription on line 548-549 (multiline)
+      // lib/onboarding/verify-subscription.ts (shared by the verify route and the Paystack webhook) calls activate_paid_subscription (multiline)
       const verifyFile = Object.entries(result.ts_to_rpcs).find(
-        ([f]) => f.includes('onboarding/verify/route.ts'),
+        ([f]) => f.includes('onboarding/verify-subscription.ts'),
       );
       expect(verifyFile).toBeDefined();
       const rpcs = (verifyFile![1] as any[]).map((c: any) => c.rpc);
