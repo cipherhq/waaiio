@@ -101,9 +101,10 @@ ${countries.length ? `- **${countryCount(countries)}**: ${countries.join(', ')}
 
 ## Pricing
 
-- **Starter (Free)**: No monthly fee. 3% Waaiio fee per paid transaction from day one, plus payment gateway fees. Every new business gets a 14-day free trial of most Pro and Premium features.
-- **Pro**: Monthly subscription + 1.5% per transaction. Annual billing saves 20%.
-- **Premium**: Monthly subscription + 1% per transaction. Annual billing saves 20%.
+- Current prices and Waaiio fees for each country: https://www.waaiio.com/pricing
+- **Starter (Free)**: No monthly fee. A Waaiio fee applies to each paid transaction from day one, plus payment gateway fees. Every new business gets a 14-day free trial of most Pro and Premium features.
+- **Pro**: Monthly subscription. Annual billing saves 20%.
+- **Premium**: Monthly subscription. Annual billing saves 20%.
 ${customerFeeWords ? `${CUSTOMER_FEE_LLMS_LINE}
 ` : ''}
 ## URLs

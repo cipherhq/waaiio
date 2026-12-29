@@ -32,16 +32,17 @@ describe('Transaction fees — percentage only, no flat fee', () => {
     expect(TIER_FEATURES.free.feePercentage).toBe(3);
   });
 
-  it('Pro/growth: 1.5% fee, feeFlat 0', () => {
-    expect(PRICING_TIERS.growth.feePercentage).toBe(1.5);
+  // Owner fee decision 2026-12-29 (#1646): Pro and Premium 0% in every country.
+  it('Pro/growth: 0% fee, feeFlat 0', () => {
+    expect(PRICING_TIERS.growth.feePercentage).toBe(0);
     expect(PRICING_TIERS.growth.feeFlat).toBe(0);
-    expect(TIER_FEATURES.growth.feePercentage).toBe(1.5);
+    expect(TIER_FEATURES.growth.feePercentage).toBe(0);
   });
 
-  it('Premium/business: 1% fee, feeFlat 0', () => {
-    expect(PRICING_TIERS.business.feePercentage).toBe(1);
+  it('Premium/business: 0% fee, feeFlat 0', () => {
+    expect(PRICING_TIERS.business.feePercentage).toBe(0);
     expect(PRICING_TIERS.business.feeFlat).toBe(0);
-    expect(TIER_FEATURES.business.feePercentage).toBe(1);
+    expect(TIER_FEATURES.business.feePercentage).toBe(0);
   });
 });
 

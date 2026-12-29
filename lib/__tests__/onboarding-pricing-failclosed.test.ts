@@ -74,8 +74,8 @@ describe('StepPlan — component-level fail-closed pricing proof', () => {
     // Known NG constants prices must NOT appear in rendered output
     expect(html).not.toContain('20,000'); // NG growth = ₦20,000
     expect(html).not.toContain('60,000'); // NG business = ₦60,000
-    // Fee percentages are 0, not the constants 2.5%/1.5%
-    expect(html).toContain('0%');
+    // Fee percentages are the zeroed 0 (worded "No Waaiio transaction fee" since 2026-12-29), not the constants 2.5%/1.5%
+    expect(html).toContain('No Waaiio transaction fee');
     // Sanity: real component rendered
     expect(html).toContain('Starter');
     expect(html).toContain('Choose your plan');

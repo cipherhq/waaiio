@@ -4,6 +4,8 @@ import { createServiceClient } from '@/lib/supabase/service';
 import { sendEmail } from '@/lib/email/client';
 import { subscriptionExpiringEmail, subscriptionExpiredEmail } from '@/lib/email/templates';
 import { verifyCronAuth } from '@/lib/cron-auth';
+import { loadPlatformSettings } from '@/lib/platformSettings';
+import { liveTierFeePercentage } from '@/lib/getPlatformFees';
 import { createAlert } from '@/lib/alerts/create-alert';
 import { logger } from '@/lib/logger';
 import { reportFailure } from '@/lib/observability/report-failure';
@@ -49,7 +51,8 @@ export async function GET(request: NextRequest) {
         id,
         name,
         owner_id,
-        subscription_tier
+        subscription_tier,
+        country_code
       )
     `)
     .eq('status', 'active')
@@ -78,6 +81,9 @@ export async function GET(request: NextRequest) {
     businessIds,
   });
 
+  // Price display fix (2026-12-29): the Starter fee in these emails is the live one for the shop's country.
+  const settings = await loadPlatformSettings({ useServiceClient: true });
+
   // ── 3. Process each subscription ──
   for (const sub of subscriptions) {
     try {
@@ -86,7 +92,9 @@ export async function GET(request: NextRequest) {
         name: string;
         owner_id: string;
         subscription_tier: string;
+        country_code: string | null;
       };
+      const starterFee = liveTierFeePercentage(settings, business.country_code, 'free');
       const periodEnd = new Date(sub.current_period_end);
       const daysUntilExpiry = Math.ceil(
         (periodEnd.getTime() - now.getTime()) / (1000 * 60 * 60 * 24),
@@ -121,7 +129,7 @@ export async function GET(request: NextRequest) {
         }
 
         // Send expiry email
-        const { subject, html } = subscriptionExpiredEmail(business.name, renewUrl);
+        const { subject, html } = subscriptionExpiredEmail(business.name, renewUrl, starterFee);
         await sendEmail({ to: profile.email, subject, html });
 
         // Create alert for the business dashboard
@@ -156,7 +164,7 @@ export async function GET(request: NextRequest) {
 
       // ── 7-day reminder ──
       if (daysUntilExpiry === 7) {
-        const { subject, html } = subscriptionExpiringEmail(business.name, 7, renewUrl);
+        const { subject, html } = subscriptionExpiringEmail(business.name, 7, renewUrl, starterFee);
         await sendEmail({ to: profile.email, subject, html });
 
         await recordReminder(supabase, {
@@ -176,7 +184,7 @@ export async function GET(request: NextRequest) {
 
       // ── 1-day reminder ──
       if (daysUntilExpiry === 1) {
-        const { subject, html } = subscriptionExpiringEmail(business.name, 1, renewUrl);
+        const { subject, html } = subscriptionExpiringEmail(business.name, 1, renewUrl, starterFee);
         await sendEmail({ to: profile.email, subject, html });
 
         await recordReminder(supabase, {

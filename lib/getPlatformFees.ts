@@ -1,4 +1,4 @@
-import { loadPlatformSettings } from '@/lib/platformSettings';
+import { loadPlatformSettings, type PlatformSettings } from '@/lib/platformSettings';
 import { resolveCountryFee } from '@/lib/payments/calculateFee';
 import type { SubscriptionTier } from '@/lib/constants';
 
@@ -45,4 +45,17 @@ export async function getPlatformFees(
   const feeTotal = Math.round((pctComponent + effectiveFeeFlat) * 100) / 100;
 
   return { feePercentage, feeFlat: effectiveFeeFlat, feeTotal };
+}
+
+/**
+ * The live Waaiio fee % to SHOW for a plan in a country (price display fix, 2026-12-29), by the same
+ * precedence getPlatformFees charges with: a per-country fee (country_fee) wins, else the tier fee.
+ * Per-business custom fees and category rates are not included; callers word it as the plan rate.
+ */
+export function liveTierFeePercentage(
+  settings: Pick<PlatformSettings, 'country_fee' | 'pricing_tiers'>,
+  country: string | null | undefined,
+  tier: SubscriptionTier,
+): number {
+  return resolveCountryFee(settings.country_fee, country, tier) ?? settings.pricing_tiers[tier].feePercentage;
 }

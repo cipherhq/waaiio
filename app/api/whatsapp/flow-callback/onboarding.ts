@@ -7,7 +7,9 @@ import { ChannelResolver } from '@/lib/channels/channel-resolver';
 import { eligibleRankedSharedChannel } from '@/lib/channels/shared-routing-priority';
 import { isStagingWhatsAppRouting, stagingDesignatedChannelProblem } from '@/lib/channels/staging-whatsapp-routing';
 import type { CapabilityId } from '@/lib/capabilities/types';
-import { formatCurrency, type CountryCode } from '@/lib/constants';
+import { formatCurrency, waaiioFeeWords, type CountryCode } from '@/lib/constants';
+import { resolveExpectedPlanPrice } from '@/lib/payments/subscription-expected-price';
+import { liveTierFeePercentage } from '@/lib/getPlatformFees';
 import { sanitizeFilterValue } from '@/lib/utils/sanitize';
 import { loadPlatformSettings } from '@/lib/platformSettings';
 import { allocateSharedChannelForNewBusiness, SHARED_CHANNEL_FALLBACK_COUNTRIES } from '@/lib/onboarding/whatsapp-readiness';
@@ -424,10 +426,21 @@ export async function handleOnboardingComplete(
         if (allocationSucceeded) setTimeout(async () => {
           try {
             const cc = (country || 'NG') as CountryCode;
-            const { getPricingTiers } = await import('@/lib/constants');
-            const tiers = getPricingTiers(cc);
-            const growthPrice = formatCurrency(tiers.growth.price, cc);
-            const bizPrice = formatCurrency(tiers.business.price, cc);
+            // Price display fix (2026-12-29): the prices and fee here are the live ones checkout charges
+            // (resolveExpectedPlanPrice, country_fee, tier fee), never the hard-coded constants. If a live
+            // price cannot be read, no upsell is sent rather than a wrong figure.
+            const [growthLive, bizLive, liveSettings] = await Promise.all([
+              resolveExpectedPlanPrice(supabase, biz.id, 'growth', 'month'),
+              resolveExpectedPlanPrice(supabase, biz.id, 'business', 'month'),
+              loadPlatformSettings({ useServiceClient: true }),
+            ]);
+            if (!growthLive.ok || !bizLive.ok) {
+              logger.warn('[WA-ONBOARD] Upsell skipped: live plan price unavailable for business:', biz.id);
+              return;
+            }
+            const growthPrice = formatCurrency(growthLive.amountMinor / 100, cc);
+            const bizPrice = formatCurrency(bizLive.amountMinor / 100, cc);
+            const growthFeeWords = waaiioFeeWords(liveTierFeePercentage(liveSettings, cc, 'growth'));
 
             await resolved.sender.sendButtons({
               to: phone,
@@ -440,7 +453,7 @@ export async function handleOnboardingComplete(
                 '• Up to 1,000 bookings/month',
                 '• Broadcast messages',
                 '• Reminders & recurring payments',
-                '• Lower transaction fees (1.5%)',
+                `• ${growthFeeWords}`,
                 '',
                 `*Premium* — ${bizPrice}/mo`,
                 '• Unlimited bookings',

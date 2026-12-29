@@ -3,10 +3,17 @@
 import React from 'react';
 import {
   formatCurrency,
+  waaiioFeeWords,
 } from '@/lib/constants';
 import { getOnboardingDefaultCapabilities, type CapabilityId } from '@/lib/capabilities/types';
 import { preBusinessTierRequirements } from '@/shared/capabilities';
 import type { StepFeaturesProps } from './types';
+
+/** Mid-sentence words for a live plan fee: "no Waaiio transaction fee" at 0%, else "N% Waaiio fee per transaction". */
+function feeText(feePercentage: unknown): string {
+  const words = waaiioFeeWords(Number(feePercentage));
+  return words.charAt(0).toLowerCase() + words.slice(1);
+}
 
 export function StepFeatures({
   selectedCapabilities,
@@ -313,11 +320,11 @@ export function StepFeatures({
             </p>
             <p className="text-[11px] text-gray-500 mt-0.5">
               {requiredPlan === 'free' ? (
-                <span className="text-green-600 font-medium">Free plan — no monthly fee, {String(localTiers?.free?.feePercentage)}% per transaction</span>
+                <span className="text-green-600 font-medium">Free plan — no monthly fee, {feeText(localTiers?.free?.feePercentage)}</span>
               ) : requiredPlan === 'growth' ? (
-                <span className="text-blue-600 font-medium">Requires Pro plan — {String(formatCurrency(Number(localTiers?.growth?.price), selectedCountry))}/mo, {String(localTiers?.growth?.feePercentage)}% per transaction</span>
+                <span className="text-blue-600 font-medium">Requires Pro plan — {String(formatCurrency(Number(localTiers?.growth?.price), selectedCountry))}/mo, {feeText(localTiers?.growth?.feePercentage)}</span>
               ) : (
-                <span className="text-brand-600 font-medium">Requires Premium plan — {String(formatCurrency(Number(localTiers?.business?.price), selectedCountry))}/mo, {String(localTiers?.business?.feePercentage)}% per transaction</span>
+                <span className="text-brand-600 font-medium">Requires Premium plan — {String(formatCurrency(Number(localTiers?.business?.price), selectedCountry))}/mo, {feeText(localTiers?.business?.feePercentage)}</span>
               )}
             </p>
           </div>
