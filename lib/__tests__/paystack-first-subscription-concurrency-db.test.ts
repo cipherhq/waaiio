@@ -93,14 +93,22 @@ beforeAll(async () => {
   PRICE_MINOR = Math.round(Number(ng.price) * 100);
   expect(PRICE_MINOR).toBeGreaterThan(0);
   // A config version, in force from just before the test payments, that carries the included
-  // allowance for growth in NGN (the replayed history may not configure it).
+  // allowance for growth in NGN (the replayed history may not configure it). It must be the
+  // newest version in force at the payments' paid_at (one minute ago): a freshly replayed
+  // database can hold a version created only minutes earlier, so go just after the newest one.
   await q(`INSERT INTO public.platform_config_versions (config_snapshot, effective_from)
     SELECT COALESCE((SELECT config_snapshot FROM public.platform_config_versions ORDER BY effective_from DESC LIMIT 1), '{}'::jsonb)
       || jsonb_build_object(
         'subscription_included_minor_by_tier_currency', jsonb_build_object('growth', jsonb_build_object('NGN', $1::int)),
         'messaging_pricing', COALESCE((SELECT config_snapshot -> 'messaging_pricing' FROM public.platform_config_versions
           ORDER BY effective_from DESC LIMIT 1), '{}'::jsonb) || '{"NGN": {}}'::jsonb),
-      now() - interval '10 minutes'`, [INCLUDED_MINOR]);
+      GREATEST(now() - interval '10 minutes',
+        (SELECT max(effective_from) + interval '1 millisecond' FROM public.platform_config_versions
+          WHERE effective_from <= now() - interval '90 seconds'))`, [INCLUDED_MINOR]);
+  const [newest] = await q(`SELECT (config_snapshot -> 'subscription_included_minor_by_tier_currency') IS NOT NULL AS ok
+    FROM public.platform_config_versions WHERE effective_from <= now() - interval '60 seconds'
+    ORDER BY effective_from DESC LIMIT 1`);
+  expect(newest?.ok).toBe(true);
 });
 
 beforeEach(() => {
