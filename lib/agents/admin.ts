@@ -34,7 +34,7 @@ const REFUSALS: Record<string, { status: number; error: string }> = {
   country_mismatch: { status: 409, error: 'The agent and the shop must be in the same country.' },
   no_agent: { status: 409, error: 'This shop has no agent to remove.' },
   unchanged: { status: 409, error: 'This shop already has that agent.' },
-  shop_has_agent: { status: 409, error: 'This shop already belongs to another agent. A shop can’t change agent.' },
+  shop_has_agent: { status: 409, error: 'This shop was already linked to another agent. A shop can’t change agent.' },
   invalid: { status: 400, error: 'Invalid request.' },
 };
 
