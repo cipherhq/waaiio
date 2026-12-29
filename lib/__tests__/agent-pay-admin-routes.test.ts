@@ -165,7 +165,7 @@ describe('agent admin writes: inputs and plain-word refusals', () => {
     h.rpc.mockResolvedValue({ data: null, error: { message: 'agent_refused: shop_has_agent' } });
     const res = await links.POST(req('/api/admin/agents/links', 'POST', { businessId: SHOP, agentId: AG, reason: 'moving', stepUpId: SU }));
     expect(res.status).toBe(409);
-    expect(await res.json()).toEqual({ error: 'This shop already belongs to another agent. A shop can’t change agent.', code: 'shop_has_agent' });
+    expect(await res.json()).toEqual({ error: 'This shop was already linked to another agent. A shop can’t change agent.', code: 'shop_has_agent' });
   });
 
   it('link: removing the agent sends null; a non-id agent or shop is refused before the database', async () => {

@@ -988,6 +988,10 @@ describe('Onboarding verify: paid subscription failure paths', () => {
                 return Promise.resolve({ data: null, error: null });
               });
             }
+            // The pending-row write is an insert-if-absent (upsert ignoreDuplicates + maybeSingle).
+            if (prop === 'maybeSingle' && table === 'subscriptions') {
+              return vi.fn(() => Promise.resolve(opts.subscriptionUpsert ?? { data: { id: 'sub-test-1' }, error: null }));
+            }
             if (prop === 'then') {
               return (resolve: (v: unknown) => void) => {
                 if (table === 'business_capabilities') {
