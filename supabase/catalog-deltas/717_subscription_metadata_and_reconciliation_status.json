@@ -1,0 +1,34 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [],
+    "default": "'{}'::jsonb",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "jsonb"
+   },
+   "after_sha256": "0c0bca4211e8bff8dac8edacf710386b0b5172224b544a42742acbb07415e85c",
+   "identity": "column:public.subscriptions.metadata",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (status = ANY (ARRAY['received'::text, 'processing'::text, 'completed'::text, 'failed'::text, 'reconciliation_required'::text]))",
+    "validated": true
+   },
+   "after_sha256": "8493d935883c0da26f95f0a3ba0eceb22ed7a541c6748759a71d38b38ef92768",
+   "identity": "constraint:public.processed_webhook_events.processed_webhook_events_status_check",
+   "operation": "modify"
+  }
+ ],
+ "migration": "717_subscription_metadata_and_reconciliation_status.sql",
+ "migration_sha256": "1bd0c2aee1c1a62ea879f61e6629e3819a2ed07d78352649377dfc7b116ce8cd",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}

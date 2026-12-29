@@ -422,12 +422,16 @@ export async function GET(request: NextRequest) {
     // ── Paystack provider-managed reconciliation (#176) ──
     // Consumes parked webhook evidence where invoice identity was unresolved
     // at charge.success time. Uses the production reconcilePaystackEvent helper.
+    // Oldest-tried first, and each non-finalized row is re-stamped below, so the bounded batch
+    // rotates: parks that never resolve here (e.g. platform charges with no customer
+    // subscription) cannot crowd out newer ones. Parks are stored since M717.
     const { data: unresolvedEvents } = await supabase
       .from('processed_webhook_events')
       .select('id, event_id, last_error')
       .eq('gateway', 'paystack')
       .eq('status', 'reconciliation_required')
       .in('event_type', ['provider_managed_invoice_unresolved', 'unresolved_recurring_charge'])
+      .order('last_attempted_at', { ascending: true, nullsFirst: true })
       .limit(20); // Bounded batch
 
     for (const evt of unresolvedEvents || []) {
@@ -467,11 +471,18 @@ export async function GET(request: NextRequest) {
         }
         cron.itemCompleted({ type: 'reconciliation', eventId: evt.event_id, result: result.alreadyFinalized ? 'already_finalized' : 'finalized' });
         retried++;
-      } else if (result.action === 'skipped') {
-        cron.itemSkipped({ type: 'reconciliation', eventId: evt.event_id, reason: result.reason });
-        skipped++;
       } else {
-        cron.itemFailed(result.reason, { type: 'reconciliation', eventId: evt.event_id });
+        if (result.action === 'skipped') {
+          cron.itemSkipped({ type: 'reconciliation', eventId: evt.event_id, reason: result.reason });
+          skipped++;
+        } else {
+          cron.itemFailed(result.reason, { type: 'reconciliation', eventId: evt.event_id });
+        }
+        // Rotate it to the back of the queue; it stays parked for the next pass or a person.
+        await supabase.from('processed_webhook_events')
+          .update({ last_attempted_at: new Date().toISOString() })
+          .eq('id', evt.id)
+          .eq('status', 'reconciliation_required');
       }
     }
 
