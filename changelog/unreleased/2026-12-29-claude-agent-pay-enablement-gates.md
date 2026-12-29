@@ -10,13 +10,13 @@
   - **7. Keyboard access.** On `admin/src/pages/Agents.tsx` the agent opens from a real button, so it works from the keyboard (WCAG 2.1.1).
   - **8. Term label.** The shop's "N of …" label uses the country's `term_months` (now returned by `admin_agent_detail`).
   - **A shop can't change agent (Owner decision 2026-12-29, "shop cant change agent").** `admin_set_business_agent` refuses to link a shop that has, or ever had, an agent to a different agent. The admin sees "This shop already belongs to another agent. A shop can’t change agent." Removing the agent, and re-linking the same agent, still work.
-  - **The agent who held the shop earns the month (Owner decision 2026-12-29, "Old agent earns May").** If an agent's link ends (removed, or an older switch) after a month ended but before that month was accrued, that agent still earns it; a link that ended during the month does not. Such a link also counts toward that agent's band-2 paying-shop number for the month.
+  - **The agent who held the shop earns the month (Owner decision 2026-12-29, "Old agent earns May").** If an agent's link ends (removed, or an older switch) after a month ended but before that month was accrued, that agent still earns it; a link that ended during the month does not. The band-2 paying-shop number uses the same rule: only shops that held the month count (linked before it ended, and still linked or unlinked only after it ended).
   - Four functions are rewritten in place, each guarded on its exact live body: `accrue_agent_commission` (M715), `complete_subscription_cancel_refund` (M712), `admin_agent_detail` (M715) and `admin_set_business_agent` (M715).
 - **Why:** #1614 says every gate must be fixed before any country gets an `agent_commission_settings` row (Owner: "before switching it on for Nigeria fix that too").
 - **What it affects:**
   - Agent accrual, subscription refund completion and the admin agent detail. All are inert until a country is enabled.
   - The column rename has no app reader.
-  - Tests: new `lib/__tests__/agent-pay-gates-db.test.ts` (19, with a CI step). `agent-commission-db`, `subscription-cancel-refund-db` and `agent-pay-admin-715-db` are updated for the column name, link dates and rollback order. The M715 F1 test now removes and re-links the same agent, because switching agents is refused.
+  - Tests: new `lib/__tests__/agent-pay-gates-db.test.ts` (23, with a CI step). `agent-commission-db`, `subscription-cancel-refund-db` and `agent-pay-admin-715-db` are updated for the column name, link dates and rollback order. The M715 F1 test now removes and re-links the same agent, because switching agents is refused.
 - **What could break:**
   - Running M715's or M712's rollback without first running M716's. The order is M716, then M715, then M712.
   - A future caller of the dropped public payout wrappers. It must use the admin step-up functions instead.

@@ -9,7 +9,8 @@
  *  - gate 5 (Owner decision 2026-12-29): a month that ended before the shop was linked is not credited; the
  *    month the link happened in is; a new agent after a switch gets nothing for months before its link.
  *  - Owner decision 2026-12-29 ("Old agent earns May"): the agent who held the shop for a month earns it, even
- *    when its link ended (switch or removal) after that month ended but before it was accrued.
+ *    when its link ended (switch or removal) after that month ended but before it was accrued. The band-2
+ *    paying-shop count uses the same "held the month" rule.
  *  - gate 3 (B2): two accrual runs at the same time write one row and report 1 + 0, not 1 + 1.
  *  - gate 2: accrual and refund completion on the same payment serialize, in both orders, in two real
  *    sessions: refund first → the refunded month is never accrued; accrual first → its row is reversed.
@@ -223,6 +224,35 @@ describe(`M${MIG} gate 5: an agent earns only for months that ended after the sh
   });
 });
 
+describe(`M${MIG} band 2 counts only the agent's shops that held the month`, () => {
+  /** Shop 1 (linked March) and shop 2 for the same agent; band 2 from clock month 2 with 2 paying shops. */
+  function mayBandForShop1(shop2: (biz: string) => string) {
+    const one = shopRows({ assignedAt: `timestamptz '2026-03-01 00:00+00'` });
+    const two = shopRows({ assignedAt: `timestamptz '2026-01-01 00:00+00'`, agent: one.s.agent });
+    const out = lines(sql(`BEGIN; ${one.script} ${two.script} ${shop2(two.s.biz)}
+      UPDATE public.agent_commission_settings SET band2_from_month = 2, band2_min_paying_shops = 2 WHERE country_code = 'ZX';
+      SELECT agent_private.accrue_agent_commission(${AS_OF});
+      SELECT band || '|' || amount_minor FROM public.agent_commission_ledger WHERE business_id = '${one.s.biz}';
+      ROLLBACK;`));
+    return out.at(-1);
+  }
+
+  it('a shop linked after May ended does NOT count toward May\u2019s band 2', () => {
+    expect(mayBandForShop1(biz => `UPDATE public.business_agents SET assigned_at = timestamptz '2026-06-02 09:00+00' WHERE business_id = '${biz}';`))
+      .toBe(`1|${PRO_B1}`);
+  });
+
+  it('a link that held May and ended after it DOES count toward May\u2019s band 2', () => {
+    expect(mayBandForShop1(biz => `UPDATE public.business_agents SET active = false, ended_at = timestamptz '2026-06-02 09:00+00' WHERE business_id = '${biz}';`))
+      .toBe('2|95000');
+  });
+
+  it('a link that ended during May does not count', () => {
+    expect(mayBandForShop1(biz => `UPDATE public.business_agents SET active = false, ended_at = timestamptz '2026-05-20 09:00+00' WHERE business_id = '${biz}';`))
+      .toBe(`1|${PRO_B1}`);
+  });
+});
+
 describe(`M${MIG} Owner decision 2026-12-29: a shop can't change agent`, () => {
   const hash = (params: Record<string, unknown>) => createHash('sha256').update(stableStringify(params)).digest('hex');
   function adminRow(id: string) {
@@ -281,6 +311,21 @@ describe(`M${MIG} Owner decision 2026-12-29: a shop can't change agent`, () => {
     expect(out.at(-2)).toBe('true');                    // the step-up for the refused link is unused
     expect(out.at(-1)).toBe('1');                       // only the first link's audit row
   });
+
+  it('two admins linking one shop to different agents at the same moment: exactly one link', async () => {
+    const r = scenario(() => '');
+    sql(`${r.base} COMMIT;`);
+    const tag = (t: string) => `m${MIG}-${t}-${r.s.biz.slice(0, 8)}`;
+    const a = session(tag('la'), `BEGIN; ${link(r.admin, r.s.biz, r.s.agent, 'first admin')} SELECT pg_sleep(3); COMMIT;`);
+    await waitFor(`application_name = '${tag('la')}' AND query LIKE '%pg_sleep%' AND state = 'active'`, 'A to hold the shop');
+    const b = session(tag('lb'), `BEGIN; ${link(r.admin, r.s.biz, r.other, 'second admin')} COMMIT;`).then(() => 'linked', e => String(e));
+    await waitFor(`application_name = '${tag('lb')}' AND wait_event_type = 'Lock'`, 'B to wait on A');
+    const [ra, rb] = await Promise.all([a, b]);
+    expect(JSON.parse(lines(ra)[0]).changed).toBe(true);
+    expect(rb).toContain('agent_refused: shop_has_agent');
+    expect(sql(`SELECT string_agg(agent_id::text || ':' || active, ',') FROM public.business_agents WHERE business_id = '${r.s.biz}'`))
+      .toBe(`${r.s.agent}:true`);
+  }, 30_000);
 
   it('re-linking the same agent after removal is still allowed', () => {
     const r = scenario(({ admin, s }) => `${link(admin, s.biz, s.agent, 'signed them up')} ${link(admin, s.biz, null, 'paused')}

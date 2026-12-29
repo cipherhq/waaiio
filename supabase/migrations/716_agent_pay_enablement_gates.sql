@@ -180,8 +180,10 @@ BEGIN
         FROM public.business_agents ba2
         JOIN public.subscription_payments p2 ON p2.business_id = ba2.business_id
        WHERE ba2.agent_id = r.agent_id
-         -- M716: also the agent's links that ended after this month ended (they held the month).
+         -- M716: count the agent's shops that HELD this month, the same rule the accrual above uses:
+         -- linked before the month ended, and still linked or unlinked only after it ended.
          AND (ba2.active OR ba2.ended_at >= v_month_end)
+         AND ba2.assigned_at < v_month_end
          AND p2.status = 'success' AND p2.action IN ('upgrade','renewal') AND p2.amount > 0
          AND COALESCE(p2.period_start, p2.created_at) < v_month_end
          AND COALESCE(p2.period_end, p2.created_at + INTERVAL '1 month') > v_month_start
