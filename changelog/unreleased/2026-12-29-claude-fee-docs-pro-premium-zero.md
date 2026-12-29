@@ -1,6 +1,0 @@
-## 2026-12-29 — Fee docs record the 2026-12-29 Owner fee decision (Pro and Premium 0%)
-
-- **What changed:** `docs/MERCHANT_PAYMENT_CUSTODY_POLICY.md` (fee rule 1, its status list and heading, plus a note under rule 3) and the "Fee and trial model" bullet in `AGENTS.md`. They now say: Starter 3%, Pro and Premium 0% in every country because they pay a subscription, and Nigeria has its own Starter rate set per country in `country_fee`. Until now they said Starter 3%, Pro 1.5%, Premium 1%. The source is the Owner decision recorded in issue #1646 (comment 8172967929, 2026-12-29), already live in the commercial config. Nothing else changes: the trial rule (it never waives the fee), the `country_fee` precedence, the direct bank transfer exception, the gateway-fee rule and the two custody routes. A note under rule 3 says that putting a Pro or Premium rate back above 0% needs a new Owner decision.
-- **Why:** the docs still listed the old rates after the Owner's 2026-12-29 change, and agents and reviewers treat these files as the rule.
-- **What it affects:** documentation only. No code, config, migration, payment or bot change. `AGENTS.md` stays under the 60,000-byte limit.
-- **What could break:** nothing at runtime. A reviewer reading an older PR description with 1.5%/1% should follow this doc.

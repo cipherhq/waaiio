@@ -1,5 +1,0 @@
-## 2026-12-29 — acc-198 FOR UPDATE test: start the second writer only after the first holds the lock
-
-- **What changed:** `lib/__tests__/acc-198-promo-routing-db.test.ts`, the test "two concurrent routing updates: one blocks until the other commits (FOR UPDATE)". It used to start connection A (update to SECOND, sleep 2s, commit) and connection B (update to THIRD) at the same moment. Nothing made A take the row lock first, so B sometimes committed first and the final value was SECOND, failing with "expected 'SECOND' to be 'THIRD'". Connection A now starts first. The test polls `pg_stat_activity` until A is sleeping inside its transaction, which means it already holds the row lock, and only then starts B. B must then wait on the lock and write last.
-- **What it affects:** test code only. No product code, migration or assertion is changed, and the expected final value is still THIRD. It removes a red "Orphaned DB safety suites (disposable PG)" job that has blocked unrelated PRs (for example #1647).
-- **What could break:** if A never reaches its sleep within 10 seconds, the test now fails with a clear message instead of racing.
