@@ -49,10 +49,21 @@ const mockSupabase = {
         resolve({ error: null, count: 1 });
       return eqChain;
     });
+    // subscription.create looks up rows with .limit(): honour the code filters it uses, so a row
+    // holding a different code is not returned (no row = unmatched, as on the database).
+    const eqs: Record<string, unknown> = {};
+    const nulls: string[] = [];
     chain.select = vi.fn(() => chain);
-    chain.eq = vi.fn(() => chain);
-    chain.is = vi.fn(() => chain);
+    chain.eq = vi.fn((c: string, v: unknown) => { eqs[c] = v; return chain; });
+    chain.is = vi.fn((c: string, v: unknown) => { if (v === null) nulls.push(c); return chain; });
     chain.in = vi.fn(() => chain);
+    chain.limit = vi.fn(async () => {
+      const row = table === 'subscriptions' ? (mockSubResult as Record<string, unknown> | null) : null;
+      const hit = !!row
+        && (!('paystack_subscription_code' in eqs) || row.paystack_subscription_code === eqs.paystack_subscription_code)
+        && nulls.every((c) => row[c] == null);
+      return { data: hit ? [row] : [], error: null };
+    });
     chain.maybeSingle = vi.fn(async () => {
       if (table === 'subscriptions') return { data: mockSubResult, error: null };
       return { data: null, error: null };
@@ -155,7 +166,10 @@ describe('subscription.create matching', () => {
     mockSubResult = { id: 's4', business_id: 'b4', paystack_subscription_code: 'SUB_original' };
     const { logger } = await import('@/lib/logger');
     await POST(makeReq('subscription.create', { subscription_code: 'SUB_conflict', customer: { customer_code: 'CUS_4' } }) as never);
-    expect(vi.mocked(logger.warn)).toHaveBeenCalledWith(expect.stringContaining('existing code differs'), expect.anything());
+    // A row already linked to another code is not a candidate at all: nothing matches, the event
+    // fails for retry/reconciliation, and nothing is written.
+    expect(vi.mocked(logger.warn)).toHaveBeenCalledWith(expect.stringContaining('no matching DB subscription'), expect.anything());
+    expect(rpcCalls.find(c => c.fn === 'fail_webhook_event')).toBeDefined();
     expect(updateCalls.filter(c => c.table === 'subscriptions')).toHaveLength(0);
   });
 

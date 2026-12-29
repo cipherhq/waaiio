@@ -76,6 +76,17 @@ const mockSupabase = {
       if (table === 'subscriptions') return platformResult;
       return { data: null, error: null };
     });
+    // subscription.create looks up platform rows with .limit(): honour its code filters.
+    chain.limit = vi.fn(async () => {
+      if (table !== 'subscriptions') return { data: [], error: null };
+      if (platformResult.error) return { data: null, error: platformResult.error };
+      const row = platformResult.data;
+      const code = filters.find((f) => f.startsWith('paystack_subscription_code='));
+      const hit = !!row
+        && (!code || `paystack_subscription_code=${row.paystack_subscription_code}` === code)
+        && (!filters.includes('paystack_subscription_code IS null') || row.paystack_subscription_code == null);
+      return { data: hit ? [row] : [], error: null };
+    });
     chain.maybeSingle = vi.fn(async () => {
       if (table === 'subscriptions') return platformResult;
       if (table === 'customer_subscriptions') return customerResult;
