@@ -11,6 +11,9 @@ import { logAdminAudit } from '@/lib/admin-audit';
 import { billingPeriodEndFrom, ALL_BILLING_INTERVALS, type BillingInterval } from '@/lib/payments/billingInterval';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
+/** Non-active states whose saved Paystack subscription code a new checkout replaces. */
+const STALE_CODE_STATUSES = ['cancelled', 'expired', 'past_due'];
+
 /**
  * Who a verification runs for. The browser route passes the signed-in user and their
  * cookie-scoped client. The Paystack webhook passes the owner named in the server-set charge
@@ -474,15 +477,16 @@ export async function runOnboardingVerify(
           upsertData.stripe_customer_id = null;
           upsertData.billing_interval = billingInterval;
           if (paystackCustomerCode) upsertData.paystack_customer_code = paystackCustomerCode;
-          // A new checkout starts a new Paystack subscription, so a cancelled or expired row's old
-          // subscription code is stale and would stop subscription.create linking the new one. Clear it
-          // only while the row is still cancelled/expired (a conditional write, so a link a concurrent
-          // activation's subscription.create has just made is never wiped).
-          if (existingSub && (existingSub.status === 'cancelled' || existingSub.status === 'expired')) {
+          // A new checkout starts a new Paystack subscription, so a cancelled, expired or past_due row's
+          // old subscription code is stale and would stop subscription.create linking the new one
+          // (past_due reaches here too: the subscribe route does not block it). Clear it only while the
+          // row is still in one of those states (a conditional write; subscription.create links only
+          // active rows, so a link a concurrent activation has just made is never wiped).
+          if (existingSub && STALE_CODE_STATUSES.includes(existingSub.status)) {
             const { error: staleCodeErr } = await service.from('subscriptions')
               .update({ paystack_subscription_code: null })
               .eq('id', existingSub.id)
-              .in('status', ['cancelled', 'expired']);
+              .in('status', STALE_CODE_STATUSES);
             if (staleCodeErr) {
               console.warn('[ONBOARDING-VERIFY] Stale Paystack subscription code clear failed:', staleCodeErr);
               return NextResponse.json(

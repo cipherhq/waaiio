@@ -182,17 +182,19 @@ export async function POST(request: NextRequest) {
                   .limit(2);
                 if (linked.error) return { data: null, error: linked.error };
                 if ((linked.data ?? []).length === 1) return { data: linked.data![0], error: null };
-                // Otherwise only an active Paystack row of this customer that is not linked yet. A
-                // customer code can belong to several shops (one owner email): more than one unlinked
-                // candidate is ambiguous, so nothing is linked (fail closed; Paystack retries).
+                // Otherwise only the ONE unlinked Paystack row of this customer, and only when it is
+                // active and its amount and interval match Paystack's plan. A customer code can belong
+                // to several shops (one owner email), so ANY other unlinked row of that customer that is
+                // still live (pending checkout, active or past_due) makes it ambiguous: nothing is
+                // linked (fail closed) and Paystack retries until only one candidate is left.
                 const candidates = await supabase
                   .from('subscriptions')
-                  .select('id, business_id, paystack_subscription_code, current_period_end, status')
+                  .select('id, business_id, paystack_subscription_code, current_period_end, status, amount, billing_interval')
                   .eq('paystack_customer_code', custCode)
                   .eq('gateway', 'paystack')
-                  .eq('status', 'active')
+                  .in('status', ['active', 'pending', 'past_due'])
                   .is('paystack_subscription_code', null)
-                  .limit(2);
+                  .limit(3);
                 if (candidates.error) return { data: null, error: candidates.error };
                 const rows = candidates.data ?? [];
                 if (rows.length > 1) {
@@ -201,7 +203,18 @@ export async function POST(request: NextRequest) {
                   });
                   return { data: null, error: null } as { data: null; error: null };
                 }
-                return { data: rows[0] ?? null, error: null };
+                const row = rows[0];
+                if (!row || row.status !== 'active') return { data: null, error: null } as { data: null; error: null };
+                const plan = data.plan as Record<string, unknown> | undefined;
+                const providerMinor = Number(data.amount ?? plan?.amount);
+                const providerInterval = ({ monthly: 'month', quarterly: 'quarter', annually: 'year' } as Record<string, string>)[String(plan?.interval ?? '')];
+                if (!(Math.abs(providerMinor / 100 - Number(row.amount)) <= 0.01) || providerInterval !== (row.billing_interval ?? 'month')) {
+                  logger.error('[PAYSTACK-WEBHOOK] subscription.create: plan amount/interval does not match the unlinked subscription', {
+                    subCode, custCode, subscriptionId: row.id,
+                  });
+                  return { data: null, error: null } as { data: null; error: null };
+                }
+                return { data: row, error: null };
               })()
             : subCode
               ? supabase
@@ -628,6 +641,12 @@ export async function POST(request: NextRequest) {
         wh.ignored('Invoice event without a transaction reference or invoice code');
         return NextResponse.json({ received: true });
       }
+      // Only a paid, successful invoice can renew. Anything else is acknowledged WITHOUT a claim, so
+      // it cannot use up the claim key of the paid invoice.update that may follow on the same reference.
+      if (!(data.paid === true && data.status === 'success')) {
+        wh.ignored('Unpaid invoice.update');
+        return NextResponse.json({ received: true });
+      }
       const invEventId = `paystack-${event}-${invKey}`;
       const { data: invClaimResult, error: invClaimErr } = await supabase.rpc('claim_webhook_event', {
         p_event_id: invEventId, p_gateway: 'paystack', p_event_type: event,
@@ -679,7 +698,6 @@ export async function POST(request: NextRequest) {
     const supabase = createServiceClient();
 
     // ── State machine: atomically claim the event ──
-    eventId = `paystack-${reference}`;
     const resetRow = {
       gateway: 'paystack',
       event_type: event,
@@ -688,36 +706,47 @@ export async function POST(request: NextRequest) {
       first_received_at: new Date().toISOString(),
       last_attempted_at: new Date().toISOString(),
     };
-    const claimRow = { event_id: eventId, ...resetRow };
     // Insert the claim; an existing row is left as it is (ignoreDuplicates) so a completed event is
     // never reset to processing by a redelivery. A row that is not completed (failed or in progress)
     // is reset exactly as before, by a write that cannot touch a completed row.
-    let { data: claimed, error: claimError } = await supabase
-      .from('processed_webhook_events')
-      .upsert(claimRow, { onConflict: 'event_id', ignoreDuplicates: true })
-      .select('id, status, attempts')
-      .single();
-    if (claimError?.code === 'PGRST116') {
-      const reset = await supabase
+    const claimEvent = async (id: string) => {
+      let { data: row, error } = await supabase
         .from('processed_webhook_events')
-        .update(resetRow)
-        .eq('event_id', eventId)
-        .neq('status', 'completed')
-        .select('id, status, attempts')
-        .maybeSingle();
-      if (reset.error || reset.data) {
-        claimed = reset.data;
-        claimError = reset.error;
-      } else {
-        // No row to reset: it is completed (the conditional write skipped it).
-        const existing = await supabase
+        .upsert({ event_id: id, ...resetRow }, { onConflict: 'event_id', ignoreDuplicates: true })
+        .select('id, status, attempts, event_type')
+        .single();
+      if (error?.code === 'PGRST116') {
+        const reset = await supabase
           .from('processed_webhook_events')
-          .select('id, status, attempts')
-          .eq('event_id', eventId)
-          .single();
-        claimed = existing.data;
-        claimError = existing.error;
+          .update(resetRow)
+          .eq('event_id', id)
+          .neq('status', 'completed')
+          .select('id, status, attempts, event_type')
+          .maybeSingle();
+        if (reset.error || reset.data) {
+          row = reset.data;
+          error = reset.error;
+        } else {
+          // No row to reset: it is completed (the conditional write skipped it).
+          const existing = await supabase
+            .from('processed_webhook_events')
+            .select('id, status, attempts, event_type')
+            .eq('event_id', id)
+            .single();
+          row = existing.data;
+          error = existing.error;
+        }
       }
+      return { row, error };
+    };
+    eventId = `paystack-${reference}`;
+    let { row: claimed, error: claimError } = await claimEvent(eventId);
+    // The reference key carries no event type. When it holds a COMPLETED event of another type
+    // (e.g. charge.failed, then charge.success for the same reference), this event is claimed under
+    // its own typed key instead, so neither suppresses the other and neither is processed twice.
+    if (!claimError && claimed?.status === 'completed' && claimed.event_type && claimed.event_type !== event) {
+      eventId = `paystack-${event}-${reference}`;
+      ({ row: claimed, error: claimError } = await claimEvent(eventId));
     }
 
     // Unique constraint violation = another instance is processing

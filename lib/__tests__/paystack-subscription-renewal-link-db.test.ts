@@ -209,6 +209,58 @@ describe('Paystack renewal linking on real PostgreSQL', () => {
     expect((await subRow(w.biz)).paystack_subscription_code).toBe(subCode);
   });
 
+  it('a new checkout after a past_due subscription clears the stale code and links the new one', async () => {
+    const w = await world();
+    await q(`INSERT INTO public.subscriptions (business_id, plan, status, gateway, currency, amount, paystack_subscription_code,
+      paystack_customer_code, current_period_start, current_period_end)
+      VALUES ($1, 'growth', 'past_due', 'paystack', 'NGN', 1, $2, $3, now() - interval '40 days', now() - interval '10 days')`,
+    [w.biz, code('SUB'), w.cust]);
+    expect((await fromBrowser(w)).status).toBe(200);
+    expect(await subRow(w.biz)).toMatchObject({ status: 'active', paystack_subscription_code: null, paystack_customer_code: w.cust });
+    const subCode = code('SUB');
+    expect((await subscriptionCreate(w.cust, subCode)).status).toBe(200);
+    expect((await subRow(w.biz)).paystack_subscription_code).toBe(subCode);
+  });
+
+  it("two shops of one owner: A active, B's checkout still pending; neither subscription.create links until it is unambiguous", async () => {
+    const cust = code('CUS');
+    const a = await world(cust);
+    const b = await world(cust);
+    expect((await fromBrowser(a)).status).toBe(200);
+    // B's verify has written its pending row (same customer code) but not activated yet.
+    await q(`INSERT INTO public.subscriptions (business_id, plan, status, gateway, currency, amount, billing_interval, paystack_customer_code,
+      current_period_start, current_period_end)
+      VALUES ($1, 'growth', 'pending', 'paystack', 'NGN', $2, 'month', $3, now(), now() + interval '30 days')`, [b.biz, PRICE_MINOR / 100, cust]);
+    const aCode = code('SUB');
+    const bCode = code('SUB');
+    // Either shop's subscription.create arriving now is ambiguous: fail closed, Paystack retries.
+    expect((await subscriptionCreate(cust, bCode)).status).toBe(500);
+    expect((await subscriptionCreate(cust, aCode)).status).toBe(500);
+    expect((await subRow(a.biz)).paystack_subscription_code).toBeNull();
+    expect((await subRow(b.biz)).paystack_subscription_code).toBeNull();
+    // B's checkout is abandoned (row expires): A is now the only live row and links on the retry.
+    await q(`UPDATE public.subscriptions SET status = 'expired' WHERE business_id = $1`, [b.biz]);
+    expect((await subscriptionCreate(cust, aCode)).status).toBe(200);
+    expect((await subRow(a.biz)).paystack_subscription_code).toBe(aCode);
+    expect((await subRow(b.biz)).paystack_subscription_code).toBeNull();
+  });
+
+  it("subscription.create whose plan amount or interval differs from the one unlinked row links nothing", async () => {
+    const w = await world();
+    expect((await fromBrowser(w)).status).toBe(200);
+    const other = (subCode: string, amount: number, interval: string) => signed('subscription.create', {
+      domain: 'test', status: 'active', subscription_code: subCode, amount,
+      plan: { plan_code: 'PLN_synthetic', interval, currency: 'NGN', amount },
+      customer: { customer_code: w.cust, email: 'owner@example.test' },
+    });
+    expect((await other(code('SUB'), PRICE_MINOR + 100, 'monthly')).status).toBe(500);
+    expect((await other(code('SUB'), PRICE_MINOR, 'annually')).status).toBe(500);
+    expect((await subRow(w.biz)).paystack_subscription_code).toBeNull();
+    const subCode = code('SUB');
+    expect((await subscriptionCreate(w.cust, subCode)).status).toBe(200);
+    expect((await subRow(w.biz)).paystack_subscription_code).toBe(subCode);
+  });
+
   it('a renewal charge for the linked code extends the period exactly once', async () => {
     const w = await world();
     expect((await fromBrowser(w)).status).toBe(200);
@@ -449,5 +501,53 @@ describe('Paystack renewal from invoice.update on real PostgreSQL', () => {
     const ref = `T-renew-${randomUUID()}`;
     expect((await invoiceEvent('invoice.update', { subCode: s.subCode, cust: s.cust, ref, paid: false })).status).toBe(200);
     await expectNotRenewed(s);
+  });
+
+  it('an unpaid invoice.update then a paid one on the same reference renews exactly once', async () => {
+    const s = await linkedShop();
+    const ref = `T-renew-${randomUUID()}`;
+    expect((await invoiceEvent('invoice.update', { subCode: s.subCode, cust: s.cust, ref, paid: false })).status).toBe(200);
+    await expectNotRenewed(s);
+    expect(await q(`SELECT 1 FROM public.processed_webhook_events WHERE event_id = $1`, [`paystack-invoice.update-${ref}`])).toHaveLength(0);
+    const paidAt = paystackHasRenewal(ref, s.cust);
+    expect((await invoiceEvent('invoice.update', { subCode: s.subCode, cust: s.cust, ref })).status).toBe(200);
+    await expectRenewedOnce(s, ref, paidAt);
+    expect((await invoiceEvent('invoice.update', { subCode: s.subCode, cust: s.cust, ref })).status).toBe(200);
+    await expectRenewedOnce(s, ref, paidAt);
+  });
+
+  it('a month renewal is checked against the amount bound at checkout, not the current list price', async () => {
+    // The shop's checkout bound an amount that differs from today's list price (as after a price change).
+    const s = await linkedShop();
+    const BOUND_MINOR = PRICE_MINOR + 700;
+    await q(`UPDATE public.subscriptions SET amount = $2 WHERE id = $1`, [s.before.id, BOUND_MINOR / 100]);
+    const ref = `T-renew-${randomUUID()}`;
+    const paidAt = paystackHasRenewal(ref, s.cust, { amount: BOUND_MINOR });
+    expect((await invoiceEvent('invoice.update', { subCode: s.subCode, cust: s.cust, ref, bodyAmount: BOUND_MINOR })).status).toBe(200);
+    const after = await subRow(s.biz);
+    expect(new Date(after.current_period_start).toISOString()).toBe(new Date(paidAt).toISOString());
+    const [ev] = await q(`SELECT amount FROM public.subscription_payments WHERE provider_reference = $1`, [ref]);
+    expect(ev.amount).toBe(BOUND_MINOR);
+    // A charge at the list price (not the bound amount) is refused and parked.
+    const ref2 = `T-renew-${randomUUID()}`;
+    paystackHasRenewal(ref2, s.cust, { amount: PRICE_MINOR });
+    await invoiceEvent('invoice.update', { subCode: s.subCode, cust: s.cust, ref: ref2 });
+    expect(await q(`SELECT 1 FROM public.subscription_payments WHERE provider_reference = $1`, [ref2])).toHaveLength(0);
+  });
+
+  it('a completed charge.failed on a reference does not suppress a later charge.success for it', async () => {
+    const s = await linkedShop();
+    const ref = `T-renew-${randomUUID()}`;
+    expect((await signed('charge.failed', { reference: ref, status: 'failed', amount: PRICE_MINOR, currency: 'NGN',
+      customer: { customer_code: s.cust }, subscription: { subscription_code: s.subCode } })).status).toBe(200);
+    const [failed] = await q(`SELECT status, event_type FROM public.processed_webhook_events WHERE event_id = $1`, [`paystack-${ref}`]);
+    expect(failed).toMatchObject({ status: 'completed', event_type: 'charge.failed' });
+    const paidAt = paystackHasRenewal(ref, s.cust);
+    expect((await renewalCharge(ref, s.cust, paidAt, s.subCode)).status).toBe(200);
+    await expectRenewedOnce(s, ref, paidAt);
+    expect((await renewalCharge(ref, s.cust, paidAt, s.subCode)).status).toBe(200); // redelivery: no second renewal
+    await expectRenewedOnce(s, ref, paidAt);
+    const [ok] = await q(`SELECT status FROM public.processed_webhook_events WHERE event_id = $1`, [`paystack-charge.success-${ref}`]);
+    expect(ok.status).toBe('completed');
   });
 });

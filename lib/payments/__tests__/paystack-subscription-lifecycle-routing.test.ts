@@ -172,8 +172,9 @@ beforeEach(() => { reset(); vi.clearAllMocks(); });
 
 describe('Platform subscription routing', () => {
   it('1. subscription.create links by customer_code', async () => {
-    platformResult = { data: { id: 'ps1', business_id: 'b1', paystack_subscription_code: null, status: 'active' }, error: null };
+    platformResult = { data: { id: 'ps1', business_id: 'b1', paystack_subscription_code: null, status: 'active', amount: 5000, billing_interval: 'month' }, error: null };
     const res = await POST(makeReq('subscription.create', {
+      plan: { interval: 'monthly', amount: 500000 }, amount: 500000,
       subscription_code: 'SUB_P1',
       customer: { customer_code: 'CUS_P1' },
     }) as never);
@@ -521,10 +522,11 @@ describe('CTO-required additional coverage', () => {
 
   it('22. Platform subscription.create without existing code (initial linking)', async () => {
     platformResult = {
-      data: { id: 'ps_new', business_id: 'b_new', paystack_subscription_code: null, status: 'active' },
+      data: { id: 'ps_new', business_id: 'b_new', paystack_subscription_code: null, status: 'active', amount: 5000, billing_interval: 'month' },
       error: null,
     };
     const res = await POST(makeReq('subscription.create', {
+      plan: { interval: 'monthly', amount: 500000 }, amount: 500000,
       subscription_code: 'SUB_FRESH',
       customer: { customer_code: 'CUS_NEW' },
     }) as never);
