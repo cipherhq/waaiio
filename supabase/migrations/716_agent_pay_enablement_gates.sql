@@ -18,6 +18,8 @@
 --   8. admin_agent_detail returns the country's term_months (the admin screen's "N of <term>").
 --   Owner decision 2026-12-29 ("shop cant change agent"): admin_set_business_agent refuses to link a
 --      shop to a different agent once it has, or ever had, an agent ('agent_refused: shop_has_agent').
+--   Owner decision 2026-12-29 ("Old agent earns May"): the agent who held the shop for a month earns it,
+--      even if their link ended (agent removed) after the month ended but before it was accrued.
 --   (Gate 7 is the admin screen only: admin/src/pages/Agents.tsx.)
 --
 -- IN-PLACE rewrites (each guarded on the exact live body; the rollback restores each body):
@@ -116,12 +118,16 @@ BEGIN
          ORDER BY p.created_at DESC
          LIMIT 1
       ) sp ON true
-     WHERE ba.active
+     -- M716 (Owner decisions 2026-12-29): the agent who HELD the shop for the month earns it.
+     --   gate 5, "yes, only months after the link": a month that ended before assigned_at is never
+     --   credited to that link (the month the link happened in is).
+     --   "Old agent earns May": a link that ended after the month ended still earns that month,
+     --   even when the month is accrued after the link ended. A link that ended during the month
+     --   does not; ended_at of an ended link equals assigned_at of any link that replaced it, so
+     --   exactly one link holds each month.
+     WHERE (ba.active OR ba.ended_at >= v_month_end)
        AND a.active
        AND ba.clock_anchor IS NOT NULL
-       -- M716 gate 5 (Owner decision 2026-12-29, "yes, only months after the link"): an agent earns
-       -- only for a month that ended after the shop was linked to them. A month that ended before
-       -- business_agents.assigned_at is never credited to that link.
        AND ba.assigned_at < v_month_end
        AND NOT EXISTS (
          SELECT 1 FROM public.agent_commission_ledger l
@@ -173,7 +179,9 @@ BEGIN
       SELECT pg_catalog.count(DISTINCT ba2.business_id) INTO v_paying_count
         FROM public.business_agents ba2
         JOIN public.subscription_payments p2 ON p2.business_id = ba2.business_id
-       WHERE ba2.agent_id = r.agent_id AND ba2.active
+       WHERE ba2.agent_id = r.agent_id
+         -- M716: also the agent's links that ended after this month ended (they held the month).
+         AND (ba2.active OR ba2.ended_at >= v_month_end)
          AND p2.status = 'success' AND p2.action IN ('upgrade','renewal') AND p2.amount > 0
          AND COALESCE(p2.period_start, p2.created_at) < v_month_end
          AND COALESCE(p2.period_end, p2.created_at + INTERVAL '1 month') > v_month_start

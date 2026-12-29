@@ -5484,7 +5484,7 @@ jobs:
           test -f lib/__tests__/own-number-s6b-hold-routes-db.test.ts
           createdb --template=waaiio_release_oracle waaiio_s6b_hold_routes_test
           npx vitest run lib/__tests__/own-number-s6b-hold-routes-db.test.ts --testTimeout=60000 --reporter=verbose --reporter=json --outputFile.json=own-number-s6b-routes.json
-          node -e "const r=require('./own-number-s6b-routes.json');if(r.numTotalTests!==17||r.numPassedTests!==17||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 13 passed, 0 skipped');process.exit(1)}console.log('Own-number S6b hold routes: 13 passed, 0 skipped')"
+          node -e "const r=require('./own-number-s6b-routes.json');if(r.numTotalTests!==13||r.numPassedTests!==13||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 13 passed, 0 skipped');process.exit(1)}console.log('Own-number S6b hold routes: 13 passed, 0 skipped')"
       - name: "Own-number S7c change screens: \"Use a different number\" from the real status answer, approved words (rendered)"
         run: |
           set -euo pipefail
@@ -5587,7 +5587,7 @@ jobs:
           test -f lib/__tests__/closed-link-late-payment-db.test.ts
           createdb --template=waaiio_release_oracle waaiio_closed_link_test
           npx vitest run lib/__tests__/closed-link-late-payment-db.test.ts --testTimeout=30000 --reporter=verbose --reporter=json --outputFile.json=closed-link.json
-          node -e "const r=require('./closed-link.json');if(r.numTotalTests!==17||r.numPassedTests!==17||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 13 passed, 0 skipped');process.exit(1)}console.log('Payment on a closed link notice proof: 13 passed, 0 skipped')"
+          node -e "const r=require('./closed-link.json');if(r.numTotalTests!==13||r.numPassedTests!==13||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 13 passed, 0 skipped');process.exit(1)}console.log('Payment on a closed link notice proof: 13 passed, 0 skipped')"
       - name: "Country fee engine M689/M690 (full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost
@@ -5600,7 +5600,7 @@ jobs:
           test -f lib/__tests__/country-fee-db.test.ts
           createdb --template=waaiio_release_oracle waaiio_country_fee_test
           npx vitest run lib/__tests__/country-fee-db.test.ts --testTimeout=30000 --reporter=verbose --reporter=json --outputFile.json=country-fee-db.json
-          node -e "const r=require('./country-fee-db.json');if(r.numTotalTests!==17||r.numPassedTests!==17||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 13 passed, 0 skipped');process.exit(1)}console.log('M689/M690 country fee proof: 13 passed, 0 skipped')"
+          node -e "const r=require('./country-fee-db.json');if(r.numTotalTests!==13||r.numPassedTests!==13||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 13 passed, 0 skipped');process.exit(1)}console.log('M689/M690 country fee proof: 13 passed, 0 skipped')"
       - name: "Country plan price M691 (full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost
@@ -5678,7 +5678,7 @@ jobs:
           test -f lib/__tests__/country-billing-intervals-db.test.ts
           createdb --template=waaiio_release_oracle waaiio_billing_intervals_test
           npx vitest run lib/__tests__/country-billing-intervals-db.test.ts --testTimeout=30000 --reporter=verbose --reporter=json --outputFile.json=country-billing-intervals-db.json
-          node -e "const r=require('./country-billing-intervals-db.json');if(r.numTotalTests!==17||r.numPassedTests!==17||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 13 passed, 0 skipped');process.exit(1)}console.log('M705 billing interval foundation proof: 13 passed, 0 skipped')"
+          node -e "const r=require('./country-billing-intervals-db.json');if(r.numTotalTests!==13||r.numPassedTests!==13||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 13 passed, 0 skipped');process.exit(1)}console.log('M705 billing interval foundation proof: 13 passed, 0 skipped')"
       - name: "Plan price interval refs M707 (full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost
@@ -5691,7 +5691,7 @@ jobs:
           test -f lib/__tests__/country-plan-price-interval-refs-db.test.ts
           createdb --template=waaiio_release_oracle waaiio_plan_price_intervals_test
           npx vitest run lib/__tests__/country-plan-price-interval-refs-db.test.ts --testTimeout=30000 --reporter=verbose --reporter=json --outputFile.json=country-plan-price-interval-refs-db.json
-          node -e "const r=require('./country-plan-price-interval-refs-db.json');if(r.numTotalTests!==17||r.numPassedTests!==17||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 13 passed, 0 skipped');process.exit(1)}console.log('M707 plan price interval refs proof: 13 passed, 0 skipped')"
+          node -e "const r=require('./country-plan-price-interval-refs-db.json');if(r.numTotalTests!==13||r.numPassedTests!==13||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 13 passed, 0 skipped');process.exit(1)}console.log('M707 plan price interval refs proof: 13 passed, 0 skipped')"
       - name: "Activate subscription interval acceptance M708 (full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost
@@ -5796,7 +5796,7 @@ jobs:
           test -f lib/__tests__/agent-pay-gates-db.test.ts
           createdb --template=waaiio_release_oracle waaiio_agent_pay_gates_716_test
           npx vitest run lib/__tests__/agent-pay-gates-db.test.ts --testTimeout=30000 --reporter=verbose --reporter=json --outputFile.json=agent-pay-gates-db.json
-          node -e "const r=require('./agent-pay-gates-db.json');if(r.numTotalTests!==17||r.numPassedTests!==17||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 17 passed, 0 skipped');process.exit(1)}console.log('M716 agent pay gates proof: 17 passed, 0 skipped')"
+          node -e "const r=require('./agent-pay-gates-db.json');if(r.numTotalTests!==19||r.numPassedTests!==19||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 19 passed, 0 skipped');process.exit(1)}console.log('M716 agent pay gates proof: 19 passed, 0 skipped')"
       - name: "Migration 568 own-number emailed code tests (full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost

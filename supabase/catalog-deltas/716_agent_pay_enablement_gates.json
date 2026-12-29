@@ -63,7 +63,7 @@
   }
  ],
  "migration": "716_agent_pay_enablement_gates.sql",
- "migration_sha256": "a4ba2c8429b98311ffe338b4082277b4ae02169ee0f86142c242b1fa9955eeaa",
+ "migration_sha256": "c98fda9918fcb6d45e80fec070b0f151dd7ddccf3b8c264dea25f1a89a4948a7",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1

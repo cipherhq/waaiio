@@ -8,6 +8,8 @@
  *  - inert: the migration seeds no agent_commission_settings row.
  *  - gate 5 (Owner decision 2026-12-29): a month that ended before the shop was linked is not credited; the
  *    month the link happened in is; a new agent after a switch gets nothing for months before its link.
+ *  - Owner decision 2026-12-29 ("Old agent earns May"): the agent who held the shop for a month earns it, even
+ *    when its link ended (switch or removal) after that month ended but before it was accrued.
  *  - gate 3 (B2): two accrual runs at the same time write one row and report 1 + 0, not 1 + 1.
  *  - gate 2: accrual and refund completion on the same payment serialize, in both orders, in two real
  *    sessions: refund first → the refunded month is never accrued; accrual first → its row is reversed.
@@ -184,12 +186,40 @@ describe(`M${MIG} gate 5: an agent earns only for months that ended after the sh
     expect(r.rows).toBe(`${r.s.agent}|2026-05-01|${PRO_B1}`);
   });
 
-  it('after a switch in June, the new agent gets nothing for May', () => {
-    const r = accrueMay(`timestamptz '2026-06-02 09:00+00'`, (old, biz) =>
-      `INSERT INTO public.business_agents(business_id,agent_id,active,clock_anchor,assigned_at,ended_at,reason)
-         VALUES ('${biz}','${old}',false, timestamptz '2026-03-01 00:00+00',
-                 timestamptz '2026-01-01 00:00+00', timestamptz '2026-06-02 09:00+00','old');`);
-    expect(r.rows).toBe('none');
+  // Owner decision 2026-12-29 ("Old agent earns May"): the agent who held the shop for the month earns it.
+  // Switching is refused through the admin path (below); these fixtures write link history directly.
+  const oldLink = (ended: string) => (old: string, biz: string) =>
+    `INSERT INTO public.business_agents(business_id,agent_id,active,clock_anchor,assigned_at,ended_at,reason)
+       VALUES ('${biz}','${old}',false, timestamptz '2026-03-01 00:00+00',
+               timestamptz '2026-01-01 00:00+00', ${ended},'old');`;
+
+  it('moved in June, before May was accrued: the old agent earns May and the new agent does not', () => {
+    const r = accrueMay(`timestamptz '2026-06-02 09:00+00'`, oldLink(`timestamptz '2026-06-02 09:00+00'`));
+    expect(r.written).toBe('1');
+    expect(r.rows).toBe(`${r.old}|2026-05-01|${PRO_B1}`);   // old agent paid for the month it held
+    expect(r.rows).not.toContain(r.s.agent);                  // new agent not paid for May
+  });
+
+  it('moved during May: the new agent earns May (linked that month) and the old agent does not', () => {
+    const r = accrueMay(`timestamptz '2026-05-20 09:00+00'`, oldLink(`timestamptz '2026-05-20 09:00+00'`));
+    expect(r.written).toBe('1');
+    expect(r.rows).toBe(`${r.s.agent}|2026-05-01|${PRO_B1}`);
+  });
+
+  it('agent removed in June, before May was accrued: that agent still earns May; removed during May: nobody does', () => {
+    const run = (ended: string) => {
+      const { s, script } = shopRows({ assignedAt: `timestamptz '2026-01-01 00:00+00'` });
+      const out = lines(sql(`BEGIN; ${script}
+        UPDATE public.business_agents SET active = false, ended_at = ${ended} WHERE business_id = '${s.biz}';
+        SELECT agent_private.accrue_agent_commission(${AS_OF});
+        SELECT coalesce(string_agg(agent_id::text || '|' || paid_month, ','), 'none')
+          FROM public.agent_commission_ledger WHERE business_id = '${s.biz}';
+        ROLLBACK;`));
+      return { s, rows: out.at(-1) };
+    };
+    const june = run(`timestamptz '2026-06-02 09:00+00'`);
+    expect(june.rows).toBe(`${june.s.agent}|2026-05-01`);
+    expect(run(`timestamptz '2026-05-20 09:00+00'`).rows).toBe('none');
   });
 });
 
