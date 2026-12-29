@@ -4,7 +4,8 @@ import { createServiceClient } from '@/lib/supabase/service';
 import Anthropic from '@anthropic-ai/sdk';
 import { rateLimitResponseAsync } from '@/lib/rate-limit';
 import { logger } from '@/lib/logger';
-import { consumeAceSetupRequest } from '@/lib/bot/ai-tier-guard';
+import { admitAceRequest, finishAceRequest, releaseAceRequest, providerFailure, UNAVAILABLE_MESSAGE, type AceFailure, type AceTokens } from '@/lib/ace/admission';
+import { aceMonthlyLimit, readAceDraftsSettings } from '@/lib/ace/settings';
 import { validateFileSignature } from '@/lib/security/validate-file';
 import { sanitizeImage } from '@/lib/security/sanitize-image';
 import {
@@ -109,11 +110,21 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'That file is not a readable image. Please try another photo.' }, { status: 400 });
   }
 
-  // Owner decision: every checked image counts, even if nothing is read.
+  // weekly_menu: one atomic count-or-refuse against today's menu photo limit
+  // (every checked menu photo counts, as before).
+  // Other modes: the shared monthly Ace allowance (#1641 S3/S3a). The admission
+  // counts the read and creates its usage-log row; a failed read (provider
+  // error, timeout, or a reply that cannot be read) is given back (Owner Q6-B).
   // ai_usage is written with the service client (service-role only). If the
   // count cannot be saved, the image is not read, so no image goes uncounted.
-  // weekly_menu: one atomic count-or-refuse against today's menu photo limit.
   let extra: { reads_left?: number } = {};
+  const service = createServiceClient();
+  let aceLogId: string | null = null;
+  const settle = async (failure: AceFailure | null, tokens: AceTokens) => {
+    if (!aceLogId) return;
+    if (failure) await releaseAceRequest(service, aceLogId, businessId, failure, tokens);
+    else await finishAceRequest(service, aceLogId, businessId, tokens);
+  };
   if (weekly) {
     const limit = menuPhotoDailyLimit(biz);
     const { data: used, error: countError } = await createServiceClient().rpc('consume_menu_photo_read', {
@@ -133,14 +144,19 @@ export async function POST(request: NextRequest) {
     }
     extra = { reads_left: Math.max(0, limit - Number(used)) };
   } else {
-    const admission = await consumeAceSetupRequest(createServiceClient(), businessId, biz.subscription_tier || 'free');
+    const limit = aceMonthlyLimit(await readAceDraftsSettings(), biz.subscription_tier);
+    const admission = await admitAceRequest(service, businessId, limit, 'photo_reader', ACE_IMAGE_MODEL);
     if (admission.status !== 'admitted') {
-      return NextResponse.json({ error: admission.reason }, { status: admission.status === 'limit' ? 403 : 503 });
+      return admission.status === 'limit'
+        ? NextResponse.json({ error: `Monthly ace setup limit reached (${limit}). Upgrade for more.` }, { status: 403 })
+        : NextResponse.json({ error: UNAVAILABLE_MESSAGE }, { status: 503 });
     }
+    aceLogId = admission.logId;
   }
 
   let text: string;
   let truncated = false;
+  let tokens: AceTokens = { input: null, output: null };
   try {
     // No tools: the model can only return text, which is validated below.
     const response = await getClient().messages.create({
@@ -162,12 +178,15 @@ export async function POST(request: NextRequest) {
     const textBlock = response.content.find((b) => b.type === 'text');
     text = textBlock && textBlock.type === 'text' ? textBlock.text : '';
     truncated = response.stop_reason === 'max_tokens';
+    tokens = { input: response.usage?.input_tokens ?? null, output: response.usage?.output_tokens ?? null };
   } catch (error) {
     logger.error('[AI-SETUP] Image parse error:', (error as Error).message);
+    await settle(providerFailure(error), tokens);
     return NextResponse.json({ error: 'Ace could not read that image right now. Please try again.' }, { status: 502 });
   }
 
   if (truncated) {
+    await settle('invalid', tokens);
     return NextResponse.json({
       items: [],
       mode,
@@ -176,7 +195,10 @@ export async function POST(request: NextRequest) {
     });
   }
 
-  const items = normalizeAceImageItems(extractJsonObject(text), mode);
+  const parsed = extractJsonObject(text);
+  // A reply with no readable JSON is a failed read; a readable reply counts even when it finds nothing.
+  await settle(parsed === null || parsed === undefined ? 'invalid' : null, tokens);
+  const items = normalizeAceImageItems(parsed, mode);
 
   if (items.length === 0) {
     return NextResponse.json({

@@ -56,9 +56,14 @@ vi.mock('@/lib/supabase/service', () => ({
 }));
 
 vi.mock('@/lib/rate-limit', () => ({ rateLimitResponseAsync: (...args: unknown[]) => h.rateLimit(...args) }));
-vi.mock('@/lib/bot/ai-tier-guard', () => ({
-  consumeAceSetupRequest: (...args: unknown[]) => h.consumeAceSetupRequest(...args),
+// #1641: the non-weekly modes use the shared Ace admission (admit, then finish or release).
+vi.mock('@/lib/ace/admission', async (orig) => ({
+  ...(await orig<typeof import('@/lib/ace/admission')>()),
+  admitAceRequest: (...args: unknown[]) => h.consumeAceSetupRequest(...args),
+  finishAceRequest: async () => undefined,
+  releaseAceRequest: async () => undefined,
 }));
+vi.mock('@/lib/ace/settings', async (orig) => ({ ...(await orig<typeof import('@/lib/ace/settings')>()), readAceDraftsSettings: async () => null }));
 vi.mock('@anthropic-ai/sdk', () => ({
   default: class { messages = { create: (...args: unknown[]) => h.create(...args) }; },
 }));
@@ -103,7 +108,7 @@ beforeEach(async () => {
   h.user = { id: 'user-1' };
   h.biz = { id: 'biz-1', country_code: 'NG', subscription_tier: 'growth', feature_trial_ends_at: null, timezone: 'Africa/Lagos' };
   h.rateLimit.mockReset().mockResolvedValue(null);
-  h.consumeAceSetupRequest.mockReset().mockResolvedValue({ status: 'admitted' });
+  h.consumeAceSetupRequest.mockReset().mockResolvedValue({ status: 'admitted', logId: '33333333-3333-4333-8333-333333333333' });
   h.create.mockReset().mockResolvedValue(reply({ items: [
     { name: 'Rice platter', price: 4000, days: ['Monday'] },
     { name: 'Salmon', price: 5000, days: ['tue', 'thu'] },
@@ -182,7 +187,8 @@ describe('Ace reading (mode weekly_menu)', () => {
   it('the Setup Guide menu mode still uses the Ace setup allowance (unchanged)', async () => {
     const res = await parseImage(imageRequest('menu'));
     expect(res.status).toBe(200);
-    expect(h.consumeAceSetupRequest).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'biz-1', 'growth');
+    // Pro's shared monthly Ace number while no Ace setting is saved (Owner Q2-A: 3 / 30 / 100).
+    expect(h.consumeAceSetupRequest).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'biz-1', 30, 'photo_reader', 'claude-sonnet-4-5-20250929');
     expect(h.rpc).not.toHaveBeenCalled();
     const body = await res.json();
     expect(body.reads_left).toBeUndefined();

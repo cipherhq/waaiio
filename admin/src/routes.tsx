@@ -65,6 +65,7 @@ import Tickets from './pages/Tickets';
 import LLMClassifications from './pages/LLMClassifications';
 import Alerts from './pages/Alerts';
 import AIUsage from './pages/AIUsage';
+import AceSpend from './pages/AceSpend';
 import ConversationUsage from './pages/ConversationUsage';
 import MessagingCredits from './pages/MessagingCredits';
 import Surveys from './pages/Surveys';
@@ -154,6 +155,7 @@ export const router = createBrowserRouter([
       { path: 'countries', element: <RoleGuard roles={ADMIN_PERMISSIONS['countries']}><Countries /></RoleGuard> },
       { path: 'ai-setup-log', element: <RoleGuard roles={ADMIN_PERMISSIONS['ai-setup-log']}><AISetupLog /></RoleGuard> },
       { path: 'ai-usage', element: <RoleGuard roles={ADMIN_PERMISSIONS['ai-usage']}><AIUsage /></RoleGuard> },
+      { path: 'ace-spend', element: <RoleGuard roles={ADMIN_PERMISSIONS['ace-spend']}><AceSpend /></RoleGuard> },
       { path: 'conversation-usage', element: <RoleGuard roles={ADMIN_PERMISSIONS['conversation-usage']}><ConversationUsage /></RoleGuard> },
       { path: 'messaging-credits', element: <RoleGuard roles={ADMIN_PERMISSIONS['messaging-credits']}><MessagingCredits /></RoleGuard> },
       { path: 'platform-settings', element: <RoleGuard roles={ADMIN_PERMISSIONS['platform-settings']}><PlatformSettings /></RoleGuard> },

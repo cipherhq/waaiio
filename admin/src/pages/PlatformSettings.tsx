@@ -3,6 +3,7 @@ import { useEffect, useState, useRef } from 'react';
 import { supabase, adminDb } from '@/lib/supabase';
 import { useAdminSession } from '@/components/AdminLayout';
 import { adminApiPut, adminApiFetch, adminApiDelete } from '@/lib/adminApi';
+import { AceDraftsCard } from '@/components/AceDraftsCard';
 import { fmtDateTime } from '@/lib/formatters';
 import { Settings, Plus, Pencil, Trash2, Save, X, AlertCircle } from 'lucide-react';
 import { useStepUp } from '@/hooks/useStepUp';
@@ -1915,6 +1916,8 @@ export default function PlatformSettings() {
         current={(settings.find(s => s.key === 'platform_bank_ng')?.value as { bank_code?: string; account_number?: string; account_name?: string } | undefined) ?? null}
         onSaved={loadData}
       />
+
+      <AceDraftsCard current={settings.find(s => s.key === 'ace_drafts')?.value ?? null} exists={settings.some(s => s.key === 'ace_drafts')} onSaved={loadData} />
 
       {/* Add Setting Form */}
       {showAdd && (

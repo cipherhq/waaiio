@@ -7530,6 +7530,22 @@ jobs:
           path: ace-quota-admission-669*.json
           if-no-files-found: error
           retention-days: 7
+      - name: Verify M714 Ace draft admission (PG17)
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          ACE_DRAFT_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_ace_draft_714_test
+        run: bash scripts/ci-pg17-receipt.sh waaiio_ace_draft_714_test lib/__tests__/ace-draft-admission-714.pg.test.ts ace-draft-admission-714 17
+      - name: Upload M714 receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ace-draft-admission-714-pg17-receipts
+          path: ace-draft-admission-714*.json
+          if-no-files-found: error
+          retention-days: 7
       - name: "Verify PR6 merchant HTTP handlers and worker (real PostgreSQL 17)"
         env:
           PGHOST: localhost

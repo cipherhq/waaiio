@@ -4,7 +4,9 @@ import { BUSINESS_FIELDS, type BusinessField } from '@/lib/bot/custom-flow/data'
 import type { EditableFlow } from '@/lib/custom-flow-builder/order';
 import { STARTERS, isStarter } from '@/lib/custom-flow-builder/starters';
 import { MAX_BUTTONS, abilitiesFor, customAbility, defaultTicks, planFlow, type Ability } from '@/lib/custom-flow-builder/abilities';
+import { acePlanToFlowPlan, type AceFlowPlan } from '@/lib/custom-flow-builder/ace-plan';
 import { GALLERY, type SetupChoice } from './TemplateGallery';
+import { AcePlanPreview } from './AcePlanPreview';
 import { Field, buttonClass, cardClass, inputClass } from './ui';
 
 // Key-order-independent JSON, since stored definitions come back from jsonb.
@@ -24,13 +26,15 @@ export interface BuilderFlowRow {id:string;definition:EditableFlow;version:numbe
  * the steps. Completed requests are remembered, so Try again carries on where
  * it stopped instead of repeating them.
  */
-export function FlowSetup({businessId,template,onCreated,onCancel,onBusyChange}:{businessId:string;template:SetupChoice;onCreated:(row:BuilderFlowRow)=>void;onCancel:()=>void;
+export function FlowSetup({businessId,template,onCreated,onCancel,onBusyChange,acePlan}:{businessId:string;template:SetupChoice;onCreated:(row:BuilderFlowRow)=>void;onCancel:()=>void;
   /** Tells the builder while requests are in flight, so it does not discard this form mid-create. */
-  onBusyChange?:(busy:boolean)=>void}) {
+  onBusyChange?:(busy:boolean)=>void;
+  /** #1641: Ace's checked plan. Shown in place of the ticks and created by the same steps as a starter (blank setup, lists, save). */
+  acePlan?:AceFlowPlan}) {
   const id=useRef(crypto.randomUUID());
   const starter=isStarter(template)?template:null;
   const card=GALLERY.find(item=>item.id===template);
-  const [name,setName]=useState(template==='festival_info'?'Festival Info':starter?STARTERS[starter].name:'');
+  const [name,setName]=useState(acePlan?acePlan.name:template==='festival_info'?'Festival Info':starter?STARTERS[starter].name:'');
   const [keyword,setKeyword]=useState('');
   const [bindings,setBindings]=useState<BusinessField[]>(['name']);
   const [busy,setBusy]=useState(false),[error,setError]=useState('');
@@ -68,12 +72,12 @@ export function FlowSetup({businessId,template,onCreated,onCancel,onBusyChange}:
   async function create(){
     if(busy)return;setBusy(true);setError('');
     try {
-      const plan=planFlow(template,chosen);
+      const plan=acePlan?acePlanToFlowPlan(acePlan):planFlow(template,chosen);
       if(!created.current){
-        const {ok,body}=await post('/api/custom-flows/setup',{id:id.current,businessId,template:starter?'blank':template,name,keyword,bindings});
+        const {ok,body}=await post('/api/custom-flows/setup',{id:id.current,businessId,template:starter||acePlan?'blank':template,name,keyword,bindings});
         if(!ok){setError(body.error==='missing_business_settings'?'Missing business information. Update Settings first.':'Unable to save changes. Try again.');return;}
         // Festival or blank with the ticks as they came: the setup made the whole flow.
-        if(!starter&&plan.unchanged){onCreated(body.flow);return;}
+        if(!starter&&!acePlan&&plan.unchanged){onCreated(body.flow);return;}
         created.current=body.flow;
       }
       const flow=created.current!;
@@ -112,6 +116,7 @@ export function FlowSetup({businessId,template,onCreated,onCancel,onBusyChange}:
     if(window.confirm('Discard unsaved changes?'))onCancel();
   }
   return <form className={`${cardClass} space-y-5`} aria-busy={busy} onSubmit={event=>{event.preventDefault();void create();}}>
+    {acePlan?<AcePlanPreview plan={acePlan}/>:<>
     <div className="flex items-center gap-4">
       {card&&<span aria-hidden="true" className={`flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br text-3xl ${card.tint}`}>{card.picture}</span>}
       <div>
@@ -147,7 +152,7 @@ export function FlowSetup({businessId,template,onCreated,onCancel,onBusyChange}:
         <button type="button" className={buttonClass} disabled={!customName.trim()||full} onClick={addCustom}>Add</button>
       </div>
       {full&&<p className="text-xs text-gray-600 dark:text-gray-400">You have {MAX_BUTTONS} buttons, the most one menu can show. Untick one to add another.</p>}
-    </fieldset>
+    </fieldset></>}
     <fieldset disabled={busy} className="grid min-w-0 gap-4 sm:grid-cols-2">
       <legend className="mb-2 text-base font-semibold text-gray-900 dark:text-gray-100">About this flow</legend>
       <Field label="Flow name" help="Only you see this name. It helps you find the flow later.">

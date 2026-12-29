@@ -1,5 +1,6 @@
 'use client';
 
+import type { ReactNode } from 'react';
 import type { StarterId } from '@/lib/custom-flow-builder/starters';
 
 export type SetupChoice = 'festival_info' | 'blank' | StarterId;
@@ -13,7 +14,9 @@ export const GALLERY: Array<{ id: SetupChoice; title: string; description: strin
   { id: 'blank', title: 'Start from scratch', description: 'An empty flow. Add your own steps.', picture: '✨', tint: 'from-gray-100 to-gray-200 dark:from-gray-800 dark:to-gray-700' },
 ];
 
-export function TemplateGallery({ disabled, onPick, onClose }: { disabled: boolean; onPick: (choice: SetupChoice) => void; onClose?: () => void }) {
+export function TemplateGallery({ disabled, onPick, onClose, first }: { disabled: boolean; onPick: (choice: SetupChoice) => void; onClose?: () => void;
+  /** An extra card shown before the others (#1641 "Describe your flow"); absent when Ace is off. */
+  first?: ReactNode }) {
   return <section aria-labelledby="gallery-heading" className="space-y-4">
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div>
@@ -23,6 +26,7 @@ export function TemplateGallery({ disabled, onPick, onClose }: { disabled: boole
       {onClose && <button type="button" onClick={onClose} className="min-h-11 rounded-lg border border-gray-300 px-3 text-sm font-medium text-gray-800 hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand dark:focus-visible:outline-brand-300 dark:border-gray-600 dark:text-gray-100 dark:hover:bg-gray-700">Close</button>}
     </div>
     <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+      {first}
       {GALLERY.map(card => <li key={card.id}>
         <button type="button" disabled={disabled} aria-labelledby={`gallery-${card.id}`} aria-describedby={`gallery-${card.id}-text`} onClick={() => onPick(card.id)}
           className="group flex h-full w-full flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white text-left shadow-sm transition duration-200 hover:-translate-y-0.5 hover:border-brand hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand dark:focus-visible:outline-brand-300 disabled:opacity-50 disabled:hover:translate-y-0 motion-reduce:transition-none motion-reduce:hover:translate-y-0 dark:border-gray-700 dark:bg-gray-800">
