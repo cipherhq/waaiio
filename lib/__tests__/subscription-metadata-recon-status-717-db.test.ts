@@ -32,6 +32,7 @@ const h = vi.hoisted(() => {
     authUser: null as string | null,
     paystack: new Map<string, Record<string, unknown>>(),
     disables: [] as Array<Record<string, unknown>>,
+    planPrice: null as unknown,
   };
 });
 
@@ -41,7 +42,8 @@ vi.mock('@/lib/supabase/server', () => ({
 }));
 vi.mock('@/lib/onboarding/finalize', () => ({ finalizeOnboarding: async () => undefined }));
 vi.mock('@/lib/platformSettings', () => ({
-  loadPlatformSettings: async () => ({ country_plan_price: null, country_discount: null, annual_discount_percentage: 0, quarterly_discount_percentage: 0 }),
+  // The plan-price override carries the synthetic Paystack plan codes (at the countries price, so no amount changes).
+  loadPlatformSettings: async () => ({ country_plan_price: h.planPrice, country_discount: null, annual_discount_percentage: 0, quarterly_discount_percentage: 0 }),
 }));
 vi.mock('@/lib/email/client', () => ({ sendEmail: async () => ({ sent: true }) }));
 vi.mock('@sentry/nextjs', () => ({ captureException: vi.fn(), captureMessage: vi.fn() }));
@@ -58,7 +60,8 @@ const KEY = ['not', 'a', 'real', 'signing', 'key'].join('-');
 const M717 = readFileSync('supabase/migrations/717_subscription_metadata_and_reconciliation_status.sql', 'utf8');
 const ROLLBACK = readFileSync('docs/ops/717-subscription-metadata-and-reconciliation-status-rollback.sql', 'utf8');
 let PRICE_MINOR = 0; // read from the replayed countries row at run time
-let PLAN_CODE = ''; // the growth plan's Paystack code in the replayed countries row
+// Synthetic Paystack plan code, supplied through the plan-price override (a replayed countries row carries none).
+const PLAN_CODE = 'PLN_test_growth';
 const DAY = 86_400_000;
 const code = (prefix: string) => `${prefix}_${randomUUID().replace(/-/g, '').slice(0, 14)}`;
 
@@ -155,10 +158,9 @@ beforeAll(async () => {
   h.client = supabaseOverPg(pool);
   process.env.PAYSTACK_SECRET_KEY = KEY;
   vi.stubEnv('ENABLE_CHANNEL_ALLOCATION_OPERATIONS', 'true');
-  const [ng] = await q(`SELECT (pricing -> 'growth' ->> 'price')::numeric AS price,
-    pricing -> 'growth' -> 'provider_plan_refs' ->> 'paystack' AS plan_code FROM public.countries WHERE code = 'NG' AND is_active`);
-  PLAN_CODE = ng.plan_code;
-  expect(PLAN_CODE).toBeTruthy();
+  const [ng] = await q(`SELECT (pricing -> 'growth' ->> 'price')::numeric AS price FROM public.countries WHERE code = 'NG' AND is_active`);
+  // Same price as the countries row, so every expected amount is unchanged; only the plan code is added.
+  h.planPrice = { by_country: { NG: { growth: { price: Number(ng.price), provider_plan_refs: { paystack: PLAN_CODE } } } } };
   PRICE_MINOR = Math.round(Number(ng.price) * 100);
   expect(PRICE_MINOR).toBeGreaterThan(0);
 });

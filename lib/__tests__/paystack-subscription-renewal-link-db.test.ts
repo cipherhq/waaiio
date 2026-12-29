@@ -23,14 +23,15 @@ if (!['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname)) throw 
 const h = vi.hoisted(() => {
   // Read at import by the Paystack helpers, so set before any of them loads.
   process.env.PAYSTACK_SECRET_KEY = ['not', 'a', 'real', 'signing', 'key'].join('-');
-  return { client: null as unknown, paystack: new Map<string, Record<string, unknown>>(), emails: 0 };
+  return { client: null as unknown, paystack: new Map<string, Record<string, unknown>>(), emails: 0, planPrice: null as unknown };
 });
 
 vi.mock('@/lib/supabase/service', () => ({ createServiceClient: () => h.client }));
 vi.mock('@/lib/supabase/server', () => ({ createClient: async () => { throw new Error('no cookie client in this test'); } }));
 vi.mock('@/lib/onboarding/finalize', () => ({ finalizeOnboarding: async () => undefined }));
 vi.mock('@/lib/platformSettings', () => ({
-  loadPlatformSettings: async () => ({ country_plan_price: null, country_discount: null, annual_discount_percentage: 0, quarterly_discount_percentage: 0 }),
+  // The plan-price override carries the synthetic Paystack plan codes (at the countries price, so no amount changes).
+  loadPlatformSettings: async () => ({ country_plan_price: h.planPrice, country_discount: null, annual_discount_percentage: 0, quarterly_discount_percentage: 0 }),
 }));
 vi.mock('@/lib/email/client', () => ({ sendEmail: async () => { h.emails += 1; return { sent: true }; } }));
 vi.mock('@sentry/nextjs', () => ({ captureException: vi.fn(), captureMessage: vi.fn() }));
@@ -45,8 +46,9 @@ import { POST as webhookPOST } from '@/app/api/payments/webhook/route';
 
 const KEY = ['not', 'a', 'real', 'signing', 'key'].join('-');
 let PRICE_MINOR = 0; // read from the replayed countries row at run time
-let PLAN_CODE = ''; // the growth plan's Paystack code in the replayed countries row
-let OTHER_PLAN_CODE = ''; // the business plan's code
+// Synthetic Paystack plan codes, supplied through the plan-price override (a replayed countries row carries none).
+const PLAN_CODE = 'PLN_test_growth';
+const OTHER_PLAN_CODE = 'PLN_test_business';
 const INCLUDED_MINOR = 4321; // synthetic included allowance
 const DAY = 86_400_000;
 const code = (prefix: string) => `${prefix}_${randomUUID().replace(/-/g, '').slice(0, 14)}`;
@@ -114,14 +116,13 @@ beforeAll(async () => {
   h.client = supabaseOverPg(pool);
   process.env.PAYSTACK_SECRET_KEY = KEY;
   vi.stubEnv('ENABLE_CHANNEL_ALLOCATION_OPERATIONS', 'true');
-  const [ng] = await q(`SELECT (pricing -> 'growth' ->> 'price')::numeric AS price, payment_gateway, currency_code,
-    pricing -> 'growth' -> 'provider_plan_refs' ->> 'paystack' AS plan_code,
-    pricing -> 'business' -> 'provider_plan_refs' ->> 'paystack' AS other_plan_code
+  const [ng] = await q(`SELECT (pricing -> 'growth' ->> 'price')::numeric AS price, payment_gateway, currency_code
     FROM public.countries WHERE code = 'NG' AND is_active`);
-  PLAN_CODE = ng.plan_code;
-  OTHER_PLAN_CODE = ng.other_plan_code;
-  expect(PLAN_CODE).toBeTruthy();
-  expect(OTHER_PLAN_CODE).toBeTruthy();
+  // Same price as the countries row, so every expected amount is unchanged; only the plan codes are added.
+  h.planPrice = { by_country: { NG: {
+    growth: { price: Number(ng.price), provider_plan_refs: { paystack: PLAN_CODE } },
+    business: { price: Number(ng.price) + 1, provider_plan_refs: { paystack: OTHER_PLAN_CODE } },
+  } } };
   expect(ng).toMatchObject({ payment_gateway: 'paystack', currency_code: 'NGN' });
   PRICE_MINOR = Math.round(Number(ng.price) * 100);
   expect(PRICE_MINOR).toBeGreaterThan(0);
