@@ -76,6 +76,7 @@ import Resellers from './pages/Resellers';
 import DemoRequests from './pages/DemoRequests';
 import ResellerFinancials from './pages/ResellerFinancials';
 import ResellerPayouts from './pages/ResellerPayouts';
+import Agents from './pages/Agents';
 import PendingTransfers from './pages/PendingTransfers';
 import FeeInvoices from './pages/FeeInvoices';
 import AdminPermissions from './pages/AdminPermissions';
@@ -112,6 +113,7 @@ export const router = createBrowserRouter([
       { path: 'demo-requests', element: <RoleGuard roles={ADMIN_PERMISSIONS['demo-requests']}><DemoRequests /></RoleGuard> },
       { path: 'reseller-financials', element: <RoleGuard roles={ADMIN_PERMISSIONS['reseller-financials']}><ResellerFinancials /></RoleGuard> },
       { path: 'reseller-payouts', element: <RoleGuard roles={ADMIN_PERMISSIONS['reseller-payouts']}><ResellerPayouts /></RoleGuard> },
+      { path: 'agents', element: <RoleGuard roles={ADMIN_PERMISSIONS['agents']}><Agents /></RoleGuard> },
       // Operations
       { path: 'promotions', element: <RoleGuard roles={ADMIN_PERMISSIONS['promotions']}><Promotions /></RoleGuard> },
       { path: 'bookings', element: <RoleGuard roles={ADMIN_PERMISSIONS['bookings']}><Bookings /></RoleGuard> },

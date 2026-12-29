@@ -10,6 +10,7 @@ import { createAlert } from '@/lib/alerts/create-alert';
 import { logger } from '@/lib/logger';
 import { reportFailure } from '@/lib/observability/report-failure';
 import { recordReminder, remindersSince } from '@/lib/notifications/reminder-record';
+import { runAgentCommissionMonth } from '@/lib/agents/commission';
 
 /**
  * GET /api/cron/subscription-expiry
@@ -20,6 +21,10 @@ import { recordReminder, remindersSince } from '@/lib/notifications/reminder-rec
  * - Expired (current_period_end < now): downgrades to free tier, sends notification
  *
  * Dedup: checks notifications table to avoid sending the same reminder twice in 24h.
+ *
+ * Also runs agent pay for the month just ended (#1614 F15, M715) — here rather than in a new cron because
+ * vercel.json is at the 50-cron cap. It is idempotent per shop per month, writes nothing until the Owner
+ * enables a country, and a failure is reported without stopping the expiry work.
  */
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -37,6 +42,15 @@ export async function GET(request: NextRequest) {
   let remindersSent = 0;
   let subscriptionsExpired = 0;
   let errors = 0;
+
+  // ── 0. Agent pay: stamp clock anchors + accrue the month just ended (inert until a country is on) ──
+  let agentPay: { anchorsStamped: number; accrued: number } | null = null;
+  try {
+    agentPay = await runAgentCommissionMonth();
+  } catch (agentErr) {
+    logger.error('[CRON:SUBSCRIPTION-EXPIRY] Agent pay accrual failed:', agentErr instanceof Error ? agentErr.message : String(agentErr));
+    reportFailure(agentErr, { area: 'cron', op: 'agent_commission_month', job: 'subscription-expiry' });
+  }
 
   // ── 1. Fetch all active subscriptions with a period end date ──
   const { data: subscriptions, error: fetchError } = await supabase
@@ -66,7 +80,7 @@ export async function GET(request: NextRequest) {
 
   if (!subscriptions || subscriptions.length === 0) {
     logger.info('[CRON:SUBSCRIPTION-EXPIRY] No active subscriptions with period end');
-    return NextResponse.json({ ok: true, remindersSent: 0, subscriptionsExpired: 0 });
+    return NextResponse.json({ ok: true, remindersSent: 0, subscriptionsExpired: 0, agentPay });
   }
 
   // ── 2. Check recent notifications to avoid duplicates ──
@@ -216,5 +230,6 @@ export async function GET(request: NextRequest) {
     subscriptionsExpired,
     errors,
     totalChecked: subscriptions.length,
+    agentPay,
   });
 }

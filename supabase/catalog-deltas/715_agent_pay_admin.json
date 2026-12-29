@@ -1,0 +1,301 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (action_type = ANY (ARRAY['payout_approve'::text, 'payout_reject'::text, 'payout_generate'::text, 'payout_confirm_settlement'::text, 'payout_force_settle'::text, 'provider_config'::text, 'team_grant'::text, 'team_revoke'::text, 'impersonate'::text, 'refund'::text, 'reseller_payout_approve'::text, 'reseller_payout_reject'::text, 'reseller_payout_mark_paid'::text, 'reseller_payout_generate'::text, 'commercial_config'::text, 'messaging_config'::text, 'messaging_suspension'::text, 'business_status'::text, 'channel_change_execute'::text, 'passkey_approve'::text, 'passkey_remove'::text, 'customer_suspension'::text, 'admin_broadcast'::text, 'subscription_admin_action'::text, 'signin_pause_clear'::text, 'mfa_factor_remove'::text, 'two_step_rollout'::text, 'payout_record_sent'::text, 'payout_cancel_unsent'::text, 'refund_record_outside'::text, 'refund_outside_close'::text, 'refund_debt_approve'::text, 'payout_release_withheld'::text, 'debt_writeoff_prepare'::text, 'debt_writeoff_approve'::text, 'refund_request_decide'::text, 'reply_topup'::text, 'reply_rate_set'::text, 'reply_rate_remove'::text, 'delivery_tariff_create'::text, 'delivery_setting_change'::text, 'delivery_rider_bank_approve'::text, 'delivery_rider_adjust'::text, 'delivery_rider_approve'::text, 'delivery_refund'::text, 'delivery_desk_action'::text, 'late_payment_hand_close'::text, 'late_payment_reclassify'::text, 'late_payment_custody_correct'::text, 'titan_dva_test_configure'::text, 'titan_dva_shop_enrollment'::text, 'titan_dva_test_rollout'::text, 'titan_dva_refund_reserve'::text, 'titan_dva_test_authorize_held_recovery'::text, 'titan_dva_test_reconcile_held'::text, 'titan_dva_test_repair_confirmation'::text, 'genuine_group_member_invite'::text, 'genuine_group_close'::text, 'delivery_stop_clear'::text, 'delivery_report_settings'::text, 'subscription_cancel_refund'::text, 'agent_payout_mark_paid'::text, 'agent_manage'::text, 'agent_payout_generate'::text]))",
+    "validated": true
+   },
+   "after_sha256": "e6da155e865c3d082dc9b76611f581ae826c2a1fca2cce2aa763cd08ccc315a5",
+   "identity": "constraint:public.admin_step_up_authorizations.admin_step_up_authorizations_action_type_check",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_agent_id uuid",
+    "body_sha256": "9be189c3d5be8892c3065b8068d047a997f846b9383f972d56475059bf23f1a0",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "s"
+   },
+   "after_sha256": "bdb5d45a2900c8c610c1ac0b8275ea3b8065ef177ec378110e9932d55d4bf3e1",
+   "identity": "function:public.admin_agent_detail(p_agent_id uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "650cda76e99219ad1bdfd48e16b06047965ac554209a4fada93683bfdf3ac445",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "s"
+   },
+   "after_sha256": "48f91aa94debb91d1aa513dd0bd32fccd942883f25e36f1b1702638c00021678",
+   "identity": "function:public.admin_agent_overview()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_code text, p_display_name text, p_country_code text",
+    "body_sha256": "13b051d3eced63cec7fde13baca2b369bbb01c69e471d1e12476a65bf2b023a7",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "368d15277593a4a0b044ed3081269c449f460da5e0ee772e30cd7c0c06d7aec6",
+   "identity": "function:public.admin_create_agent(p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_code text, p_display_name text, p_country_code text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_agent_id uuid, p_currency text",
+    "body_sha256": "8e5c30d66c18fd7da21bfc2c0d529962f7fa2d60487e8f84feaedcd742c3269c",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "0ff384fdbf7d3001bf18c8e8af7b2203c9d29bb842d17f41178c33ae1e623c29",
+   "identity": "function:public.admin_generate_agent_payout(p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_agent_id uuid, p_currency text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_payout_id uuid, p_transfer_reference text",
+    "body_sha256": "35844ade740488f9a766eeaac7a761957aeec953594b4adb79b8caedd1c1bc38",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "53a58a2ae56c083944a6d3df57d27c96ee10ccfd41846d3303d43da6c43d1f77",
+   "identity": "function:public.admin_mark_agent_payout_paid(p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_payout_id uuid, p_transfer_reference text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_business_id uuid, p_agent_id uuid, p_reason text",
+    "body_sha256": "0a3e24ddb8aed6d52682e8c3f7c53a6f1ed061be240a4f81d0c2e6cc05a0e1ce",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "d3d3b63217b065d0cd9b6699cd6556b4a9086c2b4451eb95635cf7d00c58de67",
+   "identity": "function:public.admin_set_business_agent(p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_business_id uuid, p_agent_id uuid, p_reason text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_agent_id uuid, p_display_name text, p_active boolean, p_reason text",
+    "body_sha256": "4ca6ac3d942149d1ceee43f2bcd81ca25aa5fcaca75f83f0eb62f9487bfadd0b",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "935ad9e8474fd69133da1219e94fa9eeabd06ad3ed16cfc860a7498be5abd369",
+   "identity": "function:public.admin_update_agent(p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_agent_id uuid, p_display_name text, p_active boolean, p_reason text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_as_of date DEFAULT ((now() AT TIME ZONE 'UTC'::text))::date",
+    "body_sha256": "3d1252dc56f23da2273910cafc8d042bd5c321b85ae5a1c7105b43e89a1c6dc9",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "76e22f17bd9fb072c9b79f9154769886085822c8039db88401a0db37c6e46675",
+   "identity": "function:public.run_agent_commission_month(p_as_of date)",
+   "operation": "add"
+  }
+ ],
+ "migration": "715_agent_pay_admin.sql",
+ "migration_sha256": "552251d533082700e3b18e6604d795ab5610343d4bc9ba20f12baffd124110dd",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}

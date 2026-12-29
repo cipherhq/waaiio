@@ -100,7 +100,11 @@ export type StepUpAction =
   | 'genuine_group_close'
   // Waaiio Delivery stops and Owner report (M688): consumed inside private.wds_clear / private.wdo_settings_set; never passkey-waivable
   | 'delivery_stop_clear'
-  | 'delivery_report_settings';
+  | 'delivery_report_settings'
+  // Agent pay (#1614 F14, M712 + M715): consumed inside agent_private.admin_* functions; never passkey-waivable
+  | 'agent_manage'
+  | 'agent_payout_generate'
+  | 'agent_payout_mark_paid';
 
 const STEP_UP_MAX_AGE_SECONDS = 300; // 5 minutes
 

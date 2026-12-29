@@ -1,7 +1,7 @@
 /**
  * AT-32 (M572): refund and payout fix step-up actions, plus M665 and M671 Titan actions.
  *
- *  - none is passkey-waivable: even a trusted, fresh passkey session must
+ *  - none (agent pay actions included) is passkey-waivable: even a trusted, fresh passkey session must
  *    present a step-up (the real consumeStepUpOrPasskeyWaiver, with the
  *    passkey window forced open);
  *  - the prepare route accepts each of them (the real route handler) and the
@@ -40,7 +40,10 @@ const REPAIR_ACTIONS = ['titan_dva_test_repair_confirmation'] as const;
 // M688 (Waaiio Delivery PR-5b) added these two to the prepare route's VALID_ACTIONS and the DB CHECK,
 // alongside the existing delivery_desk_action. They are prepared through the generic prepare route.
 const DELIVERY_ACTIONS = ['delivery_stop_clear', 'delivery_report_settings'] as const;
-const CHECKED_ACTIONS = [...NEW_ACTIONS, ...DVA_ACTIONS, ...RECOVERY_ACTIONS, ...REPAIR_ACTIONS];
+// #1614 F14 (M712 + M715): agent pay actions, prepared through the generic prepare route and
+// consumed inside the agent_private.admin_* database functions.
+const AGENT_ACTIONS = ['agent_manage', 'agent_payout_generate', 'agent_payout_mark_paid'] as const;
+const CHECKED_ACTIONS = [...NEW_ACTIONS, ...DVA_ACTIONS, ...RECOVERY_ACTIONS, ...REPAIR_ACTIONS, ...AGENT_ACTIONS];
 const admin = { id: 'a1', userId: 'u1', role: 'admin', aal: 'aal2', sessionId: 's1' } as never;
 
 beforeEach(() => { state.prepared = []; state.audits = []; });
@@ -86,7 +89,10 @@ describe('AT-32 refund and payout fix step-up actions', () => {
     const route = readFileSync('app/api/admin/step-up/prepare/route.ts', 'utf8');
     const list = route.slice(route.indexOf('const VALID_ACTIONS'), route.indexOf('];', route.indexOf('const VALID_ACTIONS')));
     const tsActions = [...list.matchAll(/'([a-z_]+)'/g)].map(m => m[1]).sort();
-    expect(tsActions).toEqual([...dbActions, ...DELIVERY_ACTIONS].sort());
-    for (const a of CHECKED_ACTIONS) expect(dbActions).toContain(a);
+    expect(tsActions).toEqual([...dbActions, ...DELIVERY_ACTIONS, ...AGENT_ACTIONS].sort());
+    // The agent actions are in the live CHECK (M712 added mark-paid; M715 the other two).
+    const m715Actions = actionsIn('715_agent_pay_admin.sql');
+    for (const a of AGENT_ACTIONS) expect(m715Actions).toContain(a);
+    for (const a of CHECKED_ACTIONS.filter(x => !(AGENT_ACTIONS as readonly string[]).includes(x))) expect(dbActions).toContain(a);
   });
 });
