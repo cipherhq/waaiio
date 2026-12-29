@@ -587,6 +587,14 @@ export const BROADCAST_LIMITS: Record<SubscriptionTier, {
   business: { maxBroadcasts: Infinity, maxRecipients: Infinity },
 };
 
+/**
+ * Whether shops see the monthly conversation cap ("Conversations x / limit") on Billing and WhatsApp
+ * usage. Hidden for now (Owner, 2026-12-29: "If we can hide it without breaking anything. we might reuse
+ * it later"). Display only: CONVERSATION_LIMITS, checkConversationLimit and conversation_usage counting
+ * are unchanged. Set to true to show the cards again.
+ */
+export const SHOW_CONVERSATION_USAGE = false;
+
 export const CONVERSATION_LIMITS: Record<SubscriptionTier, number> = {
   free: 200,
   growth: 1000,

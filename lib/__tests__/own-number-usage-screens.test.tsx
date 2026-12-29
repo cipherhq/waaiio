@@ -16,6 +16,10 @@ const H = vi.hoisted(() => ({
 }));
 vi.mock('@/components/dashboard/DashboardProvider', () => ({ useDashboard: () => ({ isImpersonating: false }), useBusiness: () => H.business, useCapabilities: () => ({ capabilities: H.business.capabilities }) }));
 vi.mock('@/components/dashboard/PageHelp', () => ({ PageHelp: () => null }));
+// The conversation cards are hidden for shops by SHOW_CONVERSATION_USAGE (Owner, 2026-12-29). These tests
+// keep covering the cards as they show when it is switched back on; the hidden state is tested in
+// price-display-live-pricing.test.tsx.
+vi.mock('@/lib/constants', async () => ({ ...(await vi.importActual<object>('@/lib/constants')), SHOW_CONVERSATION_USAGE: true }));
 vi.mock('@/components/dashboard/CsvExportButton', () => ({ CsvExportButton: () => null }));
 vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(''), useRouter: () => ({ replace: vi.fn(), refresh: vi.fn() }) }));
 vi.mock('@/lib/supabase/client', () => ({ createClient: () => ({ from: (table: string) => {

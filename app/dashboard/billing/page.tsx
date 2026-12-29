@@ -10,6 +10,7 @@ import { sortTime, useTableSort } from '@/lib/table-sort';
 import {
   waaiioFeeWords,
   CONVERSATION_LIMITS,
+  SHOW_CONVERSATION_USAGE,
   BROADCAST_LIMITS,
   TIER_MARKETING_NAMES,
   type SubscriptionTier,
@@ -563,8 +564,9 @@ export default function BillingPage() {
       </div>
 
       {/* Usage Summary */}
-      <div className="mt-6 grid gap-4 sm:grid-cols-3">
-        {ownNumber ? (
+      <div className={`mt-6 grid gap-4 ${SHOW_CONVERSATION_USAGE ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
+        {/* Conversations card hidden while SHOW_CONVERSATION_USAGE is false (Owner, 2026-12-29). */}
+        {!SHOW_CONVERSATION_USAGE ? null : ownNumber ? (
           <NoLimitUsageCard
             label="Conversations"
             used={conversationCount}
