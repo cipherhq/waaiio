@@ -43,20 +43,22 @@ When evidence is unavailable, document the limitation and stop for CTO review ra
 
 ---
 
-# Waaiio fee and trial model — Owner standing order (2026-11-08 / 2026-11-09)
+# Waaiio fee and trial model — Owner standing order (2026-11-08 / 2026-11-09; plan rates changed 2026-12-29)
 
 **Status:** Standing Owner financial decision.
 - Rules 1–5, 7 and 8 are recorded in issue #958.
 - Rule 6 (upgrade ends the trial) and the Stripe decision under "Known limits" were made on 2026-11-09. They are recorded in PRs #960, #961 (M525 §3b) and #959.
 - The direct-bank-transfer exception under rule 3 was decided by the Owner on 2026-11-10, in the orchestrating chat.
+- The rule 1 plan rates changed on 2026-12-29 (Owner decision, recorded in issue #1646, [comment 8172967929](https://github.com/cipherhq/waaiio/issues/1646#issuecomment-8172967929)): "no Waaiio per-payment fee on Pro and Premium in every country (they pay a subscription); Starter unchanged except Nigeria per its approved country model." It is live in the commercial config.
 - These rules are implemented by PRs #959, #960 and #961. It is binding on all code, configuration, migrations, pricing copy, provider integrations, admin tools and PRs. **Nothing changes these rules without a new, explicit Owner decision.** Technical approval, passing CI, a reviewer's or agent's preference, or an old PR description never overrides them.
 
 ## Rules
 
-1. **Waaiio fee per paid transaction.** Starter 3%, Pro 1.5%, Premium 1%. The live rates are in `platform_settings.pricing_tiers` and the config snapshot. `calculateFee` also applies a business's `custom_fee_percentage` / `custom_fee_flat` and any `category_fee_rates` ahead of the plan rate. A per-country fee override (the config snapshot's `country_fee` key, added inert by M689/M690 and resolved by `resolveCountryFee` for a (country, tier) pair) sits between them: where an Owner has set it for a country, it wins over that country's `category_fee_rates` and the plan rate, but never over a business's custom fee. It is absent by default, so fee resolution is unchanged until an Owner sets it. Changing a plan rate, or setting a custom, category or per-country rate, is itself an Owner decision.
+1. **Waaiio fee per paid transaction.** Starter 3%. Pro and Premium 0% in every country, because they pay a subscription (Owner decision, 2026-12-29; until then Pro 1.5%, Premium 1%). Nigeria has its own Starter rate, set per country in `country_fee` (Owner, 2026-12-23 Nigeria model). The live rates are in `platform_settings.pricing_tiers` and the config snapshot. `calculateFee` also applies a business's `custom_fee_percentage` / `custom_fee_flat` and any `category_fee_rates` ahead of the plan rate. A per-country fee override (the config snapshot's `country_fee` key, added inert by M689/M690 and resolved by `resolveCountryFee` for a (country, tier) pair) sits between them: where an Owner has set it for a country, it wins over that country's `category_fee_rates` and the plan rate, but never over a business's custom fee. It is absent by default, so fee resolution is unchanged until an Owner sets it. Changing a plan rate, or setting a custom, category or per-country rate, is itself an Owner decision.
    - **Rounding (Owner decision, 2026-11-18).** The fee is rounded to the cent/kobo (two decimals), never to whole units, for new payments. Rates are unchanged and historical `platform_fees` rows are not rewritten. Amounts sent to a provider stay whole minor units.
 2. **From sign-up.** The fee applies from the day a business signs up. The free trial never waives it.
 3. **The same fee on every route.** This includes Waaiio-collected payments, merchant-connected split payments, and businesses that connect their own Stripe or Paystack. Waaiio collects its fee on every route.
+   - Since 2026-12-29 Pro and Premium pay 0% on every route, so in practice only Starter payments carry a Waaiio fee. Setting a Pro or Premium rate above 0% again is a settings change, but it needs a new Owner decision (rule 1).
    - **One named exception: direct bank transfer** (Owner decision, 2026-11-10). It is available only on Pro and Premium. When a customer pays straight into the business's bank account, Waaiio's fee is 0% by design (`lib/payments/process-success.ts` records `fee_total` 0 with `is_direct_transfer`), and there is no gateway fee. Waaiio earns from those plans' monthly subscription instead. Charging a fee on direct bank transfers, or opening them to Starter, needs a new Owner decision.
 4. **The merchant pays every payment-gateway fee, on every route. Waaiio must not absorb any fee at all.**
    - On a split, the provider fee must be borne by the merchant's side. On Paystack (`lib/payments/paystack-split.ts`):
