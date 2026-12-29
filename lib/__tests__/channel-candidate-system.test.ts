@@ -160,7 +160,7 @@ describe('Onboarding integration', () => {
   });
 
   it('verify route calls activate_trial_if_eligible', () => {
-    const verifySource = readFileSync(join(process.cwd(), 'app/api/onboarding/verify/route.ts'), 'utf-8');
+    const verifySource = readFileSync(join(process.cwd(), 'lib/onboarding/verify-subscription.ts'), 'utf-8');
     expect(verifySource).toContain('activate_trial_if_eligible');
   });
 });

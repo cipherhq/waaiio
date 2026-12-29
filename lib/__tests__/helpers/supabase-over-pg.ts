@@ -8,6 +8,7 @@
  * `overrides` lets a test answer one rpc itself (to inject a failure); return
  * undefined from it to run the real function.
  * An unsupported query method throws, so a test never passes on a silent no-op.
+ * `order` is applied (ORDER BY); `upsert` needs `onConflict`, as the verify route passes it.
  */
 import type pg from 'pg';
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -27,11 +28,13 @@ export function supabaseOverPg(pool: pg.Pool, opts: { overrides?: RpcOverride } 
   const from = (table: string) => {
     const where: string[] = [];
     const args: unknown[] = [];
-    let op: 'select' | 'update' | 'insert' = 'select';
+    let op: 'select' | 'update' | 'insert' | 'upsert' = 'select';
     let values: Row = {};
     let one: boolean | 'maybe' = false;
     let picked = '*';
     let limit: number | null = null;
+    let orderBy = '';
+    let conflict: { columns: string; ignore: boolean } | null = null;
     const cond = (sql: string, v?: unknown) => {
       if (v !== undefined) { args.push(v); sql = sql.replace('?', `$${args.length}`); }
       where.push(sql);
@@ -44,9 +47,13 @@ export function supabaseOverPg(pool: pg.Pool, opts: { overrides?: RpcOverride } 
         const vals = Object.values(values).map(asParam);
         const sel = picked === '*' ? '*' : picked.split(',').map(c => ident(c.trim())).join(',');
         const lim = limit !== null ? ` LIMIT ${limit}` : '';
-        const sql = op === 'select' ? `SELECT ${sel} FROM public.${ident(table)}${w}${lim}`
+        // upsert = INSERT ... ON CONFLICT (onConflict) DO UPDATE every given column, as PostgREST does
+        const onConflict = op !== 'upsert' || !conflict ? ''
+          : ` ON CONFLICT (${conflict.columns.split(',').map(c => ident(c.trim())).join(',')}) ${conflict.ignore
+            ? 'DO NOTHING' : `DO UPDATE SET ${cols.map(c => `${ident(c)}=EXCLUDED.${ident(c)}`).join(',')}`}`;
+        const sql = op === 'select' ? `SELECT ${sel} FROM public.${ident(table)}${w}${orderBy}${lim}`
           : op === 'update' ? `UPDATE public.${ident(table)} SET ${cols.map((c, i) => `${ident(c)}=$${args.length + i + 1}`).join(',')}${w} RETURNING ${sel}`
-          : `INSERT INTO public.${ident(table)} (${cols.map(ident).join(',')}) VALUES (${cols.map((_, i) => `$${i + 1}`).join(',')}) RETURNING ${sel}`;
+          : `INSERT INTO public.${ident(table)} (${cols.map(ident).join(',')}) VALUES (${cols.map((_, i) => `$${i + 1}`).join(',')})${onConflict} RETURNING ${sel}`;
         const rows = await q(sql, op === 'select' ? args : op === 'update' ? [...args, ...vals] : vals);
         if (one === 'maybe' && rows.length === 0) return { data: null, error: null };
         if (one && rows.length !== 1) return { data: null, error: { code: 'PGRST116', message: `expected one row, got ${rows.length}` } };
@@ -58,7 +65,7 @@ export function supabaseOverPg(pool: pg.Pool, opts: { overrides?: RpcOverride } 
     const chain: any = {
       select: (c?: string) => { if (c) picked = c; return chain; },
       limit: (n: number) => { limit = n; return chain; },
-      order: () => chain,
+      order: (c: string, o?: { ascending?: boolean }) => { orderBy = ` ORDER BY ${ident(c)} ${o?.ascending === false ? 'DESC' : 'ASC'}`; return chain; },
       eq: (c: string, v: unknown) => cond(`${ident(c)}=?`, v),
       neq: (c: string, v: unknown) => cond(`${ident(c)}<>?`, v),
       gt: (c: string, v: unknown) => cond(`${ident(c)}>?`, v),
@@ -73,6 +80,10 @@ export function supabaseOverPg(pool: pg.Pool, opts: { overrides?: RpcOverride } 
       },
       update: (v: Row) => { op = 'update'; values = v; return chain; },
       insert: (v: Row) => { if (Array.isArray(v)) throw new Error('unsupported multi-row insert'); op = 'insert'; values = v; return chain; },
+      upsert: (v: Row, o?: { onConflict?: string; ignoreDuplicates?: boolean }) => {
+        if (Array.isArray(v) || !o?.onConflict) throw new Error('unsupported upsert (needs one row and onConflict)');
+        op = 'upsert'; values = v; conflict = { columns: o.onConflict, ignore: o.ignoreDuplicates === true }; return chain;
+      },
       single: () => { one = true; return run(); },
       maybeSingle: () => { one = 'maybe'; return run(); },
       then: (a: never, b: never) => run().then(a, b),

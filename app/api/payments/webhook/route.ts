@@ -1232,10 +1232,33 @@ export async function POST(request: NextRequest) {
       }
     } // end schema-ready block
 
+    // ── First paid Pro/Premium charge (whatsapp_subscription, role F) ──
+    // The browser callback used to be the only activation path, so a payer who paid on
+    // another device or closed the tab stayed on Starter. Run the same verify authority
+    // here. Renewals are role C and never reach this; other role F charges are unchanged.
+    let firstSubscriptionActivated = false;
+    if (event === 'charge.success' && chargeRole?.ok && chargeRole.role === 'F' && isWhatsAppSub) {
+      const { activateFirstPaystackSubscription } = await import('@/lib/payments/paystack-first-subscription');
+      const outcome = await activateFirstPaystackSubscription(supabase, reference, data);
+      if (outcome.kind === 'retry') {
+        // The catch marks the event failed and answers 500, so Paystack retries.
+        throw new Error(`paystack first subscription activation retryable: ${outcome.status} ${outcome.message}`.slice(0, 300));
+      }
+      if (outcome.kind === 'activated') {
+        firstSubscriptionActivated = true;
+        logger.info('[PAYSTACK-WEBHOOK] First subscription charge activated', { reference, businessId: metadata?.business_id });
+      } else {
+        // Left for reconciliation below; the signed-in browser verify can still activate it.
+        logger.warn('[PAYSTACK-WEBHOOK] First subscription charge not activated', {
+          reference, businessId: metadata?.business_id, status: outcome.status, reason: outcome.message,
+        });
+      }
+    }
+
     // ── Bridge v3.1: Role F — Unresolved charge.success (#191) ──
     // No authoritative signal matched. Park as reconciliation_required
     // WITHOUT touching paystack_billing_attempts.
-    if (event === 'charge.success' && chargeRole?.ok && chargeRole.role === 'F') {
+    if (event === 'charge.success' && chargeRole?.ok && chargeRole.role === 'F' && !firstSubscriptionActivated) {
       const authorization = data.authorization as Record<string, string> | undefined;
       const customerData = data.customer as Record<string, string> | undefined;
       await supabase.from('processed_webhook_events').upsert({

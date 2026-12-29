@@ -16,7 +16,7 @@ import { readFileSync } from 'fs';
 import { resolve } from 'path';
 
 const verifyRouteSrc = readFileSync(
-  resolve(__dirname, '../../app/api/onboarding/verify/route.ts'),
+  resolve(__dirname, '../../lib/onboarding/verify-subscription.ts'),
   'utf-8'
 );
 
