@@ -47,6 +47,9 @@ export async function runOnboardingVerify(
     let currency: string = 'NGN';
     let stripeSubscriptionId: string | undefined;
     let stripeCustomerId: string | undefined;
+    // Paystack customer the verified charge belongs to: the renewal linking key (subscription.create
+    // matches a platform subscription by it). Read only from Paystack's own verify response.
+    let paystackCustomerCode: string | undefined;
     let stripePeriodStart: string | undefined;
     let stripePeriodEnd: string | undefined;
     let providerPeriodStart: string | undefined;
@@ -249,6 +252,8 @@ export async function runOnboardingVerify(
         );
       }
       currency = (data.data.currency as string).toUpperCase();
+      const verifiedCustomerCode = (data.data.customer as Record<string, unknown> | undefined)?.customer_code;
+      paystackCustomerCode = typeof verifiedCustomerCode === 'string' && verifiedCustomerCode ? verifiedCustomerCode : undefined;
 
       // Capture provider payment timestamp and derive period — fail closed if missing
       const paidAt = data.data.paid_at as string | undefined;
@@ -468,6 +473,24 @@ export async function runOnboardingVerify(
           upsertData.stripe_subscription_id = null;
           upsertData.stripe_customer_id = null;
           upsertData.billing_interval = billingInterval;
+          if (paystackCustomerCode) upsertData.paystack_customer_code = paystackCustomerCode;
+          // A new checkout starts a new Paystack subscription, so a cancelled or expired row's old
+          // subscription code is stale and would stop subscription.create linking the new one. Clear it
+          // only while the row is still cancelled/expired (a conditional write, so a link a concurrent
+          // activation's subscription.create has just made is never wiped).
+          if (existingSub && (existingSub.status === 'cancelled' || existingSub.status === 'expired')) {
+            const { error: staleCodeErr } = await service.from('subscriptions')
+              .update({ paystack_subscription_code: null })
+              .eq('id', existingSub.id)
+              .in('status', ['cancelled', 'expired']);
+            if (staleCodeErr) {
+              console.warn('[ONBOARDING-VERIFY] Stale Paystack subscription code clear failed:', staleCodeErr);
+              return NextResponse.json(
+                { message: 'Subscription creation failed. Please try again.', recoverable: true },
+                { status: 500 },
+              );
+            }
+          }
         }
         const { data: upsertResult, error: subscriptionUpsertError } = await service.from('subscriptions').upsert(
           upsertData,
@@ -745,11 +768,14 @@ export async function runOnboardingVerify(
           if (stripeSubscriptionId) postAuthUpdate.stripe_subscription_id = stripeSubscriptionId;
           if (stripeCustomerId) postAuthUpdate.stripe_customer_id = stripeCustomerId;
         }
+        if (gateway === 'paystack' && paystackCustomerCode) {
+          postAuthUpdate.paystack_customer_code = paystackCustomerCode;
+        }
         if (Object.keys(postAuthUpdate).length > 0) {
           const { error: postAuthErr } = await service.from('subscriptions').update(postAuthUpdate).eq('id', subscription.id);
           if (postAuthErr) {
             // Fail retryable: exact-evidence/RPC replay is idempotent, so retry converges.
-            // If this write fails silently, Stripe renewal correlation can break.
+            // If this write fails silently, Stripe or Paystack renewal correlation can break.
             console.warn('[ONBOARDING-VERIFY] Post-activation provider update failed:', postAuthErr);
             return NextResponse.json(
               { message: 'Provider identity update failed. Please retry verification.', recoverable: true },

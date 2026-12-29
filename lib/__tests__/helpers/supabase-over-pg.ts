@@ -9,6 +9,7 @@
  * undefined from it to run the real function.
  * An unsupported query method throws, so a test never passes on a silent no-op.
  * `order` is applied (ORDER BY); `upsert` needs `onConflict`, as the verify route passes it.
+ * `update(v, { count: 'exact' })` returns the changed-row count; `contains` is jsonb `@>`.
  */
 import type pg from 'pg';
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -35,6 +36,7 @@ export function supabaseOverPg(pool: pg.Pool, opts: { overrides?: RpcOverride } 
     let limit: number | null = null;
     let orderBy = '';
     let conflict: { columns: string; ignore: boolean } | null = null;
+    let countExact = false;
     const cond = (sql: string, v?: unknown) => {
       if (v !== undefined) { args.push(v); sql = sql.replace('?', `$${args.length}`); }
       where.push(sql);
@@ -55,6 +57,7 @@ export function supabaseOverPg(pool: pg.Pool, opts: { overrides?: RpcOverride } 
           : op === 'update' ? `UPDATE public.${ident(table)} SET ${cols.map((c, i) => `${ident(c)}=$${args.length + i + 1}`).join(',')}${w} RETURNING ${sel}`
           : `INSERT INTO public.${ident(table)} (${cols.map(ident).join(',')}) VALUES (${cols.map((_, i) => `$${i + 1}`).join(',')})${onConflict} RETURNING ${sel}`;
         const rows = await q(sql, op === 'select' ? args : op === 'update' ? [...args, ...vals] : vals);
+        if (countExact) return { data: rows, error: null, count: rows.length };
         if (one === 'maybe' && rows.length === 0) return { data: null, error: null };
         if (one && rows.length !== 1) return { data: null, error: { code: 'PGRST116', message: `expected one row, got ${rows.length}` } };
         return { data: one ? rows[0] : rows, error: null };
@@ -78,7 +81,8 @@ export function supabaseOverPg(pool: pg.Pool, opts: { overrides?: RpcOverride } 
         if (operator !== 'is' || v !== null) throw new Error(`unsupported not(${operator})`);
         return cond(`${ident(c)} IS NOT NULL`);
       },
-      update: (v: Row) => { op = 'update'; values = v; return chain; },
+      update: (v: Row, o?: { count?: string }) => { op = 'update'; values = v; countExact = o?.count === 'exact'; return chain; },
+      contains: (c: string, v: Row) => cond(`${ident(c)} @> ?::jsonb`, JSON.stringify(v)),
       insert: (v: Row) => { if (Array.isArray(v)) throw new Error('unsupported multi-row insert'); op = 'insert'; values = v; return chain; },
       upsert: (v: Row, o?: { onConflict?: string; ignoreDuplicates?: boolean }) => {
         if (Array.isArray(v) || !o?.onConflict) throw new Error('unsupported upsert (needs one row and onConflict)');

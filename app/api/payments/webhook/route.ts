@@ -174,14 +174,37 @@ export async function POST(request: NextRequest) {
           isCreateEvent
             ? (async () => {
                 const custCode = (data.customer as Record<string, string> | undefined)?.customer_code;
-                if (!custCode) return { data: null, error: null } as { data: null; error: null };
-                return supabase
+                if (!custCode || !subCode) return { data: null, error: null } as { data: null; error: null };
+                // Redelivery after a link that landed: the row already holds this exact code.
+                const linked = await supabase
+                  .from('subscriptions')
+                  .select('id, business_id, paystack_subscription_code, current_period_end, status')
+                  .eq('paystack_subscription_code', subCode)
+                  .eq('paystack_customer_code', custCode)
+                  .eq('gateway', 'paystack')
+                  .limit(2);
+                if (linked.error) return { data: null, error: linked.error };
+                if ((linked.data ?? []).length === 1) return { data: linked.data![0], error: null };
+                // Otherwise only an active Paystack row of this customer that is not linked yet. A
+                // customer code can belong to several shops (one owner email): more than one unlinked
+                // candidate is ambiguous, so nothing is linked (fail closed; Paystack retries).
+                const candidates = await supabase
                   .from('subscriptions')
                   .select('id, business_id, paystack_subscription_code, current_period_end, status')
                   .eq('paystack_customer_code', custCode)
                   .eq('gateway', 'paystack')
                   .eq('status', 'active')
-                  .maybeSingle();
+                  .is('paystack_subscription_code', null)
+                  .limit(2);
+                if (candidates.error) return { data: null, error: candidates.error };
+                const rows = candidates.data ?? [];
+                if (rows.length > 1) {
+                  logger.error('[PAYSTACK-WEBHOOK] subscription.create: customer_code matches more than one unlinked subscription', {
+                    subCode, custCode, candidates: rows.map((r) => r.id),
+                  });
+                  return { data: null, error: null } as { data: null; error: null };
+                }
+                return { data: rows[0] ?? null, error: null };
               })()
             : subCode
               ? supabase
