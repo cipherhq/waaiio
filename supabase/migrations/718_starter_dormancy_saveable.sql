@@ -22,8 +22,9 @@
 -- INERT on merge: no value is written. Every country stays off until an authorized admin save
 -- (with the existing commercial_config step-up) sets `starter_dormancy.by_country.<CC>.enabled`.
 --
--- DRIFT GUARD: the writers are rewritten in place, exactly as M705 did. Before each rewrite the
--- function must (a) exist, (b) already carry the M703 and M705 markers — i.e. be at the version
+-- DRIFT GUARD: the writers are rewritten in place, exactly as M705 did. First, each writer's body
+-- must match its exact md5 on main (M705's final state; see $m718_body_guard$). Then each rewrite
+-- requires the function to (a) exist, (b) already carry the M703 and M705 markers — i.e. be at the version
 -- M705 left it in, the last migration to rewrite these writers — and (c) match the anchor exactly
 -- once. Namespace, SECURITY DEFINER, proconfig (search_path), owner and ACL must be identical after
 -- the rewrite, or the migration aborts. Re-running is a no-op (marker check).
@@ -89,6 +90,33 @@ REVOKE ALL ON FUNCTION private.starter_dormancy_entry_problem(jsonb, boolean) FR
 REVOKE ALL ON FUNCTION private.starter_dormancy_problem(jsonb) FROM PUBLIC, anon, authenticated, service_role;
 
 -- ── 2. Carry `starter_dormancy` through every config-snapshot writer + validate on save ──────────
+-- Exact-body guard (DB-006 drift): before any rewrite, each writer that does not yet carry M718
+-- text must have exactly the body it has on main today (M705's final state, md5 of prosrc).
+-- Any other body means production drifted or another migration rewrote it: stop and reconcile.
+-- The rollback asserts the same md5s after it strips M718's text.
+DO $m718_body_guard$
+DECLARE
+  r record;
+  v_src text;
+BEGIN
+  FOR r IN SELECT * FROM (VALUES
+    ('public.guard_commercial_settings()',                                   '8a5bda4bb785dcf69a749092668e873b'),
+    ('public._save_commercial_config_impl(uuid,text,jsonb,text,uuid)',       '19ad9fce9f7de91058b18fcffeab89c3'),
+    ('public._save_messaging_config_impl(uuid,jsonb,jsonb,jsonb,uuid,text)', 'faba0641fe4a283134d8b85ee011f64e'),
+    ('public.switch_country_provider(text,text,uuid,uuid)',                  '3154689393f4c32d10b22091d9772cb9'),
+    ('public.save_provider_plan_refs(text,jsonb,uuid,uuid,jsonb)',           'c85790e074da1cab6749f15413afccfc')
+  ) AS t(sig, body_md5) LOOP
+    IF pg_catalog.to_regprocedure(r.sig) IS NULL THEN RAISE EXCEPTION 'M718: % is missing', r.sig; END IF;
+    SELECT prosrc INTO v_src FROM pg_catalog.pg_proc WHERE oid = pg_catalog.to_regprocedure(r.sig);
+    IF v_src LIKE '%M718:%' THEN CONTINUE; END IF;  -- already applied (idempotent re-run)
+    IF pg_catalog.md5(v_src) IS DISTINCT FROM r.body_md5 THEN
+      RAISE EXCEPTION 'M718 drift: % is not its expected M705 body (md5 %); reconcile before rewriting',
+        r.sig, pg_catalog.md5(v_src);
+    END IF;
+  END LOOP;
+END
+$m718_body_guard$;
+
 DO $m718_config$
 DECLARE
   r record;

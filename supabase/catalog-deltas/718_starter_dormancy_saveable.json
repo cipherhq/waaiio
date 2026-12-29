@@ -222,7 +222,7 @@
   }
  ],
  "migration": "718_starter_dormancy_saveable.sql",
- "migration_sha256": "bb3742b8558b9c6d0362d677744aec850183d929c61606f11a3a15d7e4d11419",
+ "migration_sha256": "44c1cf02a6986071be99710fbb50b94aaa8e9360c66b1851a3a3b8af87e0ed6c",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1

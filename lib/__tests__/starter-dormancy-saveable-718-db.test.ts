@@ -18,6 +18,9 @@
  *    (a quiet Starter shop in the switched-on country is paused; another country stays off).
  *  - carry-through: a later save of a different commercial key keeps starter_dormancy in the snapshot.
  *  - re-running M718 changes no writer body (idempotent).
+ *  - exact-body guard: M718 rewrites a writer only if its body has the md5 it has on main (M705's
+ *    final state); the rollback restores exactly those md5s, after which the key is refused again
+ *    and re-applying M718 reproduces the same catalog.
  */
 import { describe, it, expect } from 'vitest';
 import { execFileSync } from 'node:child_process';
@@ -235,6 +238,56 @@ describe('M718 starter_dormancy saveable (real PostgreSQL, full migration histor
       const before = sql(snap);
       const after = last(sql(`BEGIN;\n${bodyOnly(m718)}\n${snap}\nROLLBACK;`));
       expect(after).toBe(before);
+    });
+  });
+
+  describe('6. exact-body guard and rollback (run inside rolled-back transactions)', () => {
+    const rollback = readFileSync('docs/ops/718-starter-dormancy-saveable-rollback.sql', 'utf8');
+    const bodyOnly = (m: string) => m.replace(/^\s*BEGIN;\s*$/m, '').replace(/^\s*COMMIT;\s*$/m, '');
+    // md5(prosrc) of each writer on main before M718 (M705's final state). The migration requires
+    // these before it rewrites; the rollback must restore them.
+    const PRE_M718_MD5: Record<(typeof WRITERS)[number], string> = {
+      'public.guard_commercial_settings()': '8a5bda4bb785dcf69a749092668e873b',
+      'public._save_commercial_config_impl(uuid,text,jsonb,text,uuid)': '19ad9fce9f7de91058b18fcffeab89c3',
+      'public._save_messaging_config_impl(uuid,jsonb,jsonb,jsonb,uuid,text)': 'faba0641fe4a283134d8b85ee011f64e',
+      'public.switch_country_provider(text,text,uuid,uuid)': '3154689393f4c32d10b22091d9772cb9',
+      'public.save_provider_plan_refs(text,jsonb,uuid,uuid,jsonb)': 'c85790e074da1cab6749f15413afccfc',
+    };
+    const md5s = `SELECT json_object_agg(oid::regprocedure::text, md5(prosrc)) FROM pg_proc
+      WHERE oid = ANY (ARRAY[${WRITERS.map(s => `'${s}'::regprocedure`).join(',')}]);`;
+    const full = `SELECT json_object_agg(sig, body) FROM (SELECT oid::regprocedure::text AS sig,
+      md5(pg_get_functiondef(oid)) || ':' || coalesce(proacl::text, '') || ':' || coalesce(proconfig::text, '') AS body
+      FROM pg_proc WHERE oid = ANY (ARRAY[${WRITERS.map(s => `'${s}'::regprocedure`).join(',')}])) p;`;
+    const short = (sig: string) => sig.replace(/^public\./, '');
+    const expectedPre = Object.fromEntries(Object.entries(PRE_M718_MD5).map(([k, v]) => [short(k), v]));
+
+    it('the rollback restores every writer to its exact pre-M718 body and drops the validators', () => {
+      const out = sql(`BEGIN;\n${bodyOnly(rollback)}\n${md5s}
+        SELECT count(*) FROM pg_proc WHERE proname IN ('starter_dormancy_problem', 'starter_dormancy_entry_problem');
+        SELECT count(*) FROM pg_proc WHERE prosrc LIKE '%M718%' AND pronamespace::regnamespace::text NOT LIKE 'pg_temp%';
+        ROLLBACK;`).split('\n').filter(Boolean);
+      expect(JSON.parse(out.at(-3)!)).toEqual(expectedPre);
+      expect(out.at(-2)).toBe('0');
+      expect(out.at(-1)).toBe('0');
+    });
+
+    it('after the rollback the key can no longer be saved, and re-applying M718 reproduces the same catalog', () => {
+      const before = sql(full);
+      const refused = sqlMayFail(`BEGIN;\n${ADMIN_SETUP}\n${bodyOnly(rollback)}\n${saveStmt('starter_dormancy', '{"enabled":false}')}\nROLLBACK;`);
+      expect(refused).toMatch(/is not a commercial config key/);
+      const redo = last(sql(`BEGIN;\n${bodyOnly(rollback)}\n${bodyOnly(m718)}\n${full}\nROLLBACK;`));
+      expect(redo).toBe(before);
+    });
+
+    it('M718 refuses to rewrite a writer whose body is not its expected pre-M718 body', () => {
+      const out = sqlMayFail(`BEGIN;\n${bodyOnly(rollback)}
+        DO $drift$ BEGIN
+          EXECUTE replace(pg_get_functiondef('public.switch_country_provider(text,text,uuid,uuid)'::regprocedure),
+                          'BEGIN', E'BEGIN\n  -- drifted');
+        END $drift$;
+        ${bodyOnly(m718)}
+        ROLLBACK;`);
+      expect(out).toMatch(/M718 drift: public\.switch_country_provider\(text,text,uuid,uuid\) is not its expected M705 body/);
     });
   });
 });

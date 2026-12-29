@@ -35,15 +35,18 @@ BEGIN
 END $$;
 
 -- 1. The five commercial-config writers.
+--    Each writer stripped here must come back to exactly its pre-M718 body: the same md5 of prosrc
+--    that the migration's $m718_body_guard$ requires before it rewrites (M705's final state on main).
 DO $rb718w$
-DECLARE r record; v_def text;
+DECLARE r record; v_def text; v_md5 text;
 BEGIN
-  FOR r IN SELECT unnest(ARRAY[
-    'public.guard_commercial_settings()',
-    'public._save_commercial_config_impl(uuid,text,jsonb,text,uuid)',
-    'public._save_messaging_config_impl(uuid,jsonb,jsonb,jsonb,uuid,text)',
-    'public.switch_country_provider(text,text,uuid,uuid)',
-    'public.save_provider_plan_refs(text,jsonb,uuid,uuid,jsonb)']) AS sig LOOP
+  FOR r IN SELECT * FROM (VALUES
+    ('public.guard_commercial_settings()',                                   '8a5bda4bb785dcf69a749092668e873b'),
+    ('public._save_commercial_config_impl(uuid,text,jsonb,text,uuid)',       '19ad9fce9f7de91058b18fcffeab89c3'),
+    ('public._save_messaging_config_impl(uuid,jsonb,jsonb,jsonb,uuid,text)', 'faba0641fe4a283134d8b85ee011f64e'),
+    ('public.switch_country_provider(text,text,uuid,uuid)',                  '3154689393f4c32d10b22091d9772cb9'),
+    ('public.save_provider_plan_refs(text,jsonb,uuid,uuid,jsonb)',           'c85790e074da1cab6749f15413afccfc')
+  ) AS t(sig, body_md5) LOOP
     IF (SELECT prosrc FROM pg_proc WHERE oid = r.sig::regprocedure) NOT LIKE '%M718%' THEN CONTINUE; END IF;
     v_def := replace(pg_get_functiondef(r.sig::regprocedure),
                      ', ''starter_dormancy'' /* M718: quiet-shop pause per country */', '');
@@ -54,6 +57,10 @@ BEGIN
     END IF;
     IF v_def LIKE '%M718%' THEN RAISE EXCEPTION 'M718 rollback: % still has M718 text after strip', r.sig; END IF;
     PERFORM pg_temp.m718_rewrite(r.sig, v_def);
+    SELECT md5(prosrc) INTO v_md5 FROM pg_proc WHERE oid = r.sig::regprocedure;
+    IF v_md5 IS DISTINCT FROM r.body_md5 THEN
+      RAISE EXCEPTION 'M718 rollback: % body md5 % is not the pre-M718 body %', r.sig, v_md5, r.body_md5;
+    END IF;
   END LOOP;
 END $rb718w$;
 
