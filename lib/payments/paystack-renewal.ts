@@ -8,7 +8,7 @@
  * once per reference. So the same renewal reaching us as charge.success and invoice.update, in either
  * order or at once, gives one evidence row, one period extension and one grant.
  *
- * handlePaystackInvoiceEvent is the invoice.update entry. It matches the platform
+ * handlePaystackInvoiceEvent is the invoice.create / invoice.update entry. It matches the platform
  * subscription by the exact saved subscription code, re-verifies the transaction with Paystack and
  * uses only Paystack's verified figures. Anything it cannot tie to exactly one subscription is parked
  * for reconciliation; it never guesses a business.
@@ -218,9 +218,10 @@ type VerifyFn = typeof import('@/lib/payments/paystack-recurring').verifyPaystac
 
 /**
  * Park a paid invoice we cannot apply, for a person to reconcile (one row per transaction/invoice),
- * and report it. Stored as status 'failed': the table's status CHECK allows only received /
- * processing / completed / failed, so the 'reconciliation_required' value other parks write is
- * refused by the database. The park write is checked; if it fails, Paystack is asked to retry.
+ * and report it. Stored as status 'failed' with event_type 'unresolved_invoice_renewal' on purpose:
+ * the retry-failed-charges cron reads only 'reconciliation_required' parks of the charge types, and
+ * this one needs a person (it is not a charge the cron can finalize). The park write is checked; if
+ * it fails, Paystack is asked to retry.
  */
 async function park(
   supabase: SupabaseClient,
@@ -246,11 +247,15 @@ async function park(
 }
 
 /**
- * invoice.update (HMAC already verified by the route). Only a paid, successful invoice applies a
- * renewal; anything else is acknowledged without writing.
+ * invoice.create / invoice.update (HMAC already verified by the route).
+ *
+ * Both save the subscription's email_token in subscriptions.metadata (the cancel paths read it
+ * there; M717 added the column) when the code matches exactly one platform subscription. The
+ * token is never logged. Only a paid, successful invoice.update applies a renewal.
  */
 export async function handlePaystackInvoiceEvent(
   supabase: SupabaseClient,
+  event: 'invoice.create' | 'invoice.update',
   data: Record<string, unknown>,
   verify: VerifyFn,
 ): Promise<InvoiceOutcome> {
@@ -260,11 +265,13 @@ export async function handlePaystackInvoiceEvent(
   const transaction = data.transaction as Record<string, unknown> | undefined;
   const txRef = typeof transaction?.reference === 'string' && transaction.reference ? transaction.reference : '';
   const paid = data.paid === true && data.status === 'success';
-  if (!subCode || !paid) return { status: 200 };
+  const renew = event === 'invoice.update' && paid;
+  const emailToken = typeof subscription?.email_token === 'string' ? subscription.email_token : '';
+  if (!subCode || (!renew && !emailToken)) return { status: 200 };
 
   const { data: rows, error: lookupErr } = await supabase
     .from('subscriptions')
-    .select('id, business_id, plan, billing_interval, paystack_customer_code')
+    .select('id, business_id, plan, billing_interval, paystack_customer_code, metadata')
     .eq('paystack_subscription_code', subCode)
     .eq('gateway', 'paystack')
     .limit(2);
@@ -272,7 +279,20 @@ export async function handlePaystackInvoiceEvent(
     logger.error('[PAYSTACK-WEBHOOK] invoice subscription lookup failed', { subCode, error: lookupErr.message });
     return { status: 500, error: 'Subscription lookup failed' };
   }
-  const matches = (rows ?? []) as Array<PlatformRenewalSub & { paystack_customer_code: string | null }>;
+  const matches = (rows ?? []) as Array<PlatformRenewalSub & { paystack_customer_code: string | null; metadata: Record<string, unknown> | null }>;
+
+  // email_token: only on an exact single match, only when it changed. Never logged.
+  if (emailToken && matches.length === 1 && matches[0].metadata?.email_token !== emailToken) {
+    const { error: tokenErr } = await supabase
+      .from('subscriptions')
+      .update({ metadata: { ...(matches[0].metadata ?? {}), email_token: emailToken } })
+      .eq('id', matches[0].id);
+    if (tokenErr) {
+      logger.error('[PAYSTACK-WEBHOOK] saving the subscription email token failed', { subscriptionId: matches[0].id, error: tokenErr.message });
+      return { status: 500, error: 'Subscription update failed' };
+    }
+  }
+  if (!renew) return { status: 200 };
 
   if (matches.length !== 1) {
     // Not one of ours (or ambiguous). A merchant's customer subscription on Waaiio's Paystack is
