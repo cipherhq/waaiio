@@ -386,7 +386,7 @@ describe.skipIf(!canRun)('ACC-198 DB: Promo routing consistency (real migrated s
     const sqlA = `
       BEGIN;
       SELECT update_promo_campaign_routing('${CAMP_A_ID}', '${BIZ_ID}', '${USER_ID}', 'keyword', 'SECOND', NULL);
-      SELECT pg_sleep(2);
+      SELECT pg_sleep(2) WHERE 'acc198-holder' IS NOT NULL;
       COMMIT;
     `;
 
@@ -395,11 +395,22 @@ describe.skipIf(!canRun)('ACC-198 DB: Promo routing consistency (real migrated s
       SELECT update_promo_campaign_routing('${CAMP_A_ID}', '${BIZ_ID}', '${USER_ID}', 'keyword', 'THIRD', NULL);
     `;
 
-    // Launch both concurrently via separate child processes (separate connections)
-    const [resultA, resultB] = await Promise.all([
-      psqlAsync(sqlA),
-      psqlAsync(sqlB),
-    ]);
+    // Start A first and wait until it is sleeping inside its transaction, so it already holds the row
+    // lock before B starts. Launching both at once let B win the race and commit first (final value
+    // SECOND), which is a test ordering bug, not a FOR UPDATE failure.
+    const promiseA = psqlAsync(sqlA);
+    const deadline = Date.now() + 10000;
+    for (;;) {
+      const holding = psql(`
+        SELECT count(*) FROM pg_stat_activity
+        WHERE pid <> pg_backend_pid() AND state = 'active' AND query LIKE '%acc198-holder%'
+      `);
+      if (holding === '1') break;
+      if (Date.now() > deadline) throw new Error('connection A never reached its lock-holding sleep');
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    const promiseB = psqlAsync(sqlB);
+    const [resultA, resultB] = await Promise.all([promiseA, promiseB]);
 
     // Both should succeed (serialized by FOR UPDATE)
     expect(resultA.ok).toBe(true);
