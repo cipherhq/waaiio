@@ -175,13 +175,17 @@ describe('input validation', () => {
 
 describe('model call', () => {
   it('uses the pinned Sonnet model constant, no tools, and a maxDuration', async () => {
-    expect(ACE_IMAGE_MODEL).toBe('claude-sonnet-4-5-20250929');
+    expect(ACE_IMAGE_MODEL).toBe('claude-sonnet-5-6');
     expect(maxDuration).toBe(60);
     await POST(request());
     const args = h.create.mock.calls[0][0];
     expect(args.model).toBe(ACE_IMAGE_MODEL);
     expect(args).not.toHaveProperty('tools');
     expect(args.system).toMatch(/untrusted/i);
+    // Claude Sonnet 5.6 refuses (400) a thinking switch-off or budget, sampling settings,
+    // a forced tool_choice and an assistant prefill: none is sent.
+    for (const field of ['thinking', 'temperature', 'top_p', 'top_k', 'tool_choice']) expect(args).not.toHaveProperty(field);
+    expect(args.messages.map((m: { role: string }) => m.role)).toEqual(['user']);
   });
 
   it('sends a sanitized JPEG image block with long edge ≤ 1568', async () => {

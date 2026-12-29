@@ -13,8 +13,12 @@
  * nothing is written to the database until the owner confirms in the wizard.
  */
 
-/** Pinned Sonnet model id (verified against @anthropic-ai/sdk Model union). */
-export const ACE_IMAGE_MODEL = 'claude-sonnet-4-5-20250929';
+/**
+ * Pinned Sonnet model id. claude-sonnet-4-5-20250929 was retired on
+ * 2026-11-30; Claude Sonnet 5.6 reads images and takes this route's request
+ * unchanged (no thinking, sampling, prefill or tool_choice fields are sent).
+ */
+export const ACE_IMAGE_MODEL = 'claude-sonnet-5-6';
 
 export const ACE_IMAGE_MAX_ITEMS = 100;
 /** Long edge sent to the model (Anthropic's recommended max before downscaling). */
