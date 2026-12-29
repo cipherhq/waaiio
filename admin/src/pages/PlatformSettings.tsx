@@ -9,6 +9,7 @@ import { Settings, Plus, Pencil, Trash2, Save, X, AlertCircle } from 'lucide-rea
 import { useStepUp } from '@/hooks/useStepUp';
 import { StepUpDialog } from '@/components/StepUpDialog';
 import { FeeBankCard } from '@/components/FeeBankCard';
+import { StarterDormancyEditor, hasStarterDormancyErrors, isStarterDormancyKey } from '@/components/StarterDormancyEditor';
 import {
   isCountryAmountKey,
   validateCountryAmounts,
@@ -66,7 +67,7 @@ const GROUPS: GroupDef[] = [
   },
   {
     label: 'Bot & Automation',
-    keys: ['bot_rate_limit_per_minute', 'customer_daily_reply_limit', 'customer_daily_reply_limit_max', 'customer_repeat_message_limit', 'ocr_confidence_threshold', 'abuse_cooldown_soft_minutes', 'abuse_cooldown_hard_minutes', 'contract_signing_hours'],
+    keys: ['starter_dormancy', 'bot_rate_limit_per_minute', 'customer_daily_reply_limit', 'customer_daily_reply_limit_max', 'customer_repeat_message_limit', 'ocr_confidence_threshold', 'abuse_cooldown_soft_minutes', 'abuse_cooldown_hard_minutes', 'contract_signing_hours'],
   },
   {
     label: 'Business Limits',
@@ -1275,6 +1276,11 @@ export function renderSettingEditor(
     );
   }
 
+  // Quiet-shop pause editor (starter_dormancy): on/off and months per country
+  if (isStarterDormancyKey(setting.key)) {
+    return <StarterDormancyEditor value={currentVal} changed={changed} onChange={onChange} />;
+  }
+
   // Country-amount editor (minimum_bank_transfer, minimum_payout)
   if (isCountryAmountKey(setting.key)) {
     const parsed = (() => { try { return JSON.parse(currentVal); } catch { return {}; } })();
@@ -1636,6 +1642,7 @@ export default function PlatformSettings() {
     invoice_expiry_days: 'Number of days before an unpaid invoice expires.',
     messaging_topup_packages: 'Per-currency arrays of messaging credit top-up packages available to businesses. Each package has an amount (in major currency units) and a display label.',
     reply_fair_use: 'Fair-use reply allowances and billing: monthly free replies per plan, trial and grace replies, the payment-step exempt daily cap, when counting starts, a soft (warn-only) window, and optional per-country Meta cost rates.',
+    starter_dormancy: 'Quiet-shop pause: per country, whether a Starter shop that stays quiet for a number of months has its WhatsApp bot paused, and after how many months. Off until a country is switched on.',
   };
 
   // State for configuring unconfigured keys
@@ -1665,6 +1672,7 @@ export default function PlatformSettings() {
     'fee_policy_enabled', 'category_fee_rates',
     'messaging_topup_packages',
     'reply_fair_use',
+    'starter_dormancy',
   ]);
 
   // 3 bundle-only messaging keys → managed atomically via save_messaging_config()
@@ -2037,7 +2045,7 @@ export default function PlatformSettings() {
                                 <>
                                   <button
                                     onClick={() => handleSave(setting.key)}
-                                    disabled={isSaving || hasTierLimitErrors(setting.key, val, setting.value) || hasFlatNumberErrors(setting.key, val, setting.value) || (isCountryAmountKey(setting.key) && hasCountryAmountErrors(setting.key, val)) || (isTopupPackagesKey(setting.key) && hasTopupPackagesErrors(val)) || (isReplyFairUseKey(setting.key) && hasReplyFairUseErrors(val))}
+                                    disabled={isSaving || hasTierLimitErrors(setting.key, val, setting.value) || hasFlatNumberErrors(setting.key, val, setting.value) || (isCountryAmountKey(setting.key) && hasCountryAmountErrors(setting.key, val)) || (isTopupPackagesKey(setting.key) && hasTopupPackagesErrors(val)) || (isReplyFairUseKey(setting.key) && hasReplyFairUseErrors(val)) || (isStarterDormancyKey(setting.key) && hasStarterDormancyErrors(val))}
                                     className="rounded-lg bg-brand px-3 py-1 text-xs font-semibold text-white hover:bg-brand-600 disabled:opacity-50"
                                   >
                                     {isSaving ? 'Saving...' : 'Save'}
@@ -2154,6 +2162,14 @@ export default function PlatformSettings() {
                                 />
                               </div>
                             </>
+                          ) : isStarterDormancyKey(key) ? (
+                            <div>
+                              <StarterDormancyEditor
+                                value={configValue || '{}'}
+                                changed={false}
+                                onChange={v => setConfigValue(v)}
+                              />
+                            </div>
                           ) : isReplyFairUseKey(key) ? (
                             <div>
                               <label className="block text-xs font-medium text-gray-700 mb-1">
@@ -2177,7 +2193,7 @@ export default function PlatformSettings() {
                               />
                             </div>
                           )}
-                          {!isCountryAmountKey(key) && !isTopupPackagesKey(key) && !isReplyFairUseKey(key) && (
+                          {!isCountryAmountKey(key) && !isTopupPackagesKey(key) && !isReplyFairUseKey(key) && !isStarterDormancyKey(key) && (
                             <div>
                               <label className="block text-xs font-medium text-gray-700 mb-1">Description</label>
                               <input
@@ -2200,7 +2216,8 @@ export default function PlatformSettings() {
                                 (!isTopupPackagesKey(key) && !isReplyFairUseKey(key) && !configValue.trim()) ||
                                 (isCountryAmountKey(key) && hasCountryAmountErrors(key, configValue)) ||
                                 (isTopupPackagesKey(key) && hasTopupPackagesErrors(configValue || '{}')) ||
-                                (isReplyFairUseKey(key) && hasReplyFairUseErrors(configValue || '{}'))
+                                (isReplyFairUseKey(key) && hasReplyFairUseErrors(configValue || '{}')) ||
+                                (isStarterDormancyKey(key) && hasStarterDormancyErrors(configValue || '{}'))
                               }
                               className="rounded-lg bg-brand px-4 py-2 text-xs font-semibold text-white hover:bg-brand-600 disabled:opacity-50"
                             >
