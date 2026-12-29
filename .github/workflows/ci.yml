@@ -5770,7 +5770,7 @@ jobs:
           test -f lib/__tests__/starter-dormancy-saveable-718-db.test.ts
           createdb --template=waaiio_release_oracle waaiio_starter_dormancy_718_test
           npx vitest run lib/__tests__/starter-dormancy-saveable-718-db.test.ts --testTimeout=30000 --reporter=verbose --reporter=json --outputFile.json=starter-dormancy-saveable-718-db.json
-          node -e "const r=require('./starter-dormancy-saveable-718-db.json');if(r.numTotalTests!==21||r.numPassedTests!==21||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 21 passed, 0 skipped');process.exit(1)}console.log('M718 starter dormancy saveable proof: 21 passed, 0 skipped')"
+          node -e "const r=require('./starter-dormancy-saveable-718-db.json');if(r.numTotalTests!==22||r.numPassedTests!==22||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 22 passed, 0 skipped');process.exit(1)}console.log('M718 starter dormancy saveable proof: 22 passed, 0 skipped')"
       - name: "F16 Starter dormancy owner emails M713 dispatch (full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost

@@ -12,7 +12,7 @@
      }
     ],
     "arguments": "p jsonb, allow_by_country boolean",
-    "body_sha256": "f8cb4e0c0096637e4510b139e5514403dbf9bbcc0e17a35cdb55a29d9b0f2b74",
+    "body_sha256": "a93fe304366173263517db005def09782f8e5067d72cad3394e5e540fc2d4049",
     "config": [
      "search_path=\"\""
     ],
@@ -26,7 +26,7 @@
     "strict": false,
     "volatility": "i"
    },
-   "after_sha256": "fd90324ee4521b8fdadc660aea057c6b8299c7dcdf0f76e4fe998962e019eb02",
+   "after_sha256": "60787f3271e04e3c63bb5d6d11c5eb1eb53b3c5182f5c41c153fda9d78c15c58",
    "identity": "function:private.starter_dormancy_entry_problem(p jsonb, allow_by_country boolean)",
    "operation": "add"
   },
@@ -222,7 +222,7 @@
   }
  ],
  "migration": "718_starter_dormancy_saveable.sql",
- "migration_sha256": "44c1cf02a6986071be99710fbb50b94aaa8e9360c66b1851a3a3b8af87e0ed6c",
+ "migration_sha256": "7c95056d2fbd03b7474e91b3ac1efd105928eacb42444a11f20cef41cb4bbb78",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1

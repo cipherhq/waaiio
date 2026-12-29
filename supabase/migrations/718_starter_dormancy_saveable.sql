@@ -59,8 +59,10 @@ BEGIN
   END IF;
   IF p ? 'months' THEN
     IF pg_catalog.jsonb_typeof(p -> 'months') IS DISTINCT FROM 'number' THEN RETURN 'months must be a whole number'; END IF;
+    -- The stored text must be plain digits: M713 reads it with (->> 'months')::int, which raises
+    -- on "3.0" (jsonb keeps the scale, and 30e-1 is stored as "3.0" too).
+    IF (p ->> 'months') !~ '^[0-9]+$' THEN RETURN 'months must be a whole number'; END IF;
     m := (p ->> 'months')::numeric;
-    IF m <> pg_catalog.trunc(m) THEN RETURN 'months must be a whole number'; END IF;
     IF m < 1 OR m > 120 THEN RETURN 'months must be between 1 and 120'; END IF;
   END IF;
   RETURN NULL;

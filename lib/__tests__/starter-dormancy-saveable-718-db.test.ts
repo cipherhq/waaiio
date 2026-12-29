@@ -137,13 +137,16 @@ describe('M718 starter_dormancy saveable (real PostgreSQL, full migration histor
       expect(problem(`{"enabled":false,"months":2}`)).toBe('NULL');
       expect(problem(`{"by_country":{"ZZ":{"enabled":true,"months":3}}}`)).toBe('NULL');
       expect(problem(`{"enabled":false,"by_country":{"ZZ":{"enabled":true},"YY":{"months":120}}}`)).toBe('NULL');
-      expect(problem(`{"months":3.0}`)).toBe('NULL'); // 3.0 is a whole number; ::int reads it as 3
     });
     it('refuses values that would make the reader raise', () => {
       expect(problem(`{"enabled":"yes"}`)).toContain('true or false');
       expect(problem(`{"enabled":null}`)).toContain('true or false');
       expect(problem(`{"by_country":{"ZZ":{"months":"3"}}}`)).toContain('whole number');
       expect(problem(`{"by_country":{"ZZ":{"months":2.5}}}`)).toContain('whole number');
+      // jsonb keeps "3.0" (and stores 30e-1 as "3.0"); M713's (->> 'months')::int raises on it.
+      expect(problem(`{"months":3.0}`)).toContain('whole number');
+      expect(problem(`{"by_country":{"ZZ":{"months":30e-1}}}`)).toContain('whole number');
+      expect(problem(`{"months":1e1}`)).toBe('NULL'); // stored as "10"
       expect(problem(`{"months":99999999999}`)).toContain('between 1 and 120');
     });
     it('refuses an out-of-range month, a bad country, an unknown key or a wrong type', () => {
@@ -171,6 +174,7 @@ describe('M718 starter_dormancy saveable (real PostgreSQL, full migration histor
       ['enabled as text', '{"by_country":{"ZZ":{"enabled":"yes"}}}', 'true or false'],
       ['months as text', '{"by_country":{"ZZ":{"enabled":true,"months":"3"}}}', 'whole number'],
       ['months zero', '{"by_country":{"ZZ":{"enabled":true,"months":0}}}', 'between 1 and 120'],
+      ['months with a decimal point', '{"enabled":true,"months":3.0}', 'whole number'],
       ['an unknown key', '{"by_country":{"ZZ":{"enabled":true,"pause":1}}}', 'unknown key'],
     ])('refuses %s with a starter_dormancy reason, and stores nothing', (_l, value, reason) => {
       const err = sqlMayFail(`BEGIN; ${ADMIN_SETUP} ${saveStmt('starter_dormancy', value)} ROLLBACK;`);
