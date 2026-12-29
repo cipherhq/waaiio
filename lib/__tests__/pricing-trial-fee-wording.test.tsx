@@ -81,16 +81,20 @@ describe('upgrade banner uses the same limits', () => {
 });
 
 describe('plan emails quote the current rates', () => {
-  it('trial and subscription emails say 3% / 1.5% / 1% and no 2.5%, ₦75 or 7-day trial', async () => {
+  // Price display fix (2026-12-29): the emails quote the live fees the cron passes in (current decision
+  // Starter 3%, Pro and Premium 0%), not constants.
+  const fees = { free: 3, growth: 0, business: 0 };
+  it('trial and subscription emails quote the live rates and no 2.5%, ₦75 or 7-day trial', async () => {
     const t = await import('@/lib/email/templates');
     const html = [
-      t.trialExpiringEmail('Biz', 3).html, t.trialEndedEmail('Biz').html,
-      t.subscriptionExpiringEmail('Biz', 3, 'https://x').html, t.subscriptionExpiredEmail('Biz', 'https://x').html,
+      t.trialExpiringEmail('Biz', 3, fees).html, t.trialEndedEmail('Biz').html,
+      t.subscriptionExpiringEmail('Biz', 3, 'https://x', fees.free).html, t.subscriptionExpiredEmail('Biz', 'https://x', fees.free).html,
     ].join('\n');
     expect(html).not.toMatch(/2\.5%|₦75|7-day/);
-    expect(t.trialExpiringEmail('Biz', 3).html).toMatch(/3% per transaction[\s\S]*1\.5% per transaction[\s\S]*1% per transaction/);
+    expect(t.trialExpiringEmail('Biz', 3, fees).html).toMatch(/3% per transaction[\s\S]*No Waaiio transaction fee[\s\S]*No Waaiio transaction fee/);
+    expect(t.trialExpiringEmail('Biz', 3, fees).html).not.toMatch(/1\.5%|[^.\d]1%/);
     expect(t.trialEndedEmail('Biz').html).toContain('Pro and Premium features are now switched off. Your per-transaction fee stays the same.');
-    expect(t.trialExpiringEmail('Biz', 3).html).not.toMatch(/start paying per-transaction fees/);
-    expect(t.subscriptionExpiredEmail('Biz', 'https://x').html).toContain('3%');
+    expect(t.trialExpiringEmail('Biz', 3, fees).html).not.toMatch(/start paying per-transaction fees/);
+    expect(t.subscriptionExpiredEmail('Biz', 'https://x', fees.free).html).toContain('3%');
   });
 });

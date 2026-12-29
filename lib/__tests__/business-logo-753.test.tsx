@@ -79,7 +79,11 @@ beforeEach(() => {
   mocks.refresh.mockReset();
   mocks.alert.mockReset();
   mocks.fetch.mockReset().mockResolvedValue({ ok: true, json: async () => ({ success: true, url: NEW_LOGO }) });
-  vi.stubGlobal('fetch', mocks.fetch);
+  // The Business tab also reads the live plan price (price display fix, 2026-12-29). That read is answered
+  // here and kept out of mocks.fetch, so the upload-call assertions below are unchanged.
+  vi.stubGlobal('fetch', (input: unknown, init?: unknown) => (String(input).startsWith('/api/public/pricing')
+    ? Promise.resolve({ ok: false, json: async () => ({}) })
+    : mocks.fetch(input, init)));
   vi.stubGlobal('alert', mocks.alert);
   window.history.replaceState({}, '', '/dashboard/settings');
 });

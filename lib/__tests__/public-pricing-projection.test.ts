@@ -217,6 +217,34 @@ describe('Public Pricing Projection — runtime proofs', () => {
     });
   });
 
+  // Price display fix (2026-12-29): a per-country Waaiio fee (country_fee, M689) wins for the displayed
+  // country fee, the same precedence the charge path uses; inert when absent. Synthetic rates.
+  describe('country_fee override in the displayed country fee', () => {
+    async function feesFor(country_fee: unknown) {
+      activeMock._resetCallIndex();
+      activeMock._setVersionData({ id: 'v-cf', config_snapshot: {
+        trial_days: 14, annual_discount_percentage: 20,
+        pricing_tiers: { free: { feePercentage: 3 }, growth: { feePercentage: 1.5 }, business: { feePercentage: 1 } },
+        ...(country_fee === undefined ? {} : { country_fee }),
+      } });
+      const body = await (await callGET('NG')).json();
+      return { country: body.country.pricing, picker: body.countries[0].pricing };
+    }
+    it('inert when country_fee is absent: the countries.pricing fee is shown', async () => {
+      const { country } = await feesFor(undefined);
+      expect([country.free.feePercentage, country.growth.feePercentage, country.business.feePercentage]).toEqual([3, 1.5, 1]);
+    });
+    it('a per-country fee wins for that country, in the projection and the picker list', async () => {
+      const { country, picker } = await feesFor({ by_country: { NG: { free: 4.25, growth: 0 } } });
+      expect([country.free.feePercentage, country.growth.feePercentage, country.business.feePercentage]).toEqual([4.25, 0, 1]);
+      expect([picker.free.feePercentage, picker.growth.feePercentage]).toEqual([4.25, 0]);
+    });
+    it('another country\'s entry does not apply', async () => {
+      const { country } = await feesFor({ by_country: { ZZ: { free: 9 } } });
+      expect(country.free.feePercentage).toBe(3);
+    });
+  });
+
   it('D9: country pricing reflects DB fixture values', async () => {
     const res = await callGET();
     const body = await res.json();

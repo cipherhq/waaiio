@@ -472,7 +472,7 @@ function PayoutsContent() {
               <p><strong>Platform Managed (Weekly):</strong> Waaiio collects 100% of customer payments on your behalf. Payouts are processed weekly to your registered bank account. Refunds and chargebacks will be deducted from your balance before payout.</p>
 
               <p><strong>2. Platform Fees</strong></p>
-              <p>Platform fees apply based on your subscription tier, at the rates shown on the Pricing page (currently Starter 3%, Pro 1.5%, Premium 1% per transaction). Fees are automatically calculated and deducted from each transaction.</p>
+              <p>Platform fees apply based on your subscription tier, at the rates shown for your country in Settings → Plan &amp; Upgrade and on the Pricing page. Fees are automatically calculated and deducted from each transaction.</p>
 
               <p><strong>3. Refund Policy</strong></p>
               <p>For Direct Split mode, you handle refunds directly. For Platform Managed mode, refunds are deducted from your pending balance.</p>

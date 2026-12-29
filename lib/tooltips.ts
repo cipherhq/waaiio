@@ -118,7 +118,7 @@ export const FIELD_TOOLTIPS: Record<string, string> = {
 
   // Payouts
   'payout.subaccount': 'Your bank account linked to the payment gateway. Earnings are deposited here.',
-  'payout.platform_fee': 'Waaiio plan rates are Starter 3%, Pro 1.5%, Premium 1%. Category or custom rates may apply. Eligible direct-to-business bank transfers on Pro and Premium have no transaction fee.',
+  'payout.platform_fee': 'Waaiio plan rates for your country are shown in Settings → Plan & Upgrade and on the Pricing page. Category or custom rates may apply. Eligible direct-to-business bank transfers on Pro and Premium have no transaction fee.',
 
   // Loyalty
   'loyalty.points_per_visit': 'How many points a customer earns per booking or purchase. More points = faster rewards.',

@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useCategoryConfig } from '@/hooks/useCategoryConfig';
 import { getCategoryByKey } from '@/lib/categoryConfig';
 import { PRICING_TIERS, formatCurrency } from '@/lib/constants';
+import { usePublicPricing } from '@/hooks/usePublicPricing';
 import { createClient } from '@/lib/supabase/client';
 import { saveBusinessMetadata } from '@/lib/business-metadata/save';
 import { PhoneInput } from '@/components/auth/PhoneInput';
@@ -65,6 +66,11 @@ export function BusinessTab({ business, capabilities, country, curr, saving, set
   const categoryTemplate = getCategoryByKey(business.category);
   const { labels } = useCategoryConfig(business.category);
   const tier = PRICING_TIERS[business.subscription_tier as keyof typeof PRICING_TIERS];
+  // Price display fix (2026-12-29): the plan price shown is the live country price, not the constant.
+  const livePricing = usePublicPricing(country);
+  const livePrice = livePricing.status === 'ready'
+    ? livePricing.pricing[business.subscription_tier as keyof typeof livePricing.pricing]?.price ?? null
+    : null;
 
   // Booking settings from business.metadata
   const [slotInterval, setSlotInterval] = useState<number>((meta.slot_interval_minutes as number) || 60);
@@ -424,9 +430,9 @@ export function BusinessTab({ business, capabilities, country, curr, saving, set
                 <span className="inline-flex rounded-full bg-brand-50 px-3 py-1 text-sm font-semibold text-brand">
                   {tier?.name || business.subscription_tier}
                 </span>
-                {tier?.price != null && tier.price > 0 && (
+                {livePrice != null && livePrice > 0 && (
                   <p className="mt-2 text-sm text-gray-600">
-                    {formatCurrency(tier.price, country)}/month
+                    {formatCurrency(livePrice, country)}/month
                   </p>
                 )}
                 <p className="mt-1 text-xs text-gray-400">

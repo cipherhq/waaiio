@@ -8,14 +8,16 @@ import { PageHelp } from '@/components/dashboard/PageHelp';
 import { SortableTh } from '@/components/dashboard/SortableTh';
 import { sortTime, useTableSort } from '@/lib/table-sort';
 import {
-  PRICING_TIERS,
+  waaiioFeeWords,
   CONVERSATION_LIMITS,
+  SHOW_CONVERSATION_USAGE,
   BROADCAST_LIMITS,
   TIER_MARKETING_NAMES,
   type SubscriptionTier,
 } from '@/lib/constants';
 import Link from 'next/link';
 import { useOwnNumberInUse } from '@/hooks/useOwnNumberInUse';
+import { usePublicPricing } from '@/hooks/usePublicPricing';
 import { ReplyUsageCard, useReplyUsage } from '@/components/dashboard/ReplyUsageCard';
 import { OWN_NUMBER_USAGE } from '@/lib/own-number-words';
 import { useSearchParams, useRouter } from 'next/navigation';
@@ -330,6 +332,8 @@ export default function BillingPage() {
     status: inv => inv.status,
     due: inv => sortTime(inv.due_date),
   });
+  // Price display fix (2026-12-29): live country price and Waaiio fee, the same source checkout uses.
+  const livePricing = usePublicPricing(business.country_code);
 
   if (loading) {
     return (
@@ -339,7 +343,8 @@ export default function BillingPage() {
     );
   }
 
-  const tierConfig = PRICING_TIERS[tier];
+  const liveTier = livePricing.status === 'ready' ? livePricing.pricing[tier] : null;
+  const liveCurrency = livePricing.status === 'ready' ? livePricing.currencyCode : null;
   const marketingName = TIER_MARKETING_NAMES[tier];
   // During the feature trial a Starter business uses Premium limits.
   const limitTier = getLimitTier(tier, business.feature_trial_ends_at);
@@ -521,13 +526,18 @@ export default function BillingPage() {
           <div>
             <p className="text-xs text-gray-500">Price</p>
             <p className="mt-1 text-lg font-bold text-gray-900">
-              {tier === 'free' ? 'Free' : formatCurrency(subscription?.amount ?? tierConfig.price ?? 0, subscription?.currency || 'NGN')}
+              {tier === 'free' ? 'Free'
+                : subscription?.amount != null ? formatCurrency(subscription.amount, subscription?.currency || 'NGN')
+                : liveTier ? formatCurrency(liveTier.price, liveCurrency)
+                : '—'}
               {tier !== 'free' && <span className="text-xs font-normal text-gray-400"> /month</span>}
             </p>
           </div>
           <div>
             <p className="text-xs text-gray-500">Platform Fee</p>
-            <p className="mt-1 text-lg font-bold text-gray-900">{tierConfig.feePercentage}%</p>
+            <p className="mt-1 text-lg font-bold text-gray-900">
+              {liveTier ? waaiioFeeWords(liveTier.feePercentage, liveTier.feeFlat > 0 ? formatCurrency(liveTier.feeFlat, liveCurrency) : null) : '—'}
+            </p>
           </div>
           <div>
             <p className="text-xs text-gray-500">{isExpired ? 'Billing Period Ended' : isCancelled ? 'Billing Period Ends' : 'Next Billing Date'}</p>
@@ -554,8 +564,9 @@ export default function BillingPage() {
       </div>
 
       {/* Usage Summary */}
-      <div className="mt-6 grid gap-4 sm:grid-cols-3">
-        {ownNumber ? (
+      <div className={`mt-6 grid gap-4 ${SHOW_CONVERSATION_USAGE ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
+        {/* Conversations card hidden while SHOW_CONVERSATION_USAGE is false (Owner, 2026-12-29). */}
+        {!SHOW_CONVERSATION_USAGE ? null : ownNumber ? (
           <NoLimitUsageCard
             label="Conversations"
             used={conversationCount}
