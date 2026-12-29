@@ -5797,6 +5797,19 @@ jobs:
           createdb --template=waaiio_release_oracle waaiio_agent_pay_admin_715_test
           npx vitest run lib/__tests__/agent-pay-admin-715-db.test.ts --testTimeout=30000 --reporter=verbose --reporter=json --outputFile.json=agent-pay-admin-715-db.json
           node -e "const r=require('./agent-pay-admin-715-db.json');if(r.numTotalTests!==23||r.numPassedTests!==23||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 23 passed, 0 skipped');process.exit(1)}console.log('M715 agent pay admin proof: 23 passed, 0 skipped')"
+      - name: "Agent pay enablement gates M716 (full replay, real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_agent_pay_gates_716_test
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/agent-pay-gates-db.test.ts
+          createdb --template=waaiio_release_oracle waaiio_agent_pay_gates_716_test
+          npx vitest run lib/__tests__/agent-pay-gates-db.test.ts --testTimeout=30000 --reporter=verbose --reporter=json --outputFile.json=agent-pay-gates-db.json
+          node -e "const r=require('./agent-pay-gates-db.json');if(r.numTotalTests!==23||r.numPassedTests!==23||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 23 passed, 0 skipped');process.exit(1)}console.log('M716 agent pay gates proof: 23 passed, 0 skipped')"
       - name: "Migration 568 own-number emailed code tests (full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost

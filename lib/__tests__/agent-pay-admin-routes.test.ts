@@ -161,6 +161,13 @@ describe('agent admin writes: inputs and plain-word refusals', () => {
     expect((await res.json()).error).toBe('The agent and the shop must be in the same country.');
   });
 
+  it('a shop that already has (or had) an agent cannot change agent: a plain 409 (Owner 2026-12-29, M716)', async () => {
+    h.rpc.mockResolvedValue({ data: null, error: { message: 'agent_refused: shop_has_agent' } });
+    const res = await links.POST(req('/api/admin/agents/links', 'POST', { businessId: SHOP, agentId: AG, reason: 'moving', stepUpId: SU }));
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: 'This shop already belongs to another agent. A shop can’t change agent.', code: 'shop_has_agent' });
+  });
+
   it('link: removing the agent sends null; a non-id agent or shop is refused before the database', async () => {
     await links.POST(req('/api/admin/agents/links', 'POST', { businessId: SHOP, agentId: null, reason: 'left', stepUpId: SU }));
     expect(h.rpc.mock.calls[0][1]).toMatchObject({ p_business_id: SHOP, p_agent_id: null, p_reason: 'left' });
