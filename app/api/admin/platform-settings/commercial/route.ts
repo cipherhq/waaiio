@@ -12,6 +12,7 @@ import {
   customerFeeTodayUtc,
   type CustomerFeeConfig,
 } from '@/shared/customer-fee-config';
+import { STARTER_DORMANCY_KEY, starterDormancyProblem } from '@/shared/starter-dormancy';
 
 // Authored RAISE EXCEPTION prefixes from svc_save_commercial_config (SQLSTATE P0001).
 // Explicit allowlist — do NOT use substring matching for classification.
@@ -31,6 +32,7 @@ const VALIDATION_ERROR_PREFIXES = [
   'quarterly_discount_percentage:',
   'customer_fee:',
   'country_intervals:',
+  'starter_dormancy:',
   'svc_save_commercial_config requires admin role',
 ] as const;
 
@@ -70,6 +72,17 @@ export async function POST(request: NextRequest) {
       if (errors) {
         return NextResponse.json(
           { error: errors.map(e => e.message).join('; '), code: 'validation_error', details: errors },
+          { status: 400, headers: cors },
+        );
+      }
+    }
+
+    // The quiet-shop pause setting (F19, M713 reader): checked before the step-up code is spent.
+    if (key === STARTER_DORMANCY_KEY) {
+      const problem = starterDormancyProblem(value);
+      if (problem) {
+        return NextResponse.json(
+          { error: `starter_dormancy: ${problem}`, code: 'validation_error' },
           { status: 400, headers: cors },
         );
       }
