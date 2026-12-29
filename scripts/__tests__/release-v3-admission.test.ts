@@ -53,10 +53,10 @@ describe('committed lock, oracle outputs and the M508 spike regression', () => {
     const extra = JSON.parse(text); extra.override = true;
     expect(() => loadLock(JSON.stringify(extra))).toThrow('Release lock is invalid or was made with a different query');
   });
-  it('re-certification (Recovery): the committed entry names release 2026-12-11 (run 48834340480, 113d19770) and the redeployed merchant; malformed entries fail closed', () => {
-    expect(lock.recertified).toMatchObject({ after_deploy_run: 48834340480, sha: '113d1977049e8e3b846f73297a67a509b84d828d',
-      merchant_deployment_sha256: '6462a5edf2cddac81951bd9591bfa4722de92596db03bd706821f00d3cd08ef1',
-      admin_deployment_sha256: '4f42690ef0d47e035fadfb5645e8a2493c0c64c0d79d872662c97f200f41abeb' });
+  it('re-certification (Recovery): the committed entry names release 2026-12-28 (run 52387074634, a499a333a) and the redeployed merchant; malformed entries fail closed', () => {
+    expect(lock.recertified).toMatchObject({ after_deploy_run: 52387074634, sha: 'a499a333a094a10bb00eb30992673d8057e76487',
+      merchant_deployment_sha256: 'f6d2078a8423d361ed764790ec39e077b2599ce1746edda2d143f1907cb5ba0d',
+      admin_deployment_sha256: '6fd64cd1c8dc116587d658f4a15ec63665509de5898c85994a4c43b862e80400' });
     const text = readFileSync('scripts/release-v3/lock.json', 'utf8');
     const without = JSON.parse(text); delete without.recertified;
     expect(loadLock(JSON.stringify(without)).recertified).toBeUndefined();
