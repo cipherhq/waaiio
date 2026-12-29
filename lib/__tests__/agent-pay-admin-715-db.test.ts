@@ -24,7 +24,8 @@
  *  - inertness: with no enabled country the monthly caller writes no ledger row.
  *  - band 2 (Owner decision 2026-12-29, option A): a shop whose month was refunded does not count toward the
  *    agent's 10 paying shops. 10 paying → the higher rate; 9 paying + 1 refunded → the lower rate.
- *  - rollback: docs/ops/715-agent-pay-admin-rollback.sql returns the catalog to M712 (run in a transaction
+ *  - rollback: docs/ops/715-agent-pay-admin-rollback.sql, run after M716's rollback (in-place-rewrite order),
+ *    returns the catalog to M712 (run in a transaction
  *    that is rolled back) and refuses while a step-up row uses an action it removes.
  */
 import { describe, it, expect, afterAll } from 'vitest';
@@ -283,6 +284,8 @@ describe('M715 end to end: accrue → read → generate → mark paid (F2/F9)', 
     const out = lines(sql(`BEGIN; ${SETTINGS} ${adminRows(admin)} ${businessRows(biz, 'ZZ')} ${agentRow(a1, 'ZZ')}
       ${chargeRows(biz, `(date_trunc('month', now()) - interval '2 months')`, 6)}
       ${linkCall(admin, biz, a1, 'signed')}
+      -- linked before the month just ended (M716 gate 5: an agent earns only months that ended after the link)
+      UPDATE public.business_agents SET assigned_at = date_trunc('month', now()) - interval '1 year' WHERE agent_id = '${a1}';
       SELECT (public.run_agent_commission_month())->>'accrued';
       SELECT band || '|' || clock_month || '|' || amount_minor || '|' || currency FROM public.agent_commission_ledger WHERE business_id = '${biz}';
       SELECT x::text FROM jsonb_array_elements(public.admin_agent_overview()) x WHERE x->>'id' = '${a1}';
@@ -397,6 +400,8 @@ describe('M715 band 2: a refunded month does not count toward the paying-shop th
         VALUES ('${randomUUID()}','${tenthPay}','${tenth}','year',11,100,1100,'NGN','paystack',${M} - interval '2 months',${M} + interval '10 months','success','${admin}','${randomUUID()}',now());`;
     }
     sqlText += `
+      -- linked before the month just ended (M716 gate 5: an agent earns only months that ended after the link)
+      UPDATE public.business_agents SET assigned_at = date_trunc('month', now()) - interval '1 year' WHERE agent_id = '${agent}';
       SELECT public.run_agent_commission_month()::text;
       SELECT band || '|' || clock_month || '|' || amount_minor FROM public.agent_commission_ledger WHERE business_id = '${target}';
       SELECT count(*) FROM public.agent_commission_ledger WHERE business_id = '${tenth}';
@@ -421,7 +426,12 @@ describe('M715 band 2: a refunded month does not count toward the paying-shop th
 const M712_ACCRUE_MD5 = '3f8543e9119b66dc9328d474e52f97c7';
 
 describe('M715 rollback runbook', () => {
-  const script = readFileSync(join(process.cwd(), 'docs/ops/715-agent-pay-admin-rollback.sql'), 'utf8');
+  // M716 rewrote M715 functions in place, so its rollback must run FIRST (in-place-rewrite order). Its body
+  // (without its own BEGIN/COMMIT) is run inside M715's rollback transaction, right after the lock timeout.
+  const gates = readFileSync(join(process.cwd(), 'docs/ops/716-agent-pay-enablement-gates-rollback.sql'), 'utf8')
+    .replace(/^BEGIN;$/m, '').replace(/^SET LOCAL lock_timeout = '5s';$/m, '').replace(/^COMMIT;$/m, '');
+  const script = readFileSync(join(process.cwd(), 'docs/ops/715-agent-pay-admin-rollback.sql'), 'utf8')
+    .replace(/^SET LOCAL lock_timeout = '5s';$/m, () => `SET LOCAL lock_timeout = '5s';\n${gates}`);   // a function: '$$' in the SQL must not be read as a replacement pattern
   const M712_CHECK = readFileSync(join(process.cwd(), 'supabase/migrations/712_agent_commission.sql'), 'utf8');
 
   it('restores the M712 catalog: the new functions go, M712 objects stay, the CHECK and accrual body are M712\'s exactly', () => {

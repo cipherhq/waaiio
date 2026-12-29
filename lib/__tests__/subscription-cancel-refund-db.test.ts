@@ -203,7 +203,7 @@ describe('M710 cancel-refund — admin completion (F4/F5 state machine)', () => 
         (SELECT id FROM public.subscription_refunds WHERE operation_id='${op}'),
         '${admin}','${stepUp}','psref-123','reversed', false, now()) ->> 'status';
       SELECT json_build_object('status', status, 'decided_by', decided_by, 'step_up_id', step_up_id,
-        'ref', provider_refund_reference, 'reversal', reseller_reversal_minor)
+        'ref', provider_refund_reference, 'reversal', agent_reversal_minor)   -- named reseller_reversal_minor before M716 (#1614 gate 4)
         FROM public.subscription_refunds WHERE operation_id='${op}';
       ROLLBACK;`;
     const lines = sql(script).split('\n').filter(Boolean);
