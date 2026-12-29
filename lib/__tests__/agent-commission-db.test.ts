@@ -21,7 +21,7 @@
  *  - F8 reversal: a successful subscription cancel-refund reverses, in the SAME transaction, the agent
  *    commission for the REFUNDED MONTHS of the refunded payment — the last `months_refunded` months of that
  *    payment's coverage, scoped to that payment, never an earlier charge or an already-used month — and
- *    records their sum in reseller_reversal_minor; a failed refund reverses nothing; a replay reverses once;
+ *    records their sum in agent_reversal_minor (named reseller_reversal_minor before M716); a failed refund reverses nothing; a replay reverses once;
  *    rows already in a payout are untouched.
  *  - inertness: no agent, no enabled country and no ledger row exist in production, so the rewritten
  *    complete_subscription_cancel_refund stays a no-op there until agent pay is switched on per country.
@@ -269,7 +269,8 @@ describe('M712 accrual — refunded coverage is not earned (B2/F8)', () => {
     const script = `BEGIN;${settingsRow(country)}
       INSERT INTO public.agents(id,code,display_name,country_code,active) VALUES ('${agent}','AG-${agent}','A','${country}',true);
       ${rows}
-      INSERT INTO public.business_agents(id,business_id,agent_id,active,clock_anchor,reason) VALUES ('${randomUUID()}','${biz}','${agent}',true, date '2026-01-01', 't');
+      -- linked before the accrued months (M716 gate 5: an agent earns only months that ended after the link)
+      INSERT INTO public.business_agents(id,business_id,agent_id,active,clock_anchor,assigned_at,reason) VALUES ('${randomUUID()}','${biz}','${agent}',true, date '2026-01-01', date '2026-01-01', 't');
       INSERT INTO public.subscriptions(id,business_id,plan,status,amount,currency,gateway,billing_interval,current_period_start,current_period_end)
         VALUES ('${sub}','${biz}','growth','active',12000,'NGN','paystack','year', date '2026-01-01', date '2027-01-01');
       INSERT INTO public.subscription_payments(id,business_id,subscription_id,amount,currency,gateway,gateway_reference,plan,action,status,config_version_id,provider_reference,period_start,period_end,billing_interval,created_at)
@@ -338,7 +339,7 @@ describe('M712 refund reversal (F8) — complete_subscription_cancel_refund', ()
    * `month` is the offset from 2026-01-01 (so the refunded window for months_refunded=9 begins 2026-04-01 =
    * offset 3); `otherPayment` ties the row to a different charge; `paid` ties it to an existing payout.
    * Insert a provider_pending refund of `monthsRefunded` months on `pay`, complete it, and return
-   * [agent_reversed_minor, (replayed?), reversedCount, reseller_reversal_minor, refundStatus].
+   * [agent_reversed_minor, (replayed?), reversedCount, agent_reversal_minor, refundStatus].
    */
   function reversalScenario(opts: {
     rows: { month: number; otherPayment?: boolean; paid?: boolean }[];
@@ -369,7 +370,7 @@ describe('M712 refund reversal (F8) — complete_subscription_cancel_refund', ()
       SELECT (subscription_private.complete_subscription_cancel_refund('${req}','${admin}','${stepUp}','prov-ref','refunded',${succeeded}))->>'agent_reversed_minor';
       ${opts.twice ? `SELECT (subscription_private.complete_subscription_cancel_refund('${req}','${admin}','${stepUp}','prov-ref','refunded',${succeeded}))->>'replayed';` : ''}
       SELECT count(*) FROM public.agent_commission_ledger WHERE business_id='${biz}' AND reversed;
-      SELECT reseller_reversal_minor FROM public.subscription_refunds WHERE id='${req}';
+      SELECT agent_reversal_minor FROM public.subscription_refunds WHERE id='${req}';
       SELECT status FROM public.subscription_refunds WHERE id='${req}';
       ROLLBACK;`;
     return sql(script).split('\n').filter(Boolean);
@@ -379,7 +380,7 @@ describe('M712 refund reversal (F8) — complete_subscription_cancel_refund', ()
     const lines = reversalScenario({ rows: [{ month: 0 }, { month: 1 }, { month: 2 }, { month: 3 }, { month: 4 }], monthsRefunded: 9 });
     expect(Number(lines[0])).toBe(2 * SET.pro_b1);       // function return (Apr + May)
     expect(Number(lines.at(-3))).toBe(2);                // 2 rows reversed
-    expect(Number(lines.at(-2))).toBe(2 * SET.pro_b1);   // reseller_reversal_minor
+    expect(Number(lines.at(-2))).toBe(2 * SET.pro_b1);   // agent_reversal_minor
     expect(lines.at(-1)).toBe('success');
   });
   it('never reverses another charge\u2019s row, even one inside the refunded window', () => {

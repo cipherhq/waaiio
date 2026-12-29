@@ -41,7 +41,7 @@ const AGENT = {
 };
 const DETAIL = {
   agent: { id: AG, code: 'LAG-001', display_name: 'Ada Agent', country_code: 'ZZ', active: true },
-  country_setting: { enabled: false, currency: 'ZAR' },
+  country_setting: { enabled: false, currency: 'ZAR', term_months: 18 },
   shops: [{
     link_id: 'l1', business_id: SHOP, name: 'Test Shop', slug: 'test-shop', plan: 'growth', active: true,
     assigned_at: '2026-10-01T00:00:00Z', ended_at: null, reason: 'signed', commission_month: 3,
@@ -83,9 +83,15 @@ describe('Agents page', () => {
     expect(screen.getByText(/Agent pay is off in every country/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Add agent/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /Link a shop/ })).toBeNull();
-    fireEvent.click(row);
+    // #1614 gate 7: the agent opens from a real button (keyboard reachable), not a row click.
+    const open = within(row).getByRole('button', { name: /Ada Agent/ });
+    open.focus();
+    expect(document.activeElement).toBe(open);
+    fireEvent.click(open);
     expect(await screen.findByText('Earnings record')).toBeTruthy();
-    expect(screen.getByText('3 of 24')).toBeTruthy();
+    // #1614 gate 8: the month label uses the country's term_months, not a fixed 24.
+    expect(screen.getByText('3 of 18')).toBeTruthy();
+    expect(screen.queryByText('3 of 24')).toBeNull();
     expect(screen.queryByRole('button', { name: /Mark paid/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /Create payout/ })).toBeNull();
     expect(screen.queryByText('Edit agent')).toBeNull();
@@ -130,7 +136,7 @@ describe('Agents page', () => {
 
   it('create payout makes an owed payout; mark paid needs the transfer reference bound into the step-up', async () => {
     renderPage();
-    fireEvent.click((await screen.findByText('Ada Agent')).closest('tr')!);
+    fireEvent.click(await screen.findByRole('button', { name: /Ada Agent/ }));
     fireEvent.click(await screen.findByRole('button', { name: /Create payout/ }));
     await waitFor(() => expect(h.fetch).toHaveBeenCalledTimes(1));
     expect(lastStepUp()).toMatchObject({ actionType: 'agent_payout_generate', targetId: AG, params: agentStepUpParams.generate('ZAR') });
@@ -147,7 +153,7 @@ describe('Agents page', () => {
   it('shows the server refusal when a payout was already marked paid', async () => {
     h.fetch.mockImplementation(async () => reply({ error: 'This payout was already marked paid.', code: 'already_paid' }, 409));
     renderPage();
-    fireEvent.click((await screen.findByText('Ada Agent')).closest('tr')!);
+    fireEvent.click(await screen.findByRole('button', { name: /Ada Agent/ }));
     fireEvent.change(await screen.findByLabelText('Transfer reference'), { target: { value: 'BANK-TX-2' } });
     fireEvent.click(screen.getByRole('button', { name: 'Mark paid' }));
     expect(await screen.findByText('This payout was already marked paid.')).toBeTruthy();

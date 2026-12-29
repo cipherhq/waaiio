@@ -25,8 +25,10 @@ export type PlatformRenewalSub = { id: string; business_id: string; plan: string
 export type RenewalResult = { ok: true } | { ok: false; status: 400 | 500; error: string };
 
 /**
- * The role-C renewal body. `enforceMonthPrice` also applies the expected-price check to month
- * renewals; the charge.success path passes false, which keeps its month behaviour unchanged (A11).
+ * The role-C renewal body. `enforceMonthPrice` also checks month renewals, against the
+ * checkout-bound subscriptions.amount/currency (the amount activate_paid_subscription enforces), so
+ * a later list-price change never refuses a renewal at the price the shop signed up for. The
+ * charge.success path passes false, which keeps its month behaviour unchanged (A11).
  */
 export async function applyPaystackPlatformRenewal(
   supabase: SupabaseClient,
@@ -83,8 +85,25 @@ export async function applyPaystackPlatformRenewal(
   }
   // O4 amount authority for non-month renewals: recompute the expected price and refuse on
   // mismatch; never trust a provider-reported amount blindly. Month is unchanged on the
-  // charge.success path (A11); the invoice path checks month too.
-  if (renewalInterval !== 'month' || enforceMonthPrice) {
+  // charge.success path (A11); the invoice path checks month against the bound amount below.
+  if (renewalInterval === 'month' && enforceMonthPrice) {
+    const { data: bound, error: boundErr } = await supabase
+      .from('subscriptions')
+      .select('amount, currency')
+      .eq('id', platformSub.id)
+      .single();
+    if (boundErr || !bound) {
+      logger.error('[PAYSTACK-WEBHOOK] Could not read the subscription amount for renewal', { subscriptionId: platformSub.id });
+      return { ok: false, status: 500, error: 'Subscription lookup failed' };
+    }
+    const boundMajor = Number(bound.amount);
+    const boundCurrency = typeof bound.currency === 'string' ? bound.currency.toUpperCase() : '';
+    if (!(boundMajor > 0) || Math.abs(chargeAmountKobo / 100 - boundMajor) > 0.01
+      || (boundCurrency && boundCurrency !== renewalCurrency)) {
+      logger.error('[PAYSTACK-WEBHOOK] Renewal amount/currency differs from the subscription', { businessId: platformSub.business_id, renewalInterval });
+      return { ok: false, status: 400, error: 'amount_mismatch' };
+    }
+  } else if (renewalInterval !== 'month') {
     const { resolveExpectedPlanPrice } = await import('@/lib/payments/subscription-expected-price');
     const expected = await resolveExpectedPlanPrice(supabase, platformSub.business_id, platformSub.plan, renewalInterval);
     if (!expected.ok || renewalCurrency !== expected.currency || chargeAmountKobo !== expected.amountMinor) {
