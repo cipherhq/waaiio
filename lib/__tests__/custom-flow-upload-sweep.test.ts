@@ -69,6 +69,18 @@ const service = {
 };
 vi.mock('@/lib/supabase/service', () => ({ createServiceClient: () => service }));
 vi.mock('@/lib/observability/report-failure', () => ({ reportFailure: (error: unknown, ctx: Row) => { state.reports.push(ctx); } }));
+// The same daily route also runs the public form upload sweep (its rules are
+// tested in form-upload-sweep-634.test.ts); here it is a stub whose result the
+// combined-run tests below set.
+const formSweep = vi.hoisted(() => ({ calls: 0, result: null as Record<string, unknown> | null, throws: false }));
+const FORM_CLEAN = { businesses: 0, checked: 0, deleted: 0, kept_referenced: 0, kept_recent: 0, skipped: 0, failed: 0, complete: true };
+vi.mock('@/lib/forms/upload-sweep', () => ({
+  sweepOrphanedFormUploads: async () => {
+    formSweep.calls++;
+    if (formSweep.throws) throw new Error('form boom');
+    return formSweep.result ?? FORM_CLEAN;
+  },
+}));
 vi.mock('@/lib/logger', () => ({ logger: { info: (...a: unknown[]) => state.logs.push(a), error: (...a: unknown[]) => state.logs.push(a), warn: (...a: unknown[]) => state.logs.push(a) } }));
 
 import { GET } from '@/app/api/cron/custom-flow-upload-sweep/route';
@@ -98,6 +110,7 @@ beforeEach(() => {
   state.objects = new Map(); state.answers = []; state.buckets = new Set(); state.listCalls = 0;
   state.failRemovePrefix = ''; state.failLookup = false; state.failListPrefix = null;
   state.removeCalls = []; state.reports = []; state.logs = [];
+  formSweep.calls = 0; formSweep.result = null; formSweep.throws = false;
 });
 
 describe('custom flow upload sweep', () => {
@@ -106,6 +119,7 @@ describe('custom flow upload sweep', () => {
     expect((await run('Bearer wrong')).status).toBe(401);
     expect((await run('')).status).toBe(401);
     expect(state.listCalls).toBe(0);
+    expect(formSweep.calls).toBe(0);
     expect(state.objects.size).toBe(1);
   });
 
@@ -231,8 +245,9 @@ describe('custom flow upload sweep', () => {
     const res = await run();
     spy.mockRestore();
     expect(res.status).toBe(500);
-    expect(await res.json()).toEqual({ ok: false, error: 'sweep_crashed' });
+    expect(await res.json()).toEqual({ ok: false, error: 'sweep_crashed', form_uploads: { ok: true, ...FORM_CLEAN } });
     expect(state.reports).toEqual([{ area: 'cron', op: 'run', job: 'custom-flow-upload-sweep' }]);
+    expect(formSweep.calls).toBe(1);
     expect(state.objects.size).toBe(1);
   });
 
@@ -287,5 +302,46 @@ describe('custom flow upload sweep', () => {
   it('an empty bucket is a clean no-op', async () => {
     const res = await run();
     expect(await res.json()).toMatchObject({ ok: true, deleted: 0, businesses: 0, complete: true });
+  });
+});
+
+describe('form upload sweep in the same daily run (cron cap)', () => {
+  it('runs both sweeps once and returns 200 with the form counts under form_uploads', async () => {
+    formSweep.result = { ...FORM_CLEAN, businesses: 2, deleted: 3 };
+    state.objects.set(path(biz, 'q1-a.jpg'), OLD);
+    const res = await run();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ ok: true, deleted: 1, form_uploads: { ok: true, businesses: 2, deleted: 3, complete: true } });
+    expect(formSweep.calls).toBe(1);
+  });
+
+  it('a form sweep failure returns 500 with ok false and still runs the Custom Flow sweep', async () => {
+    formSweep.result = { ...FORM_CLEAN, deleted: 1, failed: 1 };
+    state.objects.set(path(biz, 'q1-a.jpg'), OLD);
+    const res = await run();
+    expect(res.status).toBe(500);
+    expect(await res.json()).toMatchObject({ ok: false, deleted: 1, form_uploads: { ok: false, error: 'sweep_failed', failed: 1 } });
+    expect(state.objects.size).toBe(0);
+  });
+
+  it('a form root listing failure returns 500 as list_failed', async () => {
+    formSweep.result = { ...FORM_CLEAN, complete: false, root_failed: true };
+    const res = await run();
+    expect(res.status).toBe(500);
+    const body = await res.json();
+    expect(body.form_uploads).toMatchObject({ ok: false, error: 'list_failed' });
+    expect(body.form_uploads).not.toHaveProperty('root_failed');
+  });
+
+  it('a form sweep throw is reported as form-upload-sweep, never its message, and the Custom Flow sweep still deletes', async () => {
+    formSweep.throws = true;
+    state.objects.set(path(biz, 'q1-a.jpg'), OLD);
+    const res = await run();
+    expect(res.status).toBe(500);
+    const body = await res.json();
+    expect(body).toMatchObject({ ok: false, deleted: 1, form_uploads: { ok: false, error: 'sweep_crashed' } });
+    expect(JSON.stringify(body)).not.toContain('form boom');
+    expect(state.reports).toEqual([{ area: 'cron', op: 'run', job: 'form-upload-sweep' }]);
+    expect(state.objects.size).toBe(0);
   });
 });

@@ -140,7 +140,7 @@ describe('Ace reading (mode weekly_menu)', () => {
     expect(h.consumeAceSetupRequest).not.toHaveBeenCalled();
     expect(h.rpc).toHaveBeenCalledWith('consume_menu_photo_read', { p_business_id: 'biz-1', p_read_date: '2026-11-23', p_daily_limit: 5 });
     expect(h.rateLimit).toHaveBeenCalledWith('ai-parse:biz-1:user-1', 10, 3600_000);
-    expect(h.create.mock.calls[0][0].model).toBe('claude-sonnet-4-5-20250929');
+    expect(h.create.mock.calls[0][0].model).toBe('claude-sonnet-5-6');
   });
 
   it('the day resets at midnight Lagos time', async () => {
@@ -188,7 +188,7 @@ describe('Ace reading (mode weekly_menu)', () => {
     const res = await parseImage(imageRequest('menu'));
     expect(res.status).toBe(200);
     // Pro's shared monthly Ace number while no Ace setting is saved (Owner Q2-A: 3 / 30 / 100).
-    expect(h.consumeAceSetupRequest).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'biz-1', 30, 'photo_reader', 'claude-sonnet-4-5-20250929');
+    expect(h.consumeAceSetupRequest).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'biz-1', 30, 'photo_reader', 'claude-sonnet-5-6');
     expect(h.rpc).not.toHaveBeenCalled();
     const body = await res.json();
     expect(body.reads_left).toBeUndefined();
