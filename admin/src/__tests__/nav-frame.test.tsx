@@ -47,12 +47,12 @@ const EXPECTED: Record<string, string[]> = {
   Money: ['Payments', 'Bank Transfers', 'Late payments', 'Provider refunds & disputes', 'Payouts', 'Finance', 'Subscriptions', 'Recurring', 'Fee Invoices', 'Messaging Credits', 'Conversation Usage'],
   'Messages & bot': ['Bot Management', 'Bot Dropoffs', 'Bot Keywords', 'Engagement', 'WA Templates', 'Notifications', 'Broadcasts', 'LLM Logs', 'AI Setup Log', 'AI Usage', 'Ace spend', 'AI Marketplace'],
   Marketing: ['Campaigns', 'Platform Campaigns', 'Launch Subscribers', 'Site Announcement', 'Content Management'],
-  Resellers: ['Resellers', 'Reseller Financials', 'Reseller Payouts'],
+  Resellers: ['Resellers', 'Reseller Financials', 'Reseller Payouts', 'Agents'],
   'Safety & system': ['Alerts', 'Platform Settings', 'Permissions', 'Admin Team', 'Audit Log', 'Impersonation', 'Impersonation Audit', 'System Health', 'Countries', 'My Passkeys'],
 };
 
 /** §3.5 "What each role sees" (Dashboard included). */
-const ROLE_PAGE_COUNT: Record<AdminRole, number> = { admin: 69, operations: 27, support: 14, finance: 17 };
+const ROLE_PAGE_COUNT: Record<AdminRole, number> = { admin: 70, operations: 27, support: 14, finance: 18 };
 
 function Where() { return <p data-testid="where">{useLocation().pathname}</p>; }
 function renderAt(path: string, ui: ReactElement) {
@@ -70,18 +70,18 @@ beforeEach(() => { localStorage.clear(); });
 afterEach(() => { cleanup(); s.role = 'admin'; });
 
 describe('S1/B2: one typed map, in step with routes.tsx and §3.5', () => {
-  it('holds Dashboard plus the 69 pages in 8 groups, in the Owner\'s order', () => {
+  it('holds Dashboard plus the 70 pages in 8 groups, in the Owner\'s order', () => {
     expect(DASHBOARD_TAB).toMatchObject({ label: 'Dashboard', path: '/dashboard', permissionKey: null });
     expect(Object.fromEntries(NAV_AREAS.map(a => [a.label, a.tabs.map(t => t.label)]))).toEqual(EXPECTED);
     expect(NAV_AREAS.map(a => a.label)).toEqual(['Shops', 'People', 'Sales & bookings', 'Money', 'Messages & bot', 'Marketing', 'Resellers', 'Safety & system']);
-    expect(allTabs).toHaveLength(69);
-    expect(new Set(allTabs.map(t => t.path)).size).toBe(69);
+    expect(allTabs).toHaveLength(70);
+    expect(new Set(allTabs.map(t => t.path)).size).toBe(70);
   });
 
   it('every page in the map is a route, and every route page is in the map (no route left unread)', () => {
     const { guards, pathLines } = routeGuards();
-    expect(guards.size).toBe(69);
-    expect(pathLines).toBe(69);
+    expect(guards.size).toBe(70);
+    expect(pathLines).toBe(70);
     expect([...guards.keys()].sort()).toEqual(allTabs.map(t => t.path).sort());
   });
 
