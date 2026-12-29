@@ -25,6 +25,7 @@ const VALID_ACTIONS: StepUpAction[] = [
   'titan_dva_test_authorize_held_recovery', 'titan_dva_test_reconcile_held', 'titan_dva_test_repair_confirmation',
   'titan_dva_test_configure', 'titan_dva_shop_enrollment', 'titan_dva_test_rollout', 'titan_dva_refund_reserve',
   'delivery_stop_clear', 'delivery_report_settings',
+  'agent_manage', 'agent_payout_generate', 'agent_payout_mark_paid',
 ];
 
 export async function OPTIONS(request: NextRequest) {

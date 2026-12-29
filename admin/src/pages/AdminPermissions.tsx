@@ -19,6 +19,7 @@ const PAGE_LABELS: Record<string, string> = {
   'demo-requests': 'Demo Requests',
   'reseller-financials': 'Reseller Financials',
   'reseller-payouts': 'Reseller Payouts',
+  agents: 'Agents',
   promotions: 'Instant Win',
   bookings: 'Bookings / Class Sessions',
   orders: 'Orders',
