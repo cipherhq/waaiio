@@ -1,0 +1,6 @@
+## 2026-12-29 — Ace output check: a currency mark always means money (#1641 follow-up)
+
+- **What changed:** `lib/ace/output-safety.ts` `moneyAndDateTokens`. An amount with a currency symbol or code (₦, $, €, £, ₵, NGN, GHS, KES, ZAR, USD, GBP, EUR) or a word-start rand `R`/`r` always counts as money now, even when a time or quantity word follows it ("$50 hours" is $50). The time and quantity words only ever applied to bare numbers, and bare numbers were never counted as amounts, so the lookahead that skipped them is removed. "6pm", "2 hours" and "24/7" still give no amount or date. Tests are in `lib/ace/__tests__/ace-units.test.ts`.
+- **Why:** reviewer B's non-blocking P3 on #1647. An invented "$50 hours" could escape the check that every amount comes from the merchant's text or stored prices, and "r150" was not treated as rand.
+- **What it affects:** only the Ace draft safety check for broadcast messages and custom-flow plans. Such a draft is now refused (and given back, not counted) when the amount was not typed by the merchant or stored.
+- **What could break:** a draft with a currency-marked amount the merchant never typed is refused where it used to pass. That is the intended rule. No migration, fee, payment or bot change.
