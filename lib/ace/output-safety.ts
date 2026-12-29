@@ -10,6 +10,8 @@ const EMAIL = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
 /** Seven or more digits, allowing spaces, dots, dashes and brackets between them. */
 const PHONE = /\+?\d(?:[\s().-]?\d){6,}/g;
 const digits = (s: string) => s.replace(/\D/g, '');
+const AMOUNT = String.raw`\d[\d,]*(?:\.\d+)?`;
+const NOT_QUANTITY = String.raw`(?!\d|[.,]\d|\s?(?:am|pm|hours?|hrs?|mins?|minutes?|days?|weeks?|months?|years?|styles?|people|persons?|seats?|items?|pcs|pieces)\b)`;
 
 /**
  * Text Ace wrote is safe to show when it has no links, no placeholders such as
@@ -45,10 +47,15 @@ export function allStrings(value: unknown, out: string[] = []): string[] {
 export function moneyAndDateTokens(text: string): string[] {
   const tokens = new Set<string>();
   for (const m of text.matchAll(/\d+(?:[.,]\d+)?\s*%/g)) tokens.add(m[0].replace(/\s/g, ''));
-  for (const m of text.matchAll(/(?:[₦$€£₵]|NGN|GHS|KES|ZAR|USD|GBP|EUR|R)\s?\d[\d,]*(?:\.\d+)?|\d[\d,]*(?:\.\d+)?\s?(?:naira|cedis|shillings|rand|dollars|pounds|euros|NGN|GHS|KES|ZAR|USD|GBP|EUR)\b/gi)) {
-    tokens.add(digits(m[0]));
-  }
+  // Currency prefixes. The South African "R" is matched on its own, upper case and
+  // at a word start, so "after 6pm" or "for 2" is never read as "R 6" / "R 2".
+  // A number followed by a time or quantity word (6pm, 2 hours, 3 styles) is not an amount.
+  for (const m of text.matchAll(new RegExp(`(?:[₦$€£₵]|\\b(?:NGN|GHS|KES|ZAR|USD|GBP|EUR))\\s?${AMOUNT}${NOT_QUANTITY}`, 'gi'))) tokens.add(digits(m[0]));
+  for (const m of text.matchAll(new RegExp(`\\bR\\s?${AMOUNT}${NOT_QUANTITY}`, 'g'))) tokens.add(digits(m[0]));
+  for (const m of text.matchAll(new RegExp(`${AMOUNT}\\s?(?:naira|cedis|shillings|rand|dollars|pounds|euros|NGN|GHS|KES|ZAR|USD|GBP|EUR)\\b`, 'gi'))) tokens.add(digits(m[0]));
   for (const m of text.matchAll(/\b\d{1,2}(?:st|nd|rd|th)?\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{1,2}(?:st|nd|rd|th)?\b|\b\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?\b/gi)) {
+    // "24/7" means always open, not a date.
+    if (/^24\s*\/\s*7$/.test(m[0])) continue;
     tokens.add(m[0].toLowerCase().replace(/(st|nd|rd|th)\b/g, '').replace(/\s+/g, ' ').trim());
   }
   return [...tokens];

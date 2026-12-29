@@ -201,6 +201,17 @@ describe('model call', () => {
   });
 });
 
+describe('F11 language and S7 cleaning in the real handler', () => {
+  it('a Yoruba brief returns the Yoruba draft as written, and the prompt asks for the brief’s language', async () => {
+    const yoruba = 'Ẹ jọ̀ọ́, ẹ wá ra aṣọ wa. 20% ẹ̀dínwó ní Sátidé yìí nìkan.';
+    h.model.mockResolvedValue(reply({ message: yoruba }));
+    const res = await broadcast('Kọ ìkéde fún 20% ẹ̀dínwó ní Sátidé yìí');
+    expect(res.status).toBe(200);
+    expect((await res.json()).draft).toEqual({ message: yoruba });
+    expect(h.model.mock.calls[0][0].system).toContain("Write all customer-facing text in the same language as the merchant's request.");
+  });
+});
+
 describe('failures are given back (only successes count)', () => {
   it('provider error → released as provider_error, approved failure message', async () => {
     h.model.mockRejectedValue(new Error('overloaded'));

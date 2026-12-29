@@ -4,12 +4,25 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 
-const h = vi.hoisted(() => ({ put: vi.fn(), post: vi.fn() }));
+const h = vi.hoisted(() => ({ put: vi.fn(), post: vi.fn(), logRows: [] as unknown[], selects: [] as string[] }));
 vi.mock('@/lib/adminApi', () => ({ adminApiPut: h.put, adminApiFetch: h.post }));
-vi.mock('@/lib/supabase', () => ({ adminDb: { from: vi.fn() }, supabase: {} }));
+vi.mock('@/lib/supabase', () => ({
+  supabase: {},
+  adminDb: {
+    from: (table: string) => {
+      const q: Record<string, unknown> = {};
+      q.select = (cols: string) => { h.selects.push(`${table}:${cols}`); return q; };
+      q.eq = () => q;
+      q.order = () => q;
+      q.range = async () => ({ data: table === 'ace_draft_log' ? h.logRows : [], error: null });
+      q.maybeSingle = async () => ({ data: { value: { prices: { 'claude-haiku-4-5-20251001': { input: 1, output: 5 } } } }, error: null });
+      return q;
+    },
+  },
+}));
 
 import { AceDraftsCard } from '@/components/AceDraftsCard';
-import { aceTotals } from '@/pages/AceSpend';
+import AceSpend, { aceCountries, aceTotals } from '@/pages/AceSpend';
 
 const MODEL = 'claude-haiku-4-5-20251001';
 const ok = () => Promise.resolve({ ok: true, json: async () => ({}) });
@@ -73,12 +86,43 @@ describe('Ace spend totals', () => {
       { skill: 'setup_chat', model: MODEL, outcome: 'ok', input_tokens: 10, output_tokens: 10 },
     ];
     const [flow, chat] = aceTotals(rows, { [MODEL]: { input: 2, output: 4 } });
-    expect(flow).toEqual({ skill: 'custom_flow', tries: 3, ok: 1, failed: 1, input: 1_000_000, output: 1_000_000, spend: 6 });
+    // Averages are over the tries that recorded tokens (the pending one did not).
+    expect(flow).toEqual({ skill: 'custom_flow', tries: 3, ok: 1, failed: 1, input: 1_000_000, output: 1_000_000, avgInput: 500_000, avgOutput: 500_000, spend: 6 });
     expect(chat.skill).toBe('setup_chat');
+  });
+
+  it('filters by the shop country and lists the countries present', () => {
+    const rows = [
+      { skill: 'custom_flow', model: MODEL, outcome: 'ok', input_tokens: 100, output_tokens: 10, country_code: 'NG' },
+      { skill: 'custom_flow', model: MODEL, outcome: 'ok', input_tokens: 300, output_tokens: 30, country_code: 'GH' },
+      { skill: 'custom_flow', model: MODEL, outcome: 'invalid', input_tokens: 200, output_tokens: 20, country_code: 'NG' },
+    ];
+    expect(aceCountries(rows)).toEqual(['GH', 'NG']);
+    expect(aceTotals(rows, {}, 'NG')[0]).toMatchObject({ tries: 2, ok: 1, failed: 1, avgInput: 150, avgOutput: 15 });
+    expect(aceTotals(rows, {}, 'GH')[0]).toMatchObject({ tries: 1, avgInput: 300 });
+    expect(aceTotals(rows, {})[0]).toMatchObject({ tries: 3, avgInput: 200 });
   });
 
   it('spend is unknown (null) when a model has no saved price', () => {
     const [t] = aceTotals([{ skill: 'photo_reader', model: 'other-model', outcome: 'ok', input_tokens: 5, output_tokens: 5 }], {});
     expect(t.spend).toBeNull();
+  });
+});
+
+describe('Ace spend page', () => {
+  it('joins each row to its shop country, shows averages, and the country filter narrows the table', async () => {
+    h.selects = [];
+    h.logRows = [
+      { skill: 'broadcast_message', model: MODEL, outcome: 'ok', input_tokens: 400, output_tokens: 40, businesses: { country_code: 'NG' } },
+      { skill: 'broadcast_message', model: MODEL, outcome: 'ok', input_tokens: 800, output_tokens: 80, businesses: [{ country_code: 'GH' }] },
+    ];
+    render(<AceSpend />);
+    expect(await screen.findByRole('cell', { name: 'Broadcast message' })).toBeInTheDocument();
+    expect(h.selects).toContain('ace_draft_log:skill, model, outcome, input_tokens, output_tokens, businesses(country_code)');
+    const row = () => screen.getByRole('cell', { name: 'Broadcast message' }).closest('tr')!;
+    expect(within(row()).getAllByRole('cell').map(c => c.textContent)).toEqual(['Broadcast message', '2', '2', '0', '600', '60', '1,200', '120', '0.0018']);
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Country' }), 'GH');
+    expect(within(row()).getAllByRole('cell').map(c => c.textContent)).toEqual(['Broadcast message', '1', '1', '0', '800', '80', '800', '80', '0.0012']);
+    expect(screen.queryByText(/merchant/i)).toBeNull();
   });
 });

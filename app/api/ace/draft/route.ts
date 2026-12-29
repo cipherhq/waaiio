@@ -8,7 +8,7 @@ import { logger } from '@/lib/logger';
 import { isUuid } from '@/lib/bot/custom-flow/data';
 import { admitAceRequest, finishAceRequest, releaseAceRequest, providerFailure, AT_LIMIT_MESSAGE, UNAVAILABLE_MESSAGE } from '@/lib/ace/admission';
 import { aceMonthlyLimit, aceSkillEnabled, readAceDraftsSettings, ACE_SKILL_IDS, type AceSkillId } from '@/lib/ace/settings';
-import { ACE_MAX_TEXT, ACE_MODEL, ACE_SKILLS, ACE_TIMEOUT_MS, BROADCAST_KINDS, type AceShopContext, type BroadcastKind } from '@/lib/ace/registry';
+import { ACE_MAX_TEXT, ACE_MODEL, ACE_SKILLS, ACE_TIMEOUT_MS, BROADCAST_KINDS, cleanShopContext, type AceShopContext, type BroadcastKind } from '@/lib/ace/registry';
 
 /**
  * POST /api/ace/draft {business_id, skill, text, kind?} (#1641 S2).
@@ -143,10 +143,11 @@ async function shopContext(
     for (const row of [...(products.data ?? []), ...(services.data ?? [])].slice(0, 30)) {
       if (typeof row.name !== 'string' || !row.name.trim()) continue;
       const price = row.price === null || row.price === undefined ? null : Number(row.price);
-      catalogue.push({ name: row.name.trim().slice(0, 80), price: price !== null && Number.isFinite(price) ? price : null });
+      catalogue.push({ name: row.name, price: price !== null && Number.isFinite(price) ? price : null });
     }
   }
-  return { businessId, name: String(biz.name ?? '').slice(0, 120), category: biz.category ?? null, catalogue, handoffs: effective };
+  // S7: cleaned as the setup chat cleans shop data, before any prompt sees it.
+  return cleanShopContext({ businessId, name: String(biz.name ?? ''), category: biz.category ?? null, catalogue, handoffs: effective });
 }
 
 /** This month's shared Ace count, for "<N> of <M> Ace drafts left this month". */

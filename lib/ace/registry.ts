@@ -19,6 +19,32 @@ export const HOUSE_RULES = [
   'Never invent prices, policies, hours, contacts or legal terms.',
 ].join(' ');
 
+/** F11: customer-facing text follows the language the merchant typed. */
+export const LANGUAGE_RULE = "Write all customer-facing text in the same language as the merchant's request.";
+
+/**
+ * S7: shop data is cleaned the same way the setup chat cleans it
+ * (app/api/ai-setup/chat/route.ts) before it goes into a prompt.
+ */
+export function cleanShopText(value: unknown, max: number): string {
+  return String(value ?? '').replace(/[[\]{}"`]/g, '').trim().slice(0, max);
+}
+export function cleanCategory(value: unknown): string | null {
+  const category = String(value ?? '').replace(/[^a-z_]/gi, '').slice(0, 30);
+  return category || null;
+}
+/** Applies cleanShopText/cleanCategory to every shop field a prompt uses. */
+export function cleanShopContext(shop: AceShopContext): AceShopContext {
+  return {
+    ...shop,
+    name: cleanShopText(shop.name, 100),
+    category: cleanCategory(shop.category),
+    catalogue: shop.catalogue
+      .map(item => ({ name: cleanShopText(item.name, 80), price: item.price }))
+      .filter(item => item.name),
+  };
+}
+
 export interface AceShopContext {
   businessId: string;
   name: string;
@@ -76,11 +102,13 @@ const customFlow: AceSkill = {
   capability: 'custom_flow',
   maxTokens: 2000,
   schema: FLOW_SCHEMA,
-  system(shop) {
+  system(rawShop) {
+    const shop = cleanShopContext(rawShop);
     const handoffs = shop.handoffs.filter(h => (ACE_HANDOFFS as readonly string[]).includes(h));
     return [
       `You plan a WhatsApp menu ("custom flow") for the shop "${shop.name}"${shop.category ? ` (${shop.category})` : ''}.`,
       HOUSE_RULES,
+      LANGUAGE_RULE,
       `Plan a main menu with 1 to ${ACE_PLAN_MAX_SECTIONS} sections. Each section is one menu button (label at most 24 characters, all different).`,
       'Section kinds:',
       '- list: a list people search, e.g. a programme or a price list. It starts empty and the shop fills it. columns: 1 to 8, each {name: lowercase_with_underscores, label}. search: 1 to 4 column names. reply: how one row is shown, using {{column_name}} for each column. prompt: what people are asked to type.',
@@ -120,13 +148,15 @@ const broadcastMessage: AceSkill = {
   capability: 'broadcast',
   maxTokens: 600,
   schema: obj({ message: str }),
-  system(shop, input) {
+  system(rawShop, input) {
+    const shop = cleanShopContext(rawShop);
     const catalogue = shop.catalogue.length
       ? `Shop items and their stored prices: ${shop.catalogue.map(c => (c.price === null ? c.name : `${c.name} (${c.price})`)).join('; ')}.`
       : 'The shop has listed no items.';
     return [
       `You write the main text of ${KIND_WORDS[input.kind ?? 'update']} that "${shop.name}" will send to its WhatsApp customers.`,
       HOUSE_RULES,
+      LANGUAGE_RULE,
       catalogue,
       'Write 1 to 3 short, warm sentences, at most 1000 characters, in plain text.',
       'Use only amounts, percentages and dates the merchant typed, or the stored prices above.',

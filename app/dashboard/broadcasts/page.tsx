@@ -1052,15 +1052,17 @@ export default function BroadcastsPage() {
               {!smsMode && TEMPLATE_KIND[templateName] && (
                 <div className="mt-3 space-y-3">
                   <div className="flex flex-wrap gap-2">
-                    <button type="button" onClick={() => setReadyMadeOpen(open => !open)} aria-expanded={readyMadeOpen}
+                    {/* A kind with no ready-made messages for this category (e.g. a church's promotion) shows no toggle. */}
+                    {readyMadeFor(TEMPLATE_KIND[templateName], business.category).length > 0 && <button type="button" onClick={() => setReadyMadeOpen(open => !open)} aria-expanded={readyMadeOpen}
                       className="inline-flex min-h-11 items-center rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-semibold text-gray-800 hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100">
                       Ready-made messages
-                    </button>
+                    </button>}
                     <DraftWithAce businessId={business.id} skill="broadcast_message" kind={TEMPLATE_KIND[templateName]}
                       buttonLabel="Ace, write it for me" example="20% off all braids this Saturday only"
-                      onDraft={draft => { const text = (draft as { message: string }).message; setMessage(text); setAceText(text); setReadyMadeOpen(false); }} />
+                      onDraft={draft => { const text = (draft as { message: string }).message; setMessage(text); setAceText(text); setReadyMadeOpen(false); }}
+                      onStartAgain={() => { if (aceText !== null && message === aceText) setMessage(''); setAceText(null); }} />
                   </div>
-                  {readyMadeOpen && (
+                  {readyMadeOpen && readyMadeFor(TEMPLATE_KIND[templateName], business.category).length > 0 && (
                     <div className="space-y-3 rounded-lg border border-gray-100 p-3 dark:border-gray-700">
                       {readyMadeFor(TEMPLATE_KIND[templateName], business.category).map(group => (
                         <div key={group.id}>
@@ -1096,7 +1098,7 @@ export default function BroadcastsPage() {
                   <p className="text-xs text-gray-400">Just type your message — we handle the rest</p>
                 )}
               </div>
-              {hasUnfilledBlank(message) && <p className="mt-2 text-sm text-amber-700 dark:text-amber-400">{BLANKS_NOTE}</p>}
+              <p id="broadcast-blanks-note" aria-live="polite" className="mt-2 text-sm text-amber-700 empty:hidden dark:text-amber-400">{hasUnfilledBlank(message) ? BLANKS_NOTE : ''}</p>
 
               {smsMode && (
                 <SmsEstimate businessId={business.id} message={message} phones={contacts.map(c => c.phone)} onChange={setSmsEstimate} />
@@ -1157,6 +1159,7 @@ export default function BroadcastsPage() {
 
               <button
                 onClick={sendMode === 'now' ? handleSend : handleSchedule}
+                aria-describedby={hasUnfilledBlank(message) ? 'broadcast-blanks-note' : undefined}
                 disabled={sending || !message.trim() || hasUnfilledBlank(message) || contacts.length === 0 || quotaExceeded || (sendMode === 'schedule' && (!scheduleDate || !scheduleTime)) || (smsMode && !smsSendable(smsEstimate))}
                 className="mt-3 w-full rounded-lg bg-brand px-6 py-3 text-sm font-semibold text-white hover:bg-brand-600 disabled:opacity-50 transition"
               >

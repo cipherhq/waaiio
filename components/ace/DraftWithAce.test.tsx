@@ -14,9 +14,9 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
-function setup(onDraft = vi.fn(), frame?: (c: React.ReactNode) => React.ReactNode) {
+function setup(onDraft = vi.fn(), frame?: (c: React.ReactNode) => React.ReactNode, onStartAgain?: () => void) {
   render(<DraftWithAce businessId="biz-1" skill="broadcast_message" kind="promo" buttonLabel="Ace, write it for me"
-    example="20% off all braids this Saturday only" onDraft={onDraft} frame={frame} />);
+    example="20% off all braids this Saturday only" onDraft={onDraft} frame={frame} onStartAgain={onStartAgain} />);
   return onDraft;
 }
 
@@ -34,7 +34,10 @@ describe('DraftWithAce', () => {
     const onDraft = setup();
     fireEvent.click(await screen.findByRole('button', { name: /Ace, write it for me/ }));
     expect(screen.getByLabelText('Tell Ace what you want')).toBeTruthy();
-    expect(screen.getByPlaceholderText('20% off all braids this Saturday only')).toBeTruthy();
+    // F1: the example is visible text under the field, and the field points at it.
+    const example = screen.getByText('“20% off all braids this Saturday only”');
+    expect(screen.getByLabelText('Tell Ace what you want').getAttribute('aria-describedby')).toContain(example.id);
+    expect(document.activeElement).toBe(screen.getByLabelText('Tell Ace what you want'));
     expect(screen.getByText('2 of 3 Ace drafts left this month')).toBeTruthy();
     const make = screen.getByRole('button', { name: 'Make draft' }) as HTMLButtonElement;
     expect(make.disabled).toBe(true);
@@ -49,8 +52,19 @@ describe('DraftWithAce', () => {
     expect(sent).toEqual({ business_id: 'biz-1', skill: 'broadcast_message', text: '20% off braids Saturday', kind: 'promo' });
   });
 
-  it('at the limit: approved message and an Upgrade link to billing', async () => {
+  it('F5/Q4-C: with 0 drafts left on load, Upgrade replaces Make draft before any request', async () => {
     fetchMock.mockReturnValueOnce(json(200, { enabled: true, allowance: { used: 3, limit: 3 } }));
+    setup();
+    fireEvent.click(await screen.findByRole('button', { name: /Ace, write it for me/ }));
+    expect(screen.getByText('0 of 3 Ace drafts left this month')).toBeTruthy();
+    expect(screen.getByRole('alert').textContent).toBe("You've used this month's Ace drafts. They come back on the 1st, or upgrade for more.");
+    expect(screen.queryByRole('button', { name: 'Make draft' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Upgrade' }).getAttribute('href')).toBe('/dashboard/billing');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('at the limit after a request: approved message and an Upgrade link to billing', async () => {
+    fetchMock.mockReturnValueOnce(json(200, { enabled: true, allowance: { used: 2, limit: 3 } }));
     setup();
     fireEvent.click(await screen.findByRole('button', { name: /Ace, write it for me/ }));
     fireEvent.change(screen.getByLabelText('Tell Ace what you want'), { target: { value: 'sale' } });
@@ -58,9 +72,10 @@ describe('DraftWithAce', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Make draft' }));
     expect(await screen.findByRole('alert')).toHaveProperty('textContent', "You've used this month's Ace drafts. They come back on the 1st, or upgrade for more.");
     expect(screen.getByRole('link', { name: 'Upgrade' }).getAttribute('href')).toBe('/dashboard/billing');
+    expect(screen.queryByRole('button', { name: 'Make draft' })).toBeNull();
   });
 
-  it('a failed draft shows the approved message and offers Start again', async () => {
+  it('a failed draft shows the approved message and keeps the text to try another way', async () => {
     fetchMock.mockReturnValueOnce(json(200, { enabled: true, allowance: { used: 0, limit: 3 } }));
     setup();
     fireEvent.click(await screen.findByRole('button', { name: /Ace, write it for me/ }));
@@ -68,16 +83,46 @@ describe('DraftWithAce', () => {
     fetchMock.mockReturnValueOnce(json(422, { error: 'draft_failed' }));
     fireEvent.click(screen.getByRole('button', { name: 'Make draft' }));
     expect((await screen.findByRole('alert')).textContent).toBe("Ace couldn't make a draft this time. Try saying it another way, or fill the form yourself.");
-    expect(screen.getByRole('button', { name: 'Start again' })).toBeTruthy();
+    expect((screen.getByLabelText('Tell Ace what you want') as HTMLTextAreaElement).value).toBe('sale');
+    expect(screen.getByRole('button', { name: 'Make draft' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Start again' })).toBeNull();
   });
 
-  it('switched off between load and draft: the panel goes away', async () => {
+  it('F6: after a draft, Start again clears what Ace filled and sends nothing', async () => {
+    fetchMock.mockReturnValueOnce(json(200, { enabled: true, allowance: { used: 0, limit: 3 } }));
+    const startAgain = vi.fn();
+    setup(vi.fn(), undefined, startAgain);
+    expect(screen.queryByRole('button', { name: 'Start again' })).toBeNull();
+    fireEvent.click(await screen.findByRole('button', { name: /Ace, write it for me/ }));
+    fireEvent.change(screen.getByLabelText('Tell Ace what you want'), { target: { value: 'sale' } });
+    fetchMock.mockReturnValueOnce(json(200, { draft: { message: 'Sale on Saturday.' }, allowance: { used: 1, limit: 3 } }));
+    fireEvent.click(screen.getByRole('button', { name: 'Make draft' }));
+    const again = await screen.findByRole('button', { name: 'Start again' });
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: /Ace, write it for me/ })));
+    fireEvent.click(again);
+    expect(startAgain).toHaveBeenCalledOnce();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('button', { name: 'Start again' })).toBeNull();
+  });
+
+  it('Cancel closes the box and returns focus to the button', async () => {
+    fetchMock.mockReturnValueOnce(json(200, { enabled: true, allowance: { used: 0, limit: 3 } }));
+    setup();
+    fireEvent.click(await screen.findByRole('button', { name: /Ace, write it for me/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: /Ace, write it for me/ })));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('F10: switched off between load and draft: the approved off message, no Make draft', async () => {
     fetchMock.mockReturnValueOnce(json(200, { enabled: true, allowance: { used: 0, limit: 3 } }));
     setup();
     fireEvent.click(await screen.findByRole('button', { name: /Ace, write it for me/ }));
     fireEvent.change(screen.getByLabelText('Tell Ace what you want'), { target: { value: 'sale' } });
     fetchMock.mockReturnValueOnce(json(403, { error: 'ace_off' }));
     fireEvent.click(screen.getByRole('button', { name: 'Make draft' }));
-    await waitFor(() => expect(screen.queryByLabelText('Tell Ace what you want')).toBeNull());
+    expect((await screen.findByRole('alert')).textContent).toBe('Ace drafts are switched off right now.');
+    expect(screen.queryByRole('button', { name: 'Make draft' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Upgrade' })).toBeNull();
   });
 });
