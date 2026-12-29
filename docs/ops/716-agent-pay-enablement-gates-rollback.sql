@@ -4,6 +4,7 @@
 --   * accrue_agent_commission           → M715's exact body
 --   * complete_subscription_cancel_refund → M712's exact body
 --   * admin_agent_detail                → M715's exact body
+--   * admin_set_business_agent          → M715's exact body
 --   * M712's public generate_agent_payout / mark_agent_payout_paid wrappers are recreated (service_role only)
 --   * subscription_refunds.agent_reversal_minor is renamed back to reseller_reversal_minor (values kept)
 -- Data is not touched.
@@ -255,6 +256,72 @@ AS $$
 $$;
 REVOKE ALL ON FUNCTION agent_private.admin_agent_detail(uuid) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION agent_private.admin_agent_detail(uuid) TO service_role;
+
+CREATE OR REPLACE FUNCTION agent_private.admin_set_business_agent(
+  p_admin_id uuid, p_session_id text, p_step_up_id uuid,
+  p_business_id uuid, p_agent_id uuid, p_reason text
+) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
+AS $$
+DECLARE
+  v_reason text := pg_catalog.btrim(COALESCE(p_reason, ''));
+  v_biz_country text;
+  v_agent public.agents%ROWTYPE;
+  v_current public.business_agents%ROWTYPE;
+  v_anchor timestamptz;
+  v_link uuid;
+BEGIN
+  IF p_business_id IS NULL THEN RAISE EXCEPTION 'agent_refused: invalid'; END IF;
+  IF pg_catalog.length(v_reason) < 3 OR pg_catalog.length(v_reason) > 500 THEN RAISE EXCEPTION 'agent_refused: reason_required'; END IF;
+  -- One writer per shop at a time (two admins linking the same shop at once).
+  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('agent_link:' || p_business_id::text, 0));
+
+  SELECT b.country_code::text INTO v_biz_country FROM public.businesses b WHERE b.id = p_business_id;
+  IF NOT FOUND THEN RAISE EXCEPTION 'agent_refused: shop_not_found'; END IF;
+
+  IF p_agent_id IS NOT NULL THEN
+    SELECT * INTO v_agent FROM public.agents WHERE id = p_agent_id FOR SHARE;
+    IF NOT FOUND THEN RAISE EXCEPTION 'agent_refused: not_found'; END IF;
+    IF NOT v_agent.active THEN RAISE EXCEPTION 'agent_refused: agent_inactive'; END IF;
+    IF v_biz_country IS DISTINCT FROM v_agent.country_code THEN RAISE EXCEPTION 'agent_refused: country_mismatch'; END IF;
+  END IF;
+
+  SELECT * INTO v_current FROM public.business_agents WHERE business_id = p_business_id AND active FOR UPDATE;
+  IF p_agent_id IS NULL AND v_current.id IS NULL THEN RAISE EXCEPTION 'agent_refused: no_agent'; END IF;
+  IF p_agent_id IS NOT NULL AND v_current.agent_id = p_agent_id THEN RAISE EXCEPTION 'agent_refused: unchanged'; END IF;
+
+  PERFORM private.consume_admin_step_up(p_step_up_id, p_admin_id, p_session_id, 'agent_manage', p_business_id::text,
+    '{"action":"link","agent_id":' || COALESCE(pg_catalog.to_json(p_agent_id::text)::text, 'null')
+    || ',"reason":' || pg_catalog.to_json(p_reason)::text || '}');
+
+  -- Read BEFORE ending the current link so its anchor is part of the minimum.
+  v_anchor := agent_private.shop_clock_anchor(p_business_id);
+
+  IF v_current.id IS NOT NULL THEN
+    UPDATE public.business_agents
+       SET active = false, ended_at = pg_catalog.now(),
+           clock_anchor = COALESCE(clock_anchor, v_anchor)
+     WHERE id = v_current.id;
+  END IF;
+
+  IF p_agent_id IS NOT NULL THEN
+    INSERT INTO public.business_agents (business_id, agent_id, active, clock_anchor, reason, assigned_by)
+    VALUES (p_business_id, p_agent_id, true, v_anchor, v_reason, p_admin_id)
+    RETURNING id INTO v_link;
+  END IF;
+
+  INSERT INTO public.admin_audit_logs (actor_id, action, entity_type, entity_id, details)
+  VALUES ((SELECT pr.id FROM public.profiles pr WHERE pr.id = p_admin_id),
+          CASE WHEN p_agent_id IS NULL THEN 'agent_link_remove' ELSE 'agent_link_set' END, 'business', p_business_id,
+          pg_catalog.jsonb_build_object('from_agent_id', v_current.agent_id, 'to_agent_id', p_agent_id,
+                                        'clock_anchor', v_anchor, 'reason', v_reason, 'step_up_id', p_step_up_id));
+
+  RETURN pg_catalog.jsonb_build_object('changed', true, 'link_id', v_link, 'from_agent_id', v_current.agent_id,
+                                       'to_agent_id', p_agent_id, 'clock_anchor', v_anchor);
+END;
+$$;
+REVOKE ALL ON FUNCTION agent_private.admin_set_business_agent(uuid,text,uuid,uuid,uuid,text) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION agent_private.admin_set_business_agent(uuid,text,uuid,uuid,uuid,text) TO service_role;
 
 CREATE OR REPLACE FUNCTION public.generate_agent_payout(p_agent_id uuid, p_currency text)
 RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path = '' AS $$

@@ -16,12 +16,15 @@
 --      only payout paths are M715's step-up-gated admin_generate_agent_payout /
 --      admin_mark_agent_payout_paid. The agent_private functions they call are unchanged.
 --   8. admin_agent_detail returns the country's term_months (the admin screen's "N of <term>").
+--   Owner decision 2026-12-29 ("shop cant change agent"): admin_set_business_agent refuses to link a
+--      shop to a different agent once it has, or ever had, an agent ('agent_refused: shop_has_agent').
 --   (Gate 7 is the admin screen only: admin/src/pages/Agents.tsx.)
 --
 -- IN-PLACE rewrites (each guarded on the exact live body; the rollback restores each body):
 --   agent_private.accrue_agent_commission          (live owner M715 §5b)
 --   subscription_private.complete_subscription_cancel_refund(uuid,uuid,uuid,text,text,boolean,timestamptz)  (live owner M712 §6)
 --   agent_private.admin_agent_detail               (live owner M715 §6)
+--   agent_private.admin_set_business_agent         (live owner M715 §3)
 -- Rollback: docs/ops/716-agent-pay-enablement-gates-rollback.sql. It must run BEFORE M715's and
 -- M712's rollbacks (in-place-rewrite order).
 -- ════════════════════════════════════════════════════════════════════════════
@@ -47,6 +50,11 @@ BEGIN
        WHERE oid = 'agent_private.admin_agent_detail(uuid)'::pg_catalog.regprocedure)
      IS DISTINCT FROM '1c329aa245fcbc2fa515dca601e1d243' THEN
     RAISE EXCEPTION 'M716 drift: agent_private.admin_agent_detail is not M715''s body';
+  END IF;
+  IF (SELECT pg_catalog.md5(prosrc) FROM pg_catalog.pg_proc
+       WHERE oid = 'agent_private.admin_set_business_agent(uuid,text,uuid,uuid,uuid,text)'::pg_catalog.regprocedure)
+     IS DISTINCT FROM '8c0af77b5d14e3112c2aaa70cff0cb3f' THEN
+    RAISE EXCEPTION 'M716 drift: agent_private.admin_set_business_agent is not M715''s body';
   END IF;
   IF pg_catalog.to_regprocedure('public.generate_agent_payout(uuid,text)') IS NULL
      OR pg_catalog.to_regprocedure('public.mark_agent_payout_paid(uuid,uuid,uuid,text,timestamptz)') IS NULL THEN
@@ -341,6 +349,81 @@ AS $$
 $$;
 REVOKE ALL ON FUNCTION agent_private.admin_agent_detail(uuid) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION agent_private.admin_agent_detail(uuid) TO service_role;
+
+-- §5b. Owner decision 2026-12-29 ("shop cant change agent"): in-place rewrite of M715 §3's link body.
+CREATE OR REPLACE FUNCTION agent_private.admin_set_business_agent(
+  p_admin_id uuid, p_session_id text, p_step_up_id uuid,
+  p_business_id uuid, p_agent_id uuid, p_reason text
+) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
+AS $$
+DECLARE
+  v_reason text := pg_catalog.btrim(COALESCE(p_reason, ''));
+  v_biz_country text;
+  v_agent public.agents%ROWTYPE;
+  v_current public.business_agents%ROWTYPE;
+  v_anchor timestamptz;
+  v_link uuid;
+BEGIN
+  IF p_business_id IS NULL THEN RAISE EXCEPTION 'agent_refused: invalid'; END IF;
+  IF pg_catalog.length(v_reason) < 3 OR pg_catalog.length(v_reason) > 500 THEN RAISE EXCEPTION 'agent_refused: reason_required'; END IF;
+  -- One writer per shop at a time (two admins linking the same shop at once).
+  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('agent_link:' || p_business_id::text, 0));
+
+  SELECT b.country_code::text INTO v_biz_country FROM public.businesses b WHERE b.id = p_business_id;
+  IF NOT FOUND THEN RAISE EXCEPTION 'agent_refused: shop_not_found'; END IF;
+
+  IF p_agent_id IS NOT NULL THEN
+    SELECT * INTO v_agent FROM public.agents WHERE id = p_agent_id FOR SHARE;
+    IF NOT FOUND THEN RAISE EXCEPTION 'agent_refused: not_found'; END IF;
+    IF NOT v_agent.active THEN RAISE EXCEPTION 'agent_refused: agent_inactive'; END IF;
+    IF v_biz_country IS DISTINCT FROM v_agent.country_code THEN RAISE EXCEPTION 'agent_refused: country_mismatch'; END IF;
+  END IF;
+
+  SELECT * INTO v_current FROM public.business_agents WHERE business_id = p_business_id AND active FOR UPDATE;
+  IF p_agent_id IS NULL AND v_current.id IS NULL THEN RAISE EXCEPTION 'agent_refused: no_agent'; END IF;
+  IF p_agent_id IS NOT NULL AND v_current.agent_id = p_agent_id THEN RAISE EXCEPTION 'agent_refused: unchanged'; END IF;
+  -- M716 (Owner decision 2026-12-29, "shop cant change agent"): once a shop has been linked to an agent it
+  -- can never be linked to a DIFFERENT agent, whether that link is still active or has ended. Refused before
+  -- the step-up is used. Re-linking the same agent, and removing the agent, are unchanged.
+  IF p_agent_id IS NOT NULL AND EXISTS (
+    SELECT 1 FROM public.business_agents ba WHERE ba.business_id = p_business_id AND ba.agent_id <> p_agent_id
+  ) THEN
+    RAISE EXCEPTION 'agent_refused: shop_has_agent';
+  END IF;
+
+  PERFORM private.consume_admin_step_up(p_step_up_id, p_admin_id, p_session_id, 'agent_manage', p_business_id::text,
+    '{"action":"link","agent_id":' || COALESCE(pg_catalog.to_json(p_agent_id::text)::text, 'null')
+    || ',"reason":' || pg_catalog.to_json(p_reason)::text || '}');
+
+  -- Read BEFORE ending the current link so its anchor is part of the minimum.
+  v_anchor := agent_private.shop_clock_anchor(p_business_id);
+
+  IF v_current.id IS NOT NULL THEN
+    UPDATE public.business_agents
+       SET active = false, ended_at = pg_catalog.now(),
+           clock_anchor = COALESCE(clock_anchor, v_anchor)
+     WHERE id = v_current.id;
+  END IF;
+
+  IF p_agent_id IS NOT NULL THEN
+    INSERT INTO public.business_agents (business_id, agent_id, active, clock_anchor, reason, assigned_by)
+    VALUES (p_business_id, p_agent_id, true, v_anchor, v_reason, p_admin_id)
+    RETURNING id INTO v_link;
+  END IF;
+
+  INSERT INTO public.admin_audit_logs (actor_id, action, entity_type, entity_id, details)
+  VALUES ((SELECT pr.id FROM public.profiles pr WHERE pr.id = p_admin_id),
+          CASE WHEN p_agent_id IS NULL THEN 'agent_link_remove' ELSE 'agent_link_set' END, 'business', p_business_id,
+          pg_catalog.jsonb_build_object('from_agent_id', v_current.agent_id, 'to_agent_id', p_agent_id,
+                                        'clock_anchor', v_anchor, 'reason', v_reason, 'step_up_id', p_step_up_id));
+
+  RETURN pg_catalog.jsonb_build_object('changed', true, 'link_id', v_link, 'from_agent_id', v_current.agent_id,
+                                       'to_agent_id', p_agent_id, 'clock_anchor', v_anchor);
+END;
+$$;
+REVOKE ALL ON FUNCTION agent_private.admin_set_business_agent(uuid,text,uuid,uuid,uuid,text) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION agent_private.admin_set_business_agent(uuid,text,uuid,uuid,uuid,text) TO service_role;
 
 -- §6. Contract verification (DB-001/DB-002/DB-006).
 DO $contract$

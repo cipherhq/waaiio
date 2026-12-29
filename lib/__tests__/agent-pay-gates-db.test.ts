@@ -17,14 +17,19 @@
  *  - gate 6: M712's public generate/mark-paid wrappers no longer exist and no public function calls the
  *    ungated agent_private payout writes; agent_private stays closed to PUBLIC/anon/authenticated.
  *  - gate 8: admin_agent_detail returns the country's term_months.
+ *  - Owner decision 2026-12-29 ("shop cant change agent"): linking a shop that has, or ever had, an agent to a
+ *    DIFFERENT agent is refused before the step-up is used, and changes nothing; re-linking the same agent and
+ *    removing the agent still work.
  *  - rollback: docs/ops/716-agent-pay-enablement-gates-rollback.sql restores every rewritten body exactly,
  *    the old column name and M712's wrappers with their grants (run in a transaction that is rolled back).
  */
 import { describe, it, expect } from 'vitest';
 import { execFileSync, spawn } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { stableStringify } from '@/lib/admin-step-up';
+import { agentStepUpParams } from '@/lib/agents/admin';
 
 const url = process.env.TEST_DATABASE_URL;
 if (!url) throw new Error('Disposable PostgreSQL required for M716 (TEST_DATABASE_URL)');
@@ -35,6 +40,7 @@ const ROLLBACK = join(__dirname, '..', '..', 'docs', 'ops', `${MIG}-agent-pay-en
 const REFUND_FN = 'subscription_private.complete_subscription_cancel_refund(uuid,uuid,uuid,text,text,boolean,timestamptz)';
 /** md5(prosrc) of the bodies M716 rewrote in place, as their live owners (M715, M712, M715) left them. */
 const BEFORE = {
+  link: '8c0af77b5d14e3112c2aaa70cff0cb3f',
   accrue: 'f0ef62b61bf04588a443a64472abedc2',
   refund: 'fd20a9528c4bb59eecaeac5bd102ef48',
   detail: '1c329aa245fcbc2fa515dca601e1d243',
@@ -146,9 +152,10 @@ describe(`M${MIG} catalog (gates 4, 6, 8)`, () => {
         || ':' || has_function_privilege('anon', p.oid, 'EXECUTE') || ':' || has_function_privilege('authenticated', p.oid, 'EXECUTE'), ',' ORDER BY b.ord)
       FROM (VALUES (1, 'agent_private.accrue_agent_commission(date)', '${BEFORE.accrue}'),
                    (2, '${REFUND_FN}', '${BEFORE.refund}'),
-                   (3, 'agent_private.admin_agent_detail(uuid)', '${BEFORE.detail}')) b(ord, sig, before)
+                   (3, 'agent_private.admin_agent_detail(uuid)', '${BEFORE.detail}'),
+                   (4, 'agent_private.admin_set_business_agent(uuid,text,uuid,uuid,uuid,text)', '${BEFORE.link}')) b(ord, sig, before)
       JOIN pg_proc p ON p.oid = b.sig::regprocedure`);
-    expect(r).toBe('true:true:false:false,true:true:false:false,true:true:false:false');
+    expect(r).toBe('true:true:false:false,true:true:false:false,true:true:false:false,true:true:false:false');
   });
 });
 
@@ -183,6 +190,76 @@ describe(`M${MIG} gate 5: an agent earns only for months that ended after the sh
          VALUES ('${biz}','${old}',false, timestamptz '2026-03-01 00:00+00',
                  timestamptz '2026-01-01 00:00+00', timestamptz '2026-06-02 09:00+00','old');`);
     expect(r.rows).toBe('none');
+  });
+});
+
+describe(`M${MIG} Owner decision 2026-12-29: a shop can't change agent`, () => {
+  const hash = (params: Record<string, unknown>) => createHash('sha256').update(stableStringify(params)).digest('hex');
+  function adminRow(id: string) {
+    const email = `m${MIG}-admin-${id}@test.local`;
+    return `INSERT INTO auth.users(id,email,raw_app_meta_data) VALUES ('${id}','${email}','{"role":"admin"}'::jsonb);
+      INSERT INTO public.profiles(id,email) VALUES ('${id}','${email}') ON CONFLICT DO NOTHING;`;
+  }
+  /** A fresh step-up for the exact link inputs, then the admin link call. */
+  function link(admin: string, biz: string, agent: string | null, reason: string, su = randomUUID()) {
+    return `INSERT INTO public.admin_step_up_authorizations(id,admin_user_id,session_id,action_type,target_id,params_hash,verified_at,expires_at)
+        VALUES ('${su}','${admin}','s','agent_manage','${biz}','${hash(agentStepUpParams.link(agent, reason))}', now(), now() + interval '5 minutes');
+      SELECT public.admin_set_business_agent('${admin}','s','${su}','${biz}',${agent ? `'${agent}'` : 'NULL'},'${reason}')::text;`;
+  }
+  function scenario(steps: (ids: { admin: string; s: Shop; other: string }) => string) {
+    const admin = randomUUID(), other = randomUUID();
+    const { s, script } = shopRows({ assignedAt: `now()` });
+    // shopRows links s.agent directly; start from a shop with NO link so every link goes through the admin path.
+    const base = `BEGIN; ${script} DELETE FROM public.business_agents WHERE business_id = '${s.biz}'; ${adminRow(admin)}
+      INSERT INTO public.agents(id,code,display_name,country_code,active) VALUES ('${other}','AG-${other.slice(0, 8)}','Other','ZX',true);`;
+    return { admin, s, other, base, body: steps({ admin, s, other }) };
+  }
+  const errorOf = (script: string) => {
+    try { sql(script); } catch (e) { return String((e as { stderr?: string }).stderr ?? e); }
+    throw new Error('expected the script to fail');
+  };
+
+  it('a shop with an active agent cannot be linked to a different agent', () => {
+    const r = scenario(({ admin, s, other }) => `${link(admin, s.biz, s.agent, 'signed them up')} ${link(admin, s.biz, other, 'moving them')}`);
+    expect(errorOf(`${r.base} ${r.body} ROLLBACK;`)).toContain('agent_refused: shop_has_agent');
+  });
+
+  it('a shop whose agent was removed still cannot be linked to a different agent', () => {
+    const r = scenario(({ admin, s, other }) => `${link(admin, s.biz, s.agent, 'signed them up')} ${link(admin, s.biz, null, 'agent left')}
+      ${link(admin, s.biz, other, 'new agent')}`);
+    expect(errorOf(`${r.base} ${r.body} ROLLBACK;`)).toContain('agent_refused: shop_has_agent');
+  });
+
+  it('the refusal changes nothing and does not use up the step-up', () => {
+    const su = randomUUID();
+    const r = scenario(({ admin, s }) => link(admin, s.biz, s.agent, 'signed them up'));
+    // The refused call runs inside a DO block that catches only the expected refusal, so the rest of the
+    // transaction can read what is left behind.
+    const refused = link(r.admin, r.s.biz, r.other, 'moving them', su).split('SELECT public.admin_set_business_agent')[0];
+    const out = lines(sql(`${r.base} ${r.body} ${refused}
+      DO $t$ BEGIN
+        PERFORM public.admin_set_business_agent('${r.admin}','s','${su}','${r.s.biz}','${r.other}','moving them');
+        RAISE EXCEPTION 'not refused';
+      EXCEPTION WHEN raise_exception THEN
+        IF SQLERRM NOT LIKE '%shop_has_agent%' THEN RAISE; END IF;
+      END $t$;
+      SELECT string_agg(agent_id::text || ':' || active, ',') FROM public.business_agents WHERE business_id = '${r.s.biz}';
+      SELECT (consumed_at IS NULL)::text FROM public.admin_step_up_authorizations WHERE id = '${su}';
+      SELECT count(*) FROM public.admin_audit_logs WHERE entity_id = '${r.s.biz}';
+      ROLLBACK;`));
+    expect(out.at(-3)).toBe(`${r.s.agent}:true`);       // still the first agent, nothing ended or added
+    expect(out.at(-2)).toBe('true');                    // the step-up for the refused link is unused
+    expect(out.at(-1)).toBe('1');                       // only the first link's audit row
+  });
+
+  it('re-linking the same agent after removal is still allowed', () => {
+    const r = scenario(({ admin, s }) => `${link(admin, s.biz, s.agent, 'signed them up')} ${link(admin, s.biz, null, 'paused')}
+      ${link(admin, s.biz, s.agent, 'back again')}`);
+    const out = lines(sql(`${r.base} ${r.body}
+      SELECT string_agg(active::text, ',' ORDER BY assigned_at, active) FROM public.business_agents WHERE business_id = '${r.s.biz}';
+      ROLLBACK;`));
+    expect(out.slice(0, 3).map(l => JSON.parse(l).changed)).toEqual([true, true, true]);
+    expect(out.at(-1)).toBe('false,true');
   });
 });
 
@@ -255,7 +332,8 @@ describe(`M${MIG} rollback runbook`, () => {
     expect(script.trimEnd().endsWith('COMMIT;')).toBe(true);
     const checks = `
       SELECT string_agg(md5(prosrc), ',' ORDER BY b.ord) FROM (VALUES
-        (1, 'agent_private.accrue_agent_commission(date)'), (2, '${REFUND_FN}'), (3, 'agent_private.admin_agent_detail(uuid)')) b(ord, sig)
+        (1, 'agent_private.accrue_agent_commission(date)'), (2, '${REFUND_FN}'), (3, 'agent_private.admin_agent_detail(uuid)'),
+        (4, 'agent_private.admin_set_business_agent(uuid,text,uuid,uuid,uuid,text)')) b(ord, sig)
         JOIN pg_proc p ON p.oid = b.sig::regprocedure;
       SELECT string_agg(column_name, ',') FROM information_schema.columns
         WHERE table_schema = 'public' AND table_name = 'subscription_refunds' AND column_name LIKE '%reversal_minor';
@@ -264,7 +342,7 @@ describe(`M${MIG} rollback runbook`, () => {
         FROM unnest(ARRAY['public.generate_agent_payout(uuid,text)', 'public.mark_agent_payout_paid(uuid,uuid,uuid,text,timestamptz)']) f;
       ROLLBACK;`;
     const out = lines(sql(script.replace(/COMMIT;\s*$/, checks)));
-    expect(out[0]).toBe(`${BEFORE.accrue},${BEFORE.refund},${BEFORE.detail}`);
+    expect(out[0]).toBe(`${BEFORE.accrue},${BEFORE.refund},${BEFORE.detail},${BEFORE.link}`);
     expect(out[1]).toBe('reseller_reversal_minor');
     expect(out[2]).toBe('true:false:false,true:false:false');
   });

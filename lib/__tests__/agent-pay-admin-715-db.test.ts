@@ -12,8 +12,8 @@
  *    hash is built from the SAME TypeScript params objects the admin app prepares (lib/agents/admin.ts +
  *    stableStringify), so this proves the TS ↔ SQL canonical match. Wrong inputs, another admin, a reused or a
  *    stale step-up are all refused and nothing changes.
- *  - F1: only a same-country, active agent can be linked; changing or removing a shop's agent never resets the
- *    24-month clock, and the old agent keeps its ledger rows. The monthly caller stamps the clock once on a shop
+ *  - F1: only a same-country, active agent can be linked; removing and re-linking a shop's agent never resets
+ *    the 24-month clock, and the agent keeps its ledger rows (M716: a shop can never move to a different agent). The monthly caller stamps the clock once on a shop
  *    that paid after it was linked, and never moves it.
  *  - B1: no agent_private function sets a payout 'rejected' (no reject/release path exists).
  *  - F9: generate leaves the payout 'approved' (owed, not paid); mark-paid needs a transfer reference bound into
@@ -215,29 +215,31 @@ describe('M715 shop ↔ agent link (F1)', () => {
     expect(sqlError(`${base} ${linkCall(admin, biz, off, 'brought them in')} ROLLBACK;`)).toContain('agent_refused: agent_inactive');
   });
 
-  it('changing and removing a shop’s agent never resets the clock; the old agent keeps its earnings', () => {
-    const admin = randomUUID(), biz = randomUUID(), a1 = randomUUID(), a2 = randomUUID(), a3 = randomUUID();
+  it('removing and re-linking a shop’s agent never resets the clock; the agent keeps its earnings', () => {
+    // M716 (Owner decision 2026-12-29, "shop cant change agent"): a shop can never move to a DIFFERENT agent
+    // (agent-pay-gates-db.test.ts proves that refusal). What stays possible: remove the agent, and re-link the
+    // same agent. Neither resets the 24-month clock.
+    const admin = randomUUID(), biz = randomUUID(), a1 = randomUUID();
     const first = `(date_trunc('month', now()) - interval '5 months')`;
-    const out = lines(sql(`BEGIN; ${adminRows(admin)} ${businessRows(biz, 'ZZ')} ${agentRow(a1, 'ZZ')} ${agentRow(a2, 'ZZ')} ${agentRow(a3, 'ZZ')}
+    const out = lines(sql(`BEGIN; ${adminRows(admin)} ${businessRows(biz, 'ZZ')} ${agentRow(a1, 'ZZ')}
       ${chargeRows(biz, first)}
       ${chargeRows(biz, `(date_trunc('month', now()) - interval '1 month')`)}
       ${linkCall(admin, biz, a1, 'signed them up')}
       INSERT INTO public.agent_commission_ledger(agent_id,business_id,plan,clock_month,band,paid_month,amount_minor,currency)
         VALUES ('${a1}','${biz}','growth',2,1,(date_trunc('month', now()) - interval '4 months')::date,57000,'ZAR');
-      ${linkCall(admin, biz, a2, 'agent moved area')}
-      ${linkCall(admin, biz, null, 'agent left')}
-      ${linkCall(admin, biz, a3, 'new agent')}
+      ${linkCall(admin, biz, null, 'paused by mistake')}
+      ${linkCall(admin, biz, a1, 'back with the same agent')}
       SELECT count(DISTINCT clock_anchor)::text || '|' || (min(clock_anchor) = ${first})::text FROM public.business_agents WHERE business_id = '${biz}';
       SELECT string_agg(active::text, ',' ORDER BY assigned_at) FROM public.business_agents WHERE business_id = '${biz}';
       SELECT agent_id || '|' || amount_minor FROM public.agent_commission_ledger WHERE business_id = '${biz}';
       SELECT string_agg(action, ',' ORDER BY action) FROM public.admin_audit_logs WHERE entity_id = '${biz}';
       ROLLBACK;`));
-    const results = out.slice(0, 4).map(l => JSON.parse(l));
-    expect(results.map(r => r.changed)).toEqual([true, true, true, true]);
-    expect(out[4]).toBe('1|true');                     // one anchor across every link = the first payment
-    expect(out[5]).toBe('false,false,true');           // a1 and a2 ended (history kept), a3 active
-    expect(out[6]).toBe(`${a1}|57000`);                // the old agent keeps what it earned
-    expect(out[7]).toBe('agent_link_remove,agent_link_set,agent_link_set,agent_link_set'); // one txn: same created_at, so sorted
+    const results = out.slice(0, 3).map(l => JSON.parse(l));
+    expect(results.map(r => r.changed)).toEqual([true, true, true]);
+    expect(out[3]).toBe('1|true');                     // one anchor across every link = the first payment
+    expect(out[4]).toBe('false,true');                 // the first link ended (history kept), the re-link is active
+    expect(out[5]).toBe(`${a1}|57000`);                // the agent keeps what it earned
+    expect(out[6]).toBe('agent_link_remove,agent_link_set,agent_link_set'); // one txn: same created_at, so sorted
   });
 
   it('linking the agent a shop already has is refused as unchanged', () => {
