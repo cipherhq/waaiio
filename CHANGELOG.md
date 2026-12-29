@@ -1,3 +1,237 @@
+## 2026-12-29 — The quiet-shop pause setting can be saved per country (M718)
+
+- **What changed:** the quiet-shop pause (F19, M713) reads its on/off and months from the commercial setting `starter_dormancy`, but the admin save path refused that key, so the pause could not be switched on. Nothing is switched on by this change.
+  - `supabase/migrations/718_starter_dormancy_saveable.sql`: adds `starter_dormancy` to the allowlist of the five config-snapshot writers (`_save_commercial_config_impl`, `guard_commercial_settings`, `_save_messaging_config_impl`, `switch_country_provider`, `save_provider_plan_refs`), so it can be saved and no other writer drops it. Adds the validator `private.starter_dormancy_problem` (SECURITY INVOKER, empty search_path, no app-role grant): `enabled` must be true/false and `months` a whole number from 1 to 120 written as plain digits (`3.0` is refused, because jsonb keeps that text and M713's `::int` read raises on it), for the top level and each `by_country` entry. These are the values M713's reader can read without raising. The writers are rewritten in place, as M705 did: each must have exactly its body on main today (md5 of the function source; any other body stops the migration as drift), match its anchor exactly once, and its security, search_path, owner and grants must be unchanged afterwards. Rollback: `docs/ops/718-starter-dormancy-saveable-rollback.sql` (run before the M705/M703 rollbacks) restores each writer and checks it is back to that exact md5, wired into `scripts/ci-verify-m598-fair-use-reply-limits.sh`.
+  - `shared/starter-dormancy.ts`: the same rules in TypeScript, used by the admin screen and the API route.
+  - `app/api/admin/platform-settings/commercial/route.ts`: a malformed `starter_dormancy` is refused (400) before the step-up code is spent, and the database's `starter_dormancy:` reason is shown as a 400.
+  - Admin Platform Settings → Bot & Automation: new "Starter Dormancy" editor (`admin/src/components/StarterDormancyEditor.tsx`) with a row per country: on/off and quiet months (blank uses M713's default of 2). New rows start Off. It saves through the existing commercial-setting save with the same `commercial_config` step-up.
+- **What it affects:** only admins saving the commercial setting. No value is written, so every country stays off and M713 pauses no shop until an admin switches a country on.
+- **What could break:** another migration that rewrites the same five writers in place must anchor after M718's entry and roll back before it. Tests: new `lib/__tests__/starter-dormancy-saveable-718-db.test.ts` (22, own CI step, real PG17 replay, including the rollback and drift-guard proofs), `lib/__tests__/commercial-route-starter-dormancy.test.ts` (10) and `admin/src/__tests__/starter-dormancy-editor.test.tsx` (7).
+
+## 2026-12-29 — Merchant-facing plan prices and fees read the live settings, not hard-coded constants
+
+- **What changed:** the dashboard showed plan prices and fees from constants in `lib/constants.ts` (`getPricingTiers`, `PRICING_TIERS`), so a merchant could see a price and fee that differ from what checkout charges. Every merchant-facing price and Waaiio fee now comes from the live commercial settings. No approved price or fee changes.
+  - New `hooks/usePublicPricing.ts` reads `/api/public/pricing`, the endpoint the pricing page and the sign-up wizard already use. It fails closed: while loading or on error, no figure is shown.
+  - These screens use it: Settings → Plan & Upgrade (`AccountTab.tsx`: upgrade cards, current plan price, a new fee line per card), Settings → Business subscription price (`BusinessTab.tsx`), Billing price fallback and Platform Fee (`app/dashboard/billing/page.tsx`), and the "Choose your plan" checklist Starter fee (`components/dashboard/OnboardingChecklist.tsx`).
+  - `app/api/public/pricing/route.ts`: a per-country Waaiio fee (`country_fee`, M689) now wins for the displayed country fee, with the same precedence as the charge path. It is inert when no country fee is set.
+  - New `waaiioFeeWords()` in `lib/constants.ts`: 0% reads "No Waaiio transaction fee". Any other fee keeps "N% Waaiio fee per transaction". The sign-up plan and features steps (`StepPlan.tsx`, `StepFeatures.tsx`) use it.
+  - New `liveTierFeePercentage()` in `lib/getPlatformFees.ts`: country fee first, then the tier fee.
+  - The WhatsApp sign-up upsell (`app/api/whatsapp/flow-callback/onboarding.ts`) now uses the server price authority (`resolveExpectedPlanPrice`) and the live Pro fee. The old "Lower transaction fees (1.5%)" line is gone, and no upsell is sent if a live price cannot be read.
+  - The trial-ending and subscription-expiry emails (`lib/email/templates.ts`, both crons) take the live fees for the shop's country.
+  - The payouts terms, help FAQ, payout fee tooltip and llms.txt no longer quote fee numbers. They point to Settings → Plan & Upgrade and the Pricing page.
+  - `PRICING_TIERS` and `TIER_FEATURES` fallback fees are now Starter 3, Pro 0, Premium 0, the 2026-12-29 decision (#1646). `lib/platformSettings.ts` uses them when the config cannot be read, so a config-read failure can no longer show or charge the old 1.5% / 1%. The hard-coded fee lines were removed from the feature lists.
+  - Billing "Current Plan" Platform Fee: this is the live fee for the shop's plan and country. A Pro shop sees "No Waaiio transaction fee", not the old 1.5% constant. A Starter shop sees its country's Starter rate.
+  - Conversations cap hidden for shops (Owner, 2026-12-29: "If we can hide it without breaking anything. we might reuse it later"). A new switch, `SHOW_CONVERSATION_USAGE = false` in `lib/constants.ts`, hides two things:
+    - the Conversations usage card on `/dashboard/billing`, where Broadcasts and AI Sessions remain in a two-column grid
+    - the shared-number "Conversations This Month x / limit" card on `/dashboard/whatsapp-usage`
+
+    The cap itself, `CONVERSATION_LIMITS`, `checkConversationLimit`, `conversation_usage` counting and every query and API are unchanged. `/dashboard/analytics` shows a conversation count only, with no limit, so it is unchanged. Set the switch to true to show the cards again.
+- **What it affects:** what merchants see on these screens, in the two emails and in the WhatsApp upsell, plus the in-app fee fallback. Checkout, the subscribe price check and the SQL recurring-charge fallbacks are not changed.
+- **What could break:** a dashboard plan card shows "Pricing information is temporarily unavailable" instead of a price when `/api/public/pricing` fails. The new upsell is skipped when the live price cannot be resolved. Tests: new `lib/__tests__/price-display-live-pricing.test.tsx` (rendered card, fee words, fallback values, emails, a scan for old 1.5% / 1% fee strings); new country-fee cases in `public-pricing-projection.test.ts`; `pricing-model-alignment`, `pricing-trial-fee-wording`, `onboarding-pricing-failclosed` and `onboarding-checklist-plan-wording` were updated to the current rates and live values; `business-logo-753` answers the new pricing read outside its upload-call counter. New `billing-live-fee-and-hidden-conversations.test.tsx` covers the rendered live Platform Fee for Pro and Starter, no figure on failure, the hidden Conversations cards and Broadcasts still showing. `own-number-usage-screens` runs with the switch on, so it still covers the cards for when they come back. `pricing-lock-countries-db` expects the 3/0/0 fallback. `late-payment-stage2-db` now points its service client at its own disposable database. Its fee rows had silently come from the hard-coded fallback, not the `platform_settings` rates it sets, because the client could not be built in that test.
+
+## 2026-12-29 — Paystack Pro/Premium renewals link to the shop and renew from invoice.update
+
+- **What changed:**
+  - **Linking.** The first paid Paystack Pro/Premium charge now saves the Paystack customer code on the shop's `subscriptions` row. The code is read from Paystack's own transaction verify response (`lib/onboarding/verify-subscription.ts`, shared by the browser verify and the webhook first-charge path). Before a new checkout, a cancelled or expired row's old Paystack subscription code is cleared by a conditional write. `subscription.create` in `app/api/payments/webhook/route.ts` now links only an active Paystack row of that customer that has no code yet. A repeat delivery changes nothing, and more than one candidate links nothing.
+  - **Renewal from invoice.update.** A paid, successful `invoice.update` now renews the subscription whose saved code matches exactly. It re-verifies the transaction with Paystack (`GET /transaction/verify/:reference`) and uses only the verified amount, currency, paid_at and reference, never the invoice body's own figures. Month renewals on this path also get the expected-price check. The role-C renewal body moved unchanged from the route into `lib/payments/paystack-renewal.ts`, and both `charge.success` (role C) and `invoice.update` use it. `charge.success` keeps its behaviour, with no month price check. The evidence row is keyed by the transaction reference, so the two events for one renewal give one `subscription_payments` row, one period extension and one included-allowance grant, in either order or at once. The receipt email is sent once (not on an idempotent repeat).
+  - **Parking.** A code that matches no row or more than one, a transaction Paystack doesn't confirm as this customer's, or a price mismatch is parked as a checked `processed_webhook_events` row (`event_type` `unresolved_invoice_renewal`, `status` `failed`) and reported. A code that belongs to a merchant's customer subscription is left to its own path.
+  - **Other files.** `verifyPaystackTransaction` (`lib/payments/paystack-recurring.ts`) also returns reference, paid_at, the provider's currency and the customer code; existing callers are unchanged.
+  - **Two smaller fixes.** (1) The charge-event claim no longer resets an already completed event to `processing` on redelivery. It inserts the claim and resets only a row that is not completed. (2) The browser/webhook verify no longer writes an active subscription back to `pending` when both run at once. It inserts the pending row, refreshes only a row that is not active, and otherwise takes the active-replay path.
+  - **Tests.** The test PostgreSQL helper (`lib/__tests__/helpers/supabase-over-pg.ts`) gained `update(..., { count: 'exact' })` and jsonb `contains`. New real-PostgreSQL test `lib/__tests__/paystack-subscription-renewal-link-db.test.ts` (26 tests, own CI step). Mocks were updated in `paystack-subscription-webhook`, `paystack-subscription-lifecycle-routing`, `paystack-first-subscription-webhook`, `issue-496-paid-onboarding-route` and `subscribe-now-handler`. The email inventory test now lists the new file as the renewal-receipt sender.
+  - **Review fixes (reviewers A and B).**
+    - An unpaid `invoice.update` is acknowledged without taking the invoice claim, so a later paid one on the same reference still renews.
+    - `subscription.create` links only when the shop's one live unlinked Paystack row (active, pending or past_due) is active and its amount and interval match Paystack's plan. Any second live unlinked row of the same customer makes it ambiguous: nothing is linked, Paystack retries.
+    - On the invoice path a month renewal is checked against the amount and currency bound at checkout (`subscriptions.amount`, which `activate_paid_subscription` also enforces), not today's list price.
+    - The charge-event claim key carries no event type. When it holds a completed event of another type (e.g. `charge.failed`), the new event is claimed under its own typed key, so `charge.failed` no longer suppresses a later `charge.success` for the same reference.
+    - A new checkout also clears a `past_due` row's old subscription code (the subscribe route does not block past_due shops).
+- **Why:**
+  - Nothing ever saved the platform customer code, so `subscription.create` never linked a shop and the subscription code stayed empty.
+  - Renewal charges then resolved as unmatched, with no new period or allowance. With no code, the plan also never expired (M554 `no_provider_identity`).
+  - Paystack's documented `charge.success` carries no subscription code, so even a linked shop might never renew through role C. Paystack's documented `invoice.update` carries the code and the transaction reference.
+  - No live renewal payload has been captured yet, so that part is unverified. No real paid shops yet.
+- **What it affects:** Paystack platform subscriptions and the Paystack charge-event claim. Unchanged: Stripe, Flutterwave, merchant customer payments and customer subscriptions, fee rows, both custody routes. No migration.
+- **What could break:**
+  - A renewal `charge.success` without a code still goes to the existing role-F park. On a database matching the migrations that park is refused by the `processed_webhook_events.status` CHECK, which is pre-existing and reported separately. The renewal itself now comes through `invoice.update`.
+  - One Paystack customer paying for two shops before either is linked links neither (by design).
+  - The Paystack email_token is not saved yet: `subscriptions` has no `metadata` column (pre-existing, reported separately).
+  - Shops activated before this change link only after they verify again.
+  - A month renewal whose charge differs from the amount bound at checkout is parked on the invoice path.
+  - Two shops of one owner checking out at the same time stay unlinked until only one live unlinked row is left.
+
+## 2026-12-29 — Paystack first Pro/Premium charge activates from the webhook
+
+- **What changed:** a shop's first paid Pro or Premium charge on Paystack now activates from the signed `charge.success` webhook, not only from the signed-in browser callback. The verification and activation code in `app/api/onboarding/verify/route.ts` moved, unchanged, into `lib/onboarding/verify-subscription.ts` (`runOnboardingVerify`); the route now only reads the signed-in user and calls it. The new `lib/payments/paystack-first-subscription.ts` calls the same function from `app/api/payments/webhook/route.ts` for a `charge.success` that carries `whatsapp_subscription` metadata and matched no payment or subscription (role F). It re-verifies the reference with Paystack, recomputes the plan price for the business's country, requires the charge to match the initialize price lock (`expected_amount_minor`), and requires the `user_id` in the server-set metadata to own the `business_id`. Activated charges are no longer parked as unresolved; refused ones still are. A Paystack-unconfirmed or server-side failure answers 500 so Paystack retries. Source-reading tests now read the new file.
+- **Why:** reproduced on staging 2026-12-29: a shop paid for Pro on a phone where the owner wasn't signed in, and the webhook wrote nothing, so the shop stayed on Starter until someone opened the signed-in dashboard. A payer who paid on another device or closed the tab was charged but never upgraded. Production runs the same code; there are no real paid shops yet.
+- **What it affects:** Paystack platform subscription first charges only. The browser verify behaves exactly as before. Unchanged: renewals (role C), Stripe, Flutterwave, merchant customer payments, fee rows, both custody routes, and every other role F charge. Webhook first, verify first, a repeat delivery or both at once give one active subscription, one `subscription_payments` row and one `subscription_included` grant: the evidence row is unique per subscription and period, and `activate_paid_subscription` dedups the grant by `sub:<id>:<provider_reference>`. No migration.
+- **What could break:** a first charge refused by the shared checks (setup incomplete, owner mismatch, price mismatch) is still parked for reconciliation and still needs the browser verify, as before. `subscription.create` still links the Paystack subscription code only by customer code, which the first activation does not store; that renewal-linking gap is unchanged here and recorded as a separate follow-up.
+
+## 2026-12-29 — M717: subscriptions.metadata, stored webhook reconciliation parks, Paystack email token
+
+- **What changed:**
+  - **Migration 717** (`supabase/migrations/717_subscription_metadata_and_reconciliation_status.sql`, rollback `docs/ops/717-subscription-metadata-and-reconciliation-status-rollback.sql`):
+    - adds `public.subscriptions.metadata` (jsonb NOT NULL DEFAULT `'{}'`). If the column already exists it must be jsonb, or the migration stops;
+    - lets `processed_webhook_events.status` hold `'reconciliation_required'`, guarded on M362's exact CHECK definition (anything else stops the migration).
+    - No data, function, grant or policy changes.
+  - **Webhook reconciliation status.** Every Paystack park write in `app/api/payments/webhook/route.ts` (the provider-managed invoice-unresolved park and both unresolved `charge.success` parks) now checks its result through one helper, `parkUnresolved`. If the write fails, it reports to Sentry and answers 500 so Paystack retries; before, a failed write was ignored.
+  - **Email token.** `invoice.create` and `invoice.update` (paid or not) save the Paystack `email_token` into the matching platform subscription's `metadata` (`lib/payments/paystack-renewal.ts`). This happens only on an exact single match, and the token is never logged. The owner downgrade route already reads it there to cancel at Paystack.
+  - **Unpaid invoices take no claim.** An unpaid `invoice.update` or an `invoice.create` saves the token without taking the invoice claim (the write is idempotent), so a later paid `invoice.update` on the same reference still renews (#1656's guard kept).
+  - **Linking (reviewer B, #1656 recheck).** `subscription.create` first keeps only the customer's live unlinked rows whose amount and interval match Paystack's plan, so one owner's two shops on different plans no longer block each other. Two same-plan rows, or a matching row not yet active, still fail closed. Every fail-closed case (`plan_mismatch`, `ambiguous`, `not_active`) is now reported to Sentry, with the reason as the error code.
+  - **Review round 2.**
+    - M717 runs in one transaction with `SET LOCAL lock_timeout = '5s'`, as 703–716 do (catalog delta regenerated by the oracle).
+    - A messaging top-up `charge.success` is no longer parked as role F: the top-up handler settles it in the same request, or answers 500 so Paystack retries. A truly unmatched charge still parks.
+    - `subscription.create` also refuses (fail closed, Sentry `pending_other_plan`) while any of the customer's unlinked checkouts on another amount/interval is pending. It also refuses (`plan_tier_mismatch`) unless Paystack's plan code is the one the shop's checkout uses for its tier and interval. The lookup (`lib/payments/paystack-plan-code.ts`, unit-tested in `lib/payments/__tests__/paystack-plan-code.test.ts`) resolves the code exactly as the subscribe route does: override first, then country pricing; month uses the flat code with the legacy `paystack_plan_code` fallback; a non-month term uses its per-interval code. The DB suites supply synthetic plan codes through the mocked plan-price override, at the countries price.
+    - The cron's re-stamp checks its error and reports it.
+  - **Cron rotation.** The retry-failed-charges cron's Paystack reconciliation pass (`app/api/cron/retry-failed-charges/route.ts`) now takes the oldest-tried parks first and re-stamps each one it could not finalize. Parks that never resolve can then no longer crowd newer ones out of its 20-row batch.
+  - **Tests.** New real-PostgreSQL test `lib/__tests__/subscription-metadata-recon-status-717-db.test.ts` (9 tests, own CI step). It proves before and after in one database by applying M717's rollback and then M717 again.
+- **Why:**
+  - `subscriptions.metadata` was never created, yet the owner downgrade route selects it and M505 compares it. On a migration-correct schema, downgrading an active plan answered 503.
+  - The status CHECK never allowed `'reconciliation_required'`, which every park writes and the cron reads. Unmatched Paystack charges were never stored, and nothing reported it.
+  - No paying shops exist yet. Production's schema has not been checked.
+- **What it affects:** Paystack platform subscriptions (downgrade, email token), Paystack webhook parks, the retry-failed-charges reconciliation pass. Unchanged: Stripe, Flutterwave, merchant payments, fee rows, both custody routes.
+- **What could break:**
+  - Once M717 is applied, role-F charges other than messaging top-ups are stored as parks, including first Pro charges that the browser verify activates later. The cron checks each with Paystack and leaves it parked (no customer subscription matches). Those rows build up for a person to clear.
+  - The token is saved only from invoice events. A plan cancelled before its first `invoice.create` still cancels at Paystack with an empty token, as today.
+  - The webhook now reads `subscriptions.metadata`, so M717 must be applied before this code is deployed.
+
+## 2026-12-29 — Fee docs record the 2026-12-29 Owner fee decision (Pro and Premium 0%)
+
+- **What changed:** `docs/MERCHANT_PAYMENT_CUSTODY_POLICY.md` (fee rule 1, its status list and heading, plus a note under rule 3) and the "Fee and trial model" bullet in `AGENTS.md`. They now say: Starter 3%, Pro and Premium 0% in every country because they pay a subscription, and Nigeria has its own Starter rate set per country in `country_fee`. Until now they said Starter 3%, Pro 1.5%, Premium 1%. The source is the Owner decision recorded in issue #1646 (comment 8172967929, 2026-12-29), already live in the commercial config. Nothing else changes: the trial rule (it never waives the fee), the `country_fee` precedence, the direct bank transfer exception, the gateway-fee rule and the two custody routes. A note under rule 3 says that putting a Pro or Premium rate back above 0% needs a new Owner decision.
+- **Why:** the docs still listed the old rates after the Owner's 2026-12-29 change, and agents and reviewers treat these files as the rule.
+- **What it affects:** documentation only. No code, config, migration, payment or bot change. `AGENTS.md` stays under the 60,000-byte limit.
+- **What could break:** nothing at runtime. A reviewer reading an older PR description with 1.5%/1% should follow this doc.
+
+## 2026-12-29 — vercel.json back to 50 cron paths: the form upload sweep runs in the Custom Flow upload sweep
+
+- **What changed:** `vercel.json` had 51 cron paths, one over the 50-path cap. The `/api/cron/form-upload-sweep` entry (daily 02:30) is removed. Its sweep, `sweepOrphanedFormUploads` from `lib/forms/upload-sweep.ts`, now runs in the existing daily `/api/cron/custom-flow-upload-sweep` (02:00), which already ran the matching Custom Flow upload sweep. The two sweeps run side by side, because each has a 45-second budget and the route allows 60 seconds. Each sweep keeps its own error handling and reporting job name, and a failure in one never stops the other. The route still checks the cron secret the same way. The Custom Flow result stays at the top level of the response, and the form result is under `form_uploads`. `ok` is false and the status is 500 when either sweep fails. `app/api/cron/form-upload-sweep/route.ts` is unchanged apart from its comment, and stays available for a manual run with the cron secret. New `lib/__tests__/vercel-cron-cap.test.ts` fails if vercel.json has more than 50 cron paths, a duplicated path, or a path with no route file. `lib/__tests__/custom-flow-upload-sweep.test.ts` stubs the form sweep and adds 4 tests for the combined run.
+- **Why:** the Owner's "quick works" on 2026-12-29. A deploy with more crons than the plan allows can be refused.
+- **What it affects:** only when the form upload sweep runs (02:00 UTC instead of 02:30, still daily). The rules for which uploads are deleted are unchanged.
+- **What could break:** a form sweep failure now makes the Custom Flow route answer 500 too, so the next day's run retries both. Re-running the Custom Flow sweep is safe (it is idempotent). Nothing reads this route's response except cron logs. No migration, payment or bot change.
+
+## 2026-12-29 — Agent pay enablement gates (M716, #1614)
+
+- **What changed:** migration `supabase/migrations/716_agent_pay_enablement_gates.sql` (rollback `docs/ops/716-agent-pay-enablement-gates-rollback.sql`) and the admin Agents page close the eight #1614 "enablement gates for agent pay". Agent pay stays off. No country is seeded or enabled.
+  - **1. Reversal re-check.** A refund reversal re-checks each ledger row's newest version, so a row that a payout generation took at the same moment is never reversed.
+  - **2. Accrual and refunds in order.** Accrual and refund completion now wait for each other on the refunded payment. A refund that completes first means that month is never accrued. An accrual that runs first is reversed by the refund.
+  - **3. Accrual count (B2).** Accrual reports the rows it actually wrote.
+  - **4. Column name (B3).** `subscription_refunds.reseller_reversal_minor` is renamed `agent_reversal_minor`. It has only ever held the agent-commission reversed total.
+  - **5. Earnings after the link (Owner decision 2026-12-29, "yes, only months after the link").** An agent earns only for a month that ended after the shop was linked to them.
+  - **6. Payout paths.** M712's ungated public `generate_agent_payout` / `mark_agent_payout_paid` wrappers are dropped, along with their unused TypeScript callers in `lib/agents/commission.ts`. The only payout paths are the step-up-gated admin functions.
+  - **7. Keyboard access.** On `admin/src/pages/Agents.tsx` the agent opens from a real button, so it works from the keyboard (WCAG 2.1.1).
+  - **8. Term label.** The shop's "N of …" label uses the country's `term_months` (now returned by `admin_agent_detail`).
+  - **A shop can't change agent (Owner decision 2026-12-29, "shop cant change agent").** `admin_set_business_agent` refuses to link a shop that has, or ever had, an agent to a different agent. The admin sees "This shop already belongs to another agent. A shop can’t change agent." Removing the agent, and re-linking the same agent, still work.
+  - **The agent who held the shop earns the month (Owner decision 2026-12-29, "Old agent earns May").** If an agent's link ends (removed, or an older switch) after a month ended but before that month was accrued, that agent still earns it; a link that ended during the month does not. The band-2 paying-shop number uses the same rule: only shops that held the month count (linked before it ended, and still linked or unlinked only after it ended).
+  - Four functions are rewritten in place, each guarded on its exact live body: `accrue_agent_commission` (M715), `complete_subscription_cancel_refund` (M712), `admin_agent_detail` (M715) and `admin_set_business_agent` (M715).
+- **Why:** #1614 says every gate must be fixed before any country gets an `agent_commission_settings` row (Owner: "before switching it on for Nigeria fix that too").
+- **What it affects:**
+  - Agent accrual, subscription refund completion and the admin agent detail. All are inert until a country is enabled.
+  - The column rename has no app reader.
+  - Tests: new `lib/__tests__/agent-pay-gates-db.test.ts` (23, with a CI step). `agent-commission-db`, `subscription-cancel-refund-db` and `agent-pay-admin-715-db` are updated for the column name, link dates and rollback order. The M715 F1 test now removes and re-links the same agent, because switching agents is refused.
+- **What could break:**
+  - Running M715's or M712's rollback without first running M716's. The order is M716, then M715, then M712.
+  - A future caller of the dropped public payout wrappers. It must use the admin step-up functions instead.
+  - An admin trying to move a shop to another agent now gets a 409; that is the Owner's rule.
+
+## 2026-12-29 — Agent pay admin screen and monthly caller (M715, #1614 F14/F15)
+
+- **What changed:** migration `supabase/migrations/715_agent_pay_admin.sql` (rollback `docs/ops/715-agent-pay-admin-rollback.sql`) adds the admin side of agent pay on top of the inert M712 foundation.
+  - **Agent writes.** Five `agent_private` SECURITY DEFINER functions, each behind a service-role-only public wrapper:
+    - create an agent;
+    - edit or switch off an agent (with a reason);
+    - set, change or remove a shop's agent (with a reason);
+    - create a payout;
+    - mark a payout paid with a transfer reference.
+  - **Step-up.** Every write consumes the admin's step-up inside the same transaction as the change and its audit row, so a wrong, reused, stale or other-admin step-up changes nothing. The step-up is bound to the admin, session, action, target and exact inputs.
+  - **Read functions.** Two new ones: the agent list with money per currency, and one agent's shops, earnings record and payouts.
+  - **Band 2 (Owner decision 2026-12-29, option A "Don't count it").** M715 rewrites M712's `accrue_agent_commission` in place, so a shop whose month was refunded no longer counts toward the agent's 10 paying shops for the higher rate. This is the same rule the payout already used. The rewrite is guarded on M712's exact body, and the rollback restores that body. It must run before M712's rollback.
+  - **Monthly job.** `run_agent_commission_month` sets each linked shop's 24-month clock once, from its first paid month, then runs M712's accrual.
+  - **Step-up actions.** Two are new, `agent_manage` and `agent_payout_generate`. `agent_payout_mark_paid` came with M712.
+  - **Routes:** `app/api/admin/agents/*` and `app/api/admin/agent-payouts/[id]`. Shared helpers are in `lib/agents/admin.ts`.
+  - **Step-up params:** `shared/agent-step-up.ts` is the one source that both the admin app and the database hash use.
+  - **Admin page:** `admin/src/pages/Agents.tsx`, under Resellers. Admin and finance can see it; only an admin can change anything.
+  - **Cron.** `app/api/cron/subscription-expiry` now runs agent pay first, so no new cron path is added (vercel.json is at the cap).
+- **Why:** #1614 r2 F14 (admin screen, F1 link history, F2 earnings, F9 payout), F15 (monthly caller), so agent pay can be switched on later.
+- **What it affects:**
+  - Agent pay stays off. No country is enabled, so no commission is earned and the monthly job writes no ledger row.
+  - A shop's clock is never restarted by changing its agent, and the old agent keeps what it earned.
+  - "Create payout" only records money owed. It becomes paid only when an admin marks it paid with the transfer reference.
+  - No reject or release path exists, so the M712 reviewers' B1 gate holds.
+  - No fee, merchant payout, bot or customer change.
+- **What could break:**
+  - If the subscription-expiry cron's agent step fails, it is reported and the expiry work goes on.
+  - The rollback refuses while step-up rows with the two new actions exist.
+  - The step-up CHECK now has 64 literals. Any later migration that rewrites it must start from this set.
+
+## 2026-12-29 — Agent link refusal wording (Owner choice)
+
+- **What changed:** an admin who tries to link a shop to a different agent now sees "This shop was already linked to another agent. A shop can’t change agent." The old message was "This shop already belongs to another agent. A shop can’t change agent." The Owner chose "use the already linked wording". Files: `lib/agents/admin.ts` (the `shop_has_agent` message) and `lib/__tests__/agent-pay-admin-routes.test.ts`.
+- **What it affects:** only the text of the 409 the admin agent link route returns. The code (`shop_has_agent`), the status and the database refusal (M716) are unchanged, so there is no migration.
+- **What could break:** nothing else shows this text.
+
+## 2026-12-29 — Ace output check: a currency mark always means money (#1641 follow-up)
+
+- **What changed:** `lib/ace/output-safety.ts` `moneyAndDateTokens`. An amount with a currency symbol or code (₦, $, €, £, ₵, NGN, GHS, KES, ZAR, USD, GBP, EUR) or a word-start rand `R`/`r` always counts as money now, even when a time or quantity word follows it ("$50 hours" is $50). The time and quantity words only ever applied to bare numbers, and bare numbers were never counted as amounts, so the lookahead that skipped them is removed. "6pm", "2 hours" and "24/7" still give no amount or date. Tests are in `lib/ace/__tests__/ace-units.test.ts`.
+- **Why:** reviewer B's non-blocking P3 on #1647. An invented "$50 hours" could escape the check that every amount comes from the merchant's text or stored prices, and "r150" was not treated as rand.
+- **What it affects:** only the Ace draft safety check for broadcast messages and custom-flow plans. Such a draft is now refused (and given back, not counted) when the amount was not typed by the merchant or stored.
+- **What could break:** a draft with a currency-marked amount the merchant never typed is refused where it used to pass. That is the intended rule. No migration, fee, payment or bot change.
+
+## 2026-12-29 — Ace menu/photo reader moves off the retired Sonnet 4.5 model
+
+- **What changed:** `lib/ai-setup/image-catalog.ts` `ACE_IMAGE_MODEL` is now `claude-sonnet-5-6`; it was `claude-sonnet-4-5-20250929`, which Anthropic retired on 2026-11-30. The request sent by `app/api/ai-setup/parse-image/route.ts` is unchanged. It sends no thinking, temperature, tool_choice or prefill fields, so Claude Sonnet 5.6 accepts it as it is. Tests updated: `app/api/ai-setup/__tests__/parse-image-route.test.ts` (model id, plus a check that none of those fields is sent) and `lib/__tests__/weekly-menu-upload-556.test.ts` (model id).
+- **Why:** with a retired model id, every menu, product-photo and weekly-menu read fails, and the owner sees "Ace could not read that image right now".
+- **What it affects:** Ace image reading (setup wizard menu/product photo, Products page "Upload this week's menu"). The Ace usage log records the new model id.
+- **What could break:** Claude Sonnet 5.6 always thinks before answering (medium effort by default), and its thinking counts toward the route's 8,000-token limit. A very long menu could reach the limit sooner, and the owner would then get the existing "take separate photos of each page" message. Thinking adds output tokens, but Sonnet 5.6 costs less per token than Sonnet 4.5. No migration, payment or bot change.
+
+## 2026-12-29 — Ace AI Release 1: "Draft with Ace" for Custom Flows and broadcasts (#1641 r5)
+
+- **What changed:**
+  - New engine `POST/GET /api/ace/draft` (`app/api/ace/draft/route.ts`). It runs these checks in order: sign-in, 10 requests a minute per user, owner check through `requireCapability(create_new)`, shop active, skill switch, text of 1000 characters at most, admission. Then it makes one model call with a pinned model, a 30 s timeout, no retries, structured output and no tools, followed by schema and safety checks. A good draft is counted. A failure is given back.
+  - The shared pieces are in `lib/ace/`:
+    - `settings.ts`: the `ace_drafts` platform setting. It fails closed and is cached for 60 s.
+    - `admission.ts`: admit, finish and release.
+    - `registry.ts`: two skills, `custom_flow` and `broadcast_message`.
+    - `output-safety.ts`: no links, markup, placeholders, or phone numbers or emails the merchant didn't type. Money, percents and dates must come from the merchant's text or stored prices.
+    - `ready-made-messages.ts`
+  - `lib/custom-flow-builder/ace-plan.ts` reads Ace's plan strictly and maps it onto the existing `planFlow` / `FlowSetup` creation path: blank setup, an empty list per searchable section, and save. Hand-overs use only the shop's own enabled capabilities and never carry a record id. There is no keyword and nothing is published.
+  - UI:
+    - `components/ace/DraftWithAce.tsx` is shared. It is hidden when Ace is off.
+    - The Custom Flows gallery's first card, with a plan preview (`AcePlanPreview.tsx`) in `FlowSetup`.
+    - Broadcasts gets "Ready-made messages" and "Ace, write it for me". Send stays blocked while a `[blank]` is unfilled.
+  - Admin:
+    - An "Ace drafts" card on Platform Settings sets the switches, plans, countries, monthly drafts per plan (0–10000) and the model price. The server route also checks the setting (`invalid_ace_drafts`).
+    - A new admin-only "Ace spend" page.
+  - Migration `714_ace_draft_admission.sql`:
+    - It is additive: table `ace_draft_log`, admin-only reads (aal2) through RLS, and three service-role-only functions `admit_/finish_/release_ace_request`. The functions use the existing M669 counter `ai_usage.ace_setup_count`, so the Setup chat, the photo reader and drafts share one allowance.
+    - The rollback is `docs/ops/714-ace-draft-admission-rollback.sql`. The catalog delta was generated by the oracle.
+  - The Setup chat (`app/api/ai-setup/chat/route.ts`) and the photo reader (`app/api/ai-setup/parse-image/route.ts`) now admit through M714. They give a try back when the provider fails or the answer can't be read (Owner Q6-B: only successes count). Their monthly number comes from the same setting, with 3/30/100 when nothing is saved. The weekly-menu daily photo count is unchanged.
+- **Review fixes (reviewers A and B, round 1):**
+  - At 0 drafts left the panel shows the approved at-limit message and Upgrade in place of Make draft (F5/Q4-C).
+  - A request refused as switched off says "Ace drafts are switched off right now." (F10).
+  - Start again clears the fields Ace filled and sends nothing (F6).
+  - Focus moves into the box and back to the button, and the example shows as text under the field.
+  - Ace spend has a country filter (the shop's country) and average tokens per skill (F32).
+  - Shop name, category and catalogue names are cleaned as in the setup chat before any prompt (S7).
+  - Both prompts tell Ace to write in the language the merchant typed (F11).
+  - Money/date checks no longer misread "6pm", "2 hours" or "24/7"; the rand "R" must be upper case at a word start.
+  - Broadcasts hide the ready-made toggle when a kind has no messages for the shop. The blanks warning is announced and tied to the disabled Send button.
+- **What it affects:** merchants on plans and countries the admin switches on. Everything is off until `ace_drafts` is saved with `enabled: true`. No fee, payment, custody or bot-runtime behaviour changes. The Setup chat and photo reader limits move from the old code table to the shared setting's defaults.
+- **What could break:**
+  - Setup chat and photo reader counting now depend on M714 being applied. Without it, admission returns "unavailable", which fails closed.
+  - A saved `ace_drafts` value with a bad shape switches drafts off.
+  - Custom flows made by Ace still need the merchant to fill the lists and any empty message before Go live.
+
+## 2026-12-29 — acc-198 FOR UPDATE test: start the second writer only after the first holds the lock
+
+- **What changed:** `lib/__tests__/acc-198-promo-routing-db.test.ts`, the test "two concurrent routing updates: one blocks until the other commits (FOR UPDATE)". It used to start connection A (update to SECOND, sleep 2s, commit) and connection B (update to THIRD) at the same moment. Nothing made A take the row lock first, so B sometimes committed first and the final value was SECOND, failing with "expected 'SECOND' to be 'THIRD'". Connection A now starts first. The test polls `pg_stat_activity` until A is sleeping inside its transaction, which means it already holds the row lock, and only then starts B. B must then wait on the lock and write last.
+- **What it affects:** test code only. No product code, migration or assertion is changed, and the expected final value is still THIRD. It removes a red "Orphaned DB safety suites (disposable PG)" job that has blocked unrelated PRs (for example #1647).
+- **What could break:** if A never reaches its sleep within 10 seconds, the test now fails with a clear message instead of racing.
+
+## 2026-12-28 — Release lock: measured corrections after M680–M713 (ninth case)
+
+- **What changed:** `scripts/release-v3/lock.json` replaces three stale measured corrections and adds two. `function:public.guard_commercial_settings()` (production and staging) now names M705 and `function:public.validate_fee_basis()` (production) now names M709, with predictions from lock + deltas through M713. Two staging sequences from M688 (`waaiio_delivery_desk_alerts_id_seq`, `waaiio_delivery_reconciliations_id_seq`) are added. `observed.measured_corrections_2026_12_28` records the totals (production 12808 `89255917…`, staging 12829 `e4d6b17d…`). `docs/RELEASE_V3_GATE.md` describes the case; `scripts/__tests__/release-v3-admission.test.ts` checks it and checks earlier observations against the corrections as they stood (lock at `3a2c3b85e`).
+- **Why:** release prepare run 52373872919 stopped because M687–M705 and M689/M709 rewrite those two trigger functions after the M598/M609 corrections were recorded, so the old predictions were stale. Owner-approved read-only readings show only Supabase default EXECUTE grants (production), staging's older line breaks and one comment in one body, and staging default privileges on two IDENTITY sequences.
+- **What it affects:** only the Release V3 gate's catalog comparison. No database, app or bot behaviour changes.
+- **What could break:** nothing at runtime. A wrong digest makes prepare fail closed, not pass.
+
 ## 2026-12-28 — Website: rounded buttons stay rounded when focused with the keyboard
 
 **What changed**

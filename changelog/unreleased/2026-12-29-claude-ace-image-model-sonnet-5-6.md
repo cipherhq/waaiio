@@ -1,6 +1,0 @@
-## 2026-12-29 — Ace menu/photo reader moves off the retired Sonnet 4.5 model
-
-- **What changed:** `lib/ai-setup/image-catalog.ts` `ACE_IMAGE_MODEL` is now `claude-sonnet-5-6`; it was `claude-sonnet-4-5-20250929`, which Anthropic retired on 2026-11-30. The request sent by `app/api/ai-setup/parse-image/route.ts` is unchanged. It sends no thinking, temperature, tool_choice or prefill fields, so Claude Sonnet 5.6 accepts it as it is. Tests updated: `app/api/ai-setup/__tests__/parse-image-route.test.ts` (model id, plus a check that none of those fields is sent) and `lib/__tests__/weekly-menu-upload-556.test.ts` (model id).
-- **Why:** with a retired model id, every menu, product-photo and weekly-menu read fails, and the owner sees "Ace could not read that image right now".
-- **What it affects:** Ace image reading (setup wizard menu/product photo, Products page "Upload this week's menu"). The Ace usage log records the new model id.
-- **What could break:** Claude Sonnet 5.6 always thinks before answering (medium effort by default), and its thinking counts toward the route's 8,000-token limit. A very long menu could reach the limit sooner, and the owner would then get the existing "take separate photos of each page" message. Thinking adds output tokens, but Sonnet 5.6 costs less per token than Sonnet 4.5. No migration, payment or bot change.
