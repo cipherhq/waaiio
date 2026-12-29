@@ -7,6 +7,9 @@ name: CI
 #    PR creation, new commits, and draft → ready-for-review transition.
 # 3. workflow_dispatch: supplemental full CI for any branch/ref
 #    (evidence only — does NOT satisfy the protected merge gate)
+# 4. merge_group: full CI on the merge commit a GitHub merge queue builds
+#    (main + the queued PR). Inert until the Owner turns the queue on in the
+#    protect-main ruleset; the commit tested is the commit that lands on main.
 #
 # The full job suite is NEVER weakened, skipped, or path-filtered.
 # All jobs run identically regardless of trigger.
@@ -17,6 +20,8 @@ on:
   pull_request:
     branches: [main]
     types: [opened, reopened, synchronize, ready_for_review]
+  merge_group:
+    types: [checks_requested]
   workflow_dispatch:
     inputs:
       ref:
@@ -233,7 +238,7 @@ jobs:
       # MERGE_SHA: GitHub's synthetic merge SHA for PR events, same as SOURCE_HEAD_SHA for push
       SOURCE_HEAD_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
       MERGE_SHA: ${{ github.sha }}
-      BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || (github.event_name == 'push' && github.event.before || github.sha) }}
+      BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || (github.event_name == 'push' && github.event.before || (github.event_name == 'merge_group' && github.event.merge_group.base_sha || github.sha)) }}
 
     steps:
       - name: Checkout exact PR head (not merge commit)
@@ -425,7 +430,7 @@ jobs:
 
     env:
       SOURCE_HEAD_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
-      BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || (github.event_name == 'push' && github.event.before || github.sha) }}
+      BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || (github.event_name == 'push' && github.event.before || (github.event_name == 'merge_group' && github.event.merge_group.base_sha || github.sha)) }}
 
     services:
       postgres:
@@ -7981,10 +7986,14 @@ jobs:
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
           PUSH_BEFORE: ${{ github.event.before }}
           PUSH_AFTER: ${{ github.sha }}
+          QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
         run: |
           set -euo pipefail
           node scripts/agent-guard-rails.mjs rulebook
-          if [ "$EVENT" = "pull_request" ]; then
+          if [ "$EVENT" = "merge_group" ]; then
+            git cat-file -e "$QUEUE_BASE^{commit}"
+            node scripts/agent-guard-rails.mjs range "$QUEUE_BASE" "$PUSH_AFTER"
+          elif [ "$EVENT" = "pull_request" ]; then
             git fetch --no-tags --quiet origin "$PR_BASE" "$PR_HEAD" || true
             git cat-file -e "$PR_BASE^{commit}"
             git cat-file -e "$PR_HEAD^{commit}"
