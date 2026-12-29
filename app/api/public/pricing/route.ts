@@ -4,6 +4,7 @@ import { resolveCountryPlanPrice, type CountryPlanPriceConfig } from '@/lib/paym
 import { resolveCountryDiscount, type CountryDiscountConfig } from '@/lib/payments/billingDiscount';
 import { resolveCountryIntervals, type CountryIntervalsConfig, type BillingInterval } from '@/lib/payments/billingInterval';
 import { expectedIntervalMinor } from '@/lib/payments/subscription-expected-price';
+import { resolveCountryFee, type CountryFeeConfig } from '@/lib/payments/calculateFee';
 
 /**
  * Public-safe pricing projection — #270
@@ -150,6 +151,10 @@ export async function GET(request: NextRequest) {
     // so the pricing page shows exactly what checkout will charge. Inert by default — absent key →
     // resolveCountryPlanPrice returns null → the countries.pricing price is shown unchanged.
     const planPriceConfig = (snapshot.country_plan_price ?? null) as CountryPlanPriceConfig | null;
+    // Price display fix (2026-12-29): a per-country Waaiio fee (country_fee, M689) wins for display when
+    // set, the same precedence the charge path uses (getPlatformFees / calculateFee), so the fee shown for
+    // a country equals the fee charged. Inert by default: absent key → the countries.pricing fee is shown.
+    const countryFeeConfig = (snapshot.country_fee ?? null) as CountryFeeConfig | null;
 
     // 6. Build safe country pricing projection — all 3 tiers required
     const countryPricing = (countryRow.pricing as Record<string, Record<string, unknown>>) || {};
@@ -158,10 +163,11 @@ export async function GET(request: NextRequest) {
       const tp = countryPricing[tier];
       if (tp && typeof tp.price === 'number' && typeof tp.feeFlat === 'number' && typeof tp.feePercentage === 'number') {
         const ov = resolveCountryPlanPrice(planPriceConfig, countryRow.code as string, tier);
+        const countryFee = resolveCountryFee(countryFeeConfig, countryRow.code as string, tier);
         safeCountryPricing[tier] = {
           price: ov ? ov.price : tp.price,
           feeFlat: tp.feeFlat,
-          feePercentage: tp.feePercentage,
+          feePercentage: countryFee ?? tp.feePercentage,
         };
       }
     }
@@ -224,7 +230,8 @@ export async function GET(request: NextRequest) {
           const tp = p[tier];
           if (tp && typeof tp.price === 'number' && typeof tp.feeFlat === 'number' && typeof tp.feePercentage === 'number') {
             const ov = resolveCountryPlanPrice(planPriceConfig, c.code as string, tier);
-            pricing[tier] = { price: ov ? ov.price : tp.price, feeFlat: tp.feeFlat, feePercentage: tp.feePercentage };
+            const countryFee = resolveCountryFee(countryFeeConfig, c.code as string, tier);
+            pricing[tier] = { price: ov ? ov.price : tp.price, feeFlat: tp.feeFlat, feePercentage: countryFee ?? tp.feePercentage };
           }
         }
         // Only include countries with complete tier pricing

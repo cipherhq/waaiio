@@ -278,10 +278,12 @@ describe('M458: constants.ts still matches lock (hermetic)', async () => {
     expect(TRIAL_DAYS).toBe(14);
   });
 
-  it('tier fees: 3% / 1.5% / 1%', () => {
+  // The constant fees are the config-read fallback. Owner fee decision 2026-12-29 (#1646): Starter 3%,
+  // Pro and Premium 0%. The DB lock rows above are unchanged by that code-only fallback update.
+  it('tier fees: 3% / 0% / 0%', () => {
     expect(PRICING_TIERS.free.feePercentage).toBe(3);
-    expect(PRICING_TIERS.growth.feePercentage).toBe(1.5);
-    expect(PRICING_TIERS.business.feePercentage).toBe(1);
+    expect(PRICING_TIERS.growth.feePercentage).toBe(0);
+    expect(PRICING_TIERS.business.feePercentage).toBe(0);
   });
 
   for (const [code, prices] of Object.entries(LOCKED_PRICES)) {

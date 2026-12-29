@@ -5,7 +5,8 @@ import { useRiderDispatchOn, visibleCapabilities } from '@/lib/rider-dispatch/vi
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useCapabilities, useTierRequirements } from '@/components/dashboard/DashboardProvider';
-import { PRICING_TIERS, getPricingTiers, formatCurrency, type SubscriptionTier } from '@/lib/constants';
+import { PRICING_TIERS, getPricingTiers, formatCurrency, waaiioFeeWords, type SubscriptionTier } from '@/lib/constants';
+import { usePublicPricing } from '@/hooks/usePublicPricing';
 import { createClient } from '@/lib/supabase/client';
 import {
   CAPABILITIES,
@@ -42,7 +43,12 @@ export function AccountTab({ business, capabilities, country, curr, saving, setS
   // S10: server-resolved per-country tier map (inert until plan_features is set; else the constant).
   const tierRequirements = useTierRequirements();
   const tier = PRICING_TIERS[business.subscription_tier as keyof typeof PRICING_TIERS];
+  // Plan names and feature lists only; every price and fee shown here comes from livePricing.
   const localTiers = getPricingTiers(country);
+  // Price display fix (2026-12-29): live country prices and Waaiio fees, the same source checkout uses.
+  const livePricing = usePublicPricing(country);
+  const liveTier = (p: SubscriptionTier) => (livePricing.status === 'ready' ? livePricing.pricing[p] : null);
+  const currentLive = liveTier(business.subscription_tier as SubscriptionTier);
 
   // Privacy & Data tab state
   const [exporting, setExporting] = useState(false);
@@ -476,8 +482,8 @@ export function AccountTab({ business, capabilities, country, curr, saving, setS
                 <p className="mt-3 text-sm text-gray-600">
                   Current plan:{' '}
                   <span className="font-semibold">{tier?.name || business.subscription_tier}</span>
-                  {tier?.price != null && tier.price > 0 && (
-                    <span className="text-gray-400"> ({formatCurrency(tier.price, country)}/month)</span>
+                  {currentLive && currentLive.price > 0 && (
+                    <span className="text-gray-400"> ({formatCurrency(currentLive.price, country)}/month)</span>
                   )}
                 </p>
 
@@ -492,13 +498,25 @@ export function AccountTab({ business, capabilities, country, curr, saving, setS
                       })
                       .map((p) => {
                         const t = localTiers[p];
+                        const live = liveTier(p);
                         return (
                           <div key={p} className="rounded-lg border border-gray-200 p-4">
                             <h3 className="text-sm font-bold text-gray-900">{t.name}</h3>
-                            <p className="mt-1 text-lg font-bold text-gray-900">
-                              {formatCurrency(t.price, country)}
-                              <span className="text-sm font-normal text-gray-500">/month</span>
-                            </p>
+                            {live ? (
+                              <>
+                                <p className="mt-1 text-lg font-bold text-gray-900">
+                                  {formatCurrency(live.price, country)}
+                                  <span className="text-sm font-normal text-gray-500">/month</span>
+                                </p>
+                                <p className="mt-0.5 text-xs text-gray-600">
+                                  {waaiioFeeWords(live.feePercentage, live.feeFlat > 0 ? formatCurrency(live.feeFlat, country) : null)}
+                                </p>
+                              </>
+                            ) : (
+                              <p className="mt-1 text-sm text-gray-500">
+                                {livePricing.status === 'loading' ? 'Loading price…' : 'Pricing information is temporarily unavailable. Please try again.'}
+                              </p>
+                            )}
                             <ul className="mt-3 space-y-1.5">
                               {t.features.slice(0, 4).map((f) => (
                                 <li key={f} className="flex items-start gap-1.5 text-xs text-gray-600">

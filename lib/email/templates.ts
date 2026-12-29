@@ -496,7 +496,15 @@ export function newBookingOwnerEmail(details: {
   };
 }
 
-export function trialExpiringEmail(businessName: string, daysLeft: number) {
+/** Live plan fee words for emails: "No Waaiio transaction fee" at 0%, else "N% per transaction". */
+function planFeeWords(feePercentage: number): string {
+  return feePercentage === 0 ? 'No Waaiio transaction fee' : `${feePercentage}% per transaction`;
+}
+
+/** Live Waaiio fee % per plan, read by the caller from the live settings (price display fix, 2026-12-29). */
+export type PlanFees = { free: number; growth: number; business: number };
+
+export function trialExpiringEmail(businessName: string, daysLeft: number, fees: PlanFees) {
   return {
     subject: `Your free trial ends in ${daysLeft} day${daysLeft === 1 ? '' : 's'}`,
     html: wrap(`
@@ -504,9 +512,9 @@ export function trialExpiringEmail(businessName: string, daysLeft: number) {
       ${p(`The free trial for <strong>${esc(businessName)}</strong> ends in <strong>${daysLeft} day${daysLeft === 1 ? '' : 's'}</strong>.`)}
       ${p('After the trial, Pro and Premium features switch off unless you upgrade. Upgrade to keep the features you use and lower your per-transaction fee.')}
       ${table(
-        kv('Free Plan', '3% per transaction') +
-        kv('Pro Plan', '1.5% per transaction — lower fees, more features') +
-        kv('Premium Plan', '1% per transaction — all features')
+        kv('Free Plan', planFeeWords(fees.free)) +
+        kv('Pro Plan', `${planFeeWords(fees.growth)} — lower fees, more features`) +
+        kv('Premium Plan', `${planFeeWords(fees.business)} — all features`)
       )}
       ${btn('Upgrade Now', `${appUrl}/dashboard/settings`)}
       ${p('Your bot will continue working on the Free plan — nothing breaks, and your per-transaction fee stays the same.')}
@@ -545,7 +553,7 @@ export function subscriptionRenewalReceiptEmail(businessName: string, plan: stri
   };
 }
 
-export function subscriptionExpiringEmail(businessName: string, daysLeft: number, renewUrl: string) {
+export function subscriptionExpiringEmail(businessName: string, daysLeft: number, renewUrl: string, starterFee: number) {
   const urgency = daysLeft === 1 ? 'tomorrow' : `in ${daysLeft} days`;
   const urgencyTitle = daysLeft === 1 ? 'Your Subscription Expires Tomorrow' : 'Your Subscription Is Expiring Soon';
   return {
@@ -557,7 +565,7 @@ export function subscriptionExpiringEmail(businessName: string, daysLeft: number
       ${table(
         kv('Business', esc(businessName)) +
         kv('Expires', urgency) +
-        kv('After Expiry', 'Free plan (3% per transaction)')
+        kv('After Expiry', `Free plan (${planFeeWords(starterFee)})`)
       )}
       ${btn('Renew Subscription', renewUrl)}
       ${p('Renew now to keep your current plan and avoid any interruption to your premium features.')}
@@ -565,17 +573,17 @@ export function subscriptionExpiringEmail(businessName: string, daysLeft: number
   };
 }
 
-export function subscriptionExpiredEmail(businessName: string, renewUrl: string) {
+export function subscriptionExpiredEmail(businessName: string, renewUrl: string, starterFee: number) {
   return {
     subject: `Your subscription has expired — ${businessName}`,
     html: wrap(`
       ${h('Subscription Expired')}
       ${p(`The paid subscription for <strong>${esc(businessName)}</strong> has expired.`)}
-      ${p('Your business has been moved to the <strong>Free plan</strong>. A 3% per-transaction fee now applies, and premium features have been disabled.')}
+      ${p(`Your business has been moved to the <strong>Free plan</strong>. A ${starterFee}% per-transaction fee now applies, and premium features have been disabled.`)}
       ${table(
         kv('Business', esc(businessName)) +
         kv('Current Plan', 'Free') +
-        kv('Transaction Fee', '3%')
+        kv('Transaction Fee', `${starterFee}%`)
       )}
       ${p('Your bot is still active and will continue to serve customers. Upgrade anytime to restore your previous plan and lower fees.')}
       ${btn('Renew Subscription', renewUrl)}

@@ -27,6 +27,15 @@ vi.mock('@/lib/logger', () => {
   return { logger: { ...quiet, withContext: () => quiet } };
 });
 vi.mock('@/lib/observability/report-failure', () => ({ reportFailure: vi.fn() }));
+// The v0 fee path reads its rates through loadPlatformSettings → createServiceClient. Without this the
+// service client could not be built here, so the fee silently came from the hard-coded PRICING_TIERS
+// fallback instead of the platform_settings row this test sets below (found when that fallback moved to
+// the 2026-12-29 decision, #1646). Point it at the same disposable database, so the fee is read from config.
+vi.mock('@/lib/supabase/service', async () => {
+  const { supabaseOverPg: over } = await import('./helpers/supabase-over-pg');
+  const { pool: db } = await import('./fixtures/late-payment-world');
+  return { createServiceClient: () => over(db) };
+});
 vi.mock('@/lib/payments/session-terminalization', () => ({ terminalizeOriginatingSession: async () => ({ status: 'no_origin' }) }));
 vi.mock('@/lib/waitlist/auto-notify', () => ({ markWaitlistConverted: vi.fn() }));
 vi.mock('@/lib/payments/stale-transfers', () => ({ supersedeUnusedTransfers: vi.fn() }));
@@ -47,7 +56,9 @@ beforeAll(async () => {
     INSERT INTO auth.users (id, raw_app_meta_data) VALUES ('${owner}', '{}'::jsonb) ON CONFLICT DO NOTHING;
     ALTER TABLE auth.users ENABLE TRIGGER ALL;
     INSERT INTO public.profiles (id, first_name, last_name, email) VALUES ('${owner}', 'L2', 'Owner', 'l2-${owner}@test.local') ON CONFLICT DO NOTHING;`);
-  // Owner fee model (2026-11-08): Starter 3%, Pro 1.5%, Premium 1%, no flat fee.
+  // Test-set config rates (non-zero for every tier, so the golden test can show the trial never waives a
+  // fee). The live decision since 2026-12-29 is Pro and Premium 0% (#1646); these are the config this
+  // test reads, not the live rates.
   await q(`UPDATE public.platform_settings SET value = value
       || jsonb_build_object('free', COALESCE(value->'free', '{}'::jsonb) || '{"feePercentage": 3, "feeFlat": 0}')
       || jsonb_build_object('growth', COALESCE(value->'growth', '{}'::jsonb) || '{"feePercentage": 1.5, "feeFlat": 0}')

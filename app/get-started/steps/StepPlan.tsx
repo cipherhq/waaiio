@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { formatCurrency } from '@/lib/constants';
+import { formatCurrency, waaiioFeeWords } from '@/lib/constants';
 import { isSelfServiceCapabilityId } from '@/lib/capabilities/types';
 import { preBusinessTierRequirements } from '@/shared/capabilities';
 import { billingPeriodEndFrom, type BillingInterval } from '@/lib/payments/billingInterval';
@@ -29,7 +29,7 @@ export function StepPlan({
   const omittedCount = selectedCapabilities.length - eligibleCapabilities.length;
   const feeLabel = (tier: typeof planOrder[number]) => {
     const pricing = localTiers[tier];
-    return `${pricing.feePercentage}%${pricing.feeFlat > 0 ? ` + ${formatCurrency(pricing.feeFlat, selectedCountry)}` : ''} Waaiio fee per transaction`;
+    return waaiioFeeWords(pricing.feePercentage, pricing.feeFlat > 0 ? formatCurrency(pricing.feeFlat, selectedCountry) : null);
   };
 
   // F18/S12 slice 7 (display only): the cadence chooser shows only where the server enables more than

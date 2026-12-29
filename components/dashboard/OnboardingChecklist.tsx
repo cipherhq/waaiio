@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useBusiness, useCapabilities } from './DashboardProvider';
 import { createClient } from '@/lib/supabase/client';
 import { useOwnNumberOpen } from '@/hooks/useOwnNumberOpen';
+import { usePublicPricing } from '@/hooks/usePublicPricing';
 import type { CapabilityId } from '@/lib/capabilities/types';
 import { TIER_FEATURES, TIER_TRANSACTION_LIMITS, type BusinessCategoryKey } from '@/lib/constants';
 import { readChecklistState, type ChecklistSkippable } from '@/lib/onboarding/checklist';
@@ -25,20 +26,27 @@ const LIVE_RIDER_STATUSES: readonly string[] = ['invited', 'active', 'paused'];
  * typed here. Words only: no plan, fee or trial rule changes. A shop already on Pro or Premium has
  * done this item, so it gets no Starter text (the trial only applies to Starter shops).
  */
-export function planItemDescription(tier: string | null | undefined, featureTrialEndsAt: string | null | undefined, now: Date = new Date()): string {
+export function planItemDescription(
+  tier: string | null | undefined,
+  featureTrialEndsAt: string | null | undefined,
+  now: Date = new Date(),
+  // Price display fix (2026-12-29): the live Starter fee for the shop's country; null while it is not
+  // loaded, which leaves the fee sentence out rather than showing a constant.
+  starterFeePct: number | null = TIER_FEATURES.free.feePercentage,
+): string {
   if (tier === 'growth' || tier === 'business') return '';
   const limits = TIER_TRANSACTION_LIMITS.free;
   const starterGives = `up to ${limits.bookings} bookings, ${limits.orders} orders and ${limits.invoices} invoices a month, your WhatsApp bot and your dashboard`;
-  const fee = `Waaiio's fee on Starter is ${TIER_FEATURES.free.feePercentage}% of each paid sale.`;
+  const fee = starterFeePct == null ? '' : ` Waaiio's fee on Starter is ${starterFeePct}% of each paid sale.`;
   const intro = "It's fine to stay on the free Starter plan.";
   const end = featureTrialEndsAt ? new Date(featureTrialEndsAt) : null;
-  if (!end || Number.isNaN(end.getTime())) return `${intro} Starter gives you ${starterGives}. ${fee}`;
+  if (!end || Number.isNaN(end.getTime())) return `${intro} Starter gives you ${starterGives}.${fee}`;
   const date = end.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
   if (end.getTime() > now.getTime()) {
     const daysLeft = Math.ceil((end.getTime() - now.getTime()) / DAY_MS);
-    return `${intro} Until ${date} (${daysLeft} ${daysLeft === 1 ? 'day' : 'days'} left) you also get Pro and Premium features. After that, Starter still gives you ${starterGives}. ${fee}`;
+    return `${intro} Until ${date} (${daysLeft} ${daysLeft === 1 ? 'day' : 'days'} left) you also get Pro and Premium features. After that, Starter still gives you ${starterGives}.${fee}`;
   }
-  return `${intro} Your Pro and Premium trial ended on ${date}. Starter gives you ${starterGives}. ${fee}`;
+  return `${intro} Your Pro and Premium trial ended on ${date}. Starter gives you ${starterGives}.${fee}`;
 }
 
 interface ChecklistItem {
@@ -68,6 +76,8 @@ function BusinessOnboardingChecklist({ onSettled }: { onSettled?: () => void }) 
   const business = useBusiness();
   const ownNumberOpen = useOwnNumberOpen();
   const capabilities = useCapabilities();
+  const livePricing = usePublicPricing(business.country_code);
+  const liveStarterFee = livePricing.status === 'ready' ? livePricing.pricing.free.feePercentage : null;
   const [completed, setCompleted] = useState<Record<string, boolean>>({});
   const [hidden, setHidden] = useState<Record<string, boolean>>({});
   const [loading, setLoading] = useState(true);
@@ -239,7 +249,7 @@ function BusinessOnboardingChecklist({ onSettled }: { onSettled?: () => void }) 
     { key: 'address', skippable: 'address', label: 'Add your business address', description: '',
       href: '/dashboard/settings?tab=business', check: async () => !!business.address?.trim() },
     { key: 'plan', skippable: 'plan', action: 'See plans', label: 'Choose your plan',
-      description: planItemDescription(business.subscription_tier, business.feature_trial_ends_at),
+      description: planItemDescription(business.subscription_tier, business.feature_trial_ends_at, new Date(), liveStarterFee),
       href: '/dashboard/settings?tab=account', check: async () => !!business.subscription_tier && business.subscription_tier !== 'free' },
     { key: 'features', skippable: 'features', label: 'Fine-tune your features', description: '',
       href: '/dashboard/capabilities', check: async () => false },

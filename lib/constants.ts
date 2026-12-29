@@ -216,7 +216,8 @@ export const COUNTRIES: Record<CountryCode, CountryConfig> = {
 
 // ── Per-Country Pricing ──
 
-// Waaiio fee: 3% (free) / 1.5% (growth/pro) / 1% (business/premium)
+// Display-only plan prices for when the live country prices are not loaded. Merchant-facing price and
+// fee text reads the live settings (/api/public/pricing, loadPlatformSettings) instead; see waaiioFeeWords.
 // Gateway fees are separate (Stripe: 2.9%+$0.30, Paystack: 1.5%+₦100)
 // Total cost to business = waaiio fee + gateway fee
 // No flat fee component — percentage only
@@ -513,13 +514,14 @@ export const PRICING_TIERS: Record<SubscriptionTier, {
       'Up to 100 activities/month',
       'WhatsApp automation',
       'Dashboard & analytics',
-      '3% per paid transaction',
     ],
   },
   growth: {
     name: 'Pro',
     price: 49_000,
-    feePercentage: 1.5,
+    // Fallback only, used when the live config cannot be read (lib/platformSettings buildFallback).
+    // Owner fee decision 2026-12-29 (#1646): Starter 3%, Pro and Premium 0%.
+    feePercentage: 0,
     feeFlat: 0,
     maxBookings: 1000,
     whitelabel: false,
@@ -530,13 +532,12 @@ export const PRICING_TIERS: Record<SubscriptionTier, {
       'Recurring payments',
       'Broadcast messages',
       'Direct bank transfer (zero gateway fees)',
-      '1.5% per transaction',
     ],
   },
   business: {
     name: 'Premium',
     price: 99_000,
-    feePercentage: 1,
+    feePercentage: 0,
     feeFlat: 0,
     maxBookings: Infinity,
     whitelabel: false,
@@ -547,7 +548,6 @@ export const PRICING_TIERS: Record<SubscriptionTier, {
       'Queue & waitlist management',
       'Customer feedback & reviews',
       'Direct bank transfer (zero gateway fees)',
-      '1% per transaction',
     ],
   },
 };
@@ -587,6 +587,14 @@ export const BROADCAST_LIMITS: Record<SubscriptionTier, {
   business: { maxBroadcasts: Infinity, maxRecipients: Infinity },
 };
 
+/**
+ * Whether shops see the monthly conversation cap ("Conversations x / limit") on Billing and WhatsApp
+ * usage. Hidden for now (Owner, 2026-12-29: "If we can hide it without breaking anything. we might reuse
+ * it later"). Display only: CONVERSATION_LIMITS, checkConversationLimit and conversation_usage counting
+ * are unchanged. Set to true to show the cards again.
+ */
+export const SHOW_CONVERSATION_USAGE = false;
+
 export const CONVERSATION_LIMITS: Record<SubscriptionTier, number> = {
   free: 200,
   growth: 1000,
@@ -625,7 +633,7 @@ export const TIER_FEATURES: Record<SubscriptionTier, TierFeatureSet> = {
   growth: {
     marketingName: 'Pro',
     description: 'For growing businesses that need more volume and features.',
-    feePercentage: 1.5,
+    feePercentage: 0,
     maxBookings: 1000,
     whitelabel: false,
     capabilities: ['scheduling', 'payment', 'ordering', 'ticketing', 'feedback', 'chat', 'reservation', 'reminders', 'loyalty', 'referral'],
@@ -642,7 +650,7 @@ export const TIER_FEATURES: Record<SubscriptionTier, TierFeatureSet> = {
   business: {
     marketingName: 'Premium',
     description: 'For established businesses that want full control and branding.',
-    feePercentage: 1,
+    feePercentage: 0,
     maxBookings: Infinity,
     whitelabel: false,
     capabilities: ['scheduling', 'payment', 'ordering', 'ticketing', 'feedback', 'chat', 'reservation', 'reminders', 'loyalty', 'referral', 'whatsapp_sign', 'queue', 'waitlist', 'reports', 'staff', 'crowdfunding'],
@@ -1238,7 +1246,18 @@ export function formatCurrencyCode(amount: number, currencyCode: string, locale?
   }
 }
 
-/** Get pricing tiers localized for a country */
+/**
+ * Merchant-facing words for a live Waaiio fee (price display fix, 2026-12-29). Pass the fee read from the
+ * live settings, never a constant. 0% with no flat part reads "No Waaiio transaction fee"; any other fee
+ * keeps the existing "N% Waaiio fee per transaction" wording.
+ */
+export function waaiioFeeWords(feePercentage: number, feeFlatText?: string | null): string {
+  if (feePercentage === 0 && !feeFlatText) return 'No Waaiio transaction fee';
+  return `${feePercentage}%${feeFlatText ? ` + ${feeFlatText}` : ''} Waaiio fee per transaction`;
+}
+
+/** Plan names, limits and feature lists for a country. Prices here are display fallbacks: merchant-facing
+ * price and fee text reads the live settings instead (/api/public/pricing). Fee lines are not included. */
 export function getPricingTiers(countryCode: CountryCode = 'NG'): Record<SubscriptionTier, {
   name: string;
   price: number;
@@ -1260,28 +1279,19 @@ export function getPricingTiers(countryCode: CountryCode = 'NG'): Record<Subscri
       ...PRICING_TIERS.free,
       price: 0,
       feeFlat: cp.free.feeFlat,
-      features: [
-        ...TIER_FEATURES.free.highlights,
-        `${TIER_FEATURES.free.feePercentage}% per paid transaction`,
-      ],
+      features: [...TIER_FEATURES.free.highlights],
     },
     growth: {
       ...PRICING_TIERS.growth,
       price: cp.growth.price,
       feeFlat: cp.growth.feeFlat,
-      features: [
-        ...TIER_FEATURES.growth.highlights,
-        `${TIER_FEATURES.growth.feePercentage}% per transaction`,
-      ],
+      features: [...TIER_FEATURES.growth.highlights],
     },
     business: {
       ...PRICING_TIERS.business,
       price: cp.business.price,
       feeFlat: cp.business.feeFlat,
-      features: [
-        ...TIER_FEATURES.business.highlights,
-        `${TIER_FEATURES.business.feePercentage}% per transaction`,
-      ],
+      features: [...TIER_FEATURES.business.highlights],
     },
   };
 }

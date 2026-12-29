@@ -36,7 +36,11 @@ const FEE = "Waaiio's fee on Starter is 3% of each paid sale.";
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(NOW);
-  vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ phone_verified: false }) })));
+  // The Starter fee comes from the live pricing (price display fix, 2026-12-29); 3% here, the current Starter rate.
+  vi.stubGlobal('fetch', vi.fn(async (input: unknown) => (String(input).startsWith('/api/public/pricing')
+    ? { ok: true, json: async () => ({ country: { currencyCode: 'NGN', pricing: {
+      free: { price: 0, feeFlat: 0, feePercentage: 3 }, growth: { price: 1, feeFlat: 0, feePercentage: 0 }, business: { price: 2, feeFlat: 0, feePercentage: 0 } } } }) }
+    : { ok: true, json: async () => ({ phone_verified: false }) })));
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
@@ -67,6 +71,16 @@ describe('"Choose your plan" checklist item wording', () => {
       `It's fine to stay on the free Starter plan. Your Pro and Premium trial ended on 1 Dec 2026. Starter gives you ${STARTER}. ${FEE}`,
     )).toBeTruthy();
     expect(screen.queryByText(/days? left/)).toBeNull();
+  });
+
+  it('the Starter fee is the live one for the shop\'s country, not the constant (synthetic 4%)', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (input: unknown) => (String(input).startsWith('/api/public/pricing')
+      ? { ok: true, json: async () => ({ country: { currencyCode: 'NGN', pricing: {
+        free: { price: 0, feeFlat: 0, feePercentage: 4 }, growth: { price: 1, feeFlat: 0, feePercentage: 0 }, business: { price: 2, feeFlat: 0, feePercentage: 0 } } } }) }
+      : { ok: true, json: async () => ({ phone_verified: false }) })));
+    renderFor({ subscription_tier: 'free', feature_trial_ends_at: '2026-12-01T12:00:00Z', country_code: 'NG' });
+    expect(await screen.findByText(/Waaiio's fee on Starter is 4% of each paid sale\./)).toBeTruthy();
+    expect(screen.queryByText(/Starter is 3%/)).toBeNull();
   });
 
   it('a shop already on Pro gets no Starter text and the item is done', async () => {

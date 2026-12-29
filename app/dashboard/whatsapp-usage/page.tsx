@@ -1,7 +1,7 @@
 'use client';
 import { PageHelp } from '@/components/dashboard/PageHelp';
 import { Tooltip } from '@/components/dashboard/Tooltip';
-import { getLocale, type CountryCode } from '@/lib/constants';
+import { getLocale, SHOW_CONVERSATION_USAGE, type CountryCode } from '@/lib/constants';
 
 import { useEffect, useState } from 'react';
 import { useBusiness } from '@/components/dashboard/DashboardProvider';
@@ -383,7 +383,8 @@ export default function WhatsAppUsagePage() {
               </span>
             </div>
           </div>
-        ) : (
+        ) : SHOW_CONVERSATION_USAGE ? (
+          // The "x / limit" conversation cap is hidden while SHOW_CONVERSATION_USAGE is false (Owner, 2026-12-29).
           <div className="rounded-xl border border-gray-100 bg-white p-6">
             <div className="flex items-center justify-between">
               <div>
@@ -416,7 +417,7 @@ export default function WhatsAppUsagePage() {
               </p>
             )}
           </div>
-        )}
+        ) : null}
 
         {/* Broadcast Usage */}
         <div className="rounded-xl border border-gray-100 bg-white p-6">
