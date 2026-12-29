@@ -5719,7 +5719,7 @@ jobs:
           createdb --template=waaiio_release_oracle pfs_race_test
           npx vitest run $f --testTimeout=60000 --reporter=verbose --reporter=json --outputFile.json=pfs.json
           node -e "const r=require('./pfs.json');if(r.numTotalTests!==6||r.numPassedTests!==6||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('want 6/6');process.exit(1)}console.log('first sub race: 6 passed, 0 skipped')"
-      - name: "Paystack renewal linking (full replay, PG17)"
+      - name: "Paystack renewal linking + invoice renewal race (full replay, PG17)"
         env:
           PGHOST: localhost
           PGPORT: 5432
@@ -5732,7 +5732,7 @@ jobs:
           test -f $f
           createdb --template=waaiio_release_oracle prl_link_test
           npx vitest run $f --testTimeout=60000 --reporter=verbose --reporter=json --outputFile.json=prl.json
-          node -e "const r=require('./prl.json');if(r.numTotalTests!==8||r.numPassedTests!==8||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('want 8/8');process.exit(1)}console.log('renewal linking: 8 passed, 0 skipped')"
+          node -e "const r=require('./prl.json');if(r.numTotalTests!==20||r.numPassedTests!==20||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('want 20/20');process.exit(1)}console.log('renewal linking: 20 passed, 0 skipped')"
       - name: "Subscription cancel-refund M710 (full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost

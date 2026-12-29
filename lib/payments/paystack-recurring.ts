@@ -106,7 +106,12 @@ export async function createSubscription(opts: {
  * Preserves #168/#172 fail-closed semantics.
  */
 export type PaystackVerifyOutcome =
-  | { status: 'success'; amountMinor: number; currency: string; transactionId?: string }
+  | {
+      status: 'success'; amountMinor: number; currency: string; transactionId?: string;
+      // Returned when Paystack includes them (existing callers ignore them). reportedCurrency has no
+      // default, unlike currency.
+      reference?: string; paidAt?: string; reportedCurrency?: string; customerCode?: string;
+    }
   | { status: 'terminal_failure'; reason: string }
   | { status: 'pending'; txStatus: string }
   | { status: 'reversed' }
@@ -157,6 +162,11 @@ export async function verifyPaystackTransaction(reference: string): Promise<Pays
         amountMinor: txAmount,
         currency: ((txData.currency as string) || 'NGN').toUpperCase(),
         transactionId: txData.id ? String(txData.id) : undefined,
+        reference: typeof txData.reference === 'string' ? txData.reference : undefined,
+        paidAt: typeof txData.paid_at === 'string' ? txData.paid_at : undefined,
+        reportedCurrency: typeof txData.currency === 'string' && txData.currency ? txData.currency.toUpperCase() : undefined,
+        customerCode: typeof (txData.customer as Record<string, unknown> | undefined)?.customer_code === 'string'
+          ? (txData.customer as Record<string, string>).customer_code : undefined,
       };
     }
 

@@ -60,6 +60,7 @@ function chain(result: Result, onEq?: (column: string, value: unknown) => void) 
     order: () => q,
     limit: () => q,
     single: async () => result,
+    maybeSingle: async () => result,
     then: (resolve: (value: Result) => unknown, reject?: (reason: unknown) => unknown) =>
       Promise.resolve(result).then(resolve, reject),
   };

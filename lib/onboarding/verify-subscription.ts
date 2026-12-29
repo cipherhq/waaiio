@@ -492,12 +492,45 @@ export async function runOnboardingVerify(
             }
           }
         }
-        const { data: upsertResult, error: subscriptionUpsertError } = await service.from('subscriptions').upsert(
+        // Insert the pending row, or refresh an existing row that is still not active. A concurrent
+        // run (browser verify and webhook) may have activated the row since it was read above; that
+        // row is never written back to pending. It is then treated as the active-replay case.
+        const { data: insertResult, error: insertError } = await service.from('subscriptions').upsert(
           upsertData,
-          { onConflict: 'business_id' },
-        ).select('id').single();
+          { onConflict: 'business_id', ignoreDuplicates: true },
+        ).select('id').maybeSingle();
+        let upsertResult: { id: string } | null = insertResult;
+        let subscriptionUpsertError = insertError;
+        if (!insertError && !insertResult) {
+          const refresh: Record<string, unknown> = { ...upsertData };
+          delete refresh.business_id;
+          const updated = await service.from('subscriptions')
+            .update(refresh)
+            .eq('business_id', businessId)
+            .neq('status', 'active')
+            .select('id')
+            .maybeSingle();
+          upsertResult = updated.data;
+          subscriptionUpsertError = updated.error;
+          if (!updated.error && !updated.data) {
+            const active = await service.from('subscriptions')
+              .select('id, plan')
+              .eq('business_id', businessId)
+              .eq('status', 'active')
+              .single();
+            subscriptionUpsertError = active.error;
+            if (active.data && active.data.plan !== plan) {
+              return NextResponse.json(
+                { message: `Plan change from ${active.data.plan} to ${plan} is not supported during re-verification. Contact support.`, recoverable: false },
+                { status: 400 },
+              );
+            }
+            upsertResult = active.data ? { id: active.data.id } : null;
+            existingSubIsActive = !!active.data;
+          }
+        }
 
-        if (subscriptionUpsertError) {
+        if (subscriptionUpsertError || !upsertResult) {
           console.warn('[ONBOARDING-VERIFY] Subscription upsert error:', subscriptionUpsertError);
           return NextResponse.json(
             { message: 'Subscription creation failed. Please try again.', recoverable: true },

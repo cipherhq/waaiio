@@ -20,7 +20,11 @@ const url = process.env.TEST_DATABASE_URL;
 if (!url) throw new Error('Disposable PostgreSQL required (TEST_DATABASE_URL)');
 if (!['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname)) throw new Error('Disposable local PostgreSQL required');
 
-const h = vi.hoisted(() => ({ client: null as unknown, paystack: new Map<string, Record<string, unknown>>(), emails: 0 }));
+const h = vi.hoisted(() => {
+  // Read at import by the Paystack helpers, so set before any of them loads.
+  process.env.PAYSTACK_SECRET_KEY = ['not', 'a', 'real', 'signing', 'key'].join('-');
+  return { client: null as unknown, paystack: new Map<string, Record<string, unknown>>(), emails: 0 };
+});
 
 vi.mock('@/lib/supabase/service', () => ({ createServiceClient: () => h.client }));
 vi.mock('@/lib/supabase/server', () => ({ createClient: async () => { throw new Error('no cookie client in this test'); } }));
@@ -128,7 +132,7 @@ beforeEach(() => {
     const ref = decodeURIComponent(String(input).replace('https://api.paystack.co/transaction/verify/', ''));
     const data = h.paystack.get(ref);
     if (!data) throw new Error(`unexpected fetch ${input}`);
-    return { json: async () => ({ status: true, data }) };
+    return { ok: true, status: 200, json: async () => ({ status: true, data }) };
   }));
 });
 
@@ -232,5 +236,218 @@ describe('Paystack renewal linking on real PostgreSQL', () => {
     const grants = await q(`SELECT source_ref FROM public.messaging_allowances WHERE business_id = $1 AND type = 'subscription_included' ORDER BY created_at`, [w.biz]);
     expect(grants.map((g) => g.source_ref)).toEqual([`sub:${before.id}:${w.ref}`, `sub:${before.id}:${renewalRef}`]);
     expect(await q(`SELECT 1 FROM public.processed_webhook_events WHERE event_id = $1`, [`paystack-unresolved-${renewalRef}`])).toHaveLength(0);
+  });
+
+  it('a redelivered charge.success that already completed is not processed again', async () => {
+    const w = await world();
+    expect((await fromBrowser(w)).status).toBe(200);
+    const subCode = code('SUB');
+    expect((await subscriptionCreate(w.cust, subCode)).status).toBe(200);
+    const renewalRef = `T-renew-${randomUUID()}`;
+    const renewal = {
+      reference: renewalRef, status: 'success', amount: PRICE_MINOR, currency: 'NGN', paid_at: new Date().toISOString(),
+      customer: { customer_code: w.cust }, subscription: { subscription_code: subCode },
+    };
+    expect((await signed('charge.success', renewal)).status).toBe(200);
+    const [first] = await q(`SELECT status, completed_at FROM public.processed_webhook_events WHERE event_id = $1`, [`paystack-${renewalRef}`]);
+    expect(first.status).toBe('completed');
+    expect((await signed('charge.success', renewal)).status).toBe(200);
+    const [again] = await q(`SELECT status, completed_at FROM public.processed_webhook_events WHERE event_id = $1`, [`paystack-${renewalRef}`]);
+    expect(again).toEqual(first); // left as it was: not reset to processing, not completed a second time
+  });
+});
+
+// ── Renewal from invoice.update (Paystack's documented shapes; no live renewal payload captured yet) ──
+
+// Shaped as Paystack's documented invoice.update sample (PaystackOSS doc-code-snippets, webhooks events).
+function invoiceEvent(event: 'invoice.update', o: {
+  subCode: string; cust: string; ref?: string; bodyAmount?: number; paid?: boolean;
+}) {
+  const subscription: Record<string, unknown> = {
+    status: 'active', subscription_code: o.subCode, amount: o.bodyAmount ?? PRICE_MINOR,
+    cron_expression: '0 0 19 * *', next_payment_date: new Date(Date.now() + 30 * DAY).toISOString(), open_invoice: null,
+  };
+  const paid = o.paid ?? true;
+  return signed(event, {
+    domain: 'test', invoice_code: code('INV'), amount: o.bodyAmount ?? PRICE_MINOR,
+    period_start: new Date().toISOString(), period_end: new Date(Date.now() + 30 * DAY).toISOString(),
+    status: paid ? 'success' : 'pending', paid, paid_at: paid ? new Date().toISOString() : null, description: null,
+    authorization: { authorization_code: 'AUTH_synthetic', bin: '539923', last4: '2071', exp_month: '10', exp_year: '2030',
+      card_type: 'MASTERCARD DEBIT', bank: 'TEST BANK', country_code: 'NG', brand: 'MASTERCARD', account_name: null },
+    subscription,
+    customer: { first_name: null, last_name: null, email: 'owner@example.test', customer_code: o.cust, phone: '', metadata: {}, risk_action: 'default' },
+    transaction: o.ref ? { reference: o.ref, status: 'success', amount: o.bodyAmount ?? PRICE_MINOR, currency: 'NGN' } : {},
+    created_at: new Date().toISOString(),
+  });
+}
+
+async function linkedShop() {
+  const w = await world();
+  expect((await fromBrowser(w)).status).toBe(200);
+  const subCode = code('SUB');
+  expect((await subscriptionCreate(w.cust, subCode)).status).toBe(200);
+  return { ...w, subCode, before: await subRow(w.biz) };
+}
+
+/** What Paystack's GET /transaction/verify returns for the renewal charge (the only figures used). */
+function paystackHasRenewal(ref: string, cust: string, o: { amount?: number; paidAt?: string; currency?: string } = {}) {
+  const paidAt = o.paidAt ?? new Date(Date.now() - 30_000).toISOString();
+  h.paystack.set(ref, { reference: ref, status: 'success', amount: o.amount ?? PRICE_MINOR, currency: o.currency ?? 'NGN',
+    paid_at: paidAt, customer: { customer_code: cust } });
+  return paidAt;
+}
+
+const renewalCharge = (ref: string, cust: string, paidAt: string, subCode?: string) => signed('charge.success', {
+  reference: ref, status: 'success', amount: PRICE_MINOR, currency: 'NGN', paid_at: paidAt,
+  customer: { customer_code: cust }, plan: { plan_code: 'PLN_synthetic' },
+  ...(subCode ? { subscription: { subscription_code: subCode } } : {}),
+});
+
+async function expectRenewedOnce(s: Awaited<ReturnType<typeof linkedShop>>, ref: string, paidAt: string) {
+  const after = await subRow(s.biz);
+  expect(after.status).toBe('active');
+  expect(new Date(after.current_period_start).toISOString()).toBe(new Date(paidAt).toISOString());
+  expect(new Date(after.current_period_end).getTime()).toBeGreaterThan(new Date(s.before.current_period_end).getTime());
+  const evidence = await q(`SELECT provider_reference, action, amount FROM public.subscription_payments WHERE subscription_id = $1 ORDER BY created_at`, [s.before.id]);
+  expect(evidence.map((e) => e.provider_reference)).toEqual([s.ref, ref]);
+  expect(evidence[1]).toMatchObject({ action: 'renewal', amount: PRICE_MINOR });
+  const grants = await q(`SELECT source_ref FROM public.messaging_allowances WHERE business_id = $1 AND type = 'subscription_included' ORDER BY created_at`, [s.biz]);
+  expect(grants.map((g) => g.source_ref)).toEqual([`sub:${s.before.id}:${s.ref}`, `sub:${s.before.id}:${ref}`]);
+}
+
+async function expectNotRenewed(s: Awaited<ReturnType<typeof linkedShop>>) {
+  const after = await subRow(s.biz);
+  expect(new Date(after.current_period_end).toISOString()).toBe(new Date(s.before.current_period_end).toISOString());
+  expect(await q(`SELECT 1 FROM public.subscription_payments WHERE subscription_id = $1`, [s.before.id])).toHaveLength(1);
+}
+
+describe('Paystack renewal from invoice.update on real PostgreSQL', () => {
+  it('a paid invoice.update renews from Paystack\'s verified figures, once, and sends one receipt', async () => {
+    const s = await linkedShop();
+    const ref = `T-renew-${randomUUID()}`;
+    const paidAt = paystackHasRenewal(ref, s.cust);
+    h.emails = 0;
+    expect((await invoiceEvent('invoice.update', { subCode: s.subCode, cust: s.cust, ref })).status).toBe(200);
+    await expectRenewedOnce(s, ref, paidAt);
+    expect(h.emails).toBe(1);
+    // redelivery: nothing more
+    expect((await invoiceEvent('invoice.update', { subCode: s.subCode, cust: s.cust, ref })).status).toBe(200);
+    await expectRenewedOnce(s, ref, paidAt);
+    expect(h.emails).toBe(1);
+  });
+
+  it('the invoice body\'s own figures are ignored: Paystack\'s verified amount decides', async () => {
+    const s = await linkedShop();
+    const ref = `T-renew-${randomUUID()}`;
+    paystackHasRenewal(ref, s.cust, { amount: PRICE_MINOR - 100 });
+    // the body claims the right price, Paystack says otherwise: refused and parked
+    expect((await invoiceEvent('invoice.update', { subCode: s.subCode, cust: s.cust, ref, bodyAmount: PRICE_MINOR })).status).toBe(400);
+    await expectNotRenewed(s);
+    const [parked] = await q(`SELECT status, event_type FROM public.processed_webhook_events WHERE event_id = $1`, [`paystack-unresolved-${ref}`]);
+    expect(parked).toMatchObject({ status: 'failed', event_type: 'unresolved_invoice_renewal' });
+  });
+
+  it('charge.success then invoice.update for the same renewal: one evidence row, one extension, one grant, one receipt', async () => {
+    const s = await linkedShop();
+    const ref = `T-renew-${randomUUID()}`;
+    const paidAt = paystackHasRenewal(ref, s.cust);
+    h.emails = 0;
+    expect((await renewalCharge(ref, s.cust, paidAt, s.subCode)).status).toBe(200);
+    expect((await invoiceEvent('invoice.update', { subCode: s.subCode, cust: s.cust, ref })).status).toBe(200);
+    await expectRenewedOnce(s, ref, paidAt);
+    expect(h.emails).toBe(1);
+  });
+
+  it('invoice.update then charge.success: the same', async () => {
+    const s = await linkedShop();
+    const ref = `T-renew-${randomUUID()}`;
+    const paidAt = paystackHasRenewal(ref, s.cust);
+    h.emails = 0;
+    expect((await invoiceEvent('invoice.update', { subCode: s.subCode, cust: s.cust, ref })).status).toBe(200);
+    expect((await renewalCharge(ref, s.cust, paidAt, s.subCode)).status).toBe(200);
+    await expectRenewedOnce(s, ref, paidAt);
+    expect(h.emails).toBe(1);
+  });
+
+  it('race: charge.success and invoice.update (twice each) at the same time converge to one renewal', async () => {
+    for (let round = 0; round < 3; round++) {
+      const s = await linkedShop();
+      const ref = `T-renew-${randomUUID()}`;
+      const paidAt = paystackHasRenewal(ref, s.cust);
+      h.emails = 0;
+      const statuses = (await Promise.all([
+        renewalCharge(ref, s.cust, paidAt, s.subCode),
+        invoiceEvent('invoice.update', { subCode: s.subCode, cust: s.cust, ref }),
+        renewalCharge(ref, s.cust, paidAt, s.subCode),
+        invoiceEvent('invoice.update', { subCode: s.subCode, cust: s.cust, ref }),
+      ])).map((r) => r.status);
+      expect(statuses).toContain(200);
+      // a delivery that lost the race may ask Paystack to retry; the retry is a no-op
+      expect((await invoiceEvent('invoice.update', { subCode: s.subCode, cust: s.cust, ref })).status).toBe(200);
+      await expectRenewedOnce(s, ref, paidAt);
+      expect(h.emails).toBe(1);
+    }
+  });
+
+  it('a renewal charge.success without a subscription code is parked, and invoice.update still renews it', async () => {
+    const s = await linkedShop();
+    const ref = `T-renew-${randomUUID()}`;
+    const paidAt = paystackHasRenewal(ref, s.cust);
+    expect((await renewalCharge(ref, s.cust, paidAt)).status).toBe(200); // Paystack's documented charge.success shape
+    await expectNotRenewed(s);
+    expect((await invoiceEvent('invoice.update', { subCode: s.subCode, cust: s.cust, ref })).status).toBe(200);
+    await expectRenewedOnce(s, ref, paidAt);
+  });
+
+  it('a subscription code that matches no shop is parked, never guessed', async () => {
+    const s = await linkedShop();
+    const ref = `T-renew-${randomUUID()}`;
+    paystackHasRenewal(ref, s.cust);
+    expect((await invoiceEvent('invoice.update', { subCode: code('SUB'), cust: s.cust, ref })).status).toBe(200);
+    await expectNotRenewed(s);
+    const [parked] = await q(`SELECT status, event_type, last_error FROM public.processed_webhook_events WHERE event_id = $1`, [`paystack-unresolved-${ref}`]);
+    expect(parked).toMatchObject({ status: 'failed', event_type: 'unresolved_invoice_renewal' });
+    expect(JSON.parse(parked.last_error).reason).toBe('no_subscription_for_code');
+  });
+
+  it('a subscription code held by two rows is parked, and neither shop renews', async () => {
+    const a = await linkedShop();
+    const b = await linkedShop();
+    await q(`UPDATE public.subscriptions SET paystack_subscription_code = $1 WHERE id = $2`, [a.subCode, b.before.id]);
+    const ref = `T-renew-${randomUUID()}`;
+    paystackHasRenewal(ref, a.cust);
+    expect((await invoiceEvent('invoice.update', { subCode: a.subCode, cust: a.cust, ref })).status).toBe(200);
+    await expectNotRenewed(a);
+    await expectNotRenewed(b);
+    const [parked] = await q(`SELECT last_error FROM public.processed_webhook_events WHERE event_id = $1`, [`paystack-unresolved-${ref}`]);
+    expect(JSON.parse(parked.last_error).reason).toBe('subscription_code_ambiguous');
+  });
+
+  it('a verified transaction from another customer is parked, not applied', async () => {
+    const s = await linkedShop();
+    const ref = `T-renew-${randomUUID()}`;
+    paystackHasRenewal(ref, code('CUS'));
+    expect((await invoiceEvent('invoice.update', { subCode: s.subCode, cust: s.cust, ref })).status).toBe(200);
+    await expectNotRenewed(s);
+    const [parked] = await q(`SELECT status, event_type, last_error FROM public.processed_webhook_events WHERE event_id = $1`, [`paystack-unresolved-${ref}`]);
+    expect(JSON.parse(parked.last_error).reason).toBe('verified_transaction_does_not_match_subscription');
+  });
+
+  it('Paystack not confirming the transaction yet asks for a retry and writes nothing', async () => {
+    const s = await linkedShop();
+    const ref = `T-renew-${randomUUID()}`;
+    h.paystack.set(ref, { reference: ref, status: 'ongoing', amount: PRICE_MINOR, currency: 'NGN' });
+    expect((await invoiceEvent('invoice.update', { subCode: s.subCode, cust: s.cust, ref })).status).toBe(500);
+    await expectNotRenewed(s);
+    const paidAt = paystackHasRenewal(ref, s.cust);
+    expect((await invoiceEvent('invoice.update', { subCode: s.subCode, cust: s.cust, ref })).status).toBe(200); // the retry
+    await expectRenewedOnce(s, ref, paidAt);
+  });
+
+  it('an unpaid invoice.update changes nothing and calls no one', async () => {
+    const s = await linkedShop();
+    const ref = `T-renew-${randomUUID()}`;
+    expect((await invoiceEvent('invoice.update', { subCode: s.subCode, cust: s.cust, ref, paid: false })).status).toBe(200);
+    await expectNotRenewed(s);
   });
 });
