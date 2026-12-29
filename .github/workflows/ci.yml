@@ -5719,6 +5719,20 @@ jobs:
           createdb --template=waaiio_release_oracle pfs_race_test
           npx vitest run $f --testTimeout=60000 --reporter=verbose --reporter=json --outputFile.json=pfs.json
           node -e "const r=require('./pfs.json');if(r.numTotalTests!==6||r.numPassedTests!==6||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('want 6/6');process.exit(1)}console.log('first sub race: 6 passed, 0 skipped')"
+      - name: "Paystack renewal linking + invoice renewal race (full replay, PG17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/prl_link_test
+        run: |
+          set -euo pipefail
+          f=lib/__tests__/paystack-subscription-renewal-link-db.test.ts
+          test -f $f
+          createdb --template=waaiio_release_oracle prl_link_test
+          npx vitest run $f --testTimeout=60000 --reporter=verbose --reporter=json --outputFile.json=prl.json
+          node -e "const r=require('./prl.json');if(r.numTotalTests!==26||r.numPassedTests!==26||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('want 26/26');process.exit(1)}console.log('renewal linking: 26 passed, 0 skipped')"
       - name: "Subscription cancel-refund M710 (full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost

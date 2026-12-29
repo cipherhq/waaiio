@@ -36,6 +36,7 @@ const h = vi.hoisted(() => ({
     allowances: string[];
     events: Map<string, Row>;
     evidenceSeq: number;
+    statusLog: string[];
   },
   paystack: null as unknown as Row,
   paystackCalls: 0,
@@ -75,9 +76,20 @@ async function exec(op: Op, mode: 'single' | 'maybe' | 'many'): Promise<{ data: 
       return one(null);
     case 'subscriptions': {
       if (op.kind === 'upsert') {
-        // ON CONFLICT (business_id): the row keeps its id; every provided column is overwritten
+        // ON CONFLICT (business_id) DO NOTHING when ignoreDuplicates; otherwise the row keeps its id
+        // and every provided column is overwritten
+        if (db.subscription && op.opts?.ignoreDuplicates) return one(null);
         db.subscription = { ...(db.subscription ?? { id: SUB_ID }), ...op.values };
+        db.statusLog.push(String(db.subscription.status));
         return one({ id: db.subscription.id });
+      }
+      if (op.kind === 'update' && op.filters.business_id !== undefined) {
+        const row = db.subscription;
+        if (!row || row.business_id !== op.filters.business_id
+          || (op.filters['!status'] !== undefined && row.status === op.filters['!status'])) return one(null);
+        Object.assign(row, op.values);
+        if (op.values?.status !== undefined) db.statusLog.push(String(row.status));
+        return one({ id: row.id });
       }
       return one(db.subscription && db.subscription.business_id === op.filters.business_id ? db.subscription : null);
     }
@@ -106,8 +118,9 @@ async function exec(op: Op, mode: 'single' | 'maybe' | 'many'): Promise<{ data: 
       }
       if (op.kind === 'update') {
         const existing = db.events.get(id);
-        if (existing) Object.assign(existing, op.values);
-        return one(null);
+        if (!existing || (op.filters['!status'] !== undefined && existing.status === op.filters['!status'])) return one(null);
+        Object.assign(existing, op.values);
+        return one(existing);
       }
       return one(db.events.get(id));
     }
@@ -124,6 +137,7 @@ function from(table: string) {
     upsert: (values: Row, opts?: Row) => { op.kind = 'upsert'; op.values = values; op.opts = opts; return q; },
     update: (values: Row) => { op.kind = 'update'; op.values = values; return q; },
     eq: (column: string, value: unknown) => { op.filters[column] = value; return q; },
+    neq: (column: string, value: unknown) => { op.filters[`!${column}`] = value; return q; },
     lte: () => q, order: () => q, limit: () => q, in: () => q, is: () => q,
     single: () => exec(op, 'single'),
     maybeSingle: () => exec(op, 'maybe'),
@@ -148,6 +162,7 @@ async function rpc(fn: string, args: Row) {
     return { data: { activated: true, idempotent: true }, error: null };
   }
   sub.status = 'active';
+  db.statusLog.push('active');
   sub.current_period_start = pay.period_start;
   sub.current_period_end = pay.period_end;
   db.business.subscription_tier = sub.plan;
@@ -259,6 +274,7 @@ beforeEach(() => {
     allowances: [],
     events: new Map(),
     evidenceSeq: 0,
+    statusLog: [],
   };
   // Paystack GET /transaction/verify/:reference — the server-side re-verification
   h.paystack = chargeData();
@@ -306,6 +322,21 @@ describe('Paystack first subscription charge: webhook activates without the brow
     expect(w.status).toBe(200);
     expect(v.status).toBe(200);
     expectExactlyOneActivation();
+  });
+
+  it('an active subscription is never written back to pending by a concurrent run', async () => {
+    // Every interleaving of the two paths: shift the browser verify's start by 0..12 round trips.
+    for (let delay = 0; delay <= 12; delay++) {
+      h.db.subscription = null; h.db.evidence = []; h.db.allowances = []; h.db.events = new Map(); h.db.statusLog = [];
+      h.db.business.subscription_tier = 'free';
+      const delayed = async () => { for (let i = 0; i < delay; i++) await tick(); return verify(); };
+      const [w, v] = await Promise.all([webhook(), delayed()]);
+      expect([w.status, v.status]).toEqual([200, 200]);
+      const firstActive = h.db.statusLog.indexOf('active');
+      expect(firstActive).toBeGreaterThanOrEqual(0);
+      expect(h.db.statusLog.slice(firstActive)).not.toContain('pending');
+      expectExactlyOneActivation();
+    }
   });
 
   it('two webhook deliveries at the same time also converge', async () => {

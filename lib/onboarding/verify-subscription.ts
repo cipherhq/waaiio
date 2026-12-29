@@ -11,6 +11,9 @@ import { logAdminAudit } from '@/lib/admin-audit';
 import { billingPeriodEndFrom, ALL_BILLING_INTERVALS, type BillingInterval } from '@/lib/payments/billingInterval';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
+/** Non-active states whose saved Paystack subscription code a new checkout replaces. */
+const STALE_CODE_STATUSES = ['cancelled', 'expired', 'past_due'];
+
 /**
  * Who a verification runs for. The browser route passes the signed-in user and their
  * cookie-scoped client. The Paystack webhook passes the owner named in the server-set charge
@@ -47,6 +50,9 @@ export async function runOnboardingVerify(
     let currency: string = 'NGN';
     let stripeSubscriptionId: string | undefined;
     let stripeCustomerId: string | undefined;
+    // Paystack customer the verified charge belongs to: the renewal linking key (subscription.create
+    // matches a platform subscription by it). Read only from Paystack's own verify response.
+    let paystackCustomerCode: string | undefined;
     let stripePeriodStart: string | undefined;
     let stripePeriodEnd: string | undefined;
     let providerPeriodStart: string | undefined;
@@ -249,6 +255,8 @@ export async function runOnboardingVerify(
         );
       }
       currency = (data.data.currency as string).toUpperCase();
+      const verifiedCustomerCode = (data.data.customer as Record<string, unknown> | undefined)?.customer_code;
+      paystackCustomerCode = typeof verifiedCustomerCode === 'string' && verifiedCustomerCode ? verifiedCustomerCode : undefined;
 
       // Capture provider payment timestamp and derive period — fail closed if missing
       const paidAt = data.data.paid_at as string | undefined;
@@ -468,13 +476,65 @@ export async function runOnboardingVerify(
           upsertData.stripe_subscription_id = null;
           upsertData.stripe_customer_id = null;
           upsertData.billing_interval = billingInterval;
+          if (paystackCustomerCode) upsertData.paystack_customer_code = paystackCustomerCode;
+          // A new checkout starts a new Paystack subscription, so a cancelled, expired or past_due row's
+          // old subscription code is stale and would stop subscription.create linking the new one
+          // (past_due reaches here too: the subscribe route does not block it). Clear it only while the
+          // row is still in one of those states (a conditional write; subscription.create links only
+          // active rows, so a link a concurrent activation has just made is never wiped).
+          if (existingSub && STALE_CODE_STATUSES.includes(existingSub.status)) {
+            const { error: staleCodeErr } = await service.from('subscriptions')
+              .update({ paystack_subscription_code: null })
+              .eq('id', existingSub.id)
+              .in('status', STALE_CODE_STATUSES);
+            if (staleCodeErr) {
+              console.warn('[ONBOARDING-VERIFY] Stale Paystack subscription code clear failed:', staleCodeErr);
+              return NextResponse.json(
+                { message: 'Subscription creation failed. Please try again.', recoverable: true },
+                { status: 500 },
+              );
+            }
+          }
         }
-        const { data: upsertResult, error: subscriptionUpsertError } = await service.from('subscriptions').upsert(
+        // Insert the pending row, or refresh an existing row that is still not active. A concurrent
+        // run (browser verify and webhook) may have activated the row since it was read above; that
+        // row is never written back to pending. It is then treated as the active-replay case.
+        const { data: insertResult, error: insertError } = await service.from('subscriptions').upsert(
           upsertData,
-          { onConflict: 'business_id' },
-        ).select('id').single();
+          { onConflict: 'business_id', ignoreDuplicates: true },
+        ).select('id').maybeSingle();
+        let upsertResult: { id: string } | null = insertResult;
+        let subscriptionUpsertError = insertError;
+        if (!insertError && !insertResult) {
+          const refresh: Record<string, unknown> = { ...upsertData };
+          delete refresh.business_id;
+          const updated = await service.from('subscriptions')
+            .update(refresh)
+            .eq('business_id', businessId)
+            .neq('status', 'active')
+            .select('id')
+            .maybeSingle();
+          upsertResult = updated.data;
+          subscriptionUpsertError = updated.error;
+          if (!updated.error && !updated.data) {
+            const active = await service.from('subscriptions')
+              .select('id, plan')
+              .eq('business_id', businessId)
+              .eq('status', 'active')
+              .single();
+            subscriptionUpsertError = active.error;
+            if (active.data && active.data.plan !== plan) {
+              return NextResponse.json(
+                { message: `Plan change from ${active.data.plan} to ${plan} is not supported during re-verification. Contact support.`, recoverable: false },
+                { status: 400 },
+              );
+            }
+            upsertResult = active.data ? { id: active.data.id } : null;
+            existingSubIsActive = !!active.data;
+          }
+        }
 
-        if (subscriptionUpsertError) {
+        if (subscriptionUpsertError || !upsertResult) {
           console.warn('[ONBOARDING-VERIFY] Subscription upsert error:', subscriptionUpsertError);
           return NextResponse.json(
             { message: 'Subscription creation failed. Please try again.', recoverable: true },
@@ -745,11 +805,14 @@ export async function runOnboardingVerify(
           if (stripeSubscriptionId) postAuthUpdate.stripe_subscription_id = stripeSubscriptionId;
           if (stripeCustomerId) postAuthUpdate.stripe_customer_id = stripeCustomerId;
         }
+        if (gateway === 'paystack' && paystackCustomerCode) {
+          postAuthUpdate.paystack_customer_code = paystackCustomerCode;
+        }
         if (Object.keys(postAuthUpdate).length > 0) {
           const { error: postAuthErr } = await service.from('subscriptions').update(postAuthUpdate).eq('id', subscription.id);
           if (postAuthErr) {
             // Fail retryable: exact-evidence/RPC replay is idempotent, so retry converges.
-            // If this write fails silently, Stripe renewal correlation can break.
+            // If this write fails silently, Stripe or Paystack renewal correlation can break.
             console.warn('[ONBOARDING-VERIFY] Post-activation provider update failed:', postAuthErr);
             return NextResponse.json(
               { message: 'Provider identity update failed. Please retry verification.', recoverable: true },

@@ -49,10 +49,21 @@ const mockSupabase = {
         resolve({ error: null, count: 1 });
       return eqChain;
     });
+    // subscription.create looks up rows with .limit(): honour the code filters it uses, so a row
+    // holding a different code is not returned (no row = unmatched, as on the database).
+    const eqs: Record<string, unknown> = {};
+    const nulls: string[] = [];
     chain.select = vi.fn(() => chain);
-    chain.eq = vi.fn(() => chain);
-    chain.is = vi.fn(() => chain);
+    chain.eq = vi.fn((c: string, v: unknown) => { eqs[c] = v; return chain; });
+    chain.is = vi.fn((c: string, v: unknown) => { if (v === null) nulls.push(c); return chain; });
     chain.in = vi.fn(() => chain);
+    chain.limit = vi.fn(async () => {
+      const row = table === 'subscriptions' ? (mockSubResult as Record<string, unknown> | null) : null;
+      const hit = !!row
+        && (!('paystack_subscription_code' in eqs) || row.paystack_subscription_code === eqs.paystack_subscription_code)
+        && nulls.every((c) => row[c] == null);
+      return { data: hit ? [row] : [], error: null };
+    });
     chain.maybeSingle = vi.fn(async () => {
       if (table === 'subscriptions') return { data: mockSubResult, error: null };
       return { data: null, error: null };
@@ -102,8 +113,8 @@ describe('M362 fencing contract', () => {
   });
 
   it('calls complete_webhook_event on successful processing', async () => {
-    mockSubResult = { id: 's2', business_id: 'b2', paystack_subscription_code: null };
-    await POST(makeReq('subscription.create', { subscription_code: 'SUB_2', customer: { customer_code: 'CUS_2' } }) as never);
+    mockSubResult = { id: 's2', business_id: 'b2', paystack_subscription_code: null, status: 'active', amount: 5000, billing_interval: 'month' };
+    await POST(makeReq('subscription.create', { plan: { interval: 'monthly', amount: 500000 }, amount: 500000, subscription_code: 'SUB_2', customer: { customer_code: 'CUS_2' } }) as never);
     const complete = rpcCalls.find(c => c.fn === 'complete_webhook_event');
     expect(complete).toBeDefined();
     expect(complete!.params.p_claim_token).toBe('tok-1');
@@ -144,8 +155,8 @@ describe('M362 fencing contract', () => {
 
 describe('subscription.create matching', () => {
   it('populates code via customer_code match with conditional update', async () => {
-    mockSubResult = { id: 's3', business_id: 'b3', paystack_subscription_code: null };
-    await POST(makeReq('subscription.create', { subscription_code: 'SUB_new', customer: { customer_code: 'CUS_3' } }) as never);
+    mockSubResult = { id: 's3', business_id: 'b3', paystack_subscription_code: null, status: 'active', amount: 5000, billing_interval: 'month' };
+    await POST(makeReq('subscription.create', { plan: { interval: 'monthly', amount: 500000 }, amount: 500000, subscription_code: 'SUB_new', customer: { customer_code: 'CUS_3' } }) as never);
     const subUpdate = updateCalls.find(c => c.table === 'subscriptions' && c.data.paystack_subscription_code);
     expect(subUpdate).toBeDefined();
     expect(subUpdate!.data.paystack_subscription_code).toBe('SUB_new');
@@ -155,7 +166,10 @@ describe('subscription.create matching', () => {
     mockSubResult = { id: 's4', business_id: 'b4', paystack_subscription_code: 'SUB_original' };
     const { logger } = await import('@/lib/logger');
     await POST(makeReq('subscription.create', { subscription_code: 'SUB_conflict', customer: { customer_code: 'CUS_4' } }) as never);
-    expect(vi.mocked(logger.warn)).toHaveBeenCalledWith(expect.stringContaining('existing code differs'), expect.anything());
+    // A row already linked to another code is not a candidate at all: nothing matches, the event
+    // fails for retry/reconciliation, and nothing is written.
+    expect(vi.mocked(logger.warn)).toHaveBeenCalledWith(expect.stringContaining('no matching DB subscription'), expect.anything());
+    expect(rpcCalls.find(c => c.fn === 'fail_webhook_event')).toBeDefined();
     expect(updateCalls.filter(c => c.table === 'subscriptions')).toHaveLength(0);
   });
 
@@ -286,7 +300,7 @@ describe('HMAC preserved', () => {
 describe('R4-1: conditional update count handling', () => {
   it('verifies stored value when count is 0 (concurrent race)', async () => {
     // Initial match query returns sub with null code
-    mockSubResult = { id: 'sr4', business_id: 'br4', paystack_subscription_code: null };
+    mockSubResult = { id: 'sr4', business_id: 'br4', paystack_subscription_code: null, status: 'active', amount: 5000, billing_interval: 'month' };
     // But the update returns count:0 (another instance set it first)
     // Mock the update to return count:0
     const origFrom = mockSupabase.from;
@@ -314,7 +328,7 @@ describe('R4-1: conditional update count handling', () => {
       }
       return chain;
     });
-    await POST(makeReq('subscription.create', { subscription_code: 'SUB_r4_verify', customer: { customer_code: 'CUS_r4' } }) as never);
+    await POST(makeReq('subscription.create', { plan: { interval: 'monthly', amount: 500000 }, amount: 500000, subscription_code: 'SUB_r4_verify', customer: { customer_code: 'CUS_r4' } }) as never);
     // Should still mark as succeeded because the stored code matches
     expect(rpcCalls.find(c => c.fn === 'complete_webhook_event')).toBeDefined();
     mockSupabase.from = origFrom;

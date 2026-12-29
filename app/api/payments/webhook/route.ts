@@ -7,15 +7,12 @@ import { normalizePaystackCardAuthorization, persistPaystackCardAuthorization } 
 import { sendProactiveConfirmation } from '@/lib/payments/send-confirmation';
 import { notifyCustomerChargeFailed } from '@/lib/payments/notify-charge-failed';
 import { createAlert } from '@/lib/alerts/create-alert';
-import { subscriptionRenewalReceiptEmail } from '@/lib/email/templates';
-import { sendEmail } from '@/lib/email/client';
 import { logger } from '@/lib/logger';
 import { reportFailure } from '@/lib/observability/report-failure';
 import { getRequestId } from '@/lib/observability';
 import { createWebhookLogger } from '@/lib/observability/webhooks';
 import { sanitizeFilterValue } from '@/lib/utils/sanitize';
 import { resolveChargeRole, type ResolverResult } from '@/lib/payments/charge-role-resolver';
-import { billingPeriodEndFrom, ALL_BILLING_INTERVALS, type BillingInterval } from '@/lib/payments/billingInterval';
 import { pickupPaystackEvent, paystackTransactionReference } from '@/lib/payments/outside-refund-pickup';
 
 export const maxDuration = 60;
@@ -174,14 +171,50 @@ export async function POST(request: NextRequest) {
           isCreateEvent
             ? (async () => {
                 const custCode = (data.customer as Record<string, string> | undefined)?.customer_code;
-                if (!custCode) return { data: null, error: null } as { data: null; error: null };
-                return supabase
+                if (!custCode || !subCode) return { data: null, error: null } as { data: null; error: null };
+                // Redelivery after a link that landed: the row already holds this exact code.
+                const linked = await supabase
                   .from('subscriptions')
                   .select('id, business_id, paystack_subscription_code, current_period_end, status')
+                  .eq('paystack_subscription_code', subCode)
                   .eq('paystack_customer_code', custCode)
                   .eq('gateway', 'paystack')
-                  .eq('status', 'active')
-                  .maybeSingle();
+                  .limit(2);
+                if (linked.error) return { data: null, error: linked.error };
+                if ((linked.data ?? []).length === 1) return { data: linked.data![0], error: null };
+                // Otherwise only the ONE unlinked Paystack row of this customer, and only when it is
+                // active and its amount and interval match Paystack's plan. A customer code can belong
+                // to several shops (one owner email), so ANY other unlinked row of that customer that is
+                // still live (pending checkout, active or past_due) makes it ambiguous: nothing is
+                // linked (fail closed) and Paystack retries until only one candidate is left.
+                const candidates = await supabase
+                  .from('subscriptions')
+                  .select('id, business_id, paystack_subscription_code, current_period_end, status, amount, billing_interval')
+                  .eq('paystack_customer_code', custCode)
+                  .eq('gateway', 'paystack')
+                  .in('status', ['active', 'pending', 'past_due'])
+                  .is('paystack_subscription_code', null)
+                  .limit(3);
+                if (candidates.error) return { data: null, error: candidates.error };
+                const rows = candidates.data ?? [];
+                if (rows.length > 1) {
+                  logger.error('[PAYSTACK-WEBHOOK] subscription.create: customer_code matches more than one unlinked subscription', {
+                    subCode, custCode, candidates: rows.map((r) => r.id),
+                  });
+                  return { data: null, error: null } as { data: null; error: null };
+                }
+                const row = rows[0];
+                if (!row || row.status !== 'active') return { data: null, error: null } as { data: null; error: null };
+                const plan = data.plan as Record<string, unknown> | undefined;
+                const providerMinor = Number(data.amount ?? plan?.amount);
+                const providerInterval = ({ monthly: 'month', quarterly: 'quarter', annually: 'year' } as Record<string, string>)[String(plan?.interval ?? '')];
+                if (!(Math.abs(providerMinor / 100 - Number(row.amount)) <= 0.01) || providerInterval !== (row.billing_interval ?? 'month')) {
+                  logger.error('[PAYSTACK-WEBHOOK] subscription.create: plan amount/interval does not match the unlinked subscription', {
+                    subCode, custCode, subscriptionId: row.id,
+                  });
+                  return { data: null, error: null } as { data: null; error: null };
+                }
+                return { data: row, error: null };
               })()
             : subCode
               ? supabase
@@ -594,6 +627,68 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Processing incomplete' }, { status: 500 });
     }
 
+    // ── Platform subscription renewal via invoice.update ──
+    // A paid invoice.update renews the platform subscription whose saved code matches exactly, using
+    // only Paystack's re-verified transaction figures. One claim per
+    // transaction reference (or invoice) fences repeat deliveries; the evidence row dedups against
+    // charge.success for the same renewal. See lib/payments/paystack-renewal.ts.
+    if (event === 'invoice.update') {
+      const supabase = createServiceClient();
+      const invTx = (data.transaction as Record<string, unknown> | undefined)?.reference;
+      const invKey = typeof invTx === 'string' && invTx ? invTx
+        : (typeof data.invoice_code === 'string' && data.invoice_code ? data.invoice_code : null);
+      if (!invKey) {
+        wh.ignored('Invoice event without a transaction reference or invoice code');
+        return NextResponse.json({ received: true });
+      }
+      // Only a paid, successful invoice can renew. Anything else is acknowledged WITHOUT a claim, so
+      // it cannot use up the claim key of the paid invoice.update that may follow on the same reference.
+      if (!(data.paid === true && data.status === 'success')) {
+        wh.ignored('Unpaid invoice.update');
+        return NextResponse.json({ received: true });
+      }
+      const invEventId = `paystack-${event}-${invKey}`;
+      const { data: invClaimResult, error: invClaimErr } = await supabase.rpc('claim_webhook_event', {
+        p_event_id: invEventId, p_gateway: 'paystack', p_event_type: event,
+      });
+      if (invClaimErr) {
+        logger.error('[PAYSTACK-WEBHOOK] claim_webhook_event RPC failed', { invEventId, error: invClaimErr.message });
+        return NextResponse.json({ error: 'Claim failed' }, { status: 500 });
+      }
+      const invClaim = invClaimResult as { claimed: boolean; reason?: string; claim_token?: string };
+      if (!invClaim.claimed) {
+        wh.duplicate({ webhookEventId: invEventId });
+        if (invClaim.reason === 'already_completed') return NextResponse.json({ received: true });
+        return NextResponse.json({ error: 'Event in progress' }, { status: 500 });
+      }
+      let invOutcome: { status: number; error?: string };
+      try {
+        const { handlePaystackInvoiceEvent } = await import('@/lib/payments/paystack-renewal');
+        const { verifyPaystackTransaction } = await import('@/lib/payments/paystack-recurring');
+        invOutcome = await handlePaystackInvoiceEvent(supabase, data, verifyPaystackTransaction);
+      } catch (invErr) {
+        reportFailure(invErr, { area: 'payment_webhook', op: 'paystack.invoice_renewal', gateway: 'paystack' });
+        invOutcome = { status: 500, error: 'Invoice processing failed' };
+      }
+      if (invOutcome.status === 500) {
+        try {
+          await supabase.rpc('fail_webhook_event', { p_event_id: invEventId, p_claim_token: invClaim.claim_token, p_error: invOutcome.error ?? 'Invoice processing incomplete' });
+        } catch { /* best-effort failure recording */ }
+        return NextResponse.json({ error: invOutcome.error ?? 'Processing incomplete' }, { status: 500 });
+      }
+      const { data: invCompleted, error: invCompleteErr } = await supabase.rpc('complete_webhook_event', {
+        p_event_id: invEventId, p_claim_token: invClaim.claim_token,
+      });
+      if (invCompleteErr || !invCompleted) {
+        logger.warn('[PAYSTACK-WEBHOOK] complete_webhook_event did not complete', { invEventId, error: invCompleteErr?.message });
+        return NextResponse.json({ error: 'Claim lost' }, { status: 500 });
+      }
+      wh.processed({ webhookEventId: invEventId, durationMs: Math.round(performance.now() - startTime) });
+      return invOutcome.status === 200
+        ? NextResponse.json({ received: true })
+        : NextResponse.json({ error: invOutcome.error }, { status: invOutcome.status });
+    }
+
     // ── Charge/transaction events require data.reference ──
     if (!reference) {
       wh.ignored('Missing reference');
@@ -603,26 +698,59 @@ export async function POST(request: NextRequest) {
     const supabase = createServiceClient();
 
     // ── State machine: atomically claim the event ──
+    const resetRow = {
+      gateway: 'paystack',
+      event_type: event,
+      status: 'processing',
+      attempts: 1,
+      first_received_at: new Date().toISOString(),
+      last_attempted_at: new Date().toISOString(),
+    };
+    // Insert the claim; an existing row is left as it is (ignoreDuplicates) so a completed event is
+    // never reset to processing by a redelivery. A row that is not completed (failed or in progress)
+    // is reset exactly as before, by a write that cannot touch a completed row.
+    const claimEvent = async (id: string) => {
+      let { data: row, error } = await supabase
+        .from('processed_webhook_events')
+        .upsert({ event_id: id, ...resetRow }, { onConflict: 'event_id', ignoreDuplicates: true })
+        .select('id, status, attempts, event_type')
+        .single();
+      if (error?.code === 'PGRST116') {
+        const reset = await supabase
+          .from('processed_webhook_events')
+          .update(resetRow)
+          .eq('event_id', id)
+          .neq('status', 'completed')
+          .select('id, status, attempts, event_type')
+          .maybeSingle();
+        if (reset.error || reset.data) {
+          row = reset.data;
+          error = reset.error;
+        } else {
+          // No row to reset: it is completed (the conditional write skipped it).
+          const existing = await supabase
+            .from('processed_webhook_events')
+            .select('id, status, attempts, event_type')
+            .eq('event_id', id)
+            .single();
+          row = existing.data;
+          error = existing.error;
+        }
+      }
+      return { row, error };
+    };
     eventId = `paystack-${reference}`;
-    const { data: claimed, error: claimError } = await supabase
-      .from('processed_webhook_events')
-      .upsert({
-        event_id: eventId,
-        gateway: 'paystack',
-        event_type: event,
-        status: 'processing',
-        attempts: 1,
-        first_received_at: new Date().toISOString(),
-        last_attempted_at: new Date().toISOString(),
-      }, {
-        onConflict: 'event_id',
-        ignoreDuplicates: false,
-      })
-      .select('id, status, attempts')
-      .single();
+    let { row: claimed, error: claimError } = await claimEvent(eventId);
+    // The reference key carries no event type. When it holds a COMPLETED event of another type
+    // (e.g. charge.failed, then charge.success for the same reference), this event is claimed under
+    // its own typed key instead, so neither suppresses the other and neither is processed twice.
+    if (!claimError && claimed?.status === 'completed' && claimed.event_type && claimed.event_type !== event) {
+      eventId = `paystack-${event}-${reference}`;
+      ({ row: claimed, error: claimError } = await claimEvent(eventId));
+    }
 
     // Unique constraint violation = another instance is processing
-    if (claimError) {
+    if (claimError || !claimed) {
       wh.duplicate({ webhookEventId: eventId || undefined });
       return NextResponse.json({ received: true }, { status: 200 });
     }
@@ -780,151 +908,18 @@ export async function POST(request: NextRequest) {
             logger.error('[PAYSTACK-WEBHOOK] Missing provider payment timestamp for renewal', { reference });
             return NextResponse.json({ error: 'Missing provider timestamp' }, { status: 500 });
           }
-          // Renewal interval comes from the subscription row (a renewal charge carries no checkout
-          // metadata). Interval-correct term end (F18/S12 slice 5): month = +30 days as before,
-          // quarter/year = +3/+12 calendar months. An unknown stored value falls back to month.
-          const renewalInterval: BillingInterval =
-            (ALL_BILLING_INTERVALS as readonly string[]).includes((platformSub.billing_interval as string) ?? '')
-              ? (platformSub.billing_interval as BillingInterval)
-              : 'month';
-          const periodStartDate = new Date(paidAt);
-          const periodStartIso = periodStartDate.toISOString();
-          const periodEndIso = billingPeriodEndFrom(periodStartDate, renewalInterval).toISOString();
-
-          // NO pre-write of periods to subscriptions — activate_paid_subscription RPC
-          // performs authoritative period synchronization after all validation succeeds.
-
-          const renewalProviderTimestamp = new Date(paidAt).toISOString();
-
-          // Resolve effective config version at provider payment time
-          const { data: renewalConfig } = await supabase
-            .from('platform_config_versions')
-            .select('id')
-            .lte('effective_from', renewalProviderTimestamp)
-            .order('effective_from', { ascending: false })
-            .limit(1)
-            .single();
-
-          if (!renewalConfig) {
-            logger.error('[PAYSTACK-WEBHOOK] No config version found at renewal time', { renewalProviderTimestamp });
-            return NextResponse.json({ error: 'Config version not found' }, { status: 500 });
-          }
-
-          // Require currency from provider — no defaults
-          const renewalCurrency = (data.currency as string)?.toUpperCase();
-          if (!renewalCurrency) {
-            logger.error('[PAYSTACK-WEBHOOK] Missing provider currency for renewal', { reference });
-            return NextResponse.json({ error: 'Missing provider currency' }, { status: 500 });
-          }
-          const chargeAmountKobo = data.amount as number;
-          if (!chargeAmountKobo || chargeAmountKobo <= 0) {
-            logger.error('[PAYSTACK-WEBHOOK] Missing or invalid charge amount', { reference, amount: chargeAmountKobo });
-            return NextResponse.json({ error: 'Missing or invalid provider amount' }, { status: 500 });
-          }
-          // O4 amount authority for non-month renewals: recompute the expected price and refuse on
-          // mismatch; never trust a provider-reported amount blindly. Month is unchanged (A11).
-          if (renewalInterval !== 'month') {
-            const { resolveExpectedPlanPrice } = await import('@/lib/payments/subscription-expected-price');
-            const expected = await resolveExpectedPlanPrice(supabase, platformSub.business_id, platformSub.plan, renewalInterval);
-            if (!expected.ok || renewalCurrency !== expected.currency || chargeAmountKobo !== expected.amountMinor) {
-              logger.error('[PAYSTACK-WEBHOOK] Renewal amount/currency mismatch', { businessId: platformSub.business_id, renewalInterval });
-              return NextResponse.json({ error: 'amount_mismatch' }, { status: 400 });
-            }
-          }
-
-          // Persist payment evidence BEFORE calling activation RPC
-          // Store amount in smallest unit (kobo) — NOT converted to naira
-          const { data: renewalEvidence, error: renewalEvidenceErr } = await supabase.from('subscription_payments').insert({
-            business_id: platformSub.business_id,
-            subscription_id: platformSub.id,
-            amount: chargeAmountKobo,
-            currency: renewalCurrency,
-            billing_interval: renewalInterval,
-            gateway: 'paystack',
-            gateway_reference: reference,
-            provider_reference: reference,
-            plan: platformSub.plan,
-            action: 'renewal',
-            status: 'success',
-            config_version_id: renewalConfig.id,
-            period_start: periodStartIso,
-            period_end: periodEndIso,
-          }).select('id').single();
-
-          let renewalEvidenceId: string | null = null;
-          if (renewalEvidenceErr) {
-            const isDuplicate = renewalEvidenceErr.code === '23505'
-              || renewalEvidenceErr.message?.includes('duplicate')
-              || renewalEvidenceErr.message?.includes('unique');
-            if (isDuplicate) {
-              const { data: existing } = await supabase
-                .from('subscription_payments')
-                .select('id')
-                .eq('subscription_id', platformSub.id)
-                .eq('provider_reference', reference)
-                .eq('gateway', 'paystack')
-                .eq('status', 'success')
-                .single();
-              if (existing) {
-                renewalEvidenceId = existing.id;
-              } else {
-                logger.error('[PAYSTACK-WEBHOOK] Duplicate renewal evidence but exact lookup failed:', renewalEvidenceErr);
-                return NextResponse.json({ error: 'Conflicting renewal evidence for period' }, { status: 500 });
-              }
-            } else {
-              logger.error('[PAYSTACK-WEBHOOK] Renewal evidence insert failed:', renewalEvidenceErr);
-              return NextResponse.json({ error: 'Renewal evidence insert failed' }, { status: 500 });
-            }
-          } else if (!renewalEvidence) {
-            logger.error('[PAYSTACK-WEBHOOK] Renewal evidence insert returned no data');
-            return NextResponse.json({ error: 'Renewal evidence insert failed' }, { status: 500 });
-          } else {
-            renewalEvidenceId = renewalEvidence.id;
-          }
-
-          // Atomic activation: restores tier if downgraded + grants period allowance
-          const { data: activationResult, error: activateErr } = await supabase.rpc(
-            'activate_paid_subscription', { p_payment_id: renewalEvidenceId },
-          );
-          if (activateErr) {
-            reportFailure(activateErr, { area: 'payment_webhook', op: 'paystack.renewal_activation_rpc', gateway: 'paystack' });
-            logger.error('[PAYSTACK-WEBHOOK] Paid activation RPC error:', activateErr);
-            return NextResponse.json({ error: 'Activation RPC failed' }, { status: 500 });
-          }
-          if (!activationResult || activationResult.activated !== true) {
-            reportFailure(new Error('renewal activation not confirmed'), { area: 'payment_webhook', op: 'paystack.renewal_activation_unconfirmed', gateway: 'paystack' });
-            logger.error('[PAYSTACK-WEBHOOK] Paid renewal activation not confirmed:', activationResult);
-            return NextResponse.json({ error: 'Paid renewal activation not confirmed' }, { status: 500 });
-          }
-
-          // Send renewal receipt email to business owner
-          try {
-            const { data: biz } = await supabase
-              .from('businesses')
-              .select('name, owner_id')
-              .eq('id', platformSub.business_id)
-              .single();
-            if (biz?.owner_id) {
-              const { data: profile } = await supabase
-                .from('profiles')
-                .select('email')
-                .eq('id', biz.owner_id)
-                .single();
-              if (profile?.email) {
-                const chargeAmountDisplay = chargeAmountKobo / 100;
-                const { subject, html } = subscriptionRenewalReceiptEmail(
-                  biz.name,
-                  platformSub.plan,
-                  String(chargeAmountDisplay),
-                  renewalCurrency,
-                  new Date(periodEndIso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }),
-                );
-                await sendEmail({ to: profile.email, subject, html });
-              }
-            }
-          } catch (emailErr) {
-            logger.error('[PAYSTACK] Subscription renewal email error:', emailErr);
-          }
+          // The role-C body lives in lib/payments/paystack-renewal.ts (shared with a paid
+          // invoice.update). Month renewals on this path keep their behaviour (no month price check).
+          const { applyPaystackPlatformRenewal } = await import('@/lib/payments/paystack-renewal');
+          const renewal = await applyPaystackPlatformRenewal(supabase, {
+            sub: platformSub,
+            reference,
+            paidAt,
+            currency: data.currency as string | undefined,
+            amountMinor: data.amount as number | undefined,
+            enforceMonthPrice: false,
+          });
+          if (!renewal.ok) return NextResponse.json({ error: renewal.error }, { status: renewal.status });
         }
       }
     }

@@ -91,7 +91,6 @@ const NOT_CUSTOMERS = [
   'app/api/cron/trial-check/route.ts',
   'app/api/onboarding/register/route.ts',
   'app/api/payments/stripe-webhook/route.ts',
-  'app/api/payments/webhook/route.ts',
   'app/api/payouts/disconnect/route.ts',
   'app/api/payouts/setup/route.ts',
   'app/api/payouts/square-callback/route.ts',
@@ -121,6 +120,7 @@ const NOT_CUSTOMERS = [
   'lib/waaiio-delivery/refunds.ts', // M609: copy of each Waaiio Delivery refund to Waaiio's own inbox (hello@), never a customer
   'lib/waaiio-delivery/desk-alerts.ts', // M688 PR-5b: desk alert email backup + daily Owner report, to desk/Owner addresses, never a customer
   'lib/payments/customerFeeNotice.ts', // fee pass-on F57/S31: payment fee notice to each shop owner before a country opens, never a customer
+  'lib/payments/paystack-renewal.ts', // Pro/Premium renewal receipt to the shop owner (moved from the Paystack webhook route), never a customer
 ];
 /** The email transport itself and the shared helper that carries the emailBlock option. */
 const PLUMBING = ['lib/email/client.ts', 'lib/channels/send-or-email.ts'];
