@@ -24,6 +24,7 @@ export const ADMIN_PERMISSIONS: Record<string, AdminRole[]> = {
   'demo-requests': ['admin', 'support'],
   'reseller-financials': ['admin', 'finance'],
   'reseller-payouts': ['admin', 'finance'],
+  agents: ['admin', 'finance'],
 
   // Operations
   'promotions': ['admin', 'support', 'operations'],

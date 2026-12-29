@@ -124,6 +124,7 @@ export const NAV_AREAS: NavArea[] = [
       { label: 'Resellers', path: '/resellers', permissionKey: 'resellers', icon: Handshake },
       { label: 'Reseller Financials', path: '/reseller-financials', permissionKey: 'reseller-financials', icon: BarChart3 },
       { label: 'Reseller Payouts', path: '/reseller-payouts', permissionKey: 'reseller-payouts', icon: Wallet },
+      { label: 'Agents', path: '/agents', permissionKey: 'agents', icon: Handshake },
     ],
   },
   {
