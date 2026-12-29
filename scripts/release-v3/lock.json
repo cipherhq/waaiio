@@ -542,11 +542,11 @@
   }
  },
  "recertified": {
-  "admin_deployment_sha256": "4f42690ef0d47e035fadfb5645e8a2493c0c64c0d79d872662c97f200f41abeb",
-  "after_deploy_run": 48834340480,
-  "merchant_deployment_sha256": "6462a5edf2cddac81951bd9591bfa4722de92596db03bd706821f00d3cd08ef1",
-  "reason": "Owner 2026-12-14: production merchant redeployed at 113d19770 at 11:31 UTC to pick up own-number env (ENABLE_OWN_NUMBER_CONNECT added; NEXT_PUBLIC_META_EMBEDDED_SIGNUP_CONFIG_ID corrected); same code as release deploy run 48834340480, admin unchanged.",
-  "sha": "113d1977049e8e3b846f73297a67a509b84d828d"
+  "admin_deployment_sha256": "6fd64cd1c8dc116587d658f4a15ec63665509de5898c85994a4c43b862e80400",
+  "after_deploy_run": 52387074634,
+  "merchant_deployment_sha256": "f6d2078a8423d361ed764790ec39e077b2599ce1746edda2d143f1907cb5ba0d",
+  "reason": "Owner 2026-12-28/29: production merchant redeployed at a499a333a at 03:16 UTC on 2026-12-29 to pick up the Nigeria customer-fee env (CUSTOMER_FEE_PUBLIC_FROM); same code as release deploy run 52387074634, admin unchanged.",
+  "sha": "a499a333a094a10bb00eb30992673d8057e76487"
  },
  "recertified_partial": {
   "admin": {
