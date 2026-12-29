@@ -125,12 +125,25 @@ describe('output checks', () => {
     expect(moneyAndDatesGrounded('Join us after 6pm for 2 hours, open 24/7', 'evening session', [])).toBe(true);
   });
 
-  it('the rand sign is upper-case R at a word start; quantities after an amount are not money', () => {
+  it('the rand sign counts at a word start, either case; bare numbers before time or quantity words are not money', () => {
     expect(moneyAndDateTokens('Braids from R150')).toEqual(['150']);
+    expect(moneyAndDateTokens('braids from r150')).toEqual(['150']);
     expect(moneyAndDateTokens('for 2 people, after 7am')).toEqual([]);
+    expect(moneyAndDateTokens('after 6pm for 2 hours')).toEqual([]);
     expect(moneyAndDateTokens('3 styles for ₦2,000')).toEqual(['2000']);
-    expect(moneyAndDateTokens('$50 hours of fun')).toEqual([]);
     expect(moneyAndDateTokens('NGN 300 off')).toEqual(['300']);
+  });
+
+  it('a currency symbol or code always marks money, whatever word follows', () => {
+    expect(moneyAndDateTokens('$50 hours of fun')).toEqual(['50']);
+    expect(moneyAndDateTokens('₦5,000 pm only')).toEqual(['5000']);
+    expect(moneyAndDateTokens('R 20 days pass')).toEqual(['20']);
+    expect(moneyAndDateTokens('NGN 300 people')).toEqual(['300']);
+    // Not typed by the merchant and not a stored price: refused.
+    expect(moneyAndDatesGrounded('$50 hours of fun', 'a fun evening', [])).toBe(false);
+    expect(moneyAndDatesGrounded('braids now r150', 'braids promo', [])).toBe(false);
+    // Typed by the merchant: allowed.
+    expect(moneyAndDatesGrounded('$50 hours of fun', 'fun for $50', [])).toBe(true);
   });
 });
 
