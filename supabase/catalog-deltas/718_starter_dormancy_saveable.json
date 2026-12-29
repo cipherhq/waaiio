@@ -1,0 +1,229 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p jsonb, allow_by_country boolean",
+    "body_sha256": "a93fe304366173263517db005def09782f8e5067d72cad3394e5e540fc2d4049",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "text",
+    "strict": false,
+    "volatility": "i"
+   },
+   "after_sha256": "60787f3271e04e3c63bb5d6d11c5eb1eb53b3c5182f5c41c153fda9d78c15c58",
+   "identity": "function:private.starter_dormancy_entry_problem(p jsonb, allow_by_country boolean)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p jsonb",
+    "body_sha256": "a8a5305921412d34193675d03a0cf194bd13e7a0306006f13a1673886943b726",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "text",
+    "strict": false,
+    "volatility": "i"
+   },
+   "after_sha256": "e3d60d9d08b7dba7b9b03aa97a7090650bf4a303b4d5a7901553fec639289317",
+   "identity": "function:private.starter_dormancy_problem(p jsonb)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_actor_id uuid, p_key text, p_value jsonb, p_description text, p_expected_version_id uuid",
+    "body_sha256": "6724a065be2ff63bfd88fff28dbecf88fa8d0ab8d957852c854cb51efc1dc142",
+    "config": [
+     "search_path=public, extensions, pg_temp"
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "uuid",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "7a5201d8aec7c65ba01a4419c76aa8b5592bb434457fc7abec7ad157ce5d3a3a",
+   "identity": "function:public._save_commercial_config_impl(p_actor_id uuid, p_key text, p_value jsonb, p_description text, p_expected_version_id uuid)",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_actor_id uuid, p_messaging_pricing jsonb, p_trial_credit_minor_by_currency jsonb, p_subscription_included_minor_by_tier_currency jsonb, p_expected_version_id uuid, p_description text",
+    "body_sha256": "fa7ac89c85bb14955363906486ff96c313b08d52b1ef5e2d8e90590aba322509",
+    "config": [
+     "search_path=public, extensions, pg_temp"
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "uuid",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "af653a880431c4066efca6c1b8a6fc5e89189d5a28e3759b1d2a22d8ecfd2e18",
+   "identity": "function:public._save_messaging_config_impl(p_actor_id uuid, p_messaging_pricing jsonb, p_trial_credit_minor_by_currency jsonb, p_subscription_included_minor_by_tier_currency jsonb, p_expected_version_id uuid, p_description text)",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "PUBLIC",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "b7370e5122cc4a873f9da2a92d383a95b7b2eddfe4fdd85d342d4b5a3ef6c8d8",
+    "config": null,
+    "definer": false,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "trigger",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "96860baf5bbb4d08876960b0feb0fa49c26cfb1cccf72e1d95eb7a8618c7cb08",
+   "identity": "function:public.guard_commercial_settings()",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_country_code text, p_plan_refs jsonb, p_expected_version_id uuid, p_actor_id uuid DEFAULT NULL::uuid, p_tier_prices jsonb DEFAULT NULL::jsonb",
+    "body_sha256": "fc3f8335126d3099afd35389b6e663c476e263ce1b9cfedb43352cb6a90ea3a2",
+    "config": [
+     "search_path=public, extensions, pg_temp"
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "uuid",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "2e217baf094a6963ea817cf8d71e7ae75d0c0ba8a04b0e01688458640c2dc974",
+   "identity": "function:public.save_provider_plan_refs(p_country_code text, p_plan_refs jsonb, p_expected_version_id uuid, p_actor_id uuid, p_tier_prices jsonb)",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_country_code text, p_new_gateway text, p_expected_version_id uuid, p_actor_id uuid DEFAULT NULL::uuid",
+    "body_sha256": "9bdd6f5d8d21faf32f394fa59e40105815f884944b7088c1e5103bd976d80c63",
+    "config": [
+     "search_path=public, pg_temp"
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "uuid",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "206938c58bc84c507a540fd80e230bd9eadedb463f7e261d434b818182e12c1f",
+   "identity": "function:public.switch_country_provider(p_country_code text, p_new_gateway text, p_expected_version_id uuid, p_actor_id uuid)",
+   "operation": "modify"
+  }
+ ],
+ "migration": "718_starter_dormancy_saveable.sql",
+ "migration_sha256": "7c95056d2fbd03b7474e91b3ac1efd105928eacb42444a11f20cef41cb4bbb78",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}
