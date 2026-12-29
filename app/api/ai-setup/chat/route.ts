@@ -6,7 +6,10 @@ import { rateLimitResponseAsync } from '@/lib/rate-limit';
 import { logger } from '@/lib/logger';
 import { CAPABILITY_IDS, type CapabilityId } from '@/lib/capabilities/types';
 import { getResolvedTierRequirements } from '@/lib/capabilities/tier-requirements';
-import { consumeAceSetupRequest } from '@/lib/bot/ai-tier-guard';
+import { admitAceRequest, finishAceRequest, releaseAceRequest, providerFailure, UNAVAILABLE_MESSAGE } from '@/lib/ace/admission';
+import { aceMonthlyLimit, readAceDraftsSettings } from '@/lib/ace/settings';
+
+const CHAT_MODEL = 'claude-haiku-4-5-20251001';
 
 export const maxDuration = 60;
 
@@ -236,32 +239,49 @@ ${categoryGuide}
 
 [IMPORTANT — Tier restriction: This business is on the "${tier}" plan. ONLY suggest capabilities from this allowed list: ${JSON.stringify(allowedCapabilities)}. Do NOT suggest capabilities outside this list. If the business describes features that require a higher tier, mention they can upgrade to access those features.]`;
 
-    // Admit exactly one bounded provider attempt, including a failed attempt.
-    // The atomic cap check and usage increment share the service-only RPC.
-    const admission = await consumeAceSetupRequest(createServiceClient(), business_id, tier);
+    // #1641 S3/S3a: one shared monthly Ace allowance (limits from the admin
+    // setting, Starter's number for trial shops). The admission counts the try
+    // and creates its usage-log row; a failed try is released (Owner Q6-B).
+    const service = createServiceClient();
+    const limit = aceMonthlyLimit(await readAceDraftsSettings(), biz.subscription_tier);
+    const admission = await admitAceRequest(service, business_id, limit, 'setup_chat', CHAT_MODEL);
     if (admission.status !== 'admitted') {
-      return NextResponse.json({ error: admission.reason }, { status: admission.status === 'limit' ? 403 : 503 });
+      return admission.status === 'limit'
+        ? NextResponse.json({ error: `Monthly ace setup limit reached (${limit}). Upgrade for more.` }, { status: 403 })
+        : NextResponse.json({ error: UNAVAILABLE_MESSAGE }, { status: 503 });
     }
 
-    const response = await anthropic.messages.create({
-      model: 'claude-haiku-4-5-20251001',
-      max_tokens: 1000,
-      system: SYSTEM_PROMPT + '\n\n' + contextNote,
-      messages,
-    });
+    let response: Anthropic.Message;
+    try {
+      response = await anthropic.messages.create({
+        model: CHAT_MODEL,
+        max_tokens: 1000,
+        system: SYSTEM_PROMPT + '\n\n' + contextNote,
+        messages,
+      });
+    } catch (error) {
+      await releaseAceRequest(service, admission.logId, business_id, providerFailure(error));
+      throw error;
+    }
+    const tokens = { input: response.usage?.input_tokens ?? null, output: response.usage?.output_tokens ?? null };
 
-    const text = response.content[0].type === 'text' ? response.content[0].text : '';
+    const text = response.content[0]?.type === 'text' ? response.content[0].text : '';
 
     // Try to extract JSON suggestion from the response
     let suggestion = null;
+    let unreadable = !text.trim();
     const jsonMatch = text.match(/```json\s*([\s\S]*?)\s*```/);
     if (jsonMatch) {
       try {
         suggestion = JSON.parse(jsonMatch[1]);
       } catch {
-        // JSON parse failed — that's fine, AI is still asking questions
+        // A suggestion block that cannot be read is a failed try (S3a): released, not counted.
+        unreadable = true;
       }
     }
+    // A normal reply, with or without a suggestion, counts; an empty or unreadable one is given back.
+    if (unreadable) await releaseAceRequest(service, admission.logId, business_id, 'invalid', tokens);
+    else await finishAceRequest(service, admission.logId, business_id, tokens);
 
     // Enforce tier gating on capabilities — strip any the AI hallucinated
     if (suggestion?.capabilities) {

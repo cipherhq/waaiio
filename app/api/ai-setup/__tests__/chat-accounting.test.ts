@@ -1,4 +1,8 @@
-/** Actual chat POST and tier/accounting helpers; auth, database and model are mocked. */
+/**
+ * Actual chat POST and the shared Ace admission (#1641 S3/S3a, M714); auth,
+ * database and model are mocked. Only successful tries count (Owner Q6-B):
+ * a provider error or an unreadable suggestion is given back.
+ */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 
@@ -36,9 +40,12 @@ vi.mock('@/lib/supabase/server', () => ({ createClient: async () => ({
 vi.mock('@/lib/supabase/service', () => ({ createServiceClient: () => h.serviceFactory() }));
 vi.mock('@/lib/rate-limit', () => ({ rateLimitResponseAsync: (...args: unknown[]) => h.rateLimit(...args) }));
 vi.mock('@anthropic-ai/sdk', () => ({ default: class { constructor(options: unknown) { h.modelOptions(options); } messages = { create: (...args: unknown[]) => h.model(...args) }; } }));
+vi.mock('@/lib/ace/settings', async (orig) => ({ ...(await orig<typeof import('@/lib/ace/settings')>()), readAceDraftsSettings: async () => null }));
 vi.mock('@/lib/logger', () => ({ logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() } }));
 
 import { POST } from '../chat/route';
+
+const LOG_ID = '11111111-1111-4111-8111-111111111111';
 
 function request(businessId = 'business-1', message = 'Set up haircuts') {
   return new NextRequest('http://localhost/api/ai-setup/chat', {
@@ -53,10 +60,15 @@ beforeEach(() => {
   h.lookups = [];
   h.rateLimit.mockReset().mockResolvedValue(null);
   h.sessionRpc.mockReset().mockResolvedValue({ error: { message: 'permission denied' } });
-  h.serviceRpc.mockReset().mockImplementation(async (_name, args) => {
-    if (args.p_monthly_limit !== -1 && h.count >= args.p_monthly_limit) return { data: null, error: null };
-    h.events.push('count'); h.count += 1;
-    return { data: h.count, error: null };
+  h.serviceRpc.mockReset().mockImplementation(async (name, args) => {
+    if (name === 'admit_ace_request') {
+      if (h.count >= args.p_monthly_limit) return { data: null, error: null };
+      h.events.push('count'); h.count += 1;
+      return { data: LOG_ID, error: null };
+    }
+    if (name === 'finish_ace_request') { h.events.push('finish'); return { data: true, error: null }; }
+    if (name === 'release_ace_request') { h.events.push(`release:${args.p_outcome}`); h.count -= 1; return { data: true, error: null }; }
+    throw new Error(`unexpected rpc ${name}`);
   });
   h.serviceFactory.mockReset().mockReturnValue({ rpc: h.serviceRpc });
   h.model.mockReset().mockImplementation(async () => {
@@ -71,10 +83,12 @@ describe('ACE chat usage accounting', () => {
     expect(res.status).toBe(200);
     expect((await res.json()).reply).toBe('Which haircuts do you offer?');
     expect(h.lookups).toEqual([{ id: 'business-1', owner_id: 'owner-1' }]);
-    expect(h.events).toEqual(['count', 'model']);
-    expect(h.serviceRpc).toHaveBeenCalledExactlyOnceWith('consume_ace_setup_request', {
-      p_business_id: 'business-1', p_monthly_limit: 3,
+    expect(h.events).toEqual(['count', 'model', 'finish']);
+    expect(h.serviceRpc).toHaveBeenNthCalledWith(1, 'admit_ace_request', {
+      p_business_id: 'business-1', p_monthly_limit: 3, p_skill: 'setup_chat', p_model: 'claude-haiku-4-5-20251001',
     });
+    expect(h.serviceRpc).toHaveBeenNthCalledWith(2, 'finish_ace_request', expect.objectContaining({ p_log_id: LOG_ID, p_business_id: 'business-1' }));
+    expect(h.serviceRpc).toHaveBeenCalledTimes(2);
     expect(h.sessionRpc).not.toHaveBeenCalled();
   });
 
@@ -83,7 +97,8 @@ describe('ACE chat usage accounting', () => {
     expect((await POST(request())).status).toBe(200);
     expect((await POST(request())).status).toBe(403);
     expect(h.model).toHaveBeenCalledTimes(1);
-    expect(h.serviceRpc).toHaveBeenCalledTimes(2);
+    // admit + finish for the first, admit (refused) for the second
+    expect(h.serviceRpc).toHaveBeenCalledTimes(3);
     expect(h.count).toBe(3);
   });
 
@@ -108,14 +123,37 @@ describe('ACE chat usage accounting', () => {
     expect(h.sessionRpc).not.toHaveBeenCalled();
   });
 
-  it('counts an admitted request once even when the provider fails', async () => {
+  it('gives an admitted try back when the provider fails (only successes count)', async () => {
     h.model.mockRejectedValue(new Error('model unavailable'));
     const res = await POST(request());
     expect(res.status).toBe(500);
-    expect(h.events).toEqual(['count']);
-    expect(h.serviceRpc).toHaveBeenCalledTimes(1);
+    expect(h.events).toEqual(['count', 'release:provider_error']);
     expect(h.model).toHaveBeenCalledTimes(1);
+    expect(h.count).toBe(0);
+  });
+
+  it('a timeout is released as timeout', async () => {
+    class APIConnectionTimeoutError extends Error {}
+    h.model.mockRejectedValue(new APIConnectionTimeoutError('timed out'));
+    expect((await POST(request())).status).toBe(500);
+    expect(h.events).toEqual(['count', 'release:timeout']);
+  });
+
+  it('an unreadable suggestion block is given back; a normal reply with no suggestion counts', async () => {
+    h.model.mockResolvedValueOnce({ content: [{ type: 'text', text: 'Here you go ```json\n{not json\n```' }], usage: { input_tokens: 10, output_tokens: 5 } });
+    expect((await POST(request())).status).toBe(200);
+    expect(h.events).toEqual(['count', 'release:invalid']);
+    expect(h.count).toBe(0);
+    h.events = [];
+    expect((await POST(request())).status).toBe(200);
+    expect(h.events).toEqual(['count', 'model', 'finish']);
     expect(h.count).toBe(1);
+  });
+
+  it('an empty reply is given back', async () => {
+    h.model.mockResolvedValueOnce({ content: [{ type: 'text', text: '   ' }] });
+    expect((await POST(request())).status).toBe(200);
+    expect(h.events).toEqual(['count', 'release:invalid']);
   });
 
   it.each(['returned error', 'thrown error', 'malformed result'])('does not invoke the model when admission fails with a %s', async (failure) => {

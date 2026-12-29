@@ -51,6 +51,7 @@ const PAGE_LABELS: Record<string, string> = {
   countries: 'Countries',
   'ai-setup-log': 'AI Setup Log',
   'ai-usage': 'AI Usage',
+  'ace-spend': 'Ace spend',
   'conversation-usage': 'Conversation Usage',
   'platform-settings': 'Platform Settings / Site Announcement / Launch Subscribers',
   'audit-log': 'Audit Log',

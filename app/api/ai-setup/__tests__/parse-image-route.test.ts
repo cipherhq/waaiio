@@ -2,8 +2,9 @@
  * Ace image reading — executable handler tests for POST /api/ai-setup/parse-image.
  *
  * Invokes the real route handler. Anthropic, Supabase auth/ownership, rate
- * limiting and the Ace quota helpers are mocked (consumeAceSetupRequest itself is
- * tested in lib/bot/__tests__/ai-usage-increment.test.ts); file-signature validation and
+ * limiting and the shared Ace admission are mocked (admit/finish/release run for
+ * real against PostgreSQL in lib/__tests__/ace-draft-admission-714.pg.test.ts);
+ * only successful reads count (#1641 S3a, Owner Q6-B). File-signature validation and
  * the sharp re-encode (sanitizeImage) run for real.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -15,7 +16,9 @@ const h = vi.hoisted(() => ({
   biz: { id: 'biz-1', country_code: 'NG', subscription_tier: 'free' } as Record<string, unknown> | null,
   ownerLookups: [] as Array<{ id?: unknown; owner_id?: unknown }>,
   rateLimit: vi.fn(),
-  consumeAceSetupRequest: vi.fn(),
+  admit: vi.fn(),
+  finish: vi.fn(),
+  release: vi.fn(),
   create: vi.fn(),
   serviceClient: { kind: 'service-client' },
 }));
@@ -47,9 +50,13 @@ vi.mock('@/lib/rate-limit', () => ({
   rateLimitResponseAsync: (...args: unknown[]) => h.rateLimit(...args),
 }));
 
-vi.mock('@/lib/bot/ai-tier-guard', () => ({
-  consumeAceSetupRequest: (...args: unknown[]) => h.consumeAceSetupRequest(...args),
+vi.mock('@/lib/ace/admission', async (orig) => ({
+  ...(await orig<typeof import('@/lib/ace/admission')>()),
+  admitAceRequest: (...args: unknown[]) => h.admit(...args),
+  finishAceRequest: (...args: unknown[]) => h.finish(...args),
+  releaseAceRequest: (...args: unknown[]) => h.release(...args),
 }));
+vi.mock('@/lib/ace/settings', async (orig) => ({ ...(await orig<typeof import('@/lib/ace/settings')>()), readAceDraftsSettings: async () => null }));
 
 vi.mock('@anthropic-ai/sdk', () => ({
   default: class {
@@ -63,6 +70,8 @@ vi.mock('@/lib/logger', () => ({
 
 import { POST, maxDuration } from '../parse-image/route';
 import { ACE_IMAGE_MODEL } from '@/lib/ai-setup/image-catalog';
+
+const LOG_ID = '22222222-2222-4222-8222-222222222222';
 
 let smallPng: Buffer;
 
@@ -90,7 +99,9 @@ beforeEach(async () => {
   h.biz = { id: 'biz-1', country_code: 'NG', subscription_tier: 'free' };
   h.ownerLookups = [];
   h.rateLimit.mockReset().mockResolvedValue(null);
-  h.consumeAceSetupRequest.mockReset().mockResolvedValue({ status: 'admitted' });
+  h.admit.mockReset().mockResolvedValue({ status: 'admitted', logId: LOG_ID });
+  h.finish.mockReset().mockResolvedValue(undefined);
+  h.release.mockReset().mockResolvedValue(undefined);
   h.create.mockReset().mockResolvedValue(modelReply({ items: [{ kind: 'product', name: 'Jollof Rice', price: 2500 }] }));
 });
 
@@ -109,7 +120,7 @@ describe('auth, ownership, rate limit and quota', () => {
     expect(h.ownerLookups).toEqual([{ id: 'someone-elses-biz', owner_id: 'user-1' }]);
     expect(h.rateLimit).not.toHaveBeenCalled();
     expect(h.create).not.toHaveBeenCalled();
-    expect(h.consumeAceSetupRequest).not.toHaveBeenCalled();
+    expect(h.admit).not.toHaveBeenCalled();
   });
 
   it('rate limit is keyed per business + user, after the owner check', async () => {
@@ -123,15 +134,15 @@ describe('auth, ownership, rate limit and quota', () => {
     const res = await POST(request());
     expect(res.status).toBe(429);
     expect(h.create).not.toHaveBeenCalled();
-    expect(h.consumeAceSetupRequest).not.toHaveBeenCalled();
+    expect(h.admit).not.toHaveBeenCalled();
   });
 
   it('403 with a clear message when the Ace allowance is exhausted', async () => {
-    h.consumeAceSetupRequest.mockResolvedValue({ status: 'limit', reason: 'Monthly ace setup limit reached (3). Upgrade for more.' });
+    h.admit.mockResolvedValue({ status: 'limit' });
     const res = await POST(request());
     expect(res.status).toBe(403);
     expect((await res.json()).error).toBe('Monthly ace setup limit reached (3). Upgrade for more.');
-    expect(h.consumeAceSetupRequest).toHaveBeenCalledExactlyOnceWith(h.serviceClient, 'biz-1', 'free');
+    expect(h.admit).toHaveBeenCalledExactlyOnceWith(h.serviceClient, 'biz-1', 3, 'photo_reader', ACE_IMAGE_MODEL);
     expect(h.create).not.toHaveBeenCalled();
   });
 });
@@ -194,16 +205,18 @@ describe('model call', () => {
     expect(Math.min(data[0], data[1], data[2])).toBeGreaterThan(240);
   });
 
-  it('502 when the model call fails; the checked image still counts (Owner decision)', async () => {
+  it('502 when the model call fails; the read is given back (only successes count)', async () => {
     h.create.mockRejectedValue(new Error('overloaded'));
     const res = await POST(request());
     expect(res.status).toBe(502);
-    expect(h.consumeAceSetupRequest).toHaveBeenCalledTimes(1);
+    expect(h.admit).toHaveBeenCalledTimes(1);
+    expect(h.release).toHaveBeenCalledExactlyOnceWith(h.serviceClient, LOG_ID, 'biz-1', 'provider_error', { input: null, output: null });
+    expect(h.finish).not.toHaveBeenCalled();
   });
 
   it('counts the image before the model is called', async () => {
     const order: string[] = [];
-    h.consumeAceSetupRequest.mockImplementation(async () => { order.push('count'); return { status: 'admitted' }; });
+    h.admit.mockImplementation(async () => { order.push('count'); return { status: 'admitted', logId: LOG_ID }; });
     h.create.mockImplementation(async () => { order.push('model'); return modelReply({ items: [] }); });
     await POST(request());
     expect(order).toEqual(['count', 'model']);
@@ -211,11 +224,12 @@ describe('model call', () => {
 
   it('counts with the service client (ai_usage writes are service-role only)', async () => {
     await POST(request());
-    expect(h.consumeAceSetupRequest).toHaveBeenCalledWith(h.serviceClient, 'biz-1', 'free');
+    expect(h.admit).toHaveBeenCalledWith(h.serviceClient, 'biz-1', 3, 'photo_reader', ACE_IMAGE_MODEL);
+    expect(h.finish).toHaveBeenCalledWith(h.serviceClient, LOG_ID, 'biz-1', expect.anything());
   });
 
   it('503 and no model call when the image cannot be counted', async () => {
-    h.consumeAceSetupRequest.mockResolvedValue({ status: 'unavailable', reason: 'Ace is unavailable right now. Please try again in a moment.' });
+    h.admit.mockResolvedValue({ status: 'unavailable' });
     const res = await POST(request());
     expect(res.status).toBe(503);
     expect((await res.json()).error).toMatch(/try again/i);
@@ -225,20 +239,22 @@ describe('model call', () => {
   it('does not count an image that fails the byte checks', async () => {
     const res = await POST(request({ bytes: 'not an image', type: 'image/png' }));
     expect(res.status).toBe(400);
-    expect(h.consumeAceSetupRequest).not.toHaveBeenCalled();
+    expect(h.admit).not.toHaveBeenCalled();
     expect(h.create).not.toHaveBeenCalled();
   });
 });
 
 describe('output validation', () => {
-  it('malformed JSON → empty items with a message; the image still counts', async () => {
+  it('malformed JSON → empty items with a message; the read is given back', async () => {
     h.create.mockResolvedValue(modelReply('Sure! Here are the items: {items: [oops'));
     const res = await POST(request());
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.items).toEqual([]);
     expect(body.message).toBeTruthy();
-    expect(h.consumeAceSetupRequest).toHaveBeenCalledTimes(1);
+    expect(h.admit).toHaveBeenCalledTimes(1);
+    expect(h.release).toHaveBeenCalledWith(h.serviceClient, LOG_ID, 'biz-1', 'invalid', expect.anything());
+    expect(h.finish).not.toHaveBeenCalled();
   });
 
   it('output cut off at max_tokens → no items and a "too long, split it" message', async () => {
@@ -246,6 +262,14 @@ describe('output validation', () => {
     const body = await (await POST(request())).json();
     expect(body.items).toEqual([]);
     expect(body.message).toMatch(/too long/i);
+    expect(h.release).toHaveBeenCalledWith(h.serviceClient, LOG_ID, 'biz-1', 'invalid', expect.anything());
+  });
+
+  it('a readable reply that finds nothing still counts', async () => {
+    h.create.mockResolvedValue(modelReply({ items: [] }));
+    expect((await POST(request())).status).toBe(200);
+    expect(h.finish).toHaveBeenCalledTimes(1);
+    expect(h.release).not.toHaveBeenCalled();
   });
 
   it('parses JSON wrapped in a ```json fence', async () => {
@@ -329,7 +353,8 @@ describe('output validation', () => {
   it('increments Ace usage exactly once per image', async () => {
     const res = await POST(request());
     expect(res.status).toBe(200);
-    expect(h.consumeAceSetupRequest).toHaveBeenCalledTimes(1);
-    expect(h.consumeAceSetupRequest).toHaveBeenCalledWith(expect.anything(), 'biz-1', 'free');
+    expect(h.admit).toHaveBeenCalledTimes(1);
+    expect(h.admit).toHaveBeenCalledWith(expect.anything(), 'biz-1', 3, 'photo_reader', ACE_IMAGE_MODEL);
+    expect(h.finish).toHaveBeenCalledTimes(1);
   });
 });

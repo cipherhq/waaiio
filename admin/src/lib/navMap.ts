@@ -106,6 +106,7 @@ export const NAV_AREAS: NavArea[] = [
       { label: 'LLM Logs', path: '/llm-logs', permissionKey: 'llm-logs', icon: BrainCircuit },
       { label: 'AI Setup Log', path: '/ai-setup-log', permissionKey: 'ai-setup-log', icon: Zap },
       { label: 'AI Usage', path: '/ai-usage', permissionKey: 'ai-usage', icon: BrainCircuit },
+      { label: 'Ace spend', path: '/ace-spend', permissionKey: 'ace-spend', icon: Sparkles },
       { label: 'AI Marketplace', path: '/ai-marketplace', permissionKey: 'ai-marketplace', icon: Sparkles },
     ],
   },

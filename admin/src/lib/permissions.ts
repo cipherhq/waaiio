@@ -72,6 +72,7 @@ export const ADMIN_PERMISSIONS: Record<string, AdminRole[]> = {
   'countries': ['admin'],
   'ai-setup-log': ['admin'],
   'ai-usage': ['admin'],
+  'ace-spend': ['admin'],
   'conversation-usage': ['admin'],
   'messaging-credits': ['admin'],
   'platform-settings': ['admin'],

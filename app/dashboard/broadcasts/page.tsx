@@ -13,6 +13,13 @@ import { PageHelp } from '@/components/dashboard/PageHelp';
 import { filterEligibleAudience, eligibleTags, keepEligible, phoneDigits, type EligibleContact } from '@/lib/broadcasts/audience-filter';
 import { SmsEstimate, formatMinor, smsSendable, type SmsEstimateData } from '@/components/dashboard/SmsEstimate';
 import { WhatsappCostEstimate } from '@/components/dashboard/WhatsappCostEstimate';
+import { DraftWithAce, AceSuggestedNote } from '@/components/ace/DraftWithAce';
+import { readyMadeFor } from '@/lib/ace/ready-made-messages';
+import { hasUnfilledBlank, type BroadcastKind } from '@/lib/ace/registry';
+
+/** Broadcast template → message kind, for the ready-made messages and Ace (#1641 F20). */
+const TEMPLATE_KIND: Record<string, BroadcastKind> = { business_update: 'update', business_reminder: 'reminder', business_event: 'event', business_promotion: 'promo' };
+const BLANKS_NOTE = 'Fill in the parts in [brackets] before sending.';
 
 interface BroadcastContact {
   phone: string;
@@ -84,6 +91,9 @@ export default function BroadcastsPage() {
   const [history, setHistory] = useState<BroadcastHistory[]>([]);
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState('');
+  // #1641: text Ace wrote (shows the "check before saving" note until edited) and the ready-made picker.
+  const [aceText, setAceText] = useState<string | null>(null);
+  const [readyMadeOpen, setReadyMadeOpen] = useState(false);
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
   const [sendSummary, setSendSummary] = useState('');
@@ -1039,6 +1049,39 @@ export default function BroadcastsPage() {
             {/* Message */}
             <div className="rounded-xl border border-gray-100 dark:border-gray-700 bg-white dark:bg-gray-800 p-6">
               <h2 className="text-sm font-semibold text-gray-900 dark:text-gray-100">Message</h2>
+              {!smsMode && TEMPLATE_KIND[templateName] && (
+                <div className="mt-3 space-y-3">
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" onClick={() => setReadyMadeOpen(open => !open)} aria-expanded={readyMadeOpen}
+                      className="inline-flex min-h-11 items-center rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-semibold text-gray-800 hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100">
+                      Ready-made messages
+                    </button>
+                    <DraftWithAce businessId={business.id} skill="broadcast_message" kind={TEMPLATE_KIND[templateName]}
+                      buttonLabel="Ace, write it for me" example="20% off all braids this Saturday only"
+                      onDraft={draft => { const text = (draft as { message: string }).message; setMessage(text); setAceText(text); setReadyMadeOpen(false); }} />
+                  </div>
+                  {readyMadeOpen && (
+                    <div className="space-y-3 rounded-lg border border-gray-100 p-3 dark:border-gray-700">
+                      {readyMadeFor(TEMPLATE_KIND[templateName], business.category).map(group => (
+                        <div key={group.id}>
+                          <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">{group.title}</h3>
+                          <ul className="mt-1 space-y-1">
+                            {group.messages.map(text => (
+                              <li key={text}>
+                                <button type="button" onClick={() => { setMessage(text); setAceText(null); setReadyMadeOpen(false); }}
+                                  className="min-h-11 w-full rounded-lg px-3 py-2 text-left text-sm text-gray-800 hover:bg-gray-50 dark:text-gray-100 dark:hover:bg-gray-700">
+                                  {text}
+                                </button>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+              {aceText !== null && message === aceText && <div className="mt-3"><AceSuggestedNote /></div>}
               <textarea
                 value={message}
                 onChange={(e) => setMessage(e.target.value)}
@@ -1053,6 +1096,7 @@ export default function BroadcastsPage() {
                   <p className="text-xs text-gray-400">Just type your message — we handle the rest</p>
                 )}
               </div>
+              {hasUnfilledBlank(message) && <p className="mt-2 text-sm text-amber-700 dark:text-amber-400">{BLANKS_NOTE}</p>}
 
               {smsMode && (
                 <SmsEstimate businessId={business.id} message={message} phones={contacts.map(c => c.phone)} onChange={setSmsEstimate} />
@@ -1113,7 +1157,7 @@ export default function BroadcastsPage() {
 
               <button
                 onClick={sendMode === 'now' ? handleSend : handleSchedule}
-                disabled={sending || !message.trim() || contacts.length === 0 || quotaExceeded || (sendMode === 'schedule' && (!scheduleDate || !scheduleTime)) || (smsMode && !smsSendable(smsEstimate))}
+                disabled={sending || !message.trim() || hasUnfilledBlank(message) || contacts.length === 0 || quotaExceeded || (sendMode === 'schedule' && (!scheduleDate || !scheduleTime)) || (smsMode && !smsSendable(smsEstimate))}
                 className="mt-3 w-full rounded-lg bg-brand px-6 py-3 text-sm font-semibold text-white hover:bg-brand-600 disabled:opacity-50 transition"
               >
                 {quotaExceeded

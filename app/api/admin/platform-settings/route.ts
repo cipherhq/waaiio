@@ -4,6 +4,7 @@ import { createServiceClient } from '@/lib/supabase/service';
 import { logAdminAudit } from '@/lib/admin-audit';
 import { isFeeBankSettingKey } from '@/lib/fee-bank-setting';
 import { TWO_STEP_START_KEY } from '@/lib/platformSettings';
+import { ACE_SETTINGS_KEY, invalidateAceDraftsSettings, parseAceDraftsSettings } from '@/lib/ace/settings';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,6 +25,12 @@ function feeBankProtected() {
 }
 
 /** #1175 S21: the two-step start date is set and cleared only by the step-up protected rollout route. */
+/** #1641 F31: the Ace drafts setting is checked here, server side, before it is saved. */
+function invalidAceDrafts(key: string, value: unknown) {
+  if (key !== ACE_SETTINGS_KEY || parseAceDraftsSettings(value)) return null;
+  return NextResponse.json({ error: 'Ace drafts setting is not valid. Monthly drafts must be whole numbers from 0 to 10000.', code: 'invalid_ace_drafts' }, { status: 400 });
+}
+
 function twoStepProtected() {
   return NextResponse.json(
     { error: 'The two-step start date is changed from the Sign-in help page.', code: 'two_step_protected' },
@@ -73,6 +80,8 @@ export async function PUT(request: NextRequest) {
       { status: 403 },
     );
   }
+  const aceInvalid = invalidAceDrafts(key, value);
+  if (aceInvalid) return aceInvalid;
 
   const supabase = createServiceClient();
   const now = new Date().toISOString();
@@ -106,6 +115,7 @@ export async function PUT(request: NextRequest) {
     return NextResponse.json({ error: 'Setting updated but audit failed — contact engineering' }, { status: 500 });
   }
 
+  if (key === ACE_SETTINGS_KEY) invalidateAceDraftsSettings();
   return NextResponse.json({ success: true });
 }
 
@@ -136,6 +146,8 @@ export async function POST(request: NextRequest) {
       { status: 403 },
     );
   }
+  const aceInvalid = invalidAceDrafts(key, value);
+  if (aceInvalid) return aceInvalid;
 
   const supabase = createServiceClient();
   const now = new Date().toISOString();
@@ -169,6 +181,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Setting created but audit failed — contact engineering' }, { status: 500 });
   }
 
+  if (key === ACE_SETTINGS_KEY) invalidateAceDraftsSettings();
   return NextResponse.json({ success: true });
 }
 

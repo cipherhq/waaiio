@@ -19,6 +19,10 @@ import { HandoffSettings } from './HandoffSettings';
 import { AskSettings } from './AskSettings';
 import { LookupSettings } from './LookupSettings';
 import { TemplateGallery, type SetupChoice } from './TemplateGallery';
+import { DraftWithAce } from '@/components/ace/DraftWithAce';
+import type { AceFlowPlan } from '@/lib/custom-flow-builder/ace-plan';
+
+const ACE_FLOW_NOTE = 'Ace made this draft. Check each step, fill your lists, then press Go live.';
 import { Walkthrough } from './Walkthrough';
 import { Field, HelpTip, buttonClass, cardClass, inputClass, lavenderClass } from './ui';
 import { BUSINESS_FIELDS,businessValue,type BusinessField,type DataTable } from '@/lib/bot/custom-flow/data';
@@ -82,6 +86,9 @@ export function FlowBuilder({ businessId,businessDetails={},country }: Props) {
   const tableDirty = listEditorDirty || Object.values(entryDirty).some(Boolean);
   // 'gallery' only shows the picture cards; a choice opens the setup form.
   const [setup,setSetup] = useState<SetupChoice|'gallery'|null>(null);
+  // #1641: Ace's plan for the setup form, and the flow Ace made (its note shows while it is open).
+  const [acePlan,setAcePlan] = useState<AceFlowPlan|null>(null);
+  const [aceFlowId,setAceFlowId] = useState<string|null>(null);
   const setupForm = setup !== null && setup !== 'gallery';
   const [advanced,setAdvanced] = useState(false);
   useDirtyNavigation(dirty || tableDirty || setupForm);
@@ -500,13 +507,22 @@ export function FlowBuilder({ businessId,businessDetails={},country }: Props) {
       </fieldset>}
 
       {/* Centre: gallery or setup, or the flow canvas right beside the palette. */}
-      {showGallery && <div className={`${cardClass} order-3 min-w-0 lg:order-none lg:col-start-2 lg:row-start-1`}><TemplateGallery disabled={dirty || tableDirty || busy || loading} onPick={choice => setSetup(choice)} onClose={draft ? () => setSetup(null) : undefined} /></div>}
-      {setupForm && <div className="order-3 min-w-0 lg:order-none lg:col-start-2 lg:row-start-1"><FlowSetup businessId={businessId} template={setup as SetupChoice} onBusyChange={setSetupBusy} onCancel={()=>setSetup(null)} onCreated={flow=>{setRows(current=>[flow,...current.filter(item=>item.id!==flow.id)]);choose(flow);setSetup(null);setListsVersion(v=>v+1);
+      {showGallery && <div className={`${cardClass} order-3 min-w-0 lg:order-none lg:col-start-2 lg:row-start-1`}><TemplateGallery disabled={dirty || tableDirty || busy || loading} onPick={choice => { setAcePlan(null); setSetup(choice); }} onClose={draft ? () => setSetup(null) : undefined}
+        first={!(dirty || tableDirty || busy || loading) && <DraftWithAce businessId={businessId} skill="custom_flow" buttonLabel="Draft with Ace"
+          example="A menu for our church retreat: programme by day, where to stay, and questions people ask. Let people give an offering."
+          onDraft={plan => { setAcePlan(plan as AceFlowPlan); setSetup('blank'); }}
+          frame={content => <li className="flex h-full flex-col gap-3 rounded-2xl border border-dashed border-brand-300 bg-white p-4 dark:border-brand-700 dark:bg-gray-800">
+            <span className="block font-semibold text-gray-900 dark:text-gray-100">Describe your flow</span>
+            <span className="block text-sm text-gray-600 dark:text-gray-400">Tell Ace what you want. You see the plan before anything is made.</span>
+            {content}
+          </li>} />} /></div>}
+      {setupForm && <div className="order-3 min-w-0 lg:order-none lg:col-start-2 lg:row-start-1"><FlowSetup key={acePlan?'ace':'template'} businessId={businessId} template={setup as SetupChoice} acePlan={acePlan??undefined} onBusyChange={setSetupBusy} onCancel={()=>{setAcePlan(null);setSetup(null);}} onCreated={flow=>{setRows(current=>[flow,...current.filter(item=>item.id!==flow.id)]);choose(flow);setSetup(null);setListsVersion(v=>v+1);setAceFlowId(acePlan?flow.id:null);setAcePlan(null);
           // Land on filling in (#1107): the first list step's "+ Add" button, once its list has loaded.
           const first=flow.definition.nodes.find(node=>node.type==='lookup');if(first)focusNext.current={id:`add-entry-${first.id}`};}}/></div>}
       {editing && <>
         <fieldset disabled={busy} className="order-3 min-w-0 space-y-4 lg:order-none lg:col-start-2 lg:row-start-1">
           <div>
+            {aceFlowId && row?.id === aceFlowId && <p role="status" className="mb-2 rounded-lg bg-brand-50 px-3 py-2 text-sm text-brand-800 dark:bg-brand-900/30 dark:text-brand-200">{ACE_FLOW_NOTE}</p>}
             <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100">Buttons and steps</h2>
             <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">{editable ? 'Each button leads to a step. Select Edit to change its words, and fill your lists right on their steps.' : 'Built from your sections. Select Edit to change any words, and fill your lists right on their steps.'}</p>
           </div>
