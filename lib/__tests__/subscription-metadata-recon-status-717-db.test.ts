@@ -228,6 +228,22 @@ describe('before M717 (its rollback applied) and after M717 (applied again)', ()
     expect(rows).toEqual([{ status: 'reconciliation_required', event_type: 'unresolved_recurring_charge' }]);
   });
 
+  it('after: an unpaid invoice.update saves the email_token without taking the invoice claim', async () => {
+    const token = `tok_${randomUUID().replace(/-/g, '')}`;
+    const ref = `T-unpaid-${randomUUID()}`;
+    expect((await signed('invoice.update', {
+      domain: 'test', invoice_code: code('INV'), amount: PRICE_MINOR, status: 'pending', paid: false,
+      subscription: { status: 'active', subscription_code: before.subCode, email_token: token, amount: PRICE_MINOR },
+      customer: { customer_code: before.cust, email: 'owner@example.test' },
+      transaction: { reference: ref, status: 'pending', amount: PRICE_MINOR, currency: 'NGN' },
+    })).status).toBe(200);
+    const [saved] = await q(`SELECT metadata FROM public.subscriptions WHERE business_id = $1`, [before.biz]);
+    expect(saved.metadata).toEqual({ email_token: token });
+    // No claim taken, so a paid invoice.update for the same reference can still renew.
+    expect(await q(`SELECT 1 FROM public.processed_webhook_events WHERE event_id = $1`, [`paystack-invoice.update-${ref}`])).toEqual([]);
+    expect(await q(`SELECT 1 FROM public.processed_webhook_events WHERE event_type = 'invoice.create'`)).toEqual([]);
+  });
+
   it('after: invoice.create saves the email_token (never logged) and the downgrade cancels at Paystack with it', async () => {
     const token = `tok_${randomUUID().replace(/-/g, '')}`;
     const output: string[] = [];

@@ -35,6 +35,8 @@ vi.mock('@/lib/platformSettings', () => ({
 vi.mock('@/lib/email/client', () => ({ sendEmail: async () => { h.emails += 1; return { sent: true }; } }));
 vi.mock('@sentry/nextjs', () => ({ captureException: vi.fn(), captureMessage: vi.fn() }));
 
+import * as Sentry from '@sentry/nextjs';
+import { resetFailureThrottle } from '@/lib/observability/report-failure';
 import { pool, q, user, shop } from './fixtures/late-payment-world';
 import { supabaseOverPg } from './helpers/supabase-over-pg';
 import { runOnboardingVerify } from '@/lib/onboarding/verify-subscription';
@@ -93,6 +95,12 @@ const subscriptionCreate = (cust: string, subCode: string) => signed('subscripti
   plan: { plan_code: 'PLN_synthetic', interval: 'monthly', currency: 'NGN', amount: PRICE_MINOR },
   customer: { customer_code: cust, email: 'owner@example.test' },
 });
+
+/** The reasons subscription.create reported to Sentry when it failed closed (errorCode tag). */
+const linkFailureReasons = () => vi.mocked(Sentry.captureException).mock.calls
+  .map((c) => (c[1] as { tags?: Record<string, unknown> } | undefined)?.tags)
+  .filter((t) => t?.op === 'paystack.subscription_create_link')
+  .map((t) => t?.errorCode);
 
 async function subRow(biz: string) {
   const [row] = await q(`SELECT id, status::text AS status, gateway, paystack_customer_code, paystack_subscription_code,
@@ -233,9 +241,13 @@ describe('Paystack renewal linking on real PostgreSQL', () => {
       VALUES ($1, 'growth', 'pending', 'paystack', 'NGN', $2, 'month', $3, now(), now() + interval '30 days')`, [b.biz, PRICE_MINOR / 100, cust]);
     const aCode = code('SUB');
     const bCode = code('SUB');
-    // Either shop's subscription.create arriving now is ambiguous: fail closed, Paystack retries.
+    // Same plan, so either shop's subscription.create arriving now is ambiguous: fail closed, Sentry
+    // is told, Paystack retries.
+    vi.mocked(Sentry.captureException).mockClear();
+    resetFailureThrottle();
     expect((await subscriptionCreate(cust, bCode)).status).toBe(500);
     expect((await subscriptionCreate(cust, aCode)).status).toBe(500);
+    expect(linkFailureReasons()).toContain('ambiguous');
     expect((await subRow(a.biz)).paystack_subscription_code).toBeNull();
     expect((await subRow(b.biz)).paystack_subscription_code).toBeNull();
     // B's checkout is abandoned (row expires): A is now the only live row and links on the retry.
@@ -243,6 +255,24 @@ describe('Paystack renewal linking on real PostgreSQL', () => {
     expect((await subscriptionCreate(cust, aCode)).status).toBe(200);
     expect((await subRow(a.biz)).paystack_subscription_code).toBe(aCode);
     expect((await subRow(b.biz)).paystack_subscription_code).toBeNull();
+  });
+
+  it("two shops of one owner on different plans: the active shop links while the other's checkout is pending", async () => {
+    const cust = code('CUS');
+    const a = await world(cust);
+    const b = await world(cust);
+    expect((await fromBrowser(a)).status).toBe(200);
+    // B's checkout is for a different amount (another plan) and still pending: it cannot be A's subscription.
+    await q(`INSERT INTO public.subscriptions (business_id, plan, status, gateway, currency, amount, billing_interval, paystack_customer_code,
+      current_period_start, current_period_end)
+      VALUES ($1, 'business', 'pending', 'paystack', 'NGN', $2, 'month', $3, now(), now() + interval '30 days')`, [b.biz, PRICE_MINOR / 100 + 50, cust]);
+    vi.mocked(Sentry.captureException).mockClear();
+    resetFailureThrottle();
+    const aCode = code('SUB');
+    expect((await subscriptionCreate(cust, aCode)).status).toBe(200);
+    expect((await subRow(a.biz)).paystack_subscription_code).toBe(aCode);
+    expect((await subRow(b.biz)).paystack_subscription_code).toBeNull();
+    expect(Sentry.captureException).not.toHaveBeenCalled();
   });
 
   it("subscription.create whose plan amount or interval differs from the one unlinked row links nothing", async () => {
@@ -253,8 +283,11 @@ describe('Paystack renewal linking on real PostgreSQL', () => {
       plan: { plan_code: 'PLN_synthetic', interval, currency: 'NGN', amount },
       customer: { customer_code: w.cust, email: 'owner@example.test' },
     });
+    vi.mocked(Sentry.captureException).mockClear();
+    resetFailureThrottle();
     expect((await other(code('SUB'), PRICE_MINOR + 100, 'monthly')).status).toBe(500);
     expect((await other(code('SUB'), PRICE_MINOR, 'annually')).status).toBe(500);
+    expect(linkFailureReasons()).toEqual(['plan_mismatch', 'plan_mismatch']);
     expect((await subRow(w.biz)).paystack_subscription_code).toBeNull();
     const subCode = code('SUB');
     expect((await subscriptionCreate(w.cust, subCode)).status).toBe(200);

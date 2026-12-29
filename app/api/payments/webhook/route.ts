@@ -182,11 +182,11 @@ export async function POST(request: NextRequest) {
                   .limit(2);
                 if (linked.error) return { data: null, error: linked.error };
                 if ((linked.data ?? []).length === 1) return { data: linked.data![0], error: null };
-                // Otherwise only the ONE unlinked Paystack row of this customer, and only when it is
-                // active and its amount and interval match Paystack's plan. A customer code can belong
-                // to several shops (one owner email), so ANY other unlinked row of that customer that is
-                // still live (pending checkout, active or past_due) makes it ambiguous: nothing is
-                // linked (fail closed) and Paystack retries until only one candidate is left.
+                // Otherwise the customer's live unlinked Paystack rows (active, pending checkout or
+                // past_due) whose amount and interval match Paystack's plan. A customer code can belong to
+                // several shops (one owner email): rows on another plan cannot be this subscription, so
+                // they never block it. More than one matching row, or a matching row that is not active
+                // yet, is ambiguous: nothing is linked (fail closed), Sentry is told, Paystack retries.
                 const candidates = await supabase
                   .from('subscriptions')
                   .select('id, business_id, paystack_subscription_code, current_period_end, status, amount, billing_interval')
@@ -194,26 +194,28 @@ export async function POST(request: NextRequest) {
                   .eq('gateway', 'paystack')
                   .in('status', ['active', 'pending', 'past_due'])
                   .is('paystack_subscription_code', null)
-                  .limit(3);
+                  .limit(50);
                 if (candidates.error) return { data: null, error: candidates.error };
                 const rows = candidates.data ?? [];
-                if (rows.length > 1) {
-                  logger.error('[PAYSTACK-WEBHOOK] subscription.create: customer_code matches more than one unlinked subscription', {
-                    subCode, custCode, candidates: rows.map((r) => r.id),
-                  });
-                  return { data: null, error: null } as { data: null; error: null };
-                }
-                const row = rows[0];
-                if (!row || row.status !== 'active') return { data: null, error: null } as { data: null; error: null };
+                if (rows.length === 0) return { data: null, error: null } as { data: null; error: null };
                 const plan = data.plan as Record<string, unknown> | undefined;
                 const providerMinor = Number(data.amount ?? plan?.amount);
                 const providerInterval = ({ monthly: 'month', quarterly: 'quarter', annually: 'year' } as Record<string, string>)[String(plan?.interval ?? '')];
-                if (!(Math.abs(providerMinor / 100 - Number(row.amount)) <= 0.01) || providerInterval !== (row.billing_interval ?? 'month')) {
-                  logger.error('[PAYSTACK-WEBHOOK] subscription.create: plan amount/interval does not match the unlinked subscription', {
-                    subCode, custCode, subscriptionId: row.id,
+                const samePlan = rows.filter((r) => Math.abs(providerMinor / 100 - Number(r.amount)) <= 0.01
+                  && providerInterval === (r.billing_interval ?? 'month'));
+                const failClosed = (reason: string) => {
+                  reportFailure(new Error(`paystack subscription.create not linked: ${reason}`), {
+                    area: 'payment_webhook', op: 'paystack.subscription_create_link', gateway: 'paystack', errorCode: reason,
+                  });
+                  logger.error('[PAYSTACK-WEBHOOK] subscription.create not linked', {
+                    reason, subCode, custCode, candidates: rows.map((r) => r.id),
                   });
                   return { data: null, error: null } as { data: null; error: null };
-                }
+                };
+                if (samePlan.length === 0) return failClosed('plan_mismatch');
+                if (samePlan.length > 1) return failClosed('ambiguous');
+                const row = samePlan[0];
+                if (row.status !== 'active') return failClosed('not_active');
                 return { data: row, error: null };
               })()
             : subCode
@@ -641,10 +643,24 @@ export async function POST(request: NextRequest) {
         wh.ignored('Invoice event without a transaction reference or invoice code');
         return NextResponse.json({ received: true });
       }
-      // Only a paid, successful invoice can renew. Anything else is acknowledged WITHOUT a claim, so
-      // it cannot use up the claim key of the paid invoice.update that may follow on the same reference.
-      if (!(data.paid === true && data.status === 'success')) {
-        wh.ignored('Unpaid invoice.update');
+      // Only a paid, successful invoice.update can renew. Anything else (invoice.create, or an unpaid
+      // update) is handled WITHOUT a claim, so it cannot use up the claim key of the paid invoice.update
+      // that may follow on the same reference. Without a renewal the handler only saves the email_token,
+      // an idempotent write, so a redelivery needs no claim.
+      if (!(event === 'invoice.update' && data.paid === true && data.status === 'success')) {
+        let tokenOutcome: { status: number; error?: string };
+        try {
+          const { handlePaystackInvoiceEvent } = await import('@/lib/payments/paystack-renewal');
+          const { verifyPaystackTransaction } = await import('@/lib/payments/paystack-recurring');
+          tokenOutcome = await handlePaystackInvoiceEvent(supabase, event, data, verifyPaystackTransaction);
+        } catch (tokenErr) {
+          reportFailure(tokenErr, { area: 'payment_webhook', op: 'paystack.invoice_email_token', gateway: 'paystack' });
+          tokenOutcome = { status: 500, error: 'Invoice processing failed' };
+        }
+        if (tokenOutcome.status !== 200) {
+          return NextResponse.json({ error: tokenOutcome.error ?? 'Processing incomplete' }, { status: tokenOutcome.status });
+        }
+        wh.ignored('Unpaid invoice: no renewal');
         return NextResponse.json({ received: true });
       }
       const invEventId = `paystack-${event}-${invKey}`;
