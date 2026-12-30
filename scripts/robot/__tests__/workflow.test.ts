@@ -42,7 +42,11 @@ describe('live-robot.yml', () => {
     expect(wf.jobs.report.environment).toBe('live-robot');
     expect(wf.jobs.j3.environment).toBeUndefined();
     expect(JSON.stringify(wf.jobs.j3)).not.toMatch(/secrets\./);
-    expect(wf.jobs.report.steps.map(s => s.run ?? '').join('\n')).toMatch(/npm ci --ignore-scripts/);
+    for (const job of Object.values(wf.jobs)) {
+      const runs = job.steps.map(s => s.run ?? '').join('\n');
+      expect(runs).toMatch(/npm ci --ignore-scripts/);
+      expect(runs).not.toMatch(/npm ci(?! --ignore-scripts)/);
+    }
     expect(raw).not.toMatch(/echo[^\n]*\$\{?ROBOT_ALERT/);
   });
 
@@ -62,6 +66,11 @@ describe('live-robot.yml', () => {
     expect(checks.run).toMatch(/trap 'rm -f -- "\$RAW"/);
     expect(raw).not.toMatch(/upload-artifact/);
     expect(wf.jobs.j3.outputs).toEqual({ checks: '${{ steps.checks.outputs.checks }}' });
+    // F11: the non-GET labels go to the run summary through the strict writes command, then the file is deleted.
+    const run = wf.jobs.j3.steps.find(s => s.name?.startsWith('Run J3'))!;
+    expect(run.env?.ROBOT_WRITES_FILE).toBe('${{ runner.temp }}/j3-writes.txt');
+    expect(checks.run).toContain('npx tsx scripts/robot/report-run.ts writes "$WRITES" >> "$GITHUB_STEP_SUMMARY"');
+    expect(checks.run).toMatch(/trap 'rm -f -- "\$RAW" "\$WRITES"/);
   });
 
   it('guards the J3 job against any secret, including the alert variables', () => {
