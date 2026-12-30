@@ -24,28 +24,13 @@ const nextConfig = {
       dynamic: 30,
       static: 180,
     },
-    // Explicitly retain PDFKit's data (the sRGB colour profile) and its standard fonts
-    // (js/standard-fonts/*.cjs, loaded by a runtime require since PDFKit 0.21) for every
-    // current server route that can reach
-    // a PDFKit generator, including dynamic send-confirmation paths.
+    // Retain PDFKit's data (the sRGB colour profile) and its standard fonts for every
+    // server route. PDFKit 0.21 loads js/standard-fonts/*.cjs through a runtime
+    // require that the file tracer cannot follow, and many routes reach a PDF
+    // generator indirectly (payment confirmation -> post-completion -> receipt), so a
+    // hand-kept route list goes stale. The two folders add about 190 KB per function.
     outputFileTracingIncludes: {
-      '/api/receipts/generate': ['./node_modules/pdfkit/js/data/**/*', './node_modules/pdfkit/js/standard-fonts/**/*'],
-      '/api/invoices/pdf/[id]': ['./node_modules/pdfkit/js/data/**/*', './node_modules/pdfkit/js/standard-fonts/**/*'],
-      '/api/invoices/send': ['./node_modules/pdfkit/js/data/**/*', './node_modules/pdfkit/js/standard-fonts/**/*'],
-      '/api/contracts/submit': ['./node_modules/pdfkit/js/data/**/*', './node_modules/pdfkit/js/standard-fonts/**/*'],
-      '/api/webhook/meta-cloud': ['./node_modules/pdfkit/js/data/**/*', './node_modules/pdfkit/js/standard-fonts/**/*'],
-      '/api/bookings/[id]/status': ['./node_modules/pdfkit/js/data/**/*', './node_modules/pdfkit/js/standard-fonts/**/*'],
-      '/api/queue/call-next': ['./node_modules/pdfkit/js/data/**/*', './node_modules/pdfkit/js/standard-fonts/**/*'],
-      '/api/queue/update': ['./node_modules/pdfkit/js/data/**/*', './node_modules/pdfkit/js/standard-fonts/**/*'],
-      '/api/integrations/external-booking': ['./node_modules/pdfkit/js/data/**/*', './node_modules/pdfkit/js/standard-fonts/**/*'],
-      '/api/payments/webhook': ['./node_modules/pdfkit/js/data/**/*', './node_modules/pdfkit/js/standard-fonts/**/*'],
-      '/api/payments/stripe-webhook': ['./node_modules/pdfkit/js/data/**/*', './node_modules/pdfkit/js/standard-fonts/**/*'],
-      '/api/payments/square-webhook': ['./node_modules/pdfkit/js/data/**/*', './node_modules/pdfkit/js/standard-fonts/**/*'],
-      '/api/payments/paypal-webhook': ['./node_modules/pdfkit/js/data/**/*', './node_modules/pdfkit/js/standard-fonts/**/*'],
-      '/api/webhooks/flutterwave': ['./node_modules/pdfkit/js/data/**/*', './node_modules/pdfkit/js/standard-fonts/**/*'],
-      '/api/cron/payment-reconciliation': ['./node_modules/pdfkit/js/data/**/*', './node_modules/pdfkit/js/standard-fonts/**/*'],
-      '/api/cron/retry-failed-charges': ['./node_modules/pdfkit/js/data/**/*', './node_modules/pdfkit/js/standard-fonts/**/*'],
-      '/api/dashboard/pending-transfers/[id]': ['./node_modules/pdfkit/js/data/**/*', './node_modules/pdfkit/js/standard-fonts/**/*'],
+      '/**': ['./node_modules/pdfkit/js/data/**/*', './node_modules/pdfkit/js/standard-fonts/**/*'],
     },
   },
   // Web storefront domain, waaiio.shop (Owner 2026-12-24). Inert until
