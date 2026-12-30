@@ -1,3 +1,31 @@
+## 2026-12-30 — PDF library upgraded to pdfkit 0.21 by hand
+
+- **What changed:**
+  - `pdfkit` goes from ^0.15.0 to ^0.21.0 (`package.json`, `package-lock.json`). The lockfile was made with the project's pinned npm 11.6.2.
+  - PDFKit 0.21 loads its standard fonts from `js/standard-fonts/*.cjs` with a runtime require that the file tracer can't follow. The hand-kept list of 17 routes in `next.config.mjs` `outputFileTracingIncludes` missed 11 entry points that reach a PDF generator indirectly, such as the web-shop receipt download and several payment-confirmation paths that send receipts. It is replaced by one `'/**'` entry that bundles `js/data` and `js/standard-fonts` with every server route, about 190 KB per function.
+  - `lib/pdf/__tests__/pdfkit-packaging-config.test.ts` checks that the catch-all entry exists and that no per-route entry is left to drift.
+  - The Dependabot hold on `pdfkit` (`.github/dependabot.yml`) is removed, since the reason for it is fixed.
+- **What it affects:** every generated PDF: receipts, invoices, contracts, tickets and statements.
+- **Proof:**
+  - In a production `next build`, all 734 traced server files that load `pdfkit.node.mjs` also carry the 14 standard-font files, the glyph-names chunk and the sRGB profile. That includes `/api/web-shop/order/[id]/receipt`, the BYO and Titan DVA webhooks, public booking create and `/payment-success`.
+  - A sample receipt rendered correctly.
+  - All 13 PDF test files pass (153 tests).
+- **What could break:**
+  - Every serverless function is about 190 KB larger, including the ones that never make a PDF.
+  - If a future pdfkit release moves its font folder again, the build would still pass but PDFs would fail to load their fonts. The font-loading test and a staging receipt check catch that.
+  - Patch and minor updates of `pdfkit` now come through Dependabot again.
+
+## 2026-12-30 — Retired AI model name replaced; Paystack changelog becomes a check-by-hand item
+
+- **What changed:**
+  - `shortest.config.ts` and `admin/shortest.config.ts` now use `claude-sonnet-5-6`. The old `claude-sonnet-4-20250514` was retired by Anthropic on 2026-06-15.
+  - The provider registry (`docs/ops/provider-registry.json`) drops the retired entry and records both configs under Sonnet 5.6.
+  - The weekly outside-change watcher (`scripts/ops/outside-change-watch.mjs`) no longer fetches Paystack's API changelog. paystack.com refuses automated requests (HTTP 403 on every docs page), and the watcher does not try to get around that. The page is instead listed under "Check by hand" in the monthly digest, and the run summary shows it as CHECK BY HAND rather than BROKEN. Paystack's status feed is still read automatically.
+- **What it affects:** only the end-to-end test tool and the watcher's GitHub issues. The app's own AI calls are unchanged.
+- **What could break:**
+  - If paystack.com opens up again, the watcher will not notice by itself. To fetch the page again, remove the `manual` line from its source.
+  - The watcher tests now add a retired-model entry themselves through a test-only `registry` option on `runWatch`.
+
 ## 2026-12-30 — Website WhatsApp button goes to the Owner's own number
 
 - **What changed:** the floating green WhatsApp button on the public website pages now opens a chat with the Owner's own US number (+1 571 274 6425) instead of the shared Waaiio bot number (+1 202 922 6251). The pre-filled message is unchanged. This is the Owner's decision of 2026-12-30, made in the coordinator chat. It reverses the 2026-05-15 move of this button to the shared number.
