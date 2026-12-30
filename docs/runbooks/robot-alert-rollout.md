@@ -12,6 +12,8 @@ these variables, so there the route always refuses and the check does nothing.
 | 3 | Add the production variables below in Vercel, then redeploy | | |
 | 4 | Create the GitHub environment `live-robot` and add the live robot's token to it (section 4) | | |
 | 5 | First manual run of `Live app robot` (J3, production pages, read-only); post its non-GET request list on #1666 | | |
+| 5a | Create the four QA shops on staging with `scripts/qa-shops/seed.ts --apply` (section 5) | | |
+| 5b | Add J2's staging login and inbox secrets to `live-robot` (section 5); manual run with J2 | | |
 | 6 | Switch on the daily timer: repository variable `LIVE_ROBOT_SCHEDULE_ON` = `true` | | |
 
 ## 1. Migration
@@ -60,3 +62,17 @@ every call and the daily check does nothing. **Undo:** remove the variables and 
 - After the first manual run, post on #1666 the names (not values) of the `live-robot` environment's secrets and its
   branch rule, and the run's "non-GET requests" notes (method, origin and path only). Any request found there is
   reviewed and added to `PRODUCTION_WRITE_ALLOWLIST` with a reason, or fixed. The list is expected to stay empty.
+
+## 5. Staging QA shops and J2 (salon booking)
+
+- **QA shops (staging only).** Dry run first: `npx tsx scripts/qa-shops/seed.ts` prints the plan and writes nothing.
+  Then, with the staging Supabase URL, the staging service key and one owner email and password per shop
+  (`QA_<KITCHEN|SALON|BOUTIQUE|LOUNGE>_OWNER_EMAIL` / `_PASSWORD`, Owner-controlled addresses), run it with `--apply`.
+  It refuses production and any database without the staging shared number, never overwrites a row, and can be run
+  again safely. QA Kitchen is Pro and QA Salon Premium by one seeded `subscriptions` row each (Owner decision
+  2026-12-30). All four start on the Waaiio-owned payment route. QA Boutique becomes merchant-connected only after the
+  Owner connects a Stripe test account through staging's own connect flow.
+- **J2 secrets** in the `live-robot` environment: `ROBOT_QA_SALON_EMAIL` and `ROBOT_QA_SALON_PASSWORD` (QA Salon's
+  staging owner login), `ROBOT_INBOX_USER` and `ROBOT_INBOX_APP_PASSWORD` (the Owner's inbox, an app password with
+  read access only). Repository variable `ROBOT_INBOX_HOST` is the inbox's IMAP host. Each run books with its own
+  `+run<id>` address on that inbox. **Undo:** delete the secrets; J2 then fails closed and the run alerts.
