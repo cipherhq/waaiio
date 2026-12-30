@@ -1,3 +1,138 @@
+## 2026-12-30 — Website WhatsApp button goes to the Owner's own number
+
+- **What changed:** the floating green WhatsApp button on the public website pages now opens a chat with the Owner's own US number (+1 571 274 6425) instead of the shared Waaiio bot number (+1 202 922 6251). The pre-filled message is unchanged. This is the Owner's decision of 2026-12-30, made in the coordinator chat. It reverses the 2026-05-15 move of this button to the shared number.
+- **Files:** `app/(marketing)/layout.tsx`.
+- **Affects:** only that floating button. The site footer WhatsApp icon and the Contact page keep the shared number (Owner chose "Floating button only"). The bot, onboarding, support and shop return links are unchanged.
+- **What could break:** website visitors who tap the button now reach a person instead of the Waaiio bot, so messages there are answered by hand.
+
+## 2026-12-30 — Weekly outside-change watcher (#1664 slice 3)
+
+- **What changed:** a weekly GitHub Actions job (`Outside-change watcher`, Mondays 06:23 UTC, or by hand with an optional dry run) reads the public notice pages of the providers in `docs/ops/provider-registry.json`: Anthropic model deprecations, Meta Graph API versions, the WhatsApp Business Platform changelog, the Stripe API changelog and upgrades pages, the Paystack API changelog, and planned maintenance on the Paystack status feed. It scores what it finds with the fixed 1–10 rules in #1664 F10. Each finding opens one issue labelled `outside-change`, or adds a comment to the open issue for the same item, so it never opens a duplicate. Every open warning is re-scored each week, including ones with no deadline. As a deadline nears, the issue is re-scored and re-titled, and if the provider moves a deadline, the new date is written into the issue. An Owner `score:N` label overrides the score. A notice that names a registered value joins that value's issue and keeps the higher of the two scores. A source the job cannot read opens a "watcher broken" issue (score 6), which closes once the source reads again. If the source breaks again after that, a new "watcher broken" issue opens. A "watcher broken" issue the Owner closes while the source is still broken stays closed. One monthly digest issue lists major-version lags from `npm outdated` (if that output is empty or an npm error, the digest says it could not be read), the score-1 items and the open warnings; the previous month's digest is closed. State is kept only in those issues and the registry. Fetched text is treated as data: it is length-capped, Markdown-escaped and has `@` neutralised; links must stay on the source's own site, and nothing is passed to an AI model. The job uses only the built-in token, with `contents: read` and `issues: write`, actions pinned to commit SHAs, and `npm ci --ignore-scripts`.
+- **Also (slice 2 follow-ups):** `node scripts/ops/provider-registry.mjs check` now fails when it scans zero files. A new test checks that the registry rejects a Claude model ID listed twice.
+- **Files:** `.github/workflows/outside-change-watch.yml`, `scripts/ops/outside-change-watch.mjs`, `scripts/ops/__tests__/outside-change-watch.test.ts`, `scripts/ops/__tests__/fixtures/outside-change/*` (synthetic page copies), `scripts/ops/provider-registry.mjs`, `scripts/ops/__tests__/provider-registry.test.ts`, `scripts/ci-main-app-tests.sh` (`test -f` guard).
+- **Affects:** GitHub issues only. No app, bot, payment or database code. Not a required check; `ci.yml` is unchanged.
+- **What could break:** a provider changing its page layout turns that source into a "watcher broken" issue until its parser is updated. From the build machine, `paystack.com` refused automated requests (HTTP 403). If GitHub's runners are refused as well, the Paystack changelog shows as a standing "watcher broken" issue. The Paystack status feed still works. Meta sends an older markdown copy of its pages when markdown is acceptable, so the Meta sources ask for HTML only.
+
+## 2026-12-30 — Provider version registry and CI scan (#1664 slice 2)
+
+- **What changed:** adds a checked-in list of the outside versions Waaiio depends on (`docs/ops/provider-registry.json`): Meta Graph API `v22.0`, Anthropic models `claude-haiku-4-5-20251001`, `claude-sonnet-5-6` and `claude-sonnet-4-20250514`, the Stripe account and webhook versions (unpinned, to be filled from the Dashboard), and Paystack (unversioned). Each entry has keywords, deadline, check date and source link. A dependency-free text scan (`scripts/ops/provider-registry.mjs`) generates the file list for each entry (`list`) and fails CI (`check`) when non-test code uses a Graph version, model ID or Stripe version that has no entry. Values only in test files are listed, never a failure; the registry, the script and the test fixtures are not scanned.
+- **Files:** `docs/ops/provider-registry.json`, `scripts/ops/provider-registry.mjs`, `scripts/ops/__tests__/provider-registry.test.ts`, `scripts/ops/__tests__/fixtures/unregistered-values.ts`, `.github/workflows/ci.yml` (one step in the existing "Engineering governance" job; no job renamed or added), `scripts/ci-main-app-tests.sh` (`test -f` guard for the new test).
+- **Affects:** CI only. No app, bot, payment or database code. Required check names are unchanged.
+- **What could break:** a PR that adds a new Graph API version, Anthropic model ID or Stripe API version in non-test code now fails "Engineering governance" until it adds a registry entry. Finding while building: the end-to-end test tool config (`shortest.config.ts`, `admin/shortest.config.ts`) uses `claude-sonnet-4-20250514`, which Anthropic retired on 2026-06-15; it is registered as retired and left for a separate fix.
+
+## 2026-12-30 — Live app robot, slice 3b: J2 salon booking on staging, QA-shop seed, inbox reader
+
+- **What changed:**
+  - **J2** (#1666 r5 F3): a customer books QA Salon's deposit service on staging, proves the email with the code Waaiio sends (read from the Owner's inbox, this run's own `+run<id>` address), pays the deposit with Stripe's published test card, and the merchant sees the deposit paid. Before the first write J2 checks the exact staging origin, the deployed build (release identity, exact SHA, staging database) and that the shop is QA Salon by id and name. Requests to production Waaiio are aborted and fail the run.
+  - **Workflow.** A J2 job in the `live-robot` environment, installed without install scripts. Its four secrets are referenced by name on the run step only. The report covers J2 and J3 and names the staging build.
+  - **Inbox reader** on `imapflow` 2.15.1 (dev dependency, pinned exactly), used only by the robot. It connects only to an IMAP host on the fixed in-code list `ROBOT_INBOX_ALLOWED_HOSTS`, which stays empty, so J2 fails closed, until the Owner's provider is added in a reviewed PR. It reads envelopes from Waaiio's sender to this run's address, read-only, and logs out on every path.
+  - **QA-shop seed** (#1665 S8): `scripts/qa-shops/seed.ts` creates QA Kitchen, QA Salon, QA Boutique and QA Lounge on staging the way sign-up does. Pro and Premium come from one seeded `subscriptions` row each (Owner decision 2026-12-30). All four start on the Waaiio-owned route; no connected account is faked.
+  - **Target guard:** the four QA shops have fixed ids; J1 and J2 refuse every other shop.
+- **Files:**
+  - Robot: `e2e/robot/salon-booking.spec.ts`, `scripts/robot/inbox.ts`, `scripts/robot/staging-journey-guard.ts`, `scripts/robot/target-guard.ts`, `.github/workflows/live-robot.yml`, `package.json`, `package-lock.json`.
+  - Seed: `scripts/qa-shops/shops.ts`, `scripts/qa-shops/seed.ts`.
+  - Tests: `scripts/robot/__tests__/inbox.test.ts`, `scripts/robot/__tests__/staging-journey-guard.test.ts`, `scripts/robot/__tests__/target-guard.test.ts`, `scripts/robot/__tests__/workflow.test.ts`, `scripts/qa-shops/__tests__/seed-guard.test.ts`, `scripts/qa-shops/__tests__/seed-db.test.ts`.
+  - CI: `.github/workflows/ci.yml` (new step "QA-shop seed (full replay, PG17)"), `scripts/ci-main-app-tests.sh`.
+  - Runbook: `docs/runbooks/robot-alert-rollout.md` (steps 5–8 reordered so the shops and J2's secrets come before the first manual run, and section 5).
+- **Affects:** nothing runs until the Owner says yes: creating the QA shops on staging, J2's secrets, and the next manual run. The app's own code is unchanged.
+- **What could break:** a change to the booking page, the merchant bookings list, or Stripe's hosted checkout fields can make J2 fail and alert. Fix the spec, not the guard.
+
+## 2026-12-30 — Live app robot, slice 3a: daily robot workflow (J3 production pages), reporter and shared helpers; slice 2 review fixes
+
+- **What changed:**
+  - **Workflow.** New `.github/workflows/live-robot.yml` (#1666 r5), daily at 05:00 UTC plus manual. The 05:00 UTC timer stays off until the repository variable `LIVE_ROBOT_SCHEDULE_ON` is `true`. This slice runs J3 only: it opens Waaiio's own production pages (home, pricing, sign-in, directory) and the health check, read-only. A request guard aborts any non-GET request to a Waaiio host; its allowlist is empty.
+  - **First-run evidence (F11).** J3 writes every non-GET request the public pages send, as method, origin and path only, to a file. The workflow prints them in the run's summary page under "J3 non-GET requests". A label not in that strict form is counted, not shown, so no query, fragment or personal value can reach the page. Every robot job installs without install scripts.
+  - **Reporter.** A reporter sends one report per run to the alert route. A run where everything passed sends a heartbeat, which never sends a WhatsApp. A run with any failure sends one alert naming every failing check. A pass on the single retry counts as passed. Only check ids and pass/fail leave the test job; the raw Playwright report is deleted, never uploaded.
+  - **Shared helpers** for the conversation tester (#1665): the published test cards, given out only after the checkout is proven to be in test mode (live keys are refused), and the robot's reserved phone slice +1 202 555 0190–0199.
+  - **Slice 2 review fixes:**
+    - The "robot stopped" check reports its failures to Sentry, does nothing while the live robot's token is unset, and the business-health job waits at most 10 seconds for it.
+    - `hasBearerSecret` treats a whitespace-only secret as unset.
+    - The route is now listed in the API route inventory.
+    - The runbook wording matches the code.
+- **Files:**
+  - Workflow and robot: `.github/workflows/live-robot.yml`, `e2e/robot/playwright.robot.config.ts`, `e2e/robot/production-pages.spec.ts`, `scripts/robot/report.ts`, `scripts/robot/report-run.ts`, `scripts/robot/production-guard.ts`, `scripts/robot/phone.ts`, `scripts/robot/test-cards.ts`.
+  - Tests: `scripts/robot/__tests__/report.test.ts`, `scripts/robot/__tests__/guards.test.ts`, `scripts/robot/__tests__/workflow.test.ts`.
+  - Review fixes: `lib/robot-alert/stopped-check.ts` (and its test), `app/api/cron/business-health/route.ts`, `lib/cron-auth.ts`, `app/api/internal/robot-alert/__tests__/route.test.ts`, `docs/audit/cap-001/api-routes.json`, `docs/audit/cap-001/manifest.json`, `docs/runbooks/robot-alert-rollout.md`.
+- **Affects:**
+  - Nothing runs until the Owner says yes to each runbook step: the `live-robot` environment and its secret, the first manual run, then the timer.
+  - Any cron or internal route whose secret is only whitespace now refuses every call, where before a matching all-space bearer would pass.
+- **What could break:** if a production public page starts sending a POST to a Waaiio host (for example page analytics), J3 fails and an alert is sent. Review the request and allowlist it with a reason, or fix it.
+
+## 2026-12-30 — Live app robot, slice 2: WhatsApp alert route and "robot stopped" check (off until switched on)
+
+- **What changed:** a new route `POST /api/internal/robot-alert` (#1666 r5 S11, shared with the conversation tester #1665). A robot reports with its own bearer token; the token decides which robot it is. The body must match a fixed allowlist (status, failed/total counts, known check ids, staging or production, build, a GitHub Actions run link); anything else is refused. A failed run sends one WhatsApp template (`waaiio_robot_failed`, the Owner's approved wording) from Waaiio's platform number at platform scope, at most 3 per robot per rolling 24 hours (admitted in the database by M719). The live robot's reports also record its heartbeat. The existing daily `/api/cron/business-health` job now first runs a "robot stopped" check: if the live robot has not reported for more than 30 hours it sends one `waaiio_robot_stopped` warning for that gap. The check never throws and cannot change the job's own work or answer. The M719 race test now holds the row lock in another session while the 8 admissions start, so it fails every time if the lock is removed (#1685 reviewer A).
+- **Files:** `lib/robot-alert/contract.ts`, `lib/robot-alert/stopped-check.ts`, `app/api/internal/robot-alert/route.ts`, `app/api/cron/business-health/route.ts` (one guarded call), `docs/runbooks/robot-alert-rollout.md`; tests `app/api/internal/robot-alert/__tests__/route.test.ts`, `app/api/internal/robot-alert/__tests__/middleware.test.ts`, `lib/robot-alert/__tests__/stopped-check.test.ts`, `lib/__tests__/robot-alert-state-719-db.test.ts`.
+- **Affects:** nothing until switched on. Without `ROBOT_ALERT_WHATSAPP_TO` and the robot tokens (none are set anywhere), the route refuses every call and the cron check does nothing, not even a database call. Switching on needs, in order, M719 applied, the two templates approved by Meta and the production variables set, each with its own Owner OK (see the runbook).
+- **What could break:** if the variables were set before M719 is applied, the route would answer 503 and the cron check would log an error and carry on; the business-health job's own result is unchanged either way.
+
+## 2026-12-30 — Live app robot, slice 1: alert bookkeeping tables (M719, inert)
+
+- **What changed:** migration 719 adds the production bookkeeping for the robot WhatsApp alerts (#1666 r5, CTO C1 = B). Two new tables in the existing `private` schema: `robot_heartbeats` (one row per robot: last run time, and which silent gap was already warned about) and `robot_alert_sends` (one row per alert sent, no phone number or text). Three functions, each with a service-role-only public wrapper: `admit_robot_alert` (at most 3 alerts per robot per rolling 24 hours; it locks the robot's row before counting, so parallel calls cannot pass the cap; purges send rows older than 30 days), `record_robot_heartbeat` (live robot only) and `claim_robot_stopped_warning` (live robot only, once per silent gap of more than 30 hours; never before the first heartbeat). RLS is on with no policies; anon and authenticated have no access; no SECURITY DEFINER. `platform_settings` is not touched.
+- **Files:** `supabase/migrations/719_robot_alert_state.sql`, `supabase/catalog-deltas/719_robot_alert_state.json` (oracle-generated), `docs/ops/719-robot-alert-state-rollback.sql`, `lib/__tests__/robot-alert-state-719-db.test.ts` (18 tests on disposable PostgreSQL 17), `.github/workflows/ci.yml` (its own step), `scripts/ci-main-app-tests.sh` (excluded from the main run).
+- **Affects:** nothing yet. No app code calls these functions; the alert route and the "stopped" cron step come in slice 2. Applying the migration needs its own Owner OK.
+- **What could break:** nothing at runtime. The tables use the `private` schema rather than a new one so the Release V3 catalog gate covers them.
+
+## 2026-12-30 — Check input length first on two public forms; workflow token permissions written out
+
+- **What changed:**
+  - The Contact form and the Request-a-demo form now reject over-long input before they run the email format check. Before, the format check ran first. The limits and the error wording are the same. The only difference is that input which is both too long and badly formatted now gets "Input too long" instead of "Invalid email address".
+  - `ci.yml` and `staging-qa.yml` now state their token permissions (`contents: read`, `packages: read`). These are the read-only permissions the repository default already gives, so nothing a job can do changes.
+  - These changes come from the first GitHub code-scanning run, which the Owner turned on on 2026-12-30. The Owner approved the fix the same day.
+- **Files:** `app/api/contact/route.ts`, `app/api/demo-request/route.ts`, `.github/workflows/ci.yml`, `.github/workflows/staging-qa.yml`.
+- **Affects:** those two public forms, and the GitHub token given to CI and Staging QA jobs.
+- **What could break:** a CI step that needed a token permission beyond contents/packages read would now fail. None was found: no step in either file uses `GITHUB_TOKEN`, `gh` or GHCR, and the repository default was already read-only.
+
+## 2026-12-30 — Dependabot skips Playwright and the custom-flows UI pre-release
+
+- **What changed:** Dependabot no longer opens update PRs for Playwright (`playwright`, `playwright-core`, `@playwright/test`, in the main app and `/admin`) or for the pinned `@ui-sdk/*` pre-release used by custom flows. Owner approved on 2026-12-30 ("yes, make the Dependabot change") after its first run opened PRs that could not pass CI.
+- **Files:** `.github/dependabot.yml`.
+- **Affects:** Dependabot PRs only. Every other library still gets the monthly grouped minor+patch PR and security PRs as before. No app code is changed.
+- **What could break:** these packages now get no automatic PRs, including security ones. CI runs on a Playwright container pinned to one version and checks that the lockfile matches it, so a Playwright upgrade has to change `ci.yml` in the same PR. `@ui-sdk` beta jumps need a planned upgrade and test. Both are upgraded by hand. Their security alerts still show on the repo's Security tab.
+
+## 2026-12-30 — Dependabot holds pdfkit back
+
+- **What changed:** `.github/dependabot.yml` now skips `pdfkit` for the main app. Version 0.21 moves its standard fonts to `js/standard-fonts/*.cjs`, and the PDF routes' file-tracing includes in `next.config.mjs` do not bundle that folder yet.
+- **Why:** reviewer A found the risk on the grouped update PR #1680. Dependabot did not respond to the `ignore` comment, so the rule goes in the config. Dependabot reads its config from `main`, so after merge its next run leaves pdfkit out; #1680 is closed if it is not rebuilt.
+- **Affects:** Dependabot's main-app batches only. No runtime code changes.
+- **Could break:** nothing at runtime. While the hold is in place Dependabot also opens no pdfkit security PR (`ignore` applies to security updates); any alert still shows on the Security tab. pdfkit stays on its current version until a hand upgrade adds the font include and checks a real PDF; that upgrade removes this entry.
+
+## 2026-12-29 — Technical and business project manager skills
+
+- **What changed:** two new advise-only agent skills. `waaiio-tpm` (technical project manager) recommends the task queue order and how many sessions run at once, tracks each PR's exact-head CI and Reviewer A/B records, checks migration numbers and order, checks Release V3 readiness and keeps the blocker list. `waaiio-bpm` (business project manager) keeps the roadmap in business words, prepares Owner decision cards one at a time with a recommendation first, explains what shops get, tracks per-country switches and writes the plain-language status report (once a day, plus at once when the Owner must decide). Both report to the coordinator chat, which still starts sessions, merges and releases. Owner answers 2026-12-29: split as described, daily report plus when needed, advise only.
+- **Files:** `.agents/skills/waaiio-tpm/SKILL.md`, `.agents/skills/waaiio-bpm/SKILL.md`, links `.claude/skills/waaiio-tpm` and `.claude/skills/waaiio-bpm`, and two role entries in `.agents/skills/TEAM-PROTOCOL.md`.
+- **Affects:** agent instructions only. No application code, database, CI or release tooling changes.
+- **What could break:** nothing at runtime. A session using these skills could overstep if it ignored the advise-only rule; the skills say plainly that merges, releases and Owner approvals stay with the coordinator chat.
+
+## 2026-12-29 — Release V3: re-certify production after the fee-setting redeploy
+
+- **What changed:** `scripts/release-v3/lock.json` `recertified` now names release-deploy run 52387074634 (a499a333a). The merchant deployment hash is the redeploy production is serving now; the admin hash is the deployment from the release run.
+- **Why:** production merchant was redeployed at the same code on 2026-12-29 to pick up the Nigeria customer-fee setting. Release prepare therefore stopped with "Production merchant is not serving the last certified release". This is the documented Recovery path (same-code redeploy), as in #953 and the 2026-12-14 entry it replaces.
+- **Affects:** release prepare only. There is no app, database or workflow change.
+- **What could break:** if either hash were wrong, prepare would stop again at "production observe". It fails closed and deploys nothing.
+
+## 2026-12-29 — Release lock: measured correction after M714–M718 (tenth case)
+
+- **What changed:** the production measured correction for `guard_commercial_settings()` now names M718 with its new prediction; the staging correction for it is removed because staging now equals the prediction. Records the 2026-12-29 read-only catalog readings (production 12844 objects, staging 12865).
+- **Files:** `scripts/release-v3/lock.json`, `scripts/__tests__/release-v3-admission.test.ts`, `docs/RELEASE_V3_GATE.md`.
+- **Affects:** Release V3 prepare only. It unblocks prepare run 52640957527, which stopped on the stale M705 prediction after M714–M718 were applied to production.
+- **What could break:** nothing at runtime. A wrong digest would make prepare stop again (fail closed); every other catalog object must still match exactly.
+
+## 2026-12-29 — Dependabot config for library updates (#1664 slice 1)
+
+- **What changed:** adds `.github/dependabot.yml`. For `npm` at `/` and `/admin` and for `github-actions` at `/`: one grouped minor+patch version-update PR per manifest each month (limit 2), major versions not opened, security updates grouped into one PR per ecosystem/directory, and `rebase-strategy: "disabled"` so Dependabot never rebases or force-pushes an open PR. No auto-merge.
+- **Files:** `.github/dependabot.yml`.
+- **Affects:** GitHub's Dependabot only. Monthly version-update PRs start after merge. Security-update PRs start only once the repo's Dependabot security updates setting is switched on, which is a separate step after the Owner reads it back (#1664 F1). No app, bot, payment or database code.
+- **What could break:** nothing at runtime. Dependabot PRs still need the required checks, reviewers A and B, a changelog fragment added by the coordinator's session, and the Owner's merge approval.
+- **Known limit (accepted by the Owner on 2026-12-30, option A on #1664):** GitHub applies `ignore` rules to security updates too, so the major-version ignore also stops Dependabot from raising a security fix that exists only in a new major version. Such an alert stays open on the repo's Security tab and has to be handled as a planned major upgrade. No single Dependabot config can open security majors while keeping version-update majors closed.
+
+## 2026-12-29 — CI runs on merge-queue commits (inert until the queue is turned on)
+
+- **What changed:** `.github/workflows/ci.yml` now also runs on `merge_group` (`checks_requested`), the event a GitHub merge queue sends when it builds the commit that would land on main. Nothing uses it yet: the merge queue is off until the Owner changes the `protect-main` ruleset (plan in the merge-queue issue).
+  - The Release Gate V2 and migration shard A jobs compare a queue commit with the queue's base (`github.event.merge_group.base_sha`). Without this, a queue run would compare the commit with itself, so the migration lint and the DB delta would check nothing.
+  - The Engineering governance guard rails check the queue's commit range (base to queue commit), as they already do for pull requests and pushes to main.
+- **What it affects:** CI only. Pull request, push-to-main and manual runs behave exactly as before; every changed expression only adds a `merge_group` branch.
+- **What could break:** if the queue is turned on and a required check is not reported on queue runs, every queued pull request waits until the queue's timeout and is removed. All 12 required checks are jobs in this workflow, so they report on queue runs.
+
 ## 2026-12-29 — The quiet-shop pause setting can be saved per country (M718)
 
 - **What changed:** the quiet-shop pause (F19, M713) reads its on/off and months from the commercial setting `starter_dormancy`, but the admin save path refused that key, so the pause could not be switched on. Nothing is switched on by this change.
