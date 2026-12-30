@@ -80,8 +80,8 @@ describe('waitForCode', () => {
     const c = fakeClient();
     await expect(waitForCode(CFG, { to: TO, notBefore: T0 }, c)).resolves.toBe('482913');
     expect(c.mailboxOpen).toHaveBeenCalledWith('INBOX', { readOnly: true });
-    expect(c.search.mock.calls[0][0]).toMatchObject({ from: FROM, to: TO });
-    expect(c.fetchAll.mock.calls[0][1]).toEqual({ envelope: true, internalDate: true });
+    expect(vi.mocked(c.search).mock.calls[0][0]).toMatchObject({ from: FROM, to: TO });
+    expect(vi.mocked(c.fetchAll).mock.calls[0][1]).toEqual({ envelope: true, internalDate: true });
     expect(c.logout).toHaveBeenCalledTimes(1);
   });
   it('polls until the code arrives', async () => {
@@ -100,7 +100,7 @@ describe('waitForCode', () => {
   });
   it('hides server errors (which could echo the login) behind fixed wording, and logs out', async () => {
     const c = fakeClient({ fetchAll: vi.fn(async () => { throw new Error('auth failed for robot.inbox@example.test / app-password'); }) });
-    const err = await waitForCode(CFG, { to: TO, notBefore: T0 }, c).catch(e => e as Error);
+    const err = await waitForCode(CFG, { to: TO, notBefore: T0 }, c).then(() => new Error('resolved'), (e: Error) => e);
     expect(err.message).toBe('Inbox read failed');
     expect(c.logout).toHaveBeenCalledTimes(1);
   });
