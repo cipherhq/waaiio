@@ -36,37 +36,56 @@ describe('live-robot.yml', () => {
     }
   });
 
-  it('gives a secret only to the report job, by name, from the live-robot environment, with no install scripts', () => {
-    const secretRefs = [...raw.matchAll(/secrets\.([A-Z0-9_]+)/g)].map(m => m[1]);
-    expect(secretRefs).toEqual(['ROBOT_ALERT_TOKEN_LIVE_ROBOT']);
+  it('gives each secret, by name, only to the job that needs it, from the live-robot environment, with no install scripts', () => {
+    const refs = (job: Job) => [...JSON.stringify(job).matchAll(/secrets\.([A-Z0-9_]+)/g)].map(m => m[1]).sort();
+    expect(refs(wf.jobs.report)).toEqual(['ROBOT_ALERT_TOKEN_LIVE_ROBOT']);
+    expect(refs(wf.jobs.j2)).toEqual(['ROBOT_INBOX_APP_PASSWORD', 'ROBOT_INBOX_USER', 'ROBOT_QA_SALON_EMAIL', 'ROBOT_QA_SALON_PASSWORD']);
+    expect(refs(wf.jobs.j3)).toEqual([]);
     expect(wf.jobs.report.environment).toBe('live-robot');
+    expect(wf.jobs.j2.environment).toBe('live-robot');
     expect(wf.jobs.j3.environment).toBeUndefined();
-    expect(JSON.stringify(wf.jobs.j3)).not.toMatch(/secrets\./);
-    expect(wf.jobs.report.steps.map(s => s.run ?? '').join('\n')).toMatch(/npm ci --ignore-scripts/);
-    expect(raw).not.toMatch(/echo[^\n]*\$\{?ROBOT_ALERT/);
+    for (const name of ['report', 'j2']) {
+      const runs = wf.jobs[name].steps.map(s => s.run ?? '').join('\n');
+      expect(runs).toMatch(/npm ci --ignore-scripts/);
+      expect(runs).not.toMatch(/npm ci(?! --ignore-scripts)/);
+    }
+    // J2's secrets reach only the step that runs the journey.
+    for (const s of wf.jobs.j2.steps) if (!s.name?.startsWith('Run J2')) expect(JSON.stringify(s)).not.toMatch(/secrets\./);
+    expect(raw).not.toMatch(/echo[^\n]*\$\{?(ROBOT_ALERT|ROBOT_INBOX|ROBOT_QA_SALON)/);
   });
 
-  it('runs J3 only for now (J1 waits for the capture switch, S13), and reports after it whatever happened', () => {
-    expect(Object.keys(wf.jobs).sort()).toEqual(['j3', 'report']);
-    expect(wf.jobs.report.needs).toEqual(['j3']);
+  it('runs J2 and J3 (J1 waits for the capture switch, S13), and reports after both whatever happened', () => {
+    expect(Object.keys(wf.jobs).sort()).toEqual(['j2', 'j3', 'report']);
+    expect(wf.jobs.report.needs).toEqual(['j2', 'j3']);
     expect(wf.jobs.report.if).toMatch(/^always\(\) && /);
-    const run = wf.jobs.j3.steps.find(s => s.name?.startsWith('Run J3'))!;
-    expect(run.run).toContain('e2e/robot/production-pages.spec.ts');
-    expect(run.run).toContain('--config=e2e/robot/playwright.robot.config.ts');
+    for (const [job, spec] of [['j2', 'salon-booking'], ['j3', 'production-pages']] as const) {
+      const run = wf.jobs[job].steps.find(s => s.name?.startsWith(`Run ${job.toUpperCase()}`))!;
+      expect(run.run).toContain(`e2e/robot/${spec}.spec.ts`);
+      expect(run.run).toContain('--config=e2e/robot/playwright.robot.config.ts');
+    }
+    const report = wf.jobs.report.steps.find(s => s.name?.startsWith('Report'))!;
+    expect(report.env).toMatchObject({ J2_RESULT: '${{ needs.j2.result }}', J2_CHECKS: '${{ needs.j2.outputs.checks }}', STAGING_BUILD: '${{ needs.j2.outputs.staging_build }}' });
+    expect(raw).not.toMatch(/J1_RESULT|J1_CHECKS/);
   });
 
-  it('passes only allowlisted check results between jobs and deletes the raw report', () => {
-    const checks = wf.jobs.j3.steps.find(s => s.name === 'Allowlisted check results')!;
-    expect(checks.if).toBe('always()');
-    expect(checks.run).toContain('scripts/robot/report-run.ts checks');
-    expect(checks.run).toMatch(/trap 'rm -f -- "\$RAW"/);
+  it('passes only allowlisted check results (and a checked build SHA) between jobs and deletes the raw report', () => {
+    for (const job of ['j2', 'j3']) {
+      const checks = wf.jobs[job].steps.find(s => s.name === 'Allowlisted check results')!;
+      expect(checks.if).toBe('always()');
+      expect(checks.run).toContain('scripts/robot/report-run.ts checks');
+      expect(checks.run).toMatch(/trap 'rm -f -- "\$RAW"/);
+    }
     expect(raw).not.toMatch(/upload-artifact/);
     expect(wf.jobs.j3.outputs).toEqual({ checks: '${{ steps.checks.outputs.checks }}' });
+    expect(wf.jobs.j2.outputs).toEqual({ checks: '${{ steps.checks.outputs.checks }}', staging_build: '${{ steps.checks.outputs.staging_build }}' });
+    expect(wf.jobs.j2.steps.find(s => s.name === 'Allowlisted check results')!.run).toContain("grep -Eqx '[0-9a-f]{40}'");
   });
 
-  it('guards the J3 job against any secret, including the alert variables', () => {
-    const guard = wf.jobs.j3.steps.find(s => s.name?.startsWith('Guard'))!.run!;
-    for (const v of ['ROBOT_ALERT_TOKEN_LIVE_ROBOT', 'ROBOT_ALERT_WHATSAPP_TO', 'SUPABASE_SERVICE_ROLE_KEY', 'STRIPE_SECRET_KEY', 'PAYSTACK_SECRET_KEY'])
-      expect(guard).toContain(v);
+  it('guards the J2 and J3 jobs against platform secrets, including the alert variables', () => {
+    for (const job of ['j2', 'j3']) {
+      const guard = wf.jobs[job].steps.find(s => s.name?.startsWith('Guard'))!.run!;
+      for (const v of ['ROBOT_ALERT_TOKEN_LIVE_ROBOT', 'ROBOT_ALERT_WHATSAPP_TO', 'SUPABASE_SERVICE_ROLE_KEY', 'STRIPE_SECRET_KEY', 'PAYSTACK_SECRET_KEY'])
+        expect(guard).toContain(v);
+    }
   });
 });

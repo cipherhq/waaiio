@@ -3,9 +3,9 @@ name: Live app robot
 # Issue #1666 r5: once a day, a robot uses Waaiio the way a merchant and a customer would and
 # tells the Owner by WhatsApp (through the production alert route) when something breaks.
 #
-# This version runs J3 only: Waaiio's own production pages, read-only (F4, F11). J1 (food order,
-# staging) and J2 (salon booking, staging) arrive in a later slice, and J1 stays off until the
-# conversation tester's capture switch ships (S13).
+# This version runs J2 (QA Salon booking paid with Stripe's test card, staging, F3) and J3 (Waaiio's
+# own production pages, read-only, F4, F11). J1 (food order, staging) arrives in a later slice and
+# stays off until the conversation tester's capture switch ships (S13).
 #
 # Switched off until the Owner says yes: the timer does nothing unless the repository variable
 # LIVE_ROBOT_SCHEDULE_ON is 'true'. A manual run (workflow_dispatch) always runs.
@@ -95,9 +95,92 @@ jobs:
             echo "No J3 results file: the journey counts as failed."
           fi
 
+  j2:
+    name: J2 salon booking (staging, test card)
+    if: github.event_name == 'workflow_dispatch' || vars.LIVE_ROBOT_SCHEDULE_ON == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    # The staging logins and the inbox app password live in the live-robot environment (main only, S9).
+    environment: live-robot
+    outputs:
+      checks: ${{ steps.checks.outputs.checks }}
+      staging_build: ${{ steps.checks.outputs.staging_build }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.11.1
+          cache: npm
+
+      # --ignore-scripts: this job holds a staging login and the inbox app password.
+      - name: Install dependencies (no install scripts)
+        run: npm ci --ignore-scripts
+
+      - name: Install Playwright browser
+        run: npx playwright install chromium --with-deps
+
+      - name: Guard — no platform secrets in this job
+        run: |
+          FAILED=0
+          for VAR in \
+            SUPABASE_SERVICE_ROLE_KEY SUPABASE_SECRET_KEY \
+            META_CLOUD_ACCESS_TOKEN META_APP_SECRET META_CLOUD_PHONE_NUMBER_ID META_WEBHOOK_VERIFY_TOKEN \
+            STRIPE_SECRET_KEY STRIPE_WEBHOOK_SECRET STRIPE_PAYOUT_WEBHOOK_SECRET PAYSTACK_SECRET_KEY \
+            FLUTTERWAVE_SECRET_KEY SQUARE_ACCESS_TOKEN PAYPAL_CLIENT_SECRET \
+            ANTHROPIC_API_KEY OPENAI_API_KEY RESEND_API_KEY \
+            INTERNAL_API_TOKEN CRON_SECRET TOKEN_ENCRYPTION_KEY PHONE_OTP_HMAC_SECRET \
+            ROBOT_ALERT_TOKEN_LIVE_ROBOT ROBOT_ALERT_TOKEN_CONVO_TESTER ROBOT_ALERT_WHATSAPP_TO \
+          ; do
+            if [ -n "${!VAR:-}" ]; then
+              echo "::error::FAIL-CLOSED: $VAR is unexpectedly present in the J2 job"
+              FAILED=1
+            fi
+          done
+          [ "$FAILED" -eq 0 ] || exit 1
+          echo "Guard passed: no platform secrets present"
+
+      - name: Run J2 (QA Salon booking on staging)
+        run: |
+          npx playwright test e2e/robot/salon-booking.spec.ts \
+            --config=e2e/robot/playwright.robot.config.ts \
+            --reporter=list,json
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/j2-results.json
+          ROBOT_BUILD_FILE: ${{ runner.temp }}/j2-build
+          ROBOT_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+          ROBOT_INBOX_HOST: ${{ vars.ROBOT_INBOX_HOST }}
+          ROBOT_INBOX_USER: ${{ secrets.ROBOT_INBOX_USER }}
+          ROBOT_INBOX_APP_PASSWORD: ${{ secrets.ROBOT_INBOX_APP_PASSWORD }}
+          ROBOT_QA_SALON_EMAIL: ${{ secrets.ROBOT_QA_SALON_EMAIL }}
+          ROBOT_QA_SALON_PASSWORD: ${{ secrets.ROBOT_QA_SALON_PASSWORD }}
+
+      # Only check ids, pass/fail and the staging build SHA leave this job. The raw report is deleted.
+      - name: Allowlisted check results
+        id: checks
+        if: always()
+        run: |
+          set -euo pipefail
+          RAW="$RUNNER_TEMP/j2-results.json"
+          BUILD="$RUNNER_TEMP/j2-build"
+          trap 'rm -f -- "$RAW" "$BUILD"; rm -rf test-results playwright-report' EXIT
+          if [ -f "$RAW" ]; then
+            echo "checks=$(npx tsx scripts/robot/report-run.ts checks "$RAW")" >> "$GITHUB_OUTPUT"
+          else
+            echo "No J2 results file: the journey counts as failed."
+          fi
+          if [ -f "$BUILD" ] && grep -Eqx '[0-9a-f]{40}' "$BUILD"; then
+            echo "staging_build=$(cat "$BUILD")" >> "$GITHUB_OUTPUT"
+          fi
+
   report:
     name: Report to the alert route
-    needs: [j3]
+    needs: [j2, j3]
     if: always() && (github.event_name == 'workflow_dispatch' || vars.LIVE_ROBOT_SCHEDULE_ON == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -122,6 +205,9 @@ jobs:
       - name: Report the run (one alert at most; heartbeat when all passed)
         run: npx tsx scripts/robot/report-run.ts report
         env:
+          J2_RESULT: ${{ needs.j2.result }}
+          J2_CHECKS: ${{ needs.j2.outputs.checks }}
+          STAGING_BUILD: ${{ needs.j2.outputs.staging_build }}
           J3_RESULT: ${{ needs.j3.result }}
           J3_CHECKS: ${{ needs.j3.outputs.checks }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
