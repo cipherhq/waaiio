@@ -78,10 +78,10 @@
    },
    {
     "identity": "function:public.guard_commercial_settings()",
-    "measured_sha256": "62d38e758f75b375d562184397f491456f970b7e628bada2ba5399f44712410f",
-    "migration": "705_country_billing_intervals",
-    "predicted_sha256": "ba6313826dbdf6bfd3102c506c9b2521f38c11b1c38e74ac534b24048aa43464",
-    "reason": "M598, M687, M689, M691, M692, M703 and M705 edit this trigger function's text in place; the last is M705. The PG17 replay predicts its ACL without Supabase's default function privileges. Production: the same body as predicted; EXECUTE also for anon, authenticated and service_role (Supabase defaults), which adds nothing because PUBLIC already has EXECUTE and a trigger function cannot be called directly. Measured read-only 2026-12-28 after M680-M713."
+    "measured_sha256": "16964ff2b6da749f70d9582020679e3586ab1ed046c5c34c9bf16944716abdf4",
+    "migration": "718_starter_dormancy_saveable",
+    "predicted_sha256": "96860baf5bbb4d08876960b0feb0fa49c26cfb1cccf72e1d95eb7a8618c7cb08",
+    "reason": "M598, M687, M689, M691, M692, M703, M705 and M718 edit this trigger function's text in place; the last is M718. The PG17 replay predicts its ACL without Supabase's default function privileges. Production: the same body as predicted; EXECUTE also for anon, authenticated and service_role (Supabase defaults), which adds nothing because PUBLIC already has EXECUTE and a trigger function cannot be called directly. Measured read-only 2026-12-29 after M714-M718."
    },
    {
     "identity": "function:public.validate_fee_basis()",
@@ -168,13 +168,6 @@
     "migration": "590_refund_requests_read_only_sessions",
     "predicted_sha256": "d53c63d426de8a8e730db30ffdfa3e7d4132fabff0a05efc69199cf445c7b6b1",
     "reason": "M590 revokes browser writes on a table whose earlier grants the PG17 replay does not model (Supabase-era default privileges for the server role, which differ per environment; same cause as M549, M558 and M566). Staging: authenticated keeps SELECT only, under RLS; the server role keeps SELECT, INSERT, UPDATE, DELETE. Measured read-only 2026-12-07 after M583 and M588-M592."
-   },
-   {
-    "identity": "function:public.guard_commercial_settings()",
-    "measured_sha256": "64bc7ca0f17a800c05dce31b952f9f13b9be00bc71343d7258f9195e45ea77a3",
-    "migration": "705_country_billing_intervals",
-    "predicted_sha256": "ba6313826dbdf6bfd3102c506c9b2521f38c11b1c38e74ac534b24048aa43464",
-    "reason": "M598, M687, M689, M691, M692, M703 and M705 edit this trigger function's text in place by pattern; the last is M705. Staging's text was formatted differently from production's before M598, so the edited text differs from the replay's only in line breaks and one comment (bodies equal once comments and whitespace are removed); every change is the same, and the ACL equals the prediction. Measured read-only 2026-12-28 after M680-M713."
    },
    {
     "identity": "table:public.delivery_job_secrets",
@@ -538,6 +531,19 @@
     "count": 12829,
     "sha256": "e4d6b17dc9d0183add5c6514516784e7222bbb173cf113aa3d2398d91d77bfd0",
     "through": "713_starter_dormancy_pause"
+   }
+  },
+  "measured_corrections_2026_12_29": {
+   "method": "read-only full catalog-v3.sql readings (whole-catalog count and total, plus the one stale object) via the Supabase connector's read query, after M714-M718 were applied to both environments (Owner-approved migrations, 2026-12-29; prepare run 52640957527 named the stale guard_commercial_settings prediction); every object equals lock + deltas + corrections, and the total matches the map computed from them",
+   "production": {
+    "count": 12844,
+    "sha256": "883ecee499d0d3e2a7ae9edb63f7ff443c0305543acf548cd25a9aa7e95f74dd",
+    "through": "718_starter_dormancy_saveable"
+   },
+   "staging": {
+    "count": 12865,
+    "sha256": "fbc8f2e3c76aa7cfabc06aeff97cf08d3a5899252acbd2f68dfa89268b31ed73",
+    "through": "718_starter_dormancy_saveable"
    }
   }
  },

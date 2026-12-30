@@ -177,7 +177,7 @@ describe('catalog admission (lock + reviewed deltas, exact equality)', () => {
       staging: ['table:public.admin_role_permissions', 'table:public.business_bank_accounts', 'table:public.customer_suspensions', 'table:public.menu_photo_reads',
         'table:public.growth_pricing', 'table:public.keyword_campaign_responses', 'table:public.customer_email_blocks',
         'table:public.merchant_alert_agreements', 'table:public.merchant_alert_settings', 'table:public.customer_subscriptions',
-        'table:public.refund_requests', 'function:public.guard_commercial_settings()', 'table:public.delivery_job_secrets',
+        'table:public.refund_requests', 'table:public.delivery_job_secrets',
         'table:public.delivery_jobs', 'table:public.delivery_message_refs', 'table:public.delivery_offers', 'table:public.delivery_outbox',
         'table:public.delivery_outbox_id_seq', 'table:public.delivery_settings', 'table:public.order_handover_grants', 'table:public.rider_add_drafts',
         'table:public.rider_invites', 'table:public.rider_shifts', 'table:public.rider_web_logins', 'table:public.rider_web_sessions',
@@ -189,14 +189,21 @@ describe('catalog admission (lock + reviewed deltas, exact equality)', () => {
     // they stood when recorded (lock at 3a2c3b85e, the eighth case; only reviewed_prs changed after it until this case).
     const eighth = '3a2c3b85eb466e9520344ad3ebeb5a6c019bd8c3';
     const priorMeasured = JSON.parse(execFileSync('git', ['show', `${eighth}:scripts/release-v3/lock.json`], { encoding: 'utf8' })).measured;
+    // Tenth case (2026-12-29): M718 rewrites guard_commercial_settings() again, so production's correction now names M718
+    // with a new prediction, and staging's is removed (staging now equals the prediction exactly). The December 28
+    // observation is checked against the ninth case's corrections (lock at 28b852227).
+    const ninth = '28b85222750218c3878da708fdc894912345711e';
+    const ninthMeasured = JSON.parse(execFileSync('git', ['show', `${ninth}:scripts/release-v3/lock.json`], { encoding: 'utf8' })).measured;
     // Each observation was read after the migrations up to `through`; only the corrections those migrations admit apply.
     for (const key of ['measured_corrections_2026_11_19', 'measured_corrections_2026_11_26', 'measured_corrections_2026_11_27', 'measured_corrections_2026_11_29', 'measured_corrections_2026_12_01',
-      'measured_corrections_2026_12_07', 'measured_corrections_2026_12_11', 'measured_corrections_2026_12_17', 'measured_corrections_2026_12_28']) {
+      'measured_corrections_2026_12_07', 'measured_corrections_2026_12_11', 'measured_corrections_2026_12_17', 'measured_corrections_2026_12_28',
+      'measured_corrections_2026_12_29']) {
       // M628 merged after the December 17 observation. Use the migration inventory from the commit that recorded it.
       const inventory = key === 'measured_corrections_2026_12_17'
         ? postBootstrapMigrations(process.cwd(), eighth, lock, [])
         : all;
-      const corrections = key === 'measured_corrections_2026_12_28' ? lock.measured : priorMeasured;
+      const corrections = key === 'measured_corrections_2026_12_29' ? lock.measured
+        : key === 'measured_corrections_2026_12_28' ? ninthMeasured : priorMeasured;
       for (const env of ['production', 'staging']) {
         const observed = lock.observed[key][env];
         // Production runs M662's reviewed production variant (environmentMigrations), as admitDatabase does.
@@ -219,6 +226,16 @@ describe('catalog admission (lock + reviewed deltas, exact equality)', () => {
       const live = applyDeltas(lockMap, migrations.map((m: { delta: unknown }) => m.delta));
       for (const c of lock.measured[env]) live.set(c.identity, c.measured_sha256);
       const stale = priorMeasured[env].filter((c: { migration: string }) => migrations.some((m: { name: string }) => m.name === c.migration));
+      expect(() => verifyCatalog(live, lock.environments[env], migrations, env, lockMap, stale))
+        .toThrow('measured correction for function:public.guard_commercial_settings() no longer matches the reviewed prediction');
+    }
+    // At M718 the ninth case's corrections stop the gate (stale M705 prediction), as prepare run 52640957527 did.
+    for (const env of ['production', 'staging']) {
+      const migrations = environmentMigrations(all.filter((m: { name: string }) => m.name <= '718_starter_dormancy_saveable'), env);
+      const lockMap = loadLockMap(lock.environments[env]);
+      const live = applyDeltas(lockMap, migrations.map((m: { delta: unknown }) => m.delta));
+      for (const c of lock.measured[env]) live.set(c.identity, c.measured_sha256);
+      const stale = ninthMeasured[env].filter((c: { migration: string }) => migrations.some((m: { name: string }) => m.name === c.migration));
       expect(() => verifyCatalog(live, lock.environments[env], migrations, env, lockMap, stale))
         .toThrow('measured correction for function:public.guard_commercial_settings() no longer matches the reviewed prediction');
     }
