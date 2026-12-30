@@ -132,5 +132,15 @@ describe('QA-shop seed on the full schema', () => {
     await q(`UPDATE businesses SET name = 'Someone Else' WHERE id = $1`, [QA_SHOPS.lounge.id]);
     await expect(applySeed(db, ensureOwner, creds)).rejects.toThrow(/exists with another name/);
     await q(`UPDATE businesses SET name = 'QA Lounge' WHERE id = $1`, [QA_SHOPS.lounge.id]);
+
+    // Another business holds QA Lounge's slug: refused, and that business is left untouched.
+    const other = randomUUID();
+    const [{ owner_id: ownerId }] = await q('SELECT owner_id FROM businesses WHERE id = $1', [QA_SHOPS.lounge.id]);
+    await q(`UPDATE businesses SET slug = 'qa-lounge-moved' WHERE id = $1`, [QA_SHOPS.lounge.id]);
+    await q(`INSERT INTO businesses (id, owner_id, name, slug, address, city, phone) VALUES ($1, $2, 'Other Shop', 'qa-lounge', 'x', 'x', '+12025550150')`, [other, ownerId]);
+    await expect(applySeed(db, ensureOwner, creds)).rejects.toThrow(/slug qa-lounge belongs to another business/);
+    expect((await q('SELECT name, slug FROM businesses WHERE id = $1', [other]))[0]).toEqual({ name: 'Other Shop', slug: 'qa-lounge' });
+    await q('DELETE FROM businesses WHERE id = $1', [other]);
+    await q(`UPDATE businesses SET slug = 'qa-lounge' WHERE id = $1`, [QA_SHOPS.lounge.id]);
   });
 });

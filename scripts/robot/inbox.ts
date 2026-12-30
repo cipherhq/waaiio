@@ -5,7 +5,9 @@
  * of .github/workflows/live-robot.yml, never by the app.
  *
  * Safety rules (coordinator conditions for the dependency, 2026-12-30):
- * - Connects only to the IMAP host named in ROBOT_INBOX_HOST, on port 993 with TLS and certificate checks on.
+ * - Connects only to the IMAP host named in ROBOT_INBOX_HOST, and only when that host is on the fixed
+ *   in-code list ROBOT_INBOX_ALLOWED_HOSTS (empty until the Owner names the provider in a reviewed PR, so
+ *   J2 fails closed until then); port 993 with TLS and certificate checks on.
  * - Reads envelopes only (sender, recipient, subject, date). No message body is ever downloaded:
  *   the code is in the subject ("<6 digits> is your Waaiio verification code", app/api/auth/email-otp).
  * - Accepts a message only from the expected sender, to this run's own address, with that exact subject
@@ -21,6 +23,12 @@ export const DEFAULT_EXPECTED_SENDER = 'noreply@waaiio.com';
 const HOSTNAME = /^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 const MAILBOX = /^[^\s@+]+@[a-z0-9.-]+\.[a-z]{2,63}$/;
 
+/**
+ * The only IMAP hosts the robot may connect to. Empty on purpose: the Owner's inbox provider is added here
+ * in a reviewed PR (for example 'imap.gmail.com'), never through a variable alone. Until then J2 fails closed.
+ */
+export const ROBOT_INBOX_ALLOWED_HOSTS: readonly string[] = Object.freeze([]);
+
 export interface InboxConfig {
   host: string;
   user: string;
@@ -29,12 +37,13 @@ export interface InboxConfig {
 }
 
 /** Reads the inbox settings from the environment; throws (naming the variable, never its value) when one is unusable. */
-export function inboxConfigFromEnv(env: NodeJS.ProcessEnv): InboxConfig {
+export function inboxConfigFromEnv(env: NodeJS.ProcessEnv, allowedHosts: readonly string[] = ROBOT_INBOX_ALLOWED_HOSTS): InboxConfig {
   const host = (env.ROBOT_INBOX_HOST ?? '').trim().toLowerCase();
   const user = (env.ROBOT_INBOX_USER ?? '').trim().toLowerCase();
   const password = env.ROBOT_INBOX_APP_PASSWORD ?? '';
   const expectedSender = (env.ROBOT_INBOX_EXPECTED_SENDER ?? DEFAULT_EXPECTED_SENDER).trim().toLowerCase();
   if (!HOSTNAME.test(host)) throw new Error('ROBOT_INBOX_HOST is missing or not a host name');
+  if (!allowedHosts.includes(host)) throw new Error('ROBOT_INBOX_HOST is not on the fixed inbox host list (ROBOT_INBOX_ALLOWED_HOSTS)');
   if (!MAILBOX.test(user)) throw new Error('ROBOT_INBOX_USER is missing or not a plain mailbox address');
   if (!password.trim()) throw new Error('ROBOT_INBOX_APP_PASSWORD is missing');
   if (!/^[^\s@]+@waaiio\.com$/.test(expectedSender)) throw new Error('ROBOT_INBOX_EXPECTED_SENDER must be a waaiio.com address');

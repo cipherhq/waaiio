@@ -8,7 +8,8 @@ name: Live app robot
 # stays off until the conversation tester's capture switch ships (S13).
 #
 # Switched off until the Owner says yes: the timer does nothing unless the repository variable
-# LIVE_ROBOT_SCHEDULE_ON is 'true'. A manual run (workflow_dispatch) always runs.
+# LIVE_ROBOT_SCHEDULE_ON is 'true'. A manual run (workflow_dispatch) always runs every journey, so dispatch
+# only after runbook steps 4–6 (environment, QA shops, J2's inbox host and secrets); otherwise J2 alerts.
 # Never add pull_request, pull_request_target or issue_comment triggers: the report job reads the
 # robot's alert token from the `live-robot` environment (deployment branches: main only, S9).
 

@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { CODE_SUBJECT, inboxConfigFromEnv, pickCode, runAddress, waitForCode, type InboxClient, type MessageLike } from '../inbox';
+import { CODE_SUBJECT, ROBOT_INBOX_ALLOWED_HOSTS, inboxConfigFromEnv, pickCode, runAddress, waitForCode, type InboxClient, type MessageLike } from '../inbox';
 
 const FROM = 'noreply@waaiio.com';
 const TO = 'robot.inbox+run123@example.test';
@@ -41,15 +41,22 @@ describe('pickCode: only the newest code for this run\u2019s address', () => {
 
 describe('settings and addresses', () => {
   const env = { ROBOT_INBOX_HOST: ' IMAP.Example.Test ', ROBOT_INBOX_USER: 'robot.inbox@example.test', ROBOT_INBOX_APP_PASSWORD: 'pw' };
+  const HOSTS = ['imap.example.test'];
+  it('fails closed until the Owner puts the inbox provider on the fixed in-code host list', () => {
+    expect(ROBOT_INBOX_ALLOWED_HOSTS).toEqual([]);
+    expect(Object.isFrozen(ROBOT_INBOX_ALLOWED_HOSTS)).toBe(true);
+    expect(() => inboxConfigFromEnv(env)).toThrow(/ROBOT_INBOX_HOST is not on the fixed inbox host list/);
+    expect(() => inboxConfigFromEnv({ ...env, ROBOT_INBOX_HOST: 'imap.other.test' }, HOSTS)).toThrow(/fixed inbox host list/);
+  });
   it('reads the fixed host, mailbox and password, and defaults the sender', () => {
-    expect(inboxConfigFromEnv(env)).toEqual({ host: 'imap.example.test', user: 'robot.inbox@example.test', password: 'pw', expectedSender: FROM });
+    expect(inboxConfigFromEnv(env, HOSTS)).toEqual({ host: 'imap.example.test', user: 'robot.inbox@example.test', password: 'pw', expectedSender: FROM });
   });
   it('refuses unusable settings, naming the variable and never its value', () => {
     for (const [k, v] of [['ROBOT_INBOX_HOST', ''], ['ROBOT_INBOX_HOST', 'imap.example.test:143'], ['ROBOT_INBOX_HOST', 'https://imap.example.test'],
       ['ROBOT_INBOX_USER', 'robot+tag@example.test'], ['ROBOT_INBOX_USER', ''], ['ROBOT_INBOX_APP_PASSWORD', '  '],
       ['ROBOT_INBOX_EXPECTED_SENDER', 'noreply@evil.test']] as const) {
       let msgText = '';
-      try { inboxConfigFromEnv({ ...env, [k]: v }); } catch (e) { msgText = (e as Error).message; }
+      try { inboxConfigFromEnv({ ...env, [k]: v }, HOSTS); } catch (e) { msgText = (e as Error).message; }
       expect(msgText).toContain(k);
       if (v.trim()) expect(msgText).not.toContain(v.trim());
     }

@@ -81,13 +81,17 @@ test('customer picks the deposit service, a date and a time at QA Salon [j2:book
   const dates = page.locator('div.overflow-x-auto > button:not([disabled])');
   let picked = false;
   for (let i = 0; i < 14 && !picked; i++) {
-    const slotsReq = page.waitForRequest(r => r.url().startsWith(`${ROBOT_STAGING_ORIGIN}/api/bookings/public/slots`));
+    const slotsRes = page.waitForResponse(r => r.url().startsWith(`${ROBOT_STAGING_ORIGIN}/api/bookings/public/slots`), { timeout: 30_000 });
     await dates.nth(i).click();
-    const businessId = new URL((await slotsReq).url()).searchParams.get('businessId') ?? '';
-    assertQaShop({ id: businessId, name });
+    const res = await slotsRes;
+    const businessId = new URL(res.url()).searchParams.get('businessId') ?? '';
+    expect(assertQaShop({ id: businessId, name }).key, 'the page books for QA Salon').toBe('salon');
+    // Read this date's result only after its lookup answered and the loading spinner is gone (no stale text).
+    await expect(page.getByRole('heading', { name: 'Choose a time' })).toBeVisible();
+    await expect(page.locator('.animate-spin')).toHaveCount(0, { timeout: 30_000 });
     const slot = page.getByRole('button', { name: /^\d{2}:\d{2}$/ }).first();
     const none = page.getByText('No available slots for this date.');
-    await expect(slot.or(none)).toBeVisible({ timeout: 30_000 });
+    await expect(slot.or(none)).toBeVisible({ timeout: 10_000 });
     if (await slot.isVisible()) {
       await slot.click();
       picked = true;
