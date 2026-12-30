@@ -8,7 +8,7 @@ import { loadShopBusiness, siteUrl, type PublicShopBusiness } from '../load';
 import { publicShopUrl } from '@/lib/shop/shop-url';
 import { NotAvailable, OrderButton, PageShell } from '../shop-ui';
 import PhotoCarousel from './PhotoCarousel';
-import { CartFloatingButton, ProductCartPicker } from '../web-cart-ui';
+import { CartFloatingButton, CartTopBarButton, ProductCartPicker } from '../web-cart-ui';
 import { loadWebShopConfig } from '@/lib/shop/web-shop-config';
 import type { WebShopConfig } from '@/lib/shop/web-shop-types';
 
@@ -89,12 +89,15 @@ export default async function PublicProductPage({ params }: PageProps) {
     <PageShell whiteLabel={whiteLabel}>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: serializeJsonLd(jsonLd) }} />
       <div className="mx-auto max-w-xl px-4 pt-4">
-        <a
-          href={`/s/${slug}`}
-          className="inline-flex min-h-[44px] items-center text-[15px] font-medium text-gray-700 hover:text-gray-900 dark:text-gray-300 dark:hover:text-white"
-        >
-          ← {business.name}
-        </a>
+        <div className="flex items-center justify-between gap-3">
+          <a
+            href={`/s/${slug}`}
+            className="inline-flex min-h-[44px] items-center text-[15px] font-medium text-gray-700 hover:text-gray-900 dark:text-gray-300 dark:hover:text-white"
+          >
+            ← {business.name}
+          </a>
+          {webConfig && <CartTopBarButton config={webConfig} />}
+        </div>
 
         <div className="mt-2">
           <PhotoCarousel images={product.images} name={product.name} />
