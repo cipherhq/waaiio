@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef, useCallback, useId } from 'react';
+import { useState, useEffect, useRef, useCallback, useId, useSyncExternalStore } from 'react';
 import { useWebCart, mergeCartItem } from '@/lib/shop/use-web-cart';
 import { checkCartStock, stockReasonText } from '@/lib/shop/cart-stock';
 import { cartLineKey, type WebCartItem, type WebShopConfig } from '@/lib/shop/web-shop-types';
@@ -49,6 +49,50 @@ function useAnnouncer() {
   return { announce, region };
 }
 
+/**
+ * "Added" note (Owner choice 2026-12-30, #1691). One note on the page at a time: the last
+ * successful add owns it. Each add control renders its own note right after itself in the DOM, so
+ * Tab from the add button reaches "Checkout" next; the note is only placed at the bottom of the
+ * screen. It never hides by itself (no time limit), and the polite live region still announces.
+ */
+let addedNote: { owner: string; name: string } | null = null;
+const addedListeners = new Set<() => void>();
+function setAddedNote(next: { owner: string; name: string } | null) {
+  addedNote = next;
+  for (const fn of addedListeners) fn();
+}
+function subscribeAddedNote(cb: () => void) {
+  addedListeners.add(cb);
+  return () => { addedListeners.delete(cb); };
+}
+
+function AddedNote({ owner, slug, returnFocusTo }: { owner: string; slug: string; returnFocusTo: React.RefObject<HTMLElement | null> }) {
+  const note = useSyncExternalStore(subscribeAddedNote, () => addedNote, () => null);
+  // The note belongs to its add control: when that control goes away, so does the note.
+  useEffect(() => () => { if (addedNote?.owner === owner) setAddedNote(null); }, [owner]);
+  if (!note || note.owner !== owner) return null;
+  const dismiss = () => {
+    setAddedNote(null);
+    returnFocusTo.current?.focus();
+  };
+  return (
+    <div
+      role="region"
+      aria-label="Added to cart"
+      onKeyDown={e => { if (e.key === 'Escape') { e.preventDefault(); dismiss(); } }}
+      className="fixed inset-x-4 bottom-24 z-40 mx-auto max-w-sm rounded-[14px] border border-gray-200 bg-white p-4 text-gray-900 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-100 sm:bottom-6"
+    >
+      <p className="text-[15px] font-medium">Added: {note.name}</p>
+      <div className="mt-3 flex gap-2">
+        <a href={`/s/${slug}/checkout`} className={`${PRIMARY_BTN} flex-1`}>Checkout</a>
+        <button type="button" onClick={dismiss} className="inline-flex min-h-[44px] flex-1 items-center justify-center rounded-full border border-gray-300 px-5 py-2.5 text-sm font-medium text-gray-800 hover:bg-gray-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-600 focus-visible:ring-offset-2 dark:border-gray-700 dark:text-gray-100 dark:hover:bg-gray-800 dark:focus-visible:ring-offset-gray-900">
+          Keep shopping
+        </button>
+      </div>
+    </div>
+  );
+}
+
 const PRIMARY_BTN = 'inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full bg-purple-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-purple-700 disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-600 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-gray-950';
 
 // ── List page: quick add (no variants, no add-ons) or "Choose options" ──
@@ -70,6 +114,8 @@ export function QuickAddButton({ product, config }: { product: CartProduct; conf
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const { announce, region } = useAnnouncer();
+  const owner = useId();
+  const buttonRef = useRef<HTMLButtonElement>(null);
 
   if (!config.webEligible || product.cart.mode !== 'quick') return null;
 
@@ -94,14 +140,16 @@ export function QuickAddButton({ product, config }: { product: CartProduct; conf
     if (err) { setError(err); return; }
     addItem(toAdd);
     announce(`${product.name} added to cart`);
+    setAddedNote({ owner, name: product.name });
   };
 
   return (
     <div>
-      <button type="button" onClick={handleAdd} disabled={busy} aria-label={`Add ${product.name} to cart`} className={PRIMARY_BTN}>
+      <button ref={buttonRef} type="button" onClick={handleAdd} disabled={busy} aria-label={`Add ${product.name} to cart`} className={PRIMARY_BTN}>
         <CartIcon />
         {busy ? 'Checking…' : inCart ? 'Add another' : min > 1 ? `Add ${min}` : 'Add to cart'}
       </button>
+      <AddedNote owner={owner} slug={config.slug} returnFocusTo={buttonRef} />
       {error && <p role="alert" className="mt-1 text-sm text-red-700 dark:text-red-400">{error}</p>}
       {region}
     </div>
@@ -120,6 +168,7 @@ export function ProductCartPicker({ product, config }: { product: CartProduct; c
   const [busy, setBusy] = useState(false);
   const { announce, region } = useAnnouncer();
   const baseId = useId();
+  const buttonRef = useRef<HTMLButtonElement>(null);
 
   if (!config.webEligible || facts.mode === 'whatsapp') return null;
 
@@ -153,6 +202,7 @@ export function ProductCartPicker({ product, config }: { product: CartProduct; c
     if (err) { setError(err); return; }
     addItem(item);
     announce(`${product.name} added to cart`);
+    setAddedNote({ owner: baseId, name: product.name });
   };
 
   return (
@@ -225,10 +275,11 @@ export function ProductCartPicker({ product, config }: { product: CartProduct; c
 
       {error && <p role="alert" className="text-sm text-red-700 dark:text-red-400">{error}</p>}
 
-      <button type="button" onClick={handleAdd} disabled={busy} className={`${PRIMARY_BTN} w-full min-h-[48px] text-base`}>
+      <button ref={buttonRef} type="button" onClick={handleAdd} disabled={busy} className={`${PRIMARY_BTN} w-full min-h-[48px] text-base`}>
         <CartIcon />
         {busy ? 'Checking…' : 'Add to cart'}
       </button>
+      <AddedNote owner={baseId} slug={config.slug} returnFocusTo={buttonRef} />
       {region}
     </section>
   );
@@ -273,6 +324,42 @@ export function CartFloatingButton({ config }: { config: WebShopConfig }) {
           </span>
         </button>
       )}
+      {open && <CartDrawer config={config} onClose={close} returnFocusTo={triggerRef} />}
+    </>
+  );
+}
+
+// ── Top-bar cart (Owner choice 2026-12-30, #1691) ──
+
+/**
+ * Cart icon with a count for the shop's top bar. Same count and the same cart panel as the
+ * floating button; shown on the shop and product pages only (checkout has its own summary).
+ */
+export function CartTopBarButton({ config }: { config: WebShopConfig }) {
+  const { itemCount, loaded } = useWebCart(config.businessId);
+  const [open, setOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const close = useCallback(() => setOpen(false), []);
+
+  if (!config.webEligible || !loaded) return null;
+
+  return (
+    <>
+      <button
+        ref={triggerRef}
+        type="button"
+        onClick={() => setOpen(true)}
+        className="relative flex h-11 w-11 items-center justify-center rounded-full text-gray-800 hover:bg-gray-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-600 focus-visible:ring-offset-2 dark:text-gray-100 dark:hover:bg-gray-800 dark:focus-visible:ring-offset-gray-950"
+        aria-label={`Cart, ${itemCount} ${itemCount === 1 ? 'item' : 'items'}`}
+        aria-haspopup="dialog"
+      >
+        <CartIcon className="h-6 w-6" />
+        {itemCount > 0 && (
+          <span aria-hidden="true" className="absolute -right-0.5 -top-0.5 flex h-5 min-w-[20px] items-center justify-center rounded-full bg-orange-500 px-1 text-xs font-medium text-white">
+            {itemCount > 9 ? '9+' : itemCount}
+          </span>
+        )}
+      </button>
       {open && <CartDrawer config={config} onClose={close} returnFocusTo={triggerRef} />}
     </>
   );

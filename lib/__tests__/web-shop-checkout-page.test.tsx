@@ -186,6 +186,14 @@ describe('web checkout page', () => {
     expect(sent('/api/web-shop/verify/send')).toHaveLength(0);
   });
 
+  it('checkout shows no top-bar cart icon (#1691: shop and product pages only)', async () => {
+    setCart();
+    render(<CheckoutPage />);
+    await screen.findByRole('radio', { name: 'Pickup' });
+    expect(screen.queryByRole('button', { name: /^Cart, / })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Added to cart' })).toBeNull();
+  });
+
   it('Pickup sends fulfilment pickup with no address', async () => {
     setCart();
     render(<CheckoutPage />);

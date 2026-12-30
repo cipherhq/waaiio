@@ -8,7 +8,7 @@ import { publicShopUrl } from '@/lib/shop/shop-url';
 import { Logo, MapPinIcon, NotAvailable, OrderButton, PageShell } from './shop-ui';
 import { WhatsappOnlyNotice } from '@/components/storefront/WhatsappOnlyNotice';
 import CategoryPills from './CategoryPills';
-import { CartFloatingButton, ShopCardCartAction, type CartProduct } from './web-cart-ui';
+import { CartFloatingButton, CartTopBarButton, ShopCardCartAction, type CartProduct } from './web-cart-ui';
 import { loadWebShopConfig } from '@/lib/shop/web-shop-config';
 import type { WebShopConfig } from '@/lib/shop/web-shop-types';
 
@@ -150,7 +150,13 @@ export default async function PublicShopPage({ params }: PageProps) {
     <PageShell whiteLabel={shop.whiteLabel}>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: serializeJsonLd(jsonLd) }} />
 
-      <header className="mx-auto flex max-w-xl flex-col items-center px-4 pb-8 pt-10 text-center">
+      {webConfig && (
+        <div className="mx-auto flex max-w-[1100px] items-center justify-end px-4 pt-3">
+          <CartTopBarButton config={webConfig} />
+        </div>
+      )}
+
+      <header className={`mx-auto flex max-w-xl flex-col items-center px-4 pb-8 text-center ${webConfig ? 'pt-2' : 'pt-10'}`}>
         <Logo name={business.name} url={business.logo_url} size="lg" />
         <h1 className="mt-4 text-3xl font-medium tracking-tight">{business.name}</h1>
         {business.description && (
