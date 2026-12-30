@@ -11,6 +11,11 @@
 #   handled as a planned major upgrade. No single config can both open security majors and
 #   keep version-update majors closed, because `ignore` and `versioning-strategy` both apply
 #   to security updates.
+# - Playwright (`playwright`, `playwright-core`, `@playwright/test`) is skipped entirely: CI runs
+#   on a Playwright container image pinned to one version and asserts the lockfile matches it,
+#   so a Playwright bump must change ci.yml in the same PR. Upgrade it by hand.
+# - `@ui-sdk/*` (custom-flows UI) is a pinned pre-release; Dependabot treats beta jumps as
+#   neither minor nor patch, so they arrived as separate PRs. Skipped; upgrade it by hand.
 # - rebase-strategy "disabled": Dependabot never rebases or force-pushes an open PR;
 #   main is merged into the branch, as on any other PR (AGENTS.md guard rails).
 # - Nothing auto-merges. Every Dependabot PR needs the required checks, reviewers A and B
@@ -26,6 +31,10 @@ updates:
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
+      - dependency-name: "playwright"
+      - dependency-name: "playwright-core"
+      - dependency-name: "@playwright/test"
+      - dependency-name: "@ui-sdk/*"
     groups:
       npm-root-minor-patch:
         applies-to: version-updates
@@ -43,6 +52,9 @@ updates:
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
+      - dependency-name: "playwright"
+      - dependency-name: "playwright-core"
+      - dependency-name: "@playwright/test"
     groups:
       npm-admin-minor-patch:
         applies-to: version-updates
