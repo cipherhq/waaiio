@@ -13,6 +13,7 @@ import {
   buildFindings,
   cleanText,
   daysBetween,
+  htmlToText,
   majorLags,
   md,
   overrideScore,
@@ -434,6 +435,12 @@ describe('untrusted page text (S4)', () => {
     expect(cleanText('x'.repeat(50), 10)).toHaveLength(10);
     expect(md('@all [x](y) <b>')).toBe('(at)all \\[x\\]\\(y\\) \\<b\\>');
     expect(titleText('ping @org/team about #42 `code`')).toBe('ping (at)org/team about # 42 code');
+  });
+
+  it('drops script, style and comment blocks whatever form their closing tag takes', () => {
+    const html = '<p>keep</p><script>a()</script ><script>b()</script foo="1"><style>x{}</STYLE ><!-- c --!><p>also</p>';
+    const text = htmlToText(html).split('\n').map((l: string) => l.trim()).filter(Boolean);
+    expect(text).toEqual(['keep', 'also']);
   });
 
   it('ignores issues the watcher did not open, even with the label and a key', async () => {
