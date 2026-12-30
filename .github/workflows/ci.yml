@@ -5772,6 +5772,20 @@ jobs:
           createdb --template=waaiio_release_oracle m719_test
           npx vitest run $f --testTimeout=60000 --reporter=verbose --reporter=json --outputFile.json=m719.json
           node -e "const r=require('./m719.json');if(r.numTotalTests!==18||r.numPassedTests!==18||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('want 18/18');process.exit(1)}console.log('M719: 18 passed, 0 skipped')"
+      - name: "QA-shop seed (full replay, PG17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/qa_seed_test
+        run: |
+          set -euo pipefail
+          f=scripts/qa-shops/__tests__/seed-db.test.ts
+          test -f $f
+          createdb --template=waaiio_release_oracle qa_seed_test
+          npx vitest run $f --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=qa-seed.json
+          node -e "const r=require('./qa-seed.json');if(r.numTotalTests!==6||r.numPassedTests!==6||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('want 6/6');process.exit(1)}console.log('QA seed: 6 passed, 0 skipped')"
       - name: "Subscription cancel-refund M710 (full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost
