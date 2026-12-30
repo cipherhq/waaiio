@@ -1,0 +1,646 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "a",
+    "notnull": true,
+    "type": "bigint"
+   },
+   "after_sha256": "fb71eff5142830a2e1e6316fadf091537d6204a0492697ce5790008e581650bd",
+   "identity": "column:private.robot_alert_sends.id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:private.robot_alert_sends.kind",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:private.robot_alert_sends.robot",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "clock_timestamp()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "eafc3f546168b8528335b06c2ae72563b55065f0f898dbb9983b2cf3e7620ef8",
+   "identity": "column:private.robot_alert_sends.sent_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:private.robot_heartbeats.last_heartbeat_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:private.robot_heartbeats.robot",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:private.robot_heartbeats.stopped_warned_for",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (kind = ANY (ARRAY['failed'::text, 'stopped'::text]))",
+    "validated": true
+   },
+   "after_sha256": "77c9eec5515615d2f73b5ba31cd88bf8ae4b949b1dbc694f23e59a437bce33e8",
+   "identity": "constraint:private.robot_alert_sends.robot_alert_sends_kind_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (id)",
+    "validated": true
+   },
+   "after_sha256": "ceeed3e1b6b0f71197286468986349d099d90ea1af0bc7dc10eec8147ca0bd38",
+   "identity": "constraint:private.robot_alert_sends.robot_alert_sends_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (robot) REFERENCES private.robot_heartbeats(robot)",
+    "validated": true
+   },
+   "after_sha256": "37e219edca6c3a5648e59c5604ca51bcd0e4266e8f2fa769322546a3e4560223",
+   "identity": "constraint:private.robot_alert_sends.robot_alert_sends_robot_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (isfinite(sent_at))",
+    "validated": true
+   },
+   "after_sha256": "ca190ee0ae855081201f79455e896fc148379ce413f6ac5fd4cc4f51f321af5f",
+   "identity": "constraint:private.robot_alert_sends.robot_alert_sends_sent_at_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (kind = 'failed'::text OR robot = 'live-robot'::text)",
+    "validated": true
+   },
+   "after_sha256": "3a0d9c8e6c5d3109569886513d1de1095822d203b62b8a032ddda97a1939e656",
+   "identity": "constraint:private.robot_alert_sends.robot_alert_sends_stopped_live_only",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (last_heartbeat_at IS NULL OR isfinite(last_heartbeat_at))",
+    "validated": true
+   },
+   "after_sha256": "9ecb67b3bd6a609bec709d7d30a03e31ca3077b47c25f028847ab635429b93f3",
+   "identity": "constraint:private.robot_heartbeats.robot_heartbeats_last_heartbeat_at_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (robot = 'live-robot'::text OR last_heartbeat_at IS NULL AND stopped_warned_for IS NULL)",
+    "validated": true
+   },
+   "after_sha256": "079dd185922356078ed1ae28e3a5f8c9f7411d2585fc5d459d917bfcd50c3ccf",
+   "identity": "constraint:private.robot_heartbeats.robot_heartbeats_live_robot_only",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (robot)",
+    "validated": true
+   },
+   "after_sha256": "0d72d3fce7d10ec18983058cf08f9440a57a1e4da09949334956d70468fbd01e",
+   "identity": "constraint:private.robot_heartbeats.robot_heartbeats_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (robot = ANY (ARRAY['live-robot'::text, 'convo-tester'::text]))",
+    "validated": true
+   },
+   "after_sha256": "215fdf805b8c0ce3043fa53830dee3f626116b4a91478b2e4b9f7c2aa8016c06",
+   "identity": "constraint:private.robot_heartbeats.robot_heartbeats_robot_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (stopped_warned_for IS NULL OR last_heartbeat_at IS NOT NULL AND stopped_warned_for <= last_heartbeat_at)",
+    "validated": true
+   },
+   "after_sha256": "22a1d4754a968069872ab0111fbd5418ce12af0d2b6801eeebb6ecac5d28cb80",
+   "identity": "constraint:private.robot_heartbeats.robot_heartbeats_warned_not_ahead",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_robot text, p_kind text",
+    "body_sha256": "4c2cb63f02cbaa74d93fb6ab92bac251bf3d8e87db346bc723c8556c36c9701d",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "d89084b6a5484b0798a212750bd15934318b192cb8279b8189564071bd5773aa",
+   "identity": "function:private.admit_robot_alert(p_robot text, p_kind text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_robot text",
+    "body_sha256": "2f5dac55e66e5235655b3015d0de373275ff16666e2aa85b410de9b67c5864fa",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "timestamp with time zone",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "d25bf73c3f0ea5c4651d8e03e084b779d6c48cf85992de8140d8ca1b45600682",
+   "identity": "function:private.claim_robot_stopped_warning(p_robot text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_robot text",
+    "body_sha256": "259336f0e43c2600f9cc51008bb66db8c641e9be8dd44d36f98a31c6caa0a56b",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "e92228125c0faaa8c3adac1b242065bbc3b18d33101cae69e899672b6b7a271b",
+   "identity": "function:private.record_robot_heartbeat(p_robot text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_robot text, p_kind text",
+    "body_sha256": "65df60c7da7f1376ba497845b5965d5ea2d0c7a18233c4f47d4e464d64682cc2",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "4dd07df23d74a1589949b0dff0fc90bbb0cde7396c69f07be500da504cd22c2b",
+   "identity": "function:public.admit_robot_alert(p_robot text, p_kind text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_robot text",
+    "body_sha256": "f087e9ff274eafedb7f11b8a824676df8758b2fe5ad2e60e13715cc67844fcad",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "timestamp with time zone",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "e27288bee1a29524d8f7d9a0cffd6c2b687d4a52246f722748166243c370137c",
+   "identity": "function:public.claim_robot_stopped_warning(p_robot text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_robot text",
+    "body_sha256": "f9b06f560ee72f813de3e37ae9daa2008514ce177ea4e61e45e843e743404733",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "2a32967b6e1da48567988fb61fc73013bedc51d215c62820a36e6860acd11a51",
+   "identity": "function:public.record_robot_heartbeat(p_robot text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX robot_alert_sends_pkey ON private.robot_alert_sends USING btree (id)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "09109fa97f68baf3b6208f9656bb670e4c55c798d7f3ba4b4867445ac386f3fa",
+   "identity": "index:private.robot_alert_sends.robot_alert_sends_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE INDEX robot_alert_sends_robot_sent_at ON private.robot_alert_sends USING btree (robot, sent_at)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": false,
+    "valid": true
+   },
+   "after_sha256": "0f0466891878dec1db8a162bf60b6c4dd83a878a4e873643e6062e37c565d473",
+   "identity": "index:private.robot_alert_sends.robot_alert_sends_robot_sent_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX robot_heartbeats_pkey ON private.robot_heartbeats USING btree (robot)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "bd68c68c13a45767ff3ef892f3a7a16510da1dc4638b0b5fef749ba7e9b0a62a",
+   "identity": "index:private.robot_heartbeats.robot_heartbeats_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "6b722d3876a2af283d24bc0953bfcba08b5434813e06d428ab00c1809389b269",
+   "identity": "table:private.robot_alert_sends",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "USAGE"
+     }
+    ],
+    "force_rls": false,
+    "kind": "S",
+    "owner": "postgres",
+    "rls": false,
+    "view": null
+   },
+   "after_sha256": "5899fcfeeeabc709b19558ead5cbc2044ae18cbd61878b74cb582778bcaa6406",
+   "identity": "table:private.robot_alert_sends_id_seq",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "c5edea22f200eb61d2bfdc047f80b5db7004502473e2c723112e9282fcc61a2a",
+   "identity": "table:private.robot_heartbeats",
+   "operation": "add"
+  }
+ ],
+ "migration": "719_robot_alert_state.sql",
+ "migration_sha256": "ba5d26e52fc69c00900a25ecdbafb5e165b3f784abea6926799f8f5f939ca245",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}
