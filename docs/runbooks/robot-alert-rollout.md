@@ -10,7 +10,9 @@ these variables, so there the route always refuses and the check does nothing.
 | 1 | Apply M719 to production (`supabase/migrations/719_robot_alert_state.sql`, exact file) | | |
 | 2 | Submit the two templates below on Waaiio's platform number; wait for Meta approval | | |
 | 3 | Add the production variables below in Vercel, then redeploy | | |
-| 4 | Add the matching robot tokens as GitHub Actions secrets (slice 3 workflows) | | |
+| 4 | Create the GitHub environment `live-robot` and add the live robot's token to it (section 4) | | |
+| 5 | First manual run of `Live app robot` (J3, production pages, read-only); post its non-GET request list on #1666 | | |
+| 6 | Switch on the daily timer: repository variable `LIVE_ROBOT_SCHEDULE_ON` = `true` | | |
 
 ## 1. Migration
 
@@ -48,3 +50,13 @@ every call and the daily check does nothing. **Undo:** remove the variables and 
   warning for that gap. The check waits at most 10 seconds, then the job carries on; a failure or a timeout is
   reported to Sentry.
 - Sends are recorded at platform scope, so no business is charged.
+
+## 4. GitHub (live robot)
+
+- Environment `live-robot`, deployment branches: `main` only. Secret `ROBOT_ALERT_TOKEN_LIVE_ROBOT`, the same value as the
+  Vercel production variable. Only the workflow's report job names this environment; the J3 job holds no secret.
+- Repository variable `LIVE_ROBOT_SCHEDULE_ON`: while it is anything but `true`, the 05:00 UTC timer does nothing. Manual
+  runs always run. **Undo:** set it to `false`.
+- After the first manual run, post on #1666 the names (not values) of the `live-robot` environment's secrets and its
+  branch rule, and the run's "non-GET requests" notes (method, origin and path only). Any request found there is
+  reviewed and added to `PRODUCTION_WRITE_ALLOWLIST` with a reason, or fixed. The list is expected to stay empty.
