@@ -35,8 +35,7 @@
       "kind": "anthropic-model",
       "value": "claude-sonnet-5-6",
       "config": [
-        "Ace drafts platform setting `prices` is keyed by model ID (lib/ace/settings.ts parseAceDraftsSettings).",
-        "Also the end-to-end test tool config (@antiwork/shortest): shortest.config.ts and admin/shortest.config.ts. It replaced the retired claude-sonnet-4-20250514 on 2026-12-30."
+        "Ace drafts platform setting `prices` is keyed by model ID (lib/ace/settings.ts parseAceDraftsSettings)."
       ],
       "keywords": ["Sonnet 5.6", "claude-sonnet-5-6", "retire", "deprecat"],
       "deadline": "none announced",

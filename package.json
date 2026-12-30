@@ -48,7 +48,6 @@
     "sharp": "^0.35.6"
   },
   "devDependencies": {
-    "@antiwork/shortest": "^0.4.9",
     "@playwright/test": "^1.60.0",
     "@testing-library/react": "^16.3.3",
     "@types/google.maps": "^3.67.1",
@@ -71,9 +70,6 @@
     "vitest": "^4.1.12"
   },
   "overrides": {
-    "@antiwork/shortest": {
-      "simple-git": "4.0.2"
-    },
     "ai": {
       "jsondiffpatch": "0.7.6"
     },
