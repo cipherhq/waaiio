@@ -10,7 +10,9 @@ these variables, so there the route always refuses and the check does nothing.
 | 1 | Apply M719 to production (`supabase/migrations/719_robot_alert_state.sql`, exact file) | | |
 | 2 | Submit the two templates below on Waaiio's platform number; wait for Meta approval | | |
 | 3 | Add the production variables below in Vercel, then redeploy | | |
-| 4 | Add the matching robot tokens as GitHub Actions secrets (slice 3 workflows) | | |
+| 4 | Create the GitHub environment `live-robot` and add the live robot's token to it (section 4) | | |
+| 5 | First manual run of `Live app robot` (J3, production pages, read-only); post its non-GET request list on #1666 | | |
+| 6 | Switch on the daily timer: repository variable `LIVE_ROBOT_SCHEDULE_ON` = `true` | | |
 
 ## 1. Migration
 
@@ -36,12 +38,28 @@ There is no all-clear message. **Undo:** delete the templates.
 | `ROBOT_ALERT_TOKEN_LIVE_ROBOT` | Bearer token the live app robot sends |
 | `ROBOT_ALERT_TOKEN_CONVO_TESTER` | Bearer token the conversation tester sends |
 
-A token that is unset or empty switches that robot's alerts off. Without `ROBOT_ALERT_WHATSAPP_TO` the route refuses
+A token that is unset, empty or only spaces switches that robot's alerts off: the route refuses its reports, and for
+the live robot the daily "stopped" check does nothing either. Without `ROBOT_ALERT_WHATSAPP_TO` the route refuses
 every call and the daily check does nothing. **Undo:** remove the variables and redeploy.
 
 ## What the switch-on changes
 
-- A failed robot run sends at most one WhatsApp per run, and at most 3 per robot per rolling 24 hours.
+- Each failed report sends at most one WhatsApp, and at most 3 per robot per rolling 24 hours. Reports are not
+  matched by run: re-running a failed workflow reports again, and that send counts toward the same cap of 3.
 - If the live robot has not reported for more than 30 hours, the daily business-health job sends one "stopped"
-  warning for that gap.
+  warning for that gap. The check waits at most 10 seconds, then the job carries on; a failure or a timeout is
+  reported to Sentry. A timed-out check can lose that gap's WhatsApp warning (the gap may already be claimed when
+  the send is cut off), so a `robot_stopped.timeout` event in Sentry means: look at the robot's runs yourself.
 - Sends are recorded at platform scope, so no business is charged.
+
+## 4. GitHub (live robot)
+
+- **First** create the environment `live-robot` and set its deployment branches to `main` only. **Only then** add the
+  secret `ROBOT_ALERT_TOKEN_LIVE_ROBOT` (the same value as the Vercel production variable). Only the workflow's report
+  job names this environment; the J3 job holds no secret.
+- Repository variable `LIVE_ROBOT_SCHEDULE_ON`: while it is anything but `true`, the 05:00 UTC timer does nothing. Manual
+  runs always run. **Undo:** set it to `false`.
+- After the first manual run, post on #1666 the names (not values) of the `live-robot` environment's secrets and its
+  branch rule, and the "J3 non-GET requests" list from the run's summary page (method, origin and path only; any
+  label not in that safe form is counted, not shown). Any request found there is
+  reviewed and added to `PRODUCTION_WRITE_ALLOWLIST` with a reason, or fixed. The list is expected to stay empty.

@@ -31,7 +31,8 @@ export function verifyCronAuth(request: NextRequest): NextResponse | null {
  * The token is read from the header only, never from the query string.
  */
 export function hasBearerSecret(request: NextRequest, secret: string | undefined): boolean {
-  if (!secret) return false;
+  // A blank or whitespace-only secret counts as unset: it never matches.
+  if (!secret || !secret.trim()) return false;
   const actual = Buffer.from(request.headers.get('authorization') || '');
   const expected = Buffer.from(`Bearer ${secret}`);
   return actual.length === expected.length && timingSafeEqual(actual, expected);
