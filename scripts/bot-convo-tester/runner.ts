@@ -1,0 +1,151 @@
+/**
+ * Conversation tester runner (#1665 r7 F5, F13, F15, S15).
+ *
+ * - F15: chats run one after another in the given fixed order. A failing chat never stops the
+ *   others. A chat whose prerequisite (`after`) did not pass is reported **blocked**, naming it.
+ * - F13: every chat starts by sending "exit" and waiting for quiet, to clear a half-finished session.
+ * - F5: after each turn the runner collects every reply to that customer until the bot goes quiet
+ *   (no new reply for `settleMs`), within an overall per-turn timeout. No reply at all is a
+ *   failure ("no reply"), never a skip.
+ * - S15: a list-row pick marked `seeded` is looked up by id in the last list the bot sent; the
+ *   runner taps "More" (LIST_PAGE_MORE) page by page until the row appears. If it never does, the
+ *   chat is "fixture missing", reported apart from a bot failure.
+ *
+ * Sending and reading are injected, so the same runner drives the staging webhook + capture
+ * read-back (later slices) and unit tests. Thrown errors become a generic "runner error": their
+ * text is never copied into the report, which leaves GitHub.
+ */
+import { LIST_PAGE_MORE } from '../../lib/bot/flows/shared/list-pages';
+import { describeExpectation, hasRowId, matchTurn } from './match';
+import { phoneForChat } from './guards';
+import type { CapturedReply, ChatResult, ChatScript, TurnInput, TurnTranscript } from './types';
+
+export interface RunnerDeps {
+  /** Delivers one customer message (signed webhook POST on staging). */
+  send(phone: string, input: TurnInput): Promise<void>;
+  /** Replies captured for this number with `seq` greater than `afterSeq`, in order. */
+  read(phone: string, afterSeq: number): Promise<CapturedReply[]>;
+  now(): number;
+  sleep(ms: number): Promise<void>;
+}
+
+export interface RunnerOptions {
+  /** Quiet time that ends a turn once at least one reply arrived. */
+  settleMs?: number;
+  /** Most time a turn may take, replies or not. */
+  turnTimeoutMs?: number;
+  pollMs?: number;
+  /** Most "More" taps while looking for a seeded row. */
+  maxPages?: number;
+}
+
+const DEFAULTS: Required<RunnerOptions> = { settleMs: 4_000, turnTimeoutMs: 45_000, pollMs: 1_000, maxPages: 10 };
+
+class RunnerError extends Error {}
+
+/** Per-number cursor so each turn reads only what came after the previous turn. */
+class Conversation {
+  private lastSeq = 0;
+  constructor(readonly phone: string, private deps: RunnerDeps, private opts: Required<RunnerOptions>) {}
+
+  /** Sends one message and collects the replies until quiet or timeout (F5). */
+  async exchange(input: TurnInput): Promise<CapturedReply[]> {
+    try {
+      await this.deps.send(this.phone, input);
+    } catch {
+      throw new RunnerError('could not deliver the message to the webhook');
+    }
+    const start = this.deps.now();
+    let lastNew = start;
+    const got: CapturedReply[] = [];
+    while (true) {
+      await this.deps.sleep(this.opts.pollMs);
+      let fresh: CapturedReply[];
+      try {
+        fresh = await this.deps.read(this.phone, this.lastSeq);
+      } catch {
+        throw new RunnerError('could not read captured replies');
+      }
+      const now = this.deps.now();
+      for (const r of fresh) {
+        if (r.seq > this.lastSeq) { got.push(r); this.lastSeq = r.seq; lastNew = now; }
+      }
+      if (got.length > 0 && now - lastNew >= this.opts.settleMs) break;
+      if (now - start >= this.opts.turnTimeoutMs) break;
+    }
+    return got;
+  }
+}
+
+const lastList = (replies: CapturedReply[]) => [...replies].reverse().find(r => r.type === 'list');
+
+/** Runs one chat; never throws. */
+export async function runChat(chat: ChatScript, deps: RunnerDeps, options: RunnerOptions = {}): Promise<ChatResult> {
+  const opts = { ...DEFAULTS, ...options };
+  const base = { id: chat.id, area: chat.area, shop: chat.shop, title: chat.title };
+  const transcript: TurnTranscript[] = [];
+  let step = 0;
+  try {
+    const convo = new Conversation(phoneForChat(chat), deps, opts);
+    // F13 reset: "exit" clears any half-finished session; its replies are not asserted.
+    transcript.push({ step: 0, sent: { kind: 'text', text: 'exit' }, replies: await convo.exchange({ kind: 'text', text: 'exit' }) });
+
+    let previous: CapturedReply[] = transcript[0].replies;
+    for (const [i, turn] of chat.turns.entries()) {
+      step = i + 1;
+      const send = turn.send;
+      if (send.kind === 'row' && send.seeded) {
+        let list = lastList(previous);
+        let pages = 0;
+        while (list && !hasRowId(list, send.id) && hasRowId(list, LIST_PAGE_MORE) && pages < opts.maxPages) {
+          const more: TurnInput = { kind: 'row', id: LIST_PAGE_MORE };
+          previous = await convo.exchange(more);
+          transcript.push({ step, sent: more, replies: previous });
+          list = lastList(previous);
+          pages++;
+        }
+        if (!list || !hasRowId(list, send.id)) {
+          return { ...base, result: 'fixture-missing', step, reason: `seeded item ${send.id} is not offered`, transcript };
+        }
+      }
+      const replies = await convo.exchange(send);
+      transcript.push({ step, sent: send, replies });
+      const m = matchTurn(replies, turn.expect, turn.only);
+      if (!m.ok) {
+        const e = turn.expect[m.failedAt ?? 0];
+        return { ...base, result: 'failed', step, reason: m.reason, expected: e ? describeExpectation(e) : 'no further replies', transcript };
+      }
+      previous = replies;
+    }
+    return { ...base, result: 'passed', transcript };
+  } catch (err) {
+    const reason = err instanceof RunnerError ? `runner error: ${err.message}` : 'runner error';
+    return { ...base, result: 'failed', step, reason, transcript };
+  }
+}
+
+/** Runs every chat in order (F15). Returns one result per chat, in the same order. */
+export async function runChats(chats: ChatScript[], deps: RunnerDeps, options: RunnerOptions = {}): Promise<ChatResult[]> {
+  const ids = new Set<string>();
+  for (const c of chats) {
+    if (ids.has(c.id)) throw new Error(`FAIL-CLOSED: duplicate chat id ${c.id}`);
+    for (const dep of c.after ?? []) {
+      if (!ids.has(dep)) throw new Error(`FAIL-CLOSED: ${c.id} depends on ${dep}, which does not run before it`);
+    }
+    ids.add(c.id);
+  }
+  const results: ChatResult[] = [];
+  const byId = new Map<string, ChatResult>();
+  for (const chat of chats) {
+    const blocker = (chat.after ?? []).find(dep => byId.get(dep)?.result !== 'passed');
+    const result: ChatResult = blocker
+      ? { id: chat.id, area: chat.area, shop: chat.shop, title: chat.title, result: 'blocked', reason: `blocked by ${blocker}`, transcript: [] }
+      : await runChat(chat, deps, options);
+    results.push(result);
+    byId.set(chat.id, result);
+  }
+  return results;
+}
+
+/** F15: the run fails if any chat failed, was blocked or lost its fixture. */
+export const runPassed = (results: ChatResult[]) => results.length > 0 && results.every(r => r.result === 'passed');

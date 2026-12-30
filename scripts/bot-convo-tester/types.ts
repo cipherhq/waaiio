@@ -1,0 +1,95 @@
+/**
+ * Shapes shared by the conversation tester's runner, matchers and report (#1665 r7).
+ *
+ * `CapturedReply` mirrors one row of the staging capture store (S5): what the bot tried to send to
+ * a reserved number, caught before Meta. It keeps button and list-row IDs, which the existing
+ * `conversation_log` does not, so chats can assert the postback contract exactly (S6).
+ */
+import type { QaShopKey } from '../qa-shops/shops';
+
+export type ReplyType = 'text' | 'buttons' | 'list' | 'image' | 'document' | 'audio' | 'template' | 'other';
+
+export interface CapturedReply {
+  /** Order of capture for this recipient; increases across turns. */
+  seq: number;
+  type: ReplyType;
+  /** Body text, text message text or media caption. */
+  text?: string;
+  header?: string;
+  footer?: string;
+  buttons?: Array<{ id: string; title: string }>;
+  rows?: Array<{ id: string; title: string; description?: string }>;
+  mediaUrl?: string;
+}
+
+/** One customer message: typed text, a reply-button tap or a list-row pick (F4). */
+export type TurnInput =
+  | { kind: 'text'; text: string }
+  | { kind: 'button'; id: string; title?: string }
+  /**
+   * `seeded`: the id is a seeded QA-shop item (S15). The runner pages the current list with
+   * "More" until the row appears, and reports "fixture missing" if it never does.
+   */
+  | { kind: 'row'; id: string; title?: string; seeded?: boolean };
+
+/** Loose text match (S6.3): a resolved copy string with `{placeholders}`, or key phrases. */
+export type TextMatch = { template: string } | { phrases: string[] };
+
+export interface Expectation {
+  type?: ReplyType;
+  /** Every id must be on the reply's buttons, exactly. */
+  buttonIds?: string[];
+  /** Every id must be on the reply's list rows, exactly (new row-ID matcher, S6). */
+  rowIds?: string[];
+  /** None of these ids may be on the reply (e.g. an out-of-stock option). */
+  absentIds?: string[];
+  text?: TextMatch;
+  /** F7: "Powered by Waaiio" present or absent, per the shop's tier. */
+  poweredBy?: 'present' | 'absent';
+  /** A short label for the report, e.g. "completion menu". */
+  label?: string;
+}
+
+export interface Turn {
+  send: TurnInput;
+  /** Matched in order against the replies to this turn; extra replies are allowed unless `only`. */
+  expect: Expectation[];
+  only?: boolean;
+}
+
+/** Number groups (F13): chats sharing a customer number, in this order. */
+export type ChatGroup = 'G1' | 'G2' | 'G3';
+
+export interface ChatScript {
+  /** c00 (canary) or c01–c20. */
+  id: string;
+  area: 'shopping' | 'appointment' | 'reservation' | 'payments' | 'language' | 'escape' | 'returning' | 'shared-number' | 'canary';
+  shop: QaShopKey;
+  title: string;
+  group?: ChatGroup;
+  /** Chat ids this chat depends on (same group, earlier in order). */
+  after?: string[];
+  turns: Turn[];
+}
+
+export type ChatResultKind = 'passed' | 'failed' | 'blocked' | 'fixture-missing';
+
+export interface TurnTranscript {
+  step: number;
+  sent: TurnInput;
+  replies: CapturedReply[];
+}
+
+export interface ChatResult {
+  id: string;
+  area: ChatScript['area'];
+  shop: QaShopKey;
+  title: string;
+  result: ChatResultKind;
+  /** 1-based failing step, when one failed. */
+  step?: number;
+  /** What went wrong, in plain words: "no reply", "missing button id x", "blocked by c06". */
+  reason?: string;
+  expected?: string;
+  transcript: TurnTranscript[];
+}
