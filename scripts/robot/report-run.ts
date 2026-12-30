@@ -5,6 +5,10 @@
  *     Prints the job's allowlisted check results as one JSON line (for a job output), then deletes
  *     nothing itself: the workflow removes the raw report afterwards.
  *
+ *   tsx scripts/robot/report-run.ts writes <labels-file>
+ *     Prints J3's non-GET request labels as Markdown for the run summary, safe labels only
+ *     (method, origin and path; see safeWriteLabels). A missing file means none were sent.
+ *
  *   tsx scripts/robot/report-run.ts report
  *     Reads each journey job's result and checks from the environment, writes the run summary,
  *     posts the one report to the alert route and exits non-zero when any check failed or the
@@ -14,7 +18,8 @@
  * result counts as skipped), STAGING_BUILD, RUN_URL, ROBOT_ALERT_TOKEN_LIVE_ROBOT, GITHUB_STEP_SUMMARY.
  * Nothing secret is printed.
  */
-import { appendFileSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync } from 'node:fs';
+import { writeLabelsMarkdown } from './production-guard';
 import { LIVE_ROBOT_CHECKS } from '../../lib/robot-alert/contract';
 import {
   buildAlertBody, checksFromPlaywrightReport, mergeChecks, postAlert, runChecks, summaryMarkdown,
@@ -71,12 +76,16 @@ async function main(argv: string[]) {
     process.stdout.write(JSON.stringify(checks) + '\n');
     return 0;
   }
+  if (cmd === 'writes' && file) {
+    process.stdout.write(writeLabelsMarkdown(existsSync(file) ? readFileSync(file, 'utf8').split('\n') : []));
+    return 0;
+  }
   if (cmd === 'report') {
     const { exitCode, lines } = await report(process.env);
     for (const l of lines) console.log(l);
     return exitCode;
   }
-  console.error('usage: report-run.ts checks <file> | report');
+  console.error('usage: report-run.ts checks <file> | writes <file> | report');
   return 2;
 }
 

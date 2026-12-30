@@ -50,17 +50,20 @@ every call and the daily check does nothing. **Undo:** remove the variables and 
   matched by run: re-running a failed workflow reports again, and that send counts toward the same cap of 3.
 - If the live robot has not reported for more than 30 hours, the daily business-health job sends one "stopped"
   warning for that gap. The check waits at most 10 seconds, then the job carries on; a failure or a timeout is
-  reported to Sentry.
+  reported to Sentry. A timed-out check can lose that gap's WhatsApp warning (the gap may already be claimed when
+  the send is cut off), so a `robot_stopped.timeout` event in Sentry means: look at the robot's runs yourself.
 - Sends are recorded at platform scope, so no business is charged.
 
 ## 4. GitHub (live robot)
 
-- Environment `live-robot`, deployment branches: `main` only. Secret `ROBOT_ALERT_TOKEN_LIVE_ROBOT`, the same value as the
-  Vercel production variable. Only the workflow's report job names this environment; the J3 job holds no secret.
+- **First** create the environment `live-robot` and set its deployment branches to `main` only. **Only then** add the
+  secret `ROBOT_ALERT_TOKEN_LIVE_ROBOT` (the same value as the Vercel production variable). Only the workflow's report
+  job names this environment; the J3 job holds no secret.
 - Repository variable `LIVE_ROBOT_SCHEDULE_ON`: while it is anything but `true`, the 05:00 UTC timer does nothing. Manual
   runs always run. **Undo:** set it to `false`.
 - After the first manual run, post on #1666 the names (not values) of the `live-robot` environment's secrets and its
-  branch rule, and the run's "non-GET requests" notes (method, origin and path only). Any request found there is
+  branch rule, and the "J3 non-GET requests" list from the run's summary page (method, origin and path only; any
+  label not in that safe form is counted, not shown). Any request found there is
   reviewed and added to `PRODUCTION_WRITE_ALLOWLIST` with a reason, or fixed. The list is expected to stay empty.
 
 ## 5. Staging QA shops and J2 (salon booking)

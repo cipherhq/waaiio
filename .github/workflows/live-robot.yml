@@ -46,8 +46,9 @@ jobs:
           node-version: 24.11.1
           cache: npm
 
-      - name: Install dependencies
-        run: npm ci
+      # --ignore-scripts here too: no job of the robot runs install scripts.
+      - name: Install dependencies (no install scripts)
+        run: npm ci --ignore-scripts
 
       - name: Install Playwright browser
         run: npx playwright install chromium --with-deps
@@ -79,6 +80,7 @@ jobs:
             --reporter=list,json
         env:
           PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/j3-results.json
+          ROBOT_WRITES_FILE: ${{ runner.temp }}/j3-writes.txt
 
       # Only check ids and pass/fail leave this job. The raw report (which can hold error text and
       # page content) is deleted here and never uploaded.
@@ -88,7 +90,10 @@ jobs:
         run: |
           set -euo pipefail
           RAW="$RUNNER_TEMP/j3-results.json"
-          trap 'rm -f -- "$RAW"; rm -rf test-results playwright-report' EXIT
+          WRITES="$RUNNER_TEMP/j3-writes.txt"
+          trap 'rm -f -- "$RAW" "$WRITES"; rm -rf test-results playwright-report' EXIT
+          # F11 first-run evidence: J3's non-GET requests, safe method + origin + path labels only.
+          npx tsx scripts/robot/report-run.ts writes "$WRITES" >> "$GITHUB_STEP_SUMMARY"
           if [ -f "$RAW" ]; then
             echo "checks=$(npx tsx scripts/robot/report-run.ts checks "$RAW")" >> "$GITHUB_OUTPUT"
           else

@@ -2,7 +2,11 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { assertRobotPhone, isRobotPhone, robotPhone } from '../phone';
-import { PRODUCTION_WRITE_ALLOWLIST, decideProductionRequest, isWaaiioHost, safeRequestLabel } from '../production-guard';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { PRODUCTION_WRITE_ALLOWLIST, decideProductionRequest, isWaaiioHost, safeRequestLabel, safeWriteLabels, writeLabelsMarkdown } from '../production-guard';
 import { assertTestMode, testCard } from '../test-cards';
 
 describe('robot phones (F12): only +1 202 555 0190–0199', () => {
@@ -44,6 +48,51 @@ describe('production request guard (F11)', () => {
   });
   it('labels requests without query or fragment', () => {
     expect(safeRequestLabel('post', 'https://www.waaiio.com/api/x?token=secret#f')).toBe('POST https://www.waaiio.com/api/x');
+  });
+});
+
+describe('F11 first-run evidence reaches the run summary, safe labels only', () => {
+  it('shows method + origin + path labels, once each', () => {
+    const lines = [safeRequestLabel('post', 'https://www.waaiio.com/api/track?u=1#x'), 'POST https://www.waaiio.com/api/track', 'DELETE https://example.test:8443/a/b-c_d.e~f', ''];
+    expect(safeWriteLabels(lines)).toEqual({ shown: ['POST https://www.waaiio.com/api/track', 'DELETE https://example.test:8443/a/b-c_d.e~f'], hidden: 0 });
+  });
+  it('never shows anything that could carry a personal or secret value; it only counts it', () => {
+    const unsafe = [
+      'POST https://www.waaiio.com/api/x?email=a@b.test', 'POST https://www.waaiio.com/u/someone@example.test',
+      'POST https://www.waaiio.com/a%40b', 'POST http://www.waaiio.com/a', 'POST https://user:pw@www.waaiio.com/a',
+      'GET https://www.waaiio.com/a', 'POST (unparseable URL)', 'POST https://www.waaiio.com/a#frag', 'POST https://www.waaiio.com/a b',
+      `POST https://www.waaiio.com/${'a'.repeat(200)}`, 'POST https://www.waaiio.com/x\n- injected',
+    ];
+    const { shown, hidden } = safeWriteLabels(unsafe);
+    expect(shown).toEqual([]);
+    expect(hidden).toBe(unsafe.length);
+    const md = writeLabelsMarkdown(unsafe);
+    for (const u of ['@', '%40', 'pw', 'email', 'frag', 'injected']) expect(md).not.toContain(u);
+    expect(md).toContain(`${unsafe.length} more not shown`);
+  });
+  it('lists at most 50 and says when there were none', () => {
+    const many = Array.from({ length: 60 }, (_, i) => `POST https://example.test/p${i}`);
+    expect(safeWriteLabels(many)).toMatchObject({ hidden: 10 });
+    expect(safeWriteLabels(many).shown).toHaveLength(50);
+    expect(writeLabelsMarkdown([])).toContain('None: the public pages sent no non-GET request.');
+  });
+  it('the CLI prints the summary from the spec\u2019s labels file, and treats a missing file as none', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'robot-writes-'));
+    const file = join(dir, 'writes.txt');
+    writeFileSync(file, 'POST https://www.waaiio.com/api/track\nPOST https://www.waaiio.com/x?token=abc\n');
+    const run = (f: string) => execFileSync('npx', ['tsx', 'scripts/robot/report-run.ts', 'writes', f], { encoding: 'utf8', timeout: 60_000 });
+    const out = run(file);
+    expect(out).toContain('- `POST https://www.waaiio.com/api/track`');
+    expect(out).toContain('1 more not shown');
+    expect(out).not.toContain('token');
+    expect(run(join(dir, 'missing.txt'))).toContain('None:');
+  }, 120_000);
+  it('the J3 spec writes its labels to ROBOT_WRITES_FILE instead of an annotation nobody sees', () => {
+    const spec = readFileSync('e2e/robot/production-pages.spec.ts', 'utf8');
+    expect(spec).toContain('process.env.ROBOT_WRITES_FILE');
+    expect(spec).toMatch(/appendFileSync\(file, \[\.\.\.new Set\(observedWrites\)\]/);
+    expect(spec).not.toContain('annotations');
+    expect(spec).toContain('safeRequestLabel(method, req.url())');
   });
 });
 

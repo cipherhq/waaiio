@@ -6,8 +6,11 @@
  * never clicks, types or submits anything (a unit test checks this file for it). The consent
  * banner is never accepted, so analytics stays opted out. A request guard aborts any non-GET
  * request to a Waaiio host that is not on the fixed allowlist, and the test fails if one happened.
+ * Every non-GET request the pages sent (method, origin and path only) is written to ROBOT_WRITES_FILE;
+ * the workflow prints the safe ones in the run summary for the Owner (F11 first-run evidence).
  */
 import { test, expect, type Page } from '@playwright/test';
+import { appendFileSync } from 'node:fs';
 import { decideProductionRequest, safeRequestLabel } from '../../scripts/robot/production-guard';
 
 const PRODUCTION = 'https://www.waaiio.com';
@@ -31,9 +34,10 @@ async function guard(page: Page) {
   });
 }
 
-test.afterEach(async ({}, testInfo) => {
+test.afterEach(async () => {
   // First-run evidence (F11): every non-GET request the public pages made, method + origin + path only.
-  if (observedWrites.length) testInfo.annotations.push({ type: 'non-GET requests', description: [...new Set(observedWrites)].join('; ') });
+  const file = process.env.ROBOT_WRITES_FILE;
+  if (file && observedWrites.length) appendFileSync(file, [...new Set(observedWrites)].map(l => l + '\n').join(''));
   expect(blocked, 'non-GET request to a Waaiio host (not on the allowlist)').toEqual([]);
 });
 

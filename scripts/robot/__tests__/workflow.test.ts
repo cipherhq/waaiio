@@ -44,8 +44,8 @@ describe('live-robot.yml', () => {
     expect(wf.jobs.report.environment).toBe('live-robot');
     expect(wf.jobs.j2.environment).toBe('live-robot');
     expect(wf.jobs.j3.environment).toBeUndefined();
-    for (const name of ['report', 'j2']) {
-      const runs = wf.jobs[name].steps.map(s => s.run ?? '').join('\n');
+    for (const job of Object.values(wf.jobs)) {
+      const runs = job.steps.map(s => s.run ?? '').join('\n');
       expect(runs).toMatch(/npm ci --ignore-scripts/);
       expect(runs).not.toMatch(/npm ci(?! --ignore-scripts)/);
     }
@@ -79,6 +79,12 @@ describe('live-robot.yml', () => {
     expect(wf.jobs.j3.outputs).toEqual({ checks: '${{ steps.checks.outputs.checks }}' });
     expect(wf.jobs.j2.outputs).toEqual({ checks: '${{ steps.checks.outputs.checks }}', staging_build: '${{ steps.checks.outputs.staging_build }}' });
     expect(wf.jobs.j2.steps.find(s => s.name === 'Allowlisted check results')!.run).toContain("grep -Eqx '[0-9a-f]{40}'");
+    // F11: the non-GET labels go to the run summary through the strict writes command, then the file is deleted.
+    const j3Checks = wf.jobs.j3.steps.find(s => s.name === 'Allowlisted check results')!;
+    const run = wf.jobs.j3.steps.find(s => s.name?.startsWith('Run J3'))!;
+    expect(run.env?.ROBOT_WRITES_FILE).toBe('${{ runner.temp }}/j3-writes.txt');
+    expect(j3Checks.run).toContain('npx tsx scripts/robot/report-run.ts writes "$WRITES" >> "$GITHUB_STEP_SUMMARY"');
+    expect(j3Checks.run).toMatch(/trap 'rm -f -- "\$RAW" "\$WRITES"/);
   });
 
   it('guards the J2 and J3 jobs against platform secrets, including the alert variables', () => {

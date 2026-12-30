@@ -2,6 +2,7 @@
 
 - **What changed:**
   - **Workflow.** New `.github/workflows/live-robot.yml` (#1666 r5), daily at 05:00 UTC plus manual. The 05:00 UTC timer stays off until the repository variable `LIVE_ROBOT_SCHEDULE_ON` is `true`. This slice runs J3 only: it opens Waaiio's own production pages (home, pricing, sign-in, directory) and the health check, read-only. A request guard aborts any non-GET request to a Waaiio host; its allowlist is empty.
+  - **First-run evidence (F11).** J3 writes every non-GET request the public pages send, as method, origin and path only, to a file. The workflow prints them in the run's summary page under "J3 non-GET requests". A label not in that strict form is counted, not shown, so no query, fragment or personal value can reach the page. Every robot job installs without install scripts.
   - **Reporter.** A reporter sends one report per run to the alert route. A run where everything passed sends a heartbeat, which never sends a WhatsApp. A run with any failure sends one alert naming every failing check. A pass on the single retry counts as passed. Only check ids and pass/fail leave the test job; the raw Playwright report is deleted, never uploaded.
   - **Shared helpers** for the conversation tester (#1665): the published test cards, given out only after the checkout is proven to be in test mode (live keys are refused), and the robot's reserved phone slice +1 202 555 0190–0199.
   - **Slice 2 review fixes:**

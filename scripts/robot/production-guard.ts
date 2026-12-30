@@ -34,6 +34,37 @@ export function decideProductionRequest(method: string, rawUrl: string): GuardDe
   return PRODUCTION_WRITE_ALLOWLIST.some(e => e.url === key) ? 'allow' : 'abort';
 }
 
+/**
+ * F11 first-run evidence, as shown in the run summary. A label is printed only when it is exactly
+ * "METHOD https://host[:port]/path" with plain path segments (letters, digits, . _ ~ -), at most
+ * 200 characters: no query, fragment, @, %-encoding or anything else that could carry a personal
+ * value. Anything else is counted, not shown. Duplicates are dropped and at most 50 are listed.
+ */
+const SAFE_WRITE_LABEL = /^(POST|PUT|PATCH|DELETE|OPTIONS|CONNECT|TRACE) https:\/\/[a-z0-9.-]+(?::\d{1,5})?(?:\/[A-Za-z0-9._~-]*)*$/;
+export const WRITE_LABELS_SHOWN_MAX = 50;
+
+export function safeWriteLabels(lines: string[]): { shown: string[]; hidden: number } {
+  const shown: string[] = [];
+  let hidden = 0;
+  for (const raw of lines) {
+    const label = raw.trim();
+    if (!label) continue;
+    if (label.length > 200 || !SAFE_WRITE_LABEL.test(label)) { hidden++; continue; }
+    if (!shown.includes(label)) shown.push(label);
+  }
+  if (shown.length > WRITE_LABELS_SHOWN_MAX) { hidden += shown.length - WRITE_LABELS_SHOWN_MAX; shown.length = WRITE_LABELS_SHOWN_MAX; }
+  return { shown, hidden };
+}
+
+export function writeLabelsMarkdown(lines: string[]): string {
+  const { shown, hidden } = safeWriteLabels(lines);
+  const out = ['### J3 non-GET requests (F11 first-run evidence)', ''];
+  if (!shown.length && !hidden) out.push('None: the public pages sent no non-GET request.');
+  for (const l of shown) out.push(`- \`${l}\``);
+  if (hidden) out.push(`- ${hidden} more not shown (not in the safe method + origin + path form)`);
+  return out.join('\n') + '\n';
+}
+
 /** A request as recorded for the run summary: method, origin and path only (no query or fragment). */
 export function safeRequestLabel(method: string, rawUrl: string): string {
   try {
