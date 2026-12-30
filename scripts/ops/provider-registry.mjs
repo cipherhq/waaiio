@@ -194,7 +194,15 @@ export function run(root, argv, files) {
     return 2;
   }
   const registry = loadRegistry(root);
-  const results = scanFiles(root, files || trackedFiles(root));
+  const candidates = files || trackedFiles(root);
+  // A scan that reads no file proves nothing (wrong folder, git failure), so `check` fails on it.
+  const scannedCount = candidates.filter((f) => isScannedPath(f) && existsSync(join(root, f))).length;
+  if (mode === 'check' && scannedCount === 0) {
+    console.error('error: the scan found no source files to read');
+    console.error('provider registry check FAILED (1 error(s))');
+    return 1;
+  }
+  const results = scanFiles(root, candidates);
   if (mode === 'list') {
     console.log(JSON.stringify(listEntries(registry, results), null, 2));
     return 0;

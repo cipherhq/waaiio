@@ -1,0 +1,73 @@
+name: Outside-change watcher
+
+# Issue #1664 slice 3 (F8–F15, S2–S5). Once a week, reads the public notice pages of the
+# providers in docs/ops/provider-registry.json (Anthropic, Meta, Stripe, Paystack), scores what
+# it finds with fixed rules and opens or updates GitHub issues labelled `outside-change`, plus
+# one monthly digest issue. Warnings only: it changes no code, settings or production.
+# Not a required check. Never add pull_request, pull_request_target or issue_comment triggers
+# here (S4): this job holds issues: write.
+
+on:
+  schedule:
+    # Mondays 06:23 UTC.
+    - cron: '23 6 * * 1'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Plan only: print what would change in the job summary, write nothing'
+        required: false
+        default: false
+        type: boolean
+
+# contents: read  — check out the registry and the code it scans.
+# issues: write   — open, comment on, re-title and close `outside-change` issues and create
+#                   that label. Nothing else is writable. Only the built-in GITHUB_TOKEN (S5).
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: outside-change-watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    name: Outside-change watcher
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.11.1
+
+      # --ignore-scripts: this job can write issues, so no dependency install script may run.
+      # The installs exist only so `npm outdated` can see the current versions (F15).
+      - name: Install root dependencies (no install scripts)
+        run: npm ci --ignore-scripts
+
+      - name: Install admin dependencies (no install scripts)
+        working-directory: admin
+        run: npm ci --ignore-scripts
+
+      # npm outdated exits 1 when anything is outdated; that is expected here. A missing or
+      # unreadable file is reported in the digest as "could not read", never as "no lags".
+      - name: List outdated packages
+        run: |
+          mkdir -p "$RUNNER_TEMP/outdated"
+          npm outdated --json > "$RUNNER_TEMP/outdated/root.json" || true
+          (cd admin && npm outdated --json > "$RUNNER_TEMP/outdated/admin.json") || true
+
+      - name: Check provider notices and update issues
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}
+          OUTDATED_ROOT_JSON: ${{ runner.temp }}/outdated/root.json
+          OUTDATED_ADMIN_JSON: ${{ runner.temp }}/outdated/admin.json
+        run: node scripts/ops/outside-change-watch.mjs
