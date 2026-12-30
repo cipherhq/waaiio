@@ -36,14 +36,14 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Missing required fields' }, { status: 400 });
     }
 
-    // Email validation
-    if (typeof work_email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(work_email)) {
-      return NextResponse.json({ error: 'Invalid email address' }, { status: 400 });
-    }
-
     // Length validation
     if (business_name.length > 200 || contact_name.length > 200 || work_email.length > 254 || phone.length > 30) {
       return NextResponse.json({ error: 'Input too long' }, { status: 400 });
+    }
+
+    // Email validation
+    if (typeof work_email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(work_email)) {
+      return NextResponse.json({ error: 'Invalid email address' }, { status: 400 });
     }
     if (notes && notes.length > 2000) {
       return NextResponse.json({ error: 'Notes too long' }, { status: 400 });

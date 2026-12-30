@@ -18,14 +18,14 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Name, email, and message are required' }, { status: 400 });
     }
 
-    // Basic email validation
-    if (typeof email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      return NextResponse.json({ error: 'Invalid email address' }, { status: 400 });
-    }
-
     // Input length validation (anti-spam)
     if (name.length > 100 || email.length > 254 || message.length > 5000 || (subject && subject.length > 200)) {
       return NextResponse.json({ error: 'Input too long' }, { status: 400 });
+    }
+
+    // Basic email validation
+    if (typeof email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return NextResponse.json({ error: 'Invalid email address' }, { status: 400 });
     }
 
     // Honeypot check — if 'website' field is filled, it's a bot
