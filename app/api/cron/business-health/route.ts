@@ -5,6 +5,7 @@ import { createAlert } from '@/lib/alerts/create-alert';
 import { logger } from '@/lib/logger';
 import { verifyCronAuth } from '@/lib/cron-auth';
 import { reportFailure } from '@/lib/observability/report-failure';
+import { runRobotStoppedCheck } from '@/lib/robot-alert/stopped-check';
 
 /**
  * GET /api/cron/business-health
@@ -26,6 +27,9 @@ export async function GET(request: NextRequest) {
 
   const supabase = createServiceClient();
   let alertsCreated = 0;
+
+  // #1666 F7: "robot stopped" WhatsApp check. Wrapped so it can never change this job's own work or result.
+  try { await runRobotStoppedCheck(supabase); } catch { /* runRobotStoppedCheck never throws; belt and braces */ }
 
   try {
     const now = new Date();

@@ -39,16 +39,37 @@ function sqlError(statement: string): string {
 const last = (out: string) => out.split('\n').filter(Boolean).at(-1) ?? '';
 const asService = (statement: string) => last(sql(`SET ROLE service_role; ${statement}`));
 
-/** One separate psql session per call, started together, so nothing is shared but the database. */
-function parallelSessions(statement: string, n: number): Promise<string[]> {
-  return Promise.all(Array.from({ length: n }, () => new Promise<string>((resolve, reject) => {
-    const p = spawn('psql', [url!, '-X', '-q', '-t', '-A', '-v', 'ON_ERROR_STOP=1'], { stdio: ['pipe', 'pipe', 'pipe'] });
+/** One psql session, named so pg_stat_activity can find it. Resolves with its exit code and last output line. */
+function session(statement: string, appName: string): Promise<{ code: number | null; out: string; err: string }> {
+  return new Promise(resolve => {
+    const p = spawn('psql', [url!, '-X', '-q', '-t', '-A', '-v', 'ON_ERROR_STOP=1'], {
+      stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, PGAPPNAME: appName },
+    });
     let out = '', err = '';
     p.stdout.on('data', d => { out += d; });
     p.stderr.on('data', d => { err += d; });
-    p.on('close', code => (code === 0 ? resolve(last(out.trim())) : reject(new Error(err))));
+    p.on('close', code => resolve({ code, out: last(out.trim()), err }));
     p.stdin.end(statement);
-  })));
+  });
+}
+
+/** One separate psql session per call, started together, so nothing is shared but the database. */
+async function parallelSessions(statement: string, n: number, appName: string): Promise<string[]> {
+  const results = await Promise.all(Array.from({ length: n }, () => session(statement, appName)));
+  const failed = results.find(r => r.code !== 0);
+  if (failed) throw new Error(failed.err);
+  return results.map(r => r.out);
+}
+
+/** Polls until the query returns the expected value; fails the test after 30 seconds. */
+async function waitFor(query: string, expected: string): Promise<void> {
+  const deadline = Date.now() + 30_000;
+  for (;;) {
+    const got = sql(query);
+    if (got === expected) return;
+    if (Date.now() > deadline) throw new Error(`waited 30s for ${expected}, last saw ${got}: ${query}`);
+    await new Promise(r => setTimeout(r, 50));
+  }
 }
 
 const FUNCTIONS = [
@@ -147,12 +168,32 @@ describe('M719 send cap (S11 d)', () => {
     expect(sql(`SELECT count(*) FROM private.robot_alert_sends WHERE robot = 'live-robot'`)).toBe('3');
   });
 
-  it('admits exactly 3 of 8 parallel admissions from separate sessions (row lock before count)', async () => {
-    const out = await parallelSessions(`SET ROLE service_role; SELECT public.admit_robot_alert('live-robot', 'failed');`, 8);
-    expect(out.filter(v => v === 't')).toHaveLength(3);
-    expect(out.filter(v => v === 'f')).toHaveLength(5);
-    expect(sql(`SELECT count(*) FROM private.robot_alert_sends`)).toBe('3');
-  });
+  it('admits exactly 3 of 8 admissions that all start while another session holds the heartbeat row (row lock before count)', async () => {
+    // Deterministic race (#1685 reviewer A P3): a holder session takes the live robot's heartbeat row lock, then all 8
+    // admissions start and are seen waiting on a lock before the holder lets go. With the function's FOR UPDATE each
+    // admission waits before it counts, so they run one at a time and exactly 3 are admitted. Without it, every
+    // admission counts 0 first and then waits only at its insert (the foreign key check), so all 8 would be admitted.
+    const holder = session(`BEGIN;
+      SELECT 1 FROM private.robot_heartbeats WHERE robot = 'live-robot' FOR UPDATE;
+      SELECT pg_sleep(120);
+      COMMIT;`, 'm719-holder');
+    const stopAll = () => sql(`SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE application_name IN ('m719-holder', 'm719-racer')`);
+    try {
+      await waitFor(`SELECT count(*) FROM pg_stat_activity WHERE application_name = 'm719-holder' AND wait_event = 'PgSleep'`, '1');
+      const racers = parallelSessions(`SET ROLE service_role; SELECT public.admit_robot_alert('live-robot', 'failed');`, 8, 'm719-racer');
+      await waitFor(`SELECT count(*) FROM pg_stat_activity WHERE application_name = 'm719-racer' AND wait_event_type = 'Lock'`, '8');
+      expect(sql(`SELECT count(*) FROM private.robot_alert_sends`)).toBe('0');
+      // Cancelling the holder's sleep aborts its transaction, which releases the row lock.
+      sql(`SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE application_name = 'm719-holder'`);
+      expect((await holder).code).not.toBe(0);
+      const out = await racers;
+      expect(out.filter(v => v === 't')).toHaveLength(3);
+      expect(out.filter(v => v === 'f')).toHaveLength(5);
+      expect(sql(`SELECT count(*) FROM private.robot_alert_sends`)).toBe('3');
+    } finally {
+      stopAll(); // a failed run never leaves the 120-second holder or a waiting admission behind
+    }
+  }, 90_000);
 
   it('keeps a separate cap per robot', () => {
     for (let i = 0; i < 3; i++) asService(`SELECT public.admit_robot_alert('convo-tester', 'failed')`);
