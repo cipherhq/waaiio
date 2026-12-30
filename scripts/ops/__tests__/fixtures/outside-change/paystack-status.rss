@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0"><channel><title>Status (synthetic test copy)</title>
+<item>
+  <title>Nigeria: Card payments degraded</title>
+  <description>Type: Incident Affected Components: Cards</description>
+  <pubDate>Mon, 28 Dec 2026 10:00:00 +0000</pubDate>
+  <link>https://status.paystack.com/incident/abc123</link>
+</item>
+<item>
+  <title>Maintenance: Bank Transfers in Kenya</title>
+  <description>Type: Scheduled Maintenance Affected Components: Transfers</description>
+  <pubDate>Tue, 22 Dec 2026 13:00:00 +0000</pubDate>
+  <link>https://status.paystack.com/maintenance/def456</link>
+</item>
+<item>
+  <title>South Africa: Example Bank Scheduled Maintenance</title>
+  <description>Type: Scheduled Maintenance Affected Components: Example Bank</description>
+  <pubDate>Sat, 26 Dec 2026 23:00:00 +0000</pubDate>
+  <link>https://status.paystack.com/maintenance/ghi789</link>
+</item>
+<item>
+  <title>Ghana: Old Maintenance</title>
+  <description>Type: Scheduled Maintenance</description>
+  <pubDate>Mon, 19 Oct 2026 23:00:00 +0000</pubDate>
+  <link>https://status.paystack.com/maintenance/old000</link>
+</item>
+</channel></rss>

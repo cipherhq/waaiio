@@ -142,6 +142,14 @@ describe('check (F7)', () => {
     expect(run(tmp, ['check'], ['lib/x.ts'])).toBe(0);
   });
 
+  it('fails when the scan reads no file at all', () => {
+    put(REGISTRY_PATH, readFileSync(join(REPO, REGISTRY_PATH), 'utf8'));
+    expect(run(tmp, ['check'], [])).toBe(1);
+    expect(run(tmp, ['check'], ['docs/notes.md', 'lib/missing.ts'])).toBe(1);
+    put('lib/a.ts', 'export const a = 1;');
+    expect(run(tmp, ['check'], ['lib/a.ts'])).toBe(0);
+  });
+
   it('rejects an unknown mode', () => {
     put(REGISTRY_PATH, readFileSync(join(REPO, REGISTRY_PATH), 'utf8'));
     expect(run(tmp, ['fix'], [])).toBe(2);
@@ -177,6 +185,17 @@ describe('the registry file (F6)', () => {
     expect(errors).toContain('"keywords"');
     expect(errors).toContain('"checked"');
     expect(errors).toContain('"source_url"');
+  });
+
+  it('rejects a Claude model ID listed twice', () => {
+    const entry = (id: string) => ({
+      id, provider: 'anthropic', kind: 'anthropic-model', value: 'claude-haiku-4-5-20251001',
+      keywords: ['Haiku'], deadline: 'none announced', checked: '2026-12-30',
+      source_url: 'https://platform.claude.com/docs/en/about-claude/model-deprecations',
+    });
+    const errors = validateRegistry({ entries: [entry('haiku-a'), entry('haiku-b')] });
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain('value "claude-haiku-4-5-20251001" is registered twice');
   });
 
   it('lets the Stripe account and webhook entries share one API version', () => {
