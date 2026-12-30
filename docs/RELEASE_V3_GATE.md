@@ -213,6 +213,12 @@ With those corrections, production read 9940 objects (`dde1578c…`) and staging
 
 The two stale corrections were replaced (each now names the latest admitted migration that changes the object) and the two sequences were added. With those corrections, production read 12808 objects (`89255917…`) and staging 12829 objects (`e4d6b17d…`) (`lock.observed.measured_corrections_2026_12_28`). Earlier observations are checked against the corrections as they stood when recorded (lock at `3a2c3b85e`).
 
+**Tenth case (2026-12-29):** after M714–M718 in both environments, prepare run 52640957527 stopped because the M705 correction for `function:public.guard_commercial_settings()` no longer matched its prediction: M718 edits that function in place again. Read-only full catalog-v3.sql readings found:
+- **Production, 1 function, ACL only (body equals the prediction).** `guard_commercial_settings()` (now M718) still carries Supabase's default EXECUTE grants, as in the seventh and ninth cases.
+- **Staging, none.** Staging's `guard_commercial_settings()` now equals the prediction exactly, so its correction is removed.
+
+With the production correction moved to M718, production read 12844 objects (`883ecee4…`) and staging 12865 objects (`fbc8f2e3…`) (`lock.observed.measured_corrections_2026_12_29`). The December 28 observation is checked against the ninth case's corrections (lock at `28b852227`).
+
 **Removal:** a later lock re-bootstrap past M549 drops the entries; a correction naming a migration that is no longer admitted fails closed.
 
 ## Migrations (authors)
