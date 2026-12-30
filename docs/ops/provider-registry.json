@@ -1,0 +1,103 @@
+{
+  "about": "Outside-change registry (issue #1664 F6/F7). One entry per provider version Waaiio depends on. The files that use each value are NOT stored here: `node scripts/ops/provider-registry.mjs list` generates them from the code, so the list cannot go stale. `node scripts/ops/provider-registry.mjs check` (CI, Engineering governance job) fails when non-test source uses a Graph API version, Anthropic model ID or Stripe API version that has no entry here. To add a value: add an entry, with keywords, deadline and source_url. Deadlines are copied from the provider's own page on the date in `checked`; the weekly watcher (#1664 slice 3) re-reads them.",
+  "entries": [
+    {
+      "id": "meta-graph-api-v22",
+      "provider": "meta",
+      "kind": "graph-api-version",
+      "value": "v22.0",
+      "config": [
+        "Env var META_GRAPH_API_VERSION overrides the value only where the code reads it; hard-coded graph.facebook.com/v22.0 URLs and the FB.init version ignore it (#1664 E4)."
+      ],
+      "keywords": ["WhatsApp", "Cloud API", "message template", "webhook", "Graph API", "Embedded Signup", "Marketing API", "v22.0"],
+      "deadline": "UNVERIFIED",
+      "deadline_note": "Not confirmed on Meta's own versions page. A third-party tracker says 2027-05-20 (#1664 E5). Latest version at the check date: v27.0.",
+      "checked": "2026-12-29",
+      "source_url": "https://developers.facebook.com/docs/graph-api/changelog/versions"
+    },
+    {
+      "id": "anthropic-claude-haiku-4-5-20251001",
+      "provider": "anthropic",
+      "kind": "anthropic-model",
+      "value": "claude-haiku-4-5-20251001",
+      "config": [
+        "Ace drafts platform setting `prices` is keyed by model ID (lib/ace/settings.ts parseAceDraftsSettings; example in lib/ace/__tests__/ace-units.test.ts)."
+      ],
+      "keywords": ["Haiku 4.5", "claude-haiku-4-5", "retire", "deprecat"],
+      "deadline": "none announced",
+      "deadline_note": "Active. Retirement not sooner than 2026-10-15 (date passed, so a notice can come at any time; Anthropic gives at least 60 days).",
+      "checked": "2026-12-30",
+      "source_url": "https://platform.claude.com/docs/en/about-claude/model-deprecations"
+    },
+    {
+      "id": "anthropic-claude-sonnet-5-6",
+      "provider": "anthropic",
+      "kind": "anthropic-model",
+      "value": "claude-sonnet-5-6",
+      "config": [
+        "Ace drafts platform setting `prices` is keyed by model ID (lib/ace/settings.ts parseAceDraftsSettings)."
+      ],
+      "keywords": ["Sonnet 5.6", "claude-sonnet-5-6", "retire", "deprecat"],
+      "deadline": "none announced",
+      "deadline_note": "Active. Retirement not sooner than 2027-12-21.",
+      "checked": "2026-12-30",
+      "source_url": "https://platform.claude.com/docs/en/about-claude/model-deprecations"
+    },
+    {
+      "id": "anthropic-claude-sonnet-4-20250514",
+      "provider": "anthropic",
+      "kind": "anthropic-model",
+      "value": "claude-sonnet-4-20250514",
+      "config": [
+        "Used only by the end-to-end test tool config (@antiwork/shortest): shortest.config.ts and admin/shortest.config.ts. Not used by the app."
+      ],
+      "keywords": ["Sonnet 4", "claude-sonnet-4-20250514", "retire", "deprecat"],
+      "deadline": "2026-06-15",
+      "deadline_note": "RETIRED on 2026-06-15 (Anthropic deprecations page). Requests to it fail. Registered so the scan reflects what the code uses; replacing it is a separate task, out of scope for #1664.",
+      "checked": "2026-12-30",
+      "source_url": "https://platform.claude.com/docs/en/about-claude/model-deprecations"
+    },
+    {
+      "id": "stripe-account-default-version",
+      "provider": "stripe",
+      "kind": "stripe-api-version",
+      "value": null,
+      "config": [
+        "No Stripe-Version header is sent and there is no stripe npm package (#1664 E8), so API calls use the account default version set in the Stripe Dashboard. Value to be filled in by hand by the Owner from the Dashboard (#1664 S5)."
+      ],
+      "keywords": ["API version", "breaking", "PaymentIntent", "Checkout", "Connect", "transfer", "refund", "webhook", "subscription"],
+      "deadline": "none announced",
+      "deadline_note": "Account default version UNVERIFIED (Dashboard not read).",
+      "checked": "2026-12-29",
+      "source_url": "https://docs.stripe.com/changelog"
+    },
+    {
+      "id": "stripe-webhook-endpoint-version",
+      "provider": "stripe",
+      "kind": "stripe-api-version",
+      "value": null,
+      "config": [
+        "Each Stripe webhook endpoint has its own API version, set in the Stripe Dashboard. Value to be filled in by hand by the Owner (#1664 S5)."
+      ],
+      "keywords": ["webhook", "event", "API version", "breaking"],
+      "deadline": "none announced",
+      "deadline_note": "Webhook endpoint versions UNVERIFIED (Dashboard not read).",
+      "checked": "2026-12-29",
+      "source_url": "https://docs.stripe.com/upgrades"
+    },
+    {
+      "id": "paystack-api",
+      "provider": "paystack",
+      "kind": "unversioned-api",
+      "value": null,
+      "config": [
+        "Paystack's API has no version (api.paystack.co). Changes are announced on its API changelog page (#1664 E9)."
+      ],
+      "keywords": ["transfer", "subscription", "charge", "refund", "webhook", "virtual account", "dedicated account", "split"],
+      "deadline": "none announced",
+      "deadline_note": "Unversioned; watch the changelog and planned-maintenance items on the status feed.",
+      "checked": "2026-12-29",
+      "source_url": "https://paystack.com/docs/changelog/api/"
+    }
+  ]
+}
