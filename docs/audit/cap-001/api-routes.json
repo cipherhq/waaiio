@@ -2583,6 +2583,39 @@
     "unresolved_questions": []
   },
   {
+    "id": "route:internal:robot-alert",
+    "name": "internal/robot-alert",
+    "type": "route",
+    "domain": "internal",
+    "paths": [
+      "app/api/internal/robot-alert/route.ts"
+    ],
+    "source_commit": "2e659dcd131ad06eb0b8f39adc8735bf337056ea",
+    "structurally_present": true,
+    "registered_or_reachable": "unknown",
+    "gate_types": [
+      "bearer_token"
+    ],
+    "related_capabilities": [],
+    "related_roles": [],
+    "related_database_objects": [
+      "private.robot_heartbeats",
+      "private.robot_alert_sends",
+      "public.admit_robot_alert",
+      "public.record_robot_heartbeat"
+    ],
+    "related_providers": [
+      "meta_cloud"
+    ],
+    "test_references": [
+      "app/api/internal/robot-alert/__tests__/route.test.ts",
+      "app/api/internal/robot-alert/__tests__/middleware.test.ts"
+    ],
+    "confidence": "high",
+    "evidence_method": "added after the baseline by #1666 S11 h (route merged in 21f0cf71ca888a8a6eb46f49cb16df587dec5dbe); source_commit kept at the baseline because this file's validator requires it",
+    "unresolved_questions": []
+  },
+  {
     "id": "route:invite-details:[id]",
     "name": "invite-details/[id]",
     "type": "route",

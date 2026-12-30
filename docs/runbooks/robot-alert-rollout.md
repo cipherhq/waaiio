@@ -36,12 +36,15 @@ There is no all-clear message. **Undo:** delete the templates.
 | `ROBOT_ALERT_TOKEN_LIVE_ROBOT` | Bearer token the live app robot sends |
 | `ROBOT_ALERT_TOKEN_CONVO_TESTER` | Bearer token the conversation tester sends |
 
-A token that is unset or empty switches that robot's alerts off. Without `ROBOT_ALERT_WHATSAPP_TO` the route refuses
+A token that is unset, empty or only spaces switches that robot's alerts off: the route refuses its reports, and for
+the live robot the daily "stopped" check does nothing either. Without `ROBOT_ALERT_WHATSAPP_TO` the route refuses
 every call and the daily check does nothing. **Undo:** remove the variables and redeploy.
 
 ## What the switch-on changes
 
-- A failed robot run sends at most one WhatsApp per run, and at most 3 per robot per rolling 24 hours.
+- Each failed report sends at most one WhatsApp, and at most 3 per robot per rolling 24 hours. Reports are not
+  matched by run: re-running a failed workflow reports again, and that send counts toward the same cap of 3.
 - If the live robot has not reported for more than 30 hours, the daily business-health job sends one "stopped"
-  warning for that gap.
+  warning for that gap. The check waits at most 10 seconds, then the job carries on; a failure or a timeout is
+  reported to Sentry.
 - Sends are recorded at platform scope, so no business is charged.

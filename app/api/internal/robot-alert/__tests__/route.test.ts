@@ -89,7 +89,7 @@ describe('robot-alert route: tokens (S11 a, r5 build note 2)', () => {
   });
 
   it('never matches an empty bearer: token variables unset, empty, or set', async () => {
-    for (const [live, tester] of [[undefined, undefined], ['', ''], [LIVE, TESTER], [LIVE, undefined], ['', TESTER]] as const) {
+    for (const [live, tester] of [[undefined, undefined], ['', ''], ['   ', '\t'], [LIVE, TESTER], [LIVE, undefined], ['', TESTER]] as const) {
       vi.unstubAllEnvs();
       vi.stubEnv('ROBOT_ALERT_WHATSAPP_TO', OWNER);
       if (live !== undefined) vi.stubEnv('ROBOT_ALERT_TOKEN_LIVE_ROBOT', live);
@@ -99,6 +99,12 @@ describe('robot-alert route: tokens (S11 a, r5 build note 2)', () => {
       expect((await POST(post(failedBody(), null))).status).toBe(401);
     }
     expect(h.sendTemplate).not.toHaveBeenCalled();
+  });
+
+  it('treats a whitespace-only token variable as unset: a bearer of spaces never matches', async () => {
+    vi.stubEnv('ROBOT_ALERT_TOKEN_LIVE_ROBOT', '   ');
+    expect((await POST(post(failedBody(), '   '))).status).toBe(401);
+    expect(h.rpc).not.toHaveBeenCalled();
   });
 
   it('treats an unset robot token as that robot switched off, while the other robot still works', async () => {
