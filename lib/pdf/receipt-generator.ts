@@ -81,12 +81,27 @@ function maskPhone(phone: string): string {
   return digits.slice(0, 3) + '****' + digits.slice(-3);
 }
 
+/**
+ * Year, month (0-11) and day to show for a receipt date. A date-only value ("YYYY-MM-DD",
+ * e.g. a booking's SQL DATE) is a calendar day: JavaScript parses it as UTC midnight, so it
+ * is read back in UTC (as formatCalendarDate does), or zones behind UTC show the day before.
+ * A full timestamp keeps its existing behaviour: shown in the server's local day.
+ */
+function calendarParts(iso: string): { year: number; month: number; day: number } | null {
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) {
+    return { year: d.getUTCFullYear(), month: d.getUTCMonth(), day: d.getUTCDate() };
+  }
+  return { year: d.getFullYear(), month: d.getMonth(), day: d.getDate() };
+}
+
 function formatDate(iso: string, monthShort: readonly string[] = FALLBACK_MONTH_SHORT): string {
   try {
-    const d = new Date(iso);
-    if (isNaN(d.getTime())) return iso;
-    const month = monthShort[d.getMonth()] || String(d.getMonth() + 1);
-    return `${month} ${d.getDate()}, ${d.getFullYear()}`;
+    const p = calendarParts(iso);
+    if (!p) return iso;
+    const month = monthShort[p.month] || String(p.month + 1);
+    return `${month} ${p.day}, ${p.year}`;
   } catch {
     return iso;
   }
@@ -454,8 +469,7 @@ export async function generateAnnualStatementPdf(data: AnnualStatementData): Pro
 
   const grouped = new Map<number, HistoryRow[]>();
   for (const row of data.rows) {
-    const d = new Date(row.date);
-    const month = d.getMonth();
+    const month = calendarParts(row.date)?.month ?? new Date(row.date).getMonth();
     if (!grouped.has(month)) grouped.set(month, []);
     grouped.get(month)!.push(row);
   }
