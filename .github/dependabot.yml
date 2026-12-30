@@ -1,0 +1,69 @@
+# Dependabot: early warning for library updates (issue #1664, r3, Owner-approved 2026-12-29).
+#
+# - Version updates: monthly, one grouped minor+patch PR per manifest. Major versions are
+#   not opened here; the monthly digest issue lists them instead (#1664 F2, F15).
+# - Security updates: raised as soon as Dependabot finds them, grouped into one PR per
+#   ecosystem/directory (the open-pull-requests-limit does not cap security PRs).
+# - KNOWN LIMIT: GitHub applies `ignore` to security updates as well as version updates
+#   (Dependabot options reference, `ignore`). So the major-version ignore below also stops
+#   Dependabot from raising a security fix whose only patched release is a new major
+#   version. That alert is not lost: it stays open on the repo's Security tab and is
+#   handled as a planned major upgrade. No single config can both open security majors and
+#   keep version-update majors closed, because `ignore` and `versioning-strategy` both apply
+#   to security updates.
+# - rebase-strategy "disabled": Dependabot never rebases or force-pushes an open PR;
+#   main is merged into the branch, as on any other PR (AGENTS.md guard rails).
+# - Nothing auto-merges. Every Dependabot PR needs the required checks, reviewers A and B
+#   and the Owner's merge approval (#1664 F3).
+version: 2
+updates:
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    open-pull-requests-limit: 2
+    rebase-strategy: "disabled"
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    groups:
+      npm-root-minor-patch:
+        applies-to: version-updates
+        update-types: ["minor", "patch"]
+      npm-root-security:
+        applies-to: security-updates
+        patterns: ["*"]
+
+  - package-ecosystem: "npm"
+    directory: "/admin"
+    schedule:
+      interval: "monthly"
+    open-pull-requests-limit: 2
+    rebase-strategy: "disabled"
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    groups:
+      npm-admin-minor-patch:
+        applies-to: version-updates
+        update-types: ["minor", "patch"]
+      npm-admin-security:
+        applies-to: security-updates
+        patterns: ["*"]
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    open-pull-requests-limit: 2
+    rebase-strategy: "disabled"
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    groups:
+      actions-minor-patch:
+        applies-to: version-updates
+        update-types: ["minor", "patch"]
+      actions-security:
+        applies-to: security-updates
+        patterns: ["*"]
