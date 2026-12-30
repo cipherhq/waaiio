@@ -28,6 +28,8 @@ const PROVIDERS = new Set(['meta', 'anthropic', 'stripe', 'paystack']);
 export const KINDS = new Set(['graph-api-version', 'anthropic-model', 'stripe-api-version', 'unversioned-api']);
 // Kinds the scan can find in code. `unversioned-api` entries carry no value.
 const SCANNED_KINDS = new Set(['graph-api-version', 'anthropic-model', 'stripe-api-version']);
+// Kinds where two entries (different settings) may carry the same value.
+const SHARED_VALUE_KINDS = new Set(['stripe-api-version']);
 
 const STRIPE_VERSION = String.raw`\d{4}-\d{2}-\d{2}(?:\.[a-z]+)?`;
 export const DETECTORS = [
@@ -127,7 +129,9 @@ export function validateRegistry(registry) {
     if (!KINDS.has(e.kind)) errors.push(`${at}: "kind" must be one of ${[...KINDS].join(', ')}`);
     if (!(e.value === null || (typeof e.value === 'string' && e.value))) errors.push(`${at}: "value" must be a string or null`);
     if (e.kind === 'unversioned-api' && e.value !== null) errors.push(`${at}: an unversioned-api entry has value null`);
-    if (typeof e.value === 'string') {
+    // Stripe's account default and webhook endpoint are separate settings that may share one
+    // API version, so only those entries may repeat a value; every other kind stays unique.
+    if (typeof e.value === 'string' && !SHARED_VALUE_KINDS.has(e.kind)) {
       const key = `${e.kind}\u0000${e.value}`;
       if (values.has(key)) errors.push(`${at}: value "${e.value}" is registered twice`);
       values.add(key);

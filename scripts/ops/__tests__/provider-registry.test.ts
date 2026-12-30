@@ -178,6 +178,14 @@ describe('the registry file (F6)', () => {
     expect(errors).toContain('"checked"');
     expect(errors).toContain('"source_url"');
   });
+
+  it('lets the Stripe account and webhook entries share one API version', () => {
+    const entry = (id: string) => ({
+      id, provider: 'stripe', kind: 'stripe-api-version', value: '2025-03-31.basil',
+      keywords: ['stripe'], deadline: 'none announced', checked: '2026-12-30', source_url: 'https://x',
+    });
+    expect(validateRegistry({ entries: [entry('stripe-account'), entry('stripe-webhook')] })).toEqual([]);
+  });
 });
 
 describe('the real repository', () => {
