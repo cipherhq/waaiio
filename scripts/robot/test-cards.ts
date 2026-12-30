@@ -32,7 +32,7 @@ const CARDS: Record<Provider, Partial<Record<CardOutcome, TestCard>>> = {
 
 /** Proof of test mode the caller read from the checkout itself. */
 export interface TestModeEvidence {
-  /** The publishable key the checkout page uses (pk_test_… / pk_live_…). */
+  /** The publishable key the checkout page uses: a Stripe test or live publishable key. */
   publishableKey?: string | null;
   /** The hosted checkout URL (Stripe: a cs_test_ session id). */
   checkoutUrl?: string | null;
