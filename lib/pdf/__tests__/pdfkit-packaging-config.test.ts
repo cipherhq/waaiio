@@ -29,12 +29,18 @@ describe('PDFKit serverless packaging config', () => {
     expect(config).toContain("serverExternalPackages: ['pdfkit']");
   });
 
-  it.each(pdfkitReachableRoutes)('traces PDFKit AFM data for %s', (route) => {
-    expect(config).toContain(`'${route}': ['./node_modules/pdfkit/js/data/**/*']`);
+  it.each(pdfkitReachableRoutes)('traces PDFKit data and standard fonts for %s', (route) => {
+    expect(config).toContain(`'${route}': ['./node_modules/pdfkit/js/data/**/*', './node_modules/pdfkit/js/standard-fonts/**/*']`);
+  });
+
+  it('every traced route carries both globs (PDFKit 0.21 loads fonts from js/standard-fonts)', () => {
+    const traced = config.match(/'\/api\/[^']+': \[[^\]]*pdfkit[^\]]*\]/g) || [];
+    expect(traced).toHaveLength(pdfkitReachableRoutes.length);
+    for (const line of traced) expect(line).toContain('./node_modules/pdfkit/js/standard-fonts/**/*');
   });
 
   it('does not retain stale tracing entries', () => {
-    expect(config).not.toContain("'/api/webhook/whatsapp': ['./node_modules/pdfkit/js/data/**/*']");
-    expect(config).not.toContain("'/api/webhooks/route': ['./node_modules/pdfkit/js/data/**/*']");
+    expect(config).not.toContain("'/api/webhook/whatsapp': ['./node_modules/pdfkit");
+    expect(config).not.toContain("'/api/webhooks/route': ['./node_modules/pdfkit");
   });
 });

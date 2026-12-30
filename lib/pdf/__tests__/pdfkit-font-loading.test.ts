@@ -13,7 +13,7 @@ describe('PDFKit built-in font loading', () => {
       doc.on('error', reject);
     });
 
-    // These built-in fonts load AFM files from pdfkit/js/data at runtime.
+    // These built-in fonts load from pdfkit/js/standard-fonts/*.cjs at runtime (PDFKit 0.21).
     // This is the production path that previously failed when PDFKit was bundled
     // under .next/server/chunks and __dirname no longer pointed at node_modules.
     doc.font('Helvetica-Bold').fontSize(12).text('Waaiio receipt');
