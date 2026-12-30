@@ -56,6 +56,13 @@ describe('canary (B4, S10)', () => {
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
+  it('A5: a step-0 failure or a runner error is never a caught canary', () => {
+    expect(verdict([{ ...fail('c00'), step: 0 }, ...allPass], canaryCtx)).toMatchObject({ passed: false, canaryCaught: false });
+    expect(verdict([{ ...fail('c00'), reason: 'runner error: read failed' }, ...allPass], canaryCtx)).toMatchObject({ passed: false, canaryCaught: false });
+    expect(verdict([{ ...fail('c00'), step: undefined }, ...allPass], canaryCtx)).toMatchObject({ passed: false, canaryCaught: false });
+    expect(verdict([{ ...fail('c00'), step: 1 }, ...allPass], canaryCtx)).toMatchObject({ passed: true, canaryCaught: true });
+  });
+
   it('a normal run containing c00 never passes', () => {
     expect(verdict([fail('c00'), ...allPass], ctx).passed).toBe(false);
   });
@@ -96,6 +103,21 @@ describe('summary and artifact (F14, S10, F16)', () => {
   it('redactNumbers leaves the live robot\u2019s slice out too (tester range only)', () => {
     expect(redactNumbers('+12025550195')).toBe('[number removed]');
   });
+
+  it('B4: redactNumbers also removes numbers written with spaces, dashes, dots or brackets', () => {
+    for (const n of ['+234 801 234 5678', '0801-234-5678', '+44 (20) 7946 0958', '0801.234.5678', '+1 202 555 0195']) {
+      expect(redactNumbers(`call ${n} now`)).toBe('call [number removed] now');
+    }
+    expect(redactNumbers('reserved +1 202 555 0102 ok')).toBe('reserved +1 202 555 0102 ok');
+    expect(redactNumbers('Booked for 2026-12-30 at 14:00, order 1234567')).toBe('Booked for 2026-12-30 at 14:00, order 1234567');
+  });
+
+  it('A6: the artifact redacts string values only; keys, seq and step numbers are untouched', () => {
+    const big = { ...fail('c20'), transcript: [{ step: 2, sent: { kind: 'text' as const, text: 'hi' }, replies: [{ seq: 123456789, type: 'text' as const, text: 'ring 0801 234 5678' }] }] };
+    const chat = JSON.parse(artifactJson([big], ctx, verdict([big], ctx))).chats[0];
+    expect(chat.transcript[0].replies[0]).toEqual({ seq: 123456789, type: 'text', text: 'ring [number removed]' });
+    expect(chat.transcript[0].step).toBe(2);
+  });
 });
 
 describe('Owner alert (F16, S14)', () => {
@@ -130,6 +152,17 @@ describe('Owner alert (F16, S14)', () => {
     const v = verdict(failing, ctx);
     expect(await alertOnce(failing, ctx, PLANNED, token, (impl ?? vi.fn()) as never)).toBe(line);
     expect(verdict(failing, ctx)).toEqual(v);
+  });
+
+  it('A7: a normal run with c00 and every real chat passing sends nothing and says why', async () => {
+    const results = [fail('c00'), ...allPass];
+    const fetchImpl = vi.fn();
+    expect(buildTesterAlert(results, ctx, PLANNED)).toBeNull();
+    expect(await alertOnce(results, ctx, PLANNED, 'tok', fetchImpl as never))
+      .toBe('No WhatsApp alert: the run failed without a failing chat (the canary chat ran in a normal run, or no chat ran).');
+    expect(await alertOnce([], ctx, PLANNED, 'tok', fetchImpl as never)).toMatch(/^No WhatsApp alert/);
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(verdict(results, ctx).passed).toBe(false);
   });
 
   it('refuses a run link that is not a run of this repository', () => {

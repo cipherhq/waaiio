@@ -11,6 +11,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { MessageSender } from '@/lib/channels/message-sender';
 import { logger } from '@/lib/logger';
+import { isCapturedMessageId } from '@/lib/bot-capture/capture-switch';
 
 const TABLE = 'whatsapp_delivery_waits';
 
@@ -36,8 +37,12 @@ function uniqueWamids(wamids: Array<string | undefined | null>): string[] {
   return [...new Set(wamids.filter((id): id is string => typeof id === 'string' && id.trim().length > 0))];
 }
 
+/** #1665 S17: a staging-captured id never gets a Meta status; it counts as delivered at once. */
+const awaitable = (ids: string[]) => ids.filter(id => !isCapturedMessageId(id));
+
 /** Record that this WAMID will be awaited. Keeps a status the webhook already advanced. */
 export async function registerDeliveryWait(supabase: SupabaseClient, wamid: string): Promise<boolean> {
+  if (isCapturedMessageId(wamid)) return true; // #1665 S17: nothing to wait for
   try {
     const { error } = await supabase
       .from(TABLE)
@@ -99,8 +104,10 @@ export async function awaitWhatsAppDelivery(
   wamids: Array<string | undefined | null>,
   options: AwaitDeliveryOptions = {},
 ): Promise<AwaitDeliveryResult> {
-  const ids = uniqueWamids(wamids);
-  if (!supabase || ids.length === 0) return 'skipped';
+  const all = uniqueWamids(wamids);
+  const ids = awaitable(all);
+  if (!supabase || all.length === 0) return 'skipped';
+  if (ids.length === 0) return 'settled'; // #1665 S17: only captured ids, all "delivered" now
   const now = options.now ?? Date.now;
   const sleep = options.sleep ?? ((ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms)));
   const pollMs = options.pollMs ?? DELIVERY_WAIT_POLL_MS;

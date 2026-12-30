@@ -11,11 +11,10 @@
 
 // ── Known-safe staging identifiers ──
 
-/** Supabase project ref for staging — the ONLY allowed ref */
-export const STAGING_SUPABASE_REF = 'tqjvrzopvtczxfxiwmnz';
-
-/** Production Supabase ref — MUST reject */
-export const PRODUCTION_SUPABASE_REF = 'cxcmiqotkowhxinjbytg';
+// Staging ref (the ONLY allowed ref) and production ref (MUST reject). Defined once in
+// lib/supabase/project-refs.ts, shared with the server-side staging capture switch (#1665 S2).
+import { STAGING_SUPABASE_REF, PRODUCTION_SUPABASE_REF } from '../../lib/supabase/project-refs';
+export { STAGING_SUPABASE_REF, PRODUCTION_SUPABASE_REF };
 
 /**
  * Exact hostnames allowed as staging targets.
