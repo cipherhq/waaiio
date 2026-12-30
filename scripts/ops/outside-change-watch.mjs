@@ -424,15 +424,17 @@ export function buildFindings({ registry, results, today }) {
       if (!it.date || daysBetween(today, it.date) < -LOOKBACK_DAYS) continue;
       const link = safeLink(it.link, r.source.host);
       if (!link) continue;
-      const folded = [...coveredValues.entries()].find(([v, f]) => f.provider === r.source.provider && it.matchText.includes(v));
-      if (folded) {
-        folded[1].related = [...(folded[1].related || []), { title: it.title, link }];
-        continue;
-      }
       // Only the page's own words count, never the labels this script adds to titles.
       const text = it.matchText;
       const matches = matchKeywords(registry, r.source.provider, text);
       const score = scoreForItem(matches, text);
+      const folded = [...coveredValues.entries()].find(([v, f]) => f.provider === r.source.provider && text.includes(v));
+      if (folded) {
+        // A notice about a registered value joins that value's issue and keeps the higher score.
+        folded[1].related = [...(folded[1].related || []), { title: it.title, link }];
+        folded[1].score = Math.max(folded[1].score, score);
+        continue;
+      }
       const base = { key: `item:${link}`, provider: r.source.provider, item: it.title, summary: it.summary, date: it.date, link };
       if (score === 1) digestItems.push(base);
       else findings.push({ ...base, score, deadline: null, entries: matches });
@@ -445,6 +447,8 @@ export function buildFindings({ registry, results, today }) {
 const KEY_RE = /<!-- outside-change-key: ([A-Za-z0-9:._/#?=&%+,;~-]+) -->/;
 const DEADLINE_RE = /<!-- outside-change-deadline: (\d{4}-\d{2}-\d{2}) -->/;
 const STORE_RE = /<!-- outside-change-digest-store: ([A-Za-z0-9+/=]*) -->/;
+// Set by the watcher when it closes a "watcher broken" issue because the source reads again (F13).
+const RECOVERED_MARK = '<!-- outside-change-recovered -->';
 export const issueKey = (issue) => (KEY_RE.exec(issue.body || '') || [])[1] || null;
 export const titleScore = (title) => {
   const m = / — score (\d+)\/10$/.exec(title || '');
@@ -510,13 +514,14 @@ export function readStore(issue) {
 /** Major-version lags from `npm outdated --json` (F15a). Returns null if the output is unreadable. */
 export function majorLags(outdatedJson) {
   if (outdatedJson == null) return null;
+  if (typeof outdatedJson === 'string' && !outdatedJson.trim()) return null;
   let data;
   try {
-    data = typeof outdatedJson === 'string' ? JSON.parse(outdatedJson || '{}') : outdatedJson;
+    data = typeof outdatedJson === 'string' ? JSON.parse(outdatedJson) : outdatedJson;
   } catch {
     return null;
   }
-  if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+  if (!data || typeof data !== 'object' || Array.isArray(data) || 'error' in data) return null;
   const major = (v) => {
     const m = /^(\d+)\./.exec(String(v || ''));
     return m ? Number(m[1]) : null;
@@ -609,7 +614,8 @@ export async function reconcile({ findings, digestItems, issues, gh, today, file
   const byKey = new Map();
   for (const i of tracked) {
     const prev = byKey.get(issueKey(i));
-    if (!prev || (prev.state !== 'open' && i.state === 'open')) byKey.set(issueKey(i), i);
+    const newer = (i.number || 0) > (prev?.number || 0);
+    if (!prev || (prev.state !== 'open' && (i.state === 'open' || newer))) byKey.set(issueKey(i), i);
   }
   const touched = new Set();
 
@@ -622,13 +628,22 @@ export async function reconcile({ findings, digestItems, issues, gh, today, file
     else if (prev !== null && score > prev) note = `Score rose from ${prev}/10.`;
     else if (prev !== null && score < prev) note = `Score fell from ${prev}/10.`;
     else note = 'Score unchanged.';
+    const stored = (DEADLINE_RE.exec(issue.body || '') || [])[1];
+    if (f && f.deadline && f.deadline !== stored) {
+      // A revised deadline is written back so later weeks count down from it (F11).
+      const body = issueBody({ ...f, score }, fileLists);
+      await gh.update(issue.number, { body });
+      issue.body = body;
+      note += ` Deadline changed from ${stored || 'none'} to ${f.deadline}.`;
+      log.push(`#${issue.number}: deadline now ${f.deadline}`);
+    }
     if (prev !== score) {
       const title = f ? issueTitle(f, score) : issue.title.replace(/ — score \d+\/10$/, ` — score ${score}/10`);
       await gh.update(issue.number, { title });
       issue.title = title;
       log.push(`#${issue.number}: re-titled to score ${score}/10`);
     }
-    const deadline = (f && f.deadline) || (DEADLINE_RE.exec(issue.body || '') || [])[1];
+    const deadline = (f && f.deadline) || stored;
     await gh.comment(issue.number, `Checked ${today}: score ${score}/10. ${note}${deadline ? ` Deadline ${deadline} (${daysBetween(today, deadline)} days).` : ''}`);
     log.push(`#${issue.number}: weekly comment (score ${score}/10)`);
   };
@@ -636,13 +651,17 @@ export async function reconcile({ findings, digestItems, issues, gh, today, file
   for (const f of findings) {
     const existing = byKey.get(f.key);
     if (existing) {
-      touched.add(existing);
-      if (existing.state !== 'open') {
-        log.push(`#${existing.number}: closed, not reopened (${f.key})`);
+      const recovered = f.key.startsWith('broken:') && existing.state !== 'open' && (existing.body || '').includes(RECOVERED_MARK);
+      if (!recovered) {
+        touched.add(existing);
+        if (existing.state !== 'open') {
+          log.push(`#${existing.number}: closed, not reopened (${f.key})`);
+          continue;
+        }
+        await rescore(existing, f.score, f);
         continue;
       }
-      await rescore(existing, f.score, f);
-      continue;
+      // The watcher closed the earlier issue when the source read again; it broke again, so open a new one (F13).
     }
     const created = await gh.create(issueTitle(f, f.score), issueBody(f, fileLists));
     const issue = { number: created && created.number, title: issueTitle(f, f.score), body: issueBody(f, fileLists), state: 'open', labels: [], user: { login: WATCHER_LOGIN } };
@@ -660,13 +679,17 @@ export async function reconcile({ findings, digestItems, issues, gh, today, file
     const key = issueKey(issue) || '';
     if (key.startsWith('broken:') && !brokenNow.has(key)) {
       await gh.comment(issue.number, `Checked ${today}: the source is readable again. Closing.`);
-      await gh.update(issue.number, { state: 'closed', state_reason: 'completed' });
+      const body = `${issue.body || ''}\n${RECOVERED_MARK}`;
+      await gh.update(issue.number, { state: 'closed', state_reason: 'completed', body });
       issue.state = 'closed';
+      issue.body = body;
       log.push(`#${issue.number}: source readable again, closed`);
       continue;
     }
     const deadline = (DEADLINE_RE.exec(issue.body || '') || [])[1];
-    if (deadline) await rescore(issue, scoreForDeadline(deadline, today), null);
+    // With no deadline the rules keep the score it was opened with; an Owner override still applies (F10, F11).
+    const ruleScore = deadline ? scoreForDeadline(deadline, today) : titleScore(issue.title);
+    if (ruleScore !== null) await rescore(issue, ruleScore, null);
   }
 
   // F15 monthly digest; the digests are also the store of score-1 items between runs.

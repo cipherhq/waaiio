@@ -151,6 +151,20 @@ describe('rules', () => {
     expect(scoreForItem([], 'pricing')).toBe(1);
   });
 
+  it('a notice about a registered value joins its deadline issue and keeps the higher score', async () => {
+    const reg = loadRegistry(REPO);
+    const versions = await readSource(SOURCES.find((s: Json) => s.id === 'meta-graph-versions'), makeFetch(fakeGitHub()));
+    const text = 'Graph API v22.0: updated pricing for message template categories';
+    const { findings } = buildFindings({ registry: reg, today: TODAY, results: [versions, {
+      source: SOURCES.find((s: Json) => s.id === 'meta-whatsapp-changelog'),
+      items: [{ title: text, summary: '', matchText: text, date: TODAY, link: 'https://developers.facebook.com/docs/whatsapp/changelog#v22-pricing' }],
+    }] });
+    const v22 = findings.find((f: Json) => f.key === 'entry:meta-graph-api-v22');
+    expect(v22.score).toBe(7); // the deadline alone gives 5
+    expect(v22.related).toHaveLength(1);
+    expect(findings.some((f: Json) => f.key === 'item:https://developers.facebook.com/docs/whatsapp/changelog#v22-pricing')).toBe(false);
+  });
+
   it('accepts only score:1 to score:10 as an override, highest wins', () => {
     expect(overrideScore({ labels: [{ name: 'score:4' }] })).toBe(4);
     expect(overrideScore({ labels: [{ name: 'score:10' }, { name: 'score:2' }] })).toBe(10);
@@ -170,6 +184,8 @@ describe('rules', () => {
     expect(majorLags(fixture('outdated-root.json'))).toEqual([{ name: 'next', current: '15.5.4', latest: '16.1.0' }]);
     expect(majorLags('{}')).toEqual([]);
     expect(majorLags('not json')).toBeNull();
+    expect(majorLags('')).toBeNull();
+    expect(majorLags('{"error":{"code":"E404","summary":"x"}}')).toBeNull();
     expect(majorLags(null)).toBeNull();
   });
 });
@@ -338,6 +354,44 @@ describe('weekly run (F8–F13)', () => {
     expect(broken.state).toBe('closed');
     expect(broken.comments.at(-1)).toBe('Checked 2026-12-30: the source is readable again. Closing.');
     expect(byTitle(gh, 'Paystack: Transfers: a new field on transfer recipients.').title).toMatch(/score 3\/10$/);
+  });
+
+  it('reports a source that fails again after it recovered (F13)', async () => {
+    const gh = fakeGitHub();
+    await watch(gh, { overrides: PAYSTACK_BLOCKED });
+    await watch(gh);
+    await watch(gh, { overrides: PAYSTACK_BLOCKED, today: '2027-01-06' });
+    const broken = gh.issues.filter((i) => i.title.includes('watcher broken: Paystack API changelog'));
+    expect(broken.map((i) => i.state)).toEqual(['closed', 'open']);
+    await watch(gh, { overrides: PAYSTACK_BLOCKED, today: '2027-01-13' });
+    expect(gh.issues.filter((i) => i.title.includes('watcher broken: Paystack API changelog'))).toHaveLength(2);
+    expect(broken[1].comments.at(-1)).toContain('Checked 2027-01-13: score 6/10.');
+    // An issue the Owner closed while the source is still broken stays closed.
+    broken[1].state = 'closed';
+    await watch(gh, { overrides: PAYSTACK_BLOCKED, today: '2027-01-20' });
+    expect(gh.issues.filter((i) => i.title.includes('watcher broken: Paystack API changelog'))).toHaveLength(2);
+  });
+
+  it('re-scores open issues with no deadline every week, so a later override applies (F10, F11)', async () => {
+    const gh = fakeGitHub();
+    await watch(gh, { overrides: PAYSTACK_BLOCKED });
+    const item = byTitle(gh, 'Updated pricing for message template categories');
+    item.labels.push({ name: 'score:9' });
+    await watch(gh, { overrides: PAYSTACK_BLOCKED, today: '2027-02-10' }); // past the look-back window
+    expect(item.title).toMatch(/score 9\/10$/);
+    expect(item.comments.at(-1)).toBe('Checked 2027-02-10: score 9/10. Owner override `score:9` kept (the rules give 7/10).');
+  });
+
+  it('stores a revised deadline so the countdown uses it (F11)', async () => {
+    const gh = fakeGitHub();
+    await watch(gh, { overrides: PAYSTACK_BLOCKED });
+    const moved = PAGES['meta-graph-versions'].replace('May 20,2027', 'March 1, 2027');
+    await watch(gh, { overrides: { ...PAYSTACK_BLOCKED, 'meta-graph-versions': moved }, today: '2027-01-06' });
+    const meta = byTitle(gh, 'Graph API v22.0');
+    expect(meta.body).toContain('<!-- outside-change-deadline: 2027-03-01 -->');
+    expect(meta.comments.at(-1)).toContain('Deadline changed from 2027-05-20 to 2027-03-01.');
+    await watch(gh, { overrides: { ...PAYSTACK_BLOCKED, 'meta-graph-versions': 500 }, today: '2027-02-10' });
+    expect(meta.comments.at(-1)).toContain('Deadline 2027-03-01 (19 days).');
   });
 
   it('writes nothing in a dry run, and lists what it would do', async () => {
