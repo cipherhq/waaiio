@@ -4,37 +4,23 @@ import { describe, expect, it } from 'vitest';
 
 const config = readFileSync(resolve(process.cwd(), 'next.config.mjs'), 'utf8');
 
-const pdfkitReachableRoutes = [
-  '/api/receipts/generate',
-  '/api/invoices/pdf/[id]',
-  '/api/invoices/send',
-  '/api/contracts/submit',
-  '/api/webhook/meta-cloud',
-  '/api/bookings/[id]/status',
-  '/api/queue/call-next',
-  '/api/queue/update',
-  '/api/integrations/external-booking',
-  '/api/payments/webhook',
-  '/api/payments/stripe-webhook',
-  '/api/payments/square-webhook',
-  '/api/payments/paypal-webhook',
-  '/api/webhooks/flutterwave',
-  '/api/cron/payment-reconciliation',
-  '/api/cron/retry-failed-charges',
-  '/api/dashboard/pending-transfers/[id]',
-] as const;
+const BOTH_GLOBS = "['./node_modules/pdfkit/js/data/**/*', './node_modules/pdfkit/js/standard-fonts/**/*']";
 
 describe('PDFKit serverless packaging config', () => {
   it('externalizes PDFKit using the Next.js 15 config surface', () => {
     expect(config).toContain("serverExternalPackages: ['pdfkit']");
   });
 
-  it.each(pdfkitReachableRoutes)('traces PDFKit AFM data for %s', (route) => {
-    expect(config).toContain(`'${route}': ['./node_modules/pdfkit/js/data/**/*']`);
+  // PDFKit 0.21 loads its standard fonts through a runtime require the file tracer
+  // cannot follow, and many routes reach a generator indirectly (for example payment
+  // confirmation -> handlePostCompletion -> generateReceiptPdf). A per-route list missed
+  // 11 of them, so every route traces both folders.
+  it('traces PDFKit data and standard fonts for every route', () => {
+    expect(config).toContain(`'/**': ${BOTH_GLOBS}`);
   });
 
-  it('does not retain stale tracing entries', () => {
-    expect(config).not.toContain("'/api/webhook/whatsapp': ['./node_modules/pdfkit/js/data/**/*']");
-    expect(config).not.toContain("'/api/webhooks/route': ['./node_modules/pdfkit/js/data/**/*']");
+  it('has no per-route PDFKit entries that could drift from the catch-all', () => {
+    const traced = config.match(/'[^']+': \[[^\]]*pdfkit[^\]]*\]/g) || [];
+    expect(traced).toEqual([`'/**': ${BOTH_GLOBS}`]);
   });
 });

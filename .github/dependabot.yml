@@ -16,9 +16,6 @@
 #   so a Playwright bump must change ci.yml in the same PR. Upgrade it by hand.
 # - `@ui-sdk/*` (custom-flows UI) is a pinned pre-release; Dependabot treats beta jumps as
 #   neither minor nor patch, so they arrived as separate PRs. Skipped; upgrade it by hand.
-# - `pdfkit` is held for now: 0.21 loads its standard fonts from `js/standard-fonts/*.cjs`,
-#   which the PDF routes' `outputFileTracingIncludes` in next.config.mjs do not bundle yet.
-#   Upgrade it by hand with that include and a real PDF render, then remove this entry.
 # - rebase-strategy "disabled": Dependabot never rebases or force-pushes an open PR;
 #   main is merged into the branch, as on any other PR (AGENTS.md guard rails).
 # - Nothing auto-merges. Every Dependabot PR needs the required checks, reviewers A and B
@@ -38,7 +35,6 @@ updates:
       - dependency-name: "playwright-core"
       - dependency-name: "@playwright/test"
       - dependency-name: "@ui-sdk/*"
-      - dependency-name: "pdfkit"
     groups:
       npm-root-minor-patch:
         applies-to: version-updates
