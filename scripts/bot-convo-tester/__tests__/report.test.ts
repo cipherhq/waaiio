@@ -1,7 +1,7 @@
 // #1665 r7 F14, F16, S10, S14, B4: report table/artifact/issue format, reserved numbers only,
 // canary rules, and at most one alert per failing real run (never a heartbeat).
 import { describe, expect, it, vi } from 'vitest';
-import { alertOnce, artifactJson, buildTesterAlert, issueTitle, redactNumbers, summaryMarkdown, verdict } from '../report';
+import { alertOnce, artifactJson, cell, buildTesterAlert, issueTitle, redactNumbers, summaryMarkdown, verdict } from '../report';
 import { ALERT_URL } from '../../robot/report';
 import type { ChatResult } from '../types';
 
@@ -84,6 +84,13 @@ describe('summary and artifact (F14, S10, F16)', () => {
     expect(JSON.parse(json)).toMatchObject({ label: 'RUN', build: SHA, run_url: RUN, passed: false });
     const digitRuns = JSON.stringify(JSON.parse(json).chats).match(/\d{8,}/g) ?? [];
     expect(digitRuns.every(d => /^120255501[0-8]\d$/.test(d))).toBe(true);
+  });
+
+  it('table cells escape backslashes before pipes, so bot text cannot close or break a cell', () => {
+    expect(cell('a|b')).toBe('a\\|b');
+    expect(cell('a\\|b')).toBe('a\\\\\\|b');
+    expect(cell('end\\')).toBe('end\\\\');
+    expect(cell('x\n  y')).toBe('x y');
   });
 
   it('redactNumbers leaves the live robot\u2019s slice out too (tester range only)', () => {

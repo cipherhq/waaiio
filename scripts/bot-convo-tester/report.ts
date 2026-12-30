@@ -56,7 +56,8 @@ export function redactNumbers(s: string): string {
   return s.replace(PHONE_LIKE, m => (inSubRange(m, 'convo-tester') ? m : '[number removed]'));
 }
 
-const cell = (s: string) => redactNumbers(s).replace(/\|/g, '\\|').replace(/\s+/g, ' ').trim();
+/** One markdown table cell: backslashes escaped first, then pipes, so bot text cannot break the table. */
+export const cell = (s: string) => redactNumbers(s).replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\s+/g, ' ').trim();
 
 function sentLabel(input: TurnInput): string {
   if (input.kind === 'text') return `typed "${input.text}"`;
