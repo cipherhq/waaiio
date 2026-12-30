@@ -29,6 +29,12 @@ on:
         required: false
         type: string
 
+# Token permissions: the same read-only access the repository default already gives
+# (contents and packages read). Written out so it can't widen by accident.
+permissions:
+  contents: read
+  packages: read
+
 # Cancel in-progress runs for the same PR/branch when a new commit arrives.
 # push-to-main runs are never cancelled (each merge must be validated).
 concurrency:

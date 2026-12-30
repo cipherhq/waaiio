@@ -23,6 +23,12 @@ on:
         default: true
         type: boolean
 
+# Token permissions: the same read-only access the repository default already gives
+# (contents and packages read). Written out so it can't widen by accident.
+permissions:
+  contents: read
+  packages: read
+
 # Never run more than one staging QA at a time
 concurrency:
   group: staging-qa
