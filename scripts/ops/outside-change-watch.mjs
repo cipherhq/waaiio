@@ -329,6 +329,10 @@ export const SOURCES = [
   {
     id: 'paystack-changelog', provider: 'paystack', name: 'Paystack API changelog',
     url: 'https://paystack.com/docs/changelog/api/', accept: 'text/html', parse: parsePaystackChangelog,
+    // paystack.com refuses automated requests (HTTP 403 on every docs page, checked 2026-12-30), and
+    // the watcher does not try to get around that. The page is listed in the monthly digest to check
+    // by hand instead of raising a "watcher broken" issue every week. Remove this line if it opens up.
+    manual: 'Paystack refuses automated requests (HTTP 403)',
   },
   {
     id: 'paystack-status', provider: 'paystack', name: 'Paystack status (planned maintenance)',
@@ -342,6 +346,8 @@ for (const s of SOURCES) {
 
 /** Fetch and parse one source. Never throws: a failure is a "broken" result (F13). */
 export async function readSource(source, fetchImpl) {
+  // A source marked manual is never fetched: it is listed in the digest to check by hand.
+  if (source.manual) return { source, manual: source.manual, items: [] };
   try {
     const res = await fetchImpl(source.url, {
       // Ask for the one format the parser reads: Meta serves an older markdown copy of its pages
@@ -555,6 +561,10 @@ export function digestBody({ month, store, lags, openIssues }) {
   lines.push('', '### Changelog items with no keyword match (score 1)');
   if (store.length === 0) lines.push('- none this month');
   for (const s of store) lines.push(`- ${md(s.date, 10)} · ${PROVIDER_NAMES[s.provider] || md(s.provider, 20)} · [${md(s.item, 160)}](${s.link})`);
+  lines.push('', '### Check by hand (the watcher cannot read these)');
+  const manual = SOURCES.filter((s) => s.manual);
+  if (manual.length === 0) lines.push('- none');
+  for (const s of manual) lines.push(`- [${md(s.name, 100)}](${s.page}): ${md(s.manual, 200)}. Look for changes since last month.`);
   lines.push('', '### Open outside-change issues');
   if (openIssues.length === 0) lines.push('- none');
   for (const i of openIssues) {
@@ -728,9 +738,10 @@ export function generatedFileLists(root, registry, files) {
   return Object.fromEntries(listEntries(registry, results).map((e) => [e.id, { source: e.source, test: e.test }]));
 }
 
-export async function runWatch({ root, env = process.env, fetchImpl = fetch, today = new Date().toISOString().slice(0, 10), files } = {}) {
+export async function runWatch({ root, env = process.env, fetchImpl = fetch, today = new Date().toISOString().slice(0, 10), files, registry: given } = {}) {
   const dryRun = env.DRY_RUN === 'true';
-  const registry = loadRegistry(root);
+  // `registry` is for tests only; the scheduled run always reads the committed registry.
+  const registry = given || loadRegistry(root);
   const errors = validateRegistry(registry);
   if (errors.length) throw new Error(`registry invalid: ${errors.join('; ')}`);
   const results = await Promise.all(SOURCES.map((s) => readSource(s, fetchImpl)));
@@ -750,7 +761,7 @@ export async function runWatch({ root, env = process.env, fetchImpl = fetch, tod
     '',
     '| Source | Result |',
     '| --- | --- |',
-    ...results.map((r) => `| ${r.source.name} | ${r.broken ? `BROKEN: ${r.broken}` : `${(r.items || []).length} item(s) read`} |`),
+    ...results.map((r) => `| ${r.source.name} | ${r.broken ? `BROKEN: ${r.broken}` : r.manual ? 'CHECK BY HAND (listed in the monthly digest)' : `${(r.items || []).length} item(s) read`} |`),
     '',
     `Findings filed or rechecked: ${findings.length}. Score-1 items for the digest: ${digestItems.length}.`,
     '',

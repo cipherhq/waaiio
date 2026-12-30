@@ -6,6 +6,6 @@ export default {
   testPattern: "**/__shortest__/**/*.test.ts",
   ai: {
     provider: "anthropic",
-    model: "claude-sonnet-4-20250514" as any,
+    model: "claude-sonnet-5-6" as any,
   },
 } satisfies ShortestConfig;

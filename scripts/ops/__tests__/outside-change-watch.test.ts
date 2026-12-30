@@ -114,13 +114,26 @@ const env = (over: Record<string, string> = {}) => ({
   ...over,
 });
 
+// The committed registry no longer lists a retired model (the last one was replaced on 2026-12-30), so the
+// tests add one to keep the "retired model" path covered. The saved deprecations page lists it as Retired.
+const RETIRED_ENTRY = {
+  id: 'anthropic-claude-sonnet-4-20250514', provider: 'anthropic', kind: 'anthropic-model', value: 'claude-sonnet-4-20250514',
+  config: [], keywords: ['Sonnet 4', 'claude-sonnet-4-20250514', 'retire', 'deprecat'], deadline: '2026-06-15',
+  checked: '2026-12-30', source_url: 'https://platform.claude.com/docs/en/about-claude/model-deprecations',
+};
+const testRegistry = () => {
+  const reg = loadRegistry(REPO);
+  reg.entries.push(RETIRED_ENTRY);
+  return reg;
+};
+
 const watch = (gh: ReturnType<typeof fakeGitHub>, opts: { today?: string; overrides?: Record<string, string | number>; env?: Record<string, string> } = {}) =>
-  runWatch({ root: REPO, env: env(opts.env), fetchImpl: makeFetch(gh, opts.overrides), today: opts.today || TODAY, files: ['lib/bot/translate.ts', 'lib/channels/meta-cloud.ts'] });
+  runWatch({ root: REPO, env: env(opts.env), fetchImpl: makeFetch(gh, opts.overrides), today: opts.today || TODAY, files: ['lib/bot/translate.ts', 'lib/channels/meta-cloud.ts'], registry: testRegistry() });
 
 const byTitle = (gh: ReturnType<typeof fakeGitHub>, needle: string) => gh.issues.find((i) => i.title.includes(needle));
-// Paystack's real changelog page refused automated requests during the build (HTTP 403), so the
-// default run models that: the watcher must report it, not stay silent (F13).
-const PAYSTACK_BLOCKED = { 'paystack-changelog': 403 };
+// The default run models one unreadable source: the watcher must report it, not stay silent (F13).
+// (Paystack's changelog is a check-by-hand source and is never fetched, so it cannot model this.)
+const BLOCKED = { 'stripe-upgrades': 403 };
 
 beforeEach(() => {
   vi.spyOn(console, 'log').mockImplementation(() => {});
@@ -228,11 +241,25 @@ describe('sources', () => {
       'https://status.paystack.com/maintenance/old000',
     ]); // incidents skipped
     expect(by['meta-whatsapp-changelog'].items.map((i: Json) => i.date)).toEqual(['2026-12-28', '2026-12-20', '2026-12-18', '2026-11-02']);
-    expect(by['paystack-changelog'].items.map((i: Json) => i.summary)).toEqual([
+    // The Paystack changelog is never fetched (check by hand); its parser still reads the saved page.
+    expect(by['paystack-changelog']).toMatchObject({ manual: expect.stringContaining('HTTP 403'), items: [] });
+    expect(parsePaystackChangelog(PAGES['paystack-changelog'], by['paystack-changelog'].source).items.map((i: Json) => i.summary)).toEqual([
       'Transfers: a new field on transfer recipients.',
       'Docs typo fixes on the Terminal page.',
       'An older refund change.',
     ]);
+  });
+
+  it('never fetches a check-by-hand source, and opens no "watcher broken" issue for it', async () => {
+    const gh = fakeGitHub();
+    const fetchImpl = makeFetch(gh);
+    const src = SOURCES.find((s: Json) => s.id === 'paystack-changelog');
+    expect(src.manual).toBeTruthy();
+    expect(await readSource(src, fetchImpl)).toEqual({ source: src, manual: src.manual, items: [] });
+    expect(fetchImpl).not.toHaveBeenCalled();
+    await watch(gh);
+    expect(gh.issues.some((i) => i.title.includes('Paystack API changelog'))).toBe(false);
+    expect(SOURCES.filter((s: Json) => s.manual).map((s: Json) => s.id)).toEqual(['paystack-changelog']);
   });
 
   it('reports a page it cannot read or parse as broken, never as "nothing new"', async () => {
@@ -250,7 +277,7 @@ describe('sources', () => {
 describe('weekly run (F8–F13)', () => {
   it('first run opens one issue per finding with the scored title, source, entry and files', async () => {
     const gh = fakeGitHub();
-    const { findings, digestItems } = await watch(gh, { overrides: PAYSTACK_BLOCKED });
+    const { findings, digestItems } = await watch(gh, { overrides: BLOCKED });
     const titles = gh.issues.map((i) => i.title).sort();
     expect(titles).toEqual([
       '[outside-change] Anthropic: Deprecation: Claude Example 1 model — score 3/10',
@@ -260,8 +287,8 @@ describe('weekly run (F8–F13)', () => {
       '[outside-change] Meta: WhatsApp changelog 2026-12-18: Webhooks Added the (at)waaiio-team field img src=x onerror=alert(1) [click](jav… — score 3/10',
       '[outside-change] Meta: WhatsApp changelog 2026-12-28: Cloud API Updated pricing for message template categories in two markets. — score 7/10',
       '[outside-change] Paystack: Planned maintenance: Maintenance: Bank Transfers in Kenya — score 3/10',
-      '[outside-change] Paystack: watcher broken: Paystack API changelog — score 6/10',
       '[outside-change] Stripe: API release 2026-12-17.endive (2 changes, 1 breaking) — score 3/10',
+      '[outside-change] Stripe: watcher broken: Stripe API upgrades — score 6/10',
       '[outside-change] monthly digest 2026-12',
     ]);
     expect(findings).toHaveLength(9);
@@ -288,9 +315,9 @@ describe('weekly run (F8–F13)', () => {
 
   it('a second run comments on the open issues and opens no duplicate (F9)', async () => {
     const gh = fakeGitHub();
-    await watch(gh, { overrides: PAYSTACK_BLOCKED });
+    await watch(gh, { overrides: BLOCKED });
     const count = gh.issues.length;
-    await watch(gh, { overrides: PAYSTACK_BLOCKED });
+    await watch(gh, { overrides: BLOCKED });
     expect(gh.issues).toHaveLength(count);
     const tracked = gh.issues.filter((i) => !i.title.includes('monthly digest'));
     for (const i of tracked) {
@@ -302,8 +329,8 @@ describe('weekly run (F8–F13)', () => {
 
   it('re-scores as the deadline nears: comments that the score rose and re-titles (F11)', async () => {
     const gh = fakeGitHub();
-    await watch(gh, { overrides: PAYSTACK_BLOCKED });
-    await watch(gh, { overrides: PAYSTACK_BLOCKED, today: '2027-02-10' });
+    await watch(gh, { overrides: BLOCKED });
+    await watch(gh, { overrides: BLOCKED, today: '2027-02-10' });
     const meta = byTitle(gh, 'Graph API v22.0');
     expect(meta.title).toBe('[outside-change] Meta: Graph API v22.0 expires 2027-05-20 — score 7/10');
     expect(meta.comments.at(-1)).toBe('Checked 2027-02-10: score 7/10. Score rose from 5/10. Deadline 2027-05-20 (99 days).');
@@ -311,8 +338,8 @@ describe('weekly run (F8–F13)', () => {
 
   it('counts down from the stored deadline even when the source cannot be read that week (F11, F13)', async () => {
     const gh = fakeGitHub();
-    await watch(gh, { overrides: PAYSTACK_BLOCKED });
-    await watch(gh, { overrides: { ...PAYSTACK_BLOCKED, 'meta-graph-versions': 500 }, today: '2027-04-10' });
+    await watch(gh, { overrides: BLOCKED });
+    await watch(gh, { overrides: { ...BLOCKED, 'meta-graph-versions': 500 }, today: '2027-04-10' });
     const meta = byTitle(gh, 'Graph API v22.0 expires');
     expect(meta.title).toMatch(/score 8\/10$/); // 40 days left
     expect(meta.comments.at(-1)).toBe('Checked 2027-04-10: score 8/10. Score rose from 5/10. Deadline 2027-05-20 (40 days).');
@@ -321,14 +348,14 @@ describe('weekly run (F8–F13)', () => {
 
   it('keeps an Owner override and records it; invalid score labels are ignored (F10)', async () => {
     const gh = fakeGitHub();
-    await watch(gh, { overrides: PAYSTACK_BLOCKED });
+    await watch(gh, { overrides: BLOCKED });
     byTitle(gh, 'Graph API v22.0').labels.push({ name: 'score:4' });
     byTitle(gh, 'claude-sonnet-4-20250514').labels.push({ name: 'score:11' }, { name: 'score:x' });
-    await watch(gh, { overrides: PAYSTACK_BLOCKED, today: '2027-02-10' });
+    await watch(gh, { overrides: BLOCKED, today: '2027-02-10' });
     const meta = byTitle(gh, 'Graph API v22.0');
     expect(meta.title).toMatch(/score 4\/10$/);
     expect(meta.comments.at(-1)).toContain('Owner override `score:4` kept (the rules give 7/10).');
-    await watch(gh, { overrides: PAYSTACK_BLOCKED, today: '2027-04-25' });
+    await watch(gh, { overrides: BLOCKED, today: '2027-04-25' });
     expect(meta.title).toMatch(/score 4\/10$/);
     const retired = byTitle(gh, 'claude-sonnet-4-20250514');
     expect(retired.title).toMatch(/score 10\/10$/);
@@ -337,100 +364,102 @@ describe('weekly run (F8–F13)', () => {
 
   it('never reopens or duplicates a closed issue', async () => {
     const gh = fakeGitHub();
-    await watch(gh, { overrides: PAYSTACK_BLOCKED });
+    await watch(gh, { overrides: BLOCKED });
     const meta = byTitle(gh, 'Graph API v22.0');
     meta.state = 'closed';
     const count = gh.issues.length;
-    await watch(gh, { overrides: PAYSTACK_BLOCKED });
+    await watch(gh, { overrides: BLOCKED });
     expect(gh.issues).toHaveLength(count);
     expect(meta.comments).toEqual([]);
   });
 
   it('closes the "watcher broken" issue once the source reads again', async () => {
     const gh = fakeGitHub();
-    await watch(gh, { overrides: PAYSTACK_BLOCKED });
-    const broken = byTitle(gh, 'watcher broken: Paystack API changelog');
+    await watch(gh, { overrides: BLOCKED });
+    const broken = byTitle(gh, 'watcher broken: Stripe API upgrades');
     await watch(gh);
     expect(broken.state).toBe('closed');
     expect(broken.comments.at(-1)).toBe('Checked 2026-12-30: the source is readable again. Closing.');
-    expect(byTitle(gh, 'Paystack: Transfers: a new field on transfer recipients.').title).toMatch(/score 3\/10$/);
   });
 
   it('reports a source that fails again after it recovered (F13)', async () => {
     const gh = fakeGitHub();
-    await watch(gh, { overrides: PAYSTACK_BLOCKED });
+    await watch(gh, { overrides: BLOCKED });
     await watch(gh);
-    await watch(gh, { overrides: PAYSTACK_BLOCKED, today: '2027-01-06' });
-    const broken = gh.issues.filter((i) => i.title.includes('watcher broken: Paystack API changelog'));
+    await watch(gh, { overrides: BLOCKED, today: '2027-01-06' });
+    const broken = gh.issues.filter((i) => i.title.includes('watcher broken: Stripe API upgrades'));
     expect(broken.map((i) => i.state)).toEqual(['closed', 'open']);
-    await watch(gh, { overrides: PAYSTACK_BLOCKED, today: '2027-01-13' });
-    expect(gh.issues.filter((i) => i.title.includes('watcher broken: Paystack API changelog'))).toHaveLength(2);
+    await watch(gh, { overrides: BLOCKED, today: '2027-01-13' });
+    expect(gh.issues.filter((i) => i.title.includes('watcher broken: Stripe API upgrades'))).toHaveLength(2);
     expect(broken[1].comments.at(-1)).toContain('Checked 2027-01-13: score 6/10.');
     // An issue the Owner closed while the source is still broken stays closed.
     broken[1].state = 'closed';
-    await watch(gh, { overrides: PAYSTACK_BLOCKED, today: '2027-01-20' });
-    expect(gh.issues.filter((i) => i.title.includes('watcher broken: Paystack API changelog'))).toHaveLength(2);
+    await watch(gh, { overrides: BLOCKED, today: '2027-01-20' });
+    expect(gh.issues.filter((i) => i.title.includes('watcher broken: Stripe API upgrades'))).toHaveLength(2);
   });
 
   it('re-scores open issues with no deadline every week, so a later override applies (F10, F11)', async () => {
     const gh = fakeGitHub();
-    await watch(gh, { overrides: PAYSTACK_BLOCKED });
+    await watch(gh, { overrides: BLOCKED });
     const item = byTitle(gh, 'Updated pricing for message template categories');
     item.labels.push({ name: 'score:9' });
-    await watch(gh, { overrides: PAYSTACK_BLOCKED, today: '2027-02-10' }); // past the look-back window
+    await watch(gh, { overrides: BLOCKED, today: '2027-02-10' }); // past the look-back window
     expect(item.title).toMatch(/score 9\/10$/);
     expect(item.comments.at(-1)).toBe('Checked 2027-02-10: score 9/10. Owner override `score:9` kept (the rules give 7/10).');
   });
 
   it('stores a revised deadline so the countdown uses it (F11)', async () => {
     const gh = fakeGitHub();
-    await watch(gh, { overrides: PAYSTACK_BLOCKED });
+    await watch(gh, { overrides: BLOCKED });
     const moved = PAGES['meta-graph-versions'].replace('May 20,2027', 'March 1, 2027');
-    await watch(gh, { overrides: { ...PAYSTACK_BLOCKED, 'meta-graph-versions': moved }, today: '2027-01-06' });
+    await watch(gh, { overrides: { ...BLOCKED, 'meta-graph-versions': moved }, today: '2027-01-06' });
     const meta = byTitle(gh, 'Graph API v22.0');
     expect(meta.body).toContain('<!-- outside-change-deadline: 2027-03-01 -->');
     expect(meta.comments.at(-1)).toContain('Deadline changed from 2027-05-20 to 2027-03-01.');
-    await watch(gh, { overrides: { ...PAYSTACK_BLOCKED, 'meta-graph-versions': 500 }, today: '2027-02-10' });
+    await watch(gh, { overrides: { ...BLOCKED, 'meta-graph-versions': 500 }, today: '2027-02-10' });
     expect(meta.comments.at(-1)).toContain('Deadline 2027-03-01 (19 days).');
   });
 
   it('writes nothing in a dry run, and lists what it would do', async () => {
     const gh = fakeGitHub();
-    const { summary } = await watch(gh, { overrides: PAYSTACK_BLOCKED, env: { DRY_RUN: 'true' } });
+    const { summary } = await watch(gh, { overrides: BLOCKED, env: { DRY_RUN: 'true' } });
     expect(gh.writes()).toEqual([]);
     expect(gh.issues).toEqual([]);
     expect(summary).toContain('(dry run: nothing written)');
-    expect(summary).toContain('| Paystack API changelog | BROKEN: HTTP 403 |');
+    expect(summary).toContain('| Stripe API upgrades | BROKEN: HTTP 403 |');
+    expect(summary).toContain('| Paystack API changelog | CHECK BY HAND (listed in the monthly digest) |');
     expect(summary).toContain('opened "[outside-change] Meta: Graph API v22.0 expires 2027-05-20 — score 5/10" (planned)');
   });
 
   it('fails the run when GitHub refuses a write', async () => {
     const gh = fakeGitHub();
-    const fetchImpl = makeFetch(gh, PAYSTACK_BLOCKED);
+    const fetchImpl = makeFetch(gh, BLOCKED);
     const refusing = vi.fn(async (input: string, init?: Json) =>
       init && init.method === 'POST' && input.endsWith('/issues') ? new Response('{}', { status: 403 }) : fetchImpl(input, init));
-    await expect(runWatch({ root: REPO, env: env(), fetchImpl: refusing, today: TODAY, files: [] })).rejects.toThrow('GitHub POST /issues failed (403)');
+    await expect(runWatch({ root: REPO, env: env(), fetchImpl: refusing, today: TODAY, files: [], registry: testRegistry() })).rejects.toThrow('GitHub POST /issues failed (403)');
   });
 });
 
 describe('monthly digest (F15)', () => {
   it('first run of a month opens one digest with major lags, score-1 items and open issues', async () => {
     const gh = fakeGitHub();
-    await watch(gh, { overrides: PAYSTACK_BLOCKED });
+    await watch(gh, { overrides: BLOCKED });
     const digest = byTitle(gh, 'monthly digest 2026-12');
     expect(digest.body).toContain('<!-- outside-change-key: digest:2026-12 -->');
     expect(digest.body).toContain('| next | 15.5.4 | 16.1.0 |');
     expect(digest.body).toContain('| vite | 6.3.5 | 7.0.0 |');
     expect(digest.body).not.toContain('| zod |');
     expect(digest.body).toContain('(https://status.paystack.com/maintenance/ghi789)');
+    expect(digest.body).toContain('### Check by hand (the watcher cannot read these)');
+    expect(digest.body).toContain('- [Paystack API changelog](https://paystack.com/docs/changelog/api/): Paystack refuses automated requests \\(HTTP 403\\). Look for changes since last month.');
     expect(digest.body).toContain('(https://developers.facebook.com/docs/whatsapp/business-platform/changelog#dec-20-2026)');
     expect(digest.body).toMatch(/#\d+ \\\[outside\\-change\\\] Meta: Graph API v22\.0 expires 2027\\-05\\-20 — score 5\/10 · deadline 2027-05-20/);
   });
 
   it('a second run in the same month updates that digest, without repeating items', async () => {
     const gh = fakeGitHub();
-    await watch(gh, { overrides: PAYSTACK_BLOCKED });
-    await watch(gh, { overrides: PAYSTACK_BLOCKED });
+    await watch(gh, { overrides: BLOCKED });
+    await watch(gh, { overrides: BLOCKED });
     const digests = gh.issues.filter((i) => i.title.includes('monthly digest'));
     expect(digests).toHaveLength(1);
     expect(digests[0].body.match(/maintenance\/ghi789/g)).toHaveLength(1);
@@ -439,8 +468,8 @@ describe('monthly digest (F15)', () => {
 
   it('a new month opens a new digest, closes the old one and does not carry items over', async () => {
     const gh = fakeGitHub();
-    await watch(gh, { overrides: PAYSTACK_BLOCKED });
-    await watch(gh, { overrides: PAYSTACK_BLOCKED, today: '2027-01-05' });
+    await watch(gh, { overrides: BLOCKED });
+    await watch(gh, { overrides: BLOCKED, today: '2027-01-05' });
     const old = byTitle(gh, 'monthly digest 2026-12');
     const next = byTitle(gh, 'monthly digest 2027-01');
     expect(old.state).toBe('closed');
@@ -452,7 +481,7 @@ describe('monthly digest (F15)', () => {
 
   it('says it could not read npm outdated rather than "no lags"', async () => {
     const gh = fakeGitHub();
-    await watch(gh, { overrides: PAYSTACK_BLOCKED, env: { OUTDATED_ROOT_JSON: '/no/such/file.json' } });
+    await watch(gh, { overrides: BLOCKED, env: { OUTDATED_ROOT_JSON: '/no/such/file.json' } });
     expect(byTitle(gh, 'monthly digest').body).toContain('Could not read `npm outdated` output this run. This is not "no lags".');
   });
 });
@@ -460,7 +489,7 @@ describe('monthly digest (F15)', () => {
 describe('untrusted page text (S4)', () => {
   it('escapes Markdown/HTML, neutralises @ and caps length in titles and bodies', async () => {
     const gh = fakeGitHub();
-    await watch(gh, { overrides: PAYSTACK_BLOCKED });
+    await watch(gh, { overrides: BLOCKED });
     const issue = byTitle(gh, 'WhatsApp changelog 2026-12-18');
     expect(issue.title).not.toContain('@');
     expect(issue.title).not.toMatch(/[<>`]/);
@@ -503,7 +532,7 @@ describe('untrusted page text (S4)', () => {
       number: 1, state: 'open', title: 'planted', labels: [{ name: LABEL }], user: { login: 'someone' }, comments: [],
       body: '<!-- outside-change-key: entry:meta-graph-api-v22 -->',
     });
-    await watch(gh, { overrides: PAYSTACK_BLOCKED });
+    await watch(gh, { overrides: BLOCKED });
     expect(gh.issues[0].comments).toEqual([]);
     expect(byTitle(gh, 'Graph API v22.0 expires')).toBeTruthy();
   });
