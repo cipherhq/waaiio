@@ -370,3 +370,17 @@ export const CHATS: readonly ChatScript[] = Object.freeze([
     ],
   },
 ]);
+
+/**
+ * B4 canary (c00), only in a `canary=true` run: it enters QA Lounge and expects a button the bot
+ * never sends, so it must fail at step 1 with that id named. A canary run passes only when c00
+ * fails that way and every other chat passes (scripts/bot-convo-tester/report.ts `verdict`).
+ */
+export const CANARY_BUTTON = 'canary_never_sent';
+export const CANARY: ChatScript = Object.freeze({
+  id: 'c00', area: 'canary', shop: 'lounge', title: 'Canary: expects a button the bot never sends',
+  turns: [turn(text(CODE.lounge), { label: 'CANARY (must fail)', buttonIds: [CANARY_BUTTON] })],
+});
+
+/** The chats of one run, in order: the canary first when asked for, then c01–c20. */
+export const chatsForRun = (canary: boolean): ChatScript[] => (canary ? [CANARY, ...CHATS] : [...CHATS]);

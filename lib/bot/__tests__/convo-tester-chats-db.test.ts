@@ -20,7 +20,7 @@ import { STAGING_SUPABASE_REF } from '@/lib/supabase/project-refs';
 import { applySeed, type EnsureOwner } from '@/scripts/qa-shops/seed';
 import { QA_SHOPS } from '@/scripts/qa-shops/shops';
 import { createHttpDeps, type FetchLike } from '@/scripts/bot-convo-tester/transport';
-import { CHATS } from '@/scripts/bot-convo-tester/chats';
+import { CANARY, CANARY_BUTTON, CHATS } from '@/scripts/bot-convo-tester/chats';
 import { runChats } from '@/scripts/bot-convo-tester/runner';
 import type { CapturedReply, ChatResult } from '@/scripts/bot-convo-tester/types';
 
@@ -270,6 +270,11 @@ describe('conversation tester chats, in process (#1665 slice 4)', () => {
     const links = c12.transcript.flatMap(t => t.replies).flatMap(r => [...(r.text ?? '').matchAll(/checkout\.stripe\.com\/c\/pay\/(cs_test_harness_\d+)/g)].map(m => m[1]));
     expect(new Set(links).size, dump(c12)).toBe(2);
     expect(stripeSessions.get(links[0])?.status).toBe('expired');
+  });
+
+  it('B4 canary: c00 fails at step 1 against the real bot, naming the button it expected (never a runner error)', async () => {
+    const [c00] = await runChats([CANARY], deps(), { settleMs: 1000, pollMs: 1, turnTimeoutMs: 5000, inProcess: true });
+    expect({ result: c00.result, step: c00.step, reason: c00.reason }, dump(c00)).toEqual({ result: 'failed', step: 1, reason: `missing button id ${CANARY_BUTTON}` });
   });
 
   it('nothing leaves the process except read receipts for the tester\'s own message ids', () => {

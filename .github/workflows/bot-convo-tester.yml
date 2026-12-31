@@ -1,0 +1,157 @@
+name: Bot convo tester
+
+# Issue #1665 r7: after a staging release, a robot customer replays about 20 WhatsApp chats against
+# the deployed staging build through its real webhook, reads the bot's replies back from the staging
+# capture store (nothing is sent on WhatsApp) and reports pass/fail per chat.
+#
+# Started by hand only (F2: the first 3 runs). The automatic trigger after each staging deploy comes
+# in its own small PR after those runs. Nothing runs until the Owner sets up the bot-convo-tester
+# environment (main only, required reviewer) with the signing key, the read token and the alert
+# token; without them the run fails closed before its first message. Never add pull_request,
+# pull_request_target or issue_comment triggers.
+#
+# canary=true adds chat c00, which must fail as designed (B4): that run opens no issue and sends
+# no WhatsApp alert.
+
+on:
+  workflow_dispatch:
+    inputs:
+      staging_url:
+        description: 'Staging URL (only https://staging.waaiio.com is accepted)'
+        required: true
+        default: 'https://staging.waaiio.com'
+        type: string
+      deployment_sha:
+        description: 'Exact deployed staging SHA (40 hex characters)'
+        required: true
+        type: string
+      canary:
+        description: 'Canary run: chat c00 must fail as designed (no issue, no WhatsApp alert)'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bot-convo-tester
+  cancel-in-progress: false
+
+jobs:
+  chats:
+    name: Chats on staging
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # The signing key, read token and alert token live only here (main only, required reviewer, S9).
+    environment: bot-convo-tester
+    outputs:
+      issue_title: ${{ steps.run.outputs.issue_title }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.11.1
+          cache: npm
+
+      # --ignore-scripts: this job holds the signing key and two tokens, so no install script may run.
+      - name: Install dependencies (no install scripts)
+        run: npm ci --ignore-scripts
+
+      - name: Install Playwright browser
+        run: npx playwright install chromium --with-deps
+
+      # S18: a narrow written exception to Staging QA's dangerous-secrets guard. This job may hold
+      # only its own three secrets; every variable on that guard's list, and the other robot's
+      # tokens, must be absent.
+      - name: Guard — no other secrets in this job
+        run: |
+          FAILED=0
+          for VAR in \
+            SUPABASE_SERVICE_ROLE_KEY SUPABASE_SECRET_KEY \
+            META_CLOUD_ACCESS_TOKEN META_APP_SECRET META_CLOUD_PHONE_NUMBER_ID META_WEBHOOK_VERIFY_TOKEN \
+            STRIPE_SECRET_KEY STRIPE_WEBHOOK_SECRET STRIPE_PAYOUT_WEBHOOK_SECRET \
+            PAYSTACK_SECRET_KEY \
+            FLUTTERWAVE_SECRET_KEY FLUTTERWAVE_WEBHOOK_HASH FLW_SECRET_HASH \
+            SQUARE_ACCESS_TOKEN SQUARE_APPLICATION_SECRET SQUARE_OAUTH_APP_SECRET SQUARE_WEBHOOK_SIGNATURE_KEY \
+            PAYPAL_CLIENT_SECRET \
+            ANTHROPIC_API_KEY OPENAI_API_KEY \
+            RESEND_API_KEY \
+            INTERNAL_API_TOKEN CRON_SECRET TOKEN_ENCRYPTION_KEY FLOW_TOKEN_SECRET PHONE_OTP_HMAC_SECRET \
+            TURNSTILE_SECRET_KEY \
+            UPSTASH_REDIS_REST_TOKEN \
+            ROBOT_ALERT_TOKEN_LIVE_ROBOT BOT_CAPTURE_READ_TOKEN_LIVE_ROBOT ROBOT_ALERT_WHATSAPP_TO \
+          ; do
+            if [ -n "${!VAR:-}" ]; then
+              echo "::error::FAIL-CLOSED: $VAR is unexpectedly present in the convo tester job"
+              FAILED=1
+            fi
+          done
+          [ "$FAILED" -eq 0 ] || exit 1
+          echo "Guard passed: no other secrets present"
+
+      # Inputs reach the script through env only, never interpolated into the shell.
+      - name: Run the chats (staging)
+        id: run
+        run: npx tsx scripts/bot-convo-tester/run.ts
+        env:
+          STAGING_URL: ${{ inputs.staging_url }}
+          DEPLOYMENT_SHA: ${{ inputs.deployment_sha }}
+          CANARY: ${{ inputs.canary }}
+          RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          CONVO_TESTER_ARTIFACT: ${{ runner.temp }}/bot-convo-tester.json
+          CONVO_TESTER_PHONE_NUMBER_ID: ${{ vars.CONVO_TESTER_PHONE_NUMBER_ID }}
+          CONVO_TESTER_SIGNING_KEY: ${{ secrets.CONVO_TESTER_SIGNING_KEY }}
+          BOT_CAPTURE_READ_TOKEN_CONVO_TESTER: ${{ secrets.BOT_CAPTURE_READ_TOKEN_CONVO_TESTER }}
+          ROBOT_ALERT_TOKEN_CONVO_TESTER: ${{ secrets.ROBOT_ALERT_TOKEN_CONVO_TESTER }}
+
+      # Transcripts hold reserved fictional numbers only (other digit runs are scrubbed, F16) and no
+      # secret or token.
+      - name: Upload transcripts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: bot-convo-tester-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/bot-convo-tester.json
+          if-no-files-found: warn
+          retention-days: 14
+
+  issue:
+    name: One issue per failing run
+    needs: chats
+    if: always() && needs.chats.outputs.issue_title != '' && inputs.canary != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # No environment and no secret: this job only opens or updates the run's GitHub issue.
+    permissions:
+      issues: write
+
+    steps:
+      - name: Open the issue, or note this run on the open one for the same build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: ${{ needs.chats.outputs.issue_title }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          if ! printf '%s' "$TITLE" | grep -Eqx 'Bot convo tester: [0-9]+ failing chats? @ [0-9a-f]{8}'; then
+            echo "::error::Unexpected issue title"
+            exit 1
+          fi
+          SHA8="${TITLE##*@ }"
+          EXISTING="$(gh issue list --state open --limit 100 --search 'Bot convo tester in:title' --json number,title \
+            --jq ".[] | select(.title | test(\"^Bot convo tester: [0-9]+ failing chats? @ ${SHA8}\$\")) | .number" | head -n 1)"
+          BODY="$(printf 'Run: %s\n\nThe pass/fail table is in the run summary and the transcripts are in its artifact.\n' "$RUN_URL")"
+          if [ -n "$EXISTING" ]; then
+            gh issue comment "$EXISTING" --body "$BODY"
+          else
+            gh issue create --title "$TITLE" --body "$BODY"
+          fi
