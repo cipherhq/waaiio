@@ -1,3 +1,64 @@
+## 2026-12-31 — Let web-shop checkout through from the waaiio.shop domain
+
+- **What changed:** the middleware's CSRF origin list now includes the storefront domain set in `NEXT_PUBLIC_SHOP_URL` (and its www twin). Since shop links moved to waaiio.shop, every checkout, cart-stock and cookie-consent request from that domain was refused with 403 "Forbidden", so customers could not check out on the web shop. WhatsApp ordering was not affected.
+- **Files:** `middleware.ts`; new test `lib/__tests__/middleware-shop-domain-csrf.test.ts`.
+- **Affects:** POST/PUT/PATCH/DELETE API calls whose Origin is the configured shop domain. Unknown origins are still refused. Nothing widens when `NEXT_PUBLIC_SHOP_URL` is unset, malformed or not https.
+- **Could break:** nothing expected; the list only gains the shop origin.
+
+## 2026-12-31 — Fix a date-dependent check in the M713 pause-clock test
+
+**What changed:** `lib/__tests__/starter-dormancy-db.test.ts` no longer hard-codes "day 59 is under two months". The test anchors its dates ten years ahead of today, and when that anchor falls on 31 December, two months later is 28 February, only 59 days away. So the check failed for the whole of 31 December (UTC) and blocked CI. The "before two months" check now uses the computed boundary minus 2 days. The exact-boundary checks (the day before and the day itself) are unchanged.
+
+**Files:** `lib/__tests__/starter-dormancy-db.test.ts` (test only).
+
+**Affects:** the disposable-PostgreSQL M713 test in the Catalog oracle CI job. No app code, migration or behaviour changes.
+
+**What could break:** nothing at runtime. The test still fails if the pause starts even one day early or late.
+
+## 2026-12-30 — Web shop: top-bar cart icon and "Added" note
+
+- **What changed:** the Owner's choice of 2026-12-30, "Top-bar cart + Added note" (issue #1691).
+  - The shop page (`/s/<slug>`) and the product page (`/s/<slug>/<product>`) now show a cart icon with the item count in a top bar. It opens the existing cart panel, which has the Checkout button.
+  - After a successful add, a small note says "Added: <product name>", with "Checkout" (to `/s/<slug>/checkout`) and "Keep shopping" (closes the note and returns focus to the add button; Escape does the same). One note shows at a time, and it does not hide by itself. The polite screen-reader announcement stays.
+  - Files: `app/s/[slug]/web-cart-ui.tsx` (`CartTopBarButton`, `AddedNote`), `app/s/[slug]/page.tsx` and `app/s/[slug]/[product]/page.tsx` (place the icon). The floating cart button stays for now.
+  - Tests: `lib/__tests__/web-shop-topbar-cart.test.tsx` (new) and one test added to `lib/__tests__/web-shop-checkout-page.test.tsx` (no icon on checkout).
+- **What it affects:** only shops that can take orders online. The checkout page, payments, stock checks, prices, fees and cart storage are unchanged. Nothing shows for a WhatsApp-only shop or product, or when an add fails.
+- **What could break:** the note sits at the bottom of the screen, above the floating cart button on phones, so on a very short screen it can cover the lowest part of the page until it is closed.
+
+## 2026-12-30 — Retire the shortest end-to-end test tool
+
+- **What changed:**
+  - Removed `@antiwork/shortest` (root and `admin/`), its `simple-git` override, both `shortest.config.ts` files, both `run-shortest.sh` runners and the 84 `__shortest__/**/*.test.ts` files. Owner decision 2026-12-30 (option C).
+  - Why: 0.4.9 is the last release (April 2025). It only accepts four Claude 3.5/3.7 Sonnet model ids, and Anthropic has retired all four (the last on 2026-02-19). Its config check rejects every current model, so it has not been able to run since then, and no setting or newer release fixes that. CI and the package scripts never ran these files.
+  - `package-lock.json` and `admin/package-lock.json` were regenerated with `npm@11.6.2 install --ignore-scripts`. Admin only loses packages (232 lockfile entries). Root loses 224 net: shortest's tree goes, `zod` and `dotenv` stay at the same versions, and no other remaining package changed version.
+  - `zod` (3.25.76, dependency) and `dotenv` (16.6.1, devDependency) are now declared at the exact versions that were already installed. `lib/payments/merchant-report-owner.ts` imports `zod` and `scripts/seed-test-businesses.ts` imports `dotenv`. Neither was ever declared: they were only installed because shortest pulled them in, so removing shortest would otherwise have broken the build. Exact-head CI caught it. A local run inside `.claude/worktrees` resolved them from the main checkout's `node_modules` and hid it.
+  - The provider registry entry for `claude-sonnet-5-6` no longer lists the deleted configs (the live app still uses that model in `lib/ai-setup/image-catalog.ts`). `AGENTS.md` and `docs/TRD.md` now name Playwright as the E2E tool. `.graphifyignore` drops the deleted paths.
+  - Kept on purpose: the `.gitignore` lines for `.shortest/` and `.env.shortest`, so a leftover local credentials file is never committed. The inert `__shortest__` exclude globs in the Vitest/Vite configs and the historical audit snapshots in `docs/audit/cap-001/` are also kept.
+- **What it affects:** developer tooling only. No app code, route, migration or CI job changes. Browser coverage continues in Playwright (the PR smoke job, staging QA and the live robot). The admin panel has no browser tests yet. Playwright staging tests for it are the next, separate task.
+- **What could break:** anyone with a local habit of running `npx shortest` or `run-shortest.sh` will find them gone. Nothing in CI used them.
+
+## 2026-12-30 — Receipt PDFs no longer show a booking date one day early
+
+- **What changed:**
+  - `lib/pdf/receipt-generator.ts`: a date-only value such as a booking's date (`2026-12-30`) is now read as a calendar day. Before, JavaScript read it as midnight UTC and the PDF printed it in the server's local time, so on a machine behind UTC it showed the day before ("Dec 29, 2026"). A small `calendarParts` helper reads date-only values in UTC, as `lib/utils/calendar-date.ts` `formatCalendarDate` already does for invoices. Full timestamps (`created_at`, `paid_at`) are formatted exactly as before.
+  - The annual statement uses the same helper to group rows by month, so a booking on the 1st of a month is no longer filed under the month before.
+  - New test `lib/pdf/__tests__/receipt-date-timezone.test.ts` renders real receipt, history and annual-statement PDFs under New York, Honolulu, Lagos and Auckland time.
+- **What it affects:** the receipt, transaction-history and annual-statement PDFs (WhatsApp receipts, `/api/receipts/generate`, the web-shop receipt download). Invoice, ticket and contract PDFs are unchanged; invoices and tickets already read date-only values safely, and contracts only format full timestamps.
+- **What could break:** nothing expected. On a server running in UTC, the output is the same as before. Only date-only values in zones behind UTC change, and they now show the correct day.
+
+## 2026-12-30 — Conversation tester slice 1: runner core (inert)
+
+- **What changed:** first slice of the WhatsApp conversation tester (#1665 r7). Nothing runs it yet: no workflow and no app route call this code.
+  - `lib/bot-capture/reserved-range.ts`: one normaliser and range check for the fictional numbers +1 202 555 0100–0199. The tester owns 0100–0189 and the live robot owns 0190–0199. It matches the normalised value exactly. The capture switch and read-back in later slices will use the same module.
+  - `scripts/bot-convo-tester/`:
+    - `payload.ts` builds and signs one customer message (text, button tap, list-row pick) the way Meta delivers it.
+    - `match.ts` matches button and list-row IDs exactly and wording loosely, and checks the "Powered by Waaiio" footer.
+    - `guards.ts` limits runs to the staging target, the exact deployed SHA, the four QA shops and fixed reserved customer numbers. It reuses `scripts/robot/target-guard.ts` and `scripts/qa-shops/shops.ts`.
+    - `runner.ts` handles fixed chat order, "exit" reset, settle and timeout, blocked dependants, and seeded items found by ID across list pages.
+    - `report.ts` builds the run summary, the reserved-numbers-only artifact and the issue title. It sends at most one Owner alert through the existing robot-alert contract and `postAlert`; canary runs send none.
+- **What it affects:** nothing at runtime. No production path, migration, workflow or secret is changed.
+- **What could break:** nothing today. The later capture switch must use `inCaptureRange` from this module so the tester and the server agree on which numbers are captured.
+
 ## 2026-12-30 — PDF library upgraded to pdfkit 0.21 by hand
 
 - **What changed:**

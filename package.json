@@ -45,10 +45,10 @@
     "react-dom": "19.3.1",
     "resend": "^6.51.2",
     "robots-parser": "^3.1.2",
-    "sharp": "^0.35.6"
+    "sharp": "^0.35.6",
+    "zod": "3.25.76"
   },
   "devDependencies": {
-    "@antiwork/shortest": "^0.4.9",
     "@playwright/test": "^1.60.0",
     "@testing-library/react": "^16.3.3",
     "@types/google.maps": "^3.67.1",
@@ -57,6 +57,7 @@
     "@types/qrcode": "^1.5.6",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
+    "dotenv": "16.6.1",
     "eslint": "^8.57.1",
     "eslint-config-next": "15.5.31",
     "husky": "^9.1.7",
@@ -71,9 +72,6 @@
     "vitest": "^4.1.12"
   },
   "overrides": {
-    "@antiwork/shortest": {
-      "simple-git": "4.0.2"
-    },
     "ai": {
       "jsondiffpatch": "0.7.6"
     },

@@ -239,7 +239,7 @@ Owner-approved 2026-12-17. The rules are in `scripts/agent-guard-rails.mjs`; the
 - **Security:** Never use `VITE_` prefix for secret keys. Validate redirect params. Use `sanitizeFilterValue()` for `.or()` filters.
 - **Multi-tenant:** business_id is the partition key. RLS enforces isolation.
 - **Naming:** Migrations are `NNN_description.sql`. API routes are `/api/{resource}/{action}/route.ts`.
-- **Testing:** `npm run test` (Vitest). E2E with `@antiwork/shortest`.
+- **Testing:** `npm run test` (Vitest). E2E with Playwright (`e2e/`).
 
 ## CI Process (three-level)
 
