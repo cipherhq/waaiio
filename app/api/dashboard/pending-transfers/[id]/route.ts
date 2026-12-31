@@ -239,6 +239,9 @@ export async function PATCH(
                 sender: resolved.sender,
                 to: transfer.customer_phone,
                 text: messageText,
+                // #1710: without a category the send guard refuses it (missing_message_category); as expire-transfers (#721).
+                messageCategory: 'service',
+                billingPurpose: 'bill_sent',
                 businessName: bizName,
                 alwaysEmail: true,
                 email: customerEmail ? {
@@ -296,6 +299,9 @@ export async function PATCH(
               sender: resolved.sender,
               to: transfer.customer_phone,
               text: messageText,
+              // #1710: without a category the send guard refuses it (missing_message_category); as expire-transfers (#721).
+              messageCategory: 'service',
+              billingPurpose: 'bill_sent',
               businessName: bizName,
               alwaysEmail: true,
               email: customerEmail ? {
@@ -443,6 +449,10 @@ export async function PATCH(
             sender: resolved.sender,
             to: transfer.customer_phone,
             text: messageText,
+            // #1710: without a category the send guard refuses it (missing_message_category).
+            // A payment receipt, as the approve route sends for the same payment.
+            messageCategory: 'service',
+            billingPurpose: 'payment_receipt',
             businessName: bizName,
             alwaysEmail: true,
             email: customerEmail ? {

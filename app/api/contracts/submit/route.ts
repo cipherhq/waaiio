@@ -30,7 +30,8 @@ async function sendWhatsApp(
 
   if (resolved) {
     try {
-      await resolved.sender.sendText({ to: cleanPhone, text: message });
+      // #1710: without a category the send guard refuses it (missing_message_category).
+      await resolved.sender.sendText({ to: cleanPhone, text: message, messageCategory: 'service' });
     } catch (chErr) {
       logger.warn('Channel send failed:', chErr);
     }
