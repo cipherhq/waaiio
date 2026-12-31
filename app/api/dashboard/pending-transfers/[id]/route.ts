@@ -11,6 +11,7 @@ import { sendOrEmail, findCustomerEmail } from '@/lib/channels/send-or-email';
 import { businessNotificationEmail } from '@/lib/email/templates';
 import { createNotification } from '@/lib/bot/flows/shared/notifications';
 import { alreadyPaidOnline, checkOpenLink, REFUSED_BY_DATABASE } from '@/lib/payments/transfer-link-check';
+import { confirmDirectTicketPayment } from '@/lib/payments/direct-ticket-confirmation';
 
 /**
  * PATCH /api/dashboard/pending-transfers/[id]
@@ -420,8 +421,21 @@ export async function PATCH(
       );
     }
 
+    // #1712: a confirmed ticket booking gets the card-payment confirmation (tickets, then receipt)
+    // through the shared Stage 3, instead of the notice below: one confirmation, not two.
+    let ticketConfirmed = false;
+    if (nonOrderResult.approved === true && transfer.booking_id) {
+      const { data: bookedFlow, error: flowErr } = await service
+        .from('bookings').select('flow_type').eq('id', transfer.booking_id).eq('business_id', business_id).maybeSingle();
+      if (flowErr) logger.error('[PENDING_TRANSFERS] Booking flow lookup failed:', flowErr.message);
+      ticketConfirmed = bookedFlow?.flow_type === 'ticketing';
+    }
+    if (ticketConfirmed) {
+      await confirmDirectTicketPayment(service, nonOrderResult.payment_id as string, '[TRANSFER-TICKETS]');
+    }
+
     // Notify customer via WhatsApp (with email fallback)
-    if (transfer.customer_phone) {
+    if (transfer.customer_phone && !ticketConfirmed) {
       try {
         const resolver = new ChannelResolver(service);
         const resolved = await resolver.resolveByBusinessId(business_id);
