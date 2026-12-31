@@ -82,6 +82,15 @@ describe('the email', () => {
     expect(arg.idempotencyKey).toBe('web-order-receipt-pay-1');
   });
 
+  it('#1742: with the shop domain configured, the order button opens the shop-domain order page', async () => {
+    vi.stubEnv('NEXT_PUBLIC_SHOP_URL', 'https://waaiio.shop');
+    try {
+      H.send.mockResolvedValue({ success: true });
+      await sendWebOrderReceiptEmail({ to: 'ada@example.test', paymentId: 'pay-2', orderId: 'ord-2', businessName: 'Mama Put', amount: '₦5,000', referenceCode: 'WA-OR-1235' });
+      expect(H.send.mock.calls[0][0].html).toContain('href="https://waaiio.shop/order/ord-2"');
+    } finally { vi.unstubAllEnvs(); }
+  });
+
   it('a send that is not accepted throws, so the effect is retried', async () => {
     H.send.mockResolvedValue({ success: false, error: 'x' });
     await expect(sendWebOrderReceiptEmail({ to: 'a@example.test', paymentId: 'p', orderId: 'o', businessName: 'B', amount: '1', referenceCode: 'R' })).rejects.toThrow();

@@ -38,13 +38,14 @@ export async function sendWebOrderReceiptEmail(params: {
   to: string; paymentId: string; orderId: string; businessName: string; amount: string; referenceCode: string;
 }): Promise<void> {
   const { canonicalPublicOrigin } = await import('@/lib/url');
+  const { webOrderPageHref } = await import('./shop-url');
   const { webOrderReceiptEmail } = await import('@/lib/email/templates');
   const { sendEmail } = await import('@/lib/email/client');
   const mail = webOrderReceiptEmail({
     businessName: params.businessName,
     amount: params.amount,
     referenceCode: params.referenceCode,
-    orderUrl: `${canonicalPublicOrigin()}/order/${params.orderId}`,
+    orderUrl: webOrderPageHref(params.orderId, canonicalPublicOrigin()),
   });
   const result = await sendEmail({ to: params.to, ...mail, idempotencyKey: `web-order-receipt-${params.paymentId}` });
   if (!(result as { success?: boolean })?.success) throw new Error('web order receipt email not accepted');

@@ -176,3 +176,21 @@ describe('M711 the managed web-shop card charges what the database stored', () =
     expect(initBody()).not.toHaveProperty('transaction_charge');
   });
 });
+
+describe('#1742 the managed card returns to the order page on the shop domain', () => {
+  it('shop domain configured: the provider return is the shop-domain order page', async () => {
+    vi.stubEnv('NEXT_PUBLIC_APP_URL', 'https://staging.waaiio.com');
+    vi.stubEnv('NEXT_PUBLIC_SHOP_URL', 'https://staging.waaiio.shop');
+    const w = world(); fetchMock.mockResolvedValueOnce(identity()).mockResolvedValueOnce(created());
+    expect(await launchManagedCard(w.service, access, REQUEST)).toBeTruthy();
+    expect(initBody().callback_url).toBe(`https://staging.waaiio.shop/order/${ORDER}`);
+  });
+
+  it('shop domain not configured: unchanged app-domain order page', async () => {
+    vi.stubEnv('NEXT_PUBLIC_APP_URL', 'https://staging.waaiio.com');
+    vi.stubEnv('NEXT_PUBLIC_SHOP_URL', '');
+    const w = world(); fetchMock.mockResolvedValueOnce(identity()).mockResolvedValueOnce(created());
+    expect(await launchManagedCard(w.service, access, REQUEST)).toBeTruthy();
+    expect(initBody().callback_url).toBe(`https://staging.waaiio.com/order/${ORDER}`);
+  });
+});
