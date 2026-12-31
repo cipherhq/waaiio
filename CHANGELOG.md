@@ -1,3 +1,13 @@
+## 2026-12-31 — Fix a date-dependent check in the M713 pause-clock test
+
+**What changed:** `lib/__tests__/starter-dormancy-db.test.ts` no longer hard-codes "day 59 is under two months". The test anchors its dates ten years ahead of today, and when that anchor falls on 31 December, two months later is 28 February, only 59 days away. So the check failed for the whole of 31 December (UTC) and blocked CI. The "before two months" check now uses the computed boundary minus 2 days. The exact-boundary checks (the day before and the day itself) are unchanged.
+
+**Files:** `lib/__tests__/starter-dormancy-db.test.ts` (test only).
+
+**Affects:** the disposable-PostgreSQL M713 test in the Catalog oracle CI job. No app code, migration or behaviour changes.
+
+**What could break:** nothing at runtime. The test still fails if the pause starts even one day early or late.
+
 ## 2026-12-30 — Web shop: top-bar cart icon and "Added" note
 
 - **What changed:** the Owner's choice of 2026-12-30, "Top-bar cart + Added note" (issue #1691).
