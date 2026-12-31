@@ -3,6 +3,12 @@ import { createMockContext, getStep } from './helpers';
 import { FlowExecutor } from '../executor';
 import { schedulingFlow } from '../scheduling.flow';
 import { tableReservationFlow } from '../table-reservation.flow';
+import { repeatSessionData } from '../shared/navigation';
+
+vi.mock('@/lib/bot/flow-analytics', async importOriginal => ({
+  ...(await importOriginal<typeof import('@/lib/bot/flow-analytics')>()),
+  logDropoff: vi.fn(),
+}));
 
 // Table reservations run select_table, then the shared scheduling steps:
 // select_date, select_time, then party size (select_quantity). "Back" re-shows
@@ -76,25 +82,86 @@ describe('table reservation: "back" twice', () => {
     expect(session.session_data.date).toBe('2099-01-12');
   });
 
-  it('after back, back, the same date again shows the time list, not guest count with the old time', async () => {
+  it('c09: guests, back, back, the same date, then the time list and guest count are shown again', async () => {
     stubPrompts();
+    // Saved answers that are still valid: every step's own check would skip it.
     vi.spyOn(dateStep, 'skipIf').mockResolvedValue(true);
-    vi.spyOn(guestsStep, 'skipIf').mockResolvedValue(false);
+    const timeSkip = vi.spyOn(timeStep, 'skipIf').mockResolvedValue(true);
+    // While the customer is on guest count, its check does not skip (it was just shown).
+    const guestsSkip = vi.spyOn(guestsStep, 'skipIf').mockResolvedValue(false);
     vi.spyOn(dateStep, 'validate').mockResolvedValue({ valid: true, data: { date: '2099-01-10' } });
+    vi.spyOn(timeStep, 'validate').mockResolvedValue({ valid: true, data: { time: '18:00' } });
     const { session, send } = harness('select_quantity',
       ['select_capability', 'select_table', 'select_date', 'select_time', 'select_quantity']);
 
     await send('back');
-    expect(session.session_data.time).toBe('19:00'); // still shown on the time list
     await send('back');
     expect(session.current_step).toBe('select_date');
-    expect(session.session_data.time).toBeUndefined();
-    expect(session.session_data.date).toBe('2099-01-10');
+    // No answer is cleared; the steps "back" went past are listed.
+    expect(session.session_data).toMatchObject({ date: '2099-01-10', time: '19:00' });
+    expect(session.session_data._back_passed_steps).toEqual(['select_quantity', 'select_time']);
+    guestsSkip.mockClear().mockResolvedValue(true);
 
-    // Real select_time.skipIf: no saved time, so the time list is shown.
     await send('date_2099-01-10');
     expect(session.current_step).toBe('select_time');
-    expect(timeStep.prompt).toHaveBeenCalled();
+    expect(timeSkip).not.toHaveBeenCalled();
+    expect(session.session_data._back_passed_steps).toEqual(['select_quantity']);
+
+    await send('18:00');
+    expect(session.session_data.time).toBe('18:00');
+    expect(session.current_step).toBe('select_quantity');
+    expect(guestsSkip).not.toHaveBeenCalled();
+    expect(session.session_data._back_passed_steps).toBeUndefined();
+  });
+
+  it('with no "back", a saved time still skips the time list going forward', async () => {
+    stubPrompts();
+    vi.spyOn(dateStep, 'skipIf').mockResolvedValue(false);
+    vi.spyOn(dateStep, 'validate').mockResolvedValue({ valid: true, data: { date: '2099-01-10' } });
+    const timeSkip = vi.spyOn(timeStep, 'skipIf').mockResolvedValue(true);
+    vi.spyOn(guestsStep, 'skipIf').mockResolvedValue(false);
+    const { session, send } = harness('select_date', ['select_capability', 'select_table', 'select_date']);
+
+    await send('date_2099-01-10');
+    expect(timeSkip).toHaveBeenCalled();
+    expect(timeStep.prompt).not.toHaveBeenCalled();
+    expect(session.current_step).toBe('select_quantity');
+  });
+
+  it('back one step, then forward: the new time is kept and guest count is shown again', async () => {
+    stubPrompts();
+    vi.spyOn(timeStep, 'skipIf').mockResolvedValue(true);
+    const guestsSkip = vi.spyOn(guestsStep, 'skipIf').mockResolvedValue(false);
+    const validate = vi.spyOn(timeStep, 'validate').mockResolvedValue({ valid: true, data: { time: '20:00' } });
+    const { session, send } = harness('select_quantity',
+      ['select_capability', 'select_table', 'select_date', 'select_time', 'select_quantity']);
+
+    await send('back');
+    expect(session.current_step).toBe('select_time');
+    guestsSkip.mockClear().mockResolvedValue(true);
+    await send('20:00');
+    expect(validate).toHaveBeenCalledWith('20:00', expect.anything());
+    expect(session.session_data.time).toBe('20:00');
+    expect(session.current_step).toBe('select_quantity');
+    expect(guestsSkip).not.toHaveBeenCalled();
+    expect(session.session_data._back_passed_steps).toBeUndefined();
+  });
+
+  it.each(['cancel', 'start over'])('the "back" marks do not outlive "%s"', async word => {
+    stubPrompts();
+    vi.spyOn(guestsStep, 'skipIf').mockResolvedValue(false);
+    vi.spyOn(timeStep, 'skipIf').mockResolvedValue(false);
+    const { session, send } = harness('select_quantity',
+      ['select_capability', 'select_table', 'select_date', 'select_time', 'select_quantity']);
+    await send('back');
+    expect(session.session_data._back_passed_steps).toEqual(['select_quantity']);
+    await send(word);
+    expect(session.session_data._back_passed_steps).toBeUndefined();
+    expect(session.session_data._back_reshown_step).toBeUndefined();
+    // A new flow keeps only the allowlisted keys.
+    const next = repeatSessionData({ ...session.session_data, _back_passed_steps: ['select_time'], _back_reshown_step: 'select_time' });
+    expect(next).not.toHaveProperty('_back_passed_steps');
+    expect(next).not.toHaveProperty('_back_reshown_step');
   });
 
   it('a single "back" still works, and "back" on the first step says it is the beginning', async () => {

@@ -50,13 +50,16 @@ import { CARD_PIN_LOG_MASK, isAwaitingCardPin } from '@/lib/bot/card-pin-guard';
 // Navigation words like "back" should NOT be intercepted on these steps.
 const FREE_TEXT_STEPS = ['collect_name', 'collect_other_name', 'collect_email', 'special_requests', 'review_text', 'enter_amount', 'collect_address', 'queue_collect_name', 'select_business_suggestion', 'enter_referral_code', 'collect_pickup_address', 'collect_dropoff_address', 'collect_package_description', 'collect_venue', 'enter_promo_code', 'save_card_pin', 'verify_card_pin', 'chat_handoff', 'chat_start'];
 
-// The scheduling date and time steps skip themselves when their answer is saved.
-// "Back" past one of them drops that answer, so going forward again shows the
-// picker instead of reusing the answer the customer went back from.
-const BACK_CLEARS_ANSWER: Readonly<Record<string, readonly string[]>> = {
-  select_date: ['date'],
-  select_time: ['time'],
-};
+// "Back" keeps answers, so steps skip themselves on a saved answer. The steps
+// "back" went past are listed in _back_passed_steps: going forward again, each
+// is shown once instead of skipped (and then treated as re-shown by "back").
+const BACK_PASSED_STEPS = '_back_passed_steps';
+
+/** Clears the "back" navigation marks when the customer leaves or restarts the flow. */
+function clearBackNavigation(data: Record<string, unknown>): void {
+  delete data[BACK_PASSED_STEPS];
+  delete data._back_reshown_step;
+}
 
 // These saved-card PIN waits return to an informational or input prompt. A
 // genuine Back must abandon the unsubmitted PIN challenge, so re-confirming
@@ -599,7 +602,8 @@ export class FlowExecutor {
         if (stepId === 'select_service') clearServiceCatalogState(session.session_data, true);
         const data = session.session_data;
         if (leftStep && leftStep !== prevStep) {
-          for (const key of BACK_CLEARS_ANSWER[leftStep] ?? []) delete data[key];
+          const passed = Array.isArray(data[BACK_PASSED_STEPS]) ? (data[BACK_PASSED_STEPS] as string[]) : [];
+          if (!passed.includes(leftStep)) data[BACK_PASSED_STEPS] = [...passed, leftStep];
         }
         if (prevStep !== stepId && SAVED_CARD_PIN_BACK[stepId]?.includes(prevStep)
           && data._awaiting_card_pin === true && typeof data._saved_method_id === 'string' && data._saved_method_id
@@ -652,6 +656,7 @@ export class FlowExecutor {
         await this.sendText(from, errMsg, scopedSender);
         return;
       }
+      clearBackNavigation(session.session_data);
       const cancelLang = this.resolveCopyLang(session, entitlement);
       const cancelMsg = getFlowCopy(cancelLang, 'nav.cancelled');
       session.conversation_log.push({ role: 'bot', content: cancelMsg, timestamp: new Date().toISOString() });
@@ -677,6 +682,7 @@ export class FlowExecutor {
         await this.sendText(from, errMsg, scopedSender);
         return;
       }
+      clearBackNavigation(session.session_data);
       const restartLang = this.resolveCopyLang(session, entitlement);
       const restartMsg = getFlowCopy(restartLang, 'nav.no_problem');
       session.conversation_log.push({ role: 'bot', content: restartMsg, timestamp: new Date().toISOString() });
@@ -1252,8 +1258,10 @@ export class FlowExecutor {
     }
 
     // Check skip (override or programmatic)
+    // A step "back" went past is shown again, not skipped on its saved answer.
+    const shownAgain = nextOverride?.action !== 'skip' && this.takeBackPassedStep(session, nextStepId);
     const shouldSkipNext = nextOverride?.action === 'skip'
-      || (nextOverride?.action !== 'require' && nextStep.skipIf && await nextStep.skipIf(ctx));
+      || (!shownAgain && nextOverride?.action !== 'require' && nextStep.skipIf && await nextStep.skipIf(ctx));
 
     if (shouldSkipNext) {
       if (this.sharedVoiceGuard && !(await this.sharedVoiceGuard(session))) return;
@@ -1322,6 +1330,20 @@ export class FlowExecutor {
       if (fresh.kind==='active') await ctx.sender.sendText({to:from,text:fresh.body,noRetry:true});
       else await ctx.sender.sendButtons({to:from,body:fresh.body,buttons:[fresh.button],noRetry:true});
     } catch { /* Ordinary payment methods already sent; never log private account numbers. */ }
+  }
+
+  /**
+   * True when "back" went past this step: it leaves the list and is marked as
+   * re-shown, so its prompt is shown and the reply is answered, not skipped.
+   */
+  private takeBackPassedStep(session: { session_data: Record<string, unknown> }, stepId: string): boolean {
+    const passed = session.session_data[BACK_PASSED_STEPS];
+    if (!Array.isArray(passed) || !passed.includes(stepId)) return false;
+    const rest = (passed as string[]).filter(id => id !== stepId);
+    if (rest.length) session.session_data[BACK_PASSED_STEPS] = rest;
+    else delete session.session_data[BACK_PASSED_STEPS];
+    session.session_data._back_reshown_step = stepId;
+    return true;
   }
 
   /** Track which steps the user has actually seen (not auto-skipped) for "back" navigation */
