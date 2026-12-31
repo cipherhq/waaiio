@@ -234,10 +234,7 @@ const dump = (r: ChatResult) => r.transcript.map(t => `> ${JSON.stringify(t.sent
  * Chats that fail on a bot defect found by this slice, pinned to the exact step and reason so the
  * run stays honest: the test goes red if the defect changes or is fixed (then move the chat back).
  */
-const KNOWN_BOT_DEFECTS: Record<string, { step: number; reason: string }> = {
-  // Table reservation: a second "back" goes forward to the guests step instead of back to dates.
-  c09: { step: 8, reason: 'missing an id starting date_' },
-};
+const KNOWN_BOT_DEFECTS: Record<string, { step: number; reason: string }> = {};
 
 describe('conversation tester chats, in process (#1665 slice 4)', () => {
   let results: ChatResult[];
