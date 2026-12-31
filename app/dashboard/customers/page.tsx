@@ -8,6 +8,7 @@ import { useCategoryConfig } from '@/hooks/useCategoryConfig';
 import { sendFailureText } from '@/lib/own-number-words';
 import { SendFailureText } from '@/components/dashboard/SendFailureText';
 import { formatCurrency, getLocale, type CountryCode } from '@/lib/constants';
+import { formatHistoryEventDate } from '@/lib/utils/calendar-date';
 import { PageHelp } from '@/components/dashboard/PageHelp';
 import EmptyState from '@/components/dashboard/EmptyState';
 import { normalizeImportPhone } from '@/lib/customers/import-phone';
@@ -989,7 +990,7 @@ export default function CustomersPage() {
                                 {h.purpose}
                               </p>
                               <p className="text-xs text-gray-400 dark:text-gray-500">
-                                {h.reference_code} · {new Date(h.event_date).toLocaleDateString(getLocale(cc), {
+                                {h.reference_code} · {formatHistoryEventDate(h.history_type, h.event_date, getLocale(cc), {
                                   day: 'numeric', month: 'short', year: 'numeric',
                                 })}
                               </p>
