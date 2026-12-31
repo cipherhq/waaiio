@@ -30,7 +30,7 @@ vi.mock('@/lib/platformSettings', () => ({
 }));
 vi.mock('@/lib/bot/conversation-guard', async (io) => (await import('./helpers/own-number-limit-callers')).limitGuardMock(io, m));
 vi.mock('@/lib/channels/channel-resolver', () => ({
-  ChannelResolver: class { async resolveByBusinessId() { return { sender: { sendText: vi.fn(), sendButtons: vi.fn(), sendList: vi.fn() } }; } },
+  ChannelResolver: class { async resolveByBusinessId() { return { channel: { channel_type: 'dedicated', connection_method: 'embedded_signup', waba_id: '999888777' }, sender: { sendText: vi.fn(), sendButtons: vi.fn(), sendList: vi.fn() } }; } },
 }));
 vi.mock('@/lib/channels/send-with-template', () => ({ sendWithTemplate: m.sendWithTemplate }));
 
