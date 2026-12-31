@@ -5799,7 +5799,21 @@ jobs:
           test -f $f
           createdb --template=waaiio_release_oracle qa_seed_test
           npx vitest run $f --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=qa-seed.json
-          node -e "const r=require('./qa-seed.json');if(r.numTotalTests!==6||r.numPassedTests!==6||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('want 6/6');process.exit(1)}console.log('QA seed: 6 passed, 0 skipped')"
+          node -e "const r=require('./qa-seed.json');if(r.numTotalTests!==7||r.numPassedTests!==7||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('want 7/7');process.exit(1)}console.log('QA seed: 7 passed, 0 skipped')"
+      - name: "Conversation tester chats in process (#1665 slice 4, PG17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/convo_chats_test
+        run: |
+          set -euo pipefail
+          f=lib/bot/__tests__/convo-tester-chats-db.test.ts
+          test -f $f
+          createdb --template=waaiio_release_oracle convo_chats_test
+          npx vitest run $f --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=convo-chats.json
+          node -e "const r=require('./convo-chats.json');if(r.numTotalTests!==23||r.numPassedTests!==23||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('want 23/23');process.exit(1)}console.log('Conversation tester chats: 23 passed, 0 skipped')"
       - name: "Subscription cancel-refund M710 (full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost

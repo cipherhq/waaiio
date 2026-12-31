@@ -40,8 +40,8 @@ export function qaId(kind: number, shop: number, n: number): string {
   const h = (v: number, w: number) => v.toString(16).padStart(w, '0');
   return `0a0a1666-${h(kind, 4)}-4000-8000-${h(shop, 4)}${h(n, 8)}`;
 }
-const KIND = { product: 1, variant: 2, zone: 3, staff: 4, service: 5, seating: 6, bank: 7 } as const;
-const SHOP_NO: Record<QaShopKey, number> = { kitchen: 1, salon: 2, boutique: 3, lounge: 4 };
+export const KIND = { product: 1, variant: 2, zone: 3, staff: 4, service: 5, seating: 6, bank: 7, languages: 8 } as const;
+export const SHOP_NO: Record<QaShopKey, number> = { kitchen: 1, salon: 2, boutique: 3, lounge: 4 };
 
 const ALL_DAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'] as const;
 const hours = (open: string, close: string) => Object.fromEntries(ALL_DAYS.map(d => [d, { open, close }]));
@@ -60,6 +60,12 @@ export interface ShopPlan {
   operatingHours: Row;
   route: string;
   rows: Array<{ table: string; row: Row }>;
+  /**
+   * Owner decision 2026-12-31 (#1665 option A): brings a shop seeded before that decision to this
+   * plan. Compare-and-set: a row changes only while it still holds the earlier seed's value (`from`),
+   * so a fresh seed and a second run change nothing, and a value someone set by hand is left alone.
+   */
+  updates?: Array<{ table: string; key: string; value: string; from: Row; set: Row }>;
 }
 
 /** The whole seed as data. Pure, so tests can check it without a database. */
@@ -92,6 +98,8 @@ export function buildSeedPlan(): ShopPlan[] {
           id: qaId(KIND.bank, SHOP_NO.kitchen, 1), business_id: k.id, bank_name: 'QA Test Bank',
           account_number: '0000000000', account_name: 'QA Kitchen', bank_code: null, is_default: true, is_active: true,
         } },
+        // #1665 F9 (Owner 2026-12-31): Pidgin, one of the growth plan's extra languages, for the Pidgin chats.
+        { table: 'ai_conversation_config', row: { id: qaId(KIND.languages, SHOP_NO.kitchen, 1), business_id: k.id, enabled_languages: ['en', 'pcm'] } },
       ],
     },
     {
@@ -107,11 +115,14 @@ export function buildSeedPlan(): ShopPlan[] {
           is_active: true, requires_staff: true, staff_ids: [staffId], allow_staff_selection: false, sort_order: 0,
         } },
         { table: 'services', row: {
-          id: qaId(KIND.service, SHOP_NO.salon, 2), business_id: s.id, name: 'QA Quick Trim', description: 'QA test service, no deposit',
-          price: 25, deposit_required: false, deposit_amount: 0, duration_minutes: 30, billing_type: 'one_time', status: 'active',
+          // #1665 c06 (Owner 2026-12-31): free, so the booking is confirmed without any payment.
+          id: qaId(KIND.service, SHOP_NO.salon, 2), business_id: s.id, name: 'QA Quick Trim', description: 'QA test service, no payment',
+          price: 0, deposit_required: false, deposit_amount: 0, duration_minutes: 30, billing_type: 'one_time', status: 'active',
           is_active: true, requires_staff: true, staff_ids: [staffId], allow_staff_selection: false, sort_order: 1,
         } },
       ],
+      updates: [{ table: 'services', key: 'id', value: qaId(KIND.service, SHOP_NO.salon, 2),
+        from: { price: 25 }, set: { price: 0, description: 'QA test service, no payment' } }],
     },
     {
       shop: b, category: 'shop', botCode: 'QA-BOUTIQUE', city: 'Austin', state: 'TX', address: '3 QA Street',
@@ -124,17 +135,29 @@ export function buildSeedPlan(): ShopPlan[] {
           stock_quantity: size === 'L' ? 0 : 50, is_active: true, sort_order: i, options: { Size: size },
         } })),
         { table: 'delivery_zones', row: zone('boutique', 1, 'QA Delivery Zone', 5, false) },
+        // #1665 c14 (Owner 2026-12-31): one payment category for "Make a Payment"; synthetic amount.
+        { table: 'services', row: {
+          id: qaId(KIND.service, SHOP_NO.boutique, 1), business_id: b.id, name: 'QA Payment', description: 'QA test payment category',
+          price: 15, billing_type: 'one_time', status: 'active', is_active: true, sort_order: 0,
+        } },
       ],
     },
     {
       shop: l, category: 'lounge', botCode: 'QA-LOUNGE', city: 'Lagos', state: 'Lagos', address: '4 QA Street, Lekki',
-      timezone: 'Africa/Lagos', phone: '+12025550104', tier: 'free', capabilities: ['table_reservation'],
+      // #1665 c16 (Owner 2026-12-31): business, the plan that offers every checked language.
+      timezone: 'Africa/Lagos', phone: '+12025550104', tier: 'business', capabilities: ['table_reservation'],
       metadata: {}, operatingHours: hours('12:00', '23:00'), route: 'no payment (reservations only)',
       rows: [1, 2].map(n => ({ table: 'seating_resources', row: {
         id: qaId(KIND.seating, SHOP_NO.lounge, n), business_id: l.id, name: n === 1 ? 'QA Table for 2' : 'QA Booth for 6',
         resource_type: n === 1 ? 'table' : 'booth', capacity: n === 1 ? 2 : 6, min_party_size: 1,
         reservation_duration_minutes: 120, deposit_amount: 0, payment_mode: 'deposit', is_active: true, sort_order: n,
       } })),
+      updates: [
+        { table: 'businesses', key: 'id', value: l.id, from: { subscription_tier: 'free' }, set: { subscription_tier: 'business' } },
+        { table: 'subscriptions', key: 'business_id', value: l.id, from: { plan: 'free' }, set: {
+          plan: 'business', current_period_end: QA_PLAN_PERIOD_END,
+          metadata: { [SEED_MARKER]: SEED_ISSUE, note: 'Owner decision 2026-12-30: QA plan given by the seed, no payment' } } },
+      ],
     },
   ];
 }
@@ -253,6 +276,12 @@ export async function applySeed(db: SupabaseClient, ensureOwner: EnsureOwner, cr
     for (const { table, row } of plan.rows) {
       const r = await db.from(table).upsert(row, { onConflict: 'id', ignoreDuplicates: true });
       if (r.error) fail(`${shop.name} ${table}`, r.error);
+    }
+
+    // 8. Owner decision 2026-12-31: compare-and-set updates for a shop seeded before it.
+    for (const u of plan.updates ?? []) {
+      const r = await db.from(u.table).update(u.set).eq(u.key, u.value).match(u.from);
+      if (r.error) fail(`${shop.name} ${u.table} update`, r.error);
     }
     report.push(`${shop.name} | ${shop.id} | /${shop.slug} | ${plan.tier} | ${plan.route}`);
   }
