@@ -34,6 +34,14 @@ export const SEED_MARKER = 'qa_seed';
 export const SEED_ISSUE = '1666';
 /** Far-future end for the seeded paid plans, so the expiry job never downgrades them. */
 export const QA_PLAN_PERIOD_END = '2099-12-31T00:00:00.000Z';
+/**
+ * #1665 review: the shops' and staff phones sit inside the tester's reserved slice but on no chat,
+ * group or canary number (chats 0101–0120, groups 0150–0152, canary 0160), so nothing sent to a shop
+ * or its staff is ever read as a chat's reply.
+ */
+export const QA_SHOP_PHONES: Record<QaShopKey, string> = { kitchen: '+12025550171', salon: '+12025550172', boutique: '+12025550173', lounge: '+12025550174' };
+export const QA_STAFF_PHONE = '+12025550175';
+const EARLIER_SHOP_PHONES: Record<QaShopKey, string> = { kitchen: '+12025550101', salon: '+12025550102', boutique: '+12025550103', lounge: '+12025550104' };
 
 /** Fixed ids: 0a0a1666-<kind>-4000-8000-<shop 4><n 8>. Kind 0000 with shop 0000 is the business id. */
 export function qaId(kind: number, shop: number, n: number): string {
@@ -59,7 +67,8 @@ export interface ShopPlan {
   metadata: Row;
   operatingHours: Row;
   route: string;
-  rows: Array<{ table: string; row: Row }>;
+  /** `onConflict`: the row's natural key when it is not `id` (a table with one row per business). */
+  rows: Array<{ table: string; row: Row; onConflict?: string }>;
   /**
    * Owner decision 2026-12-31 (#1665 option A): brings a shop seeded before that decision to this
    * plan. Compare-and-set: a row changes only while it still holds the earlier seed's value (`from`),
@@ -80,12 +89,16 @@ export function buildSeedPlan(): ShopPlan[] {
     is_negotiable: false, is_active: true, sort_order: n, estimated_time: isPickup ? '20 minutes' : '1 hour',
   });
   const staffId = qaId(KIND.staff, SHOP_NO.salon, 1);
+  /** Moves a phone the earlier seed set (0101–0104, staff 0112: the same numbers as chats c01–c04 and c12). */
+  const phoneMoves = (key: QaShopKey) => [
+    { table: 'businesses', key: 'id', value: QA_SHOPS[key].id, from: { phone: EARLIER_SHOP_PHONES[key] }, set: { phone: QA_SHOP_PHONES[key] } },
+  ];
   const boutiqueTee = qaId(KIND.product, SHOP_NO.boutique, 1);
   const waaiioOwned = 'Waaiio-owned (customer pays Waaiio; admin settles the merchant)';
   return [
     {
       shop: k, category: 'food_delivery', botCode: 'QA-KITCHEN', city: 'Lagos', state: 'Lagos',
-      address: '1 QA Street, Victoria Island', timezone: 'Africa/Lagos', phone: '+12025550101', tier: 'growth',
+      address: '1 QA Street, Victoria Island', timezone: 'Africa/Lagos', phone: QA_SHOP_PHONES.kitchen, tier: 'growth',
       capabilities: ['ordering', 'payment', 'delivery'],
       metadata: { web_shop_enabled: true, bank_transfer_enabled: true },
       operatingHours: hours('00:00', '23:59'), route: waaiioOwned,
@@ -99,16 +112,18 @@ export function buildSeedPlan(): ShopPlan[] {
           account_number: '0000000000', account_name: 'QA Kitchen', bank_code: null, is_default: true, is_active: true,
         } },
         // #1665 F9 (Owner 2026-12-31): Pidgin, one of the growth plan's extra languages, for the Pidgin chats.
-        { table: 'ai_conversation_config', row: { id: qaId(KIND.languages, SHOP_NO.kitchen, 1), business_id: k.id, enabled_languages: ['en', 'pcm'] } },
+        // One row per business (UNIQUE business_id): a row QA Kitchen already has is kept, and the report says so.
+        { table: 'ai_conversation_config', onConflict: 'business_id', row: { id: qaId(KIND.languages, SHOP_NO.kitchen, 1), business_id: k.id, enabled_languages: ['en', 'pcm'] } },
       ],
+      updates: phoneMoves('kitchen'),
     },
     {
       shop: s, category: 'salon', botCode: 'QA-SALON', city: 'Brooklyn', state: 'NY', address: '2 QA Street',
-      timezone: 'America/New_York', phone: '+12025550102', tier: 'business',
+      timezone: 'America/New_York', phone: QA_SHOP_PHONES.salon, tier: 'business',
       capabilities: ['scheduling', 'appointment', 'payment', 'staff'],
       metadata: {}, operatingHours: hours('08:00', '20:00'), route: waaiioOwned,
       rows: [
-        { table: 'business_staff', row: { id: staffId, business_id: s.id, name: 'QA Stylist', role: 'stylist', is_active: true, schedule: {}, phone: '+12025550112', is_rider: false } },
+        { table: 'business_staff', row: { id: staffId, business_id: s.id, name: 'QA Stylist', role: 'stylist', is_active: true, schedule: {}, phone: QA_STAFF_PHONE, is_rider: false } },
         { table: 'services', row: {
           id: qaId(KIND.service, SHOP_NO.salon, 1), business_id: s.id, name: 'QA Deposit Cut', description: 'QA test service with a deposit',
           price: 50, deposit_required: true, deposit_amount: 10, duration_minutes: 60, billing_type: 'one_time', status: 'active',
@@ -122,11 +137,13 @@ export function buildSeedPlan(): ShopPlan[] {
         } },
       ],
       updates: [{ table: 'services', key: 'id', value: qaId(KIND.service, SHOP_NO.salon, 2),
-        from: { price: 25 }, set: { price: 0, description: 'QA test service, no payment' } }],
+        from: { price: 25 }, set: { price: 0, description: 'QA test service, no payment' } },
+        ...phoneMoves('salon'),
+        { table: 'business_staff', key: 'id', value: staffId, from: { phone: '+12025550112' }, set: { phone: QA_STAFF_PHONE } }],
     },
     {
       shop: b, category: 'shop', botCode: 'QA-BOUTIQUE', city: 'Austin', state: 'TX', address: '3 QA Street',
-      timezone: 'America/Chicago', phone: '+12025550103', tier: 'free', capabilities: ['ordering', 'payment'],
+      timezone: 'America/Chicago', phone: QA_SHOP_PHONES.boutique, tier: 'free', capabilities: ['ordering', 'payment'],
       metadata: { web_shop_enabled: true }, operatingHours: hours('09:00', '18:00'), route: `${waaiioOwned}; merchant-connected only after the Owner connects a Stripe test account on staging`,
       rows: [
         { table: 'products', row: product('boutique', 1, 'QA T-Shirt', 0, { has_variants: true, variant_options: [{ name: 'Size', values: ['S', 'M', 'L'] }] }) },
@@ -141,11 +158,12 @@ export function buildSeedPlan(): ShopPlan[] {
           price: 15, billing_type: 'one_time', status: 'active', is_active: true, sort_order: 0,
         } },
       ],
+      updates: phoneMoves('boutique'),
     },
     {
       shop: l, category: 'lounge', botCode: 'QA-LOUNGE', city: 'Lagos', state: 'Lagos', address: '4 QA Street, Lekki',
       // #1665 c16 (Owner 2026-12-31): business, the plan that offers every checked language.
-      timezone: 'Africa/Lagos', phone: '+12025550104', tier: 'business', capabilities: ['table_reservation'],
+      timezone: 'Africa/Lagos', phone: QA_SHOP_PHONES.lounge, tier: 'business', capabilities: ['table_reservation'],
       metadata: {}, operatingHours: hours('12:00', '23:00'), route: 'no payment (reservations only)',
       rows: [1, 2].map(n => ({ table: 'seating_resources', row: {
         id: qaId(KIND.seating, SHOP_NO.lounge, n), business_id: l.id, name: n === 1 ? 'QA Table for 2' : 'QA Booth for 6',
@@ -153,6 +171,7 @@ export function buildSeedPlan(): ShopPlan[] {
         reservation_duration_minutes: 120, deposit_amount: 0, payment_mode: 'deposit', is_active: true, sort_order: n,
       } })),
       updates: [
+        ...phoneMoves('lounge'),
         { table: 'businesses', key: 'id', value: l.id, from: { subscription_tier: 'free' }, set: { subscription_tier: 'business' } },
         { table: 'subscriptions', key: 'business_id', value: l.id, from: { plan: 'free' }, set: {
           plan: 'business', current_period_end: QA_PLAN_PERIOD_END,
@@ -273,8 +292,8 @@ export async function applySeed(db: SupabaseClient, ensureOwner: EnsureOwner, cr
     if (act.error) fail(`${shop.name} activation`, act.error);
 
     // 7. Catalogue, insert-only.
-    for (const { table, row } of plan.rows) {
-      const r = await db.from(table).upsert(row, { onConflict: 'id', ignoreDuplicates: true });
+    for (const { table, row, onConflict } of plan.rows) {
+      const r = await db.from(table).upsert(row, { onConflict: onConflict ?? 'id', ignoreDuplicates: true });
       if (r.error) fail(`${shop.name} ${table}`, r.error);
     }
 
@@ -282,6 +301,15 @@ export async function applySeed(db: SupabaseClient, ensureOwner: EnsureOwner, cr
     for (const u of plan.updates ?? []) {
       const r = await db.from(u.table).update(u.set).eq(u.key, u.value).match(u.from);
       if (r.error) fail(`${shop.name} ${u.table} update`, r.error);
+    }
+
+    // 9. A language row the shop already had is kept as it is: say when it lacks a language the chats need.
+    for (const { table, row } of plan.rows) {
+      if (table !== 'ai_conversation_config') continue;
+      const { data: cfg, error } = await db.from(table).select('enabled_languages').eq('business_id', shop.id).maybeSingle();
+      if (error) fail(`${shop.name} ${table} check`, error);
+      const missing = (row.enabled_languages as string[]).filter(l => !((cfg?.enabled_languages as string[] | null) ?? []).includes(l));
+      if (missing.length) report.push(`${shop.name}: kept its existing language settings, which lack ${missing.join(', ')}; the chats that use them will fail until they are enabled`);
     }
     report.push(`${shop.name} | ${shop.id} | /${shop.slug} | ${plan.tier} | ${plan.route}`);
   }

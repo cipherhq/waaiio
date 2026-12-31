@@ -11,7 +11,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createPgSupabase } from '../../../lib/__tests__/helpers/pg-supabase';
 import { STAGING_SHARED_WHATSAPP_CHANNEL } from '../../../lib/channels/staging-whatsapp-routing';
-import { applySeed, buildSeedPlan, KIND, QA_PLAN_PERIOD_END, qaId, SHOP_NO, type EnsureOwner } from '../seed';
+import { applySeed, buildSeedPlan, KIND, QA_PLAN_PERIOD_END, QA_SHOP_PHONES, QA_STAFF_PHONE, qaId, SHOP_NO, type EnsureOwner } from '../seed';
 import { QA_SHOPS, QA_SHOP_IDS } from '../shops';
 
 const url = process.env.TEST_DATABASE_URL;
@@ -141,6 +141,27 @@ describe('QA-shop seed on the full schema', () => {
     await applySeed(db, ensureOwner, creds);
     expect((await q('SELECT price::float AS p FROM services WHERE id = $1', [QUICK_TRIM]))[0].p).toBe(30);
     await q('UPDATE services SET price = 0 WHERE id = $1', [QUICK_TRIM]);
+  });
+
+  it('moves the shop and staff phones off the chat numbers on a shop seeded with the earlier ones', async () => {
+    const old = { kitchen: '+12025550101', salon: '+12025550102', boutique: '+12025550103', lounge: '+12025550104' };
+    for (const [k, p] of Object.entries(old)) await q('UPDATE businesses SET phone = $2 WHERE id = $1', [QA_SHOPS[k as keyof typeof old].id, p]);
+    await q(`UPDATE business_staff SET phone = '+12025550112' WHERE business_id = $1`, [QA_SHOPS.salon.id]);
+    await applySeed(db, ensureOwner, creds);
+    for (const k of Object.keys(old) as Array<keyof typeof old>) {
+      expect((await q('SELECT phone FROM businesses WHERE id = $1', [QA_SHOPS[k].id]))[0].phone).toBe(QA_SHOP_PHONES[k]);
+    }
+    expect((await q('SELECT phone FROM business_staff WHERE business_id = $1', [QA_SHOPS.salon.id]))[0].phone).toBe(QA_STAFF_PHONE);
+  });
+
+  it('keeps a language row QA Kitchen already has, without failing, and reports a missing language', async () => {
+    await q('DELETE FROM ai_conversation_config WHERE business_id = $1', [QA_SHOPS.kitchen.id]);
+    const [{ id }] = await q(`INSERT INTO ai_conversation_config (business_id, enabled_languages) VALUES ($1, ARRAY['en']) RETURNING id`, [QA_SHOPS.kitchen.id]);
+    const report = await applySeed(db, ensureOwner, creds);
+    expect(await q('SELECT id, enabled_languages FROM ai_conversation_config WHERE business_id = $1', [QA_SHOPS.kitchen.id])).toEqual([{ id, enabled_languages: ['en'] }]);
+    expect(report.filter(l => /QA Kitchen: kept its existing language settings, which lack pcm/.test(l))).toHaveLength(1);
+    await q(`UPDATE ai_conversation_config SET enabled_languages = ARRAY['en','pcm'] WHERE business_id = $1`, [QA_SHOPS.kitchen.id]);
+    expect((await applySeed(db, ensureOwner, creds)).some(l => l.includes('language settings'))).toBe(false);
   });
 
   it('is idempotent and never overwrites what a person changed since', async () => {

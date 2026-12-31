@@ -26,7 +26,7 @@ export interface RunnerDeps {
   /** Replies captured for this number with `seq` greater than `afterSeq`, in order. */
   read(phone: string, afterSeq: number): Promise<CapturedReply[]>;
   /**
-   * F10: pays the payment link in `previous` (the replies to the step before) with the provider's
+   * F10: pays the newest payment link in `previous` (every reply of this chat so far, oldest first) with the provider's
    * test card. Absent where a run cannot pay: a pay step then fails the chat as a runner error.
    */
   pay?(phone: string, card: PayInput['card'], previous: CapturedReply[]): Promise<void>;
@@ -42,9 +42,11 @@ export interface RunnerOptions {
   pollMs?: number;
   /** Most "More" taps while looking for a seeded row. */
   maxPages?: number;
+  /** The in-process harness: runs `inProcessOnly` turns, which a staging run skips. */
+  inProcess?: boolean;
 }
 
-const DEFAULTS: Required<RunnerOptions> = { settleMs: 4_000, turnTimeoutMs: 45_000, pollMs: 1_000, maxPages: 10 };
+const DEFAULTS: Required<RunnerOptions> = { settleMs: 4_000, turnTimeoutMs: 45_000, pollMs: 1_000, maxPages: 10, inProcess: false };
 
 class RunnerError extends Error {}
 
@@ -132,6 +134,13 @@ export async function runChat(chat: ChatScript, deps: RunnerDeps, options: Runne
     for (const [i, turn] of chat.turns.entries()) {
       step = i + 1;
       let send = turn.send;
+      if (send.kind === 'pay' && send.card === 'expire' && !turn.inProcessOnly) {
+        throw new RunnerError('FAIL-CLOSED: expiring a payment link is in-process only');
+      }
+      if (turn.inProcessOnly && !opts.inProcess) {
+        transcript.push({ step, sent: send, replies: [], skipped: 'in-process only' });
+        continue;
+      }
       if (turn.ifOffered) {
         if (send.kind !== 'button' && send.kind !== 'row') throw new RunnerError('FAIL-CLOSED: ifOffered applies to a button or row tap');
         const id = send.id;
@@ -161,7 +170,9 @@ export async function runChat(chat: ChatScript, deps: RunnerDeps, options: Runne
         if (!id) return { ...base, result: 'failed', step, reason: `no button or row ${what} was offered`, expected: `an id ${what}`, transcript };
         send = { ...send, id, prefix: false, pattern: false };
       }
-      const replies = await convo.exchange(send, previous);
+      // A pay step gets every reply so far: its link may be a few turns back (c12 expires the link
+      // after a "still verifying" turn). Other steps ignore it.
+      const replies = await convo.exchange(send, send.kind === 'pay' ? [...transcript.flatMap(t => t.replies)] : previous);
       transcript.push({ step, sent: send, replies });
       const m = matchTurn(replies, turn.expect, turn.only);
       if (!m.ok) {

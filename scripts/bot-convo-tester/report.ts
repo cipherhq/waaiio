@@ -76,6 +76,7 @@ export const cell = (s: string) => redactNumbers(s).replace(/\\/g, '\\\\').repla
 
 function sentLabel(input: StepInput): string {
   if (input.kind === 'text') return `typed "${input.text}"`;
+  if (input.kind === 'pay' && input.card === 'expire') return 'let the payment link expire (in-process only)';
   if (input.kind === 'pay') return `paid the link with the ${input.card === 'success' ? 'success' : 'declined'} test card`;
   return `${input.kind === 'button' ? 'tapped button' : 'picked row'} \`${input.id}\``;
 }
