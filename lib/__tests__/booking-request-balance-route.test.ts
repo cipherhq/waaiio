@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 
 const mocks = vi.hoisted(() => ({
@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   emit: vi.fn(),
   ownerFilters: vi.fn(),
   entityFilters: vi.fn(),
+  paymentRow: vi.fn((): unknown => null),
 }));
 
 const business = { id: 'business-1', name: 'Example', country_code: 'NG', payment_gateway: null };
@@ -40,7 +41,7 @@ vi.mock('@/lib/supabase/service', () => ({
         select: () => query,
         eq: (key: string, value: unknown) => { mocks.entityFilters(table, key, value); return query; },
         single: async () => ({ data: booking }),
-        maybeSingle: async () => ({ data: null }),
+        maybeSingle: async () => ({ data: mocks.paymentRow() }),
       };
       return query;
     },
@@ -62,6 +63,7 @@ vi.mock('@/lib/logger', () => ({ logger: { error: vi.fn() } }));
 
 import { POST } from '@/app/api/bookings/request-balance/route';
 import { overLimitGate } from './helpers/over-limit-gate';
+import { encodePaymentId } from '@/lib/payments/pay-link-code';
 
 function requestBalance(table: 'bookings' | 'reservations' = 'bookings') {
   return POST(new NextRequest('http://localhost/api/bookings/request-balance', {
@@ -76,6 +78,7 @@ beforeEach(() => {
   mocks.ownerLookup.mockResolvedValue({ data: business });
   mocks.capability.mockResolvedValue({ allowed: true });
   mocks.balance.mockResolvedValue({ totalAmount: 20000, netPaid: 5000, balanceDue: 15000 });
+  mocks.paymentRow.mockReturnValue(null);
   mocks.initializePayment.mockResolvedValue({ reference: 'balance-reference', url: 'https://example.test/checkout' });
   mocks.sendText.mockImplementation(async (message: { messageCategory?: string }) => {
     // Model the existing financial guard at the sender boundary. No provider sends occur.
@@ -145,5 +148,57 @@ describe('booking request-balance route', () => {
     expect(response.status).toBe(403);
     expect(mocks.initializePayment).not.toHaveBeenCalled();
     expect(mocks.sendText).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * Owner 2026-12-30: the balance request sends the short Waaiio pay link (/api/pay?ref=<code>), never
+ * the provider's checkout address. The route takes the link from the payment row's id, whatever the
+ * gateway or custody route; where the money goes is unchanged (initializePayment decides it). What a
+ * tapped link then does for each route, and for a paid, closed or timed-out link, is
+ * balance-request-pay-link.test.ts and pay-link-states.test.ts.
+ */
+describe('booking request-balance sends the short pay link', () => {
+  const PAYMENT_ID = '0c5b7a3e-2f61-4d8a-9b1e-7a2c4f6d8e90';
+  const SHORT = `https://www.waaiio.com/api/pay?ref=${encodePaymentId(PAYMENT_ID)}`;
+  const PROVIDER_URLS: [string, string][] = [
+    ['Waaiio Paystack', 'https://checkout.paystack.com/acc_waaiio'],
+    ['Paystack split (merchant subaccount)', 'https://checkout.paystack.com/acc_split'],
+    ['Waaiio Stripe', 'https://checkout.stripe.com/c/pay/cs_live_waaiio#long-fragment'],
+    ['Stripe Connect split', 'https://checkout.stripe.com/c/pay/cs_live_connect#long-fragment'],
+  ];
+
+  beforeEach(() => {
+    vi.stubEnv('NEXT_PUBLIC_APP_URL', 'https://waaiio.com');
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('no network call expected'); }));
+    mocks.paymentRow.mockReturnValue({ id: PAYMENT_ID });
+  });
+  afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
+
+  it.each(PROVIDER_URLS)('%s: the customer gets the short link, not the provider address', async (_route, providerUrl) => {
+    mocks.initializePayment.mockResolvedValue({ reference: 'balance-reference', url: providerUrl });
+    for (const table of ['bookings', 'reservations'] as const) {
+      mocks.sendText.mockClear();
+      const response = await requestBalance(table);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ success: true, balance: 15000, paymentUrl: SHORT });
+      const text = mocks.sendText.mock.calls[0][0].text as string;
+      expect(text).toContain(SHORT);
+      expect(text).not.toContain(providerUrl);
+      expect(text).not.toMatch(/checkout\.(paystack|stripe)\.com/);
+    }
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('reads the new pending payment by the reference initializePayment returned', async () => {
+    await requestBalance();
+    expect(mocks.entityFilters).toHaveBeenCalledWith('payments', 'gateway_reference', 'balance-reference');
+    expect(mocks.entityFilters).toHaveBeenCalledWith('payments', 'status', 'pending');
+  });
+
+  it('keeps the URL initializePayment returned when the payment row cannot be read', async () => {
+    mocks.paymentRow.mockReturnValue(null);
+    const response = await requestBalance();
+    expect(await response.json()).toEqual({ success: true, balance: 15000, paymentUrl: 'https://example.test/checkout' });
   });
 });

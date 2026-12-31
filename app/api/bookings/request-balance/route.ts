@@ -11,6 +11,8 @@ import { formatCurrency, type CountryCode } from '@/lib/constants';
 import { logger } from '@/lib/logger';
 import { getEntityBalance } from '@/lib/payments/entity-balance';
 import { withCustomerFeeLines } from '@/lib/payments/customerFeeDisplay';
+import { encodePaymentId } from '@/lib/payments/pay-link-code';
+import { canonicalPublicOrigin } from '@/lib/url';
 
 export async function POST(request: NextRequest) {
   try {
@@ -100,31 +102,22 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Failed to create payment link' }, { status: 500 });
     }
 
-    // Get direct gateway URL
+    // Send the short Waaiio pay link, like every other pay link (Owner 2026-12-30). /api/pay finds
+    // this payment by its id while it is pending and opens the checkout_url initializePayment stored
+    // on it, for every gateway and both custody routes; a paid or closed link says so instead.
+    // (The old direct-gateway rebuild used checkout.paystack.com/<gateway_reference>, which is the
+    // transaction reference, not the checkout's access code.) If the row cannot be read, keep the
+    // URL initializePayment returned.
     const { data: payment } = await serviceClient
       .from('payments')
-      .select('gateway, gateway_reference, metadata')
+      .select('id')
       .eq('gateway_reference', result.reference)
       .eq('status', 'pending')
       .maybeSingle();
 
-    let paymentUrl = result.url;
-    if (payment?.gateway === 'paystack' && payment.gateway_reference) {
-      paymentUrl = `https://checkout.paystack.com/${payment.gateway_reference}`;
-    } else if (payment?.gateway === 'stripe') {
-      const meta = (payment.metadata || {}) as Record<string, unknown>;
-      const sessionId = meta.stripe_session_id as string;
-      if (sessionId) {
-        try {
-          const key = process.env.STRIPE_SECRET_KEY || '';
-          const res = await fetch(`https://api.stripe.com/v1/checkout/sessions/${sessionId}`, {
-            headers: { Authorization: `Bearer ${key}` },
-          });
-          const session = await res.json();
-          if (session.url) paymentUrl = session.url;
-        } catch { /* use shortened URL */ }
-      }
-    }
+    const paymentUrl = payment?.id
+      ? `${canonicalPublicOrigin()}/api/pay?ref=${encodePaymentId(payment.id)}`
+      : result.url;
 
     // Send via WhatsApp
     const resolver = new ChannelResolver(serviceClient);
