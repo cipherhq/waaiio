@@ -268,7 +268,9 @@ describe('T-H2 / T-H10 source allowlist of purposes', () => {
   const ALLOWED: Record<string, string[]> = {
     bill_sent: [
       'app/api/bookings/request-balance/route.ts',
-      'app/api/contracts/send/route.ts', 'app/api/cron/expire-transfers/route.ts', 'app/api/invoices/send/route.ts',
+      'app/api/contracts/send/route.ts', 'app/api/cron/expire-transfers/route.ts',
+      'app/api/dashboard/pending-transfers/[id]/route.ts', // #1710: transfer-rejected notices, as expire-transfers
+      'app/api/invoices/send/route.ts',
       'app/api/payment-request/send/route.ts', 'app/api/waivers/sign/route.ts',
       'lib/channels/invoice-template.ts', // exact invoice-only template and service reply payloads
     ],
@@ -283,7 +285,9 @@ describe('T-H2 / T-H10 source allowlist of purposes', () => {
     ],
     paid_check: ['lib/bot/bot.service.ts'],
     payment_receipt: [
-      'app/api/dashboard/pending-transfers/[id]/approve/route.ts', 'lib/bot/flows/shared/post-completion.ts',
+      'app/api/dashboard/pending-transfers/[id]/approve/route.ts',
+      'app/api/dashboard/pending-transfers/[id]/route.ts', // #1710: non-order transfer confirmed notice
+      'lib/bot/flows/shared/post-completion.ts',
       'lib/bot/flows/shared/send-tickets.ts', 'lib/bot/transaction-followups.ts',
       'lib/payments/late-payment-customer-notice.ts', // L4 F16: notice about the customer's own late payment
       'lib/payments/send-confirmation.ts',
@@ -348,6 +352,7 @@ describe('T-H2 / T-H10 source allowlist of purposes', () => {
     ],
     'app/api/bookings/request-balance/route.ts': [],
     'app/api/dashboard/pending-transfers/[id]/approve/route.ts': [],
+    'app/api/dashboard/pending-transfers/[id]/route.ts': [],
     'app/api/invoices/send/route.ts': [],
     'lib/channels/invoice-template.ts': [],
     'app/api/payment-request/send/route.ts': [],
