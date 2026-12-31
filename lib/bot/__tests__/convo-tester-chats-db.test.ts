@@ -190,15 +190,19 @@ afterAll(async () => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); await pool.end
  */
 let paystackWebhook: (r: NextRequest) => Promise<Response>;
 let stripeWebhook: (r: NextRequest) => Promise<Response>;
-async function pay(_phone: string, card: 'success' | 'decline', previous: CapturedReply[]) {
+async function pay(_phone: string, card: 'success' | 'decline' | 'expire', previous: CapturedReply[]) {
   const text = previous.map(r => r.text ?? '').join('\n');
-  const st = /https:\/\/checkout\.stripe\.com\/c\/pay\/(cs_test_harness_\d+)/.exec(text);
-  if (st) {
-    const session = stripeSessions.get(st[1]);
+  // The newest link of either provider wins: a chat's earlier links stay in `previous` (every reply so far).
+  const link = [...text.matchAll(/https:\/\/checkout\.stripe\.com\/c\/pay\/(cs_test_harness_\d+)|https:\/\/checkout\.paystack\.com\/harness-([A-Za-z0-9-]+)/g)].at(-1);
+  if (link?.[1]) {
+    const id = link[1], session = stripeSessions.get(id);
     if (!session) throw new Error('unknown payment link');
     if (card === 'decline') return; // a declined card never completes the session: Stripe sends no event
-    Object.assign(session, { payment_status: 'paid', status: 'complete' });
-    const body = JSON.stringify({ id: `evt_harness_${st[1]}`, type: 'checkout.session.completed', livemode: false, data: { object: session } });
+    // Expiry: Stripe closes the unpaid session and sends checkout.session.expired.
+    if (card === 'expire') Object.assign(session, { status: 'expired' });
+    else Object.assign(session, { payment_status: 'paid', status: 'complete' });
+    const type = card === 'expire' ? 'checkout.session.expired' : 'checkout.session.completed';
+    const body = JSON.stringify({ id: `evt_harness_${type}_${id}`, type, livemode: false, data: { object: session } });
     const t = Math.floor(Date.now() / 1000);
     const sig = `t=${t},v1=${createHmac('sha256', process.env.STRIPE_WEBHOOK_SECRET!).update(`${t}.${body}`).digest('hex')}`;
     const res = await stripeWebhook(new NextRequest('https://staging.waaiio.com/api/payments/stripe-webhook', { method: 'POST', body,
@@ -206,9 +210,9 @@ async function pay(_phone: string, card: 'success' | 'decline', previous: Captur
     if (!res.ok) throw new Error(`payment webhook answered ${res.status}`);
     return;
   }
-  const ps = /https:\/\/checkout\.paystack\.com\/harness-([A-Za-z0-9-]+)/.exec(text);
-  if (!ps) throw new Error('no payment link in the last replies');
-  const ref = ps[1], tx = paystackTx.get(ref);
+  if (!link?.[2]) throw new Error('no payment link in the replies so far');
+  if (card === 'expire') throw new Error('the harness expires Stripe links only');
+  const ref = link[2], tx = paystackTx.get(ref);
   if (!tx) throw new Error('unknown payment link');
   if (card === 'decline') { tx.status = 'failed'; return; }
   tx.status = 'success';
@@ -238,7 +242,7 @@ const KNOWN_BOT_DEFECTS: Record<string, { step: number; reason: string }> = {
 describe('conversation tester chats, in process (#1665 slice 4)', () => {
   let results: ChatResult[];
   beforeAll(async () => {
-    results = await runChats([...CHATS], deps(), { settleMs: 1000, pollMs: 1, turnTimeoutMs: 5000 });
+    results = await runChats([...CHATS], deps(), { settleMs: 1000, pollMs: 1, turnTimeoutMs: 5000, inProcess: true });
   }, 600_000);
 
   it('runs all twenty chats in their fixed order (F15)', () => {
@@ -259,6 +263,13 @@ describe('conversation tester chats, in process (#1665 slice 4)', () => {
     const welcome = c01.transcript.find(t => t.sent.kind === 'text' && t.sent.text === 'QA-BOUTIQUE')!.replies;
     expect(welcome.some(r => r.type === 'list' && r.rows?.some(row => row.id === `updates_yes:welcome:${QA_SHOPS.boutique.id}`))).toBe(true);
     expect(c01.transcript.some(t => t.sent.kind === 'button' && t.sent.id === 'browse_menu')).toBe(false);
+  });
+
+  it('c12: after the declined checkout expires, retry_payment sends a new checkout session (in-process only)', () => {
+    const c12 = results.find(r => r.id === 'c12')!;
+    const links = c12.transcript.flatMap(t => t.replies).flatMap(r => [...(r.text ?? '').matchAll(/checkout\.stripe\.com\/c\/pay\/(cs_test_harness_\d+)/g)].map(m => m[1]));
+    expect(new Set(links).size, dump(c12)).toBe(2);
+    expect(stripeSessions.get(links[0])?.status).toBe('expired');
   });
 
   it('nothing leaves the process except read receipts for the tester\'s own message ids', () => {

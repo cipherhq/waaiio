@@ -19,7 +19,7 @@ import { getFlowCopy } from '../../lib/bot/flows/flow-localization';
 import { getPoweredByInteractiveFooter } from '../../lib/whitelabel';
 import { buildSeedPlan, KIND, qaId, SHOP_NO } from '../qa-shops/seed';
 import { QA_SHOPS, type QaShopKey } from '../qa-shops/shops';
-import type { ChatScript, Expectation, StepInput, Turn } from './types';
+import type { ChatScript, Expectation, PayInput, StepInput, Turn } from './types';
 
 // ── Seeded ids (S15) ──
 const id = (kind: keyof typeof KIND, shop: QaShopKey, n: number) => qaId(KIND[kind], SHOP_NO[shop], n);
@@ -52,7 +52,7 @@ const pick = (rowId: string, seeded = false): StepInput => ({ kind: 'row', id: r
 const tapPrefix = (prefix: string): StepInput => ({ kind: 'button', id: prefix, prefix: true });
 const pickPrefix = (prefix: string): StepInput => ({ kind: 'row', id: prefix, prefix: true });
 const pickSlot = (): StepInput => ({ kind: 'row', id: TIME_SLOT, pattern: true });
-const pay = (card: 'success' | 'decline'): StepInput => ({ kind: 'pay', card });
+const pay = (card: PayInput['card']): StepInput => ({ kind: 'pay', card });
 const phrases = (...p: string[]) => ({ phrases: p });
 const turn = (send: StepInput, ...expect: Expectation[]): Turn => ({ send, expect });
 
@@ -257,7 +257,15 @@ export const CHATS: readonly ChatScript[] = Object.freeze([
       turn(tap('skip_email'), payLink('stripe', { label: 'deposit link', buttonIds: ['retry_payment'] })),
       // Stripe shows the decline on its hosted page and sends the bot nothing (slice 5 checks the page).
       { send: pay('decline'), expect: [], only: true },
-      turn(tap('retry_payment'), { label: 'retry option', idPrefixes: ['i_paid_ref:'] }),
+      // The declined checkout is still open, so the bot fails closed: no second link while the first
+      // can still be paid (lib/payments/provider-adapters.ts, Owner 2026-12-31 "keep it, test as is").
+      { send: tap('retry_payment'), forbid: ['checkout.stripe.com'], expect: [
+        { label: 'still verifying, no new link', text: phrases(getFlowCopy('en', 'payment.still_verifying')) },
+        { label: "I've Paid offered again", type: 'buttons', idPrefixes: ['i_paid_ref:'] }] },
+      // In process only (staging cannot expire a session mid-run): once Stripe expires the checkout
+      // unpaid, the same button sends a fresh link (the harness also checks it is a new session).
+      { send: pay('expire'), expect: [], inProcessOnly: true },
+      { send: tap('retry_payment'), inProcessOnly: true, expect: [payLink('stripe', { label: 'fresh link after expiry' })] },
     ],
   },
   {

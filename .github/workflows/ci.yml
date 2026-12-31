@@ -5813,7 +5813,7 @@ jobs:
           test -f $f
           createdb --template=waaiio_release_oracle convo_chats_test
           npx vitest run $f --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=convo-chats.json
-          node -e "const r=require('./convo-chats.json');if(r.numTotalTests!==23||r.numPassedTests!==23||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('want 23/23');process.exit(1)}console.log('Conversation tester chats: 23 passed, 0 skipped')"
+          node -e "const r=require('./convo-chats.json');if(r.numTotalTests!==24||r.numPassedTests!==24||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('want 24/24');process.exit(1)}console.log('Conversation tester chats: 24 passed, 0 skipped')"
       - name: "Subscription cancel-refund M710 (full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost
