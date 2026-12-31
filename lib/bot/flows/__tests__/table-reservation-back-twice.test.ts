@@ -87,7 +87,7 @@ describe('table reservation: "back" twice', () => {
     // Saved answers that are still valid: every step's own check would skip it.
     vi.spyOn(dateStep, 'skipIf').mockResolvedValue(true);
     const timeSkip = vi.spyOn(timeStep, 'skipIf').mockResolvedValue(true);
-    // While the customer is on guest count, its check does not skip (it was just shown).
+    // No party size was saved, so guest count's own check shows it (it is not opted in).
     const guestsSkip = vi.spyOn(guestsStep, 'skipIf').mockResolvedValue(false);
     vi.spyOn(dateStep, 'validate').mockResolvedValue({ valid: true, data: { date: '2099-01-10' } });
     vi.spyOn(timeStep, 'validate').mockResolvedValue({ valid: true, data: { time: '18:00' } });
@@ -97,21 +97,19 @@ describe('table reservation: "back" twice', () => {
     await send('back');
     await send('back');
     expect(session.current_step).toBe('select_date');
-    // No answer is cleared; the steps "back" went past are listed.
+    // No answer is cleared; only opted-in steps "back" went past are listed.
     expect(session.session_data).toMatchObject({ date: '2099-01-10', time: '19:00' });
-    expect(session.session_data._back_passed_steps).toEqual(['select_quantity', 'select_time']);
-    guestsSkip.mockClear().mockResolvedValue(true);
+    expect(session.session_data._back_passed_steps).toEqual(['select_time']);
 
     await send('date_2099-01-10');
     expect(session.current_step).toBe('select_time');
     expect(timeSkip).not.toHaveBeenCalled();
-    expect(session.session_data._back_passed_steps).toEqual(['select_quantity']);
+    expect(session.session_data._back_passed_steps).toBeUndefined();
 
     await send('18:00');
     expect(session.session_data.time).toBe('18:00');
     expect(session.current_step).toBe('select_quantity');
-    expect(guestsSkip).not.toHaveBeenCalled();
-    expect(session.session_data._back_passed_steps).toBeUndefined();
+    expect(guestsSkip).toHaveBeenCalled(); // not opted in: its own check decides
   });
 
   it('with no "back", a saved time still skips the time list going forward', async () => {
@@ -138,13 +136,12 @@ describe('table reservation: "back" twice', () => {
 
     await send('back');
     expect(session.current_step).toBe('select_time');
-    guestsSkip.mockClear().mockResolvedValue(true);
+    expect(session.session_data._back_passed_steps).toBeUndefined(); // guest count is not opted in
     await send('20:00');
     expect(validate).toHaveBeenCalledWith('20:00', expect.anything());
     expect(session.session_data.time).toBe('20:00');
     expect(session.current_step).toBe('select_quantity');
-    expect(guestsSkip).not.toHaveBeenCalled();
-    expect(session.session_data._back_passed_steps).toBeUndefined();
+    expect(guestsSkip).toHaveBeenCalled();
   });
 
   it.each(['cancel', 'start over'])('the "back" marks do not outlive "%s"', async word => {
@@ -154,7 +151,9 @@ describe('table reservation: "back" twice', () => {
     const { session, send } = harness('select_quantity',
       ['select_capability', 'select_table', 'select_date', 'select_time', 'select_quantity']);
     await send('back');
-    expect(session.session_data._back_passed_steps).toEqual(['select_quantity']);
+    await send('back');
+    expect(session.session_data._back_passed_steps).toEqual(['select_time']);
+    expect(session.session_data._back_reshown_step).toBe('select_date');
     await send(word);
     expect(session.session_data._back_passed_steps).toBeUndefined();
     expect(session.session_data._back_reshown_step).toBeUndefined();

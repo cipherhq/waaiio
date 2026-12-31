@@ -50,9 +50,12 @@ import { CARD_PIN_LOG_MASK, isAwaitingCardPin } from '@/lib/bot/card-pin-guard';
 // Navigation words like "back" should NOT be intercepted on these steps.
 const FREE_TEXT_STEPS = ['collect_name', 'collect_other_name', 'collect_email', 'special_requests', 'review_text', 'enter_amount', 'collect_address', 'queue_collect_name', 'select_business_suggestion', 'enter_referral_code', 'collect_pickup_address', 'collect_dropoff_address', 'collect_package_description', 'collect_venue', 'enter_promo_code', 'save_card_pin', 'verify_card_pin', 'chat_handoff', 'chat_start'];
 
-// "Back" keeps answers, so steps skip themselves on a saved answer. The steps
-// "back" went past are listed in _back_passed_steps: going forward again, each
-// is shown once instead of skipped (and then treated as re-shown by "back").
+const BACK_WORDS = ['back', 'go back', 'previous'];
+
+// "Back" keeps answers, so steps skip themselves on a saved answer. Steps that
+// opt in with reshowAfterBack are listed in _back_passed_steps when "back" goes
+// past them: going forward again, each is shown once instead of skipped (and its
+// reply is then treated as re-shown by "back"). Every other step's skipIf runs.
 const BACK_PASSED_STEPS = '_back_passed_steps';
 
 /** Clears the "back" navigation marks when the customer leaves or restarts the flow. */
@@ -416,13 +419,17 @@ export class FlowExecutor {
       currentCanonical, // CAS-004: ephemeral, not persisted
     };
 
-    // A step that "back" re-showed keeps its earlier answer (date, time), so its
-    // skipIf would move forward again. The customer's reply to it is an answer
-    // (or another "back"), so it is not skipped. The mark only covers that step.
+    // A step that "back" re-showed keeps its earlier answer, so its skipIf would
+    // move forward again. Another "back" on it always goes back. Any other reply
+    // skips skipIf only on steps that opt in (reshowAfterBack: date, time); other
+    // steps' skipIf decides whether they apply or loads their data, so it runs.
+    // The mark only covers that step.
     if (session.session_data._back_reshown_step !== undefined && session.session_data._back_reshown_step !== stepId) {
       delete session.session_data._back_reshown_step;
     }
-    const reshownByBack = !!input && session.session_data._back_reshown_step === stepId;
+    const isBackWord = BACK_WORDS.includes(input.toLowerCase().trim()) && !FREE_TEXT_STEPS.includes(stepId);
+    const reshownByBack = !!input && session.session_data._back_reshown_step === stepId
+      && (isBackWord || step.reshowAfterBack?.(ctx) === true);
 
     // Check if step should be skipped (override or programmatic)
     const shouldSkip = override?.action === 'skip'
@@ -590,7 +597,6 @@ export class FlowExecutor {
 
     // ── Navigation: "back" command ──
     // Only intercept on non-free-text steps so users can literally type "back" as input
-    const BACK_WORDS = ['back', 'go back', 'previous'];
     const lowerInputTrimmed = input.toLowerCase().trim();
     if (BACK_WORDS.includes(lowerInputTrimmed) && !FREE_TEXT_STEPS.includes(stepId)) {
       const history = (session.session_data._step_history as string[]) || [];
@@ -601,7 +607,7 @@ export class FlowExecutor {
         session.session_data._step_history = history;
         if (stepId === 'select_service') clearServiceCatalogState(session.session_data, true);
         const data = session.session_data;
-        if (leftStep && leftStep !== prevStep) {
+        if (leftStep === stepId && leftStep !== prevStep && step.reshowAfterBack) {
           const passed = Array.isArray(data[BACK_PASSED_STEPS]) ? (data[BACK_PASSED_STEPS] as string[]) : [];
           if (!passed.includes(leftStep)) data[BACK_PASSED_STEPS] = [...passed, leftStep];
         }
@@ -1258,8 +1264,9 @@ export class FlowExecutor {
     }
 
     // Check skip (override or programmatic)
-    // A step "back" went past is shown again, not skipped on its saved answer.
-    const shownAgain = nextOverride?.action !== 'skip' && this.takeBackPassedStep(session, nextStepId);
+    // An opted-in step "back" went past is shown again, not skipped on its saved answer.
+    const shownAgain = nextOverride?.action !== 'skip' && nextStep.reshowAfterBack?.(ctx) === true
+      && this.takeBackPassedStep(session, nextStepId);
     const shouldSkipNext = nextOverride?.action === 'skip'
       || (!shownAgain && nextOverride?.action !== 'require' && nextStep.skipIf && await nextStep.skipIf(ctx));
 

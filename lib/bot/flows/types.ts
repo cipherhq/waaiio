@@ -183,6 +183,14 @@ export interface FlowStepConfig {
    * when payment was initialized). Receives FlowContext after prompt() has run.
    */
   nextAfterPrompt?: string | ((ctx: FlowContext) => string | undefined);
+
+  /**
+   * Opt-in: after "back" went past this step, show it again on the way forward
+   * instead of running skipIf (which would skip on the answer kept from before).
+   * Only for steps whose skipIf means "already answered"; a step whose skipIf
+   * decides whether it applies or loads its data must not set this.
+   */
+  reshowAfterBack?: (ctx: FlowContext) => boolean;
 }
 
 // ── Flow definition ──

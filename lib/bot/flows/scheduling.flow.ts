@@ -61,6 +61,14 @@ function clearTablePromoState(ctx: FlowContext): boolean {
   return true;
 }
 
+/**
+ * Date and time skip on a kept answer. After "back" went past them, ask again
+ * (c09), except for drop-off services, which never ask for a date or time.
+ */
+function reshowDateTimeAfterBack(ctx: FlowContext): boolean {
+  return (ctx.session.session_data._service_metadata as Record<string, unknown> | undefined)?.is_dropoff !== true;
+}
+
 function timeToMinutes(t: string): number {
   const [h, m] = t.split(':').map(Number);
   return (h || 0) * 60 + (m || 0);
@@ -1585,6 +1593,7 @@ export const schedulingFlow: FlowDefinition = {
     // ── Select Date ──
     {
       id: 'select_date',
+      reshowAfterBack: reshowDateTimeAfterBack,
       async skipIf(ctx: FlowContext) {
         // Drop-off services (wig revamp, styling) don't need date/time
         const svcMeta = ctx.session.session_data._service_metadata as Record<string, unknown> | undefined;
@@ -1933,6 +1942,7 @@ export const schedulingFlow: FlowDefinition = {
     // ── Select Time ──
     {
       id: 'select_time',
+      reshowAfterBack: reshowDateTimeAfterBack,
       async skipIf(ctx: FlowContext) {
         // Drop-off services don't need time selection
         const svcMeta = ctx.session.session_data._service_metadata as Record<string, unknown> | undefined;
