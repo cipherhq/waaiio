@@ -11,13 +11,14 @@ import { readdirSync, readFileSync } from 'node:fs';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createPgSupabase } from '../../../lib/__tests__/helpers/pg-supabase';
 import { STAGING_SHARED_WHATSAPP_CHANNEL } from '../../../lib/channels/staging-whatsapp-routing';
-import { applySeed, buildSeedPlan, QA_PLAN_PERIOD_END, type EnsureOwner } from '../seed';
+import { applySeed, buildSeedPlan, KIND, QA_PLAN_PERIOD_END, qaId, SHOP_NO, type EnsureOwner } from '../seed';
 import { QA_SHOPS, QA_SHOP_IDS } from '../shops';
 
 const url = process.env.TEST_DATABASE_URL;
 if (!url) throw new Error('Disposable PostgreSQL required for the QA seed test (TEST_DATABASE_URL)');
 if (!['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname)) throw new Error('Disposable local PostgreSQL required');
 
+const QUICK_TRIM = qaId(KIND.service, SHOP_NO.salon, 2);
 const pool = new pg.Pool({ connectionString: url, max: 4 });
 const db = createPgSupabase(pool) as unknown as SupabaseClient;
 const q = async (sql: string, args: unknown[] = []) => (await pool.query(sql, args)).rows;
@@ -73,13 +74,13 @@ describe('QA-shop seed on the full schema', () => {
       [STAGING_SHARED_WHATSAPP_CHANNEL.id, STAGING_SHARED_WHATSAPP_CHANNEL.phoneDigits]);
     const report = await applySeed(db, ensureOwner, creds);
     expect(report).toHaveLength(4);
-    expect(await counts()).toEqual({ businesses: 4, products: 3, variants: 3, zones: 3, services: 2, staff: 1, seating: 2, bank: 1, subs: 4, caps: 10, wconfig: 4, owners: 4 });
+    expect(await counts()).toEqual({ businesses: 4, products: 3, variants: 3, zones: 3, services: 3, staff: 1, seating: 2, bank: 1, subs: 4, caps: 10, wconfig: 4, owners: 4 });
 
     const biz = await q(`SELECT id, name, slug, status::text, subscription_tier::text AS tier, country_code, payment_gateway, wa_method,
       assigned_channel_id, owner_id, metadata, payout_mode FROM businesses WHERE id = ANY($1::uuid[]) ORDER BY id`, [QA_SHOP_IDS]);
     expect(biz.map(b => [b.name, b.status, b.tier, b.country_code, b.payment_gateway])).toEqual([
       ['QA Kitchen', 'active', 'growth', 'NG', 'paystack'], ['QA Salon', 'active', 'business', 'US', 'stripe'],
-      ['QA Boutique', 'active', 'free', 'US', 'stripe'], ['QA Lounge', 'active', 'free', 'NG', 'paystack']]);
+      ['QA Boutique', 'active', 'free', 'US', 'stripe'], ['QA Lounge', 'active', 'business', 'NG', 'paystack']]);
     for (const b of biz) {
       expect(b.assigned_channel_id).toBe(STAGING_SHARED_WHATSAPP_CHANNEL.id);
       expect(b.wa_method).toBe('shared');
@@ -104,7 +105,7 @@ describe('QA-shop seed on the full schema', () => {
       expect([s.gateway, s.paystack_subscription_code, s.stripe_subscription_id, s.flutterwave_subscription_id]).toEqual([null, null, null, null]);
       if (s.plan !== 'free') expect(new Date(s.current_period_end).toISOString()).toBe(QA_PLAN_PERIOD_END);
     }
-    expect(subs.filter(s => s.plan !== 'free').map(s => s.business_id).sort()).toEqual([QA_SHOPS.kitchen.id, QA_SHOPS.salon.id].sort());
+    expect(subs.filter(s => s.plan !== 'free').map(s => s.business_id).sort()).toEqual([QA_SHOPS.kitchen.id, QA_SHOPS.salon.id, QA_SHOPS.lounge.id].sort());
   });
 
   it('has the fixtures the robots need: pickup item, deposit service with staff, an out-of-stock size, reservable tables', async () => {
@@ -118,6 +119,28 @@ describe('QA-shop seed on the full schema', () => {
     const sizes = await q(`SELECT v.label, v.stock_quantity FROM product_variants v JOIN products p ON p.id = v.product_id WHERE p.business_id = $1 ORDER BY v.sort_order`, [QA_SHOPS.boutique.id]);
     expect(sizes).toEqual([{ label: 'S', stock_quantity: 50 }, { label: 'M', stock_quantity: 50 }, { label: 'L', stock_quantity: 0 }]);
     expect((await q(`SELECT count(*)::int AS n FROM business_capabilities WHERE business_id = $1 AND capability = 'table_reservation'`, [QA_SHOPS.lounge.id]))[0].n).toBe(1);
+    // #1665 option A (Owner 2026-12-31): free Quick Trim, Kitchen's Pidgin, Boutique's one payment category.
+    expect((await q(`SELECT price::float AS price, deposit_amount::float AS dep FROM services WHERE id = $1`, [QUICK_TRIM]))[0]).toEqual({ price: 0, dep: 0 });
+    expect((await q('SELECT enabled_languages FROM ai_conversation_config WHERE business_id = $1', [QA_SHOPS.kitchen.id]))[0].enabled_languages).toEqual(['en', 'pcm']);
+    expect(await q(`SELECT name, price::float AS price, billing_type FROM services WHERE business_id = $1 AND is_active`, [QA_SHOPS.boutique.id]))
+      .toEqual([{ name: 'QA Payment', price: 15, billing_type: 'one_time' }]);
+  });
+
+  it('brings a shop seeded before the 2026-12-31 decision to the current plan, compare-and-set only', async () => {
+    // As the earlier seed left staging: Lounge free, Quick Trim 25.
+    await q(`UPDATE businesses SET subscription_tier = 'free' WHERE id = $1`, [QA_SHOPS.lounge.id]);
+    await q(`UPDATE subscriptions SET plan = 'free', current_period_end = now() + interval '30 days', metadata = '{"qa_seed":"1666"}' WHERE business_id = $1`, [QA_SHOPS.lounge.id]);
+    await q('UPDATE services SET price = 25 WHERE id = $1', [QUICK_TRIM]);
+    await applySeed(db, ensureOwner, creds);
+    expect((await q('SELECT subscription_tier::text AS t FROM businesses WHERE id = $1', [QA_SHOPS.lounge.id]))[0].t).toBe('business');
+    const [sub] = await q('SELECT plan::text AS plan, status::text AS status, amount, current_period_end, metadata FROM subscriptions WHERE business_id = $1', [QA_SHOPS.lounge.id]);
+    expect([sub.plan, sub.status, sub.amount, new Date(sub.current_period_end).toISOString(), sub.metadata.qa_seed]).toEqual(['business', 'active', 0, QA_PLAN_PERIOD_END, '1666']);
+    expect((await q('SELECT price::float AS p FROM services WHERE id = $1', [QUICK_TRIM]))[0].p).toBe(0);
+    // A value set by hand since (not the earlier seed's) is left alone.
+    await q('UPDATE services SET price = 30 WHERE id = $1', [QUICK_TRIM]);
+    await applySeed(db, ensureOwner, creds);
+    expect((await q('SELECT price::float AS p FROM services WHERE id = $1', [QUICK_TRIM]))[0].p).toBe(30);
+    await q('UPDATE services SET price = 0 WHERE id = $1', [QUICK_TRIM]);
   });
 
   it('is idempotent and never overwrites what a person changed since', async () => {

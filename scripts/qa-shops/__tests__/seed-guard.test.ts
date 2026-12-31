@@ -13,7 +13,7 @@ describe('seed plan', () => {
   const plan = buildSeedPlan();
   it('covers exactly the four shared QA shops, with the agreed countries and plans', () => {
     expect(plan.map(p => [p.shop.name, p.shop.country, p.tier])).toEqual([
-      ['QA Kitchen', 'NG', 'growth'], ['QA Salon', 'US', 'business'], ['QA Boutique', 'US', 'free'], ['QA Lounge', 'NG', 'free']]);
+      ['QA Kitchen', 'NG', 'growth'], ['QA Salon', 'US', 'business'], ['QA Boutique', 'US', 'free'], ['QA Lounge', 'NG', 'business']]);
     expect(plan.map(p => p.shop.id)).toEqual([...QA_SHOP_IDS]);
   });
   it('uses only fictional phones in the conversation tester\u2019s slice +1 202 555 0100–0189', () => {

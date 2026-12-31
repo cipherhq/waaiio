@@ -161,3 +161,90 @@ describe('seeded items by id (S15)', () => {
     expect(r).toMatchObject({ result: 'fixture-missing', step: 2, reason: 'seeded item prod_seeded_jollof is not offered' });
   });
 });
+
+describe('slice 4 step kinds (F6–F11, F13)', () => {
+  const button = (id: string): Reply => ({ type: 'buttons', text: 'Pick', buttons: [{ id, title: id }] });
+
+  it('skips the number\'s earlier replies, so a grouped chat never reads its predecessor\'s as its own', async () => {
+    const s = fakeStaging(echoBot);
+    // An earlier chat on the same number left replies behind, including a menu that would satisfy hiTurn.
+    await s.deps.send(phoneForChat(chat('c05', [], { group: 'G1' })), { kind: 'text', text: 'Hi' });
+    await s.deps.sleep(1_000);
+    const quiet = fakeStaging(() => []);
+    // Same stored history, but the bot no longer answers "Hi": only a stale read could pass.
+    const deps: RunnerDeps = { ...s.deps, send: quiet.deps.send };
+    const r = await runChat(chat('c19', [hiTurn], { group: 'G1' }), deps, OPTS);
+    expect(r).toMatchObject({ result: 'failed', step: 1, reason: 'no reply' });
+  });
+
+  it('ifOffered taps only when the previous replies offered the id, and skips the turn otherwise', async () => {
+    const bot = (offer: boolean): Script => (p, input) => {
+      if (input.kind === 'text' && input.text === 'Hi') return [{ after: 300, reply: offer ? button('browse_menu') : menu }];
+      if (input.kind === 'button' && input.id === 'browse_menu') return [{ after: 300, reply: menu }];
+      return echoBot(p, input);
+    };
+    const script = chat('c01', [
+      { send: { kind: 'text', text: 'Hi' }, expect: [] },
+      { send: { kind: 'button', id: 'browse_menu' }, expect: [], ifOffered: true },
+      { send: { kind: 'button', id: 'btn_shop' }, expect: [] },
+    ]);
+    for (const offer of [true, false]) {
+      const s = fakeStaging(bot(offer));
+      expect((await runChat(script, s.deps, OPTS)).result).toBe('passed');
+      expect(s.sent.some(x => x.input.kind === 'button' && x.input.id === 'browse_menu')).toBe(offer);
+    }
+  });
+
+  it('ifOffered on a text step fails closed', async () => {
+    const r = await runChat(chat('c01', [{ send: { kind: 'text', text: 'Hi' }, expect: [], ifOffered: true }]), fakeStaging(echoBot).deps, OPTS);
+    expect(r).toMatchObject({ result: 'failed', reason: 'runner error: FAIL-CLOSED: ifOffered applies to a button or row tap' });
+  });
+
+  it('prefix and pattern taps send the offered id; nothing offered fails the step', async () => {
+    const bot: Script = (p, input) => {
+      if (input.kind === 'text' && input.text === 'Hi') return [{ after: 300, reply: { type: 'list', text: 'Times', rows: [{ id: 'change_date', title: 'Change' }, { id: '14:30', title: '2:30' }] } }];
+      if (input.kind === 'row' && input.id === '14:30') return [{ after: 300, reply: button('date_2027-01-02') }];
+      if (input.kind === 'button' && input.id === 'date_2027-01-02') return [{ after: 300, reply: menu }];
+      return echoBot(p, input);
+    };
+    const s = fakeStaging(bot);
+    const ok = await runChat(chat('c08', [
+      { send: { kind: 'text', text: 'Hi' }, expect: [] },
+      { send: { kind: 'row', id: '^\\d{2}:\\d{2}$', pattern: true }, expect: [] },
+      { send: { kind: 'button', id: 'date_', prefix: true }, expect: [{ buttonIds: ['btn_shop'] }] },
+    ]), s.deps, OPTS);
+    expect(ok.result).toBe('passed');
+    expect(s.sent.map(x => (x.input.kind === 'text' ? x.input.text : x.input.id))).toEqual(['exit', 'Hi', '14:30', 'date_2027-01-02']);
+
+    const miss = await runChat(chat('c08', [
+      { send: { kind: 'text', text: 'Hi' }, expect: [] },
+      { send: { kind: 'button', id: 'txupdates_no:', prefix: true }, expect: [] },
+    ]), fakeStaging(bot).deps, OPTS);
+    expect(miss).toMatchObject({ result: 'failed', step: 2, reason: 'no button or row starting txupdates_no: was offered' });
+  });
+
+  it('forbid fails a turn whose replies contain the phrase, whatever else matched', async () => {
+    const r = await runChat(chat('c02', [{ send: { kind: 'text', text: 'Hi' }, expect: [], forbid: ['welcome'] }]), fakeStaging(echoBot).deps, OPTS);
+    expect(r).toMatchObject({ result: 'failed', step: 1, reason: 'reply contains "welcome"' });
+    const ok = await runChat(chat('c02', [{ send: { kind: 'text', text: 'Hi' }, expect: [], forbid: ['transfer reference received'] }]), fakeStaging(echoBot).deps, OPTS);
+    expect(ok.result).toBe('passed');
+  });
+
+  it('a pay step pays the link from the previous replies and collects what follows; no pay dep is a runner error', async () => {
+    const link: Reply = { type: 'text', text: 'Pay here https://checkout.example.test/pay/1' };
+    const bot: Script = (p, input) => (input.kind === 'text' && input.text === 'Hi' ? [{ after: 300, reply: link }] : echoBot(p, input));
+    const s = fakeStaging(bot);
+    const paid: Array<{ card: string; previous: string[] }> = [];
+    const deps: RunnerDeps = { ...s.deps, async pay(_phone, card, previous) {
+      paid.push({ card, previous: previous.map(r => r.text ?? '') });
+      await s.deps.send(_phone, { kind: 'text', text: 'Hi' }); // stands in for the webhook's reply
+    } };
+    const script = chat('c01', [
+      { send: { kind: 'text', text: 'Hi' }, expect: [] },
+      { send: { kind: 'pay', card: 'success' }, expect: [{ text: { phrases: ['pay here'] } }] },
+    ]);
+    expect((await runChat(script, deps, OPTS)).result).toBe('passed');
+    expect(paid).toEqual([{ card: 'success', previous: [link.text] }]);
+    expect(await runChat(script, fakeStaging(bot).deps, OPTS)).toMatchObject({ result: 'failed', reason: 'runner error: this run cannot pay a payment link' });
+  });
+});
