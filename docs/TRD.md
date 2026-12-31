@@ -158,10 +158,10 @@ Vercel Edge Network (CDN + Serverless)
 ## 8. Testing Strategy
 
 - **Unit tests:** 283 tests across 25 suites (Vitest). Run: `npm run test`
-- **E2E tests:** 42 tests across 4 files (Playwright + @antiwork/shortest). Run: `npm run test:e2e`
+- **E2E tests:** 42 tests across 4 files (Playwright). Run: `npm run test:e2e`
 - **Load testing:** Validated at 100 concurrent users via k6
 - **Security testing:** 4 rounds of audit (team review, full code audit, RLS/webhook deep dive, final auth audit)
-- **Key dependencies:** vitest ^4.1.4, @playwright/test ^1.60.0, @antiwork/shortest ^0.4.9
+- **Key dependencies:** vitest ^4.1.4, @playwright/test ^1.60.0
 
 ## 9. Key Technical Decisions
 
