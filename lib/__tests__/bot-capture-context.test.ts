@@ -4,8 +4,12 @@
  *    valid run id; anything else is null.
  *  - Labels nest (business inside run keeps the run) and never leak between concurrent requests.
  *  - enterCaptureRunForInbound resets the run id for each inbound message.
+ *  - Without the server's AsyncLocalStorage global, labels are null and calls still run.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { AsyncLocalStorage } from 'node:async_hooks';
+// Next.js puts AsyncLocalStorage on globalThis on the server; the capture labels use that global.
+Object.assign(globalThis, { AsyncLocalStorage });
 import {
   currentCaptureLabels, enterCaptureRunForInbound, inboundMessageIdForRun, runIdFromInboundMessageId,
   withCaptureBusiness, withCaptureRun,
@@ -70,5 +74,21 @@ describe('label scope', () => {
       return out;
     })();
     expect(seen).toEqual(['r7', null, 'r8']);
+  });
+});
+
+describe('without the server global (a browser bundle)', () => {
+  it('labels are null and every wrapped call still runs', async () => {
+    const saved = (globalThis as { AsyncLocalStorage?: unknown }).AsyncLocalStorage;
+    delete (globalThis as { AsyncLocalStorage?: unknown }).AsyncLocalStorage;
+    try {
+      vi.resetModules();
+      const c = await import('@/lib/bot-capture/capture-context');
+      c.enterCaptureRunForInbound('wamid.convo-tester.r1.x');
+      expect(c.withCaptureRun('r1', () => c.withCaptureBusiness(BIZ, () => c.currentCaptureLabels()))).toEqual({ runId: null, businessId: null });
+    } finally {
+      Object.assign(globalThis, { AsyncLocalStorage: saved });
+      vi.resetModules();
+    }
   });
 });

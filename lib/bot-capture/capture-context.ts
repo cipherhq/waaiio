@@ -10,8 +10,13 @@
  *
  * Labels only: they are read by the capture switch and stored with a captured row. Nothing
  * else reads them, and they change no routing, billing or authority decision.
+ *
+ * No `node:async_hooks` import: the send path is also bundled into client pages (through
+ * channel-resolver), and webpack cannot bundle `node:` modules there. Next.js puts
+ * `AsyncLocalStorage` on `globalThis` on the server (next/dist/server/node-environment-baseline),
+ * so the store is built from that on first use. Where it is absent (a browser bundle, or a
+ * test that does not provide it) labels are simply null and every send runs unchanged.
  */
-import { AsyncLocalStorage } from 'node:async_hooks';
 
 export interface CaptureLabels {
   runId: string | null;
@@ -24,7 +29,19 @@ export const CONVO_TESTER_INBOUND_PREFIX = 'wamid.convo-tester.';
 const RUN_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-const labels = new AsyncLocalStorage<CaptureLabels>();
+interface LabelStore {
+  run<R>(store: CaptureLabels, fn: () => R): R;
+  getStore(): CaptureLabels | undefined;
+  enterWith(store: CaptureLabels): void;
+}
+let labels: LabelStore | null = null;
+function store(): LabelStore | null {
+  if (!labels) {
+    const Ctor = (globalThis as { AsyncLocalStorage?: new () => LabelStore }).AsyncLocalStorage;
+    if (Ctor) labels = new Ctor();
+  }
+  return labels;
+}
 
 export function isCaptureRunId(value: unknown): value is string {
   return typeof value === 'string' && RUN_ID.test(value);
@@ -48,19 +65,22 @@ export function inboundMessageIdForRun(runId: string, suffix: string): string {
 
 /** The labels in force for the current send (null where unknown). */
 export function currentCaptureLabels(): CaptureLabels {
-  const l = labels.getStore();
+  const l = store()?.getStore();
   return { runId: l?.runId ?? null, businessId: l?.businessId ?? null };
 }
 
 /** Runs `fn` with `businessId` (a uuid, else null) added to the labels in force; the run id is kept. */
 export function withCaptureBusiness<T>(businessId: string | null | undefined, fn: () => T): T {
+  const s = store();
+  if (!s) return fn();
   const outer = currentCaptureLabels();
-  return labels.run({ runId: outer.runId, businessId: businessId && UUID.test(businessId) ? businessId : null }, fn);
+  return s.run({ runId: outer.runId, businessId: businessId && UUID.test(businessId) ? businessId : null }, fn);
 }
 
 /** Runs `fn` with a run id (validated, else null) in force. For the in-process harness. */
 export function withCaptureRun<T>(runId: string | null | undefined, fn: () => T): T {
-  return labels.run({ runId: isCaptureRunId(runId) ? runId : null, businessId: null }, fn);
+  const s = store();
+  return s ? s.run({ runId: isCaptureRunId(runId) ? runId : null, businessId: null }, fn) : fn();
 }
 
 /**
@@ -69,5 +89,5 @@ export function withCaptureRun<T>(runId: string | null | undefined, fn: () => T)
  * to the next). The id comes from the signed request body, after the signature check.
  */
 export function enterCaptureRunForInbound(messageId: unknown): void {
-  labels.enterWith({ runId: runIdFromInboundMessageId(messageId), businessId: null });
+  store()?.enterWith({ runId: runIdFromInboundMessageId(messageId), businessId: null });
 }

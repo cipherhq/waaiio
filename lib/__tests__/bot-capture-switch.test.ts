@@ -14,6 +14,9 @@
  *  - Capture failure throws and never falls back to Meta.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AsyncLocalStorage } from 'node:async_hooks';
+// Next.js puts AsyncLocalStorage on globalThis on the server; the capture labels use that global.
+Object.assign(globalThis, { AsyncLocalStorage });
 
 const m = vi.hoisted(() => ({
   logs: [] as Array<[string, unknown[]]>,

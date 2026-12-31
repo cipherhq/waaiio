@@ -4,6 +4,9 @@
 // the bot itself are mocked boundaries, as in customer-suspension-webhook-1103.test.ts.
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
+import { AsyncLocalStorage } from 'node:async_hooks';
+// Next.js puts AsyncLocalStorage on globalThis on the server; the capture labels use that global.
+Object.assign(globalThis, { AsyncLocalStorage });
 import { buildSignedRequest, signBody } from '@/scripts/bot-convo-tester/payload';
 import type { TurnInput } from '@/scripts/bot-convo-tester/types';
 
