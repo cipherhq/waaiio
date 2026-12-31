@@ -1,0 +1,602 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:private.bot_captures.business_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "jsonb"
+   },
+   "after_sha256": "64b143d87ef79d9abd82ed81c440484a73ca388318df93824a5f1157fd70c590",
+   "identity": "column:private.bot_captures.buttons",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "clock_timestamp()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "eafc3f546168b8528335b06c2ae72563b55065f0f898dbb9983b2cf3e7620ef8",
+   "identity": "column:private.bot_captures.captured_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:private.bot_captures.footer",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:private.bot_captures.header",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "a",
+    "notnull": true,
+    "type": "bigint"
+   },
+   "after_sha256": "fb71eff5142830a2e1e6316fadf091537d6204a0492697ce5790008e581650bd",
+   "identity": "column:private.bot_captures.id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:private.bot_captures.media_url",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:private.bot_captures.message_type",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:private.bot_captures.phone_number_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:private.bot_captures.recipient",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "jsonb"
+   },
+   "after_sha256": "64b143d87ef79d9abd82ed81c440484a73ca388318df93824a5f1157fd70c590",
+   "identity": "column:private.bot_captures.rows",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:private.bot_captures.run_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:private.bot_captures.text",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (buttons IS NULL OR jsonb_typeof(buttons) = 'array'::text)",
+    "validated": true
+   },
+   "after_sha256": "65b5630fe038d110b6203f4f0b84856a5c64fe6e140e04b0bc8b02077e8e9345",
+   "identity": "constraint:private.bot_captures.bot_captures_buttons_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (isfinite(captured_at))",
+    "validated": true
+   },
+   "after_sha256": "ddf742b4b00d000de4cf7ad3a2a077b8ff0f33704abfcc83e88b1d858d58f480",
+   "identity": "constraint:private.bot_captures.bot_captures_captured_at_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (footer IS NULL OR length(footer) <= 1024)",
+    "validated": true
+   },
+   "after_sha256": "9aeab1b9c249bfd7cc930af4638880498beab94f2dd921cb604392c51398f3be",
+   "identity": "constraint:private.bot_captures.bot_captures_footer_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (header IS NULL OR length(header) <= 1024)",
+    "validated": true
+   },
+   "after_sha256": "200f0aab789b75a7b3b3963ecedea86a26017322b4f4962b09a64d99ca43bb68",
+   "identity": "constraint:private.bot_captures.bot_captures_header_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (media_url IS NULL OR length(media_url) <= 2048)",
+    "validated": true
+   },
+   "after_sha256": "03d4712cf6a19cc601415fac384a178174fcbfa284cb64c28de740f50f58bb1d",
+   "identity": "constraint:private.bot_captures.bot_captures_media_url_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (message_type = ANY (ARRAY['text'::text, 'buttons'::text, 'list'::text, 'image'::text, 'document'::text, 'audio'::text, 'template'::text, 'other'::text]))",
+    "validated": true
+   },
+   "after_sha256": "90115be31ad01e76117619ea005afa03daa47d8ef6ff342d950c6dc4ed434c46",
+   "identity": "constraint:private.bot_captures.bot_captures_message_type_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (phone_number_id ~ '^[0-9]{1,30}$'::text)",
+    "validated": true
+   },
+   "after_sha256": "c0bdda1359410a7d5d74f57501df70402b02464d91675b5466be11ab40b0ceb4",
+   "identity": "constraint:private.bot_captures.bot_captures_phone_number_id_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (id)",
+    "validated": true
+   },
+   "after_sha256": "ceeed3e1b6b0f71197286468986349d099d90ea1af0bc7dc10eec8147ca0bd38",
+   "identity": "constraint:private.bot_captures.bot_captures_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (recipient ~ '^\\+1202555(01[0-9][0-9])$'::text)",
+    "validated": true
+   },
+   "after_sha256": "6cd292a2210b1d7599d233b29325132125ac57bebf33de32da5c3b413fc8459a",
+   "identity": "constraint:private.bot_captures.bot_captures_recipient_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (rows IS NULL OR jsonb_typeof(rows) = 'array'::text)",
+    "validated": true
+   },
+   "after_sha256": "5f5bb058f63055e132c83b866df49fca4b098ab4009e81f208914ae32886460b",
+   "identity": "constraint:private.bot_captures.bot_captures_rows_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (run_id IS NULL OR run_id ~ '^[A-Za-z0-9_-]{1,64}$'::text)",
+    "validated": true
+   },
+   "after_sha256": "a8f14774155fd7d298050e2447880395fd37c4aeafbd214d7d4e886b2fba93bd",
+   "identity": "constraint:private.bot_captures.bot_captures_run_id_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (text IS NULL OR length(text) <= 8192)",
+    "validated": true
+   },
+   "after_sha256": "18c6d11efea1b1c9d1d8fcd54fe04f3110bfacde3057a8631787847e251a5a32",
+   "identity": "constraint:private.bot_captures.bot_captures_text_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_recipient text, p_after_id bigint, p_since timestamp with time zone",
+    "body_sha256": "6c94ab0979e3c75216b9dd09ecde2a0e95a1e76dd650a9001cc77d088659d5ef",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "TABLE(id bigint, captured_at timestamp with time zone, run_id text, business_id uuid, message_type text, text text, header text, footer text, buttons jsonb, rows jsonb, media_url text)",
+    "strict": false,
+    "volatility": "s"
+   },
+   "after_sha256": "4a5e9cc8a3546d2d9d4e204ad53ebff5ebcc26eb3798bd966f090b8feda3c7d9",
+   "identity": "function:private.read_bot_captures(p_recipient text, p_after_id bigint, p_since timestamp with time zone)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_recipient text, p_phone_number_id text, p_message_type text, p_text text, p_header text, p_footer text, p_buttons jsonb, p_rows jsonb, p_media_url text, p_run_id text, p_business_id uuid",
+    "body_sha256": "903dbbb7fede622cd278b8b168fd0ac109f76d486da410d8b93e484492a78c55",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "bigint",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "d99e8e5e8823fe292604747ab2bae19fa4ebf3d9532df2067d79f5562fafe097",
+   "identity": "function:private.record_bot_capture(p_recipient text, p_phone_number_id text, p_message_type text, p_text text, p_header text, p_footer text, p_buttons jsonb, p_rows jsonb, p_media_url text, p_run_id text, p_business_id uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_recipient text, p_after_id bigint, p_since timestamp with time zone",
+    "body_sha256": "37039f778f96dbec31ae132d090fb6ac8c4989f8f39a83a977ecc8ce9b7aaab3",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "TABLE(id bigint, captured_at timestamp with time zone, run_id text, business_id uuid, message_type text, text text, header text, footer text, buttons jsonb, rows jsonb, media_url text)",
+    "strict": false,
+    "volatility": "s"
+   },
+   "after_sha256": "8121469d04d0156e6fbc2c22e9ced11cb962d85d118f8010c18f5200ec04eb79",
+   "identity": "function:public.read_bot_captures(p_recipient text, p_after_id bigint, p_since timestamp with time zone)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_recipient text, p_phone_number_id text, p_message_type text, p_text text, p_header text, p_footer text, p_buttons jsonb, p_rows jsonb, p_media_url text, p_run_id text, p_business_id uuid",
+    "body_sha256": "c7dd3922eb7ed734c560d9c4cc2cd5d69fbf5e1300d984f4ca7af242b37e0f9c",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "bigint",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "18d2967e48664d22b960e7243d520777728ea4b8c20cb9c72d9ecc812e8d0ec5",
+   "identity": "function:public.record_bot_capture(p_recipient text, p_phone_number_id text, p_message_type text, p_text text, p_header text, p_footer text, p_buttons jsonb, p_rows jsonb, p_media_url text, p_run_id text, p_business_id uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE INDEX bot_captures_captured_at ON private.bot_captures USING btree (captured_at)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": false,
+    "valid": true
+   },
+   "after_sha256": "a019274af1b243081bdb15773d1ecb8663b7652d4e66376a815dda5abfbf05f6",
+   "identity": "index:private.bot_captures.bot_captures_captured_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX bot_captures_pkey ON private.bot_captures USING btree (id)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "fa313c128a6ffea92a2c3dbeecfae3df79288fc1b1e15344b5e7baa32219609c",
+   "identity": "index:private.bot_captures.bot_captures_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE INDEX bot_captures_recipient_id ON private.bot_captures USING btree (recipient, id)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": false,
+    "valid": true
+   },
+   "after_sha256": "9b9f99cedd43d4be4d5660988a4abe634bd97be730dd4a5e489fc88a48141d73",
+   "identity": "index:private.bot_captures.bot_captures_recipient_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "6b722d3876a2af283d24bc0953bfcba08b5434813e06d428ab00c1809389b269",
+   "identity": "table:private.bot_captures",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "USAGE"
+     }
+    ],
+    "force_rls": false,
+    "kind": "S",
+    "owner": "postgres",
+    "rls": false,
+    "view": null
+   },
+   "after_sha256": "5899fcfeeeabc709b19558ead5cbc2044ae18cbd61878b74cb582778bcaa6406",
+   "identity": "table:private.bot_captures_id_seq",
+   "operation": "add"
+  }
+ ],
+ "migration": "720_bot_capture_store.sql",
+ "migration_sha256": "feb6c5ff44d254d57b9c0737ade780b1208b47a0efef61fdd5ae5141350976a3",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}

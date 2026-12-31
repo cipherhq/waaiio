@@ -35,6 +35,7 @@ import { LOCATION_PIN_TEXT, UNSUPPORTED_MEDIA_TEXT, validLocationPin } from '@/l
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { ResolvedChannel } from '@/lib/channels/channel-resolver';
 import type { CountryCode, PaymentGatewayName } from '@/lib/constants';
+import { enterCaptureRunForInbound } from '@/lib/bot-capture/capture-context';
 
 /**
  * POST /api/webhook/meta-cloud
@@ -603,6 +604,8 @@ export async function POST(request: NextRequest) {
         const guardedSender = createDeadlineGuardedSender(resolved.sender, t0);
 
         for (const msg of messages) {
+          // #1665 S5: a tester message's run id labels any staging capture this message causes.
+          enterCaptureRunForInbound(msg.id);
           const source = msg.from;
           const msgLog = log.withContext({ from: source });
 

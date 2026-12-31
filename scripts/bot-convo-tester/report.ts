@@ -3,7 +3,8 @@
  *
  * - Summary: a markdown table (chat, area, result, failing step) plus, per failure, the step,
  *   what the customer sent, what was expected and what the bot actually sent.
- * - Artifact: JSON with full turn transcripts. Any run of 8+ digits that is not a number in this
+ * - Artifact: JSON with full turn transcripts. Every string value is scrubbed: any run of 8+
+ *   digits (also written with spaces, dashes, dots or brackets) that is not a number in this
  *   tester's reserved range is removed, so no real phone number can leave in a report.
  * - Issue: one per failing run, titled "Bot convo tester: N failing chats @ <sha8>" (deduped by
  *   that title in the workflow).
@@ -42,18 +43,32 @@ export function verdict(results: ChatResult[], ctx: Pick<RunContext, 'canary'>):
     return { passed: results.length > 0 && failing.length === 0 && !results.some(r => r.id === CANARY_CHAT), failing };
   }
   const canary = results.find(r => r.id === CANARY_CHAT);
-  const canaryCaught = canary?.result === 'failed' && canary.step !== undefined;
+  // Caught only by a real mismatch at a scripted step: never the step-0 reset, never a runner error.
+  const canaryCaught = canary?.result === 'failed' && canary.step !== undefined && canary.step >= 1
+    && !(canary.reason ?? '').startsWith('runner error');
   return { passed: canaryCaught && failing.length === 0 && realChats(results).length > 0, failing, canaryCaught };
 }
 
 export const issueTitle = (failingCount: number, sha: string) =>
   `Bot convo tester: ${failingCount} failing chat${failingCount === 1 ? '' : 's'} @ ${sha.slice(0, 8)}`;
 
-const PHONE_LIKE = /\+?\d{8,}/g;
+/** 8+ digits, optionally written with spaces, dashes, dots or brackets between them (+234 801-234 5678). */
+const PHONE_LIKE = /\+?\d(?:[ .()-]{0,2}\d){7,}/g;
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
-/** Removes every 8+ digit run that is not a number in this tester's reserved range (F16). */
+/** Removes every phone-like digit run that is not a number in this tester's reserved range (F16). */
 export function redactNumbers(s: string): string {
-  return s.replace(PHONE_LIKE, m => (inSubRange(m, 'convo-tester') ? m : '[number removed]'));
+  return s.replace(PHONE_LIKE, m => (inSubRange(m, 'convo-tester') || ISO_DATE.test(m) ? m : '[number removed]'));
+}
+
+/** Redacts every string value, keeping keys and non-string values (ids, `seq`) as they are. */
+function redactStrings(value: unknown): unknown {
+  if (typeof value === 'string') return redactNumbers(value);
+  if (Array.isArray(value)) return value.map(redactStrings);
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([k, v]) => [k, redactStrings(v)]));
+  }
+  return value;
 }
 
 /** One markdown table cell: backslashes escaped first, then pipes, so bot text cannot break the table. */
@@ -111,7 +126,7 @@ export function summaryMarkdown(results: ChatResult[], ctx: RunContext, v: RunVe
 /** The JSON artifact: full transcripts, reserved numbers only, no secrets or tokens. */
 export function artifactJson(results: ChatResult[], ctx: RunContext, v: RunVerdict): string {
   // Only the transcripts are scrubbed: the build SHA and the run link are fixed-format metadata.
-  const chats = JSON.parse(redactNumbers(JSON.stringify(results))) as ChatResult[];
+  const chats = redactStrings(results) as ChatResult[];
   return JSON.stringify({ label: ctx.canary ? 'CANARY' : 'RUN', build: ctx.sha, run_url: ctx.runUrl, passed: v.passed, chats }, null, 2);
 }
 
@@ -130,6 +145,8 @@ export function buildTesterAlert(results: ChatResult[] | null, ctx: RunContext, 
     if (verdict(results, ctx).passed) return null;
     failing = realChats(results).filter(r => r.result !== 'passed').map(r => r.id);
   }
+  // A failed run with no failing real chat (c00 in a normal run, or no chats) has no chat to name.
+  if (failing.length === 0) return null;
   if (!RUN_URL_PATTERN.test(ctx.runUrl)) throw new Error('Run link is not a GitHub Actions run of this repository');
   const body = { status: 'failed', checks: failing, failed: failing.length, total: real.length, where: 'staging', build: ctx.sha, run_url: ctx.runUrl };
   const parsed = parseAlertBody('convo-tester', body);
@@ -156,7 +173,10 @@ export async function alertOnce(
   fetchImpl: typeof fetch = fetch,
 ): Promise<string | undefined> {
   const body = buildTesterAlert(results, ctx, plannedChats);
-  if (!body) return undefined;
+  if (!body) {
+    if (ctx.canary || results === null || verdict(results, ctx).passed) return undefined;
+    return 'No WhatsApp alert: the run failed without a failing chat (the canary chat ran in a normal run, or no chat ran).';
+  }
   return ALERT_LINE[await postAlert(body, token, fetchImpl)];
 }
 

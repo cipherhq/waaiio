@@ -10,6 +10,7 @@
 
 import { logger } from '@/lib/logger';
 import { MetaApiError } from './meta-api-error';
+import { captureSend, captureTripwire, shouldCapture } from '@/lib/bot-capture/capture-switch';
 import * as flowAssets from '@/lib/whatsapp-forms/meta-flow-asset';
 import { partyRsvpFormsEnabled } from '@/lib/whatsapp-forms/release-gate';
 import { fetchUploadSource, isUploadSourceAllowed, MEDIA_UPLOAD_BUDGET_MS, nextUploadSliceMs, type UploadMediaKind } from './media-upload';
@@ -880,6 +881,10 @@ export class MetaCloudService {
   // ── Private: API Call Helper ──
 
   private async callApi(endpoint: string, body: Record<string, unknown>): Promise<CloudApiResponse> {
+    // #1665 S2: staging-only capture of sends to the reserved fictional range; off unless all
+    // three conditions hold (lib/bot-capture/capture-switch.ts). Never reached for real numbers.
+    captureTripwire();
+    if (shouldCapture(endpoint, body)) return captureSend(this.phoneNumberId, body);
     const t0 = Date.now();
     const res = await fetch(`${this.baseUrl}${endpoint}`, {
       method: 'POST',

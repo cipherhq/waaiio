@@ -4,6 +4,9 @@
 // the bot itself are mocked boundaries, as in customer-suspension-webhook-1103.test.ts.
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
+import { AsyncLocalStorage } from 'node:async_hooks';
+// Next.js puts AsyncLocalStorage on globalThis on the server; the capture labels use that global.
+Object.assign(globalThis, { AsyncLocalStorage });
 import { buildSignedRequest, signBody } from '@/scripts/bot-convo-tester/payload';
 import type { TurnInput } from '@/scripts/bot-convo-tester/types';
 
@@ -91,6 +94,22 @@ describe('#1665 F4: signed tester payload through the real webhook route', { tim
     const res = await post(req.body.replace('"Hi"', '"Hello"'), req.headers['x-hub-signature-256']);
     expect(res.status).toBe(401);
     expect(handleMessage).not.toHaveBeenCalled();
+  });
+
+  it('S5: a run id in the signed inbound message id is in force while the bot handles that message, and only that one', async () => {
+    const seen: unknown[] = [];
+    handleMessage.mockImplementation(async () => {
+      const { currentCaptureLabels } = await import('@/lib/bot-capture/capture-context');
+      seen.push(currentCaptureLabels().runId);
+    });
+    const withRun = buildSignedRequest({ kind: 'text', text: 'Hi' }, { from: CUSTOMER, phoneNumberId: PNID, runId: 'gh-777-1' }, KEY);
+    expect(withRun.messageId.startsWith('wamid.convo-tester.gh-777-1.')).toBe(true);
+    expect((await post(withRun.body, withRun.headers['x-hub-signature-256'])).status).toBe(200);
+    const plain = buildSignedRequest({ kind: 'text', text: 'Hi' }, { from: CUSTOMER, phoneNumberId: PNID }, KEY);
+    expect((await post(plain.body, plain.headers['x-hub-signature-256'])).status).toBe(200);
+    const forged = buildSignedRequest({ kind: 'text', text: 'Hi' }, { from: CUSTOMER, phoneNumberId: PNID, messageId: 'wamid.convo-tester.bad id!.x' }, KEY);
+    expect((await post(forged.body, forged.headers['x-hub-signature-256'])).status).toBe(200);
+    expect(seen).toEqual(['gh-777-1', null, null]);
   });
 
   it('signBody matches the route\u2019s own sha256= HMAC format', () => {

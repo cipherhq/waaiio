@@ -6,6 +6,8 @@
  */
 
 import { MetaCloudService, type MetaCloudCredentials } from './meta-cloud';
+import { isCapturedMessageId } from '@/lib/bot-capture/capture-switch';
+import { withCaptureBusiness } from '@/lib/bot-capture/capture-context';
 import { MetaApiError } from './meta-api-error';
 import { isCircuitOpen, recordSuccess, recordFailure, CircuitBreakerOpenError } from '@/lib/circuit-breaker';
 import { PreEmissionRecoveryError } from './pre-emission-error';
@@ -639,11 +641,17 @@ export class MetaCloudSender implements MessageSender {
     } : undefined;
     try {
       if (recheckBeforeMessage) await recheckBeforeMessage();
-      const result = await providerCall(recheckBeforeMessage);
+      // #1665 S5: label a staging capture with the bound business (read only by the capture switch).
+      const result = await withCaptureBusiness(this._businessId || null, () => providerCall(recheckBeforeMessage));
 
       // 5. Link WAMID on success
       if (attemptId && this._supabase && result.messageId) {
         await markAccepted(this._supabase, attemptId, result.messageId);
+      }
+      // #1665 S16: a staging capture (synthetic `captured.` id, never sent to Meta) releases its
+      // reservation at once; no Meta status will ever charge it, and it is never marked delivered.
+      if (attemptId && wasReserved && isCapturedMessageId(result.messageId)) {
+        await settleAttempt(attemptId, 'released');
       }
       if (warnAfterSend && this._businessId) queueReplyWarning(this._businessId);
       return result;
