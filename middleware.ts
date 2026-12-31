@@ -127,6 +127,25 @@ function checkMiddlewareRateLimit(ip: string, limit: number, windowMs: number): 
   return entry.count <= limit;
 }
 
+/**
+ * The configured storefront origin (NEXT_PUBLIC_SHOP_URL, e.g. https://waaiio.shop) and its
+ * www/apex twin, for the CSRF origin list. Empty when the shop domain is not configured, so
+ * nothing widens until the storefront actually moves there. A malformed value adds nothing.
+ */
+function shopDomainOrigins(): string[] {
+  const raw = process.env.NEXT_PUBLIC_SHOP_URL?.trim();
+  if (!raw) return [];
+  let origin: string;
+  try {
+    origin = new URL(raw).origin;
+  } catch {
+    return [];
+  }
+  if (!origin.startsWith('https://') && !origin.startsWith('http://localhost')) return [];
+  const twin = origin.includes('://www.') ? origin.replace('://www.', '://') : origin.replace('://', '://www.');
+  return [origin, twin];
+}
+
 export async function middleware(request: NextRequest) {
   // Staging: block all crawlers and publish no sitemap.
   if (isStagingTestMode()) {
@@ -195,6 +214,9 @@ export async function middleware(request: NextRequest) {
       'https://admin-staging.waaiio.com',
       'http://localhost:3000',
       'http://localhost:8083',
+      // The storefront's own domain (waaiio.shop): its checkout, cart and consent calls
+      // come from that origin once shop links move there.
+      ...shopDomainOrigins(),
     ];
     if (origin && !allowedOrigins.includes(origin)) {
       return new NextResponse(JSON.stringify({ error: 'Forbidden' }), {
