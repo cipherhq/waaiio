@@ -51,6 +51,25 @@ export const hasButtonId = (r: CapturedReply, id: string) => (r.buttons ?? []).s
 export const hasRowId = (r: CapturedReply, id: string) => (r.rows ?? []).some(row => row.id === id);
 const hasAnyId = (r: CapturedReply, id: string) => hasButtonId(r, id) || hasRowId(r, id);
 
+/** The newest offered button or row id that passes `test`, or null. */
+export function offeredIdMatching(replies: CapturedReply[], test: (id: string) => boolean): string | null {
+  for (const r of [...replies].reverse()) {
+    const ids = [...(r.buttons ?? []), ...(r.rows ?? [])].map(x => x.id).reverse();
+    const hit = ids.find(test);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+/** The newest offered button or row id that starts with `prefix`, or null. */
+export const offeredIdWithPrefix = (replies: CapturedReply[], prefix: string) => offeredIdMatching(replies, id => id.startsWith(prefix));
+
+/** The first phrase any reply contains, after the same normalisation as `phrases`, or null. */
+export function forbiddenPhrase(replies: CapturedReply[], phrases: string[]): string | null {
+  const texts = replies.map(r => normaliseText(`${r.text ?? ''} ${r.footer ?? ''}`));
+  return phrases.find(p => texts.some(t => t.includes(normaliseText(p)))) ?? null;
+}
+
 const POWERED_BY = 'powered by waaiio';
 export const showsPoweredBy = (r: CapturedReply) =>
   normaliseText(`${r.footer ?? ''} ${r.text ?? ''}`).includes(POWERED_BY);
@@ -60,8 +79,10 @@ export function mismatch(reply: CapturedReply, e: Expectation): string | null {
   if (e.type && reply.type !== e.type) return `expected a ${e.type} message, got ${reply.type}`;
   for (const id of e.buttonIds ?? []) if (!hasButtonId(reply, id)) return `missing button id ${id}`;
   for (const id of e.rowIds ?? []) if (!hasRowId(reply, id)) return `missing list row id ${id}`;
+  for (const p of e.idPrefixes ?? []) if (!offeredIdWithPrefix([reply], p)) return `missing an id starting ${p}`;
   for (const id of e.absentIds ?? []) if (hasAnyId(reply, id)) return `unexpected id ${id}`;
   if (e.text && !matchesText(reply.text, e.text)) return 'text does not match';
+  if (e.header !== undefined && reply.header !== e.header) return `header is not "${e.header}"`;
   if (e.poweredBy === 'present' && !showsPoweredBy(reply)) return '"Powered by Waaiio" missing';
   if (e.poweredBy === 'absent' && showsPoweredBy(reply)) return '"Powered by Waaiio" shown where the plan hides it';
   return null;
@@ -73,7 +94,9 @@ export function describeExpectation(e: Expectation): string {
   if (e.type) bits.push(e.type);
   if (e.buttonIds?.length) bits.push(`buttons [${e.buttonIds.join(', ')}]`);
   if (e.rowIds?.length) bits.push(`rows [${e.rowIds.join(', ')}]`);
+  if (e.idPrefixes?.length) bits.push(`ids starting [${e.idPrefixes.join(', ')}]`);
   if (e.absentIds?.length) bits.push(`not [${e.absentIds.join(', ')}]`);
+  if (e.header !== undefined) bits.push(`header "${e.header}"`);
   if (e.text) bits.push('template' in e.text ? `text "${e.text.template}"` : `phrases [${e.text.phrases.join(', ')}]`);
   if (e.poweredBy) bits.push(`Powered by Waaiio ${e.poweredBy}`);
   return bits.join('; ') || 'any reply';

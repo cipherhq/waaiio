@@ -17,7 +17,7 @@
 import { RUN_URL_PATTERN, parseAlertBody, type AlertBody } from '../../lib/robot-alert/contract';
 import { inSubRange } from '../../lib/bot-capture/reserved-range';
 import { postAlert, type PostOutcome } from '../robot/report';
-import type { CapturedReply, ChatResult, TurnInput } from './types';
+import type { CapturedReply, ChatResult, StepInput } from './types';
 
 export const CANARY_CHAT = 'c00';
 
@@ -74,8 +74,9 @@ function redactStrings(value: unknown): unknown {
 /** One markdown table cell: backslashes escaped first, then pipes, so bot text cannot break the table. */
 export const cell = (s: string) => redactNumbers(s).replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\s+/g, ' ').trim();
 
-function sentLabel(input: TurnInput): string {
+function sentLabel(input: StepInput): string {
   if (input.kind === 'text') return `typed "${input.text}"`;
+  if (input.kind === 'pay') return `paid the link with the ${input.card === 'success' ? 'success' : 'declined'} test card`;
   return `${input.kind === 'button' ? 'tapped button' : 'picked row'} \`${input.id}\``;
 }
 
