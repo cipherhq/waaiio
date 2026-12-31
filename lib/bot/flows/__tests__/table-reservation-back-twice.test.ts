@@ -76,6 +76,27 @@ describe('table reservation: "back" twice', () => {
     expect(session.session_data.date).toBe('2099-01-12');
   });
 
+  it('after back, back, the same date again shows the time list, not guest count with the old time', async () => {
+    stubPrompts();
+    vi.spyOn(dateStep, 'skipIf').mockResolvedValue(true);
+    vi.spyOn(guestsStep, 'skipIf').mockResolvedValue(false);
+    vi.spyOn(dateStep, 'validate').mockResolvedValue({ valid: true, data: { date: '2099-01-10' } });
+    const { session, send } = harness('select_quantity',
+      ['select_capability', 'select_table', 'select_date', 'select_time', 'select_quantity']);
+
+    await send('back');
+    expect(session.session_data.time).toBe('19:00'); // still shown on the time list
+    await send('back');
+    expect(session.current_step).toBe('select_date');
+    expect(session.session_data.time).toBeUndefined();
+    expect(session.session_data.date).toBe('2099-01-10');
+
+    // Real select_time.skipIf: no saved time, so the time list is shown.
+    await send('date_2099-01-10');
+    expect(session.current_step).toBe('select_time');
+    expect(timeStep.prompt).toHaveBeenCalled();
+  });
+
   it('a single "back" still works, and "back" on the first step says it is the beginning', async () => {
     stubPrompts();
     vi.spyOn(timeStep, 'skipIf').mockResolvedValue(false);

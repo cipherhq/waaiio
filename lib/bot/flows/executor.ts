@@ -50,6 +50,14 @@ import { CARD_PIN_LOG_MASK, isAwaitingCardPin } from '@/lib/bot/card-pin-guard';
 // Navigation words like "back" should NOT be intercepted on these steps.
 const FREE_TEXT_STEPS = ['collect_name', 'collect_other_name', 'collect_email', 'special_requests', 'review_text', 'enter_amount', 'collect_address', 'queue_collect_name', 'select_business_suggestion', 'enter_referral_code', 'collect_pickup_address', 'collect_dropoff_address', 'collect_package_description', 'collect_venue', 'enter_promo_code', 'save_card_pin', 'verify_card_pin', 'chat_handoff', 'chat_start'];
 
+// The scheduling date and time steps skip themselves when their answer is saved.
+// "Back" past one of them drops that answer, so going forward again shows the
+// picker instead of reusing the answer the customer went back from.
+const BACK_CLEARS_ANSWER: Readonly<Record<string, readonly string[]>> = {
+  select_date: ['date'],
+  select_time: ['time'],
+};
+
 // These saved-card PIN waits return to an informational or input prompt. A
 // genuine Back must abandon the unsubmitted PIN challenge, so re-confirming
 // can produce a fresh offer. Scheduling's separate saved_card_prompt has a
@@ -585,11 +593,14 @@ export class FlowExecutor {
       const history = (session.session_data._step_history as string[]) || [];
       if (history.length >= 2) {
         // Pop current step, get previous
-        history.pop();
+        const leftStep = history.pop();
         const prevStep = history[history.length - 1];
         session.session_data._step_history = history;
         if (stepId === 'select_service') clearServiceCatalogState(session.session_data, true);
         const data = session.session_data;
+        if (leftStep && leftStep !== prevStep) {
+          for (const key of BACK_CLEARS_ANSWER[leftStep] ?? []) delete data[key];
+        }
         if (prevStep !== stepId && SAVED_CARD_PIN_BACK[stepId]?.includes(prevStep)
           && data._awaiting_card_pin === true && typeof data._saved_method_id === 'string' && data._saved_method_id
           && !data._saved_card_paid && !data._saved_card_indeterminate && !data._saved_card_requires_auth
