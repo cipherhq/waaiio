@@ -117,6 +117,9 @@ export function summaryMarkdown(results: ChatResult[], ctx: RunContext, v: RunVe
     }
     out.push('');
   }
+  // Turns a staging run cannot do (c12's checkout expiry) are recorded as skipped, never as passed.
+  const skipped = results.flatMap(r => r.transcript.filter(t => t.skipped).map(t => `${r.id} step ${t.step}`));
+  if (skipped.length) out.push(`Skipped here (in-process only, proven by the in-process harness): ${skipped.join(', ')}.`, '');
   if (ctx.canary) {
     out.push(v.canaryCaught ? 'CANARY: c00 failed as designed.' : '**CANARY: c00 was NOT caught. The tester cannot be trusted.**');
   }

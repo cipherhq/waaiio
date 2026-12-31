@@ -1,7 +1,7 @@
 // #1665 r7 B2, F6–F11, F13, F15, S15: the twenty chats' set, order, groups and seeded ids.
 // Behaviour against the real bot is proved by lib/bot/__tests__/convo-tester-chats-db.test.ts.
 import { describe, expect, it } from 'vitest';
-import { CHATS, poweredByFor } from '../chats';
+import { CANARY, CHATS, chatsForRun, poweredByFor } from '../chats';
 import { GROUP_MEMBERS, phoneForChat } from '../guards';
 import { buildSeedPlan, QA_SHOP_PHONES, QA_STAFF_PHONE } from '../../qa-shops/seed';
 import { getPoweredByInteractiveFooter } from '../../../lib/whitelabel';
@@ -79,5 +79,14 @@ describe('chat set', () => {
       const before = c.turns[i - 1]?.expect ?? [];
       expect(before.some(e => e.idPrefixes?.includes('i_paid_ref:') || (e.text && 'phrases' in e.text && e.text.phrases.some(p => p.includes('checkout.')))), `${c.id} step ${i + 1}`).toBe(true);
     });
+  });
+
+  it('B4: the canary c00 runs only in a canary run, first, on its own number, expecting a button no chat uses', () => {
+    expect(chatsForRun(false).map(c => c.id)).toEqual(CHATS.map(c => c.id));
+    expect(chatsForRun(true).map(c => c.id)).toEqual(['c00', ...CHATS.map(c => c.id)]);
+    expect(phoneForChat(CANARY)).toBe('+12025550160');
+    const ids = (cs: readonly typeof CANARY[]) => cs.flatMap(c => c.turns.flatMap(t => t.expect.flatMap(e => e.buttonIds ?? [])));
+    expect(ids([CANARY])).toEqual(['canary_never_sent']);
+    expect(ids(CHATS)).not.toContain('canary_never_sent');
   });
 });
