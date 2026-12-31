@@ -18,6 +18,7 @@ import * as Sentry from '@sentry/nextjs';
 import { logger } from '@/lib/logger';
 import { PRODUCTION_SUPABASE_REF, STAGING_SUPABASE_REF, supabaseRefFromUrl } from '@/lib/supabase/project-refs';
 import { inCaptureRange, normalisePhone } from './reserved-range';
+import { currentCaptureLabels } from './capture-context';
 
 export const CAPTURE_FLAG = 'WHATSAPP_CAPTURE_STAGING';
 export const CAPTURED_ID_PREFIX = 'captured.';
@@ -156,6 +157,7 @@ export interface CapturedResponse {
  */
 export async function captureSend(phoneNumberId: string, body: Record<string, unknown>): Promise<CapturedResponse> {
   const row = toCapturedRow(phoneNumberId, body);
+  const labels = currentCaptureLabels();
   const { createServiceClient } = await import('@/lib/supabase/service');
   const { error } = await createServiceClient().rpc('record_bot_capture', {
     p_recipient: row.recipient,
@@ -167,6 +169,8 @@ export async function captureSend(phoneNumberId: string, body: Record<string, un
     p_buttons: row.buttons,
     p_rows: row.rows,
     p_media_url: row.media_url,
+    p_run_id: labels.runId,
+    p_business_id: labels.businessId,
   });
   if (error) {
     logger.error('[BOT-CAPTURE] capture not stored; nothing sent', { code: error.code });

@@ -13,10 +13,10 @@
 
 BEGIN;
 
-DROP FUNCTION IF EXISTS public.read_bot_captures(text, bigint);
-DROP FUNCTION IF EXISTS public.record_bot_capture(text, text, text, text, text, text, jsonb, jsonb, text);
-DROP FUNCTION IF EXISTS private.read_bot_captures(text, bigint);
-DROP FUNCTION IF EXISTS private.record_bot_capture(text, text, text, text, text, text, jsonb, jsonb, text);
+DROP FUNCTION IF EXISTS public.read_bot_captures(text, bigint, timestamptz);
+DROP FUNCTION IF EXISTS public.record_bot_capture(text, text, text, text, text, text, jsonb, jsonb, text, text, uuid);
+DROP FUNCTION IF EXISTS private.read_bot_captures(text, bigint, timestamptz);
+DROP FUNCTION IF EXISTS private.record_bot_capture(text, text, text, text, text, text, jsonb, jsonb, text, text, uuid);
 DROP TABLE IF EXISTS private.bot_captures;
 
 COMMIT;

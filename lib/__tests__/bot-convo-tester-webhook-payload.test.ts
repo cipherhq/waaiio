@@ -93,6 +93,22 @@ describe('#1665 F4: signed tester payload through the real webhook route', { tim
     expect(handleMessage).not.toHaveBeenCalled();
   });
 
+  it('S5: a run id in the signed inbound message id is in force while the bot handles that message, and only that one', async () => {
+    const seen: unknown[] = [];
+    handleMessage.mockImplementation(async () => {
+      const { currentCaptureLabels } = await import('@/lib/bot-capture/capture-context');
+      seen.push(currentCaptureLabels().runId);
+    });
+    const withRun = buildSignedRequest({ kind: 'text', text: 'Hi' }, { from: CUSTOMER, phoneNumberId: PNID, runId: 'gh-777-1' }, KEY);
+    expect(withRun.messageId.startsWith('wamid.convo-tester.gh-777-1.')).toBe(true);
+    expect((await post(withRun.body, withRun.headers['x-hub-signature-256'])).status).toBe(200);
+    const plain = buildSignedRequest({ kind: 'text', text: 'Hi' }, { from: CUSTOMER, phoneNumberId: PNID }, KEY);
+    expect((await post(plain.body, plain.headers['x-hub-signature-256'])).status).toBe(200);
+    const forged = buildSignedRequest({ kind: 'text', text: 'Hi' }, { from: CUSTOMER, phoneNumberId: PNID, messageId: 'wamid.convo-tester.bad id!.x' }, KEY);
+    expect((await post(forged.body, forged.headers['x-hub-signature-256'])).status).toBe(200);
+    expect(seen).toEqual(['gh-777-1', null, null]);
+  });
+
   it('signBody matches the route\u2019s own sha256= HMAC format', () => {
     expect(signBody('{}', KEY)).toMatch(/^sha256=[0-9a-f]{64}$/);
   });

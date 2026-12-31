@@ -9,6 +9,7 @@
  *  - S2: every send method and every non-message call; a real number always goes to Meta.
  *  - S3(d): a production server with the flag variable set at all logs + raises Sentry once.
  *  - S3(e): flag unset → the capture store is never touched.
+ *  - S5: a capture carries the run id and business id in force (request-scoped labels).
  *  - S5: a template keeps its name, body, header and button parameter values (an OTP code is readable).
  *  - Capture failure throws and never falls back to Meta.
  */
@@ -38,6 +39,7 @@ vi.mock('@/lib/supabase/service', () => ({
 
 import { MetaCloudService } from '@/lib/channels/meta-cloud';
 import { CAPTURE_FLAG, isCapturedMessageId, resetCaptureTripwireForTests } from '@/lib/bot-capture/capture-switch';
+import { withCaptureBusiness, withCaptureRun } from '@/lib/bot-capture/capture-context';
 import { PRODUCTION_SUPABASE_REF, STAGING_SUPABASE_REF } from '@/lib/supabase/project-refs';
 
 const STAGING_URL = `https://${STAGING_SUPABASE_REF}.supabase.co`;
@@ -157,6 +159,7 @@ describe('S2 every message kind, and calls that are not messages (staging, flag 
     expect(a).toMatchObject({
       p_recipient: RESERVED, p_message_type: 'template', p_header: 'waaiio_login_otp', p_text: '482913',
       p_footer: null, p_buttons: [{ id: 'url:0', title: '482913' }], p_rows: null, p_media_url: null,
+      p_run_id: null, p_business_id: null,
     });
   });
 
@@ -188,6 +191,22 @@ describe('S2 every message kind, and calls that are not messages (staging, flag 
     expect(r.messageId).toBe('wamid.real');
     expect(m.rpcs).toEqual([]);
     expect(JSON.stringify(bodies[0])).toContain('482913');
+  });
+
+  it('S5: a capture stores the run id and business id in force; outside any run both are null', async () => {
+    const BIZ = '22222222-2222-4222-8222-222222222222';
+    await withCaptureRun('gh-9001-2', () => withCaptureBusiness(BIZ, () => service().sendText({ to: RESERVED, text: 'a' })));
+    await withCaptureRun('gh-9001-2', () => service().sendText({ to: RESERVED, text: 'b' }));
+    await withCaptureBusiness(BIZ, () => service().sendText({ to: RESERVED, text: 'c' }));
+    await service().sendText({ to: RESERVED, text: 'd' });
+    expect(m.rpcs.map(([, a]) => [a.p_text, a.p_run_id, a.p_business_id])).toEqual([
+      ['a', 'gh-9001-2', BIZ], ['b', 'gh-9001-2', null], ['c', null, BIZ], ['d', null, null],
+    ]);
+  });
+
+  it('S5: a malformed run id or a business id that is not a uuid is stored as null, never sent to the store', async () => {
+    await withCaptureRun('bad run id!', () => withCaptureBusiness('not-a-uuid', () => service().sendText({ to: RESERVED, text: 'x' })));
+    expect(m.rpcs.map(([, a]) => [a.p_run_id, a.p_business_id])).toEqual([[null, null]]);
   });
 
   it('the same sends to a real number all go to Meta and store nothing', async () => {

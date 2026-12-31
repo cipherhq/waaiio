@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const m = vi.hoisted(() => {
   process.env.TOKEN_ENCRYPTION_KEY = 'cd'.repeat(32);
-  return { rows: {} as Record<string, any>, db: null as any, rpcs: [] as Array<[string, unknown]>, updates: [] as Array<[string, Record<string, unknown>]>, tables: [] as string[] };
+  return { captures: [] as Array<Record<string, any>>, rows: {} as Record<string, any>, db: null as any, rpcs: [] as Array<[string, unknown]>, updates: [] as Array<[string, Record<string, unknown>]>, tables: [] as string[] };
 });
 vi.mock('@/lib/supabase/service', () => ({ createServiceClient: () => m.db }));
 vi.mock('@/lib/supabase/server', () => ({ createClient: async () => m.db }));
@@ -28,6 +28,7 @@ vi.mock('@sentry/nextjs', () => ({ captureMessage: () => {} }));
 import { ChannelResolver } from '@/lib/channels/channel-resolver';
 import { awaitWhatsAppDelivery, registerDeliveryWait } from '@/lib/channels/delivery-wait';
 import { CAPTURE_FLAG, isCapturedMessageId } from '@/lib/bot-capture/capture-switch';
+import { withCaptureRun } from '@/lib/bot-capture/capture-context';
 import { STAGING_SUPABASE_REF } from '@/lib/supabase/project-refs';
 import { encryptToken } from '@/lib/encryption';
 
@@ -61,7 +62,7 @@ function client() {
   const rpc = async (name: string, args: Row) => {
     m.rpcs.push([name, args.p_outcome]);
     if (name === 'check_or_authorize_send') return { data: { authorized: true }, error: null };
-    if (name === 'record_bot_capture') return { data: 7, error: null };
+    if (name === 'record_bot_capture') { m.captures.push(args); return { data: 7, error: null }; }
     return { data: { settled: true }, error: null };
   };
   return { from, rpc };
@@ -70,7 +71,7 @@ function client() {
 let metaCalls: string[] = [];
 const saved = { flag: process.env[CAPTURE_FLAG], url: process.env.NEXT_PUBLIC_SUPABASE_URL };
 beforeEach(() => {
-  Object.assign(m, { db: client(), rpcs: [], updates: [], tables: [], rows: {
+  Object.assign(m, { db: client(), captures: [], rpcs: [], updates: [], tables: [], rows: {
     businesses: [{ id: SHOP, country_code: 'NG', assigned_channel_id: 'ch', whatsapp_channel_id: null, wa_method: 'transfer', messaging_suspended: false }],
     whatsapp_channels: [channel()],
     message_send_attempts: [{ id: 'attempt' }],
@@ -103,6 +104,13 @@ describe('S16 metering of a captured send', () => {
     const accepted = attemptUpdates().find(v => v.status === 'accepted');
     expect(accepted?.meta_message_id).toBe(result.messageId);
     expect(attemptUpdates().some(v => v.status === 'delivered')).toBe(false);
+  });
+
+  it('S5: the capture is labelled with the business the sender is bound to and the run in force', async () => {
+    const s = await sender();
+    await withCaptureRun('run-42-1', () => s.sendText({ to: RESERVED, text: 'hi' }));
+    await s.sendText({ to: RESERVED, text: 'no run' });
+    expect(m.captures.map(a => [a.p_run_id, a.p_business_id])).toEqual([['run-42-1', SHOP], [null, SHOP]]);
   });
 
   it('a real number on the same server is sent to Meta and left reserved for the webhook to settle', async () => {

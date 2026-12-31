@@ -8,7 +8,9 @@
  *    every operation (expected-deny); service_role reaches it through SECURITY INVOKER functions
  *    with an empty search_path (no SECURITY DEFINER) and holds no UPDATE or TRUNCATE on the table.
  *  - S2: only the reserved fictional range +1 202 555 0100–0199 can be stored (function and CHECK).
- *  - S5 read: exact recipient match only, after a cursor, oldest first, at most 200 rows.
+ *  - S5 labels: run id (format-checked) and business id (uuid) are stored and read back.
+ *  - S5 read: exact recipient match only, after a cursor and optionally since a timestamp,
+ *    oldest first, at most 200 rows.
  *  - S5 retention: a write purges rows older than 7 days.
  *  - Rollback removes every object, and re-applying M720 reproduces the same catalog.
  */
@@ -34,18 +36,18 @@ function sqlError(statement: string): string {
 const last = (out: string) => out.split('\n').filter(Boolean).at(-1) ?? '';
 const asService = (statement: string) => sql(`SET ROLE service_role; ${statement}`).split('\n').filter(Boolean);
 
-const RECORD_SIG = 'text,text,text,text,text,text,jsonb,jsonb,text';
+const RECORD_SIG = 'text,text,text,text,text,text,jsonb,jsonb,text,text,uuid';
 const FUNCTIONS = [
   `private.record_bot_capture(${RECORD_SIG})`,
-  'private.read_bot_captures(text,bigint)',
+  'private.read_bot_captures(text,bigint,timestamptz)',
   `public.record_bot_capture(${RECORD_SIG})`,
-  'public.read_bot_captures(text,bigint)',
+  'public.read_bot_captures(text,bigint,timestamptz)',
 ] as const;
 const TABLE = 'private.bot_captures';
 
 /** A text capture for one recipient through the public wrapper, as service_role; returns its id. */
 function record(recipient: string, text = 'hello'): string {
-  return last(asService(`SELECT public.record_bot_capture('${recipient}', '123456', 'text', '${text}', NULL, NULL, NULL, NULL, NULL);`).join('\n'));
+  return last(asService(`SELECT public.record_bot_capture('${recipient}', '123456', 'text', '${text}', NULL, NULL, NULL, NULL, NULL, NULL, NULL);`).join('\n'));
 }
 
 function catalogFingerprint(): string {
@@ -97,10 +99,10 @@ describe('M720 final state (S5, S2)', () => {
         `UPDATE ${TABLE} SET text = 'x'`,
         `DELETE FROM ${TABLE}`,
         `TRUNCATE ${TABLE}`,
-        `SELECT public.record_bot_capture('+12025550101', '1', 'text', 'x', NULL, NULL, NULL, NULL, NULL)`,
-        `SELECT * FROM public.read_bot_captures('+12025550101', 0)`,
-        `SELECT private.record_bot_capture('+12025550101', '1', 'text', 'x', NULL, NULL, NULL, NULL, NULL)`,
-        `SELECT * FROM private.read_bot_captures('+12025550101', 0)`,
+        `SELECT public.record_bot_capture('+12025550101', '1', 'text', 'x', NULL, NULL, NULL, NULL, NULL, NULL, NULL)`,
+        `SELECT * FROM public.read_bot_captures('+12025550101', 0, NULL)`,
+        `SELECT private.record_bot_capture('+12025550101', '1', 'text', 'x', NULL, NULL, NULL, NULL, NULL, NULL, NULL)`,
+        `SELECT * FROM private.read_bot_captures('+12025550101', 0, NULL)`,
       ]) {
         expect(sqlError(`SET ROLE ${role}; ${stmt};`)).toMatch(/permission denied/);
       }
@@ -110,15 +112,15 @@ describe('M720 final state (S5, S2)', () => {
 
   it('refuses any recipient outside the reserved range, through the function and the table CHECK', () => {
     for (const bad of ['+12025550200', '+12025550099', '12025550101', '+2348012345678', '+1 202 555 0101', '']) {
-      expect(sqlError(`SET ROLE service_role; SELECT public.record_bot_capture('${bad}', '1', 'text', 'x', NULL, NULL, NULL, NULL, NULL);`))
+      expect(sqlError(`SET ROLE service_role; SELECT public.record_bot_capture('${bad}', '1', 'text', 'x', NULL, NULL, NULL, NULL, NULL, NULL, NULL);`))
         .toMatch(/outside the reserved range/);
     }
-    expect(sqlError(`SET ROLE service_role; SELECT public.record_bot_capture(NULL, '1', 'text', 'x', NULL, NULL, NULL, NULL, NULL);`))
+    expect(sqlError(`SET ROLE service_role; SELECT public.record_bot_capture(NULL, '1', 'text', 'x', NULL, NULL, NULL, NULL, NULL, NULL, NULL);`))
       .toMatch(/outside the reserved range/);
     expect(sqlError(`INSERT INTO ${TABLE} (recipient, phone_number_id, message_type) VALUES ('+12025550200', '1', 'text')`)).toMatch(/check constraint/);
-    expect(sqlError(`SET ROLE service_role; SELECT public.record_bot_capture('+12025550101', 'abc', 'text', 'x', NULL, NULL, NULL, NULL, NULL);`)).toMatch(/check constraint/);
-    expect(sqlError(`SET ROLE service_role; SELECT public.record_bot_capture('+12025550101', '1', 'video', 'x', NULL, NULL, NULL, NULL, NULL);`)).toMatch(/check constraint/);
-    expect(sqlError(`SET ROLE service_role; SELECT public.record_bot_capture('+12025550101', '1', 'buttons', NULL, NULL, NULL, '{"a":1}', NULL, NULL);`)).toMatch(/check constraint/);
+    expect(sqlError(`SET ROLE service_role; SELECT public.record_bot_capture('+12025550101', 'abc', 'text', 'x', NULL, NULL, NULL, NULL, NULL, NULL, NULL);`)).toMatch(/check constraint/);
+    expect(sqlError(`SET ROLE service_role; SELECT public.record_bot_capture('+12025550101', '1', 'video', 'x', NULL, NULL, NULL, NULL, NULL, NULL, NULL);`)).toMatch(/check constraint/);
+    expect(sqlError(`SET ROLE service_role; SELECT public.record_bot_capture('+12025550101', '1', 'buttons', NULL, NULL, NULL, '{"a":1}', NULL, NULL, NULL, NULL);`)).toMatch(/check constraint/);
     expect(sql(`SELECT count(*) FROM ${TABLE}`)).toBe('0');
   });
 
@@ -133,35 +135,60 @@ describe('M720 read (S5)', () => {
     const a1 = Number(record('+12025550101', 'first'));
     record('+12025550102', 'other chat');
     asService(`SELECT public.record_bot_capture('+12025550101', '123456', 'list', 'pick one', 'Head', 'Foot',
-      NULL, '[{"id":"row_1","title":"Row","description":"Desc"}]', NULL);`);
+      NULL, '[{"id":"row_1","title":"Row","description":"Desc"}]', NULL, NULL, NULL);`);
     asService(`SELECT public.record_bot_capture('+12025550101', '123456', 'buttons', 'choose', NULL, NULL,
-      '[{"id":"btn_yes","title":"Yes"}]', NULL, NULL);`);
+      '[{"id":"btn_yes","title":"Yes"}]', NULL, NULL, NULL, NULL);`);
 
     const rows = asService(`SELECT message_type || '|' || coalesce(text, '') || '|' || coalesce(header, '') || '|' || coalesce(footer, '')
-      || '|' || coalesce(buttons::text, '') || '|' || coalesce(rows::text, '') FROM public.read_bot_captures('+12025550101', 0);`);
+      || '|' || coalesce(buttons::text, '') || '|' || coalesce(rows::text, '') FROM public.read_bot_captures('+12025550101', 0, NULL);`);
     expect(rows).toEqual([
       'text|first||||',
       'list|pick one|Head|Foot||[{"id": "row_1", "title": "Row", "description": "Desc"}]',
       'buttons|choose|||[{"id": "btn_yes", "title": "Yes"}]|',
     ]);
-    expect(asService(`SELECT count(*) FROM public.read_bot_captures('+12025550101', ${a1});`)).toEqual(['2']);
-    expect(asService(`SELECT count(*) FROM public.read_bot_captures('+12025550101', NULL);`)).toEqual(['3']);
+    expect(asService(`SELECT count(*) FROM public.read_bot_captures('+12025550101', ${a1}, NULL);`)).toEqual(['2']);
+    expect(asService(`SELECT count(*) FROM public.read_bot_captures('+12025550101', NULL, NULL);`)).toEqual(['3']);
   });
 
   it('matches the recipient exactly, never as a pattern', () => {
     record('+12025550101');
     for (const probe of ['+1202555010%', '+1202555010_', '%', '+12025550101 ', '12025550101']) {
-      expect(asService(`SELECT count(*) FROM public.read_bot_captures('${probe}', 0);`)).toEqual(['0']);
+      expect(asService(`SELECT count(*) FROM public.read_bot_captures('${probe}', 0, NULL);`)).toEqual(['0']);
     }
   });
 
   it('returns at most 200 rows per read, and the next page from the last id', () => {
     sql(`INSERT INTO ${TABLE} (recipient, phone_number_id, message_type, text)
          SELECT '+12025550103', '1', 'text', 'm' || g FROM generate_series(1, 205) g;`);
-    const page = asService(`SELECT max(id) || ',' || count(*) FROM public.read_bot_captures('+12025550103', 0);`)[0];
+    const page = asService(`SELECT max(id) || ',' || count(*) FROM public.read_bot_captures('+12025550103', 0, NULL);`)[0];
     const [maxId, count] = page.split(',');
     expect(count).toBe('200');
-    expect(asService(`SELECT count(*) FROM public.read_bot_captures('+12025550103', ${maxId});`)).toEqual(['5']);
+    expect(asService(`SELECT count(*) FROM public.read_bot_captures('+12025550103', ${maxId}, NULL);`)).toEqual(['5']);
+  });
+});
+
+describe('M720 labels and since (S5)', () => {
+  const BIZ = '44444444-4444-4444-8444-444444444444';
+
+  it('stores the run id and business id and reads them back; a malformed run id or business id is refused', () => {
+    asService(`SELECT public.record_bot_capture('+12025550106', '1', 'text', 'labelled', NULL, NULL, NULL, NULL, NULL, 'gh-123-1', '${BIZ}');`);
+    record('+12025550106', 'unlabelled');
+    expect(asService(`SELECT text || '|' || coalesce(run_id, '') || '|' || coalesce(business_id::text, '') FROM public.read_bot_captures('+12025550106', 0, NULL);`))
+      .toEqual([`labelled|gh-123-1|${BIZ}`, 'unlabelled||']);
+    expect(sqlError(`SET ROLE service_role; SELECT public.record_bot_capture('+12025550106', '1', 'text', 'x', NULL, NULL, NULL, NULL, NULL, 'bad run!', NULL);`)).toMatch(/check constraint/);
+    expect(sqlError(`SET ROLE service_role; SELECT public.record_bot_capture('+12025550106', '1', 'text', 'x', NULL, NULL, NULL, NULL, NULL, NULL, 'not-a-uuid');`)).toMatch(/invalid input syntax for type uuid/);
+    expect(sql(`SELECT count(*) FROM ${TABLE}`)).toBe('2');
+  });
+
+  it('since returns only rows captured at or after the timestamp, and combines with the cursor', () => {
+    sql(`INSERT INTO ${TABLE} (recipient, phone_number_id, message_type, text, captured_at) VALUES
+           ('+12025550107', '1', 'text', 'an hour ago', clock_timestamp() - interval '1 hour'),
+           ('+12025550107', '1', 'text', 'a minute ago', clock_timestamp() - interval '1 minute')`);
+    const nowish = record('+12025550107', 'now');
+    const since = `clock_timestamp() - interval '10 minutes'`;
+    expect(asService(`SELECT string_agg(text, ',' ORDER BY id) FROM public.read_bot_captures('+12025550107', 0, ${since});`)).toEqual(['a minute ago,now']);
+    expect(asService(`SELECT string_agg(text, ',' ORDER BY id) FROM public.read_bot_captures('+12025550107', 0, NULL);`)).toEqual(['an hour ago,a minute ago,now']);
+    expect(asService(`SELECT count(*) FROM public.read_bot_captures('+12025550107', ${nowish}, ${since});`)).toEqual(['0']);
   });
 });
 

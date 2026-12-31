@@ -12,6 +12,7 @@
  */
 import { createHmac, randomUUID } from 'node:crypto';
 import { assertSubRange } from '../../lib/bot-capture/reserved-range';
+import { inboundMessageIdForRun } from '../../lib/bot-capture/capture-context';
 import type { TurnInput } from './types';
 
 export interface SignedWebhookRequest {
@@ -33,6 +34,8 @@ export interface PayloadContext {
   nowSeconds?: number;
   /** Injectable for tests. */
   messageId?: string;
+  /** This run's id (S5): carried in the inbound message id so its captures are labelled with it. */
+  runId?: string;
 }
 
 function messageFor(input: TurnInput): Record<string, unknown> {
@@ -50,7 +53,7 @@ function messageFor(input: TurnInput): Record<string, unknown> {
 export function buildWebhookEnvelope(input: TurnInput, ctx: PayloadContext) {
   const from = assertSubRange(ctx.from, 'convo-tester').slice(1); // Meta sends wa_id without "+"
   if (!/^\d{5,20}$/.test(ctx.phoneNumberId)) throw new Error('FAIL-CLOSED: phone_number_id must be digits');
-  const id = ctx.messageId ?? `wamid.convo-tester.${randomUUID()}`;
+  const id = ctx.messageId ?? (ctx.runId ? inboundMessageIdForRun(ctx.runId, randomUUID()) : `wamid.convo-tester.${randomUUID()}`);
   const timestamp = String(ctx.nowSeconds ?? Math.floor(Date.now() / 1000));
   return {
     id,
