@@ -405,9 +405,17 @@ export class FlowExecutor {
       currentCanonical, // CAS-004: ephemeral, not persisted
     };
 
+    // A step that "back" re-showed keeps its earlier answer (date, time), so its
+    // skipIf would move forward again. The customer's reply to it is an answer
+    // (or another "back"), so it is not skipped. The mark only covers that step.
+    if (session.session_data._back_reshown_step !== undefined && session.session_data._back_reshown_step !== stepId) {
+      delete session.session_data._back_reshown_step;
+    }
+    const reshownByBack = !!input && session.session_data._back_reshown_step === stepId;
+
     // Check if step should be skipped (override or programmatic)
     const shouldSkip = override?.action === 'skip'
-      || (override?.action !== 'require' && step.skipIf && await step.skipIf(ctx));
+      || (!reshownByBack && override?.action !== 'require' && step.skipIf && await step.skipIf(ctx));
     _fmark('skip_check');
 
     if (shouldSkip) {
@@ -590,6 +598,7 @@ export class FlowExecutor {
           delete data._saved_method_id;
         }
         session.current_step = prevStep;
+        data._back_reshown_step = prevStep;
         const backSaved = await this.casUpdateSession(session, {
           current_step: prevStep,
           session_data: session.session_data,
