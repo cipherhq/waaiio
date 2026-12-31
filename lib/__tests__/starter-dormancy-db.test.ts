@@ -145,9 +145,10 @@ describe('M713 catalog contract', () => {
 describe('M713 pause clock', () => {
   it('pauses at the full 2 months and not one day before', () => {
     const biz = seedBusiness('ZZ', 'free', 0); // signs up at BASE
-    expect(resolveAt(biz, 59).paused).toBe(false);                       // < 2 months
-    // exact boundary: pause_at = BASE + 2 months
+    // exact boundary: pause_at = BASE + 2 months. Its length in days depends on today's date
+    // (59 when BASE falls on 31 December, since 31 Dec + 2 months = 28 Feb), so never hard-code it.
     const twoMo = Number(sql(`SELECT EXTRACT(day FROM ( (${BASE} + interval '2 months') - ${BASE} ))`));
+    expect(resolveAt(biz, twoMo - 2).paused).toBe(false);                // < 2 months
     expect(resolveAt(biz, twoMo - 1).paused).toBe(false);
     expect(resolveAt(biz, twoMo).paused).toBe(true);
     expect(resolveAt(biz, 70).paused).toBe(true);                        // well past
