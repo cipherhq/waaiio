@@ -75,6 +75,40 @@ export interface CapturedRow {
 const str = (v: unknown): string | null => (typeof v === 'string' && v.length > 0 ? v : null);
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' ? (v as Record<string, unknown>) : {});
 
+/** A template parameter's readable value: text, quick-reply payload, or the fallback of a currency/date. */
+function paramValue(p: unknown): string | null {
+  const o = obj(p);
+  return str(o.text) ?? str(o.payload) ?? str(obj(o.currency).fallback_value) ?? str(obj(o.date_time).fallback_value);
+}
+
+const joined = (values: Array<string | null>): string | null => {
+  const kept = values.filter((v): v is string => v !== null);
+  return kept.length > 0 ? kept.join('\n') : null;
+};
+
+/**
+ * A template send keeps what the customer would read (S5), in the existing columns:
+ *  - `header`: the template name;
+ *  - `text`: the body parameter values, one per line (an OTP template's code is here);
+ *  - `footer`: the header component's text parameter values, one per line (a template's footer
+ *    is fixed, so the column is otherwise unused for templates);
+ *  - `buttons`: one entry per button parameter, `id` = `<sub_type>:<index>`, `title` = its value
+ *    (a COPY_CODE / URL suffix or a quick-reply payload).
+ */
+function templateFields(t: Record<string, unknown>): Pick<CapturedRow, 'message_type' | 'text' | 'header' | 'footer' | 'buttons'> {
+  const components = (Array.isArray(t.components) ? t.components : []).map(obj);
+  const params = (c: Record<string, unknown>) => (Array.isArray(c.parameters) ? c.parameters : []);
+  const ofType = (type: string) => components.filter(c => c.type === type);
+  const buttons = ofType('button').flatMap(c => params(c).map(p => ({ id: `${String(c.sub_type ?? 'button')}:${String(c.index ?? '')}`, title: paramValue(p) ?? '' })));
+  return {
+    message_type: 'template',
+    header: str(t.name),
+    text: joined(ofType('body').flatMap(params).map(paramValue)),
+    footer: joined(ofType('header').flatMap(params).map(paramValue)),
+    buttons: buttons.length > 0 ? buttons : null,
+  };
+}
+
 /** Turns a Cloud API `/messages` body into the stored reply shape (ids kept, S5). */
 export function toCapturedRow(phoneNumberId: string, body: Record<string, unknown>): CapturedRow {
   const recipient = normalisePhone(body.to)!;
@@ -104,7 +138,7 @@ export function toCapturedRow(phoneNumberId: string, body: Record<string, unknow
       return { ...base, message_type: body.type, text: str(m.caption), media_url: str(m.link) ?? (str(m.id) ? `media:${m.id}` : null) };
     }
     case 'template':
-      return { ...base, message_type: 'template', text: str(obj(body.template).name) };
+      return { ...base, ...templateFields(obj(body.template)) };
     default:
       return base;
   }

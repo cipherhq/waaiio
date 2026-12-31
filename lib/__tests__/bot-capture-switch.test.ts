@@ -9,6 +9,7 @@
  *  - S2: every send method and every non-message call; a real number always goes to Meta.
  *  - S3(d): a production server with the flag variable set at all logs + raises Sentry once.
  *  - S3(e): flag unset → the capture store is never touched.
+ *  - S5: a template keeps its name, body, header and button parameter values (an OTP code is readable).
  *  - Capture failure throws and never falls back to Meta.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -142,9 +143,51 @@ describe('S2 every message kind, and calls that are not messages (staging, flag 
       ['image', 'Look', null, null, null, null, 'https://example.test/a.png'],
       ['document', null, null, null, null, null, 'https://example.test/r.pdf'],
       ['audio', null, null, null, null, null, 'https://example.test/v.ogg'],
-      ['template', 'order_update', null, null, null, null, null],
+      ['template', null, 'order_update', null, null, null, null],
     ]);
     for (const [, a] of m.rpcs) expect([a.p_recipient, a.p_phone_number_id]).toEqual([RESERVED, '123456']);
+  });
+
+  it('S5: an authentication (OTP) template stores its code, readable from text and the copy-code button', async () => {
+    await service().sendAuthenticationTemplate({ to: RESERVED, templateName: 'waaiio_login_otp', languageCode: 'en_US', code: '482913' });
+    expect(metaCalls).toEqual([]);
+    expect(m.rpcs).toHaveLength(1);
+    const [name, a] = m.rpcs[0];
+    expect(name).toBe('record_bot_capture');
+    expect(a).toMatchObject({
+      p_recipient: RESERVED, p_message_type: 'template', p_header: 'waaiio_login_otp', p_text: '482913',
+      p_footer: null, p_buttons: [{ id: 'url:0', title: '482913' }], p_rows: null, p_media_url: null,
+    });
+  });
+
+  it('S5: a template with header, body, URL and quick-reply parameters keeps every value in order', async () => {
+    await service().sendTemplate({
+      to: RESERVED, templateName: 'order_ready', components: [
+        { type: 'header', parameters: [{ type: 'text', text: 'Ada Shop' }] },
+        { type: 'body', parameters: [{ type: 'text', text: 'ORD-1001' }, { type: 'text', text: '12 Jan' }] },
+        { type: 'button', sub_type: 'url', index: 0, parameters: [{ type: 'text', text: 'r/abc123' }] },
+        { type: 'button', sub_type: 'quick_reply', index: 1, parameters: [{ type: 'payload', payload: 'track_ORD-1001' }] },
+      ],
+    });
+    expect(metaCalls).toEqual([]);
+    const a = m.rpcs[0][1];
+    expect([a.p_message_type, a.p_header, a.p_text, a.p_footer, a.p_buttons]).toEqual([
+      'template', 'order_ready', 'ORD-1001\n12 Jan', 'Ada Shop',
+      [{ id: 'url:0', title: 'r/abc123' }, { id: 'quick_reply:1', title: 'track_ORD-1001' }],
+    ]);
+  });
+
+  it('the authentication template to a real number goes to Meta with its components and stores nothing', async () => {
+    const bodies: unknown[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      metaCalls.push(String(url));
+      bodies.push(JSON.parse(String(init?.body ?? '{}')));
+      return new Response(JSON.stringify({ messages: [{ id: 'wamid.real' }] }), { status: 200 });
+    }));
+    const r = await service().sendAuthenticationTemplate({ to: REAL, templateName: 'waaiio_login_otp', languageCode: 'en_US', code: '482913' });
+    expect(r.messageId).toBe('wamid.real');
+    expect(m.rpcs).toEqual([]);
+    expect(JSON.stringify(bodies[0])).toContain('482913');
   });
 
   it('the same sends to a real number all go to Meta and store nothing', async () => {

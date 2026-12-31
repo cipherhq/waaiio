@@ -7,6 +7,7 @@
     - `WHATSAPP_CAPTURE_STAGING` is exactly `on`;
     - the server's own Supabase ref is the staging ref.
     Anything else goes to Meta as before. A production server that has the variable set logs an error and raises one Sentry alert.
+    A captured template keeps what the customer would read: its name in `header`, its body values in `text` (so a login code can be read back), its header text values in `footer` and its button values in `buttons`.
   - `lib/supabase/project-refs.ts`: the staging and production refs now live in one module. `e2e/fixtures/staging-guard.ts` re-exports them.
   - `lib/channels/message-sender.ts`: a captured send releases its message reservation at once. It is never charged.
   - `lib/channels/delivery-wait.ts`: a captured id is never waited on.
