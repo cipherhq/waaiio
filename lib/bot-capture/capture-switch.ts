@@ -30,6 +30,11 @@ export function isCapturedMessageId(id: unknown): boolean {
 
 const serverRef = () => supabaseRefFromUrl(process.env.NEXT_PUBLIC_SUPABASE_URL);
 
+/** The S2 hard-coded staging check: this server's own Supabase ref is the staging ref. Also gates the S5 read-back. */
+export function isStagingServer(): boolean {
+  return serverRef() === STAGING_SUPABASE_REF;
+}
+
 let tripwireFired = false;
 
 /** S3(d): once per process, production ref + flag variable present → error log + Sentry. */
