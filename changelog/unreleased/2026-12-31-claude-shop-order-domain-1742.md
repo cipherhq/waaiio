@@ -11,4 +11,4 @@
 
 **What could break.** A managed order placed on the app domain before the shop domain was configured has its cookie on the app domain, so a later payment return to the shop domain would ask for the recovery code. Old `/s/` links already redirect to the shop domain, so new orders are not affected.
 
-Tests: `lib/__tests__/shop-order-domain-1742.test.tsx`, plus new cases in `lib/shop/__tests__/customer-fee-web-shop-card.test.ts` and `lib/__tests__/web-order-receipt-email.test.ts`.
+Tests: `lib/__tests__/shop-order-domain-1742.test.tsx`, plus new cases in `lib/shop/__tests__/customer-fee-web-shop-card.test.ts` (its CI proof step now expects 9 tests, was 7) and `lib/__tests__/web-order-receipt-email.test.ts`.
