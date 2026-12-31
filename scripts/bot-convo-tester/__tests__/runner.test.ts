@@ -230,7 +230,7 @@ describe('slice 4 step kinds (F6–F11, F13)', () => {
     expect(ok.result).toBe('passed');
   });
 
-  it('a pay step pays the link from the previous replies and collects what follows; no pay dep is a runner error', async () => {
+  it('a pay step gets every reply so far (its link may be turns back), then collects what follows; no pay dep is a runner error', async () => {
     const link: Reply = { type: 'text', text: 'Pay here https://checkout.example.test/pay/1' };
     const bot: Script = (p, input) => (input.kind === 'text' && input.text === 'Hi' ? [{ after: 300, reply: link }] : echoBot(p, input));
     const s = fakeStaging(bot);
@@ -244,7 +244,21 @@ describe('slice 4 step kinds (F6–F11, F13)', () => {
       { send: { kind: 'pay', card: 'success' }, expect: [{ text: { phrases: ['pay here'] } }] },
     ]);
     expect((await runChat(script, deps, OPTS)).result).toBe('passed');
-    expect(paid).toEqual([{ card: 'success', previous: [link.text] }]);
+    expect(paid).toEqual([{ card: 'success', previous: [goodbye.text, link.text] }]);
     expect(await runChat(script, fakeStaging(bot).deps, OPTS)).toMatchObject({ result: 'failed', reason: 'runner error: this run cannot pay a payment link' });
+  });
+
+  it('an inProcessOnly turn is recorded as skipped on staging and run in process; expiring outside one fails closed', async () => {
+    const turns = [hiTurn, { send: { kind: 'text' as const, text: 'Hi' }, expect: [{ buttonIds: ['btn_shop'] }], inProcessOnly: true }];
+    const staging = fakeStaging(echoBot);
+    const r = await runChat(chat('c02', turns), staging.deps, OPTS);
+    expect(r.result).toBe('passed');
+    expect(r.transcript.at(-1)).toMatchObject({ step: 2, replies: [], skipped: 'in-process only' });
+    expect(staging.sent.filter(x => x.input.kind === 'text' && x.input.text === 'Hi')).toHaveLength(1);
+    const local = fakeStaging(echoBot);
+    expect((await runChat(chat('c02', turns), local.deps, { ...OPTS, inProcess: true })).result).toBe('passed');
+    expect(local.sent.filter(x => x.input.kind === 'text' && x.input.text === 'Hi')).toHaveLength(2);
+    const bad = await runChat(chat('c02', [{ send: { kind: 'pay', card: 'expire' }, expect: [] }]), fakeStaging(echoBot).deps, { ...OPTS, inProcess: true });
+    expect(bad).toMatchObject({ result: 'failed', reason: 'runner error: FAIL-CLOSED: expiring a payment link is in-process only' });
   });
 });

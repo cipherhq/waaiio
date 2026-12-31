@@ -46,7 +46,12 @@ export type TurnInput =
  * staging; the provider's signed webhook in the in-process harness) and then collects the bot's
  * replies as for any turn.
  */
-export type PayInput = { kind: 'pay'; card: 'success' | 'decline' };
+export type PayInput = { kind: 'pay'; card: 'success' | 'decline' | 'expire' };
+/*
+ * `expire`: the payment link's checkout session expires unpaid (Stripe's signed
+ * checkout.session.expired). Staging cannot make a real session expire mid-run, so a turn that
+ * expires a link must be `inProcessOnly` (the runner fails closed otherwise).
+ */
 
 /** What one step of a chat does: a customer message, or paying the last link. */
 export type StepInput = TurnInput | PayInput;
@@ -86,6 +91,11 @@ export interface Turn {
   ifOffered?: boolean;
   /** Phrases no reply to this turn may contain (e.g. a second "transfer received"), matched like `phrases`. */
   forbid?: string[];
+  /**
+   * Runs only in the in-process harness (`RunnerOptions.inProcess`). A staging run records the turn
+   * as skipped ("in-process only") and goes on with the next turn.
+   */
+  inProcessOnly?: boolean;
 }
 
 /** Number groups (F13): chats sharing a customer number, in this order. */
@@ -109,6 +119,8 @@ export interface TurnTranscript {
   step: number;
   sent: StepInput;
   replies: CapturedReply[];
+  /** Why this turn was not sent (an `inProcessOnly` turn in a staging run). */
+  skipped?: string;
 }
 
 export interface ChatResult {
