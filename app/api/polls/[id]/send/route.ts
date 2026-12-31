@@ -106,12 +106,13 @@ export async function POST(request: NextRequest, { params }: Params) {
 
       // Send poll — use template to open 24h window, then interactive message
       const { sendWithTemplate } = await import('@/lib/channels/send-with-template');
+      const { pollSurveyOpeningTemplate } = await import('@/lib/channels/poll-survey-opening-template');
       const pollBody = `📊 *${poll.question}*\n\nTap your choice:`;
 
       const result = await sendWithTemplate({
         sender: resolved.sender,
         to: phone,
-        templateName: 'feedback_request',
+        templateName: pollSurveyOpeningTemplate(resolved.channel),
         templateParams: [biz.name, poll.question],
         followUpFn: async (s, p) => {
           if (options.length <= 3) {

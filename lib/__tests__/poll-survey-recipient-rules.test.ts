@@ -6,7 +6,7 @@
  * The stub service client answers the consent tables per phone, so a skip here means
  * the real helper denied the phone.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { NextRequest } from 'next/server';
 
 const m = vi.hoisted(() => ({
@@ -21,6 +21,8 @@ const m = vi.hoisted(() => ({
   suspended: new Set<string>(),
   serviceTables: [] as string[],
   sessionWrites: [] as Array<{ op: string; phone?: string }>,
+  // The channel the resolver returns; a shop's own number unless a test sets another.
+  channel: {} as Record<string, unknown>,
 }));
 
 vi.mock('@/lib/supabase/server', () => ({
@@ -68,7 +70,7 @@ vi.mock('@/lib/bot/conversation-guard', () => ({
 vi.mock('@/lib/channels/channel-resolver', () => ({
   ChannelResolver: class {
     resolveByBusinessId() {
-      return Promise.resolve({ sender: { sendText: vi.fn(), sendButtons: vi.fn(), sendList: vi.fn() } });
+      return Promise.resolve({ channel: m.channel, sender: { sendText: vi.fn(), sendButtons: vi.fn(), sendList: vi.fn() } });
     }
   },
 }));
@@ -92,6 +94,8 @@ const PERMITTED = '+15555550101';
 const OPTED_OUT = '+15555550102';
 const NO_CONSENT = '+15555550103';
 const digits = (p: string) => p.replace(/\D/g, '');
+const PLATFORM_WABA = '111222333';
+const OWN_NUMBER = { channel_type: 'dedicated', connection_method: 'embedded_signup', waba_id: '999888777' };
 
 /** User-scoped client: the record lookup, then the owner-filtered business lookup. */
 function setupUserClient(record: unknown, biz: unknown) {
@@ -126,6 +130,7 @@ beforeEach(() => {
   m.getUser.mockResolvedValue({ data: { user: USER } });
   m.requireCapability.mockResolvedValue({ allowed: true });
   m.sendWithTemplate.mockResolvedValue({ sent: true });
+  m.channel = OWN_NUMBER;
   // PERMITTED and OPTED_OUT both hold a granted marketing consent; the opt-out must still win.
   m.granted.add(digits(PERMITTED)); m.granted.add(digits(OPTED_OUT));
   m.optedOut.add(digits(OPTED_OUT));
@@ -222,5 +227,50 @@ describe.each(routes)('POST $path (broadcast recipient rules)', ({ handler, reco
     expect(m.requireCapability).toHaveBeenCalledWith(expect.anything(), expect.anything(),
       expect.objectContaining({ capability, action: 'create_new', userId: USER.id }));
     expect(m.sendWithTemplate).not.toHaveBeenCalled();
+  });
+});
+
+// Owner decision 2026-12-31: Waaiio's own WhatsApp account has a feedback_request with a "Leave Review"
+// button these sends cannot fill, so Meta refuses it there. Poll and survey sends open with that account's
+// approved business_update instead; a shop's own account keeps its button-free feedback_request.
+describe.each(routes)('POST $path (opening template)', ({ name, handler, record, path, id }) => {
+  const ctx = () => ({ params: Promise.resolve({ id }) });
+  const text = name === 'poll' ? POLL.question : SURVEY.title;
+
+  beforeEach(() => { vi.stubEnv('META_CLOUD_WABA_ID', PLATFORM_WABA); });
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  it.each([
+    ['the shared Waaiio number', { channel_type: 'shared', connection_method: null, waba_id: PLATFORM_WABA }, 'business_update'],
+    ['a Waaiio-hosted number on the Waaiio account', { channel_type: 'dedicated', connection_method: 'waaiio_hosted', waba_id: PLATFORM_WABA }, 'business_update'],
+    ['a Waaiio-hosted number on another account', { channel_type: 'dedicated', connection_method: 'waaiio_hosted', waba_id: '444555666' }, 'feedback_request'],
+    ["a shop's own number", OWN_NUMBER, 'feedback_request'],
+  ])('on %s opens with %s, the shop name and the %s text, then sends the buttons', async (_label, channel, template) => {
+    m.channel = channel;
+    setupUserClient(record, BIZ);
+    const res = await handler(post(path, { phones: [PERMITTED] }), ctx());
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ sent: 1, failed: 0, skipped_no_permission: 0, total: 1 });
+    expect(m.sendWithTemplate).toHaveBeenCalledOnce();
+    const call = m.sendWithTemplate.mock.calls[0][0];
+    expect(call).toMatchObject({ to: PERMITTED, templateName: template, templateParams: [BIZ.name, text] });
+    expect(call).not.toHaveProperty('buttonParams');
+    expect(call.templateOnly).toBeUndefined();
+
+    // The poll or survey buttons still follow the opening message.
+    const sender = { sendButtons: vi.fn(), sendList: vi.fn() };
+    await call.followUpFn(sender, PERMITTED);
+    expect(sender.sendButtons).toHaveBeenCalledOnce();
+    expect(sender.sendButtons.mock.calls[0][0].to).toBe(PERMITTED);
+  });
+
+  it('counts a send that did not go out as failed, not sent', async () => {
+    m.channel = { channel_type: 'shared', connection_method: null, waba_id: PLATFORM_WABA };
+    m.granted.add(digits(NO_CONSENT));
+    m.sendWithTemplate.mockResolvedValueOnce({ sent: false }).mockResolvedValueOnce({ sent: true });
+    setupUserClient(record, BIZ);
+    const res = await handler(post(path, { phones: [PERMITTED, NO_CONSENT] }), ctx());
+    expect(await res.json()).toEqual({ sent: 1, failed: 1, skipped_no_permission: 0, total: 2 });
+    expect(m.sendWithTemplate).toHaveBeenCalledTimes(2);
   });
 });

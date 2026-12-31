@@ -122,11 +122,12 @@ export async function POST(request: NextRequest, { params }: Params) {
       // Send survey invitation — use template to open 24h window, then buttons
       const questions = survey.questions as Array<{ id: string }>;
       const { sendWithTemplate } = await import('@/lib/channels/send-with-template');
+      const { pollSurveyOpeningTemplate } = await import('@/lib/channels/poll-survey-opening-template');
 
-      await sendWithTemplate({
+      const result = await sendWithTemplate({
         sender: resolved.sender,
         to: phone,
-        templateName: 'feedback_request',
+        templateName: pollSurveyOpeningTemplate(resolved.channel),
         templateParams: [biz.name, survey.title],
         followUpFn: async (s, p) => {
           await s.sendButtons({
@@ -139,8 +140,8 @@ export async function POST(request: NextRequest, { params }: Params) {
           });
         },
       });
-
-      sent++;
+      if (result.sent) sent++;
+      else failed++;
     } catch (err) {
       logger.error(`[SURVEY-SEND] Failed to send to ${phone}:`, (err as Error).message);
       failed++;
