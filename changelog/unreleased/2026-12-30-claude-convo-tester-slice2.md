@@ -1,13 +1,14 @@
 ## 2026-12-30 — Conversation tester slice 2: staging capture switch and store (M720, inert)
 
 - **What changed:** second slice of the WhatsApp conversation tester (#1665 r7). It ships switched off.
-  - `supabase/migrations/720_bot_capture_store.sql`: a new table `private.bot_captures` with RLS on and no policies. It accepts only recipients in +1 202 555 0100–0199. Two SECURITY INVOKER functions, `record_bot_capture` and `read_bot_captures`, have public wrappers that only `service_role` can run. A write purges rows older than 7 days. A read returns one exact recipient, after a cursor, 200 rows at most. The rollback is `docs/ops/720-bot-capture-store-rollback.sql`.
+  - `supabase/migrations/720_bot_capture_store.sql`: a new table `private.bot_captures` with RLS on and no policies. It accepts only recipients in +1 202 555 0100–0199. Two SECURITY INVOKER functions, `record_bot_capture` and `read_bot_captures`, have public wrappers that only `service_role` can run. A write purges rows older than 7 days. Each row also stores the tester run id and the business id when they are known. A read returns one exact recipient, after a cursor and optionally since a timestamp, 200 rows at most. The rollback is `docs/ops/720-bot-capture-store-rollback.sql`.
   - `lib/bot-capture/capture-switch.ts` and `lib/channels/meta-cloud.ts` (`callApi`): a `/messages` send is stored instead of being sent to Meta only when all three of these hold:
     - the recipient is in the reserved range;
     - `WHATSAPP_CAPTURE_STAGING` is exactly `on`;
     - the server's own Supabase ref is the staging ref.
     Anything else goes to Meta as before. A production server that has the variable set logs an error and raises one Sentry alert.
     A captured template keeps what the customer would read: its name in `header`, its body values in `text` (so a login code can be read back), its header text values in `footer` and its button values in `buttons`.
+  - `lib/bot-capture/capture-context.ts`: request-scoped labels for a captured send (Owner decision on #1700). The webhook (`app/api/webhook/meta-cloud/route.ts`) takes the run id from the tester's signed inbound message id (`wamid.convo-tester.<runId>.<random>`) for each message. `MetaCloudSender` adds the business it is bound to around each provider call. Only the capture switch reads them.
   - `lib/supabase/project-refs.ts`: the staging and production refs now live in one module. `e2e/fixtures/staging-guard.ts` re-exports them.
   - `lib/channels/message-sender.ts`: a captured send releases its message reservation at once. It is never charged.
   - `lib/channels/delivery-wait.ts`: a captured id is never waited on.

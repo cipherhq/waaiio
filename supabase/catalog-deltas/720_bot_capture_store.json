@@ -8,6 +8,19 @@
     "generated": "",
     "identity": "",
     "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:private.bot_captures.business_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
     "type": "jsonb"
    },
    "after_sha256": "64b143d87ef79d9abd82ed81c440484a73ca388318df93824a5f1157fd70c590",
@@ -141,6 +154,19 @@
     "type": "text"
    },
    "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:private.bot_captures.run_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
    "identity": "column:private.bot_captures.text",
    "operation": "add"
   },
@@ -258,6 +284,17 @@
    "after": {
     "deferrable": false,
     "deferred": false,
+    "definition": "CHECK (run_id IS NULL OR run_id ~ '^[A-Za-z0-9_-]{1,64}$'::text)",
+    "validated": true
+   },
+   "after_sha256": "a8f14774155fd7d298050e2447880395fd37c4aeafbd214d7d4e886b2fba93bd",
+   "identity": "constraint:private.bot_captures.bot_captures_run_id_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
     "definition": "CHECK (text IS NULL OR length(text) <= 8192)",
     "validated": true
    },
@@ -281,8 +318,8 @@
       "privilege": "EXECUTE"
      }
     ],
-    "arguments": "p_recipient text, p_after_id bigint",
-    "body_sha256": "2d4b7448379bf146c7e53e6025088f0c1a6cff42ec9837ddb8016781ff1f6881",
+    "arguments": "p_recipient text, p_after_id bigint, p_since timestamp with time zone",
+    "body_sha256": "6c94ab0979e3c75216b9dd09ecde2a0e95a1e76dd650a9001cc77d088659d5ef",
     "config": [
      "search_path=\"\""
     ],
@@ -292,12 +329,12 @@
     "leakproof": false,
     "owner": "postgres",
     "parallel": "u",
-    "returns": "TABLE(id bigint, captured_at timestamp with time zone, message_type text, text text, header text, footer text, buttons jsonb, rows jsonb, media_url text)",
+    "returns": "TABLE(id bigint, captured_at timestamp with time zone, run_id text, business_id uuid, message_type text, text text, header text, footer text, buttons jsonb, rows jsonb, media_url text)",
     "strict": false,
     "volatility": "s"
    },
-   "after_sha256": "f6d22ed4a45708c13644ebc27336d90ef52ebba2bb100a808b02f1b7891048d9",
-   "identity": "function:private.read_bot_captures(p_recipient text, p_after_id bigint)",
+   "after_sha256": "4a5e9cc8a3546d2d9d4e204ad53ebff5ebcc26eb3798bd966f090b8feda3c7d9",
+   "identity": "function:private.read_bot_captures(p_recipient text, p_after_id bigint, p_since timestamp with time zone)",
    "operation": "add"
   },
   {
@@ -316,8 +353,8 @@
       "privilege": "EXECUTE"
      }
     ],
-    "arguments": "p_recipient text, p_phone_number_id text, p_message_type text, p_text text, p_header text, p_footer text, p_buttons jsonb, p_rows jsonb, p_media_url text",
-    "body_sha256": "98de75b6387519f13b46fb1aa81263ee8fb32ab9c93b0d57f5d67b26a8f69f9c",
+    "arguments": "p_recipient text, p_phone_number_id text, p_message_type text, p_text text, p_header text, p_footer text, p_buttons jsonb, p_rows jsonb, p_media_url text, p_run_id text, p_business_id uuid",
+    "body_sha256": "903dbbb7fede622cd278b8b168fd0ac109f76d486da410d8b93e484492a78c55",
     "config": [
      "search_path=\"\""
     ],
@@ -331,8 +368,8 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "49334f8dcf8ef7e1c7380b9ab29ff1e1e103fbc259c0eb88924b9eb753821a5d",
-   "identity": "function:private.record_bot_capture(p_recipient text, p_phone_number_id text, p_message_type text, p_text text, p_header text, p_footer text, p_buttons jsonb, p_rows jsonb, p_media_url text)",
+   "after_sha256": "d99e8e5e8823fe292604747ab2bae19fa4ebf3d9532df2067d79f5562fafe097",
+   "identity": "function:private.record_bot_capture(p_recipient text, p_phone_number_id text, p_message_type text, p_text text, p_header text, p_footer text, p_buttons jsonb, p_rows jsonb, p_media_url text, p_run_id text, p_business_id uuid)",
    "operation": "add"
   },
   {
@@ -351,8 +388,8 @@
       "privilege": "EXECUTE"
      }
     ],
-    "arguments": "p_recipient text, p_after_id bigint",
-    "body_sha256": "83bb80693ccaaab34b86ef2564cf24568ff39b2ea81bb6cf644b385ed6353974",
+    "arguments": "p_recipient text, p_after_id bigint, p_since timestamp with time zone",
+    "body_sha256": "37039f778f96dbec31ae132d090fb6ac8c4989f8f39a83a977ecc8ce9b7aaab3",
     "config": [
      "search_path=\"\""
     ],
@@ -362,12 +399,12 @@
     "leakproof": false,
     "owner": "postgres",
     "parallel": "u",
-    "returns": "TABLE(id bigint, captured_at timestamp with time zone, message_type text, text text, header text, footer text, buttons jsonb, rows jsonb, media_url text)",
+    "returns": "TABLE(id bigint, captured_at timestamp with time zone, run_id text, business_id uuid, message_type text, text text, header text, footer text, buttons jsonb, rows jsonb, media_url text)",
     "strict": false,
     "volatility": "s"
    },
-   "after_sha256": "796be9f789a8493fa2916dbf3da9c6b86f53ce1bd8de4f12c56ee3c35d356bf5",
-   "identity": "function:public.read_bot_captures(p_recipient text, p_after_id bigint)",
+   "after_sha256": "8121469d04d0156e6fbc2c22e9ced11cb962d85d118f8010c18f5200ec04eb79",
+   "identity": "function:public.read_bot_captures(p_recipient text, p_after_id bigint, p_since timestamp with time zone)",
    "operation": "add"
   },
   {
@@ -386,8 +423,8 @@
       "privilege": "EXECUTE"
      }
     ],
-    "arguments": "p_recipient text, p_phone_number_id text, p_message_type text, p_text text, p_header text, p_footer text, p_buttons jsonb, p_rows jsonb, p_media_url text",
-    "body_sha256": "d654be533335665c3de873c305f94e44dd07783dbff7ffa6462d3841de0f6ae1",
+    "arguments": "p_recipient text, p_phone_number_id text, p_message_type text, p_text text, p_header text, p_footer text, p_buttons jsonb, p_rows jsonb, p_media_url text, p_run_id text, p_business_id uuid",
+    "body_sha256": "c7dd3922eb7ed734c560d9c4cc2cd5d69fbf5e1300d984f4ca7af242b37e0f9c",
     "config": [
      "search_path=\"\""
     ],
@@ -401,8 +438,8 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "5cb90b96a642d218c29136414a1711fb6f410758d83e5f33e5e7cfa45e8b78ee",
-   "identity": "function:public.record_bot_capture(p_recipient text, p_phone_number_id text, p_message_type text, p_text text, p_header text, p_footer text, p_buttons jsonb, p_rows jsonb, p_media_url text)",
+   "after_sha256": "18d2967e48664d22b960e7243d520777728ea4b8c20cb9c72d9ecc812e8d0ec5",
+   "identity": "function:public.record_bot_capture(p_recipient text, p_phone_number_id text, p_message_type text, p_text text, p_header text, p_footer text, p_buttons jsonb, p_rows jsonb, p_media_url text, p_run_id text, p_business_id uuid)",
    "operation": "add"
   },
   {
@@ -558,7 +595,7 @@
   }
  ],
  "migration": "720_bot_capture_store.sql",
- "migration_sha256": "b47f1d0c298e88da392edc976fa22f574ec7068eff847081602f978ab9d5d830",
+ "migration_sha256": "feb6c5ff44d254d57b9c0737ade780b1208b47a0efef61fdd5ae5141350976a3",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1

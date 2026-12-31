@@ -5785,7 +5785,7 @@ jobs:
           test -f $f
           createdb --template=waaiio_release_oracle m720_test
           npx vitest run $f --testTimeout=60000 --reporter=verbose --reporter=json --outputFile.json=m720.json
-          node -e "const r=require('./m720.json');if(r.numTotalTests!==11||r.numPassedTests!==11||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('want 11/11');process.exit(1)}console.log('M720: 11 passed, 0 skipped')"
+          node -e "const r=require('./m720.json');if(r.numTotalTests!==13||r.numPassedTests!==13||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('want 13/13');process.exit(1)}console.log('M720: 13 passed, 0 skipped')"
       - name: "QA-shop seed (full replay, PG17)"
         env:
           PGHOST: localhost
