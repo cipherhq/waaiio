@@ -22,6 +22,7 @@ import { OnboardingChecklist } from '@/components/dashboard/OnboardingChecklist'
 import { AISetupCard } from '@/components/dashboard/AISetupCard';
 import { CustomerFeeNotice } from '@/components/dashboard/CustomerFeeNotice';
 import { DirectWhatsAppLink } from '@/components/dashboard/DirectWhatsAppLink';
+import { ShopLinkCard } from '@/components/dashboard/ShopLinkCard';
 import { ResponsiveTable } from '@/components/dashboard/ResponsiveTable';
 import { SortableTh } from '@/components/dashboard/SortableTh';
 import { sortNumber, sortTime, useTableSort } from '@/lib/table-sort';
@@ -533,6 +534,9 @@ export default function DashboardOverview() {
               </div>
             )}
           </div>
+
+          {/* Online Shop Link Card: right under the WhatsApp link (Owner 2026-12-24) */}
+          <ShopLinkCard business={business} hasOrdering={hasCapability('ordering')} />
 
           {/* Web Booking Link Card */}
           {business.slug && (
