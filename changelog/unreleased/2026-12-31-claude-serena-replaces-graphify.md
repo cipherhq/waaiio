@@ -4,6 +4,8 @@
 
 **Files:** `CLAUDE.md`, `AGENTS.md`, `RELEASE_GATE_V2.md` §9.1 item 10 and the review brief, `WAAIIO_ENGINEERING_OPERATING_ORDER.md`, `docs/ENGINEERING_WORKFLOW.md`, `docs/RELEASE_V3_GATE.md`, the requirements skill and template, and the reviewer A and B skills.
 
+Reviewers A and B now end each review with a short Serena impact check (changed functions, their callers and references, the tool and SHA), which is posted on the PR with the verdict.
+
 **What it affects:** How agents and reviewers gather caller and impact evidence, and what review records name as the tool used. Serena reads the folder the session runs in, so a worktree session sees its own branch; the main checkout is kept on the latest `origin/main` by local hooks. The grep cross-check at the exact SHA is unchanged.
 
 **What could break:** Nothing at runtime; documentation only. If Serena's TypeScript engine fails, agents fall back to grep, as before.
