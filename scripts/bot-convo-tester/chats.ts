@@ -291,7 +291,12 @@ export const CHATS: readonly ChatScript[] = Object.freeze([
       turn(tap('confirm_order'), { label: 'pidgin order received', text: { template: getFlowCopy('pcm', 'ordering.order_received') } },
         { label: 'bank transfer offered', buttonIds: ['sent_transfer'] }),
       turn(tap('sent_transfer'), { label: 'reference prompt', idPrefixes: ['i_paid_ref:'] }),
-      turn(text('QATXN0015'), { label: "we'll confirm", text: phrases('transfer reference received') }),
+      // That reply goes through the AI translator (ctx.t), so on staging its wording is Pidgin, not fixed:
+      // check what translation keeps, the shop name and the bot's own WA- reference.
+      turn(text('QATXN0015'), { label: "we'll confirm (any wording)", text: phrases('QA Kitchen', 'WA-') }),
+      // The Pidgin choice outlives the transaction: back in the shop, its menu speaks Pidgin, ids intact.
+      // (By bot code: "menu" after this ending opens the directory instead; reported on #1665.)
+      turn(text(CODE.kitchen), { label: 'pidgin menu', type: 'list', rowIds: [CAP.kitchen], text: phrases(getFlowCopy('pcm', 'menu.what_to_do')) }),
     ],
   },
   {

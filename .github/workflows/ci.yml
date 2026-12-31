@@ -5799,7 +5799,7 @@ jobs:
           test -f $f
           createdb --template=waaiio_release_oracle qa_seed_test
           npx vitest run $f --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=qa-seed.json
-          node -e "const r=require('./qa-seed.json');if(r.numTotalTests!==7||r.numPassedTests!==7||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('want 7/7');process.exit(1)}console.log('QA seed: 7 passed, 0 skipped')"
+          node -e "const r=require('./qa-seed.json');if(r.numTotalTests!==9||r.numPassedTests!==9||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('want 9/9');process.exit(1)}console.log('QA seed: 9 passed, 0 skipped')"
       - name: "Conversation tester chats in process (#1665 slice 4, PG17)"
         env:
           PGHOST: localhost

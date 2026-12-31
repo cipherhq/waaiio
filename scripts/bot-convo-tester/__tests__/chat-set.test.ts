@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { CHATS, poweredByFor } from '../chats';
 import { GROUP_MEMBERS, phoneForChat } from '../guards';
-import { buildSeedPlan } from '../../qa-shops/seed';
+import { buildSeedPlan, QA_SHOP_PHONES, QA_STAFF_PHONE } from '../../qa-shops/seed';
 import { getPoweredByInteractiveFooter } from '../../../lib/whitelabel';
 import type { StepInput } from '../types';
 
@@ -57,6 +57,16 @@ describe('chat set', () => {
       expect(e.poweredBy).toBe(poweredByFor(c.shop));
     }
     for (const p of buildSeedPlan()) expect(poweredByFor(p.shop.key)).toBe(getPoweredByInteractiveFooter(p.tier) ? 'present' : 'absent');
+  });
+
+  it('no QA shop or staff phone is a chat, group or canary number, so nothing sent to a shop is read as a reply', () => {
+    const digits = (p: string) => p.replace(/\D/g, '');
+    const customer = new Set([...CHATS.map(c => phoneForChat(c)), phoneForChat({ id: 'c00' })].map(digits));
+    for (let n = 1; n <= 20; n++) customer.add(`1202555${String(100 + n).padStart(4, '0')}`);
+    const seeded = [...Object.values(QA_SHOP_PHONES), QA_STAFF_PHONE,
+      ...buildSeedPlan().flatMap(p => [p.phone, ...p.rows.map(r => r.row.phone).filter(Boolean) as string[]])];
+    expect(seeded.length).toBeGreaterThan(5);
+    for (const p of seeded) expect(customer.has(digits(p)), p).toBe(false);
   });
 
   it('starts each chat that enters a shop by its bot code, and has every pay step after a payment link', () => {
