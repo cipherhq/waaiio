@@ -492,7 +492,7 @@ describe('POST /api/polls/[id]/send', () => {
     }));
     vi.doMock('@/lib/channels/channel-resolver', () => ({
       ChannelResolver: class {
-        resolveByBusinessId() { return Promise.resolve({ sender: { sendText: vi.fn(), sendButtons: vi.fn(), sendList: vi.fn() } }); }
+        resolveByBusinessId() { return Promise.resolve({ channel: { channel_type: 'dedicated', connection_method: 'embedded_signup', waba_id: '999888777' }, sender: { sendText: vi.fn(), sendButtons: vi.fn(), sendList: vi.fn() } }); }
       },
     }));
     vi.doMock('@/lib/channels/send-with-template', () => ({
