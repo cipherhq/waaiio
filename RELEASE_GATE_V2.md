@@ -582,9 +582,9 @@ Owner-approved 2026-11-03 (Issue #843). V3 removes repeated release work. It doe
 7. **No secrets** in manifests or artifacts. Security details stay in private advisories.
 8. **Only the Owner authorizes a rollback** (§6.3).
 9. **The Owner makes every product decision.** This is the full list in CLAUDE.md "Product decisions": feature behaviour, business rules, edge cases, user-facing wording and flows, merchants' money and the customer experience, security tradeoffs, and any deviation from an Owner, CTO or reviewer instruction.
-10. **MCP and Graphify evidence is required.**
+10. **MCP and Serena evidence is required.** (Serena replaced Graphify, Owner 2026-12-31.)
     - Live state is read through the Supabase, GitHub and Vercel MCP connectors, read-only unless a mutation is approved.
-    - Blast radius is checked with Graphify (callers, dependents, tests), cross-checked with grep at the exact SHA.
+    - Blast radius is checked with Serena (callers, references, dependents), cross-checked with grep at the exact SHA.
     - Reviews record these checks, and so do release packets once §9.4 applies.
 11. **Findings are raised immediately.** A verified defect found during review, testing or release is raised at once:
     - security findings go to a private advisory;
@@ -677,7 +677,7 @@ A gate PR is needed only when the gate's rules change, not for each release.
 ### 9.6 CI, review brief, release trains
 
 - *(Applies now.)* Full CI already runs on every PR push (`pull_request: synchronize`), with superseded PR runs cancelled. Exact-head CI from the PR's own `pull_request` run is the evidence. Use the draft→ready toggle only as a fallback for a missing or cancelled run.
-- Every independent review starts from a standard brief: contract, changed files and why, invariants touched, MCP and Graphify checks, tests to run.
+- Every independent review starts from a standard brief: contract, changed files and why, invariants touched, MCP and Serena checks, tests to run.
 - Merged PRs may be batched into one release (a release train). An urgent fix may ship alone.
 
 ---
