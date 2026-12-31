@@ -10,6 +10,7 @@ import { ChannelResolver } from '@/lib/channels/channel-resolver';
 import { sendOrEmail, findCustomerEmail } from '@/lib/channels/send-or-email';
 import { businessNotificationEmail } from '@/lib/email/templates';
 import { createNotification } from '@/lib/bot/flows/shared/notifications';
+import { confirmDirectTicketPayment } from '@/lib/payments/direct-ticket-confirmation';
 
 /**
  * POST /api/dashboard/pending-transfers/[id]/approve
@@ -94,6 +95,7 @@ export async function POST(
     // ── Approve booking/reservation ──
     if (action === 'approve_booking') {
       // CAS: only pending bookings with deposit_status='paid' can be approved
+      let ticketPaymentId: string | null = null;
       if (transfer.booking_id) {
         const { data: updated, error: updateErr } = await service
           .from('bookings')
@@ -102,12 +104,13 @@ export async function POST(
           .eq('business_id', business_id)
           .eq('status', 'pending')
           .eq('deposit_status', 'paid')
-          .select('id')
+          .select('id, flow_type, payment_id')
           .single();
 
         if (updateErr || !updated) {
           return NextResponse.json({ error: 'Booking not eligible for approval' }, { status: 409 });
         }
+        if (updated.flow_type === 'ticketing') ticketPaymentId = updated.payment_id ?? null;
       } else if (transfer.reservation_id) {
         const { data: updated, error: updateErr } = await service
           .from('reservations')
@@ -126,8 +129,13 @@ export async function POST(
         return NextResponse.json({ error: 'No booking or reservation linked to this transfer' }, { status: 400 });
       }
 
-      // Notify customer
-      await notifyCustomer(service, transfer, business_id, 'approved');
+      // #1712: an approved ticket booking gets the card-payment confirmation (tickets, then receipt)
+      // through the shared Stage 3, instead of the plain notice: one confirmation, not two.
+      if (ticketPaymentId) {
+        await confirmDirectTicketPayment(service, ticketPaymentId, '[TRANSFER-APPROVE-TICKETS]');
+      } else {
+        await notifyCustomer(service, transfer, business_id, 'approved');
+      }
 
       // #963: the approved booking sends its after-booking intake form (if any). Non-blocking.
       if (transfer.booking_id) {

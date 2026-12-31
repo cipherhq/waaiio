@@ -439,6 +439,49 @@ export async function resumeSuccessfulPaymentFinalization(
 }
 
 /**
+ * #1712: Stage 3 for a merchant-confirmed non-order bank transfer (a direct payment with no order).
+ * confirm_nonorder_transfer_atomic already completes Stage 2 inline (payment, zero-fee row and
+ * entity in one transaction, finalization_completed_at set), so this runs only the shared
+ * already-finalized path of the executor: exact-origin session terminalization, then
+ * sendConfirmation. It never records a fee. The reconciliation cron does not call it.
+ *
+ * Fails closed unless the payment is a successful, authority-versioned, direct bank transfer
+ * with transfer provenance, no order, and Stage 2 already complete.
+ */
+export async function resumeDirectNonOrderConfirmation(
+  supabase: SupabaseClient,
+  paymentId: string,
+  sendConfirmation: SendConfirmationCallback,
+): Promise<PaymentLifecycleResult> {
+  const logPrefix = '[PAY-AUTHORITY direct-nonorder]';
+  const { data: payment, error: paymentError } = await supabase
+    .from('payments')
+    .select('id, amount, currency, gateway, status, booking_id, invoice_id, campaign_id, reservation_id, order_id, metadata, gateway_fee, finalization_completed_at, payment_authority_version, fee_policy_version, config_version_id, transaction_category, fee_basis')
+    .eq('id', paymentId)
+    .single();
+
+  if (paymentError || !payment) {
+    logger.withContext({ op: 'authority.direct-nonorder.load', ...safeLogErrorContext(paymentError) })
+      .error(`${logPrefix} Payment load failed for ${paymentId}`);
+    return retryable('payment_load_error', { providerPaid: false, businessFinalized: false, customerConfirmed: false });
+  }
+  if (payment.status !== 'success') return reject(`payment ${paymentId} is not successful`, 'not_successful');
+  if (payment.payment_authority_version == null) return reject(`payment ${paymentId} has no authority version`, 'no_authority_version');
+  if (payment.gateway !== 'direct') return reject(`payment ${paymentId} is not direct`, 'not_direct_gateway');
+  if (payment.order_id) return reject(`payment ${paymentId} has an order`, 'has_order_id');
+  const meta = (payment.metadata || {}) as Record<string, unknown>;
+  if (meta._direct_transfer !== true || !meta.pending_transfer_id) {
+    return reject(`payment ${paymentId} has no transfer provenance`, 'no_direct_transfer_provenance');
+  }
+  if (!payment.finalization_completed_at) return reject(`payment ${paymentId} is not finalized`, 'not_finalized');
+
+  // Stage 2 is complete, so the executor goes straight to Stage 3 and never calls this.
+  const noStage2: ProcessPaymentCallback = async () => { throw new Error('direct_nonorder_stage2_not_allowed'); };
+  return executeStage2Through3(supabase, payment, noStage2, sendConfirmation, logPrefix,
+    { providerPaid: true, businessFinalized: true, customerConfirmed: false });
+}
+
+/**
  * DVA-only entry. The database validates the current token and sealed receipt
  * in a fresh transaction. An ordinary provider payment cannot use this entry.
  */
