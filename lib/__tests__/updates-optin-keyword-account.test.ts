@@ -174,7 +174,7 @@ describe('typed "updates" (#591 Q6)', () => {
     await send('updates_no', 'button');
     expect(consents(db)).toHaveLength(0);
     expect(sent).toHaveLength(1);
-    expect(sent[0]).toMatchObject({ kind: 'buttons', body: 'No problem, nothing has changed.\n\nWhat would you like to do next?', footer: 'Powered by Waaiio.com' });
+    expect(sent[0]).toMatchObject({ kind: 'buttons', body: '👍 No problem, nothing has changed.\n\nWhat would you like to do next?', footer: 'Powered by Waaiio.com' });
   });
 
   it('during a free-text step the words are the answer, not a command', async () => {

@@ -69,7 +69,7 @@ describe('process_order F19 re-entry guard', () => {
     const { db } = dbWithLate([rec()]);
     db.failReads.add('late_payments');
     const msgs = await step.prompt(ctxWith(db, { order_id: ORDER, reference_code: 'WA-OR-7777', cart: [{ product_id: 'p1', name: 'X', quantity: 1, price: 1000 }] }));
-    expect(textOf(msgs as unknown as Array<Record<string, unknown>>)).toContain('Something went wrong. Please try again.');
+    expect(textOf(msgs as unknown as Array<Record<string, unknown>>)).toContain('⚠️ Something went wrong.\n👉 Please try again.');
   });
 
   it('a fresh order (no order_id) is never looked up in late_payments', async () => {

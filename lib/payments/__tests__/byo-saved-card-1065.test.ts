@@ -334,7 +334,7 @@ describe('review follow-ups (#1065)', () => {
     const send = vi.fn(async () => {});
     await handleRemoveCard(db as never, send, PHONE, { business_id: BIZ } as never);
     expect(calls.some(c => c.table === 'saved_payment_methods' && c.op === 'delete')).toBe(false);
-    expect(send).toHaveBeenCalledWith(PHONE, 'Could not check your saved card. Please try again.');
+    expect(send).toHaveBeenCalledWith(PHONE, '⚠️ Could not check your saved card.\n👉 Please try again.');
   });
 });
 

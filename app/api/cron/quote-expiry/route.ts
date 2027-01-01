@@ -67,7 +67,7 @@ export async function GET(request: NextRequest) {
     if (!quote.customer_phone) continue;
 
     const bizName = (quote.businesses as unknown as { name: string } | null)?.name || 'the business';
-    const msg = `Your quote from ${bizName} has expired. If you're still interested, please reach out to get an updated price.`;
+    const msg = `⏰ Your quote from *${bizName}* has expired.\n\n💬 If you're still interested, please reach out to get an updated price.`;
 
     try {
       const resolved = await resolver.resolveByBusinessId(quote.business_id);

@@ -227,14 +227,14 @@ describe('active text-prompt navigation (real executor)', () => {
   it('adds the same guidance when advancing to an actual text question', async () => {
     const actual = setup([{ field: 'first_name', operator: 'eq', value: 'Ada', targetStepId: 'collect_other_name' }]);
     await actual.executor.execute(phone, 'Ada Lovelace', actual.session as any, actual.business as any);
-    const text = `What's the guest's name?\n\n${footer}`;
+    const text = `👤 What's the guest's name?\n\n${footer}`;
     expect(actual.session.current_step).toBe('collect_other_name');
     expect(sent).toEqual([{ kind: 'text', payload: expect.objectContaining({ text }) }]);
     expect(actual.session.conversation_log).toContainEqual(expect.objectContaining({ role: 'bot', content: text }));
   });
 
   it.each([
-    ['queue', 'queue_collect_name', 'What name should we use for your queue entry?'],
+    ['queue', 'queue_collect_name', '👤 What name should we use for your queue entry?'],
     ['reservation', 'airport_pickup_time', '✈️ *Airport Pickup*\n\nWhat time does your flight arrive?\n\ne.g. *2:30 PM* or *14:30*'],
     ['ordering', 'collect_name', getFlowCopy('en', 'ordering.collect_name')],
     ['ticketing', 'collect_name', getFlowCopy('en', 'payment.enter_name')],

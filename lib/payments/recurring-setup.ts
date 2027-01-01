@@ -94,7 +94,7 @@ export async function handleRecurringSetupInteraction(
     // User verification — REQUIRE non-null userId to prevent bypass
     if (!userId) {
       logger.warn(`${logPrefix} No userId — cannot verify payer identity`);
-      return { handled: true, message: 'Unable to verify your identity.' };
+      return { handled: true, message: '⚠️ Unable to verify your identity.' };
     }
     if (intent.user_id !== userId) {
       logger.warn(`${logPrefix} User mismatch: intent=${intent.user_id} session=${userId}`);
@@ -103,7 +103,7 @@ export async function handleRecurringSetupInteraction(
 
     // Expiry check
     if (new Date(intent.expires_at) < new Date()) {
-      return { handled: true, message: 'This recurring offer has expired. Future payments will include a new offer if eligible.' };
+      return { handled: true, message: '⏰ This recurring offer has expired. Future payments will include a new offer if eligible.' };
     }
 
     // ── Route based on current status ──
@@ -133,14 +133,14 @@ export async function handleRecurringSetupInteraction(
         return { handled: true, message: 'This recurring setup could not be completed. Future payments will include a new offer if eligible.' };
 
       case 'expired':
-        return { handled: true, message: 'This recurring offer has expired.' };
+        return { handled: true, message: '⏰ This recurring offer has expired.' };
 
       default:
         return { handled: true, message: 'This recurring setup is in an unexpected state. Please try again later.' };
     }
   } catch (err) {
     logger.error(`${logPrefix} Interaction error:`, err);
-    return { handled: true, message: 'Something went wrong with the recurring setup. Please try again.' };
+    return { handled: true, message: '⚠️ Something went wrong with the recurring setup.\n👉 Please try again.' };
   }
 }
 
@@ -192,9 +192,9 @@ async function handleFrequencySelection(
     const reason = (transResult as Record<string, unknown>)?.reason || transErr?.message || 'unknown';
     logger.warn(`${logPrefix} Frequency selection failed: ${reason}`);
     if (reason === 'expired') {
-      return { handled: true, message: 'This recurring offer has expired.' };
+      return { handled: true, message: '⏰ This recurring offer has expired.' };
     }
-    return { handled: true, message: 'Could not set frequency. Please try again.' };
+    return { handled: true, message: '⚠️ Could not set frequency.\n👉 Please try again.' };
   }
 
   // Show consent prompt
@@ -265,9 +265,9 @@ async function handleConsentConfirmation(
       if (reason === 'user_mismatch') {
         return { handled: true, message: 'This offer is for a different account.' };
       }
-      return { handled: true, message: 'Could not decline the offer. Please try again.' };
+      return { handled: true, message: '⚠️ Could not decline the offer.\n👉 Please try again.' };
     }
-    return { handled: true, message: 'No problem! Your payment is confirmed. The recurring setup has been cancelled.' };
+    return { handled: true, message: '👍 No problem! Your payment is confirmed. The recurring setup has been cancelled.' };
   }
 
   if (!isAccept) {
@@ -298,9 +298,9 @@ async function handleConsentConfirmation(
     const reason = (transResult as Record<string, unknown>)?.reason || transErr?.message || 'unknown';
     logger.warn(`${logPrefix} Consent confirmation failed: ${reason}`);
     if (reason === 'expired') {
-      return { handled: true, message: 'This recurring offer has expired.' };
+      return { handled: true, message: '⏰ This recurring offer has expired.' };
     }
-    return { handled: true, message: 'Could not confirm consent. Please try again.' };
+    return { handled: true, message: '⚠️ Could not confirm consent.\n👉 Please try again.' };
   }
 
   // Proceed to provider setup
@@ -326,7 +326,7 @@ async function handleProviderSetup(
     return { handled: true };
   } catch (err) {
     logger.error(`${logPrefix} Provider setup error:`, err);
-    return { handled: true, message: 'Something went wrong setting up the recurring payment. Please try again later.' };
+    return { handled: true, message: '⚠️ Something went wrong setting up the recurring payment.\n👉 Please try again later.' };
   }
 }
 

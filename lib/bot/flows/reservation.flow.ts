@@ -100,7 +100,7 @@ export const reservationFlow: FlowDefinition = {
     {
       id: 'select_apartment',
       async prompt(ctx: FlowContext): Promise<PromptMessage[]> {
-        if (!ctx.business) return [{ type: 'text', text: 'Something went wrong on our end. Send *Hi* to start over.' }];
+        if (!ctx.business) return [{ type: 'text', text: '⚠️ Something went wrong on our end.\n👉 Send *Hi* to start over.' }];
 
         // Query properties table (new) with fallback to services (legacy)
         let listings: Array<{ id: string; name: string; price: number; deposit_amount: number; max_guests?: number }> = [];
@@ -360,7 +360,7 @@ export const reservationFlow: FlowDefinition = {
         messages.push({
           type: 'list',
           title: getFlowCopy(ctx.copyLang, 'reservation.checkin_title'),
-          body: 'When would you like to check in?',
+          body: '📅 When would you like to check in?',
           buttonLabel: 'Choose Date',
           items: dates,
         });
@@ -489,7 +489,7 @@ export const reservationFlow: FlowDefinition = {
         return [{
           type: 'list',
           title: getFlowCopy(ctx.copyLang, 'reservation.checkout_title'),
-          body: 'When would you like to check out?',
+          body: '📅 When would you like to check out?',
           buttonLabel: 'Choose Date',
           items: dates,
         }];
@@ -556,7 +556,7 @@ export const reservationFlow: FlowDefinition = {
         return [
           {
             type: 'buttons',
-            body: 'How many guests?',
+            body: '🔢 How many guests?',
             buttons: [
               { id: '1', title: getFlowCopy(ctx.copyLang, 'reservation.one_guest') },
               { id: '2', title: getFlowCopy(ctx.copyLang, 'reservation.two_guests') },
@@ -633,7 +633,7 @@ export const reservationFlow: FlowDefinition = {
       async prompt(): Promise<PromptMessage[]> {
         return [{
           type: 'buttons',
-          body: 'How many passengers need pickup?',
+          body: '🔢 How many passengers need pickup?',
           buttons: [
             { id: '1', title: '1 passenger' },
             { id: '2', title: '2 passengers' },
@@ -746,7 +746,7 @@ export const reservationFlow: FlowDefinition = {
       },
       async next(ctx: FlowContext) {
         if (ctx.session.session_data._action === 'cancel') {
-          await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('Reservation cancelled. Send *Hi* to start over.') });
+          await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('❌ Reservation cancelled.\n👉 Send *Hi* to start over.') });
           return null;
         }
         return 'collect_name';
@@ -852,7 +852,7 @@ export const reservationFlow: FlowDefinition = {
         }
 
         if (!userId) {
-          return [{ type: 'text', text: "We couldn't create your account. Send *Hi* to start over." }];
+          return [{ type: 'text', text: "⚠️ We couldn't create your account.\n👉 Send *Hi* to start over." }];
         }
 
         const nights = d.nights as number;
@@ -874,7 +874,7 @@ export const reservationFlow: FlowDefinition = {
 
         // ── T&C cancel check (before gate) ──
         if (d._terms_cancelled) {
-          return [{ type: 'text', text: 'No problem! Your reservation has been cancelled. Send *Hi* to start over.' }];
+          return [{ type: 'text', text: '👍 No problem! Your reservation has been cancelled. Send *Hi* to start over.' }];
         }
 
         // ── T&C gate ──
@@ -933,7 +933,7 @@ export const reservationFlow: FlowDefinition = {
           if (availability === 'taken') return datesTakenPrompt(d);
           if (availability === 'error') {
             logger.withContext({ op: 'reservation.availability' }).error('[RESERVATION] Pre-insert availability check failed');
-            return [{ type: 'text', text: 'Something went wrong on our end. Send *Hi* to start over.' }];
+            return [{ type: 'text', text: '⚠️ Something went wrong on our end.\n👉 Send *Hi* to start over.' }];
           }
         }
 
@@ -965,7 +965,7 @@ export const reservationFlow: FlowDefinition = {
             return datesTakenPrompt(d);
           } else {
             logger.withContext({ op: 'reservation.create', ...safeLogErrorContext(insertError) }).error('[RESERVATION] Failed to create reservation');
-            return [{ type: 'text', text: 'Something went wrong on our end. Send *Hi* to start over.' }];
+            return [{ type: 'text', text: '⚠️ Something went wrong on our end.\n👉 Send *Hi* to start over.' }];
           }
         } else {
           reservation = resData;
@@ -1049,7 +1049,7 @@ export const reservationFlow: FlowDefinition = {
                 countryCode: cc,
                 transferExpiryHours: ps.transfer_expiry_hours,
               });
-              if (!transferRef) return [{ type: 'text' as const, text: await ctx.t('Unable to create bank transfer. Please try again or use the online payment link.') }];
+              if (!transferRef) return [{ type: 'text' as const, text: await ctx.t('⚠️ Unable to create bank transfer.\n👉 Please try again or use the online payment link.') }];
               d.bank_transfer_reference = transferRef;
               d.bank_transfer_offered = true;
               d.bank_transfer_amount = payableAmount;
@@ -1152,7 +1152,7 @@ export const reservationFlow: FlowDefinition = {
               countryCode: cc,
               transferExpiryHours: ps.transfer_expiry_hours,
             });
-            if (!transferRef) return [{ type: 'text' as const, text: await ctx.t('Unable to create bank transfer. Please try again or use the online payment link.') }];
+            if (!transferRef) return [{ type: 'text' as const, text: await ctx.t('⚠️ Unable to create bank transfer.\n👉 Please try again or use the online payment link.') }];
             d.bank_transfer_reference = transferRef;
             d.bank_transfer_offered = true;
             d.bank_transfer_amount = payableAmount;
@@ -1204,7 +1204,7 @@ export const reservationFlow: FlowDefinition = {
           return [
             {
               type: 'text',
-              text: `Something went wrong setting up your payment. Send *Hi* to start over.`,
+              text: `⚠️ Something went wrong setting up your payment.\n👉 Send *Hi* to start over.`,
             },
           ];
         }
@@ -1357,7 +1357,7 @@ export const reservationFlow: FlowDefinition = {
                   .eq('reference_code', d.bank_transfer_reference as string)
                   .eq('status', 'pending');
               }
-              await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('Reservation cancelled. Send *Hi* to start over.') });
+              await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('❌ Reservation cancelled.\n👉 Send *Hi* to start over.') });
               return null;
             }
             // Zero rows — re-read authoritative state
@@ -1372,7 +1372,7 @@ export const reservationFlow: FlowDefinition = {
               return null;
             }
             if (res.status === 'cancelled') {
-              await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('Reservation cancelled. Send *Hi* to start over.') });
+              await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('❌ Reservation cancelled.\n👉 Send *Hi* to start over.') });
               return null;
             }
             // Unexpected state — fail closed
@@ -1495,7 +1495,7 @@ export const reservationFlow: FlowDefinition = {
                 .eq('reference_code', d.bank_transfer_reference as string);
             }
           }
-          await ctx.sender.sendText({ to: ctx.from, text: await ctx.t(`Reservation cancelled. Send *Hi* to start over.`) });
+          await ctx.sender.sendText({ to: ctx.from, text: await ctx.t(`❌ Reservation cancelled.\n👉 Send *Hi* to start over.`) });
           return { valid: true, data: { _action: 'cancel' } };
         }
 
@@ -1519,7 +1519,7 @@ export const reservationFlow: FlowDefinition = {
             verifiedByOcr: ocrMatches,
           });
           if (!proofResult.submitted) {
-            await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('This transfer has expired. Please start a new reservation.') });
+            await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('⏰ This transfer has expired.\n👉 Please start a new reservation.') });
             return { valid: true, data: { _action: 'transfer_expired' } };
           }
 
@@ -1574,7 +1574,7 @@ export const reservationFlow: FlowDefinition = {
             ocrResult: null, verifiedByOcr: false,
           });
           if (!textProofResult.submitted) {
-            await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('This transfer has expired. Please start a new reservation.') });
+            await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('⏰ This transfer has expired.\n👉 Please start a new reservation.') });
             return { valid: true, data: { _action: 'transfer_expired' } };
           }
           await ctx.sender.sendText({

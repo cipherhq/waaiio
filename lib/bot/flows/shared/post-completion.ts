@@ -390,9 +390,9 @@ export async function handlePostCompletion(params: PostCompletionParams): Promis
           const rewardThreshold = (meta.loyalty_reward_threshold as number) || 100;
           const rewardDesc = (meta.loyalty_reward_description as string) || 'a special reward';
           const pointsUntilReward = Math.max(0, rewardThreshold - newBalance);
-          let loyaltyMsg = `+${loyaltyEarnedPoints} points earned at *${bizName}*! Your balance: *${newBalance}* points.`;
-          if (pointsUntilReward === 0) { loyaltyMsg += `\n\nYou have enough points to redeem *${rewardDesc}*! Type *my points* to claim it.`; }
-          else { loyaltyMsg += `\n\n${pointsUntilReward} more until ${rewardDesc}.`; }
+          let loyaltyMsg = `⭐ +${loyaltyEarnedPoints} points earned at *${bizName}*!\n💰 Your balance: *${newBalance}* points.`;
+          if (pointsUntilReward === 0) { loyaltyMsg += `\n\n🎁 You have enough points to redeem *${rewardDesc}*! Type *my points* to claim it.`; }
+          else { loyaltyMsg += `\n\n🎯 ${pointsUntilReward} more until ${rewardDesc}.`; }
           const { driveExternalEffect } = await import('@/lib/payments/terminal-effects');
           let translatedLoyalty: string | undefined;
           const beforeLoyaltyEmission = params.authorizeCustomerSend ? async () => {
@@ -459,9 +459,9 @@ export async function handlePostCompletion(params: PostCompletionParams): Promis
         const rewardThreshold = (meta.loyalty_reward_threshold as number) || 100;
         const rewardDesc = (meta.loyalty_reward_description as string) || 'a special reward';
         const pointsUntilReward = Math.max(0, rewardThreshold - newBalance);
-        let loyaltyMsg = `+${earnedPoints} points earned at *${bizName}*! Your balance: *${newBalance}* points.`;
-        if (pointsUntilReward === 0) { loyaltyMsg += `\n\nYou have enough points to redeem *${rewardDesc}*! Type *my points* to claim it.`; }
-        else { loyaltyMsg += `\n\n${pointsUntilReward} more until ${rewardDesc}.`; }
+        let loyaltyMsg = `⭐ +${earnedPoints} points earned at *${bizName}*!\n💰 Your balance: *${newBalance}* points.`;
+        if (pointsUntilReward === 0) { loyaltyMsg += `\n\n🎁 You have enough points to redeem *${rewardDesc}*! Type *my points* to claim it.`; }
+        else { loyaltyMsg += `\n\n🎯 ${pointsUntilReward} more until ${rewardDesc}.`; }
         if (sender && !receiptOnly) await sender.sendText({ to: customerPhone, text: await t(loyaltyMsg), messageCategory: 'service' });
       }
     } catch (err) {

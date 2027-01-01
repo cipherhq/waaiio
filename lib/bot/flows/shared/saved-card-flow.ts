@@ -230,7 +230,7 @@ export async function handleSavedCardInput(
       }
       await ctx.sender.sendText({
         to: ctx.from,
-        text: await ctx.t(`Wrong PIN. ${pinResult.attemptsRemaining} attempt${pinResult.attemptsRemaining !== 1 ? 's' : ''} remaining. Try again:`),
+        text: await ctx.t(`⚠️ Wrong PIN. ${pinResult.attemptsRemaining} attempt${pinResult.attemptsRemaining !== 1 ? 's' : ''} remaining.\n🔐 Try again:`),
       });
       return { valid: false };
     }

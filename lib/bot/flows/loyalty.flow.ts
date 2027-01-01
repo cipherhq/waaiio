@@ -278,7 +278,7 @@ const loyaltyRedeemStep: FlowStepConfig = {
       logger.error('[LOYALTY] Redemption error:', err);
       await ctx.sender.sendText({
         to: ctx.from,
-        text: await ctx.t('Something went wrong on our end. Please try again in a few minutes, or send *Hi* to start over.'),
+        text: await ctx.t('⚠️ Something went wrong on our end.\n👉 Please try again in a few minutes, or send *Hi* to start over.'),
       });
     }
 

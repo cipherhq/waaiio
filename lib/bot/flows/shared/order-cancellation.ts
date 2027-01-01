@@ -135,7 +135,7 @@ async function cancelOrder(ctx: FlowContext, reason: CancelReason, successText: 
   const outcome = result.data as { cancelled?: unknown; reason?: unknown };
   if (outcome.cancelled === true) {
     const text = caution
-      ? `Order *${order.reference_code}* is cancelled. Please don't use the old payment link. If you have just paid, contact *${ctx.business!.name || 'the business'}* with your receipt.`
+      ? `❌ Order *${order.reference_code}* is cancelled.\n\n⚠️ Please don't use the old payment link.\n💬 If you have just paid, contact *${ctx.business!.name || 'the business'}* with your receipt.`
       : successText;
     try {
       await ctx.sender.sendText({ to: ctx.from, text: await ctx.t(text) });
