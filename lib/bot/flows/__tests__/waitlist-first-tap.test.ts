@@ -138,7 +138,9 @@ describe('#1714 waitlist first tap: one ask, not two', () => {
     const executor = new FlowExecutor(buildExecutorSupabase() as any, buildSender() as any, {} as any, {} as any);
     await executor.execute('+2341234567890', 'wl_join', s as any, business as any);
     expect(bodies().some(b => b.includes(FULLY_BOOKED))).toBe(false);
-    expect(bodies().some(b => b.includes(nameAsk))).toBe(true);
+    // Exactly one name question and exactly one message in all: no repeat of either ask.
+    expect(bodies().filter(b => b.includes(nameAsk))).toHaveLength(1);
+    expect(sentMessages).toHaveLength(1);
     // The marker is used once; the join is recorded for the later steps.
     expect(s.session_data._join_waitlist).toBeUndefined();
     expect(s.session_data.waitlist_action).toBe('join');
@@ -148,7 +150,7 @@ describe('#1714 waitlist first tap: one ask, not two', () => {
     const s = session('waitlist_join', {});
     const executor = new FlowExecutor(buildExecutorSupabase() as any, buildSender() as any, {} as any, {} as any);
     await executor.execute('+2341234567890', '', s as any, business as any);
-    expect(bodies().some(b => b.includes(FULLY_BOOKED))).toBe(true);
+    expect(bodies().filter(b => b.includes(FULLY_BOOKED))).toHaveLength(1);
     expect(s.session_data.waitlist_action).toBeUndefined();
   });
 });
