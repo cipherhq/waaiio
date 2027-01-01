@@ -2689,7 +2689,7 @@ export class BotService {
           const persistedIsCategory = sugSession.session_data?.isCategory as boolean | undefined;
           if (persisted.length === 0) {
             if (this.messageSender.enterPlatformDiscovery) this.messageSender.enterPlatformDiscovery();
-            await this.sendPlatformText(from, 'Something went wrong on our end. Send *Hi* to start over.');
+            await this.sendPlatformText(from, '⚠️ Something went wrong on our end.\n👉 Send *Hi* to start over.');
             return;
           }
           // Stored list = search matches first, then past businesses. A session without the
@@ -2716,7 +2716,7 @@ export class BotService {
         } else {
           // Helper failed — send platform error and stop; never fall through to generic session creation
           if (this.messageSender.enterPlatformDiscovery) this.messageSender.enterPlatformDiscovery();
-          await this.sendPlatformText(from, 'Something went wrong on our end. Send *Hi* to start over.');
+          await this.sendPlatformText(from, '⚠️ Something went wrong on our end.\n👉 Send *Hi* to start over.');
           return;
         }
       }
@@ -3269,7 +3269,7 @@ export class BotService {
                   // Not recoverable — fail closed
                   logger.error('[BOT] #266 R4: CAS race: session not renewable, failing closed:', existingNullSession.id);
                   if (this.messageSender.enterPlatformDiscovery) this.messageSender.enterPlatformDiscovery();
-                  await this.sendPlatformText(from, 'Something went wrong on our end. Send *Hi* to start over.');
+                  await this.sendPlatformText(from, '⚠️ Something went wrong on our end.\n👉 Send *Hi* to start over.');
                   return;
                 }
               } else {
@@ -3297,7 +3297,7 @@ export class BotService {
                 } else {
                   logger.error('[BOT] #266 R4: Retry insert failed after CAS deactivation:', retryInsertErr?.message, retryInsertErr?.code);
                   if (this.messageSender.enterPlatformDiscovery) this.messageSender.enterPlatformDiscovery();
-                  await this.sendPlatformText(from, 'Something went wrong on our end. Send *Hi* to start over.');
+                  await this.sendPlatformText(from, '⚠️ Something went wrong on our end.\n👉 Send *Hi* to start over.');
                   return;
                 }
               }
@@ -3311,7 +3311,7 @@ export class BotService {
             // Unsafe: cannot recover a business-scoped session. Fail closed.
             logger.error('[BOT] #266 R4: 23505 recovery failed — no safe null-biz session to resume');
             if (this.messageSender.enterPlatformDiscovery) this.messageSender.enterPlatformDiscovery();
-            await this.sendPlatformText(from, 'Something went wrong on our end. Send *Hi* to start over.');
+            await this.sendPlatformText(from, '⚠️ Something went wrong on our end.\n👉 Send *Hi* to start over.');
             return;
           }
         } else if (sessionError?.code === '23505' && businessId) {
@@ -3452,7 +3452,7 @@ export class BotService {
             }
           } else {
             if (this.messageSender.enterPlatformDiscovery) this.messageSender.enterPlatformDiscovery();
-            await this.sendPlatformText(from, 'Something went wrong on our end. Send *Hi* to start over.');
+            await this.sendPlatformText(from, '⚠️ Something went wrong on our end.\n👉 Send *Hi* to start over.');
           }
           return;
         }
@@ -3463,7 +3463,7 @@ export class BotService {
       if (!session) {
         logger.error('[BOT] No session obtained after insert/recovery — cannot continue');
         if (this.messageSender.enterPlatformDiscovery) this.messageSender.enterPlatformDiscovery();
-        await this.sendPlatformText(from, 'Something went wrong on our end. Send *Hi* to start over.');
+        await this.sendPlatformText(from, '⚠️ Something went wrong on our end.\n👉 Send *Hi* to start over.');
         return;
       }
 

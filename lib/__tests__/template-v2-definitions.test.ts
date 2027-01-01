@@ -47,11 +47,11 @@ const others = (d: { components: readonly TemplateV2Component[] }) =>
   d.components.filter(c => c.type !== 'BODY').map(c => ({ type: c.type, format: c.format, text: c.text, buttons: c.buttons?.map(b => ({ type: b.type, text: b.text, url: b.url })) }));
 const placeholders = (text: string) => (text.match(/\{\{\d+\}\}/g) ?? []).sort();
 /**
- * The words alone: emoji, variation selectors and layout whitespace removed. A labelled
+ * The words alone: emoji (flag letters too), variation selectors and layout whitespace removed. A labelled
  * line ("🔑 Claim reference: {{4}}") drops the full stop after its placeholder, so that
  * one stop is ignored too; every word must still match.
  */
-const words = (text: string) => text.replace(/[\p{Extended_Pictographic}\uFE0F\u2139]/gu, '')
+const words = (text: string) => text.replace(/[\p{Extended_Pictographic}\p{Regional_Indicator}\uFE0F\u2139]/gu, '')
   .replace(/(\{\{\d+\}\})\./g, '$1').replace(/\s+/g, ' ').trim();
 
 describe('template _v2 definitions (inert, message-style category B)', () => {
@@ -81,22 +81,23 @@ describe('template _v2 definitions (inert, message-style category B)', () => {
     });
   }
 
-  it('is read by nothing: no app, provisioning or script file imports the module', () => {
+  it('is read by nothing: no source file anywhere in the repository imports the module', () => {
     const hits: string[] = [];
+    // Every top-level folder and root file (admin/, hooks/, shared/, middleware.ts, ...),
+    // skipping only dependencies, dot-folders (worktrees, build output) and machine output.
+    const SKIP = new Set(['node_modules', 'coverage', 'test-results', 'playwright-report', 'graphify-out', 'artifacts']);
     const walk = (dir: string) => {
       for (const entry of readdirSync(dir)) {
-        if (entry === 'node_modules' || entry.startsWith('.')) continue;
+        if (SKIP.has(entry) || entry.startsWith('.')) continue;
         const path = join(dir, entry);
         if (statSync(path).isDirectory()) { walk(path); continue; }
-        if (!/\.(ts|tsx|js|mjs)$/.test(entry)) continue;
+        if (!/\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/.test(entry)) continue;
         const rel = relative(ROOT, path);
         if (rel === MODULE || rel === THIS_TEST) continue;
         if (readFileSync(path, 'utf8').includes('template-v2-definitions')) hits.push(rel);
       }
     };
-    for (const dir of ['app', 'lib', 'components', 'scripts', 'supabase']) {
-      try { walk(join(ROOT, dir)); } catch { /* folder absent */ }
-    }
+    walk(ROOT);
     expect(hits).toEqual([]);
   });
 
