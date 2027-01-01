@@ -1,14 +1,16 @@
-## 2027-01-01 — A Cancel earlier in the chat no longer ends a later booking (#1791)
+## 2027-01-01 — A Cancel earlier in the chat no longer ends or reuses a later booking (#1791)
 
 **What changed:**
-- Cancelling at the booking summary, at the booking step or at the saved-card prompt still returns the customer to the business menu. It no longer leaves the cancel flag (`_action = 'cancel'`) in the session.
-- Before this fix, a later class booking in the same chat ended at the session pick with only the footer, and a later service booking ended at the date pick with "No problem!".
+- Cancelling at the booking summary, at the booking step or at the saved-card prompt still returns the customer to the business menu. The session is now reset the way the menu button resets it (`repeatSessionData`: customer identity, channel, language and business context are kept). So it no longer keeps:
+  - the cancel flag (`_action = 'cancel'`). A later class booking used to end at the session pick with only the footer, and a later service booking at the date pick with "No problem!";
+  - the cancelled booking's `booking_id` / `reference_code` and its payment and transfer references. Without the flag, a later booking in the same chat would have reused the cancelled booking and set up payment against it (Reviewer B, B1). The next booking is now always a new booking row.
 - As a guard, picking a real class session also clears any leftover cancel flag. The "Exit" button on the session pick still ends the flow.
 
 **Files:**
 - `lib/bot/flows/scheduling.flow.ts`: `confirmation.next`, `create_booking.next`, `saved_card_prompt.next` and `select_class_session.validate`
 - `lib/__tests__/stale-cancel-action-1791.test.ts` (new, 7 tests)
+- `lib/__tests__/stale-cancel-rebook-1791.test.ts` (new, 10 tests: Cancel at the booking step or saved-card prompt, then rebook a class, a service and a table with no offer; each creates a new booking, and no payment runs against the cancelled one)
 
-**What it affects:** the scheduling / class-booking bot flow after a Cancel. Cancel still goes back to the menu, as before.
+**What it affects:** the scheduling / class / table-reservation bot flow after a Cancel. Cancel still cancels a pending booking and goes back to the menu, as before.
 
-**What could break:** nothing reads `_action` after a return to the menu, so dropping it there only removes the stale value. A step that newly relied on the flag surviving a trip to the menu would need its own key.
+**What could break:** a step that relied on booking or service choices surviving a Cancel → menu trip. After the menu, the customer picks again, as after the menu button.

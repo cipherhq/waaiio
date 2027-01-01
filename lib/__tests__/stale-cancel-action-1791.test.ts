@@ -99,6 +99,7 @@ describe('#1791 a Cancel earlier in the chat does not end a later booking', () =
     const f = await flow();
     const ctx = ctxFor(serviceBooking());
     await reply(getStep(f, 'confirmation'), 'cancel', ctx);
+    Object.assign(ctx.session.session_data, serviceBooking()); // the customer picks the service again from the menu
     const next = await getStep(f, 'select_date').next(ctx);
     expect(next).toBe('select_staff');
     expect(ctx.sender.sendText).not.toHaveBeenCalled(); // no "No problem!" goodbye
