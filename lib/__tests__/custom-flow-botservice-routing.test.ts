@@ -792,7 +792,7 @@ describe('first contact: published custom-flow menu entry', () => {
     if (state === 'denied') f.db.businesses[0].subscription_tier = 'free';
     if (state === 'invalid') f.db.custom_flows[0].published_definition = {};
     await f.bot.handleMessage(PHONE, 'Hi', 'text', 'pnid-1', 'biz-A');
-    expect(f.recorder.inserts.find(item => item.table === 'bot_sessions')!.row.current_step).toBe('select_service');
+    expect(f.recorder.inserts.find(item => item.table === 'bot_sessions')!.row.current_step).toBe('select_location');
     expect(f.db.bot_sessions[0].session_data._custom_flow_menu).toBeUndefined();
     expect(postbacks(f.cloud)).not.toContain(`cf-start:${flowId}`);
   });
@@ -804,7 +804,7 @@ describe('first contact: published custom-flow menu entry', () => {
     restoreCanonical = () => spy.mockRestore();
     await f.bot.handleMessage(PHONE, 'book', 'text', 'pnid-1', 'biz-A');
     expect(spy).toHaveBeenCalledOnce();
-    expect(f.recorder.inserts.find(item => item.table === 'bot_sessions')!.row.current_step).toBe('select_service');
+    expect(f.recorder.inserts.find(item => item.table === 'bot_sessions')!.row.current_step).toBe('select_location');
     expect(f.db.bot_sessions[0].session_data.active_capability).toBe('scheduling');
     expect(postbacks(f.cloud)).not.toContain(`cf-start:${flowId}`);
   });
@@ -816,7 +816,7 @@ describe('first contact: published custom-flow menu entry', () => {
     restoreCanonical = () => spy.mockRestore();
     mockDetectionResult = { businessId: 'biz-A', suggestions: [], authority: 'exact', deepLinkCapability: 'scheduling' };
     await f.bot.handleMessage(PHONE, 'AFRO-scheduling', 'text');
-    expect(f.recorder.inserts.find(item => item.table === 'bot_sessions')!.row.current_step).toBe('select_service');
+    expect(f.recorder.inserts.find(item => item.table === 'bot_sessions')!.row.current_step).toBe('select_location');
     expect(f.db.bot_sessions[0].session_data._deep_link_capability).toBe('scheduling');
     expect(postbacks(f.cloud)).not.toContain(`cf-start:${flowId}`);
   });

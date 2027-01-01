@@ -363,7 +363,7 @@ describe('§3 Capability Selection & Routing', () => {
 
   it.each([
     ['ordering', 'browse_catalog'],
-    ['scheduling', 'select_service'],
+    ['scheduling', 'select_location'], // skipped unless 2+ locations (#1731)
     ['ticketing', 'select_event'],
     ['crowdfunding', 'select_campaign'],
     ['reservation', 'select_apartment'],
@@ -723,8 +723,8 @@ describe('§14 Scheduling Lifecycle', () => {
     expect(stepIds).toContain('select_service');
   });
 
-  it('getFirstStepForCapability(scheduling) = select_service', () => {
-    expect(getFirstStepForCapability('scheduling')).toBe('select_service');
+  it('getFirstStepForCapability(scheduling) = select_location (skipped unless 2+ locations, #1731)', () => {
+    expect(getFirstStepForCapability('scheduling')).toBe('select_location');
   });
 });
 
@@ -1032,7 +1032,7 @@ describe('§21 F-1: table_reservation routing separation (#730 / #731)', () => {
 
   it('both production helpers separate table selection from service selection', () => {
     for (const firstStep of [capabilityToFirstStep, getFirstStepForCapability]) {
-      expect(firstStep('scheduling')).toBe('select_service');
+      expect(firstStep('scheduling')).toBe('select_location'); // skipped unless 2+ locations (#1731)
       expect(firstStep('table_reservation')).toBe('select_table');
       expect(firstStep('table_reservation')).not.toBe(firstStep('scheduling'));
     }
@@ -1045,7 +1045,7 @@ describe('§21 F-1: table_reservation routing separation (#730 / #731)', () => {
 
 describe('§22 Flow Registry Completeness', () => {
   it.each([
-    ['scheduling', 'select_service'],
+    ['scheduling', 'select_location'], // skipped unless 2+ locations (#1731)
     ['ordering', 'browse_catalog'],
     ['ticketing', 'select_event'],
     ['crowdfunding', 'select_campaign'],

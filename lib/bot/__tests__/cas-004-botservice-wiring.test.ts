@@ -193,7 +193,7 @@ describe('CAS-004 BotService first-message semantic routing', () => {
     // replies remain English-only. Prove canonical routing selected the real
     // scheduling entry step before this harness intentionally fails insertion.
     expect(insertTracker).toHaveLength(1);
-    expect(insertTracker[0].data.current_step).toBe('select_service');
+    expect(insertTracker[0].data.current_step).toBe('select_location');
     expect((insertTracker[0].data.session_data as Record<string, unknown>).active_capability).toBe('scheduling');
     const msgs = sender.getMessages();
     const allText = msgs.map(m => (m as any).text || (m as any).body || '').join(' ').toLowerCase();
@@ -217,7 +217,7 @@ describe('CAS-004 BotService first-message semantic routing', () => {
     // Unknown tier still fails closed for paid language/LLM entitlement, but
     // deterministic inbound comprehension is not a paid feature.
     expect(insertTracker).toHaveLength(1);
-    expect(insertTracker[0].data.current_step).toBe('select_service');
+    expect(insertTracker[0].data.current_step).toBe('select_location');
     expect((insertTracker[0].data.session_data as Record<string, unknown>).active_capability).toBe('scheduling');
     const { getEffectiveLanguages } = await import('../language-policy');
     const entitlement = getEffectiveLanguages('platinum_ultra');
