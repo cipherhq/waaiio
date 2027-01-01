@@ -4,6 +4,7 @@ import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { requireCapabilityWithRole } from '@/lib/capabilities/api-guard';
 import { ChannelResolver } from '@/lib/channels/channel-resolver';
+import { normalizeMetaCategory } from '@/lib/bot/automation/sealed-rule-actions';
 import { stripPlus } from '@/lib/utils/phone';
 import { MetaApiError } from '@/lib/channels/meta-api-error';
 
@@ -114,12 +115,15 @@ export async function POST(request: NextRequest) {
     }, { status: 503 });
   }
 
+  // #1710: the send names the approved template's own Meta category (the send guard refuses none).
+  let templateCategory: ReturnType<typeof normalizeMetaCategory> = null;
   try {
     const existing = await meta.getTemplates();
     const template = (existing.data || []).find(
       (t: { name: string; language: string; status?: string }) =>
         t.name === WINNER_TEMPLATE_NAME && t.language === WINNER_TEMPLATE_LANGUAGE,
     );
+    templateCategory = template?.category ? normalizeMetaCategory(template.category) : null;
 
     if (!template || template.status !== 'APPROVED') {
       return NextResponse.json({
@@ -166,6 +170,7 @@ export async function POST(request: NextRequest) {
   try {
     const phone = stripPlus(redemption.phone_e164);
     const result = await resolved.sender.sendTemplate({
+      messageCategory: templateCategory ?? undefined,
       to: phone,
       templateName: WINNER_TEMPLATE_NAME,
       templateParams: [businessName, campaignName, prizeName, claimReference],

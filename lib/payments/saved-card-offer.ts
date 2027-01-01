@@ -406,7 +406,7 @@ export async function handleSavedCardOfferAction(
   chooseChat?: ChooseCardPinChat,
 ): Promise<void> {
   const canonPhone = canonicalSavedCardPhone(from);
-  if (!canonPhone) { await sendText(from, 'Invalid phone number.'); return; }
+  if (!canonPhone) { await sendText(from, '⚠️ Invalid phone number.'); return; }
 
   const { data: followup, error: followupError } = await supabase.from('transaction_followups')
     .select('business_id,state').eq('payment_id', paymentId).eq('phone', canonPhone).maybeSingle();
@@ -426,7 +426,7 @@ export async function handleSavedCardOfferAction(
     });
     // E6: Explicit switch on all known RPC result codes
     if (declineErr || !result) {
-      await sendText(from, 'Could not process your response. Type *save card* to try again.');
+      await sendText(from, '⚠️ Could not process your response.\n👉 Type *save card* to try again.');
       return;
     }
     switch (result.result) {
@@ -462,7 +462,7 @@ export async function handleSavedCardOfferAction(
     p_payment_id: paymentId, p_customer_phone: canonPhone, p_expected_offer_type: expectedType,
   });
 
-  if (!acceptResult) { await sendText(from, 'Failed to process. Type *save card* to try again.'); return; }
+  if (!acceptResult) { await sendText(from, '⚠️ Failed to process.\n👉 Type *save card* to try again.'); return; }
 
   switch (acceptResult.result) {
     case 'transitioned':
@@ -496,7 +496,7 @@ export async function startSavedCardFromPaymentId(
   chooseChat?: ChooseCardPinChat,
 ): Promise<void> {
   const canonPhone = canonicalSavedCardPhone(from);
-  if (!canonPhone) { await sendText(from, 'Invalid phone number.'); return; }
+  if (!canonPhone) { await sendText(from, '⚠️ Invalid phone number.'); return; }
   const phoneN = canonPhone.slice(1);
   // A chat with no shop (the directory) is not turned into the shop's PIN chat: the
   // shop's own chat is opened for the PIN instead, and chosen below.
@@ -515,7 +515,7 @@ export async function startSavedCardFromPaymentId(
   // The sender starts tenantless on a shared number; only the exact source payment may bind it.
   const paymentPhone = await resolvePaymentCustomerPhone(supabase, payment);
   if (!paymentPhone) {
-    await sendText(from, 'Could not verify payment ownership. Try again.');
+    await sendText(from, '⚠️ Could not verify payment ownership.\n👉 Try again.');
     return;
   }
   if (paymentPhone !== canonPhone) {
@@ -524,7 +524,7 @@ export async function startSavedCardFromPaymentId(
   }
 
   const businessId = payment.business_id;
-  if (!businessId) { await sendText(from, 'Could not determine the business.'); return; }
+  if (!businessId) { await sendText(from, '⚠️ Could not determine the business.'); return; }
   // Shared number, no chat open: nothing is made or sent for a shop that blocked this customer.
   if (chooseChat && await chooseChat.refused(businessId)) return;
 
@@ -559,7 +559,7 @@ export async function startSavedCardFromPaymentId(
     .in('customer_phone', [canonPhone, phoneN])
     .eq('is_active', true).eq('gateway', 'paystack'), scope);
 
-  if (savedErr) { await sendText(from, 'Could not check your saved card. Try again.'); return; }
+  if (savedErr) { await sendText(from, '⚠️ Could not check your saved card.\n👉 Try again.'); return; }
   if (existingMethods && existingMethods.length > 1) {
     await sendText(from, 'There is an issue with your saved card. Please contact support.');
     return;
@@ -571,7 +571,7 @@ export async function startSavedCardFromPaymentId(
   const { data: sourceOffer, error: sourceOfferError } = await supabase.from('payment_saved_card_offers')
     .select('id,channel_id,state').eq('payment_id', paymentId).eq('business_id', businessId)
     .eq('customer_phone', canonPhone).maybeSingle();
-  if (sourceOfferError) { await sendText(from, 'Could not check card setup. Please try again.'); return; }
+  if (sourceOfferError) { await sendText(from, '⚠️ Could not check card setup.\n👉 Please try again.'); return; }
   const acceptedOffer = sourceOffer?.state === 'accepted' ? sourceOffer : null;
   // Shared conversation lookup requires originating-channel provenance even
   // when establishment replaces an existing row's entire session_data.
@@ -603,7 +603,7 @@ export async function startSavedCardFromPaymentId(
         p_business_id: businessId,
       });
       if (!casResult?.success) {
-        await sendText(from, 'Could not start card save. Try again.');
+        await sendText(from, '⚠️ Could not start card save.\n👉 Try again.');
         return;
       }
     } else {
@@ -615,7 +615,7 @@ export async function startSavedCardFromPaymentId(
         p_session_data: saveData,
       });
       if (sessionRpcErr || !sessionResult) {
-        await sendText(from, 'Could not start card save. Try again.');
+        await sendText(from, '⚠️ Could not start card save.\n👉 Try again.');
         return;
       }
       if (!await chooseCardPinChat(chooseChat, sessionResult)) {
@@ -659,7 +659,7 @@ export async function startSavedCardFromPaymentId(
       p_business_id: businessId,
     });
     if (!casResult?.success) {
-      await sendText(from, 'Could not start card replacement. Try again.');
+      await sendText(from, '⚠️ Could not start card replacement.\n👉 Try again.');
       return;
     }
   } else {
@@ -670,7 +670,7 @@ export async function startSavedCardFromPaymentId(
       p_session_data: replaceData,
     });
     if (sessionRpcErr || !sessionResult) {
-      await sendText(from, 'Could not start card replacement. Try again.');
+      await sendText(from, '⚠️ Could not start card replacement.\n👉 Try again.');
       return;
     }
     if (!await chooseCardPinChat(chooseChat, sessionResult)) {

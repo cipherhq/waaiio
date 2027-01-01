@@ -27,7 +27,7 @@ const selectAppointmentStep: FlowStepConfig = {
   id: 'select_appointment',
 
   async prompt(ctx: FlowContext): Promise<PromptMessage[]> {
-    if (!ctx.business) return [{ type: 'text', text: 'Something went wrong on our end. Send *Hi* to start over.' }];
+    if (!ctx.business) return [{ type: 'text', text: '⚠️ Something went wrong on our end.\n👉 Send *Hi* to start over.' }];
 
     const appointments = await loadActiveAppointments(ctx);
 

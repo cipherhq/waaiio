@@ -153,6 +153,7 @@ export async function POST(request: NextRequest) {
               const eventDetails = `${hostName ? `${hostName} invites you to ` : ''}${target.name} on ${dateLabel}${timeLabel ? ` at ${timeLabel}` : ''}${target.venue ? ` at ${target.venue}` : ''}`;
               const templateResult = await sendWithTemplate({
                 sender: resolved.sender,
+                cloud: resolved.cloud,
                 to: cleanPhone,
                 templateName: 'waaiio_event_invite',
                 templateParams: [eventDetails, inviteLink],
@@ -259,6 +260,7 @@ export async function POST(request: NextRequest) {
           const eventDetails = `${hostPrefix}${target.name} on ${dateLabel}${timeLabel ? ` at ${timeLabel}` : ''}${target.venue ? ` at ${target.venue}` : ''}`;
           const templateResult = await sendWithTemplate({
             sender: resolved.sender,
+            cloud: resolved.cloud,
             to: cleanPhone,
             templateName: 'waaiio_event_invite',
             templateParams: [eventDetails, inviteLink],

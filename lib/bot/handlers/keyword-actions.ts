@@ -109,7 +109,7 @@ export async function executeKeywordAction(
             current_step: 'my_bookings', session_data: {}, is_active: true,
             expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
           }).select().single();
-          if (!newSession) { await sendText(from, 'Something went wrong.'); return true; }
+          if (!newSession) { await sendText(from, '⚠️ Something went wrong.'); return true; }
           await handleMyBookings(supabase, messageSender, sendText, flowExecutor, newSession as BotSession, from, '');
           return true;
         }
@@ -165,7 +165,7 @@ export async function executeKeywordAction(
                 customerName: escCustomerName,
               });
               if (!escResult.success && escResult.reason !== 'already_active') {
-                await sendText(from, "Sorry, I couldn't connect you to a team member right now. Please try again in a moment, or type *menu* to continue with the assistant.");
+                await sendText(from, "⚠️ Sorry, I couldn't connect you to a team member right now.\n👉 Please try again in a moment, or type *menu* to continue with the assistant.");
               }
               return true;
             }
@@ -218,7 +218,7 @@ export async function executeKeywordAction(
             is_active: true,
             expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
           }).select().single();
-          if (!refundSession) { await sendText(from, 'Something went wrong on our end.'); return true; }
+          if (!refundSession) { await sendText(from, '⚠️ Something went wrong on our end.'); return true; }
           await handleRefundRequest(supabase, messageSender, sendText, refundSession as BotSession, from, '');
           return true;
         }

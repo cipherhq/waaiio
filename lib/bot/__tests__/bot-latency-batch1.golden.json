@@ -58,7 +58,7 @@
     {
       "type": "buttons",
       "to": "2348011112222",
-      "body": "When would you like to book?\n\nOr type a date, like *20 Dec*.",
+      "body": "📅 When would you like to book?\n\nOr type a date, like *20 Dec*.",
       "buttons": [
         {
           "id": "date_2026-11-19",

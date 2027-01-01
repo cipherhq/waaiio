@@ -227,7 +227,7 @@ export async function handleGlobalQuery(params: GlobalQueryParams): Promise<{ ha
       current_step: 'my_orders', session_data: {}, is_active: true,
       expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
     }).select().single();
-    if (!newSession) { await sendText(from, 'Something went wrong. Try again.'); return { handled: true, session }; }
+    if (!newSession) { await sendText(from, '⚠️ Something went wrong.\n👉 Try again.'); return { handled: true, session }; }
     session = newSession as BotSession;
     const routeToAccount = (s: BotSession, f: string) => routeToMyAccountMenu(supabase, flowExecutor, s, f);
     await handleMyOrders(supabase, messageSender, sendText, routeToAccount, session, from, '');
@@ -316,7 +316,7 @@ export async function handleGlobalQuery(params: GlobalQueryParams): Promise<{ ha
       current_step: 'my_bookings', session_data: {}, is_active: true,
       expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
     }).select().single();
-    if (!newSession) { await sendText(from, 'Something went wrong. Try again.'); return { handled: true, session }; }
+    if (!newSession) { await sendText(from, '⚠️ Something went wrong.\n👉 Try again.'); return { handled: true, session }; }
     session = newSession as BotSession;
     await handleMyBookings(supabase, messageSender, sendText, flowExecutor, session, from, '');
     return { handled: true, session };
@@ -381,7 +381,7 @@ export async function handleGlobalQuery(params: GlobalQueryParams): Promise<{ ha
     }
 
     if (buttons.length === 0) {
-      await sendText(from, 'I could not find a repeatable activity here. Type *menu* to see what is available.');
+      await sendText(from, '⚠️ I could not find a repeatable activity here.\n👉 Type *menu* to see what is available.');
       return { handled: true, session };
     }
 
@@ -418,7 +418,7 @@ export async function handleGlobalQuery(params: GlobalQueryParams): Promise<{ ha
       .eq('order_id', lastOrder.id);
 
     if (!items || items.length === 0) {
-      await sendText(from, "Couldn't load your last order. Type *order* to browse the menu.");
+      await sendText(from, "⚠️ Couldn't load your last order.\n👉 Type *order* to browse the menu.");
       return { handled: true, session };
     }
 
@@ -547,7 +547,7 @@ export async function handleGlobalQuery(params: GlobalQueryParams): Promise<{ ha
       expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
     }).select().single();
 
-    if (!newSession) { await sendText(from, 'Something went wrong. Try again.'); return { handled: true, session }; }
+    if (!newSession) { await sendText(from, '⚠️ Something went wrong.\n👉 Try again.'); return { handled: true, session }; }
 
     await flowExecutor.execute(from, '', newSession as unknown as BotSession, biz as BusinessRecord | null);
     return { handled: true, session: newSession as BotSession };
@@ -623,7 +623,7 @@ export async function handleGlobalQuery(params: GlobalQueryParams): Promise<{ ha
       expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
     }).select().single();
 
-    if (!newSession) { await sendText(from, 'Something went wrong. Try again.'); return { handled: true, session }; }
+    if (!newSession) { await sendText(from, '⚠️ Something went wrong.\n👉 Try again.'); return { handled: true, session }; }
 
     await flowExecutor.execute(from, '', newSession as unknown as BotSession, biz as BusinessRecord | null);
     return { handled: true, session: newSession as BotSession };
@@ -713,7 +713,7 @@ export async function handleGlobalQuery(params: GlobalQueryParams): Promise<{ ha
       expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
     }).select().single();
 
-    if (!newSession) { await sendText(from, 'Something went wrong. Try again.'); return { handled: true, session }; }
+    if (!newSession) { await sendText(from, '⚠️ Something went wrong.\n👉 Try again.'); return { handled: true, session }; }
 
     await flowExecutor.execute(from, '', newSession as unknown as BotSession, biz as BusinessRecord | null);
     return { handled: true, session: newSession as BotSession };
@@ -982,7 +982,7 @@ export async function handleGlobalQuery(params: GlobalQueryParams): Promise<{ ha
       expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
     }).select().single();
 
-    if (!newSession) { await sendText(from, 'Something went wrong. Try again.'); return { handled: true, session }; }
+    if (!newSession) { await sendText(from, '⚠️ Something went wrong.\n👉 Try again.'); return { handled: true, session }; }
     await flowExecutor.execute(from, '', newSession as unknown as BotSession, null);
     return { handled: true, session: newSession as BotSession };
   }

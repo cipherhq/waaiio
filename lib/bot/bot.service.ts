@@ -1064,7 +1064,7 @@ export class BotService {
             .update({ status: 'expired' })
             .eq('id', notifiedEntry.id);
 
-          await this.sendText(from, "No problem! We've released the spot. Send *Hi* if you'd like to do anything else.");
+          await this.sendText(from, "👍 No problem! We've released the spot. Send *Hi* if you'd like to do anything else.");
           return;
         }
       }
@@ -3329,7 +3329,7 @@ export class BotService {
           if (existingBizError) {
             logger.error('[BOT] #BIZ-SESSION: 23505 recovery SELECT failed — failing closed:', existingBizError.message);
             try {
-              await this.sendText(from, 'Something went wrong on our end. Send *Hi* to start over.');
+              await this.sendText(from, '⚠️ Something went wrong on our end.\n👉 Send *Hi* to start over.');
             } catch (sendErr) {
               logger.error('[BOT] #BIZ-SESSION: Fallback send failed:', sendErr);
             }
@@ -3366,7 +3366,7 @@ export class BotService {
                 // DB/permission/connection failure — fail closed, do NOT enter re-read path
                 logger.error('[BOT] #BIZ-SESSION: CAS DELETE query failed — failing closed:', casDeleteError.message, casDeleteError.code);
                 try {
-                  await this.sendText(from, 'Something went wrong on our end. Send *Hi* to start over.');
+                  await this.sendText(from, '⚠️ Something went wrong on our end.\n👉 Send *Hi* to start over.');
                 } catch (sendErr) {
                   logger.error('[BOT] #BIZ-SESSION: Fallback send failed:', sendErr);
                 }
@@ -3394,7 +3394,7 @@ export class BotService {
                 } else {
                   logger.error('[BOT] #BIZ-SESSION: Retry insert failed after CAS DELETE:', retryErr?.message, retryErr?.code);
                   try {
-                    await this.sendText(from, 'Something went wrong on our end. Send *Hi* to start over.');
+                    await this.sendText(from, '⚠️ Something went wrong on our end.\n👉 Send *Hi* to start over.');
                   } catch (sendErr) {
                     logger.error('[BOT] #BIZ-SESSION: Fallback send failed:', sendErr);
                   }
@@ -3409,7 +3409,7 @@ export class BotService {
                 if (reReadError) {
                   logger.error('[BOT] #BIZ-SESSION: CAS re-read failed — failing closed:', reReadError.message);
                   try {
-                    await this.sendText(from, 'Something went wrong on our end. Send *Hi* to start over.');
+                    await this.sendText(from, '⚠️ Something went wrong on our end.\n👉 Send *Hi* to start over.');
                   } catch (sendErr) {
                     logger.error('[BOT] #BIZ-SESSION: Fallback send failed:', sendErr);
                   }
@@ -3422,7 +3422,7 @@ export class BotService {
                 } else {
                   logger.error('[BOT] #BIZ-SESSION: CAS race: session not renewable, failing closed:', existingBiz.id);
                   try {
-                    await this.sendText(from, 'Something went wrong on our end. Send *Hi* to start over.');
+                    await this.sendText(from, '⚠️ Something went wrong on our end.\n👉 Send *Hi* to start over.');
                   } catch (sendErr) {
                     logger.error('[BOT] #BIZ-SESSION: Fallback send failed:', sendErr);
                   }
@@ -3434,7 +3434,7 @@ export class BotService {
             // No existing row found despite 23505 — transient race. Fail closed.
             logger.error('[BOT] #BIZ-SESSION: 23505 but no existing row found — transient race');
             try {
-              await this.sendText(from, 'Something went wrong on our end. Send *Hi* to start over.');
+              await this.sendText(from, '⚠️ Something went wrong on our end.\n👉 Send *Hi* to start over.');
             } catch (sendErr) {
               logger.error('[BOT] #BIZ-SESSION: Fallback send failed:', sendErr);
             }
@@ -3446,7 +3446,7 @@ export class BotService {
             // Business is resolved — send fallback business-scoped (S-1 guard applies).
             // If the business is suspended the guard blocks the send; catch so it doesn't crash.
             try {
-              await this.sendText(from, 'Something went wrong on our end. Send *Hi* to start over.');
+              await this.sendText(from, '⚠️ Something went wrong on our end.\n👉 Send *Hi* to start over.');
             } catch (sendErr) {
               logger.error('[BOT] Session insert fallback send failed (business-scoped, guard may have blocked):', sendErr);
             }
@@ -4214,12 +4214,12 @@ export class BotService {
       if (sharedVoice) return;
       await this.deactivateSession(session.id);
       // Personalize the expired message with business name if available
-      let expiredMsg = 'Your session has expired.';
+      let expiredMsg = '⏰ Your session has expired.';
       const protectedVals: string[] = [];
       if (session.business_id) {
         const { data: biz } = await this.supabase.from('businesses').select('name').eq('id', session.business_id).single();
         if (biz?.name) {
-          expiredMsg = `Your session with *${biz.name}* has expired.`;
+          expiredMsg = `⏰ Your session with *${biz.name}* has expired.`;
           protectedVals.push(biz.name);
         }
       }
@@ -4276,7 +4276,7 @@ export class BotService {
           .update({ session_data: updatedData })
           .eq('id', session.id);
         await saveBusinessLanguage(this.supabase as never, session.business_id, from, 'en');
-        await this.sendText(from, 'No problem! I\'ll keep responding in English.');
+        await this.sendText(from, '👍 No problem! I\'ll keep responding in English.');
       }
       return;
     }
@@ -4314,7 +4314,7 @@ export class BotService {
       const langName = getLanguageName(langCode);
 
       if (!isSupportedLanguage(langCode)) {
-        await this.sendText(from, 'Invalid selection. Send *Hi* to start over.');
+        await this.sendText(from, '⚠️ Invalid selection.\n👉 Send *Hi* to start over.');
         return;
       }
 
@@ -5927,7 +5927,7 @@ export class BotService {
         const fullMsg = this.dedicatedVoiceDelivery ? 'Voice input processing failed' : err instanceof Error ? `${errMsg}\n${err.stack?.slice(0, 300)}` : errMsg;
         logger.error('[BOT] handleMessage CRASH:', fullMsg);
         reportFailure(this.dedicatedVoiceDelivery ? new Error(fullMsg) : err, { area: 'bot', op: 'handle_message', businessId: preResolvedBusinessId });
-        try { await this.sendText(from, 'Something went wrong on our end. Send *Hi* to start over.'); } catch (_) { /* ignore */ }
+        try { await this.sendText(from, '⚠️ Something went wrong on our end.\n👉 Send *Hi* to start over.'); } catch (_) { /* ignore */ }
       }
     }
   }

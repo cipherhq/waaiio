@@ -1157,7 +1157,7 @@ const myAccountMenuStep: FlowStepConfig = {
     // ACC-184: My Instant Win History — inline handler
     if (action === 'acct_promo_history' || action === 'my instant win history' || action === 'promo history') {
       if (!ctx.business) {
-        await ctx.sender.sendText({ to: ctx.from, text: await ctx.t("Something went wrong. Please try again.") });
+        await ctx.sender.sendText({ to: ctx.from, text: await ctx.t("⚠️ Something went wrong.\n👉 Please try again.") });
         ctx.session.session_data._my_account_route = 'my_account_menu';
         return { valid: true, data: { _my_account_route: 'my_account_menu' } };
       }

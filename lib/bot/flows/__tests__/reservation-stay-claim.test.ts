@@ -207,7 +207,7 @@ describe('#922 create_reservation never creates a stay over taken nights', () =>
     const { client } = fakeSupabase({ insert: { data: null, error: { code: '40P01', message: 'deadlock detected' } } });
     const ctx = ctxFor(client, { _terms_accepted: true });
     const messages = await step.prompt(ctx);
-    expect(messages).toEqual([{ type: 'text', text: 'Something went wrong on our end. Send *Hi* to start over.' }]);
+    expect(messages).toEqual([{ type: 'text', text: '⚠️ Something went wrong on our end.\n👉 Send *Hi* to start over.' }]);
     expect(ctx.session.session_data.check_in).toBe('2026-12-10');
   });
 
@@ -215,7 +215,7 @@ describe('#922 create_reservation never creates a stay over taken nights', () =>
     const { client } = fakeSupabase({ insert: { data: null, error: { code: '23P01x', message: 'x' } } });
     const ctx = ctxFor(client, { _terms_accepted: true });
     const messages = await step.prompt(ctx);
-    expect(messages).toEqual([{ type: 'text', text: 'Something went wrong on our end. Send *Hi* to start over.' }]);
+    expect(messages).toEqual([{ type: 'text', text: '⚠️ Something went wrong on our end.\n👉 Send *Hi* to start over.' }]);
   });
 
   it('A5: insert refused by the M522 constraint (23P01), no same-session stay → not-available prompt, no payment', async () => {
@@ -255,7 +255,7 @@ describe('#922 create_reservation never creates a stay over taken nights', () =>
 
     const messages = await step.prompt(ctx);
 
-    expect(messages).toEqual([{ type: 'text', text: 'Something went wrong on our end. Send *Hi* to start over.' }]);
+    expect(messages).toEqual([{ type: 'text', text: '⚠️ Something went wrong on our end.\n👉 Send *Hi* to start over.' }]);
     expect(ctx.session.session_data.check_in).toBe('2026-12-10');
   });
 
@@ -298,7 +298,7 @@ describe('#922 create_reservation never creates a stay over taken nights', () =>
     const messages = await step.prompt(ctx);
 
     expect(calls.inserts).toHaveLength(0);
-    expect(messages).toEqual([{ type: 'text', text: 'Something went wrong on our end. Send *Hi* to start over.' }]);
+    expect(messages).toEqual([{ type: 'text', text: '⚠️ Something went wrong on our end.\n👉 Send *Hi* to start over.' }]);
   });
 
   it('a retry that reuses an existing stay does not re-check (its own stay would look taken)', async () => {

@@ -19,7 +19,7 @@
  *   - version_conflict → silent exit, zero sends
  *   - session_not_found/unknown/malformed → throws → BotService generic recovery
  *   - RPC error → throws → BotService generic recovery
- *   - Generic recovery = "Something went wrong on our end. Send *Hi* to start over."
+ *   - Generic recovery = "⚠️ Something went wrong on our end.\n👉 Send *Hi* to start over."
  */
 
 // ── Module-level mocks required for BotService to boot ──
@@ -1428,7 +1428,7 @@ describe('BotService runtime: quick_rebook CAS (Finding 3)', () => {
     const msg = msgs[0];
     expect(msg['type']).toBe('buttons');
     // #916: the date prompt now ends with the "type a date" hint
-    expect(msg['body']).toBe('When would you like to book?\n\nOr type a date, like *20 Dec*.');
+    expect(msg['body']).toBe('📅 When would you like to book?\n\nOr type a date, like *20 Dec*.');
     const btns = msg['buttons'] as Array<{ id: string; title: string }>;
     expect(btns).toEqual([
       { id: 'date_' + tomorrowStr, title: 'Tomorrow (' + dayLabel + ')' },
@@ -2044,7 +2044,7 @@ describe('BotService runtime: apply_correction CAS (Finding 5)', () => {
 //   - version_conflict → silent loser: no message sent at all
 //   - session_not_found / unknown reason / malformed / RPC error → generic recovery:
 //     BotService's top-level try-catch swallows the throw and sends
-//     "Something went wrong on our end. Send *Hi* to start over."
+//     "⚠️ Something went wrong on our end.\n👉 Send *Hi* to start over."
 //
 // The 2-CAS setup: 1st CAS (CAP-001 refresh) always succeeds;
 // 2nd CAS (quick_rebook target) returns the test case's result.
@@ -2163,7 +2163,7 @@ describe('BotService CAS result types (Finding 3)', () => {
         expect(msgs.length).toBeGreaterThan(0);
         const recoveryText = msgs.map(m => (m as any).text || '').join(' ');
         // Exact recovery text — not a partial match
-        expect(recoveryText).toBe('Something went wrong on our end. Send *Hi* to start over.');
+        expect(recoveryText).toBe('⚠️ Something went wrong on our end.\n👉 Send *Hi* to start over.');
         // Must NOT contain success-path continuation content
         expect(recoveryText).not.toContain('select a date');
         expect(recoveryText).not.toContain('pick a date');

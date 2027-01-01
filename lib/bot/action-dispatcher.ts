@@ -196,8 +196,8 @@ export async function sendActionRecovery(
   let msg: string;
   if (reason === 'no_profile') msg = "I don't have an account for this number yet. Send *Hi* to get started!";
   else if (requestedAction === 'informational') msg = "I'm not sure about that. Type *menu* to see what's available, or type *Hi* to start over.";
-  else if (requestedAction === 'manage_existing') msg = "I couldn't find a way to manage that right now. Type *my account* to see your options, or *Hi* to start over.";
+  else if (requestedAction === 'manage_existing') msg = "⚠️ I couldn't find a way to manage that right now.\n👉 Type *my account* to see your options, or *Hi* to start over.";
   else if (reason === 'session_cas_conflict') msg = "Something changed. Please try again.";
-  else msg = "I couldn't find what you're looking for. Type *my account* to view your history, or *Hi* to start over.";
+  else msg = "⚠️ I couldn't find what you're looking for.\n👉 Type *my account* to view your history, or *Hi* to start over.";
   await messageSender.sendText({ to: from, text: msg });
 }

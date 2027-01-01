@@ -22,7 +22,7 @@ const queueStartStep: FlowStepConfig = {
   id: 'queue_start',
 
   async prompt(ctx: FlowContext): Promise<PromptMessage[]> {
-    if (!ctx.business) return [{ type: 'text', text: await ctx.t('Something went wrong on our end. Send *Hi* to start over.') }];
+    if (!ctx.business) return [{ type: 'text', text: await ctx.t('⚠️ Something went wrong on our end.\n👉 Send *Hi* to start over.') }];
 
     // Check if queue is paused
     const { paused, avgMinutes } = await getQueueConfig(ctx);
@@ -80,7 +80,7 @@ const queueStartStep: FlowStepConfig = {
 
       return [{
         type: 'buttons',
-        body: await ctx.t(`You're already in the queue! You're *#${existingEntry.queue_number}*.\n\n${ahead} ${ahead === 1 ? 'person' : 'people'} ahead of you. ${waitText}\n\nWe'll message you when it's your turn!\n\nTap Leave Queue or type *leave queue* to leave the queue.`),
+        body: await ctx.t(`🎟️ You're already in the queue! You're *#${existingEntry.queue_number}*.\n\n👥 ${ahead} ${ahead === 1 ? 'person' : 'people'} ahead of you.\n⏱️ ${waitText}\n\nWe'll message you when it's your turn!\n\nTap Leave Queue or type *leave queue* to leave the queue.`),
         buttons: [
           { id: 'leave_queue', title: getFlowCopy(ctx.copyLang, 'queue.leave_queue') },
         ],
@@ -148,7 +148,7 @@ const queueStartStep: FlowStepConfig = {
       } else if (normalized === 'no_thanks') {
         await ctx.sender.sendText({
           to: ctx.from,
-          text: await ctx.t("No problem! You can check back later. Send *Hi* to start over."),
+          text: await ctx.t("👍 No problem! You can check back later. Send *Hi* to start over."),
         });
       }
       return { valid: true };
@@ -198,7 +198,7 @@ const queueCollectNameStep: FlowStepConfig = {
   },
 
   async prompt(ctx: FlowContext): Promise<PromptMessage[]> {
-    return [{ type: 'text', text: await ctx.t('What name should we use for your queue entry?') }];
+    return [{ type: 'text', text: await ctx.t('👤 What name should we use for your queue entry?') }];
   },
 
   async validate(input: string, ctx: FlowContext) {
@@ -218,7 +218,7 @@ const queueConfirmCheckinStep: FlowStepConfig = {
   id: 'queue_confirm_checkin',
 
   async prompt(ctx: FlowContext): Promise<PromptMessage[]> {
-    if (!ctx.business) return [{ type: 'text', text: await ctx.t('Something went wrong on our end. Send *Hi* to start over.') }];
+    if (!ctx.business) return [{ type: 'text', text: await ctx.t('⚠️ Something went wrong on our end.\n👉 Send *Hi* to start over.') }];
 
     const customerName = ctx.session.session_data.queue_customer_name as string;
     const { avgMinutes } = await getQueueConfig(ctx);
@@ -373,7 +373,7 @@ const queueCheckStatusStep: FlowStepConfig = {
   id: 'queue_check_status',
 
   async prompt(ctx: FlowContext): Promise<PromptMessage[]> {
-    if (!ctx.business) return [{ type: 'text', text: await ctx.t('Something went wrong on our end. Send *Hi* to start over.') }];
+    if (!ctx.business) return [{ type: 'text', text: await ctx.t('⚠️ Something went wrong on our end.\n👉 Send *Hi* to start over.') }];
 
     const today = new Date().toISOString().split('T')[0];
     const { avgMinutes } = await getQueueConfig(ctx);
@@ -417,7 +417,7 @@ const queueCheckStatusStep: FlowStepConfig = {
 
     return [{
       type: 'buttons',
-      body: await ctx.t(`You're *#${entry.queue_number}* in the queue.\n\n${ahead} ${ahead === 1 ? 'person' : 'people'} ahead of you. Estimated wait: ~${estimatedWait} minutes.\n\nTap Leave Queue or type *leave queue* to leave the queue.`),
+      body: await ctx.t(`🎟️ You're *#${entry.queue_number}* in the queue.\n\n👥 ${ahead} ${ahead === 1 ? 'person' : 'people'} ahead of you.\n⏱️ Estimated wait: ~${estimatedWait} minutes.\n\nTap Leave Queue or type *leave queue* to leave the queue.`),
       buttons: [
         { id: 'leave_queue', title: getFlowCopy(ctx.copyLang, 'queue.leave_queue') },
       ],

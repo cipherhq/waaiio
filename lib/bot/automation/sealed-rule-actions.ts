@@ -29,7 +29,7 @@ const TERMINAL_ACTION_STATES = new Set(['completed', 'failed', 'indeterminate'])
 type FinancialCategory = 'utility' | 'marketing' | 'authentication';
 
 /** Normalize Meta's uppercase category to internal lowercase. */
-function normalizeMetaCategory(metaCategory: string): FinancialCategory | null {
+export function normalizeMetaCategory(metaCategory: string): FinancialCategory | null {
   const upper = metaCategory.toUpperCase();
   if (upper === 'UTILITY') return 'utility';
   if (upper === 'MARKETING') return 'marketing';

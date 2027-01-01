@@ -54,7 +54,7 @@ const feedbackRatingStep: FlowStepConfig = {
 
   async next(ctx: FlowContext) {
     if (ctx.session.session_data._feedback_skipped) {
-      await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('No problem! Type *Hi* to explore more.') });
+      await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('👍 No problem! Type *Hi* to explore more.') });
       return null;
     }
     const rating = ctx.session.session_data.feedback_rating as number;

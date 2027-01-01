@@ -340,7 +340,7 @@ export async function handleChatStart(
   // CAS-007: Only send ack if chat capability is authorized (ack is inside the auth branch)
   if (!session.session_data.chat_ack_sent && caps.includes('chat')) {
     if (guardSharedVoice && !(await guardSharedVoice())) return;
-    await sendText(from, "Thanks for your message! A team member will respond shortly.\n\nType *end chat* anytime to return to the menu.");
+    await sendText(from, "💬 Thanks for your message! A team member will respond shortly.\n\n👉 Type *end chat* anytime to return to the menu.");
     if (guardSharedVoice && !(await guardSharedVoice())) return;
     await supabase.from('bot_sessions').update({
       session_data: { ...session.session_data, chat_ack_sent: true },

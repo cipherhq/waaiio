@@ -346,7 +346,7 @@ describe('Atomic Stripe remove', () => {
     const fs = require('fs');
     const handlerCode = fs.readFileSync('lib/bot/handlers/saved-cards.ts', 'utf-8');
     expect(handlerCode).toContain("!result?.revoked");
-    expect(handlerCode).toContain("Could not remove card. Please try again.");
+    expect(handlerCode).toContain("⚠️ Could not remove card.\\n👉 Please try again.");
   });
 });
 

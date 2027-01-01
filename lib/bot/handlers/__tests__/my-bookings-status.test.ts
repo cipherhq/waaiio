@@ -134,7 +134,7 @@ describe('current customer booking history status', () => {
   it('rejects stale cancellation and non-owner rescheduling without modifying a booking', async () => {
     rows.bookings[0].status = 'cancelled';
     await handleModifyBooking(state.db, sender as any, sendText, executor as any, session(), phone, 'cancel_booking');
-    expect(sendText.mock.calls.at(-1)![1]).toBe('This booking can no longer be cancelled.');
+    expect(sendText.mock.calls.at(-1)![1]).toBe('❌ This booking can no longer be cancelled.');
     expect(state.db.rpc).not.toHaveBeenCalledWith('cancel_booking_with_release', expect.anything());
     await handleModifyBooking(state.db, sender as any, sendText, executor as any, { ...session(), user_id: 'other' }, phone, 'reschedule_booking');
     expect(sendText.mock.calls.at(-1)![1]).toContain('Could not load booking details');

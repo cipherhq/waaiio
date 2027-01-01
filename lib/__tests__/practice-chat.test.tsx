@@ -220,7 +220,7 @@ describe('trying the chat', () => {
     expect(chat().split('This practice chat is shorter').length - 1).toBe(1);
     await press('I Accept & Confirm');
     await press('Cancel');
-    expect(chat()).toContain('Cancelled. Send Hi to start over.');
+    expect(chat()).toContain('❌ Cancelled.\n👉 Send Hi to start over.');
     expect(shop()[1]).toEqual(['Order placed', 'Waiting']);
     await write('hi');
     expect(chat()).not.toContain('Cancelled');
@@ -251,7 +251,7 @@ describe('trying the chat', () => {
     open('delivery');
     await pick('Choose Zone', /^Yaba/);
     await write('Cancel');
-    expect(chat()).toContain('Cancelled. Send Hi to start over.');
+    expect(chat()).toContain('❌ Cancelled.\n👉 Send Hi to start over.');
     expect(shop().every(([, words], i) => i === 0 || words === 'Waiting')).toBe(true);
   });
 

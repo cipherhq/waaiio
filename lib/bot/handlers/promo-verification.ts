@@ -94,7 +94,7 @@ export async function handlePromoVerification(
       .maybeSingle();
 
     if (!redemption) {
-      await sendText(from, "We couldn't find that claim. Please check the reference and try again.");
+      await sendText(from, "⚠️ We couldn't find that claim. Please check the reference and try again.");
       return { handled: true };
     }
 
@@ -107,7 +107,7 @@ export async function handlePromoVerification(
       .maybeSingle();
 
     if (!campaign) {
-      await sendText(from, "We couldn't find that claim. Please check the reference and try again.");
+      await sendText(from, "⚠️ We couldn't find that claim. Please check the reference and try again.");
       return { handled: true };
     }
 
