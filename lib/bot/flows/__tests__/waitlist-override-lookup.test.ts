@@ -7,7 +7,7 @@
  * FlowExecutor with the real scheduling and waitlist steps.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { FlowExecutor } from '../executor';
+import { FlowExecutor, nextStepOverrideFlowType } from '../executor';
 import { getFlowCopy } from '../flow-localization';
 
 // Mock Sentry (imported by executor)
@@ -196,5 +196,22 @@ describe('waitlist_join overrides saved by the flow editor (flow_type "waitlist"
     expect(bodies().some(b => b.includes(FULLY_BOOKED))).toBe(false);
     expect(bodies().filter(b => b.includes(nameAsk))).toHaveLength(1);
     expect(s.current_step).toBe('waitlist_collect_name');
+  });
+});
+
+describe('moving into a step of another flow: only the waitlist reads its own overrides', () => {
+  it('waitlist steps read the "waitlist" rows', () => {
+    expect(nextStepOverrideFlowType('scheduling', 'waitlist')).toBe('waitlist');
+  });
+
+  // The flow editor lets a merchant skip or reword any step, money and consent steps included
+  // (donation amount/confirm/payment, invoice pay, points redeem), so those rows stay inactive here.
+  it.each(['crowdfunding', 'invoice', 'loyalty', 'feedback', 'chat'])('%s steps keep the primary flow\'s rows, as before', (flow) => {
+    expect(nextStepOverrideFlowType('payment', flow)).toBe('payment');
+    expect(nextStepOverrideFlowType('scheduling', flow)).toBe('scheduling');
+  });
+
+  it('a step in the primary flow is unchanged', () => {
+    expect(nextStepOverrideFlowType('scheduling', 'scheduling')).toBe('scheduling');
   });
 });
