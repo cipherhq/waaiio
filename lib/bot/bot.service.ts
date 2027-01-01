@@ -3928,6 +3928,7 @@ export class BotService {
               // Store rebook data in session for handling the button tap
               session.session_data._quick_rebook_service_id = rebookServiceId;
               session.session_data._quick_rebook_service_name = rebookServiceName;
+              session.session_data._quick_rebook_location_id = custHistory.lastLocationId ?? null;
               session.session_data._rebook_flow_type = custHistory.lastEntityType === 'appointment' ? 'appointment' : custHistory.lastFlowType;
               session.session_data._rebook_is_giving = isGivingRebook;
               session.session_data._quick_rebook_sent = true;
@@ -4592,17 +4593,35 @@ export class BotService {
       // Re-enter the normal selector with the saved entity ID: its validator reloads
       // current merchant-scoped price, availability and approval rules.
       const rebookServiceId = session.session_data._quick_rebook_service_id as string;
+      const savedLocationId = session.session_data._quick_rebook_location_id;
       session.session_data = { ...repeatSessionData(session.session_data), active_capability: rebookCap, _repeat_selection_id: rebookServiceId };
 
       // Clean up rebook data
       delete session.session_data._quick_rebook_service_id;
       delete session.session_data._quick_rebook_service_name;
+      delete session.session_data._quick_rebook_location_id;
       delete session.session_data._rebook_flow_type;
       delete session.session_data._rebook_is_giving;
       delete session.session_data._quick_rebook_sent;
 
       // Set the correct first step for the capability (skip capability selection)
-      const firstStep = isGivingRebook ? 'select_category' : isAppointmentRebook ? 'select_appointment' : 'select_service';
+      let firstStep = isGivingRebook ? 'select_category' : isAppointmentRebook ? 'select_appointment' : 'select_service';
+      // Scheduling starts at select_location. Keep the last booking's branch if it is still
+      // active here; a shop with one branch gets it, as select_location's skipIf does; with
+      // several and no usable saved branch, the customer chooses it first.
+      if (rebookCap === 'scheduling' && session.business_id) {
+        const { data: locations, error: locationsError } = await this.supabase
+          .from('business_locations').select('id, name')
+          .eq('business_id', session.business_id).eq('is_active', true);
+        const location = locationsError ? null
+          : (locations || []).find(l => l.id === savedLocationId) ?? (locations?.length === 1 ? locations[0] : null);
+        if (location) {
+          session.session_data.location_id = location.id;
+          session.session_data._location_name = location.name;
+        } else if (locationsError || (locations?.length ?? 0) > 1) {
+          firstStep = 'select_location';
+        }
+      }
       session.current_step = firstStep;
 
       // Initialize step history so "back"/"cancel" works correctly
@@ -4631,7 +4650,8 @@ export class BotService {
       if (business) {
         const _rebookOv = session.business_id ? await getOverrides(session.business_id) : emptyOverrides;
         await runWithTranslationOverrides(_rebookOv, () =>
-          this.flowExecutor.execute(from, rebookServiceId, session as unknown as BotSession, business)
+          // The location list is shown first; the service is then picked from the normal list.
+          this.flowExecutor.execute(from, firstStep === 'select_location' ? '' : rebookServiceId, session as unknown as BotSession, business)
         );
       }
       return;
@@ -4641,6 +4661,7 @@ export class BotService {
     if (text === 'browse_menu') {
       delete session.session_data._quick_rebook_service_id;
       delete session.session_data._quick_rebook_service_name;
+      delete session.session_data._quick_rebook_location_id;
       delete session.session_data._rebook_flow_type;
       delete session.session_data._rebook_is_giving;
       delete session.session_data._quick_rebook_sent;
