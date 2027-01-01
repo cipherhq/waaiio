@@ -257,7 +257,7 @@ const loyaltyRedeemStep: FlowStepConfig = {
           '',
           `Type *my points* to check your balance`,
           `Type *Hi* to book or order`,
-          ...(getPoweredByFooter(ctx.business?.subscription_tier) ? ['', '_Powered by Waaiio_'] : []),
+          ...(getPoweredByFooter(ctx.business?.subscription_tier, ctx.business?.is_whitelabel) ? ['', '_Powered by Waaiio_'] : []),
         ].join('\n')),
       });
 

@@ -4453,6 +4453,7 @@ export const schedulingFlow: FlowDefinition = {
             quantityLabel: labels.quantityLabel,
             referenceCode: booking.reference_code,
             subscriptionTier: ctx.business?.subscription_tier,
+            isWhitelabel: ctx.business?.is_whitelabel,
           });
         }
 
