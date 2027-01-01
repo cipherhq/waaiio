@@ -1364,6 +1364,8 @@ export const schedulingFlow: FlowDefinition = {
         return {
           valid: true,
           data: {
+            // A real pick is never a cancel: drop any flag left from earlier in the chat (#1791)
+            _action: undefined,
             _class_session_id: session.id,
             date: session.date,
             time: session.start_time.slice(0, 5),
@@ -3334,7 +3336,8 @@ export const schedulingFlow: FlowDefinition = {
         const d = ctx.session.session_data;
         const backFromTakenTime = d._slot_taken_return === true;
         delete d._slot_taken_return;
-        if (d._action === 'cancel') return 'select_capability';
+        // Back to the menu: drop the cancel flag, or a later class or date pick would end the flow (#1791)
+        if (d._action === 'cancel') { delete d._action; return 'select_capability'; }
         // New time after the last was taken (#919): name, referral and email were already given
         if (backFromTakenTime) return 'create_booking';
         return 'collect_name';
@@ -4688,8 +4691,8 @@ export const schedulingFlow: FlowDefinition = {
           const step = pickerId ? schedulingFlow.steps.find(s => s.id === pickerId) : undefined;
           return step ? step.next(ctx) : (d.date ? 'select_time' : 'select_date');
         }
-        // Cancelled booking — end flow
-        if (d._action === 'cancel') return 'select_capability';
+        // Cancelled booking: back to the menu without the cancel flag (#1791)
+        if (d._action === 'cancel') { delete d._action; return 'select_capability'; }
         // Class full → "Join Waitlist" (#1778), as select_date.next does
         if (d._join_waitlist) return 'waitlist_join';
         // After accepting/cancelling terms via fallback T&C gate, re-enter to proceed.
@@ -4885,7 +4888,7 @@ export const schedulingFlow: FlowDefinition = {
       },
       async next(ctx: FlowContext) {
         const d = ctx.session.session_data;
-        if (d._action === 'cancel') return 'select_capability';
+        if (d._action === 'cancel') { delete d._action; return 'select_capability'; } // #1791
         // Stay on step while awaiting saved-card PIN — do not fall through to create_booking
         if (d._awaiting_card_pin) return 'saved_card_prompt';
         if (d._saved_card_paid) {
