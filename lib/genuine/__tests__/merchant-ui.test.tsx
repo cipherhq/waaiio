@@ -124,10 +124,11 @@ function manualPoll() {
   // VerifyManager skips a poll while an earlier refresh is still settling, and that
   // refresh can settle after its rows have already rendered. A tick in that gap sends
   // nothing, exactly as the real 5-second timer would, and the page waits for the next
-  // one. This ticks until a poll is actually taken (it sends its first page read).
+  // one. This ticks until a poll is actually taken: it sends its first page read, which has
+  // no page cursor (a "load more" read always carries one, so it never counts).
   const takenTick=async()=>{
     const start=captured.length;
-    const taken=()=>captured.slice(start).some(c=>c.op==='batches');
+    const taken=()=>captured.slice(start).some(c=>c.op==='batches'&&c.after===undefined);
     await waitFor(async()=>{if(!taken())await tick();expect(taken()).toBe(true);});
   };
   return { tick, takenTick, restore(){intervals.mockRestore();clear.mockRestore();} };
