@@ -170,7 +170,7 @@ describe('M721 Scan to Pay shop alert (real PostgreSQL)', () => {
     }
     expect(psql(`SELECT count(*) FROM pg_proc p, aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a
       WHERE p.oid='public.capture_merchant_notification()'::regprocedure AND a.grantee=0;`)).toBe('0');
-    expect(psql(`SELECT string_agg(c.relname || ':' || t.tgname || ':' || t.tgenabled, ',' ORDER BY c.relname) FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid
+    expect(psql(`SELECT string_agg(c.relname || ':' || t.tgname || ':' || t.tgenabled::text, ',' ORDER BY c.relname) FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid
       WHERE t.tgfoid='public.capture_merchant_notification()'::regprocedure AND NOT t.tgisinternal;`))
       .toBe('bookings:merchant_booking_alert:O,orders:merchant_order_alert:O,payments:merchant_payment_alert:O,reservations:merchant_reservation_alert:O');
   });

@@ -182,12 +182,15 @@ describe('fee by plan', () => {
 });
 
 describe('failure and double-charge guards', () => {
-  it('a Scan to Pay payment with no business is a critical error and writes no fee', async () => {
+  it('a Scan to Pay payment with no business: Stage 1 stops it (retryable, not paid); the fee step itself refuses it as critical', async () => {
     const s = await shop();
     const p = await scanPayment({ biz: null, link: s.link });
     const r = await finalize(p);
-    expect(r.status).not.toBe('completed');
-    expect(processed.find(x => x.id === p.id)?.result).toMatchObject({ criticalSuccess: false, errors: ['scan_to_pay_business_missing'] });
+    expect(r).toMatchObject({ status: 'retryable_failed', stages: { providerPaid: false, businessFinalized: false } });
+    expect(processed.find(x => x.id === p.id)).toBeUndefined();
+    // Defence in depth: the fee step given such a payment directly is a critical error, never a silent skip.
+    const direct = await processSuccessfulPayment(client(), { ...p, business_id: null, status: 'success' } as never);
+    expect(direct).toMatchObject({ criticalSuccess: false, errors: ['scan_to_pay_business_missing'] });
     expect(await q(`SELECT 1 FROM public.platform_fees WHERE payment_id = $1`, [p.id])).toEqual([]);
   });
 
@@ -220,6 +223,8 @@ describe('cross-business isolation', () => {
     const pa = await scanPayment(a);
     const pb = await scanPayment(b);
     await finalize(pa); await finalize(pb);
+    // Supabase's default table grant for signed-in users (the replay database has none); RLS decides the rows.
+    await q(`GRANT SELECT ON public.payments, public.bookings, public.businesses TO authenticated`);
     const read = await as('authenticated', `SELECT id FROM public.payments WHERE id = ANY($1::uuid[]) ORDER BY id`, [[pa.id, pb.id]],
       { sub: owner, role: 'authenticated' });
     expect(read).toEqual({ ok: true, rows: [{ id: pa.id }] });
