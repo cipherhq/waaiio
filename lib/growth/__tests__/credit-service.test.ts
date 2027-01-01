@@ -36,6 +36,21 @@ describe('Credit Service — getBalance', () => {
     expect(balance.available).toBe(0);
     expect(balance.reserved).toBe(0);
   });
+
+  it('#1720: throws when the credits read fails, instead of returning 0', async () => {
+    const supabase = createMockSupabase();
+    const chain = (supabase as any)._chain;
+    chain.or.mockResolvedValueOnce({ data: null, error: { message: 'down' } });
+    await expect(getBalance(supabase, 'biz-123')).rejects.toThrow('growth_credits read failed');
+  });
+
+  it('#1720: throws when the campaign reservations read fails', async () => {
+    const supabase = createMockSupabase();
+    const chain = (supabase as any)._chain;
+    chain.or.mockResolvedValueOnce({ data: [{ type: 'purchased', remaining: 100, expires_at: null }], error: null });
+    chain.in.mockResolvedValueOnce({ data: null, error: { message: 'down' } });
+    await expect(getBalance(supabase, 'biz-123')).rejects.toThrow('growth_campaigns read failed');
+  });
 });
 
 describe('Credit Service — reserveCredits', () => {
