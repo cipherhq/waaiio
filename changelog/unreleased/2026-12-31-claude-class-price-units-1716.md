@@ -3,7 +3,7 @@
 **What changed (`app/dashboard/classes/page.tsx`):** classes are stored as services, and `services.price` is a whole-unit integer. The Services page, the WhatsApp flows and checkout all use it as it is. Only the Classes page treated it as minor units: it multiplied by 100 when creating or editing a class, and divided by 100 in the class card, the edit form and the session detail. So the merchant saw their own figure while WhatsApp customers were offered 100 times that price. Now:
 - create and edit save the price the merchant typed, rounded to a whole number as the Services page does;
 - the three displays show the stored price as it is;
-- the two price inputs step by 1 instead of 0.01.
+- the two price inputs step by 1 instead of 0.01, and the create form's price placeholder reads "0" instead of "0.00" (Graphify cleanup).
 
 **Tests:** new rendered test `app/dashboard/classes/__tests__/class-price-units-1716.test.tsx`, 5 tests against the real page: the card, the edit form, what edit and create send, the session detail, and rounding. On main, the first four fail.
 
