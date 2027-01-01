@@ -38,7 +38,7 @@
   }
  ],
  "migration": "722_scan_to_pay_contact_erase.sql",
- "migration_sha256": "6df297421110a4a340c2b9f9765404afd7ce78c89dbe5771fea6c5030997f21f",
+ "migration_sha256": "e1605a06558459a429d87217d25a0408c268a5120cbb533024054ad4257ea43c",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1
