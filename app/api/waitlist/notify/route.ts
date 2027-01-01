@@ -21,6 +21,10 @@ export async function POST(request: NextRequest) {
     if (!businessId) {
       return NextResponse.json({ error: 'businessId required' }, { status: 400 });
     }
+    // #1710: how many to tell is a whole number from 1 to 50; left out, the first 5 as before.
+    if (count !== undefined && !(Number.isInteger(count) && count >= 1 && count <= 50)) {
+      return NextResponse.json({ error: 'count must be a whole number from 1 to 50' }, { status: 400 });
+    }
 
     const supabase = createServiceClient();
 
@@ -60,7 +64,7 @@ export async function POST(request: NextRequest) {
       entries = data;
     } else {
       // Notify first N waiting entries
-      const limit = count || 5;
+      const limit: number = count ?? 5;
       wanted = limit;
       const { data } = await supabase
         .from('waitlist_entries')
@@ -81,12 +85,34 @@ export async function POST(request: NextRequest) {
     const bookingTemplateCategory = resolved.sender.sendTemplate
       ? await templateCategory(resolved.cloud, 'booking_confirmation') : null;
 
+    // #1710: put a claimed entry back to waiting when nothing reached the customer.
+    const release = (id: string, claimedAt: string) => supabase
+      .from('waitlist_entries')
+      .update({ status: 'waiting', notified_at: null })
+      .eq('id', id)
+      .eq('status', 'notified')
+      .eq('notified_at', claimedAt);
+
     for (const entry of entries) {
       if (notified.length >= wanted) break;
+      let claimedAt: string | null = null;
       try {
         const phone = entry.customer_phone.startsWith('+')
           ? entry.customer_phone.slice(1)
           : entry.customer_phone;
+
+        // #1710: claim the entry before sending, only while it is still waiting, so two Notify
+        // requests at once can't both message the same customer. A send that reaches no one
+        // puts it back below.
+        const claimStamp = new Date().toISOString();
+        const { data: claimed } = await supabase
+          .from('waitlist_entries')
+          .update({ status: 'notified', notified_at: claimStamp })
+          .eq('id', entry.id)
+          .eq('status', 'waiting')
+          .select('id');
+        if (!claimed || claimed.length === 0) continue;
+        claimedAt = claimStamp;
 
         const name = entry.customer_name || 'there';
         const msg = `Hi ${name}! Great news — a spot has opened up at ${bizName}. Would you like to book? Reply *yes* to confirm or *no* to pass.`;
@@ -123,17 +149,16 @@ export async function POST(request: NextRequest) {
           });
           sent = delivery.whatsapp === 'sent' || delivery.email === 'sent';
         }
-        // #1710: nothing reached the customer; keep the entry waiting so it can be notified again.
-        if (!sent) continue;
-
-        await supabase
-          .from('waitlist_entries')
-          .update({ status: 'notified', notified_at: new Date().toISOString() })
-          .eq('id', entry.id);
+        // #1710: nothing reached the customer; put the entry back to waiting so it can be notified again.
+        if (!sent) {
+          await release(entry.id, claimedAt);
+          continue;
+        }
 
         notified.push(entry.id);
       } catch (err) {
         logger.error('[WAITLIST] Notify error for entry:', entry.id, err);
+        if (claimedAt) await release(entry.id, claimedAt).then(undefined, () => undefined);
       }
     }
 
