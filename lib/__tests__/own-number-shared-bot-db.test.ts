@@ -246,8 +246,9 @@ describe('a shop that never moved is served as before', () => {
     // Verify Q25/F18c adds one mandatory early shared-context read on every
     // inbound, even while Verify is off, to protect any private report draft
     // before ordinary dispatch. The own-number record prohibition above stays.
+    // #1766: "waitlist yes" no longer sends the update to status 'confirmed' (refused by the M020 CHECK), so it is one call fewer.
     expect(calls).toEqual({ code: 62, 'next reply': 43, 'mid-flow Hi': 82, 'start over': 52, 'old View Options': 69, 'old My bookings': 27,
-      'go back': 65, directory: 23, name: 65, 'waitlist yes': 74, 'card menu': 72, 'unknown words': 28 });
+      'go back': 65, directory: 23, name: 65, 'waitlist yes': 73, 'card menu': 72, 'unknown words': 28 });
   });
   it.each<[string, (shop: Shop) => Promise<unknown>]>([
     ['its pointer is the shared number', async shop => q(`UPDATE businesses SET wa_method = 'transfer' WHERE id = $1`, [shop.id])],

@@ -1034,12 +1034,11 @@ export class BotService {
       if (notifiedEntry) {
         const accepted = /^(yes|yep|yeah)$/i.test(text);
         if (accepted) {
-          // Confirm waitlist entry, fetch business name, and find any active session — all in parallel
-          const [, { data: biz }, existingSession] = await Promise.all([
-            this.supabase
-              .from('waitlist_entries')
-              .update({ status: 'confirmed' })
-              .eq('id', notifiedEntry.id),
+          // #1766: the entry stays `notified`. The status CHECK (M020) has no "confirmed"; the old
+          // update to it always failed. markWaitlistConverted (lib/waitlist/auto-notify.ts) looks for
+          // the `notified` entry and marks it `converted` when the booking is paid.
+          // Fetch the business name and find any active session in parallel.
+          const [{ data: biz }, existingSession] = await Promise.all([
             this.supabase
               .from('businesses')
               .select('name, wa_method')
