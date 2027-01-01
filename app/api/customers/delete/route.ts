@@ -79,9 +79,14 @@ export async function POST(request: NextRequest) {
     // #1764 (Owner 2027-01-01, "Ask to wait"): refuse, before anything changes, while one of this
     // customer's Scan to Pay payments here is still being confirmed. Clearing its email then would
     // break the confirmation's retries. The shop tries again once it has been sent.
-    let s2pInFlight: boolean;
+    // Scan to Pay stores the phone as "+digits" (pay-link route). Only formatting (spaces, dashes,
+    // brackets, dots, one leading "+") is removed here; anything else can't be a stored phone, so the
+    // Scan to Pay steps are skipped for it rather than stripped down to some other customer's digits.
+    const s2pCandidate = customerPhone.trim().replace(/[\s\-().]/g, '').replace(/^\+/, '');
+    const s2pDigits = /^\d{6,15}$/.test(s2pCandidate) ? s2pCandidate : null;
+    let s2pInFlight = false;
     try {
-      s2pInFlight = await scanToPayConfirmationInFlight(service, businessId!, customerPhone.replace(/\D/g, ''));
+      if (s2pDigits) s2pInFlight = await scanToPayConfirmationInFlight(service, businessId!, s2pDigits);
     } catch (inFlightError) {
       logger.error('[CUSTOMER-DELETE] Scan to Pay confirmation check failed:', inFlightError);
       return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
@@ -129,16 +134,19 @@ export async function POST(request: NextRequest) {
     // name, phone and email from this shop's Scan to Pay payment metadata (M722). Amounts,
     // references, status and fee records stay. It runs before the profile's phone is replaced
     // below, so after a failure the shop can still find this customer by their number and retry
-    // (every step can run again). The function takes digits only, so formatting is removed here.
-    const { data: s2pCleared, error: s2pError } = await service.rpc('svc_erase_scan_to_pay_contacts', {
-      p_business_id: businessId,
-      p_phone: customerPhone.replace(/\D/g, ''),
-    });
-    if (s2pError) {
-      logger.error('[CUSTOMER-DELETE] Clearing Scan to Pay contact details failed:', s2pError);
-      return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    // (every step can run again). It takes the digits worked out above.
+    counts.scan_to_pay_payments = 0;
+    if (s2pDigits) {
+      const { data: s2pCleared, error: s2pError } = await service.rpc('svc_erase_scan_to_pay_contacts', {
+        p_business_id: businessId,
+        p_phone: s2pDigits,
+      });
+      if (s2pError) {
+        logger.error('[CUSTOMER-DELETE] Clearing Scan to Pay contact details failed:', s2pError);
+        return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+      }
+      counts.scan_to_pay_payments = typeof s2pCleared === 'number' ? s2pCleared : 0;
     }
-    counts.scan_to_pay_payments = typeof s2pCleared === 'number' ? s2pCleared : 0;
 
     // 1. Anonymize customer_profiles
     const { data: profileData } = await service

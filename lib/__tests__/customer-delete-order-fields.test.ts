@@ -235,6 +235,17 @@ describe('customer delete clears Scan to Pay contact details (#1764)', () => {
     expect(m.audit).not.toHaveBeenCalled();
   });
 
+  it('skips the Scan to Pay steps for a phone that is more than formatting around digits', async () => {
+    for (const phone of ['abc2348031234567', '2348031234567; x', '12']) {
+      m.calls = []; m.inFlight.mockClear();
+      const res = await post(phone);
+      expect(res.status).toBe(200);
+      expect(m.inFlight).not.toHaveBeenCalled();
+      expect(s2pCall()).toBeUndefined();
+      expect((await res.json()).anonymized.scan_to_pay_payments).toBe(0);
+    }
+  });
+
   it('never runs while the customer has an open order', async () => {
     m.results['orders.select'] = { data: [{ id: 'open-1' }], error: null };
     expect((await post('2348031234567')).status).toBe(409);

@@ -25,7 +25,7 @@ import { join } from 'path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { pool, q, as, user, shop } from './fixtures/late-payment-world';
 import { supabaseOverPg } from './helpers/supabase-over-pg';
-import { scanToPayConfirmationInFlight } from '@/lib/customers/scan-to-pay-in-flight';
+import { scanToPayConfirmationInFlight, PAGE } from '@/lib/customers/scan-to-pay-in-flight';
 
 if (!['localhost', '127.0.0.1', '[::1]'].includes(new URL(process.env.TEST_DATABASE_URL || 'x://none').hostname)) {
   throw new Error('Disposable local PostgreSQL required');
@@ -150,9 +150,8 @@ describe('M722 svc_erase_scan_to_pay_contacts (real PostgreSQL)', () => {
         (SELECT array_agg(e ORDER BY e) FROM (SELECT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE a.grantee::regrole::text END
            || ':' || a.privilege_type AS e FROM aclexplode(proacl) a) x) AS acl
       FROM pg_proc WHERE oid = 'public.svc_erase_scan_to_pay_contacts(uuid,text)'::regprocedure`);
-    // The owner is the role that applied the migration (this connection's role; postgres in CI).
-    const migrator = (await q(`SELECT current_user AS u`))[0].u as string;
-    expect(d).toEqual({ prosecdef: false, proconfig: ['search_path=""'], owner: migrator, acl: [`${migrator}:EXECUTE`, 'service_role:EXECUTE'].sort() });
+    // Supabase applies migrations as postgres, and so do CI and this test's database.
+    expect(d).toEqual({ prosecdef: false, proconfig: ['search_path=""'], owner: 'postgres', acl: ['postgres:EXECUTE', 'service_role:EXECUTE'] });
   });
 
   describe('"Ask to wait": a confirmation in flight (Owner 2027-01-01)', () => {
@@ -185,6 +184,21 @@ describe('M722 svc_erase_scan_to_pay_contacts (real PostgreSQL)', () => {
       await manifest(p);
       await q(`UPDATE public.payments SET confirmation_terminal_reason = 'not_deliverable' WHERE id = $1`, [p]);
       expect(await inFlight(s, '2348031120004')).toBe(false);
+    });
+
+    it('finds the in-flight payment past the first page of unconfirmed payments', async () => {
+      const s = await shop(owner);
+      const phone = '+2348031120006';
+      // More unconfirmed payments than one page, all with ids below the in-flight one.
+      await q(`INSERT INTO public.payments (id, business_id, amount, currency, gateway, gateway_reference, status, metadata)
+        SELECT ('00000000-' || substr($1::text, 1, 4) || '-4000-8000-' || lpad(g::text, 12, '0'))::uuid, $1::uuid, 100, 'NGN', 'paystack', 'm722-page-' || $1::text || '-' || g, 'pending',
+          jsonb_build_object('payment_link_id', gen_random_uuid(), 'customer_phone', $2::text)
+        FROM generate_series(1, $3::int) g`, [s, phone, PAGE * 2 + 5]);
+      const p = await pay(s, { phone, status: 'success' });
+      expect(p > `00000000-${s.slice(0, 4)}-4000-8000-999999999999`).toBe(true);
+      expect(await inFlight(s, '2348031120006')).toBe(false);
+      await manifest(p);
+      expect(await inFlight(s, '2348031120006')).toBe(true);
     });
 
     it('ignores another shop, another customer and a non-Scan-to-Pay payment', async () => {

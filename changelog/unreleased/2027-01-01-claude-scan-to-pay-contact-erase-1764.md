@@ -8,12 +8,12 @@
 - `supabase/migrations/722_scan_to_pay_contact_erase.sql` (new): `public.svc_erase_scan_to_pay_contacts(uuid, text)`. It is SECURITY INVOKER with an empty search_path, service_role only, and removes the three keys in one UPDATE. Rollback: `docs/ops/722-scan-to-pay-contact-erase-rollback.sql`.
 - `app/api/customers/delete/route.ts`: calls it after bookings, adds a `scan_to_pay_payments` count, and returns 500 if it fails.
 - Tests:
-  - `lib/__tests__/scan-to-pay-contact-erase-722-db.test.ts` (real PostgreSQL, its own CI step, 10 tests: 6 for the erase and 4 for the wait check);
-  - `lib/__tests__/customer-delete-order-fields.test.ts` (route, 7 new tests);
+  - `lib/__tests__/scan-to-pay-contact-erase-722-db.test.ts` (real PostgreSQL, its own CI step, 11 tests: 6 for the erase and 5 for the wait check, including paging past the row cap);
+  - `lib/__tests__/customer-delete-order-fields.test.ts` (route, 8 new tests);
   - `lib/__tests__/scan-to-pay-fee-settlement-db.test.ts` (1 new test: erase a pending payment, then finalize it; critical success and one fee row; CI count 26 to 27).
 - Also `.github/workflows/ci.yml` and `scripts/ci-main-app-tests.sh`.
 
-**Ask to wait:** while one of this customer's Scan to Pay payments at the shop is still being confirmed (it has a confirmation manifest but no `confirmation_sent_at` and no terminal reason), the delete is refused before anything changes. The message is: "A payment from this customer is still being confirmed. Try again in a few minutes." Clearing the email at that moment would break the confirmation's retries. The check is in `lib/customers/scan-to-pay-in-flight.ts` (new).
+**Ask to wait:** while one of this customer's Scan to Pay payments at the shop is still being confirmed (it has a confirmation manifest but no `confirmation_sent_at` and no terminal reason), the delete is refused before anything changes. The message is: "A payment from this customer is still being confirmed. Try again in a few minutes." Clearing the email at that moment would break the confirmation's retries. The check is in `lib/customers/scan-to-pay-in-flight.ts` (new). It reads in pages, so none of the customer's payments is missed. A phone that is more than formatting around 6 to 15 digits skips the Scan to Pay steps, because it can't match a stored phone.
 
 **What it affects:** the customer delete action on the dashboard Customers page.
 
