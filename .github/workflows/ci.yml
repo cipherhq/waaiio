@@ -5813,7 +5813,7 @@ jobs:
           test -f $f
           createdb --template=waaiio_release_oracle s2p_fee_test
           npx vitest run $f --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=s2p-fee.json
-          node -e "const r=require('./s2p-fee.json');if(r.numTotalTests!==15||r.numPassedTests!==15||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('want 15/15');process.exit(1)}console.log('Scan to Pay fee and settlement: 15 passed, 0 skipped')"
+          node -e "const r=require('./s2p-fee.json');if(r.numTotalTests!==26||r.numPassedTests!==26||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('want 26/26');process.exit(1)}console.log('Scan to Pay fee and settlement: 26 passed, 0 skipped')"
       - name: "Scan to Pay confirmation (full replay, PG17)"
         env:
           PGHOST: localhost

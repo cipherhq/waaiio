@@ -16,7 +16,15 @@
  *   critical error and writes nothing; an entity payment that carries a link id is not charged twice;
  * - a refund waiting for approval is held back from what Waaiio owes;
  * - cross-business: the fee is the payment's own shop's, another shop's figures are untouched,
- *   and a shop owner reads only their own Scan to Pay payments.
+ *   and a shop owner reads only their own Scan to Pay payments;
+ * - F4: a payout made by private.create_payout carries the sale net of the fee;
+ * - F5: the merchant recorded-fee report counts a split Scan to Pay sale as connected money;
+ * - F6/S8: a per-country fee (synthetic country_fee) wins when set, the plan rate when unset;
+ * - F6/S12: a verified Paystack gateway fee is stored on the fee row and taken off what is owed;
+ * - S4a: reconcilePayment itself records the fee; S4e: booking, invoice, reservation and campaign
+ *   payments that carry a link id never take the Scan to Pay branch;
+ * - S7: the database refuses a fee row for another shop on this shop's payment, and a payment with
+ *   a malformed currency gets no fee row and a critical finalization failure.
  *
  * Rates here are test config, not the live figures. Fails, never skips, without a disposable local database.
  */
@@ -47,10 +55,16 @@ vi.mock('@/lib/waitlist/auto-notify', () => ({ markWaitlistConverted: vi.fn() })
 vi.mock('@/lib/payments/stale-transfers', () => ({ supersedeUnusedTransfers: vi.fn() }));
 vi.mock('@/lib/payments/ticket-business-state', () => ({ ensurePaidTicketState: async () => ({ success: true, outcome: 'not_ticket' }) }));
 vi.mock('@/lib/bot/automation/rules-engine', () => ({ evaluateRules: vi.fn() }));
+// Only reconcilePayment uses the module-level confirmation (S4a); it is proven on its own in
+// scan-to-pay-confirmation-db.test.ts.
+vi.mock('@/lib/payments/send-confirmation', () => ({ sendProactiveConfirmation: async () => ({ status: 'completed' }) }));
 
 import { authorizeAndFinalize, type VerifiedPaymentResult } from '@/lib/payments/authority';
 import { processSuccessfulPayment } from '@/lib/payments/process-success';
 import type { LateDetectedVia } from '@/lib/payments/late-payment-record';
+import { reconcilePayment } from '@/lib/payments/reconcile';
+import { readMerchantRecordedFees } from '@/lib/payments/merchant-recorded-report';
+import { invalidatePlatformSettingsCache } from '@/lib/platformSettings';
 
 type Row = Record<string, any>;
 const owner = randomUUID();
@@ -99,15 +113,16 @@ async function scanPayment(s: { biz: string | null; link: string }, o: { route?:
   return row;
 }
 
-const verified = (p: Row): VerifiedPaymentResult => ({
+const verified = (p: Row, extra: Partial<VerifiedPaymentResult> = {}): VerifiedPaymentResult => ({
   provider: 'paystack', waaiioReference: p.gateway_reference, providerTransactionId: 'txn_' + p.id.slice(0, 8),
   amount: Number(p.amount), currency: 'NGN', paymentMethod: 'card', providerStatus: 'success', verifiedAt: new Date().toISOString(),
+  ...extra,
 });
 const client = (): SupabaseClient => supabaseOverPg(pool);
 const processed: Array<{ id: string; result: Awaited<ReturnType<typeof processSuccessfulPayment>> }> = [];
 
-async function finalize(p: Row, detectedVia: LateDetectedVia = 'webhook') {
-  return authorizeAndFinalize(client(), verified(p), async (s, pay) => {
+async function finalize(p: Row, detectedVia: LateDetectedVia = 'webhook', extra: Partial<VerifiedPaymentResult> = {}) {
+  return authorizeAndFinalize(client(), verified(p, extra), async (s, pay) => {
     const result = await processSuccessfulPayment(s, pay as never);
     processed.push({ id: pay.id, result });
     return result;
@@ -173,9 +188,14 @@ describe('merchant-connected routes (the provider pays the shop)', () => {
 });
 
 describe('fee by plan', () => {
-  it.each([['free', false, 3, 3], ['free', true, 3, 3], ['growth', false, 0, 0], ['business', false, 0, 0]])(
-    'tier %s (trial %s): %s%% → fee %s; the trial never waives it', async (tier, trial, pct, total) => {
-      const s = await shop({ tier: tier as string, trial: trial as boolean });
+  it.each([
+    { tier: 'free', trial: false, pct: 3, total: 3 },
+    { tier: 'free', trial: true, pct: 3, total: 3 },
+    { tier: 'growth', trial: false, pct: 0, total: 0 },
+    { tier: 'business', trial: false, pct: 0, total: 0 },
+  ])(
+    'tier $tier (trial $trial): $pct percent, fee $total; the trial never waives it', async ({ tier, trial, pct, total }) => {
+      const s = await shop({ tier, trial });
       const p = await scanPayment(s);
       await finalize(p);
       expect(await fees(p.id)).toEqual([expect.objectContaining({ fee_percentage: pct, fee_total: total, is_direct_transfer: false })]);
@@ -231,3 +251,164 @@ describe('cross-business isolation', () => {
     expect(read).toEqual({ ok: true, rows: [{ id: pa.id }] });
   });
 });
+
+describe('payout, recorded fees and fee precedence (F4, F5, F6)', () => {
+  it('F4: private.create_payout pays the Scan to Pay sale net of the fee', async () => {
+    const s = await shop();
+    const from = new Date(Date.now() - 60_000).toISOString();
+    const p = await scanPayment(s);
+    expect((await finalize(p)).status).toBe('completed');
+    await new Promise(r => setTimeout(r, 20));
+    const to = new Date().toISOString();
+    const day = to.slice(0, 10);
+    const [{ r }] = await q(`SELECT private.create_payout($1::jsonb) AS r`, [JSON.stringify({
+      business_id: s.biz, currency: 'NGN', period_start: day, period_end: day, covered_from: from, covered_to: to, status: 'pending',
+    })]);
+    expect(r).toMatchObject({ gross_amount: 100, platform_fee: 3, gateway_fee: 0, net_amount: 97 });
+    const [payout] = await q(`SELECT gross_amount, platform_fee, net_amount FROM public.business_payouts WHERE id = $1`, [r.payout_id]);
+    expect(payout).toEqual({ gross_amount: 100, platform_fee: 3, net_amount: 97 });
+  });
+
+  it('F5: the recorded-fee report counts a split Scan to Pay sale as connected money', async () => {
+    const s = await shop();
+    const p = await scanPayment(s, { route: 'split' });
+    // The report counts a sale only with the provider's verified fee, as Paystack sends it.
+    expect((await finalize(p, 'webhook', { verifiedGatewayFee: { version: 1, supplied: true, value: 1.5 } })).status).toBe('completed');
+    const summary = await readMerchantRecordedFees(pagedReader(), s.biz, 'NGN', false);
+    expect(summary.connected).toEqual({ hasPayments: true, gross: 100, platformFees: 3, providerFees: 1.5, net: 95.5, complete: true, providerVerified: true });
+  });
+
+  it('F6/S8: a per-country fee wins when set; the plan rate applies when it is not', async () => {
+    // Synthetic per-country Starter rate for NG (not a real price). The business is in NG.
+    await q(`INSERT INTO public.platform_settings (key, value) VALUES ('country_fee', '{"by_country": {"NG": {"free": 2.5}}}'::jsonb)
+      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`);
+    invalidatePlatformSettingsCache();
+    try {
+      const s = await shop();
+      const p = await scanPayment(s);
+      await finalize(p);
+      expect(await fees(p.id)).toEqual([expect.objectContaining({ fee_percentage: 2.5, fee_total: 2.5 })]);
+    } finally {
+      await q(`DELETE FROM public.platform_settings WHERE key = 'country_fee'`);
+      invalidatePlatformSettingsCache();
+    }
+    const s = await shop();
+    const p = await scanPayment(s);
+    await finalize(p);
+    expect(await fees(p.id)).toEqual([expect.objectContaining({ fee_percentage: 3, fee_total: 3 })]);
+  });
+
+  it('F6/S12: a verified Paystack gateway fee is stored on the fee row and taken off what Waaiio owes', async () => {
+    const s = await shop();
+    const p = await scanPayment(s);
+    const r = await finalize(p, 'webhook', { verifiedGatewayFee: { version: 1, supplied: true, value: 1.5 } });
+    expect(r.status).toBe('completed');
+    expect(await q(`SELECT gateway_fee FROM public.platform_fees WHERE payment_id = $1`, [p.id])).toEqual([{ gateway_fee: 1.5 }]);
+    expect(await figures(s.biz)).toMatchObject({ sales: 100, platform_fees: 3, gateway_fees: 1.5, owed_now: 95.5 });
+  });
+});
+
+describe('the authority chain and the branch boundary (S4a, S4e)', () => {
+  it('S4a: reconcilePayment itself records one fee row with the payment\'s own business', async () => {
+    const s = await shop();
+    const p = await scanPayment(s);
+    const result = await reconcilePayment(client(), p.id, 'webhook', { status: 'verified', result: verified(p) });
+    expect(result).toMatchObject({ providerOutcome: 'verified', acknowledgeSuccess: true, lifecycle: { status: 'completed' } });
+    expect(await fees(p.id)).toEqual([{ business_id: s.biz, transaction_amount: 100, fee_percentage: 3, fee_total: 3, is_direct_transfer: false }]);
+    // The job runs it again: nothing more.
+    await reconcilePayment(client(), p.id, 'cron', { status: 'verified', result: verified(p) });
+    expect(await fees(p.id)).toHaveLength(1);
+  });
+
+  const ENTITY: Record<string, (biz: string) => Promise<Row>> = {
+    booking: async (biz) => {
+      const [{ id }] = await q(`INSERT INTO public.bookings (business_id, user_id, reference_code, date, time, party_size, status, total_amount)
+        VALUES ($1, $2, $3, current_date, '10:00', 1, 'pending', 100) RETURNING id`, [biz, owner, 'S2B' + randomUUID().replace(/-/g, '').slice(0, 9)]);
+      return { booking_id: id };
+    },
+    invoice: async (biz) => {
+      const [{ id }] = await q(`INSERT INTO public.invoices (business_id, customer_name, currency, total_amount) VALUES ($1, 'Guest', 'NGN', 100) RETURNING id`, [biz]);
+      return { invoice_id: id };
+    },
+    reservation: async (biz) => {
+      const [{ id }] = await q(`INSERT INTO public.reservations (business_id, user_id, check_in, check_out) VALUES ($1, $2, current_date, current_date + 1) RETURNING id`, [biz, owner]);
+      return { reservation_id: id };
+    },
+    campaign: async (biz) => {
+      const [{ id }] = await q(`INSERT INTO public.campaigns (business_id, title) VALUES ($1, 'Drive') RETURNING id`, [biz]);
+      return { campaign_id: id };
+    },
+  };
+
+  it.each(Object.keys(ENTITY))('S4e: a %s payment that carries a link id never takes the Scan to Pay branch', async (kind) => {
+    const s = await shop();
+    const entity = await ENTITY[kind](s.biz);
+    const p = await scanPayment(s);
+    const [col] = Object.keys(entity);
+    await q(`UPDATE public.payments SET ${col} = $2, status = 'success' WHERE id = $1`, [p.id, entity[col]]);
+    const result = await processSuccessfulPayment(client(), { ...p, ...entity, status: 'success' } as never);
+    expect(result.errors ?? []).not.toEqual(expect.arrayContaining([expect.stringMatching(/^scan_to_pay_/)]));
+    // Any fee row written is the entity's own (its column set), never a link-only Scan to Pay row.
+    // (Other effects of these minimal entities, e.g. loyalty needing a phone, are not under test.)
+    const rows = await q(`SELECT booking_id, invoice_id, reservation_id, campaign_id, order_id FROM public.platform_fees WHERE payment_id = $1`, [p.id]);
+    for (const row of rows) expect(row[col]).toBe(entity[col]);
+    // Booking, invoice and reservation record their own single fee row; a campaign records its fee
+    // through its donation (none here), and never through the link. The campaign case is the one that
+    // catches the branch itself: with the entity exclusions removed from isScanToPayPayment it fails
+    // (checked). For the other three the one-fee-row-per-payment rule already keeps a second row out,
+    // so those cases prove the outcome (one row, the entity's own) rather than the branch decision.
+    expect(rows).toHaveLength(kind === 'campaign' ? 0 : 1);
+  });
+});
+
+describe('database guard (S7)', () => {
+  it('refuses a fee row for another shop on this shop\'s payment', async () => {
+    const a = await shop();
+    const b = await shop({ ownerId: otherOwner });
+    const p = await scanPayment(a);
+    await expect(q(`INSERT INTO public.platform_fees (business_id, payment_id, transaction_amount, fee_percentage, fee_flat, fee_total, gateway_fee, tier, is_direct_transfer)
+      VALUES ($1, $2, 100, 3, 0, 3, 0, 'free', false)`, [b.biz, p.id])).rejects.toThrow(/accounting_fee_provenance_required/);
+    expect(await fees(p.id)).toEqual([]);
+  });
+
+  it('a payment with a malformed currency gets no fee row and a critical finalization failure', async () => {
+    const s = await shop();
+    const p = await scanPayment(s);
+    await q(`UPDATE public.payments SET currency = 'ngn' WHERE id = $1`, [p.id]);
+    const result = await processSuccessfulPayment(client(), { ...p, currency: 'ngn', status: 'success' } as never);
+    expect(result).toMatchObject({ criticalSuccess: false, errors: ['scan_to_pay_platform_fee_failed'] });
+    expect(await fees(p.id)).toEqual([]);
+  });
+});
+
+/**
+ * readMerchantRecordedFees pages with select(fields, { count: 'exact' }) — rows and the exact count in one
+ * answer, which the shared SQL client does not give. This reader answers exactly that shape from SQL.
+ */
+function pagedReader(): SupabaseClient {
+  return {
+    from(table: string) {
+      let fields = '*'; let where: [string, unknown] | null = null; let orderCol = 'id'; let lim = 1000; let off = 0;
+      const chain: any = {
+        select: (f: string) => { fields = f; return chain; },
+        eq: (c: string, v: unknown) => { where = [c, v]; return chain; },
+        order: (c: string) => { orderCol = c; return chain; },
+        range: (a: number, b: number) => { off = a; lim = b - a + 1; return chain; },
+        then: async (ok: any, bad: any) => {
+          try {
+            const cols = fields.split(',').map(f => {
+              const [alias, col] = f.includes(':') ? f.split(':') : [f, f];
+              return `${col.trim()} AS ${alias.trim()}`;
+            }).join(', ');
+            const w = where ? ` WHERE ${where[0]} = $1` : '';
+            const args = where ? [where[1]] : [];
+            const data = await q(`SELECT ${cols} FROM public.${table}${w} ORDER BY ${orderCol} LIMIT ${lim} OFFSET ${off}`, args);
+            const [{ n }] = await q(`SELECT count(*)::int AS n FROM public.${table}${w}`, args);
+            return ok({ data, error: null, count: n });
+          } catch (e) { return bad ? bad(e) : Promise.reject(e); }
+        },
+      };
+      return chain;
+    },
+  } as unknown as SupabaseClient;
+}

@@ -6,7 +6,9 @@
  * The routing authority's answer is synthetic (one per custody route) and provider HTTP is synthetic; the
  * route, the adapters, the split builders and the custody readers are the real code. The completion side
  * (fee row, payout figures, idempotency, cross-business) is proven on real PostgreSQL in
- * `scan-to-pay-payout-figures-db.test.ts`. All amounts are synthetic.
+ * `scan-to-pay-fee-settlement-db.test.ts`. S2: the row this route writes for an own-key payment is accepted
+ * by the real own-key webhook (`app/api/payments/byo-webhook/[businessId]`) and refused for another
+ * business or gateway. All amounts are synthetic.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
@@ -249,5 +251,83 @@ describe('S16c: the typed email is stored for the receipt; the placeholder never
     await route.POST(request());
     expect(inserts[1].metadata).not.toHaveProperty('customer_email');
     expect(String((initSpy!.mock.lastCall![0] as Row).userEmail)).toMatch(/@pay\.waaiio\.com$/);
+  });
+});
+
+describe('S2: the own-key webhook accepts this route\'s own-key row, and only for its business and gateway', () => {
+  const WEBHOOK_KEY = ['sk', 'test', 'byo', 'webhook', 'fixture'].join('_');
+
+  /** The row the checkout wrote for an own-key payment, then the real own-key webhook handler over it. */
+  async function ownKeyRowAndWebhook() {
+    routing = ROUTES.own_paystack_key;
+    expect((await route.POST(request())).status).toBe(200);
+    const row = { ...structuredClone(rows[0]), id: 'scan-payment' } as Row;
+    expect(row.metadata).toMatchObject({ payment_origin: 'byo', byo: true, byo_business_id: 'business' });
+
+    vi.resetModules();
+    const success = vi.fn(async () => 'finalized');
+    const stored: Row[] = [row];
+    vi.doMock('@/lib/supabase/service', () => ({
+      createServiceClient: () => ({
+        from(table: string) {
+          const filters: Array<[string, unknown]> = [];
+          const answer = async () => {
+            if (table === 'business_payment_credentials') return { data: { secret_key: WEBHOOK_KEY, gateway: 'paystack', webhook_secret_hash: null }, error: null };
+            if (table === 'payments') return { data: stored.find(r => filters.every(([k, v]) => r[k] === v)) ?? null, error: null };
+            return { data: null, error: null };
+          };
+          const chain: any = {
+            select: () => chain, in: () => chain, is: () => chain,
+            eq: (k: string, v: unknown) => { filters.push([k, v]); return chain; },
+            maybeSingle: answer, single: answer,
+            upsert: async () => ({ data: null, error: null }),
+          };
+          return chain;
+        },
+      }),
+    }));
+    vi.doMock('@/lib/encryption', () => ({ decryptToken: (v: string) => v }));
+    vi.doMock('@/lib/payments/webhook-handler', () => ({ processPaystackChargeSuccess: success, processPaystackChargeFailed: vi.fn() }));
+    vi.doMock('@sentry/nextjs', () => ({ captureMessage: vi.fn(), captureException: vi.fn() }));
+    const verify = vi.fn(async () => ({
+      ok: true, status: 200,
+      json: async () => ({ data: { status: 'success', amount: Math.round(Number(row.amount) * 100), currency: row.currency, reference: row.gateway_reference } }),
+    }));
+    vi.stubGlobal('fetch', verify);
+    const webhook = await import('@/app/api/payments/byo-webhook/[businessId]/route');
+    const { createHmac } = await import('node:crypto');
+    const call = (businessId: string) => {
+      const body = JSON.stringify({ event: 'charge.success', data: { reference: row.gateway_reference, amount: 10000, currency: row.currency } });
+      return webhook.POST(new NextRequest(`http://localhost/api/payments/byo-webhook/${businessId}`, {
+        method: 'POST', body,
+        headers: { 'content-type': 'application/json', 'x-paystack-signature': createHmac('sha512', WEBHOOK_KEY).update(body).digest('hex') },
+      }), { params: Promise.resolve({ businessId }) });
+    };
+    return { row, success, verify, call };
+  }
+
+  it('accepts it for its own business on Paystack: verified with the merchant key and processed', async () => {
+    const { success, verify, call } = await ownKeyRowAndWebhook();
+    expect((await call('business')).status).toBe(200);
+    expect(verify).toHaveBeenCalledTimes(1);
+    expect(success).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses it for another business (the same signed event sent to another shop\'s webhook)', async () => {
+    const { success, verify, call } = await ownKeyRowAndWebhook();
+    expect((await call('other-business')).status).toBe(200);
+    expect(verify).not.toHaveBeenCalled();
+    expect(success).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['names another business', (r: Row) => { r.metadata.byo_business_id = 'other-business'; }],
+    ['was made on another gateway', (r: Row) => { r.gateway = 'flutterwave'; }],
+  ])('refuses it when the row %s', async (_label, change) => {
+    const { row, success, verify, call } = await ownKeyRowAndWebhook();
+    change(row);
+    expect((await call('business')).status).toBe(200);
+    expect(verify).not.toHaveBeenCalled();
+    expect(success).not.toHaveBeenCalled();
   });
 });

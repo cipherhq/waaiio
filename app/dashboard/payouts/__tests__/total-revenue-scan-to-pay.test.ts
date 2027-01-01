@@ -7,7 +7,7 @@
  * The real balance route runs over an in-memory store that applies every filter the route sends (eq, in, is,
  * not-is-null, jsonb ->> paths, order, range), so the query shape itself is under test. The payout figures
  * (the one sum) are unchanged by this work and are stubbed. RLS for the owner's read is proven on real
- * PostgreSQL in `lib/__tests__/scan-to-pay-payout-figures-db.test.ts`. Synthetic amounts only.
+ * PostgreSQL in `lib/__tests__/scan-to-pay-fee-settlement-db.test.ts`. Synthetic amounts only.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
