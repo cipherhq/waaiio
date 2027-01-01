@@ -295,7 +295,7 @@ const surveyCompleteStep: FlowStepConfig = {
           subject: `Survey completed: ${surveyTitle}`,
           // Escaped, so names and titles show as text in the email.
           emailHtml: `<p>${esc(displayName)} completed your survey "${esc(surveyTitle)}". View responses in your dashboard.</p>${getPoweredByHtml(ctx.business.subscription_tier)}`,
-          whatsappText: `📋 *Survey Response*\n\n${displayName} completed your survey "${surveyTitle}".\n\nView responses in your dashboard.${getPoweredByFooter(ctx.business.subscription_tier)}`,
+          whatsappText: `📋 *Survey Response*\n\n${displayName} completed your survey "${surveyTitle}".\n\nView responses in your dashboard.${getPoweredByFooter(ctx.business.subscription_tier, ctx.business.is_whitelabel)}`,
         }).catch(err => logger.withContext({ op: 'survey.owner-notify', ...safeLogErrorContext(err) }).error('[SURVEY] Failed to notify owner of survey completion'));
       }
     }
