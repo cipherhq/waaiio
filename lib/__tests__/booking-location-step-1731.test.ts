@@ -241,7 +241,7 @@ describe('#1731 the chosen location reaches the booking', () => {
     expect(r.valid).toBe(true);
     Object.assign(ctx.session.session_data, r.data);
     await create.prompt(ctx);
-    const sent = db.client.rpc.mock.calls.filter(([n]) => n === SLOT_RPC).map(([, p]) => p as Record<string, unknown>);
+    const sent = db.client.rpc.mock.calls.filter((c: unknown[]) => c[0] === SLOT_RPC).map((c: unknown[]) => c[1] as Record<string, unknown>);
     expect(sent).toHaveLength(1);
     expect(sent[0].p_location_id).toBe(MAINLAND.id);
     expect((sent[0].p_expected_terms as Record<string, unknown>).location).toBe(MAINLAND.id);
