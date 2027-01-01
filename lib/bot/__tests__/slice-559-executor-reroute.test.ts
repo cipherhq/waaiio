@@ -128,6 +128,17 @@ function browseCatalogStep() {
   };
 }
 
+/** select_location step: the scheduling entry (#1731); one location, so it is skipped to select_service */
+function selectLocationStep() {
+  return {
+    id: 'select_location',
+    prompt: vi.fn().mockResolvedValue([]),
+    validate: vi.fn().mockResolvedValue({ valid: true }),
+    skipIf: vi.fn().mockResolvedValue(true),
+    next: vi.fn().mockResolvedValue('select_service'),
+  };
+}
+
 /** select_service step (target of reroute) */
 function selectServiceStep() {
   return {
@@ -224,9 +235,10 @@ describe('#559 — Executable executor reroute tests', () => {
     const sb = buildSb(casCalls);
     const step = browseCatalogStep();
     const serviceStep = selectServiceStep();
+    const locationStep = selectLocationStep();
     mockGetFlowStep.mockImplementation((_ft: string, id: string) =>
-      id === 'browse_catalog' ? step : id === 'select_service' ? serviceStep : null);
-    mockGetFlowDefinition.mockReturnValue({ type: 'scheduling', steps: [serviceStep] });
+      id === 'browse_catalog' ? step : id === 'select_location' ? locationStep : id === 'select_service' ? serviceStep : null);
+    mockGetFlowDefinition.mockReturnValue({ type: 'scheduling', steps: [locationStep, serviceStep] });
 
     const executor = new FlowExecutor(sb, {} as ConstructorParameters<typeof FlowExecutor>[1], {} as ConstructorParameters<typeof FlowExecutor>[2], {} as ConstructorParameters<typeof FlowExecutor>[3]);
     (executor as any).sendText = vi.fn(async (_to: string, text: string) => { sentTexts.push(text); });
@@ -242,6 +254,9 @@ describe('#559 — Executable executor reroute tests', () => {
     expect(mockGetEnabledCapabilities).toHaveBeenCalledWith(sb, 'biz-559');
     // CAS called to advance to new step
     expect(casCalls.length).toBeGreaterThan(0);
+    // The scheduling entry is select_location (#1731); with one location it is skipped
+    expect(casCalls.some(c => c.p_current_step === 'select_location')).toBe(true);
+    expect(locationStep.skipIf).toHaveBeenCalled();
     const advanceCas = casCalls.find(c => c.p_current_step === 'select_service');
     expect(advanceCas).toBeDefined();
     expect(advanceCas!.p_session_data.active_capability).toBe('scheduling');
