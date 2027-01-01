@@ -8,7 +8,9 @@
   - the customer sees the existing "Get a price" and "Edit Order" buttons, which lead to the existing `submit_quote_request` step (it writes `quote_requests` and alerts the merchant);
   - one new English line explains this (wording approved by the Owner on 2027-01-01): "💬 Some extras are priced by the shop. Submit a price request and they'll send you a price:".
   - A typed "confirm", "yes" or "done" on that summary sends the price request. It no longer tries to place a fixed-price order.
-- **Adding an extra (`select_addons`):** adding a `quote`-priced extra sets `_has_quote_addon` on the session. Waaiio Delivery is then not offered, as already happens for negotiable extras.
+- **Waaiio Delivery:** a price request is never served by Waaiio Delivery (WD-F19).
+  - Adding a `quote`-priced extra records its id in `_quote_addon_ids`. Waaiio Delivery is not offered while the cart (or the item being built) still holds one of those extras. This is worked out from the cart each time, so removing the item makes Waaiio Delivery available again.
+  - A Waaiio Delivery choice made before the extra was added is dropped at the summary before it can be re-quoted. The customer then picks another delivery option.
 - **New test:** `lib/bot/flows/__tests__/ordering-quote-extra-1728.test.ts`.
 
 **What it affects:** only WhatsApp carts that hold a "Price Request" extra. Before this change those carts were stuck at "Your order details changed or could not be checked".

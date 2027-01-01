@@ -418,12 +418,24 @@ function wdGoodsMinor(d: Record<string, unknown>): number {
   return toMinor(Math.max(0, goods));
 }
 
+/**
+ * #1728: whether the cart (or the item being built) still holds a "Price Request" extra. Worked out from the cart each
+ * time, against the ids of extras seen to be quote-priced, so removing the item makes Waaiio Delivery offerable again.
+ */
+function cartHasQuoteAddon(d: Record<string, unknown>): boolean {
+  const ids = new Set((d._quote_addon_ids as string[] | undefined) || []);
+  if (ids.size === 0) return false;
+  const inCart = ((d.cart as CartItem[]) || []).some(item => item.addons?.some(a => ids.has(a.id)));
+  const building = ((d.current_addons as Array<{ id: string }>) || []).some(a => ids.has(a.id));
+  return inCart || building;
+}
+
 /** Kinds of order Waaiio Delivery never serves, known before any database call (WD-F19). */
 function wdOfferable(ctx: FlowContext): boolean {
   const d = ctx.session.session_data;
   const meta = (ctx.business?.metadata || {}) as Record<string, unknown>;
   return !!ctx.business && !!ctx.session.id && !meta.logistics_mode && !d.custom_order_started && !d._force_quote_mode
-    && !d._has_negotiable_addon && !d._has_quote_addon;
+    && !d._has_negotiable_addon && !cartHasQuoteAddon(d);
 }
 
 async function wdEligibility(ctx: FlowContext) {
@@ -1536,7 +1548,7 @@ export const orderingFlow: FlowDefinition = {
         d.current_addons = addons;
         d._has_negotiable_addon = d._has_negotiable_addon || addon.is_negotiable;
         // #1728: a "Price Request" extra makes this a price request, which Waaiio Delivery never serves (WD-F19).
-        if (addon.price_type === 'quote') d._has_quote_addon = true;
+        if (addon.price_type === 'quote') d._quote_addon_ids = [...new Set([...((d._quote_addon_ids as string[]) || []), addon.id])];
         delete d._selected_addon;
         delete d._addon_action;
 
@@ -2650,7 +2662,10 @@ export const orderingFlow: FlowDefinition = {
                     warnings.push(`💰 Add-on *${a.name}* price updated: ${formatCurrency(a.price, cc)} → ${formatCurrency(cur.price, cc)}`);
                     a.price = cur.price;
                   }
-                  if (cur.price_type === 'quote') { hasQuoteExtra = true; d._quote_extra_cart = true; }
+                  if (cur.price_type === 'quote') {
+                    hasQuoteExtra = true; d._quote_extra_cart = true;
+                    d._quote_addon_ids = [...new Set([...((d._quote_addon_ids as string[]) || []), cur.id as string])];
+                  }
                   validAddons.push(a);
                 }
                 item.addons = validAddons;
@@ -2680,6 +2695,9 @@ export const orderingFlow: FlowDefinition = {
           return [{ type: 'buttons', body: text, buttons: [{ id: 'wd_choose_other', title: WD_COPY.priceContinue }] }];
         };
         if (typeof d._wd_dropped === 'string') return wdDropWith(d._wd_dropped);
+        // #1728 / WD-F19: a price request is never served by Waaiio Delivery; a choice made before the Price Request
+        // extra was added is dropped here, before it can be re-quoted, and the customer picks another option.
+        if (d._wd_chosen && hasQuoteExtra) return wdDropWith(WD_COPY.notNow);
         let wdOffer = d._wd_chosen ? d._wd_offer as CheckoutQuote | undefined : undefined;
         if (d._wd_chosen) {
           if (!wdOffer || !ctx.business) return wdDropWith(WD_COPY.notNow);

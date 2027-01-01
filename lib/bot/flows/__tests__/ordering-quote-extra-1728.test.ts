@@ -3,7 +3,11 @@ import type { FlowContext } from '@/lib/bot/flows/types';
 
 // #1728: a "Price Request" extra (price_type 'quote') goes to the shop as a price request (Owner 2026-12-31)
 // instead of the fixed-price check, which the order authority refuses for such extras.
-const h = vi.hoisted(() => ({ order: vi.fn() }));
+const h = vi.hoisted(() => ({ order: vi.fn(), eligibility: vi.fn(), quoteState: vi.fn(), voidQuotes: vi.fn() }));
+vi.mock('@/lib/waaiio-delivery/checkout', async importOriginal => ({
+  ...await importOriginal<object>(),
+  checkCheckoutEligibility: h.eligibility, checkoutQuoteState: h.quoteState, voidCheckoutQuotes: h.voidQuotes,
+}));
 vi.mock('@/lib/tier-limits', () => ({ checkTierLimit: vi.fn().mockResolvedValue({ allowed: true, softBlock: false }) }));
 vi.mock('@/lib/tax/server-quote', async importOriginal => ({ ...await importOriginal<object>(), quoteOrderTax: h.order }));
 
@@ -38,7 +42,12 @@ async function steps() {
 describe('#1728 Price Request extra at the order summary', () => {
   // The flow module is large; load it once, outside the per-test timeout.
   beforeAll(async () => { await import('@/lib/bot/flows/ordering.flow'); }, 60_000);
-  beforeEach(() => { h.order.mockReset(); });
+  beforeEach(() => {
+    h.order.mockReset(); h.eligibility.mockReset(); h.quoteState.mockReset(); h.voidQuotes.mockReset();
+    h.eligibility.mockResolvedValue({ eligible: false, blockers: ['test'] });
+    h.quoteState.mockResolvedValue({ usable: true });
+    h.voidQuotes.mockResolvedValue(undefined);
+  });
 
   it('skips the fixed-price check and offers only the price request and edit', async () => {
     const { review } = await steps();
@@ -78,16 +87,61 @@ describe('#1728 Price Request extra at the order summary', () => {
     expect(await review.next!(ctx)).toBe('process_order');
   });
 
-  it('marks the session when a Price Request extra is added, so Waaiio Delivery is not offered', async () => {
+  it('keeps Waaiio Delivery off while a Price Request extra is in the cart, and back on once it is removed', async () => {
     const { get } = await steps();
     const ctx = context('quote', {
       current_addons: [], _addon_action: 'selected',
       _selected_addon: { id: 'a', name: 'Engraving', price: 0, price_type: 'quote', is_negotiable: false },
     });
     expect(await get('select_addons').next!(ctx)).toBe('addon_continue');
-    expect(ctx.session.session_data._has_quote_addon).toBe(true);
+    expect(ctx.session.session_data._quote_addon_ids).toEqual(['a']);
     expect(ctx.session.session_data.current_addons).toEqual([{ id: 'a', name: 'Engraving', price: 0, quantity: 1 }]);
-    await get('select_delivery_zone').skipIf!(ctx);
+    const zone = get('select_delivery_zone');
+    await zone.skipIf!(ctx);
     expect(ctx.session.session_data._wd_can).toBe(false);
+    expect(h.eligibility).not.toHaveBeenCalled();
+
+    // Moved into the cart: still a price request.
+    ctx.session.session_data.cart = cartWithExtra();
+    ctx.session.session_data.current_addons = [];
+    await zone.skipIf!(ctx);
+    expect(h.eligibility).not.toHaveBeenCalled();
+
+    // The item with the extra is removed: the delivery check runs again from the cart as it now stands.
+    ctx.session.session_data.cart = [{ product_id: 'p', name: 'Ring', price: 10, quantity: 1 }];
+    h.eligibility.mockResolvedValue({ eligible: true, blockers: [] });
+    await zone.skipIf!(ctx);
+    expect(h.eligibility).toHaveBeenCalledTimes(1);
+    expect(ctx.session.session_data._wd_can).toBe(true);
+  });
+
+  it('drops a Waaiio Delivery choice made before the Price Request extra was added, without re-quoting it', async () => {
+    const { review } = await steps();
+    const ctx = context('quote', {
+      cart: cartWithExtra(), delivery_type: 'delivery', delivery_address: '5 Some Street',
+      _wd_chosen: true, _wd_offer: { quoteId: 'q-1', feeMinor: 230000, roadTenthsKm: 42, area: 'Area', formatted: '5 Some Street' },
+    });
+    const text = JSON.stringify(await review.prompt!(ctx));
+    expect(text).toContain('wd_choose_other');
+    expect(text).not.toContain('request_quote');
+    expect(h.quoteState).not.toHaveBeenCalled();
+    expect(h.order).not.toHaveBeenCalled();
+    expect(typeof ctx.session.session_data._wd_dropped).toBe('string');
+    // Any answer goes back to the delivery choice, where the offer is voided and forgotten.
+    const result = await review.validate!('confirm', ctx);
+    Object.assign(ctx.session.session_data, result.data);
+    expect(await review.next!(ctx)).toBe('select_delivery_zone');
+    expect(h.voidQuotes).toHaveBeenCalledTimes(1);
+    expect(ctx.session.session_data._wd_chosen).toBeUndefined();
+    expect(ctx.session.session_data._wd_offer).toBeUndefined();
+  });
+
+  // Regression guard (Graphify finding on #1771, not valid at this head): WAAIIO_DELIVERY_PAYMENT_READY is true, so the
+  // delivery payment check never answers first, and a typed confirm on a price-request cart reaches the price request.
+  it('sends a typed confirm on a price-request cart to the price request even with a Waaiio Delivery choice', async () => {
+    const { review } = await steps();
+    const ctx = context('quote', { cart: cartWithExtra(), _quote_extra_cart: true, _wd_chosen: true });
+    const result = await review.validate!('confirm', ctx);
+    expect(result).toEqual({ valid: true, data: { _order_action: 'quote' } });
   });
 });
