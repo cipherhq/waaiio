@@ -50,6 +50,7 @@ vi.mock('@/lib/bot/automation/rules-engine', () => ({ evaluateRules: vi.fn() }))
 
 import { authorizeAndFinalize, type VerifiedPaymentResult } from '@/lib/payments/authority';
 import { processSuccessfulPayment } from '@/lib/payments/process-success';
+import type { LateDetectedVia } from '@/lib/payments/late-payment-record';
 
 type Row = Record<string, any>;
 const owner = randomUUID();
@@ -105,7 +106,7 @@ const verified = (p: Row): VerifiedPaymentResult => ({
 const client = (): SupabaseClient => supabaseOverPg(pool);
 const processed: Array<{ id: string; result: Awaited<ReturnType<typeof processSuccessfulPayment>> }> = [];
 
-async function finalize(p: Row, detectedVia: 'webhook' | 'cron' | 'callback' = 'webhook') {
+async function finalize(p: Row, detectedVia: LateDetectedVia = 'webhook') {
   return authorizeAndFinalize(client(), verified(p), async (s, pay) => {
     const result = await processSuccessfulPayment(s, pay as never);
     processed.push({ id: pay.id, result });
@@ -126,7 +127,7 @@ describe('Waaiio-held route (Waaiio owes the shop its net)', () => {
     expect(f).toMatchObject({ sales: 100, platform_fees: 3 });
     expect(f.owed_now).toBe(100 - 3 - f.gateway_fees);
     // Webhook again, the return page and the job: still one fee row, same figures.
-    for (const via of ['webhook', 'callback', 'cron'] as const) {
+    for (const via of ['webhook', 'return_page', 'reconciliation'] as const) {
       expect(['completed', 'already_completed']).toContain((await finalize(p, via)).status);
     }
     expect(await fees(p.id)).toHaveLength(1);
