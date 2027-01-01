@@ -557,7 +557,7 @@ export default function PaymentRequestPage() {
       </div>
 
       {/* Recent requests */}
-      {loadError && <p role="alert" className="mt-8 rounded-lg bg-red-50 p-3 text-sm text-red-700">{loadError} <button onClick={loadRequests} className="underline">Try again</button></p>}
+      {loadError && <p role="alert" className="mt-8 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-900/20 dark:text-red-300">{loadError} <button onClick={loadRequests} className="underline">Try again</button></p>}
       {loadError ? null : requests.length === 0 ? (
         <EmptyState
           icon="💳"
