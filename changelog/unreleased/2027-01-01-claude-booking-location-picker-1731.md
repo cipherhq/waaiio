@@ -8,7 +8,7 @@
 - `docs/contracts/736-capability-e2e-contract.md`: row 1 (scheduling) entry step updated to match.
 - `lib/bot/flows/scheduling.flow.ts` (`select_location` only, from review):
   - it opts in to `reshowAfterBack`, so after "back" from the service picker the next reply is a new choice. Before, `skipIf` saw the saved `location_id` and kept the old location.
-  - its list pages ten rows at a time with More and Previous (the shared booking pager from #1730, page key `_location_list_page`, cleared on selection), so a business with more than ten active locations can reach every one.
+  - its list pages ten rows at a time with More and Previous (the shared booking pager from #1730, page key `_location_list_page`, cleared on selection), so a business with more than ten active locations can reach every one. Locations are read in a fixed order (primary first, then name, then id) so pages never repeat or skip one.
 - With 0 or 1 active locations it still skips itself (and fills in the one location), and the executor runs that check on every entry, so those businesses see no new step. With 2 or more, the customer picks a location, then the service. The chosen location is saved on the booking (`p_location_id`), which already worked.
 - Tests: new `lib/__tests__/booking-location-step-1731.test.ts` covers:
   - the routing helpers;

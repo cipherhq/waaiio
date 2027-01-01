@@ -800,7 +800,10 @@ export const schedulingFlow: FlowDefinition = {
           .select('id, name, address')
           .eq('business_id', ctx.business!.id)
           .eq('is_active', true)
-          .order('is_primary', { ascending: false });
+          .order('is_primary', { ascending: false })
+          // Fixed order within the primary/other groups, so list pages never repeat or skip a location (#1731)
+          .order('name', { ascending: true })
+          .order('id', { ascending: true });
 
         if (!locations || locations.length === 0) {
           return [{ type: 'text', text: getFlowCopy(ctx.copyLang, 'booking.no_locations') }];
@@ -844,7 +847,10 @@ export const schedulingFlow: FlowDefinition = {
           .select('id, name')
           .eq('business_id', ctx.business!.id)
           .eq('is_active', true)
-          .order('is_primary', { ascending: false });
+          .order('is_primary', { ascending: false })
+          // Fixed order within the primary/other groups, so list pages never repeat or skip a location (#1731)
+          .order('name', { ascending: true })
+          .order('id', { ascending: true });
 
         if (allLocations && allLocations.length > 0) {
           const lower = input.trim().toLowerCase();

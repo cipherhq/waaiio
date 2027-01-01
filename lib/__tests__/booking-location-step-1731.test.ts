@@ -262,10 +262,16 @@ describe('#1731 review fixes — back-navigation and more than ten locations', (
     const { location } = await steps();
     const { LIST_PAGE_MORE, LIST_PAGE_PREV } = await import('@/lib/bot/flows/shared/list-pages');
     const many = Array.from({ length: 12 }, (_, i) => ({ id: `loc-${i + 1}`, name: `Branch ${i + 1}`, address: `${i + 1} Street` }));
-    const ctx = ctxFor(mockDb(many));
+    const db = mockDb(many);
+    const ctx = ctxFor(db);
     expect(await location.skipIf!(ctx)).toBe(false);
 
     const first = listOf(await location.prompt(ctx))!;
+    // A fixed order (primary first, then name, then id), so pages never repeat or skip a location
+    const orders = db.client.from.mock.results
+      .map(r => (r.value as { order: ReturnType<typeof vi.fn> }).order.mock.calls.map(c => c[0]))
+      .filter(cols => cols.length > 0);
+    expect(orders.at(-1)).toEqual(['is_primary', 'name', 'id']);
     expect(first.items.length).toBeLessThanOrEqual(10);
     expect(first.items.map(i => i.postbackText)).toContain(LIST_PAGE_MORE);
 
